@@ -1,6 +1,6 @@
 # Live check for S-6 · What was happening before a compaction (AC-16)
 
-Run on 2026-12-30, on the build of this slice's final source (branch `card/ch6-a-s6`), CLI 2.1.358.
+Run on 2026-12-30, on the build of commit `290b46d79` (branch `card/ch6-a-s6`), CLI 2.1.358.
 
 **A real compaction was not run.** It needs the operator's login, which the check does not use. The
 route was proved with the hook commands the app really gave a session, run against an invented
@@ -22,20 +22,28 @@ after a real compaction (S-1 checked that two `SessionStart` hooks of 8,000 char
 
 ## Results
 
-| Check                                                  | Result |
+Two sessions: the transcript above, and the same one with two hostile replies added (600 KB of the
+prompts block's opening words and 600 KB of recap fence openings; 8.1 MB). The first check of this
+slice had found that such a reply made both hooks answer nothing.
+
+| Check, the same in both runs                           | Result |
 | ------------------------------------------------------ | ------ |
 | The context holds the handoff, with the typed prompts  | pass   |
 | The context holds the recap: replies, files, command   | pass   |
+| The header says the newest may still be above          | pass   |
+| `memory_query` is named once, by the handoff           | pass   |
 | No typed prompt in the recap                           | pass   |
 | Nothing from before the previous boundary in the recap | pass   |
 | The invented token is masked in both answers           | pass   |
 | The recap is within 8,000 characters                   | pass   |
 | The recap answered within 1,000 ms                     | pass   |
 
-| Answer    | Size             | Time, as the command saw it | Time, as the app logged it |
-| --------- | ---------------- | --------------------------- | -------------------------- |
-| Boot hook | 609 characters   | 31 ms                       | —                          |
-| Recap     | 1,703 characters | 44 ms                       | 36 ms                      |
+| Answer                  | Size             | Time, as the command saw it | Time, as the app logged it |
+| ----------------------- | ---------------- | --------------------------- | -------------------------- |
+| Boot hook               | 609 characters   | 37 ms                       | —                          |
+| Recap                   | 1,707 characters | 35 ms                       | 24 ms                      |
+| Boot hook, hostile file | 609 characters   | 21 ms                       | —                          |
+| Recap, hostile file     | 4,595 characters | 46 ms                       | 36 ms                      |
 
 ## Time on larger transcripts
 
@@ -50,7 +58,8 @@ runs each.
 | 200 MB of results only: nothing to tell         | empty       | 501 / 471 / 500 |
 | 5.6 MB with a 500 KB reply and a 1 MB command   | 7,171 chars | 197 / 184 / 184 |
 
-These runs kept 8 replies at most; the final code keeps up to 20 within the same 8,000 characters.
+Measured on `223aeb660`, which kept 8 replies at most and read a long reply whole. The code now keeps
+up to 20 within the same 8,000 characters and looks only at the start of a long reply.
 
 ## What real transcripts showed (structure and counts only)
 
