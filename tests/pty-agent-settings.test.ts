@@ -1,0 +1,151 @@
+/**
+ * T545 F5, task 4.3: what the PTY host hands a client that takes Harnu's own settings, through the real
+ * `pty:create` and `resolveAgentLaunch`, with a client that records its launch requests.
+ */
+import { mkdtempSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, describe, it, vi } from 'vitest'
+import { realTmpdir } from './helpers/tmp'
+
+const h = vi.hoisted(() => ({
+  handlers: new Map<string, (...args: unknown[]) => unknown>(),
+  listeners: new Map<string, (...args: unknown[]) => void>(),
+  spawned: [] as Array<{ exit: (evt: { exitCode: number }) => void }>,
+  userDataDir: ''
+}))
+
+vi.mock('electron', () => ({
+  app: { isPackaged: false, getPath: () => h.userDataDir, getAppPath: () => h.userDataDir },
+  dialog: {},
+  shell: {},
+  BrowserWindow: class {},
+  ipcMain: {
+    handle: (name: string, fn: (...args: unknown[]) => unknown) => void h.handlers.set(name, fn),
+    on: (name: string, fn: (...args: unknown[]) => void) => void h.listeners.set(name, fn)
+  }
+}))
+vi.mock('node-pty', () => ({
+  spawn: (): unknown => {
+    const fake = {
+      pid: 4000 + h.spawned.length,
+      exit: (_evt: { exitCode: number }): void => {},
+      onData: (): void => {},
+      onExit: (fn: (evt: { exitCode: number }) => void): void => void (fake.exit = fn),
+      write: (): void => {},
+      resize: (): void => {},
+      kill: (): void => {},
+      pause: (): void => {},
+      resume: (): void => {}
+    }
+    h.spawned.push(fake)
+    return fake
+  }
+}))
+vi.mock('../src/main/appimage-env', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  loginPathOnce: async (): Promise<null> => null
+}))
+
+import type { LaunchRequest } from '../src/shared/agent-adapter'
+import { registerFactoryForTests } from '../src/main/adapter-registry'
+import { resetAdapterRouterForTests, startAdapterRouter } from '../src/main/adapter-router'
+import {
+  loadExperimentalClients,
+  resetExperimentalClientsForTests
+} from '../src/main/experimental-clients'
+import { createServerPort, realServerPortDeps } from '../src/main/server-port'
+import {
+  createServerShapedAdapter,
+  SERVER_SHAPED_MANIFEST,
+  SERVER_SHAPED_PROVIDER_ID as P
+} from './fakes/server-shaped-adapter'
+
+const quiet = { info: () => {}, warn: () => {}, error: () => {} }
+const DOC = 'You are running inside Harnu.'
+
+describe.skipIf(process.platform === 'win32')('Harnu’s settings for another client', () => {
+  let dir: string
+  let pty: typeof import('../src/main/pty')
+  let port: ReturnType<typeof createServerPort>
+  let undo: () => void
+  const asked: LaunchRequest[] = []
+
+  beforeAll(async () => {
+    h.userDataDir = mkdtempSync(join(realTmpdir(), 'settings-ud-'))
+    dir = mkdtempSync(join(realTmpdir(), 'settings-'))
+    pty = await import('../src/main/pty')
+    pty.registerPtyHandlers(() => ({ webContents: { send: (): void => {} } }) as never)
+    pty.setHarnuPreambleProvider(() => DOC)
+    await loadExperimentalClients(async () => [P], {})
+    port = createServerPort({ ...realServerPortDeps(), log: quiet, killGraceMs: 200 })
+    const base = createServerShapedAdapter({ dir })
+    const adapter = {
+      ...base,
+      launch: (req: LaunchRequest) => (asked.push(req), base.launch(req)),
+      resume: (req: LaunchRequest & { nativeId: string }) => (asked.push(req), base.resume!(req))
+    }
+    undo = registerFactoryForTests(P, {
+      make: () => adapter,
+      defaults: {
+        ...SERVER_SHAPED_MANIFEST,
+        instructionInjection: 'append',
+        mcpRegistration: 'launch'
+      }
+    })
+    await startAdapterRouter([P], {
+      dataDir: '',
+      log: quiet,
+      runFile: async () => ({ stdout: '', stderr: '' }),
+      servers: port
+    })
+  }, 20_000)
+  beforeEach(() => void asked.splice(0))
+  afterEach(() => {
+    for (const p of h.spawned.splice(0)) p.exit({ exitCode: 0 })
+  })
+  afterAll(() => {
+    pty.stopHibernationSweep()
+    port.stopAllNow()
+    undo()
+    resetExperimentalClientsForTests()
+    resetAdapterRouterForTests()
+    for (const d of [dir, h.userDataDir]) rmSync(d, { recursive: true, force: true })
+  })
+
+  let rows = 0
+  const open = async (
+    over: Record<string, unknown> = {},
+    agent: Record<string, unknown> = {}
+  ): Promise<LaunchRequest> => {
+    await h.handlers.get('pty:create')!(
+      {},
+      {
+        cwd: dir,
+        cols: 80,
+        rows: 24,
+        sessionKey: `synthetic-${++rows}`,
+        agent: { provider: P, ...agent },
+        ...over
+      }
+    )
+    return asked.at(-1)!
+  }
+
+  it('the environment doc and the folder’s roadmap line go along, new and resumed', async () => {
+    for (const agent of [{}, { resumeNativeId: 'n-9' }]) {
+      const { instructions } = await open({}, agent)
+      expect(instructions).toMatch(new RegExp(`^${DOC}`))
+      expect(instructions).toContain('Auto-organize')
+    }
+  })
+
+  it('a session an agent started gets them too, as a Claude one does', async () => {
+    expect((await open({ spawnedBy: 'agent' })).instructions).toContain(DOC)
+  })
+
+  it('with the doc switched off, nothing goes along', async () => {
+    pty.setHarnuPreambleProvider(() => '')
+    expect(await open()).not.toHaveProperty('instructions')
+    pty.setHarnuPreambleProvider(() => DOC)
+  })
+})
