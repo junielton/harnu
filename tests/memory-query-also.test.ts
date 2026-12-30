@@ -370,8 +370,18 @@ describe('orders by rare words and by length', () => {
     })
 
   it('does not put a very long page first for holding every common word', async () => {
-    // `epsilon` is on no page: no page holds every word, so length is evened out.
-    const answer = await queryMemory(await inPassing(), 'delta gamma beta alpha epsilon', {
+    // Its rare word stands apart from the common ones, so no passage of it beats the short page.
+    const dir = await memory({
+      ...common(),
+      [id('long')]: note(
+        'Long',
+        'alpha beta gamma, in passing.\n'.repeat(3000),
+        '## Later',
+        'delta.'
+      ),
+      [id('short')]: note('Short', 'delta alpha beta.')
+    })
+    const answer = await queryMemory(dir, 'delta gamma beta alpha epsilon', {
       graph: false,
       limit: 20
     })
