@@ -13,10 +13,8 @@
  */
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
+import { adapterFor } from './adapter-registry'
 import { atomicWriteFile } from './mcp/atomic-write'
-import { listClaudeTranscriptIds } from './providers/claude/adapter'
-import { claudeProjectsRoot } from './providers/claude/paths'
-import { encodePathToSlug } from '../shared/claude-slug'
 
 /** `spawned` = `create_session`; `dispatched` = a card or a manifest. */
 export type SessionOrigin = 'yours' | 'spawned' | 'dispatched'
@@ -319,8 +317,9 @@ async function load(from: string): Promise<void> {
 /** Drop the records of sessions whose transcript is gone. A failed or empty listing proves nothing. */
 async function prune(loadedIds: string[]): Promise<void> {
   if (loadedIds.length === 0) return
-  const held = await listClaudeTranscriptIds(claudeProjectsRoot())
-  if (!held || held.size === 0) return
+  const listed = await adapterFor().transcriptIds?.()
+  if (!listed || listed.length === 0) return
+  const held = new Set(listed)
   void change(() => {
     let dropped = false
     for (const id of loadedIds) {
@@ -477,24 +476,10 @@ export function noteSessionEnded(id: string): Promise<void> {
 }
 
 /**
- * The transcript of a session, from its id and folder only: the folder's own project directory, then
- * those of every folder above it, up to the root, your home folder's included (a `cd` moves a
- * session's folder, not its transcript). A project directory's name is not one folder's (`a-b` and
- * `a/b` share it), so it may be another project's. Only the file named after the asked id is opened,
- * and no sibling's or `..` path is looked at. A transcript that is not written yet gets the path it
- * would have. Undefined for an unsafe id.
+ * The transcript of a session, from its id and folder only (the adapter says where it looks).
+ * Undefined for an unsafe id.
  */
 export async function transcriptOf(cwd: string, sessionId: string): Promise<string | undefined> {
   if (!isSafeSessionId(sessionId)) return undefined
-  const root = claudeProjectsRoot()
-  const name = `${sessionId}.jsonl`
-  const of = (dir: string): string => path.join(root, encodePathToSlug(dir), name)
-  for (let dir = cwd; ; dir = path.dirname(dir)) {
-    const found = await fs.access(of(dir)).then(
-      () => true,
-      () => false
-    )
-    if (found) return of(dir)
-    if (path.dirname(dir) === dir) return of(cwd)
-  }
+  return adapterFor().transcriptPath?.(cwd, sessionId)
 }
