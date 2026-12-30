@@ -1331,6 +1331,19 @@ describe('what the check found untested', () => {
     expect(head(dir)).toBe(before)
   })
 
+  it('takes no snapshot when a Clear history starts while it looks at the project', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    const before = head(dir)
+    await put(dir, 'hot.md', 'written as a clear starts\n')
+    vi.mocked(runFile).mockImplementation((command, args, opts) => {
+      writeFileSync(`${historyDirFor(dir)}.clearing`, `${process.ppid}\n`)
+      return realRunFile(command, args, opts)
+    })
+    expect(await snapshotMemory(dir)).toBe('busy')
+    expect(head(dir)).toBe(before)
+  })
+
   it('asks under its lock whether the folder is still there', async () => {
     const { dir } = await newRepo()
     await memory(dir)
