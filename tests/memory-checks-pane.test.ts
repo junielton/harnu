@@ -896,10 +896,11 @@ describe('when the checks are asked, again', () => {
     await decisionsPage(SEEDS.fine)
     const w = await review()
     await tabs(w)[0].trigger('click')
+    // An ask made while another runs waits for it: nothing may be running when the count is read.
+    await quiet()
     const before = asks()
     await tabs(w)[4].trigger('click')
-    await flushPromises()
-    expect(asks()).toBeGreaterThan(before)
+    await until(() => asks() > before, 'asked when the tab is opened')
   })
 
   it('asks once more for a change that comes while it is being asked', async () => {
