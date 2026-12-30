@@ -8,6 +8,9 @@
  *
  * - `id` — content-addressed ({@link mintEntryId}); what `supersedes` / `superseded_by` point at.
  * - `valid_from` — when the decision started to hold.
+ * - `expires` — the last day it holds. From the next local day it is no longer live
+ *   ({@link isLive}), and nothing is written when that happens.
+ * - `contradicts` — the id of an entry it disagrees with and does not replace.
  * - `watches` — repo paths (a file, or a directory with a trailing `/`) and topics (single words)
  *   the entry is about. Recall (AC-6.3) matches these against a new mission's scope.
  * - `supersedes` — the id of the entry this one replaces; the old entry then gains
@@ -23,13 +26,16 @@
 
 import { createHash } from 'node:crypto'
 import type { MemoryFile, MemoryMatch } from './memory-core'
-import { parseTypedPage } from './memory-pages-core'
+import { parseTypedPage, readContradicts, readExpires } from './memory-pages-core'
 
 /** The structured part of a `> entry:` line. */
 export interface EntryMeta {
   id: string
   validFrom?: string
+  /** `YYYY-MM-DD`; set only when the field could be read. */
+  expires?: string
   watches?: string[]
+  contradicts?: string
   supersedes?: string
   supersededBy?: string
 }
@@ -84,8 +90,10 @@ export function normalizeWatch(raw: string): string {
 export function renderEntryMeta(meta: EntryMeta): string {
   const out = [meta.id]
   if (meta.validFrom) out.push(`valid_from=${meta.validFrom}`)
+  if (meta.expires) out.push(`expires=${meta.expires}`)
   const watches = (meta.watches ?? []).map(normalizeWatch).filter(Boolean)
   if (watches.length > 0) out.push(`watches=${watches.join(',')}`)
+  if (meta.contradicts) out.push(`contradicts=${meta.contradicts}`)
   if (meta.supersedes) out.push(`supersedes=${meta.supersedes}`)
   if (meta.supersededBy) out.push(`superseded_by=${meta.supersededBy}`)
   return `${ENTRY_PREFIX} ${out.join(' · ')}`
@@ -94,7 +102,10 @@ export function renderEntryMeta(meta: EntryMeta): string {
 function parseMetaLine(line: string): EntryMeta | null {
   const trimmed = line.trim()
   if (!trimmed.startsWith(ENTRY_PREFIX)) return null
-  const [idPart, ...rest] = trimmed.slice(ENTRY_PREFIX.length).split('·')
+  // A field added by hand may come after a space only: the middle dot is not on every keyboard.
+  const [idPart, ...rest] = trimmed
+    .slice(ENTRY_PREFIX.length)
+    .split(/·|\s(?=(?:expires|contradicts)\s*=)/i)
   const id = idPart.trim()
   if (!ID_RE.test(id)) return null
   const meta: EntryMeta = { id }
@@ -104,7 +115,10 @@ function parseMetaLine(line: string): EntryMeta | null {
     const key = part.slice(0, eq).trim()
     const value = part.slice(eq + 1).trim()
     if (!value) continue
-    if (key === 'valid_from') meta.validFrom = value
+    const added = key.toLowerCase()
+    if (added === 'expires') meta.expires = readExpires(value) ?? meta.expires
+    else if (added === 'contradicts') meta.contradicts = readContradicts(value) ?? meta.contradicts
+    else if (key === 'valid_from') meta.validFrom = value
     else if (key === 'watches') meta.watches = value.split(',').filter(Boolean)
     else if (key === 'supersedes') meta.supersedes = value
     else if (key === 'superseded_by') meta.supersededBy = value
@@ -146,7 +160,9 @@ function typedEntry(content: string): ParsedEntry[] {
   if (!page) return []
   const f = page.fields
   const meta: EntryMeta = { id: f.id, validFrom: f.valid_from }
+  if (f.expires) meta.expires = f.expires
   if (f.watches) meta.watches = f.watches
+  if (f.contradicts) meta.contradicts = f.contradicts
   if (f.supersedes) meta.supersedes = f.supersedes
   if (f.superseded_by) meta.supersededBy = f.superseded_by
   return [
@@ -289,30 +305,51 @@ export function entryMatches(watches: readonly string[], q: RecallQuery): boolea
   return false
 }
 
-/**
- * Whether an entry is live: not retracted, and not replaced. A replacement that was retracted
- * (`retracted`, from {@link retractedIds}) no longer holds.
- */
-export function isLive(e: ParsedEntry, retracted: ReadonlySet<string>): boolean {
-  return !e.retracted && !(e.meta.supersededBy && !retracted.has(e.meta.supersededBy))
+/** `YYYY-MM-DD` on this computer's calendar: what "today" is for `expires`. */
+export function localDate(now: number): string {
+  const d = new Date(now)
+  const two = (n: number): string => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`
 }
 
 /**
- * The live entries whose `watches` overlap the query, newest page order preserved. A superseded
- * entry is never recalled (its successor is, if it watches the same things) unless that successor
+ * Whether an entry still stands: not retracted, and not replaced. A replacement that was retracted
+ * (`retracted`, from {@link retractedIds}) no longer holds.
+ */
+export function isStanding(e: ParsedEntry, retracted: ReadonlySet<string>): boolean {
+  return !e.retracted && !(e.meta.supersededBy && !retracted.has(e.meta.supersededBy))
+}
+
+/** Whether `today` is past the last day the entry holds. */
+export function isExpired(meta: Pick<EntryMeta, 'expires'>, today: string): boolean {
+  return !!meta.expires && meta.expires < today
+}
+
+/**
+ * Whether an entry is live on `today` ({@link localDate}): it stands and it has not expired. The
+ * one answer for every caller; the date is theirs to give.
+ */
+export function isLive(e: ParsedEntry, retracted: ReadonlySet<string>, today: string): boolean {
+  return isStanding(e, retracted) && !isExpired(e.meta, today)
+}
+
+/**
+ * The entries live on `today` whose `watches` overlap the query, newest page order preserved. A
+ * superseded entry is never recalled (its successor is, if it watches the same things) unless that successor
  * was retracted, a retracted page is never recalled, and an empty query recalls nothing.
  */
 export function recallEntries(
   files: readonly MemoryFile[],
   query: RecallQuery,
-  max: number = RECALL_MAX
+  max: number = RECALL_MAX,
+  today: string
 ): RecallHit[] {
   if (query.paths.length === 0 && query.topics.length === 0) return []
   const hits: RecallHit[] = []
   const retracted = retractedIds(files)
   for (const f of files) {
     for (const e of entriesOf(f)) {
-      if (!isLive(e, retracted)) continue
+      if (!isLive(e, retracted, today)) continue
       if (!e.meta.watches?.length || !entryMatches(e.meta.watches, query)) continue
       hits.push({ page: f.page, line: e.startLine, text: e.title })
       if (hits.length >= max) return hits

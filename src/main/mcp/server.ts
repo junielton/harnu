@@ -735,6 +735,10 @@ async function buildConfirmDisclosure(
       // What the write replaces and watches, on a typed page and on `decisions` alike.
       const replaced = strField(args, 'supersedes')
       if (replaced) named.push(`Replaces: ${await replacedForConfirm(folder, replaced)}`)
+      const disputed = strField(args, 'contradicts')
+      if (disputed) named.push(`Contradicts: ${await replacedForConfirm(folder, disputed)}`)
+      const expires = strField(args, 'expires')
+      if (expires) named.push(`Expires: ${escapeForConfirm(expires)}`)
       const watches = Array.isArray(args.watches) ? args.watches.map(String) : []
       if (watches.length > 0) named.push(`Watches: ${watches.map(escapeForConfirm).join(', ')}`)
       const fields = named.length > 0 ? `${named.join('\n')}\n\n` : ''
