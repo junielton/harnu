@@ -36,6 +36,8 @@
 // reach the runner, which then calls close().
 //
 //   version                the tool's version, a non-empty string. Required.
+//   notes                  optional strings about how the tool was run that belong with its numbers;
+//                          copied into the result file.
 //   seedHistory(sessions)  first call, also with none: the `history` sessions, from before the tool
 //                          was installed. Write their transcripts and let the tool do what it does
 //                          about them on its own. They are never passed to playSession.
@@ -456,6 +458,7 @@ async function runOnce(options, { load, log, print, lockFile, sayLeft, done }) {
       schema: 1,
       tool: options.tool,
       version: adapter.version,
+      ...(adapter.notes && { notes: adapter.notes }),
       commit,
       set: [setDir, overlay]
         .filter(Boolean)
