@@ -235,6 +235,55 @@ export function withKept<T extends SessionRead>(into: T, other: SessionRead): T 
   }
 }
 
+/**
+ * `record` without what `held`, the prompts its transcripts hold now, do not hold: a prompt, or its
+ * reply. `only` says whether that was text no transcript brings back. Nothing is ever added.
+ */
+export function stillHeld<T extends SessionRead>(
+  record: T,
+  held: readonly Prompt[]
+): { left: T; only: boolean } {
+  // A prompt an older schema kept is its start alone.
+  const holds = (now: string, kept: string): boolean =>
+    now === kept || (kept.endsWith('…') && now.startsWith(kept.slice(0, -1)))
+  const rest = [...held]
+  const twins: (Prompt | undefined)[] = []
+  for (const apart of [0, SAME_PROMPT_MS]) {
+    record.prompts.forEach((kept, i) => {
+      if (twins[i]) return
+      const found = rest.findIndex(
+        (now) =>
+          holds(now.text, kept.text) && Math.abs(Date.parse(now.at) - Date.parse(kept.at)) <= apart
+      )
+      if (found >= 0) [twins[i]] = rest.splice(found, 1)
+    })
+  }
+  // When the transcripts hold as many newer prompts as are kept, the size limit takes an older one.
+  const times = [...new Set(held.map((p) => p.at))].sort()
+  const floor = times.at(-SESSION_PROMPTS_MAX) ?? ''
+  const prompts: Prompt[] = []
+  let changed = false
+  let only = false
+  record.prompts.forEach((kept, i) => {
+    const now = twins[i]
+    if (!now) {
+      changed = true
+      only ||= kept.at >= floor
+      return
+    }
+    const { reply, replyAt, ...words } = kept
+    if (reply === undefined || holds(now.reply ?? '', reply)) {
+      prompts.push(kept)
+      return
+    }
+    changed = true
+    // A later reply in the transcript has taken its place.
+    only ||= (now.replyAt ?? '') <= (replyAt ?? '')
+    prompts.push(words)
+  })
+  return { left: changed ? { ...record, prompts } : record, only }
+}
+
 /** Folds transcript lines into `into`, which it returns. {@link endRead} closes the read. */
 export function foldPromptLines(lines: Iterable<string>, into: SessionRead): SessionRead {
   for (const raw of lines) {
