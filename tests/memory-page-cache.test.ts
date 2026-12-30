@@ -302,6 +302,47 @@ describe('the page cache', () => {
     expect(pageCacheContents().find((root) => root.root === global)?.pages ?? []).toEqual([])
   })
 
+  it('quotes a phrase the same from a kept page as from a page read', async () => {
+    const dir = await tmp()
+    await write(dir, {
+      'sessions/2099-01-01-a': [
+        '# A',
+        'The picking barcode scanner shipment.',
+        'xpicking barcode scanner shipmentx inside longer words',
+        'Picking BarCode Scanner shipment in capitals',
+        'picking barcode',
+        'scanner shipment across two lines',
+        'barcode scanner, then picking and shipment apart',
+        'picking  barcode  scanner  with two spaces',
+        'picking bar-code scanner shipment',
+        'picking barcodé scanner shipment and picking barcodé scanner shipment',
+        'picking v2 scanner shipment twice: picking v2 scanner shipment',
+        '## picking barcode scanner shipment'
+      ].join('\r\n')
+    })
+    await settle()
+    const queries = [
+      'picking barcode scanner shipment',
+      'barcode scanner',
+      'picking barcode scanner',
+      'picking  barcode  scanner',
+      'ing barcode sca',
+      'picking BarCode scanner shipment',
+      'picking v2 scanner shipment',
+      'picking bar-code scanner',
+      'picking barcodé scanner shipment',
+      'the picking barcode'
+    ]
+    for (const query of queries) {
+      configurePageCache({ maxBytes: 0 })
+      const read = await queryMemory(dir, query)
+      configurePageCache()
+      releasePageCache()
+      expect(await queryMemory(dir, query), query).toEqual(read)
+      expect(read.matches.length, query).toBeGreaterThan(0)
+    }
+  })
+
   it('writes the link index a warm query changes, and not for a caller that writes nothing', async () => {
     const dir = await tmp()
     await write(dir, memory())
