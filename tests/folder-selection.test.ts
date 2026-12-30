@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { useSessionsStore } from '../src/renderer/src/stores/sessions'
 import { useUiStore } from '../src/renderer/src/stores/ui'
@@ -29,6 +29,10 @@ function seedFolder(store: ReturnType<typeof useSessionsStore>): void {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
   } as any)
 }
+
+// Pressing "+ New session" on the session already selected loads the tab sync lazily and does not wait for it.
+// Let that import land before the next test, and before the environment goes away.
+afterEach(() => vi.dynamicImportSettled())
 
 describe('folder selection', () => {
   beforeEach(() => {
