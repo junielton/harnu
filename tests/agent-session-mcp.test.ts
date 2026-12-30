@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   listeners: new Map<string, (...args: unknown[]) => void>(),
   spawned: [] as Array<{ exit: (evt: { exitCode: number }) => void; env: Record<string, string> }>,
   failSpawn: false,
+  failRestore: false,
   userDataDir: ''
 }))
 
@@ -58,6 +59,16 @@ vi.mock('../src/main/appimage-env', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   loginPathOnce: async (): Promise<null> => null
 }))
+vi.mock('../src/main/gc/shelve-restore-shell', async (importOriginal) => {
+  const real = await importOriginal<{ ensureShelvedRestored(cwd: string): Promise<unknown> }>()
+  return {
+    ...real,
+    ensureShelvedRestored: async (cwd: string): Promise<unknown> =>
+      h.failRestore
+        ? { status: 'failed', reason: 'repo-busy', message: 'busy' }
+        : real.ensureShelvedRestored(cwd)
+  }
+})
 vi.mock('../src/main/claude-reader', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   scanFolders: async (): Promise<unknown[]> => []
@@ -181,6 +192,7 @@ describe.skipIf(process.platform === 'win32')('Harnu’s MCP server for another 
     failLaunch = false
     takesMcp = true
     h.failSpawn = false
+    h.failRestore = false
     for (const p of h.spawned.splice(0)) p.exit({ exitCode: 0 })
     for (const c of clients.splice(0)) await c.close().catch(() => {})
   })
@@ -482,22 +494,71 @@ describe.skipIf(process.platform === 'win32')('Harnu’s MCP server for another 
       })
       afterEach(() => resetTickSessionsForTests())
 
-      const doors: Array<[string, () => Promise<Awaited<ReturnType<typeof open>>>]> = [
+      type Start = (row?: string) => Promise<Awaited<ReturnType<typeof open>>>
+      /** Each way a run starts a session: what the run leaves, and the start of its row. */
+      const ways: Array<[string, () => void, Start]> = [
         [
           'create_session',
-          () => {
-            noteRunSpawn({ run: RUN, folder: repo, agentOnly: true })
-            return open({ spawnedBy: 'agent', agentControlled: true })
-          }
+          () => noteRunSpawn({ run: RUN, folder: repo, agentOnly: true }),
+          (row) =>
+            open({ spawnedBy: 'agent', agentControlled: true, ...(row ? { sessionKey: row } : {}) })
         ],
         [
           'a card',
-          () => {
-            noteRunSpawn({ run: RUN, prompt: 'Do the card' })
-            return open({ spawnedBy: 'agent' }, { prompt: 'Do the card' })
-          }
+          () => noteRunSpawn({ run: RUN, prompt: 'Do the card' }),
+          (row) =>
+            open(
+              { spawnedBy: 'agent', ...(row ? { sessionKey: row } : {}) },
+              { prompt: 'Do the card' }
+            )
         ]
       ]
+      const doors = ways.map(([name, note, start]): [string, () => ReturnType<Start>] => [
+        name,
+        () => (note(), start())
+      ])
+      const failures: Array<[string, (on: boolean) => void]> = [
+        ['its client refuses it', (on) => void (failLaunch = on)],
+        ['its terminal does not start', (on) => void (h.failSpawn = on)],
+        ['its folder cannot be brought back', (on) => void (h.failRestore = on)]
+      ]
+      const twice = ways.flatMap(([door, note, start]) =>
+        failures.map(([why, fail]) => ({ door, why, note, start, fail }))
+      )
+      it.each(twice)(
+        'through $door, when $why at first and the same row is started again',
+        async ({ note, start, fail }) => {
+          const row = `synthetic-again-${++rows}`
+          note()
+          fail(true)
+          expect(await refused(start(row))).toBe(true)
+          fail(false)
+          // The operator can take longer than the run's note lives.
+          const later = Date.now() + 31 * 60_000
+          const clock = vi.spyOn(Date, 'now').mockReturnValue(later)
+          const again = await start(row).finally(() => clock.mockRestore())
+          const nativeId = boundTo(row)
+          expect(again.req).not.toHaveProperty('mcp')
+          for (const next of [async () => {}, restart]) {
+            await next()
+            const op = { spawnedBy: 'operator' }
+            expect((await open(op, { resumeNativeId: nativeId })).req).not.toHaveProperty('mcp')
+            expect((await open(op, { forkFromNativeId: nativeId })).req).not.toHaveProperty('mcp')
+            expect(isTickSession(`${P}:${nativeId}`)).toBe(true)
+          }
+        }
+      )
+      it('a session of an agent that is no run’s, refused first and started again, is not withheld', async () => {
+        const row = `synthetic-again-${++rows}`
+        const agent = { spawnedBy: 'agent', agentControlled: true, sessionKey: row }
+        failLaunch = true
+        expect(await refused(open(agent))).toBe(true)
+        failLaunch = false
+        await open(agent)
+        const nativeId = boundTo(row)
+        await restart()
+        expect((await open({}, { resumeNativeId: nativeId })).req.mcp).toBeDefined()
+      })
       it.each(doors)('through %s', async (_, start) => {
         const first = await start()
         const nativeId = boundTo(first.row)
