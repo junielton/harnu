@@ -449,17 +449,17 @@ describe('grows to fit', () => {
     })
   })
 
-  it('takes the limit width and then the first height, below 120', () => {
+  it('takes the first height at the limit width, below 120, then the narrowest width', () => {
     expect(grownBoxSize(content({ label: words(12) }), { width: 132, height: 52 })).toEqual({
-      width: 280,
+      width: 227,
       height: 92
     })
   })
 
-  it('keeps that width when the height passes 120 and the icon moves above the text', () => {
+  it('does the same when the height passes 120 and the icon moves above the text', () => {
     expect(
       grownBoxSize(content({ label: words(24), icon: true }), { width: 132, height: 52 })
-    ).toEqual({ width: 316, height: 159 })
+    ).toEqual({ width: 297, height: 159 })
   })
 
   it('a subtitle too long for the limit counts as shown, cut', () => {
@@ -622,7 +622,7 @@ describe('a box grows no wider than it needs', () => {
     const layout = boxLayout({ ...c, ...got })
     expect(layout.truncated).toBe(false)
     expect(layout.icon!.y).toBeLessThan(layout.name.y)
-    expect(layout.icon!.x + 16 / 2).toBeCloseTo(got.width / 2, 0)
+    expect(layout.icon!.x + 24 / 2).toBeCloseTo(got.width / 2, 0)
   })
 
   it.each([
@@ -641,4 +641,73 @@ describe('a box grows no wider than it needs', () => {
       expect(iconFirst).toEqual(subtitleFirst)
     }
   })
+})
+
+// ── Findings of the second session (delta 1) ────────────────────────────────
+describe('what grows a box and what does not', () => {
+  const withNode = (id: string, over: Partial<CanvasNode>): CanvasDocument => ({
+    ...KIND_DOC,
+    nodes: KIND_DOC.nodes.map((n) => (n.id === id ? { ...n, ...over } : n))
+  })
+  const sizeOf = (d: CanvasDocument, id: string): unknown[] => [
+    nodeOf(d, id).width,
+    nodeOf(d, id).height
+  ]
+
+  it('choosing an icon grows a box whose name no longer fits beside it, and undo shrinks it', async () => {
+    doc = withNode('n-a', { width: 132, height: 52, label: 'abcdefghij klmnopqrst uvwxyz' })
+    const w = await mountPaneReady(ids(doc))
+    await settle()
+    await select(w, 'n-a')
+    await chooseIcon(w, 'flag')
+
+    const saved = await saveAndRead(w)
+    expect(sizeOf(saved, 'n-a')).not.toEqual([132, 52])
+
+    await press(w, 'undo')
+    expect(sizeOf(await saveAndRead(w), 'n-a')).toEqual([132, 52])
+  })
+
+  it('a visit that renames a box and never opens its subtitle resizes nothing', async () => {
+    doc = withNode('n-k', { width: 60, height: 30 })
+    const w = await mountPaneReady(ids(doc))
+    await settle()
+    nodeEl(w, 'n-k').dispatchEvent(
+      new MouseEvent('dblclick', { bubbles: true, clientX: 70, clientY: 375 })
+    )
+    await settle()
+    const input = w.find('[data-testid="diagram-rename-input"]')
+    expect(input.attributes('aria-label')).toBe('Rename this node')
+    await input.setValue('a much longer name than this small box can show')
+    await input.trigger('keydown', { key: 'Enter' })
+    await settle()
+
+    const saved = await saveAndRead(w)
+    expect(nodeOf(saved, 'n-k').label).toBe('a much longer name than this small box can show')
+    expect(sizeOf(saved, 'n-k')).toEqual([60, 30])
+  })
+
+  it.each(['Enter', 'Tab'])(
+    'an empty subtitle the file holds is left alone by a visit that changes nothing: %s',
+    async (leave) => {
+      doc = withNode('n-b', { props: { subtitle: '' } })
+      const w = await mountPaneReady(ids(doc))
+      await settle()
+      await select(w, 'n-b')
+      await click(w, 'canvas-content-subtitle')
+      const input = w.find('[data-testid="diagram-rename-input"]')
+      await input.trigger('keydown', { key: leave })
+      await settle()
+
+      expect(w.find('[data-testid="diagram-dirty-dot"]').exists()).toBe(false)
+      expect(w.find('[data-testid="diagram-undo"]').attributes('disabled')).toBeDefined()
+      const moved = nodeOf(doc, 'n-a')
+      await select(w, 'n-a')
+      down(nodeEl(w, 'n-a'), middle('n-a'))
+      move([moved.x + 150, moved.y + 60])
+      up([moved.x + 150, moved.y + 60])
+      await settle()
+      expect(nodeOf(await saveAndRead(w), 'n-b').props).toEqual({ subtitle: '' })
+    }
+  )
 })
