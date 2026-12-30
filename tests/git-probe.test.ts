@@ -12,13 +12,13 @@ vi.mock('../src/main/spawn-runner', () => ({ runFile: runFileMock }))
 
 vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs')>()
-  const readFile = (async (...args: Parameters<typeof actual.promises.readFile>) => {
+  const open = (async (...args: Parameters<typeof actual.promises.open>) => {
     if (String(args[0]) === faults.unreadable) {
       throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' })
     }
-    return actual.promises.readFile(...args)
-  }) as typeof actual.promises.readFile
-  const promises = { ...actual.promises, readFile }
+    return actual.promises.open(...args)
+  }) as typeof actual.promises.open
+  const promises = { ...actual.promises, open }
   return { ...actual, promises, default: { ...actual, promises } }
 })
 

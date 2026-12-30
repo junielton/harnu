@@ -15,6 +15,7 @@
 
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
+import { readPlain } from '../plain-file'
 
 /** "Can't tell": the caller must fall back to spawning `git`. */
 export const UNSURE = 'unsure' as const
@@ -43,7 +44,7 @@ function isAbsent(err: unknown): boolean {
 
 async function readText(file: string): Promise<string | null> {
   try {
-    return await fs.readFile(file, 'utf8')
+    return await readPlain(file)
   } catch (err) {
     if (isAbsent(err)) return null
     throw err
@@ -74,7 +75,7 @@ export async function resolveGitDirs(worktreePath: string): Promise<GitDirs | nu
       gitDir = await fs.realpath(dotGit)
       commonDir = gitDir
     } else if (stat.isFile()) {
-      const text = (await fs.readFile(dotGit, 'utf8')).trim()
+      const text = (await readPlain(dotGit)).trim()
       const m = /^gitdir:\s*(.+)$/.exec(text)
       if (!m) return UNSURE
       gitDir = await fs.realpath(path.resolve(worktreePath, m[1].trim()))
