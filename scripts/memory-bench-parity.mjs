@@ -11,7 +11,7 @@
 // The result: `metrics` holds the spec's keys, plus what is not judged: `units.<key>` (the same
 // question on units alone) and `unitChars.median` / `unitChars.max` per track (the size of the units
 // answered, so a tool that answers with its whole store is seen). `commit` ends in `-dirty` when
-// the checkout under test has uncommitted changes.
+// the checkout under test has uncommitted changes outside `docs/reports/`.
 //
 // ---- the adapter interface ---------------------------------------------------------------------
 //
@@ -303,13 +303,17 @@ function checkPhrased(set, overlay) {
   throw new Error(`overlay ${overlay}: no phrasings line for ${names}`)
 }
 
-/** The commit of the checkout under test, marked when what is there is not what it names. */
+/**
+ * The commit of the checkout under test, marked when what is there is not what it names. Reports are
+ * not the code: a result written among them would otherwise give the next size another commit.
+ */
 function commitOf(codeDir) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
   const git = (...args) =>
     execFileSync('git', ['-C', codeDir, ...args], { encoding: 'utf8', env }).trim()
   const head = git('rev-parse', 'HEAD')
-  return git('status', '--porcelain') ? `${head}-dirty` : head
+  const changed = git('status', '--porcelain', '--', '.', ':(exclude)docs/reports')
+  return changed ? `${head}-dirty` : head
 }
 
 async function fetchAll(options, load, log) {
