@@ -89,6 +89,11 @@ import type { HelperPane } from '../../../preload'
  * through U1's confined writer, which validates before it writes a byte — this
  * pane never serializes to disk itself.
  *
+ * The tool gestures, the selection, renaming, images and the window keys live in
+ * `composables/useCanvas*.ts`; this component wires them to the graph and the
+ * template. A new gesture goes there (`tests/canvas-gestures.test.ts` holds the
+ * size of this file).
+ *
  * **The three cases in §7.3 are the whole subtlety.** The file can change under
  * a pane that is *clean* (case A — reload silently, keep the viewport, drop the
  * undo history because it now describes a document that no longer exists) or
