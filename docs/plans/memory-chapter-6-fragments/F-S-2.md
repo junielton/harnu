@@ -29,7 +29,8 @@ Add after that paragraph:
 
 The first time Harnu starts with a folder in the sidebar, a notice says that it keeps a memory of each
 project. **Open memory** shows the pane of the selected folder, else of your first pinned one. The
-notice goes away when you close it or open the memory any other way. It shows once and is not kept in Activity.
+notice goes away when you close it or open the memory any other way. It steps aside while a full-screen
+view or a dialog is open. It shows once and is not kept in Activity.
 
 ## docs/user/sessions.md
 

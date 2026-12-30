@@ -348,6 +348,8 @@ export interface Toast {
   cardClick?: boolean
   /** A push with the key of a toast still on screen replaces that toast in place. */
   key?: string
+  /** For a toast that stays: not drawn while a full-screen view or a modal dialog is up. */
+  yieldsToScreens?: boolean
   /** Auto-dismiss after this many ms. 0 disables auto-dismiss. Default 6000. */
   timeoutMs?: number
   /**
