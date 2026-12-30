@@ -23,7 +23,7 @@ import { PAGES_PER_PAUSE, queryWords, wordSearch } from './memory-words-core'
 import { maskCapture } from './prompt-mask-core'
 import { keyBlockEnd, leavesKeyBlockOpen, stripControlChars } from './secret-patterns'
 
-export const PROMPT_INDEX_SCHEMA = 6
+export const PROMPT_INDEX_SCHEMA = 7
 /** The most characters kept of one prompt. */
 export const PROMPT_MAX_CHARS = 16_000
 /** The most characters kept of the reply to one prompt. */
