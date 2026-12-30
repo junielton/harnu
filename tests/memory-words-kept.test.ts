@@ -9,6 +9,7 @@ import * as path from 'node:path'
 import { elideLine } from '../src/main/mcp/memory-core'
 import { queryMemory } from '../src/main/mcp/memory-store'
 import { searchPrompts } from '../src/main/mcp/prompt-index-core'
+import { MEMORY_QUERY_PAGE_MATCHES } from '../src/main/mcp/memory-rank-core'
 import { cutPage, keptBytes, pageText, wordSearch } from '../src/main/mcp/memory-words-core'
 // @ts-expect-error - a script of plain JavaScript, shared with the recorder
 import { answersOf, makeSet } from './fixtures/memory-search/golden/set.mjs'
@@ -192,13 +193,12 @@ describe('the quoted lines', () => {
     expect(found).toHaveLength(50)
     expect(elideLine).not.toHaveBeenCalled()
     const matches = found[3].matches
-    expect(matches.map((m) => [m.page, m.line])).toEqual([
-      ['p3', 3],
-      ['p3', 4],
-      ['p3', 5]
-    ])
+    // Lines 3 to 11 hold the words, and a page quotes the first of them.
+    expect(matches.map((m) => [m.page, m.line])).toEqual(
+      Array.from({ length: MEMORY_QUERY_PAGE_MATCHES }, (_, i) => ['p3', 3 + i])
+    )
     expect(found[3].matches).toBe(matches)
-    expect(elideLine).toHaveBeenCalledTimes(3)
+    expect(elideLine).toHaveBeenCalledTimes(MEMORY_QUERY_PAGE_MATCHES)
   })
 
   it('are built for the shown pages of a query only', async () => {
@@ -213,7 +213,9 @@ describe('the quoted lines', () => {
       const answer = await queryMemory(root, 'warehouse stock', { limit: 5, persist: false })
       expect(answer.pages).toHaveLength(5)
       expect(answer.truncated).toBe(true)
-      expect(vi.mocked(elideLine).mock.calls.length).toBeLessThanOrEqual(5 * 3)
+      expect(vi.mocked(elideLine).mock.calls.length).toBeLessThanOrEqual(
+        5 * MEMORY_QUERY_PAGE_MATCHES
+      )
     } finally {
       await fs.rm(root, { recursive: true, force: true })
     }
