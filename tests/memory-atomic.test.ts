@@ -390,7 +390,7 @@ describe('the notes the history listens to', () => {
   it('the global store tells of a proposal, a reject, an accept and a retire', async () => {
     const home = path.join(root, 'home')
     const global = path.join(home, '.harnu', 'memory')
-    const checkout = path.join(root, 'repo')
+    const checkout = path.join(root, 'zebra')
     await fs.mkdir(checkout, { recursive: true })
     await fs.mkdir(home, { recursive: true })
     execFileSync('git', ['init', '-q'], { cwd: checkout })
@@ -399,7 +399,7 @@ describe('the notes the history listens to', () => {
       const made = await appendMemoryEntry({
         memoryDir,
         page: 'pages/rule-new',
-        entry: 'Write the whole file, then rename it.',
+        entry: 'Finish the new text before it takes the old title.',
         author: 'agent',
         title,
         evidence: ['[[decisions]]'],
@@ -424,9 +424,9 @@ describe('the notes the history listens to', () => {
       id = await propose(title)
       expect([...new Set(written)]).toEqual([global])
     }
-    await proposed('Atomic writes')
+    await proposed('Whole or nothing')
     await notes(global, () => rejectProposal(global, id))
-    await proposed('Rename last')
+    await proposed('Swap at the very end')
     let page = ''
     await notes(global, async () => {
       const res = await acceptProposal(global, id, { now: new Date(NOW), home })
