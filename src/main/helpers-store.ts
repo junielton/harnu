@@ -1,6 +1,7 @@
 import { app } from 'electron'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
+import { terminalRegistry, withCurrentOwner } from './terminal-registry'
 
 /**
  * One persisted helper pane (a single cell in the right-side vertical
@@ -156,6 +157,38 @@ export async function writeHelpers(file: HelpersFile): Promise<void> {
   await fs.rename(tmpPath, filePath)
 }
 
+/** One read-modify-write at a time: two at once would drop one's change. */
+let queue: Promise<unknown> = Promise.resolve()
+
+function serially<T>(job: () => Promise<T>): Promise<T> {
+  const run = queue.then(job)
+  queue = run.catch(() => {})
+  return run
+}
+
+const currentOwner = (sessionId: string): string => terminalRegistry.currentOwnerId(sessionId)
+
+/** The panes with each owner under its current id; the same array when none changes. */
+function ownedPanes(panes: HelperPane[]): HelperPane[] {
+  const next = panes.map((pane) => withCurrentOwner(pane, currentOwner))
+  return next.some((pane, i) => pane !== panes[i]) ? next : panes
+}
+
+// Artifacts S-1: a pane's owner follows its terminal when the session changes id, in every saved worktree.
+terminalRegistry.onOwnerRekey(() => {
+  void serially(async () => {
+    const file = await readHelpersStrict()
+    let changed = false
+    for (const state of Object.values(file.byWorktree)) {
+      if (!Array.isArray(state.panes)) continue
+      const panes = ownedPanes(state.panes)
+      changed ||= panes !== state.panes
+      state.panes = panes
+    }
+    if (changed) await writeHelpers(file)
+  }).catch((err) => console.warn('[helpers] owner rekey failed:', err))
+})
+
 /**
  * Get the state for a single worktree. Rejects when the file cannot be read (see `readHelpersStrict`):
  * unreadable is not "no entry". Returns `null` when:
@@ -191,9 +224,14 @@ export async function setHelpersForWorktree(
   worktreePath: string,
   state: WorktreeHelperState
 ): Promise<void> {
-  const file = await readHelpers()
-  file.byWorktree[worktreePath] = state
-  await writeHelpers(file)
+  await serially(async () => {
+    const file = await readHelpers()
+    // A save sent before the window heard of an id change still names the old one.
+    file.byWorktree[worktreePath] = Array.isArray(state.panes)
+      ? { ...state, panes: ownedPanes(state.panes) }
+      : state
+    await writeHelpers(file)
+  })
 }
 
 /**
@@ -203,8 +241,10 @@ export async function setHelpersForWorktree(
  * (project removed → drop all its worktrees' helper state).
  */
 export async function removeHelpersForWorktree(worktreePath: string): Promise<void> {
-  const file = await readHelpers()
-  if (!(worktreePath in file.byWorktree)) return
-  delete file.byWorktree[worktreePath]
-  await writeHelpers(file)
+  await serially(async () => {
+    const file = await readHelpers()
+    if (!(worktreePath in file.byWorktree)) return
+    delete file.byWorktree[worktreePath]
+    await writeHelpers(file)
+  })
 }

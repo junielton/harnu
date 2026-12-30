@@ -2352,6 +2352,8 @@ async function createPtyUnguarded(
     // Seed focus so a just-spawned session is never instantly the coldest victim.
     lastFocusedAt.set(opts.sessionKey, spawnedAt)
     sessionIndex.register(opts.sessionKey, id)
+    // A conversation resumed after `/clear` left it is the owner of what it opens again (artifacts S-1).
+    terminalRegistry.holdOwnerId(opts.sessionKey)
     // Known live from this moment: the model finishes its row if only the head was read (C-5, AC-7).
     markSessionLive(opts.sessionKey)
     sessionSpawnOrigins.set(opts.sessionKey, rec.spawnedBy ?? 'operator')

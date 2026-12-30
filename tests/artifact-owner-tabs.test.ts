@@ -115,6 +115,8 @@ import { browserRegistry } from '../src/main/browser/browser-service'
 import { addTab, removeTab } from '../src/main/browser/tabs'
 import { terminalRegistry } from '../src/main/terminal-registry'
 import { registerWalkIpc } from '../src/main/walk/walk-ipc'
+import { registerTabLayoutsHandlers } from '../src/main/tab-layouts-store'
+import { registerHelpersHandlers } from '../src/main/helpers-ipc'
 import { configureWalkRuntime, walkServiceFor } from '../src/main/walk/walk-service'
 import type { UserTurnPayload } from '../src/main/browser/page-delivery'
 import { useSessionsStore } from '../src/renderer/src/stores/sessions'
@@ -563,6 +565,111 @@ describe('owner follows the terminal', () => {
     await call(a.client, 'open_file', { path: path.join(h.repo, 'docs/after.md') })
     await settle()
     expect(tabOfKind('file', 'after.md').ownerSessionId).toBe(cleared)
+  })
+
+  /* ---- What is saved, for a folder the window has not loaded --------------------------------------------- */
+
+  /** The window's saved layouts go to main's real store, as in the app. */
+  const useMainStore = (): void => {
+    registerTabLayoutsHandlers()
+    ;(record.api.tabLayoutsGet as ReturnType<typeof vi.fn>).mockImplementation(
+      async (folder: string) => h.handlers.get('tabLayouts:get')!({}, folder)
+    )
+    record.tabLayoutsSet.mockImplementation((folder: string, layout: unknown) => {
+      h.handlers.get('tabLayouts:set')!({}, { folder, layout: structuredClone(layout) })
+    })
+  }
+
+  type Saved = { tabs: Record<string, Tab> }
+  const inMain = async (): Promise<Saved> =>
+    (await h.handlers.get('tabLayouts:get')!({}, h.repo)) as Saved
+  const savedOwners = async (): Promise<Record<string, unknown[]>> =>
+    Object.fromEntries(
+      Object.values((await inMain()).tabs)
+        .filter((t) => t.kind !== 'session')
+        .map((t) => [t.kind, [t.ownerSessionId, t.payload?.ownerSessionId]])
+    )
+
+  it('after a restart, /clear moves the owner in a folder that is not loaded', async () => {
+    useMainStore()
+    const sessions = useSessionsStore()
+    sessions.createNewSession(h.repo)
+    const row = sessions.folders.find((f) => f.path === h.repo)!.sessions[0].sessionId
+    const a = await session(row)
+    const real = randomUUID()
+    await landTranscript(real)
+    await call(a.client, 'open_file', { path: file('docs/far.md') })
+    await call(a.client, 'browser_open', { url: 'http://localhost:3000/far' })
+    await settle()
+    const before = structuredClone(await inMain())
+
+    // The app restarts: the folder's layout is in main only.
+    await bootRenderer()
+    useMainStore()
+    useSessionsStore()
+      .folders.find((f) => f.path === h.repo)!
+      .sessions.push({ sessionId: real, created: new Date().toISOString() } as never)
+    const cleared = randomUUID()
+    replaceClaims([{ key: real, sid: cleared, cause: 'clear', act: true }])
+    await landTranscript(cleared)
+
+    const moved = { file: [cleared, undefined], browser: [cleared, cleared] }
+    expect(await savedOwners()).toEqual(moved)
+
+    // A save the window sent with the old id, still on its way when the id changed.
+    h.handlers.get('tabLayouts:set')!({}, { folder: h.repo, layout: before })
+    expect(await savedOwners()).toEqual(moved)
+
+    await useTabsStore().load(h.repo)
+    await settle()
+    expect(tabOfKind('file', 'far.md').ownerSessionId).toBe(cleared)
+    expect(tabOfKind('browser').ownerSessionId).toBe(cleared)
+  })
+
+  it('a browser pane still kept in helpers.json gets the new owner, and keeps it', async () => {
+    registerHelpersHandlers()
+    const old = randomUUID()
+    const next = randomUUID()
+    const last = randomUUID()
+    const state = {
+      splitVisible: true,
+      splitRatio: 0.6,
+      panes: [
+        {
+          id: 'h-old-pane',
+          type: 'browser',
+          cwd: h.repo,
+          ratio: 1,
+          payload: { url: 'http://localhost:3000/', ownerSessionId: old }
+        }
+      ]
+    }
+    const push = async (): Promise<unknown> =>
+      h.handlers.get('helpers:set')!({}, { worktreePath: h.repo, state: structuredClone(state) })
+    const owner = async (): Promise<unknown> =>
+      (
+        (await h.handlers.get('helpers:get')!({}, { worktreePath: h.repo })) as {
+          panes: Array<{ payload: { ownerSessionId: string } }>
+        }
+      ).panes[0].payload.ownerSessionId
+    await push()
+
+    h.handlers.get('pty:rekey')!({}, old, next)
+    await vi.waitFor(async () => expect(await owner()).toBe(next))
+    // Two changes in a row: what still names the first id reaches the last one.
+    h.handlers.get('pty:rekey')!({}, next, last)
+    await push()
+    expect(await owner()).toBe(last)
+  })
+
+  it('the old conversation, resumed in another terminal, owns what it saves again', async () => {
+    useMainStore()
+    const old = randomUUID()
+    h.handlers.get('pty:rekey')!({}, old, randomUUID())
+    await session(old)
+    const layout = { tabs: { t1: { id: 't1', kind: 'file', ownerSessionId: old } } }
+    h.handlers.get('tabLayouts:set')!({}, { folder: h.repo, layout })
+    expect((await inMain()).tabs.t1.ownerSessionId).toBe(old)
   })
 })
 
