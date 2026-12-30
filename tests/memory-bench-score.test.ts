@@ -582,6 +582,23 @@ describe('the parity runner', () => {
     expect(said.join('\n')).not.toContain('left as it was')
   })
 
+  it('keeps the result of a finished run when the adapter cannot close', async () => {
+    const out = join(tmp(), 'result.json')
+    const adapter = fake({
+      over: {
+        close: async () => {
+          throw new Error('the container would not stop')
+        }
+      }
+    })
+    const run = main(['--tool', 'harnu', '--set', writeSet(), '--pages', '6', '--out', out], {
+      ...QUIET,
+      load: adapter.load
+    })
+    await expect(run).rejects.toThrow('the container would not stop')
+    expect(JSON.parse(readFileSync(out, 'utf8')).schema).toBe(1)
+  })
+
   it('says that a failed run left an older result file as it was', async () => {
     const out = join(tmp(), 'result.json')
     writeFileSync(out, 'an older result')
