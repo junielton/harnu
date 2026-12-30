@@ -11,6 +11,7 @@ import {
 } from './user-projects'
 import { scanFolders } from './claude-reader'
 import { lastInjection, type InjectionRecord } from './handoff-injection'
+import { claimMemoryAnnouncement } from './memory-announce'
 import {
   SessionDigestsUnreadable,
   sessionDigestSetting,
@@ -337,6 +338,7 @@ function registerGlobalMemoryHandlers(): void {
 }
 
 export function registerMemoryReadHandlers(): void {
+  ipcMain.handle('memory:claimAnnouncement', () => claimMemoryAnnouncement())
   registerGlobalMemoryHandlers()
   ipcMain.handle('memory:sessionDigests:get', (_e, args: { folder: string }) =>
     readSessionDigests(args?.folder ?? '')

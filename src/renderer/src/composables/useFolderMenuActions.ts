@@ -3,6 +3,7 @@ import { useUiStore } from '../stores/ui'
 import { useSessionsStore, type Folder } from '../stores/sessions'
 import { useHelpersStore } from '../stores/helpers'
 import { openNoteInStack } from '../lib/notes'
+import { folderOnScreen } from '../lib/tab-sync'
 import { isFolderGroup, type FolderGroup, type GroupSource } from '../stores/folder-zones'
 
 /**
@@ -147,15 +148,18 @@ export function useFolderMenuActions(): FolderMenuActions {
   }
 
   /**
-   * Open the folder's project memory (T79 S3) as a Memory pane in the split. It
-   * attaches to the currently-selected worktree's stack (so it shows in the
-   * visible split immediately) when one is selected; otherwise it attaches to
-   * the target folder's own stack and appears the next time a session there is
-   * opened. The folder is what the pane resolves memory for — the repo's shared
-   * `.harnu/memory/`.
+   * Put the folder's project memory on screen (T79 S3, memory first use S-2): every way in ends with the pane
+   * visible. With a session selected the pane enters the selected worktree's stack, which is the one on screen; with
+   * none, the target folder's own, and that folder is shown. A full-area view over the tabs closes. The saved panes
+   * load first, so a folder not visited since the start brings its own memory pane forward instead of a second one.
+   * The `folderPath` is what the pane resolves memory for, never the worktree it is anchored to.
    */
-  function projectMemory(folderPath: string): void {
-    const worktree = sessions.selectedSession?.projectPath || folderPath
+  async function projectMemory(folderPath: string): Promise<void> {
+    const selected = sessions.selectedId ? folderOnScreen(sessions) : null
+    const worktree = selected ?? folderPath
+    ui.closeAllTakeovers()
+    if (!selected && sessions.selectedFolderPath !== folderPath) sessions.selectFolder(folderPath)
+    await helpers.ensureLoaded(worktree)
     helpers.addMemoryHelper(worktree, folderPath)
   }
 
@@ -253,7 +257,7 @@ export function useFolderMenuActions(): FolderMenuActions {
     toggleBranchAlias: (p) =>
       void flip(() => sessions.setFolderAliasFromBranch(p, !sessions.aliasFromBranchPaths.has(p))),
     bootOptions: (p) => ui.openClaudeBoot(p),
-    projectMemory,
+    projectMemory: (p) => void projectMemory(p),
     memoryLocation: (p) => ui.openMemoryLocation(p),
     // Quick notes act on the right-clicked folder, not the selected one: select it first, so the
     // pane lands in that folder's helper stack and the picker lists that repo's notes.

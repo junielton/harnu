@@ -9,7 +9,14 @@ import type { ShortcutActionId } from '../../../main/keybindings-core'
 
 export type NewMenuItemId = 'new-session' | 'terminal' | 'browser' | 'file' | 'today-note'
 export type ViewsMenuItemId =
-  'roadmap' | 'pr-stack' | 'review' | 'walks' | 'explorer' | 'open-in-editor' | 'github-pulls'
+  | 'roadmap'
+  | 'project-memory'
+  | 'pr-stack'
+  | 'review'
+  | 'walks'
+  | 'explorer'
+  | 'open-in-editor'
+  | 'github-pulls'
 export type StripMenuItemId = NewMenuItemId | ViewsMenuItemId
 export type StripMenuKind = 'new' | 'views'
 
@@ -23,6 +30,7 @@ export const NEW_MENU: readonly NewMenuItemId[] = [
 ]
 export const VIEWS_MENU: readonly ViewsMenuItemId[] = [
   'roadmap',
+  'project-memory',
   'pr-stack',
   'review',
   'walks',
@@ -47,6 +55,7 @@ export const STRIP_MENU_LABEL: Record<StripMenuItemId, string> = {
   file: 'tabs.newMenu.file',
   'today-note': 'tabs.newMenu.todayNote',
   roadmap: 'tabs.viewsMenu.roadmap',
+  'project-memory': 'tabs.viewsMenu.projectMemory',
   'pr-stack': 'tabs.viewsMenu.prStack',
   review: 'tabs.viewsMenu.review',
   walks: 'tabs.viewsMenu.walks',
@@ -61,6 +70,7 @@ export const STRIP_MENU_CHORD: Partial<Record<StripMenuItemId, ShortcutActionId>
   'new-session': 'session.newInFolder',
   terminal: 'folder.newTerminal',
   roadmap: 'view.roadmap',
+  'project-memory': 'folder.projectMemory',
   'pr-stack': 'view.prStack',
   review: 'view.review',
   explorer: 'folder.browseFiles',

@@ -10,6 +10,7 @@ import {
   Library,
   MessageSquare,
   NotebookPen,
+  NotebookText,
   Terminal,
   type LucideIcon
 } from '@lucide/vue'
@@ -25,6 +26,7 @@ export const STRIP_MENU_ICONS: Record<StripMenuItemId, LucideIcon> = {
   browser: Globe,
   file: File,
   roadmap: KanbanSquare,
+  'project-memory': NotebookText,
   'pr-stack': GitPullRequest,
   review: CheckSquare,
   walks: Library,

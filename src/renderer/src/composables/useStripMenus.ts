@@ -3,6 +3,7 @@ import { useUiStore } from '../stores/ui'
 import { useHelpersStore } from '../stores/helpers'
 import { useBrowserStore } from '../stores/browser'
 import { useFolderActions } from './useFolderActions'
+import { useFolderMenuActions } from './useFolderMenuActions'
 import { focusGroupOf } from '../lib/tab-sync'
 import { openTodayNote } from '../lib/notes'
 import type { StripMenuItemId } from '../lib/strip-menus'
@@ -19,6 +20,7 @@ export function useStripMenus(): {
   const helpers = useHelpersStore()
   const browser = useBrowserStore()
   const actions = useFolderActions()
+  const menuActions = useFolderMenuActions()
 
   function run(
     folder: string,
@@ -49,6 +51,9 @@ export function useStripMenus(): {
         return
       case 'roadmap':
         ui.openRoadmap(folder, label)
+        return
+      case 'project-memory':
+        menuActions.run.projectMemory(folder)
         return
       case 'pr-stack':
         ui.openPrStack(folder, label)
