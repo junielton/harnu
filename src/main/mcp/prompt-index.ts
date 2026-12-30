@@ -441,7 +441,8 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
         return true
       })
       if (!written) continue
-      looked.set(checkout, { at: now(), stamp, dirs })
+      // A file only passed by, with no listing for it, is not thereby up to date.
+      if (!unlisted || complete) looked.set(checkout, { at: now(), stamp, dirs })
       failed.delete(checkout)
       return
     }
@@ -522,10 +523,10 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
         console.warn('[prompt-index] not built', (err as Error).message)
       }
     }
-    const built = new Set<string>()
+    const built = new Map<string, string>()
     for (const [checkout, repo] of repos) {
       if (closed) return
-      built.add(hashOf(checkout))
+      built.set(hashOf(checkout), checkout)
       await attempt(checkout, () => buildRepository(checkout, repo, complete))
     }
 
@@ -538,7 +539,7 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     for (const hash of new Set(hashes)) {
       if (closed) return
       await attempt(hash, async () => {
-        const checkout = await checkoutOfFiles(hash)
+        const checkout = built.get(hash) ?? (await checkoutOfFiles(hash))
         if (checkout && !built.has(hash)) {
           await attempt(checkout, () =>
             buildRepository(checkout, noSessions(), !only && complete, true)
