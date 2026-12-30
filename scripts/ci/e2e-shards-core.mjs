@@ -2,7 +2,7 @@
  * Splits the headless e2e specs (tests/e2e/ci/) over the shards of CI's `e2e-shard` matrix.
  *
  * Playwright's own `--shard` balances by test COUNT, and here a file's count says little about its
- * time (45 dialog tests, 15 tab-drag tests: 166 s and 121 s). So each file goes, slowest first, to
+ * time (45 dialog tests, 15 tab-drag tests: 79 s and 121 s). So each file goes, slowest first, to
  * the shard with the least time so far. A file is never split: its tests share one app.
  *
  * SECONDS only decides the balance, never what runs. Every file found on disk is assigned to
@@ -10,7 +10,10 @@
  * of a green run when the shards drift apart.
  */
 
-/** Seconds per file on ubuntu-latest: median of three green runs, 2026-12-29. */
+/**
+ * Seconds per file on ubuntu-latest: median of three green runs, 2026-12-29. dialog-geometry: median
+ * of four, 2026-12-30, after its 30 s waits were removed (#736).
+ */
 export const SECONDS = {
   'agent-tabs.spec.ts': 33,
   'app-boot-mcp.spec.ts': 2,
@@ -20,7 +23,7 @@ export const SECONDS = {
   'canvas-look.spec.ts': 11,
   'canvas-picture.spec.ts': 3,
   'canvas-tools.spec.ts': 31,
-  'dialog-geometry.spec.ts': 166,
+  'dialog-geometry.spec.ts': 79,
   'explorer-file-focus.spec.ts': 3,
   'fleet-arrival.spec.ts': 42,
   'floating-groups.spec.ts': 12,
