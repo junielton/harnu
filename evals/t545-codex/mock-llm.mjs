@@ -47,7 +47,9 @@ function outputsSinceUser(input) {
 }
 
 const marksIn = (where, text) =>
-  [...String(text || '').matchAll(/MARK-[A-Z0-9]+/g)].map((m) => `${where}:${m[0]}`)
+  [...String(text || '').matchAll(/MARK-[A-Z0-9]+|harnu-features v\d+/g)].map(
+    (m) => `${where}:${m[0]}`
+  )
 
 const defsSeen = new Set()
 
