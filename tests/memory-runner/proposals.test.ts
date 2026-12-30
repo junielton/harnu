@@ -575,6 +575,64 @@ describe('a decision that ended', () => {
   })
 })
 
+describe('a rule a person wrote, ending 2026-11-12, and digests from around that day', () => {
+  const NAME = 'rule-one-file-per-note.md'
+  const SAID = 'One file per note. It was decided while the notes store was written.'
+  const rule = (body = SAID): unknown => proposal('One file per note', { kind: 'rule', body })
+
+  /** The rule on disk, and a day after its end for the runner to work on. */
+  async function ended(): Promise<{ r: Repo; text: string }> {
+    const r = await consolidating()
+    const text = `---
+id: e-00000002
+kind: rule
+title: One file per note
+valid_from: 2026-10-01
+expires: 2026-11-12
+author: human
+evidence: ['[[decisions]]']
+---
+${SAID}
+`
+    write(path.join(r.memoryDir, 'pages', NAME), text)
+    vi.setSystemTime(new Date(2026, 10, 14, 10, 0, 0).getTime())
+    return { r, text }
+  }
+
+  it('writes nothing from the last day, and takes it again from a day after', async () => {
+    const { r, text } = await ended()
+    digest(r, '2026-11-12')
+    digest(r, '2026-11-13')
+    answer([rule()])
+
+    expect(await beat(r, HOUR)).toMatchObject({ applied: 0, parked: 0, refused: 1 })
+    expect(pages(r)).toEqual([NAME])
+    expect((await lane(r)).parked).toEqual([])
+
+    expect(await beat(r, HOUR)).toMatchObject({ applied: 0, parked: 1, refused: 0 })
+    const [row] = (await lane(r)).parked
+    expect(row).toMatchObject({ duplicate: false, replaces: null })
+    expect(await accept(r, row)).toEqual({ ok: true })
+    expect(pages(r)).toEqual(['rule-one-file-per-note-2.md', NAME])
+    expect(page(r, NAME)).toBe(text)
+  })
+
+  it('keeps a parked row judged by its digest, in the lane and at Accept', async () => {
+    const { r } = await ended()
+    digest(r, '2026-11-11')
+    answer([rule('One file per note. Folders were tried for it and dropped again.')])
+
+    expect(await beat(r, HOUR)).toMatchObject({ parked: 1 })
+    const [row] = (await lane(r)).parked
+    expect(row.replaces).toMatchObject({ id: 'e-00000002' })
+    expect(await accept(r, row, { title: row.title, body: SAID })).toEqual({
+      ok: false,
+      code: 'DUPLICATE'
+    })
+    expect(await accept(r, row)).toEqual({ ok: true })
+  })
+})
+
 // ---- AC-24, K1, K2 -----------------------------------------------------------
 
 describe('revert retracts and restores the predecessor', () => {
