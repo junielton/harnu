@@ -175,6 +175,13 @@ export interface ImportArgs {
   mtimeMs: number
   /** When a person or Claude last said something in it, where the transcript tells. */
   lastMessageAt?: number
+  /**
+   * Harnu's own fill of an empty memory (capture gaps S-5): no operator asked, so a session from
+   * before its folder was turned back on stays out, and its page is marked `local only`.
+   */
+  automatic?: true
+  /** Writes nothing: `written` says the import would write a page. */
+  dryRun?: true
 }
 
 export type ImportOutcome = 'written' | 'busy' | 'has-digest' | 'off' | 'too-short' | 'failed'
@@ -744,6 +751,7 @@ export function createDigestEngine(
       if (target === 'full' || target === null) return 'has-digest'
       digestPage = target.page
     }
+    if (a.dryRun) return 'written'
     const checkout = await deps.memoryCheckout(a.memoryFolder)
     if (!digestTargetAllowed(checkout, homedir())) return 'failed'
     // The memory's own folder may be what went: writing would create it again.
@@ -769,7 +777,8 @@ export function createDigestEngine(
       ...(awaySummary ? { awaySummary } : {}),
       ...(truth.titles.taskSummary ? { taskSummary: truth.titles.taskSummary } : {}),
       ...(lastPrompt ? { lastPrompt } : {}),
-      ...(otherCommits > 0 ? { otherCommits } : {})
+      ...(otherCommits > 0 ? { otherCommits } : {}),
+      ...(a.automatic ? { localOnly: true as const } : {})
     })
     // Always into the memory's own folder, so nothing here can create the session's folder again.
     const wrote = await writeDigestNoticing(
@@ -778,11 +787,17 @@ export function createDigestEngine(
       entry,
       id,
       // The repository answers for a folder that is gone by now and has no value of its own.
-      { folder: a.folder, ownerRepo: a.memoryFolder, lastAt: facts.lastAt, requested: true },
+      {
+        folder: a.folder,
+        ownerRepo: a.memoryFolder,
+        lastAt: facts.lastAt,
+        ...(a.automatic ? {} : { requested: true as const })
+      },
       { at, branch: branch && maskCapture(branch) }
     )
-    // 'before-on' cannot come back for a requested digest.
-    return wrote === 'written' || wrote === 'off' ? wrote : 'failed'
+    // 'before-on' comes back only for a digest nobody asked for, and is the switch's answer too.
+    if (wrote === 'before-on') return 'off'
+    return wrote
   }
 
   async function importSession(a: ImportArgs): Promise<ImportOutcome> {

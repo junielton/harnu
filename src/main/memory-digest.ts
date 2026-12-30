@@ -78,7 +78,7 @@ import {
   sealBriefEntry
 } from './mcp/digest-core'
 import { getFleetFolders } from './fleet-model'
-import { importSessions } from './mcp/digest-import'
+import { importSessions, noteMemory } from './mcp/digest-import'
 import { createPromptIndex, setPromptIndex, type PromptIndex } from './mcp/prompt-index'
 
 export { LONG_IDLE_MS } from './mcp/digest-engine'
@@ -125,6 +125,12 @@ export async function writeDigest(
   imported?: ImportStamp
 ): Promise<{ ok: boolean; error?: string; detail?: string }> {
   const loc = await resolveMemoryLocation(folder)
+  // What the memory held before Harnu's first write to it is noted for good (capture gaps S-5).
+  try {
+    await noteMemory(loc, app.getPath('home'))
+  } catch (err) {
+    console.warn('[memory-digest] memory not noted', err)
+  }
   const branch = imported ? imported.branch : loc.branch
   // The stamp prints the branch: a secret in its name is redacted like the digest's (S-1b, D-5).
   const stampBranch = branch ? maskCapture(branch) : undefined
@@ -305,6 +311,50 @@ const liveDeps: DigestEngineDeps = {
   clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>)
 }
 
+// ---- Past sessions of a new repository (capture gaps S-5) --------------------
+
+/** The fill starts this long after registration, well ahead of the first catch-up. */
+const FIRST_OPEN_MS = 5_000
+/** The bridge refuses until the renderer is up, so a notice is tried for a minute. */
+const NOTICE_TRIES = 30
+const NOTICE_RETRY_MS = 2_000
+
+type FirstOpenPass = (stopped: () => boolean) => Promise<unknown>
+
+let firstOpenPass: FirstOpenPass | null = null
+let firstOpenTimer: ReturnType<typeof setTimeout> | null = null
+
+/** The import shell hands over its pass before {@link registerDigestEngine} runs. */
+export function setFirstOpenPass(pass: FirstOpenPass): void {
+  firstOpenPass = pass
+}
+
+/** Runs the pass once; resolves when it is over, at once where there is none. */
+function fillNewMemories(stopped: () => boolean): Promise<void> {
+  const run = firstOpenPass
+  if (!run) return Promise.resolve()
+  return new Promise((resolve) => {
+    firstOpenTimer = setTimeout(() => {
+      void run(stopped)
+        .catch((err) => console.error('[memory-digest] past sessions not imported', err))
+        .then(() => resolve())
+    }, FIRST_OPEN_MS)
+  })
+}
+
+/** Posts a notice to Activity, waiting for the app to be able to show it. */
+export async function postMemoryNotice(notice: object): Promise<void> {
+  for (let i = 0; i < NOTICE_TRIES; i++) {
+    try {
+      if (!noticeBridge) return
+      await noticeBridge.dispatch('notify.push', notice)
+      return
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, NOTICE_RETRY_MS))
+    }
+  }
+}
+
 // ---- Catch-up sweep (S-4) ----------------------------------------------------
 
 /** The first pass runs this long after registration (the fleet model is warm by then). */
@@ -387,8 +437,10 @@ export function registerDigestEngine(): DigestEngineHandle {
       console.warn('[memory-digest] prompts not indexed', err)
     })
   })
+  // The catch-up waits for the fill: it would write the same sessions, without `local only`.
+  const filled = fillNewMemories(() => engine !== e)
   const pass = (): void => {
-    void sweep(e)
+    void filled.then(() => sweep(e))
     void index.refresh()
   }
   catchUpFirst = setTimeout(() => {
@@ -428,6 +480,8 @@ export function orphanHasDigest(home: string, sessionId: string): Promise<HasDig
 
 /** Teardown for `before-quit` — unsubscribe + clear timers. */
 export function closeDigestEngine(): void {
+  if (firstOpenTimer) clearTimeout(firstOpenTimer)
+  firstOpenTimer = null
   if (catchUpFirst) clearTimeout(catchUpFirst)
   if (catchUpEvery) clearInterval(catchUpEvery)
   catchUpFirst = null
