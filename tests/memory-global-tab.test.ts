@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import MemoryPane from '../src/renderer/src/components/MemoryPane.vue'
-import MemoryGlobalLane from '../src/renderer/src/components/MemoryGlobalLane.vue'
+import MemoryReview from '../src/renderer/src/components/MemoryReview.vue'
 import { useHelpersStore } from '@renderer/stores/helpers'
 import { useUiStore } from '@renderer/stores/ui'
 import { i18n } from '@renderer/i18n'
@@ -92,12 +92,15 @@ afterEach(() => {
   wrapper = null
 })
 
+/** The tab as the operator sees it, with "Shared with every project" unfolded. */
 async function open(): Promise<VueWrapper> {
-  wrapper = mount(MemoryGlobalLane, {
-    props: { worktreePath: WT },
+  wrapper = mount(MemoryReview, {
+    props: { folder: WT, worktreePath: WT },
     global: { plugins: [i18n] },
     attachTo: document.body
   })
+  await flushPromises()
+  await wrapper.find('[data-testid="memory-fold-shared"]').trigger('click')
   await flushPromises()
   return wrapper
 }
@@ -111,7 +114,7 @@ const act = async (key: string, action: string): Promise<void> => {
 const toasts = (): { kind: string; title: string; description?: string }[] => useUiStore().toasts
 
 describe('the tab in the pane', () => {
-  it('sits before Proposed and shows in a project with no memory of its own', async () => {
+  it('is the last one and shows in a project with no memory of its own', async () => {
     wrapper = mount(MemoryPane, {
       props: { pane: { id: 'h1', type: 'memory', folder: WT }, worktreePath: WT } as never,
       global: { plugins: [i18n] },
@@ -119,11 +122,11 @@ describe('the tab in the pane', () => {
     })
     await flushPromises()
     const names = wrapper.findAll('[role="tab"]').map((t) => t.text())
-    expect(names).toEqual(['now', 'decisions', 'sessions', 'graph', 'global'])
+    expect(names).toEqual(['now', 'decisions', 'sessions', 'graph', 'review'])
 
     await wrapper.findAll('[role="tab"]')[4].trigger('click')
     await flushPromises()
-    expect(wrapper.text()).toContain(i18n.global.t('memoryPane.global.empty'))
+    expect(wrapper.text()).toContain(i18n.global.t('memoryPane.review.nothing'))
     expect(wrapper.text()).not.toContain(i18n.global.t('memoryPane.empty.title'))
   })
 })
@@ -230,7 +233,7 @@ describe('a proposal that waits', () => {
 
   it('appears when the global memory changes', async () => {
     await open()
-    expect(wrapper!.text()).toContain(i18n.global.t('memoryPane.global.empty'))
+    expect(wrapper!.text()).toContain(i18n.global.t('memoryPane.review.nothing'))
     listed.pending = [pending('p-bbbbbbbb')]
     changed!()
     await flushPromises()
@@ -319,11 +322,13 @@ describe('a held key answers once', () => {
     expect(event.defaultPrevented).toBe(true)
   })
 
-  it('goes to the heading of the list after the last page', async () => {
+  it('leaves the focus to the pane after the last one that waits', async () => {
     listed = { pending: [pending('p-aaaaaaaa')], accepted: [accepted('retry-once')] }
     await open()
     await act('p-aaaaaaaa', 'accept')
-    expect((document.activeElement as HTMLElement).tagName).toBe('H3')
+    expect(wrapper!.emitted('spent')).toBeTruthy()
+    // Never on a button of what was already shared.
+    expect((document.activeElement as HTMLElement).tagName).not.toBe('BUTTON')
   })
 })
 

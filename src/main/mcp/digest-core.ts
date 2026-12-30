@@ -600,7 +600,7 @@ function isWithin(target: string, dir: string): boolean {
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel))
 }
 
-/** How often one folder may raise a "Memory digest failed" notice (spec S-8): once an hour. */
+/** How often one folder may raise a "Session summary failed" notice (spec S-8): once an hour. */
 export const DIGEST_FAILURE_NOTICE_MS = 3_600_000
 
 /**

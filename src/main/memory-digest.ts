@@ -15,7 +15,7 @@
  *  - the persisted state (`<userData>/memory-digest-state.json`, S-4): read once at
  *    registration, rewritten atomically after every successful digest,
  *  - the failure notice (S-8): a digest the memory write refused or threw on posts one
- *    "Memory digest failed" notice per folder per hour through `notify.push`, over the
+ *    "Session summary failed" notice per folder per hour through `notify.push`, over the
  *    command bridge `index.ts` hands in once it exists ({@link setDigestNoticeBridge}),
  *  - the catch-up sweep (S-4): 60 s after registration and every 30 minutes, the fleet model's
  *    sessions go to `engine.catchUp`, which digests the quiet ones no hook reached,
@@ -229,14 +229,14 @@ export function setDigestNoticeBridge(bridge: DigestNoticeBridge | null): void {
   noticeBridge = bridge
 }
 
-/** Posts the "Memory digest failed" notice. Best-effort: a notice can never break a digest. */
+/** Posts the "Session summary failed" notice. Best-effort: a notice can never break a digest. */
 function notifyDigestFailure(folder: string, reason: string): void {
   const bridge = noticeBridge
   if (!bridge) return
   void Promise.resolve(
     bridge.dispatch('notify.push', {
       folderPath: folder,
-      title: 'Memory digest failed',
+      title: 'Session summary failed',
       description: reason,
       kind: 'warning'
     })
