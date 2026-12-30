@@ -57,7 +57,7 @@ function titleOf(row: CheckRow): string {
 const shownPath = (path: string): string =>
   path
     .replace(/[\n\r\u2028\u2029]/g, '⏎')
-    .replace(/[\p{Cc}\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu, '\uFFFD')
+    .replace(/[\p{Cc}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu, '\uFFFD')
 
 const root = ref<HTMLElement | null>(null)
 const rowElements = (): HTMLElement[] => [
@@ -106,11 +106,14 @@ async function openEntry(row: CheckRow, entry: CheckRow['entries'][number]): Pro
   if (res && (res.ok ? !stamped.test(res.content) : res.code === 'not-found')) {
     gone.value = true
     // The row is leaving: the next one, else the head, as after Dismiss.
-    if (focusIsOurs()) {
-      const next = rowElements()[placeOf(key) < 0 ? at : at + 1]
-      ;(next ?? headElement() ?? root.value)?.focus()
-    }
-    void props.checks.load()
+    const next = rowElements()[placeOf(key) < 0 ? at : at + 1]
+    const target = focusIsOurs() ? (next ?? headElement() ?? root.value) : null
+    target?.focus()
+    await props.checks.load()
+    await nextTick()
+    // The head leaves with the last row: the line stays.
+    if (target && !target.isConnected && document.activeElement === document.body)
+      root.value?.focus()
     return
   }
   if (entry.page === 'decisions') emit('decision', entry.id)
@@ -201,13 +204,19 @@ async function openEntry(row: CheckRow, entry: CheckRow['entries'][number]): Pro
           tone="warning"
           :collapsible="false"
         >
-          <!-- A path that does not fit beside its title takes a line of its own. -->
+          <!--
+            A path that does not fit beside its title takes a line of its own. The dot is drawn in the
+            gap before it, outside its box: on a line of its own that is left of the text, and clipped.
+            The clip leaves room for a focus ring.
+          -->
           <p
             v-for="(entry, i) in row.entries"
             :key="entry.id"
             class="flex min-w-0 items-baseline text-text-4"
-            :class="{ 'flex-wrap': row.path }"
-            style="column-gap: 4px; font-size: 11px; margin-top: 3px"
+            :class="
+              row.path ? 'flex-wrap gap-x-3 [clip-path:inset(-4px_-4px_-4px_-3px)]' : 'gap-x-1'
+            "
+            style="font-size: 11px; margin-top: 3px"
           >
             <span v-if="row.flag.kind === 'clash'" class="shrink-0">{{
               $t(`memoryPane.checks.${i ? 'newer' : 'older'}`)
@@ -221,8 +230,10 @@ async function openEntry(row: CheckRow, entry: CheckRow['entries'][number]): Pro
             >
               {{ entry.title }}
             </button>
-            <span v-if="row.path" class="flex min-w-0 max-w-full items-baseline" style="gap: 4px">
-              <span class="shrink-0">·</span>
+            <span
+              v-if="row.path"
+              class="relative flex min-w-0 max-w-full before:absolute before:right-full before:w-3 before:text-center before:content-['·']"
+            >
               <span class="min-w-0 truncate" :title="shownPath(row.path)">{{
                 shownPath(row.path)
               }}</span>
