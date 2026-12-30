@@ -3,6 +3,10 @@
  * operator's own session is given as context, and the record of what was given (F-6). After the
  * handoff, or alone where there is none, come the titles of the global memory (memory U4).
  *
+ * Two hooks ask (memory chapter 6, S-1): the boot hook and the recap hook, and what each is given
+ * depends on the role in its URL (`hook-settings-blob.ts`). The folder switch is checked here for
+ * both, never in what the other slices fill in.
+ *
  * Everything that decides what the text says lives in `mcp/handoff-core.ts` and, for the global
  * block, `mcp/memory-global-core.ts`; this file reads the
  * switch, the branch, the pages, the other sessions and the transcript. It runs inside the Hook
@@ -13,6 +17,11 @@ import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { app } from 'electron'
 import { probeGitMeta } from './git-probe'
+import { agentBrief } from './handoff-brief'
+import { claimStart, globalStartAllowed, type StartKind } from './handoff-global'
+import { compactRecap } from './handoff-recap'
+import { unendedRecap } from './handoff-unended'
+import type { SessionStartRole } from './hook-settings-blob'
 import { atomicWriteFile } from './mcp/atomic-write'
 import {
   branchKeyOf,
@@ -29,6 +38,7 @@ import { globalRoot, newestFirst, readGlobalPages } from './mcp/memory-global-st
 import { resolveMemoryLocation } from './mcp/memory-store'
 import { sanitizeQuoted } from './mcp/secret-patterns'
 import { pendingHandoffWrite, readBranchSnapshot } from './memory-handoff'
+import { isSafeSessionId } from './session-records'
 import { getUserProjectHandoffInjection } from './user-projects'
 
 /*
@@ -58,6 +68,8 @@ const SEARCH_MIN_MS = 100
 export const INJECTIONS_KEPT = 20
 
 const SOURCES = new Set(['startup', 'clear', 'compact', 'resume', 'fork'])
+/** The sources the recap hook matches, and the only ones `brief` and `global` answer. */
+const BOOT_SOURCES = new Set(['startup', 'clear', 'compact'])
 
 export interface InjectionDeps {
   enabled: (folder: string) => Promise<boolean>
@@ -69,6 +81,16 @@ export interface InjectionDeps {
   /** The titles of the global memory as one block, or nothing to say. */
   globalBlock: () => Promise<string>
   now: () => number
+  /** S-2: what an agent-started session is given. */
+  brief: typeof agentBrief
+  /** S-4: whether the global hook may answer, and the one claim of a start. */
+  globalAllowed: typeof globalStartAllowed
+  claim: (sessionId: string, source: string, kind: StartKind) => Promise<boolean>
+  /** The page the global role gives: a snapshot under `userData`, never a file of the repo. */
+  localPage: (memoryDir: string, branch?: string) => Promise<string | undefined>
+  /** S-6 and S-5. */
+  compactRecap: typeof compactRecap
+  unendedRecap: typeof unendedRecap
 }
 
 export type RepoSession = NewerSession
@@ -96,12 +118,17 @@ export interface BootAnswer {
 export interface StartOrigin {
   /** The session a fork copied, from the fork's own hook URL. */
   forkOf?: string
+  /** Who is starting, from the hook URL; absent = `inject`. */
+  role?: SessionStartRole
 }
 
 export type SessionStartAnswerer = (
   body: Record<string, unknown>,
   from?: StartOrigin
 ) => Promise<BootAnswer | null>
+
+/** The plain text the recap hook prints; empty for nothing. */
+export type RecapAnswerer = (body: Record<string, unknown>, from?: StartOrigin) => Promise<string>
 
 // ---- The record -------------------------------------------------------------
 
@@ -348,7 +375,13 @@ const defaults: InjectionDeps = {
   snapshot: readBranchSnapshot,
   sessions: fleetSessions,
   globalBlock: readGlobalBlock,
-  now: Date.now
+  now: Date.now,
+  brief: agentBrief,
+  globalAllowed: globalStartAllowed,
+  claim: claimStart,
+  localPage: async (memoryDir, branch) => readBranchSnapshot(memoryDir, branchKeyOf(branch ?? '')),
+  compactRecap,
+  unendedRecap
 }
 
 /** What one start asked, as the answerer read it off the hook body. */
@@ -360,29 +393,35 @@ interface Start {
   forkOf?: string
   /** When the start asked, the zero every wait is measured from. */
   asked: number
+  /** Give the branch's local snapshot and nothing of the repo's own `hot.md`. */
+  local?: boolean
 }
 
 /** The handoff a start is given and what the record says of it, or null for none. */
 async function handoffFor(
   deps: InjectionDeps,
-  { source, cwd, sessionId, transcript, forkOf, asked }: Start
+  { source, cwd, sessionId, transcript, forkOf, asked, local }: Start
 ): Promise<{
   context: string
   memoryDir: string
   page: Pick<InjectionRecord, 'branch' | 'snapshot' | 'promptChars'>
 } | null> {
   const loc = await deps.locate(cwd)
-  const writing = deps.pendingWrite(loc.memoryDir)
+  const writing = local ? undefined : deps.pendingWrite(loc.memoryDir)
   if (writing) await within(writing, Math.max(0, asked + PENDING_UNTIL_MS - Date.now()), undefined)
 
   const hotFile = path.join(loc.memoryDir, 'hot.md')
   let hot: string | undefined
   try {
-    hot = (await fs.readFile(hotFile, 'utf8')).replace(/^\uFEFF/, '')
+    if (!local) hot = (await fs.readFile(hotFile, 'utf8')).replace(/^\uFEFF/, '')
   } catch (err) {
     if (!isMissing(err)) throw err
   }
-  const snapshot = loc.branch ? deps.snapshot(loc.memoryDir, branchKeyOf(loc.branch)) : undefined
+  const snapshot = local
+    ? await deps.localPage(loc.memoryDir, loc.branch)
+    : loc.branch
+      ? deps.snapshot(loc.memoryDir, branchKeyOf(loc.branch))
+      : undefined
   const picked = pickBootPage({ hot, snapshot })
   if (!picked) return null
 
@@ -442,22 +481,62 @@ async function handoffFor(
   }
 }
 
+const text = (value: unknown): string => (typeof value === 'string' ? value : '')
+
+/** A given handoff as an answer, recorded once it has really been answered. */
+function handoffAnswer(
+  deps: InjectionDeps,
+  given: NonNullable<Awaited<ReturnType<typeof handoffFor>>>,
+  { sessionId, source }: Start,
+  context: string = given.context
+): BootAnswer {
+  return {
+    context,
+    delivered: () =>
+      record(given.memoryDir, {
+        at: new Date(deps.now()).toISOString(),
+        sessionId,
+        source,
+        chars: context.length,
+        ...given.page
+      })
+  }
+}
+
 /**
- * The answerer of an operator session's `SessionStart`. Null means the session is given nothing:
- * the switch is off, or there is neither a handoff to give nor a global page to name.
+ * The answerer of the boot hook. Null means the session is given nothing: the role is `agent`, the
+ * switch is off, or there is nothing to say. `inject` is the operator's own session (the handoff and
+ * the global titles), `brief` an agent's (its brief only) and `global` a session Harnu did not
+ * launch (the handoff from a local snapshot, once the claim is taken).
  */
 export function createSessionStartInjection(
   over: Partial<InjectionDeps> = {}
 ): SessionStartAnswerer {
   const deps = { ...defaults, ...over }
   return async (body, from) => {
-    const text = (value: unknown): string => (typeof value === 'string' ? value : '')
+    const role = from?.role ?? 'inject'
     const source = text(body.source)
     const cwd = text(body.cwd)
     const asked = Date.now()
     const sessionId = text(body.session_id)
     const transcript = text(body.transcript_path)
-    if (!SOURCES.has(source) || !cwd || !(await deps.enabled(cwd))) return null
+    const sources = role === 'inject' ? SOURCES : BOOT_SOURCES
+    if (role === 'agent' || !sources.has(source) || !cwd) return null
+    if (role !== 'inject' && !isSafeSessionId(sessionId)) return null
+    if (!(await deps.enabled(cwd))) return null
+    const start = { source, cwd, sessionId, transcript, forkOf: from?.forkOf, asked }
+
+    if (role === 'brief') {
+      const context = await deps.brief({ cwd, sessionId })
+      return context ? { context, delivered: () => {} } : null
+    }
+    if (role === 'global') {
+      if (!(await deps.globalAllowed({ cwd, sessionId }))) return null
+      const local = await handoffFor(deps, { ...start, local: true })
+      // Claimed last, and only by an instance that has something to give.
+      if (!local || !(await deps.claim(sessionId, source, 'boot'))) return null
+      return handoffAnswer(deps, local, start)
+    }
 
     // Read beside the handoff and waited for no longer than the start's own reads, so a slow or
     // broken global memory holds nothing back. A resumed or forked conversation was told already.
@@ -465,23 +544,35 @@ export function createSessionStartInjection(
       source === 'resume' || source === 'fork'
         ? ''
         : within(deps.globalBlock(), Math.max(0, asked + SESSIONS_UNTIL_MS - Date.now()), '')
-    const start = { source, cwd, sessionId, transcript, forkOf: from?.forkOf, asked }
     const handoff = await handoffFor(deps, start)
     const global = await block
     // Not recorded: the record is of the handoff, which this start was not given.
     if (!handoff) return global ? { context: global, delivered: () => {} } : null
 
     const context = global ? `${handoff.context}${GLOBAL_BLOCK_JOINER}${global}` : handoff.context
-    return {
-      context,
-      delivered: () =>
-        record(handoff.memoryDir, {
-          at: new Date(deps.now()).toISOString(),
-          sessionId,
-          source,
-          chars: context.length,
-          ...handoff.page
-        })
-    }
+    return handoffAnswer(deps, handoff, start, context)
+  }
+}
+
+/**
+ * The answerer of the recap hook: after a compaction the recap of this conversation, and at any
+ * other start of the operator's own the recap of one that never ended.
+ */
+export function createRecapInjection(over: Partial<InjectionDeps> = {}): RecapAnswerer {
+  const deps = { ...defaults, ...over }
+  return async (body, from) => {
+    const role = from?.role ?? 'inject'
+    const source = text(body.source)
+    const cwd = text(body.cwd)
+    const sessionId = text(body.session_id)
+    if (role === 'agent' || !BOOT_SOURCES.has(source) || !cwd) return ''
+    if (!isSafeSessionId(sessionId) || !(await deps.enabled(cwd))) return ''
+    const at = { cwd, sessionId }
+    if (role === 'global' && !(await deps.globalAllowed(at))) return ''
+    let recap = ''
+    if (source === 'compact') recap = await deps.compactRecap(at)
+    else if (role !== 'brief') recap = await deps.unendedRecap(at)
+    if (recap && role === 'global' && !(await deps.claim(sessionId, source, 'recap'))) return ''
+    return recap
   }
 }

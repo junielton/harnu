@@ -85,6 +85,7 @@ import { ACCUMULATE_SEP } from '../src/main/claude-args'
 import { autoOrganizeLine } from '../src/main/auto-organize-line'
 import { HARNU_ORCHESTRATOR_DOC } from '../src/main/harnu-orchestrator'
 import { registerPendingSpawn, scopedSpawnLine, type PendingSpawn } from '../src/main/mcp/scope'
+import { resetSessionRecordsForTest } from '../src/main/session-records'
 
 const RESUME_ID = '0b9d2f64-6c1e-4a52-9d0e-3f6a8c1b7e21'
 const MINTED_ID = '7c1a9e35-2b44-4d8f-a6e0-5d3b9f2c4a18'
@@ -393,6 +394,8 @@ describe('what the hook settings provider is told about a spawn', () => {
   beforeEach(async () => {
     await writeBoot({})
     wireInjectors(false)
+    // Earlier cases resume RESUME_ID as an agent's; who started a session is remembered.
+    resetSessionRecordsForTest()
     asked.length = 0
     pty.setHookSettingsProvider((opts) => {
       asked.push(opts)
@@ -403,17 +406,23 @@ describe('what the hook settings provider is told about a spawn', () => {
   it('a session the operator started may be given the memory', async () => {
     await spawnOf({ kind: 'claude-new' })
     await spawnOf({ kind: 'claude-resume', claudeSessionId: RESUME_ID })
-    expect(asked).toStrictEqual([{ role: 'inject' }, { role: 'inject' }])
+    expect(asked).toStrictEqual([
+      { role: 'inject', sid: expect.any(String) },
+      { role: 'inject', sid: RESUME_ID }
+    ])
   })
 
   it("an agent's session is not", async () => {
     await spawnOf({ kind: 'claude-new', agentControlled: true, spawnedBy: 'agent' })
     await spawnOf({ kind: 'claude-resume', claudeSessionId: RESUME_ID, spawnedBy: 'agent' })
-    expect(asked).toStrictEqual([{ role: 'agent' }, { role: 'agent' }])
+    expect(asked).toStrictEqual([
+      { role: 'brief', sid: expect.any(String) },
+      { role: 'brief', sid: RESUME_ID }
+    ])
   })
 
   it('a fork says which session it copied', async () => {
     await spawnOf({ kind: 'claude-fork', claudeSessionId: RESUME_ID })
-    expect(asked).toStrictEqual([{ role: 'inject', forkOf: RESUME_ID }])
+    expect(asked).toStrictEqual([{ role: 'inject', forkOf: RESUME_ID, sid: expect.any(String) }])
   })
 })
