@@ -2247,3 +2247,106 @@ describe('draw_canvas — canvas map S-4', () => {
     expect(ops).not.toMatch(/router/i)
   })
 })
+
+// ------------------------------------------------- canvas shapes S-3 ----
+
+describe('a border that moves', () => {
+  const MOVING = ['box', 'ellipse', 'diamond']
+  const STILL = ['text', 'image', 'harnu/mockup-card']
+  const add = (shape: string, motion: unknown): Record<string, unknown> => ({
+    op: 'add_node',
+    shape,
+    x: 0,
+    y: 0,
+    style: { motion }
+  })
+  const run = (
+    ops: Record<string, unknown>[],
+    doc: CanvasDocument = docWith()
+  ): ReturnType<typeof applyCanvasOps> => applyCanvasOps({ doc, ops, mintId: counterMinter() })
+  const node = (
+    shape: string,
+    style?: Record<string, unknown>
+  ): CanvasDocument['nodes'][number] => ({
+    id: 's',
+    shape,
+    x: 0,
+    y: 0,
+    origin: 'operator',
+    ...(style ? { props: { style } } : {})
+  })
+
+  it('a session sets it on a box, an ellipse and a diamond', () => {
+    for (const shape of MOVING) {
+      const res = run([add(shape, 'flow')])
+      expect(res.ok, shape).toBe(true)
+      if (res.ok) expect(res.doc.nodes[0].props, shape).toEqual({ style: { motion: 'flow' } })
+    }
+  })
+
+  it('merges it per key on a shape that is already there', () => {
+    const res = run(
+      [{ op: 'update_node', id: 's', style: { motion: 'flow' } }],
+      docWith([node('ellipse', { tone: 'green', stroke: 'dotted' })])
+    )
+    expect(res.ok && res.doc.nodes[0].props).toEqual({
+      style: { tone: 'green', stroke: 'dotted', motion: 'flow' }
+    })
+  })
+
+  it('the default and null leave no key', () => {
+    for (const shape of MOVING) {
+      for (const value of ['none', null]) {
+        const kept = run(
+          [{ op: 'update_node', id: 's', style: { motion: value } }],
+          docWith([node(shape, { motion: 'flow', tone: 'red' })])
+        )
+        expect(kept.ok && kept.doc.nodes[0].props, `${shape} ${value}`).toEqual({
+          style: { tone: 'red' }
+        })
+        const emptied = run(
+          [{ op: 'update_node', id: 's', style: { motion: value } }],
+          docWith([node(shape, { motion: 'flow' })])
+        )
+        expect(emptied.ok, `${shape} ${value}`).toBe(true)
+        if (emptied.ok) expect(emptied.doc.nodes[0]).not.toHaveProperty('props')
+      }
+    }
+    const born = run([add('box', 'none')])
+    expect(born.ok).toBe(true)
+    if (born.ok) expect(born.doc.nodes[0]).not.toHaveProperty('props')
+  })
+
+  it('the catalog lists it for the three shapes only, with the arrow’s values', () => {
+    for (const entry of canvasShapeCatalogAck()) {
+      expect(entry.style.motion, entry.name).toEqual(
+        MOVING.includes(entry.name) ? CANVAS_EDGE_STYLE.motion : undefined
+      )
+    }
+    expect(CANVAS_EDGE_STYLE.motion).toEqual(['none', 'flow'])
+  })
+
+  it('another value is BAD_PROPS and nothing is written', () => {
+    for (const shape of MOVING) {
+      for (const value of ['spin', 'Flow', 1, true]) {
+        const res = run([add('box', 'flow'), add(shape, value)])
+        expect(res, `${shape} ${value}`).toMatchObject({ ok: false, code: 'BAD_PROPS' })
+        expect(res).not.toHaveProperty('doc')
+      }
+    }
+  })
+
+  it('another shape is BAD_PROPS and nothing is written', () => {
+    const others = [
+      ...STILL.map((shape) => add(shape, 'flow')),
+      { op: 'add_node', shape: 'frame', props: { around: ['n-0'] }, style: { motion: 'flow' } }
+    ]
+    for (const bad of others) {
+      const res = run([{ op: 'add_node', shape: 'box', x: 0, y: 0 }, bad])
+      expect(res, String(bad.shape)).toMatchObject({ ok: false, code: 'BAD_PROPS' })
+      if (!res.ok)
+        expect(res.error).toContain(bad.shape === 'harnu/mockup-card' ? 'style' : 'motion')
+      expect(res).not.toHaveProperty('doc')
+    }
+  })
+})
