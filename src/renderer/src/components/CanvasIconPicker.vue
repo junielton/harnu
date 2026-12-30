@@ -2,7 +2,7 @@
 // The icon popover of the canvas properties panel (canvas shapes S-1, design.md §6 "Diagram
 // pane → Icon popover"). Presentational: the catalog comes in as data, the pick goes out, and
 // the pane writes it. It places itself beside the panel, inside the pane, from its own size.
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { CanvasIconElement } from './canvas/canvas-icons'
 import { CanvasIconGlyph } from './canvas/canvas-icon-glyph'
@@ -104,6 +104,11 @@ onMounted(() => {
   void nextTick(() => focusAt(start))
 })
 onBeforeUnmount(() => document.removeEventListener('pointerdown', onOutsidePress, true))
+// The pane changed size under an open popover.
+watch(
+  () => props.anchor,
+  () => void nextTick(place)
+)
 
 function name(icon: string): string {
   return t(`diagramPane.icons.${icon}`)

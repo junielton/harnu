@@ -629,16 +629,16 @@ const panelCells = computed<Cell[]>(() => {
 const panelNodes = computed<Node[]>(() =>
   panelCells.value.filter((c): c is Node => c.isNode() && !isCanvasFrame(c))
 )
-const { content, iconPicker, toggleIcons, closeIcons, chooseIcon, openSubtitle } = useCanvasContent(
-  {
+const { content, iconPicker, toggleIcons, closeIcons, placeIcons, chooseIcon, openSubtitle } =
+  useCanvasContent({
     graph,
     bodyEl,
     cells: panelCells,
     nodeKind,
     endVisit: commitRename,
+    focusBoard: focusBody,
     writeSubtitle: (id) => startRename(id, 'sub')
-  }
-)
+  })
 /** What EVERY selected cell takes, per key (U3 Review Focus 4, U5 Review Focus 3). */
 const panelOptions = computed<StyleOptions>(() =>
   sharedStyleOptions(panelCells.value.map(cellKind))
@@ -1222,6 +1222,8 @@ function measureStylePanel(): void {
     // The panel ends 12px above the pane's bottom and scrolls past that.
     const height = box?.clientHeight ?? 0
     panelRoom.value = height > 0 ? Math.max(0, height - panelTop.value - 12) : undefined
+    // After the panel has moved: the icon popover stands beside its button.
+    void nextTick(placeIcons)
   })
 }
 

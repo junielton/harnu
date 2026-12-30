@@ -31,6 +31,7 @@ export function useCanvasContent(options: {
   nodeKind: (node: Node) => string
   /** End an open field first, keeping what it holds. */
   endVisit: () => void
+  focusBoard: () => void
   writeSubtitle: (nodeId: string) => void
 }): {
   /** `null` unless everything selected is a box. */
@@ -38,6 +39,8 @@ export function useCanvasContent(options: {
   iconPicker: Ref<CanvasIconAnchor | null>
   toggleIcons: (button: HTMLElement) => void
   closeIcons: (refocus: boolean) => void
+  /** The pane changed size: put the open popover beside its button again. */
+  placeIcons: () => void
   chooseIcon: (icon: string | null) => void
   openSubtitle: () => void
 } {
@@ -66,20 +69,35 @@ export function useCanvasContent(options: {
 
   function toggleIcons(button: HTMLElement): void {
     if (iconPicker.value) return closeIcons(true)
-    const body = bodyEl.value
-    if (!body) return
     opener = button
+    iconPicker.value = anchorOf(button)
+  }
+
+  function anchorOf(button: HTMLElement): CanvasIconAnchor | null {
+    const body = bodyEl.value
+    if (!body) return null
     const pane = body.getBoundingClientRect()
     const panel = (
       button.closest('[role="group"][data-canvas-panel]') ?? button
     ).getBoundingClientRect()
-    iconPicker.value = {
+    return {
       panelLeft: panel.left - pane.left,
       panelRight: panel.right - pane.left,
       buttonTop: button.getBoundingClientRect().top - pane.top,
       paneWidth: body.clientWidth,
       paneHeight: body.clientHeight
     }
+  }
+
+  function placeIcons(): void {
+    if (!iconPicker.value || !opener) return
+    // The button went with the panel, which folded away.
+    if (!opener.isConnected) {
+      closeIcons(false)
+      options.focusBoard()
+      return
+    }
+    iconPicker.value = anchorOf(opener)
   }
 
   /** One choice, one undo step, however many boxes it changes. Only a new icon grows a box. */
@@ -115,5 +133,13 @@ export function useCanvasContent(options: {
     if (!state) iconPicker.value = null
   })
 
-  return { content, iconPicker, toggleIcons, closeIcons, chooseIcon, openSubtitle }
+  return {
+    content,
+    iconPicker,
+    toggleIcons,
+    closeIcons,
+    placeIcons,
+    chooseIcon,
+    openSubtitle
+  }
 }
