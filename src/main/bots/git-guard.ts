@@ -7,7 +7,9 @@
  * config of the project itself, which the gate keeps the bot from writing, or it does not run.
  *
  * What git runs is decided from where the files are, never from what a config says at the time: a bot can
- * change a file between a look and a use. Folders no bot has worked in are not touched. Electron-free.
+ * change a file between a look and a use. So wherever a bot can write, git is told which repository's config to
+ * read, and that there is none when none was found. It never takes a folder for a bare repository there. Folders
+ * no bot has worked in are not touched. Electron-free.
  */
 import { promises as fs, type Stats } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -15,15 +17,19 @@ import * as path from 'node:path'
 import { NOT_A_LINK, readPlain } from '../plain-file'
 import { runFile, setCommandGuard, type GuardedCommand, type RunFileOptions } from '../spawn-runner'
 import { nearestReal, staysIn } from './files'
-import { sandboxPlaces } from './network'
+import { inOneOf, leadsTo, sandboxPlaces } from './network'
 
-/** Wins over every config file. */
-const FLAGS: readonly (readonly [string, string])[] = [
-  ['core.fsmonitor', 'false'],
-  ['safe.bareRepository', 'explicit'],
-  ['push.recurseSubmodules', 'no']
+type Setting = readonly [key: string, value: string]
+// These win over every config file.
+const NO_BARE: Setting = ['safe.bareRepository', 'explicit']
+const NO_SUBMODULES: readonly Setting[] = [
+  ['push.recurseSubmodules', 'no'],
+  ['submodule.recurse', 'false']
 ]
-const NO_HOOKS = ['core.hooksPath', '/dev/null'] as const
+const FLAGS: readonly Setting[] = [['core.fsmonitor', 'false'], NO_BARE, ...NO_SUBMODULES]
+const NO_HOOKS: Setting = ['core.hooksPath', '/dev/null']
+/** As the common git folder: git then finds no repository at all, also one that comes after the look. */
+const NO_REPO = '/dev/null'
 /** What may stand in the config of a linked worktree, which the gate does not keep a bot from writing. */
 const WORKTREE_KEYS = /^(core\.(bare|worktree|sparsecheckout|sparsecheckoutcone)|index\.sparse)$/i
 
@@ -145,7 +151,15 @@ interface Repo {
   linked: boolean
 }
 
-/** The repository git would find from `dir`, as git looks for it, without running it. */
+/** Whether git takes the folder `at` itself for a git folder, as a bare repository is one. */
+async function isGitFolder(at: string): Promise<boolean> {
+  const head = await lstat(path.join(at, 'HEAD'))
+  if (!head || head.isDirectory()) return false
+  const has = async (name: string): Promise<boolean> => !!(await lstat(path.join(at, name)))
+  return (await has('commondir')) || ((await has('objects')) && (await has('refs')))
+}
+
+/** The repository git would find from `dir`, as git looks for it, without running it. Null for a bare one too. */
 async function find(dir: string): Promise<Repo | null> {
   const real = await nearestReal(dir)
   for (let at = real; ; at = path.dirname(at)) {
@@ -171,7 +185,7 @@ async function find(dir: string): Promise<Repo | null> {
       const linked = path.basename(path.dirname(target)) === 'worktrees'
       return { top, at, gitDir: target, common: linked ? main : target, linked }
     }
-    if (path.dirname(at) === at) return null
+    if (path.dirname(at) === at || (await isGitFolder(at))) return null
   }
 }
 
@@ -248,23 +262,39 @@ async function guard(
   const { dir, sub } = command === 'git' ? placeOf(args, cwd) : { dir: cwd, sub: 0 }
   const writable = (p: string): boolean => under(all, p)
   // Where any bot can write besides: a `.git` file in its project can name a git folder there.
-  const inTmp = async (p: string): Promise<boolean> =>
-    [...(await Promise.all(tmpDirs.map(nearestReal))), ...(await sandboxPlaces())].some((t) =>
-      within(t, p)
-    )
+  const tmp = [...(await Promise.all(tmpDirs.map(nearestReal))), ...(await sandboxPlaces())]
+  const inTmp = (p: string): boolean => tmp.some((t) => within(t, p))
 
+  const real = await nearestReal(dir)
+  // A bot can point a link of its own elsewhere after the look.
+  const linked = await throughLink(dir, [...roots, ...tmp])
+  const open = linked || writable(real)
   const repo = await find(dir)
-  if (!repo) return writable(await nearestReal(dir)) ? withFlags(args, opts) : null
+  const keptIn = async (
+    env: NodeJS.ProcessEnv,
+    risky: readonly string[]
+  ): Promise<GuardedCommand> => {
+    const run = { ...opts, env }
+    if (args[sub] === 'push')
+      for (const p of await pushesTo(args, sub, repo!, run)) {
+        const at = await nearestReal(p)
+        if (writable(at) || inTmp(at) || (await throughLink(p, [...roots, ...tmp])))
+          throw no(repo!.at, `it could have put hooks in ${p}`)
+      }
+    return { args: await noSubmodules(args, sub, repo!, run, risky), env }
+  }
+  if (!repo) return open || inTmp(real) ? withFlags(args, opts, NO_REPO) : null
 
-  if (!writable(repo.at) && !writable(repo.common)) {
+  if (!open && !writable(repo.common)) {
     // A bot can add any folder to the list of its project's worktrees, one it made in a tmp folder too.
-    if ((await inTmp(repo.at)) && (await listed(repo.at, roots)))
+    if (inTmp(repo.at) && (await listed(repo.at, roots)))
       throw no(repo.at, 'its project lists it as a worktree, which it is not')
     // The project above a submodule that a bot works in: its own config is the operator's.
-    const inside = (at: string): boolean => roots.some((r) => within(at, r))
-    if (command !== 'git' || !inside(repo.at)) return null
-    const env = opts.env ?? process.env
-    return { args: await noSubmodules(args, sub, repo, { ...opts, env }, inside), env }
+    const above = command === 'git' && roots.some((r) => within(repo.at, r))
+    const settings = [...(inTmp(real) ? [NO_BARE] : []), ...(above ? NO_SUBMODULES : [])]
+    if (settings.length === 0) return null
+    const env = withSettings(opts.env, settings)
+    return above ? keptIn(env, roots) : { args: [...args], env }
   }
 
   // The project's own .git, which the gate protects, or one where no bot can write.
@@ -272,51 +302,76 @@ async function guard(
     path.basename(repo.common) === '.git' &&
     kept(all, path.dirname(repo.common), 'git') &&
     (await lstat(repo.common))?.isDirectory() === true
-  if (!own && (writable(repo.common) || (await inTmp(repo.common))))
+  if (!own && (writable(repo.common) || inTmp(repo.common)))
     throw no(repo.at, 'it could have made that repository')
 
   const config = path.join(repo.common, 'config')
   for (const p of await included(config)) {
     const real = await nearestReal(p)
-    if (writable(real) || (await inTmp(real))) throw no(repo.at, `its config includes ${p}`)
+    if (writable(real) || inTmp(real)) throw no(repo.at, `its config includes ${p}`)
   }
   if (repo.linked) await checkWorktreeConfig(repo, config)
 
   const done = withFlags(
     args,
     opts,
-    repo.linked || repo.gitDir !== path.join(repo.at, '.git')
+    linked || repo.linked || repo.gitDir !== path.join(repo.at, '.git')
       ? repo.common
       : path.join(repo.top, '.git')
   )
   if (command !== 'git') return done
-  const { env } = done
-  return { args: await noSubmodules(args, sub, repo, { ...opts, env }, () => true), env }
+  // The git folders of its submodules lie in the common one.
+  return keptIn(done.env, writable(repo.common) ? [repo.at] : roots)
+}
+
+/** Whether a link in one of `places` is on the way to `dir`. */
+const throughLink = async (dir: string, places: readonly string[]): Promise<boolean> =>
+  (await leadsTo(path.resolve(dir), (at, isLink) => isLink && inOneOf(places, at)).catch(
+    () => '' // `dir` is not there
+  )) === null
+
+/** The folders on this computer that a `push` goes to. Git runs the hooks of a repository there. */
+async function pushesTo(
+  args: readonly string[],
+  sub: number,
+  repo: Repo,
+  opts: Pick<RunFileOptions, 'cwd' | 'env'>
+): Promise<string[]> {
+  const ask = [...args.slice(0, sub), 'remote', 'get-url', '--push', '--all', args[sub + 1] ?? '']
+  const { stdout } = await runFile('git', ask, { ...opts, unguarded: true })
+  const urls = stdout.split('\n').map((url) => url.replace(/^file:\/\//, ''))
+  // `host:path` and `https://…` lead to another computer.
+  const local = urls.filter((url) => url && !/^[^/]*:/.test(url))
+  return local.map((p) => path.resolve(repo.at, p))
 }
 
 /**
  * The command, kept out of submodules. Git looks into one with the submodule's own config, and no config can stop it.
- * Nor can an argument of `add`, which is refused when one of them, by its path, is `risky`.
+ * Nor can an argument of `add`, which is refused when one of them lies in one of `risky`, or around it.
+ *
+ * What a diff shows comes from git alone: a config of the operator may name a program that lies in the project.
  */
 async function noSubmodules(
   args: readonly string[],
   sub: number,
   repo: Repo,
   opts: Pick<RunFileOptions, 'cwd' | 'env'>,
-  risky: (at: string) => boolean
+  risky: readonly string[]
 ): Promise<string[]> {
   const verb = args[sub]
   const out = [...args]
   if (verb === 'status' || verb === 'diff') out.splice(sub + 1, 0, '--ignore-submodules=dirty')
   // Or an operator's `diff.submodule` has git show the changes in one, with that one's own programs.
-  if (verb === 'diff') out.splice(sub + 1, 0, '--submodule=short')
+  if (verb === 'diff' || verb === 'log' || verb === 'show')
+    out.splice(sub + 1, 0, '--submodule=short', '--no-ext-diff', '--no-textconv')
   if (verb === 'fetch') out.splice(sub + 1, 0, '--no-recurse-submodules')
   if (verb !== 'add') return out
   // All of them: `add` does not stop at the folder it runs in.
   const list = [...args.slice(0, sub), 'ls-files', '-s', '-z', '--full-name', ':/']
   const { stdout } = await runFile('git', list, { ...opts, maxBuffer: 1 << 28, unguarded: true })
   const links = stdout.split('\0').filter((l) => l.startsWith('160000 '))
-  if (links.some((l) => risky(path.join(repo.at, l.slice(l.indexOf('\t') + 1)))))
+  const places = links.map((l) => path.join(repo.at, l.slice(l.indexOf('\t') + 1)))
+  if (places.some((at) => risky.some((r) => within(r, at) || within(at, r))))
     throw no(repo.at, 'it has a submodule')
   return out
 }
@@ -349,19 +404,27 @@ async function checkWorktreeConfig(repo: Repo, config: string): Promise<void> {
     throw no(repo.at, 'the worktree has a config of its own')
 }
 
-function withFlags(
-  args: readonly string[],
-  opts: Pick<RunFileOptions, 'env' | 'hooks'>,
-  common?: string
-): GuardedCommand {
-  const env = { ...(opts.env ?? process.env) }
+function withSettings(
+  given: NodeJS.ProcessEnv | undefined,
+  settings: readonly Setting[]
+): NodeJS.ProcessEnv {
+  const env = { ...(given ?? process.env) }
   let n = Number(env.GIT_CONFIG_COUNT ?? 0) || 0
-  for (const [key, value] of opts.hooks ? FLAGS : [...FLAGS, NO_HOOKS]) {
+  for (const [key, value] of settings) {
     env[`GIT_CONFIG_KEY_${n}`] = key
     env[`GIT_CONFIG_VALUE_${n}`] = value
     n++
   }
   env.GIT_CONFIG_COUNT = String(n)
-  if (common) env.GIT_COMMON_DIR = common
+  return env
+}
+
+function withFlags(
+  args: readonly string[],
+  opts: Pick<RunFileOptions, 'env' | 'hooks'>,
+  common: string
+): GuardedCommand {
+  const env = withSettings(opts.env, opts.hooks ? FLAGS : [...FLAGS, NO_HOOKS])
+  env.GIT_COMMON_DIR = common
   return { args: [...args], env }
 }
