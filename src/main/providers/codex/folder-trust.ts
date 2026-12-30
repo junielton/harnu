@@ -278,6 +278,16 @@ async function markedFrom(folder: string, markers: string[]): Promise<string | n
 /** Codex's own markers, when the operator names none. */
 const GIT = ['.git']
 
+/** The folders of these whose `.codex` the operator's Codex does not count: it is its own home. */
+async function codexHomes(layers: ProjectLayer[], operators: unknown): Promise<string[]> {
+  const real = (at: string): Promise<string> =>
+    realpath(join(at, '.codex')).catch(() => join(at, '.codex'))
+  const folders = (of: ProjectLayer[]): string[] => of.flatMap(({ folder }) => folder ?? [])
+  const known = await Promise.all(folders(projectLayers(operators)).map(real))
+  const all = await Promise.all(folders(layers).map(async (at) => ({ at, is: await real(at) })))
+  return all.filter(({ is }) => !known.includes(is)).map(({ at }) => at)
+}
+
 const FOLDER = /^trust-[0-9a-f]{8}$/
 
 /** Whether this Codex answers as Harnu expects about a folder that nobody trusts. */
@@ -306,17 +316,18 @@ async function verdict(
 ): Promise<string | undefined> {
   const { cwd, list } = o
   const layers = projectLayers(await to.read(cwd))
-  const left = layers.filter(({ why }) => why !== null)
+  const homes = o.markers ? await codexHomes(layers, o.operators) : []
+  const left = layers.filter(({ folder, why }) => why !== null && !homes.includes(folder ?? ''))
   const leftOut = (): string[] => {
     const folders = left.flatMap(({ folder }) => folder ?? [])
     if (folders.length < left.length) throw unclear()
     return folders
   }
+  const loads = layers.some(({ why }) => why === null)
   // Asking on would load the settings of the part that is trusted.
-  if (left.length > 0 && left.length < layers.length) return PARTLY(leftOut())
+  if (loads && left.length > 0) return PARTLY(leftOut())
   // A `.codex` counts by the trust of the folder it is in, or of its worktree. What a start saves goes by
   // the trust of `cwd` itself and of its repository.
-  const loads = layers.length > 0 && left.length === 0
   const said = loads ? await to.unloaded(cwd, list) : await to.says(cwd)
   if (said === 'trusted') return left.length > 0 ? PARTLY(leftOut()) : undefined
   if (said === 'untrusted') {

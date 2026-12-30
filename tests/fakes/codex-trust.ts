@@ -98,8 +98,8 @@ export class TrustWorld {
 
   /** The trust the `.codex` in `at` goes by. */
   private layerLevel(c: FakeCall, cwd: string, at: string): string | null {
-    const { root, project } = this.folder(c, cwd)
-    return this.first(c, [at, root, project])
+    const { root, project, hg } = this.folder(c, cwd)
+    return this.first(c, [at, root, hg ? null : project])
   }
 
   private answer(c: FakeCall, value: unknown): void {

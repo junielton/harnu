@@ -472,6 +472,7 @@ describe('with `project_root_markers` in Codex’s settings, outside git', () =>
     world.list = {}
     world.settings = { project_root_markers: [] }
     await launch(below, { harnuSessionId: 'row-3' })
+    expect(wrote.at(-1)).toMatch(/^project_root_markers = \[\]\n/)
     expect(starts()).toBe(3)
   })
 
@@ -588,14 +589,16 @@ describe('below the folder that has Codex’s own home in it, with a marker ther
     }
   )
 
-  it('is found through a link too', async () => {
-    const { cwd } = below(true)
+  it('a .codex of a project is not taken for it, where the session starts through a link', async () => {
+    const { home, cwd } = below(true)
+    world.folders.set(cwd, { project: null, hg: home, codex: true, above: [home] })
     world.list = { [cwd]: 'trusted' }
-    symlinkSync(join(root, 'home'), join(root, 'to-home'))
-    const link = join(root, 'to-home/x')
-    world.folders.set(link, { ...world.folders.get(cwd)!, above: [] })
-    await launch(link)
-    expect(starts()).toBe(1)
+    symlinkSync(home, join(root, 'link'))
+    const link = join(root, 'link/x')
+    const above = [join(root, 'link')]
+    world.folders.set(link, { project: null, hg: join(root, 'link'), codex: true, above })
+    expect(await refusal(launch(link))).toContain(`[projects.${JSON.stringify(home)}]`)
+    expect(starts()).toBe(0)
   })
 })
 
@@ -770,6 +773,12 @@ describe('anything that is not clear stops the start', () => {
         : a
     await stopped()
     expect(world.asked.filter((asked) => asked.cwd === repo)).toHaveLength(2 - reasons.length)
+  })
+
+  it('the operator’s Codex does not answer in time: trying again can help', async () => {
+    const was = codex.scripted('config/read')
+    codex.on('config/read', (c) => (world.isSecond(c) ? was(c) : undefined))
+    expect(await stopped()).toMatch(/Try again/)
   })
 
   it('the second Codex does not start', async () => {
