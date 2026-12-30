@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-30T14:55:00.431Z",
+  "date": "2026-12-30T15:44:20.936Z",
   "codex": "codex-cli 0.180.0",
   "results": {
     "L6": {
@@ -92,79 +92,78 @@
         }
       }
     },
-    "L3": {
+    "L1": {
       "pass": true,
-      "summary": "a fork takes the history and a turn, and its source stays as it was",
+      "summary": "a second server lists and reads the threads of a running one",
       "evidence": {
-        "newId": true,
-        "answer": {
-          "sandbox": {
-            "type": "readOnly",
-            "networkAccess": false
-          },
-          "approvalPolicy": "on-request",
-          "forkedFromId": "01a2c771-75da-7651-bdee-ed97f0dddfce",
-          "name": "the source",
-          "preview": "L3 one",
-          "source": "vscode"
+        "listed": {
+          "used": true,
+          "namedNoTurn": false,
+          "unnamedNoTurn": false,
+          "tuiNewNoTurn": false
         },
-        "historyOnScreen": true,
-        "turn": "completed",
-        "countBeforeItsTurn": [],
-        "model": [
+        "rows": [
           {
-            "user": "L3 one",
-            "marks": [],
-            "harnuTools": []
-          },
-          {
-            "user": "L3 two",
-            "marks": [],
-            "harnuTools": []
-          },
-          {
-            "user": "L3 three, in the fork",
-            "marks": [],
-            "harnuTools": []
-          }
-        ],
-        "source": {
-          "sameFile": true,
-          "sameName": true,
-          "sameUpdatedAt": true,
-          "sameTurns": true,
-          "turns": 2,
-          "nextTurn": "completed",
-          "turnsAfterRestart": 3
-        },
-        "forkTurns": 3,
-        "listed": [
-          {
-            "id": "01a2c771-78ec-7293-92f8-44e09d46ed08",
-            "name": "the source",
-            "preview": "L3 one",
-            "source": "vscode",
-            "status": {
-              "type": "idle"
-            },
-            "cwd": "proj",
-            "updatedAt": 1798642434,
-            "modelProvider": "mock"
-          },
-          {
-            "id": "01a2c771-75da-7651-bdee-ed97f0dddfce",
-            "name": "the source",
-            "preview": "L3 one",
+            "id": "01a2c79e-ac36-7763-9f7b-17a54ddea7e1",
+            "name": "used thread",
+            "preview": "L1 a turn",
             "source": "vscode",
             "status": {
               "type": "notLoaded"
             },
             "cwd": "proj",
-            "updatedAt": 1798642432,
+            "updatedAt": 1798645394,
             "modelProvider": "mock"
           }
         ],
-        "forkTurnsAfterIt": 3
+        "sameFromItsOwnServer": true,
+        "nextCursor": null,
+        "reads": {
+          "used": {
+            "id": "01a2c79e-ac36-7763-9f7b-17a54ddea7e1",
+            "name": "used thread",
+            "preview": "L1 a turn",
+            "source": "vscode",
+            "status": {
+              "type": "notLoaded"
+            },
+            "cwd": "proj",
+            "updatedAt": 1798645394,
+            "modelProvider": "mock"
+          },
+          "namedNoTurn": {
+            "id": "01a2c79e-ad59-7603-8bbb-e6ca813d8a51",
+            "name": "named, no turn",
+            "preview": "",
+            "source": "vscode",
+            "status": {
+              "type": "notLoaded"
+            },
+            "cwd": "proj",
+            "updatedAt": 1798645394,
+            "modelProvider": "mock"
+          },
+          "unnamedNoTurn": {
+            "error": {
+              "code": -32600,
+              "message": "thread not loaded: 01a2c79e-ad6b-7291-a750-c6f9174b03b2"
+            }
+          },
+          "unknown": {
+            "error": {
+              "code": -32600,
+              "message": "thread not loaded: 01990000-0000-7000-8000-000000000000"
+            }
+          },
+          "malformed": {
+            "error": {
+              "code": -32600,
+              "message": "invalid thread id: invalid character: expected an optional prefix of `urn:uuid:` followed by [0-9a-fA-F-], found `n` at 1"
+            }
+          }
+        },
+        "serverMs": 52,
+        "listMs": 2
       }
     },
     "L5": {
@@ -214,78 +213,79 @@
         ]
       }
     },
-    "L1": {
+    "L3": {
       "pass": true,
-      "summary": "a second server lists and reads the threads of a running one",
+      "summary": "a fork takes the history and a turn, and its source stays as it was",
       "evidence": {
-        "listed": {
-          "used": true,
-          "namedNoTurn": false,
-          "unnamedNoTurn": false,
-          "tuiNewNoTurn": false
+        "newId": true,
+        "answer": {
+          "sandbox": {
+            "type": "readOnly",
+            "networkAccess": false
+          },
+          "approvalPolicy": "on-request",
+          "forkedFromId": "01a2c79e-ac39-7852-a2c6-a88e0ee7871f",
+          "name": "the source",
+          "preview": "L3 one",
+          "source": "vscode"
         },
-        "rows": [
+        "historyOnScreen": true,
+        "turn": "completed",
+        "countBeforeItsTurn": [],
+        "model": [
           {
-            "id": "01a2c771-7702-7043-ac92-28262622c7aa",
-            "name": "used thread",
-            "preview": "L1 a turn",
+            "user": "L3 one",
+            "marks": [],
+            "harnuTools": []
+          },
+          {
+            "user": "L3 two",
+            "marks": [],
+            "harnuTools": []
+          },
+          {
+            "user": "L3 three, in the fork",
+            "marks": [],
+            "harnuTools": []
+          }
+        ],
+        "source": {
+          "sameFile": true,
+          "sameName": true,
+          "sameUpdatedAt": true,
+          "sameTurns": true,
+          "turns": 2,
+          "nextTurn": "completed",
+          "turnsAfterRestart": 3
+        },
+        "forkTurns": 3,
+        "listed": [
+          {
+            "id": "01a2c79e-b03e-7570-8473-e66c40709adb",
+            "name": "the source",
+            "preview": "L3 one",
+            "source": "vscode",
+            "status": {
+              "type": "idle"
+            },
+            "cwd": "proj",
+            "updatedAt": 1798645398,
+            "modelProvider": "mock"
+          },
+          {
+            "id": "01a2c79e-ac39-7852-a2c6-a88e0ee7871f",
+            "name": "the source",
+            "preview": "L3 one",
             "source": "vscode",
             "status": {
               "type": "notLoaded"
             },
             "cwd": "proj",
-            "updatedAt": 1798642432,
+            "updatedAt": 1798645395,
             "modelProvider": "mock"
           }
         ],
-        "sameFromItsOwnServer": true,
-        "nextCursor": null,
-        "reads": {
-          "used": {
-            "id": "01a2c771-7702-7043-ac92-28262622c7aa",
-            "name": "used thread",
-            "preview": "L1 a turn",
-            "source": "vscode",
-            "status": {
-              "type": "notLoaded"
-            },
-            "cwd": "proj",
-            "updatedAt": 1798642432,
-            "modelProvider": "mock"
-          },
-          "namedNoTurn": {
-            "id": "01a2c771-783e-78d0-a3da-e95ec1c7a9b3",
-            "name": "named, no turn",
-            "preview": "",
-            "source": "vscode",
-            "status": {
-              "type": "notLoaded"
-            },
-            "cwd": "proj",
-            "updatedAt": 1798642432,
-            "modelProvider": "mock"
-          },
-          "unnamedNoTurn": {
-            "error": {
-              "code": -32600,
-              "message": "thread not loaded: 01a2c771-78b2-7010-b380-f922fdba552f"
-            }
-          },
-          "unknown": {
-            "error": {
-              "code": -32600,
-              "message": "thread not loaded: 01990000-0000-7000-8000-000000000000"
-            }
-          },
-          "malformed": {
-            "error": {
-              "code": -32600,
-              "message": "invalid thread id: invalid character: expected an optional prefix of `urn:uuid:` followed by [0-9a-fA-F-], found `n` at 1"
-            }
-          }
-        },
-        "serverMs": 107,
-        "listMs": 4
+        "forkTurnsAfterIt": 3
       }
     },
     "L2": {
@@ -356,8 +356,8 @@
             {
               "method": "mcpServer/elicitation/request",
               "params": {
-                "threadId": "01a2c771-76fb-7a10-9c07-228f6429f7d6",
-                "turnId": "01a2c771-9031-75d3-985f-e0122bf87078",
+                "threadId": "01a2c79e-ac39-7601-a494-da320754e74d",
+                "turnId": "01a2c79e-c694-7893-9318-554d11161a07",
                 "serverName": "harnu",
                 "environmentId": null,
                 "mode": "form",
