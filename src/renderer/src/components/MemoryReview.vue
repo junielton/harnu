@@ -8,15 +8,17 @@ import { useSessionsStore } from '../stores/sessions'
 import Button from './ui/Button.vue'
 import MemoryProposedLane from './MemoryProposedLane.vue'
 import MemoryGlobalLane from './MemoryGlobalLane.vue'
+import MemoryChecksLine from './MemoryChecksLine.vue'
+import type { MemoryChecks } from '../composables/useMemoryChecks'
 
 /**
  * The Memory pane's "review" tab (memory first use, design.md §6 — Memory pane): the consolidation
- * line, what waits for a yes, then two folded lists. The rows and their answers are the lanes';
- * this puts them in order and keeps the focus going from one to the next.
+ * line, what waits for a yes, the checks line, then two folded lists. The rows and their answers
+ * are the lanes'; this puts them in order and keeps the focus going from one to the next.
  */
-const props = defineProps<{ folder: string; worktreePath: string }>()
-/** An answer left no row to go to: the pane takes the focus on its body. */
-const emit = defineEmits<{ spent: [] }>()
+const props = defineProps<{ folder: string; worktreePath: string; checks: MemoryChecks }>()
+/** `spent`: an answer left no row to go to, so the pane takes the focus on its body. */
+const emit = defineEmits<{ spent: []; decision: [id: string] }>()
 
 const { t, locale } = useI18n()
 const memory = useMemoryStore()
@@ -245,7 +247,13 @@ watch(
       {{ t('memoryPane.review.nothing') }}
     </p>
 
-    <!-- The checks line goes here, between what waits and the folded lists (F-S-5). -->
+    <MemoryChecksLine
+      v-show="!viewing"
+      :folder="folder"
+      :worktree-path="worktreePath"
+      :checks="checks"
+      @decision="emit('decision', $event)"
+    />
 
     <div style="margin-top: 10px">
       <!-- A page takes the place of every list but the one it was opened from. -->
