@@ -178,6 +178,7 @@ describe('ClientsPane', () => {
   it.each([
     ['installed', 'check-pending', 'Checking that'],
     ['installed', 'check-failed', 'did not run'],
+    ['missing', 'client-too-old', "too old for Harnu's hooks"],
     ['missing', 'path-percent', 'holds a % sign'],
     ['changed', 'path-quote', 'holds a " sign'],
     ['missing', 'system-root', 'SystemRoot']

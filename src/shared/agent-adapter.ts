@@ -595,10 +595,17 @@ export interface ClientHookFile {
   path: string
   state: ClientHookFileState
   /**
-   * T545 E10, Windows: why `state` alone would mislead. `check-pending` and `check-failed`: the entry
-   * is there, but Harnu has not seen its script run. The others: Harnu will not write the entry.
+   * Why `state` alone would mislead. `client-too-old`: the client's version cannot take the entry, so
+   * Harnu writes none. The rest are Windows only (T545 E10). `check-pending` and `check-failed`: the
+   * entry is there, but Harnu has not seen its script run. The others: Harnu will not write it.
    */
-  problem?: 'check-pending' | 'check-failed' | 'path-percent' | 'path-quote' | 'system-root'
+  problem?:
+    | 'client-too-old'
+    | 'check-pending'
+    | 'check-failed'
+    | 'path-percent'
+    | 'path-quote'
+    | 'system-root'
 }
 
 /** One client Harnu ships an adapter for, as `clients:list` reports it. */

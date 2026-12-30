@@ -204,6 +204,7 @@ A line under the Antigravity switch names that file and says how the group is:
 - **In place**: "Harnu keeps one hook group, harnu, in …".
 - **Switched off**: you set the group to `"enabled": false`. Harnu leaves it that way.
 - **Missing** or **edited**: Harnu writes it again at its next start.
+- **Too old**: your `agy` is older than 1.5.30, so Harnu writes no group. Update it.
 - **Unreadable**: the file is not readable JSON, so Harnu leaves it alone. Fix it, then restart.
 - **On Windows only**: the line can instead say that Harnu is checking the hook, that the hook did not
   run, or why Harnu will not write its group (a `%` or `"` in the path of its script, or no usable path

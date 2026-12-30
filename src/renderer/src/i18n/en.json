@@ -6378,6 +6378,7 @@
     },
     "pane": {
       "hookProblem": {
+        "client-too-old": "This version of the client is too old for Harnu's hooks, so approvals stay in the client. Update it to answer them in Harnu.",
         "check-pending": "Checking that Harnu's hook runs. Until then approvals stay in the client.",
         "check-failed": "Harnu's hook did not run on this computer (PowerShell policy or setup), so approvals stay in the client. Harnu tries again at the next session or restart.",
         "path-percent": "Harnu will not write its hook group: the path of its script holds a % sign, so approvals stay in the client.",

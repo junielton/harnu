@@ -378,6 +378,7 @@ export function createAntigravityAdapter(
       const check = selfCheck()
       return check === 'passed' ? undefined : `check-${check}`
     }
+    if (groupState === 'missing' && settledFor && !hooksFit(settledFor)) return 'client-too-old'
     if (groupState !== 'missing' && groupState !== 'changed') return undefined
     const reason = unwritableReason(antigravityScriptPath(hooks), hookPlatform(), hooks.systemRoot)
     return reason ?? undefined

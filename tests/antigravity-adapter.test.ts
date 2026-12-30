@@ -337,9 +337,12 @@ describe('hooks (E4)', () => {
     expect(existsSync(deps.hooksFile)).toBe(false)
     const old = await adapter.launch({ harnuSessionId: 'row-1', cwd: '/w' })
     expect(old.spec.env).toEqual({ [ANTIGRAVITY_ROW_ENV]: 'row-1' })
+    // Settings → Clients must not promise the group at the next start.
+    expect(adapter.hookFile!()).toMatchObject({ state: 'missing', problem: 'client-too-old' })
     // Updated while Harnu runs: the next probe installs it.
     version = '1.5.30'
     expect((await adapter.probe()).answersApprovals).toBe(true)
+    expect(adapter.hookFile!()).toEqual({ path: deps.hooksFile, state: 'installed' })
     // And back: `{}` would deny every call there, so the group goes.
     version = '1.5.29'
     expect((await adapter.probe()).answersApprovals).toBe(false)
