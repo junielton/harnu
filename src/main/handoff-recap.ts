@@ -216,18 +216,22 @@ const QUOTED_BLOCK =
 /** Characters a reader does not see, so a tag is judged by what is seen of it. */
 const UNSEEN = /\p{Default_Ignorable_Code_Point}/gu
 
+/** The word a cut left unfinished. It starts only where a word does, so a long one is read once. */
+const CUT_WORD = /(?<!\S)\S+$/
+
 /** A tag that would open or close one of Harnu's fences, or the CLI's own reminder. */
 const FENCE_TAG = /^<\s*(?:\/\s*)?(?:harnu-|system-reminder)/i
 
 /**
  * A quoted text as one row: masked first, then nothing that could open or close a fence, then cut.
- * Only the start of a very long text is looked at; the mask runs on more than is shown, and the
- * end of that part goes, so a secret split there is never shown.
+ * Only the start of a very long text is looked at. The mask runs on more than is shown, then the
+ * end of that part goes, and the word the cut fell in with it, so a secret split there is never
+ * shown, however long it is.
  */
 function row(text: string, max: number): string {
   const long = text.length > QUOTE_SCAN_MAX
   const masked = long
-    ? maskCapture(text.slice(0, QUOTE_SCAN_MAX)).slice(0, -QUOTE_SPLIT_TAIL)
+    ? maskCapture(text.slice(0, QUOTE_SCAN_MAX)).slice(0, -QUOTE_SPLIT_TAIL).replace(CUT_WORD, '')
     : maskCapture(text)
   const safe = masked
     .replace(QUOTED_BLOCK, ' ')
