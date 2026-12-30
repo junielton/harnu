@@ -245,8 +245,9 @@ function keepPages(ranked: readonly RankedPage[], hits: number, limit: number): 
 /** The pages of one query in order, and what their rows of matches are cut from. */
 export interface RankedList {
   pages: RankedPage[]
-  /** What the matcher found, by page: every page with a hit, listed or not. */
-  hits: ReadonlyMap<string, PageHits>
+  /** What the matcher found: every page with a hit, listed or not, in word-match order. */
+  hits: readonly PageHits[]
+  hitOf: (page: string) => PageHits | undefined
   /** The lines a listed page can show, best first, before any budget. */
   linesOf: (page: RankedPage) => readonly MemoryMatch[]
 }
@@ -336,7 +337,8 @@ export function rankList(input: RankInput): RankedList {
 
   return {
     pages,
-    hits: new Map(lexical.map((hits) => [hits.page, hits])),
+    hits: lexical,
+    hitOf: (page) => found.get(page)?.hits,
     linesOf: ({ page, via }) =>
       via === 'link'
         ? [titleMatch(page, input.contentOf(page) ?? '', input.index!.pages[page])]
@@ -355,7 +357,7 @@ export function rankMemoryQuery(input: RankInput): RankedAnswer {
   )
   const returned = matches.filter((match) => match.via === 'hit').length
   let total = 0
-  for (const found of hits.values()) total += found.lines.length
+  for (const found of hits) total += found.lines.length
 
   return { pages, matches, truncated: returned < total }
 }
