@@ -33,7 +33,7 @@ import {
   isTypedHandoff,
   lastConclusionFromDigest,
   NOTES_BEGIN,
-  NOTES_END,
+  replaceNotes,
   isImportedDigest,
   isRecoveredDigest,
   lastSessionFromDigest,
@@ -94,6 +94,13 @@ export type HandoffWriter = (
   opts?: HandoffWriteOptions
 ) => Promise<void>
 
+/** How long git is given to say that `hot.md` was never committed, when a snapshot is written. */
+const NOTES_CHECK_MS = 2_000
+/**
+ * The last line of a snapshot whose Notes were typed on this machine. Only the writer of the snapshot
+ * adds it, after the page's own last line, so nothing inside the page can put it there.
+ */
+const NOTES_LOCAL = '<!-- harnu:notes:this-machine -->\n'
 /** Branch snapshots kept per memory. */
 export const SNAPSHOTS_KEPT = 20
 /** The newest digests read for branches that have no card. */
@@ -435,8 +442,8 @@ function snapshotDir(memoryDir: string): string {
   return path.join(app.getPath('userData'), 'handoff-snapshots', key)
 }
 
-/** The stored page of a branch ({@link branchKeyOf}), or undefined. */
-export function readBranchSnapshot(memoryDir: string, branchKey: string): string | undefined {
+/** A stored snapshot as it is on disk; undefined when there is none for that branch. */
+function storedSnapshot(memoryDir: string, branchKey: string): string | undefined {
   if (!/^(?:_|[0-9a-f]{12})$/.test(branchKey)) return undefined
   try {
     return readFileSync(path.join(snapshotDir(memoryDir), `${branchKey}.md`), 'utf8')
@@ -445,12 +452,25 @@ export function readBranchSnapshot(memoryDir: string, branchKey: string): string
   }
 }
 
+/** A stored snapshot's page, and whether it says its Notes are this machine's. */
+function parseSnapshot(stored: string): { page: string; notesLocal: boolean } {
+  return stored.endsWith(NOTES_LOCAL)
+    ? { page: stored.slice(0, -NOTES_LOCAL.length), notesLocal: true }
+    : { page: stored, notesLocal: false }
+}
+
+/** The page of a branch's snapshot; undefined when this machine has none for that branch. */
+export function readBranchSnapshot(memoryDir: string, branchKey: string): string | undefined {
+  const stored = storedSnapshot(memoryDir, branchKey)
+  return stored === undefined ? undefined : parseSnapshot(stored).page
+}
+
 /** Whether this machine holds any snapshot of a memory. */
 export async function hasSnapshot(memoryDir: string): Promise<boolean> {
   return (await listPages(snapshotDir(memoryDir))).length > 0
 }
 
-/** The page of the newest snapshot of a memory, of whatever branch. */
+/** The newest snapshot of a memory as it is on disk, of whatever branch. */
 async function newestSnapshot(memoryDir: string): Promise<string | undefined> {
   const dir = snapshotDir(memoryDir)
   const stored = await Promise.all(
@@ -463,28 +483,50 @@ async function newestSnapshot(memoryDir: string): Promise<string | undefined> {
   return newest ? ((await read(newest.file)) ?? undefined) : undefined
 }
 
-/** Whether git holds a handoff page of this repository, the legacy data dir's included. */
-async function handoffPageTracked(memoryDir: string): Promise<boolean> {
-  return !!(await git(memoryDir, ['ls-files', '--', 'hot.md', ':(top).capy/memory/hot.md']))
+/**
+ * Whether git says that this repository's handoff page, the legacy data dir's included, is in no
+ * commit of any ref and not in the index, whatever the case of its name. A repository may have
+ * brought the Notes of such a page with it. No answer in time, or an error, is a no.
+ */
+async function handoffPageNeverCommitted(memoryDir: string): Promise<boolean> {
+  const until = Date.now() + NOTES_CHECK_MS
+  const ask = async (args: string[]): Promise<string> =>
+    (
+      await runFile('git', ['--no-optional-locks', '-C', memoryDir, ...args], {
+        // What is left of the time all the calls share; 0 would mean no limit.
+        timeout: Math.max(1, until - Date.now()),
+        windowsHide: true,
+        maxBuffer: GIT_MAX_BUFFER
+      })
+    ).stdout.trim()
+  try {
+    const prefix = await ask(['rev-parse', '--show-prefix'])
+    const legacy = prefix.replace(/\.harnu\/memory\/$/i, '.capy/memory/')
+    const pages = [...new Set([prefix, legacy])].map((dir) => `:(top,icase,literal)${dir}hot.md`)
+    const [indexed, committed] = await Promise.all([
+      ask(['ls-files', '--', ...pages]),
+      ask(['log', '--all', '--full-history', '-1', '--format=%H', '--', ...pages])
+    ])
+    return !indexed && !committed
+  } catch {
+    return false
+  }
 }
 
 /**
  * The page a session Harnu did not launch is given: the branch's snapshot, else the newest of the
- * repository, never `hot.md`. A snapshot's Notes were copied from the `hot.md` of its time, so where
- * git holds that file (committed, or pulled) they are left out.
+ * repository, never `hot.md`. Its Notes are left out unless the snapshot says they are this
+ * machine's. No git runs here: what a snapshot says was settled when it was written.
  */
 export async function readLocalSnapshot(
   memoryDir: string,
   branch?: string
 ): Promise<string | undefined> {
-  const page =
-    readBranchSnapshot(memoryDir, branchKeyOf(branch ?? '')) ?? (await newestSnapshot(memoryDir))
-  if (page === undefined || !(await handoffPageTracked(memoryDir))) return page
-  const from = page.indexOf(NOTES_BEGIN)
-  const to = page.lastIndexOf(NOTES_END)
-  return from === -1 || to < from
-    ? page
-    : `${page.slice(0, from + NOTES_BEGIN.length)}\n${page.slice(to)}`
+  const stored =
+    storedSnapshot(memoryDir, branchKeyOf(branch ?? '')) ?? (await newestSnapshot(memoryDir))
+  if (stored === undefined) return undefined
+  const { page, notesLocal } = parseSnapshot(stored)
+  return notesLocal ? page : (replaceNotes(page, '') ?? page.split(NOTES_BEGIN)[0])
 }
 
 async function storeSnapshot(
@@ -788,7 +830,14 @@ async function derive(
   deps.log(
     `[memory:handoff] hot.md derived — ${label || '_'} (session ${shortSessionId(sessionId)})`
   )
-  await storeSnapshot(memoryDir, branchKeyOf(raw), written, now)
+  // Asked after the page was read, so a page pulled in while this ran is not taken for your own.
+  const notesLocal = handoffNotes(written) !== '' && (await handoffPageNeverCommitted(memoryDir))
+  await storeSnapshot(
+    memoryDir,
+    branchKeyOf(raw),
+    notesLocal ? `${written}${NOTES_LOCAL}` : written,
+    now
+  )
 }
 
 /**
