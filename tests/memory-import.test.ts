@@ -52,7 +52,7 @@ import {
   createDigestImporter,
   importFirstOpen,
   importSessions,
-  isKeptLocal,
+  keepsLocal,
   type DigestImporter,
   type FirstOpenDeps,
   type FirstOpenNotice,
@@ -172,7 +172,7 @@ beforeEach(() => {
     subagentTranscripts: async (id) => listSubagentTranscripts(transcripts.get(id)!, id),
     commitFileStats,
     hasDigest,
-    keptLocal: (id) => isKeptLocal(userData.dir, id),
+    keptLocal: (session) => keepsLocal(userData.dir, session),
     saveState: (state) => void saved.push(state),
     now: () => NOW,
     setTimer: () => 0,
@@ -2208,6 +2208,18 @@ describe('S-5: a new repository gets its past sessions', () => {
       await end(sid(2))
       expect(pageOf(sid(2))).not.toBe('')
       expect(markOf(sid(2))).toBeNull()
+    })
+
+    it('does not count a chosen session a live digest wrote while the fill ran', async () => {
+      transcript(sid(1), { at: MARCH })
+      transcript(sid(2), { at: day(1) })
+      between = async () => {
+        // Ahead of its turn: the newer one is filled first.
+        if (pages().length === 1) await end(sid(1))
+      }
+      expect(await fill()).toBe(1)
+      expect(markOf(sid(1))).toBe('local only')
+      expect(notices).toMatchObject([{ params: { count: 1 } }])
     })
 
     it('leaves a repository that was never filled as it was', async () => {
