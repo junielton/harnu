@@ -7078,8 +7078,9 @@ alignment can still change how its nodes draw. Components: `canvas-cells.ts`
 `canvas-routing.ts` (which puts the routes on the graph).
 
 **Box icon and subtitle.** A `box` takes two more `props`, `icon` (one of 30 Lucide names,
-`canvas-icons.ts`) and `subtitle` (one line). A session sets them; renaming a box by hand keeps
-both.
+`canvas-icons.ts`) and `subtitle` (one line). A session or the operator sets them ("Writing
+a box's name and subtitle" and "Content" below); renaming a box by hand keeps both. A box with
+neither is a **plain** box.
 
 | Part      | Treatment                                                                                                                                                                                                                                                                                                                          |
 | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -7091,6 +7092,42 @@ both.
 The name and the subtitle are centred together in the text area. When space is short the name
 loses lines first; when only one line fits, the name keeps it and the subtitle is not drawn. A
 cut name, a cut subtitle or a missing one puts both in the tooltip.
+
+**Writing a box's name and subtitle (canvas shapes S-1).** In Select, Hand and Arrow, a
+double-click on the subtitle line of a box (the line's whole height, the whole width its text
+may take) opens the subtitle; anywhere else on the box it opens the name. Both are written in the
+rename input ("Other edit gestures").
+
+- **Keys.** `Tab` in the name of a box holds what was typed and opens the subtitle, also when
+  there is none; `Shift+Tab` in the subtitle goes back. `Tab` in the subtitle, `Shift+Tab` in the
+  name, and either key in the name of any other shape, do what `Enter` does. `Enter` and a press
+  elsewhere keep everything; `Esc` drops the open field's text and keeps what is held. A pasted
+  line break becomes a space. A subtitle of spaces only is removed.
+- **Visit.** From the first field opened until none is open. It is one undo step when it ends,
+  or none when nothing changed. Save, export, undo and closing the pane or its tab end it first,
+  as `Enter` does. While it holds something the board does not have, the pane counts as unsaved.
+- **Subtitle field.** On the subtitle's line, as wide as its text area, at the drawn font size,
+  colour (`--text-3`) and alignment at the current zoom, never under **48 × 20px** on screen.
+  Placeholder "Subtitle" (`--text-4`). On a box with none, the box is drawn as if it had one. In
+  a box too low for both lines the field sits **4px** on screen under the box.
+- **Name field.** On a box that is not plain it covers only the name's lines (one line above
+  the subtitle when the name is empty), as wide as the text area, in the name's alignment, so the
+  icon and the subtitle stay in sight. Font size, smallest size and single line are the rename
+  input's. On a plain box it covers the box.
+- A field stays open, and on its box, while the board is zoomed or panned.
+
+**A box changes kind.** A plain box that gains an icon or a subtitle, and one that loses the
+last of them, is drawn at once as the other kind, with the same id, place, stacking, arrows,
+frame, style, origin and selection. Adding an icon writes no `align`; removing it removes a
+stored `align: center`, so the text does not move.
+
+**A box grows to fit.** Only two acts grow a box: choosing an icon, and the end of a visit that
+opened the subtitle field and changed something (and left a subtitle). A box that shows its
+icon, whole name and whole subtitle keeps its size. Otherwise, in whole units from its size
+rounded up, the first size that shows them: (1) its height, widths up to **316** (icon beside)
+or **280** (else), or only its own when already wider; (2) that limit (or its own wider width)
+and more height, where a subtitle ending in `…` counts as shown. The top-left corner stays, no
+other shape moves, and the growth is part of the act's undo step.
 
 **Frames.** A node of shape `frame` draws around the nodes it names (`props.around`). Harnu sizes
 it (their bounds plus 18px at the sides and bottom and 34px at the top); the pane draws the box
@@ -7165,6 +7202,24 @@ module. Absolute to the viewport, so it neither pans nor zooms.
   below the toolbar when the toolbar has dropped to its own row.
 - **Surface.** The toolbar's: `bg-surface`, 1px `--border`, `--shadow-pop`, `--radius`.
   **184px wide**, 8px padding.
+- **Height.** The panel ends at least **12px** above the bottom of the pane; when it would not,
+  it scrolls inside itself.
+- **Content (canvas shapes S-1).** When everything selected is a box, the first group, headed
+  "Content": two 24px buttons side by side, each half the panel's width, `text-text-2` 11px on a
+  1px `--border`, hover `bg-surface-2 text-text`. **Icon** shows the current icon (14px) before
+  the word when every selected box has the same one, and opens the popover below. **Subtitle**
+  opens the subtitle field; with more than one box it is `aria-disabled` (`--text-disabled`),
+  tooltip "Select one box to write its subtitle".
+- **Icon popover** (`CanvasIconPicker.vue`). The panel's surface, 8px padding, 196px wide. A
+  "No icon" row (24px, full width), 4px, then the 30 icons in catalog order: **6 columns, 28px
+  cells, 16px glyphs, 2px gaps**. The current one is checked in the panel's checked look; none
+  when the boxes differ. Each cell has a tooltip and an accessible name (the catalog name, spaces
+  for hyphens, first letter capital). It opens right of the panel, level with the button, over
+  the panel when there is no room, moved up to stay **12px** inside the pane, and scrolls when the
+  pane is lower than it. A choice applies to every selected box in one undo step and closes it.
+  Focus starts on the checked option or "No icon"; arrows move by row and stop at the edges;
+  `Enter`/`Space` choose; `Esc` and `Tab` close; the focus returns to the Icon button. While open
+  no key acts on the board except `Ctrl/⌘+S`; a press elsewhere closes it and still does its job.
 - **Groups.** One group per key, each headed by an Eyebrow label (`.eyebrow`, `--text-4`).
   Options are 24px buttons: active `bg-accent-soft text-accent` + `aria-checked="true"`,
   idle `text-text-3`, hover `bg-surface-2 text-text`.
@@ -7220,7 +7275,8 @@ label, `--text-4`). Component: `CanvasPropertiesPanel.vue`, over the pure
 - Every control is `@mousedown.stop @pointerdown.stop`, like the rest of the panel.
 
 **Other edit gestures.** Double-click a node to rename it in place (an inline input over
-the node itself, `--surface` on an `--accent-line` border; `Enter` commits, `Esc`
+the node itself (on a box with an icon or a subtitle, see "Writing a box's name and
+subtitle"), `--surface` on an `--accent-line` border; `Enter` commits, `Esc`
 cancels). Drag from a node's **port** — four 4px `--accent`-ringed dots on `--bg`,
 hidden until the pointer is on that node, and never present on a bare `text`
 annotation — to draw a bound edge, aimed as "Editing arrows by hand" and routed as "Arrow
