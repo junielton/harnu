@@ -412,6 +412,17 @@ function dumps(part: string): boolean {
 }
 
 /**
+ * A printed secret, or the whole environment, named anywhere in a command: said or run, it cannot
+ * be told, so it counts.
+ */
+const PHRASES: readonly RegExp[][] = [
+  [/\bgh auth token\b/],
+  [/\bgh auth status\b/, /(?:\s-t\b|--show-token)/]
+]
+const ANY_INTERPRETER = /\b(?:node|bun|deno|tsx|python3?|ruby|php)\b/
+const WHOLE_ENVIRONMENT = /\b(?:process\.env|os\.environ)\b(?![.[\w])/
+
+/**
  * Commands whose output is a configuration, a state or a stored secret: a tool, then what its
  * arguments must all hold. One line a tool, or a line a use of it.
  */
@@ -441,8 +452,6 @@ const PRINTERS: readonly (readonly [tool: RegExp, ...args: RegExp[]])[] = [
   [/^(?:kubectl|kubecolor|oc|k)$/, / get /, /[ ,]secrets?[ ,./]/],
   [/^(?:kubectl|kubecolor|oc|k)$/, / create token /],
   [/^(?:kubectl|kubecolor|oc|k)$/, / config view /, / --raw /],
-  [/^gh$/, / auth token /],
-  [/^gh$/, / auth status /, / (?:-t|--show-token) /],
   [/^security$/, / find-(?:generic|internet)-password /]
 ]
 
@@ -494,6 +503,7 @@ function globsSecret(pattern: string): boolean {
   return GLOB_TRIALS.some((trial) => re.test(trial))
 }
 
+const SEARCHERS = /^(?:grep|egrep|fgrep|zgrep|rg|ag|ack)$/
 /** Commands that print what a file holds. */
 const READERS: ReadonlySet<string> = new Set(
   (
@@ -506,10 +516,32 @@ const SECRET_VARIABLE = /KEY|TOKEN|SECRET|PASS|PWD|CRED|AUTH/i
 const secretVariable = (name: string): boolean =>
   SECRET_VARIABLE.test(name) && !/^(?:OLD)?PWD$/.test(name)
 
+/**
+ * A search through more than one file told to leave the names out: nothing then says whether a line
+ * it prints comes from a secret one.
+ */
+function unnamedSearch(words: readonly Word[]): boolean {
+  const names = namesOf(words)
+  const at = names.findIndex((name) => SEARCHERS.test(name))
+  if (at < 0) return false
+  const end = words.findIndex((w, i) => i > at && w.text === '--')
+  const args = words.slice(at + 1, end < 0 ? undefined : end)
+  // `-h` is help to rg and ag, `-I` is "skip binary files" to grep.
+  const grep = /grep$/.test(names[at])
+  const short = grep ? /^-[A-Za-z]*h[A-Za-z]*$/ : /^-[A-Za-z]*I[A-Za-z]*$/
+  if (!args.some((w) => w.text === '--no-filename' || short.test(w.text))) return false
+  return (
+    !grep ||
+    names[at - 1] === 'git' ||
+    args.some((w) => w.glob || /^--(?:dereference-)?recursive$|^-[A-Za-z]*[rR]/.test(w.text))
+  )
+}
+
 /** Whether a simple command prints a file or a variable that cannot be told apart from a secret. */
 function reads(words: readonly Word[]): boolean {
   const names = namesOf(words)
   if (
+    unnamedSearch(words) ||
     words.some((w) => /(?:^|\/)\.[^/]*[*?[]/.test(w.text) && globsSecret(w.text)) ||
     words.some((w) => w.text.includes('${!'))
   ) {
@@ -539,7 +571,6 @@ function reads(words: readonly Word[]): boolean {
 
 // ---- A secret's name in the command ---------------------------------------------------
 
-const SEARCHERS = /^(?:grep|egrep|fgrep|zgrep|rg|ag|ack)$/
 /** Options of a search that take the next word, which is not what it looks for. */
 const SEARCH_VALUE = /^-[ABCmfdDgt]$/
 const FIND_PATTERN = /^-(?:i?name|i?path|i?regex|i?wholename)$/
@@ -630,7 +661,12 @@ function namesSecretFile(flat: string): boolean {
 export function withholdReason(command: string, depth = 0): WithholdReason | null {
   const flat = command.replace(/\\\n/g, '').replace(/["'\\]/g, '')
   if (namesSecretFile(flat)) return 'secret-file'
-  if (flat.split(/[|;&\n()`]|\$\(/).some(dumps)) return 'environment'
+  const segments = flat.split(/[|;&\n()`]|\$\(/)
+  if (segments.some(dumps)) return 'environment'
+  if (ANY_INTERPRETER.test(flat) && WHOLE_ENVIRONMENT.test(flat)) return 'environment'
+  if (segments.some((line) => PHRASES.some((each) => each.every((re) => re.test(line))))) {
+    return 'settings'
+  }
   const read = shellParts(command)
   if (!read) return 'unreadable'
   if (read.parts.some(printsSettings)) return 'settings'
