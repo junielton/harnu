@@ -1377,6 +1377,7 @@ useFocusRegion(props.pane.id, rootEl, {
          empty state. Overlays sit above it rather than replacing it. -->
     <div
       ref="bodyEl"
+      data-canvas-viewport
       tabindex="0"
       class="no-default-ring relative min-h-0 flex-1 overflow-hidden outline-none"
       :style="{ cursor: bodyCursor }"

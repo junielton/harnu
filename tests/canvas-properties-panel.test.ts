@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { describe, it, expect } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { describe, it, expect, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
 import CanvasPropertiesPanel from '../src/renderer/src/components/CanvasPropertiesPanel.vue'
 import {
   CANVAS_STYLE_KEYS,
@@ -49,6 +49,9 @@ function mountPanel(
 const option = (w: ReturnType<typeof mount>, key: string, value: string | number) =>
   w.get(`[data-testid="canvas-prop-${key}-${value}"]`)
 
+/** The keys that show their options in the panel; the two heads are a button each, in one group. */
+const OPTION_KEYS = CANVAS_STYLE_KEYS.filter((k) => k !== 'startHead' && k !== 'endHead')
+
 describe('CanvasPropertiesPanel', () => {
   it('renders one radiogroup per key, in key order, under a chrome root', () => {
     const w = mountPanel()
@@ -57,7 +60,7 @@ describe('CanvasPropertiesPanel', () => {
     const groups = w.findAll('[role="radiogroup"]')
     expect(groups).toHaveLength(8)
     expect(groups.map((g) => g.attributes('data-testid'))).toEqual(
-      CANVAS_STYLE_KEYS.map((k) => `canvas-prop-group-${k}`)
+      OPTION_KEYS.map((k) => `canvas-prop-group-${k}`)
     )
     expect(groups.map((g) => g.attributes('aria-label'))).toEqual([
       'Color',
@@ -73,7 +76,7 @@ describe('CanvasPropertiesPanel', () => {
 
   it('renders an option for every allowed value of every key', () => {
     const w = mountPanel()
-    for (const key of CANVAS_STYLE_KEYS) {
+    for (const key of OPTION_KEYS) {
       for (const value of CANVAS_STYLE_VALUES[key]) {
         expect(w.find(`[data-testid="canvas-prop-${key}-${value}"]`).exists()).toBe(true)
       }
@@ -182,9 +185,7 @@ describe('CanvasPropertiesPanel', () => {
   it('gives every option a localized title and aria-label', () => {
     const w = mountPanel()
     const radios = w.findAll('[role="radio"]')
-    expect(radios).toHaveLength(
-      CANVAS_STYLE_KEYS.reduce((n, k) => n + CANVAS_STYLE_VALUES[k].length, 0)
-    )
+    expect(radios).toHaveLength(OPTION_KEYS.reduce((n, k) => n + CANVAS_STYLE_VALUES[k].length, 0))
     for (const r of radios) {
       const label = r.attributes('aria-label')
       expect(label).toBeTruthy()
@@ -395,5 +396,87 @@ describe('CanvasPropertiesPanel — Layers (T536 U4)', () => {
         expect(el.attributes('style')).toBeUndefined()
       }
     })
+  })
+})
+
+describe('CanvasPropertiesPanel: the Heads group', () => {
+  const open = async (
+    values: Record<string, unknown> = { startHead: 'none', endHead: 'arrow' }
+  ) => {
+    const w = mount(CanvasPropertiesPanel, {
+      props: {
+        keys: CANVAS_STYLE_KEYS,
+        values,
+        collapsed: false,
+        open: false,
+        layers: false,
+        edgeOnly: true
+      },
+      global: { plugins: [i18n] },
+      attachTo: document.body
+    })
+    await w.get('[data-testid="canvas-head-end"]').trigger('click')
+    await flushPromises()
+    return w
+  }
+  const popover = (): HTMLElement | null =>
+    document.querySelector('[data-testid="canvas-panel-popover"]')
+  const option = (head: string): HTMLButtonElement =>
+    document.querySelector(`[data-testid="canvas-head-option-${head}"]`)!
+
+  it('is one group, first, with a button per end', async () => {
+    const w = await open()
+    const first = w.findAll('[data-testid^="canvas-prop-group-"]')[0]
+    expect(first.attributes('data-testid')).toBe('canvas-prop-group-heads')
+    expect(first.findAll('button').map((b) => b.attributes('aria-label'))).toEqual([
+      'Start of the arrow',
+      'End of the arrow'
+    ])
+    w.unmount()
+  })
+
+  it('reports the pick as a change of that end, and nothing for the head there is', async () => {
+    const w = await open()
+    option('arrow').click()
+    await flushPromises()
+    expect(w.emitted('change')).toBeUndefined()
+    expect(popover()).toBeNull()
+    await w.get('[data-testid="canvas-head-end"]').trigger('click')
+    option('bar').click()
+    expect(w.emitted('change')).toEqual([[{ endHead: 'bar' }]])
+    w.unmount()
+  })
+
+  it('takes its listeners off the window when it closes and when the panel goes', async () => {
+    const live = new Map<string, Set<unknown>>()
+    const add = window.addEventListener.bind(window)
+    const remove = window.removeEventListener.bind(window)
+    const seen = vi.spyOn(window, 'addEventListener').mockImplementation((type, fn, opts) => {
+      if (!live.has(type)) live.set(type, new Set())
+      live.get(type)!.add(fn)
+      add(type, fn as EventListener, opts)
+    })
+    const gone = vi.spyOn(window, 'removeEventListener').mockImplementation((type, fn, opts) => {
+      live.get(type)?.delete(fn)
+      remove(type, fn as EventListener, opts)
+    })
+    const count = (): number =>
+      ['pointerdown', 'keydown', 'resize'].reduce((n, t) => n + (live.get(t)?.size ?? 0), 0)
+
+    const w = await open()
+    expect(count()).toBe(3)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(popover()).toBeNull()
+    expect(count()).toBe(0)
+
+    await w.get('[data-testid="canvas-head-start"]').trigger('click')
+    await flushPromises()
+    expect(count()).toBe(3)
+    w.unmount()
+    expect(popover()).toBeNull()
+    expect(count()).toBe(0)
+    seen.mockRestore()
+    gone.mockRestore()
   })
 })

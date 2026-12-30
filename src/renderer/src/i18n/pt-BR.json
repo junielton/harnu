@@ -404,7 +404,8 @@
         "fontSize": "Tamanho do texto",
         "align": "Alinhamento",
         "opacity": "Opacidade",
-        "motion": "Movimento"
+        "motion": "Movimento",
+        "heads": "Pontas"
       },
       "value": {
         "tone": {
@@ -451,6 +452,18 @@
         "motion": {
           "none": "Nenhum",
           "flow": "Fluindo"
+        }
+      },
+      "head": {
+        "start": "Início da seta",
+        "end": "Fim da seta",
+        "value": {
+          "none": "Nenhuma",
+          "arrow": "Seta",
+          "triangle": "Triângulo vazado",
+          "circle": "Círculo",
+          "diamond": "Losango",
+          "bar": "Barra"
         }
       }
     }

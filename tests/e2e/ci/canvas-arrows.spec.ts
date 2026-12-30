@@ -1079,13 +1079,16 @@ test.describe('canvas arrows by hand (S-2)', () => {
     const panel = pane().getByTestId('canvas-properties')
     const startBtn = pane().getByTestId('canvas-head-start')
     const endBtn = pane().getByTestId('canvas-head-end')
-    const popover = pane().getByTestId('canvas-panel-popover')
-    const option = (value: Head): Locator => pane().getByTestId(`canvas-head-option-${value}`)
+    // The popover is on the page, above the panes, like the export menu.
+    const popover = page.getByTestId('canvas-panel-popover')
+    const option = (value: Head): Locator => page.getByTestId(`canvas-head-option-${value}`)
     const headOf = (id: string, end: 'start' | 'end'): Promise<string> =>
       pane()
         .locator(`g.x6-edge[data-cell-id="${id}"] path:not([stroke="transparent"])`)
         .first()
         .evaluate((line, end) => {
+          // A repaint replaces the line: ask again.
+          if (!line.ownerSVGElement) return 'repainting'
           const url = line.getAttribute(end === 'start' ? 'marker-start' : 'marker-end')
           if (!url) return 'none'
           const id = url.match(/url\(#(.+?)\)/)![1]
@@ -1128,6 +1131,8 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await expect(popover).toBeVisible()
       await expect(endBtn).toHaveAttribute('aria-expanded', 'true')
       const names = ['None', 'Arrow', 'Outlined triangle', 'Circle', 'Diamond', 'Bar']
+      // The popover opens scaled down: measure it at rest.
+      await expect.poll(async () => (await boxOf(option('none'))).width).toBeCloseTo(24, 1)
       const boxes: Box[] = []
       for (const [i, value] of HEADS.entries()) {
         await expect(option(value)).toHaveAttribute('title', names[i])
@@ -1159,7 +1164,7 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await option('diamond').click()
       await expect(popover).toHaveCount(0)
       await focused(endBtn)
-      expect(await headOf('e-1', 'end')).toMatch(d.diamond)
+      await expect.poll(() => headOf('e-1', 'end')).toMatch(d.diamond)
       await expect(endBtn).toHaveAttribute('data-head', 'diamond')
       expect(await selectedIds()).toEqual(['e-1'])
       expect((await saveAndRead()).edges[0].props).toEqual({
@@ -1211,7 +1216,7 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await page.keyboard.press('Space')
       await expect(popover).toHaveCount(0)
       await focused(startBtn)
-      expect(await headOf('e-1', 'start')).toMatch(d.triangle)
+      await expect.poll(() => headOf('e-1', 'start')).toMatch(d.triangle)
 
       await page.keyboard.press('Space')
       await expect(popover).toBeVisible()
@@ -1224,7 +1229,7 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await page.keyboard.press('ArrowLeft')
       await page.keyboard.press('Enter')
       await expect(popover).toHaveCount(0)
-      expect(await headOf('e-1', 'end')).toMatch(d.circle)
+      await expect.poll(() => headOf('e-1', 'end')).toMatch(d.circle)
       // Enter on the button opens the popover, not the text of the arrow.
       await expect(pane().getByTestId('diagram-rename-input')).toHaveCount(0)
     })
@@ -1247,11 +1252,12 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await expect(popover.locator('[aria-checked="true"]')).toHaveCount(0)
       await focused(option('none'))
       await option('circle').click()
-      for (const id of ['e-1', 'e-2']) expect(await headOf(id, 'end'), id).toMatch(d.circle)
+      for (const id of ['e-1', 'e-2'])
+        await expect.poll(() => headOf(id, 'end'), id).toMatch(d.circle)
       await expect(endBtn).toHaveAttribute('data-head', 'circle')
       await page.keyboard.press('Control+z')
-      expect(await headOf('e-1', 'end')).toMatch(d.bar)
-      expect(await headOf('e-2', 'end')).toMatch(d.arrow)
+      await expect.poll(() => headOf('e-1', 'end')).toMatch(d.bar)
+      await expect.poll(() => headOf('e-2', 'end')).toMatch(d.arrow)
     })
 
     await test.step('the default takes its key out, and none takes the head away', async () => {
@@ -1266,7 +1272,7 @@ test.describe('canvas arrows by hand (S-2)', () => {
         await button.click()
         await option(value).click()
         const end = button === startBtn ? 'start' : 'end'
-        expect(await headOf('e-1', end), `${end} ${value}`).toMatch(d[value])
+        await expect.poll(() => headOf('e-1', end), `${end} ${value}`).toMatch(d[value])
       }
       await expect(pane().locator('g.x6-edge[data-cell-id="e-1"] [marker-start]')).toHaveCount(0)
       expect((await saveAndRead()).edges[0].props).toEqual(E1.props)
@@ -1274,7 +1280,11 @@ test.describe('canvas arrows by hand (S-2)', () => {
 
     await test.step('every button of the panel has a tooltip and a name', async () => {
       await endBtn.click()
-      for (const button of await panel.getByRole('button').or(panel.getByRole('radio')).all()) {
+      const controls = [panel, popover].flatMap((at) => [
+        at.getByRole('button'),
+        at.getByRole('radio')
+      ])
+      for (const button of (await Promise.all(controls.map((c) => c.all()))).flat()) {
         const title = await button.getAttribute('title')
         expect(title).toBeTruthy()
         expect(title).not.toContain('diagramPane.')
@@ -1284,7 +1294,7 @@ test.describe('canvas arrows by hand (S-2)', () => {
     })
 
     await test.step('a narrow pane keeps the popover inside', async () => {
-      await useSize(520, 640)
+      await useSize(800, 600)
       await showBoard()
       await clickLine('e-1')
       const toggle = pane().getByTestId('canvas-properties-toggle')

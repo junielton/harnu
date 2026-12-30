@@ -404,7 +404,8 @@
         "fontSize": "Text size",
         "align": "Align",
         "opacity": "Opacity",
-        "motion": "Motion"
+        "motion": "Motion",
+        "heads": "Heads"
       },
       "value": {
         "tone": {
@@ -451,6 +452,18 @@
         "motion": {
           "none": "None",
           "flow": "Flowing"
+        }
+      },
+      "head": {
+        "start": "Start of the arrow",
+        "end": "End of the arrow",
+        "value": {
+          "none": "None",
+          "arrow": "Arrow",
+          "triangle": "Outlined triangle",
+          "circle": "Circle",
+          "diamond": "Diamond",
+          "bar": "Bar"
         }
       }
     }

@@ -6,6 +6,7 @@
 // the graph and never writes the file. Placement is the parent's job. The Layers
 // group (T536 U4) is the same deal: it reports a `layer` move, the pane restacks. So is
 // the Actions group: its buttons come as data and it reports the one pressed.
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   AlignCenter,
@@ -30,6 +31,7 @@ import {
   type StyleOptions
 } from './canvas/canvas-style'
 import { LAYER_MOVES, type LayerMove } from './canvas/canvas-layers'
+import CanvasHeadPicker from './CanvasHeadPicker.vue'
 import type { CanvasAction } from './canvas/canvas-arrow-actions'
 
 const props = withDefaults(
@@ -62,6 +64,15 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+
+/** The two keys of an arrow's heads share one group, "Heads", which comes first. */
+const HEAD_KEYS = ['startHead', 'endHead'] as const
+type HeadKey = (typeof HEAD_KEYS)[number]
+const headKeys = computed(() => HEAD_KEYS.filter((key) => props.keys.includes(key)))
+/** The keys that show their options in the panel itself. */
+const optionKeys = computed(() =>
+  props.keys.filter((key) => !(HEAD_KEYS as readonly string[]).includes(key))
+)
 
 // Tailwind only sees whole class names, so each tone spells its swatch out. These are
 // the same fill/stroke tokens `toneColors` resolves for the node itself.
@@ -164,10 +175,28 @@ const IDLE = 'text-text-3 hover:bg-surface-2 hover:text-text'
     <div
       v-if="showGroups()"
       role="group"
+      data-canvas-panel
       :aria-label="$t('diagramPane.style.panel')"
       class="flex w-[184px] flex-col gap-2 rounded border border-border bg-surface p-2 shadow-pop"
     >
-      <div v-for="key in keys" :key="key" class="flex flex-col gap-1">
+      <div v-if="headKeys.length > 0" class="flex flex-col gap-1">
+        <span class="eyebrow text-text-4">{{ $t('diagramPane.style.group.heads') }}</span>
+        <div
+          role="group"
+          data-testid="canvas-prop-group-heads"
+          :aria-label="$t('diagramPane.style.group.heads')"
+          class="flex flex-wrap gap-0.5"
+        >
+          <CanvasHeadPicker
+            v-for="key in headKeys"
+            :key="key"
+            :end="key"
+            :value="values[key]"
+            @pick="(head) => pick(key as HeadKey, head)"
+          />
+        </div>
+      </div>
+      <div v-for="key in optionKeys" :key="key" class="flex flex-col gap-1">
         <span class="eyebrow text-text-4">{{ $t(`diagramPane.style.group.${key}`) }}</span>
         <div
           role="radiogroup"
