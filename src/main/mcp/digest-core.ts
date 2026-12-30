@@ -301,16 +301,27 @@ export function digestWorth(
 const ENTRY_HEADER = /^_Session `[0-9a-f]+`.* · auto-digest · evidence: /
 
 /**
- * The last line of a brief entry: what it was written from, and a sum of its own text. A markdown
- * link definition, so no reader draws it.
+ * The last line of a brief entry: what it was written from, a sum of its own text and, once sealed,
+ * one of its provenance line. A markdown link definition, so no reader draws it.
  */
-const BRIEF_STAMP = /^\[harnu-brief\]: <> "([0-9a-f]{8})\.([0-9a-f]{8})"$/
+const BRIEF_STAMP = /^\[harnu-brief\]: <> "([0-9a-f]{8})\.([0-9a-f]{8})(?:\.([0-9a-f]{8}))?"$/
 
 const sumOf = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 8)
 
 /** What a brief entry is written from: another value means the session has something new. */
 export function briefSource(facts: TranscriptFacts): string {
   return sumOf(JSON.stringify([facts.userTurns, facts.lastAssistantText, facts.asked]))
+}
+
+/**
+ * Adds to a brief entry's stamp the sum of the provenance line it is about to be written with, so
+ * that an edit of that line shows too. Any other entry is returned as it is.
+ */
+export function sealBriefEntry(entry: string, provenanceLine: string): string {
+  return entry.replace(
+    /^(\[harnu-brief\]: <> "[0-9a-f]{8}\.[0-9a-f]{8})"$/m,
+    `$1.${sumOf(provenanceLine)}"`
+  )
 }
 
 export interface BriefPage {
@@ -335,16 +346,16 @@ export function readBriefPage(content: string): BriefPage {
   const head = heads.at(-1) ?? lines.length
   const at = lines.findIndex((l, i) => i > head && BRIEF_STAMP.test(l))
   if (at === -1) return { from: null, full, before: null }
-  const [, from, text] = BRIEF_STAMP.exec(lines[at]!)!
-  // The entry starts at its title, and only its provenance line may follow its stamp.
+  const [, from, text, seal] = BRIEF_STAMP.exec(lines[at]!)!
+  // The entry starts at its title, and only its provenance line, unchanged, may follow its stamp.
   const start = head - 2
   const after = lines.slice(at + 1).filter((l) => l.trim() !== '')
   const written =
     start >= 0 &&
     lines[start]!.startsWith('# ') &&
     sumOf(lines.slice(start, at).join('\n').trim()) === text &&
-    after.length <= 1 &&
-    after.every((l) => l.startsWith('> provenance: '))
+    after.length === 1 &&
+    sumOf(after[0]!) === seal
   return { from: from!, full, before: written ? lines.slice(0, start).join('\n') : null }
 }
 

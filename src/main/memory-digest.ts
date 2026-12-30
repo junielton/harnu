@@ -35,7 +35,12 @@ import { appendMemoryEntry, resolveMemoryLocation, refreshLinkIndex } from './mc
 import { appLocale } from './app-locale'
 import { createHandoffWriter } from './memory-handoff'
 import { lastPrsOf } from './pr-stack'
-import { formatMemoryDate, resolveMemoryCheckout } from './mcp/memory-core'
+import {
+  formatMemoryDate,
+  renderProvenance,
+  resolveMemoryCheckout,
+  type Provenance
+} from './mcp/memory-core'
 import { probeGitMeta } from './git-probe'
 import {
   createDigestEngine,
@@ -69,7 +74,8 @@ import {
   digestTriggerFor,
   type DigestWorth,
   type HasDigest,
-  type HeldBrief
+  type HeldBrief,
+  sealBriefEntry
 } from './mcp/digest-core'
 import { getFleetFolders } from './fleet-model'
 import { importSessions } from './mcp/digest-import'
@@ -122,27 +128,30 @@ export async function writeDigest(
   const branch = imported ? imported.branch : loc.branch
   // The stamp prints the branch: a secret in its name is redacted like the digest's (S-1b, D-5).
   const stampBranch = branch ? maskCapture(branch) : undefined
-  // A short session's one entry is rewritten in place (capture gaps S-2); anything else is added.
-  const replaced = await replaceBriefEntry(loc.memoryDir, page, entry, {
+  const now = Date.now()
+  const provenance: Provenance = {
     author: 'agent',
-    at: formatMemoryDate(imported?.at ?? Date.now()),
+    at: formatMemoryDate(imported?.at ?? now),
     ...(stampBranch ? { branch: stampBranch } : {}),
     sessionId
-  })
+  }
+  const sealed = sealBriefEntry(entry, renderProvenance(provenance))
+  // A short session's one entry is rewritten in place (capture gaps S-2); anything else is added.
+  const replaced = await replaceBriefEntry(loc.memoryDir, page, sealed, provenance)
   if (replaced && !imported) await refreshLinkIndex(loc.memoryDir, Date.now())
   const res = replaced
     ? { ok: true as const }
     : await appendMemoryEntry({
         memoryDir: loc.memoryDir,
         page,
-        entry,
+        entry: sealed,
         author: 'agent',
         ...(stampBranch ? { branch: stampBranch } : {}),
         sessionId,
         ...(loc.mode === 'central' ? { backlink: { sourcePath: loc.checkout } } : {}),
         // Once a run (`indexImported`): the refresh lists every page, and a run writes hundreds.
         ...(imported ? { stampAt: imported.at, linkIndex: 'later' as const } : {}),
-        now: Date.now()
+        now
       })
   if (res.ok && imported) {
     const at = imported.at / 1000

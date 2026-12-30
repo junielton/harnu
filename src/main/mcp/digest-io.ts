@@ -316,6 +316,14 @@ export async function listDigestNames(memoryDir: string, sessionId?: string): Pr
   return lists.flat()
 }
 
+/** The commit `rev` points at in the folder's repository; null when it does not resolve. */
+export async function branchTip(folder: string, rev: string): Promise<string | null> {
+  // An option-shaped name is never handed to git.
+  if (rev.startsWith('-')) return null
+  const out = await runGit(folder, ['rev-parse', '--verify', '--quiet', `${rev}^{commit}`])
+  return out?.trim() || null
+}
+
 /**
  * Whether the memory already holds a digest of `sessionId` (spec "Has a digest"): `true`, or
  * `'brief'` when every page of it is a brief one, which stands for no digest (capture gaps S-2).
