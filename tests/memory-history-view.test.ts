@@ -726,3 +726,72 @@ describe('an answer that is late lands nowhere else', () => {
     expect(historyRows()[0].textContent).toContain('gotchas/shared.md')
   })
 })
+
+describe('what the first pass missed', () => {
+  it('a page written from its newest versions is not counted as left', async () => {
+    status = statusOf({ held: [held('a.md')] })
+    api.memoryHistoryRestoreMemory.mockResolvedValueOnce({
+      ok: true,
+      written: [{ path: 'learning.md', broughtBack: 4 }],
+      left: [{ path: 'learning.md', why: 'too-many-versions' }]
+    })
+    await history()
+    await press(q('[data-testid="history-held"] [data-act="restore-all"]'))
+    expect(said()).toContain('1 page restored')
+    expect(said()).not.toContain('left as')
+    expect(said()).toContain('500')
+  })
+
+  it('opening the history does not drop a question on its way', async () => {
+    exists = false
+    const answer = deferred<Obj>()
+    api.memoryHistoryRestoreMemory.mockReturnValueOnce(answer.promise)
+    await pane()
+    await press(q('[data-act="restore-all"]'))
+    await press(button())
+    answer.answer({
+      ok: false,
+      why: 'confirm',
+      token: 't',
+      would: [{ path: 'hot.md', what: 'bring-back' }],
+      source: source({ projectKnown: false })
+    })
+    await flushPromises()
+    expect(asked()).toContain('hot.md')
+  })
+
+  it('keeps the hundreds already on screen after a restore', async () => {
+    next = 'abc:100'
+    await history()
+    await press(q('[data-act="more"]'))
+    expect(historyRows()).toHaveLength(2)
+    await press(restoreOf(1))
+    expect(historyRows()).toHaveLength(2)
+    // The last button of the list is gone with the last hundred: the keyboard is not lost.
+    expect(document.activeElement).not.toBe(document.body)
+  })
+
+  it('the keyboard stays in the pane when the button it is on goes', async () => {
+    status = statusOf({ held: [held('a.md')] })
+    next = 'abc:100'
+    const w = await history()
+    const inPane = (): boolean => w.element.contains(document.activeElement)
+    const from = async (sel: string): Promise<void> => {
+      ;(q(sel) as HTMLElement).focus()
+      await press(q(sel))
+    }
+    await from('[data-act="more"]')
+    expect(inPane()).toBe(true)
+    await from('[data-act="accept-removal"]')
+    expect(q('[data-act="accept-removal"]')).toBeNull()
+    expect(inPane()).toBe(true)
+    await from('[data-testid="memory-restore-said"] button[aria-label="Dismiss"]')
+    expect(inPane()).toBe(true)
+  })
+
+  it('does not wait for the history to show a memory that is there', async () => {
+    api.memoryHistoryStatus.mockReturnValueOnce(new Promise(() => undefined))
+    const w = await pane()
+    expect(w.text()).toContain('Old note')
+  })
+})
