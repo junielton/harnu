@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { i18n } from '@renderer/i18n'
 import FolderMenu from '../src/renderer/src/components/FolderMenu.vue'
 import TabStripMenu from '../src/renderer/src/components/TabStripMenu.vue'
+import ToastStack from '../src/renderer/src/components/ToastStack.vue'
 import { useStripMenus } from '../src/renderer/src/composables/useStripMenus'
 import { useMemoryAnnounce } from '../src/renderer/src/composables/useMemoryAnnounce'
 import { STRIP_MENU_ICONS } from '../src/renderer/src/lib/strip-menu-icons'
@@ -498,5 +499,53 @@ describe('the one-time announcement', () => {
     useSessionsStore().select('a1')
     await settle()
     expect(announced()).toHaveLength(1)
+  })
+
+  it('keeps the notice when "Open memory" has no folder left to open', async () => {
+    useSessionsStore().selectFolder(WEB)
+    await settle()
+    announce()
+    wrappers.push(mount(ToastStack, { attachTo: document.body, global: { plugins: [i18n] } }))
+    await settle()
+    world.gone = [WEB, API]
+    click(
+      [...document.querySelectorAll('button')].find(
+        (b) => b.textContent?.trim() === 'Open memory'
+      ) ?? null
+    )
+    await settle()
+    expect(memoryOnScreen()).toBeNull()
+    expect(announced()).toHaveLength(1)
+  })
+
+  /** A Memory tab of the API folder, saved by an earlier run. */
+  async function memoryTabFromLastRun(): Promise<void> {
+    useSessionsStore().selectFolder(API)
+    await settle()
+    useHelpersStore().addMemoryHelper(API, API)
+    await settle()
+    await start()
+  }
+
+  it('shows no notice when a restored Memory tab is already on screen', async () => {
+    await memoryTabFromLastRun()
+    useSessionsStore().selectFolder(API)
+    await settle()
+    expect(memoryOnScreen()).toBe(API)
+    announce()
+    await settle()
+    expect(announced()).toHaveLength(0)
+  })
+
+  it('the notice leaves when a restored Memory tab comes on screen', async () => {
+    await memoryTabFromLastRun()
+    useSessionsStore().clearSelection()
+    announce()
+    await settle()
+    expect(announced()).toHaveLength(1)
+    useSessionsStore().selectFolder(API)
+    await settle()
+    expect(memoryOnScreen()).toBe(API)
+    expect(announced()).toHaveLength(0)
   })
 })
