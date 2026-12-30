@@ -23,6 +23,7 @@ import { homedir } from 'node:os'
 import type { HookTaskEvent } from '../detect/task-state-hub'
 import { pickTitle, type deriveTranscriptTruth } from '../transcript-truth'
 import { formatMemoryDate } from './memory-core'
+import { loadCaptureIgnore } from './capture-ignore'
 import { MemoryNotFollowedError } from './memory-folder-link'
 import {
   DIGEST_GATE,
@@ -496,6 +497,7 @@ export function createDigestEngine(
       reason,
       plan,
       git,
+      ignore: loadCaptureIgnore(session.folder, checkout),
       facts,
       ...(awaySummary ? { awaySummary } : {}),
       ...(truth.titles.taskSummary ? { taskSummary: truth.titles.taskSummary } : {}),
@@ -679,6 +681,7 @@ export function createDigestEngine(
       reason: 'orphan',
       plan,
       git,
+      ignore: loadCaptureIgnore(a.memoryFolder, checkout),
       facts,
       ...(awaySummary ? { awaySummary } : {}),
       ...(truth.titles.taskSummary ? { taskSummary: truth.titles.taskSummary } : {}),
@@ -792,6 +795,7 @@ export function createDigestEngine(
       reason: 'import',
       plan,
       git,
+      ignore: loadCaptureIgnore(a.folder, checkout),
       facts,
       ...(awaySummary ? { awaySummary } : {}),
       ...(truth.titles.taskSummary ? { taskSummary: truth.titles.taskSummary } : {}),
