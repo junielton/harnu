@@ -147,6 +147,9 @@ A fifth round, on 2026-12-26 with 2.1.358 on macOS, with a throwaway SSH agent, 
 
 - Code a bot writes is not contained once something outside its sandbox runs it: the operator, an ordinary
   session, or a tracked git hook. That is the risk of any coding agent, and review is what covers it.
+- **Harnu's own git runs no program from a git folder that a bot could have written** (`git-guard.ts`; measured on 2026-12-30 with 2.1.358 on macOS, in ten layouts: separate git folders, submodules, a bare repository, worktrees). A bot cannot write in the separate git folder of its project, nor in that of the submodule it works in. Where
+  it can write in one, Harnu's git does not run. Two ways did run a program until then: a git folder made in `~/.npm/_logs`, which the sandbox opens to every bot, and the `.git` file of a submodule inside the submodule a bot works in, reached from the project above both. The guard now counts every place the sandbox opens, and keeps git out of the
+  submodules of a project above a bot's folder. **Not covered:** a project no bot works in, with a submodule whose git folder was put by hand in a project where one does.
 - Bots that run commands need `bubblewrap` and `socat` on Linux. Native Windows has no bots in this phase.
 - A bot cannot run `git worktree add` or install git hooks itself; it asks Harnu for a worktree, and only a session
   that starts in that worktree can commit there.
@@ -187,7 +190,7 @@ A fifth round, on 2026-12-26 with 2.1.358 on macOS, with a throwaway SSH agent, 
         the file was gone (measured, 2026-12-30). What
         is only named this way stays closed like any other place: it opens no key deeper in a linked repository, and the verbs of a session do not count it as the session's own.
         A repository found above a folder where a bot already worked does not count either, unless it is recorded. That is a second guard, for a bot that takes the `.git` of its worktree away: it could not in four tries,
-        because the gate refuses them. A git folder kept apart with `git init --separate-git-dir` names nothing back and never counts; the gate still protects its config and hooks, and git works. A repository that a build before this one recorded wrongly stays in `bot-folders` until its line is
+        because the gate refuses them. A git folder kept apart with `git init --separate-git-dir` names nothing back and never counts; the gate still protects its config and hooks, and git can read, but the sandbox refuses a commit there (measured, 2.1.358). A repository that a build before this one recorded wrongly stays in `bot-folders` until its line is
         taken out by hand with Harnu closed. That build was not released.
       - **Two cases where a bot's link is still followed:** the project was renamed after the bot made the link, or the bot committed the link and it was checked out in another clone. Both need a link in `~/.ssh` that leads there, and cost
         other bots their programs, not a key.
