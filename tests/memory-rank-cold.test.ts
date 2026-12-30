@@ -38,6 +38,7 @@ beforeEach(() => {
 afterEach(async () => {
   vi.useRealTimers()
   vi.restoreAllMocks()
+  vi.unstubAllEnvs()
   releasePageCache()
   configurePageCache()
   for (const dir of dirs.splice(0)) await fs.rm(dir, { recursive: true, force: true })
@@ -179,10 +180,20 @@ describe('S-11 — cold pages rank last (AC-22)', () => {
       [ends]: typed(1, { expires: ENDS_TODAY }, WORDS),
       [holds]: typed(2, { expires: '2032-01-01' }, WORDS)
     })
-    vi.setSystemTime(new Date(2031, 5, 15, 23, 59, 59))
-    expect(await listed(dir, WORDS)).toEqual([ends, holds])
-    vi.setSystemTime(new Date(2031, 5, 16, 0, 0, 1))
-    expect(await listed(dir, WORDS)).toEqual([holds, ends])
+    // Zones of the test's own, ahead of UTC and behind it: by the UTC day one of the four fails
+    // on any machine.
+    for (const zone of ['Pacific/Kiritimati', 'Pacific/Pago_Pago']) {
+      vi.stubEnv('TZ', zone)
+      expect(new Date(2031, 0, 1).getUTCHours(), zone).not.toBe(0)
+      vi.setSystemTime(new Date(2031, 5, 15, 0, 30))
+      expect(await listed(dir, WORDS), zone).toEqual([ends, holds])
+      vi.setSystemTime(new Date(2031, 5, 15, 23, 59, 59))
+      expect(await listed(dir, WORDS), zone).toEqual([ends, holds])
+      vi.setSystemTime(new Date(2031, 5, 16, 0, 0, 1))
+      expect(await listed(dir, WORDS), zone).toEqual([holds, ends])
+      vi.setSystemTime(new Date(2031, 5, 16, 23, 30))
+      expect(await listed(dir, WORDS), zone).toEqual([holds, ends])
+    }
   })
 
   it('a kept page grows cold at midnight without being read again', async () => {
@@ -341,6 +352,8 @@ describe('S-11 — with `also`', () => {
     })
     const phrasings = { also: ['quartz meadow', 'violet anchor'] }
     expect(await listed(dir, WORDS, phrasings)).toEqual([...fresh, old])
+    // Cut before the cold one sank, the second place would be the cold one's.
+    expect(await listed(dir, WORDS, { ...phrasings, limit: 2 })).toEqual(fresh)
   })
 
   it('keeps a cold full match above every page that matches less', async () => {
@@ -365,6 +378,90 @@ describe('S-11 — with `also`', () => {
       [other]: typed(3, {}, WORDS)
     })
     expect(await listed(dir, WORDS, { also })).toEqual([other, successor, replaced])
+  })
+})
+
+describe('S-11 — a cold match never moves below a page of another group', () => {
+  const apart = 'lantern by the harbor'
+  const coldFull = session('2030-01-01', 'a')
+  const link = session(RECENT, 'b')
+  const freshFull = session(RECENT, 'c')
+  const filler = 'quartz meadow and many other words that make this page long'
+
+  it('brings the fresh match up past a page a link added', async () => {
+    const dir = await memory({
+      [coldFull]: digest('2030-01-01', apart, apart, apart, `See [[${link}]].`),
+      [link]: digest(RECENT, 'quartz only'),
+      [freshFull]: digest(RECENT, apart, filler, filler)
+    })
+    const all = await queryMemory(dir, WORDS)
+    expect(names(all)).toEqual([freshFull, coldFull, link])
+    // The cold one is cut only for a page of its own group.
+    expect(names(await queryMemory(dir, WORDS, { limit: 2 }))).toEqual([freshFull, coldFull])
+  })
+
+  it('moves a cold linked page down, and no match with it', async () => {
+    const seed = concept('a-seed')
+    const linkedOld = concept('b-linked-old')
+    const linkedNew = 'archive/rollup-2031-W01'
+    const match = session('2030-01-02', 'd')
+    const dir = await memory({
+      [seed]: typed(1, {}, apart, apart, apart, `See [[${linkedOld}]] and [[${linkedNew}]].`),
+      [linkedOld]: typed(2, { expires: ENDED }, 'quartz only'),
+      [linkedNew]: digest(RECENT, 'quartz only'),
+      [match]: digest('2030-01-02', apart, filler)
+    })
+    expect(names(await queryMemory(dir, WORDS))).toEqual([seed, match, linkedNew, linkedOld])
+  })
+
+  it('keeps a cold page that holds a phrasing above one word of another', async () => {
+    const partial = concept('partial')
+    const phrased = session('2030-01-01', 'a')
+    const word = session(RECENT, 'b')
+    const dir = await memory({
+      [partial]: typed(1, {}, 'nothing here but harbor'),
+      [phrased]: digest('2030-01-01', 'violet anchor'),
+      [word]: digest(RECENT, 'quartz alone')
+    })
+    const got = await listed(dir, 'zzz harbor', { also: ['violet anchor', 'quartz meadow'] })
+    expect(got.indexOf(phrased)).toBeLessThan(got.indexOf(word))
+  })
+})
+
+describe('S-11 — among the pages that lack a word, cold is one part of the bounded factor', () => {
+  const query = 'harbor lantern quartz'
+  const sections = (...words: string[]): string[] =>
+    words.map((word, at) => `## Part ${at}\n\nthe ${word} stands here`)
+
+  it('keeps a cold page above a clearly weaker fresh one', async () => {
+    const full = session('2030-01-01', 'a')
+    const one = [concept('one'), concept('two')]
+    const dir = await memory({
+      // All the words, each in a section of its own.
+      [full]: digest('2030-01-01', ...sections('harbor', 'lantern', 'quartz')),
+      [one[0]]: typed(1, {}, 'the harbor stands here'),
+      [one[1]]: typed(2, {}, 'the harbor stands here')
+    })
+    expect((await listed(dir, query))[0]).toBe(full)
+    expect(await listed(dir, query, { limit: 1 })).toEqual([full])
+    expect((await listed(dir, query, { also: ['violet'] }))[0]).toBe(full)
+  })
+
+  it('puts a cold page after a fresh one of close weight, whatever its kind and links', async () => {
+    const expired = concept('a-expired')
+    const fresh = 'archive/2031-06-01-bbbbbbbb'
+    const lines = ['the harbor stands here', 'and the lantern']
+    const dir = await memory({
+      // A current kind of the first tier, and linked; only its age is against it.
+      [expired]: typed(1, { expires: ENDED }, ...lines),
+      [fresh]: typed(2, { expires: '2032-01-01' }, ...lines),
+      [concept('about')]: typed(3, {}, 'violet', `[[${expired}]]`)
+    })
+    const answer = await queryMemory(dir, query)
+    const got = names(answer).filter((page) => page !== concept('about'))
+    expect(got).toEqual([fresh, expired])
+    const [first, second] = got.map((page) => answer.pages.find((row) => row.page === page)!)
+    expect(first.score).toBeGreaterThan(second.score)
   })
 })
 
@@ -441,43 +538,189 @@ function standing(query: string, content: string, missing: string[] | undefined)
 const queryOf = (pick: (n: number) => number): string =>
   Array.from({ length: 1 + pick(3) }, () => VOCABULARY[pick(VOCABULARY.length)]).join(' ')
 
+/** A memory with every kind, links, expired and replaced pages; `expired: false` has none. */
+function mixed(
+  seed: number,
+  { expired = true, replaced = true }: { expired?: boolean; replaced?: boolean } = {}
+): { made: Record<string, Made>; successors: [string, string][] } {
+  const pick = random(seed)
+  const kinds = ['concept', 'decision', 'gotcha', 'rule']
+  const count = 8 + pick(11)
+  const shapes = Array.from({ length: count }, () => pick(8))
+  const name = (i: number): string => {
+    const day = `2031-06-0${1 + (i % 9)}`
+    const id = String(i).padStart(8, '0')
+    if (shapes[i] === 0) return `sessions/${day}-${id}`
+    if (shapes[i] === 1) return `archive/${day}-${id}`
+    if (shapes[i] === 2) return `sessions/rollup-2031-W${10 + i}`
+    return `pages/${kinds[shapes[i] % kinds.length]}-p${i}`
+  }
+  const line = (): string =>
+    Array.from({ length: 1 + pick(5) }, () => VOCABULARY[pick(VOCABULARY.length)]).join(' ')
+  const made: Record<string, Made> = {}
+  const successors: [string, string][] = []
+  /** Pairs of typed pages, the first replaced by the second. */
+  const after = new Map<number, number>()
+  const typedOnes = shapes.map((shape, i) => (shape > 2 ? i : -1)).filter((i) => i >= 0)
+  for (let at = 0; replaced && at + 1 < typedOnes.length; at += 2) {
+    if (pick(2) === 0) after.set(typedOnes[at], typedOnes[at + 1])
+  }
+  const before = new Map([...after].map(([old, next]) => [next, old]))
+  for (let i = 0; i < count; i++) {
+    const body = [line(), line()]
+    if (pick(3) === 0) body.push(`See [[${name(pick(count))}]] and [[${name(pick(count))}]].`)
+    const old = pick(2) === 0
+    if (shapes[i] <= 2) {
+      const day = old ? `2030-0${1 + pick(9)}-1${pick(9)}` : `2031-0${4 + pick(3)}-0${1 + pick(9)}`
+      made[name(i)] = { content: digest(day, ...body), cold: old && shapes[i] < 2, ended: false }
+    } else {
+      const expires = expired && old && pick(2) === 0 ? ENDED : undefined
+      const next = after.get(i)
+      const last = before.get(i)
+      made[name(i)] = {
+        content: typed(
+          100 + i,
+          {
+            expires,
+            supersededBy: next === undefined ? undefined : entryId(100 + next),
+            supersedes: last === undefined ? undefined : entryId(100 + last)
+          },
+          ...body
+        ).replace('kind: concept', `kind: ${kinds[shapes[i] % kinds.length]}`),
+        cold: expires !== undefined,
+        ended: expires !== undefined || next !== undefined
+      }
+      if (next !== undefined) successors.push([name(i), name(next)])
+    }
+  }
+  return { made, successors }
+}
+
+type Row = MemoryQueryAnswer['pages'][number]
+
+/** A page's match group for the query, read off its row: undefined among those that lack a word. */
+function matchGroup(query: string, made: Record<string, Made>, row: Row): number | undefined {
+  if (row.via !== 'hit') return undefined
+  const found = standing(query, made[row.page].content, row.missing)
+  return found === 1 ? undefined : found
+}
+
+/** The order S-11 asks for, written as plain moves over a plain sort. */
+function plainSort(
+  query: string,
+  made: Record<string, Made>,
+  successors: [string, string][],
+  rows: Row[]
+): string[] {
+  const byName = new Map(rows.map((row) => [row.page, row]))
+  const block = (row: Row): number => {
+    if (row.via === 'link') {
+      return row.from!.some((seed) => byName.get(seed)!.missing) ? 2 : 0
+    }
+    const group = matchGroup(query, made, row)
+    return group === undefined ? 1 : group + (made[row.page].ended ? 0.5 : 0)
+  }
+  // Among pages that lack a word, two rows with one score may have been told apart by the digits
+  // the row leaves out: they keep the order they came in.
+  const tie = (a: Row, b: Row): number => (block(a) === 1 ? 0 : a.page < b.page ? -1 : 1)
+  const list = [...rows].sort((a, b) => block(a) - block(b) || b.score - a.score || tie(a, b))
+  const move = (row: Row, to: number): void => {
+    list.splice(list.indexOf(row), 1)
+    list.splice(to, 0, row)
+  }
+  const cold = (row: Row): boolean => made[row.page].cold
+  // A fresh match comes up to stand before the first cold one of its group.
+  for (const row of [...list]) {
+    const group = matchGroup(query, made, row)
+    if (group === undefined || cold(row)) continue
+    const first = list.findIndex((other) => cold(other) && matchGroup(query, made, other) === group)
+    if (first >= 0 && first < list.indexOf(row)) move(row, first)
+  }
+  // A cold page a link added goes down behind the fresh ones added as it was.
+  const linked = (row: Row, as: number): boolean => row.via === 'link' && block(row) === as
+  for (const as of [0, 2]) {
+    for (const row of list.filter((each) => linked(each, as) && cold(each)).reverse()) {
+      const last = list.filter((each) => linked(each, as) && !cold(each)).pop()
+      if (last && list.indexOf(last) > list.indexOf(row)) move(row, list.indexOf(last))
+    }
+  }
+  // A successor comes up to stand before the page it replaced.
+  const claim = (row: Row): number => Math.min(matchGroup(query, made, row) ?? 0, 0)
+  for (const [old, next] of successors) {
+    const [a, b] = [byName.get(old), byName.get(next)]
+    if (!a || !b || a.via !== 'hit' || b.via !== 'hit' || claim(b) > claim(a)) continue
+    if (list.indexOf(b) > list.indexOf(a)) move(b, list.indexOf(a))
+  }
+  return list.map((row) => row.page)
+}
+
 describe('S-11 — generated memories', () => {
-  it('orders as a plain sort by group, cold, ended and score does', async () => {
-    let checked = 0
-    let moved = 0
-    for (let round = 0; round < 20; round++) {
-      const made = generate(1000 + round, true)
+  it('orders as a plain sort does, with links, kinds, ended and replaced pages', async () => {
+    const seen = { cold: 0, link: 0, replaced: 0 }
+    for (let round = 0; round < 40; round++) {
+      const { made, successors } = mixed(1000 + round)
       const dir = await memory(contentsOf(made))
       const pick = random(5000 + round)
       for (let q = 0; q < 15; q++) {
         const query = queryOf(pick)
-        const answer = await queryMemory(dir, query, { limit: 20, graph: false })
-        const key = (row: MemoryQueryAnswer['pages'][number]): number[] => [
-          standing(query, made[row.page].content, row.missing),
-          Number(made[row.page].cold),
-          Number(made[row.page].ended),
-          -row.score
-        ]
-        const sorted = [...answer.pages].sort((a, b) => {
-          const [x, y] = [key(a), key(b)]
-          for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] - y[i]
-          return a.page < b.page ? -1 : 1
-        })
-        expect(names(answer), `round ${round}, ${query}`).toEqual(sorted.map((row) => row.page))
-        // A limit is the start of that same order.
-        const limit = 1 + pick(6)
-        expect(await listed(dir, query, { limit }), `${query} at ${limit}`).toEqual(
-          names(answer).slice(0, limit)
+        const answer = await queryMemory(dir, query, { limit: 20 })
+        expect(answer.graph).toBe('on')
+        expect(names(answer), `round ${round}, ${query}`).toEqual(
+          plainSort(query, made, successors, answer.pages)
         )
-        if (answer.pages.some((row) => made[row.page].cold)) moved++
-        checked++
+        seen.cold += answer.pages.filter((row) => made[row.page].cold).length
+        seen.link += answer.pages.filter((row) => row.via === 'link').length
+        seen.replaced += successors.length
       }
     }
-    expect(checked).toBe(300)
-    expect(moved).toBeGreaterThan(150)
-  }, 60_000)
+    for (const [what, n] of Object.entries(seen)) expect(n, what).toBeGreaterThan(100)
+  }, 120_000)
 
-  it('leaves out no page and, with `also`, puts no cold page before a fresh one of its group', async () => {
+  it('without `also`, no cold match moves below a page of another group', async () => {
+    let asked = 0
+    let lacking = 0
+    for (let round = 0; round < 40; round++) {
+      // Old digests only: before 2030 the same memory is the same with nothing cold.
+      const { made } = mixed(4000 + round, { expired: false, replaced: false })
+      const dir = await memory(contentsOf(made))
+      const pick = random(8000 + round)
+      for (let q = 0; q < 15; q++) {
+        const query = queryOf(pick)
+        const answer = await queryMemory(dir, query, { limit: 20 })
+        vi.setSystemTime(new Date(2029, 0, 1))
+        const before = await queryMemory(dir, query, { limit: 20 })
+        vi.setSystemTime(TODAY)
+        expect(names(answer).sort()).toEqual(names(before).sort())
+        const now = names(answer)
+        before.pages.forEach((row, at) => {
+          // Cold is a part of the factor: it takes a lacking page down by no more than the bound.
+          if (row.via === 'hit' && row.missing) {
+            const score = answer.pages.find((each) => each.page === row.page)!.score
+            if (!made[row.page].cold) expect(score, row.page).toBe(row.score)
+            else {
+              expect(row.score / score, row.page).toBeLessThan(1.2501)
+              lacking++
+            }
+          }
+          const group = matchGroup(query, made, row)
+          if (group === undefined || !made[row.page].cold) return
+          asked++
+          const passed = before.pages
+            .slice(at + 1)
+            .filter((other) => made[other.page].cold || matchGroup(query, made, other) !== group)
+            .filter((other) => now.indexOf(other.page) < now.indexOf(row.page))
+          expect(
+            passed.map((other) => other.page),
+            `${round}: ${query} ${row.page}`
+          ).toEqual([])
+        })
+      }
+    }
+    expect(asked).toBeGreaterThan(100)
+    expect(lacking).toBeGreaterThan(100)
+  }, 120_000)
+
+  it('leaves out no page and, with `also`, puts no cold match before a fresh one of its group', async () => {
     let cold = 0
     for (let round = 0; round < 20; round++) {
       const made = generate(2000 + round, true)
@@ -492,13 +735,11 @@ describe('S-11 — generated memories', () => {
         const before = await listed(dir, query, { limit: 20, also })
         vi.setSystemTime(TODAY)
         expect(names(answer).sort(), query).toEqual(before.sort())
-        const seen = new Map<number | string, boolean>()
-        const words = new Set(query.split(' ')).size
+        const seen = new Map<number, boolean>()
         for (const row of answer.pages) {
-          const of =
-            new Set(row.missing).size === words
-              ? 'none'
-              : standing(query, made[row.page].content, row.missing)
+          // Among those that lack a word, cold is weighed with the words, not put last.
+          const of = standing(query, made[row.page].content, row.missing)
+          if (of === 1) continue
           if (made[row.page].cold) {
             seen.set(of, true)
             cold++
@@ -506,14 +747,14 @@ describe('S-11 — generated memories', () => {
         }
       }
     }
-    expect(cold).toBeGreaterThan(200)
+    expect(cold).toBeGreaterThan(100)
   }, 60_000)
 
   /**
-   * Recorded with the code before this change (29d8bcc56), over memories where nothing is cold:
+   * Recorded with the code before this change (3112887be), over memories where nothing is cold:
    * with no cold page the answer is byte for byte the same.
    */
-  const BEFORE = 'a885d6eb3464ead2510daf72fa1df8e7d88852b4615e24b7e94c63083786af4b'
+  const BEFORE = '2ef3363c33ac4c63f34e3c69d4ea0ae1f8b5dec562a31fecfe7187e1fe2fc221'
 
   it('answers byte for byte as before where no page is cold', async () => {
     const all = createHash('sha256')
