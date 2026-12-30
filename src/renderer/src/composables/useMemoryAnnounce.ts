@@ -2,7 +2,9 @@ import { watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useHelpersStore } from '../stores/helpers'
 import { useSessionsStore } from '../stores/sessions'
-import { useUiStore } from '../stores/ui'
+import { useTabsStore } from '../stores/tabs'
+import { KEEP_TOAST, useUiStore } from '../stores/ui'
+import { folderViewOnScreen } from '../lib/folder-view-hold'
 import { folderOnScreen } from '../lib/tab-sync'
 import { useFolderMenuActions } from './useFolderMenuActions'
 
@@ -21,6 +23,21 @@ function candidates(): string[] {
   const pinned = listed.filter((folder) => folder.pinned)
   const paths = [...pinned, ...listed].map((folder) => folder.path)
   return [...new Set(selected ? [selected, ...paths] : paths)]
+}
+
+/** Whether a Memory tab is in front of a tab group the operator sees, however it got there. */
+function memoryOnScreen(): boolean {
+  if (useUiStore().activeView) return false
+  const folder = folderOnScreen(useSessionsStore())
+  if (!folder || folderViewOnScreen(folder)) return false
+  const tabs = useTabsStore()
+  const layout = tabs.layouts[folder]
+  if (!layout) return false
+  const maximized = tabs.maximizedGroupOf(folder)
+  return Object.entries(layout.groups).some(
+    ([id, group]) =>
+      (!maximized || id === maximized) && layout.tabs[group.activeTabId ?? '']?.kind === 'memory'
+  )
 }
 
 /** A yes from main. A call that fails, or cannot be made, is a no: nothing here is worth an error. */
@@ -50,14 +67,23 @@ export function useMemoryAnnounce(): void {
   let opened = false
   let toastId: string | null = null
 
+  function memoryOpened(): void {
+    opened = true
+    if (toastId) ui.dismissToast(toastId)
+  }
+
   // Every way in adds the pane through this one action: the menus, the palette, Needs you and a reopened tab.
   useHelpersStore().$onAction(({ name, after }) => {
-    if (name !== 'addMemoryHelper') return
-    after(() => {
-      opened = true
-      if (toastId) ui.dismissToast(toastId)
-    })
+    if (name === 'addMemoryHelper') after(memoryOpened)
   })
+  // A tab restored from the last run, or clicked in its strip, adds nothing: seeing it counts too.
+  watch(
+    memoryOnScreen,
+    (shown) => {
+      if (shown) memoryOpened()
+    },
+    { immediate: true }
+  )
 
   async function announce(): Promise<void> {
     // With no folder to open, the notice waits: a new installation, or directories that are gone.
@@ -76,7 +102,10 @@ export function useMemoryAnnounce(): void {
         label: t('memoryPane.announce.open'),
         handler: async () => {
           const folder = await memoryTargetFolder()
-          if (folder) actions.run.projectMemory(folder)
+          // Every directory went away since it showed: the button leads nowhere yet, so the notice keeps waiting.
+          if (!folder) return KEEP_TOAST
+          actions.run.projectMemory(folder)
+          return undefined
         }
       }
     })
