@@ -53,8 +53,12 @@ vi.mock('electron', () => ({
     constructor() {
       h.notified++
     }
-    on(): void {}
-    show(): void {}
+    on(): void {
+      // Nothing is listened for.
+    }
+    show(): void {
+      // No window to show it in.
+    }
   },
   BrowserWindow: class {
     static getAllWindows(): unknown[] {
