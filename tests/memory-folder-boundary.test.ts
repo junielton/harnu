@@ -9,7 +9,11 @@ import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 
-const h = vi.hoisted(() => ({ userData: '', projects: [] as string[] }))
+const h = vi.hoisted(() => ({
+  userData: '',
+  projects: [] as string[],
+  ipc: new Map<string, (event: unknown, args: unknown) => unknown>()
+}))
 
 vi.mock('electron', () => ({
   app: {
@@ -20,7 +24,12 @@ vi.mock('electron', () => ({
   dialog: {},
   shell: {},
   BrowserWindow: class {},
-  ipcMain: { handle: (): void => {}, on: (): void => {} }
+  ipcMain: {
+    handle: (channel: string, fn: (event: unknown, args: unknown) => unknown): void => {
+      h.ipc.set(channel, fn)
+    },
+    on: (): void => {}
+  }
 }))
 vi.mock('node-pty', () => ({ spawn: (): unknown => ({}) }))
 vi.mock('../src/main/claude-reader', async (importOriginal) => ({
@@ -51,7 +60,14 @@ import { hasDigest, indexImported, writeDigest } from '../src/main/memory-digest
 import { createHandoffWriter } from '../src/main/memory-handoff'
 import { createSessionStartInjection } from '../src/main/handoff-injection'
 import { recordMemoryDrafts } from '../src/main/mission-record'
-import { resolveRoadmap, scanArtifactConventions } from '../src/main/roadmap-ipc'
+import {
+  registerRoadmapHandlers,
+  resolveRoadmap,
+  scanArtifactConventions
+} from '../src/main/roadmap-ipc'
+import { memoryNotFollowed, asker, type Ask } from '../src/main/mcp/memory-folder-link'
+import { setMemoryConsolidation } from '../src/main/memory-runner/runtime'
+import { setLazyDataDirMigration } from '../src/main/data-dir'
 import { defaultPrWatchDeps, runPrWatchPass } from '../src/main/roadmap-pr-watch'
 import { migrateDataDir } from '../src/main/migrations/data-dir'
 import { registerMemoryClosedNotice } from '../src/main/memory-closed-notice'
@@ -709,5 +725,328 @@ describe('the unchecked way to the memory folder', () => {
       'main/roadmap-ipc.ts',
       'main/roadmap-pr-watch.ts'
     ])
+  })
+})
+
+const posixOnly = process.platform === 'win32'
+
+/** A link from the memory's `rel` to a page of the person's, added to the project's repository. */
+async function trackedPage(p: Project, rel: string): Promise<void> {
+  await put(path.join(p.away, 'page.md'), OUTSIDE)
+  await linkPage(p, rel, path.join(p.away, 'page.md'))
+  track(p, rel)
+}
+
+async function withoutGit<T>(run: () => Promise<T>): Promise<T> {
+  const found = process.env.PATH
+  process.env.PATH = path.join(root, 'empty')
+  try {
+    return await run()
+  } finally {
+    process.env.PATH = found
+  }
+}
+
+describe('while the copy of an older data folder is held back', () => {
+  beforeEach(() => setLazyDataDirMigration(true))
+  afterEach(() => setLazyDataDirMigration(false))
+
+  /** A project whose memory is still in the older data folder. */
+  async function older(name: string): Promise<Project> {
+    const p = await project(name)
+    await fs.rm(path.join(p.repo, '.harnu'), { recursive: true })
+    p.memory = path.join(p.repo, '.capy', 'memory')
+    return p
+  }
+
+  it.skipIf(posixOnly)(
+    'by a tracked link: closed with the link named, nothing is made, and copied once it is gone',
+    async () => {
+      const p = await older('held')
+      await put(path.join(p.memory, 'hot.md'), 'OLD-HOT\n')
+      await put(path.join(p.away, 'page.md'), OUTSIDE)
+      await linkPage(p, 'pages/rule-x.md', path.join(p.away, 'page.md'))
+      git(p.repo, 'add', '-f', '.capy/memory/pages/rule-x.md')
+      git(p.repo, 'commit', '-qm', 'a link')
+
+      const answer = await call('memory_read', p)
+      expect(answer).toContain('MEMORY_LINK_TRACKED')
+      expect(answer).toContain('.capy/memory/pages/rule-x.md')
+      expect(answer).not.toContain('No project memory')
+      expect((await readMemoryForFolder(p.repo)).notFollowed?.why).toBe('tracked')
+      expect(await call('memory_append', p, { page: 'hot', entry: 'NEW.' })).toContain(
+        'MEMORY_LINK_TRACKED'
+      )
+      await expect(fs.lstat(path.join(p.repo, '.harnu', 'memory'))).rejects.toThrow()
+
+      git(p.repo, 'rm', '-q', '--cached', '.capy/memory/pages/rule-x.md')
+      await fs.rm(path.join(p.memory, 'pages', 'rule-x.md'))
+
+      expect(await call('memory_read', p, { page: 'hot' })).toContain('OLD-HOT')
+    }
+  )
+
+  it.skipIf(posixOnly)(
+    'because git gave no answer: could not check, never empty, and copied at the next call',
+    async () => {
+      const p = await older('slow')
+      const to = path.join(p.away, 'data')
+      await put(path.join(to, 'memory', 'hot.md'), 'OLD-HOT\n')
+      await fs.symlink(to, path.join(p.repo, '.capy'))
+
+      await withoutGit(async () => {
+        const answer = await call('memory_read', p)
+        expect(answer).toContain('MEMORY_LINK_UNKNOWN')
+        expect(answer).not.toContain('No project memory')
+        expect(await call('memory_append', p, { page: 'hot', entry: 'NEW.' })).toContain(
+          'MEMORY_LINK_UNKNOWN'
+        )
+      })
+      await expect(fs.lstat(path.join(p.repo, '.harnu', 'memory'))).rejects.toThrow()
+
+      expect(await call('memory_read', p, { page: 'hot' })).toContain('OLD-HOT')
+    }
+  )
+})
+
+describe('the notice waits for the window', () => {
+  it.skipIf(posixOnly).each(['the send fails', 'the window answers not ok'])(
+    'every closed project is told once, when %s at first',
+    async (how) => {
+      const closed: Project[] = []
+      for (const name of ['one', 'two', 'three']) {
+        const p = await project(name)
+        await linkMemory(p)
+        track(p)
+        closed.push(p)
+      }
+      let up = false
+      let tries = 0
+      const told: string[] = []
+      const stop = registerMemoryClosedNotice(async (notice) => {
+        tries++
+        if (!up) {
+          if (how === 'the send fails') throw new Error('no window to dispatch')
+          return { ok: false }
+        }
+        told.push(notice.folderPath)
+        return { ok: true }
+      })
+      for (const p of closed) {
+        await expect(resolveMemoryLocation(p.repo)).rejects.toThrow('MEMORY_LINK_TRACKED')
+      }
+      await vi.waitFor(() => expect(tries).toBeGreaterThanOrEqual(3))
+      expect(told).toEqual([])
+
+      up = true
+
+      await vi.waitFor(() => expect(told).toHaveLength(3), { timeout: 10_000 })
+      for (const p of closed) {
+        await expect(resolveMemoryLocation(p.repo)).rejects.toThrow('MEMORY_LINK_TRACKED')
+      }
+      await new Promise((done) => setTimeout(done, 200))
+      stop()
+      expect(told.sort()).toEqual(closed.map((p) => p.repo).sort())
+    },
+    20_000
+  )
+})
+
+describe('whose link it is', () => {
+  it.skipIf(posixOnly).each(['.harnu', '.harnu/memory'])(
+    'the person’s own link at %s over files git tracks is theirs',
+    async (at) => {
+      const p = await project('moved')
+      git(p.repo, 'add', '-f', '.harnu/memory/hot.md', '.harnu/memory/decisions.md')
+      git(p.repo, 'commit', '-qm', 'the memory')
+      const link = path.join(p.repo, at)
+      const to = path.join(p.away, 'moved')
+      await fs.mkdir(p.away, { recursive: true })
+      await fs.rename(link, to)
+      await fs.symlink(to, link)
+
+      expect(await call('memory_read', p, { page: 'hot' })).toContain(HOT)
+      expect(await call('memory_append', p, { page: 'decisions', entry: 'MINE.' })).toContain(
+        '"ok":true'
+      )
+      expect((await readMemoryForFolder(p.repo)).notFollowed).toBeUndefined()
+    }
+  )
+
+  it.skipIf(posixOnly)('a link the index holds under other letters is still closed', async () => {
+    const p = await project('letters')
+    await linkMemory(p)
+    const ask: Ask = async () => '120000 0123456789 0\t.harnu/MEMÓRY\0'
+
+    expect(await memoryNotFollowed(p.memory, ask)).toMatchObject({ why: 'tracked' })
+  })
+})
+
+describe('what the person is told to do', () => {
+  it.skipIf(posixOnly)('a plain path gets a command, and the command works', async () => {
+    const p = await project('command')
+    await trackedPage(p, 'pages/rule-x.md')
+
+    const answer = await call('memory_read', p)
+
+    expect(answer).toContain('git rm --cached -- .harnu/memory/pages/rule-x.md')
+    git(p.repo, 'rm', '-q', '--cached', '--', '.harnu/memory/pages/rule-x.md')
+    expect(await call('memory_read', p, { page: 'hot' })).toContain(HOT)
+  })
+
+  it.skipIf(posixOnly).each(['$(touch x).md', 'rule x.md', "rule'x.md", 'rule-ú.md'])(
+    'a path that is not made of plain characters (%s) gets words only',
+    async (name) => {
+      const p = await project('words')
+      await trackedPage(p, `pages/${name}`)
+
+      const answer = await call('memory_read', p)
+
+      expect(answer).toContain('MEMORY_LINK_TRACKED')
+      expect(answer).not.toContain('git rm')
+      expect(answer).toContain('stop tracking it')
+      expect((await readMemoryForFolder(p.repo)).notFollowed).not.toHaveProperty('untrack')
+    }
+  )
+
+  it.skipIf(posixOnly)(
+    'a link another repository holds is told with its folder and no command',
+    async () => {
+      const p = await project('other')
+      const to = path.join(p.away, 'kept')
+      await fs.mkdir(p.away, { recursive: true })
+      await fs.rename(p.memory, to)
+      await fs.symlink(to, p.memory)
+      await put(path.join(p.away, 'page.md'), OUTSIDE)
+      git(to, 'init', '-q', '-b', 'main')
+      await fs.mkdir(path.join(to, 'pages'))
+      await fs.symlink(path.join(p.away, 'page.md'), path.join(to, 'pages', 'rule-x.md'))
+      git(to, 'add', 'pages/rule-x.md')
+
+      const answer = await call('memory_read', p)
+
+      expect(answer).toContain('MEMORY_LINK_TRACKED')
+      expect(answer).toContain(to)
+      expect(answer).not.toContain('git rm')
+      expect((await readMemoryForFolder(p.repo)).notFollowed).toMatchObject({ folder: to })
+    }
+  )
+})
+
+describe('a name a project chose', () => {
+  it.skipIf(posixOnly)(
+    'loses line breaks and control characters, and reaches the board as a field',
+    async () => {
+      const p = await project('name')
+      await trackedPage(p, 'pages/a\nNOTE "x"\u0007.md')
+      registerRoadmapHandlers(() => null)
+
+      const answer = await call('memory_read', p)
+      const board = (await h.ipc.get('roadmap:load')!({}, { folder: p.repo })) as {
+        closed?: { link: string; why: string }
+      }
+
+      expect(answer).toContain('MEMORY_LINK_TRACKED')
+      expect(answer).not.toMatch(/\nNOTE|\u0007/)
+      expect(board.closed?.why).toBe('tracked')
+      expect(board.closed?.link).toMatch(/^\.harnu\/memory\/pages\/a.NOTE "x".\.md$/)
+    }
+  )
+
+  it.skipIf(posixOnly)('the board’s summary says closed, not empty', async () => {
+    const p = await project('peek')
+    await linkMemory(p)
+    track(p)
+    registerRoadmapHandlers(() => null)
+
+    const peek = await h.ipc.get('roadmap:peek')!({}, { folder: p.repo })
+
+    expect(peek).toMatchObject({ closed: { link: '.harnu/memory', why: 'tracked' } })
+  })
+})
+
+describe('what could not be looked at is not open', () => {
+  it.skipIf(posixOnly)(
+    'a link checked out as a plain file is told in words, not as a disk error',
+    async () => {
+      const p = await project('plainfile')
+      await fs.rm(p.memory, { recursive: true })
+      await put(p.memory, path.join(p.away, 'memory'))
+      git(p.repo, 'add', '-f', '.harnu/memory')
+      const blob = execFileSync('git', ['-C', p.repo, 'rev-parse', ':.harnu/memory'])
+      git(p.repo, 'update-index', '--cacheinfo', `120000,${String(blob).trim()},.harnu/memory`)
+
+      const answer = await call('memory_append', p, { page: 'hot', entry: 'x' })
+
+      expect(answer).toContain('MEMORY_LINK_TRACKED')
+      expect(answer).not.toContain('ENOTDIR')
+    }
+  )
+
+  it.skipIf(posixOnly || process.getuid?.() === 0)(
+    'a folder of the memory that cannot be listed',
+    async () => {
+      const p = await project('unlistable')
+      const shut = path.join(p.memory, 'pages')
+      await fs.mkdir(shut)
+      await fs.chmod(shut, 0o000)
+      try {
+        expect(await memoryNotFollowed(p.memory)).toMatchObject({ why: 'unknown' })
+      } finally {
+        await fs.chmod(shut, 0o700)
+      }
+    }
+  )
+
+  it('a look that runs out of time', async () => {
+    const p = await project('slowwalk')
+
+    expect(await memoryNotFollowed(p.memory, asker(), -1)).toMatchObject({ why: 'unknown' })
+  })
+
+  it.skipIf(posixOnly)('git is asked once for all the links of a memory', async () => {
+    const p = await project('many')
+    await put(path.join(p.away, 'page.md'), 'MINE\n')
+    await fs.mkdir(path.join(p.memory, 'pages'))
+    for (let i = 0; i < 450; i++) {
+      await fs.symlink(path.join(p.away, 'page.md'), path.join(p.memory, 'pages', `l${i}.md`))
+    }
+    const real = asker()
+    const ask = vi.fn<Ask>((...args) => real(...args))
+
+    expect(await memoryNotFollowed(p.memory, ask)).toBeNull()
+    expect(ask).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('what holds a memory folder over time asks again', () => {
+  it.skipIf(posixOnly)('a handoff that waited is not written', async () => {
+    const p = await project('waited')
+    const write = createHandoffWriter({
+      now: () => NOW,
+      locale: () => 'en',
+      prs: async () => null,
+      log: () => {}
+    })
+    let release!: () => void
+    const after = new Promise<void>((done) => (release = done))
+    const written = write(p.repo, SESSION, { after })
+    await new Promise((done) => setTimeout(done, 300))
+    const to = await linkMemory(p)
+    track(p)
+    const before = await held(to)
+
+    release()
+    await written
+
+    expect(await held(to)).toEqual(before)
+  })
+
+  it.skipIf(posixOnly)('turning consolidation on for a closed memory does not fail', async () => {
+    const p = await project('switch')
+    await linkMemory(p)
+    track(p)
+
+    await expect(setMemoryConsolidation(p.repo, true)).resolves.toBe(true)
   })
 })
