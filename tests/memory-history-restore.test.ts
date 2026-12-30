@@ -1834,3 +1834,18 @@ describe('packing the history', () => {
     expect(loose(dir)).toBe(before)
   })
 })
+
+describe('which rows are a restore (D-S-4)', () => {
+  it('marks the rows of the pages a restore wrote, and no other', async () => {
+    const { dir } = await newRepo()
+    await versions(dir, 'pages/concept.md', ['good\n', 'bad\n'])
+    const [change] = (await listHistory(dir)).rows
+    expect(await restorePage(dir, { commit: change.commit, page: change.page })).toMatchObject({
+      ok: true,
+      written: true
+    })
+    const { rows } = await listHistory(dir)
+    expect(rows.map((r) => r.restored ?? false)).toEqual([true, ...rows.slice(1).map(() => false)])
+    expect(rows[0].page).toBe('pages/concept.md')
+  })
+})
