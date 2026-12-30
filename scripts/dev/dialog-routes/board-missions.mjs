@@ -75,13 +75,20 @@ export async function closeAllDialogs(page) {
     throw new Error('a dialog is still open after closeAllDialogs')
 }
 
-/** Dismiss toasts that sit over the lower-right corner, and park the mouse (no hover cards). */
+/**
+ * Dismiss toasts that sit over the lower-right corner, and park the mouse (no hover cards).
+ * By role, because a dismissed toast stays in the DOM, `aria-hidden` and inert, while it fades: a CSS
+ * selector still counts it, and the click on it waits out Playwright's 30 s default. The timeout
+ * covers a toast that leaves by itself between the count and the click.
+ */
 async function tidy(page) {
-  const toast = page.locator('[role="region"][aria-live="polite"] button[aria-label="Dismiss"]')
+  const toast = page
+    .locator('[role="region"][aria-live="polite"]')
+    .getByRole('button', { name: 'Dismiss', exact: true })
   for (let i = 0; i < 4 && (await toast.count()) > 0; i++)
     await toast
       .first()
-      .click()
+      .click({ timeout: 2000 })
       .catch(() => {})
   await page.mouse.move(640, 450)
 }
