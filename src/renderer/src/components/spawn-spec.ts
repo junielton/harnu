@@ -50,6 +50,8 @@ export interface SpawnSpec {
   agent?: {
     provider: ProviderId
     resumeNativeId?: string
+    /** T545 F5: the source of a fork that is not made yet. */
+    forkFromNativeId?: string
     model?: string
     effort?: string
     /** T545 D4: the posture the New session dialog chose, one of the client's own. */
@@ -126,7 +128,7 @@ function resumeBootOverride(o: ClaudeBootConfig | undefined): ClaudeBootConfig |
  * Resolve the spawn spec for a selected session (U-1.4 / U-1.5 / fork-session),
  * narrowest predicate first:
  *  - folder terminal → a plain shell in the folder cwd (no Claude)
- *  - fork synthetic → resume the source + `--fork-session`
+ *  - fork synthetic → resume the source + `--fork-session` (another client's: through its adapter)
  *  - plain synthetic → fresh `claude`, carrying its one-shot `bootOverride`
  *  - real entry → `claude --resume <uuid>`
  *  - unknown id → a bare shell (defensive; mostly dead today)
@@ -140,7 +142,9 @@ export function resolveSpawnSpec(sessionEntry: Session | undefined, sessionId: s
       ? { kind: 'shell', cmd: command.cmd, args: [...command.args] }
       : { kind: 'shell' }
   }
-  if (sessionEntry && isForkSynthetic(sessionEntry)) {
+  const ofAnotherClient =
+    sessionEntry?.provider !== undefined && sessionEntry.provider !== DEFAULT_SESSION_PROVIDER
+  if (sessionEntry && isForkSynthetic(sessionEntry) && !ofAnotherClient) {
     return {
       kind: 'claude-fork',
       claudeSessionId: sessionEntry.forkSourceId,
@@ -176,6 +180,10 @@ export function resolveSpawnSpec(sessionEntry: Session | undefined, sessionId: s
         ...(o?.effort ? { effort: o.effort } : {}),
         ...(posture ? { posture } : {}),
         ...(resumeNativeId !== undefined ? { resumeNativeId } : {}),
+        // Once it has an id of its own it is opened, not made again.
+        ...(isForkSynthetic(sessionEntry) && resumeNativeId === undefined
+          ? { forkFromNativeId: sessionEntry.forkSourceId }
+          : {}),
         ...(o?.prePrompt && !promptMayHaveRun ? { prompt: o.prePrompt } : {}),
         // T545 D5: the dialog's one-shot options for this client, as a plain object for IPC.
         ...(sessionEntry.clientOptions

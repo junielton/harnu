@@ -548,6 +548,8 @@ export interface CreateOpts {
     provider: ProviderId
     /** Resume this native session instead of starting a new one. */
     resumeNativeId?: string
+    /** T545 F5: start with a copy of this native session. */
+    forkFromNativeId?: string
     model?: string
     effort?: string
     posture?: Posture
@@ -2669,6 +2671,7 @@ async function createPtyUnguarded(
       cwd: opts.cwd ?? os.homedir(),
       harnuSessionId: agentRoute.harnuSessionId,
       ...(opts.agent.resumeNativeId ? { resumeNativeId: opts.agent.resumeNativeId } : {}),
+      ...(opts.agent.forkFromNativeId ? { forkFromNativeId: opts.agent.forkFromNativeId } : {}),
       ...(opts.agent.model ? { model: opts.agent.model } : {}),
       ...(opts.agent.effort ? { effort: opts.agent.effort } : {}),
       ...(opts.agent.posture ? { posture: opts.agent.posture } : {}),

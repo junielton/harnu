@@ -56,7 +56,7 @@ export const CODEX_MANIFEST_DEFAULTS: ManifestDefaults = {
   withinTestedRange: true,
   mintsSessionId: false, // no id on thread/start's request; Harnu binds from its answer
   resume: true,
-  fork: false, // F5 tests it
+  fork: true,
   transcriptTruth: false,
   usage: 'live',
   toolRestriction: 'sandbox',
@@ -162,7 +162,10 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter {
     return bin
   }
 
-  async function open(req: LaunchRequest, resumeId?: string): Promise<LaunchResult> {
+  async function open(
+    req: LaunchRequest,
+    { resumeId, forkId }: { resumeId?: string; forkId?: string } = {}
+  ): Promise<LaunchResult> {
     const host = ctx
     const servers = host?.servers
     if (!host || !servers) throw new Error('Codex CLI sessions need a running Harnu.')
@@ -190,7 +193,13 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter {
             : {}),
           ...(deps.reconnectDelaysMs ? { reconnectDelaysMs: deps.reconnectDelaysMs } : {})
         },
-        { bin, socketPath, req, ...(resumeId !== undefined ? { resumeId } : {}) }
+        {
+          bin,
+          socketPath,
+          req,
+          ...(resumeId !== undefined ? { resumeId } : {}),
+          ...(forkId !== undefined ? { forkId } : {})
+        }
       )
     })
     const { command, socketPath } = terminal!
@@ -225,7 +234,8 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter {
       await Promise.all([sessions.releaseAll(), borrowed.stop()])
     },
     launch: (req) => open(req),
-    resume: (req) => open(req, req.nativeId),
+    resume: (req) => open(req, { resumeId: req.nativeId }),
+    fork: (req) => open(req, { forkId: req.fromNativeId }),
     async interrupt(ref): Promise<void> {
       await sessions.find(ref)?.interrupt()
     },

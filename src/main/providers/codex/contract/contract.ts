@@ -19,7 +19,7 @@
 import type { DeclaredCommand, DeclaredFlag, DeclaredHookEvent } from '../../contract/surface-core'
 
 /** A manifest capability a declared item gates. The probe switches it off when the item is gone. */
-export type CodexGate = 'resume' | 'answersApprovals' | 'launch.effort' | 'launch.postures'
+export type CodexGate = 'resume' | 'fork' | 'answersApprovals' | 'launch.effort' | 'launch.postures'
 
 /** The version `surface.json` and the fixtures were captured from. */
 export const CODEX_TESTED_VERSION = '0.180.0'
@@ -39,7 +39,11 @@ const RPC = 'providers/codex/rpc-client.ts, from the adapter'
 
 export const CODEX_DECLARED_FLAGS: readonly DeclaredFlag<CodexGate>[] = [
   // Harnu's settings go in the thread's parameters, never as `-c` on a command line.
-  { flag: '--remote', usedBy: `${SERVER}: the TUI attaches to Harnu's server`, gates: ['resume'] },
+  {
+    flag: '--remote',
+    usedBy: `${SERVER}: the TUI attaches to Harnu's server`,
+    gates: ['resume', 'fork']
+  },
   { flag: '--listen', usedBy: `${SERVER}: \`app-server --listen unix://…\`` },
   { flag: '--version', usedBy: 'providers/codex/probe.ts (version probe)' }
 ]
@@ -49,7 +53,7 @@ export const CODEX_DECLARED_COMMANDS: readonly DeclaredCommand<CodexGate>[] = [
   {
     command: 'resume',
     usedBy: `${SERVER}: the TUI opens a new or an old session`,
-    gates: ['resume']
+    gates: ['resume', 'fork']
   },
   {
     command: 'app-server generate-json-schema',
@@ -79,6 +83,7 @@ export const CODEX_DECLARED_CLIENT_REQUESTS: readonly DeclaredMethod[] = [
     usedBy: f5('a Harnu-started thread is resumable in the TUI only once it has a name')
   },
   { method: 'thread/resume', usedBy: f5('resume'), gates: ['resume'] },
+  { method: 'thread/fork', usedBy: f5('a copy of a session'), gates: ['fork'] },
   { method: 'thread/read', usedBy: f5('one thread') },
   { method: 'thread/list', usedBy: f5('the session listing') },
   { method: 'thread/loaded/list', usedBy: f5('the threads the server holds') },
@@ -136,6 +141,8 @@ const RECHECKED = 'docs/studies/T545-F5-codex-0.180-recheck.md (T545-F5, on 0.18
 const RECHECK = 'Run evals/t545-codex/run.sh against the new version.'
 const RECHECK_R =
   'Run evals/t545-codex/run.sh with SCENARIOS=recheck.mjs, then adapter.mjs, against the new version.'
+
+const RECHECK_L = 'Run evals/t545-codex/run.sh with SCENARIOS=listing.mjs against the new version.'
 
 /** What Harnu relies on that neither the help nor the schema says. */
 export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
@@ -237,5 +244,19 @@ export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
       '`thread/resume` sends a pending request again with its item, also to a client that was still subscribed.',
     evidence: `${RECHECKED}, R6 and R9`,
     recheck: RECHECK_R
+  },
+  {
+    id: 'list-needs-a-turn',
+    claim:
+      'Any server of the same `CODEX_HOME` lists every thread that has a turn, and none without one.',
+    evidence: `${RECHECKED}, L1`,
+    recheck: RECHECK_L
+  },
+  {
+    id: 'fork-leaves-source',
+    claim:
+      '`thread/fork` from another server copies the turns and the name to a new id, and leaves the source as it was, also while a terminal has it open.',
+    evidence: `${RECHECKED}, L3`,
+    recheck: RECHECK_L
   }
 ]

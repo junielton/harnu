@@ -39,7 +39,12 @@ import { codexServerKey, codexServerSpec } from './server-spec'
 import { createSessionApprovals } from './session-approvals'
 import { createThreadFold, type ThreadFold } from './thread-events'
 import { createThreadFollow, type OpenedThread } from './thread-follow'
-import { threadName, threadResumeParams, threadStartParams } from './thread-params'
+import {
+  threadForkParams,
+  threadName,
+  threadResumeParams,
+  threadStartParams
+} from './thread-params'
 
 export interface CodexSessionDeps {
   servers: ServerPort
@@ -61,6 +66,8 @@ export interface CodexSessionOpen {
   req: LaunchRequest
   /** Resume this thread instead of starting one. */
   resumeId?: string
+  /** Start with a copy of this thread. */
+  forkId?: string
 }
 
 export interface CodexSession {
@@ -121,7 +128,7 @@ interface TurnsAnswer {
 
 export function openCodexSession(
   deps: CodexSessionDeps,
-  { bin, socketPath, req, resumeId }: CodexSessionOpen
+  { bin, socketPath, req, resumeId, forkId }: CodexSessionOpen
 ): CodexSession {
   const now = deps.now ?? Date.now
   const row = req.harnuSessionId
@@ -373,7 +380,21 @@ export function openCodexSession(
     return closing
   }
 
+  /** A copy has turns and its source's name, so its terminal opens it as it is. */
+  async function forkThread(fromNativeId: string): Promise<ThreadAnswer> {
+    const sentence = 'Codex CLI could not fork this session.'
+    const answer = await step(sentence, () =>
+      client.request<ThreadAnswer>('thread/fork', threadForkParams({ ...req, fromNativeId }))
+    )
+    const id = answer?.thread?.id
+    if (typeof id !== 'string' || !id) throw new Error(`${sentence} (its answer has no id)`)
+    if (id === fromNativeId) throw new Error(`${sentence} (it answered with its source)`)
+    threadId = id
+    return answer
+  }
+
   async function openThread(): Promise<ThreadAnswer> {
+    if (forkId !== undefined) return forkThread(forkId)
     if (resumeId === undefined) {
       const sentence = 'Codex CLI could not start a session.'
       const answer = await step(sentence, () =>
@@ -415,14 +436,16 @@ export function openCodexSession(
     const id = threadId as string
     const ref = { harnuSessionId: row, nativeId: id }
     const head = { ref, at: now() }
-    const threadFold = createThreadFold({ ref, threadId: id, now })
+    // Codex tells no count of a copy before its first turn, which has the source's in it.
+    const usedBefore = forkId !== undefined
+    const threadFold = createThreadFold({ ref, threadId: id, now, usedBefore })
     tell([
       { ...head, type: 'session.started', provider: CODEX_PROVIDER_ID, cwd: req.cwd },
       { ...head, type: 'identity.bound', harnuSessionId: row, nativeId: id },
       ...threadFold.status(thread?.status),
       // A new thread has used nothing yet: its first turn is counted from here. Codex itself tells the
       // count of a resumed one.
-      ...(resumeId === undefined ? [noTokensYet(head)] : [])
+      ...(resumeId === undefined && forkId === undefined ? [noTokensYet(head)] : [])
     ])
     fold = threadFold
     for (const run of held.splice(0)) run()

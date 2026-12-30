@@ -172,7 +172,8 @@ export function useSessionActions(): SessionActions {
 
   /**
    * Fork a session — `createForkedSession` auto-focuses the new fork and
-   * `TerminalPane` spawns `claude --resume <orig> --fork-session`. No confirm:
+   * `TerminalPane` spawns `claude --resume <orig> --fork-session`, or asks the row's client for the
+   * copy. No confirm:
    * forking leaves the original intact. A null return means the source vanished
    * (race) or is itself a synthetic: there is no JSONL to branch from.
    */
