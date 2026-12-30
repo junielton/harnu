@@ -90,7 +90,8 @@
 // "unsupported", never 0 and never right. A question that was not asked is not a wrong answer: a
 // subset with none has no key. An error is thrown, never turned into 'unsupported': one
 // 'unsupported' search makes its whole subsets unsupported, which reads as the other tool's win.
-// An adapter that throws, or answers out of shape, ends the run with no result file.
+// An adapter that throws, or answers out of shape, ends the run with no result file. The result of
+// a finished run is out before shell() and close(), so neither can lose it.
 
 import { execFileSync } from 'node:child_process'
 import {
@@ -469,17 +470,11 @@ async function runOnce(options, { load, log, print, lockFile, sayLeft, done }) {
       },
       metrics: score(collected)
     }
-    const hand = () => {
-      deliver(result, options.out, print)
-      done()
-    }
-    // Before a shell, so nothing that happens in it loses a finished run.
-    if (options.shell) {
-      hand()
-      await adapter.shell()
-    }
+    // Out before the shell and the close, so nothing that happens in them loses a finished run.
+    deliver(result, options.out, print)
+    done()
+    if (options.shell) await adapter.shell()
     await close()
-    if (!options.shell) hand()
   } catch (err) {
     await close().catch((again) => log(`close failed too: ${again.message}`))
     throw err
