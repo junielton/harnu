@@ -33,6 +33,7 @@ vi.mock('../src/main/mcp/memory-page-cache', async (load) => {
 import { queryMemory, type MemoryQueryAnswer } from '../src/main/mcp/memory-store'
 import { releasePageCache } from '../src/main/mcp/memory-page-cache'
 import { rankList } from '../src/main/mcp/memory-rank-core'
+import { readAlso } from '../src/main/mcp/memory-also-core'
 import { buildLinkIndex } from '../src/main/mcp/memory-links-core'
 import { MCP_TOOLS } from '../src/main/mcp/tool-catalog'
 import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
@@ -95,6 +96,7 @@ function mixed(): Record<string, string> {
 /**
  * The merge rule, from the lists a query of each gives alone: at most 3 full matches of the query,
  * then every other page by the best place any list gives it, and among equals by the fused ranks.
+ * A limit that the leads alone would fill keeps its last place for a phrasing's best page.
  */
 function expected(lists: string[][], full: ReadonlySet<string>, limit: number): string[] {
   const leads = lists[0].filter((page) => full.has(page)).slice(0, 3)
@@ -110,6 +112,8 @@ function expected(lists: string[][], full: ReadonlySet<string>, limit: number): 
   const rest = [...scores.keys()]
     .filter((page) => !leads.includes(page))
     .sort((a, b) => best.get(a)! - best.get(b)! || scores.get(b)! - scores.get(a)!)
+  const opens = rest.find((page) => lists.slice(1).some((list) => list[0] === page))
+  if (limit > 1 && leads.length >= limit && opens) return [...leads.slice(0, limit - 1), opens]
   return [...leads, ...rest].slice(0, limit)
 }
 
@@ -137,6 +141,59 @@ describe('merges the lists', () => {
       expect(answer.pages).toHaveLength(limit)
       expect(names(answer).slice(0, 3)).toEqual([10, 11, 12].map((n) => id(`full-${n}`)))
       expect(answer.truncated).toBe(true)
+    }
+  })
+
+  it('leaves a phrasing one place when `limit` is as small as the leading full matches', async () => {
+    const pages: Record<string, string> = {
+      [id('other')]: note('Kept apart', 'The violet anchor.')
+    }
+    for (const n of [1, 2, 3, 4, 5]) pages[id(`full-${n}`)] = note(`F${n}`, 'A harbor lantern.')
+    const dir = await memory(pages)
+    const plain = names(await queryMemory(dir, QUERY, { graph: false }))
+    for (const limit of [1, 2, 3, 4]) {
+      const also = ['violet anchor']
+      const got = names(await queryMemory(dir, QUERY, { also, limit, graph: false }))
+      // At 1 the first page of the merged answer stands alone.
+      const leads = plain.slice(0, Math.min(3, Math.max(1, limit - 1)))
+      expect(got, `limit ${limit}`).toEqual(limit === 1 ? leads : [...leads, id('other')])
+    }
+    // A phrasing that only finds more of the same full matches takes no place from them.
+    for (const limit of [2, 3]) {
+      const also = ['lantern harbor']
+      const got = names(await queryMemory(dir, QUERY, { also, limit, graph: false }))
+      expect(got, `limit ${limit}`).toEqual(plain.slice(0, limit))
+    }
+  })
+
+  it('keeps a place for the only page with all the words of the query', async () => {
+    const apart = ['amber', 'gate', 'violet', 'meadow']
+      .map((word, at) => `## Part ${at}\n\nThe ${word} of this part.`)
+      .join('\n\n')
+    const pages = (twice: boolean): Record<string, string> => ({
+      [id('three')]: note('Short', 'The amber gate, violet.'),
+      [id('apart')]: note('Spread', apart),
+      ...(twice ? { [id('apart-too')]: note('Spread too', apart) } : {}),
+      [id('one')]: note('One', 'A copper pan.'),
+      [id('two')]: note('Two', 'A quiet harbor.'),
+      [id('last')]: note('Last', 'A paper lantern.')
+    })
+    const query = 'amber gate violet meadow'
+    const also = ['copper', 'harbor', 'lantern']
+    const dir = await memory(pages(false))
+    const got = names(await queryMemory(dir, query, { also, limit: 4, graph: false }))
+    expect(got).toHaveLength(4)
+    expect(got[0]).toBe(id('three'))
+    expect(got[3]).toBe(id('apart'))
+    // Two such pages: neither is the only one, and the best places decide.
+    const both = await memory(pages(true))
+    const two = names(await queryMemory(both, query, { also, limit: 4, graph: false }))
+    expect(two.filter((page) => page.startsWith(id('apart')))).toEqual([])
+    // At 1 the first page stands alone, at 2 the leading page and a phrasing's.
+    for (const limit of [1, 2]) {
+      const few = names(await queryMemory(dir, query, { also, limit, graph: false }))
+      expect(few[0], `limit ${limit}`).toBe(id('three'))
+      expect(few, `limit ${limit}`).toHaveLength(limit)
     }
   })
 
@@ -309,6 +366,23 @@ describe('merges the lists', () => {
       detail: expect.stringMatching(/200 characters.*shorten/)
     })
     await expect(queryMemory(dir, QUERY, { also: [...five, 'six'] })).rejects.toThrow('at most 5')
+  })
+})
+
+describe('reads the phrasings', () => {
+  it('takes a phrasing repeated with other accents, or decomposed, as one', () => {
+    const also = ['Águia cafe', 'aguia café', 'ÁGUIA CAFÉ'.normalize('NFD')]
+    expect(readAlso('porto', also)).toEqual({ ok: true, also: ['Águia cafe'] })
+    expect(readAlso('café', ['cafe', 'CAFÉ'.normalize('NFD')])).toEqual({ ok: true, also: [] })
+  })
+
+  it('counts the characters of a phrasing composed', () => {
+    const decomposed = (times: number): string => 'é'.normalize('NFD').repeat(times)
+    expect(readAlso('porto', [decomposed(200)])).toMatchObject({ ok: true })
+    expect(readAlso('porto', [decomposed(201)])).toMatchObject({
+      ok: false,
+      detail: expect.stringContaining('has 201')
+    })
   })
 })
 

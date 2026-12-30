@@ -48,11 +48,13 @@ export function readAlso(query: string, also: unknown = []): AlsoRead {
       detail: `\`also\` takes at most ${ALSO_MAX} phrasings and got ${kept.length}: send the ${ALSO_MAX} that differ most.`
     }
   }
-  const long = kept.find((phrasing) => phrasing.length > ALSO_MAX_CHARS)
+  // Counted composed: a decomposed accented letter is one character, not two.
+  const length = (phrasing: string): number => phrasing.normalize('NFC').length
+  const long = kept.find((phrasing) => length(phrasing) > ALSO_MAX_CHARS)
   if (long) {
     return {
       ok: false,
-      detail: `A phrasing of \`also\` has at most ${ALSO_MAX_CHARS} characters and one has ${long.length}: shorten it to its key words.`
+      detail: `A phrasing of \`also\` has at most ${ALSO_MAX_CHARS} characters and one has ${length(long)}: shorten it to its key words.`
     }
   }
   return { ok: true, also: kept }
@@ -71,9 +73,11 @@ const fused = (ranks: number[]): number =>
 /**
  * One answer from the list of the query and those of its phrasings, each made without the successor
  * step: that is taken once, here, so it moves no page but a successor. The query's full matches lead,
- * at most {@link LEADS_MAX}; every other page follows by the best place any list gives it, so the
- * first page of each list stays near the top, and among equals by its ranks in all of them. A row's
- * fields are those of the first list that holds the page, its `missing` the words of the query.
+ * at most {@link LEADS_MAX} and never every place of a `limit` above 1 while that would cut a
+ * phrasing's best page; every other page follows by the best place any list gives it, so the first page of
+ * each list stays near the top, and among equals by its ranks in all of them. The only page with
+ * every word of the query takes the last place when nothing else gave it one. A row's fields are
+ * those of the first list that holds the page, its `missing` the words of the query.
  */
 export function mergeRanked(
   lists: readonly RankedList[],
@@ -99,13 +103,16 @@ export function mergeRanked(
       page.ranks.push(i + 1)
     })
   }
-  // A successor below every list is held too, with no rank of its own: it only comes up. The walk
-  // takes what it adds, so a chain comes whole.
+  // A page below every list can be held too, with no rank of its own.
+  const hold = (page: string): void => {
+    if (held.has(page)) return
+    const found = lists.filter((list) => list.hitOf(page) !== undefined)
+    held.set(page, { in: found.map((list) => ({ list, row: list.rowOf(page) })), ranks: [] })
+  }
+  // A successor below every list only comes up. The walk takes what it adds, so a chain comes whole.
   for (const [page] of held) {
     const next = successor(page)
-    if (next === undefined || held.has(next)) continue
-    const found = lists.filter((list) => list.hitOf(next) !== undefined)
-    held.set(next, { in: found.map((list) => ({ list, row: list.rowOf(next) })), ranks: [] })
+    if (next !== undefined) hold(next)
   }
   const full = new Set(
     own.pages
@@ -127,10 +134,32 @@ export function mergeRanked(
   for (let at = 0; at < stepped.length && end < LEADS_MAX; at++) {
     if (full.has(stepped[at])) end = at + 1
   }
-  const leads = stepped.slice(0, end)
-  const chosen = up([...leads, ...sorted.filter((page) => !leads.includes(page))])
-    .slice(0, limit)
-    .map((page) => held.get(page)!)
+  let first = stepped.slice(0, end)
+  // The leads leave one place to a phrasing's best page when the limit would cut it. At a limit of 1
+  // the first page stands alone.
+  if (limit > 1 && first.length >= limit) {
+    const shown = new Set(first.slice(0, limit))
+    const opens = new Set(lists.slice(1).map((list) => list.pages[0]?.page))
+    const brought = sorted.find((page) => opens.has(page) && !shown.has(page))
+    if (brought !== undefined) first = [...first.slice(0, limit - 1), brought]
+  }
+  let ordered = up([...first, ...sorted.filter((page) => !first.includes(page))]).slice(0, limit)
+
+  // The only page with all the words of the query has a place, with what replaced it before it,
+  // unless that place is a leading page's or the one left to a phrasing.
+  const complete = own.hits.filter((hit) => !hit.missing?.length)
+  const only = complete.length === 1 ? complete[0].page : undefined
+  if (only !== undefined && limit > 1 && !ordered.includes(only)) {
+    const next = successor(only)
+    const block = next === undefined ? [only] : [next, only]
+    block.forEach(hold)
+    const others = ordered.filter((page) => !block.includes(page))
+    const before = others.slice(0, limit - block.length)
+    if (others.slice(before.length).every((page) => !first.includes(page))) {
+      ordered = [...before, ...block]
+    }
+  }
+  const chosen = ordered.map((page) => held.get(page)!)
 
   const whole = chosen.some((page) => page.in.some(({ row }) => row.via === 'hit' && !row.missing))
   const rows = chosen.map((page) => {
