@@ -43,6 +43,7 @@ import { appendMemoryEntry, queryMemory, recallForScope } from '../src/main/mcp/
 import { isLive, localDate, mintEntryId, parseEntries } from '../src/main/mcp/memory-entries'
 import { parseTypedPage } from '../src/main/mcp/memory-pages-core'
 import { memoryDirFor } from '../src/main/mcp/memory-core'
+import { renderBootBlock } from '../src/main/mcp/handoff-core'
 import { createHandoffWriter } from '../src/main/memory-handoff'
 import { createSessionStartInjection } from '../src/main/handoff-injection'
 import { mkRealTmp } from './helpers/tmp'
@@ -200,6 +201,23 @@ describe('expires (AC-15)', () => {
     expect(later).not.toContain('Ends tomorrow')
     expect(await read('hot.md')).toBe(hot)
     expect(await read('decisions.md')).toBe(pages['decisions.md'])
+  })
+
+  it('a row that also says what to check still ends', () => {
+    const row = `- e-00000001 · Old way ([[decisions]]) · expires=${TODAY} (check: clash)`
+    const kept = '- a note that quotes ([[decisions]]) · expires=2001-01-01'
+    const given = (today: string): string =>
+      renderBootBlock({
+        sessionId: SID,
+        source: 'startup',
+        cwd: '/x',
+        today,
+        hot: `${row}\n${kept}\n`
+      })
+    expect(given(TODAY)).toContain('Old way')
+    expect(given(TOMORROW)).not.toContain('Old way')
+    // Only a decision row is ever left out.
+    expect(given(TOMORROW)).toContain('a note that quotes')
   })
 
   it('a field written by hand counts, and one that cannot be read is ignored', async () => {

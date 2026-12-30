@@ -738,7 +738,7 @@ function cutBody(text: string, max: number): string {
  * two ends are read apart, so a long hand-written line costs one pass.
  */
 const DECISION_ROW = /^- e-[0-9a-f]{8} · /
-const ROW_ENDS = /\]\]\) · expires=(\d{4}-\d{2}-\d{2})\r?$/
+const ROW_ENDS = /\]\]\) · expires=(\d{4}-\d{2}-\d{2})(?: \(check: [^()]*\))?\r?$/
 
 /**
  * The `additionalContext` of a `SessionStart`: header lines that are Harnu's own words and
