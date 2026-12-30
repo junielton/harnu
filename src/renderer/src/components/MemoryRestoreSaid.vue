@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronRight, X } from '@lucide/vue'
-import type { MemoryRestore } from '../composables/useMemoryRestore'
+import { historyWhen, ignoreSecondClick, type MemoryRestore } from '../composables/useMemoryRestore'
 import type { LeftWhy, Written } from '../../../preload'
 import Button from './ui/Button.vue'
 import Dialog from './ui/Dialog.vue'
@@ -17,7 +17,7 @@ const props = defineProps<{ restore: MemoryRestore }>()
 /** A button pressed here goes with what it did: the pane takes the keyboard. */
 const emit = defineEmits<{ spent: [] }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 // ---- The question ---------------------------------------------------------------
 
@@ -27,6 +27,21 @@ const question = computed(() => {
   const asked = open.value
   if (!asked) return null
   const { request, answer, again } = asked
+  const version =
+    request.kind === 'page'
+      ? t('memoryPane.history.confirm.version', {
+          page: request.page,
+          when: historyWhen(request.at, locale.value, t)
+        })
+      : ''
+  if (answer.why === 'undo') {
+    return {
+      title: t('memoryPane.history.confirm.titleUndo'),
+      run: t('memoryPane.history.confirm.undo'),
+      lines: [version],
+      would: []
+    }
+  }
   const unsure = !answer.source.projectKnown || answer.source.setAside !== null
   const older = 'newest' in answer && !answer.newest
   const project =
@@ -39,6 +54,7 @@ const question = computed(() => {
   if (unsure) lines.push(t('memoryPane.history.confirm.otherProject', { project }))
   if ('linesLost' in answer && request.kind === 'page') {
     lines.push(
+      version,
       answer.linesLost > 0
         ? t(
             'memoryPane.history.confirm.body',
@@ -50,6 +66,7 @@ const question = computed(() => {
   }
   return {
     title: t(`memoryPane.history.confirm.${older ? 'title' : 'titleCheck'}`),
+    run: t('memoryPane.history.confirm.run'),
     lines,
     would: 'would' in answer ? answer.would : []
   }
@@ -165,6 +182,12 @@ const outcome = computed<Said | null>(() => {
   }
 })
 
+/** What a screen reader is told when nothing failed; a failure is its own alert. */
+const spoken = computed(() => {
+  const said = outcome.value
+  return said && !said.failed ? [...said.lines, ...said.came].join(' ') : ''
+})
+
 /** The pages without a count are folded away when there are many. */
 const FOLD_OVER = 3
 const shown = ref(false)
@@ -187,12 +210,15 @@ function dismiss(): void {
 </script>
 
 <template>
+  <!-- There before it speaks, so that what lands in it is heard. -->
+  <p class="sr-only" role="status" data-testid="memory-restore-live">{{ spoken }}</p>
   <div
     v-if="outcome"
     class="flex items-start border-t border-border bg-surface"
     style="gap: 8px; padding: 6px 8px"
     data-testid="memory-restore-said"
-    :role="outcome.failed ? 'alert' : 'status'"
+    :role="outcome.failed ? 'alert' : undefined"
+    @click.capture="ignoreSecondClick"
   >
     <div
       class="scrollable min-w-0 flex-1 overflow-y-auto [overflow-wrap:anywhere]"
@@ -263,12 +289,14 @@ function dismiss(): void {
       </template>
     </div>
     <template #footer>
-      <Button variant="ghost" data-act="cancel" @click="restore.cancel()">
-        {{ t('memoryPane.history.confirm.cancel') }}
-      </Button>
-      <Button variant="primary" data-act="confirm" @click="restore.confirm()">
-        {{ t('memoryPane.history.confirm.run') }}
-      </Button>
+      <span class="contents" @click.capture="ignoreSecondClick">
+        <Button variant="ghost" data-act="cancel" @click="restore.cancel()">
+          {{ t('memoryPane.history.confirm.cancel') }}
+        </Button>
+        <Button variant="primary" data-act="confirm" @click="restore.confirm()">
+          {{ question?.run }}
+        </Button>
+      </span>
     </template>
   </Dialog>
 </template>

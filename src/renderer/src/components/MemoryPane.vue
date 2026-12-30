@@ -7,7 +7,7 @@ import { useHelpersStore, type AnyHelperPane } from '../stores/helpers'
 import { pageProse, useMemoryStore } from '../stores/memory'
 import { useMemoryImportStore } from '../stores/memory-import'
 import { useSessionsStore } from '../stores/sessions'
-import { historyWhen, useMemoryRestore } from '../composables/useMemoryRestore'
+import { historyWhen, ignoreSecondClick, useMemoryRestore } from '../composables/useMemoryRestore'
 import { useUiStore } from '../stores/ui'
 import MarkdownRenderer from './MarkdownRenderer.vue'
 import Button from './ui/Button.vue'
@@ -16,7 +16,13 @@ import MemoryGraphView from './MemoryGraphView.vue'
 import MemoryReview from './MemoryReview.vue'
 import MemoryHistoryView from './MemoryHistoryView.vue'
 import MemoryRestoreSaid from './MemoryRestoreSaid.vue'
-import type { HelperPane, HistoryStatus, MemoryPaneData, DigestMeta } from '../../../preload'
+import type {
+  HelperPane,
+  HistoryStatus,
+  MemoryPaneData,
+  MemoryScope,
+  DigestMeta
+} from '../../../preload'
 
 /**
  * Folder-backed project-memory viewer pane (T79 S3, design.md §6 — Memory pane).
@@ -86,39 +92,62 @@ const historyOpen = ref(false)
 const restore = useMemoryRestore()
 /** Where this folder's history stands, for the header's button and the empty pane. */
 const history = ref<HistoryStatus | null>(null)
+/** Pages of the memory of every project that its history holds back. */
+const globalHeld = ref<HistoryStatus['held']>([])
 /** The tab's scroll while the history is in its place. */
 let tabScroll = 0
 
 async function loadHistory(): Promise<void> {
   const folder = paneFolder.value
-  let next: HistoryStatus | null = null
-  try {
-    const res = await window.api.memoryHistoryStatus({ folder })
-    if (res.ok) next = res.status
-  } catch {
-    // Unknown: the button stays as it is when nothing is wrong, and the view says more.
-  }
-  if (folder === paneFolder.value) history.value = next
+  // Unknown: the button stays as it is when nothing is wrong, and the view says more.
+  const read = (scope: MemoryScope): Promise<HistoryStatus | null> =>
+    window.api
+      .memoryHistoryStatus(scope)
+      .then((res) => (res.ok ? res.status : null))
+      .catch(() => null)
+  const [next, global] = await Promise.all([read({ folder }), read({ global: true })])
+  if (folder !== paneFolder.value) return
+  history.value = next
+  globalHeld.value = global?.held ?? []
+}
+
+/** Whether the history knows a page that was removed and is still gone; cards and index apart. */
+const removedKnown = ref(false)
+
+/** Asked of an empty pane whose history holds nothing. The list takes a snapshot first. */
+async function pagesRemoved(folder: string): Promise<boolean> {
+  const res = await window.api.memoryHistoryList({ folder }).catch(() => null)
+  if (!res?.ok) return false
+  const seen = new Set<string>()
+  // Newest first: the first row of a page says whether it is gone.
+  return res.rows.some((row) => {
+    if (seen.has(row.page)) return false
+    seen.add(row.page)
+    const counts = row.page !== 'index.md' && !row.page.startsWith('roadmap/')
+    return counts && row.change === 'removed'
+  })
 }
 
 /** What the header's button warns of: pages held back, else a save that did not happen. */
 const historyAlert = computed<string | null>(() => {
   const s = history.value
   if (!s?.enabled) return null
-  const count = s.held.length
-  if (count) {
-    const key = s.held.some((h) => h.why === 'emptied') ? 'buttonHeldMixed' : 'buttonHeld'
-    return t(`memoryPane.history.${key}`, { count }, count)
+  const warns = (held: HistoryStatus['held'], whose: string): string => {
+    const mixed = held.some((h) => h.why === 'emptied') ? 'Mixed' : ''
+    return t(`memoryPane.history.${whose}${mixed}`, { count: held.length }, held.length)
   }
+  if (s.held.length) return warns(s.held, 'buttonHeld')
+  if (globalHeld.value.length) return warns(globalHeld.value, 'buttonHeldGlobal')
   return s.lastFailure || s.notFollowed ? t('memoryPane.history.buttonFailed') : null
 })
 
-/** What the empty pane says when the history can bring the memory back. */
+/** What the empty pane says when Restore memory brings something back: the pages it holds. */
 const historyHolds = computed<string | null>(() => {
   const s = history.value
-  if (!s?.enabled || !s.pages) return null
+  const count = s?.enabled ? s.held.length : 0
+  if (!s || !count) return null
   const when = s.lastSnapshotAt ? historyWhen(s.lastSnapshotAt, locale.value, t) : ''
-  return t('memoryPane.history.emptyHolds', { count: s.pages, when }, s.pages)
+  return t('memoryPane.history.emptyHolds', { count, when }, count)
 })
 
 async function openHistory(): Promise<void> {
@@ -188,7 +217,15 @@ async function load(force = false): Promise<void> {
     memory.loadSessionDigests(folder)
   ])
   // Only the empty pane says it: a memory that is there does not wait for its history.
-  if (data && !data.exists) await stands
+  if (data && !data.exists) {
+    await stands
+    const s = history.value
+    const ask = !!s?.enabled && !s.held.length && s.lastSnapshotAt !== null
+    const removed = ask && (await pagesRemoved(folder))
+    // The list took a snapshot: what is held may have changed with it.
+    if (ask) await loadHistory()
+    removedKnown.value = removed
+  }
   state.value = data ? { status: 'ready', data } : { status: 'error' }
 }
 
@@ -211,6 +248,8 @@ watch(
     historyOpen.value = false
     restore.reset()
     history.value = null
+    globalHeld.value = []
+    removedKnown.value = false
     void load()
   }
 )
@@ -570,7 +609,7 @@ useFocusRegion(props.pane.id, rootEl, {
           {{ $t('memoryPane.empty.title') }}
         </div>
         <!-- What the history holds comes first: it is what brings the memory back. -->
-        <template v-if="historyHolds">
+        <div v-if="historyHolds" class="contents" @click.capture="ignoreSecondClick">
           <div
             class="text-text-3"
             style="font-size: 11.5px; max-width: 280px; line-height: 1.5; margin-bottom: 4px"
@@ -586,6 +625,17 @@ useFocusRegion(props.pane.id, rootEl, {
             @click="restore.run({ kind: 'memory', scope: { folder: paneFolder } })"
           >
             {{ $t('memoryPane.history.restoreAll') }}
+          </Button>
+        </div>
+        <template v-else-if="removedKnown">
+          <div
+            class="text-text-3"
+            style="font-size: 11.5px; max-width: 280px; line-height: 1.5; margin-bottom: 4px"
+          >
+            {{ $t('memoryPane.history.emptyRemoved') }}
+          </div>
+          <Button size="xs" variant="ghost" data-act="open-history" @click="openHistory">
+            {{ $t('memoryPane.history.openHistory') }}
           </Button>
         </template>
         <!-- Two lines held while it has a button under it, so a failure does not move it. -->
