@@ -117,9 +117,10 @@ const onScreen = new Map<string, string>()
 
 /**
  * What the hooks of a `SessionStart` say about the session's life (`session-records.ts`). `hookSid`
- * is the session the spawn was for: a new id after `/clear` (or a fork made inside the pane) carries
- * it on, with the origin of the conversation on screen. A terminal's own start (`global`) is the
- * operator's; no other start names an origin, which the spawn has stored already.
+ * is the session the spawn was for: a new id after `/clear` (or a `/branch` inside the pane) carries
+ * it on. A `/clear` is the pane's; a branch also copies the conversation on screen. A terminal's own
+ * start (`global`) is the operator's; no other start names an origin, which the spawn has stored
+ * already.
  */
 function noteStart(body: Record<string, unknown>, tag: string, hookSid: string | undefined): void {
   const id = typeof body.session_id === 'string' ? body.session_id : ''
@@ -129,7 +130,12 @@ function noteStart(body: Record<string, unknown>, tag: string, hookSid: string |
   if (pane !== undefined) onScreen.set(pane, id)
   const moved = body.source === 'clear' || body.source === 'fork'
   if (pane !== undefined && moved && id !== pane && id !== from)
-    void noteSessionContinued(id, pane, tag === 'inject' ? 'yours' : 'spawned', from)
+    void noteSessionContinued(
+      id,
+      pane,
+      tag === 'inject' ? 'yours' : 'spawned',
+      body.source === 'fork' ? from : pane
+    )
   else if (tag !== 'global') void noteRecordedStart(id, body.source === 'resume')
   else if (body.source === 'startup' || body.source === 'clear')
     void noteSessionStarted(id, 'yours')
