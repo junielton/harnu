@@ -16,7 +16,8 @@ const textId = useId()
 const root = ref<HTMLElement | null>(null)
 
 /** `slow` is a Forget still unanswered after {@link SLOW_MS}: the person may leave the question. */
-type Step = 'idle' | 'confirm' | 'busy' | 'slow' | 'failed' | 'partial'
+type Step =
+  'idle' | 'confirm' | 'busy' | 'slow' | 'failed' | 'promptsLeft' | 'commandsLeft' | 'partial'
 const SLOW_MS = 30_000
 const step = ref<Step>('idle')
 const count = ref(0)
@@ -56,9 +57,10 @@ const lines = computed<string[]>(() => {
     case 'slow':
       return [t('memoryPane.kept.slow')]
     case 'failed':
-      return [t('memoryPane.kept.failed')]
+    case 'promptsLeft':
+    case 'commandsLeft':
     case 'partial':
-      return [t('memoryPane.kept.partial')]
+      return [t(`memoryPane.kept.${step.value}`)]
     default:
       return [t('memoryPane.kept.row', { count: count.value }, count.value)]
   }
@@ -120,6 +122,17 @@ function onEsc(event: KeyboardEvent): void {
   cancel()
 }
 
+/**
+ * Which of the two a Forget left, as main's error names it (`prompt-index.ts`): each of the two is
+ * erased whatever happens to the other. Both, or an error that names neither, is plain `failed`.
+ */
+function leftBy(error: string): Step {
+  const prompts = error.includes('the typed prompts could not be erased')
+  const commands = error.includes('the command log could not be erased')
+  if (prompts === commands) return 'failed'
+  return prompts ? 'promptsLeft' : 'commandsLeft'
+}
+
 async function forget(): Promise<void> {
   if (step.value !== 'confirm') return
   step.value = 'busy'
@@ -127,10 +140,14 @@ async function forget(): Promise<void> {
   const slow = setTimeout(() => {
     if (mine === shown && step.value === 'busy') step.value = 'slow'
   }, SLOW_MS)
-  const answer = await window.api.memoryKeptForget(props.folder).catch(() => null)
+  let error = ''
+  const answer = await window.api.memoryKeptForget(props.folder).catch((thrown) => {
+    error = String(thrown)
+    return null
+  })
   clearTimeout(slow)
   if (mine !== shown) return
-  const to: Step | null = !answer?.ok ? 'failed' : answer.count === null ? 'partial' : null
+  const to: Step | null = !answer?.ok ? leftBy(error) : answer.count === null ? 'partial' : null
   if (!to) {
     await removeRow(() => {
       count.value = 0
