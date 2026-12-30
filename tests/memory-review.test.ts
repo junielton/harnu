@@ -574,3 +574,64 @@ describe('the lessons row in Needs you', () => {
     expect(add).toHaveBeenCalledWith(REPO, REPO)
   })
 })
+
+/** What the check of this slice found (F-S-4). */
+describe('when something cannot be read, or changes elsewhere', () => {
+  const unreadableLessons = (): void => {
+    api.memoryGlobalList.mockImplementation(async () => ({ ok: false, error: 'FAILED' }))
+  }
+
+  it('says nothing about lessons it could not read', async () => {
+    lane.applied = [applied('a1')]
+    unreadableLessons()
+    const w = await review()
+
+    expect(w.text()).toContain(en.memoryPane.global.unreadable)
+    expect(w.text()).not.toContain(en.memoryPane.review.nothing)
+    expect(w.find('[data-testid="memory-fold-shared"]').exists()).toBe(false)
+    expect(w.find('[data-testid="memory-fold-applied"]').exists()).toBe(true)
+    expect(count(w)).toBe('')
+  })
+
+  it('counts what changed while the pane shows another tab', async () => {
+    const w = await pane()
+    expect(count(w)).toBe('')
+
+    global.pending = [pending('p1')]
+    onGlobal.forEach((cb) => cb())
+    await flushPromises()
+    expect(count(w)).toBe('1')
+
+    lane.parked = [parked('l1')]
+    onLane.forEach((cb) => cb())
+    await flushPromises()
+    expect(count(w)).toBe('2')
+  })
+
+  it('says a refused switch also in a linked worktree pane', async () => {
+    api.memoryConsolidationSet.mockImplementation(async () => ({ ok: false, enabled: true }))
+    const w = await review(LINKED)
+
+    await w.find('[data-act="consolidation-off"]').trigger('click')
+    await flushPromises()
+
+    expect(api.memoryConsolidationSet).toHaveBeenCalledWith(REPO, false)
+    expect(w.find('[role="alert"]').text()).toBe(en.memoryPane.review.turnFailed)
+  })
+
+  it('leaves a lesson with no valid date out of the age, never out of the list', async () => {
+    api.memoryProposalsWaiting = vi.fn(async () => ({
+      ok: true,
+      data: [{ folder: REPO, alias: 'example-web', count: 1, since: Date.now() - 5 * 60_000 }]
+    }))
+    global.pending = [pending('p1', { proposedAt: '' }), pending('p2', { proposedAt: 'no date' })]
+    useLayoutStore().needsYouOpen = true
+    const w = mount(SidebarNeedsYou, { global: { plugins: [i18n] }, attachTo: document.body })
+    wrappers.push(w)
+    await flushPromises()
+
+    expect(w.text()).not.toContain('NaN')
+    expect(w.text()).toContain('05m')
+    expect(w.find('[data-needs-you-lessons]').text()).toContain('2 lessons')
+  })
+})
