@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { dropEndedDecisions } from '../src/main/mcp/handoff-core'
 import {
   HANDOFF_MAX_CHARS,
   NOTES_END,
@@ -664,5 +665,36 @@ describe('pickBootPage', () => {
     expect(pickBootPage({ snapshot: mine, hot: same })?.newer).toBeUndefined()
 
     expect(pickBootPage({})).toBeNull()
+  })
+})
+
+describe('a handoff read after its decisions ended', () => {
+  const ended = (id: string): string => `- ${id} · Old way ([[decisions]]) · expires=2026-12-01`
+  const page = (rows: string[]): string =>
+    [
+      '## Next action',
+      '',
+      '- ship',
+      '',
+      '## Recent decisions',
+      '',
+      ...rows,
+      '',
+      '## Notes',
+      '',
+      '<!-- notes -->'
+    ].join('\n')
+
+  it('leaves the heading out when every row under it ended', () => {
+    const told = dropEndedDecisions(page([ended('e-00000001'), ended('e-00000002')]), '2026-12-30')
+    expect(told).toBe(
+      ['## Next action', '', '- ship', '', '## Notes', '', '<!-- notes -->'].join('\n')
+    )
+  })
+
+  it('keeps the heading while one row holds', () => {
+    const kept = '- e-00000002 · Kept ([[decisions]])'
+    const told = dropEndedDecisions(page([ended('e-00000001'), kept]), '2026-12-30')
+    expect(told).toBe(page([kept]))
   })
 })
