@@ -177,6 +177,7 @@ import { registerWorktreeMdHandlers } from './worktree-md-ipc'
 import { registerMemoryReadHandlers } from './memory-ipc'
 import { registerMemoryImportHandlers } from './memory-import-ipc'
 import { registerMemoryLocationHandlers } from './memory-location-ipc'
+import { quitMemoryHistory, registerMemoryHistory } from './memory-history'
 import { registerRoadmapHandlers, closeRoadmapWatcher } from './roadmap-ipc'
 import { registerHelpersHandlers } from './helpers-ipc'
 import {
@@ -851,6 +852,8 @@ app.whenReady().then(async () => {
   // per-project override (folder menu) + the assisted "move existing memory now"
   // migration. Folder-scoped verbs share the same known-folder gate.
   registerMemoryLocationHandlers()
+  // Memory safe store S-2: every memory has a history outside its folder.
+  void registerMemoryHistory().catch((err) => console.warn('[memory history] not started', err))
   // T80 S1: Roadmap Kanban board over `<repo>/.harnu/memory/roadmap/`. Owns the
   // per-repo roadmap watcher + the serialized, atomic frontmatter writes
   // (`roadmap:setStatus`/`bindSession`) that move a card between columns or bind
@@ -1585,6 +1588,7 @@ const shutdownTransaction = createShutdown({
     (working) => recordShutdownSnapshot(working, Date.now()),
     // Tabs shell S-1: a layout changed just before quitting is written now, not after the save delay.
     () => quitTabLayouts(tabLayoutsStore(), { answers: drainTabLayoutWindows() }),
+    () => quitMemoryHistory(),
     () => stopServices(),
     () => closeWatchers(),
     () => closeServers()
