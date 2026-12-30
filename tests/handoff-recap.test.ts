@@ -195,9 +195,9 @@ describe('compactRecap', () => {
   it('keeps the newest of a long window within 8,000 characters', async () => {
     const many: string[] = []
     for (let i = 1; i <= 40; i++) {
-      many.push(reply(`REPLY-NUMBER-${i}! ${'words '.repeat(400)}`))
-      many.push(...edit(`e${i}`, `src/${'deep/'.repeat(10)}file-${i}.ts`))
-      many.push(...failedRun(`b${i}`, `command-${i} ${'--flag '.repeat(100)}`))
+      many.push(reply(`REPLY_NUMBER_${i}! ${'words '.repeat(400)}`))
+      many.push(...edit(`e${i}`, `src/${'deep/'.repeat(10)}file_${i}.ts`))
+      many.push(...failedRun(`b${i}`, `command_${i} ${'--flag '.repeat(100)}`))
     }
     keep(many)
 
@@ -205,10 +205,10 @@ describe('compactRecap', () => {
 
     expect(out.length).toBeLessThanOrEqual(8_000)
     expect(out.length).toBeGreaterThan(6_000)
-    expect(out).toContain('REPLY-NUMBER-40!')
-    expect(out).toContain('file-40.ts')
-    expect(out).toContain('command-40 ')
-    expect(out).not.toContain('REPLY-NUMBER-1!')
+    expect(out).toContain('REPLY_NUMBER_40!')
+    expect(out).toContain('file_40.ts')
+    expect(out).toContain('command_40 ')
+    expect(out).not.toContain('REPLY_NUMBER_1!')
     expect(out.match(/<\/harnu-recap>/g)).toHaveLength(1)
   })
 
