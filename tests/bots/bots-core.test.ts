@@ -117,7 +117,7 @@ describe('keeps the bot without routines', () => {
     expect((await call<BotRow[]>('bots:list'))[0]).toMatchObject({ bot, routines })
     await call('automations:delete', routines[0])
     expect((await call<BotRow[]>('bots:list'))[0]).toMatchObject({ bot, routines: [] })
-    expect((await onDisk()).bots).toEqual([bot])
+    expect((await onDisk()).bots).toEqual([{ ...bot, real: bot.folder }])
   })
 
   it('removing a bot turns its routines off, keeps them its own, and leaves its folder', async () => {

@@ -5,9 +5,10 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, promises as fs } from 'node:fs'
 import * as path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { botCanWriteCards, installGitGuard, recordBotWork } from '../../src/main/bots/git-guard'
 import { runFile, setCommandGuard } from '../../src/main/spawn-runner'
+import { endsWith, makePipe } from '../helpers/pipe'
 import { mkRealTmp } from '../helpers/tmp'
 
 let root: string
@@ -200,6 +201,58 @@ describe('a repository a bot planted', () => {
     expect(existsSync(ran)).toBe(false)
     await cut('two', true)
     expect(existsSync(ran)).toBe(true)
+  })
+})
+
+describe('a named pipe a bot leaves where Harnu reads', () => {
+  /** What Harnu's git answers in `at`: `'refused'`, or `'hangs'` when it does not. */
+  const ask = (at: string, pipe: string): Promise<string> =>
+    endsWith(
+      harnu(at, 'status', '--porcelain').catch((e: { code?: unknown }) =>
+        e.code === 'BOT_CAN_WRITE' ? 'refused' : String(e)
+      ),
+      [pipe]
+    )
+
+  it('a `.git` file swapped for one during the look does not hold it up', async () => {
+    const dotGit = path.join(repo, 'sub', '.git')
+    await fs.mkdir(path.dirname(dotGit))
+    await fs.writeFile(dotGit, 'gitdir: elsewhere\n')
+    const lstat = fs.lstat.bind(fs)
+    let swapped = false
+    const spy = vi.spyOn(fs, 'lstat').mockImplementation((async (p: string) => {
+      const stats = await lstat(p)
+      if (p === dotGit && !swapped) {
+        swapped = true
+        await makePipe(dotGit)
+      }
+      return stats
+    }) as never)
+    const said = await ask(path.dirname(dotGit), dotGit)
+    spy.mockRestore()
+    expect([swapped, said]).toEqual([true, 'refused'])
+  })
+
+  it('nor does one in the list of worktrees, which then names no folder', async () => {
+    const out = path.join(root, 'tmp', 'out')
+    await fs.mkdir(out, { recursive: true })
+    git(out, 'init', '-q')
+    const fake = (name: string): string => path.join(repo, '.git', 'worktrees', name, 'gitdir')
+    await fs.mkdir(path.dirname(fake('a')))
+    await makePipe(fake('a'))
+    expect(await ask(out, fake('a'))).toBe('')
+    // The rest of the list still counts.
+    await fs.mkdir(path.dirname(fake('b')))
+    await fs.writeFile(fake('b'), `${path.join(out, '.git')}\n`)
+    expect(await ask(out, fake('a'))).toBe('refused')
+  })
+
+  it('nor does one in the place of a worktree’s own config', async () => {
+    git(repo, 'config', 'extensions.worktreeConfig', 'true')
+    expect(await ask(worktree, '/none')).toBe('')
+    const pipe = path.join(repo, '.git', 'worktrees', 'portal-w1', 'config.worktree')
+    await makePipe(pipe)
+    expect(await ask(worktree, pipe)).toBe('refused')
   })
 })
 

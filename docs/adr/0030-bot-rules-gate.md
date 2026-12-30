@@ -172,14 +172,34 @@ A fifth round, on 2026-12-26 with 2.1.358 on macOS, with a throwaway SSH agent, 
       configuration, Harnu's skills or the sandbox's temporary folders is not closed, because the bot could not work then: only the private keys directly in it are. A link to `/tmp`, as people make for the
       sockets of `ControlPath`, stopped nearly every command before (measured, 2026-12-30).
     - **How a key is known there:** the first 64 KiB of the file hold `PRIVATE KEY` or the first word of a PuTTY key, or the file cannot be read. Each folder is looked at once, 16 files at a time. With more than
-      10,000 files directly in it, or when it cannot be listed, the session does not start and names the folder: a list that is short without a word would leave a key open.
+      10,000 files directly in it, the session does not start, and the message names the folder, the link in `~/.ssh` and what to remove (`tooManyFiles`). The operator accepted that limit on 2026-12-30. When the folder
+      cannot be listed, the session does not start either and names it. A list that is short without a word would leave a key open.
     - **A bot can cause that refusal on purpose,** but only through a link that the operator made in `~/.ssh`: by filling a project or its git folder it stops every bot of that project and of projects inside it, by filling its own notes only
       itself, and by filling the sandbox's temporary folder, where every bot may write, every bot. The way out is to remove the link or to delete the files.
-    - **A link that a bot may have made is not followed:** one that lies in a project, a bot's home or the sandbox's temporary folders, on the way from a link in `~/.ssh`. Otherwise a bot could put its own link where
+    - **A link that a bot may have made is not followed:** one that lies where a bot can really write, on the way from a link in `~/.ssh`. That is a bot's home, this start's own work and git folders, every folder where a
+      bot ever worked (`bot-folders`, which is kept for good), and the sandbox's temporary folders. Otherwise a bot could put its own link where
       the operator's leads to nothing, and have the programs of every other bot closed (measured with `/bin`, 2026-12-30). What lies behind such a link stays readable. Links in `~/.ssh` itself are followed, because no bot can write there.
+      - **Until 2026-12-30 every folder Harnu knows counted,** the home folder too when Claude ever ran there. A key behind a second link of the operator's (`~/.ssh/id_work` to `~/secrets/id_work`, with `~/secrets` a link) was
+        then readable. The SSH agent keeps that wide list: its socket stays closed when it lies in, or is reached through, any folder Harnu knows.
+      - **What is left of it:** when a bot worked in the home folder itself, or in a repository whose main checkout is the home folder (dotfiles kept that way), every link under it counts as a bot's again.
+      - **A repository counts as the session's own only when it names the session's folder back:** its git folder is the first `.git` above the folder, or names it in a worktree's `gitdir` or a submodule's `core.worktree`.
+        A bot can write a `.git` file that names any repository. Before this rule, one file made Harnu record a repository of the operator as a place where bots work, and every bot could then read a key behind a second link in it, also after
+        the file was gone (measured, 2026-12-30). What
+        is only named this way stays closed like any other place: it opens no key deeper in a linked repository, and the verbs of a session do not count it as the session's own.
+        A repository found above a folder where a bot already worked does not count either, unless it is recorded. That is a second guard, for a bot that takes the `.git` of its worktree away: it could not in four tries,
+        because the gate refuses them. A git folder kept apart with `git init --separate-git-dir` names nothing back and never counts; the gate still protects its config and hooks, and git works. A repository that a build before this one recorded wrongly stays in `bot-folders` until its line is
+        taken out by hand with Harnu closed. That build was not released.
+      - **Two cases where a bot's link is still followed:** the project was renamed after the bot made the link, or the bot committed the link and it was checked out in another clone. Both need a link in `~/.ssh` that leads there, and cost
+        other bots their programs, not a key.
+      - **A race:** a bot that keeps swapping a link while another bot starts can, rarely, have `/bin` closed to that one (1 of 150 starts, measured 2026-12-30). Its next start works.
+      - **The way is followed as the system does it:** `..` goes up from where the link before it leads, not by the name.
     - **A linked folder is closed with all it holds.** One with the operator's real `.gitconfig` in it stops every commit (measured). It stays so: the user page says to link the keys alone.
     - **The cost:** a `known_hosts` that is a link, as some keep it with their dotfiles, is closed with its file, and a push then stops at "Host key verification failed" (measured). With a linked `.pub`, a
-      commit signed with that key fails.
+      commit signed with that key fails. A linked dotfiles folder is closed whole, so a `~/.gitconfig` that points into it cannot be read by the bot's commands either, and git stops on it.
+    - **A folder swapped while a bot runs:** what a link leads to is worked out once, at the start. When a link in `~/.ssh` leads to a place in a project where nothing is, a bot of that project can make a real folder there, wait until
+      another bot has started with that folder closed, and swap it for a link to `/bin`. The other bot then loses its programs until its next start, which works (measured, 2026-12-30). It opens nothing.
+    - **`~/.ssh` itself a link to something missing in a project:** the sandbox follows that link by itself. A bot that starts while the link is there can make nothing at its target (measured, 2026-12-30). One that was running before the link was made
+      could, and Harnu follows links in `~/.ssh` because it takes them for the operator's. When the target is there, it is closed like any `~/.ssh`. Keep `~/.ssh` out of projects.
     - **Not covered:** a key kept elsewhere with no link to it in `~/.ssh`; what a link inside a linked folder leads to, or one in a place where a bot may write; in a linked folder that the bot needs, a key deeper than its top, and one that is not text or starts after 64 KiB; what a link leads to when it is not there at the start (a USB stick, a disk image), until the next start; and a hard link elsewhere to a key in it, which is a file of its own to every rule. Commands and file tools can read these.
   - **What a bot can do with the agent while its session runs, and the operator accepted:** sign in with every key it holds, to any computer that takes it; pass
     the agent on to a computer it signs in to (`ssh -A`), whose administrator can then use the keys too, while it is connected; add keys, lock the agent, and
@@ -194,6 +214,33 @@ A fifth round, on 2026-12-26 with 2.1.358 on macOS, with a throwaway SSH agent, 
     refused, and an alias from `config` is unknown. Harnu does not switch host checking off.
   - **Not taken:** `~/.ssh` in `sandbox.filesystem.allowRead`, with which a bot can copy the key; the agent left closed; the agent open without blocking this
     computer, or a list of allowed sites in place of `*`, which takes the free web away.
+- **A bot starts only in the folder the operator chose** (2026-12-30). A bot could swap the folder of another bot's routine for a link (`mv app app-old && ln -s ~ app`). Harnu followed it, wrote the home folder down as a place
+  where bots work, and the next run wrote there, `Library/LaunchAgents` included (measured). Now nothing starts, nothing is written there and nothing is recorded: `linkedFolder`.
+  - **The rule:** when the operator chooses a folder for a bot or for a routine, Harnu keeps the real path it leads to beside its name (`Bot.real`, `Automation.realFolders`). A start goes on only when the name leads to that same real path now. Who made a link, and how it came,
+    does not matter. Three rounds asked instead "can a bot have made this link?", and each left a case where nobody can tell: a commit pulled into another clone, `git reset`, a copy without git, and a start during a pull, when git has the link on disk and not yet in its index (all measured).
+  - **Only the choice changes it:** a new folder in a save of the form, the same folder removed and added again or chosen again there, and **Choose folder** in Needs you. Every write of the store goes through one place that puts the kept paths back (`settleEdits`), so no switch, new name, accepted suggestion, verb of a session or start can.
+  - **The operator sees where a link leads.** With any link on the way to a folder they choose, nothing is saved at once: the form says "This folder is a link to …", and what is kept is the path it showed. When the folder leads elsewhere at the "Yes, save", it asks again. **Choose folder** in Needs
+    you has no form, so it refuses the link and names the real folder. Before this the form showed only the name they picked.
+  - **One look decides a choice.** It was two, and a bot's program that swapped a folder and a link over and over got 29 of 450 choices to keep where its link led (measured). Now the look that finds the links also gives the end, and the choice is refused when the real path of that end is another one.
+  - **No choice** (`linkedChoice`): a folder reached through a link in a place where a bot can write, or through a link that leads to a folder with the operator's `~/.ssh` in it, also when `~/.ssh` is itself a link to elsewhere. The second is refused at a start too. Those places are `bot-folders`, the folders in the session records and of the
+    bots in the store, the sandbox's temporary folders (also in `CLAUDE_CODE_TMPDIR`, when Harnu's own environment has it) and `~/.npm/_logs`. A bot's commands write nowhere else (measured), and Harnu writes the first two down before a session starts.
+  - **A folder that a session names** (a child, a worktree, a resume, a fork) must lie in one the operator chose for that bot, and below it no link may be on the way; outside of them no link at all. One beside the chosen folder, a worktree for example, may go
+    through the same link of the operator's that the chosen one goes through (`~/Dev` to another disk), as long as that leads to the same place. A bot from before this rule has no kept path: it starts only when no link is on the way.
+  - **Three looks:** before anything is opened, before the first write, and right before the process starts. The process then enters the folder by a name that stays the same folder whatever is put in its place: `/.vol/<disk>/<number>` on macOS, and on Linux
+    Harnu's own open folder under `/proc`. By its path it followed a swap in between, and its commands wrote in the home folder (measured). This is so for routines, terminals, Talks, children, resumes and forks.
+    A terminal starts its program as `/usr/bin/env PWD=<real folder> claude …`: node-pty puts that steady name in `PWD`, shells trust it, and `pwd` and `cd "$(dirname "$0")/.."` then went wrong. `env` becomes the program, so the process stays the same.
+  - **After the start a swap opens nothing** (measured with Claude Code 2.1.358 on macOS): 200 runs with a swap 2 to 850 ms after the start, and none wrote where the link led. Claude Code compares real places: commands get "Operation not permitted", and the
+    `Write` tool refuses. A bot cannot swap the folder its own session works in.
+  - **A shelved worktree** is not restored through any link on the way, once a bot has worked on this computer: git keeps the real path of a worktree, so the link came later. A restore moves and makes folders where the path leads. This is so for any session.
+  - **The cost:** when the operator moves a project and leaves a link in its place, its bots stop until they choose the folder again.
+  - **What is left.** Only the first can open a key, and only one that a link in `~/.ssh` leads to; the files in `~/.ssh` itself stay closed at every start.
+    - The operator says yes to a folder that a link leads to, for example one that a bot committed and that they pulled into a clone where no bot worked. The bot works there, never in a folder that holds `~/.ssh`. It is the same when they choose that folder by its real name. Two layouts then open a key
+      that a link in `~/.ssh` leads to (measured with made-up keys). When `~/.ssh` links to a whole folder above the key, and the key lies deeper in the chosen folder, that bot can read it. When the way to the key goes through a second link of the operator's that lies in the chosen folder, **every bot can
+      read it, for good**: Harnu counts the chosen folder as a place where a bot can make links from then on, also after the project is taken out of the routine.
+    - A real folder in the place of the chosen one is still that path. A bot can only put there what it can write or move itself.
+    - A disk without such names, some network disks, is entered by its path, right after the last look. A swap in the instant between a look and Harnu's own first write in the folder could lead that one write away: a folder `.harnu` with its ignore file, never a bot's text. The same goes for a restore of a
+      shelved worktree. The Linux name was measured in a container, without Claude Code. After a swap Claude Code itself makes an empty folder `.claude/.cc-writes` where the link leads.
+    - A bot can stop another's routine this way: it says so, counts no failure, and goes on by itself when the folder is back.
 - **This computer is blocked for a bot's commands, by every address it has** (2026-12-26). The rounds above say a local port is refused. That is true only for a
   command that connects directly, or through a public name. **Until 2026-12-26 a command could reach any local port** by asking Claude Code's own proxy, which runs
   outside the sandbox, for `127.0.0.1` or an address of the network: `allowedDomains: ["*"]` allows them. With the agent open and an SSH server on the Mac that takes one of its
@@ -204,14 +251,14 @@ A fifth round, on 2026-12-26 with 2.1.358 on macOS, with a throwaway SSH agent, 
     the probe's `net-proxy-link-number` shows when that changes. The other link-local addresses take no other number.
   - **Harnu's own server** was within reach the same way. It gave a command nothing: without a credential, or with a made-up one, it answers 403, and so does the Hook Bridge. A bot's commands
     cannot read its credential; one handed to them gave only the bot's own verbs. Now it is not reached at all, and the verbs work as before, because Claude Code calls them outside the sandbox.
-  - **Two gaps, known to the operator:** an address the Mac gets while a session runs is not blocked until the next start; and a bot can sign in to another
+  - **Known to the operator, and open:** an address the Mac gets while a session runs is not blocked until the next start; and a bot can sign in to another
     computer and from there back to the Mac, when both take a key of the agent. Remote Login off, or without the agent's keys in `authorized_keys`, closes both for SSH.
-  - **A third gap, which the operator accepted as a documented limit on 2026-12-30:** when a proxy is set (`HTTPS_PROXY` and the like), Claude Code hands names to that proxy unresolved. A name that the proxy leads back to this
+  - **Open with a proxy, which the operator accepted as a documented limit on 2026-12-30:** when a proxy is set (`HTTPS_PROXY` and the like), Claude Code hands names to that proxy unresolved. A name that the proxy leads back to this
     computer then reaches a local port. Addresses and `localhost` stay refused. A proxy set only in a startup file of the shell (`~/.zshenv`) does not count: Claude Code's own proxy never uses it, and a command cannot reach it directly (measured on macOS, 2026-12-30, 2.1.358). **The SSH agent therefore stays closed when a proxy is set**: in
     the environment, in `env` of Claude Code's own `.claude.json`, or in the settings of an administrator. A push over SSH fails then. Removing the variables was not chosen, because where a proxy is required Claude Code itself would have no network.
   - **Addresses that cannot be read stop no start** (the operator's decision, 2026-12-30). The session starts with loopback and the addresses that are known blocked, and without the SSH agent. A command can then
     reach a program here by an address Harnu does not know.
-  - **One more gap, on Linux, not accepted yet:** all of `127.0.0.0/8` is this computer there, and only `127.0.0.1` is named. Through Claude Code's proxy a command reaches a program that listens on every address, by
+  - **Open on Linux, not accepted yet:** all of `127.0.0.0/8` is this computer there, and only `127.0.0.1` is named. Through Claude Code's proxy a command reaches a program that listens on every address, by
     `127.0.0.2` or any other of them (measured on Linux, 2026-12-30, 2.1.358). No setting tried closes the range alone: in `deniedDomains`, `127.0.0.0/8` closes nothing of it, and
     in the newer `sandbox.network.deny`, `127.*` closes every site. The SSH agent is closed on Linux, so this gives no sign-in with its keys. The probe's `gap-proxy-loop-*` rows show when it closes.
   - A redirect from a website to a local address is refused for the four targets tried on macOS; before, two of them got through.

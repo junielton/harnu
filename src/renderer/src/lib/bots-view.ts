@@ -123,7 +123,7 @@ export function usefulAge(row: BotRow, now: number, t: Translate): string {
 /** Why a bot does not run, as main names it; its text wants the bot's name and the path. */
 export function blockedText(row: BotRow, t: Translate): string {
   return row.blocked
-    ? t(`automations.bot.${row.blocked}`, { bot: row.bot.name, path: row.path })
+    ? t(`automations.bot.${row.blocked}`, { bot: row.bot.name, path: row.path, ...row.way })
     : ''
 }
 
@@ -177,7 +177,8 @@ export const FIELD_WORDS: Readonly<Record<string, string>> = {
   needName: 'automations.bot.needName',
   needWho: 'automations.bot.needWho',
   nameTaken: 'automations.bot.nameTaken',
-  homeTaken: 'automations.bot.homeTaken'
+  homeTaken: 'automations.bot.homeTaken',
+  linkedAsk: 'automations.bot.linkedAsk'
 }
 
 /** Why main could not do something, without the file it failed on: that is a temporary one of ours. */
@@ -186,8 +187,9 @@ export const causeOf = (err: unknown): string =>
 
 /** What `bots:save` gets for a new routine: the dialog's draft without folder and owner. */
 export function routineToSave(draft: AutomationDraft): RoutineDraft {
-  const { id: _id, folders: _folders, ...rest } = draftToSave(draft)
+  const { id: _id, folders: _folders, chosen: _chosen, ...rest } = draftToSave(draft)
   void _id
   void _folders
+  void _chosen
   return JSON.parse(JSON.stringify(rest)) as RoutineDraft
 }

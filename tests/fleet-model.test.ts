@@ -40,7 +40,7 @@ import { mkRealTmpAsync, realTmpdir } from './helpers/tmp'
 /** AC-6 seams: both pass through to the real module unless a test arms them. */
 const faults = vi.hoisted(() => ({
   git: null as null | (() => Promise<{ stdout: string; stderr: string }>),
-  readFile: null as null | ((path: string) => Promise<never> | null)
+  open: null as null | ((path: string) => Promise<never> | null)
 }))
 
 vi.mock('../src/main/spawn-runner', async (importOriginal) => {
@@ -54,10 +54,9 @@ vi.mock('../src/main/spawn-runner', async (importOriginal) => {
 
 vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs')>()
-  const readFile = ((...args: Parameters<typeof actual.promises.readFile>) =>
-    faults.readFile?.(String(args[0])) ??
-    actual.promises.readFile(...args)) as typeof actual.promises.readFile
-  const promises = { ...actual.promises, readFile }
+  const open = ((...args: Parameters<typeof actual.promises.open>) =>
+    faults.open?.(String(args[0])) ?? actual.promises.open(...args)) as typeof actual.promises.open
+  const promises = { ...actual.promises, open }
   return { ...actual, promises, default: { ...actual, promises } }
 })
 
@@ -890,7 +889,7 @@ describe('fleet-model — rescan keeps repoId when the probe is unknown (AC-6)',
 
   afterEach(async () => {
     faults.git = null
-    faults.readFile = null
+    faults.open = null
     vi.unstubAllEnvs()
     await __resetFleetModelForTests()
     clearGitProbeCache()
@@ -924,7 +923,7 @@ describe('fleet-model — rescan keeps repoId when the probe is unknown (AC-6)',
     expect(folderFor(await getFleetFolders(), linked)?.repoId).toBe(repoGit)
 
     let failures = 0
-    faults.readFile = (path) => {
+    faults.open = (path) => {
       if (path !== join(linked, '.git')) return null
       failures += 1
       return Promise.reject(Object.assign(new Error('EACCES'), { code: 'EACCES' }))

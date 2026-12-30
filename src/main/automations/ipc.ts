@@ -32,7 +32,18 @@ import {
   unmigratedNeed,
   WorkerNotFoundError
 } from '../scheduler-shell'
-import { sandboxLine, sandboxText, type BotRefusal, type BotRefusalKey } from '../bots/bot-sessions'
+import {
+  choiceChanged,
+  chooseFolder,
+  movedFolders,
+  refusalText as botRefusalText,
+  sandboxLine,
+  sandboxText,
+  type BotRefusal,
+  type BotRefusalKey,
+  type Place
+} from '../bots/bot-sessions'
+import type { Choice } from '../bots/bots-core'
 import { loadRuns } from '../scheduler-store'
 import { isProjectPath, needsPeople } from './events-core'
 import { githubReader, type CollaboratorsRead } from './github-reader'
@@ -50,7 +61,7 @@ import {
   type WorkerNeedsOp
 } from './needs-core'
 import type { StoredAutomation } from './store'
-import type { Run as AutomationRun } from './types'
+import type { Bot, Run as AutomationRun } from './types'
 import type { WorkerJob } from './jobs-types'
 import { HHMM, isDayList, MAX_TIMES, storedInterval } from './times-core'
 import { stillNamed } from './skills-core'
@@ -83,6 +94,8 @@ export type AutomationView = StoredAutomation & {
   projects: AutomationProject[]
   /** Automations P8: a bot's routine that does not start, and why, as a key of `automations.bot.*`. */
   blocked?: { key: BotRefusalKey; params: Record<string, string> }
+  /** A bot's routine: its projects that are no longer the folder the operator chose, and where each leads. */
+  moved?: Record<string, string>
   days: DaySummary['days']
   lastUsefulAt?: number
   usefulThisWeek: number
@@ -102,7 +115,11 @@ export interface AutomationsChange {
 
 const PUSH_EVERY_MS = 250
 
-function view(a: StoredAutomation, no?: BotRefusal): AutomationView {
+function view(
+  a: StoredAutomation,
+  no?: BotRefusal,
+  moved: Record<string, string> = {}
+): AutomationView {
   const counted = automationDays(a.id)
   return {
     ...a,
@@ -117,6 +134,7 @@ function view(a: StoredAutomation, no?: BotRefusal): AutomationView {
       }
     }),
     ...(no ? { blocked: { key: no.key, params: no.params } } : {}),
+    ...(Object.keys(moved).length > 0 ? { moved } : {}),
     days: counted.days,
     ...(counted.lastUsefulAt !== undefined ? { lastUsefulAt: counted.lastUsefulAt } : {}),
     usefulThisWeek: counted.usefulThisWeek
@@ -124,9 +142,11 @@ function view(a: StoredAutomation, no?: BotRefusal): AutomationView {
 }
 
 async function list(): Promise<AutomationList> {
-  const { automations, readOnly } = await readAutomations()
+  const stored = await readBots()
+  const { automations, readOnly } = stored
   const no = await routineRefusals(automations)
-  return { items: automations.map((a) => view(a, no.get(a.id))), ...(readOnly ? { readOnly } : {}) }
+  const items = automations.map(async (a) => view(a, no.get(a.id), await movedFolders(stored, a)))
+  return { items: await Promise.all(items), ...(readOnly ? { readOnly } : {}) }
 }
 
 async function get(id: string): Promise<AutomationView | null> {
@@ -289,10 +309,62 @@ export function mergeAutomation(
   return stampOff(prev, { ...next, triggers })
 }
 
-async function save(draft: unknown): Promise<AutomationView> {
+/** Nothing was saved: these projects are links, and lead there. The save goes through with the same `links` in it. */
+export interface LinkedProjects {
+  links: Record<string, string>
+}
+
+/**
+ * Where the projects lead that the operator chooses in this save, for a routine of a general bot: the ones it did not
+ * have, and the ones the draft names in `chosen`. One with a link on the way counts only when the draft has in `links`
+ * where the form said that it leads. Throws the reason why one is no choice. The projects of an ordinary automation
+ * are names only.
+ */
+async function choiceOf(
+  id: string,
+  draft: Record<string, unknown>
+): Promise<Choice | LinkedProjects | undefined> {
+  const { automations, bots } = await readBots()
+  const prev = automations.find((a) => a.id === id)
+  const bot = bots.find((b) => b.id === (prev?.ownerBot ?? draft.ownerBot))
+  if (!bot || bot.home === 'repo' || !Array.isArray(draft.folders)) return undefined
+  const again = Array.isArray(draft.chosen) ? draft.chosen.filter((f) => typeof f === 'string') : []
+  const shown = isObject(draft.links) ? draft.links : {}
+  const folders: Record<string, string | undefined> = {}
+  const links: Record<string, string> = {}
+  for (const f of draft.folders) {
+    if (typeof f !== 'string' || (prev?.folders.includes(f) && !again.includes(f))) continue
+    const { real, linked } = await placeOfChoice(bot, f)
+    if (linked && real !== undefined && real !== shown[f]) links[f] = real
+    else if (!linked && shown[f] !== undefined)
+      throw new Error(botRefusalText(choiceChanged(bot, f)))
+    folders[f] = real
+  }
+  return Object.keys(links).length > 0 ? { links } : { folders, again }
+}
+
+async function placeOfChoice(bot: Pick<Bot, 'name'>, folder: string): Promise<Place> {
+  const place = await chooseFolder(bot, folder)
+  if ('ok' in place) throw new Error(botRefusalText(place))
+  return place
+}
+
+/** The same for **Choose folder** in Needs you, which has no form to show in where a link leads. */
+async function plainChoice(bot: Pick<Bot, 'name'>, folder: string): Promise<Choice> {
+  const { real, linked } = await placeOfChoice(bot, folder)
+  if (linked)
+    throw new Error(
+      `${folder} is a link to ${real}. Choose that folder, or add this one in the form.`
+    )
+  return { folders: { [folder]: real } }
+}
+
+async function save(draft: unknown): Promise<AutomationView | LinkedProjects> {
   if (!isObject(draft)) throw new AutomationInvalidError('not an automation')
   const id = typeof draft.id === 'string' && draft.id.length > 0 ? draft.id : randomUUID()
-  await putAutomation(id, (prev) => mergeAutomation(prev, draft, id))
+  const choice = await choiceOf(id, draft)
+  if (choice && 'links' in choice) return choice
+  await putAutomation(id, (prev) => mergeAutomation(prev, draft, id), choice)
   return (await get(id)) as AutomationView
 }
 
@@ -540,12 +612,16 @@ export async function needsAct(raw: unknown): Promise<NeedsActResult> {
     } else if ('write' in plan) {
       // Decided again on the committed state, so a write that landed meanwhile is not undone.
       let written: string[] = []
+      // P8: **Choose folder** is a choice of the operator's, for a bot's routine too.
+      const picks = req.action === 'chooseFolder' ? req.folder : undefined
+      const owner = input.bots?.find((b) => plan.write.some((a) => a.ownerBot === b.id))
+      const choice = picks !== undefined && owner ? await plainChoice(owner, picks) : undefined
       await rewriteAutomations((automations) => {
         const again = planNeedsAct({ automations, watchdogs: input.watchdogs, now: input.now }, req)
         const write = 'write' in again ? again.write : []
         written = write.map((a) => a.id)
         return write
-      })
+      }, choice)
       // P8: a routine of a repo bot stays in its project (`applyRoutineRules`), and so do its counts.
       const from = needsRows(input).find((r) => r.id === req.rowId)?.folder
       const stay = (await readAutomations()).automations.filter((a) =>
