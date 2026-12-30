@@ -449,3 +449,45 @@ describe('what one page was asked is looked up once', () => {
     expect(words.filter((word) => word === 'beta')).toHaveLength(1)
   })
 })
+
+describe('the word entries of a kept page', () => {
+  const words = ['zeta', 'ab', 'abc', 'a', 'é', 'mm', 'b12', 'm', '\u{20000}', 'ab_c', 'ω']
+  const prose = `${words.join(' ')}\n\n${'filler and more of it, again. '.repeat(3)}mm\n`
+
+  it('are in the order of their bytes, to be searched by halves', () => {
+    for (const content of [prose, prose.repeat(60)]) {
+      const kept = cutPage(content)
+      const names: Buffer[] = []
+      // After the signature, when the page is long enough for one, stand the entries alone.
+      for (let at = kept.data.indexOf(0xff, kept.joinedEnd); at >= 0;) {
+        const close = kept.data.indexOf(0xfe, at)
+        if (close < 0) break
+        names.push(kept.data.subarray(at + 1, close + 1))
+        at = kept.data.indexOf(0xff, close)
+      }
+      expect(names.length).toBeGreaterThan(words.length)
+      expect(names).toEqual([...names].sort(Buffer.compare))
+    }
+  })
+
+  it('give every word of the page, and no other, as the plain search does', async () => {
+    const asked = [...words, 'abcd', 'b1', 'zetaa', 'zzz', '0', 'fill', 'filler', 'again']
+    for (const content of [prose, prose.repeat(60)]) {
+      for (const word of asked) {
+        const answers = []
+        for (const kept of [true, false]) {
+          const search = wordSearch(word)
+          if (kept) search.readKept('p', cutPage(content))
+          else search.read({ page: 'p', content })
+          answers.push(
+            await search.found(
+              () => ({ title: '', headings: [] }),
+              async () => {}
+            )
+          )
+        }
+        expect(answers[0], `${word} ${content.length}`).toEqual(answers[1])
+      }
+    }
+  })
+})
