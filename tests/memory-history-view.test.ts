@@ -1164,3 +1164,36 @@ describe('the smaller findings', () => {
     expect(live.textContent).toContain('Restored hot.md')
   })
 })
+
+describe('Accept removal accepts what was shown (S1)', () => {
+  const accept = (): HTMLElement | null =>
+    q('[data-testid="history-held"] [data-act="accept-removal"]')
+
+  it('says how many pages, and sends the token of what is shown', async () => {
+    status = statusOf({ held: [held('a.md'), held('b.md')], heldToken: 'seen-2' })
+    await history()
+    expect(accept()!.textContent).toContain('Accept removal of 2 pages')
+    await click(accept())
+    expect(api.memoryHistoryAcceptRemoval.mock.calls[0]).toEqual([{ folder: REPO }, 'seen-2'])
+  })
+
+  it('when more went, shows the new number and waits for a new press', async () => {
+    status = statusOf({ held: [held('a.md')], heldToken: 'seen-1' })
+    api.memoryHistoryAcceptRemoval.mockImplementationOnce(async () => {
+      status = statusOf({
+        held: [held('a.md'), held('b.md'), held('c.md')],
+        heldToken: 'seen-3'
+      })
+      return { ok: false, why: 'confirm', token: 'seen-3', would: [] }
+    })
+    await history()
+    await click(accept())
+    expect(api.memoryHistoryAcceptRemoval).toHaveBeenCalledTimes(1)
+    expect(said()).toContain('What is held changed, so nothing was accepted.')
+    expect(said()).not.toContain('Removal accepted')
+    expect(asked()).toBe('')
+    expect(accept()!.textContent).toContain('Accept removal of 3 pages')
+    await click(accept())
+    expect(api.memoryHistoryAcceptRemoval.mock.calls[1][1]).toBe('seen-3')
+  })
+})
