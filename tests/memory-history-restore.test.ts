@@ -34,7 +34,12 @@ vi.mock('../src/main/spawn-runner', async (original) => {
 
 import { appendMemoryEntry, ensureScaffold } from '../src/main/mcp/memory-store'
 import { globalRoot } from '../src/main/mcp/memory-global-store'
-import { historyDirFor, historyStatus, snapshotMemory } from '../src/main/mcp/memory-history-core'
+import {
+  acceptRemoval,
+  historyDirFor,
+  historyStatus,
+  snapshotMemory
+} from '../src/main/mcp/memory-history-core'
 import { packHistory } from '../src/main/mcp/memory-history-pack'
 import { listHistory, restoreMemory, restorePage } from '../src/main/memory-history-restore'
 import { registerMemoryHistoryHandlers } from '../src/main/memory-history-ipc'
@@ -649,6 +654,179 @@ describe('all that was ever kept', () => {
     await kept(dir, '## After two\nInvented.')
     await lose(dir)
     expect(await decisionsBack(dir)).toEqual(['One', 'After one', 'After two'])
+  })
+
+  it('a page started again under the same headings gets its old entries back', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    const page = 'learning/record-0001-queues'
+    const add = (body: string): ReturnType<typeof appendMemoryEntry> =>
+      appendMemoryEntry({
+        memoryDir: dir,
+        page,
+        entry: `## What we learned\n${body}`,
+        author: 'agent',
+        now: NOW
+      })
+    await add('alpha')
+    await add('beta')
+    await snapshotMemory(dir)
+    await lose(dir)
+    await add('gamma')
+    await snapshotMemory(dir)
+
+    const answer = await restoreMemory(dir)
+    expect(answer).toMatchObject({ ok: true, left: [] })
+    expect(broughtBack(answer as never, `${page}.md`)).toBe(2)
+    const now = await read(dir, `${page}.md`)
+    for (const body of ['alpha', 'beta', 'gamma']) {
+      expect(now.split(`\n${body}\n`).length - 1, body).toBe(1)
+    }
+  })
+
+  it('what was cleared and accepted does not come back by itself', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    const full = await read(dir, 'decisions.md')
+    await put(dir, 'hot.md', '# hot\nan invented private note\n')
+    await snapshotMemory(dir)
+    const noted = head(dir)
+    await put(dir, 'hot.md', '')
+    await put(dir, 'decisions.md', full.slice(0, full.indexOf('## Keep the queue')))
+    await snapshotMemory(dir)
+    expect(await acceptRemoval(dir)).toBe('unchanged')
+    await lose(dir)
+
+    expect(await restoreMemory(dir)).toMatchObject({ ok: true, left: [] })
+    expect(await read(dir, 'hot.md')).toBe('')
+    expect(headings(await read(dir, 'decisions.md'))).toEqual(['Poll every minute'])
+
+    // By hand, one older version can still be opened and restored.
+    await put(dir, 'hot.md', 'new\n')
+    await snapshotMemory(dir)
+    const asked = await restorePage(dir, { commit: noted, page: 'hot.md' })
+    expect(asked).toMatchObject({ ok: false, why: 'confirm' })
+  })
+
+  it('what is written after an accepted removal comes back as before', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    await put(dir, 'hot.md', '')
+    await snapshotMemory(dir)
+    await acceptRemoval(dir)
+    await put(dir, 'hot.md', 'a note after the accept\n')
+    await snapshotMemory(dir)
+    await put(dir, 'hot.md', '')
+    await snapshotMemory(dir)
+
+    expect(await restoreMemory(dir)).toMatchObject({ ok: true, left: [] })
+    expect(await read(dir, 'hot.md')).toBe('a note after the accept\n')
+  })
+
+  /** Versions of `decisions.md` put into the history in one go. */
+  function importVersions(dir: string, bodies: string[]): void {
+    const stream = bodies
+      .map((body, i) =>
+        [
+          'commit refs/heads/history',
+          `committer fixture <fixture@example.com> ${1_800_000_000 + i} +0000`,
+          'data 0',
+          ...(i === 0 ? ['from refs/heads/history^0'] : []),
+          'M 100644 inline decisions.md',
+          `data ${Buffer.byteLength(body)}`,
+          body,
+          ''
+        ].join('\n')
+      )
+      .join('')
+    execFileSync('git', ['--git-dir', historyDirFor(dir), 'fast-import', '--quiet'], {
+      env: cleanEnv(),
+      input: stream
+    })
+  }
+
+  it('200 versions of a page kept by hand give at most two of it', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    const seed = await read(dir, 'decisions.md').then((t) => t.slice(0, t.indexOf('## ')))
+    const lines = (tag: string, n: number): string =>
+      Array.from({ length: n }, (_, i) => `- ${tag} decision number ${i} of the queue\n`).join('')
+    const whole = `${seed}${lines('old', 2500)}\nA note from before.\n`
+    await put(dir, 'decisions.md', whole)
+    await snapshotMemory(dir)
+    await put(dir, 'decisions.md', `${seed}${lines('old', 2)}`)
+    await snapshotMemory(dir)
+    const versions = Array.from(
+      { length: 200 },
+      (_, i) => `${seed}${lines('old', 700)}\nA passing note, worded way ${i}.\n`
+    )
+    const newest = `${seed}${lines('old', 3)}\nA note written since.\n`
+    importVersions(dir, [...versions, newest])
+    await put(dir, 'decisions.md', newest)
+
+    expect(await restoreMemory(dir)).toMatchObject({ ok: true, left: [] })
+    const now = await read(dir, 'decisions.md')
+    expect(now.length).toBeLessThanOrEqual(whole.length + newest.length)
+    for (const once of ['old decision number 0 of', 'A note from before.', 'written since.']) {
+      expect(now.split(once).length - 1, once).toBe(1)
+    }
+    expect(now).toContain('old decision number 2499 of')
+  })
+
+  it('bytes that are not UTF-8 are the same bytes after a join', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    const before = await fs.readFile(path.join(dir, 'decisions.md'))
+    // "Caf\u00e9" and "\u00e0" as one byte each, as a tool that does not write UTF-8 leaves them.
+    const odd = Buffer.concat([
+      Buffer.from('\n## Caf'),
+      Buffer.from([0xe9]),
+      Buffer.from('\nvoil'),
+      Buffer.from([0xe0]),
+      Buffer.from('\n\n> provenance: author=agent \u00b7 at=2026-10-01\n'),
+      Buffer.from('\nloose voil'),
+      Buffer.from([0xe0, 0x0a])
+    ])
+    await put(dir, 'decisions.md', Buffer.concat([before, odd]))
+    await snapshotMemory(dir)
+    const seed = before.subarray(0, before.indexOf('## '))
+    await put(dir, 'decisions.md', seed)
+    await snapshotMemory(dir)
+
+    expect(await restoreMemory(dir)).toMatchObject({ ok: true, left: [] })
+    const now = await fs.readFile(path.join(dir, 'decisions.md'))
+    for (const part of [
+      [0x43, 0x61, 0x66, 0xe9, 0x0a],
+      [0x76, 0x6f, 0x69, 0x6c, 0xe0, 0x0a],
+      [0x6c, 0x6f, 0x6f, 0x73, 0x65, 0x20, 0x76, 0x6f, 0x69, 0x6c, 0xe0, 0x0a]
+    ]) {
+      expect(now.includes(Buffer.from(part)), String(part)).toBe(true)
+    }
+    expect(headings(now.toString())).toContain('Poll every minute')
+  })
+
+  it('the history’s own commit of a restore names the pages, not their text', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    await lose(dir)
+    await restoreMemory(dir)
+
+    const message = hgit(dir, 'log', '-1', '--format=%B')
+    expect(message).toContain('decisions.md')
+    expect(message).toContain('pages/concept-queue.md')
+    expect(message).not.toContain('Poll every')
+  })
+
+  it('a hot.md that got text while the restore was planning is left as it is', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    await put(dir, 'hot.md', '')
+    await snapshotMemory(dir)
+    // The version to bring back is read while the restore plans.
+    during('unpack-file', () => put(dir, 'hot.md', 'a newer note\n'))
+
+    expect(await restoreMemory(dir)).toEqual({ ok: true, written: [], left: [] })
+    expect(await read(dir, 'hot.md')).toBe('a newer note\n')
   })
 
   it('above 500 versions it reads the held one and the newest 500, and says so', async () => {
