@@ -14,6 +14,7 @@ import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 
 import { mainCheckoutRoot } from '../../src/main/data-dir'
+import { watchMemoryGate } from '../../src/main/mcp/memory-gate'
 import { snapshotMemory } from '../../src/main/mcp/memory-history-core'
 import { missionOwnersWithLiveChildren } from '../../src/main/hibernation'
 import { createTranscriptLocator } from '../../src/main/transcript-locator'
@@ -157,9 +158,8 @@ const checkoutRoots: PerfCase = {
 const sweptMemories = new WeakMap<ScaleFixture, Promise<string[]>>()
 const PAGES_PER_MEMORY = 40
 
-async function buildSweptMemories(f: ScaleFixture): Promise<string[]> {
-  process.env.HOME = f.home
-  const dirs = f.worktrees.map((_, i) => path.join(f.home, 'swept', `p${i}`, '.harnu', 'memory'))
+async function writeMemories(f: ScaleFixture, under: string): Promise<string[]> {
+  const dirs = f.worktrees.map((_, i) => path.join(f.home, under, `p${i}`, '.harnu', 'memory'))
   for (const dir of dirs) {
     await fs.mkdir(path.join(dir, 'sessions'), { recursive: true })
     await Promise.all(
@@ -171,6 +171,12 @@ async function buildSweptMemories(f: ScaleFixture): Promise<string[]> {
       )
     )
   }
+  return dirs
+}
+
+async function buildSweptMemories(f: ScaleFixture): Promise<string[]> {
+  process.env.HOME = f.home
+  const dirs = await writeMemories(f, 'swept')
   // Files written a moment ago are not yet told by their stats.
   await new Promise((resolve) => setTimeout(resolve, 2_500))
   for (const dir of dirs) await snapshotMemory(dir)
@@ -195,12 +201,40 @@ const memorySweep: PerfCase = {
   }
 }
 
+const lookedMemories = new WeakMap<ScaleFixture, Promise<string[]>>()
+
+const memoryGateLook: PerfCase = {
+  id: 'main/memory-gate-look',
+  thread: 'main',
+  describes:
+    'memory boundary of every held board (every 10 s): the whole memory is looked at, no link in it',
+  async prepare(ctx) {
+    let built = lookedMemories.get(ctx.fixture)
+    if (!built) {
+      built = writeMemories(ctx.fixture, 'looked')
+      lookedMemories.set(ctx.fixture, built)
+    }
+    const dirs = await built
+    process.env.HOME = ctx.fixture.home
+    const gates = dirs.map((dir) =>
+      watchMemoryGate(dir, { closed: () => undefined, reopened: () => undefined })
+    )
+    return async () => {
+      const open = await Promise.all(gates.map((gate) => gate.open()))
+      gates.forEach((gate) => gate.stop())
+      // A closed memory is not walked to the end: the case would measure nothing.
+      if (open.includes(false)) throw new Error('a memory of the fixture read as closed')
+    }
+  }
+}
+
 export const MAIN_CASES: PerfCase[] = [
   gateTick,
   midTurnSweep,
   missionOwners,
   checkoutRoots,
-  memorySweep
+  memorySweep,
+  memoryGateLook
 ]
 
 // ---- renderer --------------------------------------------------------------------------------
