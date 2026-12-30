@@ -42,6 +42,7 @@ import {
 import {
   folderExists,
   hasDigest,
+  heldBrief,
   indexImported,
   memoryCheckout,
   writeDigest
@@ -151,6 +152,7 @@ beforeEach(() => {
       beforeGit()
       return gatherGitEvidence(...args)
     },
+    heldBrief,
     writeDigest,
     captureRefusal: digestRefusal,
     writeHandoff: async () => undefined,
@@ -182,6 +184,8 @@ interface Spec {
   committed?: string
   entrypoint?: string
   sidechain?: boolean
+  /** Lines carry a `uuid`, as a real transcript's do: a typed prompt is then one. */
+  typed?: true
 }
 
 /** An id whose first eight characters are unique per `n`. */
@@ -231,6 +235,7 @@ function transcript(id: string, spec: Spec = {}): string {
     timestamp: iso(60),
     message: { id: 'm2', content: [{ type: 'text', text: spec.last ?? 'All done.' }] }
   })
+  if (spec.typed) lines.forEach((l, i) => Object.assign(l as object, { uuid: `${id}-${i}` }))
   const dir = join(projects, folder.replace(/[^A-Za-z0-9]/g, '-'))
   mkdirSync(dir, { recursive: true })
   const path = join(dir, `${id}.jsonl`)
@@ -294,6 +299,24 @@ describe('I1: the action says what it would do, then says what it did', () => {
       total: 1,
       counts: { written: 1, failed: 0, skipped: { 'too-short': 1 } }
     })
+  })
+
+  it('rewrites a brief page the session has moved past, and counts no other', async () => {
+    transcript(sid(1), { turns: 1, typed: true })
+    expect(await run()).toMatchObject({ counts: { written: 1 } })
+    const name = pages()[0]!
+    const first = page(name)
+    expect(first).toContain(' · brief · ')
+
+    const same = importer()
+    await same.scan(repo)
+    expect(await same.state(repo)).toMatchObject({ phase: 'nothing' })
+
+    transcript(sid(1), { turns: 2, typed: true, last: 'It is in limits.ts.' })
+    expect(await run()).toMatchObject({ total: 1, counts: { written: 1 } })
+    expect(pages()).toEqual([name])
+    expect(page(name)).toContain('It is in limits.ts.')
+    expect(page(name).match(/^_Session /gm)).toHaveLength(1)
   })
 
   it('says there is nothing to import', async () => {
