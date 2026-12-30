@@ -8,6 +8,11 @@
 //                            [--pages <n>] [--code <checkout>] [--out <json>] [--shell]
 //   npm run memory:parity -- --fetch [--tool <name>]
 //
+// The result: `metrics` holds the spec's keys, plus what is not judged: `units.<key>` (the same
+// question on units alone) and `unitChars.median` / `unitChars.max` per track (the size of the units
+// answered, so a tool that answers with its whole store is seen). `commit` ends in `-dirty` when
+// the checkout under test has uncommitted changes.
+//
 // ---- the adapter interface ---------------------------------------------------------------------
 //
 // An adapter is `scripts/memory-bench-<tool>.mjs`, the tool's name without hyphens
@@ -19,9 +24,10 @@
 //     log       (message) → void, for progress. It goes to stderr.
 //     now       the run's clock in ms. `daysAgo` and `expiresDaysAgo` count back from it (0 days is
 //               ten minutes ago: `atDaysAgo` in memory-bench-corpus.mjs).
-//     sessions  every session of the set. `writeClaudeHome({ sessions }, { now, only, … })` needs
-//               all of them to give a session its time; excluded ones go in a second call with
-//               another `repo`.
+//     sessions  every session of the set. To write transcripts, `writeClaudeHome({ sessions },
+//               { home, repo, now, only })` needs all of them to give a session its time; `home` and
+//               `repo` are required, inside workDir. Excluded ones go in a second call with another
+//               `repo`.
 //     When create throws it has already removed what it made.
 //   fetchDownloads({ log })   optional. What `--fetch` runs: download once what a run needs.
 //
@@ -54,13 +60,19 @@
 //                          The first five of each are judged; ask with the tool's own default limits.
 //                          ms      the time of the tool's own answer, measured around that call only:
 //                                  not the extra reads that fill `units`, not the runner's scoring.
-//                          others  on the second track, for a tool that takes the phrasings in more
-//                                  than one way: more { units, quotes }, one per extra way, the same
-//                                  number on every call. Each subset keeps its best way. `units`,
-//                                  `quotes` and `ms` are the first way.
+//                                  0 or more: a time with the command line's cost taken off is
+//                                  clamped at 0 by the adapter.
+//                          others  second track only, refused on the first: for a tool that takes
+//                                  the phrasings in more than one way, more { units, quotes }, one
+//                                  per extra way, the same number on every call. `units`, `quotes`
+//                                  and `ms` are the first way, which is the one joined call: its `ms`
+//                                  is `agent.ms.p50`. Each subset keeps its best way, `expect:
+//                                  absent` too. The exclusion case is judged over all ways: an
+//                                  excluded token is in no answer at all.
 //   findings() → string[][] | 'unsupported'
 //                          what the tool's checks found, one list of texts per finding: the whole
-//                          text of each page the finding names, or of the finding itself.
+//                          text of each page the finding names. The finding's own text only when it
+//                          names no page: a message alone holds no token, and reads as not found.
 //   cost() → { toolDefs, instructions, boot, defaultRead, readPage }
 //                          sizes in characters ("Cost per session" in the spec), `boot` for a
 //                          'startup' one. A part the tool cannot do is 'unsupported', never 0; a part
@@ -71,16 +83,27 @@
 //   close()                last call, also after a failure or Ctrl-C: remove what the run made
 //                          outside workDir.
 //
-// The runner pins itself to 2 CPUs and lowers its priority (the CLI only): an adapter that runs its
-// tool elsewhere gives it the same 2 CPUs.
+// The runner pins itself to 2 CPUs and lowers its priority (the CLI only): an adapter whose tool
+// runs elsewhere (a container) gives it the same 2 CPUs and the same low priority.
 //
 // 'unsupported' means the tool has no way to do it: the keys that rest on it are written
 // "unsupported", never 0 and never right. A question that was not asked is not a wrong answer: a
-// subset with none has no key. An adapter that throws, or answers out of shape, ends the run with no
-// result file.
+// subset with none has no key. An error is thrown, never turned into 'unsupported': one
+// 'unsupported' search makes its whole subsets unsupported, which reads as the other tool's win.
+// An adapter that throws, or answers out of shape, ends the run with no result file.
 
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import {
+  accessSync,
+  existsSync,
+  constants as fsConstants,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs'
 import { availableParallelism, constants, loadavg, setPriority, tmpdir } from 'node:os'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -168,6 +191,9 @@ async function drive(adapter, set, pages, log) {
     tracks[track] = []
     for (const question of searches) {
       const answer = answered(await adapter.search(...args(question)), isAnswer, 'search')
+      if (track === 'plain' && answer.others !== undefined) {
+        throw new Error("the adapter's search gave `others` on the first track")
+      }
       tracks[track].push({ question, answer })
     }
   }
@@ -205,6 +231,12 @@ const alive = (pid) => {
   } catch (err) {
     return err.code === 'EPERM'
   }
+}
+
+/** One place per account, whatever `TMPDIR` is, so two runs cannot pass each other. */
+export function lockPath() {
+  const dir = process.platform === 'win32' ? tmpdir() : '/tmp'
+  return path.join(dir, `harnu-memory-parity-${process.getuid?.() ?? 0}.lock`)
 }
 
 /** Takes the one lock of this benchmark and returns how to let go of it. */
@@ -246,6 +278,38 @@ function parse(argv) {
   }
   if (values.tool === undefined && !values.fetch) throw new Error(`--tool is required\n${USAGE}`)
   return values
+}
+
+/** Whether the result can be written there, asked before anything starts. */
+function checkOut(out) {
+  const dir = path.dirname(path.resolve(out))
+  try {
+    accessSync(dir, fsConstants.W_OK)
+    if (!statSync(dir).isDirectory()) throw new Error('not a folder')
+  } catch {
+    throw new Error(`--out: ${dir} is not a folder that can be written to`)
+  }
+  if (existsSync(out) && statSync(out).isDirectory()) throw new Error(`--out: ${out} is a folder`)
+}
+
+/** A holdout with no phrasings would ask its second track with the question alone. */
+function checkPhrased(set, overlay) {
+  const phrased = new Set(set.phrasings.map((p) => p.question))
+  const bare = set.questions.filter(
+    (q) => q.ask === 'search' && q.form === 'reworded' && !phrased.has(q.id)
+  )
+  if (bare.length === 0) return
+  const names = bare.map((q) => q.id).join(', ')
+  throw new Error(`overlay ${overlay}: no phrasings line for ${names}`)
+}
+
+/** The commit of the checkout under test, marked when what is there is not what it names. */
+function commitOf(codeDir) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
+  const git = (...args) =>
+    execFileSync('git', ['-C', codeDir, ...args], { encoding: 'utf8', env }).trim()
+  const head = git('rev-parse', 'HEAD')
+  return git('status', '--porcelain') ? `${head}-dirty` : head
 }
 
 async function fetchAll(options, load, log) {
@@ -292,23 +356,52 @@ export async function main(argv, deps = {}) {
     load = loadAdapter,
     log = (message) => console.error(message),
     print = (line) => console.log(line),
-    lockFile = path.join(tmpdir(), 'harnu-memory-parity.lock')
+    lockFile = lockPath()
   } = deps
   const options = parse(argv)
   if (options.help) return print(USAGE)
   if (options.fetch) return fetchAll(options, load, log)
+  if (options.out) checkOut(options.out)
 
+  // A run that fails says so about an older result, so it is not taken for this one's.
+  let delivered = false
+  const sayLeft = () => {
+    if (!delivered && options.out && existsSync(options.out)) {
+      log(`${options.out} was left as it was: it is from an earlier run`)
+    }
+  }
+  try {
+    await runOnce(options, { load, log, print, lockFile, sayLeft, done: () => (delivered = true) })
+  } catch (err) {
+    sayLeft()
+    throw err
+  }
+}
+
+/** Prints the numbers and writes the result file. */
+function deliver(result, out, print) {
+  if (out) writeFileSync(out, `${JSON.stringify(result, null, 2)}\n`)
+  print(
+    `${result.tool} ${result.version} · set ${result.set} · ${result.pages} pages · ${result.commit}`
+  )
+  const width = Math.max(...Object.keys(result.metrics).map((key) => key.length))
+  for (const [key, metric] of Object.entries(result.metrics)) {
+    print(`${key.padEnd(width)}  ${shown(metric)}`)
+  }
+}
+
+/** One run, from loading the set to the result in the person's hands. */
+async function runOnce(options, { load, log, print, lockFile, sayLeft, done }) {
   const setDir = folderOf(options.set)
   const overlay = options.questions && folderOf(options.questions)
   const set = await loadSet(setDir, { overlay })
+  if (overlay) checkPhrased(set, overlay)
   const size = Number(options.pages)
   if (!Number.isInteger(size) || size < set.pages.length) {
     throw new Error(`--pages is a whole number, at least the set's ${set.pages.length} pages`)
   }
   const codeDir = realpathSync(options.code)
-  const commit = execFileSync('git', ['-C', codeDir, 'rev-parse', 'HEAD'], {
-    encoding: 'utf8'
-  }).trim()
+  const commit = commitOf(codeDir)
   const pages = [...set.pages, ...makeFiller(set, size - set.pages.length)]
 
   const unlock = lock(lockFile)
@@ -330,6 +423,7 @@ export async function main(argv, deps = {}) {
   const interrupt = async () => {
     interrupted = true
     log('interrupted: closing')
+    sayLeft()
     try {
       await close()
     } finally {
@@ -337,10 +431,10 @@ export async function main(argv, deps = {}) {
       process.exit(130)
     }
   }
-  process.on('SIGINT', interrupt)
-  process.on('SIGTERM', interrupt)
+  // SIGHUP: the terminal was closed.
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP']
+  for (const signal of signals) process.on(signal, interrupt)
 
-  let result
   try {
     const module = await load(options.tool)
     const context = { workDir, codeDir, log, now: Date.now(), sessions: set.sessions }
@@ -353,7 +447,7 @@ export async function main(argv, deps = {}) {
 
     const start = loadNow()
     const collected = await drive(adapter, set, pages, log)
-    result = {
+    const result = {
       schema: 1,
       tool: options.tool,
       version: adapter.version,
@@ -371,22 +465,23 @@ export async function main(argv, deps = {}) {
       },
       metrics: score(collected)
     }
-    if (options.shell) await adapter.shell()
+    const hand = () => {
+      deliver(result, options.out, print)
+      done()
+    }
+    // Before a shell, so nothing that happens in it loses a finished run.
+    if (options.shell) {
+      hand()
+      await adapter.shell()
+    }
     await close()
+    if (!options.shell) hand()
   } catch (err) {
     await close().catch((again) => log(`close failed too: ${again.message}`))
     throw err
   } finally {
-    process.off('SIGINT', interrupt)
-    process.off('SIGTERM', interrupt)
+    for (const signal of signals) process.off(signal, interrupt)
     tidy()
-  }
-
-  if (options.out) writeFileSync(options.out, `${JSON.stringify(result, null, 2)}\n`)
-  print(`${result.tool} ${result.version} · set ${result.set} · ${result.pages} pages · ${commit}`)
-  const width = Math.max(...Object.keys(result.metrics).map((key) => key.length))
-  for (const [key, metric] of Object.entries(result.metrics)) {
-    print(`${key.padEnd(width)}  ${shown(metric)}`)
   }
 }
 
