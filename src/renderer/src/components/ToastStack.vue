@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { KEEP_TOAST, useUiStore } from '../stores/ui'
 import Toast from './Toast.vue'
 
@@ -26,6 +27,51 @@ import Toast from './Toast.vue'
  * leave too.
  */
 const ui = useUiStore()
+
+/**
+ * A toast that stays would lie over whatever a full-screen view or a dialog puts at the bottom right, and catch its
+ * clicks. One marked `yieldsToScreens` is not drawn while either is up (design.md §6 Toast). It stays in the store.
+ */
+const hasYielding = computed(() => ui.toasts.some((t) => t.yieldsToScreens))
+const dialogUp = ref(false)
+const covered = computed(() => ui.activeView !== null || dialogUp.value)
+const holding = ref(false)
+/** Pause before a held toast comes back, so it does not flash between one screen closing and the next opening. */
+const BACK_AFTER_MS = 300
+let back: ReturnType<typeof setTimeout> | undefined
+let dialogs: MutationObserver | undefined
+
+function findDialog(): void {
+  dialogUp.value = document.querySelector('[aria-modal="true"]') !== null
+}
+
+// The page is watched only while such a toast exists: a terminal changes the DOM all the time.
+watch(
+  hasYielding,
+  (yielding) => {
+    dialogs?.disconnect()
+    clearTimeout(back)
+    if (!yielding) return
+    findDialog()
+    holding.value = covered.value
+    dialogs = new MutationObserver(findDialog)
+    dialogs.observe(document.body, { childList: true, subtree: true })
+  },
+  { immediate: true }
+)
+watch(covered, (now) => {
+  clearTimeout(back)
+  if (now) holding.value = true
+  else back = setTimeout(() => (holding.value = false), BACK_AFTER_MS)
+})
+onBeforeUnmount(() => {
+  dialogs?.disconnect()
+  clearTimeout(back)
+})
+
+const drawn = computed(() =>
+  holding.value ? ui.toasts.filter((t) => !t.yieldsToScreens) : ui.toasts
+)
 
 /**
  * Handle an action click bubbled up from a Toast. Looks the toast up by id,
@@ -102,7 +148,7 @@ function pinLeaving(el: Element): void {
     @before-leave="pinLeaving"
   >
     <Toast
-      v-for="t in ui.toasts"
+      v-for="t in drawn"
       :key="t.id"
       :toast="t"
       @dismiss="ui.dismissToast"

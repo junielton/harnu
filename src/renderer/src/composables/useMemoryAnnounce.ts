@@ -96,6 +96,8 @@ export function useMemoryAnnounce(): void {
       title: t('memoryPane.announce.title'),
       description: t('memoryPane.announce.body'),
       timeoutMs: 0,
+      // It stays until closed, so it steps aside for a full-screen view or a dialog.
+      yieldsToScreens: true,
       // Not kept in Activity, where its button would do nothing.
       persist: false,
       action: {
