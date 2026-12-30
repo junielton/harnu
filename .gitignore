@@ -1,4 +1,6 @@
 node_modules
+# Half-made clone of scripts/dev/worktree-install.mjs (renamed to node_modules when complete)
+node_modules.clone-*
 dist
 out
 coverage
