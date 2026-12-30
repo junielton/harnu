@@ -86,17 +86,22 @@ async function forget(): Promise<void> {
   count.value = 0
   step.value = 'idle'
   await nextTick()
-  next?.focus()
+  next?.focus({ preventScroll: true })
 }
 
-/** The button after the row, else the one before it, from as near to the row as there is one. */
-function neighbour(row: HTMLElement): HTMLElement | null {
-  for (let box = row.parentElement; box; box = box.parentElement) {
-    const others = Array.from(box.querySelectorAll('button')).filter((b) => !row.contains(b))
-    const after = others.find(
-      (b) => row.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING
-    )
-    if (others.length) return after ?? others[others.length - 1]!
+/**
+ * Where the focus goes when the row leaves: the first button after it, else the scroll body above
+ * it (what can take the focus without being a control), never a list row the scroll would jump to.
+ */
+function neighbour(row: Element): HTMLElement | null {
+  for (let box: Element | null = row; box; box = box.parentElement) {
+    for (let next = box.nextElementSibling; next; next = next.nextElementSibling) {
+      const button = next.querySelector('button')
+      if (button) return button
+    }
+    for (let prev = box.previousElementSibling; prev; prev = prev.previousElementSibling) {
+      if (prev instanceof HTMLElement && prev.hasAttribute('tabindex')) return prev
+    }
   }
   return null
 }
