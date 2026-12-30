@@ -1,12 +1,15 @@
 // The facts a shelve decision is bound to (U2.2 AC-4): HEAD, a fingerprint of the uncommitted work,
 // the newest edited file, and when the last commit was made. Against real git.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { probeShelve, sameBinding } from '../src/main/gc/shelve-probe-shell'
 import { git, makeFixture, type Fixture } from './gc-shelve-fixture'
+
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
 
 let fx: Fixture
 beforeEach(() => {

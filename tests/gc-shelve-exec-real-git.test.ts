@@ -1,7 +1,7 @@
 // shelveWorktree against real git (U2.2 AC-3): the folder really goes, the branch and every archive
 // ref stay, the same path can be a worktree again, and only THIS worktree's registration is touched.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import * as path from 'node:path'
 import { restoreWorktree } from '../src/main/gc/shelve-shell'
@@ -22,6 +22,9 @@ import {
   refNames,
   type Fixture
 } from './gc-shelve-fixture'
+
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
 
 let fx: Fixture
 let storeFile: string

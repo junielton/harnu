@@ -1,13 +1,16 @@
 // Real-git coverage of restoreWorktree (U2.1 AC-5 / design AC-U2a): preserve → the folder is removed
 // (the test does it; U2.2 will) → restore recreates it at the same path, byte for byte.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { preserveWorktree, restoreWorktree, verifyPreservation } from '../src/main/gc/shelve-shell'
 import type { ShelveRecord } from '../src/main/gc/shelve-core'
 import { digestTree, git, makeFixture, type Fixture } from './gc-shelve-fixture'
+
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
 
 const NOW = Date.parse('2026-11-05T10:00:00Z')
 

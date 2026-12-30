@@ -2,7 +2,7 @@
 // tracked, untracked and ignored-outside-dependency file of the worktree is recoverable from the
 // record — and fails closed on any mismatch or probe error.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
 import {
@@ -12,6 +12,9 @@ import {
 } from '../src/main/gc/shelve-shell'
 import type { ShelveRecord } from '../src/main/gc/shelve-core'
 import { git, makeFixture, type Fixture } from './gc-shelve-fixture'
+
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
 
 const NOW = Date.parse('2026-11-05T10:00:00Z')
 

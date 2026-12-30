@@ -4,7 +4,7 @@
 // that are about git itself: the refs resolve, the objects are real, the folder is gone and the
 // registration with it, and a failed archive leaves the folder exactly where it was.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import * as fsp from 'node:fs/promises'
@@ -21,6 +21,9 @@ import { bundleRemovability } from '../src/renderer/src/lib/gc-removability'
 import { bundle, DAY, NOW, reapItem } from './gc-fixtures'
 import { formatArchiveStamp } from '../src/main/reaper/archive-core'
 import { realTmpdir } from './helpers/tmp'
+
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
 
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' })

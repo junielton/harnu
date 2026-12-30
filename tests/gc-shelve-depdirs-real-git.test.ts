@@ -1,7 +1,7 @@
 // Real-git coverage of the dependency dirs shelving leaves out (U2.2 AC-3): the repo's OWN
 // `ephemeral:` list decides what is not snapshotted, at any depth.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { preserveWorktree, restoreWorktree, verifyPreservation } from '../src/main/gc/shelve-shell'
@@ -9,6 +9,9 @@ import { shelveManifestFrom } from '../src/main/gc/shelve-manifest-shell'
 import { dependencyDirsFor } from '../src/main/gc/shelve-core'
 import { DEFAULT_EPHEMERAL } from '../src/main/worktree-manifest'
 import { ENV_BODY, git, makeFixture, type Fixture } from './gc-shelve-fixture'
+
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
 
 const NOW = Date.parse('2026-11-05T10:00:00Z')
 

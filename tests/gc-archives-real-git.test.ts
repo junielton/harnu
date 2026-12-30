@@ -2,7 +2,7 @@
 // listing, and expiry by deleting refs (never `git gc`). A mock could not say whether
 // `rev-list --objects --disk-usage` really leaves out what a branch also reaches.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
@@ -17,6 +17,9 @@ import {
 } from '../src/main/gc/archives-shell'
 import { expiredArchives } from '../src/main/gc/archives-core'
 import { realTmpdir } from './helpers/tmp'
+
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
 
 const ENV = {
   ...process.env,

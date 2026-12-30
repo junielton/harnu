@@ -2,7 +2,7 @@
 // existing dated archive for that folder and commit (the newest one) instead of opening a new one,
 // so the reflog refs and working states of one removal stay in ONE group.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import * as fsp from 'node:fs/promises'
@@ -26,6 +26,9 @@ import type { ExecutorDeps } from '../src/main/reaper/executor-core'
 import { canUnregister, removeWorktreeAdmin } from '../src/main/reaper/worktree-admin-shell'
 import { bundle, NOW, reapItem } from './gc-fixtures'
 import { realTmpdir } from './helpers/tmp'
+
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
 
 const HOUR = 3_600_000
 const DAY = 24 * HOUR

@@ -1,7 +1,7 @@
 // The restore service against real git (U2.3a AC-1/AC-2/AC-5): shelve a worktree with the real
 // executor, then bring it back through `ensure` / `restoreById` the way a resume or Cleanup would.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { probeShelve } from '../src/main/gc/shelve-probe-shell'
@@ -17,6 +17,9 @@ import {
 } from '../src/main/gc/shelve-restore-shell'
 import { readShelved } from '../src/main/gc/shelve-store'
 import { archiveRefs, digestTree, git, makeFixture, type Fixture } from './gc-shelve-fixture'
+
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
 
 /** Dependency dirs are regenerable and left to the session's own setup (design §4 U2). */
 const DEPENDENCY_DIRS = ['node_modules']

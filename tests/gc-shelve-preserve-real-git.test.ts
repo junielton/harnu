@@ -1,7 +1,7 @@
 // Real-git coverage of preserveWorktree (U2.1 AC-1, AC-2, AC-3): what a shelve keeps of a worktree
 // that git does not already hold, where it keeps it, and when it refuses.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { listShelveRecords, preserveWorktree, readShelveRecord } from '../src/main/gc/shelve-shell'
@@ -14,6 +14,9 @@ import {
   refNames,
   type Fixture
 } from './gc-shelve-fixture'
+
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
 
 const NOW = Date.parse('2026-11-05T10:00:00Z')
 

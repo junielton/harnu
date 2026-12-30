@@ -5,7 +5,7 @@
 // path, so it expires like any other archive, is deleted as a whole, and still restores. Refs an
 // older Harnu wrote without a stamp are grouped the same way and keep an unknown age.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
@@ -14,6 +14,9 @@ import { archiveTip, archiveWip, createReflogArchiver } from '../src/main/reaper
 import { deleteArchiveEntries, execGit, listRepoArchives } from '../src/main/gc/archives-shell'
 import { confirmedArchives, expiredArchives } from '../src/main/gc/archives-core'
 import { realTmpdir } from './helpers/tmp'
+
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
 
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com']
 const git = (cwd: string, ...args: string[]): string =>

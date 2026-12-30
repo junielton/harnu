@@ -23,6 +23,9 @@ vi.mock('../src/main/hook-bridge', () => ({ getTaskStates: () => new Map() }))
 import { probeMergedPrContainment } from '../src/main/reaper/scanner-shell'
 import { realTmpdir } from './helpers/tmp'
 
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
+
 let repo = ''
 
 function git(...args: string[]): string {

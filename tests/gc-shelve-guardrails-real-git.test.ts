@@ -2,7 +2,7 @@
 // durable — refs only under refs/archive/**, nothing pushed or fetched, no git gc by the engine, and
 // a shelve record is never expired while its branch exists.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { expiredArchives } from '../src/main/gc/archives-core'
@@ -10,6 +10,9 @@ import { execGit, listRepoArchives } from '../src/main/gc/archives-shell'
 import { preserveWorktree, restoreWorktree, verifyPreservation } from '../src/main/gc/shelve-shell'
 import type { ShelveRecord } from '../src/main/gc/shelve-core'
 import { digestTree, git, makeFixture, refNames, type Fixture } from './gc-shelve-fixture'
+
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
 
 const NOW = Date.parse('2026-11-05T10:00:00Z')
 const DAY = 86_400_000

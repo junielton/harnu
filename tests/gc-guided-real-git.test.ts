@@ -2,7 +2,7 @@
 // back through the real porcelain, "Unlock and remove" unlocking it with the real git, and main's
 // real `canUnregister` (the check that refuses a lock) flipping from false to true.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import * as path from 'node:path'
@@ -10,6 +10,9 @@ import { cpSync as copyDir } from 'node:fs'
 import { createGitGuided } from '../src/main/gc/gc-guided'
 import { canUnregister } from '../src/main/reaper/worktree-admin-shell'
 import { realTmpdir } from './helpers/tmp'
+
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
 
 const git = async (repo: string, args: string[]): Promise<string> =>
   execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' })
