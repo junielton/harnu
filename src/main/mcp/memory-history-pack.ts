@@ -11,8 +11,11 @@ import * as path from 'node:path'
 /** Its lock, beside the history's own: one restore at a time, over every Harnu. */
 export const restoreLockOf = (gitDir: string): string => path.join(gitDir, 'harnu-restore.lock')
 
-/** A restore lock older than this is nobody's, whatever process has its number now. */
-const RESTORE_STALE_MS = 10 * 60_000
+/**
+ * A lock of a history older than this is nobody's, whatever process has its number now: the
+ * snapshot's lock and the restore's alike.
+ */
+export const STALE_LOCK_MS = 5 * 60_000
 
 export function isPidAlive(pid: number): boolean {
   try {
@@ -34,7 +37,7 @@ export async function restoreAtWork(gitDir: string): Promise<boolean> {
   const lock = restoreLockOf(gitDir)
   const stat = await fs.stat(lock).catch(() => null)
   if (!stat) return false
-  if (Date.now() - stat.mtimeMs < RESTORE_STALE_MS && !(await lockOwnerGone(lock))) return true
+  if (Date.now() - stat.mtimeMs < STALE_LOCK_MS && !(await lockOwnerGone(lock))) return true
   await fs.unlink(lock).catch(() => {})
   return false
 }
