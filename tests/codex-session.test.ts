@@ -10,6 +10,7 @@ import { createTelemetryStore } from '../src/main/telemetry-store'
 import { createCodexAdapter } from '../src/main/providers/codex/adapter'
 import type { CodexProbeDeps } from '../src/main/providers/codex/probe'
 import type { AdapterEvent, AgentAdapter, LaunchRequest } from '../src/shared/agent-adapter'
+import { trustsAll } from './helpers/codex-harness'
 import { FakeCodex, type FakeCall, type FakeServer } from './fakes/codex-server'
 
 vi.mock('electron', () => ({ app: { getPath: () => '/ud', getVersion: () => '9.9.9' } }))
@@ -64,7 +65,8 @@ async function setup(
     reconnectDelaysMs: [1, 1],
     requestTimeoutMs: opts.requestTimeoutMs ?? 200,
     handoverMs: opts.handoverMs ?? 20,
-    prepareSocketDir: async (dir) => void dirs.push(dir)
+    prepareSocketDir: async (dir) => void dirs.push(dir),
+    trust: trustsAll
   })
   await adapter.start({
     emit: (e) => events.push(e),
@@ -899,7 +901,11 @@ describe('what stays private', () => {
     try {
       mkdirSync(join(dataDir, 'codex'))
       chmodSync(join(dataDir, 'codex'), 0o755)
-      const own = createCodexAdapter({ prober: prober(), openSocket: codex.openSocket })
+      const own = createCodexAdapter({
+        prober: prober(),
+        openSocket: codex.openSocket,
+        trust: trustsAll
+      })
       await own.start({
         emit: () => {},
         dataDir,

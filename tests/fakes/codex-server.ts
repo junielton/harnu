@@ -119,6 +119,11 @@ export class FakeCodex {
     this.script.set(method, fn)
   }
 
+  /** What answers a method now, to script around it. */
+  scripted(method: string): (call: FakeCall) => void {
+    return this.script.get(method) ?? ((c) => c.fail(`unknown method ${method}`, -32601))
+  }
+
   receive(call: FakeCall): void {
     const fn = this.script.get(call.method)
     if (!fn) return call.fail(`unknown method ${call.method}`, -32601)
