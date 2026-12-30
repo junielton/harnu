@@ -308,6 +308,37 @@ test.describe('the Automations cards are packed', () => {
     await expectPacked('a card shrank back')
   })
 
+  test('packing again never moves the scroll, and Back returns to it', async () => {
+    await openScreen()
+    await sizeFrame(640)
+    await groupBy('project')
+    await expectPacked('before')
+    const body = page.locator(`${FRAME} [data-dsqa-part="body"]`)
+    const scrollTop = (): Promise<number> => body.evaluate((el) => el.scrollTop)
+    await body.evaluate((el) => (el.scrollTop = el.scrollHeight))
+    const bottom = await scrollTop()
+    expect(bottom, 'the list must be long enough to scroll').toBeGreaterThan(0)
+
+    // A renamed automation draws the list again, so the cards are packed again.
+    await page.evaluate(async () => {
+      const api = (window as unknown as { api: Record<string, (a: unknown) => Promise<unknown>> })
+        .api
+      const view = (await api.automationsGet('crash-triage')) as object
+      await api.automationsSave({ ...view, name: 'Crash triage, renamed' })
+    })
+    await expect(page.locator(FRAME).getByText('Crash triage, renamed')).toBeVisible()
+    await expectPacked('after a rename')
+    expect(await scrollTop()).toBe(bottom)
+
+    await page
+      .locator(`${CARD}[aria-label="web-api"] [data-dsqa-part="automation-row"]`)
+      .last()
+      .click()
+    await page.locator('[data-action="back"]').click()
+    await expectPacked('back from a detail')
+    expect(await scrollTop()).toBe(bottom)
+  })
+
   test('the cards stay packed when one gains or loses a row', async () => {
     await openScreen()
     await sizeFrame(1000)
