@@ -201,7 +201,8 @@
       "explorer": "Explorer",
       "openInEditor": "Open in editor",
       "githubPulls": "Pull requests on GitHub",
-      "githubPullsNone": "This folder's origin is not on GitHub"
+      "githubPullsNone": "This folder's origin is not on GitHub",
+      "projectMemory": "Project memory"
     },
     "terminal": "Terminal"
   },
@@ -768,16 +769,18 @@
     "loading": "Loading memory…",
     "error": "Couldn't read this repo's memory.",
     "tab": {
-      "hot": "hot",
+      "hot": "now",
       "decisions": "decisions",
-      "timeline": "timeline",
+      "timeline": "sessions",
       "graph": "graph",
       "global": "global",
-      "proposed": "proposed"
+      "proposed": "proposed",
+      "review": "review"
     },
     "empty": {
       "title": "No project memory yet",
-      "body": "Harnu keeps a shared memory per repo — where you left off, decisions, and session digests. It shows up here once a session records something."
+      "body": "Harnu keeps a shared memory per repo — where you left off, decisions, and session digests. It shows up here once a session records something.",
+      "off": "Session digests are off for this folder, so nothing is being written."
     },
     "injection": {
       "last": "Last injected {time} · {source} · {chars} chars · session {session}",
@@ -787,9 +790,11 @@
       "off": "Injection is off for this folder: choose “{item}” in {menu}.",
       "hooksOff": "Nothing is injected: per-session hooks are switched off.",
       "digestsOff": "Session digests are off for this folder: choose “{item}” in {menu}.",
-      "digestsUnreadable": "Session digests are stopped for every folder: {file} cannot be read. Fix the file if you can; removing it turns digests on everywhere, also for sessions that already ran."
+      "digestsUnreadable": "Session digests are stopped for every folder: {file} cannot be read. Fix the file if you can; removing it turns digests on everywhere, also for sessions that already ran.",
+      "notGiven": "New sessions are not given this note in this folder.",
+      "bothOff": "Session digests are off for this folder, and new sessions are not given this note."
     },
-    "hotEmpty": "No hot note yet — this is where “where we left off” lives.",
+    "hotEmpty": "Nothing here yet. This is where “where we left off” lives.",
     "decisionsEmpty": "No decisions recorded yet.",
     "timelineEmpty": "No session digests yet — they appear here as sessions wrap up.",
     "openSession": "Open session",
@@ -830,7 +835,9 @@
         "unsafe-root": "This folder keeps no project memory.",
         "failed": "Couldn't count the sessions."
       },
-      "close": "Close"
+      "close": "Close",
+      "offer": "Older sessions may not be in memory.",
+      "dismiss": "Dismiss"
     },
     "evidence": {
       "noCommits": "No commits",
@@ -1004,6 +1011,147 @@
         "FAILED": "That didn't work. Try again.",
         "PROPOSAL_ACCEPTED": "This one was already accepted. Press Accept again to clear this copy, or Retire to take its page away, under Accepted."
       }
+    },
+    "turnOn": "Turn on",
+    "turnOnFailed": "Couldn't turn it on. Try again.",
+    "announce": {
+      "title": "Harnu keeps a memory of each project",
+      "body": "What was decided and where you left off.",
+      "open": "Open memory"
+    },
+    "review": {
+      "off": "Off for this project. Harnu can read past sessions and propose decisions and rules.",
+      "turnOn": "Turn on…",
+      "turnOff": "Turn off",
+      "turnFailed": "Couldn't change consolidation. Try again.",
+      "thisProject": "This project",
+      "everyProject": "Every project · from {folder} · saves as {page}",
+      "nothing": "Nothing waits for you.",
+      "appliedHere": "Applied here",
+      "shared": "Shared with every project",
+      "appliedEmpty": "Nothing applied here yet.",
+      "sharedEmpty": "Nothing shared yet.",
+      "tabCount": "{count} to review"
+    },
+    "checks": {
+      "count": "{count} entry needs a look | {count} entries need a look",
+      "none": "No entry needs a look.",
+      "noGit": "Missing code is not checked: git is not installed on this computer.",
+      "checking": "Checking entries…",
+      "failed": "Couldn't check the entries.",
+      "title": {
+        "clash": "Two decisions may disagree",
+        "clashEntries": "Two entries may disagree",
+        "code-gone": "A named file is gone",
+        "expired": "Past its date"
+      },
+      "chip": {
+        "clash": "Conflict",
+        "code-gone": "Code gone",
+        "expired": "Expired"
+      },
+      "older": "Older:",
+      "newer": "Newer:",
+      "movedTo": "Moved to {path}",
+      "expiredOn": "Expired on {date}",
+      "open": "Open",
+      "dismiss": "Dismiss",
+      "dismissHint": "Sessions stop seeing this flag too",
+      "dismissFailed": "Couldn't dismiss that flag. Try again.",
+      "entryGone": "That entry is gone.",
+      "fixHint": "To fix one, ask a session."
+    },
+    "history": {
+      "title": "History",
+      "buttonHeld": "History: {count} page disappeared | History: {count} pages disappeared",
+      "buttonFailed": "History: the last save failed",
+      "back": "Back",
+      "scope": {
+        "label": "History of",
+        "project": "This project",
+        "global": "Global"
+      },
+      "lastSaved": "Last saved {when}.",
+      "neverSaved": "Not saved yet.",
+      "when": {
+        "today": "today at {time}",
+        "yesterday": "yesterday at {time}",
+        "date": "{date} at {time}"
+      },
+      "saveFailed": "The last save failed: {reason}",
+      "leftOut": "Not kept in history: {files}.",
+      "off": "History is off: git is not installed on this computer.",
+      "loading": "Loading history…",
+      "error": "Couldn't read the history.",
+      "empty": "No changes recorded yet.",
+      "today": "Today",
+      "yesterday": "Yesterday",
+      "change": {
+        "added": "added",
+        "changed": "changed",
+        "removed": "removed"
+      },
+      "filter": "Show only {page}",
+      "filtered": "Showing {page} only.",
+      "clearFilter": "Show all pages",
+      "filterEmpty": "No changes to {page} recorded.",
+      "more": "Show older changes",
+      "restore": "Restore previous",
+      "restoring": "Restoring…",
+      "restored": "Restored {page}",
+      "restoredAll": "{count} page restored | {count} pages restored",
+      "restoredNone": "Nothing to restore.",
+      "restoreFailed": "Couldn't restore. Nothing was written.",
+      "restoreNoSnapshot": "Harnu couldn't save the current text first, so nothing was written.",
+      "confirm": {
+        "title": "Restore an older version?",
+        "body": "{count} line of the current {page} would go. History keeps it, so you can bring it back. | {count} lines of the current {page} would go. History keeps them, so you can bring them back.",
+        "run": "Restore",
+        "cancel": "Cancel"
+      },
+      "held": "{count} page disappeared. It is kept here. | {count} pages disappeared. They are kept here.",
+      "heldMixed": "{count} page disappeared or lost most of its text. It is kept here. | {count} pages disappeared or lost most of their text. They are kept here.",
+      "restoreAll": "Restore memory",
+      "acceptRemoval": "Accept removal",
+      "acceptRemovalHint": "History records these pages as they are now. Older versions stay.",
+      "acceptRemovalFailed": "Couldn't accept the removal. Try again.",
+      "emptyHolds": "The history holds {count} page, last saved {when}. | The history holds {count} pages, last saved {when}."
+    },
+    "backup": {
+      "save": "Save backup…",
+      "restore": "Restore from backup…",
+      "clear": "Clear history…",
+      "clearBlocked": "Not while pages are held back or the folder is missing: history holds the only copy.",
+      "saving": "Saving backup…",
+      "restoring": "Restoring from backup…",
+      "clearing": "Clearing history…",
+      "saveDialog": "Save memory backup",
+      "openDialog": "Choose a memory backup",
+      "saved": "Backup saved",
+      "leftOut": "Left out of the backup: {files}.",
+      "saveFailed": "Couldn't save the backup.",
+      "restored": "{count} page brought back from the backup | {count} pages brought back from the backup",
+      "restoredNone": "Every page in that backup is already here.",
+      "badFile": "That file is not a memory backup.",
+      "restoreFailed": "Couldn't restore from that backup. Nothing was written.",
+      "confirm": {
+        "titleProject": "Clear this project's history?",
+        "titleGlobal": "Clear the global history?",
+        "body": "This removes every earlier version, so a page you deleted can no longer be brought back. Today's pages stay. A backup file you saved before still holds the old text.",
+        "run": "Clear history",
+        "cancel": "Cancel"
+      },
+      "cleared": "History cleared",
+      "clearFailed": "Couldn't clear the history."
+    },
+    "kept": {
+      "row": "{count} deleted session is still searchable | {count} deleted sessions are still searchable",
+      "forget": "Forget",
+      "forgetHint": "Erase what was kept from deleted sessions",
+      "confirm": "Forget it? Its prompts and command output are erased for good. Digest pages stay. | Forget them? Their prompts and command output are erased for good. Digest pages stay.",
+      "cancel": "Cancel",
+      "forgetting": "Forgetting…",
+      "failed": "Couldn't forget. Try again."
     }
   },
   "explorerPane": {
@@ -1048,7 +1196,7 @@
     "hideHidden": "Hide them again",
     "label": "Folder actions",
     "bootOptions": "Startup options…",
-    "projectMemory": "Project memory…",
+    "projectMemory": "Project memory",
     "handoffInjectionOn": "Give new sessions the last handoff",
     "handoffInjectionOff": "Stop giving new sessions the last handoff",
     "sessionDigestsOn": "Write session digests",
@@ -1106,7 +1254,7 @@
     "memoryApprovalOff": "Write memory without asking",
     "memoryConsolidationRollupDisclosure": "It also folds session digests older than 30 days into weekly pages and moves the originals to the archive folder of that memory. Nothing is deleted, and turning it off moves nothing back. This part calls no model, so it also happens with another provider, except for digests still waiting to be read.",
     "memoryConsolidationTitle": "Turn on memory consolidation",
-    "memoryConsolidationDisclosure": "Harnu will send to Anthropic, through your claude CLI and its login (or what Harnu's own environment sets): transcript excerpts and digests of this repo's sessions, the folder's name, and the titles of its existing decisions and pages. It writes what the sessions decided into the project memory. If this repo is set to use another provider, endpoint or key, it does not run. It stays off until you turn it on. To turn it off, open this menu again and choose Turn off memory consolidation.",
+    "memoryConsolidationDisclosure": "Harnu will send to Anthropic, through your claude CLI and its login (or what Harnu's own environment sets): transcript excerpts and digests of this repo's sessions, the folder's name, and the titles of its existing decisions and pages. It writes what the sessions decided into the project memory. If this repo is set to use another provider, endpoint or key, it does not run. It stays off until you turn it on. To turn it off, press Turn off in the review tab of Project memory.",
     "memoryConsolidationConfirm": "Turn on"
   },
   "memoryLocation": {
@@ -1146,7 +1294,13 @@
     "moveNothing": "Nothing to move — the old location was empty.",
     "moveSameLocation": "Already in that location.",
     "moveTargetExists": "The destination already holds memory — move skipped to avoid overwriting.",
-    "moveFailed": "Move failed: {detail}"
+    "moveFailed": "Move failed: {detail}",
+    "capture": {
+      "eyebrow": "Capture",
+      "label": "Capture sessions by default",
+      "hint": "Off: only folders where you chose “{item}” are captured. Turning it off also erases the prompts and command output kept from every other folder.",
+      "failed": "Couldn't change the capture setting. Try again."
+    }
   },
   "newFolder": {
     "title": "New folder",
@@ -2677,7 +2831,10 @@
     },
     "memory": {
       "text": "{count} memory proposal waits for you | {count} memory proposals wait for you",
-      "open": "Open the memory proposals of {alias}"
+      "open": "Open the memory proposals of {alias}",
+      "lessons": "{count} lesson for every project waits for you | {count} lessons for every project wait for you",
+      "lessonsFrom": "from {folder}",
+      "openLessons": "Open the lessons waiting for every project"
     }
   },
   "activityBell": {
