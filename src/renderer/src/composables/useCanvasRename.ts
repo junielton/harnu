@@ -1,6 +1,6 @@
 import { computed, nextTick, onBeforeUnmount, ref, type Ref, type ShallowRef } from 'vue'
 import type { Cell, Edge, Graph, Node } from '@antv/x6'
-import { MAX_ARROW_LABEL_CHARS, mergeCanvasPath } from '../../../main/canvas-path'
+import { MAX_ARROW_LABEL_CHARS, mergeCanvasPath, readCanvasPath } from '../../../main/canvas-path'
 import { isCanvasFrame } from '../components/canvas/canvas-graph'
 import type { X6CellSpec } from '../components/canvas/canvas-cells'
 import {
@@ -95,8 +95,8 @@ const labelDistance = (edge: Edge): number | undefined =>
 
 /**
  * Put `value` on an arrow, as one undo step. A text of spaces removes the label and its stored
- * place. A first label goes where it was typed: when the router would put it elsewhere, the
- * middle of the line is stored.
+ * place. A first label goes where it was typed: at its stored place if it has one, else, when the
+ * router would put it elsewhere, the middle of the line is stored.
  */
 function writeArrowText(g: Graph, edge: Edge, value: string): void {
   const data = { ...(edge.getData() as Record<string, unknown>) }
@@ -115,7 +115,8 @@ function writeArrowText(g: Graph, edge: Edge, value: string): void {
   g.startBatch('arrow-text')
   try {
     edge.setData(data, { overwrite: true })
-    if (text !== '' && !had && data.router === undefined) {
+    const placed = (data.props as { path?: { labelAt?: unknown } } | undefined)?.path?.labelAt
+    if (text !== '' && !had && data.router === undefined && placed === undefined) {
       routeCanvasNow(g)
       if (Math.abs((labelDistance(edge) ?? 0.5) - 0.5) > TYPED_AT_SLACK) {
         const props = data.props as Record<string, unknown> | undefined
@@ -243,9 +244,10 @@ export function useCanvasRename(options: CanvasRenameOptions): CanvasRename {
     if (!edge?.isEdge()) return
     const view = g.findViewByCell(edge)
     if (!view?.isEdgeView()) return
-    const at = view.getPointAtRatio(labelDistance(edge) ?? 0.5)
-    if (!at) return
     const data = edge.getData() as { label?: unknown; props?: unknown }
+    const place = labelDistance(edge) ?? readCanvasPath(data.props).labelAt ?? 0.5
+    const at = view.getPointAtRatio(place)
+    if (!at) return
     const client = g.localToClient(at.x, at.y)
     const host = box.getBoundingClientRect()
     writingOn = view.container

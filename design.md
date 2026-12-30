@@ -7003,17 +7003,19 @@ Which shapes take which keys: `box` all seven; `ellipse` and `diamond` all but `
 `harnu/mockup-card` none; an unknown kind none (it keeps the dashed fallback and ignores
 any style).
 
-**Arrow styles (T536 U5).** An arrow carries an optional `style` of three keys, written to the
+**Arrow styles (T536 U5).** An arrow carries an optional `style` of five keys, written to the
 file as the spelling in the first column, in the edge's `props.style` (never a new
 top-level edge key). A key that is absent renders as its default, so a board drawn before U5
 gains no style (its arrows are still routed and labelled as in "Arrow routing" and "Arrow
 pills" below). Width stays 1.5px, except for `motion: flow` (2.5px, "Board look").
 
-| Key      | Values (file spelling)                                  | Default   | Renders as                                         |
-| -------- | ------------------------------------------------------- | --------- | -------------------------------------------------- |
-| `tone`   | `default` `green` `amber` `red` `blue` `purple` `muted` | `default` | line and arrowhead colour, table below             |
-| `stroke` | `solid` `dashed` `dotted`                               | `solid`   | `strokeDasharray`: none / `6 4` / `2 3` (as nodes) |
-| `motion` | `none` `flow`                                           | `none`    | `flow`: moving dashes, see "Motion" below          |
+| Key         | Values (file spelling)                                  | Default   | Renders as                                         |
+| ----------- | ------------------------------------------------------- | --------- | -------------------------------------------------- |
+| `tone`      | `default` `green` `amber` `red` `blue` `purple` `muted` | `default` | line and arrowhead colour, table below             |
+| `stroke`    | `solid` `dashed` `dotted`                               | `solid`   | `strokeDasharray`: none / `6 4` / `2 3` (as nodes) |
+| `motion`    | `none` `flow`                                           | `none`    | `flow`: moving dashes, see "Motion" below          |
+| `startHead` | `none` `arrow` `triangle` `circle` `diamond` `bar`      | `none`    | the head at the start, see "Arrow heads" below     |
+| `endHead`   | the same six                                            | `arrow`   | the head at the end                                |
 
 | Arrow tone | Line and arrowhead |
 | ---------- | ------------------ |
@@ -7027,10 +7029,28 @@ pills" below). Width stays 1.5px, except for `motion: flow` (2.5px, "Board look"
 
 `default` keeps the accent line an unstyled arrow always had. There is no `accent` value: it
 would draw exactly like `default`. `muted` uses `--text-3`, not the node `muted` stroke
-(`--border`), which is near-invisible as a 1.5px line on `--bg` in the dark themes. The
-arrowhead takes the line's colour and is never dashed. The label's pill takes the arrow's
+(`--border`), which is near-invisible as a 1.5px line on `--bg` in the dark themes. A
+head takes the line's colour and is never dashed. The label's pill takes the arrow's
 colour ("Arrow pills"). A **selected arrow** shows a dot on each end and no box ("Editing
 arrows by hand").
+
+**Arrow heads.** Each end of an arrow has a head of its own. Sizes are **board** units (they scale
+with the zoom), given as length along the arrow × width across it. The six are described once, as
+data, in `canvas/canvas-heads.ts`, which the board, the panel's button drawings and so the picture
+a session gets, the PNG and the SVG all read.
+
+| Value      | Drawing, in the arrow's colour                            |
+| ---------- | --------------------------------------------------------- |
+| `none`     | nothing: the line reaches the shape                       |
+| `arrow`    | a filled triangle, 8 × 6 (the head an unstyled arrow has) |
+| `triangle` | an outlined triangle, 10 × 9, filled with `--bg`          |
+| `circle`   | an outlined circle, radius 4, filled with `--bg`          |
+| `diamond`  | a filled diamond, 12 × 9                                  |
+| `bar`      | a line 14 across the arrow, 2 wide, 4 before the end      |
+
+A head touches the outline of its shape with its tip, or its far edge, and the line runs under it
+to the outline. An outline is as wide as the arrow's line. A head moves no arrow: routing does not
+look at it.
 
 **Editing arrows by hand.** Every size, distance and dot below is in **screen pixels** and does
 not change with the zoom. It all works in Select, except where the Arrow tool is named.
@@ -7046,7 +7066,9 @@ none of it is saved or appears in a picture or an export.
 - **Dot under the pointer.** An `--accent` circle 20px across at 35% opacity fades in behind it,
   120ms `--ease`.
 - **What a press takes** (Select, left button), in this order: an end dot of the selected arrow,
-  within 10px; an arrow's label; a resize handle of the selected shape; one of the four ports of
+  within 10px; an arrow's label, by its rectangle on the board, so also where a shape is drawn over
+  it, but there only up to 12px on screen inside the shape's outline (further in, the shape takes
+  the press); a resize handle of the selected shape; one of the four ports of
   a shape; a shape, the topmost where two overlap; an arrow's line, within 8px on each side; a
   frame's outline or name; blank board. Where two lines are in reach the nearest wins, and on a
   tie the selected one. A press taken for an arrow never reaches the board, so near a line no
@@ -7181,7 +7203,8 @@ module. Absolute to the viewport, so it neither pans nor zooms.
   below the toolbar when the toolbar has dropped to its own row.
 - **Surface.** The toolbar's: `bg-surface`, 1px `--border`, `--shadow-pop`, `--radius`.
   **184px wide**, 8px padding.
-- **Groups.** One group per key, each headed by an Eyebrow label (`.eyebrow`, `--text-4`).
+- **Groups.** One group per key (the two head keys share one, "Heads"), each headed by an
+  Eyebrow label (`.eyebrow`, `--text-4`).
   Options are 24px buttons: active `bg-accent-soft text-accent` + `aria-checked="true"`,
   idle `text-text-3`, hover `bg-surface-2 text-text`.
 - **Option glyphs.** Tone swatches are 16px squares in the tone's own fill and stroke
@@ -7194,10 +7217,22 @@ module. Absolute to the viewport, so it neither pans nor zooms.
   the percentage. With **only arrows** selected, the Color options are 16px line glyphs in
   the tone's text utility (`text-accent`, `text-green`, `text-warning`, `text-red`,
   `text-blue`, `text-purple`, `text-text-3`) instead of fill swatches.
+- **Heads.** With **only arrows** selected, a "Heads" group comes first: two 24px buttons, "Start
+  of the arrow" and "End of the arrow", each with a 16px drawing of its current head on a short
+  line, pointing left for the start and right for the end. A button whose arrows disagree is empty.
+  A press opens a popover (below) with the six heads in two rows of three 24px options, named None,
+  Arrow, Outlined triangle, Circle, Diamond and Bar; the current one is checked. A choice applies
+  to every selected arrow, in one undo step. Components: `CanvasHeadPicker.vue`, once per end.
+- **Popover of the panel.** The frame any popover of the panel uses (`CanvasPanelPopover.vue`):
+  the panel's surface, 8px padding, 8px to the right of the panel, level with its button, and kept
+  inside the pane. It closes on a choice, on a press anywhere else, on `Esc` and on `Tab`; a choice
+  and `Esc` give the focus back to the button. Opened, the focus is on the checked option;
+  `ArrowLeft` / `ArrowRight` move by one and `ArrowUp` / `ArrowDown` by one row, wrapping, and
+  `Enter` or `Space` picks. Its button carries `aria-haspopup` and `aria-expanded`.
 - **Visibility.** Only while the tool is Select (the chosen tool, so holding `Space` does
   not hide it) and the selection holds **at least one node or arrow**. The style groups
   show only the keys **and values** every selected element accepts: an arrow alone shows
-  Color (seven tones), Stroke and Motion; a box plus an arrow shows Color without `accent`, and
+  Heads, Color (seven tones), Stroke and Motion; a box plus an arrow shows Color without `accent`, and
   Stroke; a box plus an arrow plus a mockup card shows no style group. The Layers group
   shows for any selection holding a node, every kind included, so a box plus a mockup
   card, or `Ctrl+A`, shows the Layers group alone; it acts on the selected nodes only, and
@@ -7242,6 +7277,12 @@ label, `--text-4`). Component: `CanvasPropertiesPanel.vue`, over the pure
 24px action buttons like those of Layers, taken as data by the panel. A button that would do
 nothing is **disabled**: `--text-disabled`, no hover, native `disabled`.
 
+- **Reverse arrow** (`arrow-left-right`): the arrow leaves the shape it reached and reaches the
+  one it left. The two heads stay with the start and the end, so a plain arrow then points the other
+  way. A stored label place `p` becomes `1 - p`, so the label does not move on a line that does not,
+  and an automatic arrow is routed again. Disabled when the opposite arrow exists, with the tooltip
+  "An arrow already goes the other way", and on an arrow that joins a shape to itself. One undo
+  step.
 - **Automatic text place** (`align-horizontal-justify-center`): gives the label back to the
   router by removing its stored place. Disabled when no place is stored. One undo step.
 

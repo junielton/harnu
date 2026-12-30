@@ -49,7 +49,7 @@ import {
   type CanvasEdge,
   type CanvasNode
 } from '../canvas-core'
-import { checkCanvasPathPatch, mergeCanvasPath } from '../canvas-path'
+import { checkCanvasPathPatch, mergeCanvasPath, reverseArrow } from '../canvas-path'
 import {
   CANVAS_EDGE_STYLE,
   CANVAS_ICONS,
@@ -1099,7 +1099,11 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
           if (refused) return refused
           ends[end] = idOf(v)
         }
-        let props = edges[idx].props
+        // Both ends swapped is a reversal, as the pane's "Reverse arrow" makes it; what the
+        // same op sends of `style` or `path` is applied to the arrow turned round.
+        const { source, target } = edges[idx]
+        const reversal = ends.source === target && ends.target === source && source !== target
+        let props = reversal ? reverseArrow(edges[idx]).props : edges[idx].props
         if (raw.style !== undefined) {
           const checked = checkStyle(CANVAS_EDGE_STYLE, 'an edge', raw.style, at)
           if (isErr(checked)) return checked

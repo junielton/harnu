@@ -199,13 +199,14 @@ In **Select**, click on or close to an arrow's line, or on its label. The arrow 
 
 ### Styling arrows
 
-Select an arrow in **Select** (click on the line) and the same **Properties** panel appears with three groups:
+Select an arrow in **Select** (click on the line) and the same **Properties** panel appears with these groups:
 
-| Group      | Options                                         | What it changes                                              |
-| ---------- | ----------------------------------------------- | ------------------------------------------------------------ |
-| **Color**  | Default, Green, Amber, Red, Blue, Purple, Muted | The colour of the line. The arrowhead takes the same colour. |
-| **Stroke** | Solid, Dashed, Dotted                           | The line pattern. The arrowhead itself is always solid.      |
-| **Motion** | None, Flowing                                   | Flowing dashes mark the path in progress.                    |
+| Group      | Options                                              | What it changes                                                                         |
+| ---------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| **Heads**  | None, Arrow, Outlined triangle, Circle, Diamond, Bar | What each end of the arrow looks like. See [Heads and direction](#heads-and-direction). |
+| **Color**  | Default, Green, Amber, Red, Blue, Purple, Muted      | The colour of the line. Its heads take the same colour.                                 |
+| **Stroke** | Solid, Dashed, Dotted                                | The line pattern. The heads are always solid.                                           |
+| **Motion** | None, Flowing                                        | Flowing dashes mark the path in progress.                                               |
 
 Flowing replaces the line pattern. The dashes stand still when your system asks for reduced motion, and only the first eight flowing arrows in the file move.
 
@@ -221,6 +222,12 @@ A few things worth knowing:
 Arrow styles are saved with the arrow when you press **Save**. **Arrow width and arrow stacking are not available:** you cannot make an arrow thicker, and arrows are never moved in front of shapes.
 
 > **Older Harnu versions drop an arrow's extra data, and cover arrows with frames.** A board with styled arrows still opens in an older Harnu, and the arrows draw in the default accent colour. But Harnu 0.3.46 and earlier removes **all of an arrow's extra data** from the file whenever it writes the board, that is its colour and line style and any other extra data stored on the arrow. This happens both when someone presses **Save** in that version and when a session running in that version draws on the board. Shapes, shape styles, text, labels, routes and ids are kept. The first release that includes arrow styling keeps arrow styles. If a board is shared with people who have not updated, expect to restyle the arrows after one of them saves or draws on it. Frames are a separate matter: a Harnu from before frames draws one as a filled dashed box over the arrows inside it (the shapes stay on top), so those arrows stay hidden there until it is updated.
+
+### Heads and direction
+
+With only arrows selected, **Heads** is the first group of the panel. Its two buttons, **Start of the arrow** and **End of the arrow**, show the head each end has now. Press one and pick from **None**, **Arrow**, **Outlined triangle**, **Circle**, **Diamond** and **Bar**. An arrow starts with no head at its start and **Arrow** at its end. With several arrows selected, a choice applies to all of them in one undo step, and a button is empty when they differ. By keyboard: **Enter** opens the list, the arrow keys move in it, **Enter** or **Space** picks and **Esc** closes it.
+
+To point one arrow the other way, select it alone and press **Reverse arrow** in the **Actions** group. It then leaves the shape it reached and reaches the one it left, each head stays with its end of the arrow, and a label you placed by hand stays on the same spot of a line that does not move. Arrows that Harnu routes are routed again, so one that now points against the flow of the board may take a way round. The button is greyed out when an arrow already goes the other way, and on an arrow that joins a shape to itself. One **Ctrl/⌘ + Z** turns it back.
 
 ### Writing on an arrow, and moving its text
 

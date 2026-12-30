@@ -363,6 +363,11 @@ function wireEditing(g: Graph): void {
   g.on('history:undo', restyled)
   g.on('history:redo', restyled)
   g.on('node:change:size', restyled)
+  // An arrow that comes, goes or moves an end changes what an action can do.
+  g.on('edge:added', restyled)
+  g.on('edge:removed', restyled)
+  g.on('edge:change:source', restyled)
+  g.on('edge:change:target', restyled)
 }
 
 function refreshHistoryFlags(): void {
@@ -1069,7 +1074,13 @@ function dismissUnsavedToast(): void {
  * operator's work is still in front of them, and the file is untouched
  * (U1 writes nothing when validation fails).
  */
+/** An arrow's text still being typed is kept, as `Enter` keeps it, before the board is judged. */
+function keepArrowText(): void {
+  if (rename.value?.arrow) commitRename()
+}
+
 async function save(): Promise<void> {
+  keepArrowText()
   const base = doc.value
   if (state.value.status !== 'ready' || !base || !dirty.value || saving.value) return
   saving.value = true
@@ -1239,6 +1250,7 @@ function onZoom(factor: number): void {
 }
 
 function onClose(): void {
+  keepArrowText()
   // AC U3-8: a dirty pane never closes on the first click — the discard toast
   // does, and only its action actually removes the pane.
   withDiscardGuard(() => helpers.removeHelper(props.worktreePath, props.pane.id))
@@ -1370,6 +1382,7 @@ useFocusRegion(props.pane.id, rootEl, {
          empty state. Overlays sit above it rather than replacing it. -->
     <div
       ref="bodyEl"
+      data-canvas-viewport
       tabindex="0"
       class="no-default-ring relative min-h-0 flex-1 overflow-hidden outline-none"
       :style="{ cursor: bodyCursor }"

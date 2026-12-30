@@ -750,6 +750,16 @@ describe('DiagramPane tools — Arrow', () => {
   const draft = (w: VueWrapper): Element | null =>
     w.element.querySelector('g.x6-edge[data-cell-id="harnu-draft-arrow"]')
   const preview = (w: VueWrapper): boolean => draft(w) !== null
+  // X6 paints and removes a view from a queue on a timer, which a fixed number of ticks may
+  // not outlast: wait for the state itself.
+  const painted = (w: VueWrapper): Promise<void> =>
+    settleUntil(() => !!draft(w)?.querySelector('path[marker-end]'))
+  // Saying there is none has to give it time to appear first: the wait below ends at once when
+  // nothing is there yet.
+  const cleared = async (w: VueWrapper): Promise<void> => {
+    await settle()
+    await settleUntil(() => !preview(w))
+  }
 
   /** Press on `from`'s node, move through the midpoint, release on `to`'s element. */
   function dragArrow(
@@ -853,7 +863,7 @@ describe('DiagramPane tools — Arrow', () => {
     await armArrow(w)
     down(nodeEl(w, 'n-a'), IN_A)
     move([200, 150])
-    await settle()
+    await painted(w)
     const line = draft(w)?.querySelector('path[marker-end]')
     // X6 ends the line under the head, a little short of the pointer.
     const [x, y] = line!.getAttribute('d')!.split(' ').slice(-2).map(Number)
@@ -862,7 +872,7 @@ describe('DiagramPane tools — Arrow', () => {
     expect(w.find('[data-testid="diagram-dirty-dot"]').exists()).toBe(false)
 
     up([200, 150])
-    await settle()
+    await cleared(w)
     expect(preview(w)).toBe(false)
   })
 
@@ -871,10 +881,10 @@ describe('DiagramPane tools — Arrow', () => {
     await armArrow(w)
     down(nodeEl(w, 'n-a'), IN_A)
     move(IN_C)
-    await settle()
+    await painted(w)
     expect(preview(w)).toBe(true)
     key('Escape')
-    await settle()
+    await cleared(w)
     expect(preview(w)).toBe(false)
     // The gesture was cancelled, not the tool: Esc's first job is the gesture.
     expect(pressed(w)).toEqual(['arrow'])
@@ -892,7 +902,7 @@ describe('DiagramPane tools — Arrow', () => {
     move(IN_C)
     await settle()
     window.dispatchEvent(new Event('blur'))
-    await settle()
+    await cleared(w)
     expect(preview(w)).toBe(false)
     up(IN_C)
     await settle()
@@ -906,7 +916,7 @@ describe('DiagramPane tools — Arrow', () => {
     move(IN_C)
     await settle()
     key('v')
-    await settle()
+    await cleared(w)
     expect(preview(w)).toBe(false)
     up(IN_C)
     await settle()
@@ -925,7 +935,7 @@ describe('DiagramPane tools — Arrow', () => {
     nodeEl(w, 'n-c').dispatchEvent(
       new MouseEvent('mouseup', { bubbles: true, button: 0, clientX: IN_C[0], clientY: IN_C[1] })
     )
-    await settle()
+    await cleared(w)
     expect(preview(w)).toBe(false)
     expect(w.find('[data-testid="diagram-dirty-dot"]').exists()).toBe(false)
   })
@@ -936,7 +946,7 @@ describe('DiagramPane tools — Arrow', () => {
     await armArrow(w)
     down(nodeEl(w, 'n-a'), IN_A)
     move(IN_C)
-    await settle()
+    await painted(w)
     expect(preview(w)).toBe(true)
     // An agent's write lands on a clean board: n-a (and e-1, which needs it) is gone.
     canvasRead.mockResolvedValueOnce({
@@ -1026,7 +1036,7 @@ describe('DiagramPane tools — Arrow', () => {
     await armArrow(w)
     down(svgOf(w), [600, 500])
     move([340, 220])
-    await settle()
+    await cleared(w)
     expect(preview(w)).toBe(false)
     up([340, 220])
     await settle()
@@ -1050,7 +1060,7 @@ describe('DiagramPane tools — Arrow', () => {
     edge.dispatchEvent(
       new MouseEvent('click', { bubbles: true, button: 0, clientX: 250, clientY: 150 })
     )
-    await settle()
+    await cleared(w)
     expect(preview(w)).toBe(false)
     // Delete removes whatever is selected: still n-c, never the edge.
     key('Delete')

@@ -1,4 +1,4 @@
-<!-- harnu-features v198 (2026-12-30) -->
+<!-- harnu-features v199 (2026-12-30) -->
 
 # You are running inside Harnu
 
@@ -351,7 +351,12 @@ Node tones include `blue` and `purple`. Arrows take `style` on `add_edge` / `upd
 same merge rules: `tone` (`default`, `green`, `amber`, `red`, `blue`, `purple`, `muted` — no `accent`,
 because an arrow's default already is the accent), `stroke` (`solid`, `dashed`, `dotted`) and `motion`
 (`none`, `flow`). Use `flow`, moving dashes, only for the path in progress; after the first 8 in the
-file the rest stand still. The ACK's `edgeStyle` lists them. `update_edge` with only
+file the rest stand still. Each end has a head of its own: `startHead` (default `none`) and `endHead`
+(default `arrow`), both `none`, `arrow`, `triangle` (outlined), `circle`, `diamond` or `bar`. To point an
+arrow the other way, send its two ends swapped in one `update_edge` (`source` = the old target, `target` =
+the old source): that reverses it as the operator's **Reverse arrow** does. The heads stay with the start
+and the end, a stored `labelAt` `p` becomes `1 - p` (a `path` you send in the same op wins), and the swap
+is accepted when the opposite arrow exists. The ACK's `edgeStyle` lists them. `update_edge` with only
 `style` is a valid change, and other edge props are kept. Harnu 0.3.46 and earlier drops all of an arrow's extra
 data (its style and any other `props` keys) on any write, both a pane Save and a session's `draw_canvas`
 there; shapes, node styles, text, labels, routes and ids survive. So do not rely on arrow styles on a

@@ -99,3 +99,23 @@ describe('pressTakes', () => {
     expect(pressTakes(reversed)).toEqual({ kind: 'line', edge: 'picked' })
   })
 })
+
+describe('a text that lies under a shape', () => {
+  const under = (textDepth: number): PressScene => ({
+    ...nothing,
+    label: 'e-1',
+    textDepth,
+    shape: 'n-a'
+  })
+
+  it('takes the press up to 12px inside the outline, and the shape does further in', () => {
+    expect(pressTakes(under(0)).kind).toBe('label')
+    expect(pressTakes(under(12)).kind).toBe('label')
+    expect(pressTakes(under(12.5))).toEqual({ kind: 'shape', node: 'n-a' })
+  })
+
+  it('leaves what comes before the shape to it, further in', () => {
+    expect(pressTakes({ ...under(20), handle: true }).kind).toBe('handle')
+    expect(pressTakes({ ...under(20), port: 'n-a' }).kind).toBe('port')
+  })
+})

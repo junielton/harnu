@@ -841,6 +841,752 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await expect(pane().getByTestId('canvas-actions')).toHaveCount(0)
     })
   })
+
+  test('takes a text half under a shape by its rectangle', async () => {
+    test.setTimeout(150_000)
+    const input = pane().getByTestId('diagram-rename-input')
+    // At 0 the text sits on the outline of `n-a`, at 1 on the outline of `n-b`: half of the pill
+    // is under the shape, which is drawn over it.
+    for (const zoom of [0.5, 1, 1.5] as const) {
+      for (const [labelAt, under] of [
+        [0, 'n-a'],
+        [1, 'n-b']
+      ] as const) {
+        const at = `zoom ${zoom}, text at ${labelAt}`
+        const board = {
+          ...BOARD,
+          edges: [{ ...E1, props: { ...E1.props, path: { labelAt } } }, E2]
+        }
+        await showBoard(board)
+        await setZoom(zoom)
+        const pill = await pillBox('e-1')
+        const hidden = {
+          // Within the 12px of the outline that a text under a shape still takes.
+          x: centre(pill).x + (labelAt === 0 ? -1 : 1) * Math.min(pill.width * 0.3, 10),
+          y: centre(pill).y
+        }
+        expect(
+          await page.evaluate(
+            ({ x, y }) =>
+              document.elementFromPoint(x, y)?.closest('.x6-node')?.getAttribute('data-cell-id'),
+            hidden
+          ),
+          `${at}: the shape is over that half`
+        ).toBe(under)
+
+        for (const [from, what] of [
+          [hidden, 'the half under the shape'],
+          [centre(pill), 'the middle of the text']
+        ] as const) {
+          await showBoard(board)
+          await setZoom(zoom)
+          const shape = await nodeBox(under)
+          expect(await cursorAt(from), `${at}: ${what}`).toBe('grab')
+          await drag(from, await lineAt('e-1', 0.5))
+          await expectLabelOnLine('e-1', 0.5)
+          expect(await nodeBox(under), `${at}: the shape stays`).toEqual(shape)
+        }
+
+        await showBoard(board)
+        await setZoom(zoom)
+        await page.mouse.dblclick(hidden.x, hidden.y)
+        await expect(input, `${at}: a double-click writes on the arrow`).toHaveValue('yes')
+        await page.keyboard.press('Escape')
+      }
+    }
+  })
+
+  test('keeps a text being written', async () => {
+    const input = pane().getByTestId('diagram-rename-input')
+    const dirty = pane().getByTestId('diagram-dirty-dot')
+    const write = async (text: string): Promise<void> => {
+      await showBoard(WRITE_BOARD)
+      await page.mouse.dblclick(...xy(centre(await pillBox('e-1'))))
+      await expect(input).toBeFocused()
+      await page.keyboard.type(text)
+    }
+
+    await test.step('through Ctrl+S, which saves it', async () => {
+      await write('kept by a save')
+      await page.keyboard.press('Control+s')
+      await expect(input).toHaveCount(0)
+      await expect.poll(() => readBoard().edges[0].label).toBe('kept by a save')
+      await expect(dirty).toHaveCount(0)
+    })
+
+    await test.step('through an export', async () => {
+      await write('kept by an export')
+      await pane().getByTestId('diagram-export').click()
+      await expect(input, 'the button leaves the keyboard where it was').toBeFocused()
+      await page.getByRole('menuitem', { name: 'Copy image', exact: true }).click()
+      await expect(input).toHaveCount(0)
+      await expect.poll(() => labelText('e-1')).toBe('kept by an export')
+      await expect(dirty).toHaveCount(1)
+    })
+
+    // Last: a pane that asked before closing is left with its question on screen.
+    await test.step('through closing the pane, which then asks', async () => {
+      await write('kept by a close')
+      await page.keyboard.press('Control+Shift+W')
+      await expect(input).toHaveCount(0)
+      await expect(pane(), 'unsaved edits keep it open').toBeVisible()
+      await expect(dirty).toHaveCount(1)
+      await expect.poll(() => labelText('e-1')).toBe('kept by a close')
+    })
+  })
+
+  test('tells a double press from two presses', async () => {
+    const input = pane().getByTestId('diagram-rename-input')
+    // `e-1` runs level, so a step in x stays on it.
+    const presses = async (apart: number, held?: string): Promise<void> => {
+      await showBoard(WRITE_BOARD)
+      const on = await pointOnLine('e-1')
+      if (held) await page.keyboard.down(held)
+      await page.mouse.click(on.x, on.y)
+      await page.mouse.click(on.x + apart, on.y)
+      if (held) await page.keyboard.up(held)
+    }
+
+    await test.step('5px apart is one', async () => {
+      await presses(5)
+      await expect(input).toHaveValue('yes')
+      await page.keyboard.press('Escape')
+    })
+    await test.step('10px apart is two', async () => {
+      await presses(10)
+      await expect(input).toHaveCount(0)
+    })
+    for (const held of ['Shift', 'Control', 'Meta']) {
+      await test.step(`with ${held} held it writes nothing`, async () => {
+        await presses(0, held)
+        await expect(input).toHaveCount(0)
+      })
+    }
+
+    await test.step('Enter on a focused button of the panel presses the button', async () => {
+      await showBoard(WRITE_BOARD)
+      await clickLine('e-1')
+      const amber = pane().getByTestId('canvas-prop-tone-amber')
+      await amber.focus()
+      await page.keyboard.press('Enter')
+      await expect(amber).toHaveAttribute('aria-checked', 'true')
+      await expect(input).toHaveCount(0)
+    })
+  })
+
+  test('keeps the place a session gave a text it has not written yet', async () => {
+    const input = pane().getByTestId('diagram-rename-input')
+    const board = {
+      ...BOARD,
+      edges: [E1, E2, { ...E3, props: { path: { labelAt: 0.3 } } }]
+    }
+    await showBoard(board)
+    await clickLine('e-3')
+    await page.keyboard.press('Enter')
+    await expect(input).toHaveValue('')
+    expectNear(centre(await boxOf(input)), await lineAt('e-3', 0.3), 4, 'typed at its place')
+    await page.keyboard.type('hi')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => labelText('e-3')).toBe('hi')
+    expect((await saveAndRead()).edges[2].props).toEqual({ path: { labelAt: 0.3 } })
+    expect(await shareOf('e-3')).toBeCloseTo(0.3, 1)
+  })
+
+  test('heads draw everywhere', async () => {
+    test.setTimeout(150_000)
+    for (const theme of ['default-dark', 'light']) {
+      await useTheme(theme)
+      await showBoard(headBoard())
+      await expectHeads('[data-testid="diagram-pane"] .x6-graph-svg', `${theme}, the pane`)
+
+      // The line of each arrow is level: its two ends and its heads, from what the pane drew.
+      const drawn = await drawnArrows('[data-testid="diagram-pane"] .x6-graph-svg')
+      const ends: { from: Point; toward: number; ink: string }[] = []
+      for (const [i, row] of HEAD_ROWS.entries()) {
+        const span = await pane()
+          .locator(`g.x6-edge[data-cell-id="e-h${i}"] path:not([stroke="transparent"])`)
+          .first()
+          .evaluate((el) => {
+            const line = el as SVGPathElement
+            const a = line.getPointAtLength(0)
+            const b = line.getPointAtLength(line.getTotalLength())
+            return [
+              { x: a.x, y: a.y },
+              { x: b.x, y: b.y }
+            ]
+          })
+        const ink = await rgb(await token(row.token))
+        const { start, end } = drawn.find((a) => a.colour === ink)!
+        // Its tip, or its far edge, is on the outline, within the outline's own half width; an
+        // end without a head has its line there.
+        const tips = [
+          start ? span[0].x - start.refX + start.from : span[0].x,
+          end ? span[1].x - end.refX - end.from : span[1].x
+        ]
+        // The bar is drawn 4 before the end.
+        const short = row.head === 'bar' ? 4 : 0
+        expect(Math.abs(tips[0] - 80 - short), `${theme}: ${row.tone} at 80`).toBeLessThan(0.8)
+        expect(Math.abs(260 - short - tips[1]), `${theme}: ${row.tone} at 260`).toBeLessThan(0.8)
+        ends.push({ from: { x: 80, y: span[0].y }, toward: 1, ink })
+        ends.push({ from: { x: 260, y: span[1].y }, toward: -1, ink })
+      }
+
+      const svg = await pictureOf('svg')
+      await page.evaluate((svg) => {
+        const host = document.createElement('div')
+        host.id = 'head-svg'
+        host.style.cssText = 'position:fixed;left:-30000px;top:0'
+        host.innerHTML = svg.slice(svg.indexOf('<svg'))
+        document.body.appendChild(host)
+      }, svg)
+      await expectHeads('#head-svg', `${theme}, the SVG`)
+      await page.evaluate(() => document.getElementById('head-svg')!.remove())
+
+      const frame = svg
+        .match(/viewBox="([^"]+)"/)![1]
+        .split(' ')
+        .map(Number)
+      for (const kind of ['session', 'png'] as const) {
+        const picture = await pictureOf(kind)
+        const found = await headInk(picture, frame, ends)
+        const reached = await headInk(picture, frame, ends, [1.5, 2, 2.5], [0])
+        found.forEach((count, i) => {
+          const row = HEAD_ROWS[Math.floor(i / 2)]
+          const bare = row.head === 'none' || (row.head === null && i % 2 === 0)
+          const what = `${theme}, ${kind}: the ${i % 2 ? 'end' : 'start'} of the ${row.tone} arrow`
+          if (bare) expect(count, what).toBe(0)
+          else expect(count, what).toBeGreaterThan(3)
+          // The line runs on behind a bar, to the shape.
+          if (row.head === 'bar') expect(reached[i], `${what}: the line`).toBeGreaterThan(0)
+        })
+      }
+    }
+    await useTheme('default-dark')
+
+    await test.step('an unknown value draws as the default and stays in the file', async () => {
+      const style = { startHead: 'star', endHead: 'comet' }
+      await showBoard({ ...BOARD, edges: [{ ...E1, props: { style } }, E2] })
+      await expect(linePath('e-1')).toHaveAttribute('marker-end', /url/)
+      await expect(linePath('e-1')).not.toHaveAttribute('marker-start')
+      const b = await nodeBox('n-b')
+      await drag({ x: b.x + 14, y: b.y + 14 }, { x: b.x + 14, y: b.y + 60 })
+      expect((await saveAndRead()).edges[0].props).toEqual({ style })
+    })
+  })
+
+  test('chooses heads', async () => {
+    test.setTimeout(150_000)
+    await showBoard()
+    const panel = pane().getByTestId('canvas-properties')
+    const startBtn = pane().getByTestId('canvas-head-start')
+    const endBtn = pane().getByTestId('canvas-head-end')
+    // The popover is on the page, above the panes, like the export menu.
+    const popover = page.getByTestId('canvas-panel-popover')
+    const option = (value: Head): Locator => page.getByTestId(`canvas-head-option-${value}`)
+    const headOf = (id: string, end: 'start' | 'end'): Promise<string> =>
+      pane()
+        .locator(`g.x6-edge[data-cell-id="${id}"] path:not([stroke="transparent"])`)
+        .first()
+        .evaluate((line, end) => {
+          // A repaint replaces the line: ask again.
+          if (!line.ownerSVGElement) return 'repainting'
+          const url = line.getAttribute(end === 'start' ? 'marker-start' : 'marker-end')
+          if (!url) return 'none'
+          const id = url.match(/url\(#(.+?)\)/)![1]
+          const marker = line.ownerSVGElement!.querySelector(`marker[id="${id}"]`)!
+          return marker.firstElementChild!.getAttribute('d') ?? 'circle'
+        }, end)
+    const d: Record<Head, RegExp> = {
+      none: /^none$/,
+      arrow: /^M 0 0 L 8 -3/,
+      triangle: /^M 0 0 L 10 -4\.5/,
+      circle: /^circle$/,
+      diamond: /^M 0 0 L 6 -4\.5/,
+      bar: /^M 4 -7/
+    }
+    const focused = (locator: Locator): Promise<void> => expect(locator).toBeFocused()
+
+    await test.step('the Heads group comes first, with a drawing of each head', async () => {
+      await clickLine('e-1')
+      const groups = panel.locator('[data-testid^="canvas-prop-group-"]')
+      await expect(groups.first()).toHaveAttribute('data-testid', 'canvas-prop-group-heads')
+      await expect(panel.getByText('Heads', { exact: true })).toBeVisible()
+      for (const [button, name] of [
+        [startBtn, 'Start of the arrow'],
+        [endBtn, 'End of the arrow']
+      ] as const) {
+        await expect(button).toHaveAttribute('title', name)
+        await expect(button).toHaveAttribute('aria-label', name)
+        await expect(button).toHaveAttribute('aria-haspopup', 'true')
+        await expect(button).toHaveAttribute('aria-expanded', 'false')
+        expect((await boxOf(button)).width).toBeCloseTo(24, 0)
+        expect((await boxOf(button)).height).toBeCloseTo(24, 0)
+        expect((await boxOf(button.locator('svg'))).width).toBeCloseTo(16, 0)
+      }
+      await expect(startBtn).toHaveAttribute('data-head', 'none')
+      await expect(endBtn).toHaveAttribute('data-head', 'arrow')
+    })
+
+    await test.step('the popover has the six heads in two rows of three, beside the panel', async () => {
+      await endBtn.click()
+      await expect(popover).toBeVisible()
+      await expect(endBtn).toHaveAttribute('aria-expanded', 'true')
+      const names = ['None', 'Arrow', 'Outlined triangle', 'Circle', 'Diamond', 'Bar']
+      // The popover opens scaled down: measure it at rest.
+      await expect.poll(async () => (await boxOf(option('none'))).width).toBeCloseTo(24, 1)
+      const boxes: Box[] = []
+      for (const [i, value] of HEADS.entries()) {
+        await expect(option(value)).toHaveAttribute('title', names[i])
+        await expect(option(value)).toHaveAttribute('aria-label', names[i])
+        await expect(option(value)).toHaveAttribute('aria-checked', String(value === 'arrow'))
+        boxes.push(await boxOf(option(value)))
+        expect(boxes[i].width).toBeCloseTo(24, 0)
+        expect(boxes[i].height).toBeCloseTo(24, 0)
+        await expect(option(value).locator('svg')).toHaveCount(1)
+      }
+      expect(boxes[1].y).toBeCloseTo(boxes[0].y, 0)
+      expect(boxes[2].y).toBeCloseTo(boxes[0].y, 0)
+      expect(boxes[3].y).toBeGreaterThan(boxes[0].y + 23)
+      expect(boxes[3].x).toBeCloseTo(boxes[0].x, 0)
+      expect(boxes[5].y).toBeCloseTo(boxes[3].y, 0)
+
+      const surface = await boxOf(panel.locator('[role="group"]').first())
+      const box = await boxOf(popover)
+      const view = await boxOf(pane().getByTestId('diagram-canvas-host'))
+      expect(box.x - (surface.x + surface.width)).toBeCloseTo(8, 0)
+      expect(box.y).toBeGreaterThanOrEqual(view.y)
+      expect(box.y + box.height).toBeLessThanOrEqual(view.y + view.height)
+      expect(box.x + box.width).toBeLessThanOrEqual(view.x + view.width)
+      await focused(option('arrow'))
+      await capture('heads-popover')
+    })
+
+    await test.step('a choice draws it, closes the popover and gives the focus back', async () => {
+      await option('diamond').click()
+      await expect(popover).toHaveCount(0)
+      await focused(endBtn)
+      await expect.poll(() => headOf('e-1', 'end')).toMatch(d.diamond)
+      await expect(endBtn).toHaveAttribute('data-head', 'diamond')
+      expect(await selectedIds()).toEqual(['e-1'])
+      expect((await saveAndRead()).edges[0].props).toEqual({
+        style: { tone: 'green', stroke: 'dashed', endHead: 'diamond' }
+      })
+    })
+
+    await test.step('a press anywhere else closes it, and so does Esc', async () => {
+      await startBtn.click()
+      await expect(popover).toBeVisible()
+      await endBtn.click()
+      await expect(popover).toHaveCount(1)
+      await expect(startBtn).toHaveAttribute('aria-expanded', 'false')
+      await expect(endBtn).toHaveAttribute('aria-expanded', 'true')
+      const view = await boxOf(pane().getByTestId('diagram-canvas-host'))
+      await page.mouse.click(view.x + view.width - 20, view.y + view.height - 20)
+      await expect(popover).toHaveCount(0)
+
+      await clickLine('e-1')
+      await startBtn.click()
+      await page.keyboard.press('Escape')
+      await expect(popover).toHaveCount(0)
+      await focused(startBtn)
+      // The Esc was the popover's: the arrow is still selected.
+      expect(await selectedIds()).toEqual(['e-1'])
+      // Pressing its own button again closes it.
+      await startBtn.click()
+      await startBtn.click()
+      await expect(popover).toHaveCount(0)
+    })
+
+    await test.step('all of it by keyboard', async () => {
+      await startBtn.focus()
+      await page.keyboard.press('Enter')
+      await focused(option('none'))
+      for (const [key, value] of [
+        ['ArrowRight', 'arrow'],
+        ['ArrowDown', 'diamond'],
+        ['ArrowRight', 'bar'],
+        ['ArrowRight', 'none'],
+        ['ArrowLeft', 'bar'],
+        ['ArrowUp', 'triangle']
+      ] as const) {
+        await page.keyboard.press(key)
+        await focused(option(value))
+      }
+      // The keys moved inside the popover only: the arrow is where it was.
+      await expect(pane().getByTestId('diagram-dirty-dot')).toHaveCount(0)
+      await page.keyboard.press('Space')
+      await expect(popover).toHaveCount(0)
+      await focused(startBtn)
+      await expect.poll(() => headOf('e-1', 'start')).toMatch(d.triangle)
+
+      await page.keyboard.press('Space')
+      await expect(popover).toBeVisible()
+      await page.keyboard.press('Tab')
+      await expect(popover).toHaveCount(0)
+      await expect(endBtn).toHaveAttribute('aria-expanded', 'false')
+
+      await endBtn.focus()
+      await page.keyboard.press('Enter')
+      await page.keyboard.press('ArrowLeft')
+      await page.keyboard.press('Enter')
+      await expect(popover).toHaveCount(0)
+      await expect.poll(() => headOf('e-1', 'end')).toMatch(d.circle)
+      // Enter on the button opens the popover, not the text of the arrow.
+      await expect(pane().getByTestId('diagram-rename-input')).toHaveCount(0)
+    })
+
+    await test.step('several arrows: an empty button, one choice, one undo step', async () => {
+      await showBoard()
+      await clickLine('e-1')
+      await endBtn.click()
+      await option('bar').click()
+      const on = await pointOnLine('e-2')
+      await page.keyboard.down('Shift')
+      await page.mouse.click(on.x, on.y)
+      await page.keyboard.up('Shift')
+      expect(await selectedIds()).toEqual(['e-1', 'e-2'])
+      await expect(endBtn).toHaveAttribute('data-head', 'mixed')
+      await expect(endBtn.locator('svg')).toHaveCount(0)
+      await expect(startBtn).toHaveAttribute('data-head', 'none')
+      await expect(endBtn).toHaveAttribute('aria-label', 'End of the arrow')
+      await endBtn.click()
+      await expect(popover.locator('[aria-checked="true"]')).toHaveCount(0)
+      await focused(option('none'))
+      await option('circle').click()
+      for (const id of ['e-1', 'e-2'])
+        await expect.poll(() => headOf(id, 'end'), id).toMatch(d.circle)
+      await expect(endBtn).toHaveAttribute('data-head', 'circle')
+      await page.keyboard.press('Control+z')
+      await expect.poll(() => headOf('e-1', 'end')).toMatch(d.bar)
+      await expect.poll(() => headOf('e-2', 'end')).toMatch(d.arrow)
+    })
+
+    await test.step('the default takes its key out, and none takes the head away', async () => {
+      await showBoard()
+      await clickLine('e-1')
+      for (const [button, value] of [
+        [endBtn, 'none'],
+        [startBtn, 'bar'],
+        [startBtn, 'none'],
+        [endBtn, 'arrow']
+      ] as const) {
+        await button.click()
+        await option(value).click()
+        const end = button === startBtn ? 'start' : 'end'
+        await expect.poll(() => headOf('e-1', end), `${end} ${value}`).toMatch(d[value])
+      }
+      await expect(pane().locator('g.x6-edge[data-cell-id="e-1"] [marker-start]')).toHaveCount(0)
+      expect((await saveAndRead()).edges[0].props).toEqual(E1.props)
+    })
+
+    await test.step('every button of the panel has a tooltip and a name', async () => {
+      await endBtn.click()
+      const controls = [panel, popover].flatMap((at) => [
+        at.getByRole('button'),
+        at.getByRole('radio')
+      ])
+      for (const button of (await Promise.all(controls.map((c) => c.all()))).flat()) {
+        const title = await button.getAttribute('title')
+        expect(title).toBeTruthy()
+        expect(title).not.toContain('diagramPane.')
+        await expect(button).toHaveAttribute('aria-label', title!)
+      }
+      await page.keyboard.press('Escape')
+    })
+
+    await test.step('a narrow pane keeps the popover inside', async () => {
+      await useSize(800, 600)
+      await showBoard()
+      await clickLine('e-1')
+      const toggle = pane().getByTestId('canvas-properties-toggle')
+      if (await toggle.isVisible()) await toggle.click()
+      await endBtn.click()
+      const box = await boxOf(popover)
+      const view = await boxOf(pane().getByTestId('diagram-canvas-host'))
+      expect(box.x + box.width).toBeLessThanOrEqual(view.x + view.width)
+      expect(box.y + box.height).toBeLessThanOrEqual(view.y + view.height)
+      expect(box.x).toBeGreaterThanOrEqual(view.x)
+      expect(box.y).toBeGreaterThanOrEqual(view.y)
+      await page.keyboard.press('Escape')
+      await useSize(WIDTH, HEIGHT)
+    })
+  })
+
+  test('reverses an arrow', async () => {
+    test.setTimeout(150_000)
+    // A level line with a router of its own: the same line whichever way the arrow points.
+    const placed = {
+      ...E1,
+      router: 'manhattan',
+      props: { style: { tone: 'green', stroke: 'dashed' }, path: { labelAt: 0.2 } }
+    }
+    const board = { ...BOARD, edges: [placed, E2] }
+    const reverse = pane().getByTestId('canvas-action-reverse')
+    const actions = pane().getByTestId('canvas-actions').getByRole('button')
+    const nearShape = async (end: End, shape: string, what: string): Promise<void> => {
+      const box = await nodeBox(shape)
+      await expect.poll(async () => outsideBy(await lineEnd('e-1', end), box), what).toBeLessThan(4)
+    }
+    const ends = (edge: SavedEdge): [string, string] => [edge.source, edge.target]
+    const pillAt = async (): Promise<Point> => centre(await pillBox('e-1'))
+
+    await showBoard(board)
+    await clickLine('e-1')
+    const before = await pillAt()
+    const route = await linePathD('e-1')
+
+    await test.step('it is the first action, with its name and tooltip', async () => {
+      await expect(actions.first()).toHaveAttribute('data-testid', 'canvas-action-reverse')
+      await expect(reverse).toHaveAttribute('title', 'Reverse arrow')
+      await expect(reverse).toHaveAttribute('aria-label', 'Reverse arrow')
+      await expect(reverse).toBeEnabled()
+    })
+
+    let byHand: SavedEdge
+    await test.step('the ends swap, the head goes to the other shape, the text stays', async () => {
+      await nearShape('target', 'n-b', 'before: the head is at the second box')
+      await reverse.click()
+      await nearShape('target', 'n-a', 'after: the head is at the first box')
+      await nearShape('source', 'n-b', 'and the line leaves the second')
+      await expect.poll(async () => distance(await pillAt(), before)).toBeLessThan(2)
+      await expect(pane().locator('g.x6-edge[data-cell-id="e-1"] [marker-start]')).toHaveCount(0)
+      expect(await selectedIds()).toEqual(['e-1'])
+      byHand = (await saveAndRead()).edges[0]
+      expect(ends(byHand)).toEqual(['n-b', 'n-a'])
+      expect(byHand.props).toEqual({
+        style: { tone: 'green', stroke: 'dashed' },
+        path: { labelAt: 0.8 }
+      })
+    })
+
+    await test.step('it is one undo step', async () => {
+      await page.keyboard.press('Control+z')
+      await nearShape('target', 'n-b', 'undone')
+      await expect.poll(async () => distance(await pillAt(), before)).toBeLessThan(2)
+      await expect.poll(() => linePathD('e-1')).toBe(route)
+      const undone = (await saveAndRead()).edges[0]
+      expect(ends(undone)).toEqual(['n-a', 'n-b'])
+      expect(undone.props).toEqual(placed.props)
+      await page.keyboard.press('Control+Shift+Z')
+      await nearShape('target', 'n-a', 'redone')
+      expect((await saveAndRead()).edges[0]).toEqual(byHand)
+    })
+
+    await test.step('by keyboard', async () => {
+      await clickLine('e-1')
+      await reverse.focus()
+      await page.keyboard.press('Enter')
+      await nearShape('target', 'n-b', 'reversed again')
+      await expect(pane().getByTestId('diagram-rename-input')).toHaveCount(0)
+      expect(ends((await saveAndRead()).edges[0])).toEqual(['n-a', 'n-b'])
+    })
+
+    await test.step('an automatic arrow is routed again for its new direction', async () => {
+      await showBoard()
+      await clickLine('e-1')
+      const forward = await linePathD('e-1')
+      await reverse.click()
+      await nearShape('source', 'n-b', 'it leaves the second box')
+      await nearShape('target', 'n-a', 'and reaches the first')
+      // Against the flow of the board, so it goes round it.
+      expect(await linePathD('e-1')).not.toBe(forward)
+      await expectLabelOnLine('e-1', 0.5)
+    })
+
+    await test.step('a session that swaps both ends gets the same file', async () => {
+      const swap = async (more: Record<string, unknown> = {}): Promise<SavedDoc> => {
+        writeFileSync(boardPath, JSON.stringify({ ...board, edges: shown.edges }, null, 2))
+        // Two writes a few ms apart leave the pane's file watcher deaf to every later one
+        // (chokidar drops the second event), and a later test waits for a session's write.
+        await page.waitForTimeout(250)
+        const res = await mcp.call('draw_canvas', {
+          folder,
+          ops: [{ op: 'update_edge', id: 'e-1', source: 'n-b', target: 'n-a', ...more }]
+        })
+        expect(res.ok).toBe(true)
+        return readBoard()
+      }
+      await showBoard(board)
+      expect((await swap()).edges[0]).toEqual(byHand)
+
+      const both = { ...board, edges: [placed, E2, E_BACK] }
+      await showBoard(both)
+      // A style it has already, so that this call is not answered from the one above.
+      const accepted = await swap({ style: { tone: 'green' } })
+      expect(accepted.edges[0]).toEqual(byHand)
+      expect(accepted.edges).toHaveLength(3)
+    })
+
+    await test.step('not when an arrow already goes the other way', async () => {
+      await showBoard({ ...board, edges: [placed, E2, E_BACK] })
+      await clickLine('e-1')
+      await expect(reverse).toBeDisabled()
+      await expect(reverse).toHaveAttribute('title', 'An arrow already goes the other way')
+      await expect(reverse).toHaveAttribute('aria-label', 'Reverse arrow')
+      await reverse.hover({ force: true })
+      await expect(page.getByTestId('app-tooltip')).toHaveText(
+        'An arrow already goes the other way'
+      )
+      await reverse.click({ force: true })
+      await expect(pane().getByTestId('diagram-dirty-dot')).toHaveCount(0)
+    })
+
+    await test.step('nor on an arrow that joins a shape to itself', async () => {
+      await showBoard({ ...BOARD, edges: [{ ...E1, id: 'e-1', target: 'n-a' }] })
+      await clickLine('e-1')
+      await expect(reverse).toBeDisabled()
+      await expect(reverse).toHaveAttribute('title', 'Reverse arrow')
+    })
+  })
+
+  test('reverse follows the ends of the arrow', async () => {
+    test.setTimeout(150_000)
+    const reverse = pane().getByTestId('canvas-action-reverse')
+    const E_X: SavedEdge = { id: 'e-x', source: 'n-d', target: 'n-a', origin: 'agent' }
+    const taken = async (when: string): Promise<void> => {
+      await expect(reverse, when).toBeDisabled()
+      await expect(reverse, when).toHaveAttribute('title', 'An arrow already goes the other way')
+    }
+    const free = async (when: string): Promise<void> => {
+      await expect(reverse, when).toBeEnabled()
+      await expect(reverse, when).toHaveAttribute('title', 'Reverse arrow')
+    }
+    const moveSource = async (edge: string, to: string): Promise<void> => {
+      const from = centre(await boxOf(dot(edge, 'source')))
+      await drag(from, centre(await nodeBox(to)))
+    }
+    const ends = async (id: string): Promise<[string, string]> => {
+      const edge = (await saveAndRead()).edges.find((e) => e.id === id)!
+      return [edge.source, edge.target]
+    }
+
+    await test.step('an end moved makes the opposite arrow appear', async () => {
+      await showBoard({ ...BOARD, edges: [E1, E_X] })
+      await clickLine('e-x')
+      await free('from the diamond to the first box')
+      await moveSource('e-x', 'n-b')
+      await taken('now the opposite of e-1')
+      await page.keyboard.press('Control+z')
+      await free('after undo')
+      await page.keyboard.press('Control+Shift+Z')
+      await taken('after redo')
+      expect(await ends('e-x')).toEqual(['n-b', 'n-a'])
+    })
+
+    await test.step('an end moved makes it go away, and Reverse works', async () => {
+      await showBoard({ ...BOARD, edges: [E1, E_BACK] })
+      await clickLine('e-back')
+      await taken('the opposite of e-1')
+      await moveSource('e-back', 'n-d')
+      await free('it leaves the diamond now')
+      await page.keyboard.press('Control+z')
+      await taken('after undo')
+      await page.keyboard.press('Control+Shift+Z')
+      await free('after redo')
+      await reverse.click()
+      expect(await ends('e-back')).toEqual(['n-a', 'n-d'])
+    })
+
+    await test.step('the opposite arrow is deleted', async () => {
+      await showBoard({ ...BOARD, edges: [E1, E_BACK] })
+      await clickLine('e-1')
+      await page.keyboard.press('Delete')
+      shown = { ...BOARD, edges: [E_BACK] }
+      await clickLine('e-back')
+      await free('alone')
+      await page.keyboard.press('Control+z')
+      shown = { ...BOARD, edges: [E1, E_BACK] }
+      await expect.poll(async () => (await saveAndRead()).edges.length).toBe(2)
+      await page.keyboard.press('Escape')
+      await clickLine('e-back')
+      await taken('it is back')
+    })
+
+    await test.step('a session writes', async () => {
+      await showBoard({ ...BOARD, edges: [E1, E_BACK] })
+      await clickLine('e-back')
+      await taken('before the write')
+      const res = await mcp.call('draw_canvas', {
+        folder,
+        ops: [{ op: 'update_edge', id: 'e-1', target: 'n-d' }]
+      })
+      expect(res.ok).toBe(true)
+      await expect(reverse, 'the board is read again').toHaveCount(0)
+      await settled()
+      shown = { ...BOARD, edges: [{ ...E1, target: 'n-d' }, E_BACK] }
+      await clickLine('e-back')
+      await free('no arrow goes the other way any more')
+    })
+  })
+
+  test('gives a text under a shape the press only near the outline', async () => {
+    test.setTimeout(150_000)
+    const board = {
+      ...BOARD,
+      // 30 apart, with a text far wider than the gap: it lies under both boxes.
+      nodes: [node('n-a', 'box', 0, 0, 140, 60), node('n-b', 'box', 170, 0, 140, 60)],
+      edges: [{ ...E1, label: 'a text that is much wider than the gap it sits in' }]
+    }
+    for (const zoom of [0.5, 1, 1.5] as const) {
+      /** A point `deep` screen px inside the right side of `n-a`, on the arrow's line. */
+      const inside = async (deep: number): Promise<Point> => {
+        await showBoard(board)
+        await setZoom(zoom)
+        const box = await nodeBox('n-a')
+        const at = { x: box.x + box.width - deep, y: box.y + box.height / 2 }
+        const pill = await pillBox('e-1')
+        expect(pill.x, `zoom ${zoom}: the text reaches that far`).toBeLessThan(at.x - 1)
+        expect(
+          await page.evaluate(
+            ({ x, y }) =>
+              document.elementFromPoint(x, y)?.closest('.x6-node')?.getAttribute('data-cell-id'),
+            at
+          )
+        ).toBe('n-a')
+        return at
+      }
+
+      const near = await inside(10)
+      expect(await cursorAt(near), `zoom ${zoom}, 10px inside: the text`).toBe('grab')
+      const shape = await nodeBox('n-a')
+      await drag(near, { x: near.x + 20, y: near.y })
+      expect(await nodeBox('n-a'), `zoom ${zoom}, 10px inside: the box stays`).toEqual(shape)
+
+      const deep = await inside(14)
+      expect(await cursorAt(deep), `zoom ${zoom}, 14px inside: the shape`).not.toBe('grab')
+      const before = await nodeBox('n-a')
+      await drag(deep, { x: deep.x, y: deep.y + 60 })
+      await expect
+        .poll(async () => (await nodeBox('n-a')).y, `zoom ${zoom}, 14px inside: the box moves`)
+        .toBeGreaterThan(before.y + 20)
+
+      const middle = await inside(70 * zoom)
+      await page.mouse.dblclick(middle.x, middle.y)
+      await expect(
+        pane().getByTestId('diagram-rename-input'),
+        `zoom ${zoom}: a double-click in the middle names the box`
+      ).toHaveValue('n-a')
+      await page.keyboard.press('Escape')
+    }
+  })
+
+  test('gives the keyboard back when a session closes the popover of the heads', async () => {
+    await showBoard()
+    await clickLine('e-1')
+    await pane().getByTestId('canvas-head-end').click()
+    const popover = page.getByTestId('canvas-panel-popover')
+    await expect(popover.getByTestId('canvas-head-option-arrow')).toBeFocused()
+    const res = await mcp.call('draw_canvas', {
+      folder,
+      ops: [{ op: 'update_node', id: 'n-c', label: 'read again' }]
+    })
+    expect(res.ok).toBe(true)
+    await expect(popover).toHaveCount(0)
+    await expect(pane().locator('[data-canvas-viewport]')).toBeFocused()
+    await page.keyboard.press('a')
+    await expect(pane().getByTestId('canvas-tool-arrow')).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.press('v')
+  })
 })
 
 // ── The S-3 boards ────────────────────────────────────────────────────────────
@@ -848,6 +1594,8 @@ test.describe('canvas arrows by hand (S-2)', () => {
 const E3: SavedEdge = { id: 'e-3', source: 'n-b', target: 'n-d', origin: 'agent' }
 const E4: SavedEdge = { id: 'e-4', source: 'n-a', target: 'n-b', origin: 'agent' }
 const E5: SavedEdge = { id: 'e-5', source: 'n-c', target: 'n-d', origin: 'agent' }
+/** The opposite of `e-1`. */
+const E_BACK: SavedEdge = { id: 'e-back', source: 'n-b', target: 'n-a', origin: 'agent' }
 
 /** The first board and a bare line Harnu routes itself. */
 const WRITE_BOARD = { ...BOARD, edges: [E1, E2, E3] }
@@ -867,6 +1615,215 @@ const CROSSED_BOARD = {
     node('n-d', 'box', 320, 0, 140, 60)
   ],
   edges: [E4, E5]
+}
+
+// ── S-4 · Heads at both ends ──────────────────────────────────────────────
+
+const HEADS = ['none', 'arrow', 'triangle', 'circle', 'diamond', 'bar'] as const
+type Head = (typeof HEADS)[number]
+
+/** One arrow per head, the same head at both ends, and each arrow in a tone of its own. */
+const HEAD_ROWS = [
+  { head: 'none', tone: 'green', token: '--color-green' },
+  { head: 'arrow', tone: 'amber', token: '--color-warning' },
+  { head: 'triangle', tone: 'red', token: '--color-red' },
+  { head: 'circle', tone: 'blue', token: '--color-blue' },
+  { head: 'diamond', tone: 'purple', token: '--color-purple' },
+  { head: 'bar', tone: 'muted', token: '--color-text-3' },
+  // An arrow with neither key, as every board before this one.
+  { head: null, tone: 'default', token: '--color-accent' }
+] as const
+
+const headBoard = (): typeof BOARD => ({
+  ...BOARD,
+  nodes: HEAD_ROWS.flatMap((_, i) => [
+    node(`n-l${i}`, 'box', 0, i * 130, 80, 40),
+    node(`n-r${i}`, 'box', 260, i * 130, 80, 40)
+  ]),
+  edges: HEAD_ROWS.map((row, i) => ({
+    id: `e-h${i}`,
+    source: `n-l${i}`,
+    target: `n-r${i}`,
+    origin: 'agent',
+    props: {
+      style: {
+        tone: row.tone,
+        ...(row.head === null ? {} : { startHead: row.head, endHead: row.head })
+      }
+    }
+  }))
+})
+
+/** What a marker draws, as far as a person can tell two heads apart. */
+interface DrawnHead {
+  shape: 'path' | 'circle'
+  along: number
+  across: number
+  /** Where its nearest point to the end of the line is. */
+  from: number
+  /** Where its marker puts that end of the line, along the head's own axis. */
+  refX: number
+  fill: string
+  stroke: string
+  strokeWidth: string
+}
+interface DrawnArrow {
+  colour: string
+  start: DrawnHead | null
+  end: DrawnHead | null
+}
+
+/** Every arrow line under `selector`, by colour, with the heads its markers draw. */
+const drawnArrows = (selector: string): Promise<DrawnArrow[]> =>
+  page.evaluate((selector) => {
+    const root = document.querySelector(selector)!
+    const headOf = (line: Element, attribute: string): DrawnHead | null => {
+      const id = line.getAttribute(attribute)?.match(/url\(#(.+?)\)/)?.[1]
+      if (!id) return null
+      const child = root.querySelector(`marker[id="${id}"] > *`)!
+      const refX = Number(child.parentElement!.getAttribute('refX'))
+      const css = getComputedStyle(child)
+      const look = { fill: css.fill, stroke: css.stroke, strokeWidth: css.strokeWidth, refX }
+      if (child.localName === 'circle') {
+        const r = Number(child.getAttribute('r'))
+        const from = Number(child.getAttribute('cx')) - r
+        return { shape: 'circle', along: 2 * r, across: 2 * r, from, ...look }
+      }
+      const numbers = child
+        .getAttribute('d')!
+        .match(/-?\d+(\.\d+)?/g)!
+        .map(Number)
+      const xs = numbers.filter((_, i) => i % 2 === 0)
+      const ys = numbers.filter((_, i) => i % 2 === 1)
+      return {
+        shape: 'path',
+        along: Math.max(...xs) - Math.min(...xs),
+        across: Math.max(...ys) - Math.min(...ys),
+        from: Math.min(...xs),
+        ...look
+      }
+    }
+    return [...root.querySelectorAll('path')]
+      .filter((p) => !p.closest('defs') && p.getAttribute('d'))
+      .filter((p) => {
+        const css = getComputedStyle(p)
+        return css.fill === 'none' && css.stroke !== 'none' && !/^rgba\(.*, 0\)$/.test(css.stroke)
+      })
+      .map((p) => ({
+        colour: getComputedStyle(p).stroke,
+        start: headOf(p, 'marker-start'),
+        end: headOf(p, 'marker-end')
+      }))
+  }, selector)
+
+/** The head each name draws, in the arrow's colour `ink` on a board of colour `paper`. */
+function expectedHead(head: Head, ink: string, paper: string): Partial<DrawnHead> | null {
+  if (head === 'none') return null
+  if (head === 'arrow') return { shape: 'path', along: 8, across: 6, fill: ink, stroke: ink }
+  if (head === 'triangle') {
+    return {
+      shape: 'path',
+      along: 10,
+      across: 9,
+      from: 0,
+      fill: paper,
+      stroke: ink,
+      strokeWidth: '1.5px'
+    }
+  }
+  if (head === 'circle') {
+    return {
+      shape: 'circle',
+      along: 8,
+      across: 8,
+      from: 0,
+      fill: paper,
+      stroke: ink,
+      strokeWidth: '1.5px'
+    }
+  }
+  if (head === 'diamond') return { shape: 'path', along: 12, across: 9, from: 0, fill: ink }
+  return { shape: 'path', along: 0, across: 14, from: 4, stroke: ink, strokeWidth: '2px' }
+}
+
+async function expectHeads(selector: string, what: string): Promise<void> {
+  const paper = await rgb(await token('--color-bg'))
+  const drawn = await drawnArrows(selector)
+  for (const row of HEAD_ROWS) {
+    const ink = await rgb(await token(row.token))
+    const arrow = drawn.find((a) => a.colour === ink)
+    expect(arrow, `${what}: the ${row.tone} arrow`).toBeDefined()
+    const [start, end] = row.head === null ? ['none', 'arrow'] : [row.head, row.head]
+    for (const [name, got] of [
+      [start, arrow!.start],
+      [end, arrow!.end]
+    ] as const) {
+      const want = expectedHead(name as Head, ink, paper)
+      if (want === null) expect(got, `${what}: ${row.tone} draws no head`).toBeNull()
+      else expect(got, `${what}: the ${name} of the ${row.tone} arrow`).toMatchObject(want)
+    }
+  }
+}
+
+const token = (name: string): Promise<string> =>
+  page.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), name)
+
+/** The picture of the saved board: what a session gets, the PNG, or the SVG. */
+async function pictureOf(kind: 'session' | 'png' | 'svg'): Promise<string> {
+  return page.evaluate(
+    async ([doc, dir, kind]) => {
+      const draw = (
+        window as unknown as {
+          __harnuCanvasPicture: (r: unknown) => Promise<{ ok: boolean; data: string }>
+        }
+      ).__harnuCanvasPicture
+      const size = kind === 'session' ? {} : { size: 'export' }
+      const format = kind === 'svg' ? { format: 'svg' } : {}
+      return (await draw({ doc, dir, ...size, ...format })).data
+    },
+    [readBoard(), join(folder, '.harnu', 'out', 'canvas'), kind] as const
+  )
+}
+
+/**
+ * How many pixels of the arrow's colour sit beside the line within 13 units of each end, where
+ * only a head can put them. `frame` is the SVG's `viewBox`, the same area the PNGs are painted of.
+ */
+async function headInk(
+  png: string,
+  frame: number[],
+  ends: { from: Point; toward: number; ink: string }[],
+  alongs = Array.from({ length: 23 }, (_, i) => 2 + i / 2),
+  acrosses = [-6, -5, -4, -3, -2.5, -2, 2, 2.5, 3, 4, 5, 6]
+): Promise<number[]> {
+  return page.evaluate(
+    async ([png, frame, ends, alongs, acrosses]) => {
+      const image = new Image()
+      image.src = `data:image/png;base64,${png}`
+      await image.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = image.width
+      canvas.height = image.height
+      const context = canvas.getContext('2d')!
+      context.drawImage(image, 0, 0)
+      const [x0, y0, width] = frame
+      const scale = image.width / width
+      return ends.map(({ from, toward, ink }) => {
+        const want = ink.match(/\d+/g)!.map(Number)
+        let found = 0
+        for (const along of alongs) {
+          for (const across of acrosses) {
+            const x = Math.round((from.x + toward * along - x0) * scale)
+            const y = Math.round((from.y + across - y0) * scale)
+            const [r, g, b] = context.getImageData(x, y, 1, 1).data
+            if ([r, g, b].every((v, i) => Math.abs(v - want[i]) < 40)) found++
+          }
+        }
+        return found
+      })
+    },
+    [png, frame, ends, alongs, acrosses] as const
+  )
 }
 
 // ── The pane ──────────────────────────────────────────────────────────────────
@@ -890,6 +1847,15 @@ function seedTranscript(home: string, cwd: string): void {
     message: { role: 'user', content: 'Draw the board.' }
   }
   writeFileSync(join(dir, `${sessionId}.jsonl`), `${JSON.stringify(line)}\n`)
+}
+
+/** Size the window, and with it the pane. */
+async function useSize(width: number, height: number): Promise<void> {
+  await app.evaluate(
+    ({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h),
+    [width, height]
+  )
+  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width)
 }
 
 /** Boot the app, open a board through `draw_canvas` and put its pane on screen. */
@@ -1041,6 +2007,11 @@ async function setZoom(zoom: 0.5 | 1 | 1.5): Promise<void> {
 }
 
 async function setTheme(theme: string): Promise<void> {
+  await useTheme(theme)
+  await showBoard()
+}
+
+async function useTheme(theme: string): Promise<void> {
   await page.evaluate((t) => {
     const app = (
       document.querySelector('#app') as unknown as {
@@ -1050,7 +2021,6 @@ async function setTheme(theme: string): Promise<void> {
     ;(app.config.globalProperties.$pinia._s.get('theme') as { set(t: string): void }).set(t)
   }, theme)
   await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
-  await showBoard()
 }
 
 async function capture(name: string): Promise<void> {

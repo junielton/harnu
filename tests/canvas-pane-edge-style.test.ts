@@ -230,7 +230,8 @@ describe('DiagramPane arrow styles — the panel for a selected arrow (T536 U5)'
     await select(w, 'e-1')
     expect(selectedIds(w)).toEqual(['e-1'])
     expect(panel(w)).toBe(true)
-    expect(groups(w)).toEqual(['tone', 'stroke', 'motion'])
+    // The two heads share one group, which comes first.
+    expect(groups(w)).toEqual(['heads', 'tone', 'stroke', 'motion'])
     expect(layersShown(w)).toBe(false)
 
     const tones = w.findAll('[data-testid^="canvas-prop-tone-"]')

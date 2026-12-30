@@ -19,6 +19,9 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **Write on a canvas arrow.** Double-click the arrow or its label, or press **Enter** with one arrow selected, and type on the line itself. **Enter** or a click elsewhere keeps the text, **Esc** throws it away, and an empty text removes the label.
 - **Slide an arrow's label.** In Select, drag a label along its own line; it stays there when the shapes move and after you reopen the board. **Automatic text place**, in the new **Actions** group of the Properties panel, gives the spot back to Harnu.
 - A session can set where a label sits, with `path: { labelAt }` on `add_edge` and `update_edge`.
+- **Choose the head at each end of a canvas arrow.** With arrows selected, the new **Heads** group of the Properties panel offers none, arrow, outlined triangle, circle, diamond and bar, separately for the start and the end. Heads show in the pane, in the picture a session gets and in exported PNG and SVG files.
+- **Reverse a canvas arrow.** **Reverse arrow**, in the **Actions** group, turns the selected arrow round in one undo step; a label you placed stays put.
+- A session can set `startHead` and `endHead` in an arrow's `style`, and reverses an arrow by swapping its two ends in one `update_edge`.
 
 ### Changed
 
