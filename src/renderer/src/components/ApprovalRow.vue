@@ -14,7 +14,8 @@ import { Check, X } from '@lucide/vue'
 import { useCompanionStore } from '../stores/companion'
 import { useSessionsStore } from '../stores/sessions'
 import { useClientsStore } from '../stores/clients'
-import { toolSummary } from '../../../main/approval-parse'
+import { fileText, isOwnFolder, toolSummary } from '../../../main/approval-parse'
+import { fromCrlf, visibleText } from '../../../shared/visible-text'
 import type { PendingApprovalWire } from '../../../preload'
 
 type EnrichedApproval = PendingApprovalWire & { folderAlias: string; sessionSummary: string }
@@ -35,8 +36,8 @@ const clientName = computed(
 const contextLine = computed(() =>
   [
     clientName.value,
-    props.approval.folderAlias,
-    props.approval.sessionSummary,
+    visibleText(props.approval.folderAlias),
+    visibleText(props.approval.sessionSummary),
     outside.value ? t('approvalInbox.row.outside') : ''
   ]
     .filter(Boolean)
@@ -71,7 +72,37 @@ const unreadable = computed(() => props.approval.view === 'unreadable')
 const partial = computed(() => props.approval.view === 'part')
 const open = ref(false)
 const fullId = useId()
-const args = computed(() => Object.entries(props.approval.toolInput ?? {}))
+
+/**
+ * The line that names the folder the call runs in, for a client that says which one its session runs in
+ * (T545 F5). It is the only place that does, open or closed. Null for a call with no folder of its own.
+ */
+const folderLine = computed(() => {
+  const { sessionCwd, cwd, toolInput } = props.approval
+  if (sessionCwd === undefined || !Object.hasOwn(toolInput ?? {}, 'cwd')) return null
+  if (!cwd) return { own: false, text: t('approvalInbox.noFolder', { client: clientName.value }) }
+  const own = isOwnFolder(cwd, sessionCwd)
+  const text = t(`approvalInbox.${own ? 'folder' : 'otherFolder'}`, { folder: visibleText(cwd) })
+  return { own, text }
+})
+
+/**
+ * Every argument, but the folder when {@link folderLine} names it. Name and value as they are drawn; `crlf`
+ * says that every line of a file's text ends in CRLF, which its value then no longer shows.
+ */
+const args = computed(() =>
+  Object.entries(props.approval.toolInput ?? {})
+    .filter(([name]) => name !== 'cwd' || folderLine.value === null)
+    .map(([name, value]) => {
+      const kind = fileText(props.approval.toolName, name)
+      const plain = kind && fromCrlf(value, kind === 'diff')
+      return {
+        name: visibleText(name),
+        value: visibleText(plain ?? value),
+        crlf: typeof plain === 'string'
+      }
+    })
+)
 
 /**
  * Open or close the full call. It answers nothing. The second click of a double click is ignored, and
@@ -107,11 +138,13 @@ const answerOrder = computed(() =>
   partial.value ? (['deny', 'allow'] as const) : (['allow', 'deny'] as const)
 )
 
-function allow(): void {
-  void sessions.resolveApproval(props.approval.requestId, 'allow')
-}
-function deny(): void {
-  void sessions.resolveApproval(props.approval.requestId, 'deny')
+/**
+ * One gesture answers one row: an answered row leaves at once, and the second click of a double click
+ * lands on the next one. A key press has `detail` 0.
+ */
+function respond(e: MouseEvent, decision: 'allow' | 'deny'): void {
+  if (e.detail > 1) return
+  void sessions.resolveApproval(props.approval.requestId, decision)
 }
 function openSession(): void {
   // T83 S0: nothing to close any more — the rail is a column, so jumping to the
@@ -163,6 +196,25 @@ function openSession(): void {
         >
       </button>
       <p
+        v-if="folderLine"
+        data-approval-folder
+        class="[overflow-wrap:anywhere]"
+        :class="folderLine.own ? 'text-text-3' : 'text-warning'"
+        style="font-size: 11px; line-height: 1.4"
+      >
+        {{ folderLine.text }}
+      </p>
+      <p
+        v-if="approval.reason"
+        data-approval-reason
+        class="text-text-3 [overflow-wrap:anywhere]"
+        style="font-size: 11px; line-height: 1.4"
+      >
+        {{
+          $t('approvalInbox.reason', { client: clientName, reason: visibleText(approval.reason) })
+        }}
+      </p>
+      <p
         v-if="unreadable"
         data-approval-unreadable
         class="text-text-3"
@@ -172,7 +224,7 @@ function openSession(): void {
       </p>
       <dl v-if="open" :id="fullId" data-approval-full class="flex flex-col" style="gap: 6px">
         <div
-          v-for="[name, value] in args"
+          v-for="{ name, value, crlf } in args"
           :key="name"
           class="flex min-w-0 flex-col"
           style="gap: 1px"
@@ -180,6 +232,9 @@ function openSession(): void {
           <dt class="font-mono text-text-4 [overflow-wrap:anywhere]" style="font-size: 11px">
             {{ name }}
           </dt>
+          <dd v-if="crlf" data-approval-crlf class="text-text-4" style="font-size: 11px">
+            {{ $t('approvalInbox.crlf') }}
+          </dd>
           <dd
             v-if="value !== ''"
             class="whitespace-pre-wrap font-mono text-text [overflow-wrap:anywhere]"
@@ -226,9 +281,12 @@ function openSession(): void {
             class="inline-flex items-center bg-green-soft text-green transition hover:opacity-80"
             style="gap: 5px; padding: 5px 10px; font-size: 12px; border-radius: 5px"
             :aria-label="
-              $t('approvalInbox.allowAria', { tool: command, folder: approval.folderAlias })
+              $t('approvalInbox.allowAria', {
+                tool: command,
+                folder: visibleText(approval.folderAlias)
+              })
             "
-            @click="allow"
+            @click="respond($event, 'allow')"
           >
             <Check :size="13" :stroke-width="2" />{{ $t('approvalInbox.allow') }}
           </button>
@@ -238,9 +296,12 @@ function openSession(): void {
             class="inline-flex items-center bg-red-soft text-red transition hover:opacity-80"
             style="gap: 5px; padding: 5px 10px; font-size: 12px; border-radius: 5px"
             :aria-label="
-              $t('approvalInbox.denyAria', { tool: command, folder: approval.folderAlias })
+              $t('approvalInbox.denyAria', {
+                tool: command,
+                folder: visibleText(approval.folderAlias)
+              })
             "
-            @click="deny"
+            @click="respond($event, 'deny')"
           >
             <X :size="13" :stroke-width="2" />{{ $t('approvalInbox.deny') }}
           </button>

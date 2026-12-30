@@ -4,7 +4,7 @@ When a Claude session (or any agent acting through Harnu's [control server](agen
 
 ## Needs you
 
-**Needs you** sits above **Add folder**. It shows only while something is waiting, and it starts folded: one line with the number of pending items and how long the oldest has been waiting. Click it to open the list; the list scrolls inside its own box when it is long. An agent confirm shows its prompt in up to two lines; expand it to read the whole request and to Allow or Deny it ([what it discloses](#reviewing-a-pending-item)). A tool call a Copilot CLI or Antigravity CLI session holds for you is a row too (see [Copilot and Antigravity tool calls](#copilot-and-antigravity-tool-calls-experimental)). A session that asks you a question is a row too: the question, its folder and session, and a click opens the session so you can answer there. Agent confirms come first, then held tool calls (they expire in seconds), then sessions that need input. It never opens by itself. A new request plays its sound and raises a system notification and the number goes up, but nothing on screen moves until you ask.
+**Needs you** sits above **Add folder**. It shows only while something is waiting, and it starts folded: one line with the number of pending items and how long the oldest has been waiting. Click it to open the list; the list scrolls inside its own box when it is long. An agent confirm shows its prompt in up to two lines; expand it to read the whole request and to Allow or Deny it ([what it discloses](#reviewing-a-pending-item)). A double click on Allow or Deny answers that confirm only, never the one that takes its place. A tool call a Copilot CLI or Antigravity CLI session holds for you is a row too (see [Copilot and Antigravity tool calls](#copilot-and-antigravity-tool-calls-experimental)), and so is a request a Codex CLI session waits on (see [Codex requests](#codex-requests-experimental)). A session that asks you a question is a row too: the question, its folder and session, and a click opens the session so you can answer there. Agent confirms come first, then held tool calls and requests (Copilot's and Antigravity's expire in seconds), then sessions that need input. It never opens by itself. A new request plays its sound and raises a system notification and the number goes up, but nothing on screen moves until you ask.
 
 Three things open it, and each one also expands the sidebar if you had collapsed it:
 
@@ -59,6 +59,26 @@ A Copilot CLI or Antigravity CLI session Harnu starts sends each tool call to Ha
 - **The call has more than the line shows** (a second argument, a file edit's old and new text): the row has **Show full call** and **Deny**. Opening it lists every argument by name with its whole value, and then **Allow** appears. It appears after **Deny**, so the opened row reads **Deny**, **Allow**: Allow never takes the spot where Deny was. Opening answers nothing and does not open the session. For example, `github-delete_repo(reason=tidy)` opens to `reason: tidy` and `repo: org/www`.
 - **Harnu cannot read the call** (its arguments are not in a form it understands, or no tool is named): the row says so and offers **Deny** only. To allow it, let the row time out and answer in the client's own prompt.
 
+- **The call has a hidden character**: Harnu writes it out, so a character that reverses the text shows as
+  `\u{202E}`, and the row has **Show full call** and **Deny** first. Harnu writes out marks that change the direction of
+  the text, zero-width and control characters, spaces that are not plain spaces, and characters that have no agreed
+  picture (private-use ones, such as the icons of a terminal font, and unassigned ones). Accents, right-to-left scripts
+  and emoji show as usual. A few languages, such as Persian and Hindi, use some of these marks in ordinary words: they
+  are written out too, and cost you one more click.
+
+Some things can still mislead you, so read a command you did not expect with care:
+
+- **Look-alike letters are not marked.** A Cyrillic "а" looks like a Latin "a", and the row shows it as it is.
+- **Text around right-to-left letters can be drawn in another order** than the one it runs in.
+- **A rare letter your font has no picture for** can look like a blank.
+
+**Line endings.** When you open a file edit whose lines all end the Windows way, the row says "Windows line endings (CRLF)"
+once above that text. If only some lines do, it shows each carriage return as `\u{D}` instead. An edit that changes only the
+line endings therefore looks different before and after. In a command, a carriage return is always written out. An
+Antigravity edit shows `\u{D}` at every such line end, unless its tool names the file as `path`.
+
+A double click answers one row only, never the row that takes its place.
+
 A few arguments that change nothing about what runs do not count: Antigravity's `WaitMsBeforeAsync` and `toolSummary` on a command. The opened row lists them too.
 
 The 3.5 seconds include the time you spend reading an opened call. If they run out, the client asks you itself.
@@ -112,6 +132,41 @@ no question, no delay.
   it off; Antigravity then answers its approvals in its own terminal and Needs you shows none.
 - **Hooks in a repository still run.** A folder's own `.agents/hooks.json` runs beside Harnu's group,
   and a resumed conversation also runs the hooks of the folder it started in.
+
+## Codex requests (experimental)
+
+With the experimental Codex client on ([Settings → Experimental clients](settings.md#experimental-clients)),
+a request of a Codex CLI session Harnu started shows in **Needs you** and in Codex's own terminal at the same
+time. Answer it in either place. It waits as long as you need: there is no time limit.
+
+- **Allow** lets this one request through. **Deny** refuses it, and Codex goes on without it. To allow a kind of
+  command for good, answer in Codex's terminal, which has that choice.
+- **Answered in the terminal, the row leaves.** A click that comes too late does nothing, and Harnu says so.
+- **The row names the folder the command runs in**, and Codex's reason for asking when it gives one.
+
+As for the other clients, **Allow appears only once you can see everything it would let through**. A hidden
+character is written out here too, in the request, its folder and Codex's reason, and such a request needs **Show full call** first:
+
+| Request                                                                        | What the row offers                                                                                                                   |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| A command in the session's own folder                                          | **Allow** and **Deny** at once.                                                                                                       |
+| A command in another folder, or with anything more to it (such as network use) | **Show full call** and **Deny**. Allow appears after you open it.                                                                     |
+| A change to files                                                              | The line names the files. **Show full call** opens every file with its whole change. If Harnu cannot show the changes, **Deny** only. |
+| More permissions for the rest of the turn                                      | The line names what is asked for, such as `network`. **Show full call** shows the details. Allow gives them for this turn only.       |
+
+- **In the first seconds after Harnu starts** a request can show as "Needs your input" only. Its buttons come once Harnu
+  has checked which Codex version you have.
+- **A subagent's request** shows under the session that started it, and leaves with that session.
+- **If Harnu loses its connection to Codex**, its rows leave and nothing is answered; Codex's terminal still asks.
+  Once connected again, a request that still waits comes back as a new row. One of a subagent does not: answer it
+  in the terminal.
+- **Only the conversation on screen asks here.** After `/new` or `/resume` in the terminal, a request of the
+  conversation you left has no row until you return to it. Neither has one from a `/side` chat.
+- **Other questions stay in the terminal.** When Codex asks you to choose something, or an MCP server asks for input,
+  the row says the session needs your input, and a click opens it.
+
+If you click in Needs you and answer in the terminal at the very same instant, Codex takes the first answer and does
+not tell Harnu which one that was.
 
 ## Where this fits together
 

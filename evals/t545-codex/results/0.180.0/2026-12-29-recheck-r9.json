@@ -1,0 +1,114 @@
+{
+  "date": "2026-12-29T20:56:03.642Z",
+  "codex": "codex-cli 0.180.0",
+  "platform": "darwin arm64",
+  "results": {
+    "R9": {
+      "pass": true,
+      "summary": "/new, /clear and /fork send thread/started with threadSource \"user\"; a subagent sends none, and /side sends one that is ephemeral. /resume sends only a goal notification of the thread it opens, and with the goals feature off nothing. An empty thread can be joined once it has a name",
+      "evidence": {
+        "opened": {
+          "/new": [
+            {
+              "method": "thread/started",
+              "threadSource": "user",
+              "ephemeral": false,
+              "parent": null,
+              "forkedFrom": null,
+              "first": false
+            }
+          ],
+          "a turn in the new thread": [
+            {
+              "method": "thread/goal/cleared",
+              "first": false
+            }
+          ],
+          "/resume": [
+            {
+              "method": "thread/goal/cleared",
+              "first": true
+            }
+          ],
+          "Harnu joins it again while a request waits": [
+            {
+              "method": "thread/goal/cleared",
+              "first": true
+            }
+          ]
+        },
+        "others": {
+          "a subagent": [],
+          "/fork": [
+            {
+              "method": "thread/started",
+              "threadSource": "user",
+              "ephemeral": false,
+              "parent": null,
+              "forkedFrom": "01a2c396-7bf7-73f1-b23a-09dfa3a5af0d",
+              "first": false
+            }
+          ],
+          "/clear": [
+            {
+              "method": "thread/started",
+              "threadSource": "user",
+              "ephemeral": false,
+              "parent": null,
+              "forkedFrom": null,
+              "first": false
+            }
+          ],
+          "a turn before /side": [
+            {
+              "method": "thread/started",
+              "threadSource": "thread_title",
+              "ephemeral": true,
+              "parent": null,
+              "forkedFrom": null,
+              "first": false
+            }
+          ],
+          "/side": [
+            {
+              "method": "thread/started",
+              "threadSource": "tui_side_chat",
+              "ephemeral": true,
+              "parent": null,
+              "forkedFrom": "01a2c396-984d-7040-adc1-3c8b01de0280",
+              "first": false
+            }
+          ]
+        },
+        "goalsOff": {
+          "/new": [
+            {
+              "method": "thread/started",
+              "threadSource": "user",
+              "ephemeral": false,
+              "parent": null,
+              "forkedFrom": null,
+              "first": false
+            }
+          ],
+          "a turn in it": [
+            {
+              "method": "thread/started",
+              "threadSource": "thread_title",
+              "ephemeral": true,
+              "parent": null,
+              "forkedFrom": null,
+              "first": false
+            }
+          ],
+          "/resume": []
+        },
+        "newIsNotTheFirst": true,
+        "emptyThreadUnnamed": "no rollout found for thread id <id>",
+        "emptyThreadNamed": "joined",
+        "subagentSpawned": true,
+        "pendingRequestSentAgain": true
+      }
+    }
+  }
+}

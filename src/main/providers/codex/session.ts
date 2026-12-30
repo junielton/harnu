@@ -10,14 +10,20 @@
  * its thread again. When it cannot, or the server ends on its own, the session says so once and stays
  * silent until the host lets go of it.
  *
- * Harnu answers no request of Codex's here: the operator does, in the terminal (approvals are the next
- * pull request's).
+ * The operator can move the terminal to another thread (`/new`, `/resume`: `thread-follow.ts`). The
+ * session goes with it: it says so with one more `identity.bound`, and from then on tells that thread's
+ * state, tokens and requests, and nothing of the one it left.
+ *
+ * What Codex asks is the operator's to answer, in the terminal or from the Inbox
+ * (`session-approvals.ts`). Nothing else here answers a request.
  */
 import type {
   AdapterEvent,
   AdapterLogger,
+  ApprovalAnswer,
   LaunchRequest,
-  ServerPort
+  ServerPort,
+  SessionRef
 } from '../../../shared/agent-adapter'
 import { CODEX_PROVIDER_ID } from './provider-id'
 import {
@@ -28,13 +34,17 @@ import {
   type CodexSocket
 } from './rpc-client'
 import { codexServerKey, codexServerSpec } from './server-spec'
+import { createSessionApprovals } from './session-approvals'
 import { createThreadFold, type ThreadFold } from './thread-events'
+import { createThreadFollow, type OpenedThread } from './thread-follow'
 import { threadName, threadResumeParams, threadStartParams } from './thread-params'
 
 export interface CodexSessionDeps {
   servers: ServerPort
   log: AdapterLogger
   emit(event: AdapterEvent): void
+  /** The terminal moved to this thread. False when another row runs it: the session stays. */
+  moveThread(threadId: string): boolean
   /** Harnu's version, for Codex's own log of its clients. */
   clientVersion: string
   now?: () => number
@@ -56,6 +66,11 @@ export interface CodexSession {
   readonly ready: Promise<string>
   /** Stop the turn that runs; nothing when none does. */
   interrupt(): Promise<void>
+  /** Send the operator's answer to a request, unless it is settled or gone. */
+  answer(
+    requestId: string,
+    answer: ApprovalAnswer
+  ): 'allowed' | 'denied' | 'expired' | 'already-settled'
   /**
    * Close the connection and let go of the server, also while the session starts (`ready` then
    * rejects). Resolves when the server is gone. A session that fails to start closes itself.
@@ -71,6 +86,16 @@ const MAX_HELD = 512
 
 const reason = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
+type Obj = Record<string, unknown>
+const obj = (v: unknown): Obj =>
+  typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Obj) : {}
+
+const noTokensYet = (head: { ref: SessionRef; at: number }): AdapterEvent => ({
+  ...head,
+  type: 'telemetry.updated',
+  telemetry: { sessionTokens: 0 }
+})
+
 const closedEarly = (): Error => new Error('The session was closed while it started.')
 
 /** Run one step; its failure says what did not work, in words for the operator. */
@@ -83,7 +108,7 @@ async function step<T>(sentence: string, run: () => Promise<T>): Promise<T> {
 }
 
 interface ThreadAnswer {
-  thread?: { id?: unknown; status?: unknown }
+  thread?: { id?: unknown; status?: unknown; parentThreadId?: unknown }
 }
 
 interface TurnsAnswer {
@@ -98,15 +123,27 @@ export function openCodexSession(
   const row = req.harnuSessionId
   const key = codexServerKey(row)
 
+  /** The thread its terminal shows. */
   let threadId: string | undefined
   /** Set once the session is told; until then what Codex says is held. */
   let fold: ThreadFold | undefined
-  let held: CodexNotification[] = []
+  let held: Array<() => void> = []
   /** The session said it is lost, or was let go: nothing more is told. */
   let silent = false
   let closing: Promise<void> | undefined
   let droppedRejoins = 0
+  /** Whether Harnu hears all of the thread: its items, tokens and requests, not only its state. */
+  let joined: 'yes' | 'no' | 'joining' = 'yes'
+  /** The name Harnu gave a thread of `/new`, until its first prompt or the operator gives a better one. */
+  let givenName: string | undefined
+  let statusesHeard = 0
   let acquired: Promise<unknown> = Promise.resolve()
+
+  /** Now, or once the session is told. */
+  const onceTold = (run: () => void): void => {
+    if (fold) run()
+    else if (held.length < MAX_HELD) held.push(run)
+  }
 
   const tell = (events: AdapterEvent[]): void => {
     if (!silent) for (const e of events) deps.emit(e)
@@ -125,16 +162,149 @@ export function openCodexSession(
       })
       c.notify('initialized')
     },
-    onNotification(n) {
-      if (fold) tell(fold.fold(n))
-      else if (held.length < MAX_HELD) held.push(n)
+    onNotification: (n) => onceTold(() => heard(n)),
+    onServerRequest: (r) => onceTold(() => void approvals.asked(r)),
+    onLost() {
+      approvals.lost()
+      follow.lost()
     },
-    onServerRequest: () => {},
     onState(change) {
       if (change === 'gave-up') lost()
       else if (change === 'reconnected') void rejoin()
     }
   })
+
+  const approvals = createSessionApprovals({
+    own: () => ({
+      threadId: threadId as string,
+      ref: { harnuSessionId: row, nativeId: threadId as string }
+    }),
+    cwd: req.cwd,
+    async parentOf(id) {
+      const { thread } = await client.request<ThreadAnswer>('thread/read', { threadId: id })
+      const parent = thread?.parentThreadId
+      return typeof parent === 'string' ? parent : null
+    },
+    respond: (request, result) => client.respond(request, result),
+    emit: tell,
+    asking: (on) => fold && tell(fold.asking(on)),
+    now
+  })
+
+  const follow = createThreadFollow({
+    current: () => threadId as string,
+    read: async (id) =>
+      (await client.request<ThreadAnswer>('thread/read', { threadId: id }))?.thread,
+    opened: moveTo
+  })
+
+  function heard(n: CodexNotification): void {
+    if (fold) tell(fold.fold(n))
+    approvals.note(n)
+    follow.note(n)
+    const p = obj(n.params)
+    if (p.threadId !== threadId) return
+    if (n.method === 'thread/status/changed') {
+      statusesHeard++
+      if (joined === 'no' && obj(p.status).type === 'active') void join()
+    } else if (n.method === 'thread/name/updated') {
+      if (p.threadName !== givenName) givenName = undefined
+    } else if (n.method === 'item/started' && obj(p.item).type === 'userMessage') {
+      nameByPrompt(obj(p.item).content)
+    }
+  }
+
+  /** The terminal shows another thread now. */
+  function moveTo({ id, kind, status }: OpenedThread): void {
+    if (silent || !fold || threadId === undefined || id === threadId) return
+    if (!deps.moveThread(id)) {
+      deps.log.warn('[codex] a terminal opened a session that another row runs')
+      return
+    }
+    approvals.drop()
+    approvals.isRoot(threadId)
+    approvals.isRoot(id)
+    threadId = id
+    const ref = { harnuSessionId: row, nativeId: id }
+    const head = { ref, at: now() }
+    fold = createThreadFold({ ref, threadId: id, now, usedBefore: kind !== 'new' })
+    tell([
+      { ...head, type: 'identity.bound', harnuSessionId: row, nativeId: id },
+      ...fold.status(status),
+      ...(kind === 'new' ? [noTokensYet(head)] : [])
+    ])
+    joined = 'no'
+    droppedRejoins = 0
+    givenName = kind === 'new' ? threadName({ ...req, prompt: undefined }) : undefined
+    void join()
+  }
+
+  /** Hear all of the thread. What fails here is tried again when the thread starts to work. */
+  async function join(): Promise<void> {
+    const of = fold
+    const id = threadId as string
+    joined = 'joining'
+    try {
+      await nameNew(id)
+      if (fold !== of || silent) return
+      const before = statusesHeard
+      const { thread } = await resumeThread(id)
+      if (fold !== of || silent) return
+      joined = 'yes'
+      // What was heard since is newer than the answer.
+      if (statusesHeard === before) tell(of!.status(thread?.status))
+      const last = await lastTurn(id)
+      if (last !== undefined) of!.joinedIn(last)
+    } catch (err) {
+      if (fold !== of || silent) return
+      if (joined === 'joining') joined = 'no'
+      deps.log.warn(`[codex] could not join a thread its terminal opened: ${reason(err)}`)
+    }
+  }
+
+  /** A thread of `/new` can be joined, and opened again later, only once it has a name or a turn. */
+  async function nameNew(id: string): Promise<void> {
+    if (givenName !== undefined) {
+      await client.request('thread/name/set', { threadId: id, name: givenName })
+    }
+  }
+
+  function nameByPrompt(content: unknown): void {
+    if (givenName === undefined) return
+    const prompt = (Array.isArray(content) ? content : [])
+      .flatMap((c) => (typeof obj(c).text === 'string' ? [obj(c).text] : []))
+      .join('\n')
+    const name = threadName({ ...req, prompt })
+    const better = name !== givenName
+    givenName = undefined
+    if (!better) return
+    client.request('thread/name/set', { threadId, name }).catch((err: unknown) => {
+      if (!silent) deps.log.warn(`[codex] could not name a thread: ${reason(err)}`)
+    })
+  }
+
+  /** Harnu's own `thread/resume` of a thread of this session. The settings stay the thread's own. */
+  async function resumeThread(id: string): Promise<ThreadAnswer> {
+    follow.joining(id)
+    try {
+      return (
+        (await client.request<ThreadAnswer>('thread/resume', {
+          threadId: id,
+          excludeTurns: true
+        })) ?? {}
+      )
+    } catch (err) {
+      follow.notJoined(id)
+      throw err
+    }
+  }
+
+  async function lastTurn(id: string): Promise<string | undefined> {
+    const params = { threadId: id, limit: 1 }
+    const answer = await client.request<TurnsAnswer>('thread/turns/list', params)
+    const turnId = answer?.data?.[0]?.id
+    return typeof turnId === 'string' ? turnId : undefined
+  }
 
   const offExit = deps.servers.onExit((exit) => {
     if (exit.key === key && !exit.expected) lost()
@@ -143,6 +313,7 @@ export function openCodexSession(
   /** Nobody can say what the thread does now. Before the session is told, the open itself fails. */
   function lost(): void {
     if (silent || !fold || threadId === undefined) return
+    approvals.lost()
     const head = { ref: { harnuSessionId: row, nativeId: threadId }, at: now() }
     tell([
       { ...head, type: 'provider.error', kind: 'disconnected' },
@@ -152,19 +323,21 @@ export function openCodexSession(
     client.close()
   }
 
-  /** A new connection hears of a thread only after it resumes it. The settings stay the thread's own. */
+  /** A new connection hears of a thread only after it resumes it. */
   async function rejoin(): Promise<void> {
     if (silent || !fold) return
+    const of = fold
+    const id = threadId as string
     try {
-      const answer = await client.request<ThreadAnswer>('thread/resume', {
-        threadId,
-        excludeTurns: true
-      })
+      if (joined !== 'yes') await nameNew(id)
+      const { thread } = await resumeThread(id)
       droppedRejoins = 0
-      tell(fold.rejoined(answer?.thread?.status))
-      void checkLastTurn(fold)
+      if (fold !== of || silent) return
+      joined = 'yes'
+      tell(of.rejoined(thread?.status))
+      void checkLastTurn(of, id)
     } catch (err) {
-      if (silent) return
+      if (silent || fold !== of) return
       // Dropped again: the client is already reconnecting, and calls this once more or gives up.
       const dropped = err instanceof CodexRpcError && err.code === 'DISCONNECTED'
       if (dropped && ++droppedRejoins < MAX_REJOINS) return
@@ -174,11 +347,10 @@ export function openCodexSession(
   }
 
   /** Whether a turn went by unseen: its tokens must not be added to the last one's. */
-  async function checkLastTurn(of: ThreadFold): Promise<void> {
+  async function checkLastTurn(of: ThreadFold, id: string): Promise<void> {
     try {
-      const answer = await client.request<TurnsAnswer>('thread/turns/list', { threadId, limit: 1 })
-      const id = answer?.data?.[0]?.id
-      tell(of.lastTurnIs(typeof id === 'string' ? id : undefined))
+      const last = await lastTurn(id)
+      if (fold === of) tell(of.lastTurnIs(last))
     } catch (err) {
       // The session goes on; its last turn shows no count, and the next one does.
       if (!silent) deps.log.warn(`[codex] could not read a thread's last turn: ${reason(err)}`)
@@ -186,7 +358,13 @@ export function openCodexSession(
   }
 
   function close(): Promise<void> {
-    silent = true
+    if (!silent) {
+      // Its open requests end here: the host keeps rows of a session that is opened again at once. What
+      // the session does now is the host's to say, so nothing is told of its state.
+      fold = undefined
+      approvals.drop()
+      silent = true
+    }
     closing ??= (async () => {
       offExit()
       client.close()
@@ -246,13 +424,10 @@ export function openCodexSession(
       ...threadFold.status(thread?.status),
       // A new thread has used nothing yet: its first turn is counted from here. Codex itself tells the
       // count of a resumed one.
-      ...(resumeId === undefined
-        ? [{ ...head, type: 'telemetry.updated' as const, telemetry: { sessionTokens: 0 } }]
-        : []),
-      ...held.flatMap((n) => threadFold.fold(n))
+      ...(resumeId === undefined ? [noTokensYet(head)] : [])
     ])
-    held = []
     fold = threadFold
+    for (const run of held.splice(0)) run()
     return id
   }
 
@@ -271,6 +446,7 @@ export function openCodexSession(
       if (silent || turnId === undefined) return
       await client.request('turn/interrupt', { threadId, turnId })
     },
+    answer: (requestId, answer) => (silent ? 'expired' : approvals.answer(requestId, answer)),
     close
   }
 }

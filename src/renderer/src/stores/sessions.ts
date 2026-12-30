@@ -1260,25 +1260,39 @@ export const useSessionsStore = defineStore('sessions', () => {
   } = useApprovalQueue({
     folderAliasOf,
     findSessionById,
+    rowIdOf,
     allSessions: () => allSessions.value
   })
+
+  /**
+   * T545 F5: the row of a session its client names by address (`codex:<id>`). Until the client lists the
+   * session, its row still has the id Harnu started it under, and knows the client's.
+   */
+  function rowIdOf(address: string): string {
+    if (findSessionById(address)) return address
+    const row = allSessions.value.find(
+      (s) => s.boundNativeId !== undefined && `${s.provider}:${s.boundNativeId}` === address
+    )
+    return row?.sessionId ?? address
+  }
 
   // Every way a held request comes or goes also marks the session's urgency episode, so the Fleet
   // arrival can tell a new request from the one it already announced (tabs shell S-4).
   function addPendingApproval(wire: PendingApprovalWire): void {
     if (pendingApprovals.value.has(wire.requestId)) return queueAddApproval(wire)
-    const before = isFleetUrgent(wire.sessionId)
+    const row = rowIdOf(wire.sessionId)
+    const before = isFleetUrgent(row)
     queueAddApproval(wire)
-    markUrgencyEntered(wire.sessionId, wire.createdAtMs, before)
+    markUrgencyEntered(row, wire.createdAtMs, before)
   }
   function removePendingApproval(requestId: string): void {
     const held = pendingApprovals.value.get(requestId)
     queueRemoveApproval(requestId)
-    if (held) markUrgencyAnswered(held.sessionId)
+    if (held) markUrgencyAnswered(rowIdOf(held.sessionId))
   }
   function resolveApproval(requestId: string, decision: 'allow' | 'deny'): Promise<void> {
     const held = pendingApprovals.value.get(requestId)
-    if (held) markUrgencyAnswered(held.sessionId)
+    if (held) markUrgencyAnswered(rowIdOf(held.sessionId))
     return queueResolveApproval(requestId, decision)
   }
 

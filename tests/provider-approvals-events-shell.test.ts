@@ -429,6 +429,18 @@ describe('event rows from the router', () => {
       expect(pending()).toEqual([])
     })
 
+    it('and one that was refused opens none when the client takes answers later', async () => {
+      await swap({}, { answersApprovals: false })
+      ask()
+      await swap({})
+      routeAdapterEvent(P, requested('row-1', 't-1', '8'))
+      bind('row-2', 't-2') // what waits is judged again
+      expect(pending()).toHaveLength(1)
+      expect(await respond({ requestId: pending()[0].requestId, decision: 'allow' })).toEqual({
+        ok: true
+      })
+    })
+
     it('for a client not probed yet, and the sink never probes it', async () => {
       const probe = vi.fn(async () => {
         throw new Error('probed')
@@ -437,6 +449,59 @@ describe('event rows from the router', () => {
       ask()
       expect(pending()).toEqual([])
       expect(probe).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('a request that comes before its client was probed (T545 F5)', () => {
+    /** The client as at boot: on, and not probed yet. */
+    const unprobed = (manifest: Partial<CapabilityManifest> = {}): void => {
+      undo.push(
+        registerFactoryForTests(P, {
+          make: () => fake,
+          defaults: SERVER_MANIFEST_DEFAULTS
+        })
+      )
+      fake = createServerApprovalsAdapter()
+      const probe = fake.probe.bind(fake)
+      fake.probe = async () => ({ ...(await probe()), ...manifest })
+      resetAdaptersForTests()
+      bind('row-1', 't-1')
+      routeAdapterEvent(P, requested('row-1', 't-1', '7'))
+      expect(pending()).toEqual([])
+    }
+
+    it('opens its row once the probe says the client takes answers', async () => {
+      unprobed()
+      await probeManifest(P)
+      expect(pending()).toHaveLength(1)
+      expect(await respond({ requestId: pending()[0].requestId, decision: 'allow' })).toEqual({
+        ok: true
+      })
+      expect(fake.calls).toHaveLength(1)
+    })
+
+    it('opens none when the probe says it does not', async () => {
+      unprobed({ answersApprovals: false })
+      await probeManifest(P)
+      expect(pending()).toEqual([])
+    })
+
+    it.each([
+      ['settled in the client', () => settled('t-1', '7', 'provider-ui')],
+      [
+        'whose session ended',
+        (): AdapterEvent => ({
+          ref: { nativeId: 't-1' },
+          at: 3,
+          type: 'session.ended',
+          reason: 'natural'
+        })
+      ]
+    ] as const)('opens none for one %s meanwhile', async (_, event) => {
+      unprobed()
+      routeAdapterEvent(P, event())
+      await probeManifest(P)
+      expect(pending()).toEqual([])
     })
   })
 

@@ -4,12 +4,14 @@
  *
  * The client owns one connection at a time. Requests made before the handshake is done are queued
  * and sent after it, in order; the handshake itself is the one caller that sends while connecting.
- * An unexpected close rejects what is in flight, then reconnects on a fixed backoff and runs the
- * handshake again.
+ * An unexpected close rejects what is in flight, says so (`onLost`), then reconnects on a fixed backoff
+ * and runs the handshake again.
  *
  * An answer names the server request it answers, by the request's `token`, not only by its `id`:
  * ids belong to one app-server process, so a new connection can ask for something else under an old
- * id. An answer to a request of a lost connection, or a second answer to one request, is not sent. Delta notifications are dropped here, at the socket: nothing above reads them.
+ * id. An answer to a request of a lost connection, or a second answer to one request, is `stale`: it is
+ * not sent, and the caller is told. Delta notifications are dropped here, at the socket: nothing above
+ * reads them.
  * A frame's text is never logged: it can hold what the user typed or a secret.
  */
 import { connect as netConnect } from 'node:net'
@@ -46,6 +48,9 @@ export interface CodexServerRequest {
 /** What an answer names: a {@link CodexServerRequest} as it was received. */
 export type CodexRequestRef = Pick<CodexServerRequest, 'id' | 'token'>
 
+/** `stale`: the request is no longer open on this connection, and nothing was sent. */
+export type CodexAnswerSent = 'sent' | 'stale'
+
 /** The socket the client talks over. The real one wraps `ws`; tests pass a fake. */
 export interface CodexSocket {
   send(text: string): void
@@ -64,6 +69,8 @@ export interface CodexRpcClientOptions {
   handshake: (client: CodexRpcClient) => Promise<void>
   onNotification: (n: CodexNotification) => void
   onServerRequest: (r: CodexServerRequest) => void
+  /** A ready connection closed on its own: once per loss, before any retry, never after close(). */
+  onLost?: () => void
   /** `reconnected` after a successful reconnect; `gave-up` after the last attempt failed; `closed` after close(). */
   onState?: (s: 'reconnected' | 'gave-up' | 'closed') => void
   log: AdapterLogger
@@ -76,9 +83,9 @@ export interface CodexRpcClient {
   connect(): Promise<void>
   request<T = unknown>(method: string, params?: unknown, opts?: { timeoutMs?: number }): Promise<T>
   notify(method: string, params?: unknown): void
-  /** Answer a server request (an approval, later), once and on the connection that asked. */
-  respond(request: CodexRequestRef, result: unknown): void
-  respondError(request: CodexRequestRef, code: number, message: string): void
+  /** Answer a server request (an approval), once and on the connection that asked. */
+  respond(request: CodexRequestRef, result: unknown): CodexAnswerSent
+  respondError(request: CodexRequestRef, code: number, message: string): CodexAnswerSent
   close(): void
   stats(): { sent: number; received: number; droppedDeltas: number; badFrames: number }
 }
@@ -236,13 +243,14 @@ export function createCodexRpcClient(opts: CodexRpcClientOptions): CodexRpcClien
     }
   }
 
-  function answer({ id, token }: CodexRequestRef, body: Record<string, unknown>): void {
+  function answer({ id, token }: CodexRequestRef, body: Record<string, unknown>): CodexAnswerSent {
     if (!unanswered.has(id) || unanswered.get(id) !== token) {
       opts.log.warn('[codex-rpc] dropped an answer to a request that is no longer open')
-      return
+      return 'stale'
     }
     unanswered.delete(id)
     write({ id, ...body })
+    return 'sent'
   }
 
   function bad(): void {
@@ -363,7 +371,9 @@ export function createCodexRpcClient(opts: CodexRpcClientOptions): CodexRpcClien
     // While connecting, the attempt itself reports the failure.
     if (state !== 'ready') return
     state = 'reconnecting'
-    reconnect(0)
+    guard('lost', () => opts.onLost?.())
+    // The handler may have closed the client.
+    if (state === 'reconnecting') reconnect(0)
   }
 
   function reconnect(n: number): void {

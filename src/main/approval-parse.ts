@@ -9,6 +9,7 @@
  * never does: its `/hook` never parks a call.
  */
 import type { ApprovalAnswer as AdapterApprovalAnswer, SessionRef } from '../shared/agent-adapter'
+import { hasHiddenChars, visibleText } from '../shared/visible-text'
 
 /**
  * Why a pending approval left the queue: ADR-0028 §3's `approval.resolved.by`. Harnu's own Inbox
@@ -48,6 +49,13 @@ export interface PendingApprovalWire {
   createdAtMs: number
   /** When Harnu stops waiting; null for an event row, which waits until the client settles it. */
   deadlineMs: number | null
+  /**
+   * T545 F5: the folder the session runs in, when the client says it. The row then names the call's own
+   * folder on a line of its own (design.md §6 "Needs you rows").
+   */
+  sessionCwd?: string
+  /** T545 F5: why the client asks, in its own words. */
+  reason?: string
   /** The answers the row takes. Absent means both (every hook row Harnu can read). */
   answers?: Array<'allow' | 'deny'>
 }
@@ -64,6 +72,8 @@ export interface EventApprovalInput {
   input: unknown
   /** ADR-0028 §3 options. Allow is offered only with 'allow-once', Deny only with 'deny'. */
   options: AdapterApprovalAnswer[]
+  sessionCwd?: string
+  reason?: string
 }
 
 interface ApprovalMeta {
@@ -129,7 +139,8 @@ export function parseEventApproval(
 ): PendingApprovalWire {
   const input = normalizeInput(e.input)
   const toolInput = input ?? {}
-  const view = callView(e.provider, e.tool, input)
+  const read = callView(e.provider, e.tool, input, e.sessionCwd)
+  const view = read === 'whole' && hasHiddenChars(e.reason ?? '') ? 'part' : read
   const cwd = input ? (e.input as Record<string, unknown>).cwd : undefined
   const answers: Array<'allow' | 'deny'> = []
   if (view !== 'unreadable' && e.options.includes('allow-once')) answers.push('allow')
@@ -145,6 +156,8 @@ export function parseEventApproval(
     view,
     createdAtMs: meta.createdAtMs,
     deadlineMs: null,
+    ...(e.sessionCwd !== undefined ? { sessionCwd: e.sessionCwd } : {}),
+    ...(e.reason !== undefined ? { reason: e.reason } : {}),
     answers
   }
 }
@@ -162,7 +175,29 @@ const PRIMARY_ARG: Record<string, string> = {
   create: 'path',
   view: 'path',
   write_file: 'path',
-  read_file: 'path'
+  read_file: 'path',
+  apply_patch: 'files',
+  request_permissions: 'asks'
+}
+
+/**
+ * Calls whose line only names what is inside, by client: never whole, whatever their arguments are.
+ * Codex: a file change and a permission request (`src/main/providers/codex/approvals.ts`).
+ */
+const OPENED_FIRST = new Map<string, readonly string[]>([
+  ['codex', ['apply_patch', 'request_permissions']]
+])
+
+/**
+ * Whether an argument is the text of a file, or a diff of one: the row then says once that its lines end
+ * in CRLF (design.md §6). Null for anything else, a command above all.
+ */
+export function fileText(toolName: string, arg: string): 'text' | 'diff' | null {
+  if (toolName === 'apply_patch') {
+    if (arg.startsWith('update ')) return 'diff'
+    return /^(add|delete) /.test(arg) ? 'text' : null
+  }
+  return PRIMARY_ARG[toolName] === 'path' && arg !== 'path' ? 'text' : null
 }
 
 /**
@@ -184,20 +219,36 @@ function shownArg(toolName: string, toolInput: Record<string, string>): string |
   return key !== undefined && Object.hasOwn(toolInput, key) ? key : Object.keys(toolInput)[0]
 }
 
+const ABSOLUTE = /^(\/|\\\\|[A-Za-z]:[\\/])/
+
+/** Whether a call's folder is the one its session runs in. Only an absolute folder says which it is. */
+export const isOwnFolder = (cwd: string | undefined, sessionCwd: string | undefined): boolean =>
+  cwd !== undefined && cwd === sessionCwd && ABSOLUTE.test(cwd)
+
 /**
  * Whether the call line ({@link toolSummary}, uncut) shows all of a call. PURE, never throws. An empty
- * value is not on the line, so an argument with one counts as hidden.
+ * value is not on the line, so an argument with one counts as hidden. A call with a character the row
+ * writes out ({@link visibleText}), in any name or value, is never whole: it is opened first.
+ *
+ * T545 F5: with `sessionCwd` the row also names the call's folder (`cwd`), which counts as shown when it
+ * is the session's own. Any other folder, an empty one or none counts as hidden.
  */
 export function callView(
   provider: string,
   toolName: string,
-  toolInput: Record<string, string> | null
+  toolInput: Record<string, string> | null,
+  sessionCwd?: string
 ): CallView {
   if (!toolName || !toolInput) return 'unreadable'
+  if (OPENED_FIRST.get(provider)?.includes(toolName)) return 'part'
   const arg = shownArg(toolName, toolInput)
   const shown = arg !== undefined && toolInput[arg] !== '' ? arg : undefined
   const harmless = HARMLESS_ARGS.get(provider)?.get(toolName) ?? []
-  return Object.keys(toolInput).every((k) => k === shown || harmless.includes(k)) ? 'whole' : 'part'
+  if ([toolName, ...Object.entries(toolInput).flat()].some(hasHiddenChars)) return 'part'
+  const ownFolder = isOwnFolder(toolInput.cwd, sessionCwd) ? 'cwd' : undefined
+  if (sessionCwd !== undefined && ownFolder === undefined) return 'part'
+  const isShown = (k: string): boolean => k === shown || k === ownFolder || harmless.includes(k)
+  return Object.keys(toolInput).every(isShown) ? 'whole' : 'part'
 }
 
 const DEFAULT_MAX_LEN = 48
@@ -209,7 +260,8 @@ function truncate(s: string, maxLen: number): string {
 /**
  * The short, readable summary of a tool call (e.g. `bash(rm -rf build)`, `github-create_pr(repo=x)`).
  * Truncates the argument at `maxLen`. PURE: the raw technical tool name verbatim, never an i18n key.
- * Falls back to the bare tool name when there is no argument. Never throws.
+ * Falls back to the bare tool name when there is no argument. A hidden character is an escape
+ * ({@link visibleText}). Never throws.
  */
 export function toolSummary(
   toolName: string,
@@ -224,6 +276,7 @@ export function toolSummary(
       : key === PRIMARY_ARG[toolName]
         ? toolInput[key]
         : `${key}=${toolInput[key]}`
-  if (arg === undefined || arg === '') return toolName
-  return `${toolName}(${truncate(arg, maxLen)})`
+  const name = visibleText(toolName)
+  if (arg === undefined || arg === '') return name
+  return `${name}(${truncate(visibleText(arg), maxLen)})`
 }
