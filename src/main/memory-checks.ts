@@ -27,6 +27,7 @@ import {
   type CheckInput,
   type Dismissal,
   type GitHistory,
+  type GonePath,
   type HeadTree,
   type MemoryFlag,
   type Standing
@@ -202,8 +203,8 @@ const onDisk = (checkout: string, watch: string): Promise<boolean> =>
   )
 
 interface Gone {
-  /** The sentence for each watched path that is gone. */
-  gone: Map<string, string>
+  /** Each watched path that is gone. */
+  gone: Map<string, GonePath>
   /** Whether git answered everything asked. */
   codeChecked: boolean
   /** When an answer git did not give is due to be asked for again. */
@@ -216,7 +217,7 @@ const unasked = (retryAt?: number): Gone => ({ gone: new Map(), codeChecked: fal
 async function askHistory(checkout: string, head: string, missing: string[]): Promise<Gone> {
   const history = historyAt(checkout, head)
   const failed = ({ failedAt }: { failedAt?: number }): Gone => unasked(failedAt! + RETRY_MS)
-  const gone = new Map<string, string>()
+  const gone = new Map<string, GonePath>()
 
   const tree = await headTree(checkout, history)
   if (!tree) return failed(history.tree)
@@ -226,8 +227,8 @@ async function askHistory(checkout: string, head: string, missing: string[]): Pr
   const changes = await headHistory(checkout, history)
   if (!changes) return failed(history.changes)
   for (const watch of left) {
-    const detail = goneDetail(watch, changes, tree)
-    if (detail) gone.set(watch, detail)
+    const found = goneDetail(watch, changes, tree)
+    if (found) gone.set(watch, found)
   }
   return { gone, codeChecked: true }
 }
@@ -277,16 +278,20 @@ async function readPages(memoryDir: string, names: string[]): Promise<MemoryFile
 
 /** What the pane says of one entry. */
 interface Named {
+  id: string
   page: string
   title: string
   validFrom: string
-  expires?: string
   /** Its place among the standing entries: what two entries of one day are ordered by. */
   order: number
 }
 
+/** Where an entry starts, as its flags say it: an id may stand twice, a place does not. */
+const spot = (page: string, startLine: number): string => `${page}\n${startLine}`
+
 interface Answer extends MemoryChecks {
   ids: PageIds
+  /** By {@link spot}, in the order the entries stand. */
   named: ReadonlyMap<string, Named>
   /** The paths flagged as gone: one made again must drop its flag with no commit. */
   gonePaths: string[]
@@ -325,11 +330,11 @@ async function compute(
     const of = ids.get(page)
     if (of) of.push(entry.meta.id)
     else ids.set(page, [entry.meta.id])
-    named.set(entry.meta.id, {
+    named.set(spot(page, entry.fromLine ?? entry.startLine), {
+      id: entry.meta.id,
       page,
       title: entry.title.slice(0, TITLE_MAX),
       validFrom: entry.meta.validFrom ?? '',
-      expires: entry.meta.expires,
       order
     })
   }
@@ -484,7 +489,13 @@ export async function checkMemoryWithIds(
 ): Promise<MemoryChecks & { ids: PageIds }> {
   try {
     const { flags, ids, codeChecked } = await shown(memoryDir, checkout, now)
-    return { flags, ids, codeChecked }
+    // What the screen says of a flag stays out of what sessions are given.
+    const given = flags.map((found) => {
+      const flag = { ...found }
+      delete flag.seen
+      return flag
+    })
+    return { flags: given, ids, codeChecked }
   } catch {
     return { flags: [], ids: new Map(), codeChecked: false }
   }
@@ -546,15 +557,12 @@ export interface CheckList {
   gitMissing: boolean
 }
 
-/** The sentences of `goneDetail`, read back into the path and, for a rename, the new one. */
-const GONE =
-  /^(?:(.+) was renamed to (.+)|(.+) was deleted|files under (.+\/) were deleted or moved) on \S+$/
-
 let gitFound = false
 
 /**
- * Whether there is no git at all. It is asked until git is found once, and again whenever a check
- * could not be made, so that both an install and a removal are seen.
+ * Whether there is no git at all. It is asked until git is found once, and after that only when a
+ * check could not be made. So an install is seen at the next answer, and a removal only once a
+ * check needs git and gets none: a history already read answers without it.
  */
 async function gitMissing(codeChecked: boolean): Promise<boolean> {
   if (codeChecked && gitFound) return false
@@ -579,33 +587,37 @@ export async function memoryCheckList(
 ): Promise<CheckList> {
   const { flags, named, codeChecked } = await shown(memoryDir, checkout, now)
   const missing = await gitMissing(codeChecked)
-  const entry = (id: string): CheckedEntry => {
-    const { page, title } = named.get(id)!
-    return { id, page, title, file: path.join(memoryDir, `${page}.md`) }
-  }
-  const age = (id: string): string => {
-    const { validFrom, order } = named.get(id)!
-    return `${validFrom} ${String(order).padStart(9, '0')}`
-  }
+  /** The other side of a clash is known by its id alone: the last one, when an id stands twice. */
+  const byId = new Map([...named.values()].map((n) => [n.id, n]))
+  const age = ({ validFrom, order }: Named): string =>
+    `${validFrom} ${String(order).padStart(9, '0')}`
+  const listed = ({ id, page, title }: Named): CheckedEntry => ({
+    id,
+    page,
+    title,
+    file: path.join(memoryDir, `${page}.md`)
+  })
 
-  const rows = new Map<string, CheckRow>()
-  for (const { entryId, kind, detail, other } of flags) {
-    const said = baseDetail(detail)
-    const pair = other ? [entryId, other].sort((a, b) => age(a).localeCompare(age(b))) : [entryId]
-    const key = `${pair.join(' ')}\n${kind}\n${said}`
-    const row = rows.get(key)
-    if (row) {
-      if (!row.entryIds.includes(entryId)) row.entryIds.push(entryId)
-      continue
+  const rows = new Map<string, { row: Omit<CheckRow, 'entries'>; sides: Map<string, Named> }>()
+  for (const { entryId, page, startLine, kind, detail, other, seen } of flags) {
+    const pair = other ? [entryId, other].sort() : [entryId]
+    const key = `${pair.join(' ')}\n${kind}\n${baseDetail(detail)}`
+    let at = rows.get(key)
+    if (!at) {
+      const flag = { entryId, kind, detail, ...(other ? { other } : {}) }
+      const sides = new Map<string, Named>(other ? [[other, byId.get(other)!]] : [])
+      rows.set(key, (at = { row: { flag, entryIds: [], ...seen }, sides }))
     }
-    const gone = kind === 'code-gone' ? GONE.exec(said) : null
-    rows.set(key, {
-      flag: { entryId, kind, detail, ...(other ? { other } : {}) },
-      entryIds: [entryId],
-      entries: pair.map(entry),
-      ...(gone ? { path: gone[1] ?? gone[3] ?? gone[4], movedTo: gone[2] } : {}),
-      ...(kind === 'expired' ? { expires: named.get(entryId)!.expires } : {})
-    })
+    if (at.row.entryIds.includes(entryId)) continue
+    at.row.entryIds.push(entryId)
+    // The entry that was flagged, not another of its id.
+    at.sides.set(entryId, named.get(spot(page, startLine))!)
   }
-  return { rows: [...rows.values()], gitMissing: missing }
+  return {
+    rows: [...rows.values()].map(({ row, sides }) => ({
+      ...row,
+      entries: [...sides.values()].sort((a, b) => age(a).localeCompare(age(b))).map(listed)
+    })),
+    gitMissing: missing
+  }
 }
