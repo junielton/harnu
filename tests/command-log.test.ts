@@ -1139,3 +1139,27 @@ describe('the files', () => {
     expect(partOf(TOKEN, hit.output)).toBe(false)
   })
 })
+
+describe('a search that names no file', () => {
+  it('leaves the output out when it looks through folders', () => {
+    expect(
+      all([
+        'grep -rh walrus .',
+        'grep -r --no-filename walrus .',
+        'grep -ho walrus -R conf',
+        'grep -h walrus conf/*',
+        'rg -I walrus',
+        'rg --no-filename walrus conf',
+        'git grep -h walrus'
+      ])
+    ).toEqual([])
+    expect(
+      none([
+        'grep -h walrus src/a.ts',
+        'grep -rIn walrus src',
+        'rg -n walrus',
+        'grep -rn -- -h src'
+      ])
+    ).toEqual([])
+  })
+})
