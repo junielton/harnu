@@ -49,8 +49,11 @@ import {
 } from '../src/main/memory-digest'
 import {
   createDigestImporter,
+  importFirstOpen,
   importSessions,
   type DigestImporter,
+  type FirstOpenDeps,
+  type FirstOpenNotice,
   type ImporterDeps,
   type ImportState
 } from '../src/main/mcp/digest-import'
@@ -58,6 +61,7 @@ import { memoryDirFor } from '../src/main/mcp/memory-core'
 import { clearGitProbeCache } from '../src/main/git-probe'
 import { ownersOfRemovedFolders } from '../src/main/mcp/removed-folder-owner'
 import { createHandoffWriter } from '../src/main/memory-handoff'
+import { digestMark } from '../src/main/mcp/handoff-core'
 
 const NOW = Date.parse('2026-12-23T12:00:00.000Z')
 /** Every git command line the code under test ran, and what a test does to one of them. */
@@ -1646,5 +1650,303 @@ describe.each([
     git(repo, ['commit', '-q', '-m', 'feat: two'])
     expect(await whose('odd\\[1]*')).toBe('owner')
     expect(await whose('l?b')).toBe('nobody')
+  })
+})
+
+describe('counts what it will write, not what a git call suggests', () => {
+  it('leaves out of the count a short session whose git call made no commit', async () => {
+    // Two turns, no answered prompt, a `git commit` that left nothing on the branch.
+    transcript(sid(1), { turns: 2, committed: MARCH })
+    const subject = importer()
+    await subject.scan(repo)
+    expect(await subject.state(repo)).toEqual({ phase: 'nothing', skipped: { 'too-short': 1 } })
+    expect(pages()).toEqual([])
+  })
+
+  it('counts the same session when its commit is there', async () => {
+    commit(repo, 'feat: it', MARCH)
+    transcript(sid(1), { turns: 2, committed: MARCH })
+    const subject = importer()
+    await subject.scan(repo)
+    expect(await subject.state(repo)).toMatchObject({ phase: 'ready', count: 1 })
+    await subject.start(repo)
+    expect(await subject.state(repo)).toMatchObject({ counts: { written: 1 } })
+  })
+})
+
+describe('S-5: a new repository gets its past sessions', () => {
+  let notices: FirstOpenNotice[]
+
+  beforeEach(() => {
+    notices = []
+  })
+
+  const deps = (over: Partial<FirstOpenDeps> = {}): FirstOpenDeps => ({
+    sessions: async () =>
+      importSessions(await scanFoldersUncached({ rootDir: projects, fullScrape: true })),
+    liveIds: async () => live,
+    setting: sessionDigestSetting,
+    importSession: (args) => engine.importSession(args),
+    indexImported,
+    now: () => NOW,
+    turn: async () => between(),
+    home: userData.dir,
+    leftOut: async () => false,
+    stopped: () => false,
+    notify: (notice) => void notices.push(notice),
+    ...over
+  })
+  const fill = (over: Partial<FirstOpenDeps> = {}, folder?: string): Promise<number> =>
+    importFirstOpen(deps(over), folder)
+
+  /** A day of March or April, one later per `n`. */
+  const day = (n: number): string => new Date(Date.parse(MARCH) + n * 86_400_000).toISOString()
+  const id8 = (name: string): string => name.slice(11, 19)
+  const short = (...ns: number[]): string[] => ns.map((n) => sid(n).slice(0, 8)).sort()
+  const taken = (checkout = repo): string[] => pages(checkout).map(id8).sort()
+
+  function otherRepo(name = 'other'): string {
+    const dir = join(tmp, name)
+    mkdirSync(dir)
+    git(dir, ['init', '-q', '-b', 'main'])
+    commit(dir, 'chore: start', '2026-01-01T00:00:00.000Z')
+    return dir
+  }
+
+  it('an empty memory fills once', async () => {
+    // Twenty-six that pass, and the newest of all too short for a page.
+    for (let n = 1; n <= 26; n++) transcript(sid(n), { at: day(n) })
+    transcript(sid(27), { at: day(27), turns: 2 })
+
+    expect(await fill()).toBe(25)
+    expect(taken()).toEqual(short(...Array.from({ length: 25 }, (_, i) => i + 2)))
+    for (const name of pages()) {
+      expect(page(name)).toContain(' · local only · imported, last active ')
+      expect(digestMark(page(name))).toBe('local only')
+    }
+    expect(notices).toEqual([
+      {
+        folderPath: realpathSync(repo),
+        kind: 'info',
+        title: 'Past sessions added to memory',
+        description:
+          'Past sessions of proj added to its memory: 25. Open Project memory to read them.',
+        titleKey: 'scheduler.notice.memoryImportTitle',
+        descriptionKey: 'scheduler.notice.memoryImportBody',
+        params: { folder: 'proj', count: 25 }
+      }
+    ])
+
+    // A second start adds nothing, and pages a person deletes do not come back.
+    expect(await fill()).toBe(0)
+    rmSync(sessionsDir(), { recursive: true })
+    expect(await fill()).toBe(0)
+    expect(pages()).toEqual([])
+    expect(notices).toHaveLength(1)
+  }, 60_000)
+
+  it('leaves a memory with digests alone, also after its pages are deleted', async () => {
+    transcript(sid(1))
+    mkdirSync(sessionsDir(), { recursive: true })
+    writeFileSync(join(sessionsDir(), '2025-01-01-bbbbbbbb.md'), '# T\n')
+    expect(await fill()).toBe(0)
+    rmSync(sessionsDir(), { recursive: true })
+    expect(await fill()).toBe(0)
+    expect(pages()).toEqual([])
+    expect(notices).toEqual([])
+  })
+
+  it('counts a memory that holds only brief pages as empty', async () => {
+    transcript(sid(1), { turns: 1, typed: true, at: MARCH })
+    await engine.importSession({
+      sessionId: sid(1),
+      transcriptPath: transcripts.get(sid(1))!,
+      folder: repo,
+      memoryFolder: repo,
+      gone: false,
+      branch: 'main',
+      title: 't',
+      mtimeMs: Date.parse(MARCH)
+    })
+    expect(page(pages()[0]!)).toContain(' · brief · ')
+    rmSync(join(userData.dir, '.harnu'), { recursive: true, force: true })
+    transcript(sid(2), { at: APRIL })
+    expect(await fill()).toBe(1)
+    expect(taken()).toEqual(short(1, 2))
+  })
+
+  it('marks a short session’s page brief and local only, and it stays brief', async () => {
+    transcript(sid(1), { turns: 1, typed: true })
+    expect(await fill()).toBe(1)
+    expect(page(pages()[0]!)).toContain(' · brief · local only · ')
+    expect(digestMark(page(pages()[0]!))).toBe('brief')
+  })
+
+  it('gives a session with a commit and too few turns its full page', async () => {
+    commit(repo, 'feat: it', MARCH)
+    transcript(sid(1), { turns: 1, committed: MARCH })
+    expect(await fill()).toBe(1)
+    expect(page(pages()[0]!)).not.toContain(' · brief · ')
+  })
+
+  it('writes nothing for a folder that is off', async () => {
+    transcript(sid(1))
+    await setSessionDigests(repo, false)
+    expect(await fill()).toBe(0)
+    expect(pages()).toEqual([])
+    expect(notices).toEqual([])
+  })
+
+  it('leaves out a session that ran while its folder was off', async () => {
+    const old = transcript(sid(1), { at: MARCH })
+    transcript(sid(2), { at: APRIL })
+    await setSessionDigests(repo, false, Date.parse('2026-03-20T00:00:00.000Z'))
+    await setSessionDigests(repo, true, Date.parse('2026-04-01T00:00:00.000Z'))
+    // A line written since, a rename say, moves the file's time and no activity.
+    utimesSync(old, Date.parse(APRIL) / 1000, Date.parse(APRIL) / 1000)
+    expect(await fill()).toBe(1)
+    expect(taken()).toEqual(short(2))
+  })
+
+  it('leaves out the folders that are blocked or left out, each by its own path', async () => {
+    const tree = join(repo, '.claude', 'worktrees', 'blocked')
+    git(repo, ['worktree', 'add', '-q', '-b', 'feat/blocked', tree])
+    transcript(sid(1))
+    transcript(sid(2), { folder: tree, branch: 'feat/blocked', at: APRIL })
+    clearGitProbeCache()
+    expect(await fill({ leftOut: async (folder) => folder === tree })).toBe(1)
+    expect(taken()).toEqual(short(1))
+  })
+
+  it('leaves a repository that is left out for a later start', async () => {
+    transcript(sid(1))
+    expect(await fill({ leftOut: async () => true })).toBe(0)
+    expect(await fill()).toBe(1)
+  })
+
+  it('leaves running sessions to the live digest', async () => {
+    transcript(sid(1))
+    transcript(sid(2), { at: new Date(NOW - 120_000).toISOString() })
+    transcript(sid(3), { at: APRIL })
+    live.add(sid(3))
+    expect(await fill()).toBe(1)
+    expect(taken()).toEqual(short(1))
+  })
+
+  it('takes the sessions of a removed worktree', async () => {
+    transcript(sid(1))
+    transcript(sid(2), { folder: join(repo, '.claude', 'worktrees', 'removed'), at: APRIL })
+    expect(await fill()).toBe(2)
+    expect(existsSync(join(repo, '.claude', 'worktrees', 'removed'))).toBe(false)
+  })
+
+  it('notes what a memory held before the engine’s first write to it', async () => {
+    transcript(sid(1), { at: APRIL })
+    transcript(sid(2), { at: MARCH })
+    // A session ends before the app has looked at the repository.
+    await engine.digestNow(sid(1), 'ended')
+    expect(pages()).toHaveLength(1)
+    expect(await fill()).toBe(1)
+    expect(taken()).toEqual(short(1, 2))
+  })
+
+  it('imports once when two instances start together', async () => {
+    transcript(sid(1))
+    transcript(sid(2), { at: APRIL })
+    const written = await Promise.all([fill(), fill()])
+    expect(written.sort()).toEqual([0, 2])
+    expect(pages()).toHaveLength(2)
+    expect(notices).toHaveLength(1)
+  })
+
+  it('does not start a repository again after it was cut short', async () => {
+    for (let n = 1; n <= 3; n++) transcript(sid(n), { at: day(n) })
+    let done = 0
+    const over: Partial<FirstOpenDeps> = {
+      importSession: async (args) => {
+        const outcome = await engine.importSession(args)
+        done++
+        return outcome
+      },
+      stopped: () => done >= 1
+    }
+    expect(await fill(over)).toBe(1)
+    expect(await fill()).toBe(0)
+    expect(taken()).toEqual(short(3))
+  })
+
+  it('leaves for the next start a repository it did not reach', async () => {
+    const other = otherRepo()
+    transcript(sid(1), { at: APRIL })
+    transcript(sid(2), { folder: other, at: MARCH })
+    let done = 0
+    const first = await fill({
+      importSession: async (args) => {
+        done++
+        return engine.importSession(args)
+      },
+      stopped: () => done >= 1
+    })
+    expect(first).toBe(1)
+    expect(await fill()).toBe(1)
+    expect([...taken(), ...taken(other)].sort()).toEqual(short(1, 2))
+  })
+
+  it('claims nothing while the switch cannot be read', async () => {
+    transcript(sid(1))
+    const broken = async (): Promise<never> => {
+      throw new Error('unreadable')
+    }
+    expect(await fill({ setting: broken })).toBe(0)
+    expect(await fill()).toBe(1)
+  })
+
+  it('goes on past a session that cannot be imported', async () => {
+    transcript(sid(1), { at: MARCH })
+    transcript(sid(2), { at: APRIL })
+    const written = await fill({
+      importSession: async (args) => {
+        if (args.sessionId === sid(2)) throw new Error('broken')
+        return engine.importSession(args)
+      }
+    })
+    expect(written).toBe(1)
+    expect(taken()).toEqual(short(1))
+  })
+
+  it('says it once for several repositories, with the pages written', async () => {
+    const other = otherRepo()
+    transcript(sid(1), { at: APRIL })
+    transcript(sid(2), { folder: other, at: MARCH })
+    expect(await fill()).toBe(2)
+    expect(notices).toHaveLength(1)
+    expect(notices[0]).toMatchObject({ params: { folder: 'proj, other', count: 2 } })
+  })
+
+  it('names three repositories and counts the rest', async () => {
+    transcript(sid(1), { at: day(9) })
+    for (let n = 2; n <= 5; n++) transcript(sid(n), { folder: otherRepo(`r${n}`), at: day(9 - n) })
+    expect(await fill()).toBe(5)
+    expect(notices[0]).toMatchObject({ params: { folder: 'proj, r2, r3 +2', count: 5 } })
+  })
+
+  it('fills only the repository of the folder it is asked about', async () => {
+    const other = otherRepo()
+    transcript(sid(1))
+    transcript(sid(2), { folder: other })
+    expect(await fill({}, other)).toBe(1)
+    expect(taken(other)).toEqual(short(2))
+    expect(pages()).toEqual([])
+  })
+
+  it('never writes into the home directory', async () => {
+    transcript(sid(1))
+    vi.stubEnv('HOME', repo)
+    try {
+      expect(await fill()).toBe(0)
+      expect(existsSync(join(repo, '.harnu'))).toBe(false)
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 })
