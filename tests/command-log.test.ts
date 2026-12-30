@@ -1193,3 +1193,118 @@ describe('the end of a key block with no beginning', () => {
     expect((await records()).map((r) => [r.command, r.output])).toEqual([['./show', '']])
   })
 })
+
+// ---- A variable the same command sets --------------------------------------------
+
+describe('a variable the command itself sets to plain text', () => {
+  it('is read as if it had been typed', () => {
+    expect(
+      none([
+        'F=src/a.ts; cat $F',
+        'F=notes.txt && wc -l $F',
+        'D=src; grep -rn walrus $D',
+        'D=/tmp/work; cat $D/out.log',
+        'export D=docs; cat ${D}/guide.md',
+        'A=src; B=$A/lib; sed -n 1,5p $B/x.ts',
+        'cd app && F=a.txt && cat $F',
+        'echo start; F=a.txt\ncat $F',
+        'F=a.txt || true; cat $F',
+        'cat $HOME/notes.txt',
+        'grep -rn walrus "$PWD/src"',
+        'tail -20 $TMPDIR/build.log',
+        'for f in a.ts b.ts c.ts; do head -5 $f; done',
+        'for d in src tests; do grep -rn walrus $d; done',
+        'for f in src/*.ts; do head -2 "$f"; done',
+        'F=src/*.ts; wc -l $F',
+        'F=a.txt; cat < $F',
+        'LOG=out.log; npm run build > $LOG 2>&1; tail -20 $LOG',
+        'F=a.txt; cat "$F" 2>&1 | grep -c walrus; G=b.txt; cat $G'
+      ])
+    ).toEqual([])
+  })
+
+  it('judges what it stands for by the same rules', () => {
+    expect(
+      all([
+        'F=.en; cat ${F}v',
+        'A=.e; B=nv; cat $A$B',
+        "F='a.txt .env'; cat $F",
+        'F=.env; cat "$F"',
+        'N=secr; cat conf/${N}ets.json',
+        'for f in a.txt .env; do cat $f; done',
+        'for f in a.ts token; do cat $f; done',
+        'cat $HOME/.netrc',
+        'D=~/.ssh; cat $D/id',
+        'C=printenv; $C',
+        'T=terraform; $T output',
+        'C=\'cat .env\'; bash -c "$C"'
+      ])
+    ).toEqual([])
+  })
+
+  // Where it cannot be told what the variable holds, the output is left out as before.
+  it('is not believed when something else could have set it', () => {
+    expect(
+      all([
+        'F=$(echo .env); cat $F',
+        'F=`echo .env`; cat $F',
+        'F=a.txt; F=b.txt; cat $F',
+        'F=a.txt; F+=.bak; cat $F',
+        'F=a.txt cat $F',
+        'cat $F; F=a.txt',
+        'false && F=a.txt; cat $F',
+        'true || F=a.txt; cat $F',
+        'cd x && F=a.txt; cat $F',
+        'cd x && F=a.txt; echo $(cat $F)',
+        'cd x && F=a.txt || cat $F',
+        'F=a.txt | true; cat $F',
+        'F=a.txt & cat $F',
+        'echo x | F=a.txt; cat $F',
+        '(F=a.txt); cat $F',
+        'echo $(F=a.txt); cat $F',
+        'if false; then F=a.txt; fi; cat $F',
+        'while false; do F=a.txt; done; cat $F',
+        'for i in 1; do F=a.txt; done; cat $F',
+        'case x in y) F=a.txt;; esac; cat $F',
+        'f() { F=a.txt; }; cat $F',
+        '{ F=a.txt; }; cat $F',
+        "'F=a.txt'; cat $F",
+        '\\F=a.txt; cat $F',
+        'F=a.txt; read F; cat $F',
+        'F=a.txt; read -r F <<< b; cat $F',
+        'F=a.txt; . ./vars; cat $F',
+        'F=a.txt; source vars; cat $F',
+        'F=a.txt; eval "$X"; cat $F',
+        'F=a.txt; export $(cat list); cat $F',
+        'F=a.txt; printf -v F %s b; cat $F',
+        'F=a.txt; declare -n R=F; R=b; cat $F',
+        'F=a.txt; unset F; cat $F',
+        'F=a.txt; $RUN; cat $F',
+        'F=a.txt; trap "F=.env" DEBUG; cat $F',
+        'F=a.txt; ((F=1)); cat $F',
+        'F=a.txt; : ${F:=b}; cat $F',
+        'G=a; F=${G:-b}; cat $F',
+        'F=a.txt; cat ${!F}',
+        'F=a/b.txt; cat ${F/b/c}',
+        'F=(a.txt b); cat ${F[1]}',
+        'IFS=:; F=a.txt:b; cat $F',
+        'set -a; F=a.txt; cat $F',
+        "F='*'; cat $F",
+        'F=src/*; cat $F',
+        'F=a.txt; for F in .env; do :; done; cat $F',
+        'for f in $(ls -a); do cat $f; done',
+        'for f in conf/*; do cat $f; done',
+        'for f; do cat $f; done',
+        'for f in {a,b}; do cat $f; done',
+        'if true; then for f in a.ts; do :; done; fi; cat $f',
+        'HOME=/x; cat $HOME/y.txt',
+        'D=$PWD; cat $D/$UNKNOWN',
+        "F=a.txt; bash -c 'cat $F'",
+        'API_KEY=a.txt; cat $API_KEY',
+        'KEYFILE=a.txt; cat $KEYFILE',
+        'F=\'$G\'; cat "$F"',
+        'REPLY=a.txt; cat $REPLY'
+      ])
+    ).toEqual([])
+  })
+})
