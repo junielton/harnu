@@ -521,6 +521,46 @@ describe('the Harnu adapter: a failure is never a miss', () => {
     })
   }, 120_000)
 
+  it('stops at a start text that took as long as the app gives itself', async () => {
+    // Two readings for each start: before it and after it.
+    const ticks = [0, 599, 1000, 1600]
+    await run({ stopwatch: () => ticks.shift() }, async (adapter, set) => {
+      await adapter.playSession(set.sessions.find((s: Line) => s.id === 'frost-fix'))
+      await expect(adapter.boot('startup')).resolves.toBeTypeOf('string')
+      await expect(adapter.boot('startup')).rejects.toThrow(
+        /session "frost-fix" took 600 ms.*quiet machine/
+      )
+    })
+  }, 120_000)
+
+  it('stops when the index holds no prompts of a session that was played', async () => {
+    // A transcript the index cannot read: it keeps nothing of it and says nothing.
+    const index = (deps: Any) => ({
+      ...deps,
+      sessions: async () =>
+        (await deps.sessions()).map((s: Any) => ({
+          ...s,
+          transcriptPath: `${s.transcriptPath}.unreadable`
+        }))
+    })
+    await run({ index }, async (adapter, set) => {
+      await adapter.playSession(set.sessions.find((s: Line) => s.id === 'frost-fix'))
+      await expect(adapter.nextStart()).rejects.toThrow(
+        /no prompts.*session "frost-fix".*quiet machine/
+      )
+    })
+  }, 120_000)
+
+  it('stops when a session that was played has no digest after the next start', async () => {
+    const engine = (deps: Any) => ({ ...deps, resolveSession: async () => null })
+    await run({ engine }, async (adapter, set) => {
+      await adapter.playSession(set.sessions.find((s: Line) => s.id === 'frost-fix'))
+      await expect(adapter.nextStart()).rejects.toThrow(
+        /no digest.*session "frost-fix".*quiet machine/
+      )
+    })
+  }, 120_000)
+
   it('stops when the memory checks never look at the code', async () => {
     const app = (real: Any) => ({
       ...real,
