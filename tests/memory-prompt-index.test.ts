@@ -1391,6 +1391,32 @@ describe('a kept prompt leaves only by Forget, the switch or the size limits', (
     expect((await kept()).map((p) => p.reply)).toEqual(['Resumed answer.', 'r2'])
   })
 
+  it('does not double them when the transcript comes back whole', async () => {
+    const s = await session(repo, three())
+    await index.refresh(repo)
+    const whole = await fs.readFile(s.transcriptPath, 'utf8')
+    await fs.writeFile(s.transcriptPath, firstLines(whole, 2))
+    await index.refresh(repo)
+    await fs.writeFile(s.transcriptPath, whole)
+    await index.refresh(repo)
+    expect(await texts()).toEqual(ALL)
+  })
+
+  it('does not double what an older version also wrote of a session', async () => {
+    const s = await session(repo, [typed('alpha one', 1)])
+    await index.refresh(repo)
+    await append(s, [typed('bravo two', 3)])
+    // An older version ran meanwhile, and wrote its own file.
+    await schema5(repo, [{ from: s, texts: ['alpha one'] }])
+    const file = path.join(indexDir(), fileOf(repo, false))
+    const [head, row] = (await fs.readFile(file, 'utf8')).split('\n')
+    const theirs = JSON.parse(row)
+    theirs.prompts.push({ at: at(3), text: 'bravo two' })
+    await fs.writeFile(file, `${head}\n${JSON.stringify(theirs)}\n`)
+    await index.refresh(repo)
+    expect(await texts()).toEqual(['alpha one', 'bravo two'])
+  })
+
   it('holds what both transcripts of a session listed twice hold', async () => {
     const s = await session(repo, three())
     const copy = await session(
