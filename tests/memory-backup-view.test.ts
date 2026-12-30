@@ -289,7 +289,10 @@ describe('the foot of the history', () => {
     await history()
     await press(act('load'))
     expect(asked()).toContain("may be another project's")
-    expect(asked()).toContain('hot.md is brought back')
+    expect(asked()).toContain('These pages would come back:')
+    // One wording: the head says it, and the lines are the names.
+    const names = [...document.body.querySelectorAll('[data-testid="memory-restore-ask"] li')]
+    expect(names.map((li) => li.textContent?.trim())).toEqual(['hot.md'])
     await press(inAsk('confirm'))
     expect(api.memoryBackupLoad).toHaveBeenLastCalledWith(
       { folder: REPO },
@@ -318,6 +321,47 @@ describe('the foot of the history', () => {
     expect(said()).toContain(words)
     expect(q('[data-testid="memory-restore-said"]')!.getAttribute('role')).toBe('alert')
     expect(q('[data-testid="memory-restore-said"] [data-act="try-again"]')).toBeTruthy()
+  })
+
+  it('says why a backup in another git format cannot be joined, with no Try again', async () => {
+    api.memoryBackupLoad.mockResolvedValue({ ok: false, why: 'other-format' })
+    await history()
+    await press(act('load'))
+    expect(said()).toContain(
+      'This backup was made with another git format and cannot be joined with this history.'
+    )
+    expect(said()).toContain('no history yet')
+    expect(q('[data-testid="memory-restore-said"] [data-act="try-again"]')).toBeNull()
+  })
+
+  it.each([
+    [0, null],
+    [1, '1 page cannot be read now and will not be in the new history.'],
+    [2, '2 pages cannot be read now and will not be in the new history.']
+  ])('says in the Clear question how many pages cannot be read: %s', async (count, sentence) => {
+    api.memoryHistoryClear.mockResolvedValue({
+      ok: false,
+      why: 'confirm',
+      token: 't-1',
+      versions: 3,
+      since: Date.now(),
+      unreadable: count
+    })
+    await history()
+    await press(act('clear'))
+    if (sentence) expect(asked()).toContain(sentence)
+    else expect(asked()).not.toContain('cannot be read')
+  })
+
+  it('turns Clear history off once a refusal told the pane the folder is gone', async () => {
+    await history()
+    api.memoryHistoryClear.mockImplementation(async () => {
+      status = statusOf({ folderMissing: true })
+      return { ok: false, why: 'held' }
+    })
+    expect(act('clear')!.getAttribute('aria-disabled')).toBeNull()
+    await press(act('clear'))
+    expect(act('clear')!.getAttribute('aria-disabled')).toBe('true')
   })
 
   it.each([

@@ -5,8 +5,8 @@
  * it invented, under a fake home.
  */
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
-import { execFile, execFileSync } from 'node:child_process'
-import { existsSync, promises as fs, writeFileSync } from 'node:fs'
+import { execFile, execFileSync, spawnSync } from 'node:child_process'
+import { existsSync, promises as fs, statSync, writeFileSync } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { inflateSync } from 'node:zlib'
@@ -276,10 +276,16 @@ type Item = { mode: string; path: string; body: string }
  */
 async function forged(
   items: Item[],
-  opts: { format?: number; meta?: string; global?: boolean; project?: string | null } = {}
+  opts: {
+    format?: number
+    meta?: string
+    global?: boolean
+    project?: string | null
+    hash?: 'sha1' | 'sha256'
+  } = {}
 ): Promise<string> {
   const made = await fs.mkdtemp(path.join(root, 'forged-'))
-  git(made, 'init', '-q', '--bare', '.')
+  git(made, 'init', '-q', '--bare', `--object-format=${opts.hash ?? 'sha1'}`, '.')
   const blob = (body: string): string => gitInput(made, body, 'hash-object', '-w', '--stdin').trim()
   const raw = (kind: string, bytes: Buffer): string =>
     gitInput(made, bytes, 'hash-object', '-t', kind, '-w', '--stdin', '--literally').trim()
@@ -1088,6 +1094,278 @@ describe('Clear history', () => {
 })
 
 // ---- The doors --------------------------------------------------------------------------------
+
+// ---- The closing points of the check ------------------------------------------------------------
+
+/** A backup whose tree names one page of `size` bytes `count` times: small as a file. */
+async function manyNames(count: number, size: number): Promise<string> {
+  const made = await fs.mkdtemp(path.join(root, 'many-'))
+  git(made, 'init', '-q', '--bare', '.')
+  const blob = gitInput(made, Buffer.alloc(size), 'hash-object', '-w', '--stdin').trim()
+  const names = Array.from({ length: count }, (_, i) => `100644 blob ${blob}\tp${i}.md`)
+  const top = gitInput(made, `${names.join('\n')}\n`, 'mktree').trim()
+  const tip = git(made, 'commit-tree', top, '-m', 'snapshot').trim()
+  const meta = JSON.stringify({ harnu: 'memory-backup', format: 1, global: false, project: null })
+  const note = git(made, 'commit-tree', top, '-p', tip, '-m', meta).trim()
+  git(made, 'update-ref', 'refs/heads/history', tip)
+  git(made, 'update-ref', 'refs/harnu/backup', note)
+  const file = path.join(made, 'many.bundle')
+  git(made, 'bundle', 'create', '-q', file, 'refs/heads/history', 'refs/harnu/backup')
+  return file
+}
+
+/** Every disk asked has this many bytes free. */
+const freeBytes = (bytes: number): ReturnType<typeof vi.spyOn> =>
+  vi.spyOn(fs, 'statfs').mockResolvedValue({ bavail: bytes, bsize: 1, blocks: 1e9 } as never)
+
+const formatOf = (memoryDir: string): string =>
+  hgit(memoryDir, 'rev-parse', '--show-object-format').trim()
+
+/** Whether git was asked to unpack a file. */
+const unpacked = (): boolean =>
+  vi.mocked(runFile).mock.calls.some(([, args]) => args.includes('unbundle'))
+
+describe('a backup in the other hash', () => {
+  it('is refused before anything of it is unpacked, over a sha1 history', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    const file = await forged([page('a.md')], { hash: 'sha256' })
+    const before = { pages: await contents(dir), commits: commits(dir) }
+    vi.mocked(runFile).mockClear()
+    expect(await loadBackup(dir, file, PROJECT)).toEqual({ ok: false, why: 'other-format' })
+    expect(unpacked()).toBe(false)
+    expect({ pages: await contents(dir), commits: commits(dir) }).toEqual(before)
+    hgit(dir, 'fsck', '--full')
+    hgit(dir, 'gc', '-q')
+  })
+
+  it('is refused the same way over a sha256 history', async () => {
+    const { dir } = await newRepo()
+    git(root, 'init', '-q', '--bare', '--object-format=sha256', historyDirFor(dir))
+    hgit(dir, 'symbolic-ref', 'HEAD', 'refs/heads/history')
+    await memory(dir)
+    expect(formatOf(dir)).toBe('sha256')
+    const before = { pages: await contents(dir), commits: commits(dir) }
+    expect(await loadBackup(dir, await forged([page('a.md')]), PROJECT)).toEqual({
+      ok: false,
+      why: 'other-format'
+    })
+    expect({ pages: await contents(dir), commits: commits(dir) }).toEqual(before)
+    hgit(dir, 'fsck', '--full')
+  })
+
+  it.each([
+    ['no history', false],
+    ['a history with no version yet', true]
+  ])('makes one of its own format where there is %s', async (_, empty) => {
+    const { dir } = await newRepo()
+    if (empty) {
+      await fs.mkdir(dir, { recursive: true })
+      await snapshotMemory(dir)
+      expect(formatOf(dir)).toBe('sha1')
+    }
+    const file = await forged([page('a.md', 'an invented page\n')], { hash: 'sha256' })
+    expect(await load(dir, file)).toMatchObject({ ok: true, written: ['a.md'], left: [] })
+    expect(await read(dir, 'a.md')).toBe('an invented page\n')
+    expect(formatOf(dir)).toBe('sha256')
+    hgit(dir, 'fsck', '--full')
+    await versions(dir, 'a.md', ['changed after\n'])
+  })
+
+  it('is refused in the same words by a git that cannot make its format', async () => {
+    const { dir } = await newRepo()
+    const file = await forged([page('a.md')], { hash: 'sha256' })
+    vi.mocked(runFile).mockImplementation((command, args, opts) =>
+      args.includes('--object-format=sha256')
+        ? (Promise.reject(new Error("error: unknown option 'object-format'")) as ReturnType<
+            typeof runFile
+          >)
+        : realRunFile(command, args, opts)
+    )
+    expect(await loadBackup(dir, file, PROJECT)).toEqual({ ok: false, why: 'other-format' })
+    expect(await contents(dir)).toEqual({})
+  })
+
+  it('loads a sha1 backup into a sha1 history where git would make another by itself', async () => {
+    const { dir } = await newRepo()
+    const file = await forged([page('a.md')])
+    vi.mocked(runFile).mockImplementation((command, args, opts) => {
+      const bare = args.includes('init') && !args.some((a) => a.startsWith('--object-format'))
+      const as = bare
+        ? args.flatMap((a) => (a === 'init' ? [a, '--object-format=sha256'] : [a]))
+        : args
+      return realRunFile(command, as, opts)
+    })
+    expect(await load(dir, file)).toMatchObject({ ok: true, written: ['a.md'] })
+    expect(formatOf(dir)).toBe('sha1')
+  })
+})
+
+describe('how large a load may be', () => {
+  it('refuses pages that are over 1 GB in all, each counted as often as it is named', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    const file = await manyNames(55, 19 * 1024 * 1024)
+    expect((await fs.stat(file)).size).toBeLessThan(1024 * 1024)
+    const before = { pages: await contents(dir), commits: commits(dir) }
+    expect(await loadBackup(dir, file, PROJECT)).toEqual({ ok: false, why: 'too-big' })
+    expect({ pages: await contents(dir), commits: commits(dir) }).toEqual(before)
+  })
+
+  /** A backup of a memory with 3 MB of pages, and a computer that has none of it. */
+  async function large(): Promise<{ dir: string; file: string; bytes: number }> {
+    const { dir } = await newRepo()
+    await memory(dir)
+    for (const n of [1, 2, 3]) await put(dir, `pages/large-${n}.md`, `${n}`.repeat(1024 * 1024))
+    const file = await saved(dir)
+    const bytes = Object.values(await contents(dir)).reduce(
+      (sum, b) => sum + Buffer.from(b, 'base64').length,
+      0
+    )
+    await newComputer()
+    await fs.rm(dir, { recursive: true })
+    return { dir, file, bytes }
+  }
+
+  it('says the disk is full before writing, without room for the pages and a tenth', async () => {
+    const { dir, file, bytes } = await large()
+    const full = freeBytes(bytes + bytes / 20)
+    expect(await loadBackup(dir, file, PROJECT)).toEqual({ ok: false, why: 'disk-full' })
+    expect(await contents(dir)).toEqual({})
+    expect(() => head(dir)).toThrow()
+    full.mockResolvedValue({ bavail: bytes + bytes / 5, bsize: 1, blocks: 1e9 } as never)
+    expect(await load(dir, file)).toMatchObject({ ok: true, left: [] })
+    full.mockRestore()
+  })
+
+  it('answers disk-full with no room at all, before the history is touched', async () => {
+    const { dir, file } = await large()
+    const full = freeBytes(0)
+    expect(await loadBackup(dir, file, PROJECT)).toEqual({ ok: false, why: 'disk-full' })
+    expect(existsSync(historyDirFor(dir))).toBe(false)
+    full.mockRestore()
+  })
+
+  it('answers disk-full when the disk filled on the way, whatever git says', async () => {
+    const { dir, file } = await large()
+    const full = freeBytes(1e12)
+    vi.mocked(runFile).mockImplementation((command, args, opts) => {
+      if (args.includes('pack-objects')) {
+        full.mockResolvedValue({ bavail: 0, bsize: 1, blocks: 1e9 } as never)
+        return Promise.reject(new Error('fatal: unable to create thread')) as ReturnType<
+          typeof runFile
+        >
+      }
+      return realRunFile(command, args, opts)
+    })
+    expect(await load(dir, file)).toEqual({ ok: false, why: 'disk-full' })
+    full.mockRestore()
+  })
+})
+
+describe('the file while it is being saved', () => {
+  it.skipIf(!posix)('is in a folder only this person may open, beside the target', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    const seen: { beside: string; mode: number }[] = []
+    vi.mocked(runFile).mockImplementation((command, args, opts) => {
+      if (args.includes('bundle') && args.includes('create')) {
+        const own = path.dirname(args[args.indexOf('-q', args.indexOf('create')) + 1])
+        seen.push({ beside: path.dirname(own), mode: statSync(own).mode & 0o777 })
+      }
+      return realRunFile(command, args, opts)
+    })
+    await saved(dir)
+    expect(seen).toEqual([{ beside: root, mode: 0o700 }])
+    expect((await fs.readdir(root)).filter((n) => n.includes('memory.bundle'))).toEqual([
+      'memory.bundle'
+    ])
+  })
+
+  it('goes with the next save of the same file when a kill left it', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    const dead = spawnSync(process.execPath, ['-e', '']).pid
+    const gone = `.memory.bundle.${dead}.tmp-abc123`
+    const stays = [
+      `.memory.bundle.${process.ppid}.tmp-abc123`,
+      `.other.bundle.${dead}.tmp-abc123`,
+      `.memory.bundle.${dead}.tmp-abc123-mine`
+    ]
+    for (const name of [gone, ...stays]) await put(path.join(root, name), 'backup.lock', 'part')
+    const plain = `.memory.bundle.${dead}.tmp-zzz999`
+    await fs.writeFile(path.join(root, plain), 'a file of that name')
+    await saved(dir)
+    const names = await fs.readdir(root)
+    expect(names).not.toContain(gone)
+    expect(names).toEqual(expect.arrayContaining([...stays, plain]))
+  })
+})
+
+describe('what the check found untested', () => {
+  it('asks before a file of every project goes into a project, even the same repository', async () => {
+    const { repo, dir } = await newRepo()
+    await memory(dir)
+    const project = git(repo, 'rev-list', '--max-parents=0', 'HEAD').trim()
+    const file = await forged([page('a.md')], { global: true, project })
+    expect(await loadBackup(dir, file, PROJECT)).toMatchObject({ ok: false, why: 'confirm' })
+    expect(existsSync(path.join(dir, 'a.md'))).toBe(false)
+  })
+
+  it('joins with the history here as the first parent', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    const before = head(dir)
+    expect(await load(dir, await forged([page('a.md')]))).toMatchObject({ ok: true })
+    const join = hgit(dir, 'rev-list', '--merges', 'HEAD').trim()
+    expect(hgit(dir, 'rev-parse', `${join}^1`).trim()).toBe(before)
+  })
+
+  it('takes no snapshot while a Clear history is at work', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    const before = head(dir)
+    await fs.writeFile(`${historyDirFor(dir)}.clearing`, `${process.ppid}\n`)
+    await put(dir, 'hot.md', 'written during a clear\n')
+    expect(await snapshotMemory(dir)).toBe('busy')
+    expect(head(dir)).toBe(before)
+  })
+
+  it('asks under its lock whether the folder is still there', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    const before = commits(dir)
+    await fs.rm(dir, { recursive: true })
+    expect(await rebuildHistory(dir)).toBe('held')
+    expect(commits(dir)).toEqual(before)
+  })
+})
+
+describe('pages Clear history cannot read', () => {
+  it.skipIf(!posix || process.getuid?.() === 0)('are counted in the question', async () => {
+    const { dir } = await newRepo()
+    await withPast(dir)
+    const asked = await clearHistory(dir)
+    expect(asked).toMatchObject({ why: 'confirm', unreadable: 0 })
+    if (asked.ok || asked.why !== 'confirm') return
+    const locked = [PAGE, 'pages/never-recorded.md'].map((p) => path.join(dir, p))
+    await put(dir, 'pages/never-recorded.md', 'invented\n')
+    for (const file of locked) await fs.chmod(file, 0)
+    try {
+      // What was agreed to is not what would happen: it is asked again.
+      expect(await clearHistory(dir, { confirm: asked.token })).toMatchObject({
+        why: 'confirm',
+        unreadable: 2
+      })
+      await fs.chmod(path.join(dir, 'pages'), 0)
+      // The two recorded pages of the folder; the one never recorded cannot even be listed.
+      expect(await clearHistory(dir)).toMatchObject({ why: 'confirm', unreadable: 2 })
+    } finally {
+      await fs.chmod(path.join(dir, 'pages'), 0o755)
+      for (const file of locked) await fs.chmod(file, 0o644)
+    }
+  })
+})
 
 describe('the IPC doors', () => {
   const ask = (channel: string, args: unknown): Promise<unknown> =>
