@@ -490,7 +490,7 @@ find /data -type f -not -path '/data/models/*' -not -path '/data/.claude/*' \
 // ---- the adapter -------------------------------------------------------------------------------
 
 export async function create(context, deps = {}) {
-  const { workDir, log, now, sessions, history: historyWay } = context
+  const { workDir, log, now, sessions, pages = [], history: historyWay } = context
   const {
     docker = spawnDocker,
     pins = loadPins(),
@@ -687,7 +687,7 @@ export async function create(context, deps = {}) {
   /** Writes transcripts and commits on this side, then puts them into the container. */
   async function carry(ids, excluded) {
     const repo = hostRepo(excluded)
-    const written = writeClaudeHome({ sessions }, { home, repo, now, only: ids })
+    const written = writeClaudeHome({ sessions, pages }, { home, repo, now, only: ids })
     if (!excluded) startOf(written.repo)
 
     const inside = excluded ? PRIVATE : APP
@@ -705,6 +705,10 @@ export async function create(context, deps = {}) {
       return { ...session, lines: text.trim().split('\n').map(JSON.parse) }
     })
     await put(stage)
+    // `docker cp` only adds, so a file this side no longer has is removed in there too.
+    if (written.removed.length > 0) {
+      await exec(['rm', '-f', '--', ...written.removed.map((file) => `${inside}/${file}`)])
+    }
     return transcripts
   }
 
