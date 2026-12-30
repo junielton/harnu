@@ -128,6 +128,8 @@ export interface RankInput {
   index: LinkIndex | null
   /** The content of a searched page, or undefined for one that is not searched. */
   contentOf: (page: string) => string | undefined
+  /** Whether a page is searched, for a caller to whom its content costs more than this answer. */
+  searched?: (page: string) => boolean
   graph: boolean
   limit?: number
   /** The words of the query nowhere on a page, for one a link added. */
@@ -242,7 +244,11 @@ export function rankMemoryQuery(input: RankInput): RankedAnswer {
   const found = new Map(lexical.map((hits, at) => [hits.page, { hits, rank: at + 1 }]))
   const linked =
     input.graph && input.index
-      ? linkedPages(lexical, input.index, (page) => input.contentOf(page) !== undefined)
+      ? linkedPages(
+          lexical,
+          input.index,
+          input.searched ?? ((page) => input.contentOf(page) !== undefined)
+        )
       : new Map<string, Linked>()
 
   const score = (page: string, kind: string): number => {

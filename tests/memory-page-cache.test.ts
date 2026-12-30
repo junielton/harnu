@@ -22,6 +22,9 @@ const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve,
 
 let dirs: string[] = []
 
+/** A time in whole seconds, so that it can be put back exactly. */
+const WRITTEN = new Date('2099-01-01T00:00:00.000Z')
+
 async function tmp(): Promise<string> {
   const dir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-page-cache-'))
   dirs.push(dir)
@@ -33,6 +36,7 @@ async function write(dir: string, pages: Record<string, string>): Promise<void> 
     const file = path.join(dir, `${page}.md`)
     await fs.mkdir(path.dirname(file), { recursive: true })
     await fs.writeFile(file, content)
+    await fs.utimes(file, WRITTEN, WRITTEN)
   }
 }
 
@@ -47,7 +51,7 @@ async function editUnseen(file: string, from: string, to: string): Promise<void>
   await fs.writeFile(file, content.replace(from, to))
   await fs.utimes(file, before.atime, before.mtime)
   const after = await fs.stat(file)
-  expect([after.size, Math.trunc(after.mtimeMs)]).toEqual([before.size, Math.trunc(before.mtimeMs)])
+  expect([after.size, after.mtimeMs]).toEqual([before.size, before.mtimeMs])
 }
 
 const pagesOf = (answer: { pages: { page: string }[] }): string[] => answer.pages.map((p) => p.page)
@@ -281,7 +285,7 @@ describe('the page cache', () => {
     const global = await tmp()
     await write(dir, memory())
     const page = (title: string): string =>
-      `---\nkind: rule\ntitle: ${title}\norigin: repo-ab\nvalid_from: 2099-01-01\n` +
+      `---\nkind: rule\ntitle: ${title}\norigin: repo-ab12cd34\nvalid_from: 2099-01-01\n` +
       `promoted_at: 2099-01-02T00:00:00.000Z\n---\n\nThe needle rule.\n`
     await write(global, { 'rules/one': page('First title') })
     await settle()
