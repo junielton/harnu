@@ -25,7 +25,12 @@ import {
   type PromptSession
 } from '../src/main/mcp/prompt-index'
 import { searchPrompts, type IndexedSession } from '../src/main/mcp/prompt-index-core'
-import { configurePastWords, pastBuilds, pastBytes } from '../src/main/mcp/past-words-index'
+import {
+  configurePastWords,
+  pastBuilds,
+  pastBytes,
+  pastLogBytes
+} from '../src/main/mcp/past-words-index'
 import { WIRED_TOOLS, type ToolHandlerCtx } from '../src/main/mcp/tool-handlers'
 import { findSecret } from '../src/main/mcp/secret-patterns'
 import {
@@ -579,13 +584,17 @@ describe('the word index', () => {
     configurePastWords({ piece: 4_000 })
     await warm('walrus')
     const all = await answers(queries)
-    const whole = pastBytes()
+    const logs = pastLogBytes()
+    const prompts = pastBytes() - logs
 
-    // Room for a part: the oldest lines are read again.
-    configurePastWords({ piece: 4_000, bytes: whole / 2 })
+    // Room for the prompts and half of the log, from the first build on: the oldest lines are read.
+    configurePastWords({ piece: 4_000, bytes: prompts + logs / 2, least: 0 })
+    index = newIndex()
+    await warm('walrus')
     expect(await answers(queries)).toEqual(all)
     await pastBuilds()
-    expect(pastBytes()).toBeLessThanOrEqual(whole / 2)
+    expect(pastLogBytes()).toBeGreaterThan(0)
+    expect(pastLogBytes()).toBeLessThanOrEqual(logs / 2)
 
     configurePastWords({ ceiling: 0 })
     expect(await answers(queries)).toEqual(all)
@@ -596,29 +605,31 @@ describe('the word index', () => {
     await invent(5, 30)
     configurePastWords({ piece: 4_000 })
     await warm('walrus')
-    const whole = pastBytes()
+    const logs = pastLogBytes()
+    const prompts = pastBytes() - logs
     const pages = path.join(repo, '.harnu', 'memory', 'pages')
     await fs.mkdir(pages, { recursive: true })
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 60; i++) {
       await fs.writeFile(
         path.join(pages, `rule-${i}.md`),
-        `# Rule ${i}\n\n${invented(i).text(80)}\n`
+        `# Rule ${i}\n\n${invented(i).text(400)}\n`
       )
     }
     const load = async (): Promise<number> => {
-      releasePageCache()
       await verb({ query: 'walrus', prompts: false })
       return pageCacheBytes()
     }
     const taken = await load()
+    expect(taken).toBeGreaterThan(prompts + logs)
     releasePageCache()
-    // What the pages leave: half of the pieces. The process grows by 1.1 times what they count.
-    configurePastWords({ piece: 4_000, ceiling: taken * 1.1 + whole / 2 })
+    // With no page kept there is room for all of it; with these pages, for a quarter of the log.
+    configurePastWords({ piece: 4_000, ceiling: taken * 1.1 + prompts + logs / 4, least: 0 })
     await warm('walrus')
-    expect(pastBytes()).toBeGreaterThan(whole / 2)
+    expect(pastLogBytes()).toBeGreaterThan(logs / 4)
     await load()
     // No search of past sessions was made: the pages' load alone did it.
-    expect(pastBytes()).toBeLessThanOrEqual(whole / 2)
-    expect(pageCacheContents()[0].pages).toHaveLength(20)
+    expect(pastLogBytes()).toBeGreaterThan(0)
+    expect(pastLogBytes()).toBeLessThanOrEqual(logs / 4)
+    expect(pageCacheContents()[0].pages).toHaveLength(60)
   })
 })
