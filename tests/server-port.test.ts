@@ -144,6 +144,25 @@ describe('the server port', () => {
     return { child, lease: await p }
   }
 
+  it('a server with an environment of its own gets the way to its programs and nothing else', async () => {
+    deps.baseEnv = async () => ({
+      PATH: '/bin',
+      TMPDIR: '/tmp/x',
+      OPENAI_API_KEY: 'k',
+      CODEX_HOME: '/h'
+    })
+    const spec: ServerSpec = {
+      key: 'own',
+      process: { command: '/b/x', args: [], cwd: '/w', env: { HOME: '/own' }, secretEnv: [] },
+      socketPath: SOCK,
+      ownEnv: true
+    }
+    const lease = port.acquire(spec, 'h')
+    await listening()
+    await lease
+    expect(spawnSpy.mock.calls[0][2].env).toEqual({ PATH: '/bin', TMPDIR: '/tmp/x', HOME: '/own' })
+  })
+
   it('starts the server, waits until its socket accepts a connection, and leases it', async () => {
     accepting = false
     const got = watch(port.acquire(spec(), 'h1'))

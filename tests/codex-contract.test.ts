@@ -132,6 +132,8 @@ describe('Codex CLI contract', () => {
       'instructions-beside-codex',
       'own-instructions-replaced',
       'start-trusts-the-folder',
+      'trust-shows-in-a-start',
+      'trust-shows-in-the-settings',
       'one-writer'
     ])
     // Every one was seen on the tested version, not only on the spike's.

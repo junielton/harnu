@@ -38,6 +38,9 @@ export interface CodexHarness {
   states(): string[]
 }
 
+/** For the tests that are not about trust: every folder is trusted, and nobody is asked. */
+export const trustsAll = { check: async (): Promise<void> => {}, clear() {}, stop: async () => {} }
+
 export function fakeCodexAdapter(codex: FakeCodex, over: CodexAdapterDeps = {}): AgentAdapter {
   return createCodexAdapter({
     prober: codexProber(),
@@ -46,6 +49,7 @@ export function fakeCodexAdapter(codex: FakeCodex, over: CodexAdapterDeps = {}):
     requestTimeoutMs: 200,
     handoverMs: 20,
     prepareSocketDir: async () => {},
+    trust: trustsAll,
     ...over
   })
 }

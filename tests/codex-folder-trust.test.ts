@@ -1,0 +1,534 @@
+/**
+ * T545 F5 (ac-8, ac-9): Harnu never makes Codex trust a folder. Before a new session that could write,
+ * a second Codex with a home of its own says whether the operator trusts the folder. Through the
+ * adapter, against a scripted Codex (`fakes/codex-trust.ts`) and real folders.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync
+} from 'node:fs'
+import { join } from 'node:path'
+import { realTmpdir } from './helpers/tmp'
+import { codexProber, fakeCodexAdapter, tick } from './helpers/codex-harness'
+import { FakeCodex, type FakeCall, type FakeServer } from './fakes/codex-server'
+import { TrustWorld } from './fakes/codex-trust'
+import type { AgentAdapter, LaunchRequest } from '../src/shared/agent-adapter'
+
+vi.mock('electron', () => ({ app: { getPath: () => '/ud', getVersion: () => '9.9.9' } }))
+
+let root: string
+let ud: string
+let codex: FakeCodex
+let world: TrustWorld
+let adapter: AgentAdapter
+let logged: string[]
+let events: unknown[]
+
+async function setup(over: Parameters<typeof fakeCodexAdapter>[1] = {}): Promise<void> {
+  logged = []
+  events = []
+  const line = (m: string): void => void logged.push(m)
+  adapter = fakeCodexAdapter(codex, { trust: undefined, ...over })
+  await adapter.start({
+    emit: (e) => events.push(e),
+    dataDir: ud,
+    log: { info: line, warn: line, error: line },
+    runFile: async () => ({ stdout: '', stderr: '' }),
+    servers: codex.servers
+  })
+}
+
+beforeEach(async () => {
+  root = realpathSync(mkdtempSync(join(realTmpdir(), 'codex-trust-')))
+  ud = join(root, 'ud')
+  mkdirSync(join(ud, 'codex'), { recursive: true })
+  codex = new FakeCodex()
+  world = new TrustWorld(codex)
+  await setup()
+})
+afterEach(async () => {
+  await adapter.dispose()
+  rmSync(root, { recursive: true, force: true })
+})
+
+const dir = (name: string, ...inside: string[]): string => {
+  const path = join(root, name)
+  mkdirSync(path, { recursive: true })
+  for (const i of inside) mkdirSync(join(path, i), { recursive: true })
+  return path
+}
+const req = (cwd: string, over: Partial<LaunchRequest> = {}): LaunchRequest => ({
+  harnuSessionId: 'row-1',
+  cwd,
+  posture: 'ask',
+  ...over
+})
+const launch = (cwd: string, over: Partial<LaunchRequest> = {}) => adapter.launch(req(cwd, over))
+const refusal = async (p: Promise<unknown>): Promise<string> =>
+  p.then(
+    () => {
+      throw new Error('it started')
+    },
+    (err: Error) => err.message
+  )
+const second = (s: FakeServer): boolean => s.spec.process.env.CODEX_HOME !== undefined
+const seconds = (): FakeServer[] => codex.started.filter(second)
+const starts = (): number =>
+  codex.started
+    .filter((s) => !second(s))
+    .flatMap((s) => s.methods())
+    .filter((m) => m === 'thread/start').length
+const leftovers = (): string[] => readdirSync(join(ud, 'codex'))
+/** Nothing runs and nothing is left. */
+const allGone = async (): Promise<void> => {
+  await vi.waitFor(() => expect(codex.live()).toEqual([]))
+  await vi.waitFor(() => expect(leftovers()).toEqual([]))
+}
+
+const RUN_CODEX = /run "codex" once/
+const CANNOT_TELL = /could not find out whether Codex CLI trusts/
+const NO_METHOD = /cannot check .* with this Codex CLI/
+
+describe('a new session that could write', () => {
+  it.each(['ask', 'bypass'] as const)('starts in a trusted repository (%s)', async (posture) => {
+    const repo = dir('repo')
+    world.folders.set(repo, { project: repo })
+    world.list = { [repo]: 'trusted' }
+    await launch(repo, { posture })
+    expect(starts()).toBe(1)
+    expect(seconds()).toHaveLength(1)
+  })
+
+  it('starts in a worktree of a trusted repository, wherever it is', async () => {
+    const [repo, wt] = [dir('repo'), dir('elsewhere/wt')]
+    world.folders.set(wt, { project: repo })
+    world.list = { [repo]: 'trusted' }
+    await launch(wt)
+    expect(starts()).toBe(1)
+  })
+
+  it.each(['ask', 'bypass'] as const)(
+    'is not started where Codex does not trust the repository, and the message names it (%s)',
+    async (posture) => {
+      const [repo, wt] = [dir('repo'), dir('wt')]
+      world.folders.set(wt, { project: repo })
+      const said = await refusal(launch(wt, { posture }))
+      expect(said).toMatch(RUN_CODEX)
+      expect(said).toContain(repo)
+      expect(said).not.toContain(wt)
+      expect(starts()).toBe(0)
+      expect(events).toEqual([])
+      await allGone()
+    }
+  )
+
+  it('is not started where the repository has settings of its own, and they are never loaded', async () => {
+    const [repo, wt] = [dir('repo'), dir('wt', '.codex')]
+    world.folders.set(wt, { project: repo, codex: true })
+    const said = await refusal(launch(wt))
+    expect(said).toMatch(RUN_CODEX)
+    expect(said).toContain(repo)
+    expect(world.asked.filter((a) => a.loadedProject)).toEqual([])
+  })
+
+  it.each([
+    { sandbox: 'readOnly', approvalPolicy: 'on-request' },
+    { sandbox: 'dangerFullAccess', approvalPolicy: 'never' }
+  ])(
+    'starts in a trusted repository whose own settings say $sandbox, without loading them elsewhere',
+    async (projectAnswer) => {
+      const repo = dir('repo', '.codex')
+      world.folders.set(repo, { project: repo, codex: true })
+      world.list = { [repo]: 'trusted' }
+      world.projectAnswer = projectAnswer
+      await launch(repo)
+      expect(starts()).toBe(1)
+      // Its MCP programs would start in the second Codex too.
+      expect(world.asked.filter((a) => a.loadedProject)).toEqual([])
+    }
+  )
+
+  it.each([[false], [true]])(
+    'is not started where the folder is marked untrusted; running codex would not help (.codex: %s)',
+    async (own) => {
+      const [repo, wt] = [dir('repo'), dir('wt', ...(own ? ['.codex'] : []))]
+      world.folders.set(wt, { project: repo, codex: own })
+      world.list = { [repo]: 'untrusted' }
+      const said = await refusal(launch(wt))
+      expect(said).toMatch(/untrusted/)
+      expect(said).toContain(repo)
+      expect(said).not.toMatch(RUN_CODEX)
+      expect(starts()).toBe(0)
+    }
+  )
+
+  it('starts in a folder with nothing to trust: no git, no .codex', async () => {
+    const plain = dir('plain')
+    world.folders.set(plain, { project: null })
+    await launch(plain)
+    expect(starts()).toBe(1)
+  })
+
+  it('is not started in a folder without git that has a .codex, also through a link', async () => {
+    const plain = dir('plain', '.codex')
+    symlinkSync(plain, join(root, 'link'))
+    for (const cwd of [plain, join(root, 'link')]) {
+      const said = await refusal(launch(cwd))
+      expect(said).toMatch(RUN_CODEX)
+      expect(said).toContain(plain)
+    }
+    expect(starts()).toBe(0)
+  })
+
+  it('starts in the folder that has the home of Codex itself in it, unless that is a repository', async () => {
+    const home = dir('home', '.codex')
+    world.folders.set(home, { project: home, codex: 'second-only' })
+    await launch(home)
+    expect(starts()).toBe(1)
+    await adapter.release({ harnuSessionId: 'row-1' })
+    mkdirSync(join(home, '.git'))
+    expect(await refusal(launch(home))).toMatch(RUN_CODEX)
+    expect(world.asked.filter((a) => a.loadedProject)).toEqual([])
+  })
+})
+
+describe('with no posture of Harnu’s, Codex’s own settings decide', () => {
+  const cases: Array<[string, Record<string, unknown>, boolean]> = [
+    ['workspace-write', { sandbox_mode: 'workspace-write' }, false],
+    ['full access', { sandbox_mode: 'danger-full-access' }, false],
+    ['a permission profile', { default_permissions: ':workspace' }, false],
+    [
+      'a profile beside read-only',
+      { sandbox_mode: 'read-only', default_permissions: 'mine' },
+      false
+    ],
+    ['a value not seen before', { sandbox_mode: 'new-mode' }, false],
+    ['read-only', { sandbox_mode: 'read-only' }, true],
+    ['the read-only profile', { default_permissions: ':read-only' }, true],
+    ['nothing: Codex starts read-only where it does not trust', {}, true]
+  ]
+  it.each(cases)('%s, in a repository Codex does not trust', async (_, settings, start) => {
+    const repo = dir('repo')
+    world.folders.set(repo, { project: repo })
+    world.settings = settings
+    if (start) await launch(repo, { posture: undefined })
+    else expect(await refusal(launch(repo, { posture: undefined }))).toMatch(RUN_CODEX)
+    expect(starts()).toBe(start ? 1 : 0)
+  })
+
+  it('nothing set still writes in a folder marked untrusted, so it is not started', async () => {
+    const repo = dir('repo')
+    world.folders.set(repo, { project: repo })
+    world.list = { [repo]: 'untrusted' }
+    expect(await refusal(launch(repo, { posture: undefined }))).toMatch(/untrusted/)
+  })
+})
+
+describe('what saves no trust is never stopped, and no second Codex is asked', () => {
+  const unknown = (): string => {
+    const repo = dir('repo')
+    world.folders.set(repo, { project: repo })
+    return repo
+  }
+  it('a read-only session', async () => {
+    await launch(unknown(), { posture: 'read-only' })
+    expect(starts()).toBe(1)
+    expect(seconds()).toEqual([])
+  })
+  it('a resume and a fork', async () => {
+    const cwd = unknown()
+    await adapter.resume!({ ...req(cwd), nativeId: 'thr-old' })
+    await adapter.fork!({ ...req(cwd, { harnuSessionId: 'row-2' }), fromNativeId: 'thr-old' })
+    expect(seconds()).toEqual([])
+  })
+})
+
+describe('the control question', () => {
+  const answers: Array<[string, (answer: Record<string, unknown>) => unknown]> = [
+    ['trusted', (a) => ({ ...a, sandbox: { type: 'workspaceWrite' } })],
+    ['untrusted', (a) => ({ ...a, approvalPolicy: 'untrusted' })],
+    ['something else', (a) => ({ ...a, sandbox: { type: 'dangerFullAccess' } })],
+    ['nothing', () => null]
+  ]
+  const control = (c: FakeCall): boolean => String(c.params.cwd).endsWith('/control')
+  const trusted = (): string => {
+    const repo = dir('repo')
+    world.folders.set(repo, { project: repo })
+    world.list = { [repo]: 'trusted' }
+    return repo
+  }
+
+  it.each(answers)('answered with %s: no session that writes starts', async (_, twisted) => {
+    const repo = trusted()
+    world.twist = (c, a) =>
+      c.method === 'thread/start' && control(c) && !c.params.sandbox
+        ? twisted(a as Record<string, unknown>)
+        : a
+    const said = await refusal(launch(repo))
+    expect(said).toMatch(NO_METHOD)
+    expect(said).not.toMatch(RUN_CODEX)
+    expect(starts()).toBe(0)
+    await launch(repo, { posture: 'read-only' })
+    expect(starts()).toBe(1)
+  })
+
+  it('a Codex that no longer says which project settings it left out is not believed', async () => {
+    const repo = trusted()
+    world.twist = (c, a) =>
+      c.method === 'config/read' && control(c)
+        ? {
+            ...(a as object),
+            layers: (a as { layers: object[] }).layers.map((l) => ({ ...l, disabledReason: null }))
+          }
+        : a
+    expect(await refusal(launch(repo))).toMatch(NO_METHOD)
+  })
+
+  it('a Codex that no longer saves trust when it is asked this way is not believed', async () => {
+    const repo = trusted()
+    world.twist = (c, a) => {
+      if (c.method !== 'config/read' || !control(c)) return a
+      const { config, ...rest } = a as { config: { projects: object | null } }
+      return { ...rest, config: { ...config, projects: null } }
+    }
+    expect(await refusal(launch(repo))).toMatch(NO_METHOD)
+  })
+
+  it('is asked again at each start', async () => {
+    const repo = trusted()
+    await launch(repo)
+    await launch(repo, { harnuSessionId: 'row-2' })
+    expect(world.asked.filter((a) => a.cwd.endsWith('/control') && !a.writes)).toHaveLength(2)
+  })
+})
+
+describe('anything that is not clear stops the start', () => {
+  let repo: string
+  beforeEach(() => {
+    repo = dir('repo')
+    world.folders.set(repo, { project: repo })
+    world.list = { [repo]: 'trusted' }
+  })
+  const ofRepo = (c: FakeCall): boolean => c.params.cwd === repo
+  const stopped = async (): Promise<string> => {
+    const said = await refusal(launch(repo))
+    expect(said).toMatch(CANNOT_TELL)
+    expect(said).not.toMatch(RUN_CODEX)
+    expect(starts()).toBe(0)
+    await allGone()
+    return said
+  }
+
+  it.each([
+    ['an unknown sandbox', { sandbox: { type: 'cloud' } }],
+    ['an unknown approval policy', { approvalPolicy: 'on-failure' }],
+    ['no sandbox', { sandbox: null }]
+  ])('the answer has %s', async (_, change) => {
+    world.twist = (c, a) =>
+      c.method === 'thread/start' && ofRepo(c) ? { ...(a as object), ...change } : a
+    await stopped()
+  })
+
+  it.each(['config/read', 'thread/start'])('%s fails in the second Codex', async (method) => {
+    const was = codex.scripted(method)
+    codex.on(method, (c) => (world.isSecond(c) && ofRepo(c) ? c.fail(`bad: ${repo}`) : was(c)))
+    expect(await stopped()).not.toContain(repo)
+    expect(logged.join('\n')).not.toContain(repo)
+  })
+
+  it.each(['config/read', 'thread/start'])('%s is not answered', async (method) => {
+    const was = codex.scripted(method)
+    codex.on(method, (c) => (world.isSecond(c) && ofRepo(c) ? undefined : was(c)))
+    await stopped()
+  })
+
+  it('the second Codex does not start', async () => {
+    const { acquire } = codex.servers
+    codex.servers.acquire = async (spec, holder) => {
+      if (spec.process.env.CODEX_HOME) throw new Error('SERVER_NOT_READY')
+      return acquire(spec, holder)
+    }
+    await stopped()
+  })
+
+  it.each([
+    ['the operator’s Codex cannot read its settings', (c: FakeCall) => c.fail('bad line')],
+    ['it says nothing', (c: FakeCall) => c.reply(null)],
+    ['the list is not a list', (c: FakeCall) => c.reply({ config: { projects: 'x' }, layers: [] })],
+    [
+      'an entry is not one',
+      (c: FakeCall) => c.reply({ config: { projects: { '/a': 1 } }, layers: [] })
+    ],
+    [
+      'an entry has a level not seen before',
+      (c: FakeCall) =>
+        c.reply({ config: { projects: { '/a': { trust_level: 'maybe' } } }, layers: [] })
+    ]
+  ])('%s', async (_, answer) => {
+    const was = codex.scripted('config/read')
+    codex.on('config/read', (c) => (world.isSecond(c) ? was(c) : answer(c)))
+    await stopped()
+  })
+
+  it('the folder is not there', async () => {
+    const said = await refusal(launch(join(root, 'gone')))
+    expect(said).toMatch(CANNOT_TELL)
+    expect(starts()).toBe(0)
+  })
+})
+
+describe('the answer is about this folder, now', () => {
+  it('trust given or taken away a moment ago counts at once', async () => {
+    const repo = dir('repo')
+    world.folders.set(repo, { project: repo })
+    expect(await refusal(launch(repo))).toMatch(RUN_CODEX)
+    world.list = { [repo]: 'trusted' }
+    await launch(repo)
+    await adapter.release({ harnuSessionId: 'row-1' })
+    world.list = {}
+    expect(await refusal(launch(repo))).toMatch(RUN_CODEX)
+    expect(starts()).toBe(1)
+  })
+
+  it('a link is asked about as the folder it leads to, and one moved meanwhile is not believed', async () => {
+    const [good, bad, link] = [dir('good'), dir('bad'), join(root, 'link')]
+    world.folders.set(good, { project: good })
+    world.folders.set(bad, { project: bad })
+    world.list = { [good]: 'trusted' }
+    symlinkSync(good, link)
+    await launch(link)
+    expect(world.asked.map((a) => a.cwd)).toContain(good)
+    world.twist = (c, a) => {
+      if (c.method === 'thread/start' && c.params.cwd === good) {
+        unlinkSync(link)
+        symlinkSync(bad, link)
+      }
+      return a
+    }
+    expect(await refusal(launch(link, { harnuSessionId: 'row-2' }))).toMatch(CANNOT_TELL)
+    expect(starts()).toBe(1)
+  })
+})
+
+describe('the second Codex', () => {
+  it('has a home of its own with the list and nothing else of the operator’s', async () => {
+    const repo = dir('repo')
+    const odd = '/a "b"\\c\u007f\n[x]'
+    world.folders.set(repo, { project: repo })
+    world.list = { [repo]: 'trusted', [odd]: 'untrusted', '/no-level': null }
+    world.settings = { developer_instructions: 'MINE', mcp_servers: { mine: { command: 'x' } } }
+    let config = ''
+    let mode = 0
+    world.twist = (c, a) => {
+      const { CODEX_HOME } = c.server.spec.process.env
+      if (c.params.cwd === repo && !config) {
+        config = readFileSync(join(CODEX_HOME, 'config.toml'), 'utf8')
+        mode = statSync(join(CODEX_HOME, 'config.toml')).mode & 0o777
+      }
+      return a
+    }
+    const token = 'tok-of-harnu'
+    await launch(repo, {
+      instructions: 'INSTRUCTIONS',
+      mcp: {
+        name: 'harnu',
+        url: 'http://127.0.0.1:1/mcp',
+        headers: { Authorization: `Bearer ${token}` }
+      }
+    } as Partial<LaunchRequest>)
+    const { spec } = seconds()[0]
+    expect(spec.ownEnv).toBe(true)
+    expect(Object.keys(spec.process.env).sort()).toEqual(['CODEX_HOME', 'HOME'])
+    for (const path of Object.values(spec.process.env)) expect(path.startsWith(ud)).toBe(true)
+    const all = JSON.stringify([spec, seconds()[0].frames]) + config
+    for (const secret of [token, 'INSTRUCTIONS', 'MINE', 'mcp_servers'])
+      expect(all).not.toContain(secret)
+    // No path of the list is in the argv or a log.
+    expect(JSON.stringify([spec.process.args, spec.process.cwd])).not.toContain(repo)
+    expect(logged.join('\n')).not.toContain(repo)
+    expect(config).toContain(`[projects.${JSON.stringify(repo)}]\ntrust_level = "trusted"`)
+    expect(config).toContain('[projects."/a \\"b\\"\\\\c\\u007f\\n[x]"]\ntrust_level = "untrusted"')
+    expect(config).toContain('[projects."/no-level"]')
+    // It has no model to ask, and fetches nothing.
+    expect(config).toMatch(/^model_provider = "none"$/m)
+    expect(config).toMatch(/^base_url = "http:\/\/127\.0\.0\.1:1"$/m)
+    expect(config).toMatch(/^supports_websockets = false$/m)
+    expect(config).toMatch(/^plugins = false$/m)
+    expect(config).toMatch(/^shell_snapshot = false$/m)
+    expect(mode).toBe(0o600)
+    await vi.waitFor(() => expect(leftovers()).toEqual([]))
+    expect(codex.live().filter(second)).toEqual([])
+  })
+
+  it('several at once each have their own', async () => {
+    const good = dir('good')
+    const bad = dir('bad')
+    world.folders.set(good, { project: good })
+    world.folders.set(bad, { project: bad })
+    world.list = { [good]: 'trusted' }
+    const all = await Promise.allSettled(
+      [good, bad, good, bad].map((cwd, i) => launch(cwd, { harnuSessionId: `row-${i}` }))
+    )
+    expect(all.map((r) => r.status)).toEqual(['fulfilled', 'rejected', 'fulfilled', 'rejected'])
+    expect(new Set(seconds().map((s) => s.spec.process.env.CODEX_HOME)).size).toBe(4)
+    await vi.waitFor(() => expect(leftovers()).toEqual([]))
+  })
+
+  it('is gone after Harnu quits while it is asked, and what a crash left is cleared at the next start', async () => {
+    const repo = dir('repo')
+    world.folders.set(repo, { project: repo })
+    const was = codex.scripted('thread/start')
+    codex.on('thread/start', (c) => (world.isSecond(c) ? undefined : was(c)))
+    const said = refusal(launch(repo))
+    await vi.waitFor(() => expect(seconds()[0]?.methods()).toContain('thread/start'))
+    expect(leftovers()).toHaveLength(1)
+    await adapter.dispose()
+    expect(codex.live()).toEqual([])
+    expect(leftovers()).toEqual([])
+    await said
+
+    mkdirSync(join(ud, 'codex', 'trust-0a1b2c3d', 'codex'), { recursive: true })
+    writeFileSync(join(ud, 'codex', 'other'), '')
+    await setup()
+    await vi.waitFor(() => expect(leftovers()).toEqual(['other']))
+  })
+
+  it('a session closed while it is asked does not start', async () => {
+    const repo = dir('repo')
+    world.folders.set(repo, { project: repo })
+    world.list = { [repo]: 'trusted' }
+    const was = codex.scripted('thread/start')
+    const held: FakeCall[] = []
+    codex.on('thread/start', (c) =>
+      world.isSecond(c) && c.params.cwd === repo ? void held.push(c) : was(c)
+    )
+    const said = refusal(launch(repo))
+    await vi.waitFor(() => expect(held).toHaveLength(1))
+    await adapter.dispose()
+    await said
+    await tick()
+    expect(starts()).toBe(0)
+    expect(existsSync(join(ud, 'codex', 'config.toml'))).toBe(false)
+  })
+})
+
+it('the row can be started again, without Harnu starting over', async () => {
+  await setup({ prober: codexProber() })
+  const repo = dir('repo')
+  world.folders.set(repo, { project: repo })
+  await refusal(launch(repo, { prompt: 'Add the search box' }))
+  world.list = { [repo]: 'trusted' }
+  const { spec } = await launch(repo, { prompt: 'Add the search box' })
+  expect(spec.args.at(-1)).toBe('Add the search box')
+  expect(codex.live()).toHaveLength(1)
+})
