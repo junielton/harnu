@@ -16,9 +16,11 @@
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { isWithheldSession, tickSessionsReady } from './automations/tick-sessions'
+import { briefNamesReads } from './handoff-brief'
 import { readBranchSnapshot } from './memory-handoff'
 import { branchKeyOf, pickBootPage, renderBootBlock } from './mcp/handoff-core'
 import { localDate } from './mcp/memory-entries'
+import { fenced } from './mcp/fence-core'
 import { resolveMemoryLocation } from './mcp/memory-store'
 import { maskCapture } from './mcp/prompt-mask-core'
 import { verbsOf, type Scope } from './mcp/scope'
@@ -78,9 +80,10 @@ async function handoffNamesIt(cwd: string): Promise<boolean> {
  */
 async function namesMemoryQuery(at: { cwd: string; sessionId: string }): Promise<boolean> {
   const origin = await sessionOrigin(at.sessionId)
-  if (origin === 'spawned') return roleReadsMemory(at.sessionId)
-  // Only a session of yours is given the handoff.
-  return !(origin === 'yours' && (await handoffNamesIt(at.cwd)))
+  // Only a session of yours is given the handoff; only an agent's, the brief.
+  if (origin === 'yours') return !(await handoffNamesIt(at.cwd))
+  if (origin === 'spawned' && !(await roleReadsMemory(at.sessionId))) return false
+  return !(await briefNamesReads(at))
 }
 
 /** Whether the role the session was started with holds `memory_query`; false with no role. */
@@ -232,15 +235,9 @@ async function windowOf(transcript: string, now: number, deadline: number): Prom
  * named in a sentence is only a word.
  */
 const QUOTED_BLOCK =
-  /(?:These are the user's own earlier prompts[^\n]{0,120}\s{0,8})?<harnu-session-prompts>[\s\S]*?(?:<\/harnu-session-prompts>|$)|<(harnu-(?:handoff|recap))>(?:[\s\S]*?<\/\1>|[^\S\n]{0,80}\n[\s\S]*$)/g
-/** Characters a reader does not see, so a tag is judged by what is seen of it. */
-const UNSEEN = /\p{Default_Ignorable_Code_Point}/gu
-
+  /(?:These are the user's own earlier prompts[^\n]{0,120}\s{0,8})?<harnu-session-prompts>[\s\S]*?(?:<\/harnu-session-prompts>|$)|<(harnu-(?:handoff|recap|brief))>(?:[\s\S]*?<\/\1>|[^\S\n]{0,80}\n[\s\S]*$)/g
 /** The word a cut left unfinished. It starts only where a word does, so a long one is read once. */
 const CUT_WORD = /(?<!\S)\S+$/
-
-/** A tag that would open or close one of Harnu's fences, or the CLI's own reminder. */
-const FENCE_TAG = /^<\s*(?:\/\s*)?(?:harnu-|system-reminder)/i
 
 /**
  * A quoted text as one row: masked first, then nothing that could open or close a fence, then cut.
@@ -253,11 +250,7 @@ function row(text: string, max: number): string {
   const masked = long
     ? maskCapture(text.slice(0, QUOTE_SCAN_MAX)).slice(0, -QUOTE_SPLIT_TAIL).replace(CUT_WORD, '')
     : maskCapture(text)
-  const safe = masked
-    .replace(QUOTED_BLOCK, ' ')
-    .replace(/<[^<>]*/g, (at) => (FENCE_TAG.test(at.replace(UNSEEN, '')) ? `‹${at.slice(1)}` : at))
-    .replace(/\s+/g, ' ')
-    .trim()
+  const safe = fenced(masked.replace(QUOTED_BLOCK, ' ')).replace(/\s+/g, ' ').trim()
   if (!safe) return ''
   if (safe.length <= max && !long) return `- ${safe}`
   return `- ${safe.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '')}…`
@@ -305,13 +298,15 @@ export async function compactRecap(at: { cwd: string; sessionId: string }): Prom
   const deadline = began + READ_MS
   const transcript = await transcriptOf(at.cwd, at.sessionId)
   if (!transcript) return ''
+  // Asked while the transcript is read: it may have to work out the brief.
+  const names = namesMemoryQuery(at).catch(() => true)
   let done: Done
   try {
     done = await windowOf(transcript, began, deadline)
   } catch {
     return ''
   }
-  const recap = render(done, at.cwd, await namesMemoryQuery(at))
+  const recap = render(done, at.cwd, await names)
   // Sizes and time only: nothing of the text.
   console.log(`[memory:recap] ${recap.length} chars in ${Date.now() - began} ms`)
   return recap

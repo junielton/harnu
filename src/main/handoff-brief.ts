@@ -8,6 +8,10 @@
  * matched by a changed file only, never by a word. A watch that is a topic is matched by whole
  * words, side by side, of one of those names only, never by a file's path.
  *
+ * It runs on the main thread: a watch is looked up among the changed files, never compared with each.
+ * A memory reached by a tracked link gives no brief (the memory stays inside its project). Git that
+ * is slow or silent loses the files, not the titles.
+ *
  * It reads what such a session may read anyway (`listDurablePages`). The titles only choose the
  * entries: nothing of a card or a mission is quoted.
  */
@@ -19,15 +23,10 @@ import { defaultBase, refOf } from './memory-handoff'
 import { rankDecisions, type DecisionEntry } from './mcp/handoff-core'
 import { fenced } from './mcp/fence-core'
 import { COMMON_WORDS } from './mcp/memory-common-words'
-import {
-  entriesOf,
-  entryMatches,
-  localDate,
-  looksLikePath,
-  retractedIds
-} from './mcp/memory-entries'
+import { entriesOf, localDate, looksLikePath, retractedIds } from './mcp/memory-entries'
 import type { MemoryFile } from './mcp/memory-core'
 import { parseTypedPage, typedPageKind } from './mcp/memory-pages-core'
+import { clonedMemoryLink } from './mcp/memory-folder-link'
 import { listDurablePages, resolveMemoryLocation } from './mcp/memory-store'
 import { isFolderDenied } from './mcp/permission-core'
 import { readMcpAutoRegister, readMcpEnabled } from './mcp/prefs'
@@ -39,13 +38,15 @@ import { findCardByName, findStepCard, parseCardFile } from './missions/cards'
 import { readBoardCached } from './missions/board-cache'
 import { readMissionRecord } from './missions/record-store'
 import { sessionRecord, type SessionRecord } from './session-records'
-import { runFile } from './spawn-runner'
+import { runFile, spawnChild } from './spawn-runner'
 import { readUserProjects } from './user-projects'
 
 /** The whole brief (JavaScript string length). */
 export const BRIEF_MAX_CHARS = 2_000
 const ENTRIES_MAX = 5
 const BRANCH_MAX = 100
+/** The changed files that are looked at; the titles work whatever their number. */
+const NAMES_MAX = 20_000
 /** Git and the board are waited for no longer than this together, well inside the route's 1,000 ms. */
 const WAIT_MS = 500
 const GIT_TIMEOUT_MS = 2_000
@@ -76,24 +77,53 @@ const wordsOf = (text: string): string[] =>
 const saysSomething = (word: string): boolean =>
   word.length > 1 && !/^\d+$/.test(word) && !COMMON_WORDS.has(word) && !CHANGE_WORDS.has(word)
 
-/** How many of an entry's watches name this work. */
-export function watchScore(
+const trimmed = (file: string): string => file.replace(/^\.\//, '').replace(/\/+$/, '')
+
+/**
+ * How many of an entry's watches name this work, as a function of the watches: the work is read into
+ * sets once, so that what one entry costs does not grow with the number of changed files.
+ */
+export function watchScorer(work: {
+  sources: readonly string[]
+  paths: readonly string[]
+}): (watches: readonly string[]) => number {
+  const said = work.sources.map((s) => ` ${wordsOf(s).join(' ')} `)
+  // The changed files, and they with every folder above them.
+  const files = new Set<string>()
+  const reached = new Set<string>()
+  for (const file of work.paths.map(trimmed)) {
+    if (!file) continue
+    files.add(file)
+    for (let at = file; at && !reached.has(at); at = at.slice(0, Math.max(0, at.lastIndexOf('/'))))
+      reached.add(at)
+  }
+  /** The watch is a changed file or a folder that holds one, or stands inside a changed folder. */
+  const changed = (watch: string): boolean => {
+    const w = trimmed(watch)
+    if (reached.has(w)) return true
+    for (let cut = w.lastIndexOf('/'); cut > 0; cut = w.lastIndexOf('/', cut - 1))
+      if (files.has(w.slice(0, cut))) return true
+    return false
+  }
+  return (watches) => {
+    const hits = new Set<string>()
+    for (const watch of watches) {
+      if (looksLikePath(watch)) {
+        if (changed(watch)) hits.add(watch)
+        continue
+      }
+      const words = wordsOf(watch)
+      const phrase = words.join(' ')
+      if (words.some(saysSomething) && said.some((s) => s.includes(` ${phrase} `))) hits.add(phrase)
+    }
+    return hits.size
+  }
+}
+
+export const watchScore = (
   watches: readonly string[],
   work: { sources: readonly string[]; paths: readonly string[] }
-): number {
-  const said = work.sources.map((s) => ` ${wordsOf(s).join(' ')} `)
-  const hits = new Set<string>()
-  for (const watch of watches) {
-    if (looksLikePath(watch)) {
-      if (entryMatches([watch], { paths: work.paths, topics: [] })) hits.add(watch)
-      continue
-    }
-    const words = wordsOf(watch)
-    const phrase = words.join(' ')
-    if (words.some(saysSomething) && said.some((s) => s.includes(` ${phrase} `))) hits.add(phrase)
-  }
-  return hits.size
-}
+): number => watchScorer(work)(watches)
 
 /** `work`, or `fallback` once `deadline` is past or when it fails. */
 async function until<T>(deadline: number, work: Promise<T>, fallback: T): Promise<T> {
@@ -108,30 +138,91 @@ async function until<T>(deadline: number, work: Promise<T>, fallback: T): Promis
   }
 }
 
+const gitArgs = (folder: string, args: string[]): string[] => [
+  '--no-optional-locks',
+  '-c',
+  'core.fsmonitor=false',
+  '-C',
+  folder,
+  ...args
+]
+
+/**
+ * The NUL-separated names one git command writes, read as they come: git is stopped at
+ * {@link NAMES_MAX} names or at `deadline`, and what it wrote until then counts. The memory's own
+ * files are Harnu's bookkeeping, not the session's work. Null when git fails.
+ */
+function namesFrom(folder: string, args: string[], deadline: number): Promise<string[] | null> {
+  return new Promise((resolve) => {
+    const names: string[] = []
+    const child = spawnChild('git', gitArgs(folder, args), { stdio: ['ignore', 'pipe', 'ignore'] })
+    let rest = ''
+    let over = false
+    const end = (answer: string[] | null): void => {
+      if (over) return
+      over = true
+      clearTimeout(timer)
+      child.kill()
+      resolve(answer)
+    }
+    const timer = setTimeout(() => end(names), Math.max(0, deadline - Date.now()))
+    child.stdout?.setEncoding('utf8')
+    child.stdout?.on('data', (chunk: string) => {
+      if (over) return
+      const parts = (rest + chunk).split('\0')
+      rest = parts.pop() ?? ''
+      for (const name of parts) {
+        if (!name || /^\.(?:harnu|capy)\//.test(name)) continue
+        names.push(name)
+        if (names.length === NAMES_MAX) return end(names)
+      }
+    })
+    child.once('error', () => end(null))
+    child.once('close', (code) => end(code === 0 ? names : null))
+  })
+}
+
 /** The files changed against `base`, uncommitted and untracked included, from the repo's root. */
-async function changedFiles(folder: string, base: string): Promise<string[]> {
-  const git = async (args: string[]): Promise<string> => {
-    const run = await runFile(
-      'git',
-      ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-C', folder, ...args],
-      { timeout: GIT_TIMEOUT_MS, windowsHide: true, maxBuffer: 8 << 20 }
+export async function changedFiles(
+  folder: string,
+  base: string,
+  deadline: number
+): Promise<string[]> {
+  const fork = await until(
+    deadline,
+    (async () => {
+      const ref = base ? await refOf(folder, base) : null
+      if (!ref) return ''
+      const run = await runFile('git', gitArgs(folder, ['merge-base', 'HEAD', ref]), {
+        timeout: GIT_TIMEOUT_MS,
+        windowsHide: true
+      })
+      return run.stdout.trim()
+    })(),
+    ''
+  )
+  const diff = (from: string): Promise<string[] | null> =>
+    namesFrom(
+      folder,
+      ['diff', '--name-only', '-z', '--no-renames', '--no-relative', from, '--'],
+      deadline
     )
-    return run.stdout
-  }
-  const ref = base ? await refOf(folder, base) : null
-  const fork = ref ? (await git(['merge-base', 'HEAD', ref]).catch(() => '')).trim() : ''
-  const lists = await Promise.all([
-    git(['diff', '--name-only', '-z', '--no-renames', '--no-relative', fork || 'HEAD', '--']),
-    git(['ls-files', '-z', '--others', '--exclude-standard', '--full-name', ':/'])
+  const [tracked, untracked] = await Promise.all([
+    // With no commit yet there is no `HEAD` to compare with: what is staged is what changed.
+    diff(fork || 'HEAD').then((names) => names ?? diff('--cached')),
+    namesFrom(
+      folder,
+      ['ls-files', '-z', '--others', '--exclude-standard', '--full-name', ':/'],
+      deadline
+    )
   ])
-  const files = lists.flatMap((list) => list.split('\0'))
-  // Memory's own files are Harnu's bookkeeping, not the session's work.
-  return [...new Set(files)].filter((f) => f && !/^\.(?:harnu|capy)\//.test(f))
+  return [...new Set([...(tracked ?? []), ...(untracked ?? [])])].slice(0, NAMES_MAX)
 }
 
 /**
  * The titles of the step and of the card this session is the work of. With a step: its title and its
- * card's. With none: the cards a dispatch bound to the session, or stamped with its branch.
+ * card's. With none: the cards a dispatch bound to the session (`own`), and those stamped with its
+ * branch (`ofBranch`), which only counts off the default branch.
  */
 async function titlesOf(at: {
   cwd: string
@@ -139,7 +230,7 @@ async function titlesOf(at: {
   sessions: string[]
   step?: PendingSpawn
   branch?: string
-}): Promise<string[]> {
+}): Promise<{ own: string[]; ofBranch: string[] }> {
   const cards = await readBoardCached(path.join(at.memoryDir, 'roadmap')).catch(() => [])
   if (at.step) {
     const { missionId, stepId } = at.step
@@ -148,16 +239,18 @@ async function titlesOf(at: {
     const card =
       (step?.card ? findCardByName(cards, step.card) : undefined) ??
       findStepCard(cards, { missionId, stepId })
-    return [step?.title, card && parseCardFile(card).title].filter((t): t is string => !!t)
+    const titles = [step?.title, card && parseCardFile(card).title]
+    return { own: titles.filter((t): t is string => !!t), ofBranch: [] }
   }
-  return cards
-    .map(parseCardFile)
-    .filter(
-      (c) =>
-        (!!c.session && at.sessions.includes(c.session)) ||
-        (!!at.branch && c.executedIn === at.branch && c.column === 'in-progress')
-    )
-    .map((c) => c.title)
+  const parsed = cards.map(parseCardFile)
+  const bound = (session?: string): boolean => !!session && at.sessions.includes(session)
+  return {
+    own: parsed.filter((c) => bound(c.session)).map((c) => c.title),
+    ofBranch: parsed
+      .filter((c) => !!at.branch && c.executedIn === at.branch && c.column === 'in-progress')
+      .filter((c) => !bound(c.session))
+      .map((c) => c.title)
+  }
 }
 
 /** Whether the operator blocked agents in any of these folders, by either of its spellings. */
@@ -224,8 +317,9 @@ function ranked(
   work: { sources: string[]; paths: string[] },
   today: string
 ): Array<{ page: string; id: string }> {
+  const score = watchScorer(work)
   const scored = entries
-    .map((e) => ({ e, score: watchScore(e.meta.watches ?? [], work) }))
+    .map((e) => ({ e, score: score(e.meta.watches ?? []) }))
     .filter((s) => s.score > 0)
   return [...new Set(scored.map((s) => s.score))]
     .sort((a, b) => b - a)
@@ -251,6 +345,8 @@ async function briefFor(cwd: string, sessionId: string): Promise<string> {
   if (!(await readMcpEnabled())) return ''
   const { memoryDir, branch, checkout } = await resolveMemoryLocation(cwd)
   if (await blockedForAgents([cwd, checkout])) return ''
+  // Before anything of the memory is read: a repository can ship a link to another project's.
+  if (await clonedMemoryLink(memoryDir)) return ''
 
   const files = await durableFiles(memoryDir)
   const sources = new Map(files.map((f) => [f.page, sourceOf(f)]))
@@ -265,25 +361,26 @@ async function briefFor(cwd: string, sessionId: string): Promise<string> {
   const record = holder === sessionId ? own : await sessionRecord(holder)
   const step = (await scopedSessionFor(holder)) ?? (await scopedSessionFor(sessionId))
 
+  // Git and the titles start together: a slow git takes nothing from the titles' time.
   const deadline = Date.now() + WAIT_MS
-  const base = await until(deadline, defaultBase(cwd), '')
-  // The default branch's name says nothing of the work.
-  const named = branch && branch !== base ? branch : undefined
-  const [paths, titles] = await Promise.all([
-    until(deadline, changedFiles(cwd, base), []),
+  const git = until(deadline, defaultBase(cwd), '').then(async (base) => ({
+    base,
+    paths: await changedFiles(cwd, base, deadline)
+  }))
+  const [{ base, paths }, titles] = await Promise.all([
+    git.catch(() => ({ base: '', paths: [] as string[] })),
     until(
       deadline,
-      titlesOf({
-        cwd,
-        memoryDir,
-        sessions: [sessionId, holder],
-        step: step?.spawn,
-        branch: named
-      }),
-      []
+      titlesOf({ cwd, memoryDir, sessions: [sessionId, holder], step: step?.spawn, branch }),
+      { own: [], ofBranch: [] }
     )
   ])
-  const work = { sources: named ? [named, ...titles] : titles, paths }
+  // The default branch's name says nothing of the work; with no answer from git, it is taken to be
+  // one of the two usual ones.
+  const usual = !base && (branch === 'main' || branch === 'master')
+  const named = branch && branch !== base && !usual ? branch : undefined
+  const said = [...(named ? [named, ...titles.ofBranch] : []), ...titles.own]
+  const work = { sources: said, paths }
   const head = [HEADER, OPEN]
   if (branch) head.push(`Branch: ${fenced(maskCapture(branch)).slice(0, BRANCH_MAX)}`)
   const tail = (await holdsReads(record, !!step)) ? [CLOSE, READS_LINE] : [CLOSE]
@@ -301,11 +398,7 @@ async function briefFor(cwd: string, sessionId: string): Promise<string> {
   return rows.length > 0 ? [...head, ...rows, ...tail].join('\n') : ''
 }
 
-/**
- * The brief as text, `''` when nothing matches, the control server is off or the folder is blocked.
- * It never throws: a memory that cannot be located gives no brief, and the session starts.
- */
-export async function agentBrief({
+async function briefOrNone({
   cwd,
   sessionId
 }: {
@@ -322,4 +415,26 @@ export async function agentBrief({
     console.warn('[memory:brief] no brief', err)
     return ''
   }
+}
+
+const running = new Map<string, Promise<string>>()
+
+/**
+ * The brief as text, `''` when nothing matches, the control server is off or the folder is blocked.
+ * It never throws: a memory that cannot be located gives no brief, and the session starts. Calls that
+ * overlap (the brief's hook and the recap's) share one reading; nothing is kept after it.
+ */
+export function agentBrief(at: { cwd: string; sessionId: string }): Promise<string> {
+  const key = `${at.sessionId}\n${at.cwd}`
+  let brief = running.get(key)
+  if (!brief) {
+    brief = briefOrNone(at).finally(() => running.delete(key))
+    running.set(key, brief)
+  }
+  return brief
+}
+
+/** Whether the brief given to this session names `memory_read` and `memory_query`. */
+export async function briefNamesReads(at: { cwd: string; sessionId: string }): Promise<boolean> {
+  return (await agentBrief(at)).endsWith(READS_LINE)
 }
