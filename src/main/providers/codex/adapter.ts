@@ -171,7 +171,7 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter {
     let terminal: { command: string; socketPath: string } | undefined
     const nativeId = await sessions.start(req.harnuSessionId, async (claim) => {
       const bin = await check(req)
-      await claim.replaceEarlier()
+      await claim.replaceEarlier(resumeId)
       if (resumeId !== undefined) await claim.thread(resumeId)
       // A new path each time: a socket a crash left behind is never in the way.
       const socketPath = codexSocketPath(host.dataDir, randomUUID())

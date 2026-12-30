@@ -182,7 +182,7 @@ export function addressOfRow(key: string): string {
 /** A row was re-keyed (`pty:rekey`): its state follows it. */
 export function moveTaskState(fromKey: string, toKey: string): void {
   if (fromKey === toKey) return
-  for (const map of [states, addresses] as Array<Map<string, string>>) {
+  for (const map of [states, addresses, failureKinds] as Array<Map<string, string>>) {
     const held = map.get(fromKey)
     if (held === undefined) continue
     map.delete(fromKey)

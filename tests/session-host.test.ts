@@ -1278,18 +1278,18 @@ describe('a row that goes away while it starts (T545 F5)', () => {
     env.api.orchestratorListArmed.mockResolvedValue([] as never)
   }
 
-  // A worktree removed outside Harnu: no event names it, the next list just lacks it.
+  // A worktree removed outside Harnu: no event names it, the next list just lacks it. BUG-13: it stays
+  // listed while something starts in it, so the start goes on.
   for (const provider of [undefined, 'copilot', 'antigravity', 'codex']) {
-    it(`${provider ?? 'claude'}: its folder is gone at a reload: the same`, async () => {
-      const { host, sessions, el, id, held, shown } = await starting(provider)
+    it(`${provider ?? 'claude'}: its folder is gone at a reload: it stays, and so does the start`, async () => {
+      const { host, sessions, id, held, shown } = await starting(provider)
       onDisk([{ path: '/work/other' }])
       await sessions.reloadModel()
-      expect(sessions.findSessionById(id)).toBeFalsy()
+      expect(sessions.findSessionById(id)).toBeTruthy()
       held[0].done('pty-9')
       await shown
-      expect(env.api.ptyDestroy.mock.calls).toEqual([['pty-9']])
-      expect(host.livePtyIdFor(id)).toBeNull()
-      nothingLeft(host, el)
+      expect(env.api.ptyDestroy).not.toHaveBeenCalled()
+      expect(host.livePtyIdFor(id)).toBe('pty-9')
     })
   }
 
@@ -1311,7 +1311,11 @@ describe('a row that goes away while it starts (T545 F5)', () => {
     await vi.waitFor(() => expect(held).toHaveLength(1))
     onDisk([{ path: '/work/acme-wt', sessions: ['s1'] }])
     await sessions.reloadModel()
-    expect(sessions.folders.map((f) => f.path)).toEqual(['/work/acme-wt'])
+    // BUG-13: the folder it started in is kept for now, without the row.
+    expect(sessions.folders.map((f) => [f.path, f.sessions.map((s) => s.sessionId)])).toEqual([
+      ['/work/acme-wt', ['s1']],
+      ['/work/acme', []]
+    ])
     held[0].done('pty-9')
     await shown
     expect(host.livePtyIdFor('s1')).toBe('pty-9')
@@ -1332,12 +1336,13 @@ describe('a row that goes away while it starts (T545 F5)', () => {
   })
 
   it('a session that runs is left as it was when a reload lacks its folder', async () => {
-    const { sessions, id, held, shown } = await starting('codex')
+    const { host, sessions, id, held, shown } = await starting('codex')
     held[0].done('pty-9')
     await shown
     onDisk([{ path: '/work/other' }])
     await sessions.reloadModel()
-    expect(sessions.findSessionById(id)).toBeFalsy()
+    expect(sessions.findSessionById(id)).toBeTruthy()
+    expect(host.livePtyIdFor(id)).toBe('pty-9')
     expect(env.api.ptyDestroy).not.toHaveBeenCalled()
   })
 

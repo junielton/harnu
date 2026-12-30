@@ -66,6 +66,7 @@ import {
 } from './companion/host'
 import { pruneTaskState } from './hook-bridge'
 import { getTaskState, moveTaskState } from './detect/task-state-hub'
+import { rekeyAdapterTelemetry } from './telemetry-store'
 import type { TaskState } from './hook-state'
 import { RingBuffer } from './pty-ring-buffer'
 import {
@@ -640,6 +641,8 @@ interface PtyRec {
    * first hook binds the row (`identity.bound`).
    */
   agent?: AgentPtyIdentity
+  /** T545 F5: the conversations its terminal was on before `agent.nativeId`. */
+  leftNativeIds?: Set<string>
   /**
    * T257: the `--session-id` a `claude-new` spawn was handed, which is the sid its mod binding
    * reports. Lets the review selection find the PTY of a companion that has no binding yet.
@@ -1033,7 +1036,9 @@ addRouterSink(({ provider, event }) => {
       a.nativeId === null
         ? launchingResumes.has(sessionAddress(provider, event.nativeId))
         : launchingHolders.has(a.harnuSessionId)
-    if (!launching) a.nativeId = event.nativeId
+    if (launching || a.nativeId === event.nativeId) continue
+    if (a.nativeId !== null) (rec.leftNativeIds ??= new Set()).add(a.nativeId)
+    a.nativeId = event.nativeId
   }
 })
 
@@ -1362,7 +1367,33 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // T545 C4: the row reached its transcript, so its `identity.bound` is spent. Dropped here so a
     // reloaded renderer never pulls it back and serves it ahead of a later claim for that id.
     releaseAdapterBinding(fromKey)
+    if (rec?.agent) rekeyAgentRow(rec.agent, fromKey, toKey, rec.leftNativeIds?.has(toKey) === true)
   })
+
+  /**
+   * T545 F5: an agent's row moved. What its adapter told of it moves too, now (its state already did,
+   * in `pty:rekey`): the renderer asks `hooks:stateFor` right after. The router knows the row by the id it was launched with, which is
+   * not always the key it leaves. A terminal that went on with another conversation meanwhile is bound
+   * again, at the row's new key.
+   */
+  function rekeyAgentRow(
+    agent: AgentPtyIdentity,
+    fromKey: string,
+    toKey: string,
+    toOneItLeft: boolean
+  ): void {
+    rekeyAdapterTelemetry(fromKey, toKey)
+    const { provider, harnuSessionId, nativeId } = agent
+    releaseAdapterBinding(harnuSessionId)
+    if (!toOneItLeft || nativeId === null || nativeId === toKey) return
+    routeAdapterEvent(provider, {
+      ref: { harnuSessionId, nativeId },
+      at: Date.now(),
+      type: 'identity.bound',
+      harnuSessionId,
+      nativeId
+    })
+  }
 
   /** The operator showed this session (T119). Feeds the LRU's focus axis. */
   ipcMain.on('pty:touchFocus', (_e, sessionKey: string) => {
@@ -2612,6 +2643,8 @@ async function createPtyUnguarded(
       harnuSessionId: opts.sessionKey ?? `synthetic-${id}`,
       nativeId: null
     }
+    // T545 F5: a conversation its terminal left is opened by itself again: what is told of it is its own.
+    if (!rowIsHeld(agentRoute.harnuSessionId)) sessionIndex.forgetAlias(agentRoute.harnuSessionId)
     // BUG-24: a closed process's late end is not routed, so its binding can still be here, and a new
     // session of a returned-id client could not bind over it. A resume keeps it: if the resume fails,
     // the old end still finds that process's held call at the bound address.

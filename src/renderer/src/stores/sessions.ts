@@ -360,7 +360,8 @@ export interface Session {
   launch?: 'pending' | 'failed'
   /**
    * T545 F5: the id this new row's client gave its session (`identity.bound`). Kept on the row, since
-   * the binding is spent when the process ends and the row may be opened again after that.
+   * the binding is spent when the process ends and the row may be opened again after that. On a listed
+   * row: the conversation its terminal went on with, until that one is listed as a row of its own.
    */
   boundNativeId?: string
   /** T545 F5: that id came from the client, so it names a session that exists. */
@@ -1276,9 +1277,11 @@ export const useSessionsStore = defineStore('sessions', () => {
    */
   function rowIdOf(address: string): string {
     if (findSessionById(address)) return address
-    const row = allSessions.value.find(
-      (s) => s.boundNativeId !== undefined && `${s.provider}:${s.boundNativeId}` === address
-    )
+    const at = (s: Session, nativeId = s.sessionId): boolean =>
+      s.provider !== undefined && `${s.provider}:${nativeId}` === address
+    const row =
+      allSessions.value.find((s) => s.synthetic !== true && at(s)) ??
+      allSessions.value.find((s) => s.boundNativeId !== undefined && at(s, s.boundNativeId))
     return row?.sessionId ?? address
   }
 
@@ -5850,7 +5853,9 @@ export const useSessionsStore = defineStore('sessions', () => {
     'mode', // T123: Modes ▸ Learning teaching contract, read on every claude-resume spawn
     'spawnedBy', // T215: who caused this session to exist — gates message_session's recipient scope
     'resumeAnyway', // BUG-198 G4: the operator's "Resume anyway" override of a cloud-stub classification
-    'launch' // BUG-13: a launch being prepared must outlive a rescan
+    'launch', // BUG-13: a launch being prepared must outlive a rescan
+    'boundNativeId', // T545 F5: the conversation the row's terminal went on with
+    'idFromClient'
   ])
 
   function reconcileSessions(curArr: Session[], nextArr: Session[], keepOrder = false): void {
@@ -6239,19 +6244,57 @@ export const useSessionsStore = defineStore('sessions', () => {
    */
   function resolveBoundClientSynthetics(merged: Folder[]): Set<string> {
     const absorbed = new Set<string>()
+    const listed = (f: Folder | undefined, sid: string): Session | undefined =>
+      f?.sessions.find((s) => s.sessionId === sid && s.synthetic !== true)
+    const listedAnywhere = (sid: string): Session | undefined => {
+      for (const f of merged) {
+        const row = listed(f, sid)
+        if (row) return row
+      }
+      return undefined
+    }
     for (const f of folders.value) {
-      for (const synth of [...f.sessions]) {
-        if (synth.synthetic !== true || synth.provider === undefined) continue
-        const sid = claimOfKey(synth.sessionId)?.sid
-        if (sid === undefined || sid === synth.sessionId) continue
-        const target = merged.find((m) => m.path === f.path)
-        const realRow = target?.sessions.find((s) => s.sessionId === sid && s.synthetic !== true)
-        if (!target || !realRow) continue
-        absorbed.add(synth.sessionId)
-        absorbSyntheticIntoRealRow(synth, realRow, target.path, 'identity-bound')
+      for (const row of [...f.sessions]) {
+        if (row.provider === undefined) continue
+        const own = row.idFromClient === true ? row.boundNativeId : undefined
+        if (row.synthetic !== true) {
+          // T545 F5: a listed row whose terminal went on with a conversation that is listed now.
+          if (own === undefined || own === row.sessionId || !listedAnywhere(own)) continue
+          const runs = claimOfKey(row.sessionId)?.sid === own
+          const next = listedAnywhere(row.sessionId)
+          for (const r of next ? [row, next] : [row]) endFollow(r, runs)
+          if (runs) moveClientRow(row.sessionId, own)
+          continue
+        }
+        // T545 F5: the id a client gave stands after its process ended, and names one conversation,
+        // whichever folder that is listed in.
+        const sid = claimOfKey(row.sessionId)?.sid ?? own
+        if (sid === undefined || sid === row.sessionId) continue
+        const here = merged.find((m) => m.path === f.path)
+        const realRow = listed(here, sid) ?? (own === sid ? listedAnywhere(sid) : undefined)
+        if (!realRow) continue
+        absorbed.add(row.sessionId)
+        absorbSyntheticIntoRealRow(row, realRow, f.path, 'identity-bound')
       }
     }
     return absorbed
+  }
+
+  /** The row follows no other conversation any more. `left`: its terminal went away with that one. */
+  function endFollow(row: Session, left: boolean): void {
+    row.boundNativeId = undefined
+    row.idFromClient = undefined
+    if (!left) return
+    row.taskState = undefined
+    row.failureReason = undefined
+    row.resetsAt = undefined
+  }
+
+  /** T545 F5: the live terminal of the listed row `from` runs the conversation of the row `to`. */
+  function moveClientRow(from: string, to: string): void {
+    markUrgencyAnswered(from)
+    if (selectedId.value === from) selectedId.value = to
+    fireMigrate(from, to, 'identity-bound')
   }
 
   /**
@@ -7068,10 +7111,29 @@ export const useSessionsStore = defineStore('sessions', () => {
    * row named by the binding takes it now.
    */
   function applyIdentityBound(key: string, sid: string, idFromClient: boolean): void {
-    if (typeof key !== 'string' || typeof sid !== 'string' || key === sid) return
+    if (typeof key !== 'string' || typeof sid !== 'string') return
+    if (key === sid) {
+      // T545 F5: its terminal is back on the row's own conversation.
+      const back = findSessionById(key)
+      if (back?.boundNativeId === undefined) return
+      forgetIdentity(key)
+      endFollow(back, false)
+      return
+    }
     bindIdentity(key, sid)
     const row = findSessionById(key)
-    if (!row || row.synthetic !== true) return
+    if (!row) return
+    if (row.synthetic !== true) {
+      if (row.provider === undefined || !idFromClient) return
+      if (findSessionById(sid)) {
+        endFollow(row, true)
+        moveClientRow(key, sid)
+      } else {
+        row.boundNativeId = sid
+        row.idFromClient = true
+      }
+      return
+    }
     row.boundNativeId = sid
     row.idFromClient = idFromClient
     const landed = findSessionById(sid)

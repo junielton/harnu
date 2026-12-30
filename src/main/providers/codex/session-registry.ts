@@ -19,8 +19,11 @@ export interface Claim {
    * leaves stays this row's too: its server still runs it.
    */
   move(id: string): boolean
-  /** End an earlier session of the same row that the host has not released. */
-  replaceEarlier(): Promise<void>
+  /**
+   * End an earlier session of the same row that the host has not released. Not one that has left the
+   * thread to resume (`resumeId`) for another: that terminal runs, and its row is the other thread's.
+   */
+  replaceEarlier(resumeId?: string): Promise<void>
 }
 
 interface Entry {
@@ -141,8 +144,9 @@ export function createCodexSessionRegistry(
           row,
           thread: (id) => takeThread(mine, id),
           move: (id) => moveThread(mine, id),
-          async replaceEarlier() {
-            const earlier = [...entries].filter((e) => e !== mine && e.row === row)
+          async replaceEarlier(resumeId) {
+            const movedOn = (e: Entry): boolean => resumeId !== undefined && e.left.has(resumeId)
+            const earlier = [...entries].filter((e) => e !== mine && e.row === row && !movedOn(e))
             await Promise.all(earlier.map(end))
           }
         })

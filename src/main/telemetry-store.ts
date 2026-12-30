@@ -66,6 +66,8 @@ export interface TelemetryStore {
    * adapter line (ADR-0028 §3): the session's total less the total when the turn started.
    */
   ingestAdapter(key: string, event: AdapterEvent): void
+  /** T545 F5: that session's row has another key now; its numbers move with it. */
+  rekeyAdapter(from: string, to: string): void
   getTelemetryPayload(): TelemetryPayload
   /** The last `context.tokens` a session reported, or null. */
   lastContextTokens(sid: string): number | null
@@ -269,6 +271,14 @@ export function createTelemetryStore(deps: TelemetryStoreDeps): TelemetryStore {
       if (s.atMs !== undefined) scheduleEmit()
     },
 
+    rekeyAdapter(from, to) {
+      const s = adapterSessions.get(from)
+      if (!s || from === to) return
+      adapterSessions.delete(from)
+      adapterSessions.set(to, s)
+      scheduleEmit()
+    },
+
     getTelemetryPayload: payload,
     lastContextTokens: (sid) => tokens.get(sid) ?? null,
     companionSids: () => [...parts.keys()],
@@ -354,6 +364,8 @@ export const ingestCompanion: TelemetryStore['ingestCompanion'] = (sid, part, ow
   store.ingestCompanion(sid, part, owned)
 export const ingestAdapterTelemetry: TelemetryStore['ingestAdapter'] = (key, event) =>
   store.ingestAdapter(key, event)
+export const rekeyAdapterTelemetry: TelemetryStore['rekeyAdapter'] = (from, to) =>
+  store.rekeyAdapter(from, to)
 export const dropCompanion: TelemetryStore['dropCompanion'] = (sid) => store.dropCompanion(sid)
 export const getTelemetryPayload: TelemetryStore['getTelemetryPayload'] = () =>
   store.getTelemetryPayload()

@@ -19,6 +19,7 @@ import {
   addRouterSink,
   adapterBindings,
   firstEventMs,
+  readsHooks,
   sessionAddress,
   startAdapterRouter
 } from './adapter-router'
@@ -75,6 +76,14 @@ export function setAdapterNoticeSink(fn: ((n: AdapterNotice) => unknown) | null)
   adapterNoticeSink = fn
 }
 
+/** T545 F5: a signal of a row that moved, and then went on with a session that has no row yet. */
+function atItsRow(wire: SessionSignalWire): SessionSignalWire {
+  const row = resolveSessionAlias(wire.harnuSessionId)
+  return row === wire.harnuSessionId || row === wire.nativeId
+    ? wire
+    : { ...wire, harnuSessionId: row }
+}
+
 export function registerAdapterRouter(getWindow: () => BrowserWindow | null): void {
   // T545 E5: the sessions Harnu started for a client that lists only its own (Antigravity), kept
   // across restarts. Its row stays listed after the router's binding is spent (the row migrated, or
@@ -92,12 +101,21 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
     const win = getWindow()
     if (!win || win.isDestroyed()) return
     const wire: IdentityBoundWire = {
-      harnuSessionId: event.harnuSessionId,
+      // T545 F5: the row as it is now. Its terminal can go on with another session after it moved.
+      harnuSessionId: resolveSessionAlias(event.harnuSessionId),
       nativeId: event.nativeId,
       address: address || sessionAddress(provider, event.nativeId),
       idFromClient: !mintsSessionIdFor(provider)
     }
     win.webContents.send('adapter:identity-bound', wire)
+  })
+  // T545 F5: a client can list a conversation only once it has a turn, so its row is looked for when a
+  // turn starts or ends, until it has it. A client with hooks keeps to its own listing's pace.
+  addRouterSink(({ provider, event }) => {
+    if (event.type !== 'state.changed' || readsHooks(provider)) return
+    const { harnuSessionId: row, nativeId } = event.ref
+    if (row === undefined || nativeId === undefined || resolveSessionAlias(row) === nativeId) return
+    void refreshAdapterSessions(provider, { fresh: true })
   })
   // T545 C5: the event channel's liveness (M) and the adapter's `unknown`, per launched session.
   const signals = createSignalMonitor({
@@ -113,7 +131,7 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
     onChange: (wire) => {
       const win = getWindow()
       if (!win || win.isDestroyed()) return
-      win.webContents.send('adapter:signal', wire)
+      win.webContents.send('adapter:signal', atItsRow(wire))
     }
   })
   installSignalMonitor(signals)
@@ -129,15 +147,19 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
   })
   // T545 E1: an early event dropped before its binding leaves the awaiting rows with "no signal".
   addDropSink((_provider, rows) => signals.noteDropped(rows))
-  ipcMain.handle('adapter:signals', (): SessionSignalWire[] => signalSnapshot())
+  ipcMain.handle('adapter:signals', (): SessionSignalWire[] => signalSnapshot().map(atItsRow))
   addReleaseSink((harnuSessionId) => {
     const win = getWindow()
     if (!win || win.isDestroyed()) return
     win.webContents.send('adapter:identity-released', { harnuSessionId })
+    const row = resolveSessionAlias(harnuSessionId)
+    if (row !== harnuSessionId) {
+      win.webContents.send('adapter:identity-released', { harnuSessionId: row })
+    }
   })
   ipcMain.handle('adapter:bindings', (): IdentityBoundWire[] =>
     adapterBindings().map((b) => ({
-      harnuSessionId: b.harnuSessionId,
+      harnuSessionId: resolveSessionAlias(b.harnuSessionId),
       nativeId: b.nativeId,
       address: sessionAddress(b.provider, b.nativeId),
       idFromClient: !mintsSessionIdFor(b.provider)

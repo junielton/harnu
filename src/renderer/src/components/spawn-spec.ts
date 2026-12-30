@@ -196,10 +196,13 @@ export function resolveSpawnSpec(sessionEntry: Session | undefined, sessionId: s
   }
   if (sessionEntry?.provider !== undefined && sessionEntry.provider !== DEFAULT_SESSION_PROVIDER) {
     // T545 D2: another client's real row. Its id is that client's native id; `claude --resume` on it
-    // would start a Claude session on a foreign id.
+    // would start a Claude session on a foreign id. T545 F5: a terminal of this row went on with a
+    // conversation that has no row yet, so that is the one to open.
+    const { idFromClient, boundNativeId } = sessionEntry
+    const resumeNativeId = (idFromClient === true ? boundNativeId : undefined) ?? sessionId
     return {
       kind: 'shell',
-      agent: { provider: sessionEntry.provider, resumeNativeId: sessionId },
+      agent: { provider: sessionEntry.provider, resumeNativeId },
       ...spawnedByField(sessionEntry)
     }
   }
