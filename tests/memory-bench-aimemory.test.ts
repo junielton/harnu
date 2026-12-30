@@ -81,7 +81,7 @@ interface Options {
   /** The answers of `memory_query` and of a session start hook, as text. */
   query?: string
   start?: { stdout: string; stderr?: string }
-  body?: (path: string, restarts: number) => string
+  body?: (path: string, restarts: number, args: Any) => string
   /** How many events the spool still holds, every time it is asked. */
   unsent?: string
   host?: string
@@ -194,7 +194,7 @@ function fakeDocker(options: Options = {}) {
       })
     }
     if (name === 'memory_read_page') {
-      const body = options.body?.(args.path, restarts()) ?? `BODY of ${args.path}`
+      const body = options.body?.(args.path, restarts(), args) ?? `BODY of ${args.path}`
       return JSON.stringify({ path: args.path, body, truncated: false })
     }
     if (name === 'memory_install_self_routing') {
@@ -468,6 +468,23 @@ function runSeed(fake: Fake, extra: string[] = []) {
 // ---- AC-7 --------------------------------------------------------------------------------------
 
 describe('memory-bench-aimemory', () => {
+  it('counts the next read when the default one brings no body', async () => {
+    const body = (_path: string, _restarts: number, args: Any) => (args.max_chars ? 'TEXT' : '')
+    const fake = fakeDocker({ body })
+    const adapter = await adapterFor(fake)
+    const page = { id: 'p-long', kind: 'concept', daysAgo: 7, title: 'Long', body: 'b' }
+    // Its repository has a commit once a session has made one.
+    await adapter.playSession(CLEAN)
+    await adapter.seedPages([page])
+    const cost = await adapter.cost()
+    const reads = fake.tools.filter((t) => t.name === 'memory_read_page').slice(-2)
+    const file = reads[0].args.path
+    expect(reads.map((t) => t.args)).toEqual([{ path: file }, { path: file, max_chars: 64_000 }])
+    expect(cost.readPage).toBe(JSON.stringify({ path: file, body: '', truncated: false }).length)
+    expect(cost.readPageNext).toBe(cost.readPage + 'TEXT'.length)
+    await adapter.close()
+  })
+
   it('removes in its container a file the repository lost', async () => {
     // `docker cp` only adds: without this, a file removed on this side would still be in there.
     const fake = fakeDocker()
