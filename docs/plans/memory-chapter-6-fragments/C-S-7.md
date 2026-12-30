@@ -5,19 +5,18 @@
 ### Added
 
 - List paths in `.harnu/capture-ignore`, one glob per line, and project memory leaves them out: a
-  command that names one is not recorded, and the path is in no session digest's file list and not
-  in `hot.md`. If the file cannot be applied, the digest and `hot.md` say so, with the line. What was
-  captured before you added a path stays until **Forget**.
+  command that names one as a path is not recorded, and the path is in no file list of a session
+  digest or of `hot.md`. What was captured before you added a path stays until **Forget**.
 
 ## docs/harnu-features.md
 
 After the paragraph **And what a command printed.**, add:
 
 **A project can leave paths out.** A command that names a path listed in the checkout's
-`.harnu/capture-ignore` is not recorded, and that path is in no digest file list and not in
-`hot.md`. So a command missing from `commands`, or a file missing from a digest, does not mean it
-never ran or never changed. A digest or `hot.md` that says the file cannot be applied means nothing
-is recorded until it is mended.
+`.harnu/capture-ignore` is not recorded, or, where Harnu cannot tell, is recorded without its
+output; the path is in no digest file list and not in `hot.md`. So a missing command, output or
+file does not mean it never ran or changed. A digest or `hot.md` saying the file cannot be applied
+means nothing is recorded until it is mended.
 
 ## docs/user/project-memory.md
 
@@ -43,35 +42,43 @@ case are the same where your disk treats them so.
 A `/` at the end says the line names a folder. `build/` leaves out `cat build/a.js` and `ls build/`;
 the bare word `build`, as in `npm run build`, only when a folder of that name stands there.
 
-**What is left out.** A command that names a listed path is not recorded at all, neither its text nor
-its output: written relative or in full, from a subfolder, through any worktree of the repository,
-after a prefix (`HEAD:…`, `--file=…`, `@…`), inside quotes, or as Git Bash writes it on Windows. So
-is every command run from inside a listed folder. A name is matched whole, so `*.log` does not match
-`console.log(x)`, and a web address is not a path. A word that reads like a listed name counts even
-when you meant it as text: with the line `data`, `grep -rn data src` is left out. The listed paths
-are also left out of the file list of session digests and of the files in `hot.md`.
+**What is left out.** A command that names a listed path is not recorded, neither its text nor its
+output: written relative or in full, from a subfolder or a worktree, after a prefix (`HEAD:…`,
+`--file=…`, `@…`), quoted as a path, or as Git Bash writes it on Windows. So is every command run
+from inside a listed folder, and a quoted text naming one that goes to a shell (`bash -c`, `… | sh`)
+or begins with a program that prints files (`bash <<< "cat vault-data/x"`). A name is matched whole,
+so `*.log` does not match `console.log(x)`, and a web address is not a path. A word that reads like
+a listed name counts even when you meant it as text: with the line `data`, `grep -rn data src` is
+left out. The listed paths are also left out of the file list of session digests and of `hot.md`.
 
 **Where Harnu cannot tell**, it keeps the command and not its output:
 
-- a program that prints files is handed a variable, or a wildcard that could reach a listed path, or
-  runs after a `cd` into a folder held in a variable;
+- a listed name stands in any other quoted text with blanks, as in a commit message or `psql -c`;
+- a program that prints files (`git show` and `git blame` included) is handed a variable, names by
+  `xargs`, or a wildcard that could reach a listed path, or runs after a `cd` into a variable;
+- a search that leaves file names out (`grep -rh`, `rg -I`) walks the whole checkout, or a folder a
+  line of your list starts from;
 - the output names a listed path, as a search, a diff, a status or a listing does;
-- a line of your list has a space or a letter outside English, and the output is from `git` or a
-  search whose file names Harnu cannot read in it.
+- a line of your list has a wildcard and a space or a letter outside English, and `git`, a search or
+  a listing printed a line Harnu cannot read a name in.
 
-A command too long to check against your list is left out; an output too long to check is not kept.
+In an output, a line of your list with a `/`, a dot or a space inside is looked for anywhere, even
+in a sentence. A single word (`data`, `secrets/`) and a line with a wildcard count only where a path
+stands: beside a `/`, in a diff header, before `:12:`, in `git status`, or alone on a line of a
+listing. So `data` in the name of a test or in a commit subject drops nothing. A command too long to
+check against your list is left out; an output too long to check is not kept.
 
 **What it does not do.**
 
 - It works on paths, not on what is written about them. What you typed, the answers, commit
   subjects, notes, and what a session tells itself after its context is compacted can still name a
   listed path.
-- A program that reads a file without naming it, such as a test run, is recorded with what it
-  printed, unless that output shows the path. A bare file name in the middle of a sentence is not
-  recognised when your line has a wildcard, and neither is a path `git` shortened to `.../`.
+- What a program reads without naming it is recorded as it printed it, unless that shows the path:
+  a test run, file names cut away on the way (`| cut -d: -f2`, `git diff | grep '^+'`, `tar -xO`),
+  or `grep -rh` over one subfolder that holds a listed file.
 - A path reached by another name is not recognised: through a link inside the project, glued to a
-  flag of more than one letter (`-xfvault-data/x`), or with its accents stored another way (macOS).
-- A path quoted as `$'…'` keeps the command and drops only its output.
+  flag of more than one letter (`-xfvault-data/x`), as WSL writes it (`/mnt/c/…`), with its accents
+  stored another way (macOS), or shortened by `git` to `.../`.
 - A `#` after a pattern on the same line is part of the pattern, not a comment.
 - Inside a nested repository or a submodule, paths are read from its top, and its own list, if it
   has one, is used in place of the project's.
