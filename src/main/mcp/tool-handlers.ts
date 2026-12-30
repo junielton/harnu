@@ -864,7 +864,10 @@ const memoryQueryHandler: Handler = async (args, ctx) => {
     // Prompts belong to one repository, so a search of the global memory alone has none.
     ...(prompts === false || scope === 'global'
       ? {}
-      : { prompts: () => searchPromptIndex(checkout, query, { build: persist, denied }) })
+      : {
+          prompts: () =>
+            searchPromptIndex(checkout, query, { also: also.also, build: persist, denied })
+        })
   })
   return textResult({ ok: true, query, ...(await flaggedMatches(answer, memoryDir, checkout)) })
 }
