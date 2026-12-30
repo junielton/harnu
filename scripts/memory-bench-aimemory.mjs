@@ -88,6 +88,15 @@ const NOTES = [
     'repository, which its own scheduled lint does not do: this run credits ai-memory with them.'
 ]
 
+/** Every stop says what to do next. */
+const stop = (why, next) => new Error(`${why}\nNext: ${next}`)
+const RUN_FETCH = 'run npm run memory:parity -- --fetch'
+
+/** What the result says when the history did not come from ai-memory's own automatic import. */
+const BY_HAND =
+  'history imported by its own backfill command, run by hand, because its automatic import ' +
+  'did not run'
+
 // ---- docker ------------------------------------------------------------------------------------
 
 /**
@@ -107,14 +116,16 @@ export function spawnDocker(args, { input, detached, interactive, timeout } = {}
           child.stdout?.destroy()
           child.stderr?.destroy()
           const after = `${Math.round(limit / 1000)} s`
-          reject(new Error(`docker ${args[0]} did not answer within ${after}; it was stopped`))
+          const why = `docker ${args[0]} did not answer within ${after}; it was stopped`
+          reject(stop(why, 'check that docker answers (`docker info`), then run it again.'))
         }, limit)
       : undefined
     child.stdout?.on('data', (chunk) => out.push(chunk))
     child.stderr?.on('data', (chunk) => err.push(chunk))
     child.on('error', (e) => {
       clearTimeout(timer)
-      reject(new Error(`docker could not be started: ${e.message}`))
+      const why = `docker could not be started: ${e.message}`
+      reject(stop(why, 'install docker or put it on your PATH, then run it again.'))
     })
     child.on('close', (code) => {
       clearTimeout(timer)
@@ -134,7 +145,11 @@ async function must(docker, args, options) {
   const result = await docker(args, options)
   if (result.code !== 0) {
     const why = result.stderr.trim().slice(0, 500)
-    throw new Error(`docker ${args[0]} failed (${result.code}): ${why}`)
+    const command = `docker ${args.join(' ')}`.slice(0, 200)
+    throw stop(
+      `${command} failed (${result.code}): ${why}`,
+      'read what it said above; `docker info` says whether the daemon is well. Then run it again.'
+    )
   }
   return result
 }
@@ -196,16 +211,17 @@ async function checkDaemon(docker, env) {
       await must(docker, ['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'])
     ).stdout.trim()
   if (!/^(unix|npipe):\/\//.test(host)) {
-    throw new Error(
-      `docker points at ${host}, not at this machine: unset DOCKER_HOST or choose a local ` +
-        'context. Nothing was started.'
+    throw stop(
+      `docker points at ${host}, not at this machine; nothing was started`,
+      'unset DOCKER_HOST or choose a local docker context, then run it again.'
     )
   }
   const server = (
     await must(docker, ['version', '--format', '{{.Server.Os}}/{{.Server.Arch}}'])
   ).stdout.trim()
   if (server !== 'linux/amd64') {
-    throw new Error(`the comparison runs on Linux x86_64 only, and docker here is ${server}`)
+    const why = `the comparison runs on Linux x86_64 only, and docker here is ${server}`
+    throw stop(why, 'run it on a Linux x86_64 machine.')
   }
 }
 
@@ -235,9 +251,9 @@ const imageOf = (pins) => `${pins.image.repository}@${pins.image.digest}`
 
 function checkPins(pins) {
   const unread = (what) =>
-    new Error(
-      `ai-memory-pins.json has no ${what}. Read it from its source and write it there with ` +
-        'where it came from; nothing was started.'
+    stop(
+      `ai-memory-pins.json has no ${what}; nothing was started`,
+      'read it from its source and write it there with where it came from.'
     )
   if (!pins.version) throw unread('version')
   if (!pins.image?.repository) throw unread('image repository')
@@ -267,17 +283,21 @@ async function checkModel(pins, dir) {
   for (const { name, sha256 } of pins.model.files) {
     const found = await sha256Of(path.join(dir, name))
     if (found === undefined) {
-      throw new Error(`${name} is not downloaded: run npm run memory:parity -- --fetch`)
+      throw stop(`${name} is not downloaded`, RUN_FETCH)
     }
     if (found !== sha256) {
-      throw new Error(`the checksum of ${path.join(dir, name)} differs from the pin`)
+      const why = `the checksum of ${path.join(dir, name)} differs from the pin`
+      throw stop(why, `delete that file and ${RUN_FETCH}`)
     }
   }
 }
 
 async function getFile(url) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(PULL_MS) })
-  if (!response.ok) throw new Error(`${url}: ${response.status} ${response.statusText}`)
+  const failed = (why) => stop(`${url}: ${why}`, 'check the network, then run --fetch again.')
+  const response = await fetch(url, { signal: AbortSignal.timeout(PULL_MS) }).catch((err) => {
+    throw failed(err.message)
+  })
+  if (!response.ok) throw failed(`${response.status} ${response.statusText}`)
   return Buffer.from(await response.arrayBuffer())
 }
 
@@ -301,7 +321,8 @@ export async function fetchDownloads({ log }, deps = {}) {
     log(`downloading ${pins.model.url}/${name}`)
     const bytes = await download(`${pins.model.url}/${name}`)
     if (createHash('sha256').update(bytes).digest('hex') !== sha256) {
-      throw new Error(`the checksum of ${name} differs from the pin; it was not kept`)
+      const why = `the checksum of ${name} differs from the pin; it was not kept`
+      throw stop(why, 'check the pin against its source, then run --fetch again.')
     }
     mkdirSync(dir, { recursive: true })
     writeFileSync(`${target}.part`, bytes)
@@ -394,7 +415,12 @@ function eventsOf(lines, end) {
  * answers the empty object, and says so only on stderr.
  */
 function contextOf({ stdout, stderr }) {
-  const wrong = (why) => new Error(`ai-memory's session start ${why.slice(0, 300)}`)
+  const wrong = (why) =>
+    stop(
+      `ai-memory's session start ${why.slice(0, 300)}`,
+      'see what `ai-memory hook --event session-start` answers at the pinned version, then run it ' +
+        'again.'
+    )
   if (stderr.includes('ai-memory hook warning')) throw wrong(`warned: ${stderr.trim()}`)
   let answer
   try {
@@ -463,7 +489,8 @@ find /data -type f -not -path '/data/models/*' -not -path '/data/.claude/*' \
 
 // ---- the adapter -------------------------------------------------------------------------------
 
-export async function create({ workDir, log, now, sessions }, deps = {}) {
+export async function create(context, deps = {}) {
+  const { workDir, log, now, sessions, history: historyWay } = context
   const {
     docker = spawnDocker,
     pins = loadPins(),
@@ -471,6 +498,9 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
     sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     env = process.env
   } = deps
+  if (historyWay !== undefined && historyWay !== 'by-hand') {
+    throw stop(`ai-memory has no history way "${historyWay}"`, 'use --history by-hand or none.')
+  }
   checkPins(pins)
   const modelDir = path.join(cacheDir, pins.model.name)
   await checkModel(pins, modelDir)
@@ -479,13 +509,12 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
   const image = imageOf(pins)
   const present = await docker(['image', 'inspect', '--format', '{{json .RepoDigests}}', image])
   if (present.code !== 0) {
-    throw new Error(
-      `the pinned ai-memory image is not on this machine: run npm run memory:parity -- --fetch ` +
-        `(${present.stderr.trim().slice(0, 200)})`
-    )
+    const why = present.stderr.trim().slice(0, 200)
+    throw stop(`the pinned ai-memory image is not on this machine (${why})`, RUN_FETCH)
   }
   if (!JSON.parse(present.stdout).includes(image)) {
-    throw new Error(`the image digest differs from the pins: ${present.stdout.trim()}`)
+    const why = `the image digest differs from the pins: ${present.stdout.trim()}`
+    throw stop(why, `${RUN_FETCH}, or check the pin against its source.`)
   }
 
   // A run that was killed could not remove what it made. It is named here and never removed.
@@ -504,7 +533,7 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
   let closing
 
   const run = async (args, options) => {
-    if (closing) throw new Error('the adapter is closed')
+    if (closing) throw stop('the adapter is closed', 'start the run again.')
     return must(docker, args, options)
   }
 
@@ -519,9 +548,9 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
       if (result.code !== 0 && !/no such/i.test(result.stderr)) left.push(result.stderr.trim())
     }
     if (left.length > 0) {
-      throw new Error(
-        `could not remove what the run made (docker rm -f ${name}; docker volume rm ${volume}): ` +
-          left.join('; ')
+      throw stop(
+        `could not remove what the run made: ${left.join('; ')}`,
+        `remove it by hand: docker rm -f ${name}; docker volume rm ${volume}`
       )
     }
   }
@@ -531,7 +560,11 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
     const { stdout } = await run(['inspect', '--type', 'container', name])
     const found = openings(JSON.parse(stdout)[0], { volume, image })
     if (found.length > 0) {
-      throw new Error(`the ai-memory container is not closed: ${found.join(', ')}`)
+      throw stop(
+        `the ai-memory container is not closed: ${found.join(', ')}`,
+        'compare with what `docker inspect` says of a container on this machine (a host without ' +
+          'swap accounting reports MemorySwap -1); the run stops here and removes it.'
+      )
     }
   }
 
@@ -577,14 +610,15 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
     rmSync(stage, { recursive: true, force: true })
   }
 
-  /** Every `ms` until `done` says so, at most `times`. */
-  async function until(done, what, { ms = 1000, times = 600 } = {}) {
+  /** Every `ms` until `done` says so, at most `times`. `what` and `next` may be told at the end. */
+  async function until(done, what, next, { ms = 1000, times = 600 } = {}) {
     for (let i = 0; i < times; i++) {
       if (await done()) return
       await sleep(ms)
     }
-    const said = typeof what === 'function' ? what() : what
-    throw new Error(`ai-memory: ${said} after ${Math.round((ms * times) / 1000)} s`)
+    const told = (value) => (typeof value === 'function' ? value() : value)
+    const after = `${Math.round((ms * times) / 1000)} s`
+    throw stop(`ai-memory: ${told(what)} after ${after}`, told(next))
   }
 
   try {
@@ -716,9 +750,11 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
     const other = await wouldCapture(PRIVATE)
     const asSetUp = listed.admits_capture && listed.event_admits_capture && !other.admits_capture
     if (!asSetUp) {
-      throw new Error(
+      throw stop(
         'ai-memory does not capture as set up (allowlist mode, the app folder only): ' +
-          JSON.stringify({ listed, other })
+          JSON.stringify({ listed, other }),
+        'check `ai-memory install-hooks --capture-mode` and `hook --check-capture` at the pinned ' +
+          'version; no event was sent.'
       )
     }
   }
@@ -750,7 +786,13 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
   })
 
   const unsent = async () => Number((await script(UNSENT)).stdout.trim())
-  const stored = () => until(async () => (await unsent()) === 0, 'events were still not sent')
+  const stored = () =>
+    until(
+      async () => (await unsent()) === 0,
+      'events were still not sent',
+      'run it again on a quiet machine; events that stay queued again are ai-memory not ' +
+        'delivering them.'
+    )
 
   // ---- what was sent is what is stored
 
@@ -758,43 +800,100 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
   const historySent = []
   const playedSent = []
 
-  /** How many events of one kind ai-memory holds for a session; 0 when it has none of it. */
+  /**
+   * How many events of one kind ai-memory holds for a session: 0 when it says it has no such
+   * session, and `failed` when it could not say.
+   */
   async function storedCount(sessionId, kind) {
     const args = JSON.stringify({ session_id: sessionId, kinds: [kind], limit: 1 })
     const tool = ['ai-memory', 'call', 'memory_read_session_observations', args]
     const result = await docker(['exec', '-w', APP, name, ...tool])
-    if (result.code !== 0) return 0
-    const { total } = JSON.parse(result.stdout)
-    if (!Number.isInteger(total)) {
-      throw new Error(`ai-memory's session read answered in another shape: ${result.stdout}`)
+    if (result.code !== 0) {
+      const why = result.stderr.trim()
+      if (/(session|project|workspace) .*not found/i.test(why)) return { total: 0 }
+      return { failed: why.slice(0, 300) || `exit ${result.code}` }
     }
-    return total
+    let total
+    try {
+      total = JSON.parse(result.stdout).total
+    } catch {
+      total = undefined
+    }
+    if (Number.isInteger(total)) return { total }
+    return { failed: `it answered in another shape: ${result.stdout.slice(0, 200)}` }
   }
+
+  /** The hand-run import's own report, when there was one. */
+  let backfill
 
   /**
    * ai-memory drops an event it could not deliver, and marks an import done when it took nothing:
    * an empty queue and a done marker prove neither. So each session is read back.
+   *
+   * `first` is the session whose start set off the automatic import: with it stored and none of the
+   * history, the import found the project taken by that start and did nothing.
    */
-  async function mustHaveStored(sent) {
+  async function mustHaveStored(sent, first) {
     let gaps = []
-    await until(
-      async () => {
-        gaps = []
-        for (const { id, sessionId, prompts, tools } of sent) {
-          for (const [kind, expected] of [
-            ['user-prompt', prompts],
-            ['post-tool-use', tools]
-          ]) {
-            if (expected === 0) continue
-            const held = await storedCount(sessionId, kind)
-            if (held < expected) gaps.push(`${id}: ${held} of ${expected} ${kind} events`)
+    let unread = []
+    let raced = false
+    const complete = async () => {
+      gaps = []
+      unread = []
+      let kept = 0
+      for (const { id, sessionId, prompts, tools } of sent) {
+        for (const [kind, expected] of [
+          ['user-prompt', prompts],
+          ['post-tool-use', tools]
+        ]) {
+          if (expected === 0) continue
+          const read = await storedCount(sessionId, kind)
+          if (read.failed) unread.push(`${id}: ${read.failed}`)
+          else {
+            kept += read.total
+            if (read.total < expected)
+              gaps.push(`${id}: ${read.total} of ${expected} ${kind} events`)
           }
         }
-        return gaps.length === 0
-      },
-      () => `it did not store all it was sent (${gaps.join('; ')})`,
-      { ms: 2000, times: 60 }
-    )
+      }
+      raced =
+        first !== undefined &&
+        unread.length === 0 &&
+        kept === 0 &&
+        gaps.length > 0 &&
+        (await storedCount(first, 'session-start')).total > 0
+      return gaps.length === 0 && unread.length === 0
+    }
+    const what = () => {
+      if (unread.length > 0) return `could not read back ${unread[0]}`
+      if (raced) {
+        return (
+          `stored our first session start and none of the history (${gaps.join('; ')}): its ` +
+          'automatic import lost the race against that start'
+        )
+      }
+      const report = backfill ? `; its backfill said ${backfill}` : ''
+      return `did not store all it was sent (${gaps.join('; ')}${report})`
+    }
+    const next = () => {
+      if (unread.length > 0) {
+        return (
+          'the store may be whole: run it again; if the read fails again, try `ai-memory call ' +
+          'memory_read_session_observations` at the pinned version.'
+        )
+      }
+      if (raced) {
+        return (
+          'run it with --history by-hand, which runs `ai-memory backfill` before the first ' +
+          'session start: npm run memory:parity -- --tool ai-memory --history by-hand'
+        )
+      }
+      return (
+        'run it once more; the same gap again is ai-memory losing what it was sent, which is a ' +
+        'finding for the report.'
+      )
+    }
+    await until(complete, what, next, { ms: 2000, times: 60 })
   }
 
   /**
@@ -813,11 +912,16 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
           without: report.derived?.latest_pages_missing_embeddings
         }
         if (seen.embedder !== 'ok' && seen.embedder !== 'unknown') {
-          throw new Error(`ai-memory has no working embedder: ${JSON.stringify(seen)}`)
+          throw stop(
+            `ai-memory has no working embedder: ${JSON.stringify(seen)}`,
+            `delete the model folder in the cache, ${RUN_FETCH}, and run it again.`
+          )
         }
         return seen.pages >= pages && seen.vectors > 0 && seen.without === 0
       },
       () => `not every page was stored with its embedding (${JSON.stringify(seen)})`,
+      'run it again on a quiet machine; a page without a vector again is ai-memory failing to ' +
+        'embed it.',
       { ms: 5000, times: 360 }
     )
   }
@@ -869,7 +973,12 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
     const units = []
     for (const file of files) {
       const body = await read(file)
-      if (body === undefined) throw new Error(`ai-memory found ${file} and cannot read it`)
+      if (body === undefined) {
+        throw stop(
+          `ai-memory found ${file} and cannot read it`,
+          'run it again; the same page again is a finding for the report.'
+        )
+      }
       units.push(body)
     }
     return units
@@ -879,7 +988,11 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
     // The pinned version always sends `hits`, and `raw_hits` only when it has some.
     const { hits, raw_hits: raw = [] } = JSON.parse(json)
     if (!Array.isArray(hits) || !Array.isArray(raw)) {
-      throw new Error(`ai-memory's search answered in another shape: ${json.slice(0, 300)}`)
+      throw stop(
+        `ai-memory's search answered in another shape: ${json.slice(0, 300)}`,
+        'see what `memory_query` answers at the pinned version; the adapter has to learn that ' +
+          'shape before a run.'
+      )
     }
     return {
       pages: hits.map((hit) => ({ key: hit.path, file: hit.path })),
@@ -902,9 +1015,11 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
     return { json: result.stdout, ms: Number(/__ms (\d+)/.exec(result.stderr)[1]) }
   }
 
+  const notes = [...NOTES]
+
   return {
     version: pins.version,
-    notes: NOTES,
+    notes,
 
     /** The history is there before the first session start, which makes ai-memory import it. */
     async seedHistory(history) {
@@ -922,11 +1037,18 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
         ? Math.max(...taken.map((s) => s.endedAt)) + 1000
         : atDaysAgo(oldest + 1, now)
       const at = new Date(installed).toISOString()
+      // Asked for when the automatic import lost the race: before any session start is stored.
+      const byHand = historyWay === 'by-hand' && taken.length > 0
+      if (byHand) {
+        backfill = (await exec(['ai-memory', 'backfill', '--json'])).stdout.trim()
+        notes.push(BY_HAND)
+      }
       await hook(starting(at), session)
       const marker = createHash('sha256').update(APP).digest('hex')
       await until(
         async () => (await docker(['exec', name, 'sh', '-c', IMPORTED, 'sh', marker])).code === 0,
-        'the history import had not finished'
+        'the history import had not finished',
+        'run it again; if the import never finishes, run it with --history by-hand.'
       )
       await hook(ending(at), session)
       await stored()
@@ -937,7 +1059,7 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
         const { sessionId } = taking
         historySent.push({ id: history[i].id, sessionId, prompts, tools: 0 })
       }
-      await mustHaveStored(historySent)
+      await mustHaveStored(historySent, byHand ? undefined : session.sessionId)
     },
 
     async seedPages(pages) {
@@ -966,7 +1088,10 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
         if (Buffer.byteLength(JSON.stringify(args)) > ARGUMENT_BYTES) {
           // `write-page`, which reads the body from stdin, has no option for these.
           if (args.relations || args.source_files || args.expires_at) {
-            throw new Error(`page ${page.id} is too large to be written with its fields`)
+            throw stop(
+              `page ${page.id} is too large to be written with its fields`,
+              'keep that page under 100,000 bytes, or drop the field from it.'
+            )
           }
           const flags = ['--path', file, '--kind', kind, '--tier', 'semantic', '--body', '-']
           await exec(['ai-memory', 'write-page', ...flags], { input: args.body })
@@ -1038,6 +1163,7 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
           return same >= 2
         },
         'the store was still changing',
+        'run it again on a quiet machine.',
         { ms: 5000, times: 120 }
       )
       reads.clear()

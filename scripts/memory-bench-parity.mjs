@@ -18,9 +18,11 @@
 // An adapter is `scripts/memory-bench-<tool>.mjs`, the tool's name without hyphens
 // (`memory-bench-harnu.mjs`, `memory-bench-aimemory.mjs`). It exports
 //
-//   create({ workDir, codeDir, log, now, sessions }) → adapter (may be a promise)
+//   create({ workDir, codeDir, log, now, sessions, history }) → adapter (may be a promise)
 //     workDir   an empty folder of this run; write nowhere else. The runner removes it after close.
 //     codeDir   the Harnu checkout under test.
+//     history   'by-hand' with `--history by-hand`: bring the history in with the tool's own command,
+//               for a tool whose automatic import did not run. Otherwise not set.
 //     log       (message) → void, for progress. It goes to stderr.
 //     now       the run's clock in ms. `daysAgo` and `expiresDaysAgo` count back from it (0 days is
 //               ten minutes ago: `atDaysAgo` in memory-bench-corpus.mjs).
@@ -126,6 +128,7 @@ const TIMING =
 
 const USAGE = `usage: memory-bench-parity --tool ${TOOLS.join('|')} [--set <dir|name>]
          [--questions <overlay>] [--pages <n>] [--code <checkout>] [--out <json>] [--shell]
+         [--history by-hand]
        memory-bench-parity --fetch [--tool <name>]`
 
 /** By its full address, so no bundler reads the name as a set of files to take in. */
@@ -269,6 +272,7 @@ function parse(argv) {
       questions: { type: 'string' },
       pages: { type: 'string', default: '3600' },
       code: { type: 'string', default: ROOT },
+      history: { type: 'string' },
       out: { type: 'string' },
       fetch: { type: 'boolean', default: false },
       shell: { type: 'boolean', default: false },
@@ -278,6 +282,9 @@ function parse(argv) {
   if (values.help) return values
   if (values.tool !== undefined && !TOOLS.includes(values.tool)) {
     throw new Error(`--tool is one of ${TOOLS.join(', ')}\n${USAGE}`)
+  }
+  if (values.history !== undefined && values.history !== 'by-hand') {
+    throw new Error(`--history is by-hand or not given\n${USAGE}`)
   }
   if (values.tool === undefined && !values.fetch) throw new Error(`--tool is required\n${USAGE}`)
   return values
@@ -444,7 +451,8 @@ async function runOnce(options, { load, log, print, lockFile, sayLeft, done }) {
 
   try {
     const module = await load(options.tool)
-    const context = { workDir, codeDir, log, now: Date.now(), sessions: set.sessions }
+    const { history } = options
+    const context = { workDir, codeDir, log, now: Date.now(), sessions: set.sessions, history }
     creating = module.create(context)
     const adapter = stoppable(await creating, () => interrupted)
     if (typeof adapter.version !== 'string' || !adapter.version.trim()) {
