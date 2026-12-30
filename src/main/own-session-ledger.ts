@@ -96,6 +96,8 @@ export function createOwnSessionLedger(deps: OwnSessionLedgerDeps): OwnSessionLe
   let loggedCorrupt = false
   let writing: Promise<void> = Promise.resolve()
   let dirty = false
+  /** The file exists but could not be read: what it holds is not in memory, so nothing replaces it. */
+  let unread = false
 
   function table(provider: ProviderId): Map<string, OwnSessionEntry> {
     let t = byProvider.get(provider)
@@ -116,8 +118,57 @@ export function createOwnSessionLedger(deps: OwnSessionLedgerDeps): OwnSessionLe
     return JSON.stringify({ version: 1, providers }, null, 2) + '\n'
   }
 
+  /** Read the file into memory, under what this run already noted. */
+  async function readIn(file: string): Promise<void> {
+    unread = false
+    let text: string
+    try {
+      text = await fs.readFile(file, 'utf8')
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return
+      unread = true
+      logOnce(`[own-sessions] could not read ${file}, keeping it: ${(err as Error).message}`)
+      return
+    }
+    let parsed: { providers?: Record<string, unknown> } | null = null
+    try {
+      parsed = JSON.parse(text) as { providers?: Record<string, unknown> }
+    } catch {
+      parsed = null
+    }
+    const providers = parsed?.providers
+    if (!providers || typeof providers !== 'object') {
+      const aside = `${file}.broken-${now().toString(36)}`
+      try {
+        await fs.rename(file, aside)
+        logOnce(`[own-sessions] ${file} is not a ledger: moved to ${aside}, starting empty`)
+      } catch (err) {
+        unread = true
+        logOnce(`[own-sessions] ${file} is not a ledger, keeping it: ${(err as Error).message}`)
+      }
+      return
+    }
+    const noted = [...byProvider].map(([p, t]) => [p, [...t.values()]] as const)
+    for (const [p, list] of Object.entries(providers)) {
+      if (!deps.ownOnly(p) || !Array.isArray(list)) continue
+      for (const e of list) {
+        if (validEntry(e)) put(p, { nativeId: e.nativeId, cwd: e.cwd, boundAt: e.boundAt })
+      }
+    }
+    for (const [p, list] of noted) for (const e of list) put(p, e)
+  }
+
+  function logOnce(line: string): void {
+    if (loggedCorrupt) return
+    loggedCorrupt = true
+    log(line)
+  }
+
   async function writeNow(file: string): Promise<void> {
     dirty = false
+    // A file that could not be read at load may hold earlier rows: read it now, or leave it alone.
+    if (unread) await readIn(file)
+    if (unread) return
     const tmp = `${file}.${process.pid}.${Date.now().toString(36)}.tmp`
     try {
       await fs.mkdir(dirname(file), { recursive: true })
@@ -139,38 +190,7 @@ export function createOwnSessionLedger(deps: OwnSessionLedgerDeps): OwnSessionLe
 
   return {
     async load() {
-      const file = deps.file
-      if (!file) return
-      let text: string
-      try {
-        text = await fs.readFile(file, 'utf8')
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'ENOENT' && !loggedCorrupt) {
-          loggedCorrupt = true
-          log(`[own-sessions] could not read ${file}, starting empty: ${(err as Error).message}`)
-        }
-        return
-      }
-      let parsed: { providers?: Record<string, unknown> } | null = null
-      try {
-        parsed = JSON.parse(text) as { providers?: Record<string, unknown> }
-      } catch {
-        parsed = null
-      }
-      const providers = parsed?.providers
-      if (!providers || typeof providers !== 'object') {
-        if (!loggedCorrupt) {
-          loggedCorrupt = true
-          log(`[own-sessions] ${file} is not a ledger, starting empty`)
-        }
-        return
-      }
-      for (const [p, list] of Object.entries(providers)) {
-        if (!deps.ownOnly(p) || !Array.isArray(list)) continue
-        for (const e of list) {
-          if (validEntry(e)) put(p, { nativeId: e.nativeId, cwd: e.cwd, boundAt: e.boundAt })
-        }
-      }
+      if (deps.file) await readIn(deps.file)
     },
     note(provider, nativeId, cwd) {
       if (!deps.ownOnly(provider)) return

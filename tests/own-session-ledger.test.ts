@@ -98,14 +98,43 @@ describe('the own-session ledger', () => {
     expect(logs).toEqual([])
   })
 
-  it('starts empty from a corrupt file, logs it once, and never throws', async () => {
+  it('a read error is not an empty ledger: the next note keeps the earlier rows', async () => {
+    const before = make()
+    await before.load()
+    before.note('antigravity', A, '/w')
+    await before.flush()
+    let fail = true
+    const flaky = {
+      ...fs,
+      readFile: async (...args: Parameters<typeof fs.readFile>) => {
+        if (fail) throw Object.assign(new Error('EACCES'), { code: 'EACCES' })
+        return fs.readFile(...args)
+      }
+    } as unknown as LedgerFs
+    const l = make({ fs: flaky })
+    await l.load()
+    l.note('antigravity', B, '/w')
+    await l.flush()
+    // Still unreadable: the file is left alone.
+    expect(JSON.parse(await fs.readFile(file, 'utf8')).providers.antigravity).toHaveLength(1)
+    fail = false
+    l.note('antigravity', C, '/w')
+    await l.flush()
+    const kept = JSON.parse(await fs.readFile(file, 'utf8')).providers.antigravity
+    expect(kept.map((e: { nativeId: string }) => e.nativeId)).toEqual([A, B, C])
+  })
+
+  it('starts empty from a corrupt file, moves it aside, logs it once, and never throws', async () => {
     await fs.writeFile(file, '{ not json')
     const l = make()
     await expect(l.load()).resolves.toBeUndefined()
     await l.load()
     expect(l.entries('antigravity')).toEqual([])
     expect(logs).toHaveLength(1)
-    // The next write replaces it with a good file.
+    // The broken file is kept beside the new one.
+    const aside = (await fs.readdir(dir)).filter((f) => f.includes('.broken-'))
+    expect(aside).toHaveLength(1)
+    expect(await fs.readFile(join(dir, aside[0]), 'utf8')).toBe('{ not json')
     l.note('antigravity', A, '/w')
     await l.flush()
     expect(JSON.parse(await fs.readFile(file, 'utf8')).providers.antigravity).toHaveLength(1)
@@ -235,10 +264,8 @@ describe('the own-session ledger', () => {
   })
 
   it('a write that fails is logged and never throws', async () => {
-    const l = createOwnSessionLedger({
-      file: join(dir, 'missing-dir', 'sub', '\0bad', OWN_LEDGER_FILE),
-      ownOnly: () => true,
-      log: (line) => logs.push(line)
+    const l = make({
+      fs: { ...fs, writeFile: () => Promise.reject(new Error('ENOSPC')) } as unknown as LedgerFs
     })
     await l.load()
     l.note('antigravity', A, '/w')
