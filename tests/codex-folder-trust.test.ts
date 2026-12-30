@@ -918,6 +918,26 @@ describe('anything that is not clear stops the start', () => {
     expect(starts()).toBe(0)
   })
 
+  it('Codex’s own file, which it could read, is not named as a project’s', async () => {
+    const project = join(repo, '.codex/config.toml')
+    const real = join(dir('dotfiles'), 'config.toml')
+    mkdirSync(join(repo, '.codex'), { recursive: true })
+    for (const file of [project, real]) writeFileSync(file, 'x')
+    // Its home can be a link, and Codex may say either.
+    symlinkSync(join(root, 'dotfiles'), join(root, '.codex'))
+    const was = codex.scripted('config/read')
+    for (const [i, file] of [join(root, '.codex/config.toml'), real].entries()) {
+      codex.on('config/read', (c) => {
+        if (world.isSecond(c)) return was(c)
+        if (String(c.params.cwd) === repo) return c.fail('invalid configuration')
+        const user = { name: { type: 'user', file }, config: {}, disabledReason: null }
+        c.reply({ config: {}, origins: {}, layers: [user] })
+      })
+      const said = await refusal(launch(repo, { harnuSessionId: `row-${i}` }))
+      expect(said).toContain(`Check ${project}, then`)
+    }
+  })
+
   it('the operator’s Codex does not answer in time: trying again can help', async () => {
     const was = codex.scripted('config/read')
     codex.on('config/read', (c) => (world.isSecond(c) ? was(c) : undefined))
