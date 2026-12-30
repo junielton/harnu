@@ -463,10 +463,10 @@ describe('the word index', () => {
   }
   const HASH = '9f2c4e1ab7d05c3e8a91f4b6c2d7e0a1'
   const WORDS = [
-    ...'the a of and to is we it de que não frost yard walrus install installed installer'.split(
+    ...'the a of and to is we it des über où frost yard walrus install installed installer'.split(
       ' '
     ),
-    ...'why did offline queue retry café résumé ação naïve straße Ωmega привет 東京'.split(' '),
+    ...'why did offline queue retry café résumé façade naïve straße Ωmega привет 東京'.split(' '),
     ...'PTYManager sessionStore keepPages onDataChange memory_query GitHub getUserByID'.split(' '),
     ...'src/main/pty.ts BUG-363 3.14 0x1F a1b2c3 e.g. x I it’s İstanbul'.split(' '),
     HASH,
