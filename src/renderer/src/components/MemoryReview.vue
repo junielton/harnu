@@ -215,12 +215,7 @@ watch(
       </p>
     </div>
 
-    <h3
-      v-if="waiting"
-      v-show="!viewing"
-      class="text-eyebrow text-text-4"
-      style="margin: 10px 0 4px"
-    >
+    <h3 v-if="waiting" v-show="!viewing" class="eyebrow text-text-4" style="margin: 10px 0 4px">
       {{ t('memoryPane.proposed.waiting') }}
     </h3>
     <div ref="waitingList" class="flex flex-col" style="gap: 4px">
