@@ -1032,13 +1032,15 @@ async function folderSettingsAllowsVerb(folder: string, op: McpOp): Promise<bool
  * then disclose / actuate / deny accordingly. Every exit is audited.
  */
 
-/** A remembered `browser_open` answer whose pane is gone (closed by the agent or the operator). */
-function namesClosedPane(result: CallToolResult | undefined): boolean {
+/** A remembered `browser_open` answer whose pane or tab is gone (closed by the agent or the operator). */
+function namesClosedPage(result: CallToolResult | undefined): boolean {
   const first = result?.content[0]
   if (first?.type !== 'text') return false
   try {
-    const paneId = asRecord(JSON.parse(first.text)).paneId
-    return typeof paneId === 'string' && !browserRegistry.get(paneId)
+    const { paneId, tabId } = asRecord(JSON.parse(first.text))
+    if (typeof paneId !== 'string') return false
+    const pane = browserRegistry.get(paneId)
+    return !pane || (typeof tabId === 'string' && !pane.tabs.some((t) => t.tabId === tabId))
   } catch {
     return false
   }
@@ -1106,8 +1108,8 @@ export async function actuate(
     // signal only exists to read right now.
     const retriedAfterFailure = wasRecentlyFailed(callId)
     let existing = beginCall(callId)
-    // A pane remembered as opened may be closed since: its answer would hand out a dead id.
-    if (existing && def.op === 'browser_open' && namesClosedPane(existing.result)) {
+    // A pane or tab remembered as opened may be closed since: its answer would hand out a dead id.
+    if (existing && def.op === 'browser_open' && namesClosedPage(existing.result)) {
       forgetCall(callId)
       existing = beginCall(callId)
     }

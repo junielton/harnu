@@ -20,6 +20,8 @@ import { paneTabRecordApi, lastSavedLayout, settlePaneTabs } from './helpers/pan
 const h = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
   userDataDir: '',
+  /** The tab half of the view host, set once the real pane registry is imported. */
+  tabs: {} as Record<string, (...args: never[]) => unknown>,
   repo: '',
   /** A session Harnu knows from disk: what a caller may declare as an owner. */
   declared: 'd0000000-0000-4000-8000-000000000001',
@@ -59,13 +61,11 @@ vi.mock('node-pty', () => ({
 }))
 vi.mock('../src/main/browser/view-host', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  // No guest page exists in a test: every call of the host is accepted and answers nothing.
+  // No guest page exists in a test: every call of the host is accepted and answers nothing, except that
+  // opening and closing a tab keeps the pane's record true, as the real host does.
   BrowserViewHost: class {
     constructor() {
-      const own: Record<string, unknown> = {
-        newTab: () => ({ ok: true, tabId: `tab-${randomUUID().slice(0, 8)}` })
-      }
-      return new Proxy(own, { get: (t, k: string) => (k in t ? t[k] : () => null) })
+      return new Proxy(h.tabs, { get: (t, k: string) => (k in t ? t[k] : () => null) })
     }
   }
 }))
@@ -112,6 +112,7 @@ import { closeMcpServer, registerMcpServer, writeScopedMcpConfig } from '../src/
 import { registerPtyHandlers } from '../src/main/pty'
 import { createConfirmCore } from '../src/main/mcp/confirm-core'
 import { browserRegistry } from '../src/main/browser/browser-service'
+import { addTab, removeTab } from '../src/main/browser/tabs'
 import { terminalRegistry } from '../src/main/terminal-registry'
 import { registerWalkIpc } from '../src/main/walk/walk-ipc'
 import { configureWalkRuntime, walkServiceFor } from '../src/main/walk/walk-service'
@@ -125,6 +126,15 @@ import { installPaneTabSync } from '../src/renderer/src/lib/pane-tab-sync'
 import { repairLayout, type Tab, type TabKind } from '../src/renderer/src/lib/tab-layout'
 import { replaceAll as replaceClaims } from '../src/renderer/src/lib/identity-claims'
 import { encodePathToSlug } from '../src/shared/claude-slug'
+
+h.tabs.newTab = (paneId: string) => {
+  const added = addTab(browserRegistry.get(paneId)!, {})
+  return added.ok ? { ok: true, tabId: added.tabId } : added
+}
+h.tabs.closeTab = (paneId: string, tabId: string) => {
+  const removed = removeTab(browserRegistry.get(paneId)!, tabId)
+  return removed.ok ? { ok: true, paneClosed: removed.paneEmpty } : removed
+}
 
 let serverUrl = ''
 let serverToken = ''
@@ -639,5 +649,21 @@ describe('same call from two sessions', () => {
     const two = await call(a.client, 'browser_open', { url })
     expect(two.paneId).not.toBe(one.paneId)
     expect(browserRegistry.get(two.paneId as string)).toBeDefined()
+  })
+
+  it('a tab closed since, in a pane still open, is not answered from memory', async () => {
+    const a = await session()
+    const pane = await call(a.client, 'browser_open', { url: 'http://localhost:3000/host' })
+    const add = { paneId: pane.paneId, url: 'http://localhost:3000/tabbed' }
+    const one = await call(a.client, 'browser_open', add)
+    const held = await call(a.client, 'browser_open', add)
+    expect(held.tabId).toBe(one.tabId)
+
+    await call(a.client, 'browser_close', { paneId: pane.paneId, tabId: one.tabId })
+    const two = await call(a.client, 'browser_open', add)
+    expect(two.tabId).not.toBe(one.tabId)
+    expect(browserRegistry.get(pane.paneId as string)!.tabs.map((t) => t.tabId)).toContain(
+      two.tabId
+    )
   })
 })
