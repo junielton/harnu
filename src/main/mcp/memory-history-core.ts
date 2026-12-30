@@ -28,7 +28,14 @@ import {
   type Ask,
   type NotFollowed
 } from './memory-folder-link'
-import { lockOwnerGone, packHistory, STALE_LOCK_MS } from './memory-history-pack'
+import {
+  clearAtWork,
+  finishClear,
+  lockOwnerGone,
+  packHistory,
+  READY_FILE,
+  STALE_LOCK_MS
+} from './memory-history-pack'
 import { isEntryPage, linesLost, partsOf, words } from './memory-history-union'
 import { DECISIONS_SEED, HOT_SEED } from './memory-store'
 
@@ -100,13 +107,13 @@ type Held = { why: 'missing' } | { why: 'emptied'; commit: string; oid: string; 
 type Failure = NonNullable<HistoryStatus['lastFailure']>
 
 /** The project a history is of: told by the id of its first commit. */
-interface Project {
+export interface Project {
   checkout: string | null
   id: string | null
   known: boolean
 }
 
-interface State {
+export interface State {
   lastSnapshotAt: number | null
   pages: number
   held: Record<string, Held>
@@ -119,7 +126,7 @@ interface State {
   accepted?: string
 }
 
-const BRANCH = 'history'
+export const BRANCH = 'history'
 const STATE_FILE = 'harnu-state.json'
 /** A file of its own: it is written without the lock, so it must not rewrite what a run holds. */
 const FAILURE_FILE = 'harnu-failure.json'
@@ -127,14 +134,13 @@ const FAILURE_FILE = 'harnu-failure.json'
 const SEEN_FILE = 'harnu-seen.json'
 /** The memory this history is owed a snapshot of: quit could not take it. */
 const OWED_FILE = 'harnu-owed.json'
-const READY_FILE = 'harnu-ready'
-const LOCK_FILE = 'harnu.lock'
+export const LOCK_FILE = 'harnu.lock'
 const GIT_LOCKS = ['index.lock', 'HEAD.lock', 'config.lock', 'packed-refs.lock']
 /** A lock dated further ahead than this was left before the clock was set back. */
 const AHEAD_MS = 5_000
 /** A file changed this recently could change again and keep its times: it is read again. */
 const UNSETTLED_MS = 2_000
-const MAX_FILE_BYTES = 20 * 1024 * 1024
+export const MAX_FILE_BYTES = 20 * 1024 * 1024
 const BATCH = 64
 /** `hash-object` syncs each object by itself: several at once share the wait for the disk. */
 const HASHERS = 4
@@ -148,7 +154,7 @@ const UNSTORABLE_LINK = /^\.gitmodules$/i
 const TEMP_FILE = /\.tmp$|\.harnu-tmp-\d+-\d+$/
 export const SEEDS: Record<string, string> = { 'hot.md': HOT_SEED, 'decisions.md': DECISIONS_SEED }
 
-const historyRoot = (): string => path.join(os.homedir(), '.harnu', 'history')
+export const historyRoot = (): string => path.join(os.homedir(), '.harnu', 'history')
 
 const configArgs = (): string[] =>
   [
@@ -182,15 +188,19 @@ export function historyDirFor(memoryDir: string): string {
 
 // ---- git ----------------------------------------------------------------------
 
+/** git on a git directory of ours, set up as a history is. */
+export const runGitAt = (
+  gitDir: string,
+  args: string[],
+  opts: { stdin?: string } = {}
+): Promise<string> => gitIn(gitDir, [`--git-dir=${gitDir}`, ...configArgs(), ...args], opts)
+
 /** git on the history of `memoryDir`. It needs no work tree, so it works with the folder gone. */
-export function runHistoryGit(
+export const runHistoryGit = (
   memoryDir: string,
   args: string[],
   opts: { stdin?: string } = {}
-): Promise<string> {
-  const gitDir = historyDirFor(memoryDir)
-  return gitIn(gitDir, [`--git-dir=${gitDir}`, ...configArgs(), ...args], opts)
-}
+): Promise<string> => runGitAt(historyDirFor(memoryDir), args, opts)
 
 const hasGit = (): Promise<boolean> =>
   gitIn(undefined, ['--version']).then(
@@ -241,7 +251,7 @@ const textOf = async (memoryDir: string, oid: string): Promise<string> =>
 
 // ---- State, lock and set-up ---------------------------------------------------
 
-const emptyState = (): State => ({
+export const emptyState = (): State => ({
   lastSnapshotAt: null,
   pages: 0,
   held: {},
@@ -262,21 +272,27 @@ async function readJson<T>(file: string): Promise<T | null> {
 const writeJson = (file: string, value: unknown): Promise<void> =>
   atomicWriteFile(file, `${JSON.stringify(value)}\n`, 0o600)
 
-const readState = async (gitDir: string): Promise<State> => ({
+export const readState = async (gitDir: string): Promise<State> => ({
   ...emptyState(),
   ...(await readJson<State>(path.join(gitDir, STATE_FILE)))
 })
 
-const writeState = (gitDir: string, state: State): Promise<void> =>
+export const writeState = (gitDir: string, state: State): Promise<void> =>
   writeJson(path.join(gitDir, STATE_FILE), state)
 
-/** A git directory of ours, whole: a set-up cut short is finished by the next one. */
-async function ensureHistory(gitDir: string): Promise<void> {
-  const ready = path.join(gitDir, READY_FILE)
-  if (await statMaybe(ready)) return
-  await gitIn(undefined, ['init', '-q', '--bare', '--template=', gitDir])
+/** An empty git directory of ours, with its branch. `format`: git's hash, when not its default. */
+export async function initHistory(gitDir: string, format?: string): Promise<void> {
+  const hash = format ? [`--object-format=${format}`] : []
+  await gitIn(undefined, ['init', '-q', '--bare', '--template=', ...hash, gitDir])
   // Named by us, not by git's default, which an older git takes from nowhere we control.
   await gitIn(undefined, [`--git-dir=${gitDir}`, 'symbolic-ref', 'HEAD', `refs/heads/${BRANCH}`])
+}
+
+/** A git directory of ours, whole: a set-up cut short is finished by the next one. */
+export async function ensureHistory(gitDir: string, format?: string): Promise<void> {
+  const ready = path.join(gitDir, READY_FILE)
+  if (await statMaybe(ready)) return
+  await initHistory(gitDir, format)
   await atomicWriteFile(ready, '', 0o600)
 }
 
@@ -285,8 +301,14 @@ const isStale = (stat: Stats): boolean => {
   return age > STALE_LOCK_MS || age < -AHEAD_MS
 }
 
-/** Null while another instance is at work on this history. */
-async function takeLock(gitDir: string): Promise<(() => Promise<void>) | null> {
+/**
+ * Null while another instance is at work on this history. `clearing`: the caller is the Clear
+ * history that has marked it.
+ */
+export async function takeLock(
+  gitDir: string,
+  clearing = false
+): Promise<(() => Promise<void>) | null> {
   const branches = await fs.readdir(path.join(gitDir, 'refs', 'heads')).catch((): string[] => [])
   const lock = path.join(gitDir, LOCK_FILE)
   // With its owner gone, git's own locks beside it are leftovers too.
@@ -306,13 +328,17 @@ async function takeLock(gitDir: string): Promise<(() => Promise<void>) | null> {
     } else return null
   }
   if (!(await createPageFile(lock, `${process.pid}\n`, 0o600))) return null
-  return () => fs.unlink(lock).catch(() => {})
+  const unlock = (): Promise<void> => fs.unlink(lock).catch(() => {})
+  // A directory on its way out is not to be written.
+  if (clearing || !(await clearAtWork(gitDir))) return unlock
+  await unlock()
+  return null
 }
 
 // ---- Whose history it is --------------------------------------------------------
 
 /** The checkout a memory belongs to: around it, or as its `where.md` says in central storage. */
-async function checkoutOf(dir: string): Promise<string | null> {
+export async function checkoutOf(dir: string): Promise<string | null> {
   const parent = path.dirname(dir)
   if (path.basename(dir) === 'memory' && path.basename(parent) === DATA_DIR) {
     return path.dirname(parent)
@@ -322,7 +348,7 @@ async function checkoutOf(dir: string): Promise<string | null> {
 }
 
 /** The project now at the memory's path, and whether it is another than the history's. */
-async function projectAt(
+export async function projectAt(
   dir: string,
   was: Project,
   ask: Ask
@@ -394,7 +420,7 @@ interface Found {
   link?: string
 }
 
-const isLeftOutByName = (file: string): boolean =>
+export const isLeftOutByName = (file: string): boolean =>
   file === 'index.md' || file.split('/').includes('.index') || TEMP_FILE.test(file)
 
 const isGitDir = (name: string): boolean => name.toLowerCase() === '.git'
@@ -648,7 +674,7 @@ async function isBack(
   )
 }
 
-const isFolder = async (dir: string): Promise<boolean> =>
+export const isFolder = async (dir: string): Promise<boolean> =>
   (await statMaybe(dir))?.isDirectory() === true
 
 const realpathOf = (dir: string): Promise<string | null> => fs.realpath(dir).catch(() => null)
@@ -656,6 +682,8 @@ const realpathOf = (dir: string): Promise<string | null> => fs.realpath(dir).cat
 async function snapshot(dir: string, asked: Asked): Promise<SnapshotOutcome> {
   const gitDir = historyDirFor(dir)
   await ensureEmpty()
+  await finishClear(gitDir)
+  if (await clearAtWork(gitDir)) return 'busy'
   const ask = asker()
   const real = await realpathOf(dir)
   // Before anything else: nothing already kept is touched.
@@ -868,6 +896,10 @@ async function inTurn<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
+/** `run` when no snapshot of this history is under way in this Harnu. */
+export const inHistoryQueue = <T>(gitDir: string, run: () => Promise<T>): Promise<T> =>
+  serializeByKey(queues, gitDir, run)
+
 /** A failure the disk could not be told, as when it is full. */
 const unsaved = new Map<string, Failure>()
 
@@ -938,6 +970,13 @@ export async function oweSnapshot(memoryDir: string): Promise<void> {
   await writeJson(path.join(historyDirFor(dir), OWED_FILE), dir).catch(() => {})
 }
 
+/** Finish every Clear history that was cut short, of any memory. */
+export async function finishClears(): Promise<void> {
+  const names = await fs.readdir(historyRoot()).catch((): string[] => [])
+  const cut = new Set(names.flatMap((n) => /^(.+\.git)\.(next|old|clearing)$/.exec(n)?.[1] ?? []))
+  for (const name of cut) await finishClear(path.join(historyRoot(), name))
+}
+
 /** The memories owed a snapshot. */
 export async function owedMemories(): Promise<string[]> {
   const names = await fs.readdir(historyRoot()).catch((): string[] => [])
@@ -951,6 +990,7 @@ export async function historyStatus(memoryDir: string): Promise<HistoryStatus> {
   const dir = path.resolve(memoryDir)
   const gitDir = historyDirFor(dir)
   const enabled = await hasGit()
+  await finishClear(gitDir)
   // Never another project's pages as this one's to restore, even before a snapshot.
   const ask = asker()
   const tracked = await clonedMemoryLink(dir, ask)
