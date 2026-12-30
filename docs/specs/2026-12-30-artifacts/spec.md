@@ -77,8 +77,8 @@ The operator's requests, one atom per sentence:
 - NG-7 No reply box inside an artifact, and selecting a session does not change which artifact is shown: both were offered and turned down on 2026-12-30 (R-11).
 - NG-8 Nothing blocks or confirms typing into another session; the marks inform only (R-11).
 - NG-9 The session credential proves who opened something and nothing else: it adds and removes no verb and no permission (R-8).
-- NG10 No index tab, no footer pill and no gallery: the operator chose one popover on 2026-12-30 (R-12, R-13).
-- NG11 This spec ships no new adapter: a second provider arrives with its own (T545) and passes the cases of AC-67. A CLI with no adapter (an Unmanaged folder terminal) is not a session: it has no seal, and what it opens has an unknown owner (R-15).
+- NG-10 No index tab, no footer pill and no gallery: the operator chose one popover on 2026-12-30 (R-12, R-13).
+- NG-11 This spec ships no new adapter: a second provider arrives with its own (T545) and passes the cases of AC-67. A CLI with no adapter (an Unmanaged folder terminal) is not a session: it has no seal, and what it opens has an unknown owner (R-15).
 
 **Anti-goals:** any new place Harnu writes beyond the store, the per-session MCP file, the saved tab layout and, for S-7, the `.claude/settings.local.json` of the repo's checkouts; an index entry that leaks a client's name into a tracked file.
 
