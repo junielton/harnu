@@ -690,6 +690,7 @@ describe('the parity runner', () => {
     expect(context.codeDir).toBe(ROOT)
     expect(context.now).toBeGreaterThanOrEqual(before)
     expect((context.sessions as Line[]).map((s) => s.id)).toEqual(SET.sessions.map((s) => s.id))
+    expect((context.pages as Line[]).map((p) => p.id)).toEqual(SET.pages.map((p) => p.id))
     expect(typeof context.log).toBe('function')
     expect(existsSync(context.workDir as string)).toBe(false)
   })
