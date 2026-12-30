@@ -15,12 +15,17 @@ import {
   parseGitLog,
   noteTypedAnswer,
   parseNumstat,
+  readBriefPage,
+  type HeldBrief,
   type DigestFileStat,
   type GitEvidence,
   type HasDigest
 } from './digest-core'
 import { emptyFacts, scanTranscriptLines, type TranscriptFacts } from './digest-transcript'
 import { hasDigestFile } from './digest-state'
+import { atomicWriteFile } from './atomic-write'
+import { buildMemoryWrite, type Provenance } from './memory-core'
+import { withPageFileLock } from './memory-store'
 import { digestMark } from './handoff-core'
 import { runFile } from '../spawn-runner'
 
@@ -315,6 +320,49 @@ export async function hasSessionDigest(memoryDir: string, sessionId: string): Pr
     }
   }
   return brief && 'brief'
+}
+
+/** The session's brief page: the newest in `sessions/`, else in `archive/`. Null without one. */
+export async function findBriefEntry(
+  memoryDir: string,
+  sessionId: string
+): Promise<HeldBrief | null> {
+  for (const dir of ['sessions', 'archive']) {
+    const names = await fs.readdir(join(memoryDir, dir)).catch((): string[] => [])
+    const own = names.filter((n) => hasDigestFile([n], sessionId))
+    for (const name of own.sort().reverse()) {
+      const content = await fs.readFile(join(memoryDir, dir, name), 'utf8').catch(() => null)
+      if (content === null || digestMark(content) !== 'brief') continue
+      const page = dir === 'sessions' ? `${dir}/${name.replace(/\.md$/, '')}` : null
+      return { ...readBriefPage(content), page }
+    }
+  }
+  return null
+}
+
+/**
+ * Puts a brief entry in the place of the page's newest one: only on a page of brief entries, and
+ * only while that one is as Harnu wrote it. False, with nothing written, in every other case and
+ * for an entry that is not brief: the caller then adds it below.
+ */
+export async function replaceBriefEntry(
+  memoryDir: string,
+  page: string,
+  entry: string,
+  provenance: Provenance
+): Promise<boolean> {
+  if (readBriefPage(entry).from === null) return false
+  const file = join(memoryDir, `${page}.md`)
+  return withPageFileLock(file, async () => {
+    const content = await fs.readFile(file, 'utf8').catch(() => null)
+    if (content === null) return false
+    const { full, before } = readBriefPage(content)
+    if (full || before === null) return false
+    const mode = (await fs.stat(file)).mode & 0o777
+    const next = buildMemoryWrite({ existing: before, entry, provenance, mode: 'append' })
+    await atomicWriteFile(file, next, mode)
+    return true
+  })
 }
 
 /** A digest's file name, whatever its session (a rollup page has another shape). */

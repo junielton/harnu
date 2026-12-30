@@ -27,6 +27,7 @@ import {
   DIGEST_GATE,
   digestSlug,
   digestTargetAllowed,
+  briefSource,
   committedBy,
   digestTriggerFor,
   digestWorth,
@@ -40,7 +41,8 @@ import {
   type DigestSource,
   type DigestWorth,
   type GitEvidence,
-  type HasDigest
+  type HasDigest,
+  type HeldBrief
 } from './digest-core'
 import type { TranscriptFacts } from './digest-transcript'
 import { maskCapture } from './prompt-mask-core'
@@ -139,6 +141,8 @@ export interface DigestEngineDeps {
   saveState?(state: DigestState): void
   /** Whether the session already has a digest in the folder's memory dir (the catch-up sweep). */
   hasDigest?(folder: string, sessionId: string): Promise<HasDigest>
+  /** The session's brief page. Absent: a brief page is written once and left as it is. */
+  heldBrief?(folder: string, sessionId: string): Promise<HeldBrief | null>
   now(): number
   setTimer(fn: () => void, ms: number): unknown
   clearTimer(handle: unknown): void
@@ -382,6 +386,25 @@ export function createDigestEngine(
     return { git: out, otherCommits: attributed.others }
   }
 
+  /**
+   * The page a short session's entry goes to (S-2): its own brief page, or `today` without one.
+   * `'full'` when it has a full page, which gets no brief entry on top; null when its brief page
+   * already tells the session as it is now.
+   */
+  async function briefTarget(
+    folder: string,
+    id: string,
+    facts: TranscriptFacts,
+    today: string
+  ): Promise<{ page: string } | 'full' | null> {
+    const has = await deps.hasDigest?.(folder, id)
+    if (!has) return { page: today }
+    if (has === true) return 'full'
+    const held = await deps.heldBrief?.(folder, id)
+    if (!held || held.full || held.from === briefSource(facts)) return null
+    return { page: held.page ?? today }
+  }
+
   /** `tell` answers, as soon as it is known, whether this is a short session's digest. */
   async function runDigest(
     id: string,
@@ -414,7 +437,7 @@ export function createDigestEngine(
 
     const standsIn = await gitCallStandsIn(id, facts, git)
     const plan = planDigest({ facts, git, last: st.last ?? null, ranGit: standsIn })
-    if (plan.action === 'skip') return tell(plan.reason === 'unchanged' && !!st.last?.brief)
+    if (plan.action === 'skip') return
     // Never write a digest into the home directory, the filesystem root, or Claude Code's or
     // the global memory layer's data (S-3); a git checkout is checked as well as a plain folder.
     const checkout = await deps.memoryCheckout(session.folder)
@@ -422,11 +445,15 @@ export function createDigestEngine(
       console.log(`[memory-digest] skipped: unsafe memory root ${checkout}`)
       return
     }
+    const nowMs = deps.now()
+    const date = formatMemoryDate(nowMs)
+    let digestPage = `sessions/${digestSlug(date, id)}`
     if (plan.brief) {
-      // A brief page holds one brief entry, and a full page gets none on top.
-      const page = await deps.hasDigest?.(session.folder, id)
-      tell(page !== true)
-      if (page) return
+      const target = await briefTarget(session.folder, id, facts, digestPage)
+      // A session with a full page is no short one: its edge writes the handoff.
+      tell(target !== 'full')
+      if (target === 'full' || target === null) return
+      digestPage = target.page
     }
     tell(false)
 
@@ -440,8 +467,6 @@ export function createDigestEngine(
         session.firstPrompt ||
         `Session ${shortSessionId(id)}`
     )
-    const nowMs = deps.now()
-    const date = formatMemoryDate(nowMs)
     const branch = session.branch || undefined
     const awaySummary = truth.awaySummary || undefined
     const lastPrompt = truth.titles.lastPrompt || undefined
@@ -460,7 +485,6 @@ export function createDigestEngine(
       ...(otherCommits > 0 ? { otherCommits } : {})
     })
 
-    const digestPage = `sessions/${digestSlug(date, id)}`
     const source = { folder: session.folder, lastAt: facts.lastAt }
     if ((await writeDigestNoticing(session.folder, digestPage, entry, id, source)) !== 'written') {
       return
@@ -593,8 +617,6 @@ export function createDigestEngine(
 
     const plan = planDigest({ facts, git, last: null, orphan: true, ranGit: standsIn })
     if (plan.action === 'skip') return
-    // Cleanup gathers again and again, and there is no state here: a brief page is written once.
-    if (plan.brief && (await deps.hasDigest?.(a.memoryFolder, id))) return
     const checkout = await deps.memoryCheckout(a.memoryFolder)
     if (!digestTargetAllowed(checkout, homedir())) {
       console.log(`[memory-digest] skipped: unsafe memory root ${checkout}`)
@@ -608,6 +630,12 @@ export function createDigestEngine(
     // Recovered long after it ran, so dated and stamped as the session, never as today.
     const at = Date.parse(facts.lastAt ?? '') || (a.mtimeMs ?? deps.now())
     const date = formatMemoryDate(at)
+    let digestPage = `sessions/${digestSlug(date, id)}`
+    if (plan.brief) {
+      const target = await briefTarget(a.memoryFolder, id, facts, digestPage)
+      if (target === 'full' || target === null) return
+      digestPage = target.page
+    }
     const awaySummary = truth.awaySummary || undefined
     const lastPrompt = truth.titles.lastPrompt || undefined
     const entry = renderDigest({
@@ -627,7 +655,7 @@ export function createDigestEngine(
     // No `hot.md`: a removed folder's last prompt is not where the project stands now.
     await writeDigestNoticing(
       a.memoryFolder,
-      `sessions/${digestSlug(date, id)}`,
+      digestPage,
       entry,
       id,
       { folder: a.folder, ownerRepo: a.memoryFolder, lastAt: facts.lastAt },
@@ -696,8 +724,14 @@ export function createDigestEngine(
     const orphan = gone ? { orphan: true } : {}
     const plan = planDigest({ facts, git, last: null, ranGit: standsIn, ...orphan })
     if (plan.action === 'skip') return 'too-short'
-    // Still short, and its brief page is already there.
-    if (plan.brief && page === 'brief') return 'has-digest'
+    const date = formatMemoryDate(at)
+    let digestPage = `sessions/${digestSlug(date, id)}`
+    if (plan.brief) {
+      const target = await briefTarget(a.memoryFolder, id, facts, digestPage)
+      // Its brief page, or a full one that landed since, is what it is due.
+      if (target === 'full' || target === null) return 'has-digest'
+      digestPage = target.page
+    }
     const checkout = await deps.memoryCheckout(a.memoryFolder)
     if (!digestTargetAllowed(checkout, homedir())) return 'failed'
     // The memory's own folder may be what went: writing would create it again.
@@ -708,7 +742,6 @@ export function createDigestEngine(
         a.title ||
         `Session ${shortSessionId(id)}`
     )
-    const date = formatMemoryDate(at)
     const branch = a.branch && a.branch !== 'HEAD' ? a.branch : null
     const awaySummary = truth.awaySummary || undefined
     const lastPrompt = truth.titles.lastPrompt || undefined
@@ -729,7 +762,7 @@ export function createDigestEngine(
     // Always into the memory's own folder, so nothing here can create the session's folder again.
     const wrote = await writeDigestNoticing(
       a.memoryFolder,
-      `sessions/${digestSlug(date, id)}`,
+      digestPage,
       entry,
       id,
       // The repository answers for a folder that is gone by now and has no value of its own.
@@ -857,9 +890,11 @@ export function createDigestEngine(
           userTurns: async (s) => (await factsOf(s)).userTurns,
           short: async (s) => {
             const worth = await liveWorth(s, await factsOf(s))
-            // Nothing to write, or its brief page is already there.
-            const written = worth === 'brief' && (await deps.hasDigest?.(s.folder, s.sessionId))
-            if (worth && !written) return worth
+            // Nothing to write, or its brief page already tells it as it is.
+            const current =
+              worth === 'brief' &&
+              (await briefTarget(s.folder, s.sessionId, await factsOf(s), '')) === null
+            if (worth && !current) return worth
             caughtUp.set(s.sessionId, s.mtimeMs)
             return null
           }
