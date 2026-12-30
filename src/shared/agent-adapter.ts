@@ -205,6 +205,8 @@ export interface LaunchRequest {
     headers: Record<string, string>
     /** What only a session with these verbs is told: it follows `instructions`, or is left out with the server. */
     instructions?: string
+    /** Call it when the session starts without this server: the secret is worth nothing from then on. */
+    leftOut?(): void
   }
   /**
    * T545 D7: a config file that gives this session one Harnu tool, `message_read`, under a credential

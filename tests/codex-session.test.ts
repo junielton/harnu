@@ -1295,7 +1295,9 @@ describe('Harnu’s MCP server', () => {
     '%s: the server, by a token in the environment, hidden from commands',
     async (way) => {
       says({ mine: { command: 'node' } })
-      await opens[way]({ effort: 'high' })
+      const leftOut = vi.fn()
+      await opens[way]({ effort: 'high', mcp: { ...mcp, leftOut } })
+      expect(leftOut).not.toHaveBeenCalled()
       expect(params().config).toEqual({ model_reasoning_effort: 'high', ...REGISTERED })
       expect(codex.started[0].spec.process).toMatchObject({
         env: { HARNU_MCP_TOKEN: TOKEN },
@@ -1340,7 +1342,12 @@ describe('Harnu’s MCP server', () => {
       '%s: Harnu’s is left out, the token stays hidden, it says so',
       async (_, script) => {
         script()
-        await opens[way]()
+        const leftOut = vi.fn(() => {
+          // Before a conversation is open: nothing in it can read a key that still works.
+          expect(codex.started[0].methods()).not.toContain(way)
+        })
+        await opens[way]({ mcp: { ...mcp, leftOut } })
+        expect(leftOut).toHaveBeenCalledTimes(1)
         expect(params().config).toEqual(HIDDEN)
         expect(logged.join('\n')).toMatch(/MCP server/)
         expect(logged.join('\n')).not.toContain('theirs-not-ours')

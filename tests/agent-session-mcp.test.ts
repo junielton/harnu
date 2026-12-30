@@ -65,13 +65,25 @@ vi.mock('../src/main/claude-reader', async (importOriginal) => ({
 
 import type { AdapterContext, LaunchRequest } from '../src/shared/agent-adapter'
 import { registerFactoryForTests } from '../src/main/adapter-registry'
-import { resetAdapterRouterForTests, startAdapterRouter } from '../src/main/adapter-router'
+import {
+  adapterBindings,
+  resetAdapterRouterForTests,
+  startAdapterRouter
+} from '../src/main/adapter-router'
 import {
   loadExperimentalClients,
   resetExperimentalClientsForTests
 } from '../src/main/experimental-clients'
 import { createServerPort, realServerPortDeps } from '../src/main/server-port'
-import { noteRunSpawnedSession } from '../src/main/automations/tick-sessions'
+import {
+  configureTickSessionStore,
+  isTickSession,
+  isWithheldSession,
+  noteRunSpawn,
+  noteRunSpawnedSession,
+  resetTickSessionsForTests
+} from '../src/main/automations/tick-sessions'
+import { createTranscriptLocator } from '../src/main/transcript-locator'
 import {
   clearAuditLog,
   getAuditLog,
@@ -110,6 +122,7 @@ describe.skipIf(process.platform === 'win32')('Harnu’s MCP server for another 
   let undo: () => void
   let ctx: AdapterContext
   let failLaunch = false
+  let takesMcp = true
   let main: Mcp
   const asked: LaunchRequest[] = []
   const clients: Client[] = []
@@ -146,7 +159,12 @@ describe.skipIf(process.platform === 'win32')('Harnu’s MCP server for another 
     }
     undo = registerFactoryForTests(P, {
       make: () => adapter,
-      defaults: { ...SERVER_SHAPED_MANIFEST, mcpRegistration: 'launch' }
+      defaults: {
+        ...SERVER_SHAPED_MANIFEST,
+        get mcpRegistration() {
+          return takesMcp ? ('launch' as const) : ('none' as const)
+        }
+      }
     })
     await startAdapterRouter([P], {
       dataDir: '',
@@ -161,6 +179,7 @@ describe.skipIf(process.platform === 'win32')('Harnu’s MCP server for another 
   })
   afterEach(async () => {
     failLaunch = false
+    takesMcp = true
     h.failSpawn = false
     for (const p of h.spawned.splice(0)) p.exit({ exitCode: 0 })
     for (const c of clients.splice(0)) await c.close().catch(() => {})
@@ -174,6 +193,10 @@ describe.skipIf(process.platform === 'win32')('Harnu’s MCP server for another 
     resetAdapterRouterForTests()
     for (const d of [dir, h.userDataDir]) rmSync(d, { recursive: true, force: true })
   })
+
+  /** The id its client gave a row. */
+  const boundTo = (row: string): string =>
+    adapterBindings().find((b) => b.harnuSessionId === row)!.nativeId
 
   let rows = 0
   /** Open a session the way the app does; what its client was launched with. */
@@ -311,6 +334,28 @@ describe.skipIf(process.platform === 'win32')('Harnu’s MCP server for another 
       expect((await c.listTools()).tools.length).toBeGreaterThan(0)
     })
 
+    it('it goes on after an error of its client that leaves the server running', async () => {
+      const { mcp, row } = await open()
+      const c = await connect(mcp)
+      for (const kind of ['rate_limit', 'overloaded', 'billing', 'auth', 'unknown'] as const) {
+        ctx.emit({
+          ref: { harnuSessionId: row },
+          at: Date.now(),
+          type: 'provider.error',
+          kind
+        })
+      }
+      expect((await c.listTools()).tools.length).toBeGreaterThan(0)
+    })
+
+    it('it ends as soon as the client says it left Harnu’s server out', async () => {
+      const { mcp, process } = await open()
+      const c = await connect(mcp)
+      mcp.leftOut!()
+      await expectOver(mcp, c)
+      expect(process).toBeDefined()
+    })
+
     it('another session’s token goes on when one loses its server', async () => {
       const [a, b] = [await open(), await open()]
       const c = await connect(b.mcp)
@@ -401,6 +446,100 @@ describe.skipIf(process.platform === 'win32')('Harnu’s MCP server for another 
       expect(byId.req).not.toHaveProperty('mcp')
       expect(copy.req).not.toHaveProperty('mcp')
       expect((await open({}, { forkFromNativeId: 'n-other' })).req.mcp).toBeDefined()
+    })
+
+    it('one that is known by its bare id alone', async () => {
+      await noteRunSpawnedSession('n-bare')
+      expect((await open({}, { resumeNativeId: 'n-bare' })).req).not.toHaveProperty('mcp')
+    })
+
+    it('one whose client takes no MCP server', async () => {
+      takesMcp = false
+      const { req, process } = await open()
+      expect(req).not.toHaveProperty('mcp')
+      expect(process).toBeDefined()
+    })
+
+    describe('a session an automation’s run started, also after Harnu starts again', () => {
+      const CLAUDE = '22222222-2222-4222-8222-222222222222'
+      const RUN = 'run:88888888-8888-4888-8888-888888888888'
+      let ud: string
+      /** The store as the app wires it, with a Claude home that lists every transcript it has. */
+      const restart = async (): Promise<void> => {
+        resetTickSessionsForTests()
+        const locator = createTranscriptLocator({
+          root: '/projects',
+          fs: { readdir: async (d) => (d === '/projects' ? ['-w'] : ['other.jsonl']) },
+          now: () => Date.now(),
+          indexed: () => undefined
+        } as never)
+        await configureTickSessionStore(ud, {
+          transcriptGone: async (sid) => (await locator.lookup(sid)).state === 'missing'
+        })
+      }
+      beforeEach(async () => {
+        ud = mkdtempSync(join(dir, 'runs-'))
+        await restart()
+      })
+      afterEach(() => resetTickSessionsForTests())
+
+      const doors: Array<[string, () => Promise<Awaited<ReturnType<typeof open>>>]> = [
+        [
+          'create_session',
+          () => {
+            noteRunSpawn({ run: RUN, folder: repo, agentOnly: true })
+            return open({ spawnedBy: 'agent', agentControlled: true })
+          }
+        ],
+        [
+          'a card',
+          () => {
+            noteRunSpawn({ run: RUN, prompt: 'Do the card' })
+            return open({ spawnedBy: 'agent' }, { prompt: 'Do the card' })
+          }
+        ]
+      ]
+      it.each(doors)('through %s', async (_, start) => {
+        const first = await start()
+        const nativeId = boundTo(first.row)
+        expect(first.req).not.toHaveProperty('mcp')
+        // Before a restart and after it, opened again and copied by the operator.
+        for (const again of [async () => {}, restart]) {
+          await again()
+          const op = { spawnedBy: 'operator' }
+          expect((await open(op, { resumeNativeId: nativeId })).req).not.toHaveProperty('mcp')
+          expect((await open(op, { forkFromNativeId: nativeId })).req).not.toHaveProperty('mcp')
+          // What it does starts no automation: an event names it by its address.
+          expect(isTickSession(`${P}:${nativeId}`)).toBe(true)
+        }
+        expect((await open({}, { resumeNativeId: 'n-other' })).req.mcp).toBeDefined()
+      })
+
+      it.each(doors)('through %s: the note is for that session alone', async (_, start) => {
+        await start()
+        const next = await open(
+          { spawnedBy: 'agent', agentControlled: true },
+          { prompt: 'Do the card' }
+        )
+        expect(isWithheldSession(next.row)).toBe(false)
+      })
+
+      it('a session the operator starts or opens takes no note of a run', async () => {
+        noteRunSpawn({ run: RUN, folder: repo, agentOnly: true })
+        noteRunSpawn({ run: RUN, prompt: 'Do the card' })
+        const mine = [
+          await open({ spawnedBy: 'operator' }, { prompt: 'Do the card' }),
+          await open({ spawnedBy: 'agent' }, { resumeNativeId: 'n-mine', prompt: 'Do the card' })
+        ]
+        expect(mine.map((m) => isWithheldSession(m.row))).toEqual([false, false])
+        expect(isWithheldSession(`${P}:n-mine`)).toBe(false)
+      })
+
+      it('a Claude session of a run is dropped with its transcript, as before', async () => {
+        await noteRunSpawnedSession(CLAUDE)
+        await restart()
+        expect(isWithheldSession(CLAUDE)).toBe(false)
+      })
     })
 
     it('one in a blocked folder, below it, or behind a link to it; each opening is judged again', async () => {
