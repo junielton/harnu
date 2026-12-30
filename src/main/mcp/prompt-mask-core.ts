@@ -47,12 +47,43 @@ const PASTE_TAG = /<\/?pasted_content\b/
  * The whole of `value` is a mask, so there is nothing to do. With anything before or after it, the
  * shared list took only a part of the value, and the value is masked whole.
  */
-const isMask = (value: string): boolean => /^\[redacted(?::[a-z-]+)?\]$/.test(value)
+const isMask = (value: string): boolean => has(/^\[redacted(?::[a-z-]+)?\]$/, value)
 
-/** The match of a sticky `re` at `at`. */
+// ---- One reader ----------------------------------------------------------------
+
+/**
+ * Every character a rule of this file looks at is counted here, or by the hand-written scans
+ * beside their loops. A test holds the count to the size of the text, and fails on a regex that is
+ * run anywhere else.
+ */
+export const reading = { steps: 0 }
+
+/** The match of a sticky `re` at `index`. */
 function at(re: RegExp, text: string, index: number): RegExpExecArray | null {
   re.lastIndex = index
-  return re.exec(text)
+  const found = re.exec(text)
+  reading.steps += found ? found[0].length + 1 : 1
+  return found
+}
+
+/** The next match of `re`: a global one from where it last ended, another from the start. */
+function next(re: RegExp, text: string): RegExpExecArray | null {
+  const from = re.global ? re.lastIndex : 0
+  const found = re.exec(text)
+  reading.steps += (found ? found.index + found[0].length : text.length) - from + 1
+  return found
+}
+
+/** Whether `re`, neither global nor sticky, matches `text`. */
+function has(re: RegExp, text: string): boolean {
+  reading.steps += text.length + 1
+  return re.test(text)
+}
+
+/** Every match of the global `re` in `text`. */
+function all(re: RegExp, text: string): Iterable<RegExpExecArray> {
+  reading.steps += text.length + 1
+  return text.matchAll(re)
 }
 
 // ---- A name, then `=` or `:` ---------------------------------------------------
@@ -78,8 +109,12 @@ function closingQuote(text: string, from: number, quote: string): number {
     let slashes = 0
     while (line[i - 1 - slashes] === '\\') slashes++
     // `\"` closes a `\"`, and is inside a `"`.
-    if (quote.length > 1 || slashes % 2 === 0) return from + i
+    if (quote.length > 1 || slashes % 2 === 0) {
+      reading.steps += i + 1
+      return from + i
+    }
   }
+  reading.steps += line.length + 1
   return -1
 }
 
@@ -109,7 +144,7 @@ const PW_NAME = /^(?:[A-Z][A-Z0-9_]*_PW|PGPASS)$/
 const FORMAT = /^%[-+0-9.]{0,4}[a-z](?:\\[nrt]){0,2}$/
 
 const namesSecret = (name: string, before: string): boolean =>
-  PW_NAME.test(name) || isSecretName(name, before)
+  has(PW_NAME, name) || isSecretName(name, before)
 const KEY_VALUE = /^(?=.{8})(?=.*[A-Za-z])(?=.*\d)/
 /** A longer value is masked whatever it holds: the scan goes on inside one left, and stays linear. */
 const KEY_VALUE_MAX = 200
@@ -130,14 +165,14 @@ const TERNARY = /\?[ \t]*["'`]$/
 const SELECTOR = /^[a-z]+(?:[,.-][a-z]+)*$/
 
 /** `ENV_NAME`'s kind of name, whose value alone is the secret. */
-const isEnvName = (name: string): boolean => /^[A-Z][A-Z0-9_]*$/.test(name)
+const isEnvName = (name: string): boolean => has(/^[A-Z][A-Z0-9_]*$/, name)
 
 const assignments: Rule = function* (text) {
   const re = new RegExp(ASSIGNMENT)
   let m: RegExpExecArray | null
   const value = (found: RegExpExecArray): string =>
     at(/[^\s&#"'`<>]{0,200}/y, text, found.index + found[0].length)![0]
-  while ((m = re.exec(text)) !== null) {
+  while ((m = next(re, text)) !== null) {
     const [whole, name, nameQuote, separator] = m
     // `=>` is an entry of a table only after a quoted name; elsewhere it is an arrow.
     if (separator === '=>' && !nameQuote) continue
@@ -147,10 +182,10 @@ const assignments: Rule = function* (text) {
       namesSecret(name, text.slice(Math.max(0, m.index - 12), m.index)) ||
       // A query's `sig` signs the URL; its `key` is one when it looks like one.
       ((around === '?' || around === '&') &&
-        (name.toLowerCase() === 'sig' || (name === 'key' && TOKEN_LIKE.test(value(m)))))
-    const envKey = !named && ENV_KEY.test(name) && !name.includes('PUBLIC')
+        (name.toLowerCase() === 'sig' || (name === 'key' && has(TOKEN_LIKE, value(m)))))
+    const envKey = !named && has(ENV_KEY, name) && !name.includes('PUBLIC')
     if (!named && !envKey) {
-      const inside = DSN_NAME.test(name) && dsnPassword(text, m.index + whole.length)
+      const inside = has(DSN_NAME, name) && dsnPassword(text, m.index + whole.length)
       if (inside) yield inside
       continue
     }
@@ -161,6 +196,9 @@ const assignments: Rule = function* (text) {
       start += quote.length
       end = closingQuote(text, start, quote)
     }
+    const loose = envKey && has(LOOSE_KEY, name)
+    // These also end patterns, sort keys and switches: only a value that looks like a key is one.
+    if (loose && end >= 0 && !has(LOOKS_LIKE_KEY, text.slice(start, end))) continue
     if (end < 0) {
       // Inside quotes the value ends at the closing one; in a query, at the next field.
       const stop =
@@ -169,35 +207,39 @@ const assignments: Rule = function* (text) {
           : around === '"' || around === "'" || around === '`'
             ? new RegExp(`(?:(?!${around}|</?pasted_content)\\S)*`, 'y')
             : /(?:(?!<\/?pasted_content)\S)*/y
+      // A line of such names, glued, would be read once for each: its start says enough.
+      if (loose) {
+        const head = text.slice(start, start + KEY_VALUE_MAX + 1)
+        if (!has(LOOKS_LIKE_KEY, at(stop, head, 0)![0])) continue
+      }
       end = start + at(stop, text, start)![0].length
     }
     const found = text.slice(start, end)
     // Left as it is, the value is still scanned: a secret may be assigned inside it.
     if (envKey && found.length <= KEY_VALUE_MAX) {
-      if (!KEY_VALUE.test(found) || KEY_NAMESPACE.test(found)) continue
+      if (!has(KEY_VALUE, found) || has(KEY_NAMESPACE, found)) continue
     }
-    if (envKey && LOOSE_KEY.test(name) && !LOOKS_LIKE_KEY.test(found)) continue
-    if (FORMAT.test(trimMarks(found, QUOTE_MARKS))) continue
+    if (has(FORMAT, trimMarks(found, QUOTE_MARKS))) continue
     const word = found.length <= PLAIN_MAX ? core(found) : ''
-    if (separator === ':' && SOURCE_FILE.test(name) && LINE.test(word)) continue
+    if (separator === ':' && has(SOURCE_FILE, name) && has(LINE, word)) continue
     // One or two digits are a count whatever the name: `pass = 0`, `minPassRate: 70`.
     const short =
-      word.length <= 2 || DECIMAL.test(word) || (word.length <= 6 && !PASSWORD_NAME.test(name))
-    if (COUNT.test(word) && (short || /tokens$/i.test(name))) continue
+      word.length <= 2 || has(DECIMAL, word) || (word.length <= 6 && !has(PASSWORD_NAME, name))
+    if (has(COUNT, word) && (short || has(/tokens$/i, name))) continue
     const quotedWhole = around === '"' || around === "'"
-    if (name === 'auth' && separator === ':' && quotedWhole && SELECTOR.test(word)) continue
+    if (name === 'auth' && separator === ':' && quotedWhole && has(SELECTOR, word)) continue
     // `ok ? 'PASS' : 'FAIL'` picks between two words.
-    if (separator === ':' && TERNARY.test(text.slice(Math.max(0, m.index - 4), m.index))) continue
+    if (separator === ':' && has(TERNARY, text.slice(Math.max(0, m.index - 4), m.index))) continue
     // `tokens` is a count or a list, not one secret, unless it holds a digit.
-    if (/tokens$/i.test(name) && !isEnvName(name) && !/\d/.test(found)) continue
+    if (has(/tokens$/i, name) && !isEnvName(name) && !has(/\d/, found)) continue
     if (found.length === 1) continue
     const env = isEnvName(name)
     if (cannotBeSecret(text, start, end, { separator, quoted: !!quote, env, name })) continue
     re.lastIndex = Math.max(end, re.lastIndex)
     if (!found || isMask(found)) continue
-    if (/^(?:OLD)?PWD$/i.test(name) && FOLDER_VALUE.test(found)) continue
+    if (has(/^(?:OLD)?PWD$/i, name) && has(FOLDER_VALUE, found)) continue
     // `PGPASS` is often where the password file is.
-    if (name === 'PGPASS' && /^(?:~|\.{1,2})?\//.test(found)) continue
+    if (name === 'PGPASS' && has(/^(?:~|\.{1,2})?\//, found)) continue
     yield [start, end]
   }
 }
@@ -214,16 +256,16 @@ const CREDENTIAL_LIKE = /^(?=.{8})(?=.*(?:\p{N}|[^\p{L}\p{N}'’.-]))/u
 
 const authorization: Rule = function* (text) {
   const re = new RegExp(AUTHORIZATION)
-  while (re.exec(text) !== null) {
+  while (next(re, text) !== null) {
     let start = re.lastIndex
     let word = at(WORD, text, start)?.[0]
     if (!word) continue
     const next = at(NEXT_WORD, text, start + word.length)
     // Any scheme: the credential is the word after it.
-    if (next && (SCHEME.test(word) || CREDENTIAL_LIKE.test(next[1]))) {
+    if (next && (has(SCHEME, word) || has(CREDENTIAL_LIKE, next[1]))) {
       start += word.length + next[0].length - next[1].length
       word = next[1]
-    } else if (SCHEME.test(word)) {
+    } else if (has(SCHEME, word)) {
       continue
     }
     re.lastIndex = start + word.length
@@ -236,7 +278,7 @@ const authorization: Rule = function* (text) {
 
 /** `<password>` in a usage line, or punctuation and no value at all. */
 const isUsage = (value: string): boolean =>
-  /^(?:<[A-Za-z_ -]*>|[ \t])/.test(value) || !/[\p{L}\p{N}]/u.test(value)
+  has(/^(?:<[A-Za-z_ -]*>|[ \t])/, value) || !has(/[\p{L}\p{N}]/u, value)
 
 // ---- `Cookie:` and netrc --------------------------------------------------------
 
@@ -246,7 +288,7 @@ const COOKIE_PAIRS = /[^=;\s"'`\\]{1,256}=[^;\s"'`\\]*(?:;[ \t]*[^=;\s"'`\\]{1,2
 
 const cookies: Rule = function* (text) {
   const re = new RegExp(COOKIE)
-  while (re.exec(text) !== null) {
+  while (next(re, text) !== null) {
     const start = re.lastIndex
     const pairs = at(COOKIE_PAIRS, text, start)?.[0]
     if (!pairs) continue
@@ -261,7 +303,7 @@ const NETRC =
 
 const netrc: Rule = function* (text) {
   const re = new RegExp(NETRC)
-  while (re.exec(text) !== null) {
+  while (next(re, text) !== null) {
     const start = re.lastIndex
     const value = at(/(?:(?!<\/?pasted_content)\S)*/y, text, start)![0]
     re.lastIndex = start + value.length
@@ -295,7 +337,7 @@ const NEXT_URL = /[,;](?=[a-z][\w+.-]*:\/\/)/gi
 function* urlsOf(run: string): Iterable<[offset: number, url: string]> {
   let start = 0
   let nextAt = run.indexOf('@')
-  for (const cut of run.matchAll(NEXT_URL)) {
+  for (const cut of all(NEXT_URL, run)) {
     // Cut only after an `@`: before one, the `,` may be inside the password.
     if (nextAt < 0 || nextAt > cut.index) continue
     yield [start, run.slice(start, cut.index)]
@@ -310,7 +352,7 @@ function* urlsOf(run: string): Iterable<[offset: number, url: string]> {
  * `#`, one with no user, and the rest of one it masked in part.
  */
 const urlCredentials: Rule = function* (text) {
-  for (const run of text.matchAll(RUN)) {
+  for (const run of all(RUN, text)) {
     if (!run[0].includes('://')) continue
     for (const [offset, word] of urlsOf(run[0])) {
       const base = run.index + offset
@@ -328,7 +370,7 @@ const urlCredentials: Rule = function* (text) {
         const from = i + 3 + user[0].length
         const noUser = user[0] === ':'
         const userName = user[0].slice(0, -1)
-        if (TOKEN_LIKE.test(userName) || MIXED_TOKEN.test(userName))
+        if (has(TOKEN_LIKE, userName) || has(MIXED_TOKEN, userName))
           yield [base + i + 3, base + from - 1, USER_MASK]
         // A number there is a port, and what follows it is not a password: `host:3000/users/@me`.
         if (from >= lastAt || (!noUser && (at(PORT, word, from) || word[from] === '/'))) continue
@@ -356,7 +398,7 @@ const CURL_USER =
 const curlUser: Rule = function* (text) {
   const re = new RegExp(CURL_USER)
   let m: RegExpExecArray | null
-  while ((m = re.exec(text)) !== null) {
+  while ((m = next(re, text)) !== null) {
     const [whole, quote, quoted, bare] = m
     const user = quoted ?? bare ?? ''
     let start = m.index + whole.length
@@ -373,11 +415,11 @@ const curlUser: Rule = function* (text) {
     // `-u <key>:` sends the key as the user.
     if (!password) {
       const from = m.index + whole.lastIndexOf(user)
-      if (TOKEN_LIKE.test(user)) yield [from, from + user.length]
+      if (has(TOKEN_LIKE, user)) yield [from, from + user.length]
       continue
     }
     // `1000:1000` and `$(id -u):$(id -g)` are a user and a group id.
-    if (/^\d+$/.test(user) && /^\d+$/.test(password)) continue
+    if (has(/^\d+$/, user) && has(/^\d+$/, password)) continue
     if (user.startsWith('$') && password.startsWith('$')) continue
     yield [start, end]
   }
@@ -390,41 +432,67 @@ const curlUser: Rule = function* (text) {
  * sshpass, redis-cli, docker login and `--password-stdin`. The reader of TOOLS only adds to them.
  *
  * The closed list: the only values the first mask hid and this one shows, and why.
- *  - Wholly a variable or a substitution, outside single quotes: the shell reads it, so it says
- *    where the password comes from ({@link SHELL_READS}).
+ *  - Wholly a form that cannot hold a secret, outside single quotes: the shell reads it, so it says
+ *    where the password comes from ({@link fromTheShell}).
  *  - The `%s` of a format: the argument after it holds the value ({@link FORMAT}).
- *  - A plain value beside a setting's name, `AUTH_URL`, `AUTH_HEADER`: an address or a header's
- *    name, unless it looks like a key (`isPlainSetting`).
+ *  - Beside a setting's name, `AUTH_URL`, `AUTH_HEADER`: a value under 16 characters, an address
+ *    or a path with no user, or plain words (`isPlainSetting`).
  *  - `--password-stdin <word>`: the flag takes no value, a host or a file follows it.
  *  - The harmless lines of BUG-395, in `tests/capture-mask-commands.test.ts`: a stand-in, a
  *    setting's default, code that reads a value.
  * `tests/capture-mask-old.test.ts` fails on anything else.
  */
 
-/** A word that is a variable or a substitution from end to end. */
-const SHELL_READS = /^(?:\$(?:\w+|\{[^{}\n]*\}|[@*#?!]|\([^\n]*\))|`[^`\n]*`|%\w+%)$/
+/** A variable: `$NAME`, `${NAME}`, the special ones. */
+const SIMPLE = String.raw`\$(?:\w+|[@*#?!$]|\{\w+\})`
+/** A variable from end to end, with a message, or a default that is empty or a variable again. */
+const VARIABLE = new RegExp(
+  String.raw`^(?:${SIMPLE}|\$\{\w+(?::?\?[^{}\n]*|:?[-=+](?:${SIMPLE})?)\}|%\w+%)$`
+)
+/** A `${ }` that writes a value out, when it is no {@link VARIABLE}. */
+const HAS_DEFAULT = /^\$\{\w+:?[-=+]/
+/** Between backticks: a command and its words, or a program's path. One bare word is neither. */
+const RUNS = /^(?=[\w$/(]|(?:\.{1,2}|~)\/)(?:[^`\n]*[ \t]|(?:\$\w+|\.{1,2}|~)?\/)/
+/** `echo` or `printf`, and what it is given. */
+const ECHOED = /(?<![\w-])(?:echo|printf)[ \t]+([^|;&<>)`\n]*)/g
+/** What writes nothing of its own: a flag, a format, a variable. */
+const NO_LITERAL = /^(?:-[neE]+|(?:%[-+ #0-9.]{0,8}[a-z]|\\[nrt]|\$\w+|\$\{\w+\})*)$/
 
-/** Whether the value at `from` is no password, by the closed list above. */
-function isNoPassword(
-  line: string,
-  from: number,
-  quote: string | undefined,
-  value: string
-): boolean {
-  if (FORMAT.test(value)) return true
-  if (quote?.endsWith("'")) return false
-  // A backtick before anything but a command is the close of a stretch of prose.
-  if (quote?.endsWith('`')) return /^[\w$(]/.test(value)
-  let word = value.replace(/["']+$/, '')
-  // A substitution holds blanks, where the rule's value stopped.
-  if (!quote && /^(?:\$\(|`)/.test(word)) {
-    const close = word.startsWith('`')
-      ? quoteEnd(line, from, line.length)
-      : substitutionEnd(line, from, line.length)
-    if (close >= 0 && /^["']*(?:[\s|;&<>]|$)/.test(line.slice(close + 1, close + 4)))
-      word = line.slice(from, close + 1)
+/** Whether a command in `code` writes out a word typed there: `$(echo <password>)`. */
+function writesLiteral(code: string): boolean {
+  for (const [, args] of all(ECHOED, code)) {
+    for (const word of args.split(/[ \t]+/)) {
+      let bare = trimMarks(word, QUOTE_MARKS)
+      while (bare && QUOTE_MARKS.includes(bare[0])) bare = bare.slice(1)
+      // What follows is the inner command's.
+      if (bare.startsWith('$(')) break
+      if (!has(NO_LITERAL, bare)) return true
+    }
   }
-  return SHELL_READS.test(word)
+  return false
+}
+
+/** Whether the text between two backticks is a command the password comes from. */
+const comesFromCommand = (inside: string): boolean => has(RUNS, inside) && !writesLiteral(inside)
+
+/** Whether the whole of `value` is a form that cannot hold a secret: the shell reads it. */
+function fromTheShell(value: string): boolean {
+  if (has(VARIABLE, value)) return true
+  if (value.startsWith('$(') && value.endsWith(')')) return !writesLiteral(value)
+  if (value.length < 2 || !value.startsWith('`') || !value.endsWith('`')) return false
+  return comesFromCommand(value.slice(1, -1))
+}
+
+/**
+ * Whether the value at `from` is no password. It vetoes the first mask's rules too, so it may only
+ * name forms that cannot hold a secret.
+ */
+function isNoPassword(from: string, quote: string | undefined, value: string): boolean {
+  if (has(FORMAT, value)) return true
+  if (quote?.endsWith("'")) return false
+  // The close of a stretch of prose is no command either, so what follows it is hidden.
+  if (quote?.endsWith('`')) return comesFromCommand(value)
+  return fromTheShell(trimMarks(from, `"'`))
 }
 
 /** A command, and its flag for a password. `repeats`: every such flag of its line is one. */
@@ -453,12 +521,13 @@ const commandPasswords = PASSWORD_FLAGS.map(
       const flags = new RegExp(flag)
       let from = 0
       // A line that ends in `\` goes on: its command's flags may be on the next.
+      reading.steps += text.length
       for (const line of text.split(/(?<!\\\r?)\n/)) {
         commands.lastIndex = 0
         // Both searches only move on, so a line is read once by each.
-        while (commands.exec(line) !== null) {
+        while (next(commands, line) !== null) {
           flags.lastIndex = commands.lastIndex
-          let flagged = flags.exec(line) !== null
+          let flagged = next(flags, line) !== null
           // No flag after this command, so none after a later one: stop, or each reads the rest.
           if (!flagged) break
           let read = flags.lastIndex
@@ -475,16 +544,13 @@ const commandPasswords = PASSWORD_FLAGS.map(
               // A quote at its end closes what the whole command sits in.
               while (end > start && QUOTE_MARKS.includes(line[end - 1])) end--
             }
+            // A `$( )` or a `${ }` holds blanks and quotes: the value is all of it.
+            end = Math.max(end, expansionEnd(line, start))
             flags.lastIndex = read = Math.max(end, flags.lastIndex)
             const value = line.slice(start, end)
-            if (
-              value &&
-              !isMask(value) &&
-              !isUsage(value) &&
-              !isNoPassword(line, start, quote, value)
-            )
+            if (value && !isMask(value) && !isUsage(value) && !isNoPassword(value, quote, value))
               yield [from + start, from + end]
-            flagged = !!repeats && flags.exec(line) !== null
+            flagged = !!repeats && next(flags, line) !== null
           }
           if (repeats) break
           commands.lastIndex = Math.max(read, commands.lastIndex)
@@ -495,9 +561,6 @@ const commandPasswords = PASSWORD_FLAGS.map(
 )
 
 // ---- A command read word by word ------------------------------------------------
-
-/** How much the reader below has looked at, in characters and words. A test counts it. */
-export const reading = { steps: 0 }
 
 /** A word of a command line, or a piece of one, without the quotes around it. */
 interface Part {
@@ -546,17 +609,24 @@ function quoteEnd(text: string, i: number, end: number): number {
   return j < max && text[j] === quote ? j : -1
 }
 
-/** Where the `$(` at `i` closes on its line and before `end`, or -1. */
+/** Where the `$(` or `${` at `i` closes on its line and before `end`, or -1. */
 function substitutionEnd(text: string, i: number, end: number): number {
   const max = Math.min(end, i + SUBSTITUTION_MAX)
   let depth = 0
   let j = i + 1
+  const [open, shut] = text[i + 1] === '{' ? '{}' : '()'
   for (; j < max && text[j] !== '\n'; j++) {
-    if (text[j] === '(') depth++
-    else if (text[j] === ')' && --depth === 0) break
+    if (text[j] === open) depth++
+    else if (text[j] === shut && --depth === 0) break
   }
   reading.steps += j - i
-  return j < max && text[j] === ')' ? j : -1
+  return j < max && text[j] === shut ? j : -1
+}
+
+/** Past the `$( )` or `${ }` that starts at `i`, or `i`. */
+function expansionEnd(text: string, i: number): number {
+  if (text[i] !== '$' || (text[i + 1] !== '(' && text[i + 1] !== '{')) return i
+  return substitutionEnd(text, i, text.length) + 1 || i
 }
 
 /**
@@ -572,7 +642,7 @@ function wordEnd(text: string, start: number, end: number, inside?: [number, num
     if (QUOTE_MARKS.includes(c)) {
       const apostrophe =
         c === "'" &&
-        /\p{L}/u.test(text[i - 1] ?? '') &&
+        has(/\p{L}/u, text[i - 1] ?? '') &&
         text[start] !== '-' &&
         !text.slice(Math.max(start, i - 40), i).includes('=')
       const close = apostrophe ? -1 : quoteEnd(text, i, end)
@@ -624,7 +694,7 @@ function commandsOf(text: string, from: number, end: number, depth = 0): Command
     for (;;) {
       CONTINUATION.lastIndex = i
       if (text[i] === ' ' || text[i] === '\t') i++
-      else if (CONTINUATION.test(text)) i = CONTINUATION.lastIndex
+      else if (at(CONTINUATION, text, i)) i = CONTINUATION.lastIndex
       else return i
     }
   }
@@ -634,7 +704,7 @@ function commandsOf(text: string, from: number, end: number, depth = 0): Command
     const c = text[i]
     CONTINUATION.lastIndex = i
     if (c === ' ' || c === '\t' || c === '\r') i++
-    else if (c === '\\' && CONTINUATION.test(text)) i = CONTINUATION.lastIndex
+    else if (c === '\\' && at(CONTINUATION, text, i)) i = CONTINUATION.lastIndex
     else if (c === '\n' || c === ';') {
       // A pipe at the end of a line goes on in the next.
       close()
@@ -653,7 +723,7 @@ function commandsOf(text: string, from: number, end: number, depth = 0): Command
       ;[here, i] = word(blanks(i + 3))
     } else if (c === '<' || c === '>' || c === '&') {
       // A redirect and its file, with the number before it: none of them is an argument.
-      if (/^\d$/.test(words[words.length - 1]?.value ?? '') && words[words.length - 1].to === i)
+      if (has(/^\d$/, words[words.length - 1]?.value ?? '') && words[words.length - 1].to === i)
         words.pop()
       while (i < end && '<>&|'.includes(text[i])) i++
       i = wordEnd(text, blanks(i), end)
@@ -666,7 +736,7 @@ function commandsOf(text: string, from: number, end: number, depth = 0): Command
   close()
   for (const [start, stop] of inside) {
     // Only what holds more than one word can hold a command and its argument.
-    if (/\s/.test(text.slice(start, Math.min(stop, start + WORD_MAX))))
+    if (has(/\s/, text.slice(start, Math.min(stop, start + WORD_MAX))))
       for (const command of commandsOf(text, start, stop, depth + 1)) out.push(command)
   }
   return out
@@ -681,9 +751,9 @@ const NAME = /(?:^|[/\\({`])([a-z0-9][a-z0-9-]*)(?:\.exe)?["'`]*$/
 function toolName(text: string, word: Part): string | undefined {
   // A string is a name only as the path of a program.
   const quoted = QUOTE_MARKS.includes(text[word.from - 1] ?? ' ')
-  if (quoted && /\s/.test(word.value) && !/^(?:[A-Za-z]:|[/~.])/.test(word.value)) return
-  const name = NAME.exec(word.value.slice(-40))?.[1]
-  return name && READ.test(name) ? name : undefined
+  if (quoted && has(/\s/, word.value) && !has(/^(?:[A-Za-z]:|[/~.])/, word.value)) return
+  const name = next(NAME, word.value.slice(-40))?.[1]
+  return name && has(READ, name) ? name : undefined
 }
 
 /** The value of each flag `flag` matches: what follows it in its word, or the next word. */
@@ -696,7 +766,8 @@ function flagValue(
   const out: (Part | undefined)[] = []
   for (let i = 0; i < args.length && (every || !out.length); i++) {
     const { from, to, value } = args[i]
-    const found = flag.exec(value)?.[0]
+    // Each flag is anchored at its start, so no more than what it matched is looked at.
+    const found = at(flag, value, 0)?.[0]
     if (found === undefined) continue
     if (value.length > found.length) out.push(part(text, from + found.length, to))
     else if (!attached) out.push(args[i + 1])
@@ -708,7 +779,7 @@ function flagValue(
 function positionals(args: Part[], takes?: RegExp): Part[] {
   const out: Part[] = []
   for (let i = 0; i < args.length; i++) {
-    if (takes?.test(args[i].value)) i++
+    if (takes && has(takes, args[i].value)) i++
     else if (!args[i].value.startsWith('-')) out.push(args[i])
   }
   return out
@@ -721,7 +792,7 @@ function settingValue(
   secret: (name: string) => boolean
 ): (Part | undefined)[] {
   const name = key?.value.split(/[.:/]/).pop() ?? ''
-  return secret(name) && !/^(?:true|false|null|\d{1,3})$/i.test(value?.value ?? '') ? [value] : []
+  return secret(name) && !has(/^(?:true|false|null|\d{1,3})$/i, value?.value ?? '') ? [value] : []
 }
 
 /** A key of `git config` that is a secret's name, not one that only holds the word. */
@@ -740,7 +811,7 @@ function formatValues([format, ...values]: Part[]): Part[] {
   let filled = ''
   let last = 0
   let n = 0
-  for (const m of written.matchAll(/%(?:%|[-+ #0-9.]{0,8}[a-z])/g)) {
+  for (const m of all(/%(?:%|[-+ #0-9.]{0,8}[a-z])/g, written)) {
     if (m[0] === '%%') continue
     const value = values[n++]
     if (!value) break
@@ -782,7 +853,7 @@ const TOOLS: readonly {
     // With `-e`, `-f` or `-d` the password comes from elsewhere, and a later `-p` is not its own.
     tool: /^sshpass$/,
     why: '-p is the password; the first one, a later -p is the port of what it runs',
-    find: (text, args) => (/^-[efd]/.test(args[0]?.value ?? '') ? [] : flagValue(text, args, /^-p/))
+    find: (text, args) => (has(/^-[efd]/, args[0]?.value ?? '') ? [] : flagValue(text, args, /^-p/))
   },
   {
     tool: /^redis-cli$/,
@@ -826,7 +897,7 @@ const TOOLS: readonly {
     tool: /^mongo(?:sh|dump|restore|export|import)?$/,
     why: '-p is the password; --port is written long',
     find: (text, args) =>
-      flagValue(text, args, /^(?:-p|--password(?:=|$))/).filter((p) => !PORTS.test(p?.value ?? ''))
+      flagValue(text, args, /^(?:-p|--password(?:=|$))/).filter((p) => !has(PORTS, p?.value ?? ''))
   },
   {
     tool: /^(?:smbclient|rpcclient|smbget|smbcacls|net)$/,
@@ -851,9 +922,9 @@ const TOOLS: readonly {
     tool: /^htpasswd$/,
     why: '-b takes the password as its last argument, after the file unless -n',
     find: (_, args) => {
-      const has = (flag: RegExp): boolean => args.some((a) => flag.test(a.value))
-      if (!has(/^-[A-Za-z]*b/)) return []
-      return [positionals(args, /^-[Cr]$/)[has(/^-[A-Za-z]*n/) ? 1 : 2]]
+      const given = (flag: RegExp): boolean => args.some((a) => has(flag, a.value))
+      if (!given(/^-[A-Za-z]*b/)) return []
+      return [positionals(args, /^-[Cr]$/)[given(/^-[A-Za-z]*n/) ? 1 : 2]]
     }
   },
   {
@@ -870,7 +941,7 @@ const TOOLS: readonly {
     why: '-b with name=value is a cookie; without, a file',
     find: (text, args) =>
       flagValue(text, args, /^(?:--cookie(?:=|$)|-[A-Za-z]{0,4}b$)/, { every: true }).filter(
-        (p) => /^[^=\s]+=(?![$`])[^\s]/.test(p?.value ?? '') && !p!.value.startsWith('[')
+        (p) => has(/^[^=\s]+=(?![$`])[^\s]/, p?.value ?? '') && !p!.value.startsWith('[')
       )
   },
   {
@@ -880,7 +951,7 @@ const TOOLS: readonly {
       const words = positionals(args)
       const set = words.findIndex((w) => w.value === 'set')
       const secret = (name: string): boolean =>
-        isSecretName(name, '') || /(?:pass|pwd)$/i.test(name)
+        isSecretName(name, '') || has(/(?:pass|pwd)$/i, name)
       return set < 0 ? [] : settingValue(words[set + 1], words[set + 2], secret)
     }
   },
@@ -893,7 +964,7 @@ const TOOLS: readonly {
         (w, i) => w.value === 'set' && words[i - 1]?.value === 'configure'
       )
       const secret = (name: string): boolean =>
-        /^aws_(?:secret_access_key|session_token)$/i.test(name)
+        has(/^aws_(?:secret_access_key|session_token)$/i, name)
       return set < 0 ? [] : settingValue(words[set + 1], words[set + 2], secret)
     }
   },
@@ -901,11 +972,11 @@ const TOOLS: readonly {
     tool: /^git$/,
     why: 'config KEY VALUE writes the key to a file',
     find: (_, args) => {
-      if (args.some((a) => /^(?:--get|--unset|--list$|-l$)/.test(a.value))) return []
+      if (args.some((a) => has(/^(?:--get|--unset|--list$|-l$)/, a.value))) return []
       const words = positionals(args, /^(?:-[Ccf]|--file|--type)$/)
       if (words[0]?.value !== 'config') return []
       const key = words[1]?.value === 'set' ? 2 : 1
-      return settingValue(words[key], words[key + 1], (name) => GIT_SECRET.test(name))
+      return settingValue(words[key], words[key + 1], (name) => has(GIT_SECRET, name))
     }
   },
   {
@@ -915,36 +986,44 @@ const TOOLS: readonly {
   }
 ]
 
-/** What reads its input itself, so the line `sudo -S` is given goes there and is no password. */
-const READS_INPUT = /(?:^|\/)(?:tee|cat|dd|sh|bash|zsh|dash|ksh|fish|chpasswd|xargs)$/
 /** What a person pipes to answer a question. */
 const ANSWER = /^(?:y|yes|n|no|ok|\d{1,3})(?:\\[rn])*$/i
+const SHELL = /^(?:sh|bash|zsh|dash|ksh|fish)$/
+
+/** Whether the command these words start reads its input itself: no file, no `-c`. */
+function readsItsInput([program = '', ...args]: string[]): boolean {
+  const name = program.slice(program.lastIndexOf('/') + 1)
+  if (name === 'tee' || name === 'xargs') return true
+  if (name === 'cat') return args.every((a) => a.startsWith('-'))
+  if (name === 'dd') return !args.some((a) => a.startsWith('if='))
+  return has(SHELL, name) && args.every((a) => a.startsWith('-') && !has(/^-[A-Za-z]*c/, a))
+}
 
 /**
  * Whether these words say their command reads `value` from its input as a password:
- * `--password-stdin`, `--with-token`, or a `sudo` with `-S` among its own flags.
+ * `--password-stdin`, `--with-token`, or a `sudo` with `-S` among its own flags. `sudo` takes the
+ * first line, so only an answer, and a text on its way to a command that reads it, are none.
  */
 function readsPassword(words: string[], value: string): boolean {
   if (words.some((w) => w === '--password-stdin' || w === '--with-token')) return true
   for (let i = 0; i < words.length; i++) {
-    if (!/(?:^|\/)sudo$/.test(words[i])) continue
+    if (!has(/(?:^|\/)sudo$/, words[i])) continue
     let flag = false
     let j = i + 1
     for (; words[j]?.startsWith('-'); j++) {
-      if (/^(?:-[A-Za-z]{0,8}S|--stdin$)/.test(words[j])) flag = true
-      if (/^-[pug]$/.test(words[j])) j++
+      if (has(/^(?:-[A-Za-z]{0,8}S|--stdin$)/, words[j])) flag = true
+      if (has(/^-[pug]$/, words[j])) j++
     }
-    if (flag) return !READS_INPUT.test(words[j] ?? '') && !ANSWER.test(value)
+    if (flag) return !has(ANSWER, value) && !(has(/\s/, value) && readsItsInput(words.slice(j)))
   }
   return false
 }
 
-/** What `echo` or `printf` writes into a command that reads a password. */
-function pipedValue(text: string, tool: string, command: Command): Part | undefined {
+/** What `echo` or `printf`, the word at `from`, writes into a command that reads a password. */
+function pipedValue(text: string, tool: string, command: Command, from: number): Part | undefined {
   if (!command.into || (tool !== 'echo' && tool !== 'printf')) return
-  const at = command.words.findIndex((w) => toolName(text, w) === tool)
-  const args = command.words.slice(at + 1, at + 1 + ARGS_MAX)
-  while (tool === 'echo' && /^-[neE]+$/.test(args[0]?.value ?? '')) args.shift()
+  const args = command.words.slice(from + 1, from + 1 + ARGS_MAX)
+  while (tool === 'echo' && has(/^-[neE]+$/, args[0]?.value ?? '')) args.shift()
   if (tool === 'printf' && args.length > 1 && args[0].value.includes('%')) args.shift()
   if (!args.length) return
   const value = args.length > 1 ? part(text, args[0].from, args[args.length - 1].to) : args[0]
@@ -955,13 +1034,17 @@ function pipedValue(text: string, tool: string, command: Command): Part | undefi
 /** Not the value but where it comes from: `$PW`, `$(pass show x)`, a backtick, `%PW%`. */
 const COMES_FROM = /^(?:\$[\w({@*#?!]|`|%\w+%)/
 
+/** A `${PW:-x}` or a `$(echo x)` says where the value comes from, and holds it. */
+const holdsLiteral = (value: string): boolean =>
+  has(HAS_DEFAULT, value) ? !has(VARIABLE, value) : value.startsWith('$(') && writesLiteral(value)
+
 /**
  * A value written out, so neither a flag nor a word that stands for one. A `,` or a closing bracket
  * first is the code around a string.
  */
 const isWritten = (value: string): boolean =>
-  !/^(?:[-,)\]}]|x{3,}$|\{[\w.-]{0,40}\}$)/i.test(value) &&
-  !COMES_FROM.test(value) &&
+  !has(/^(?:[-,)\]}]|x{3,}$|\{[\w.-]{0,40}\}$)/i, value) &&
+  (!has(COMES_FROM, value) || holdsLiteral(value)) &&
   !isMask(value) &&
   !isUsage(value)
 
@@ -972,22 +1055,33 @@ const isWritten = (value: string): boolean =>
  */
 const toolPasswords: Rule = function* (text) {
   const found: Part[] = []
+  const keep = (value: Part | undefined): void => {
+    if (!value) return
+    // A command between backticks is where the password comes from.
+    const run = text[value.from - 1] === '`' && comesFromCommand(value.value)
+    if (!run && isWritten(value.value)) found.push(value)
+  }
   for (const command of commandsOf(text, 0, text.length)) {
+    // What is asked of a whole command is asked once: each of its words asking again is a line
+    // read once for every word.
+    let tooled = false
+    let echoed = false
     for (let i = 0; i < command.words.length; i++) {
       const tool = toolName(text, command.words[i])
       if (!tool) continue
+      tooled = true
       const args = command.words.slice(i + 1, i + 1 + ARGS_MAX)
       reading.steps += args.length + 1
-      const values = TOOLS.filter((t) => t.tool.test(tool)).flatMap((t) => t.find(text, args))
-      const words = [tool, ...args.map((a) => a.value)]
-      if (command.here && readsPassword(words, command.here.value)) values.push(command.here)
-      values.push(pipedValue(text, tool, command))
-      for (const value of values) {
-        // A command between backticks is where the password comes from.
-        const run = value && text[value.from - 1] === '`' && /^[\w$]\S*\s/.test(value.value)
-        if (value && !run && isWritten(value.value)) found.push(value)
-      }
+      TOOLS.filter((t) => has(t.tool, tool))
+        .flatMap((t) => t.find(text, args))
+        .forEach(keep)
+      if (echoed || (tool !== 'echo' && tool !== 'printf')) continue
+      echoed = true
+      keep(pipedValue(text, tool, command, i))
     }
+    if (!tooled || !command.here) continue
+    const words = command.words.slice(0, ARGS_MAX).map((w) => toolName(text, w) ?? w.value)
+    if (readsPassword(words, command.here.value)) keep(command.here)
   }
   let last = 0
   for (const { from, to } of found.sort((a, b) => a.from - b.from)) {
@@ -1028,9 +1122,9 @@ const EXPANDED = /^(?:\$\(|\$\{|\$[A-Za-z_]\w*$|`|%\w+%$)/
 const flagValues: Rule = function* (text) {
   const re = new RegExp(FLAG)
   let m: RegExpExecArray | null
-  while ((m = re.exec(text)) !== null) {
+  while ((m = next(re, text)) !== null) {
     // `--password-stdin` and `--with-token` take no value: what follows is a host or a file.
-    if (!isSecretName(m[1], '') || /stdin$|^with-token$/i.test(m[1])) continue
+    if (!isSecretName(m[1], '') || has(/stdin$|^with-token$/i, m[1])) continue
     let start = re.lastIndex
     const quote = at(FLAG_QUOTE, text, start)?.[0]
     const closing = quote ? closingQuote(text, start + quote.length, quote) : -1
@@ -1039,7 +1133,7 @@ const flagValues: Rule = function* (text) {
       start += quote.length
       value = text.slice(start, closing)
       re.lastIndex = closing
-      if (quote.endsWith('"') && EXPANDED.test(value)) continue
+      if (quote.endsWith('"') && has(EXPANDED, value)) continue
     } else {
       start += quote?.length ?? 0
       const run = at(/(?:(?!<\/?pasted_content)\S)*/y, text, start)![0]
@@ -1047,11 +1141,11 @@ const flagValues: Rule = function* (text) {
       // A quote at its end closes what the whole command sits in.
       value = trimMarks(run, QUOTES)
       const word = core(value)
-      if (NOT_A_VALUE.test(value) || !/[\p{L}\p{N}]/u.test(word)) continue
+      if (has(NOT_A_VALUE, value) || !has(/[\p{L}\p{N}]/u, word)) continue
       // Letters only is a value where the command ends; more words make it a sentence.
       const alone =
-        PASSWORD_FLAG.test(m[1]) && /^\p{L}{6,}$/u.test(value) && at(ENDS, text, re.lastIndex)
-      if (!NOT_A_WORD.test(word) && !alone) continue
+        has(PASSWORD_FLAG, m[1]) && has(/^\p{L}{6,}$/u, value) && at(ENDS, text, re.lastIndex)
+      if (!has(NOT_A_WORD, word) && !alone) continue
     }
     if (value && !isMask(value)) yield [start, start + value.length]
   }
@@ -1065,7 +1159,7 @@ const PHRASE =
 const NOT_WORDS = /\p{N}|[^\p{L}\p{N}\s'’-]/u
 const phrases: Rule = function* (text) {
   let done = 0
-  for (const m of text.matchAll(PHRASE)) {
+  for (const m of all(PHRASE, text)) {
     let from = m.index + m[0].length
     // Inside the quotes of the one before.
     if (from < done) continue
@@ -1075,10 +1169,10 @@ const phrases: Rule = function* (text) {
     if (quote && closing >= 0) {
       from += quote.length
       value = text.slice(from, closing)
-      if (!NOT_WORDS.test(value)) continue
+      if (!has(NOT_WORDS, value)) continue
     } else {
       value = at(/(?:(?!<\/?pasted_content)\S)*/y, text, from)![0]
-      if (!NOT_A_WORD.test(core(value))) continue
+      if (!has(NOT_A_WORD, core(value))) continue
     }
     if (isMask(value)) continue
     done = from + value.length
@@ -1117,10 +1211,10 @@ const placed = PLACES.map(
     function* (text) {
       const re = new RegExp(place)
       let m: RegExpExecArray | null
-      while ((m = re.exec(text)) !== null) {
+      while ((m = next(re, text)) !== null) {
         const name = m[1]
-        const envKey = !!name && ENV_KEY.test(name) && !name.includes('PUBLIC')
-        if (name && DSN_NAME.test(name)) {
+        const envKey = !!name && has(ENV_KEY, name) && !name.includes('PUBLIC')
+        if (name && has(DSN_NAME, name)) {
           const inside = dsnPassword(text, re.lastIndex)
           if (inside) yield inside
           continue
@@ -1137,12 +1231,12 @@ const placed = PLACES.map(
         if (end < 0) end = start + at(tag ? /[^<\n]*/y : /[^\s"'`]*/y, text, start)![0].length
         re.lastIndex = Math.max(end, re.lastIndex)
         const value = text.slice(start, end)
-        if (!value || isMask(value) || (envKey && !KEY_VALUE.test(value))) continue
-        if (envKey && LOOSE_KEY.test(name) && !LOOKS_LIKE_KEY.test(value)) continue
+        if (!value || isMask(value) || (envKey && !has(KEY_VALUE, value))) continue
+        if (envKey && has(LOOSE_KEY, name) && !has(LOOKS_LIKE_KEY, value)) continue
         // A getter's second argument is a written default, where a stand-in word or a setting stays.
         if (
-          /^(?:get)?env|^environ/.test(m[0]) &&
-          (STAND_IN.test(value) || isPlainSetting(name, value))
+          has(/^(?:get)?env|^environ/, m[0]) &&
+          (has(STAND_IN, value) || isPlainSetting(name, value))
         )
           continue
         const how = { separator: '=', quoted: !!quote, env: true, name: name ?? '' }
@@ -1159,7 +1253,7 @@ const BLOCK =
 const blockScalar: Rule = function* (text) {
   const re = new RegExp(BLOCK)
   let m: RegExpExecArray | null
-  while ((m = re.exec(text)) !== null) {
+  while ((m = next(re, text)) !== null) {
     if (!isSecretName(m[2], '')) continue
     let from = re.lastIndex
     while (from < text.length) {
@@ -1189,12 +1283,12 @@ const HEAD_MIN = 6
 const splitToken: Rule = function* (text) {
   const re = new RegExp(TOKEN_START)
   let m: RegExpExecArray | null
-  while ((m = re.exec(text)) !== null) {
+  while ((m = next(re, text)) !== null) {
     const rest = at(TOKEN_REST, text, re.lastIndex)![0]
     const end = m.index + m[0].length + rest.length
     re.lastIndex = end
     const half = at(SECOND_HALF, text, end)
-    if (!half || rest.length < HEAD_MIN || !/\d/.test(rest + half[2])) continue
+    if (!half || rest.length < HEAD_MIN || !has(/\d/, rest + half[2])) continue
     const head = text.slice(m.index, end)
     if (findSecret(head) || !findSecret(head + half[2])) continue
     yield [m.index, end + half[0].length]
@@ -1207,9 +1301,9 @@ const CUT_AFTER_MASK =
   /(\[redacted:(?:anthropic-key|openai-project-key|openai-key|stripe-key|github-fine-grained-token|github-token|gitlab-token|pypi-token|slack-token|jwt|bearer-token)\](?:\r?\n| ))([A-Za-z0-9_.-]{16,})/g
 
 const restAfterMask: Rule = function* (text) {
-  for (const m of text.matchAll(CUT_AFTER_MASK)) {
+  for (const m of all(CUT_AFTER_MASK, text)) {
     const [, mask, rest] = m
-    if (!/\d/.test(rest) || !/[A-Za-z]/.test(rest)) continue
+    if (!has(/\d/, rest) || !has(/[A-Za-z]/, rest)) continue
     yield [m.index + mask.length, m.index + mask.length + rest.length]
   }
 }
@@ -1243,7 +1337,7 @@ function apply(text: string, rule: Rule): string {
   let out = ''
   let last = 0
   for (const [start, end, mask = MASK] of rule(text)) {
-    const tag = text.slice(start, end).search(PASTE_TAG)
+    const tag = next(PASTE_TAG, text.slice(start, end))?.index ?? -1
     const to = tag < 0 ? end : start + tag
     if (to <= start) continue
     out += text.slice(last, start) + mask
