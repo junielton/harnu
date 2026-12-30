@@ -35,7 +35,7 @@ import { appendMemoryEntry, resolveMemoryLocation, refreshLinkIndex } from './mc
 import { appLocale } from './app-locale'
 import { createHandoffWriter } from './memory-handoff'
 import { lastPrsOf } from './pr-stack'
-import { resolveMemoryCheckout } from './mcp/memory-core'
+import { formatMemoryDate, resolveMemoryCheckout } from './mcp/memory-core'
 import { probeGitMeta } from './git-probe'
 import {
   createDigestEngine,
@@ -50,7 +50,9 @@ import {
 import {
   commitFileStats,
   gatherGitEvidence,
+  findBriefEntry,
   hasSessionDigest,
+  replaceBriefEntry,
   listSubagentTranscripts,
   readTranscriptFacts,
   readTranscriptTruth
@@ -63,7 +65,12 @@ import {
   type DigestState
 } from './mcp/digest-state'
 import { digestRefusal, sessionDigestsStamp } from './session-digests'
-import { digestTriggerFor, type DigestWorth, type HasDigest } from './mcp/digest-core'
+import {
+  digestTriggerFor,
+  type DigestWorth,
+  type HasDigest,
+  type HeldBrief
+} from './mcp/digest-core'
 import { getFleetFolders } from './fleet-model'
 import { importSessions } from './mcp/digest-import'
 import { createPromptIndex, setPromptIndex, type PromptIndex } from './mcp/prompt-index'
@@ -113,19 +120,30 @@ export async function writeDigest(
 ): Promise<{ ok: boolean; error?: string; detail?: string }> {
   const loc = await resolveMemoryLocation(folder)
   const branch = imported ? imported.branch : loc.branch
-  const res = await appendMemoryEntry({
-    memoryDir: loc.memoryDir,
-    page,
-    entry,
+  // The stamp prints the branch: a secret in its name is redacted like the digest's (S-1b, D-5).
+  const stampBranch = branch ? maskCapture(branch) : undefined
+  // A short session's one entry is rewritten in place (capture gaps S-2); anything else is added.
+  const replaced = await replaceBriefEntry(loc.memoryDir, page, entry, {
     author: 'agent',
-    // The stamp prints the branch: a secret in its name is redacted like the digest's (S-1b, D-5).
-    ...(branch ? { branch: maskCapture(branch) } : {}),
-    sessionId,
-    ...(loc.mode === 'central' ? { backlink: { sourcePath: loc.checkout } } : {}),
-    // Once a run (`indexImported`): the refresh lists every page, and a run writes hundreds.
-    ...(imported ? { stampAt: imported.at, linkIndex: 'later' as const } : {}),
-    now: Date.now()
+    at: formatMemoryDate(imported?.at ?? Date.now()),
+    ...(stampBranch ? { branch: stampBranch } : {}),
+    sessionId
   })
+  if (replaced && !imported) await refreshLinkIndex(loc.memoryDir, Date.now())
+  const res = replaced
+    ? { ok: true as const }
+    : await appendMemoryEntry({
+        memoryDir: loc.memoryDir,
+        page,
+        entry,
+        author: 'agent',
+        ...(stampBranch ? { branch: stampBranch } : {}),
+        sessionId,
+        ...(loc.mode === 'central' ? { backlink: { sourcePath: loc.checkout } } : {}),
+        // Once a run (`indexImported`): the refresh lists every page, and a run writes hundreds.
+        ...(imported ? { stampAt: imported.at, linkIndex: 'later' as const } : {}),
+        now: Date.now()
+      })
   if (res.ok && imported) {
     const at = imported.at / 1000
     // The page is written: a time that cannot be set is not a failed digest.
@@ -173,6 +191,12 @@ async function subagentTranscripts(sessionId: string): Promise<string[]> {
 export async function hasDigest(folder: string, sessionId: string): Promise<HasDigest> {
   const loc = await resolveMemoryLocation(folder)
   return hasSessionDigest(loc.memoryDir, sessionId)
+}
+
+/** The folder's brief page of the session, for the digest to compare and rewrite. */
+export async function heldBrief(folder: string, sessionId: string): Promise<HeldBrief | null> {
+  const loc = await resolveMemoryLocation(folder)
+  return findBriefEntry(loc.memoryDir, sessionId)
 }
 
 // ---- Persisted state (S-4) ---------------------------------------------------
@@ -265,6 +289,7 @@ const liveDeps: DigestEngineDeps = {
   commitFileStats,
   saveState,
   hasDigest,
+  heldBrief,
   notify: notifyDigestFailure,
   now: () => Date.now(),
   setTimer: (fn, ms) => setTimeout(fn, ms),

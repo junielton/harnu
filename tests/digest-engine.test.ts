@@ -654,7 +654,7 @@ interface Told {
   /** Another git command, run with no commit behind it. */
   command?: string
   /** A further answer at the end, with no prompt before it. */
-  more?: string
+  more?: string[]
   /** A typed prompt at the end that has no answer yet. */
   pending?: string
   /** Fields of every user line, as a program's prompt carries them. */
@@ -741,8 +741,9 @@ async function briefWorld(over: Partial<DigestEngineDeps> = {}) {
         subject: 'fix: the limit'
       })
     }
-    if (told.more)
-      push('assistant', { id: 'mm', content: [{ type: 'text', text: told.more }] }, 900)
+    for (const [i, text] of (told.more ?? []).entries()) {
+      push('assistant', { id: `more${i}`, content: [{ type: 'text', text }] }, 900 + i)
+    }
     if (told.pending) push('user', { role: 'user', content: told.pending }, typed.length * 10)
     await writeFile(file(id), lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
     const mtimeMs = NOW - (told.quiet ?? 30) * 60_000
@@ -1222,7 +1223,7 @@ describe('brief pages: a short session leaves a digest too', () => {
       w.deps.now = () => NOW + 24 * 3_600_000
       await end()
       expect(await w.page(sid(1))).toBe(answered)
-      await w.session(sid(1), { ...two, more: 'It moved to limits.ts.' })
+      await w.session(sid(1), { ...two, more: ['It moved to limits.ts.'] })
       await end()
       expect(await w.page(sid(1))).toContain('It moved to limits.ts.')
       expect(entries(await w.page(sid(1)))).toBe(1)
@@ -1253,7 +1254,7 @@ describe('brief pages: a short session leaves a digest too', () => {
       expect(page.startsWith(mine.trimEnd())).toBe(true)
 
       // The entry added below is as Harnu wrote it, so it is the one rewritten.
-      await w.session(sid(1), { ...two, more: 'And it is three.' })
+      await w.session(sid(1), { ...two, more: ['And it is three.'] })
       await end()
       page = await w.page(sid(1))
       expect(entries(page)).toBe(2)
@@ -1262,7 +1263,7 @@ describe('brief pages: a short session leaves a digest too', () => {
 
       // A note a person wrote under it keeps it too.
       await appendFile(await pageFile(), 'My own note.\n')
-      await w.session(sid(1), { ...two, more: 'And now four.' })
+      await w.session(sid(1), { ...two, more: ['And it is three.', 'And now four.'] })
       await end()
       page = await w.page(sid(1))
       expect(entries(page)).toBe(3)
