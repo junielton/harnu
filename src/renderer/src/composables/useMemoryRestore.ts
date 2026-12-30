@@ -34,6 +34,10 @@ export type RestoreQuestion =
   | Extract<RestorePageResult | RestoreMemoryResult, { why: 'confirm' }>
   | { why: 'undo'; token: undefined }
 
+/** How near, and how soon after a restore, a pointer press counts as one more of the same. */
+const SAME_SPOT_PX = 6
+const SAME_SPOT_MS = 2000
+
 export interface MemoryRestore {
   /** What is on its way: a second press does nothing while it is. */
   running: ShallowRef<RestoreRequest | null>
@@ -44,6 +48,11 @@ export interface MemoryRestore {
   /** Counts the answers after which the memory or its history may differ. */
   changed: Ref<number>
   run: (request: RestoreRequest) => Promise<void>
+  /**
+   * For a press on a button that writes: false when it is not to be taken, because a restore is on
+   * its way or a pointer is on the spot where one has just been pressed. A key always counts.
+   */
+  press: (event: MouseEvent) => boolean
   confirm: () => Promise<void>
   cancel: () => void
   dismiss: () => void
@@ -59,6 +68,23 @@ export function useMemoryRestore(): MemoryRestore {
   let generation = 0
   let gone = false
   onScopeDispose(() => (gone = true))
+  // Where the pointer pressed for the write under way, and for the last one that wrote.
+  let pressed: { x: number; y: number } | null = null
+  let wrote: { x: number; y: number; at: number } | null = null
+
+  function press(event: MouseEvent): boolean {
+    if (running.value) return false
+    const spot = event.detail > 0 ? { x: event.clientX, y: event.clientY } : null
+    const again =
+      !!spot &&
+      !!wrote &&
+      Date.now() - wrote.at < SAME_SPOT_MS &&
+      Math.abs(spot.x - wrote.x) <= SAME_SPOT_PX &&
+      Math.abs(spot.y - wrote.y) <= SAME_SPOT_PX
+    if (again) return false
+    pressed = spot
+    return true
+  }
 
   function call(request: RestoreRequest, token?: string): Promise<RestoreAnswer> {
     if (request.kind === 'page') {
@@ -84,6 +110,7 @@ export function useMemoryRestore(): MemoryRestore {
       console.warn('[memory history] a call failed:', err)
     }
     running.value = null
+    if (answer?.ok && pressed) wrote = { ...pressed, at: Date.now() }
     if (gone) return
     // An Accept removal that no longer matches is no question: it is pressed again, on new numbers.
     if (answer && !answer.ok && answer.why === 'confirm' && 'source' in answer) {
@@ -99,6 +126,7 @@ export function useMemoryRestore(): MemoryRestore {
     ask,
     said,
     changed,
+    press,
     run: async (request) => {
       if (request.kind !== 'page' || !request.undo) return run(request)
       if (running.value) return
