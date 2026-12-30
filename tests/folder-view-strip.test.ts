@@ -154,6 +154,7 @@ describe('the window strip above the Folder View (G-3)', () => {
     await settle()
     expect(await openStripMenu(strip, 'views')).toEqual([
       'roadmap',
+      'project-memory',
       'pr-stack',
       'review',
       'walks',
