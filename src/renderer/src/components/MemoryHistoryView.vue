@@ -10,6 +10,7 @@ import {
   type MemoryRestore
 } from '../composables/useMemoryRestore'
 import type { HistoryRow, HistoryStatus, MemoryScope } from '../../../preload'
+import { DISK_FULL } from '../../../shared/disk-full'
 import MemoryRowButton from './MemoryRowButton.vue'
 import MemoryBackupFoot from './MemoryBackupFoot.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
@@ -252,7 +253,7 @@ const trouble = computed(() => {
 /** The reasons of git, and of the system under it, that have words and a next step of their own. */
 const REASONS: [string, RegExp][] = [
   ['noGit', /spawn git ENOENT/],
-  ['diskFull', /no space left|ENOSPC|disk quota|EDQUOT/i],
+  ['diskFull', DISK_FULL],
   ['permission', /permission denied|insufficient permission|read-only file|EACCES|EPERM|EROFS/i],
   ['lock', /\.lock'?: File exists|another git process|cannot lock ref/i]
 ]
