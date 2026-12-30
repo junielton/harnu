@@ -1139,11 +1139,10 @@ export function wordSearch(
 
   const average = (): number => totalLength / pages || 1
   const normOf = (length: number): number => K1 * (1 - B + (B * length) / average())
+  const rarity = (at: number): number => Math.log(1 + (pages - df[at] + 0.5) / (df[at] + 0.5))
   /** What the word `at`, found `count` times, earns in a page of that norm. */
-  const earns = (at: number, count: number, norm: number): number => {
-    const idf = Math.log(1 + (pages - df[at] + 0.5) / (df[at] + 0.5))
-    return (idf * count * (K1 + 1)) / (count + norm)
-  }
+  const earns = (at: number, count: number, norm: number, idf = rarity(at)): number =>
+    (idf * count * (K1 + 1)) / (count + norm)
 
   /**
    * `atLeast`, or what a passage of the page earns read as a page of its own, when one earns more:
@@ -1154,6 +1153,22 @@ export function wordSearch(
     const text = linesOf(scan)
     const last = typeof scan.source === 'string' ? Infinity : linesIn(scan.source)
     const count = new Array<number>(keys.length)
+    // Several passages share their words' rarity and their lines: each is worked out once.
+    const idfs = keys.map((_, word) => rarity(word))
+    const lengths = new Map<number, number>()
+    const lengthOf = (line: number): number => {
+      let length = lengths.get(line)
+      if (length === undefined) lengths.set(line, (length = (text(line) ?? '').trimEnd().length))
+      return length
+    }
+    const earned = (norm: number): number => {
+      let sum = 0
+      for (let word = 0; word < keys.length; word++) {
+        if (count[word]) sum += earns(word, count[word], norm, idfs[word])
+      }
+      return sum
+    }
+    const none = normOf(0)
     let best = atLeast
     let next = 0
     for (let i = 0; i < at.length; i++) {
@@ -1162,16 +1177,12 @@ export function wordSearch(
       const end = Math.min(first + PASSAGE_LINES, headings[next] ?? Infinity)
       count.fill(0)
       for (let j = i; j < at.length && at[j] < end; j++) {
-        for (let word = 0; word < keys.length; word++) if (mask[j] & (1 << word)) count[word]++
+        for (let left = mask[j]; left; left &= left - 1) count[31 - Math.clz32(left & -left)]++
       }
-      const earned = (norm: number): number =>
-        count.reduce((sum, n, word) => (n ? sum + earns(word, n, norm) : sum), 0)
       // No length earns more than none, so most passages are not measured.
-      if (earned(normOf(0)) <= best) continue
+      if (earned(none) <= best) continue
       let length = 0
-      for (let line = first; line < end && line <= last; line++) {
-        length += (text(line) ?? '').trimEnd().length
-      }
+      for (let line = first; line < end && line <= last; line++) length += lengthOf(line)
       best = Math.max(best, earned(normOf(length)))
     }
     return best
