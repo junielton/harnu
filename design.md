@@ -7127,8 +7127,10 @@ opened the subtitle field and changed something (and left a subtitle). A box tha
 icon, whole name and whole subtitle keeps its size. Otherwise, in whole units from its size
 rounded up, the first size that shows them: (1) its height, widths up to **316** (icon beside)
 or **280** (else), or only its own when already wider; (2) that limit (or its own wider width)
-and more height, where a subtitle ending in `…` counts as shown. The top-left corner stays, no
-other shape moves, and the growth is part of the act's undo step.
+and more height, where a subtitle ending in `…` counts as shown; (3) when (2) gave the size, the
+width goes back to the smallest one, from its own up, at which that height still shows the same
+(a subtitle ending in `…` keeps the limit). The top-left corner stays, no other shape moves, and
+the growth is part of the act's undo step.
 
 **Frames.** A node of shape `frame` draws around the nodes it names (`props.around`). Harnu sizes
 it (their bounds plus 18px at the sides and bottom and 34px at the top); the pane draws the box

@@ -200,6 +200,7 @@ R-7 has no criterion of a slice: it is D-1, answered in the test build, where th
 
 ## Amendments · Deviations
 
-| date       | kind      | what changed                                                                                                                                                                                                  | by                 |
-| ---------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
-| 2026-12-30 | amendment | Order only, applied before the first dispatch: S-2 now follows S-1 and S-4 follows S-3, because the slices change the same files. What each slice builds and every AC stay as approved; AC-23 stays with S-3. | the leader session |
+| date       | kind      | what changed                                                                                                                                                                                                                                         | by                 |
+| ---------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| 2026-12-30 | amendment | Order only, applied before the first dispatch: S-2 now follows S-1 and S-4 follows S-3, because the slices change the same files. What each slice builds and every AC stay as approved; AC-23 stays with S-3.                                        | the leader session |
+| 2026-12-30 | amendment | S-1, Size: when the second search gave the size, the width then goes back to the smallest one, from the box's own up, at which that height still shows the same. Without it a short subtitle made a small box more than twice as wide. Touches AC-5. | the leader session |

@@ -155,7 +155,7 @@ Undo history is **per pane and not saved**. Close the canvas or reload it and th
 
 **Icon.** Select one or more boxes and press **Icon** in the Properties panel. Pick one of the 30 icons, or **No icon** to remove it. The choice applies to every selected box, in one undo step. The arrow keys move through the icons, **Enter** chooses and **Esc** closes.
 
-**A box grows when it has to.** Adding an icon or a subtitle to a box that is too small for it makes the box wider, and then taller, with its top left corner where it was. Nothing else on the board moves. A box never shrinks by itself.
+**A box grows when it has to.** Adding an icon or a subtitle to a box that is too small for it makes the box wider or taller, only as much as it needs, with its top left corner where it was. Nothing else on the board moves. A box never shrinks by itself.
 
 The **Content** group shows only when everything selected is a box: not an ellipse, a diamond, a text label or an arrow.
 
