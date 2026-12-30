@@ -10,10 +10,11 @@ import { promises as fs } from 'node:fs'
 import type { FolderEntry } from '../folder-model'
 import { probeGitMeta } from '../git-probe'
 import { ownersOfRemovedFolders } from './removed-folder-owner'
-import { DIGEST_GATE, digestTargetAllowed, digestWorth } from './digest-core'
+import { DIGEST_GATE, briefSource, digestTargetAllowed, digestWorth } from './digest-core'
 import { LONG_IDLE_MS, type ImportArgs, type ImportOutcome } from './digest-engine'
 import { readLastMessageAt } from './digest-import-date'
 import {
+  findBriefEntry,
   hasSessionDigest,
   listDigestNames,
   listSubagentTranscripts,
@@ -270,7 +271,9 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
       const committed = facts.userTurns < DIGEST_GATE.minUserTurns && (await ranGit(s, facts))
       const { userTurns, answered } = facts
       const worth = digestWorth({ committed, userTurns, answered })
-      if (!worth || (worth === 'brief' && brief)) {
+      const held = worth === 'brief' && brief ? await findBriefEntry(memoryDir, s.sessionId) : null
+      // A brief page that no longer tells the session as it is gets rewritten.
+      if (!worth || (held && (held.full || held.from === briefSource(facts)))) {
         add(skipped, worth ? 'has-digest' : 'too-short')
         continue
       }
