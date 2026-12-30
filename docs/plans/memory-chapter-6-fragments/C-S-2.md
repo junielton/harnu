@@ -6,7 +6,8 @@
 
 - A short session where you asked something and got an answer now leaves a brief digest, marked
   `brief`, so you can find that question later. It shows in the Memory pane's Timeline like any
-  other digest. It never changes `hot.md` and is never sent to memory consolidation. Once the
+  other digest. It never changes `hot.md` and is never sent to memory consolidation. Ask something more and the same
+  digest is updated. Once the
   session has a commit or three messages from you, its next digest is a full one.
 
 ### Changed
@@ -23,8 +24,11 @@ messages from you** with:
 - **A session with a commit, or at least three messages from you, gets a digest.** A shorter one
   gets a **brief** digest when you typed a message and it was answered: the same page, with `brief`
   in its header line. A slash command and a `!` line are not messages, and automation runs get
-  neither. A brief page holds one entry and is not the session's digest: once the session has a
-  commit or three messages, its next digest is a full one. It never changes `hot.md`, is not quoted
+  neither. A brief page holds one entry that tells the session as it is now: a new message or answer
+  rewrites it, on the page where it already is, even on a later day. Harnu does not rewrite a page
+  that holds a full digest, and if you edited the entry by hand it keeps yours and adds the new one
+  below. A brief page is not the session's digest: once the session has a commit or three messages,
+  its next digest is a full one. It never changes `hot.md`, is not quoted
   in the handoff and is never sent to memory consolidation. A session an agent started with a prompt
   can leave one too. A digest is not written again when nothing changed since the last one, and that
   holds across a restart: Harnu remembers what each session's last digest saw in
