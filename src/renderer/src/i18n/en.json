@@ -1005,6 +1005,7 @@
       },
       "refused": {
         "PROMOTE_PRIVACY": "Not accepted: the page holds {kinds} ({where}). Edit the source page and propose it again, or reject this one.",
+        "PROMOTE_NOT_PROMOTABLE": "Not accepted: the source page now has an end date, which a shared page would not keep. Take the date off and accept again, or reject this one and keep the rule in this project.",
         "PROMOTE_UNCHECKED": "Harnu could not check this page for private names, so nothing was written. Try again.",
         "PROPOSAL_CHANGED": "This proposal changed since it was shown. It is up to date now: read it, then answer again.",
         "PROPOSAL_NOT_FOUND": "That proposal was already answered.",
