@@ -2107,3 +2107,49 @@ describe('a session left out and the proposal log', () => {
     expect(lines.every((l) => l.includes(sent.slice(0, -3)))).toBe(true)
   })
 })
+
+// ---- brief pages (memory chapter 6, capture gaps S-2) -------------------------
+
+describe('a short session is never consolidated', () => {
+  /** One entry as the digest engine writes it; `mark` is `brief`, `local only` or none. */
+  const entry = (n: number, mark: string): string =>
+    `# A short question\n\n_Session \`${String(n).repeat(8)}\` · branch \`main\`${mark && ` · ${mark}`} · ended · auto-digest · evidence: no-commits_\n\n## Evidence\n\n**Commits (0)**\n\n> provenance: author=harnu · at=${TODAY} · branch=main · session=${sessionId(n)}\n\n`
+  const marked = (r: Repo, n: number, mark: string): string => {
+    const name = `${TODAY}-${String(n).repeat(8)}.md`
+    write(path.join(r.memoryDir, 'sessions', name), entry(n, mark))
+    return name
+  }
+  /** A session whose transcript holds words no other one does. */
+  const talked = (r: Repo, n: number, words: string): void => {
+    session(r, n)
+    const line = { type: 'user', uuid: `u-${n}`, message: { role: 'user', content: words } }
+    fs.writeFileSync(
+      path.join(root, 'transcripts', `${sessionId(n)}.jsonl`),
+      `${JSON.stringify(line)}\n`
+    )
+  }
+
+  it('a brief page moves and sends nothing: not it, its name or its transcript, until it grows full', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    talked(r, 1, 'Quokkas are the short question.')
+    talked(r, 2, 'Keep one file per note.')
+    talked(r, 3, 'Wombats are kept local.')
+    const short = marked(r, 1, 'brief')
+    const local = marked(r, 3, 'local only')
+    await turn(r, true)
+    const full = digest(r, TODAY, 2)
+
+    expect(await beat(r)).toMatchObject({ status: 'ok', digest: full })
+    expect(await view(r)).toMatchObject({ pending: 0 })
+    await beat(r, HOUR + 5_000)
+    expect(calls()).toHaveLength(1)
+    for (const name of [short, local]) expect(calls()[0]!.stdin).not.toContain(name.slice(0, -3))
+    expect(calls()[0]!.stdin).not.toMatch(/Quokkas|Wombats|A short question/)
+
+    // The same day it grew: the watermark had not passed it.
+    fs.appendFileSync(path.join(r.memoryDir, 'sessions', short), entry(1, ''))
+    expect(await beat(r, HOUR + 5_000)).toMatchObject({ status: 'ok', digest: short })
+    expect(calls()[1]!.stdin).toContain('Quokkas')
+  })
+})
