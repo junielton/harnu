@@ -25,7 +25,7 @@ import { dirname, join, sep } from 'node:path'
 import { withLockFile } from '../gc/repo-lock-shell'
 import { probeGitIdentity } from '../git-probe'
 import { atomicWriteFile } from './atomic-write'
-import { createCommandLog } from './command-log'
+import { createCommandLog, gone, hashOf, statOrNull, type CommandSearch } from './command-log'
 import { digestTargetAllowed, type DigestRefusal, type DigestSource } from './digest-core'
 import { readTranscriptLines } from './digest-io'
 import { resolveMemoryCheckout } from './memory-core'
@@ -70,6 +70,8 @@ export interface PromptIndexDeps {
   now?(): number
   /** The most a repository's command log takes; {@link LOG_MAX_BYTES} when left out. */
   commandLogMaxBytes?: number
+  /** How long into a search commands are still looked for; {@link COMMAND_BUDGET_MS} left out. */
+  commandBudgetMs?: number
   /** Gives the process back between two pieces of work. */
   pause?(): Promise<unknown>
 }
@@ -111,6 +113,13 @@ const PLACE_TTL_MS = 10 * 60_000
 /** Bytes at each end of what was read that tell a grown file from a rewritten one. */
 const MARK_BYTES = 4_096
 const EVERY = '*'
+/**
+ * How long into a search commands are still looked for. Under the time `memory_query` gives the
+ * whole answer, and after the prompts, so a slow command log never costs them.
+ */
+const COMMAND_BUDGET_MS = 1_500
+/** What a read that does not come back is given past that. */
+const COMMAND_GRACE_MS = 200
 /** A file of one repository: its index, a temporary copy, one set aside, or its lock. */
 const OWN_FILE = /^\.?([0-9a-f]{24})\./
 const LOCK_FILE = /\.lock(\.reclaim)?$/
@@ -122,19 +131,12 @@ const LOCK_WAIT_MS = 15_000
 /** Writing the holder into a new lock takes no time: one still empty after this has none. */
 const LOCK_EMPTY_STALE_MS = 3_000
 
-const hashOf = (checkout: string): string =>
-  createHash('sha256').update(checkout).digest('hex').slice(0, 24)
 const keptName = (checkout: string): string => `${hashOf(checkout)}.kept.jsonl`
 /** Schema 5 and before. Its own name since, so a Harnu that old cannot write over what is kept. */
 const legacyName = (checkout: string): string => `${hashOf(checkout)}.jsonl`
 
 const inBotHome = (folder: string): boolean =>
   (folder + sep).includes(`${sep}.harnu${sep}bots${sep}`)
-
-const statOrNull = (
-  path: string
-): Promise<{ size: number; mtimeMs: number; birthtimeMs: number } | null> =>
-  fs.stat(path).catch(() => null)
 
 /** Null only for a file that is not there: one that cannot be read must not be written over. */
 async function readIfThere(path: string): Promise<string | null> {
@@ -145,13 +147,6 @@ async function readIfThere(path: string): Promise<string | null> {
     throw err
   }
 }
-
-/** Not there at all: a path that cannot be looked at may well be. */
-const gone = (path: string): Promise<boolean> =>
-  fs.stat(path).then(
-    () => false,
-    (err: NodeJS.ErrnoException) => err.code === 'ENOENT' || err.code === 'ENOTDIR'
-  )
 
 /** The first and last bytes before `offset`, hashed. */
 async function markOf(path: string, offset: number): Promise<string> {
@@ -615,12 +610,24 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
         console.warn('[prompt-index] not built', (err as Error).message)
       }
     }
+    // Apart, so that a command log that cannot be written stops no prompt.
+    const attemptCommands = async (
+      checkout: string,
+      sessions: ReadonlyMap<string, readonly PromptSession[]>
+    ): Promise<void> => {
+      try {
+        await commands.build(checkout, sessions)
+      } catch (err) {
+        whole = false
+        console.warn('[command-log] not built', (err as Error).message)
+      }
+    }
     const built = new Map<string, string>()
     for (const [checkout, repo] of repos) {
       if (closed) return
       built.set(hashOf(checkout), checkout)
       await attempt(checkout, () => buildRepository(checkout, repo, complete))
-      await attempt(checkout, () => commands.build(checkout, repo.sessions))
+      await attemptCommands(checkout, repo.sessions)
     }
 
     // A repository that lists no session is looked at only here: by every pass of all of them, and
@@ -636,12 +643,14 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
       if (closed) return
       await attempt(hash, async () => {
         const checkout =
-          built.get(hash) ?? (await checkoutOfFiles(hash)) ?? (await commands.checkoutOf(hash))
+          built.get(hash) ??
+          (await checkoutOfFiles(hash)) ??
+          (await commands.checkoutOf(hash).catch(() => null))
         if (checkout && !built.has(hash)) {
           await attempt(checkout, () =>
             buildRepository(checkout, noSessions(), !only && complete, true)
           )
-          await attempt(checkout, () => commands.build(checkout, new Map()))
+          await attemptCommands(checkout, new Map())
         }
         await tidy(hash, checkout)
       })
@@ -709,11 +718,23 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     if (!digestTargetAllowed(checkout, homedir())) return 0
     // Asked only so that a switch that cannot be read rejects the count.
     await refusal(checkout, checkout, null)
+    const [typed, ran] = await Promise.allSettled([keptTyped(checkout), commands.kept(checkout)])
+    const count = new Set([
+      ...(typed.status === 'fulfilled' ? typed.value : []),
+      ...(ran.status === 'fulfilled' ? ran.value : [])
+    ]).size
+    // Nothing counted and one side unknown: zero would say there is nothing to forget.
+    const broken = [typed, ran].find((side) => side.status === 'rejected')
+    if (!count && broken) throw broken.reason
+    return count
+  }
+
+  /** The sessions whose typed text is kept here and nowhere else. */
+  async function keptTyped(checkout: string): Promise<string[]> {
     const disk = await load(checkout)
     if (disk.newer) throw new Error('written by a newer Harnu')
     const { only } = await apart(disk.records.values(), await deps.sessions())
-    const ran = await commands.kept(checkout)
-    return new Set([...only.map((r) => r.sessionId), ...ran]).size
+    return only.map((r) => r.sessionId)
   }
 
   async function erase(checkout: string): Promise<number | null> {
@@ -721,7 +742,36 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     if (!digestTargetAllowed(checkout, homedir())) return 0
     const listed = await deps.sessions()
     const repo = (await byRepository(listed, checkout)).get(checkout)
-    const ran = await commands.forget(checkout, repo?.sessions ?? new Map())
+    // Each of the two is erased whatever happens to the other.
+    const [typed] = await Promise.allSettled([eraseTyped(checkout, listed)])
+    const [ran] = await Promise.allSettled([commands.forget(checkout, repo?.sessions ?? new Map())])
+    if (typed.status === 'rejected' || ran.status === 'rejected') {
+      throw new Error(notErased(typed, ran))
+    }
+    return typed.value === null ? null : new Set([...typed.value, ...ran.value]).size
+  }
+
+  /** What is left to say when one of the two could not be erased, or neither. */
+  function notErased(
+    typed: PromiseSettledResult<unknown>,
+    ran: PromiseSettledResult<unknown>
+  ): string {
+    const why = (side: PromiseSettledResult<unknown>): string =>
+      side.status === 'rejected' ? (side.reason as Error).message : ''
+    if (typed.status === 'fulfilled') {
+      return `the command log could not be erased (${why(ran)}); the typed prompts were erased`
+    }
+    if (ran.status === 'fulfilled') {
+      return `the typed prompts could not be erased (${why(typed)}); the command log was erased`
+    }
+    return `the typed prompts could not be erased (${why(typed)}), and the command log could not be erased (${why(ran)})`
+  }
+
+  /** The sessions typed text was taken from; null when a part could not be read. */
+  async function eraseTyped(
+    checkout: string,
+    listed: readonly PromptSession[]
+  ): Promise<string[] | null> {
     for (let tries = 0; tries < WRITE_TRIES; tries++) {
       // Transcripts are read before the lock is taken: it is held for one read and one write.
       const disk = await load(checkout)
@@ -752,9 +802,7 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
       if (!done) continue
       // A further transcript of a session is read again: what it gave may be out now.
       copiesRead.clear()
-      return disk.broken.length || unread
-        ? null
-        : new Set([...only.map((r) => r.sessionId), ...ran]).size
+      return disk.broken.length || unread ? null : only.map((r) => r.sessionId)
     }
     throw new Error('the index keeps changing')
   }
@@ -817,16 +865,41 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     return false
   }
 
+  /** The commands found; none, and `incomplete`, where the log fails or takes too long. */
+  async function commandsInTime(
+    checkout: string,
+    query: string,
+    denied: PromptSearchOptions['denied'],
+    started: number
+  ): Promise<CommandSearch> {
+    const none: CommandSearch = { commands: [], stale: false, incomplete: true }
+    const deadline = started + (deps.commandBudgetMs ?? COMMAND_BUDGET_MS)
+    let timer: NodeJS.Timeout | undefined
+    const late = new Promise<CommandSearch>((resolve) => {
+      const left = Math.max(0, deadline - performance.now())
+      timer = setTimeout(() => resolve(none), left + COMMAND_GRACE_MS)
+      timer.unref()
+    })
+    const answer = commands.search(checkout, query, denied, deadline).catch((err) => {
+      console.warn('[command-log] not answered', (err as Error).message)
+      return none
+    })
+    try {
+      return await Promise.race([answer, late])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
   async function search(
     checkout: string,
     query: string,
     { build: mayBuild = true, denied }: PromptSearchOptions = {}
   ): Promise<PromptAnswer> {
     if (!digestTargetAllowed(checkout, homedir())) return {}
+    const started = performance.now()
     // The switch first: unreadable, nothing is answered.
     await refusal(checkout, checkout, null)
-    const ran = await commands.search(checkout, query, denied)
-    const shell = ran.commands.length ? { commands: ran.commands } : {}
     const raw = await readIfThere(join(deps.dir(), keptName(checkout))).catch(() => null)
     const parsed = raw === null ? null : await parseIndex(raw, checkout, pause)
     const sessions = parsed?.schema === PROMPT_INDEX_SCHEMA ? parsed.sessions : null
@@ -835,9 +908,13 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     const ask = mayBuild && !failing
     if (!sessions) {
       if (ask) void refresh(checkout)
-      return { ...shell, promptIndex: ask ? 'building' : 'unavailable' }
+      const { commands: found } = await commandsInTime(checkout, query, denied, started)
+      return {
+        ...(found.length ? { commands: found } : {}),
+        promptIndex: ask ? 'building' : 'unavailable'
+      }
     }
-    let old = parsed!.damaged || ran.stale || (await isOld(checkout, sessions))
+    let old = parsed!.damaged || (await isOld(checkout, sessions))
     const allowed: IndexedSession[] = []
     for (const session of sessions) {
       if (await refusalOf(session.folder, checkout, session.lastAt)) {
@@ -863,12 +940,16 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
         prompts.push(quotePrompt(best, query))
       }
     }
+    // After the prompts, which a slow or broken command log must not cost.
+    const ran = await commandsInTime(checkout, query, denied, started)
+    old ||= ran.stale
     if (old && ask) void refresh(checkout)
     const building = pending.has(checkout) || pending.has(EVERY)
-    const incomplete = building ? 'building' : old && failing ? 'unavailable' : null
+    const unread = (old && failing) || ran.incomplete
+    const incomplete = building ? 'building' : unread ? 'unavailable' : null
     return {
       ...(prompts.length ? { prompts } : {}),
-      ...shell,
+      ...(ran.commands.length ? { commands: ran.commands } : {}),
       ...(incomplete ? { promptIndex: incomplete } : {})
     }
   }
