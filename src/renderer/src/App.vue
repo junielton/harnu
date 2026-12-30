@@ -24,6 +24,7 @@ import {
   keyboardBackFromPage
 } from './lib/tab-sync'
 import { installPaneTabSync } from './lib/pane-tab-sync'
+import { useMemoryAnnounce } from './composables/useMemoryAnnounce'
 import { watchClosedTabs } from './lib/tab-reopen'
 import {
   currentRegion,
@@ -263,6 +264,8 @@ watchClosedTabs()
 // Tabs shell S-6: every side pane is a tab of its folder's layout.
 installPaneTabSync()
 installViewTabs()
+// Memory first use S-2: one toast, once, leads to the project memory.
+useMemoryAnnounce()
 // The Mission dropdown hangs from the focused session's tab (tabs shell S-10): mounted once below.
 installMissionAnchor()
 const tabsFolder = computed(() => (showOnboarding.value ? null : folderOnScreen(sessions)))
