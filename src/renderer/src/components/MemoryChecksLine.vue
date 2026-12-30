@@ -53,25 +53,37 @@ function titleOf(row: CheckRow): string {
   return t(`memoryPane.checks.title.${typed ? 'clashEntries' : what(row)}`)
 }
 
+/** A path as written, with what would break or reorder its line made visible. */
+const shownPath = (path: string): string =>
+  path
+    .replace(/[\n\r\u2028\u2029]/g, '⏎')
+    .replace(/[\p{Cc}\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu, '\uFFFD')
+
 const root = ref<HTMLElement | null>(null)
 const rowElements = (): HTMLElement[] => [
   ...(root.value?.querySelectorAll<HTMLElement>('[data-check]') ?? [])
 ]
+const headElement = (): HTMLElement | null | undefined =>
+  root.value?.querySelector<HTMLElement>('[data-act="checks"]')
+const placeOf = (key: string): number => rows.value.findIndex((r) => checkKey(r) === key)
+/** Whether the focus is the list's to move: in it, or lost. */
+const focusIsOurs = (): boolean => {
+  const held = document.activeElement
+  return !held || held === document.body || !!root.value?.contains(held)
+}
 
 /** The row that moved up into the place of the one that left, else the head. */
 async function dismiss(row: CheckRow): Promise<void> {
   const key = checkKey(row)
-  const at = rows.value.findIndex((r) => checkKey(r) === key)
+  const at = placeOf(key)
   gone.value = false
   const written = props.checks.dismiss(row)
   await nextTick()
-  const head = root.value?.querySelector<HTMLElement>('[data-act="checks"]')
-  ;(rowElements()[at] ?? head ?? root.value)?.focus()
+  ;(rowElements()[at] ?? headElement() ?? root.value)?.focus()
   if ((await written) || !alive) return
   await nextTick()
-  const held = document.activeElement
-  if (held && held !== document.body && !root.value?.contains(held)) return
-  const back = rowElements()[rows.value.findIndex((r) => checkKey(r) === key)]
+  if (!focusIsOurs()) return
+  const back = rowElements()[placeOf(key)]
   back?.focus()
   back?.scrollIntoView?.({ block: 'nearest' })
 }
@@ -82,8 +94,10 @@ function once(event: KeyboardEvent): void {
 }
 
 /** The entry of the row, the newer one of a clash; gone when its file no longer holds it. */
-async function openEntry(entry: CheckRow['entries'][number]): Promise<void> {
+async function openEntry(row: CheckRow, entry: CheckRow['entries'][number]): Promise<void> {
   const folder = props.folder
+  const key = checkKey(row)
+  const at = placeOf(key)
   gone.value = false
   const res = await window.api.markdownRead(entry.file).catch(() => null)
   if (!alive || folder !== props.folder) return
@@ -91,6 +105,11 @@ async function openEntry(entry: CheckRow['entries'][number]): Promise<void> {
   // Only a read that says so: any other refusal is for the tab or the pane to explain.
   if (res && (res.ok ? !stamped.test(res.content) : res.code === 'not-found')) {
     gone.value = true
+    // The row is leaving: the next one, else the head, as after Dismiss.
+    if (focusIsOurs()) {
+      const next = rowElements()[placeOf(key) < 0 ? at : at + 1]
+      ;(next ?? headElement() ?? root.value)?.focus()
+    }
     void props.checks.load()
     return
   }
@@ -182,11 +201,13 @@ async function openEntry(entry: CheckRow['entries'][number]): Promise<void> {
           tone="warning"
           :collapsible="false"
         >
+          <!-- A path that does not fit beside its title takes a line of its own. -->
           <p
             v-for="(entry, i) in row.entries"
             :key="entry.id"
             class="flex min-w-0 items-baseline text-text-4"
-            style="gap: 4px; font-size: 11px; margin-top: 3px"
+            :class="{ 'flex-wrap': row.path }"
+            style="column-gap: 4px; font-size: 11px; margin-top: 3px"
           >
             <span v-if="row.flag.kind === 'clash'" class="shrink-0">{{
               $t(`memoryPane.checks.${i ? 'newer' : 'older'}`)
@@ -194,24 +215,26 @@ async function openEntry(entry: CheckRow['entries'][number]): Promise<void> {
             <button
               type="button"
               data-act="entry"
-              class="min-w-0 truncate rounded-xs text-left text-text-3 underline-offset-2 transition-colors hover:text-text hover:underline"
+              class="min-w-0 max-w-full truncate rounded-xs text-left text-text-3 underline-offset-2 transition-colors hover:text-text hover:underline"
               :title="entry.title"
-              @click="openEntry(entry)"
+              @click="openEntry(row, entry)"
             >
               {{ entry.title }}
             </button>
-            <template v-if="row.path">
+            <span v-if="row.path" class="flex min-w-0 max-w-full items-baseline" style="gap: 4px">
               <span class="shrink-0">·</span>
-              <span class="min-w-0 truncate" :title="row.path">{{ row.path }}</span>
-            </template>
+              <span class="min-w-0 truncate" :title="shownPath(row.path)">{{
+                shownPath(row.path)
+              }}</span>
+            </span>
           </p>
           <p
             v-if="row.movedTo"
             class="truncate text-text-4"
             style="font-size: 11px; margin-top: 3px"
-            :title="$t('memoryPane.checks.movedTo', { path: row.movedTo })"
+            :title="$t('memoryPane.checks.movedTo', { path: shownPath(row.movedTo) })"
           >
-            {{ $t('memoryPane.checks.movedTo', { path: row.movedTo }) }}
+            {{ $t('memoryPane.checks.movedTo', { path: shownPath(row.movedTo) }) }}
           </p>
           <p
             v-if="row.flag.kind === 'expired'"
@@ -233,7 +256,7 @@ async function openEntry(entry: CheckRow['entries'][number]): Promise<void> {
             {{ $t('memoryPane.checks.dismissFailed') }}
           </p>
           <div class="flex flex-wrap items-center" style="gap: 6px; margin-top: 6px">
-            <MemoryRowButton data-act="open" @click="openEntry(row.entries.at(-1)!)">
+            <MemoryRowButton data-act="open" @click="openEntry(row, row.entries.at(-1)!)">
               {{ $t('memoryPane.checks.open') }}
             </MemoryRowButton>
             <MemoryRowButton
