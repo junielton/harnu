@@ -196,6 +196,37 @@ describe('memory-bench-rows', () => {
     })
   })
 
+  it('leaves the page read out of the verdict when ai-memory needed a second one', () => {
+    const second = { 'chars.readPage.next': { value: 60_000 } }
+    // Whichever side the two numbers would favour.
+    for (const [ours, theirs] of [
+      [12_460, 70_000],
+      [70_000, 12_460]
+    ]) {
+      const out = run({
+        harnu: { 'chars.readPage': { value: ours } },
+        theirs: { 'chars.readPage': { value: theirs }, ...second }
+      })
+      const row = out.rows.find((r) => r.row === 'R13')!
+      expect(row.verdict).toBe('not compared')
+      expect(row.harnu).toContain(`chars.readPage ${ours}`)
+      expect(row.theirs).toContain(`chars.readPage ${theirs}`)
+      expect(row.note).toMatch(/second read.*not compared/)
+      expect(out.counts).toMatchObject({ worse: 0, unknown: 0, equal: 40, 'not compared': 1 })
+      expect(out.ok).toBe(true)
+      expect(render(out)).toMatch(/\| R13 \|.*\| not compared \|/)
+    }
+    // Harnu's own second read is its window: with none on the other side, the row is judged.
+    const ours = { 'chars.readPage': { value: 126 }, 'chars.readPage.next': { value: 100 } }
+    expect(verdictOf('R13', { harnu: ours, theirs: { 'chars.readPage': { value: 100 } } })).toBe(
+      'worse'
+    )
+    // A number that is missing is still unknown, second read or not.
+    expect(verdictOf('R13', { theirs: { 'chars.readPage': { value: -1 }, ...second } })).toBe(
+      'unknown'
+    )
+  })
+
   it('applies margins and refuses weak evidence', () => {
     expect(run().counts).toEqual({ worse: 0, equal: 41, better: 0, 'by-choice': 0, unknown: 0 })
     expect(run().ok).toBe(true)
