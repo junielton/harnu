@@ -316,7 +316,9 @@ function wordsOf(
  * One page cut into words: all a search needs of it. {@link data} holds, one after the other:
  *
  * - the page as written, lower case, UTF-8;
- * - where an ASCII capital stood;
+ * - where a capital stood that upper-casing gives back: the byte of each, or one bit for each byte
+ *   of the text, whichever takes less;
+ * - the other characters lower-casing changed: the byte and the character, four bytes each;
  * - for each line, where its text starts and the place of its first word;
  * - the identifiers joined by signs, accents folded, one per line, when folding changes them: else
  *   they are looked for in the text itself;
@@ -326,24 +328,28 @@ function wordsOf(
  */
 export interface KeptPage {
   data: Buffer
-  /** Where the text ends, then the capitals, the lines and the identifiers. */
+  /** Where the text ends, then the capitals, the other characters, the lines and the identifiers. */
   textEnd: number
   capsEnd: number
+  otherEnd: number
   linesEnd: number
   joinedEnd: number
-  /** The bytes of one number in the capitals and the lines. */
+  /** The bytes of one number in a list of capitals and in the lines. */
   wide: 2 | 4
+  /** The capitals are one bit for each byte of the text. */
+  capBits: boolean
   /** The page's characters once folded, for BM25's length. */
   length: number
   /** The identifiers are kept apart, as folding changes them. */
   refolded: boolean
-  /** The other characters lower-casing changed: their byte, its length there, and as written. */
-  odd?: [at: number, size: number, written: string][]
 }
 
-/** The bytes one kept page takes, without what an object costs. */
+/** What a kept page takes beside its bytes: the objects that name them, as measured. */
+const PAGE_OBJECTS = 340
+
+/** The bytes one kept page takes. */
 export function keptBytes(kept: KeptPage): number {
-  return kept.data.length + (kept.odd?.length ?? 0) * 32
+  return kept.data.length + PAGE_OBJECTS
 }
 
 const WORD_OPENS = 0xff
@@ -377,10 +383,23 @@ function wordBytes(word: string): Buffer {
 const utf8Size = (point: number): number =>
   point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4
 
-/** Where the written text differs from its lower case. */
-function capitalsOf(content: string, lower: string): { caps: number[]; odd: KeptPage['odd'] } {
+const uppers = new Map<number, number>()
+/** The one character `point` upper-cases to, or `point` when there is no such one. */
+function upperOf(point: number): number {
+  let upper = uppers.get(point)
+  if (upper === undefined) {
+    const raised = String.fromCodePoint(point).toUpperCase()
+    const first = raised.codePointAt(0)!
+    upper = raised === String.fromCodePoint(first) ? first : point
+    uppers.set(point, upper)
+  }
+  return upper
+}
+
+/** Where the written text differs from its lower case: `caps` upper-casing undoes, `other` not. */
+function capitalsOf(content: string, lower: string): { caps: number[]; other: number[] } {
   const caps: number[] = []
-  const odd: NonNullable<KeptPage['odd']> = []
+  const other: number[] = []
   for (let i = 0, j = 0, byte = 0; i < content.length;) {
     const code = content.charCodeAt(i)
     if (code < 0x80) {
@@ -392,23 +411,25 @@ function capitalsOf(content: string, lower: string): { caps: number[]; odd: Kept
     }
     const point = content.codePointAt(i)!
     const units = point > 0xffff ? 2 : 1
-    // `İ` alone lower-cases into one unit more than it was.
+    // `İ` alone lower-cases into two characters, one unit more than it was.
     const lowered = point === 0x130 ? 2 : units
-    let size = 0
-    for (let at = j; at < j + lowered;) {
-      const low = lower.codePointAt(at)!
-      size += utf8Size(low)
-      at += low > 0xffff ? 2 : 1
-    }
-    // Half a pair has no UTF-8 of its own, so it is kept as it was.
-    if ((point >= 0xd800 && point <= 0xdfff) || !lower.startsWith(content.slice(i, i + units), j)) {
-      odd.push([byte, size, content.slice(i, i + units)])
+    const low = lower.codePointAt(j)!
+    let size = utf8Size(low)
+    if (lowered !== units) {
+      size += utf8Size(lower.codePointAt(j + 1)!)
+      other.push(byte, point)
+    } else if (point >= 0xd800 && point <= 0xdfff) {
+      // Half a pair has no UTF-8 of its own.
+      other.push(byte, point)
+    } else if (low !== point) {
+      if (upperOf(low) === point && size === utf8Size(point)) caps.push(byte)
+      else other.push(byte, point)
     }
     i += units
     j += lowered
     byte += size
   }
-  return { caps, odd: odd.length ? odd : undefined }
+  return { caps, other }
 }
 
 /** `content` cut into words, to be kept and searched as often as asked. */
@@ -423,7 +444,7 @@ function cut(content: string, cased: string, lower: string): KeptPage {
   // A page folding leaves as it is was lower-cased already.
   const written = cased === content ? lower : content.toLowerCase()
   const text = Buffer.from(written)
-  const { caps, odd } = capitalsOf(content, written)
+  const { caps, other } = capitalsOf(content, written)
   const kin = identifiers.join('\n')
   const refolded = lower !== written && kin !== joinedIn(written).join('\n')
   const joined = Buffer.from(refolded ? kin : '')
@@ -452,15 +473,21 @@ function cut(content: string, cased: string, lower: string): KeptPage {
 
   const wide = text.length < 0x10000 && places < 0x10000 ? 2 : 4
   const textEnd = text.length
-  const capsEnd = textEnd + caps.length * wide
-  const linesEnd = capsEnd + lineFirst.length * 2 * wide
+  const capBits = Math.ceil(textEnd / 8) < caps.length * wide
+  const capsEnd = textEnd + (capBits ? Math.ceil(textEnd / 8) : caps.length * wide)
+  const otherEnd = capsEnd + other.length * 4
+  const linesEnd = otherEnd + lineFirst.length * 2 * wide
   const joinedEnd = linesEnd + joined.length
   const data = Buffer.allocUnsafeSlow(joinedEnd + namesSize + words.size + entries.length)
   text.copy(data, 0)
-  caps.forEach((at, i) => data.writeUIntLE(at, textEnd + i * wide, wide))
+  if (capBits) {
+    data.fill(0, textEnd, capsEnd)
+    for (const at of caps) data[textEnd + (at >> 3)] |= 1 << (at & 7)
+  } else caps.forEach((at, i) => data.writeUIntLE(at, textEnd + i * wide, wide))
+  other.forEach((value, i) => data.writeUInt32LE(value, capsEnd + i * 4))
   lineFirst.forEach((place, i) => {
-    data.writeUIntLE(lineStarts[i], capsEnd + i * 2 * wide, wide)
-    data.writeUIntLE(place, capsEnd + (i * 2 + 1) * wide, wide)
+    data.writeUIntLE(lineStarts[i], otherEnd + i * 2 * wide, wide)
+    data.writeUIntLE(place, otherEnd + (i * 2 + 1) * wide, wide)
   })
   joined.copy(data, linesEnd)
   let at = joinedEnd
@@ -473,7 +500,8 @@ function cut(content: string, cased: string, lower: string): KeptPage {
     entry++
   }
   const length = cased.length
-  return { data, textEnd, capsEnd, linesEnd, joinedEnd, wide, length, refolded, odd }
+  const ends = { textEnd, capsEnd, otherEnd, linesEnd, joinedEnd }
+  return { data, ...ends, wide, capBits, length, refolded }
 }
 
 /** The bytes a word is looked for by. */
@@ -497,13 +525,13 @@ function valuesOf(kept: KeptPage, sought: Buffer): number[] {
   return values
 }
 
-const linesIn = (kept: KeptPage): number => (kept.linesEnd - kept.capsEnd) / (2 * kept.wide)
+const linesIn = (kept: KeptPage): number => (kept.linesEnd - kept.otherEnd) / (2 * kept.wide)
 
 /** Where the text of line `i` (from 0) starts, or with `field` 1 the place of its first word. */
 function lineAt(kept: KeptPage, i: number, field: 0 | 1): number {
   // By hand, as `readUIntLE` is most of a search's time.
   const { data, wide } = kept
-  const at = kept.capsEnd + (i * 2 + field) * wide
+  const at = kept.otherEnd + (i * 2 + field) * wide
   const low = data[at] | (data[at + 1] << 8)
   return wide === 2 ? low : low + data[at + 2] * 0x10000 + data[at + 3] * 0x1000000
 }
@@ -528,25 +556,58 @@ function lineRange(kept: KeptPage, line: number): [number, number] {
   return [from, to]
 }
 
-/** The text bytes `from` to `to`, as written. */
-function written(kept: KeptPage, from: number, to: number): string {
-  const bytes = Buffer.from(kept.data.subarray(from, to))
-  const capAt = (i: number): number => kept.data.readUIntLE(kept.textEnd + i * kept.wide, kept.wide)
-  const caps = (kept.capsEnd - kept.textEnd) / kept.wide
+/** Upper-case the character at `at`: it has as many bytes either way. */
+function raise(bytes: Buffer, at: number): void {
+  const lead = bytes[at]
+  if (lead < 0x80) {
+    bytes[at] = lead - 32
+    return
+  }
+  const size = lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4
+  let point = lead & (0x7f >> size)
+  for (let i = 1; i < size; i++) point = (point << 6) | (bytes[at + i] & 63)
+  let upper = upperOf(point)
+  for (let i = size - 1; i > 0; i--, upper >>= 6) bytes[at + i] = 0x80 | (upper & 63)
+  bytes[at] = ((0xff00 >> size) & 0xff) | upper
+}
+
+/** The first of `count` ascending numbers, read by `at`, that is `value` or more. */
+function firstFrom(count: number, at: (i: number) => number, value: number): number {
   let first = 0
-  for (let end = caps; first < end;) {
+  for (let end = count; first < end;) {
     const middle = (first + end) >> 1
-    if (capAt(middle) < from) first = middle + 1
+    if (at(middle) < value) first = middle + 1
     else end = middle
   }
-  for (let i = first; i < caps && capAt(i) < to; i++) bytes[capAt(i) - from] -= 32
-  if (!kept.odd) return bytes.toString()
+  return first
+}
+
+/** The text bytes `from` to `to`, as written. */
+function written(kept: KeptPage, from: number, to: number): string {
+  const { data, textEnd, capsEnd, wide } = kept
+  const bytes = Buffer.from(data.subarray(from, to))
+  if (kept.capBits) {
+    for (let at = from; at < to; at++) {
+      if (data[textEnd + (at >> 3)] & (1 << (at & 7))) raise(bytes, at - from)
+    }
+  } else {
+    const count = (capsEnd - textEnd) / wide
+    const capAt = (i: number): number => data.readUIntLE(textEnd + i * wide, wide)
+    for (let i = firstFrom(count, capAt, from); i < count && capAt(i) < to; i++) {
+      raise(bytes, capAt(i) - from)
+    }
+  }
+  const others = (kept.otherEnd - capsEnd) / 8
+  const otherAt = (i: number): number => data.readUInt32LE(capsEnd + i * 8)
+  let i = firstFrom(others, otherAt, from)
+  if (i === others || otherAt(i) >= to) return bytes.toString()
   let out = ''
   let done = 0
-  for (const [at, size, as] of kept.odd) {
-    if (at < from || at >= to) continue
-    out += bytes.toString('utf8', done, at - from) + as
-    done = at - from + size
+  for (; i < others && otherAt(i) < to; i++) {
+    const at = otherAt(i) - from
+    const as = String.fromCodePoint(data.readUInt32LE(capsEnd + i * 8 + 4))
+    out += bytes.toString('utf8', done, at) + as
+    done = at + Buffer.byteLength(as.toLowerCase())
   }
   return out + bytes.toString('utf8', done)
 }
@@ -600,11 +661,23 @@ interface Counted {
 
 /** What one page holds of the query. */
 interface Scan extends Counted {
-  /** The page as written, and its line `line` (from 1). */
-  text: () => string
-  line: (line: number) => string
+  /**
+   * The page as written, or its kept form: its text is cut from this when asked. No function of the
+   * reader's scope is kept, which would keep what that scope folded and lower-cased.
+   */
+  source: string | KeptPage
   /** What the page says of itself, when the reader gave it. */
   outline?: Outline
+}
+
+const textOf = ({ source }: Scan): string =>
+  typeof source === 'string' ? source : pageText(source)
+
+/** The page's line `line` (from 1). Made anew for each use: a page's split lines are not kept. */
+function linesOf({ source }: Scan): (line: number) => string {
+  if (typeof source !== 'string') return (line) => written(source, ...lineRange(source, line))
+  let split: string[] | undefined
+  return (line) => (split ??= source.split(/\r?\n/))[line - 1]
 }
 
 export interface PageFound extends Found {
@@ -755,11 +828,9 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
   const read = (file: MemoryFile): void => {
     const cased = fold(file.content)
     const lower = cased.toLowerCase()
-    let split: string[] | undefined
     const scan: Scan = {
       ...blank(file.page, cased.length, substring(file)?.lines ?? []),
-      text: () => file.content,
-      line: (line) => (split ??= file.content.split(/\r?\n/))[line - 1]
+      source: file.content
     }
     // A page that holds no word of the query, even inside a longer one, is not cut into words.
     const holds = (text: string): boolean => lower.includes(text)
@@ -781,8 +852,7 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
   const readKept = (page: string, kept: KeptPage, outline?: Outline): void => {
     const scan: Scan = {
       ...blank(page, kept.length, asWrittenIn(page, kept)),
-      text: () => pageText(kept),
-      line: (line) => written(kept, ...lineRange(kept, line)),
+      source: kept,
       outline
     }
     scan.lines = tally(
@@ -848,10 +918,34 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
   const quote = (scan: Scan, lines: readonly number[]): MemoryMatch[] => {
     const stands = new Set(scan.asWritten)
     const holds = heldOn(scan)
+    const textAt = linesOf(scan)
     return [...lines]
       .sort((a, b) => Number(stands.has(b)) - Number(stands.has(a)) || holds(b) - holds(a) || a - b)
       .slice(0, MEMORY_QUERY_PAGE_MATCHES)
-      .map((line) => ({ page: scan.page, line, text: elideLine(scan.line(line).trim()) }))
+      .map((line) => ({ page: scan.page, line, text: elideLine(textAt(line).trim()) }))
+  }
+
+  /**
+   * A hit whose `matches` are quoted when first read: quoting is most of a page's work, and an answer
+   * shows few pages. A copy made from the hit quotes it, by spread or as a source of `Object.assign`;
+   * only the hit as the target of `Object.assign` does not. The getter sees this scope and no more.
+   */
+  const hitOf = (
+    scan: Scan,
+    lines: number[],
+    weight: number,
+    rest: Omit<PageFound, 'page' | 'weight' | 'lines' | 'matches'>
+  ): PageFound => {
+    let matches: MemoryMatch[] | undefined
+    return {
+      page: scan.page,
+      weight,
+      lines,
+      get matches() {
+        return (matches ??= quote(scan, lines))
+      },
+      ...rest
+    }
   }
 
   const found: WordSearch['found'] = async (entryOf, pause) => {
@@ -871,27 +965,19 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
       let most = 0
       for (const line of lines) most = Math.max(most, holds(line))
 
+      const textAt = linesOf(scan)
       const whole = scan.asWritten.some(
-        (line) => countWhole(scan.line(line).toLowerCase(), needle) > 0
+        (line) => countWhole(textAt(line).toLowerCase(), needle) > 0
       )
-      const { title, headings } = scan.outline ?? entryOf(scan.page, scan.text())
+      const { title, headings } = scan.outline ?? entryOf(scan.page, textOf(scan))
       const lacks = asWritten ? 0 : keys.length - bestPassage(scan.lines, headings)
 
-      // Quoting a page is most of its work, and an answer shows a few: the lines are built when
-      // first read, so copy a hit with `Object.assign`, never a spread.
-      let matches: MemoryMatch[] | undefined
-      return {
-        page: scan.page,
-        weight: weigh(scan, title),
-        lines,
-        get matches() {
-          return (matches ??= quote(scan, lines))
-        },
+      return hitOf(scan, lines, weigh(scan, title), {
         ...(asWritten ? { asWritten: whole ? 'whole' : 'inside' } : {}),
         ...(missing.length ? { missing } : {}),
         ...(lacks ? { lacks } : {}),
         linkLines: lines.filter((line) => holds(line) === most)
-      }
+      })
     }
     const pages: PageFound[] = []
     for (const scan of enough.length ? enough : scans) {
