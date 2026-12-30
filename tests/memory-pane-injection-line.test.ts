@@ -70,8 +70,8 @@ describe('the injection line', () => {
       expect(text).toContain(part)
   })
 
-  // "Folder settings" is only the submenu: the message has to name the item to press.
-  it('names the menu item that turns it back on, in both languages', async () => {
+  // The line has its own button, so it sends nobody to a menu.
+  it('says the note is not given and names no menu, in both languages', async () => {
     enabled = false
     for (const [locale, messages] of [
       ['en', en],
@@ -79,8 +79,9 @@ describe('the injection line', () => {
     ] as const) {
       i18n.global.locale.value = locale
       const text = await line()
-      expect(text).toContain(messages.folderMenu.handoffInjectionOn)
-      expect(text).toContain(messages.folderMenu.folderSettings)
+      expect(text).toContain(messages.memoryPane.injection.notGiven)
+      expect(text).toContain(messages.memoryPane.turnOn)
+      expect(text).not.toContain(messages.folderMenu.folderSettings)
       pane?.unmount()
     }
   })
