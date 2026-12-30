@@ -544,6 +544,40 @@ describe('AC-5', () => {
     }
   })
 
+  it('a young decisions page started again after a loss is held, a superseded entry is not', async () => {
+    const decide = (dir: string, entry: string, supersedes?: string) =>
+      appendMemoryEntry({
+        memoryDir: dir,
+        page: 'decisions',
+        entry,
+        author: 'agent',
+        now: NOW,
+        ...(supersedes ? { supersedes } : {})
+      })
+
+    // Replacing the only entry edits its own line: the page is the same page.
+    const kept = (await newRepo('superseded')).dir
+    const first = await decide(kept, '## Poll\nEvery minute.')
+    if (!first.ok) throw new Error(first.detail)
+    await snapshotMemory(kept)
+    await decide(kept, '## Wake\nOn events instead.', first.entryId)
+    await snapshotMemory(kept)
+    expect((await historyStatus(kept)).held).toEqual([])
+
+    // One decision, lost, then one new one of the same form: the new page is not even smaller.
+    const { dir } = await newRepo('young')
+    await decide(dir, '## Poll\n**Why:**\nEvery minute.')
+    await snapshotMemory(dir)
+    const before = await read(dir, 'decisions.md')
+    await fs.rm(dir, { recursive: true })
+    await decide(dir, `## Other\n**Why:**\n${'A later choice, made after the loss.\n'.repeat(8)}`)
+    await snapshotMemory(dir)
+
+    const held = (await historyStatus(dir)).held.find((h) => h.path === 'decisions.md')
+    expect(held?.why).toBe('emptied')
+    expect(hgit(dir, 'show', `${held!.commit}:decisions.md`)).toBe(before)
+  })
+
   it('a move with the same content is not a removal', async () => {
     const { dir } = await newRepo()
     await fill(dir, 6)
