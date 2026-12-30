@@ -301,6 +301,25 @@ async function writePast(app, root, checkout) {
     return out
   }
   const at = (i) => new Date(Date.UTC(2099, 0, 1) + i * 1000).toISOString()
+  // What commands print is full of words that are there once: hashes, ids, long numbers, paths.
+  const below = (max) => Math.floor(r() * max)
+  const hex = (digits) => Array.from({ length: digits }, () => below(16).toString(16)).join('')
+  const file = () => `src/${pick(EN)}/${pick(EN)}-${pick(EN)}${below(900)}.ts`
+  const printed = [
+    () => `${hex(9)} fix(${pick(EN)}): ${text(30)}`,
+    () => `"id": "${hex(8)}-${hex(4)}-${hex(4)}-${hex(4)}-${hex(12)}", "sha256": "${hex(64)}",`,
+    () => `    at ${pick(ID)}.${pick(EN)} (${file()}:${below(900)}:${below(80)})`,
+    () => `[${below(1e5)}] GET /api/${pick(EN)}/${below(1e7)} 200 ${below(5000)}.${below(99)}ms`,
+    () => text(60),
+    () => text(60),
+    () => text(60),
+    () => text(60)
+  ]
+  const output = (bytes) => {
+    let out = ''
+    while (out.length < bytes) out += `${pick(printed)()}\n`
+    return out
+  }
 
   const sessions = []
   let prompts = 0
@@ -345,7 +364,7 @@ async function writePast(app, root, checkout) {
       toolUseId: `toolu_${records}`,
       at: at(records),
       command: `npm run ${pick(EN)} -- ${records}`,
-      output: text(r() < 0.3 ? 1900 : 300),
+      output: output(r() < 0.3 ? 1900 : 300),
       failed: false,
       cut: false,
       from: path.join(root, 'gone', 'x.jsonl')
