@@ -501,6 +501,8 @@ export interface AgentAdapter {
     cursor?: string
     /** At most this many sessions in the page; the adapter's own default when absent. */
     limit?: number
+    /** Ask the client now: an adapter that keeps its last answer does not give that one (T545 F5). */
+    fresh?: boolean
   }): Promise<{ sessions: SessionSummary[]; cursor: string }>
   sessionExists?(ref: SessionRef): Promise<boolean | 'unknown'>
   /**

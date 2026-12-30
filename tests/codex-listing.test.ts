@@ -164,6 +164,18 @@ describe('with no Codex session running', () => {
     expect(ids(await list())).toEqual(['t1'])
   })
 
+  it('a Codex that keeps failing is not started every time the host asks', async () => {
+    h.codex.on('thread/list', (c) => c.fail('broken'))
+    for (let i = 0; i < 3; i++) await expect(list()).rejects.toThrow()
+    await expect(list()).rejects.toThrow()
+    expect(h.codex.started).toHaveLength(3)
+    await expect(list({ fresh: true })).rejects.toThrow()
+    expect(h.codex.started).toHaveLength(4)
+    h.codex.on('thread/list', (c) => c.reply({ data: threads, nextCursor: null }))
+    vi.setSystemTime(Date.now() + 10 * MINUTE)
+    expect(ids(await list())).toEqual(['t1'])
+  })
+
   it('two questions at once never share or lose a server', async () => {
     const both = await Promise.all([
       list({ fresh: true }),

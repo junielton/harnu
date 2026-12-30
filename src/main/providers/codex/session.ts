@@ -28,11 +28,13 @@ import type {
 import { CODEX_PROVIDER_ID } from './provider-id'
 import {
   CodexRpcError,
+  codexHandshake,
   createCodexRpcClient,
   type CodexNotification,
   type CodexRpcClient,
   type CodexSocket
 } from './rpc-client'
+import type { CodexAsk } from './listing'
 import { codexServerKey, codexServerSpec } from './server-spec'
 import { createSessionApprovals } from './session-approvals'
 import { createThreadFold, type ThreadFold } from './thread-events'
@@ -64,6 +66,8 @@ export interface CodexSessionOpen {
 export interface CodexSession {
   /** Resolves with the thread's id once its terminal can open it; rejects with a reason to act on. */
   readonly ready: Promise<string>
+  /** Ask its server something about any session. Undefined while it starts and once it is lost. */
+  readonly ask: CodexAsk | undefined
   /** Stop the turn that runs; nothing when none does. */
   interrupt(): Promise<void>
   /** Send the operator's answer to a request, unless it is settled or gone. */
@@ -155,13 +159,7 @@ export function openCodexSession(
     ...(deps.requestTimeoutMs !== undefined ? { requestTimeoutMs: deps.requestTimeoutMs } : {}),
     ...(deps.reconnectDelaysMs ? { reconnectDelaysMs: deps.reconnectDelaysMs } : {}),
     log: deps.log,
-    handshake: async (c) => {
-      await c.request('initialize', {
-        clientInfo: { name: 'harnu', title: 'Harnu', version: deps.clientVersion },
-        capabilities: { experimentalApi: false }
-      })
-      c.notify('initialized')
-    },
+    handshake: codexHandshake(deps.clientVersion),
     onNotification: (n) => onceTold(() => heard(n)),
     onServerRequest: (r) => onceTold(() => void approvals.asked(r)),
     onLost() {
@@ -441,6 +439,9 @@ export function openCodexSession(
 
   return {
     ready,
+    get ask() {
+      return fold && !silent ? client.request : undefined
+    },
     async interrupt() {
       const turnId = fold?.activeTurn()
       if (silent || turnId === undefined) return

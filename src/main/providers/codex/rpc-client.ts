@@ -110,6 +110,17 @@ export const CODEX_DELTA_METHODS: ReadonlySet<string> = new Set([
   'thread/sample/textDelta'
 ])
 
+/** What every connection of Harnu's says first. The stable protocol only. */
+export const codexHandshake =
+  (version: string) =>
+  async (c: CodexRpcClient): Promise<void> => {
+    await c.request('initialize', {
+      clientInfo: { name: 'harnu', title: 'Harnu', version },
+      capabilities: { experimentalApi: false }
+    })
+    c.notify('initialized')
+  }
+
 const REQUEST_TIMEOUT_MS = 30_000
 const RECONNECT_DELAYS_MS: readonly number[] = [100, 200, 400, 800, 1600]
 
