@@ -3725,6 +3725,7 @@
           "archiveUnverified": "O arquivo não confere mais, então o Harnu não restaura a partir dele. Nada foi alterado; copie o comando para obter uma worktree nova na branch.",
           "moveAsideFailed": "Há uma pasta no caminho e ela não pôde ser movida. Mova ou renomeie você mesmo e tente de novo.",
           "pathExists": "Já existe uma pasta nesse caminho. Mova-a e tente de novo.",
+          "linkedFolder": "Uma pasta acima desse caminho é um link que um bot pode ter criado. Coloque a pasta de volta e tente de novo.",
           "other": "A restauração falhou: {message}. Nada foi perdido e o arquivo está intacto. Tente de novo ou copie o comando para começar uma worktree nova na branch."
         },
         "toast": {
