@@ -46,10 +46,16 @@ function measure(): void {
   }
 }
 
+/** The keyboard follows a press elsewhere by itself. */
+let pressedAway = false
+/** The pane, kept from the start: a button that is gone no longer leads to it. */
+let pane: HTMLElement | null = null
+
 function onPress(e: PointerEvent): void {
   const at = e.target as Node
   // A press on its own button is the button's: it closes it itself.
   if (el.value?.contains(at) || props.anchor.contains(at)) return
+  pressedAway = true
   emit('close', false)
 }
 
@@ -67,6 +73,7 @@ function onKey(e: KeyboardEvent): void {
 }
 
 onMounted(async () => {
+  pane = props.anchor.closest<HTMLElement>('[data-canvas-viewport]')
   window.addEventListener('pointerdown', onPress, true)
   window.addEventListener('keydown', onKey, true)
   window.addEventListener('resize', measure)
@@ -80,6 +87,11 @@ onBeforeUnmount(() => {
   window.removeEventListener('pointerdown', onPress, true)
   window.removeEventListener('keydown', onKey, true)
   window.removeEventListener('resize', measure)
+  // Taken down while it held the keyboard, as when a session writes the board: give it to
+  // the button, or to the pane when the button went too.
+  if (pressedAway || !el.value?.contains(document.activeElement)) return
+  const anchor = props.anchor
+  void nextTick(() => (anchor.isConnected ? anchor : pane)?.focus({ preventScroll: true }))
 })
 </script>
 
