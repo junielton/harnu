@@ -69,15 +69,25 @@ The recap hook printed nothing: what fills it is built by S-5 and S-6.
 ## With Harnu closed
 
 The bridge stopped and the hooks left in `settings.json`, as after a crash. Both commands printed
-nothing and exited 0. The times were taken on a loaded machine (load average near 10).
+nothing and exited 0.
 
-| Measure                                                       | Time          |
-| ------------------------------------------------------------- | ------------- |
-| Boot command, nothing listening, median of 40 (worst)         | 7.7 ms (10.4) |
-| Recap command, nothing listening, median of 40 (worst)        | 8.5 ms (12.4) |
-| Either command with `HARNU_BOOT_HOOK` set                     | 3 to 4 ms     |
-| A whole CLI run with the two commands, median of 5            | 129 ms        |
-| The same run with today's install (no `SessionStart` command) | 140 ms        |
+## After the first check
 
-The CLI reported one error in both of the last two runs, from the `SessionEnd` `http` hook an
-install left behind has always had (`connect ECONNREFUSED`). This slice does not change it.
+Run again on the changed commands, with the same CLI and stub. The bridge's per-boot token is a
+UUID here, as in the app.
+
+| Case                                                                         | Result                                    |
+| ---------------------------------------------------------------------------- | ----------------------------------------- |
+| Notes typed here, `hot.md` never committed                                   | given                                     |
+| A pulled page's Notes, start on a branch without the page                    | left out, handoff still given             |
+| Another program on the stale port answers 501                                | nothing of it in the context              |
+| The same program answers 200, before Harnu starts again                      | **its text is in the context**            |
+| The same, after the next start of Harnu (the probe finds the port taken)     | gone; one handoff                         |
+| A stopped listener (`SIGSTOP`), time to the first model request, median of 3 | 6119 ms; 5096 ms without the two commands |
+
+So a stopped Harnu adds 1.0 s. The other 5 s are the `http` hooks an install had before this slice.
+
+`curl -sfq` still reads `~/.curlrc` (checked: `include` there put headers in the output), because
+`-q` counts only as the first flag. The installed line says `curl -qsf`.
+
+The first table above was not run again after these changes; the unit tests of the slice were.
