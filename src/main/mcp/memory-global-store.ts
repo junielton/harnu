@@ -596,6 +596,23 @@ export interface ProposeInput {
 export type ProposeResult =
   { ok: true; proposalId: string; kind: GlobalKind; title: string; slug: string } | GlobalRefusal
 
+/** Global memory has no way to end a rule, so one with an end date would be told for ever. */
+const endsRefusal = (): GlobalRefusal =>
+  refuse(
+    'PROMOTE_NOT_PROMOTABLE',
+    'the page has an end date (`expires`), which the global memory would not keep; ' +
+      'take the date off first, or keep the rule in this project'
+  )
+
+/** Whether the page a proposal came from, as it is now, has an end date. */
+async function sourceEnds(checkout: string, sourcePage: string): Promise<boolean> {
+  const parsed = parseMemoryPage(sourcePage)
+  if (!parsed.ok) return false
+  const file = resolvePageFile(await memoryDirOf(checkout), parsed.value)
+  const content = file ? await readMaybe(file) : null
+  return Boolean(content !== null && parseTypedPage(content)?.fields.expires)
+}
+
 async function duplicateOf(
   root: string,
   title: string
@@ -641,6 +658,7 @@ export async function proposeGlobalPage(root: string, input: ProposeInput): Prom
         'the page was retracted or replaced; promote its successor'
       )
     }
+    if (page.fields.expires) return endsRefusal()
 
     const text = textOf({ title: page.fields.title, body: page.body, note: input.note })
     const { title, slug, body, note } = text
@@ -805,6 +823,7 @@ export async function acceptProposal(
       }
       const before = await publishedAs(root, id, pending.kind, pageWith)
       if (before) return answer(before)
+      if (await sourceEnds(checkout, pending.sourcePage)) return endsRefusal()
 
       const ctx = await privacyContext(checkout, opts.home ?? os.homedir(), text, {
         folder: (await readMap(root, 'folders.json'))[id]

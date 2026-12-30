@@ -11,7 +11,7 @@
  * only does the effect.
  */
 
-import { notesPage, replaceNotes } from './handoff-core'
+import { dropEndedDecisions, notesPage, replaceNotes } from './handoff-core'
 import { constants, promises as fs, type Dirent, type Stats } from 'node:fs'
 import * as path from 'node:path'
 import { probeGitMeta } from '../git-probe'
@@ -481,7 +481,8 @@ function warnIndex(err: unknown): void {
  */
 export async function readMemoryDefault(
   memoryDir: string,
-  global?: GlobalSummary
+  global?: GlobalSummary,
+  now = Date.now()
 ): Promise<{
   ok: true
   memory: Record<string, unknown>
@@ -506,7 +507,8 @@ export async function readMemoryDefault(
     pages.length
   if (hot === null && pageCount === 0) return null
   return buildMemoryReadAnswer({
-    hot,
+    // Stored at the last derivation: a decision may have ended since.
+    hot: hot === null ? null : dropEndedDecisions(hot, localDate(now)),
     cards: await loadCards(memoryDir, cardNames),
     sessions: sessions.length,
     decisions: decisions ? parseEntries(decisions).length : 0,
