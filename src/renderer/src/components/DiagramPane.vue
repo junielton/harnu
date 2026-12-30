@@ -19,6 +19,7 @@ import { useCanvasGestures } from '../composables/useCanvasGestures'
 import { useCanvasArrows } from '../composables/useCanvasArrows'
 import { useCanvasImages } from '../composables/useCanvasImages'
 import { useCanvasKeys } from '../composables/useCanvasKeys'
+import { arrowActions, runArrowAction, type CanvasAction } from './canvas/canvas-arrow-actions'
 import {
   applyCanvasPalette,
   CANVAS_DERIVED_CHANGE,
@@ -663,6 +664,16 @@ watch(panelVisible, async (visible) => {
   await nextTick()
   measureStylePanel()
 })
+
+/** The arrow's buttons in the panel; empty unless one arrow is selected alone. */
+const panelActions = computed(() => arrowActions(panelCells.value))
+
+function applyAction(id: CanvasAction['id']): void {
+  runArrowAction(panelCells.value, id)
+  // A button that did its job turns disabled and drops the focus out of the pane, and with
+  // it every board shortcut, undo first.
+  void nextTick(focusBody)
+}
 
 /** The properties panel's history batch: one pick, one undo step. */
 const STYLE_BATCH = 'style'
@@ -1515,6 +1526,8 @@ useFocusRegion(props.pane.id, rootEl, {
           :collapsed="panelCollapsed"
           :open="panelOpen"
           :layers="panelNodes.length > 0"
+          :actions="panelActions"
+          @action="applyAction"
           @change="applyStylePatch"
           @layer="applyLayerMove"
           @toggle="onPanelToggle"

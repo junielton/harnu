@@ -382,6 +382,10 @@
       "title": "Este canvas mudou no disco.",
       "reload": "Recarregar"
     },
+    "actions": {
+      "group": "Ações",
+      "autoTextPlace": "Posição automática do texto"
+    },
     "layers": {
       "group": "Camadas",
       "back": "Enviar para trás",

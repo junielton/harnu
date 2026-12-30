@@ -1,9 +1,10 @@
 import { onBeforeUnmount, onMounted, ref, watch, type Ref, type ShallowRef } from 'vue'
-import type { Edge, Graph, Node } from '@antv/x6'
+import type { Cell, Edge, Graph, Node } from '@antv/x6'
 import { readCanvasPath } from '../../../main/canvas-path'
 import { isCanvasFrame, operatorEdgeSpec } from '../components/canvas/canvas-graph'
 import { CANVAS_DERIVED_CHANGE } from '../components/canvas/canvas-cells'
 import { routeCanvasNow } from '../components/canvas/canvas-routing'
+import { setLabelPlace } from '../components/canvas/canvas-arrow-actions'
 import { pointInRect, type EdgeEnds } from '../components/canvas/canvas-arrow'
 import {
   pressTakes,
@@ -26,7 +27,8 @@ import type { CanvasSelection } from './useCanvasSelection'
 
 /**
  * Editing arrows by hand (design.md §6, "Editing arrows by hand"): the dots of a selected
- * arrow, moving one of its ends, drawing a new arrow and taking an arrow by its line.
+ * arrow, moving one of its ends, drawing a new arrow, taking an arrow by its line, sliding its
+ * text along it and the double press that writes on it.
  *
  * X6 has no tool that does this (its end handle hides the arrowhead), so the presses are read
  * in the body's capture phase, and one taken here never reaches X6. While a gesture runs, the
@@ -123,11 +125,21 @@ type Gesture =
     }
   | { kind: 'draw'; source: string; start: Point }
   | {
-      /** A press on a line or a label: a click selects, a drag does nothing. */
+      /** A press on a line or a label: a click selects. A drag slides a label. */
       kind: 'take'
       edge: string
       start: Point
       toggle: boolean
+      onLabel: boolean
+    }
+  | {
+      kind: 'slide'
+      edge: string
+      /** The cell the preview writes to, and its label as it was. */
+      cell: Edge
+      label: Edge.Label
+      /** The share of the line the text is at. */
+      at: number
     }
 
 /** The id of the arrow being drawn. It is in the graph only during the drag. */
@@ -230,7 +242,7 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
   /** The last press was taken here: the click and double-click it makes are ours too. */
   let taken = false
   /** The last press on an arrow, and the double press whose release will write. */
-  let lastPress: { at: number; point: Point; edge: string } | null = null
+  let lastPress: { at: number; point: Point; cell: Cell } | null = null
   let writeNext: { edge: string; start: Point } | null = null
   /** The shape lit now, the pointer it is lit for, and the dot under the pointer. */
   let lit: { node: string; at: Point } | null = null
@@ -395,7 +407,9 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
     gesture = null
     clearHover()
     if (!done || !g) return done
-    if (done.kind === 'move' && g.getCellById(done.edge) === done.cell) {
+    if (done.kind === 'slide' && g.getCellById(done.edge) === done.cell) {
+      done.cell.setLabelAt(0, done.label, DERIVED)
+    } else if (done.kind === 'move' && g.getCellById(done.edge) === done.cell) {
       restore(done.cell, done.look)
       routeCanvasNow(g)
     } else if (done.kind === 'draw' && g.getCellById(DRAFT_ID)) {
@@ -441,13 +455,50 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
     )
   }
 
+  /** Move the text to the point of its own line nearest the pointer. */
+  function slide(g: Graph, gs: Extract<Gesture, { kind: 'slide' }>, ev: MouseEvent): void {
+    const view = g.findViewByCell(gs.cell)
+    if (g.getCellById(gs.edge) !== gs.cell || !view?.isEdgeView()) {
+      cancel()
+      return
+    }
+    // Null until X6 has a path to measure against.
+    const ratio = view.getClosestPointRatio(local(g, ev))
+    if (ratio === null) return
+    gs.at = Math.round(ratio * 1e4) / 1e4
+    gs.cell.setLabelAt(0, { ...gs.label, position: { distance: gs.at } }, DERIVED)
+    cursor.value = 'grabbing'
+  }
+
+  /** A drag that began on a label, in Select, is a slide from here on. */
+  function slideFrom(
+    g: Graph,
+    gs: Extract<Gesture, { kind: 'take' }>,
+    ev: MouseEvent
+  ): Extract<Gesture, { kind: 'slide' }> | null {
+    const cell = g.getCellById(gs.edge)
+    if (!gs.onLabel || !cell?.isEdge() || !dragged(g, gs.start, ev)) return null
+    const label = cell.getLabelAt(0)
+    return label ? { kind: 'slide', edge: gs.edge, cell, label, at: 0 } : null
+  }
+
   function onMove(ev: MouseEvent): void {
     const g = graph.value
-    const gs = gesture
-    if (!g || !gs || gs.kind === 'take') return
+    let gs = gesture
+    if (!g || !gs) return
     // No button held: the release landed somewhere the pane never heard about.
     if (ev.buttons === 0) {
       cancel()
+      return
+    }
+    if (gs.kind === 'take') {
+      const next = slideFrom(g, gs, ev)
+      if (!next) return
+      gesture = next
+      gs = next
+    }
+    if (gs.kind === 'slide') {
+      slide(g, gs, ev)
       return
     }
     const p = local(g, ev)
@@ -493,12 +544,19 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
     if (!g || !gs || ev.button !== 0) return
     // A click changes nothing: with the reach, its release could find a shape the press did not.
     let node: string | null = null
-    if (gs.kind !== 'take' && dragged(g, gs.start, ev)) {
+    if (gs.kind !== 'take' && gs.kind !== 'slide' && dragged(g, gs.start, ev)) {
       node = gs.kind === 'move' ? moveTarget(g, gs, ev) : drawTarget(g, gs.source, ev)
     }
     // Put back first: what follows is then the one change undo has to know about.
     end()
-    if (gs.kind === 'take' || (gs.kind === 'move' && gs.toggle && !dragged(g, gs.start, ev))) {
+    if (gs.kind === 'slide') {
+      const edge = g.getCellById(gs.edge)
+      // Selected or not, the arrow stays as it was.
+      if (edge === gs.cell) setLabelPlace(gs.cell, gs.at)
+    } else if (
+      gs.kind === 'take' ||
+      (gs.kind === 'move' && gs.toggle && !dragged(g, gs.start, ev))
+    ) {
       finishTake(g, gs, ev)
     } else if (gs.kind === 'move') {
       const edge = g.getCellById(gs.edge)
@@ -548,15 +606,18 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
     }
     const take = takeAt(g, target, ev)
     if (take.kind !== 'end' && take.kind !== 'label' && take.kind !== 'line') return null
+    // The cell, not its id: an arrow removed and brought back between two presses is another.
+    const cell = g.getCellById(take.edge)
+    if (!cell) return null
     const point = { x: ev.clientX, y: ev.clientY }
     if (
-      was?.edge === take.edge &&
+      was?.cell === cell &&
       ev.timeStamp - was.at <= DOUBLE_MS &&
       Math.hypot(point.x - was.point.x, point.y - was.point.y) <= DOUBLE_PX
     ) {
       return take.edge
     }
-    lastPress = { at: ev.timeStamp, point, edge: take.edge }
+    lastPress = { at: ev.timeStamp, point, cell }
     return null
   }
 
@@ -598,7 +659,7 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
         const { edge, end } = take
         next = { kind: 'move', edge, end, cell, look: lookOf(cell), start, toggle }
       } else if (take.kind === 'label' || take.kind === 'line') {
-        next = { kind: 'take', edge: take.edge, start, toggle }
+        next = { kind: 'take', edge: take.edge, start, toggle, onLabel: take.kind === 'label' }
       } else if (take.kind === 'port') {
         next = { kind: 'draw', source: take.node, start }
       }

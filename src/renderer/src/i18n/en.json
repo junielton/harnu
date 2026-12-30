@@ -382,6 +382,10 @@
       "title": "This canvas changed on disk.",
       "reload": "Reload"
     },
+    "actions": {
+      "group": "Actions",
+      "autoTextPlace": "Automatic text place"
+    },
     "layers": {
       "group": "Layers",
       "back": "Send to back",

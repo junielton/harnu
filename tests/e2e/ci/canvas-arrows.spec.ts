@@ -239,9 +239,11 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await expect(pane().getByTestId('diagram-dirty-dot')).toHaveCount(0)
     })
 
-    await test.step('a double-click there places no text', async () => {
+    // Changed by S-3: the input that opens here is now the arrow's own text.
+    await test.step('a double-click there places no text on the board', async () => {
       await page.mouse.dblclick(on.x, on.y + 7)
-      await expect(pane().getByTestId('diagram-rename-input')).toHaveCount(0)
+      await expect(pane().getByTestId('diagram-rename-input')).toHaveValue('yes')
+      await page.keyboard.press('Escape')
       await expect(pane().locator('g.x6-node')).toHaveCount(BOARD.nodes.length)
     })
 
@@ -796,7 +798,7 @@ test.describe('canvas arrows by hand (S-2)', () => {
     const saved = await saveAndRead()
     expect(JSON.stringify(saved.edges[0])).toBe(JSON.stringify(E1))
 
-    await focusPane()
+    // With no click on the board in between: the keys still reach the pane.
     await page.keyboard.press('Control+z')
     await expect(button, 'one undo step').toBeEnabled()
     await expectLabelOnLine('e-1', 0.8)
