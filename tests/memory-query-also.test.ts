@@ -470,4 +470,20 @@ describe('keeps what a person relies on', () => {
       expect(names(answer), `${also}`).toEqual(['pages/decision-new', 'pages/decision-old'])
     }
   })
+
+  it('puts a current decision before an expired one that matches as well', async () => {
+    const dir = await memory({
+      'pages/decision-a': typed(
+        'e-0000000a',
+        'Winter hours',
+        'The harbor lantern burns all night. '.repeat(4),
+        'expires: 2001-01-01'
+      ),
+      'pages/decision-b': typed('e-0000000b', 'Summer hours', 'A harbor lantern dims at one.')
+    })
+    for (const also of [undefined, ['harbor burns']]) {
+      const answer = await queryMemory(dir, 'harbor lantern', { also })
+      expect(names(answer)[0], `${also}`).toBe('pages/decision-b')
+    }
+  })
 })
