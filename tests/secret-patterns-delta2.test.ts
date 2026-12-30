@@ -57,7 +57,21 @@ describe('D-8: code that reads a secret is not one', () => {
     expect(out.kinds).toContain('credential-assignment')
   })
 
-  it('every text the rule refused before this branch is still refused', () => {
+  // The capture mask keeps code wherever the keyword stands, and the write lint agrees with it: a
+  // page the mask made is never refused (memory capture gaps S-1).
+  it.each([
+    'password: config.secretValue',
+    'password = process.env.X_TOKEN',
+    'secret: request.headers.authorization',
+    'api_key = import.meta.env.KEY_VALUE',
+    'client_secret: crypto.randomBytes(32)',
+    'private_key: abc.def.ghi.jkl'
+  ])('code that reads a secret is accepted at any keyword: %s', (text) => {
+    expect(lintSecrets(text)).toEqual({ ok: true })
+    expect(redactSecrets(text)).toEqual({ text, kinds: [] })
+  })
+
+  it('every literal the rule refused before this branch is still refused', () => {
     const keywords = [
       'password',
       'passwd',
@@ -71,16 +85,10 @@ describe('D-8: code that reads a secret is not one', () => {
     const before = ['', ' ', 'x ', '(', '"', '_', 'x_', '9', 'x9_', '\\n', '-', '.']
     const separators = [':', ': ', '=', ' = ', ':\t']
     const values = [
-      'process.env.X_TOKEN',
-      'config.secretValue',
-      'request.headers.authorization',
-      'crypto.randomBytes(32)',
-      'import.meta.env.KEY_VALUE',
       'hunter2000longenough',
       "'config.secretValue'",
       '"crypto.randomBytes"',
       'config.secret1Value',
-      'abc.def.ghi.jkl',
       'abcdefghijklmnop',
       // Delta 3, D-9: a value that is a reference holding a keyword, then a second assignment.
       `config.password = "${LIT}"`,

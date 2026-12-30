@@ -723,3 +723,50 @@ describe('no listed shape survives any copy (memory capture gaps S-1)', () => {
     }
   })
 })
+
+// The write lint and the mask give one answer: a page the mask made is never refused.
+describe('a line that only reads a secret costs no page (memory capture gaps S-1)', () => {
+  const line = `apiKey = process.env.API_KEY`
+  const cases: [string, SecretTranscriptFields, GitFields][] = [
+    ['the last message', { lastText: `Done. config.ts now reads ${line} at start.` }, {}],
+    ['an answer', { answer: `Use ${line}` }, {}],
+    ['the recap', { awaySummary: `Goal: read the key. Set ${line}.` }, {}],
+    ['the title', { title: `Set ${line}` }, {}],
+    ['the last prompt', { awaySummary: '', lastPrompt: `write ${line} in config` }, {}],
+    ['a commit subject', {}, { subject: `feat: ${line}` }]
+  ]
+  it.each(cases)('in %s', async (_label, fields, git) => {
+    const { page, hot, refusals } = await digestSession(fields, git, {
+      repoSubject: git.subject ?? 'fix: the login'
+    })
+    expect(refusals).toEqual([])
+    expect(page).not.toBe('')
+    expect(hot).not.toBe('')
+  })
+})
+
+describe('a hot.md row that quotes code reading a secret', () => {
+  it('keeps the next action of a card', async () => {
+    const run = (...args: string[]): Buffer => execFileSync('git', ['-C', folder, ...args])
+    run('init', '-q', '-b', 'fix/rotate')
+    run('config', 'user.email', 'dev@example.test')
+    run('config', 'user.name', 'Dev')
+    run('config', 'commit.gpgsign', 'false')
+    run('commit', '-q', '--allow-empty', '-m', 'fix: rotate')
+    const memoryDir = memoryDirFor(folder)
+    await fs.mkdir(join(memoryDir, 'roadmap'), { recursive: true })
+    await fs.writeFile(
+      join(memoryDir, 'roadmap', 'PROJ-231.md'),
+      '---\nid: PROJ-231\ntitle: Rotate the key\nstatus: in-progress\nexecutedIn: fix/rotate\n---\n\n- [ ] Set apiKey = process.env.API_KEY in config.ts\n'
+    )
+    const write = createHandoffWriter({
+      now: () => NOW,
+      locale: () => 'en',
+      prs: async () => null,
+      log: () => {}
+    })
+    await write(folder, SID)
+    const hot = await fs.readFile(join(memoryDir, 'hot.md'), 'utf8')
+    expect(hot).toContain('Set apiKey = process.env.API_KEY')
+  })
+})
