@@ -74,7 +74,8 @@ Some things can still mislead you, so read a command you did not expect with car
 
 **Line endings.** When you open a file edit whose lines all end the Windows way, the row says "Windows line endings (CRLF)"
 once above that text. If only some lines do, it shows each carriage return as `\u{D}` instead. An edit that changes only the
-line endings therefore looks different before and after. In a command, a carriage return is always written out. An
+line endings therefore looks different before and after. Codex is the exception: it sends such a patch without its changes,
+so its row says "empty". In a command, a carriage return is always written out. An
 Antigravity edit shows `\u{D}` at every such line end, unless its tool names the file as `path`.
 
 A double click answers one row only, never the row that takes its place.
