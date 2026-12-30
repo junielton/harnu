@@ -6,6 +6,7 @@
  * its first commit, never written. No Electron; git runs in a child process.
  */
 
+import { createHash } from 'node:crypto'
 import { promises as fs, type Stats } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
@@ -27,7 +28,7 @@ import {
   type Ask,
   type NotFollowed
 } from './memory-folder-link'
-import { lockOwnerGone, packHistory } from './memory-history-pack'
+import { lockOwnerGone, packHistory, STALE_LOCK_MS } from './memory-history-pack'
 import { isEntryPage, partsOf, words } from './memory-history-union'
 import { DECISIONS_SEED, HOT_SEED } from './memory-store'
 
@@ -70,6 +71,8 @@ export interface HistoryStatus {
   /** How many Markdown pages the history holds now. */
   pages: number
   held: HeldPage[]
+  /** Names `held` as it is now: what Accept removal is given, to say what was seen. */
+  heldToken: string
   leftOut: LeftOutFile[]
   /** The memory folder is a link that is not followed: no snapshot. Told until one succeeds. */
   notFollowed: NotFollowed | null
@@ -79,8 +82,17 @@ export interface HistoryStatus {
   setAside: { at: number; name: string } | null
 }
 
+/** `confirm`: more or less is held than the accept was given; nothing was accepted. */
 export type SnapshotOutcome =
-  'committed' | 'unchanged' | 'missing' | 'not-followed' | 'busy' | 'off' | 'failed'
+  'committed' | 'unchanged' | 'missing' | 'not-followed' | 'busy' | 'off' | 'failed' | 'confirm'
+
+/** What one snapshot is asked for. */
+interface Asked {
+  accept: boolean
+  /** The `heldToken` of what the person saw. */
+  seen?: string
+  wrote: ReadonlySet<string>
+}
 
 /** An `emptied` record remembers the good version; a `missing` one is still in `HEAD`. */
 type Held = { why: 'missing' } | { why: 'emptied'; commit: string; oid: string; bytes: number }
@@ -118,8 +130,6 @@ const OWED_FILE = 'harnu-owed.json'
 const READY_FILE = 'harnu-ready'
 const LOCK_FILE = 'harnu.lock'
 const GIT_LOCKS = ['index.lock', 'HEAD.lock', 'config.lock', 'packed-refs.lock']
-/** A lock older than this belongs to a run that died with its process. */
-const STALE_LOCK_MS = 5 * 60_000
 /** A lock dated further ahead than this was left before the clock was set back. */
 const AHEAD_MS = 5_000
 /** A file changed this recently could change again and keep its times: it is read again. */
@@ -584,6 +594,26 @@ function removalsOf(gone: [string, Entry][], added: string[]): [string, Entry][]
 
 const entriesIn = (text: string): string[] => partsOf(text.replace(/\r\n/g, '\n')).entries
 
+/** A page of the memory: a board card is not one, nor is the index. */
+const isMemoryPage = (file: string): boolean =>
+  isPage(file) && !file.startsWith('roadmap/') && file !== 'index.md'
+
+/** What is held, as it is shown. With the folder gone, that is every file the history has. */
+function heldList(
+  held: Record<string, Held>,
+  files: Iterable<string>,
+  gone: boolean
+): [string, Held][] {
+  const all = new Map(Object.entries(held))
+  if (gone) for (const file of files) if (!all.has(file)) all.set(file, { why: 'missing' })
+  return [...all]
+}
+
+const tokenOfHeld = (held: [string, Held][]): string =>
+  createHash('sha256')
+    .update(JSON.stringify(held.map(([file, h]) => [file, h.why]).sort()))
+    .digest('hex')
+
 /** A page rewritten whole with nothing of the person's in it. */
 const hasNoText = (text: string, seed: string): boolean => text.trim() === '' || text === seed
 
@@ -631,11 +661,7 @@ const isFolder = async (dir: string): Promise<boolean> =>
 
 const realpathOf = (dir: string): Promise<string | null> => fs.realpath(dir).catch(() => null)
 
-async function snapshot(
-  dir: string,
-  accept: boolean,
-  wrote: ReadonlySet<string>
-): Promise<SnapshotOutcome> {
+async function snapshot(dir: string, asked: Asked): Promise<SnapshotOutcome> {
   const gitDir = historyDirFor(dir)
   await ensureEmpty()
   const ask = asker()
@@ -652,18 +678,12 @@ async function snapshot(
   if (!project) return 'busy'
   // A project that waits for git holds no turn: only the work on the memory takes one. A folder
   // that leads elsewhere after the wait is asked about again, by the next run.
-  return inTurn(async () =>
-    (await realpathOf(dir)) === real ? keep(dir, accept, wrote, project) : 'busy'
-  )
+  return inTurn(async () => ((await realpathOf(dir)) === real ? keep(dir, asked, project) : 'busy'))
 }
 
 /** Take into the history what the folder holds, its project already asked. */
-async function keep(
-  dir: string,
-  accept: boolean,
-  wrote: ReadonlySet<string>,
-  project: Project
-): Promise<SnapshotOutcome> {
+async function keep(dir: string, asked: Asked, project: Project): Promise<SnapshotOutcome> {
+  const { accept, seen: shown, wrote } = asked
   const gitDir = historyDirFor(dir)
   const there = await isFolder(dir)
   await fs.mkdir(gitDir, { recursive: true, mode: 0o700 })
@@ -672,12 +692,15 @@ async function keep(
   try {
     await ensureHistory(gitDir)
     const state = await readState(gitDir)
-    if (!there && !accept) {
-      await writeState(gitDir, { ...state, missing: true })
-      return 'missing'
-    }
     const head = await headOf(dir)
     const at = head ? await entriesAt(dir, head) : new Map<string, Entry>()
+    // What a person accepts is what they were shown.
+    const agrees = (held: Record<string, Held>): boolean =>
+      accept && (shown === undefined || shown === tokenOfHeld(heldList(held, at.keys(), !there)))
+    if (!there && !agrees(state.held)) {
+      await writeState(gitDir, { ...state, missing: true })
+      return accept ? 'confirm' : 'missing'
+    }
 
     // With the folder gone, an accepted removal is made from the history alone.
     const { files, leftOut } = there
@@ -702,7 +725,7 @@ async function keep(
 
     const held: Record<string, Held> = {}
     let gutted = false
-    if (!accept && head) {
+    if (head) {
       // A page of entries, changed or already held, may have lost the ones it had.
       const changed = [...now].filter(([f, oid]) => at.has(f) && at.get(f)!.oid !== oid)
       const entryPages = [...Object.keys(state.held), ...changed.map(([f]) => f)].filter(
@@ -734,22 +757,34 @@ async function keep(
     const before = [...at.keys()].filter(isPage).length
     const lostPages = removals.filter(([file]) => isPage(file)).length
     const atOnce = before >= 3 && lostPages * 2 > before
-    const holdAll = state.missing || gutted || atOnce
-    const holding = new Set(
-      accept ? [] : removals.map(([file]) => file).filter((f) => holdAll || state.held[f])
-    )
+    // The last of its pages gone is held however few they were.
+    const removed = new Set(removals.map(([file]) => file))
+    const pages = [...at.keys()].filter(isMemoryPage)
+    const noneLeft =
+      pages.length > 0 &&
+      pages.every((file) => removed.has(file)) &&
+      ![...now.keys()].some(isMemoryPage)
+    const holdAll = state.missing || gutted || atOnce || noneLeft
+    const holding = new Set(removals.map(([file]) => file).filter((f) => holdAll || state.held[f]))
     for (const file of holding) held[file] ??= { why: 'missing' }
     // Only the page coming back or Accept removal releases it, not its path being left out.
     for (const [file, h] of Object.entries(state.held)) {
-      if (!accept && h.why === 'missing' && covered(file)) held[file] = h
+      if (h.why === 'missing' && covered(file)) held[file] = h
     }
 
     // With the whole folder found gone, what a folder of it now hides is as gone as the rest.
-    if (!accept && state.missing) {
+    if (state.missing) {
       for (const file of at.keys()) {
         const hidden = [...foldersOf(file)].some((folder) => skipped.has(folder))
         if (hidden && !now.has(file)) held[file] ??= { why: 'missing' }
       }
+    }
+
+    // With the folder gone it was agreed above, on what was shown.
+    const agreed = there ? agrees(held) : true
+    if (agreed) {
+      for (const file of Object.keys(held)) delete held[file]
+      holding.clear()
     }
 
     await breathe()
@@ -792,7 +827,7 @@ async function keep(
     }
     await writeState(gitDir, {
       ...record,
-      ...(accept && tip && { accepted: tip }),
+      ...(agreed && tip && { accepted: tip }),
       pages: [...next.keys()].filter(isPage).length,
       lastSnapshotAt: Date.now()
     })
@@ -812,6 +847,7 @@ async function keep(
       await writeJson(seenFile, read)
     }
     if (changed) await packHistory(gitDir, (args) => runHistoryGit(dir, args)).catch(() => {})
+    if (accept && !agreed) return 'confirm'
     return changed ? 'committed' : 'unchanged'
   } finally {
     await unlock()
@@ -866,14 +902,17 @@ async function forgetFailure(gitDir: string): Promise<void> {
  */
 export function snapshotMemory(
   memoryDir: string,
-  opts: { accept?: boolean; wrote?: readonly string[] } = {}
+  opts: { accept?: boolean; seen?: string; wrote?: readonly string[] } = {}
 ): Promise<SnapshotOutcome> {
   const dir = path.resolve(memoryDir)
   const gitDir = historyDirFor(dir)
   const run = async (): Promise<SnapshotOutcome> => {
     try {
-      const outcome = await snapshot(dir, opts.accept === true, new Set(opts.wrote))
-      if (outcome === 'committed' || outcome === 'unchanged') await forgetFailure(gitDir)
+      const accept = opts.accept === true
+      const outcome = await snapshot(dir, { accept, seen: opts.seen, wrote: new Set(opts.wrote) })
+      if (outcome === 'committed' || outcome === 'unchanged' || outcome === 'confirm') {
+        await forgetFailure(gitDir)
+      }
       if (outcome !== 'busy') {
         await fs.unlink(path.join(gitDir, OWED_FILE)).catch(() => {})
         if (outcome !== 'not-followed') refused.delete(gitDir)
@@ -892,9 +931,13 @@ export function snapshotMemory(
 export const acceptedAt = async (memoryDir: string): Promise<string | null> =>
   (await readState(historyDirFor(memoryDir))).accepted ?? null
 
-/** The operator's "Accept removal": what is held is committed as it is now. */
-export const acceptRemoval = (memoryDir: string): Promise<SnapshotOutcome> =>
-  snapshotMemory(memoryDir, { accept: true })
+/**
+ * The operator's "Accept removal": what is held is committed as it is now. `seen` is the
+ * `heldToken` they were shown; if more or less is held, nothing is accepted and the answer is
+ * `confirm`. The door for a person always gives one.
+ */
+export const acceptRemoval = (memoryDir: string, seen?: string): Promise<SnapshotOutcome> =>
+  snapshotMemory(memoryDir, { accept: true, seen })
 
 /** Record that a memory is owed a snapshot, so that the next start takes it first. */
 export async function oweSnapshot(memoryDir: string): Promise<void> {
@@ -927,13 +970,9 @@ export async function historyStatus(memoryDir: string): Promise<HistoryStatus> {
   const folderMissing = !tracked && (await statMaybe(dir))?.isDirectory() !== true
   // A history that cannot be read is told by `lastFailure`, not by a status that fails.
   const head = await headOf(dir).catch(() => null)
-  const held = new Map<string, Held>(Object.entries(state.held))
-  // With the folder gone, every page the history holds is one to bring back.
-  if (head && folderMissing) {
-    for (const file of (await entriesAt(dir, head).catch(() => new Map())).keys()) {
-      if (!held.has(file)) held.set(file, { why: 'missing' })
-    }
-  }
+  const files =
+    head && folderMissing ? (await entriesAt(dir, head).catch(() => new Map())).keys() : []
+  const held = heldList(state.held, files, folderMissing)
   return {
     enabled,
     folderMissing,
@@ -945,6 +984,7 @@ export async function historyStatus(memoryDir: string): Promise<HistoryStatus> {
       why: h.why,
       commit: h.why === 'emptied' ? h.commit : (head ?? '')
     })),
+    heldToken: tokenOfHeld(held),
     leftOut: state.leftOut,
     notFollowed: tracked ?? refused.get(gitDir) ?? null,
     // Told apart now, not by an earlier run: the folder at this path may have changed since.
