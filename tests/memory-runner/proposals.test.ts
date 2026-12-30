@@ -535,6 +535,46 @@ describe('approval switch, accept, edit and reject', () => {
   })
 })
 
+describe('a decision that ended', () => {
+  const NAME = 'decision-one-file-per-note.md'
+  const idOf = (text: string): string => /^id: (.*)$/m.exec(text)![1]
+  const ending = (r: Repo, date: string): string => {
+    const text = page(r, NAME).replace(/^(valid_from: .*)$/m, `$1\nexpires: ${date}`)
+    write(path.join(r.memoryDir, 'pages', NAME), text)
+    return text
+  }
+
+  it('is no live target, can be taken again, and keeps its id and file name', async () => {
+    const r = await consolidating()
+    await consolidate(r, [proposal('One file per note')])
+    const ended = ending(r, '2026-11-09')
+    write(
+      path.join(r.memoryDir, 'decisions.md'),
+      '## Old way\n> entry: e-00000001 · valid_from=2026-10-01 · expires=2026-11-09\n> provenance: author=agent · at=2026-10-01\n'
+    )
+
+    expect(await readLiveTargets(r.memoryDir)).toEqual([])
+    expect(await consolidate(r, [proposal('One file per note')])).toMatchObject({
+      applied: 1,
+      refused: 0
+    })
+    const second = 'decision-one-file-per-note-2.md'
+    expect(pages(r)).toEqual([second, NAME])
+    expect(idOf(page(r, second))).not.toBe(idOf(ended))
+    expect(page(r, NAME)).toBe(ended)
+  })
+
+  it('is still a live target on its last day', async () => {
+    const r = await consolidating()
+    await consolidate(r, [proposal('One file per note')])
+    ending(r, TODAY)
+    expect(await consolidate(r, [proposal('One file per note')])).toMatchObject({
+      applied: 0,
+      refused: 1
+    })
+  })
+})
+
 // ---- AC-24, K1, K2 -----------------------------------------------------------
 
 describe('revert retracts and restores the predecessor', () => {
