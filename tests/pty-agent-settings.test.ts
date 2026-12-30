@@ -131,12 +131,36 @@ describe.skipIf(process.platform === 'win32')('Harnu’s settings for another cl
     return asked.at(-1)!
   }
 
-  it('the environment doc and the folder’s roadmap line go along, new and resumed', async () => {
-    for (const agent of [{}, { resumeNativeId: 'n-9' }]) {
-      const { instructions } = await open({}, agent)
-      expect(instructions).toMatch(new RegExp(`^${DOC}`))
-      expect(instructions).toContain('Auto-organize')
+  /** The control server is on, and gives every session that may have it a credential. */
+  const withServer = async (run: () => Promise<void>): Promise<void> => {
+    pty.setClientMcpProvider(async () => ({
+      mcp: { name: 'harnu', url: 'http://127.0.0.1:1/mcp', headers: {} },
+      runsAs: () => {},
+      end: () => {}
+    }))
+    try {
+      await run()
+    } finally {
+      pty.setClientMcpProvider(async () => undefined)
     }
+  }
+
+  it('the environment doc goes along, and the folder’s roadmap line with the MCP server, new and resumed', () =>
+    withServer(async () => {
+      for (const agent of [{}, { resumeNativeId: 'n-9' }]) {
+        const { instructions, mcp } = await open({}, agent)
+        expect(instructions).toBe(DOC)
+        expect(mcp?.instructions).toContain('Auto-organize')
+      }
+    }))
+
+  it('a session without the server is not asked to draft cards: it has no verb for it', async () => {
+    expect(JSON.stringify(await open())).not.toContain('Auto-organize')
+    await withServer(async () => {
+      const agents = await open({ spawnedBy: 'agent' })
+      expect(agents.instructions).toBe(DOC)
+      expect(JSON.stringify(agents)).not.toContain('Auto-organize')
+    })
   })
 
   it('a session an agent started gets them too, as a Claude one does', async () => {
@@ -145,7 +169,11 @@ describe.skipIf(process.platform === 'win32')('Harnu’s settings for another cl
 
   it('with the doc switched off, nothing goes along', async () => {
     pty.setHarnuPreambleProvider(() => '')
-    expect(await open()).not.toHaveProperty('instructions')
+    await withServer(async () => {
+      const req = await open()
+      expect(req).not.toHaveProperty('instructions')
+      expect(req.mcp).not.toHaveProperty('instructions')
+    })
     pty.setHarnuPreambleProvider(() => DOC)
   })
 })

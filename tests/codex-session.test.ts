@@ -1342,6 +1342,19 @@ describe('Harnu’s MCP server', () => {
     )
   })
 
+  it('what Harnu says of its verbs goes along only with the server', async () => {
+    const told = { ...mcp, instructions: 'Draft cards with create_card.' }
+    says({})
+    await opens['thread/start']({ mcp: told, instructions: 'You run inside Harnu.' })
+    expect(params().developerInstructions).toBe(
+      'You run inside Harnu.\n\nDraft cards with create_card.'
+    )
+    await adapter.release({ harnuSessionId: 'row-1' }, 'stop')
+    says({ harnu: { command: 'my-harnu' } })
+    await opens['thread/resume']({ mcp: told, instructions: 'You run inside Harnu.' })
+    expect(params().developerInstructions).toBe('You run inside Harnu.')
+  })
+
   it('the config is read once for the instructions and the server', async () => {
     says({})
     await opens['thread/start']({ instructions: 'You run inside Harnu.' })
