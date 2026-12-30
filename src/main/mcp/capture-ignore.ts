@@ -19,13 +19,14 @@ import * as path from 'node:path'
 import { DATA_DIR } from '../../shared/data-dir'
 import {
   finderOf,
-  gitHandedVariable,
   gitNames,
+  handedUnseen,
   namedOn,
   plainQuotes,
   printingOf,
   runsText,
-  unoctal
+  unoctal,
+  walksUnnamed
 } from './capture-ignore-text'
 import { innerCommands, READERS, shellParts, withKnownValues, type Word } from './command-withhold'
 
@@ -302,7 +303,7 @@ function namedBy(command: string, windows: boolean): Named {
       }
       const read = reads(words, at)
       if (judged && read.any) reading = true
-      if (judged && gitHandedVariable(words)) out.untold = true
+      if (judged && handedUnseen(words)) out.untold = true
       for (const [i, word] of words.entries()) {
         const { text } = word
         const to = FOLDER_FLAG.test(text) ? words[i + 1]?.text : /^-C./.test(text) && text.slice(2)
@@ -445,6 +446,7 @@ export function createCaptureIgnore(
   const hardGlob = patterns.some(
     (p) => p.segments.some((s) => s !== DEEP && s.wild) && (unusual(p, true) || unusual(p, false))
   )
+  const anchors = patterns.map((p) => (p.segments[0] === DEEP ? '' : p.segments[0].text))
   // A line without a wildcard is looked for as text. A bare word, as `data` is, only where a path
   // stands.
   const find = finderOf(
@@ -740,7 +742,7 @@ export function createCaptureIgnore(
             if (token.includes('/') && hitAny(token)) return true
           }
         }
-        if (hardName && printing.nameless) return true
+        if (walksUnnamed(command, anchors) || (hardName && printing.nameless)) return true
         return hardGlob && unread && (printing.git || printing.search || printing.lister)
       })
     }
