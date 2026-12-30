@@ -9,6 +9,7 @@ import { existsSync, promises as fs, renameSync, symlinkSync } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { buildSync } from 'esbuild'
+import { format } from 'prettier'
 
 const app = vi.hoisted(() => ({
   userData: '',
@@ -827,6 +828,79 @@ describe('all that was ever kept', () => {
 
     expect(await restoreMemory(dir)).toEqual({ ok: true, written: [], left: [] })
     expect(await read(dir, 'hot.md')).toBe('a newer note\n')
+  })
+
+  /** What an editor that formats Markdown on save does to a page: its words are the same. */
+  const reformat = (text: string): Promise<string> => format(text, { parser: 'markdown' })
+  const LESSON = 'learning/record-0002-reformat'
+  const lesson = (body: string): string =>
+    `## What we *learned*\n* the queue is __short__\n+ ${body}  \n| a | b |\n|--|--|\n| one | two |\n\n> provenance: author=agent \u00b7 at=2026-11-02\n`
+
+  it('a page that was only reformatted is left as it is, with nothing held', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    const before = `${lesson('a *first* thing')}\n${lesson('a second thing')}`
+    await put(dir, `${LESSON}.md`, before)
+    await snapshotMemory(dir)
+    const after = await reformat(before)
+    expect(after).not.toBe(before)
+    await put(dir, `${LESSON}.md`, after)
+    await snapshotMemory(dir)
+
+    expect((await historyStatus(dir)).held).toEqual([])
+    expect(await restoreMemory(dir)).toEqual({ ok: true, written: [], left: [] })
+    expect(await read(dir, `${LESSON}.md`)).toBe(after)
+  })
+
+  it('a page kept by hand that was only reformatted is not held either', async () => {
+    const { dir } = await newRepo()
+    await ensureScaffold(dir, NOW)
+    const seed = await read(dir, 'decisions.md')
+    const before = `${seed}## Kept *by hand*\n* one thing\n* __another__ thing\n+ a third\n`
+    await put(dir, 'decisions.md', before)
+    await snapshotMemory(dir)
+    const after = await reformat(before)
+    await put(dir, 'decisions.md', after)
+    await snapshotMemory(dir)
+
+    expect((await historyStatus(dir)).held).toEqual([])
+    expect(await restoreMemory(dir)).toEqual({ ok: true, written: [], left: [] })
+    expect(await read(dir, 'decisions.md')).toBe(after)
+  })
+
+  it('a reformatted page that lost an entry gets it back once, the rest as they are', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    const entries = ['a first thing', 'a second thing', 'a third thing'].map(lesson)
+    await put(dir, `${LESSON}.md`, entries.join('\n'))
+    await snapshotMemory(dir)
+    await lose(dir)
+    const newest = await reformat(entries[1])
+    await put(dir, `${LESSON}.md`, newest)
+    await snapshotMemory(dir)
+
+    const answer = await restoreMemory(dir)
+    expect(answer).toMatchObject({ ok: true, left: [] })
+    expect(broughtBack(answer as never, `${LESSON}.md`)).toBe(2)
+    const now = await read(dir, `${LESSON}.md`)
+    expect(now.split('## What we').length - 1).toBe(3)
+    // The entry that was on the page keeps the words it has now, byte for byte.
+    expect(now).toContain(newest.trim())
+  })
+
+  it('an entry that differs by one word is another entry', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    await put(dir, `${LESSON}.md`, lesson('the worker waits'))
+    await snapshotMemory(dir)
+    await lose(dir)
+    await put(dir, `${LESSON}.md`, await reformat(lesson('the worker stops')))
+    await snapshotMemory(dir)
+
+    expect(await restoreMemory(dir)).toMatchObject({ ok: true, left: [] })
+    const now = await read(dir, `${LESSON}.md`)
+    expect(now).toContain('the worker waits')
+    expect(now).toContain('the worker stops')
   })
 
   it('above 500 versions it reads the held one and the newest 500, and says so', async () => {
