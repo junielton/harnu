@@ -90,22 +90,29 @@ function mixed(): Record<string, string> {
   return pages
 }
 
-/** S-4's rule, from the lists a query of each gives alone. */
+/**
+ * The merge rule, from the lists a query of each gives alone: at most 3 full matches of the query,
+ * then every other page by the best place any list gives it, and among equals by the fused ranks.
+ */
 function expected(lists: string[][], full: ReadonlySet<string>, limit: number): string[] {
   const leads = lists[0].filter((page) => full.has(page)).slice(0, 3)
   const scores = new Map<string, number>()
+  const best = new Map<string, number>()
   for (const list of lists) {
-    list.forEach((page, i) => scores.set(page, (scores.get(page) ?? 0) + 1 / (60 + i + 1)))
+    list.forEach((page, i) => {
+      scores.set(page, (scores.get(page) ?? 0) + 1 / (60 + i + 1))
+      best.set(page, Math.min(best.get(page) ?? i, i))
+    })
   }
   // In the order the lists first name them, which a stable sort keeps among equals.
   const rest = [...scores.keys()]
     .filter((page) => !leads.includes(page))
-    .sort((a, b) => scores.get(b)! - scores.get(a)!)
+    .sort((a, b) => best.get(a)! - best.get(b)! || scores.get(b)! - scores.get(a)!)
   return [...leads, ...rest].slice(0, limit)
 }
 
 describe('merges the lists', () => {
-  it('leads with at most 3 full matches, then orders every other page by its ranks', async () => {
+  it('leads with at most 3 full matches, then orders every other page by its best rank', async () => {
     const dir = await memory(mixed())
     const alone = async (query: string): Promise<string[]> =>
       names(await queryMemory(dir, query, { limit: 20, graph: false }))
