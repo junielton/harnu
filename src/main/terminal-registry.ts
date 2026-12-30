@@ -243,6 +243,8 @@ export class TerminalRegistry {
   private readonly oscCarry = new Map<string, string>()
   /** Agent-terminal slots promised to a spawn that has not registered yet, per folder. */
   private readonly pending = new Map<string, number>()
+  /** Others that hold an owner id (browser panes, walk runs) and follow {@link rekeyOwner}. */
+  private readonly rekeyListeners = new Set<(from: string, to: string) => void>()
   /** Calls in flight that must learn of a Disconnect at once (spec §6.4). */
   private readonly disconnectListeners = new Map<string, Set<() => void>>()
   private readonly activityListeners = new Set<
@@ -515,6 +517,12 @@ export class TerminalRegistry {
     return true
   }
 
+  /** Hear every session that changes id, to move an owner id held outside this registry. */
+  onOwnerRekey(listener: (from: string, to: string) => void): () => void {
+    this.rekeyListeners.add(listener)
+    return () => this.rekeyListeners.delete(listener)
+  }
+
   /**
    * A session key migrated from synthetic to real: every terminal that named the synthetic id
    * now names the real one, so the chip does not turn into "closed session" once the
@@ -528,6 +536,7 @@ export class TerminalRegistry {
         n++
       }
     }
+    for (const listener of this.rekeyListeners) listener(fromSessionId, toSessionId)
     return n
   }
 }

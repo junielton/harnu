@@ -25,6 +25,7 @@ import { rawRm } from '../raw-fs'
 import { basename, isAbsolute, join, relative, resolve } from 'node:path'
 import type { DeliveryOutcome, UserTurnPayload } from '../browser/page-delivery'
 import { deliverUserTurn } from '../browser/page-delivery'
+import { terminalRegistry } from '../terminal-registry'
 import {
   appendChecks,
   back,
@@ -89,7 +90,12 @@ export interface WalkRuntime {
   /** Hand one turn to the user-turn route; `held` and `failed` leave it in the outbox. */
   deliver(turn: UserTurnPayload): Promise<DeliveryOutcome>
   /** Ask the folder's helper stack to open the pane, in the background. `false` while no pane exists. */
-  openPane(a: { folder: string; walkId: string; runId: string }): Promise<boolean>
+  openPane(a: {
+    folder: string
+    walkId: string
+    runId: string
+    ownerSessionId?: string
+  }): Promise<boolean>
 }
 
 let runtime: WalkRuntime | null = null
@@ -306,6 +312,13 @@ const stores = new Map<string, WalkStore>()
 const services = new Map<string, WalkService>()
 /** A run being flushed right now (module-wide, so two services of one repo never deliver a turn twice). */
 const flushing = new Set<string>()
+
+// Artifacts S-1: a run's owner follows its terminal when the session changes id.
+terminalRegistry.onOwnerRekey((from, to) => {
+  for (const store of stores.values()) {
+    void store.rekeyOwner(from, to).catch((err) => console.warn('[walk] owner rekey failed:', err))
+  }
+})
 
 /**
  * The service of a folder. Each folder keeps its own (a turn names the folder it was opened from, so the
@@ -544,7 +557,12 @@ export function createWalkService(folder: string, opts: WalkServiceOptions = {})
       const r = rt()
       const opened = r
         ? await r
-            .openPane({ folder, walkId: created.walkId, runId: created.runId })
+            .openPane({
+              folder,
+              walkId: created.walkId,
+              runId: created.runId,
+              ...(sessionId ? { ownerSessionId: sessionId } : {})
+            })
             .catch(() => false)
         : false
       return {

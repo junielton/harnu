@@ -20,10 +20,13 @@ import { closeRegion, hasFocusRegionClose } from '../composables/useTerminalFocu
 import { isDraftDirty, onDraftDirty } from './unsaved-drafts'
 import {
   closeTab,
+  findTabByTarget,
   focusTab,
   openExplorerPreview,
   openTab,
   pinTab,
+  rekeyTabOwners,
+  setTabOwner,
   type TabInput,
   type TabLayout
 } from './tab-layout'
@@ -414,6 +417,10 @@ const listener: PaneListener = {
       if (!pane) return
       const input = tabOfPane(pane)
       if (!input) return
+      // The agent showed something that has a tab (this pane's, or its target's): the caller owns it now.
+      const held =
+        tabs.layoutOf(folder).tabs[pane.id] ?? findTabByTarget(tabs.layoutOf(folder), input)
+      if (held && how.mark) tabs.update(folder, (l) => setTabOwner(l, held.id, input))
       const layout = tabs.layoutOf(folder)
       if (layout.tabs[pane.id]) {
         // A target that already has a tab: the operator's open shows it, an agent's only marks it. An operator's
@@ -580,6 +587,8 @@ export function installPaneTabSync(): void {
       if (Object.values(layout.tabs).some((t) => t.kind === 'session' && t.target === fromId)) {
         tabs.update(folder, (l) => retargetSessionTab(l, fromId, toId))
       }
+      // The tabs that session's agent opened are now the new id's.
+      tabs.update(folder, (l) => rekeyTabOwners(l, fromId, toId))
     }
   })
 }

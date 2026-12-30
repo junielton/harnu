@@ -243,6 +243,8 @@ export interface WalkStore {
   ): Promise<OutboxEntry | null>
   pendingOutbox(walkId: string, runId: string): Promise<OutboxEntry[]>
   markDelivered(walkId: string, runId: string, entryId: string): Promise<boolean>
+  /** The session `from` is now `to`: every run still going, or still owing it a turn, follows. */
+  rekeyOwner(from: string, to: string): Promise<void>
 }
 
 /** The write queues, one per walk directory, shared by every store instance in the process. */
@@ -355,6 +357,25 @@ export function createWalkStore(folder: string, opts: WalkStoreOptions = {}): Wa
         const { runId, n } = await makeRun(walk, 1, o.ownerSessionId ?? null)
         return { walkId, runId, n }
       })
+    },
+
+    async rekeyOwner(from, to) {
+      let names: string[] = []
+      try {
+        names = await fs.readdir(base())
+      } catch {
+        return
+      }
+      for (const walkId of names) {
+        if (!WALK_ID_RE.test(walkId)) continue
+        await locked(walkId, async () => {
+          for (const rec of await this.listRuns(walkId)) {
+            const owes = rec.outbox.some((o) => !o.delivered)
+            if (rec.ownerSessionId !== from || (rec.run.state === 'ended' && !owes)) continue
+            await writeJson(runFile(walkId, rec.runId), { ...rec, ownerSessionId: to })
+          }
+        })
+      }
     },
 
     async listRuns(walkId) {

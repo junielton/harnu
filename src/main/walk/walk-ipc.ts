@@ -576,7 +576,12 @@ function ids(a: unknown): { folder: string; walkId: string; runId: string } | nu
 
 export interface WalkIpc {
   /** Ask the folder's helper stack to open the pane, in the background; `true` once the renderer answers. */
-  openPane(a: { folder: string; walkId: string; runId: string }): Promise<boolean>
+  openPane(a: {
+    folder: string
+    walkId: string
+    runId: string
+    ownerSessionId?: string
+  }): Promise<boolean>
 }
 
 const OPEN_ANSWER_MS = 4_000

@@ -128,7 +128,12 @@ export interface CommandRouterActions {
    * focus (T78). dedup-by-filePath + a per-worktree cap live in the store action.
    * Returns the pane id (new, or the existing one on a dedup hit).
    */
-  addMarkdownHelper(worktreePath: string, filePath: string, cwd: string): string
+  addMarkdownHelper(
+    worktreePath: string,
+    filePath: string,
+    cwd: string,
+    ownerSessionId?: string
+  ): string
   /**
    * Headless: open a file-backed CANVAS viewer pane (T218) in a worktree's
    * stack — the `*.capycanvas.json` arm of `open_file`, with the same
@@ -136,7 +141,12 @@ export interface CommandRouterActions {
    * same dedup-by-filePath + per-worktree cap in the store action. Returns the
    * pane id (new, or the existing one on a dedup hit).
    */
-  addCanvasHelper(worktreePath: string, filePath: string, cwd: string): string
+  addCanvasHelper(
+    worktreePath: string,
+    filePath: string,
+    cwd: string,
+    ownerSessionId?: string
+  ): string
   /**
    * T564 U1: show a browser pane main already created in the TARGET worktree's stack, headlessly (an agent's
    * `browser_open` never selects the worktree or moves focus). The pane id is main's `paneId`. Returns the
@@ -495,7 +505,13 @@ function handlePaneOpenMarkdown(actions: CommandRouterActions, payload: unknown)
   const filePath = payload.filePath
   const cwd = isNonEmptyString(payload.cwd) ? payload.cwd : worktreePath
   const open = hasCanvasSuffix(filePath) ? actions.addCanvasHelper : actions.addMarkdownHelper
-  return { paneId: open(worktreePath, filePath, cwd) }
+  // Absent when main could prove nobody: the tab's owner is then unknown.
+  const owner = isNonEmptyString(payload.ownerSessionId) ? payload.ownerSessionId : undefined
+  // Only an owner that exists is passed on, so an open with nobody to name keeps its old shape.
+  const paneId = owner
+    ? open(worktreePath, filePath, cwd, owner)
+    : open(worktreePath, filePath, cwd)
+  return { paneId }
 }
 
 /**

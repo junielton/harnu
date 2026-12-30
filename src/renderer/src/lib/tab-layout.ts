@@ -50,6 +50,10 @@ export interface Tab {
   /** State the tab's body keeps (a browser's address and pages, a walk's ids). Not read by the tree. */
   payload?: Record<string, unknown>
   openedBy?: 'operator' | 'agent'
+  /** The session whose agent opened it last (ADR-0031). Absent: unknown, or the operator opened it. */
+  ownerSessionId?: string
+  /** Epoch ms of the last time an agent showed this target. */
+  openedAt?: number
   /**
    * A preview tab (T3, design.md §6 "Preview tabs"): a file the operator single-clicked in the Explorer. A group holds
    * at most one; the next single click replaces its file, and it is pinned (this field goes) by a double click, an edit
@@ -201,6 +205,8 @@ function addTab(l: TabLayout, input: TabInput): string {
   if (input.target !== undefined) tab.target = input.target
   if (input.payload !== undefined) tab.payload = JSON.parse(JSON.stringify(input.payload))
   if (input.openedBy !== undefined) tab.openedBy = input.openedBy
+  if (input.ownerSessionId !== undefined) tab.ownerSessionId = input.ownerSessionId
+  if (input.openedAt !== undefined) tab.openedAt = input.openedAt
   if (input.preview === true && PREVIEW_KINDS.includes(input.kind)) tab.preview = true
   l.tabs[id] = tab
   return id
@@ -347,6 +353,33 @@ export function openTab(
     touch(g, id)
   } else {
     g.recentTabIds.push(id)
+  }
+  return l
+}
+
+/** The agent showed `tabId` again: its owner and time are those of this open. Unchanged → the same layout. */
+export function setTabOwner(
+  layout: TabLayout,
+  tabId: string,
+  from: Pick<Tab, 'ownerSessionId' | 'openedAt'>
+): TabLayout {
+  const tab = layout.tabs[tabId]
+  if (!tab || (tab.ownerSessionId === from.ownerSessionId && tab.openedAt === from.openedAt))
+    return layout
+  const l = clone(layout)
+  const next = l.tabs[tabId]!
+  if (from.ownerSessionId === undefined) delete next.ownerSessionId
+  else next.ownerSessionId = from.ownerSessionId
+  if (from.openedAt !== undefined) next.openedAt = from.openedAt
+  return l
+}
+
+/** A session changed id: the tabs it owns follow it. None → the same layout. */
+export function rekeyTabOwners(layout: TabLayout, fromId: string, toId: string): TabLayout {
+  if (!Object.values(layout.tabs).some((t) => t.ownerSessionId === fromId)) return layout
+  const l = clone(layout)
+  for (const tab of Object.values(l.tabs)) {
+    if (tab.ownerSessionId === fromId) tab.ownerSessionId = toId
   }
   return l
 }
@@ -643,6 +676,9 @@ function parseTab(raw: unknown): Tab | null {
   }
   if (isRecord(raw.payload)) tab.payload = JSON.parse(JSON.stringify(raw.payload))
   if (raw.openedBy === 'operator' || raw.openedBy === 'agent') tab.openedBy = raw.openedBy
+  if (isId(raw.ownerSessionId)) tab.ownerSessionId = raw.ownerSessionId
+  if (typeof raw.openedAt === 'number' && Number.isFinite(raw.openedAt) && raw.openedAt > 0)
+    tab.openedAt = raw.openedAt
   if (raw.preview === true && PREVIEW_KINDS.includes(tab.kind)) tab.preview = true
   return tab
 }
