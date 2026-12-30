@@ -6,7 +6,13 @@
  */
 
 import { globalRoot } from './mcp/memory-global-store'
-import { historyDirFor, oweSnapshot, owedMemories, snapshotMemory } from './mcp/memory-history-core'
+import {
+  finishClears,
+  historyDirFor,
+  oweSnapshot,
+  owedMemories,
+  snapshotMemory
+} from './mcp/memory-history-core'
 import { resolveMemoryLocation } from './mcp/memory-store'
 import { onMemoryNote } from './mcp/memory-write-note'
 import { readUserProjects } from './user-projects'
@@ -58,6 +64,8 @@ function arm(dir: string, ms: number): void {
 export async function registerMemoryHistory(): Promise<void> {
   if (running) return
   running = true
+  // A Clear history cut short is finished first: it may hold the text that was to go.
+  await finishClears()
   const owed = await owedMemories()
   if (!running) return
   for (const dir of owed) arm(dir, 0)
