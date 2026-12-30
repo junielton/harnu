@@ -11,6 +11,8 @@ import { DATA_DIR, copyHeldBack, dataDirReady } from '../data-dir'
 import { memoryNotFollowed, type NotFollowed } from './memory-folder-link'
 
 const LOOK_MS = 2_000
+/** A link elsewhere in the memory changes no folder on the way: the whole of it is asked this often. */
+const FULL_EVERY = 5
 /** How long a running git command is waited for; past it the look is taken as it is. */
 const GIT_WAIT_MS = 10_000
 const GIT_POLL_MS = 100
@@ -67,6 +69,7 @@ export function watchMemoryGate(memoryDir: string, on: MemoryGateListener): Memo
   let shut = false
   let stopped = false
   let moved = false
+  let beats = 0
   let seen: string[] | null = null
   let running: Promise<boolean> | null = null
   let queued: Promise<boolean> | null = null
@@ -107,7 +110,7 @@ export function watchMemoryGate(memoryDir: string, on: MemoryGateListener): Memo
     )
     seen = now
     if (changed) moved = true
-    if (changed || shut) await open()
+    if (changed || shut || ++beats % FULL_EVERY === 0) await open()
   }
 
   let busy = false
