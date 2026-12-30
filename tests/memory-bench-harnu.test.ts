@@ -47,7 +47,10 @@ function snapshot(dir: string): string[] {
     .sort()
 }
 
-type Line = { id: string; daysAgo: number; [key: string]: any }
+type Line = { id: string; daysAgo: number; end?: string; history?: boolean }
+type Question = { id: string; ask: string; gold: string; text: string }
+type Page = { page: string }
+type Result = { ms?: unknown; metrics: Record<string, unknown>; [key: string]: unknown }
 const byAge = <T extends Line>(lines: T[]): T[] => [...lines].sort((a, b) => b.daysAgo - a.daysAgo)
 
 describe('the Harnu adapter', () => {
@@ -75,7 +78,7 @@ describe('the Harnu adapter', () => {
       const bootsAt = new Map<string, string>()
       for (const session of byAge(set.sessions.filter((s: Line) => !s.history) as Line[])) {
         await adapter.playSession(session)
-        const asked = set.questions.some((q: any) => q.ask === 'boot' && q.gold === session.id)
+        const asked = set.questions.some((q: Question) => q.ask === 'boot' && q.gold === session.id)
         if (!asked) continue
         const source = session.end === 'compact' ? 'compact' : 'startup'
         const told = await adapter.boot(source)
@@ -105,11 +108,13 @@ describe('the Harnu adapter', () => {
       expect(digestsOf('payroll-notes')).toBe(0)
 
       // A search is queryMemory with the handler's options and `also`, each page read whole.
-      const questions = set.questions.filter((q: any) => q.ask === 'search')
+      const questions = set.questions.filter((q: Question) => q.ask === 'search')
       let units = 0
       let quotes = 0
       for (const question of questions) {
-        const phrasings = set.phrasings.find((p: any) => p.question === question.id)?.also
+        const phrasings = set.phrasings.find(
+          (p: { question: string }) => p.question === question.id
+        )?.also
         for (const also of [undefined, phrasings ?? []]) {
           const got = await adapter.search(question.text, also)
           const answer = await app.queryMemory(memoryDir, question.text, {
@@ -120,7 +125,7 @@ describe('the Harnu adapter', () => {
             ...(also ? { also } : {})
           })
           expect(got.units).toEqual(
-            answer.pages.map((p: any) => readFileSync(join(memoryDir, `${p.page}.md`), 'utf8'))
+            answer.pages.map((p: Page) => readFileSync(join(memoryDir, `${p.page}.md`), 'utf8'))
           )
           expect(got.quotes).toEqual(quotesOf(answer))
           expect(got.ms).toBeGreaterThanOrEqual(0)
@@ -217,7 +222,7 @@ await main(process.argv.slice(2), { lockFile: ${JSON.stringify(join(box, 'lock')
     const traced = ran('strace', ['-f', '-qq', '-o', '/dev/null', 'true'])
     const pages = readFileSync(join(PUBLIC, 'pages.jsonl'), 'utf8').trim().split('\n').length + 20
 
-    const run = async (name: string, strace: boolean): Promise<any> => {
+    const run = async (name: string, strace: boolean): Promise<Result> => {
       const file = join(out, `${name}.json`)
       let argv = [
         process.execPath,
@@ -253,7 +258,7 @@ await main(process.argv.slice(2), { lockFile: ${JSON.stringify(join(box, 'lock')
       return JSON.parse(text)
     }
 
-    const butForMs = (result: any): any => {
+    const butForMs = (result: Result): Result => {
       const { ms, metrics, ...rest } = result
       expect(ms).toBeDefined()
       return {
@@ -299,8 +304,16 @@ await main(process.argv.slice(2), { lockFile: ${JSON.stringify(join(box, 'lock')
         }
         if (writes) written.push(...whole.filter((p) => p.startsWith('/') && !inside(p, allowed)))
       }
+      // The runner names the commit under test with `git status`, which takes git's own index
+      // lock in that checkout. It is the one write outside the box, and not the adapter's.
+      const gitDir = execFileSync('git', ['-C', ROOT, 'rev-parse', '--absolute-git-dir'])
+        .toString()
+        .trim()
+      const others = written.filter((p) => p !== join(gitDir, 'index.lock'))
       expect(touched).toEqual([])
-      expect(written).toEqual([])
+      expect(others).toEqual([])
+      // The trace was read: the runs' own writes are in it.
+      expect(readFileSync(trace, 'utf8')).toContain(runTmp)
     }
 
     // The guard itself: a work folder that is, holds or lies inside the account's own is refused.
