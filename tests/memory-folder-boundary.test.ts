@@ -1392,6 +1392,21 @@ describe.skipIf(process.platform === 'win32')('the parts that came with chapter 
     expect((await loadCaptureIgnore(p.repo, p.repo)).all).toBe(true)
   })
 
+  it('the capture switch: it is read and written without opening the memory', async () => {
+    const p = await project('switch')
+    registerMemoryReadHandlers()
+    const to = await close(p)
+    const before = await held(to)
+    const reads = opened(p)
+
+    expect(await ask('memory:captureDefault:get', p)).toMatchObject({ ok: true })
+    expect(await ask('memory:captureDefault:set', p, { enabled: true })).toMatchObject({
+      ok: true
+    })
+    expect(reads()).toEqual([])
+    expect(await held(to)).toEqual(before)
+  })
+
   it('an agent’s brief: empty, and nothing of the memory is read', async () => {
     const p = await project('brief')
     await close(p)
