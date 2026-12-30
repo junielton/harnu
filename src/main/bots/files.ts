@@ -97,6 +97,19 @@ export async function inHomeFolder<T>(
 
 // Without `O_NONBLOCK`, opening a pipe a bot left there would wait for ever.
 const READ = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0)
+/** Never follow a link in the last place of the path. */
+export const NOT_A_LINK = constants.O_NOFOLLOW ?? 0
+/** Open a plain file outside a home, whatever a bot swaps it for meanwhile. Null when it is no plain file. */
+export async function openPlain(at: string, flags = 0): Promise<FileHandle | null> {
+  const file = await fs.open(at, READ | flags)
+  const plain = await file.stat().then(
+    (s) => s.isFile(),
+    () => false
+  )
+  if (plain) return file
+  await file.close()
+  return null
+}
 /** `<sys/fcntl.h>`: a link anywhere on the path is refused. Node has no name for it. */
 const MACOS_NOFOLLOW_ANY = 0x20000000
 

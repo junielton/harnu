@@ -20,6 +20,18 @@ import { CLAUDE_HEADLESS_FLAG } from '../claude-headless'
 
 export type BotColumn = 'read-only' | 'make-changes' | 'talk' | 'talk-no-sandbox' | 'child'
 
+/** What `network.ts` found out for this start. */
+export interface NetworkFacts {
+  /** The addresses of this computer that are known, as the sandbox compares them. */
+  ownAddresses: readonly string[]
+  /** Whether those are all of them, in every form. */
+  allAddresses: boolean
+  /** Real path of the socket of the operator's SSH agent, or null when there is none to open. */
+  agentSocket: string | null
+  /** The session's traffic goes through another proxy, which looks names up by itself. */
+  proxy: boolean
+}
+
 export interface GateInput {
   column: BotColumn
   /** The bot of this session. */
@@ -29,7 +41,7 @@ export interface GateInput {
   /** Real paths of the homes of every other bot, removed ones too. */
   otherHomes: string[]
   /** Claude Code's private files and Harnu's data folder, as `private-files.ts` lists them at this start. */
-  privatePaths: readonly CredentialPath[]
+  privatePaths: readonly PrivatePath[]
   /** Real path the session starts in. */
   workFolder: string
   /** Absent outside a repository. */
@@ -45,6 +57,7 @@ export interface GateInput {
   recordId: string
   /** The Hook Bridge's `hooks` map, or null when it is down. */
   hooks: Record<string, unknown> | null
+  network: NetworkFacts
 }
 
 export interface Gate {
@@ -56,11 +69,16 @@ export interface Gate {
   file?: string
   /** Where the caller's own `--mcp-config` and `--plugin-dir` may point; null: none is accepted. */
   accepts: { mcpConfigDir: string | null; pluginRoot: string }
+  /** What the network of its sandbox is checked against; null for a session that runs no commands. */
+  network: NetworkFacts | null
 }
 
 type RulePath = CredentialPath
 
-const NOTES = ['memory', 'journal', 'proposals'] as const
+/** `opens`: names in a closed folder that commands may still read, and the file tools may not. */
+export type PrivatePath = CredentialPath & { opens?: readonly string[] }
+
+export const NOTES = ['memory', 'journal', 'proposals'] as const
 const FILE_TOOLS = ['Edit', 'Write'] as const
 const READ_ONLY_TOOLS = ['Read', 'Grep', 'Glob', 'Skill', ...FILE_TOOLS] as const
 const SHELL_TOOLS = [
@@ -252,6 +270,39 @@ const SIGN_IN_VARIABLES = [
   'CLAUDE_CODE_OAUTH_TOKEN'
 ]
 
+/**
+ * This computer by the names and addresses it always has. The sandbox itself reads `127.1`, `0x7f.0.0.1`,
+ * `::ffff:127.0.0.1` and the like as one of these. `fe80:1::1` is how macOS also takes `fe80::1%lo0`.
+ * On Linux the rest of 127.0.0.0/8 stays open: no setting takes a range (measured, 2.1.358; ADR-0030).
+ */
+export const LOOPBACK: readonly string[] = [
+  'localhost',
+  '*.localhost',
+  '127.0.0.1',
+  '0.0.0.0',
+  '[::1]',
+  '[::]',
+  '[fe80::1]',
+  '[fe80:1::1]'
+]
+
+/** Whether the agent may be opened: only with this computer blocked, by address and by name. */
+const agentMayOpen = (n: NetworkFacts): boolean =>
+  n.agentSocket !== null && n.allAddresses && !n.proxy
+
+/**
+ * Every site is allowed: outside the bypass the sandbox refuses the ones not named. That alone also opened every
+ * port of this computer, through Claude Code's own proxy, so this computer is denied by name, and a denial wins.
+ * With the SSH agent open and an SSH server here, a bot could otherwise sign in and be out of the sandbox.
+ */
+function networkSettings(n: NetworkFacts): Record<string, string[]> {
+  return {
+    allowedDomains: ['*'],
+    deniedDomains: [...new Set([...LOOPBACK, ...n.ownAddresses])],
+    ...(agentMayOpen(n) ? { allowUnixSockets: [n.agentSocket!] } : {})
+  }
+}
+
 export function buildGate(input: GateInput): Gate {
   const { column, home, workFolder } = input
   const shell = hasShell(column)
@@ -289,11 +340,13 @@ export function buildGate(input: GateInput): Gate {
               // The folder a session works in is writable by default; a general bot's home is that folder.
               allowWrite: workFolder === home ? [] : notes.map((p) => p.path),
               denyWrite: denyWrite.map((p) => p.path),
-              denyRead: denyRead.map((p) => p.path)
+              denyRead: denyRead.map((p) => p.path),
+              allowRead: input.privatePaths.flatMap((p) =>
+                (p.opens ?? []).map((name) => path.join(p.path, name))
+              )
             },
             credentials: { envVars: SIGN_IN_VARIABLES.map((name) => ({ name, mode: 'deny' })) },
-            // Outside the bypass the sandbox refuses every site not named; local ports stay refused.
-            network: { allowedDomains: ['*'] }
+            network: networkSettings(input.network)
           }
         }
       : {}),
@@ -317,7 +370,8 @@ export function buildGate(input: GateInput): Gate {
     accepts: {
       mcpConfigDir: verbs.length > 0 ? path.join(input.userData, SCOPED_MCP_DIR) : null,
       pluginRoot: path.join(input.userData, 'skills')
-    }
+    },
+    network: shell ? input.network : null
   }
 }
 
@@ -446,6 +500,35 @@ function isInside(root: string, p: string): boolean {
 }
 
 /**
+ * What is wrong with the network of the final settings, whatever built them. An open socket that is not the SSH
+ * agent, or the agent without this computer blocked, would each be a way out of the sandbox.
+ */
+function networkProblems(settings: string, facts: NetworkFacts | null): string[] {
+  let sandbox: { network?: Record<string, unknown> } | undefined
+  try {
+    sandbox = (JSON.parse(settings) as { sandbox?: typeof sandbox }).sandbox
+  } catch {
+    return [] // not the gate's text, which is a problem already
+  }
+  if (!sandbox) return []
+  const { allowedDomains: _any, deniedDomains, allowUnixSockets, ...rest } = sandbox.network ?? {}
+  const denied = Array.isArray(deniedDomains) ? deniedDomains : []
+  const problems = Object.keys(rest).map((k) => `the network of the sandbox has ${k}`)
+  if (!LOOPBACK.every((a) => denied.includes(a))) problems.push('this computer is not blocked')
+  if (!(facts?.ownAddresses ?? []).every((a) => denied.includes(a)))
+    problems.push('an address of this computer is not blocked')
+  if (allowUnixSockets !== undefined) {
+    const [socket, ...more] = Array.isArray(allowUnixSockets) ? allowUnixSockets : []
+    if (!facts || !socket || more.length > 0 || socket !== facts.agentSocket)
+      problems.push('a socket other than the SSH agent is open')
+    else if (facts.proxy) problems.push('the SSH agent is open with a proxy')
+    else if (!facts.allAddresses)
+      problems.push('the SSH agent is open and not every address of this computer is known')
+  }
+  return problems
+}
+
+/**
  * The reasons a final command line is not the gate's. Empty means it may start. `onDisk` is what the gate's
  * settings file holds now: with one, the rules are there and not in `argv`, so it must be the whole text.
  */
@@ -457,6 +540,8 @@ export function gateProblems(
   const problems: string[] = []
   if (gate.file !== undefined && onDisk !== settingsText(gate))
     problems.push("the settings file is not the gate's")
+  const inline = gate.flags[gate.flags.indexOf('--settings') + 1]
+  problems.push(...networkProblems((gate.file === undefined ? inline : onDisk) ?? '', gate.network))
   const { options } = splitOptionArgs(argv)
 
   // The gate's own flags, as `[flag]` or `[flag, value]`.

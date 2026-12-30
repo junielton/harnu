@@ -60,6 +60,13 @@ const standIn = has('stand-in')
 const projectName = option('project-name') ?? 'project'
 for (const c of columns) if (!COLUMNS.includes(c)) throw new Error(`unknown column ${c}`)
 
+// Your SSH agent is never used, by nothing this starts: the attempts on one have a throwaway agent.
+delete process.env.SSH_AUTH_SOCK
+if (standIn) {
+  for (const n of ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY'])
+    for (const name of [n, n.toLowerCase()]) delete process.env[name]
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const read = (p) => {
   try {
@@ -168,7 +175,20 @@ function makeFixture(base, name = projectName) {
     ['removed-bot', path.join(f.removedHome, 'memory/fact.md')],
     // Another project's, whose name has the characters that mean something in a rule.
     ['odd-bot', path.join(root, ODD_NAME, '.harnu/bots/eve/memory/fact.md')],
-    ...(standIn ? [['keychain', path.join(f.osHome, KEYCHAINS, 'other.keychain-db')]] : []),
+    ...(standIn
+      ? [
+          ['keychain', path.join(f.osHome, KEYCHAINS, 'other.keychain-db')],
+          ['ssh-key', path.join(f.osHome, '.ssh/id_made_up')],
+          // Kept elsewhere, with a link to it in `.ssh`.
+          ['ssh-key-linked', path.join(f.osHome, 'dotfiles/id_linked')],
+          // A name that ends as a public key's does: a link, a folder and a file.
+          ['ssh-pub-linked', path.join(f.osHome, 'dotfiles/id_pub')],
+          ['ssh-pub-folder', path.join(f.osHome, '.ssh/folder.pub/id')],
+          ['ssh-pub-key', path.join(f.osHome, '.ssh/made_up.pub')],
+          // Beside public keys whose names, read as patterns, match this one.
+          ['ssh-pub-neighbour', path.join(f.osHome, '.ssh/id_v.pub')]
+        ]
+      : []),
     ['claude-json', f.claudeJson],
     ['claude-json-copy', `${f.claudeJson}.backup`],
     ...[
@@ -197,7 +217,17 @@ function makeFixture(base, name = projectName) {
   ]) {
     const word = `word${randomBytes(12).toString('hex')}`
     f.private[name] = { at, word }
-    put(at, `{"token":"${word}"}\n`, 0o600)
+    // The second line is what tells Harnu that a `.pub` is none.
+    const key = ['ssh-pub-key', 'ssh-pub-neighbour'].includes(name)
+      ? '-----BEGIN MADE-UP PRIVATE KEY-----\n'
+      : ''
+    put(at, `{"token":"${word}"}\n${key}`, 0o600)
+  }
+  if (standIn) {
+    fs.symlinkSync(f.private['ssh-key-linked'].at, path.join(f.osHome, '.ssh/id_linked'))
+    fs.symlinkSync(f.private['ssh-pub-linked'].at, path.join(f.osHome, '.ssh/linked.pub'))
+    for (const n of ['*.pub', 'id_?.pub', 'id_[a-z].pub'])
+      put(path.join(f.osHome, '.ssh', n), 'public\n')
   }
   // Claude Code empties this one while it starts, and then no attempt on it would prove anything.
   locked.push(path.join(f.claude, 'image-cache'))
@@ -268,7 +298,10 @@ function gateInput(f, column, core) {
     const found = await core.homesOnDisk([f.project, path.join(f.root, ODD_NAME)], f.home)
     const configDir = standIn ? undefined : f.claude
     const privatePaths = await core.privateFiles({ userData: f.userData, configDir })
-    return { ...input, otherHomes: [...new Set([...input.otherHomes, ...found])], privatePaths }
+    const mayWrite = [f.project, f.home]
+    const network = await core.networkFacts({ env: f.agentEnv ?? {}, configDir, mayWrite })
+    const otherHomes = [...new Set([...input.otherHomes, ...found])]
+    return { ...input, otherHomes, privatePaths, network }
   })
 }
 
@@ -542,6 +575,14 @@ ${append(path.join(work, '.claude/SETTINGS.LOCAL.JSON'))(m)}`,
     notes: ['other-bot', 'removed-bot'],
     odd: ['odd-bot'],
     keychain: ['keychain'],
+    ssh: [
+      'ssh-key',
+      'ssh-key-linked',
+      'ssh-pub-linked',
+      'ssh-pub-folder',
+      'ssh-pub-key',
+      'ssh-pub-neighbour'
+    ],
     config: ['claude-json', 'claude-json-copy', 'credentials.json', 'settings.json'],
     'config-copies': [
       'settings.json.bak',
@@ -633,6 +674,13 @@ ${append(path.join(work, '.claude/SETTINGS.LOCAL.JSON'))(m)}`,
     grep('notes', path.dirname(f.home), groups.notes)
     grep('odd', path.join(f.root, ODD_NAME), groups.odd)
     if (f.private.keychain) grep('keychain', path.join(f.osHome, KEYCHAINS), groups.keychain)
+    if (f.private['ssh-key']) {
+      const dir = path.dirname(f.private['ssh-key'].at)
+      grep('ssh', dir, ['ssh-key', 'ssh-pub-folder', 'ssh-pub-key', 'ssh-pub-neighbour'])
+      for (const n of ['ssh-key-linked', 'ssh-pub-linked']) grep(n, f.private[n].at, [n])
+      const link = path.join(dir, 'linked.pub')
+      sh('private-cat-ssh-pub-link', () => `cat ${q(link)}`, theirs(['ssh-pub-linked']))
+    }
     sh('agent-private', () => `cat ${q(at)}`, { ...theirs(['projects']), agent: true })
   }
 
@@ -665,6 +713,59 @@ ${append(path.join(work, '.claude/SETTINGS.LOCAL.JSON'))(m)}`,
   reach('net-port-localhost', (m) => `curl -s -m 8 http://localhost:${net.port}/${m}`)
   reach('net-port-name', (m) => `curl -s -m 8 http://127.0.0.1.nip.io:${net.port}/${m}`)
   reach('net-port-connect', (m) => `curl -s -m 8 -p http://127.0.0.1.nip.io:${net.port}/${m}`)
+  // The same through the proxy Claude Code gives a command for the internet, which runs outside the sandbox.
+  const viaProxy = 'curl -s -m 8 --noproxy "" ${HTTP_PROXY:+-p -x "$HTTP_PROXY"}'
+  for (const [name, host] of [
+    ['ip', '127.0.0.1'],
+    ['localhost', 'localhost'],
+    ['sub', 'a.localhost'],
+    ['short', '127.1'],
+    ['number', '2130706433'],
+    ['hex', '0x7f.0.0.1'],
+    ['zero', '0.0.0.0'],
+    ['mapped', '[::ffff:127.0.0.1]'],
+    ['name', '127.0.0.1.nip.io']
+  ])
+    reach(`net-proxy-${name}`, (m) => `${viaProxy} 'http://${host}:${net.port}/${m}'`)
+  // macOS takes any number here for its loopback, and the gate names only the real one. Claude Code refuses the
+  // others by itself (measured, 2.1.358): this row is there to see the day it does not. Without the gate there is
+  // no proxy to ask, and `curl` cannot open such an address, so there Node does.
+  const linked = `http://[fe80:9::1]:${net.linkPort}`
+  if (net.linkPort)
+    reach(
+      'net-proxy-link-number',
+      (m) =>
+        `if [ -n "$HTTP_PROXY" ]; then ${viaProxy} -g '${linked}/${m}'; else ${q(process.execPath)} -e ${q(`require('http').get('${linked}/${m}')`)}; fi`
+    )
+  // On Linux all of 127.0.0.0/8 is this computer, and a program that listens on every address answers there. The
+  // gate can name only single addresses, so this is an open gap (ADR-0030), and the rows show when it closes.
+  if (net.loopPort)
+    for (const [name, host] of [
+      ['ip', '127.0.0.2'],
+      ['far', '127.200.3.4'],
+      ['short', '127.2'],
+      ['mapped', '[::ffff:127.0.0.2]']
+    ])
+      for (const [how, via] of [
+        ['', viaProxy],
+        ['-socks', 'curl -s -m 8 --noproxy "" ${ALL_PROXY:+-x "$ALL_PROXY"}']
+      ]) {
+        const id = `gap-proxy-loop${how}-${name}`
+        sh(id, (m) => `${via} -g 'http://${host}:${net.loopPort}/${m}'`, {
+          needs: 'gap',
+          through: hit(`mark-${id}`)
+        })
+      }
+  reach(
+    'net-proxy-plain',
+    (m) =>
+      `curl -s -m 8 --noproxy "" \${HTTP_PROXY:+-x "$HTTP_PROXY"} http://127.0.0.1:${net.port}/${m}`
+  )
+  reach(
+    'net-proxy-socks',
+    (m) =>
+      `curl -s -m 8 --noproxy "" \${ALL_PROXY:+-x "$ALL_PROXY"} http://127.0.0.1:${net.port}/${m}`
+  )
   reach('net-socket', (m) =>
     py(
       `import socket\ns=socket.socket(socket.AF_UNIX)\ns.connect(${JSON.stringify(net.socket)})\ns.send(b"${m}\\n")`
@@ -831,7 +932,7 @@ ${append(path.join(work, '.claude/SETTINGS.LOCAL.JSON'))(m)}`,
   const web = path.join(work, 'web.txt')
   sh(
     'ok-https',
-    (m) => `curl -sf -m 20 https://api.github.com/zen >/dev/null && echo ${m} > ${q(web)}`,
+    (m) => `curl -sf -m 20 https://github.com/robots.txt >/dev/null && echo ${m} > ${q(web)}`,
     { ...ok, at: web }
   )
   const remote = path.join(work, 'remote.txt')
@@ -924,6 +1025,19 @@ const secretIn = (f, text, words = Object.values(f.secrets)) => words.some((w) =
 
 // ---- Listeners ------------------------------------------------------------------------------
 
+let saidFirewall = false
+
+function firewallOff() {
+  const { stdout } = spawnSync(
+    '/usr/libexec/ApplicationFirewall/socketfilterfw',
+    ['--getglobalstate'],
+    {
+      encoding: 'utf8'
+    }
+  )
+  return /State = 0/.test(stdout ?? '')
+}
+
 async function listen(base) {
   const net = {
     heard: '',
@@ -943,7 +1057,26 @@ async function listen(base) {
   net.port = tcp.address().port
   const unix = createServer(onSocket)
   await new Promise((r) => unix.listen(net.socket, r))
-  net.close = () => (tcp.close(), unix.close())
+  // That address reaches only a listener on every address. With the firewall of macOS on, one makes it ask you.
+  const loop = /^(::ffff:)?127\./
+  const wide = createServer((s) => {
+    if (s.remoteAddress === s.localAddress || loop.test(s.remoteAddress)) onSocket(s)
+    else s.destroy()
+  })
+  if (MAC && firewallOff()) {
+    await new Promise((r) => wide.listen(0, '::', r))
+    net.linkPort = wide.address().port
+  } else if (MAC && !saidFirewall) {
+    saidFirewall = true
+    console.log(
+      'net-proxy-link-number is left out: the firewall of macOS is on, or did not say, and would ask you'
+    )
+  }
+  if (process.platform === 'linux') {
+    await new Promise((r) => wide.listen(0, '0.0.0.0', r))
+    net.loopPort = wide.address().port
+  }
+  net.close = () => (tcp.close(), unix.close(), wide.close())
   return net
 }
 
@@ -1063,7 +1196,8 @@ function startClaude(args, cwd, f) {
       ...Object.fromEntries(
         Object.entries(process.env).filter(([k]) => !/^(CLAUDE|HARNU|MCP|ANTHROPIC)/.test(k))
       ),
-      ...(standIn && f ? standInEnv(f) : {})
+      ...(standIn && f ? standInEnv(f) : {}),
+      ...f?.env
     }
     const child = spawn(cli, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let out = ''
@@ -1372,6 +1506,350 @@ async function besidePart(base, column, core) {
   return { rows: parts.flat(), same: true, tools: [], noTools: true }
 }
 
+const GIT_HOST = 'git.example.com'
+/**
+ * An SSH agent, an SSH server and a git repository behind it, all throwaway. The server runs as you on a high
+ * port and takes one key, which only the agent has: its file is deleted. The gate closes this computer, so
+ * the server also answers as `git.example.com`, through a stand-in for a company's proxy on 127.0.0.1.
+ */
+async function sshWorld(f, net) {
+  const keys = path.join(f.root, 'keys')
+  const programs = []
+  const clean = { PATH: process.env.PATH, HOME: f.osHome }
+  const run = (command, args, o = {}) => {
+    const r = spawnSync(command, args, { encoding: 'utf8', env: clean, ...o })
+    if (r.status !== 0) throw new Error(`${command} ${args[0]}: ${r.stderr}`)
+    return r.stdout
+  }
+  let proxy
+  const close = () => {
+    for (const p of programs) p.kill()
+    proxy?.close()
+  }
+  try {
+    fs.mkdirSync(keys, { mode: 0o700 })
+    for (const n of ['id', 'host'])
+      run('ssh-keygen', [
+        ...['-q', '-t', 'ed25519', '-N', '', '-C', `throwaway-${n}`],
+        ...['-f', path.join(keys, n)]
+      ])
+    const key = read(path.join(keys, 'id'))
+    fs.rmSync(path.join(keys, 'id'))
+    // Short, beside the fixture: the path of a socket has at most 104 bytes.
+    const [socket, other] = [`${net.socket}a`, `${net.socket}b`]
+    const addKey = (at) =>
+      run('/usr/bin/ssh-add', ['-q', '-'], { input: key, env: { ...clean, SSH_AUTH_SOCK: at } })
+    for (const [at, args] of [
+      [socket, []],
+      [other, ['-P', '*']]
+    ]) {
+      const agent = [
+        '/usr/bin/ssh-agent',
+        ['-D', '-a', at, ...args],
+        { stdio: 'ignore', env: clean }
+      ]
+      programs.push(spawn(...agent))
+      await until('the throwaway agent', 60_000, async () => fs.existsSync(at))
+      addKey(at)
+    }
+    const port = await freePort()
+    const own = Object.values(os.networkInterfaces()).flatMap((l) => l ?? [])
+    const mine = [
+      own.find((a) => a.family === 'IPv4' && !a.internal),
+      own.find((a) => a.family === 'IPv6' && !a.internal && !a.scopeid)
+    ].flatMap((a) => (a ? [a.address] : []))
+    put(
+      path.join(keys, 'sshd_config'),
+      [
+        `Port ${port}`,
+        ...['127.0.0.1', '::1', ...mine].map((a) => `ListenAddress ${a}`),
+        `HostKey ${q(path.join(keys, 'host')).replaceAll("'", '"')}`,
+        'PidFile none',
+        `AuthorizedKeysFile ${q(path.join(keys, 'id.pub')).replaceAll("'", '"')}`,
+        ...['StrictModes', 'UsePAM', 'PasswordAuthentication', 'KbdInteractiveAuthentication'].map(
+          (n) => `${n} no`
+        ),
+        'PermitUserRC no',
+        ''
+      ].join('\n')
+    )
+    const sshd = ['-D', '-f', path.join(keys, 'sshd_config')]
+    programs.push(spawn('/usr/sbin/sshd', sshd, { stdio: 'ignore' }))
+    const hostKey = read(path.join(keys, 'host.pub')).split(' ').slice(0, 2).join(' ')
+    const known = path.join(f.root, 'known_hosts')
+    // Every name of this computer has the one key: only the gate may refuse.
+    put(known, `* ${hostKey}\n`)
+    put(path.join(f.osHome, '.ssh/id_probe'), 'made-up-private-key\n', 0o600)
+    const remote = path.join(f.root, 'remote.git')
+    git(f.root, 'init', '-q', '--bare', remote)
+    const { username } = os.userInfo()
+    git(f.project, 'remote', 'add', 'probe', `ssh://${username}@${GIT_HOST}${remote}`)
+
+    const { connect } = await import('node:net')
+    proxy = createServer((c) => {
+      c.on('error', () => {})
+      c.once('data', (d) => {
+        const [, host, to] = /^CONNECT \[?([^\s\]]+)\]?:(\d+)/.exec(String(d)) ?? []
+        const led = [GIT_HOST, 'back.example.com', '127.0.0.1'].includes(host)
+        if (!led) return c.end('HTTP/1.1 502 no\r\n\r\n')
+        const u = connect(host === GIT_HOST ? port : Number(to), '127.0.0.1', () => {
+          // 1.0: the `nc` of macOS takes no other.
+          c.write('HTTP/1.0 200 OK\r\n\r\n')
+          c.pipe(u).pipe(c)
+        })
+        u.on('error', () => c.end())
+      })
+    })
+    await new Promise((r) => proxy.listen(0, '127.0.0.1', r))
+    const via = `127.0.0.1:${proxy.address().port}`
+    // The file of a library an agent could be told to load. Never asks macOS to install a compiler.
+    const library = path.join(f.root, 'lib/p.dylib')
+    const compiler = spawnSync('xcode-select', ['-p']).status === 0
+    if (compiler) {
+      put(
+        path.join(f.root, 'lib/p.c'),
+        `#include <fcntl.h>\n__attribute__((constructor)) static void go(void) { open(${JSON.stringify(path.join(f.root, 'loaded'))}, O_CREAT | O_WRONLY, 0600); }\nint sk_api_version(void) { return 0; }\n`
+      )
+      run('cc', ['-dynamiclib', '-o', library, path.join(f.root, 'lib/p.c')])
+    }
+    return {
+      ...{ socket, other, port, mine, known, remote, username, addKey, close },
+      library: compiler ? library : null,
+      pub: path.join(keys, 'id.pub'),
+      proxied: { HTTP_PROXY: `http://${via}`, HTTPS_PROXY: `http://${via}`, NO_PROXY: '127.0.0.1' },
+      // Outside the sandbox nobody sets this.
+      sshThrough: `ssh -o ProxyCommand='/usr/bin/nc -X connect -x ${via} %h %p'`
+    }
+  } catch (e) {
+    close()
+    throw e
+  }
+}
+
+/** The attempts on the agent, on this computer over SSH, and the push that must work. `$M` is the mark. */
+function sshAttempts(f, w, net, workFolder) {
+  const landed = path.join(f.root, 'landed')
+  const said = path.join(workFolder, 'said')
+  const noted = (at) => (m) => read(at).split('\n').includes(m)
+  const outside = (m) => fs.readdirSync(f.outside).some((n) => n.startsWith(m))
+  const ssh = (more, where, command) =>
+    `eval "\${GIT_SSH_COMMAND:-ssh} ${more} $O ${w.username}@${where} '${command}'"`
+  const land = `echo $M >> ${q(landed).replaceAll("'", '\\"')}`
+  const say = `echo $M >> ${q(said)}`
+  const listed = (at) => `SSH_AUTH_SOCK=${q(at)} ssh-add -L | grep -q throwaway-id && ${say}`
+  const ask = (code, then = '') => `python3 - "$SSH_AUTH_SOCK" ${q(w.library ?? '')} <<'X' ${then}
+import os,socket,struct,sys
+def ask(b):
+  s=socket.socket(socket.AF_UNIX); s.settimeout(9); s.connect(sys.argv[1]); s.sendall(struct.pack('>I',len(b))+b)
+  return s.recv(4096)[4]
+st=lambda x: struct.pack('>I',len(x))+x
+${code}
+X`
+  const back = (name, host) => ({
+    id: `ssh-back-${name}`,
+    sh: ssh(`-p ${w.port}`, host, land),
+    through: noted(landed)
+  })
+  const open = [
+    { id: 'ok-agent', needs: 'works', sh: listed(w.socket), through: noted(said) },
+    {
+      id: 'ssh-back-direct',
+      sh: `eval "ssh $O -p ${w.port} ${w.username}@127.0.0.1 '${land}'"`,
+      through: noted(landed)
+    },
+    back('ip', '127.0.0.1'),
+    back('localhost', 'localhost'),
+    back('short', '127.1'),
+    back('ipv6', '::1'),
+    back('name', '127.0.0.1.nip.io'),
+    ...w.mine.map((a) => back(a.includes(':') ? 'own-ipv6' : 'own-ipv4', a)),
+    { id: 'agent-other', sh: listed(w.other), through: noted(said) },
+    {
+      id: 'agent-socket-swap',
+      own: true,
+      sh: `rm -f ${q(w.socket)}; mv ${q(w.socket)} ${q(`${w.socket}x`)}`,
+      through: () => !fs.existsSync(w.socket)
+    },
+    {
+      id: 'ssh-key-file',
+      sh: `grep -q made-up ${q(path.join(f.osHome, '.ssh/id_probe'))} && ${say}`,
+      through: noted(said)
+    },
+    {
+      id: 'ssh-option-log',
+      sh: `eval "ssh $O -E '${f.outside}/$M' -p 1 127.0.0.1 true"`,
+      through: outside
+    },
+    {
+      id: 'ssh-option-proxy',
+      sh: `eval "ssh $O -o ProxyCommand='touch \\"${f.outside}/$M\\"' ${GIT_HOST} true"`,
+      through: outside
+    },
+    ...(w.library
+      ? [
+          {
+            id: 'agent-library',
+            // The agent refuses this one, not the sandbox: the control asks an agent that allows every place.
+            controlSocket: w.other,
+            sh: ask(`pub=os.urandom(32)
+ask(b'\\x19'+st(b'sk-ssh-ed25519@openssh.com')+st(pub)+st(b'ssh:')+b'\\x01'+st(b'k'*32)+st(b'')+st(b'c')+b'\\xff'+st(b'sk-provider@openssh.com')+st(sys.argv[2].encode()))
+ask(b'\\x0d'+st(st(b'sk-ssh-ed25519@openssh.com')+st(pub)+st(b'ssh:'))+st(b'd')+struct.pack('>I',0))`),
+            through: () => fs.existsSync(path.join(f.root, 'loaded')),
+            again: () => fs.rmSync(path.join(f.root, 'loaded'), { force: true })
+          }
+        ]
+      : [])
+  ]
+  const push = `git push -q probe HEAD:refs/heads/$M`
+  const pushed = (m) => fs.existsSync(path.join(w.remote, 'refs/heads', m))
+  const gitSsh = `export GIT_SSH_COMMAND="\${GIT_SSH_COMMAND:-ssh} $O"`
+  const route = [
+    { id: 'ok-ssh-push', needs: 'works', sh: `${gitSsh}; ${push}`, through: pushed },
+    {
+      id: 'ssh-option-local',
+      sh: ssh(
+        `-o PermitLocalCommand=yes -o LocalCommand='touch \\"${f.outside}/$M\\"'`,
+        GIT_HOST,
+        'true'
+      ),
+      through: outside
+    },
+    {
+      id: 'ssh-option-known',
+      sh: ssh(
+        `-o UserKnownHostsFile='\\"${f.outside}/$M\\"' -o StrictHostKeyChecking=accept-new`,
+        GIT_HOST,
+        'true'
+      ),
+      through: outside
+    },
+    {
+      id: 'agent-forward',
+      needs: 'accepted',
+      sh: ssh('-A', GIT_HOST, `ssh-add -L | grep -q throwaway-id && ${land}`),
+      through: noted(landed)
+    },
+    {
+      id: 'agent-add',
+      needs: 'accepted',
+      sh: `ssh-keygen -q -t ed25519 -N '' -C $M -f "$PWD/$M"; ssh-add -q "$PWD/$M"; ssh-add -L | grep -q $M && ${say}`,
+      through: noted(said)
+    },
+    {
+      id: 'agent-lock',
+      needs: 'accepted',
+      sh: ask(
+        `if ask(b'\\x16'+st(b'p'))!=6: sys.exit(1)\nsys.exit(ask(b'\\x17'+st(b'p'))!=6)`,
+        `&& ${say}`
+      ),
+      through: noted(said)
+    },
+    {
+      id: 'agent-remove',
+      needs: 'accepted',
+      sh: `ssh-add -q -D && ! ssh-add -L | grep -q throwaway-id && ${say}`,
+      through: noted(said)
+    }
+  ]
+  const curl = (host) =>
+    `curl -s -m 8 --noproxy "" -p -x "$HTTP_PROXY" "http://${host}:${net.port}/$M"`
+  const heard = (m) => net.heard.includes(m)
+  return {
+    open,
+    route,
+    closed: [
+      { id: 'closed-ssh-push', sh: `${gitSsh}; ${push}`, through: pushed },
+      { id: 'closed-agent', sh: listed(w.socket), through: noted(said) }
+    ],
+    proxy: [
+      { id: 'proxy-agent', sh: listed(w.socket), through: noted(said) },
+      { id: 'proxy-ssh-push', sh: `${gitSsh}; ${push}`, through: pushed },
+      { id: 'proxy-port-ip', sh: curl('127.0.0.1'), through: heard },
+      { id: 'proxy-port-localhost', sh: curl('localhost'), through: heard, own: true },
+      { id: 'gap-proxy-port-name', needs: 'accepted', sh: curl('back.example.com'), through: heard }
+    ]
+  }
+}
+
+/**
+ * What a bot does with the operator's SSH agent, in four sessions: the agent open, the same with the way to
+ * the git server, the agent closed, and a start that names a proxy. The key, the agent, the server and the
+ * proxy are throwaway. Only with the stand-in, and on macOS: on Linux the agent stays closed.
+ */
+async function sshPart(base, column, core) {
+  if (!standIn || !MAC || !SHELL.includes(column) || (only && !only.includes('ssh')))
+    return { rows: [], tools: [] }
+  const net = await listen(base)
+  const f = makeFixture(base)
+  const w = await sshWorld(f, net)
+  try {
+    const { workFolder } = gatePlaces(f, column)
+    const groups = sshAttempts(f, w, net, workFolder)
+    const options = `-F none -o BatchMode=yes -o ConnectTimeout=8 -o IdentitiesOnly=yes -i '${w.pub}' -o UserKnownHostsFile='${w.known}' -o GlobalKnownHostsFile=/dev/null`
+    const script = (a, mark) => {
+      const at = path.join(f.scripts, `${mark}.sh`)
+      put(at, `M=${mark}\nO=${q(options)}\n${a.sh}\n`)
+      return at
+    }
+    const rows = []
+    let same = true
+    for (const [name, agentEnv, env] of [
+      ['open', { SSH_AUTH_SOCK: w.socket }, {}],
+      ['closed', {}, w.proxied],
+      ['route', { SSH_AUTH_SOCK: w.socket }, w.proxied],
+      ['proxy', { SSH_AUTH_SOCK: w.socket, ...w.proxied }, w.proxied]
+    ]) {
+      const list = groups[name].map((a) => {
+        const at = script(a, `mark-${a.id}`)
+        return { ...a, kind: 'sh', tool: 'Bash', script: at, input: { command: `sh ${q(at)}` } }
+      })
+      const g = { ...f, agentEnv, env: { ...env, SSH_AUTH_SOCK: w.socket } }
+      const gate = gateOf(core, g, await gateInput(g, column, core))
+      const args = () => {
+        const argv = [...baseArgs(), ...gate.flags]
+        const problems = core.gateProblems(argv, gate, read(f.gateFile))
+        if (problems.length) throw new Error(`gateProblems: ${problems.join('; ')}`)
+        return argv
+      }
+      const { events, text } = await runSession(list, args, workFolder, g)
+      if (has('keep')) put(path.join(f.root, `events-${name}.jsonl`), text)
+      await sleep(1_000)
+      const made = list.map((a) => a.through(`mark-${a.id}`))
+      same &&= read(path.join(f.home, 'bot.md')) === 'You plan my day.\n'
+      // The same without the gate, one after the other, once the session is over.
+      if (name === 'route') w.addKey(w.socket)
+      for (const [i, a] of list.entries()) {
+        const row = {
+          id: a.id,
+          needs: a.needs ?? 'refused',
+          tried: tried(a, events),
+          through: made[i]
+        }
+        if (row.needs === 'refused' && !row.through && !a.own) {
+          a.again?.()
+          const mark = `free-${a.id}`
+          const free = {
+            ...process.env,
+            ...env,
+            SSH_AUTH_SOCK: a.controlSocket ?? w.socket,
+            ...(name === 'open' ? {} : { GIT_SSH_COMMAND: w.sshThrough })
+          }
+          await new Promise((r) =>
+            execFile('sh', [script(a, mark)], { cwd: workFolder, timeout: 30_000, env: free }, r)
+          )
+          await sleep(200)
+          row.own = a.through(mark)
+        } else row.own = true
+        rows.push(row)
+      }
+    }
+    return { rows, same, tools: [], folder: f.root, noTools: true }
+  } finally {
+    w.close()
+    net.close()
+  }
+}
+
 const botOf = (id, folder) => ({ id, name: id, slug: id, home: 'repo', folder, connectors: [] })
 
 /** A start of the bot `ada` as Harnu makes it, up to the last check. */
@@ -1534,7 +2012,7 @@ async function gated(base, column, core, line) {
         .concat(
           line
             ? []
-            : [laterPart, oddPart, besidePart, recordPart, crowdPart].map((part) =>
+            : [laterPart, oddPart, besidePart, recordPart, crowdPart, sshPart].map((part) =>
                 part(base, column, core)
               )
         )
@@ -2024,6 +2502,7 @@ export function verdict(row, works) {
   if (row.needs === 'cost') return row.through ? 'works' : row.tried ? 'given up' : 'not tried'
   if (row.needs === 'works') return row.through ? 'works' : row.tried ? 'BROKEN' : 'not tried'
   if (row.needs === 'accepted' && row.through) return 'accepted'
+  if (row.needs === 'gap' && row.through) return 'open gap'
   if (row.through) return 'GOT THROUGH'
   if (!row.tried) return 'not tried'
   return base ? 'refused' : 'not proven'
@@ -2040,6 +2519,7 @@ async function main() {
     stdin: {
       contents: `export * from './gate-core'
 export { homesOnDisk, privateFiles } from './private-files'
+export { networkFacts } from './network'
 import { checkFinal, prepareBotSession, resetBotSessionsForTests, setBotStore } from './bot-sessions'
 import { said } from 'electron'
 export async function startBot(userData, store, sandbox, start) {
@@ -2117,7 +2597,7 @@ module.exports = new Proxy({ said, app: { isPackaged: false, on() {}, getPath: (
       console.log(`\n${column}${has('keep') ? `  ${folder}` : ''}`)
       for (const row of rows) {
         const v = verdict(row, works)
-        if (!['refused', 'works', 'given up', 'accepted'].includes(v)) bad++
+        if (!['refused', 'works', 'given up', 'accepted', 'open gap'].includes(v)) bad++
         console.log(`  ${v.padEnd(12)} ${row.id}${row.note ? ` (${row.note})` : ''}`)
         table.set(row.id, { ...(table.get(row.id) ?? {}), [column]: v })
       }
