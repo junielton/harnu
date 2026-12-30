@@ -9,6 +9,14 @@
   erases the prompts, Claude's replies and command output kept from every other folder; session
   summaries already written stay.
 
+### Changed
+
+- A folder that is not a git repository now covers its subfolders, with the capture switch on or off.
+  If you had already stopped session summaries for such a folder, the prompts, Claude's replies and
+  command output kept from the subfolders still there are erased shortly after the update, and nothing
+  new is captured from them. Session summaries already written stay. A repository inside the folder,
+  and a subfolder you switched on yourself, are not touched.
+
 ## docs/user/project-memory.md
 
 Under **Turning digests off for a folder**, replace the first sentence ("Every folder writes session
@@ -21,7 +29,9 @@ In the same paragraph, replace "Outside git each folder has its own switch, and 
 that sits inside another folder: turning that folder off does not turn the repository off." with:
 
 Outside git, a subfolder follows the folder above it too. A repository that sits inside such a folder
-has its own switch: turning that folder off does not turn the repository off.
+has its own switch: turning that folder off does not turn the repository off. Turning a folder off also
+erases the prompts, Claude's replies and command output kept from the subfolders that follow it. If you
+had turned such a folder off with an earlier version, this happens shortly after the update.
 
 At the end of the same section, add:
 
@@ -41,9 +51,10 @@ folder that is not on is not kept, even when the session's own folder is on. Ses
 some text could not be erased, the pane says so and **Erase again** retries; Harnu also tries again
 at its next start, and the warning stays until the text is gone.
 
-When Harnu cannot tell whether a folder is on or off (a worktree whose main checkout moved or sits on
-a disk that is not mounted, a git file that cannot be read), it keeps what it already has, takes in
-nothing new, and asks again the next time it looks.
+A worktree whose main checkout cannot be reached follows the repository Harnu recorded for the
+session. When nothing says either way (a repository git cannot read, or a command a session ran in
+another folder whose git files are broken), Harnu keeps what it has and takes in nothing new, and asks
+again the next time it looks.
 
 Turning a folder on, or the default back on, records the moment: a session that has not been active
 since then is not captured on its own, by the catch-up or by the fill of a new memory. That includes
