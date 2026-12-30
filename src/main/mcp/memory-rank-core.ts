@@ -67,6 +67,62 @@ export const isFullMatch = (found: Found): boolean => !!found.asWritten || !lack
 const group = (found: Found): number =>
   found.asWritten ? (found.asWritten === 'whole' ? -2 : -1) : lacks(found)
 
+/**
+ * The group a page is ranked in. A page whose title or path is the query comes first of all, then
+ * those with the query as written ({@link group}), then those that lack no word of it, then the
+ * rest: among those the words are weighed, a rare word above a common one and a long page for its
+ * length, and how many words a passage holds no longer decides. Within a group, a decision that
+ * holds comes before an ended one.
+ */
+const pageGroup = (found: Found, exact: boolean, ended: boolean): number =>
+  exact ? -3 : (found.asWritten ? group(found) : Math.min(lacks(found), 1)) + (ended ? 0.5 : 0)
+
+/** Whether the query is the page's title, or its path with or without `.md`. */
+function isExact(query: string | undefined, { page, title }: PageHits): boolean {
+  const wanted = query?.trim().toLowerCase()
+  if (!wanted) return false
+  return title.trim().toLowerCase() === wanted || page.toLowerCase() === wanted.replace(/\.md$/, '')
+}
+
+/**
+ * `items` in their order, but none before the one that replaced it: such an item follows that one.
+ * In a chain that closes on itself every item keeps its place at the end.
+ */
+export function afterSuccessors<T>(
+  items: readonly T[],
+  pageOf: (item: T) => string,
+  successorOf: (page: string) => string | undefined
+): T[] {
+  const present = new Set(items.map(pageOf))
+  const waiting = new Map<string, T[]>()
+  const out: T[] = []
+  const placed = new Set<string>()
+  const place = (item: T): void => {
+    out.push(item)
+    placed.add(pageOf(item))
+    for (const older of waiting.get(pageOf(item)) ?? []) place(older)
+  }
+  for (const item of items) {
+    const successor = successorOf(pageOf(item))
+    if (successor === undefined || !present.has(successor) || placed.has(successor)) place(item)
+    else if (waiting.has(successor)) waiting.get(successor)!.push(item)
+    else waiting.set(successor, [item])
+  }
+  for (const item of items) if (!placed.has(pageOf(item))) out.push(item)
+  return out
+}
+
+/**
+ * The successor a page is ordered after: the one that replaced its decision, unless the page holds
+ * the query as written, or is named by it, and the successor less so.
+ */
+export const replacing =
+  (claim: (page: string) => number, successorOf?: (page: string) => string | undefined) =>
+  (page: string): string | undefined => {
+    const successor = successorOf?.(page)
+    return successor !== undefined && claim(successor) <= claim(page) ? successor : undefined
+  }
+
 /** Which of two found things comes first, before anything about their kind. */
 export const compareFound = (a: Found, b: Found): number =>
   group(a) - group(b) || b.weight - a.weight
@@ -137,6 +193,12 @@ export interface RankInput {
   limit?: number
   /** The words of the query nowhere on a page, for one a link added. */
   missingOf?: (page: string) => string[]
+  /** The query, for a page whose title or path it is. */
+  query?: string
+  /** Whether a page holds a decision that no longer holds: replaced or expired. */
+  ended?: (page: string) => boolean
+  /** The page that replaced a page's decision. */
+  successorOf?: (page: string) => string | undefined
 }
 
 export interface RankedAnswer {
@@ -248,6 +310,11 @@ export interface RankedList {
   /** What the matcher found: every page with a hit, listed or not, in word-match order. */
   hits: readonly PageHits[]
   hitOf: (page: string) => PageHits | undefined
+  /**
+   * What a page holds of the query that no other rule moves: less than 0 when it is its title or
+   * path, or stands on it as written, and the lower the more so.
+   */
+  claim: (page: string) => number
   /** The lines a listed page can show, best first, before any budget. */
   linesOf: (page: RankedPage) => readonly MemoryMatch[]
 }
@@ -280,7 +347,11 @@ export function budgetMatches(rows: readonly MatchRow[]): RankedMatch[] {
 }
 
 export function rankList(input: RankInput): RankedList {
-  const lexical = [...input.hits].sort((a, b) => compareFound(a, b) || byText(a.page, b.page))
+  const exact = new Set(input.hits.filter((h) => isExact(input.query, h)).map((h) => h.page))
+  const groupOf = (h: PageHits): number => pageGroup(h, exact.has(h.page), !!input.ended?.(h.page))
+  const lexical = [...input.hits].sort(
+    (a, b) => groupOf(a) - groupOf(b) || b.weight - a.weight || byText(a.page, b.page)
+  )
   const found = new Map(lexical.map((hits, at) => [hits.page, { hits, rank: at + 1 }]))
   const linked =
     input.graph && input.index
@@ -308,7 +379,12 @@ export function rankList(input: RankInput): RankedList {
     score: score(page, kind),
     ...(missing ? { missing } : {})
   }))
-  const groups = new Map(lexical.map((hits) => [hits.page, group(hits)]))
+  const groups = new Map(lexical.map((hits) => [hits.page, groupOf(hits)]))
+  const claim = (page: string): number => {
+    const hits = found.get(page)?.hits
+    if (!hits) return 0
+    return exact.has(page) ? -3 : hits.asWritten ? group(hits) : 0
+  }
   for (const [page, { from }] of linked) {
     const entry = input.index?.pages[page]
     if (found.has(page) || !entry) continue
@@ -333,12 +409,14 @@ export function rankList(input: RankInput): RankedList {
     (a, b) =>
       groups.get(a.page)! - groups.get(b.page)! || b.score - a.score || byText(a.page, b.page)
   )
-  const pages = keepPages(all, lexical.length, input.limit ?? QUERY_LIMIT_DEFAULT)
+  const ordered = afterSuccessors(all, (row) => row.page, replacing(claim, input.successorOf))
+  const pages = keepPages(ordered, lexical.length, input.limit ?? QUERY_LIMIT_DEFAULT)
 
   return {
     pages,
     hits: lexical,
     hitOf: (page) => found.get(page)?.hits,
+    claim,
     linesOf: ({ page, via }) =>
       via === 'link'
         ? [titleMatch(page, input.contentOf(page) ?? '', input.index!.pages[page])]
