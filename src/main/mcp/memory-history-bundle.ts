@@ -14,6 +14,8 @@ import {
   emptyState,
   ensureHistory,
   entriesAt,
+  hashOf,
+  hasVersion,
   headOf,
   historyDirFor,
   initHistory,
@@ -24,6 +26,7 @@ import {
   MAX_FILE_BYTES,
   projectAt,
   readState,
+  remakeEmpty,
   runGitAt,
   takeLock,
   writeState,
@@ -107,7 +110,7 @@ export interface BackupEntry extends Entry {
 }
 
 export type BadBackup =
-  'file-unreadable' | 'not-backup' | 'newer' | 'damaged' | 'too-big' | 'disk-full'
+  'file-unreadable' | 'not-backup' | 'newer' | 'damaged' | 'too-big' | 'disk-full' | 'other-format'
 
 export interface OpenedBackup {
   /** Its own git directory, to be removed with {@link OpenedBackup.close}. */
@@ -190,13 +193,24 @@ export async function openBundle(
   const tip = header?.refs.get(HISTORY_REF)
   const note = header?.refs.get(META_REF)
   if (!header || !tip || !note || header.refs.size !== 2) return 'not-backup'
+  // Versions of two hashes cannot stand in one history: asked before anything is unpacked.
+  const here = historyDirFor(memoryDir)
+  const ours = await hashOf(here)
+  if (ours && ours !== header.format && (await hasVersion(here))) return 'other-format'
 
   const gitDir = path.join(historyDirFor(memoryDir), INCOMING)
   const close = (): Promise<void> => rawRm(gitDir, { recursive: true, force: true })
   const git = (...args: string[]): Promise<string> => runGitAt(gitDir, args)
   const open = async (): Promise<OpenedBackup | BadBackup> => {
     await close()
-    await initHistory(gitDir, header.format === 'sha1' ? undefined : header.format)
+    try {
+      await initHistory(gitDir, header.format)
+    } catch (err) {
+      // A git that cannot make that hash cannot read the file either.
+      const message = (err as Error).message
+      if (header.format === 'sha1' || /ENOENT/.test(message) || isDiskFull(err)) throw err
+      return 'other-format'
+    }
     await git(...CAPS, 'bundle', 'unbundle', path.resolve(file))
     const meta = metaOf(await git('cat-file', 'commit', note), tip)
     if (!meta) return 'not-backup'
@@ -242,13 +256,22 @@ export async function isProjectOf(memoryDir: string, id: string | null): Promise
  * Bring what `opened` holds beside the history here: its commits join, and none of ours goes. With
  * no history here, the file's becomes it.
  */
-export function joinHistory(memoryDir: string, opened: OpenedBackup): Promise<'joined' | 'busy'> {
+export function joinHistory(
+  memoryDir: string,
+  opened: OpenedBackup
+): Promise<'joined' | 'busy' | 'other-format'> {
   const dir = path.resolve(memoryDir)
   const gitDir = historyDirFor(dir)
   const git = (args: string[], stdin?: string): Promise<string> => runGitAt(gitDir, args, { stdin })
   const { tip } = opened
   return locked(gitDir, async () => {
-    await ensureHistory(gitDir, opened.format === 'sha1' ? undefined : opened.format)
+    const ours = await hashOf(gitDir)
+    if (ours && ours !== opened.format) {
+      // Asked again under the lock: a version may have been saved since.
+      if (await hasVersion(gitDir)) return 'other-format'
+      await remakeEmpty(gitDir, opened.format)
+    }
+    await ensureHistory(gitDir, opened.format)
     // Taken from the directory that was checked, not from the file again.
     await runGitAt(
       opened.gitDir,
@@ -292,9 +315,8 @@ function isStale(leftOut: LeftOutFile[], file: string, { mode }: Entry): boolean
 async function build(dir: string, next: string, state: State): Promise<void> {
   const gitDir = historyDirFor(dir)
   const head = await headOf(dir)
-  const format = (await runGitAt(gitDir, ['rev-parse', '--show-object-format'])).trim()
   await rawRm(next, { recursive: true, force: true })
-  await initHistory(next, format === 'sha1' ? undefined : format)
+  await initHistory(next, (await hashOf(gitDir)) ?? undefined)
   const entries = [...(await entriesAt(dir, head!))].filter(
     ([file, entry]) => !isStale(state.leftOut, file, entry)
   )

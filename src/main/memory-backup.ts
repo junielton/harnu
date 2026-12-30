@@ -280,7 +280,8 @@ export function loadBackup(
           }
         }
         try {
-          if ((await joinHistory(dir, opened)) === 'busy') return { ok: false, why: 'busy' }
+          const joined = await joinHistory(dir, opened)
+          if (joined !== 'joined') return { ok: false, why: joined }
         } catch (err) {
           if (isDiskFull(err)) return { ok: false, why: 'disk-full' }
           throw err

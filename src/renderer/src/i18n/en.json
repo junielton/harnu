@@ -1218,6 +1218,8 @@
       "saveElsewhere": "Check that you may write there, or choose another place.",
       "badFileNext": "Choose a file made with “Save backup…”.",
       "newer": "A newer Harnu saved this backup, so nothing was loaded. Update Harnu, then try again.",
+      "otherFormat": "This backup was made with another git format and cannot be joined with this history.",
+      "otherFormatNext": "It loads only where this memory has no history yet, with a git that knows its format. Or choose another file.",
       "damaged": "This backup is cut short or damaged, so nothing was loaded. Copy it again, or choose another file.",
       "tooBig": "That file is too big to be a memory backup, so nothing was loaded. Choose another file.",
       "unreadable": "That file couldn't be read. Check that it is still there and that you may open it.",
