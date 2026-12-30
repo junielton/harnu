@@ -5081,9 +5081,14 @@ export const useSessionsStore = defineStore('sessions', () => {
     return !autoOrganizeOffPaths.value.has(path)
   }
 
+  /** The repository whose last switch of consolidation did not take, until the next one. */
+  const consolidationFailed = ref<string | null>(null)
+
   async function setMemoryConsolidation(path: string, on: boolean): Promise<void> {
-    const res = await window.api.memoryConsolidationSet(path, on)
-    if (!res.ok) return
+    consolidationFailed.value = null
+    const res = await window.api.memoryConsolidationSet(path, on).catch(() => null)
+    if (!res?.ok || res.enabled !== on) consolidationFailed.value = path
+    if (!res?.ok) return
     const next = new Set(memoryConsolidationPaths.value)
     if (res.enabled) next.add(path)
     else next.delete(path)
@@ -7669,6 +7674,8 @@ export const useSessionsStore = defineStore('sessions', () => {
     aliasFromBranchPaths,
     autoOrganizeOffPaths,
     memoryConsolidationPaths,
+    consolidationFailed,
+    setMemoryConsolidation,
     memoryApprovalPaths,
     consolidationPrompt,
     toggleMemoryConsolidation,

@@ -6832,7 +6832,7 @@ answers** (Accept, Reject, Retire, revert). With no row left in that list it lan
 with every project its head button, which only folds the list), else on the tab's body. A row with something to say
 takes the focus itself. Accept, Reject and Retire ignore a key that repeats, so one press of Enter is one answer. After an
 accept, a reject or a revert of this project's proposals, the focus moves to the next row's toggle (the previous one
-on the last row, the tab's body when none is left). An edit under way on one row survives an answer to another.
+on the last row; when none is left, the head button of Applied here after a revert, else the tab's body). An edit under way on one row survives an answer to another.
 Accept retires only the text the row showed: if the target changed since, nothing is written and the sentence says
 so. A failed write names the file.
 

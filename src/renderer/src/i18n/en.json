@@ -779,8 +779,6 @@
       "decisions": "decisions",
       "timeline": "sessions",
       "graph": "graph",
-      "global": "global",
-      "proposed": "proposed",
       "review": "review"
     },
     "empty": {
@@ -884,8 +882,6 @@
     },
     "proposed": {
       "waiting": "Waiting for you",
-      "applied": "Applied",
-      "empty": "Nothing waits and nothing can be reverted.",
       "unreadable": "Harnu can't read or write {file} in this project's memory. Nothing is consolidated and no proposal can be shown or answered until you fix or move it.",
       "kind": {
         "decision": "Decision",
@@ -966,12 +962,8 @@
       }
     },
     "global": {
-      "waiting": "Waiting for you",
-      "accepted": "Accepted",
-      "empty": "No global memory yet. A session proposes a rule or gotcha with memory_promote, and it waits here for you.",
       "unreadable": "The global memory in ~/.harnu/global could not be read.",
       "from": "From {folder}",
-      "pendingFacts": "From {folder} · saves as {page}",
       "note": "Note: {note}",
       "anotherRepo": "another repo",
       "accept": "Accept",
