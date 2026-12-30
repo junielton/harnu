@@ -6,7 +6,7 @@
 
 - **Project memory** is in the dots (`…`) menu of a tab strip, right after **Roadmap board**.
 - At the first start with a folder in the sidebar, one notice says that Harnu keeps a memory of each
-  project, with **Open memory**. It stays until you close it and shows once.
+  project, with **Open memory**. It stays until you close it or open the memory, and shows once.
 
 ### Changed
 
@@ -29,7 +29,7 @@ Add after that paragraph:
 
 The first time Harnu starts with a folder in the sidebar, a notice says that it keeps a memory of each
 project. **Open memory** shows the pane of the selected folder, else of your first pinned one. The
-notice shows once and is not kept in Activity.
+notice goes away when you close it or open the memory any other way. It shows once and is not kept in Activity.
 
 ## docs/user/sessions.md
 
