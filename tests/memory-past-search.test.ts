@@ -578,6 +578,27 @@ describe('the word index', () => {
     ])
   })
 
+  it('quotes no record that is not where it was found', async () => {
+    await session([
+      ...ran('echo gone-walrus', 'walrus', 1),
+      ...Array.from({ length: 30 }, (_, i) => ran(`echo ${i}`, 'filler '.repeat(40), 2 + i)).flat()
+    ])
+    await index.refresh(repo)
+    await warm('walrus')
+    const dir = path.join(userData.dir, 'command-log')
+    const [name] = (await fs.readdir(dir)).filter((n) => n.endsWith('.jsonl'))
+    const file = path.join(dir, name)
+    // Changed in place, far from the end: neither the file nor its tail tells of it.
+    const whole = await fs.readFile(file, 'utf8')
+    const rows = whole.split('\n')
+    const i = rows.findIndex((row) => row.includes('gone-walrus'))
+    const other = rows[i].replaceAll('walrus', 'toucan').replace(at(1), at(3))
+    expect(other).not.toBe(rows[i])
+    rows[i] = other
+    await fs.writeFile(file, `${rows.join('\n')}${rows.at(-2)}\n`, { flag: 'r+' })
+    expect((await index.search(repo, 'walrus', { build: false })).commands).toBeUndefined()
+  })
+
   it('answers the same with no room for it, only by reading', async () => {
     await invent(3, 40)
     const queries = asked(4, 60)
