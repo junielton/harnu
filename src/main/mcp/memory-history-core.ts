@@ -11,6 +11,7 @@ import { promises as fs, type Stats } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { DATA_DIR } from '../data-dir'
+import { rawRm } from '../raw-fs'
 import { serializeByKey } from '../roadmap-core'
 import { atomicWriteFile, createPageFile } from './atomic-write'
 import { centralMemoryFolderName, isCentralMemoryFolderName, WHERE_FILE } from './memory-core'
@@ -282,10 +283,38 @@ export const writeState = (gitDir: string, state: State): Promise<void> =>
 
 /** An empty git directory of ours, with its branch. `format`: git's hash, when not its default. */
 export async function initHistory(gitDir: string, format?: string): Promise<void> {
-  const hash = format ? [`--object-format=${format}`] : []
-  await gitIn(undefined, ['init', '-q', '--bare', '--template=', ...hash, gitDir])
+  const init = (hash: string[]): Promise<string> =>
+    gitIn(undefined, ['init', '-q', '--bare', '--template=', ...hash, gitDir])
+  await init(format ? [`--object-format=${format}`] : []).catch((err) => {
+    // A git from before the option makes sha1, its only one.
+    if (format !== 'sha1') throw err
+    return init([])
+  })
   // Named by us, not by git's default, which an older git takes from nowhere we control.
   await gitIn(undefined, [`--git-dir=${gitDir}`, 'symbolic-ref', 'HEAD', `refs/heads/${BRANCH}`])
+}
+
+/** The hash a git directory is written in; null where there is none. */
+export const hashOf = (gitDir: string): Promise<string | null> =>
+  runGitAt(gitDir, ['rev-parse', '--show-object-format']).then(
+    (out) => (out.trim() === 'sha256' ? 'sha256' : 'sha1'),
+    () => null
+  )
+
+/** Whether it holds any version. One that cannot be asked is taken to hold one. */
+export const hasVersion = (gitDir: string): Promise<boolean> =>
+  runGitAt(gitDir, ['for-each-ref', '--count=1']).then(
+    (out) => out !== '',
+    () => true
+  )
+
+/** Make a history with no version anew, in another hash. What is Harnu's beside git's stays. */
+export async function remakeEmpty(gitDir: string, format: string): Promise<void> {
+  const gits = ['HEAD', 'config', 'index', 'packed-refs', 'objects', 'refs']
+  for (const name of [READY_FILE, SEEN_FILE, ...gits]) {
+    await rawRm(path.join(gitDir, name), { recursive: true, force: true })
+  }
+  await ensureHistory(gitDir, format)
 }
 
 /** A git directory of ours, whole: a set-up cut short is finished by the next one. */
