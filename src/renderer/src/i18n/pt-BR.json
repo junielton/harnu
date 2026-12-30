@@ -1222,7 +1222,7 @@
       "otherFormat": "Este backup foi feito com outro formato do git e não pode ser juntado a este histórico.",
       "otherFormatNext": "Ele só carrega onde esta memória ainda não tem histórico, com um git que conheça o formato. Ou escolha outro arquivo.",
       "damaged": "Este backup está incompleto ou corrompido, então nada foi carregado. Copie de novo ou escolha outro arquivo.",
-      "tooBig": "Esse arquivo é grande demais para ser um backup da memória, então nada foi carregado. Escolha outro.",
+      "tooBig": "Este backup é grande demais para restaurar.",
       "unreadable": "Não deu para ler esse arquivo. Veja se ele ainda está lá e se você pode abri-lo.",
       "loadFull": "O disco está cheio, então nada foi carregado. Libere espaço e tente de novo.",
       "clearNext": "Verifique o disco e tente de novo.",
