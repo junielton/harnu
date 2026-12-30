@@ -6,9 +6,11 @@
 
 import { createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
+import * as os from 'node:os'
 import * as path from 'node:path'
 import {
   entriesAt,
+  historyDirFor,
   historyRoot,
   historyStatus,
   isLeftOutByName,
@@ -73,10 +75,24 @@ export type LoadBackupAnswer =
   | { ok: false; why: BadBackup }
   | RestoreRefusal
 
+/** Older histories of this path that Clear history does not touch, and where to find them. */
+export interface KeptApart {
+  count: number
+  /** The one history, or the folder that holds several; under `~` when it is in the home. */
+  path: string
+}
+
 export type ClearHistoryAnswer =
   | { ok: true }
-  /** `versions` saved since `since` would go. */
-  | { ok: false; why: 'confirm'; token: string; versions: number; since: number }
+  /** `versions` saved since `since` would go; `apart` would stay. */
+  | {
+      ok: false
+      why: 'confirm'
+      token: string
+      versions: number
+      since: number
+      apart: KeptApart | null
+    }
   | { ok: false; why: 'held' }
   | RestoreRefusal
 
@@ -308,6 +324,24 @@ export function loadBackup(
 // ---- Clear history --------------------------------------------------------------
 
 /**
+ * The histories set aside because another project stood at this path. They are not this memory's,
+ * so they stay; asked of the disk, as a clear writes the history's state anew.
+ */
+async function keptApart(dir: string): Promise<KeptApart | null> {
+  const gitDir = historyDirFor(dir)
+  const root = path.dirname(gitDir)
+  const prefix = `${path.basename(gitDir, '.git')}.aside-`
+  const names = (await fs.readdir(root).catch(() => [])).filter(
+    (name) => name.startsWith(prefix) && name.endsWith('.git')
+  )
+  if (!names.length) return null
+  const at = names.length === 1 ? path.join(root, names[0]) : root
+  const home = os.homedir()
+  const shown = at.startsWith(home + path.sep) ? `~${at.slice(home.length)}` : at
+  return { count: names.length, path: shown }
+}
+
+/**
  * Remove every earlier version and keep what the folder holds now. It asks first, with what is
  * lost, and refuses while history has the only copy of something.
  */
@@ -321,7 +355,9 @@ export function clearHistory(
     if (status.folderMissing || status.held.length > 0) return { ok: false, why: 'held' }
     const size = await historySize(dir)
     const token = tokenOf([dir, size])
-    if (confirm !== token) return { ok: false, why: 'confirm', token, ...size }
+    if (confirm !== token) {
+      return { ok: false, why: 'confirm', token, ...size, apart: await keptApart(dir) }
+    }
     const done = await rebuildHistory(dir)
     return done === 'cleared' ? { ok: true } : { ok: false, why: done }
   })
