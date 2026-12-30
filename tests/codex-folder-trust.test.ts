@@ -182,6 +182,15 @@ describe('a new session that could write', () => {
     expect(said).not.toContain(repo)
   })
 
+  it('is not started where an entry without a level hides the trusted repository', async () => {
+    const repo = dir('repo')
+    const cwd = dir('repo/pkg')
+    world.folders.set(cwd, { project: repo })
+    world.list = { [cwd]: null, [repo]: 'trusted' }
+    await refusal(launch(cwd))
+    expect(starts()).toBe(0)
+  })
+
   it('is not started where the list has the repository without a level', async () => {
     const repo = dir('repo')
     world.folders.set(repo, { project: repo })
@@ -476,10 +485,14 @@ describe('with `project_root_markers` in Codex’s settings, outside git', () =>
     expect(starts()).toBe(3)
   })
 
-  it('goes by the setting as it is at each start, and the control question does too', async () => {
+  it('goes by the setting as it is at each start, and the control question goes without it', async () => {
     const { top } = marked()
     expect(await refusal(launch(top))).toMatch(RUN_CODEX)
-    expect(wrote.every((w) => w.startsWith('project_root_markers = [".git",".hg"]\n'))).toBe(true)
+    const has = wrote.map((w) => w.startsWith('project_root_markers = [".git",".hg"]\n'))
+    // A marker above Harnu's data would change what the control question shows.
+    expect(has.slice(0, 4)).toEqual([false, false, false, false])
+    expect(has.slice(4)).toEqual(has.slice(4).map(() => true))
+    expect(has.length).toBeGreaterThan(4)
     world.settings = {}
     await launch(top)
     expect(starts()).toBe(1)
@@ -507,7 +520,7 @@ describe('with `project_root_markers` in Codex’s settings, outside git', () =>
   it('hands on any name as it is', async () => {
     world.settings = { project_root_markers: ['a"b\\c', 'd\u007f', 'ü'] }
     await launch(dir('plain'))
-    expect(wrote[0]).toMatch(/^project_root_markers = \["a\\"b\\\\c","d\\u007f","ü"\]\n/)
+    expect(wrote.at(-1)).toMatch(/^project_root_markers = \["a\\"b\\\\c","d\\u007f","ü"\]\n/)
   })
 
   it('says that the settings cannot be read, where they cannot', async () => {
@@ -530,15 +543,51 @@ describe('with `project_root_markers` in Codex’s settings, outside git', () =>
     expect(logged.join('\n')).not.toContain('secret')
   })
 
-  it('changes nothing inside git, also where the `.git` is no repository', async () => {
-    const repo = dir('repo', '.git', 'sub')
-    const sub = join(repo, 'sub')
-    world.folders.set(sub, { project: repo })
-    expect(await refusal(launch(sub))).toContain(repo)
-    world.list = { [repo]: 'trusted' }
-    await launch(sub)
-    expect(starts()).toBe(1)
-    expect(wrote.filter((w) => w.includes('project_root_markers'))).toEqual([])
+  it('changes nothing in a repository', async () => {
+    const repo = dir('repo', '.git', 'sub/.hg')
+    writeFileSync(join(repo, '.git/HEAD'), 'ref: refs/heads/main\n')
+    const [sub, deep] = [join(repo, 'sub'), dir('repo/sub/deep')]
+    for (const cwd of [sub, deep]) {
+      world.list = {}
+      const said = await refusal(launch(cwd))
+      expect(said).toMatch(RUN_CODEX)
+      expect(said).toContain(`${repo} yet`)
+      world.list = { [repo]: 'trusted' }
+      await launch(cwd)
+      await adapter.release({ harnuSessionId: 'row-1' })
+    }
+    expect(starts()).toBe(2)
+  })
+
+  it.each([[[]], [['config']], [['objects', 'refs']]])(
+    'a `.git` folder without a HEAD is no repository, so a marker counts there (%s)',
+    async (inside) => {
+      const top = dir('top', '.hg', '.git', ...inside.map((i) => `.git/${i}`))
+      const below = dir('top/pkg')
+      const said = await refusal(launch(top))
+      expect(said).toMatch(RUN_CODEX)
+      expect(said).toContain(top)
+      for (const list of [{}, { [top]: 'trusted' }]) {
+        world.list = list
+        expect(await refusal(launch(below))).toContain(ENTRY(below))
+      }
+      expect(starts()).toBe(0)
+      world.list = { [below]: 'trusted' }
+      await launch(below)
+      expect(starts()).toBe(1)
+    }
+  )
+
+  it('Codex’s own home beside a `.git` folder without a HEAD starts, as Codex saves nothing there', async () => {
+    const home = dir('home', '.codex', '.git')
+    world.codexHome = home
+    await launch(home)
+    world.settings = {}
+    await launch(home, { harnuSessionId: 'row-2' })
+    expect(starts()).toBe(2)
+    writeFileSync(join(home, '.git/HEAD'), 'ref: refs/heads/main\n')
+    world.settings = { project_root_markers: ['.hg'] }
+    expect(await refusal(launch(home, { harnuSessionId: 'row-3' }))).toMatch(RUN_CODEX)
   })
 
   it('the folder that has Codex’s own home in it needs trust only with a marker', async () => {
@@ -717,6 +766,68 @@ describe('the control question', () => {
   })
 })
 
+describe('what lies above Harnu’s data folder changes no answer', () => {
+  const HEAD = 'ref: refs/heads/main\n'
+  /** A repository as it is on disk, the answers the fake's own. */
+  const repository = (name: string, ...inside: string[]): string => {
+    const at = dir(name, '.git', ...inside)
+    writeFileSync(join(at, '.git/HEAD'), HEAD)
+    return at
+  }
+  const layouts: Array<[string, () => void, string[]?]> = [
+    ['nothing', () => {}],
+    ['a repository', () => void repository('.')],
+    ['a repository with settings', () => void repository('.', '.codex')],
+    ['an empty .git', () => void dir('.', '.git')],
+    ['a worktree’s .git', () => writeFileSync(join(root, '.git'), 'gitdir: /nowhere/x\n')],
+    ['a data folder that is a repository', () => void repository('ud')],
+    ['a marker', () => void dir('.', '.hg'), ['.hg']],
+    ['a marker and settings', () => void dir('.', '.hg', '.codex'), ['.hg']],
+    ['settings that are the marker', () => void dir('.', '.codex'), ['.codex']]
+  ]
+  describe.each(layouts)('%s', (_, make, markers) => {
+    beforeEach(() => {
+      make()
+      if (markers) world.settings = { project_root_markers: markers }
+    })
+
+    it.each([[null], ['trusted'], ['untrusted']])(
+      'a trusted repository starts, another one does not (the folder above: %s)',
+      async (level) => {
+        const [good, bad] = [repository('good'), repository('bad')]
+        world.list = { ...(level ? { [root]: level } : {}), [good]: 'trusted' }
+        await launch(good)
+        const said = await refusal(launch(bad, { harnuSessionId: 'row-2' }))
+        expect(said).toMatch(RUN_CODEX)
+        expect(said).toContain(bad)
+        expect(starts()).toBe(1)
+        expect(world.asked.filter((a) => a.loadedProject)).toEqual([])
+      }
+    )
+  })
+
+  it('the second Codex runs in a repository of its own, so no settings above it count for it', async () => {
+    await launch(repository('good')).catch(() => {})
+    const [asked] = seconds()
+    expect(asked.spec.cwd ?? asked.spec.process.cwd).toMatch(/\/control$/)
+  })
+
+  it('a trusted folder starts below a repository that has Codex’s own home in it', async () => {
+    const home = repository('home', '.codex')
+    world.codexHome = home
+    for (const [i, cwd] of [dir('home/x'), dir('home/y', '.codex')].entries()) {
+      world.list = {}
+      const said = await refusal(launch(cwd, { harnuSessionId: `row-${i}` }))
+      expect(said).toMatch(RUN_CODEX)
+      world.list = { [cwd]: 'trusted' }
+      await launch(cwd, { harnuSessionId: `row-${i}` })
+      world.list = { [home]: 'trusted' }
+      await launch(cwd, { harnuSessionId: `again-${i}` })
+    }
+    expect(world.asked.filter((a) => a.loadedProject)).toEqual([])
+  })
+})
+
 describe('anything that is not clear stops the start', () => {
   let repo: string
   beforeEach(() => {
@@ -773,6 +884,34 @@ describe('anything that is not clear stops the start', () => {
         : a
     await stopped()
     expect(world.asked.filter((asked) => asked.cwd === repo)).toHaveLength(2 - reasons.length)
+  })
+
+  it('a trusted project has settings Codex cannot read: the message names that file, not Codex’s own', async () => {
+    const [top, sub] = [join(repo, '.codex/config.toml'), join(repo, 'pkg/.codex/config.toml')]
+    const cwd = dir('repo/pkg/deep')
+    for (const file of [top, sub]) {
+      mkdirSync(join(file, '..'), { recursive: true })
+      writeFileSync(file, 'x')
+    }
+    const was = codex.scripted('config/read')
+    const says = async (message: string): Promise<string> => {
+      codex.on('config/read', (c) =>
+        world.isSecond(c) || String(c.params.cwd) !== cwd ? was(c) : c.fail(message)
+      )
+      const said = await refusal(launch(cwd))
+      expect(said).toMatch(CANNOT_TELL)
+      expect(said).not.toMatch(/Try again|Check its config.toml|secret/)
+      return said
+    }
+    const one = await says(`Error parsing project config file ${sub}: "secret" at line 1`)
+    expect(one).toContain(sub)
+    expect(one).not.toContain(top)
+    // It does not always say where.
+    const both = await says('invalid configuration: "secret"')
+    expect(both).toContain(sub)
+    expect(both).toContain(top)
+    expect(logged.join('\n')).not.toMatch(/secret|repo/)
+    expect(starts()).toBe(0)
   })
 
   it('the operator’s Codex does not answer in time: trying again can help', async () => {
