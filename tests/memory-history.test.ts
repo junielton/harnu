@@ -861,6 +861,22 @@ describe('one bad path never stops the rest', () => {
     expect(kept(dir, 'notes')).toBe('a file again\n')
   })
 
+  it('a repository started inside a folder the history knows does not freeze it', async () => {
+    const { dir } = await ready('nested-later')
+    git(path.join(dir, 'roadmap'), 'init', '-q')
+    await put(dir, 'roadmap/T1-card.md', 'edited after the init\n')
+    await put(dir, 'roadmap/T2-card.md', 'a new card\n')
+    git(dir, 'init', '-q', 'cloned')
+    await put(dir, 'cloned/note.md', 'someone else\n')
+
+    await stillKeeps(dir, 'nested')
+
+    expect(kept(dir, 'roadmap/T1-card.md')).toBe('edited after the init\n')
+    expect(kept(dir, 'roadmap/T2-card.md')).toBe('a new card\n')
+    expect(tracked(dir)).not.toContain('cloned/note.md')
+    expect(await leftOut(dir)).toEqual(['cloned nested-repo'])
+  })
+
   it.skipIf(noPermissions)('an unreadable page or folder is held as it is', async () => {
     const { dir } = await ready('unreadable')
     await put(dir, 'pages/new-locked.md', 'x\n')
