@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // How fast `memory_query` answers and what it keeps in memory to do so (search spec S-3, AC-4 and
-// AC-5), on invented pages it writes to a temporary folder. It times the search of today's commit on
-// the same pages first, and exits non-zero past a limit.
+// AC-5; S-4, AC-8 for a query with five phrasings in `also`), on invented pages it writes to a
+// temporary folder. It times the search of today's commit on the same pages first, and exits
+// non-zero past a limit.
 //
 //   node scripts/memory-query-speed.mjs --check [--pages 3600] [--large 8100] [--idle 2000]
 //     [--rounds 5] [--runs 3]
@@ -84,6 +85,45 @@ const KINDS = [
   { name: 'a very common word', limits: [125, 200], queries: ['the'] }
 ]
 const QUERIES = KINDS.flatMap((kind) => kind.queries)
+/**
+ * Queries with five phrasings in `also`, as an agent sends them: a question or a few words, then
+ * keyword lines of four to six words in both languages, every word on the pages. Today's search
+ * takes no `also`, so their answers are compared with none.
+ */
+const PHRASED = [
+  {
+    query: 'why did we choose the offline queue retry',
+    also: [
+      'offline cache sync queue import',
+      'retry timeout error network session',
+      'fila repetição sincronização servidor conexão',
+      'export queue rollback deploy release',
+      'decisão conceito erro aviso versão'
+    ]
+  },
+  {
+    query: 'picking barcode scanner shipment',
+    also: [
+      'warehouse stock order picking',
+      'refund customer invoice report total',
+      'leitura código etiqueta impressora',
+      'pedido estoque relatório usuário',
+      'label printer driver battery network'
+    ]
+  },
+  {
+    query: 'PTYManager sessionStore',
+    also: [
+      'keepPages config.sync.retryLimit',
+      'src/main/pty.ts session token',
+      'sessão usuário conexão arquivo',
+      'electron-vite build release deploy',
+      'memory_query search index filter'
+    ]
+  }
+]
+/** AC-8: the warm median with five phrasings, at the large size. */
+const PHRASED_LIMIT = 300
 /** The ones today's search is timed on more than once: the three the limits were first set with. */
 const TIMED_TODAY = 3
 
@@ -217,7 +257,8 @@ async function timed(run) {
   return { ms, stall, answer }
 }
 
-const ask = (app, dir, query) => app.queryMemory(dir, query, { indexBudgetMs: 600_000 })
+const ask = (app, dir, query, also) =>
+  app.queryMemory(dir, query, { indexBudgetMs: 600_000, ...(also ? { also } : {}) })
 /** An answer as one short string: two are the same when their answers are, byte for byte. */
 const hashOf = (answer) => createHash('sha256').update(JSON.stringify(answer)).digest('hex')
 
@@ -273,6 +314,7 @@ async function child([mode, work, runs, rounds, idle, ...dirs]) {
   }
   out.rounds = []
   out.answers = []
+  out.phrasedAnswers = []
   for (let r = 0; r < rounds; r++) {
     // Every round starts cold, so that each has a first query of its own to stall on.
     if (r) {
@@ -280,7 +322,7 @@ async function child([mode, work, runs, rounds, idle, ...dirs]) {
       await memory()
     }
     const first = await timed(() => ask(now, dir, QUERIES[0]))
-    const round = { first: first.ms, stall: first.stall, warm: [] }
+    const round = { first: first.ms, stall: first.stall, warm: [], phrased: [] }
     for (const [q, query] of QUERIES.entries()) {
       const times = []
       for (let i = 0; i < runs; i++) {
@@ -292,6 +334,18 @@ async function child([mode, work, runs, rounds, idle, ...dirs]) {
         if (answer !== out.answers[q]) out.unsteady = true
       }
       round.warm.push(median(times))
+    }
+    for (const [p, { query, also }] of PHRASED.entries()) {
+      const times = []
+      for (let i = 0; i < runs; i++) {
+        const run = await timed(() => ask(now, dir, query, also))
+        times.push(run.ms)
+        round.stall = Math.max(round.stall, run.stall)
+        const answer = hashOf(run.answer)
+        out.phrasedAnswers[p] ??= answer
+        if (answer !== out.phrasedAnswers[p]) out.unsteady = true
+      }
+      round.phrased.push(median(times))
     }
     out.rounds.push(round)
     // Counted on the first round, before anything was read a second time.
@@ -387,6 +441,13 @@ async function main(args) {
       }
       console.log(`  kept:  ${mb(run.kept)}`)
       console.log(`  after ${idle} ms idle: ${mb(run.released)}`)
+      const phrased = PHRASED.map((_, p) => median(run.rounds.map((round) => round.phrased[p])))
+      console.log('  warm with five phrasings, ms: median of the rounds | worst round')
+      for (const [p, { query }] of PHRASED.entries()) {
+        const worst = Math.max(...run.rounds.map((round) => round.phrased[p]))
+        const cells = [phrased[p], worst].map((v) => String(ms(v)).padStart(5))
+        console.log(`  ${cells.join(' |')}  ${named(query)}`)
+      }
       const same = run.answers.every((answer, q) => answer === today[i].answers[q])
       if (!same) failed.push(`${pages}: answers differ from today's`)
       if (run.unsteady) failed.push(`${pages}: a query answered two ways`)
@@ -397,6 +458,15 @@ async function main(args) {
           `${pages} warm median, ${name}`,
           Math.max(...queries.map((query) => warm[QUERIES.indexOf(query)])),
           limits[i] * ratio,
+          ' ms'
+        )
+      }
+      // AC-8 sets no limit at the smaller size.
+      if (i === 1) {
+        limit(
+          `${pages} warm median, five phrasings`,
+          Math.max(...phrased),
+          PHRASED_LIMIT * ratio,
           ' ms'
         )
       }
