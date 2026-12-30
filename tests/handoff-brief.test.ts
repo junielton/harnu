@@ -37,20 +37,33 @@ vi.mock('../src/main/mcp/memory-store', async (importOriginal) => {
   }
 })
 
-/** Makes the brief's `git diff` and `git status` never answer. */
-const git$ = vi.hoisted(() => ({ hangs: false }))
+/** Makes the git calls that have one of these words never answer. */
+const git$ = vi.hoisted(() => ({ silent: [] as string[] }))
 vi.mock('../src/main/spawn-runner', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/main/spawn-runner')>()
+  const { EventEmitter } = await import('node:events')
+  const { PassThrough } = await import('node:stream')
+  const silent = (file: string, args: readonly string[]): boolean =>
+    file === 'git' && args.some((a) => git$.silent.includes(a))
   return {
     ...actual,
     runFile: (...args: Parameters<typeof actual.runFile>) =>
-      git$.hangs && args[1].some((a) => a === 'diff' || a === 'status')
-        ? new Promise<never>(() => {})
-        : actual.runFile(...args)
+      silent(args[0], args[1]) ? new Promise<never>(() => {}) : actual.runFile(...args),
+    spawnChild: (...args: Parameters<typeof actual.spawnChild>) =>
+      silent(args[0], args[1])
+        ? Object.assign(new EventEmitter(), { stdout: new PassThrough(), kill: () => true })
+        : actual.spawnChild(...args)
   }
 })
 
-import { agentBrief, BRIEF_MAX_CHARS, watchScore } from '../src/main/handoff-brief'
+import {
+  agentBrief,
+  BRIEF_MAX_CHARS,
+  changedFiles,
+  watchScore,
+  watchScorer
+} from '../src/main/handoff-brief'
+import { entryMatches } from '../src/main/mcp/memory-entries'
 import { createSessionStartInjection } from '../src/main/handoff-injection'
 import {
   configureSessionRecords,
@@ -142,7 +155,7 @@ const titles = (text: string): string[] =>
 
 beforeEach(async () => {
   broken.with = null
-  git$.hangs = false
+  git$.silent = []
   tmp = mkRealTmp('brief-')
   dirs.push(tmp)
   userData.dir = join(tmp, 'userData')
@@ -358,7 +371,7 @@ describe('the brief', () => {
       { text: 'by word', watches: ['sidebar'] },
       { text: 'by path', watches: ['src/dirty.ts'] }
     )
-    git$.hangs = true
+    git$.silent = ['diff', 'status', 'ls-files']
     const began = Date.now()
     expect(titles(await brief())).toEqual(['by word'])
     // The route drops an answer after 1,000 ms; this is only a ceiling against a hang.
@@ -618,5 +631,115 @@ describe('what an entry’s text can do', () => {
     const text = await brief()
     expect(text).toContain('Sidebar sync.')
     expect(text).not.toContain(value)
+  })
+})
+
+describe('a large change set', () => {
+  const watches = Array.from({ length: 600 }, (_, i) => `src/area${i}/part.ts`)
+  const changed = (n: number): string[] =>
+    Array.from({ length: n }, (_, i) => `vendor/d${i % 100}/file-${i}.ts`)
+
+  it('is looked up, not compared: the match does not grow with it', () => {
+    const lookups = (n: number): number => {
+      const score = watchScorer({ sources: [], paths: changed(n) })
+      let best = Infinity
+      for (let round = 0; round < 3; round++) {
+        const began = performance.now()
+        for (let i = 0; i < 20; i++) score(watches)
+        best = Math.min(best, performance.now() - began)
+      }
+      return best
+    }
+    const few = lookups(2_000)
+    // A hundred times the files: comparing each would cost about a hundred times as much.
+    expect(lookups(200_000) / Math.max(few, 8)).toBeLessThan(10)
+  }, 60_000)
+
+  it('matches what comparing each path matched', () => {
+    const paths = ['src/a.ts', './docs/b.md', 'nested/repo/', 'top.txt']
+    for (const watch of [
+      'src/a.ts',
+      './src/a.ts',
+      'src/',
+      'src',
+      'src/a',
+      'src/a.ts/x.y',
+      'docs/b.md',
+      'nested/repo',
+      'nested/repo/in.ts',
+      'nested/',
+      'top.txt',
+      'sr/',
+      'b.md'
+    ])
+      expect(watchScore([watch], { sources: [], paths }), watch).toBe(
+        entryMatches([watch], { paths, topics: [] }) ? 1 : 0
+      )
+  })
+
+  it('is read up to 20,000 names', async () => {
+    mkdirSync(join(repo, 'many'))
+    for (let i = 0; i < 20_010; i++) writeFileSync(join(repo, 'many', `f${i}`), '')
+    const names = await changedFiles(repo, 'main', Date.now() + 60_000)
+    expect(names).toHaveLength(20_000)
+  }, 120_000)
+})
+
+describe('a memory reached by a tracked link', () => {
+  it('gives no brief, and one by a person’s own link does', async () => {
+    const other = join(tmp, 'other')
+    file(
+      '.harnu/memory/decisions.md',
+      `OTHER-MARK\n\n> entry: e-0000beef · watches=sidebar\n> provenance: author=agent · at=2026-12-01\n`,
+      other
+    )
+    rmSync(join(repo, '.harnu'), { recursive: true, force: true })
+    symlinkSync(join(other, '.harnu'), join(repo, '.harnu'), 'junction')
+    git('checkout', '-q', '-b', 'card/sidebar')
+    expect(titles(await brief())).toEqual(['OTHER-MARK'])
+
+    git('add', '-f', '.harnu')
+    git('commit', '-q', '-m', 'chore: link')
+    expect(await brief()).toBe('')
+  })
+})
+
+describe('git slow or silent', () => {
+  const ALL = ['symbolic-ref', 'show-ref', 'merge-base', 'diff', 'ls-files', '--verify']
+
+  it('loses only what needs git: the titles still match, the default branch still does not', async () => {
+    decisions(
+      { text: 'by the card', watches: ['highlighting'] },
+      { text: 'by the default branch', watches: ['main'] }
+    )
+    file(
+      '.harnu/memory/roadmap/a.md',
+      `---\nid: T1\ntitle: Search highlighting\nstatus: in-progress\nsession: ${SID}\n---\n`
+    )
+    git$.silent = ALL
+    expect(titles(await brief())).toEqual(['by the card'])
+  })
+})
+
+describe('a repository with no commit yet', () => {
+  it('counts its new files, staged or not', async () => {
+    const fresh = join(tmp, 'fresh')
+    mkdirSync(fresh)
+    gitIn(fresh, 'init', '-q', '-b', 'main')
+    file('src/main.rs', 'fn main() {}\n', fresh)
+    file('src/staged.rs', '\n', fresh)
+    gitIn(fresh, 'add', 'src/staged.rs')
+    mkdirSync(memoryDirFor(fresh), { recursive: true })
+    file(
+      '.harnu/memory/decisions.md',
+      ['main', 'staged']
+        .map(
+          (n, i) =>
+            `${n}\n\n> entry: e-0000000${i} · watches=src/${n}.rs\n> provenance: author=agent · at=2026-12-01\n`
+        )
+        .join('\n'),
+      fresh
+    )
+    expect(titles(await brief(fresh)).sort()).toEqual(['main', 'staged'])
   })
 })
