@@ -353,22 +353,12 @@ function add(index: LogIndex, record: CommandRecord): void {
 }
 
 /** The letters a word of a query, which has no accents, may carry one on in a text. */
-const ACCENTED: Record<string, string> = {
-  a: 'àáâãäåāăą',
-  c: 'çćĉċč',
-  d: 'ďđ',
-  e: 'èéêëēĕėęě',
-  g: 'ĝğġģ',
-  i: 'ìíîïĩīĭį',
-  l: 'ĺļľł',
-  n: 'ñńņň',
-  o: 'òóôõöøōŏő',
-  r: 'ŕŗř',
-  s: 'śŝşš',
-  t: 'ţťŧ',
-  u: 'ùúûüũūŭůűų',
-  y: 'ýÿŷ',
-  z: 'źżž'
+const ACCENTED: Record<string, string> = {}
+for (let code = 0xc0; code <= 0x17f; code++) {
+  const char = String.fromCharCode(code)
+  const [base, mark] = char.normalize('NFD')
+  const letter = base.toLowerCase()
+  if (mark) ACCENTED[letter] = (ACCENTED[letter] ?? '') + char
 }
 
 /** Finds a word of a query in a text as it stands: no copy of it is made, folded or lowered. */
