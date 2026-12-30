@@ -25,9 +25,10 @@ describe('strip menus (T4)', () => {
     expect(STRIP_MENU_CHORD['today-note']).toBe('notes.openToday')
   })
 
-  it('views menu rows: five views, a divider, Open in editor and Pull requests on GitHub', () => {
+  it('views menu rows: six views, a divider, Open in editor and Pull requests on GitHub', () => {
     expect(VIEWS_MENU).toEqual([
       'roadmap',
+      'project-memory',
       'pr-stack',
       'review',
       'walks',
@@ -38,6 +39,9 @@ describe('strip menus (T4)', () => {
     expect([...STRIP_MENU_SEPARATOR_BEFORE]).toEqual(['open-in-editor'])
     expect(STRIP_MENU_CHORD['open-in-editor']).toBe('folder.openInEditor')
     expect(STRIP_MENU_CHORD['github-pulls']).toBe('folder.openGithubPulls')
+    // Memory first use S-2: a chord the user binds shows on the row; none is bound by default.
+    expect(STRIP_MENU_CHORD['project-memory']).toBe('folder.projectMemory')
+    expect(STRIP_MENU_LABEL['project-memory']).toBe('tabs.viewsMenu.projectMemory')
   })
 
   it('every row has a glyph and a label in both locales', () => {
