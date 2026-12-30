@@ -19,7 +19,9 @@ Replace "A prompt is answered only when it lacks at most half of the words that 
 query as written, and the same text once (from the older session)." with:
 A prompt that holds the query leads; every other follows by how rare the words are that the prompt
 and its reply hold, the newest first among equals. It does not need every word: half of them are
-enough unless they are all common ones, and fewer when they are rare. The same text is quoted once.
+enough unless they are all common ones, and fewer when they are rare. The same text is quoted once,
+with the newest reply to it that holds a word you searched for. A folder that is blocked or switched
+off changes nothing in what the others answer.
 A word of 4 letters or more is also found at the start of a longer one (`install` in `installed`).
 
 Replace "Pasted text, commands, tool results, replies and later messages from other sessions are not
@@ -72,11 +74,21 @@ from a phrasing of `also`. `missing` names the words in neither the prompt nor t
 **A word index in memory replaces reading the log (B-S-5).** Reading a full 100 MB log at each
 query was measured and is three times over AC-12's 500 ms. Built instead: for each piece of about
 half a megabyte of the log, its words once, sorted, folded and split as the reading search finds
-them, with the lines that hold each; prompts and replies the same way, one piece a session. The rule
-and the order are the reading search's; a test asks both the same 500 queries. It is built in the
-background when a search first asks for past sessions, one build at a time, and the log is read for
-whatever it does not cover: everything until the first build is done, lines appended since, a query
-with a word over 32 bytes, and the oldest lines when there is no room. It lives under AC-5's 200 MB
-with the pages, taking what they leave up to 35 MB, and pages are never dropped for it. It is kept
-in memory only, released after 30 idle minutes, and dropped when the log is not the file it was made
-of up to where it ends; a record is quoted only when it still stands where it was found.
+them, with the lines that hold each; a test asks both the same queries, also with folders that may
+not be seen and over a damaged log. The log's pieces are built in the background after a search asks
+for past sessions, one build at a time; the log is read for what they do not cover: everything until
+the first build is done, lines appended since, a query with a word over 32 bytes, and the oldest
+lines when there is no room. The prompts' pieces, one set a session, are built inside the search that
+asks, which waits for them. All of it lives under AC-5's 200 MB with the pages, taking what they
+leave up to 35 MB, and pages are never dropped for it. It is kept in memory only, each repository's
+released after 30 idle minutes, and dropped when what it was made of is erased or written anew; a
+record is quoted only when it still stands where it was found, and a prompt only when the kept file
+still holds it at the end of the search.
+
+**What the first search lacks (B-S-5).** With no index yet, commands are read for 1.5 s as before
+and `memory_query` waits 2 s for past sessions, so on a large log the first answer can be in part and
+says so.
+
+**Limits left (B-S-5).** Out of time, the oldest lines of the log are read first, so the newest
+commands are the ones missing, with `promptIndex: 'unavailable'`. In a Windows path, a backslash
+before `n` or `t` reads as an escape: `C:\notes` is also found by `otes`.
