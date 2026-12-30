@@ -429,6 +429,11 @@ export interface ServerSpec {
   socketPath: string
   /** Default 10 000. */
   readyTimeoutMs?: number
+  /**
+   * Start it with `process.env` and what a program needs to be found (`PATH`, `TMPDIR`), and with
+   * nothing else of the operator's environment, which can hold a key or name a folder of theirs.
+   */
+  ownEnv?: boolean
 }
 
 /** A holder's claim on a running server: where to connect. The protocol on the socket is the client's. */

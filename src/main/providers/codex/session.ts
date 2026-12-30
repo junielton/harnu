@@ -34,6 +34,7 @@ import {
   type CodexRpcClient,
   type CodexSocket
 } from './rpc-client'
+import type { TrustQuestion } from './folder-trust'
 import type { CodexAsk } from './listing'
 import { codexServerKey, codexServerSpec } from './server-spec'
 import { createSessionApprovals } from './session-approvals'
@@ -56,6 +57,8 @@ export interface CodexSessionDeps {
   emit(event: AdapterEvent): void
   /** The terminal moved to this thread. False when another row runs it: the session stays. */
   moveThread(threadId: string): boolean
+  /** Rejects when a new thread here would make Codex trust the folder, with what to do about it. */
+  mayStart(question: TrustQuestion): Promise<void>
   /** Harnu's version, for Codex's own log of its clients. */
   clientVersion: string
   now?: () => number
@@ -390,6 +393,11 @@ export function openCodexSession(
     return closing
   }
 
+  let configRead: Promise<unknown> | undefined
+  /** What Codex's own settings are here, asked once. */
+  const ownConfig = (): Promise<unknown> =>
+    (configRead ??= client.request('config/read', configReadParams(req)))
+
   /**
    * The request beside what the operator has in Codex's config: their instructions come before Harnu's,
    * and their own MCP server keeps its name. What is not certain leaves Harnu's out.
@@ -397,7 +405,7 @@ export function openCodexSession(
   async function keepingOwn(): Promise<ThreadRequest> {
     if (!req.instructions && !req.mcp) return req
     // Its error can quote a line of the config, and the config holds what is not Harnu's to log.
-    const config = await client.request('config/read', configReadParams(req)).catch(() => undefined)
+    const config = await ownConfig().catch(() => undefined)
     const registerMcp = req.mcp !== undefined && nameIsFree(config, req.mcp.name)
     if (req.mcp && !registerMcp) {
       deps.log.warn(
@@ -431,6 +439,10 @@ export function openCodexSession(
 
   async function openThread(): Promise<ThreadAnswer> {
     const opened = await keepingOwn()
+    // Only a new thread saves trust. Last before the start, so little can change in between.
+    if (forkId === undefined && resumeId === undefined) {
+      await deps.mayStart({ cwd: req.cwd, posture: req.posture, config: ownConfig })
+    }
     if (forkId !== undefined) return forkThread(opened, forkId)
     if (resumeId === undefined) {
       const sentence = 'Codex CLI could not start a session.'
