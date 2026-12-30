@@ -138,3 +138,18 @@ describe('a new session of another client, opened again (T545 F5)', () => {
     expect(agent).not.toHaveProperty('resumeNativeId')
   })
 })
+
+describe('a listed session of another client (T545 F5)', () => {
+  const T1 = '0b8f2c4e-1a2b-4c3d-8e9f-0a1b2c3d4e5f'
+  it('opens the conversation its terminal went on with, while that one has no row', () => {
+    const moved = row({ sessionId: T1, provider: 'codex', boundNativeId: 'T2', idFromClient: true })
+    expect(resolveSpawnSpec(moved, T1)).toEqual({
+      kind: 'shell',
+      agent: { provider: 'codex', resumeNativeId: 'T2' }
+    })
+  })
+  it('else its own', () => {
+    const own = resolveSpawnSpec(row({ sessionId: T1, provider: 'codex' }), T1)
+    expect(own.agent).toEqual({ provider: 'codex', resumeNativeId: T1 })
+  })
+})

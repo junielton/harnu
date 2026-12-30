@@ -415,6 +415,24 @@ describe('after a move', () => {
     expect(boundTo()).toEqual(['thr-1', 'new-1'])
   })
 
+  it('the row of the thread it left does not end the running session (task 4.1)', async () => {
+    // Once listed, a past session's row has its thread's id, and this terminal was opened from it.
+    await h.adapter.release({ harnuSessionId: 'row-1' }, 'stop')
+    await h.adapter.resume!({ ...launchReq('thr-1', CWD), nativeId: 'thr-1' })
+    const running = h.codex.started.at(-1)!
+    script(running).threadStarted('new-2')
+    await vi.waitFor(() => expect(boundTo().at(-1)).toBe('new-2'))
+    await expect(
+      h.adapter.resume!({ ...launchReq('thr-1', CWD), nativeId: 'thr-1' })
+    ).rejects.toThrow(/already open/)
+    expect(h.codex.live()).toEqual([running])
+    // The same row opened again on the thread it went to is a restart of it.
+    const again = await h.adapter.resume!({ ...launchReq('thr-1', CWD), nativeId: 'new-2' })
+    expect(again.nativeId).toBe('new-2')
+    expect(h.codex.live()).toHaveLength(1)
+    expect(h.codex.live()).not.toContain(running)
+  })
+
   it('both threads stay this row’s until it is closed', async () => {
     for (const id of ['thr-1', 'new-1']) {
       await expect(h.adapter.resume!({ ...launchReq('row-2', CWD), nativeId: id })).rejects.toThrow(

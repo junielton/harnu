@@ -117,6 +117,23 @@ it("an adapter's state and tokens reach the row that runs the session", async ()
     expect.objectContaining({ sessionId: 'real-1', contextPercent: 40 })
   )
 
+  // T545 F5, task 4.1: its terminal went on with another session: the row is named as it is now.
+  const moved = { harnuSessionId: 'synthetic-1', nativeId: 'n-2' }
+  emit({ ref: moved, at: 1, type: 'identity.bound', ...moved })
+  const movedWire = {
+    harnuSessionId: 'real-1',
+    nativeId: 'n-2',
+    address: 'fake-ctx:n-2',
+    idFromClient: true
+  }
+  expect(sent.at(-1)).toEqual(['adapter:identity-bound', movedWire])
+  expect(h.handlers['adapter:bindings']()).toContainEqual(movedWire)
+  const signals = (): unknown[] => sent.filter(([name]) => name === 'adapter:signal')
+  emit({ ref: moved, at: 2, type: 'state.changed', state: 'unknown' })
+  const unknown = { harnuSessionId: 'real-1', nativeId: 'n-2', noSignal: false, unknown: true }
+  expect(signals().at(-1)).toEqual(['adapter:signal', unknown])
+  expect(h.handlers['adapter:signals']()).toEqual([unknown])
+
   // Claude's numbers come from its status line, never from here.
   routeAdapterEvent('claude', {
     ref: { nativeId: 'claude-1' },
@@ -125,4 +142,33 @@ it("an adapter's state and tokens reach the row that runs the session", async ()
     telemetry: { sessionTokens: 7 }
   })
   expect(getTelemetryPayload().perSession.map((t) => t.sessionId)).not.toContain('claude-1')
+})
+
+it('a session its client does not list yet is looked for when it starts or ends a turn (T545 F5)', async () => {
+  h.userData = mkdtempSync(join(realTmpdir(), 'router-list-'))
+  h.rekeyed = {}
+  const start = vi.fn(async (_ctx: AdapterContext) => {})
+  const undo = registerFactoryForTests('fake-ctx', {
+    make: () => ({ id: 'fake-ctx', start, probe: async () => RETURNED_MANIFEST }) as never,
+    defaults: RETURNED_MANIFEST
+  })
+  unregister = undo
+  const refresh = vi.spyOn(await import('../src/main/adapter-sessions'), 'refreshAdapterSessions')
+  registerAdapterRouter(() => null)
+  await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(1))
+  const { emit } = start.mock.calls[0][0]
+  const ref = { harnuSessionId: 'synthetic-9', nativeId: 'n-9' }
+  const state = (s: string, at = ref): void =>
+    emit({ ref: at, at: 1, type: 'state.changed', state: s } as AdapterEvent)
+  emit({ ref, at: 1, type: 'identity.bound', ...ref })
+  refresh.mockClear()
+  state('working')
+  state('idle')
+  expect(refresh.mock.calls).toEqual([
+    ['fake-ctx', { fresh: true }],
+    ['fake-ctx', { fresh: true }]
+  ])
+  h.rekeyed['synthetic-9'] = 'n-9'
+  state('working')
+  expect(refresh).toHaveBeenCalledTimes(2)
 })
