@@ -1048,6 +1048,9 @@ describe('with the default off, a worktree git cannot follow', () => {
     it(`keeps what an on folder holds when the switch is turned off: ${state}`, async () => {
       const b = await besideOnItsOwnDisk(true)
       const index = newIndex()
+      // A command this repository's session ran in one that is off: the erase has something to
+      // take out of the same command log.
+      session(b.main, 'moth', { cwd: makeRepo('web-api') })
       await runIn(b, index)
       clearGitProbeCache() // a later start of the app
       const mend = breakIt(b)
@@ -1059,6 +1062,8 @@ describe('with the default off, a worktree git cannot follow', () => {
         for (const word of ['okapi', 'tapir', 'gecko']) expect(holds(word)).toEqual(ALL)
         // A command another folder ran there: not known to be of a folder that is off.
         expect(printedKept('heron')).toBe(true)
+        // What is off goes all the same, out of the same log.
+        expect(printedKept('moth')).toBe(false)
       } finally {
         mend?.()
       }
@@ -1115,6 +1120,25 @@ describe('with the default off, a worktree git cannot follow', () => {
       }
     })
   }
+
+  it('keeps the text of a repository git cannot read until it can', async () => {
+    const b = await besideOnItsOwnDisk(false)
+    const index = newIndex()
+    session(b.main, 'heron')
+    await index.refresh()
+    clearGitProbeCache()
+    const mend = unreadable(join(b.main, '.git', 'config'))
+    try {
+      await setCaptureByDefault(false)
+      await newIndex().refresh()
+      expect(holds('heron')).toEqual(ALL)
+    } finally {
+      mend()
+    }
+    clearGitProbeCache()
+    await newIndex().refresh()
+    expect(holds('heron')).toEqual(NONE)
+  })
 
   it('goes by the recorded repository for a worktree removed with a folder left at its path', async () => {
     const b = await besideOnItsOwnDisk(true)
