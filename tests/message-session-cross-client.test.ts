@@ -404,7 +404,7 @@ describe('message_session to a Copilot CLI session', () => {
     h.pasteAnswer = 'busy'
     const ack = json(await handler({ sessionId: r.id, message: 'hi' }, ctx(folders(r.native))))
     expect(ack.status).toBe('queued')
-    expect(ack.waitingFor).toBe('unknown')
+    expect(ack.waitingFor).toBe('prompt-busy')
   })
 
   it('a delivery the adapter refuses is not charged against the daily cap', async () => {

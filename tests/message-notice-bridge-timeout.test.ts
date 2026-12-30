@@ -53,14 +53,17 @@ describe('the bridge gives up on a notice', () => {
     expect(h.writes[0]).toContain('a notice')
   })
 
-  it('before anything was typed: refused', async () => {
+  it('before anything was typed: busy, so the message stays queued', async () => {
     const md = await import('../src/main/message-delivery')
     md.setMessageDeliveryBridge({
       dispatch: async () => {
         throw new Error('bridge timeout')
       }
     })
-    expect(await md.messagePromptPort.paste(ref, 'a notice')).toBe('refused')
+    expect(await md.messagePromptPort.paste(ref, 'a notice')).toBe('busy')
     expect(h.writes).toEqual([])
+    // The bridge answers a timeout or a closed window with an error object, not a throw.
+    md.setMessageDeliveryBridge({ dispatch: async () => ({ ok: false, error: 'BRIDGE_TIMEOUT' }) })
+    expect(await md.messagePromptPort.paste(ref, 'a notice')).toBe('busy')
   })
 })

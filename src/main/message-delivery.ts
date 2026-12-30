@@ -34,7 +34,7 @@ import {
   sessionScreenFor,
   writeHarnuBytes
 } from './pty'
-import { createNoticeGuard } from './message-notice-guard'
+import { createNoticeGuard, type NoticeHoldReason } from './message-notice-guard'
 
 // ---- the body store ------------------------------------------------------------
 
@@ -55,8 +55,20 @@ export function sharedMessageStore(): MessageStore {
  */
 export const MESSAGE_RETRY_MS = 15_000
 
-/** Why a queued message is waiting (plan D-13). */
-export type WaitingFor = 'working' | 'needs-input' | 'unknown' | 'parked'
+/**
+ * Why a queued message is waiting (plan D-13). `unknown`: no hook has said what the session is doing.
+ * The `prompt-…` ones are an idle session whose prompt could not take the notice yet (review of #528):
+ * it holds unsent text, Harnu cannot read it on the screen, or anything else (the operator is typing,
+ * the window did not answer).
+ */
+export type WaitingFor =
+  | 'working'
+  | 'needs-input'
+  | 'unknown'
+  | 'parked'
+  | 'prompt-not-empty'
+  | 'prompt-unreadable'
+  | 'prompt-busy'
 
 /** A message waiting for its recipient's next idle edge. */
 interface Pending {
@@ -115,6 +127,8 @@ export interface MessageDeliveryDeps {
   /** The recipient's adapter's `deliverMessage`. */
   deliver(ref: SessionRef, envelope: MessageEnvelope, body: string): Promise<DeliveryResult>
   stateOf(recipient: string): SessionState | undefined
+  /** Why the last attempt wrote nothing at an idle prompt, when the guard said. */
+  holdOf?(recipient: string): NoticeHoldReason | undefined
   /** A queued message reached the prompt, or expired: one audit row, and Activity for an expiry. */
   report(notice: DeliveryNotice): void
   setTimer(fn: () => void, ms: number): unknown
@@ -132,8 +146,14 @@ export interface MessageDelivery {
   dispose(): void
 }
 
-function waitingForOf(state: SessionState | undefined): WaitingFor {
-  return state === 'working' || state === 'needs-input' ? state : 'unknown'
+function waitingForOf(
+  state: SessionState | undefined,
+  hold: NoticeHoldReason | undefined
+): WaitingFor {
+  if (state === 'working' || state === 'needs-input') return state
+  if (state !== 'idle') return 'unknown'
+  if (hold === 'not-empty') return 'prompt-not-empty'
+  return hold === 'unreadable' ? 'prompt-unreadable' : 'prompt-busy'
 }
 
 export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDelivery {
@@ -189,9 +209,11 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
       return { status: 'refused', reason: 'MESSAGE_QUEUE_FULL' }
     }
     arm()
+    // An idle session may have no edge to come: without this, what waits behind a refusal never goes.
+    if (!parked) retryLater(item.recipient)
     return {
       status: 'queued',
-      waitingFor: parked ? 'parked' : waitingForOf(state),
+      waitingFor: parked ? 'parked' : waitingForOf(state, deps.holdOf?.(item.recipient)),
       expiresAt: item.expiresAt
     }
   }
@@ -239,7 +261,6 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
       if (r.outcome === 'delivered') deps.report(notice(item, 'delivered'))
       else if (r.outcome === 'queued') {
         queue.requeueFront(recipient, item)
-        retryLater(recipient)
       } else {
         if (!r.keepBody) deps.store.drop(item.envelope.id)
         deps.report({ ...notice(item, 'expired'), why: 'refused', reason: r.reason })
@@ -247,6 +268,8 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
     } finally {
       busy.delete(recipient)
       arm()
+      // Whatever is left gets a timer: after a refusal the session stays idle, with no edge to come.
+      retryLater(recipient)
     }
   }
 
@@ -295,7 +318,7 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
           arm()
           out = {
             status: 'queued',
-            waitingFor: waitingForOf(deps.stateOf(req.recipient)),
+            waitingFor: waitingForOf(deps.stateOf(req.recipient), deps.holdOf?.(req.recipient)),
             expiresAt: item.expiresAt
           }
         }
@@ -403,16 +426,15 @@ async function pasteAt(
     .dispatch('session.userTurn', { sessionId, folder: '', text: line, source: 'message' })
     .catch(() => null)
     .finally(() => noticeGuard.disarm(sessionId))
-  // No answer (the bridge timed out, the renderer went away): if the notice was already typed it may
-  // still be at the prompt, so that is `stranded`, never a clean refusal.
-  if (typeof ack !== 'object' || ack === null)
-    return noticeGuard.typed(sessionId) ? 'stranded' : 'refused'
-  const a = ack as Record<string, unknown>
+  const a = (typeof ack === 'object' && ack !== null ? ack : {}) as Record<string, unknown>
   if (a.delivered === true) return 'pasted'
   if (a.busy === true) return 'busy'
   if (a.stranded === true) return 'stranded'
   if (a.parked === true || a.held === true) return 'no-pty'
-  return 'refused'
+  // No answer, or an error for one (the bridge timed out, the window is closed). If the notice was
+  // already typed it may still be at the prompt: `stranded`. If not, nothing was sent, so it stays
+  // queued and is tried again (review of #528).
+  return noticeGuard.typed(sessionId) ? 'stranded' : 'busy'
 }
 
 /** `message:deliverNotice`: the renderer hands a notice to {@link noticeGuard} once the operator is quiet. */
@@ -498,6 +520,7 @@ export function sharedMessageDelivery(): MessageDelivery {
       return adapter.deliverMessage(ref, envelope, body)
     },
     stateOf: (recipient) => getTaskState(recipient),
+    holdOf: (recipient) => noticeGuard.lastHold(recipient),
     report: reportNotice,
     setTimer: (fn, ms) => setTimeout(fn, ms),
     clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>)

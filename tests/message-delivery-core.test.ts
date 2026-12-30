@@ -9,6 +9,7 @@ import {
   createMessageDelivery,
   type DeliveryNotice
 } from '../src/main/message-delivery'
+import type { NoticeHoldReason } from '../src/main/message-notice-guard'
 import { createMessageStore } from '../src/main/message-store'
 import { MESSAGE_QUEUE_MAX_WAIT_MS } from '../src/main/message-queue-core'
 
@@ -21,6 +22,7 @@ function env(n: number): MessageEnvelope {
 function harness() {
   let now = 0
   let state: SessionState | undefined = 'idle'
+  let hold: NoticeHoldReason | undefined
   const timers: Array<{ at: number; fn: () => void; live: boolean }> = []
   const delivered: string[] = []
   const notices: DeliveryNotice[] = []
@@ -36,6 +38,7 @@ function harness() {
       return a
     },
     stateOf: () => state,
+    holdOf: () => hold,
     report: (n) => void notices.push(n),
     setTimer: (fn, ms) => {
       const t = { at: now + ms, fn, live: true }
@@ -79,11 +82,50 @@ function harness() {
     advance,
     flush,
     setState: (s: SessionState | undefined) => (state = s),
+    setHold: (h: NoticeHoldReason | undefined) => (hold = h),
     setNow: (v: number) => (now = v)
   }
 }
 
 describe('createMessageDelivery', () => {
+  it('what waits behind a refused message is retried while the session stays idle', async () => {
+    const h = harness()
+    h.answers.push({ outcome: 'queued' }, { outcome: 'refused', reason: 'x' })
+    await h.send(1)
+    await h.send(2)
+    await h.advance(MESSAGE_RETRY_MS) // 1 is refused; no edge follows
+    expect(h.notices.map((n) => n.messageId)).toEqual(['msg-00000001'])
+    await h.advance(MESSAGE_RETRY_MS)
+    expect(h.delivered).toEqual(['msg-00000002'])
+  })
+
+  it('a message that queued behind an attempt that then failed is retried too', async () => {
+    const h = harness()
+    let release!: (r: DeliveryResult) => void
+    h.answers.push(new Promise<DeliveryResult>((r) => (release = r)))
+    const first = h.send(1)
+    await h.flush()
+    await h.send(2)
+    release({ outcome: 'refused', reason: 'x' })
+    await first
+    await h.advance(MESSAGE_RETRY_MS)
+    expect(h.delivered).toEqual(['msg-00000002'])
+  })
+
+  it.each([
+    ['idle', 'not-empty', 'prompt-not-empty'],
+    ['idle', 'unreadable', 'prompt-unreadable'],
+    ['idle', undefined, 'prompt-busy'],
+    [undefined, undefined, 'unknown'],
+    ['working', 'not-empty', 'working']
+  ] as const)('state %s, hold %s: waitingFor %s', async (state, hold, waitingFor) => {
+    const h = harness()
+    h.setState(state)
+    h.setHold(hold)
+    h.answers.push({ outcome: 'queued' })
+    expect(await h.send(1)).toMatchObject({ status: 'queued', waitingFor })
+  })
+
   it('a notice refused as busy while the session stays idle is retried on a timer', async () => {
     const h = harness()
     h.answers.push({ outcome: 'queued' }) // the operator had a draft
