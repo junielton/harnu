@@ -51,6 +51,7 @@ import { useSessionsStore } from '../stores/sessions'
 import { useHelpersStore } from '../stores/helpers'
 import { useUiStore } from '../stores/ui'
 import { useViewMemoryStore, type BoardMemory, type NewCardDraft } from '../stores/view-memory'
+import { parseMemoryClosed } from '../../../shared/memory-closed'
 import { STANDALONE_VIEW_HEADER, VIEW_HEADER } from '../lib/view-tab-layout'
 import { useMissionGrants } from '../composables/useMissionGrants'
 import type { FleetState } from '../stores/fleet-state'
@@ -109,6 +110,8 @@ const header = inject(VIEW_HEADER, STANDALONE_VIEW_HEADER)
 
 const { t } = useI18n()
 const roadmap = useRoadmapStore()
+/** The board is in a closed memory: the load says which link, so the board does too. */
+const closedMemory = computed(() => (roadmap.error ? parseMemoryClosed(roadmap.error) : null))
 const sessions = useSessionsStore()
 const helpers = useHelpersStore()
 const ui = useUiStore()
@@ -1247,7 +1250,11 @@ async function doClose(card: RoadmapCard): Promise<void> {
     v-else-if="roadmap.error"
     class="flex flex-1 items-center justify-center px-6 text-center text-[12px] text-red"
   >
-    {{ $t('roadmap.error') }}
+    {{
+      closedMemory
+        ? $t(`memoryPane.closed.${closedMemory.why}`, { link: closedMemory.link })
+        : $t('roadmap.error')
+    }}
   </div>
   <div
     v-else-if="roadmap.cards.length === 0"

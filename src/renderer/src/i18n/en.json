@@ -781,6 +781,11 @@
       "graph": "graph",
       "review": "review"
     },
+    "closed": {
+      "title": "Project memory is closed",
+      "tracked": "{link} is a link git tracks, and the memory stays inside its project. Replace the link with a real file or folder, or stop tracking it with git rm --cached.",
+      "unknown": "Could not check the link {link}: git gave no answer. Nothing was read or written. Reload to try again."
+    },
     "empty": {
       "title": "No project memory yet",
       "body": "Harnu keeps a shared memory per repo — where you left off, decisions, and session summaries. It shows up here once a session records something.",

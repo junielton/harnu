@@ -25,6 +25,8 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { atomicWriteFile, createPageFile } from './atomic-write'
 import { noteMemoryWrite } from './memory-write-note'
+import { memoryNotFollowed } from './memory-folder-link'
+import { memoryClosedMessage } from '../../shared/memory-closed'
 import {
   centralMemoryFolderName,
   hash8,
@@ -487,14 +489,18 @@ async function memoryNamesOf(
 
 /** Where the memory of a checkout is now, as `resolveMemoryLocation` says it. */
 async function memoryDirOf(checkout: string): Promise<string> {
+  let dir: string
   try {
     const { repoId } = await probeGitMeta(checkout)
     const owner = resolveMemoryCheckout(checkout, repoId)
     await dataDirReady(owner)
-    return resolveMemoryDir(checkout, repoId, await resolveEffectiveMemoryConfig(owner))
+    dir = resolveMemoryDir(checkout, repoId, await resolveEffectiveMemoryConfig(owner))
   } catch {
     throw new Unchecked("the repository's memory could not be found")
   }
+  const closed = await memoryNotFollowed(dir)
+  if (closed) throw new Unchecked(memoryClosedMessage(closed))
+  return dir
 }
 
 async function denylistOf(checkout: string): Promise<string[]> {

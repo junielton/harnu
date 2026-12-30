@@ -118,8 +118,10 @@ import {
   type PageEntry
 } from './memory-links-core'
 import { dataDirReady, mkdirDataDir } from '../data-dir'
+import { memoryClosedMessage } from '../../shared/memory-closed'
 import { atomicWriteFile, createPageFile, writePageFile } from './atomic-write'
-import { noteMemoryResolved, noteMemoryWrite } from './memory-write-note'
+import { noteMemoryClosed, noteMemoryResolved, noteMemoryWrite } from './memory-write-note'
+import { MemoryNotFollowedError, memoryNotFollowed, type NotFollowed } from './memory-folder-link'
 
 /** Where a folder's project memory lives, plus the branch to stamp on writes. */
 export interface MemoryLocation {
@@ -142,6 +144,21 @@ export interface MemoryLocation {
  * the folder's branch so the caller can stamp it into provenance.
  */
 export async function resolveMemoryLocation(folder: string): Promise<MemoryLocation> {
+  const out = await memoryPlace(folder)
+  const closed = await memoryNotFollowed(out.memoryDir)
+  if (closed) {
+    noteMemoryClosed({ ...closed, checkout: out.checkout })
+    throw new MemoryNotFollowedError(closed, out)
+  }
+  noteMemoryResolved(out.memoryDir)
+  return out
+}
+
+/**
+ * Where the folder's memory would be, with NO look at whether it may be read: only to show where it
+ * is or to find the checkout. Whatever reads or writes a page asks {@link resolveMemoryLocation}.
+ */
+export async function memoryPlace(folder: string): Promise<MemoryLocation> {
   const meta = await probeGitMeta(folder)
   const checkout = resolveMemoryCheckout(folder, meta.repoId)
   // A repo that was never pinned (so the boot pass never saw it) gets its legacy
@@ -154,7 +171,6 @@ export async function resolveMemoryLocation(folder: string): Promise<MemoryLocat
     mode: config.mode
   }
   if (meta.gitBranch) out.branch = meta.gitBranch
-  noteMemoryResolved(out.memoryDir)
   return out
 }
 
@@ -670,6 +686,8 @@ export interface MemoryPaneData {
   decisions: string | null
   /** Parsed session digests, newest first. */
   timeline: DigestMeta[]
+  /** The memory is closed, so none of the above was read. */
+  notFollowed?: NotFollowed
 }
 
 /**
@@ -679,7 +697,23 @@ export interface MemoryPaneData {
  * a read never scaffolds (unlike a write): an absent memory yields `exists:false`.
  */
 export async function readMemoryForFolder(folder: string): Promise<MemoryPaneData> {
-  const { memoryDir, branch } = await resolveMemoryLocation(folder)
+  let location: MemoryLocation
+  try {
+    location = await resolveMemoryLocation(folder)
+  } catch (err) {
+    if (!(err instanceof MemoryNotFollowedError)) throw err
+    return {
+      exists: false,
+      notFollowed: { link: err.link, why: err.why },
+      memoryDir: err.place.memoryDir,
+      ...(err.place.branch ? { branch: err.place.branch } : {}),
+      hot: null,
+      hotPreview: '',
+      decisions: null,
+      timeline: []
+    }
+  }
+  const { memoryDir, branch } = location
   const [hot, decisions, digestNames] = await Promise.all([
     readMaybe(path.join(memoryDir, 'hot.md')),
     readMaybe(path.join(memoryDir, 'decisions.md')),
@@ -1888,5 +1922,13 @@ export async function migrateMemory(input: {
   const meta = await probeGitMeta(input.folder)
   const fromDir = resolveMemoryDir(input.folder, meta.repoId, input.from)
   const toDir = resolveMemoryDir(input.folder, meta.repoId, input.to)
+  // Neither end of a move goes through a link that is not followed.
+  for (const dir of [fromDir, toDir]) {
+    const closed = await memoryNotFollowed(dir)
+    if (closed) {
+      const detail = memoryClosedMessage(closed)
+      return { ok: false, code: 'failed', from: fromDir, to: toDir, movedFiles: [], detail }
+    }
+  }
   return moveMemoryDir(fromDir, toDir)
 }

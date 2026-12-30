@@ -239,7 +239,10 @@ export function dataDirReady(root: string): Promise<void> {
     p = import('./migrations/data-dir')
       .then((m) => m.migrateDataDir(key))
       .then(
-        () => undefined,
+        (res) => {
+          // A copy held back by a link is tried again: it works as soon as the link is gone.
+          if (res.outcome === 'error' && res.message.startsWith('MEMORY_LINK_')) ready.delete(key)
+        },
         () => undefined
       )
     ready.set(key, p)
