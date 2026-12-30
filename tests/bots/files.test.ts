@@ -5,7 +5,7 @@
  * not, in the bot's folder.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { spawn, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import {
@@ -18,7 +18,7 @@ import {
   WHO_LIMIT,
   type MemoryNote
 } from '../../src/main/bots/bots-core'
-import { readBotContext, readHome } from '../../src/main/bots/files'
+import { holdToStart, readBotContext, readHome } from '../../src/main/bots/files'
 import type { BotRefusal, BotRow, BotSaved } from '../../src/main/bots/ipc'
 import type { Bot } from '../../src/main/automations/types'
 import { mkRealTmp } from '../helpers/tmp'
@@ -814,4 +814,30 @@ describe('opens a bot home', () => {
     expect((await fs.lstat(note)).isSymbolicLink()).toBe(false)
     expect(await read(note)).toBe('text')
   })
+})
+
+describe('holdToStart', () => {
+  beforeEach(() => fs.mkdir(path.join(root, 'pkg/app'), { recursive: true }))
+
+  it.skipIf(process.platform === 'win32')(
+    'names the folder for good, whatever is put in its place',
+    async () => {
+      const app = path.join(root, 'pkg/app')
+      const { name, done } = await holdToStart(app)
+      await fs.rename(app, `${app}-old`)
+      await fs.symlink(root, app)
+      const pwd = execFileSync('/bin/pwd', ['-P'], { cwd: name, encoding: 'utf8' })
+      expect(pwd.trimEnd()).toBe(`${app}-old`)
+      await done()
+    }
+  )
+
+  it.skipIf(process.platform === 'win32')(
+    'follows no link, at the folder or above it',
+    async () => {
+      await fs.symlink(path.join(root, 'pkg'), path.join(root, 'link'))
+      for (const p of ['link', 'link/app'])
+        await expect(holdToStart(path.join(root, p)), p).rejects.toMatchObject({ code: 'BAD_HOME' })
+    }
+  )
 })

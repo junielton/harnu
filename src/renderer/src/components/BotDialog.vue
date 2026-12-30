@@ -4,8 +4,9 @@
  * mounted while that is set. Name, place, who it is and new routines are written together by the main button. A
  * routine that exists is an automation like any other: its switch and its dialog save at once.
  *
- * A blocked bot says why on top. When its files are missing, saving its instructions makes them again; with any
- * other reason a save would be refused, so the form offers none, and Remove bot still works.
+ * A blocked bot says why on top. When its files are missing, saving its instructions makes them again. When its
+ * folder leads elsewhere now, the operator can choose that, and the save keeps it. With any other reason a save
+ * would be refused, so the form offers none, and Remove bot still works.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -120,12 +121,22 @@ function onWho(e: Event): void {
 const blocked = computed(() => (row.value ? blockedText(row.value, translate) : ''))
 /** A save with its instructions makes the files again. */
 const canMend = computed(() => row.value?.blocked === 'homeGone')
+/** Where its folder leads now, once the operator chose that in place of the folder they chose before. */
+const chosen = ref<string>()
+const saveButton = ref<InstanceType<typeof Button>>()
+/** The button goes away with the press, so the focus moves to what is next. */
+async function chooseAgain(real: string): Promise<void> {
+  chosen.value = real
+  await nextTick()
+  focusSave()
+}
+const focusSave = (): void => (saveButton.value?.$el as HTMLElement | undefined)?.focus()
 /** No save can go through: not read yet, not to be read, or blocked by what a save cannot mend. */
 const locked = computed(
   () =>
     automations.readOnly !== null ||
     (id !== undefined && whoWas.value === undefined) ||
-    (!!row.value?.blocked && !canMend.value)
+    (!!row.value?.blocked && !canMend.value && chosen.value === undefined)
 )
 const lockedWhy = computed(() =>
   automations.readOnly ? t('automations.readOnly') : blocked.value || undefined
@@ -179,21 +190,24 @@ const missing = computed<Partial<Record<Field, string>>>(() =>
     : {}
 )
 /** A refusal's words: a key of ours, or what main says of a routine. */
-function words(error: string): string {
+function words(error: string, params?: Record<string, string>): string {
   const key = FIELD_WORDS[error] ?? `automations.bot.${error}`
   if (!te(key, 'en')) return refusalText(error)
   return t(key, {
     bot: name.value.trim() || (row.value?.bot.name ?? ''),
-    path: row.value?.path ?? (folder.value || GENERAL_PLACE)
+    path: row.value?.path ?? (folder.value || GENERAL_PLACE),
+    ...params
   })
 }
 const wrong = (field: Field): string => {
-  const error =
-    missing.value[field] ?? (refused.value?.field === field ? refused.value.error : undefined)
-  return error ? words(error) : ''
+  const no = refused.value?.field === field ? refused.value : undefined
+  const error = missing.value[field] ?? no?.error
+  return error ? words(error, no?.params) : ''
 }
 const elsewhere = computed(() =>
-  refused.value && !refused.value.field ? words(refused.value.error) : failed.value
+  refused.value && !refused.value.field
+    ? words(refused.value.error, refused.value.params)
+    : failed.value
 )
 // What main refused was said of what stood there then.
 watch([name, folder, who], () => (refused.value = null))
@@ -205,6 +219,12 @@ async function act(what: () => Promise<BotRefusal | null>): Promise<void> {
   failed.value = ''
   try {
     refused.value = await what()
+    // It leads elsewhere again since the form said where: say that, and let them choose anew.
+    if (refused.value?.error === 'linkedFolder' && id !== undefined) {
+      chosen.value = undefined
+      const got = await bots.get(id)
+      if (!('ok' in got)) row.value = got.row
+    }
     if (!refused.value) bots.closeDialog()
   } catch (err) {
     failed.value = `${t('automations.notSaved')} ${causeOf(err)}`
@@ -213,7 +233,22 @@ async function act(what: () => Promise<BotRefusal | null>): Promise<void> {
   }
 }
 
-function onSave(): Promise<void> | void {
+/** The folder of a new bot is a link: where it leads, for the operator to say yes to. */
+const linkedTo = computed(() =>
+  refused.value?.error === 'linkedAsk' ? refused.value.params?.real : undefined
+)
+const linkedStrip = ref<HTMLElement>()
+watch(linkedStrip, (strip) => strip?.scrollIntoView?.({ block: 'nearest' }))
+
+/** The button goes away with the press here too, and Save is disabled until the answer. */
+async function onYes(): Promise<void> {
+  await onSave(linkedTo.value)
+  await nextTick()
+  focusSave()
+}
+
+/** `yes` is where the form said that the folder leads. */
+function onSave(yes = chosen.value): Promise<void> | void {
   if (locked.value) return
   attempted.value = true
   if (Object.keys(missing.value).length > 0) return
@@ -226,6 +261,7 @@ function onSave(): Promise<void> | void {
       home,
       ...(home === 'repo' ? { folder: row.value?.bot.folder ?? folder.value } : {}),
       ...(changed ? { who: who.value } : {}),
+      ...(yes !== undefined ? { chosen: yes } : {}),
       connectors: [...(row.value?.bot.connectors ?? [])],
       newRoutines: added.value.map(routineToSave)
     })
@@ -284,7 +320,24 @@ const border = (field: Field): string => (wrong(field) ? 'border-red-line' : 'bo
           class="mt-0.5 flex-none text-warning"
           aria-hidden="true"
         />
-        <span class="min-w-0 break-words">{{ blocked }}</span>
+        <div class="flex min-w-0 flex-col items-start gap-1.5 break-words">
+          <span class="max-w-full">{{
+            chosen === undefined
+              ? blocked
+              : $t('automations.bot.choosesAgain', { bot: row?.bot.name, path: chosen })
+          }}</span>
+          <Button
+            v-if="row?.leads && chosen === undefined"
+            variant="soft"
+            size="xs"
+            data-test="bot-choose-again"
+            :disabled="automations.readOnly !== null"
+            :title="row.leads"
+            @click="chooseAgain(row.leads)"
+          >
+            {{ $t('automations.bot.chooseAgain') }}
+          </Button>
+        </div>
       </div>
 
       <div :class="FIELD" data-field="name">
@@ -340,7 +393,33 @@ const border = (field: Field): string => (wrong(field) ? 'border-red-line' : 'bo
             <span class="truncate">{{ placeOf(row, nameOf) }}</span>
           </p>
           <p :class="HINT">{{ $t('automations.bot.livesInHint') }}</p>
-          <p v-if="wrong('home')" data-refusal="home" :class="REFUSAL">{{ wrong('home') }}</p>
+          <div
+            v-if="linkedTo"
+            ref="linkedStrip"
+            data-test="linked-ask"
+            role="alert"
+            class="mt-1.5 flex items-start gap-2 rounded-[5px] border border-warning-line bg-warning-soft px-2.5 py-[9px] text-[11.5px] leading-[17px] text-text-2"
+          >
+            <TriangleAlert
+              :size="13"
+              :stroke-width="1.7"
+              class="mt-0.5 flex-none text-warning"
+              aria-hidden="true"
+            />
+            <div class="flex min-w-0 flex-col items-start gap-1.5 break-words">
+              <span class="max-w-full">{{ wrong('home') }}</span>
+              <Button
+                variant="soft"
+                size="xs"
+                data-test="linked-yes"
+                :disabled="busy"
+                @click="onYes"
+              >
+                {{ $t('automations.bot.linkedYes') }}
+              </Button>
+            </div>
+          </div>
+          <p v-else-if="wrong('home')" data-refusal="home" :class="REFUSAL">{{ wrong('home') }}</p>
         </div>
       </div>
 
@@ -476,11 +555,12 @@ const border = (field: Field): string => (wrong(field) ? 'border-red-line' : 'bo
       </Button>
       <span :title="locked ? lockedWhy : undefined" class="inline-flex">
         <Button
+          ref="saveButton"
           variant="primary"
           size="sm"
           data-test="bot-save"
           :disabled="busy || locked"
-          @click="onSave"
+          @click="onSave()"
         >
           {{ id === undefined ? $t('automations.bot.create') : $t('automations.bot.save') }}
         </Button>

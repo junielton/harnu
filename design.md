@@ -15447,6 +15447,11 @@ field that does not read as `HH:MM` (or hours that start and end at the same tim
 too, with the reason it already shows under it (`scheduler.settings.timeInvalid`, `hoursSame`):
 such a value never reaches the draft, so saving would keep the old one without a word.
 
+A project of a bot's routine that leads somewhere else than the operator chose has a line under the chips, in the style
+of a refusal (`movedProject`): "{path} is not the folder you chose any more: it leads to {real} now. Put the folder
+back, or remove it here and add it again." It does not stop Save, which keeps the folder as it was chosen. The line
+leaves when the project is removed and added again.
+
 **When editor** (`data-dsqa-part=when-editor`). A trigger row's edit button opens its small form in
 place, under the row (states `automation:p4-edit-interval` and `p4-edit-times`, PRD Appendix A
 M-197..M-207); one row is open at a time. In order:
@@ -15574,8 +15579,20 @@ saved with the bot. Name and Who it is are required. Main's refusal shows under 
 
 **A blocked bot** says why in a strip on top of the fields (radius 5, padding 9 / 10, 11.5 / 17,
 `bg-warning-soft`, `border-warning-line`, `triangle-alert` 13). With its files missing (`homeGone`), Who it is is
-empty and saving with it makes the files again; saving without it is refused. With any other reason a save cannot
-help: Who it is and Save are disabled, and Remove bot still works.
+empty and saving with it makes the files again; saving without it is refused. When its folder leads somewhere else
+than the operator chose (`linkedFolder`), a `soft` `xs` button stands 6 below the reason: "Choose the folder it leads
+to now" (`chooseAgain`), with that folder in its tooltip. It changes the strip to "When you save, {bot} works in
+{path}." (`choosesAgain`), turns the fields and Save on and puts the focus on Save; only Save keeps the choice. The button is not there when
+that folder is no choice. With any other reason a save cannot help: Who it is and Save are disabled, and Remove bot
+still works.
+
+**A folder that is a link.** When a link is on the way to a folder the operator chooses, Save saves nothing yet. The
+field ("Lives in" here, "In" in the automation dialog) shows the strip of a blocked bot 6 below, scrolled into view
+and read out (`role="alert"`): "This folder is a link to {path}." (`linkedAsk`), and 6 below that a `soft` `xs` button "Yes,
+save" (`linkedYes`), which saves with that folder; when the form stays open, the focus is on Save then. In the automation dialog the strip stands
+under the chips; each such project has a line of its own there, with its name first, and one button is for all. Save
+itself asks again, and so does "Yes, save" when the folder leads somewhere else by then. The strip leaves with the next
+save, and when the folders, or the name or the instructions of the bot, change.
 
 **Remove bot** asks first, in a second `md` dialog on top: "Remove {bot}?", `removeBody`, Cancel (focus starts
 here) and Remove bot (`danger`). The focus is never lost: after Remove bot it goes to the next card, or to New; after

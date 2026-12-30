@@ -58,14 +58,15 @@ import { takeWorkerWake, workerPrompting } from './automations/worker-holds'
 import { linkRunSession } from './automations/run-ledger'
 import {
   checkFinal,
-  dropGate,
   dropStart,
+  enterFolder,
   prepareBotSession,
   programFor,
   programNotRun,
   refusalError,
   refusalText,
   resumeOwner,
+  sessionEnded,
   startFailed,
   expectStart,
   lostStart,
@@ -74,6 +75,7 @@ import {
   talkNotice,
   talkReadOnlyText,
   terminalArgv,
+  withRealFolder,
   type BotReady,
   type BotRefusal,
   type BotStart
@@ -2541,6 +2543,10 @@ async function createPtyUnguarded(
   let botRuns = bot && 'args' in bot && !noClaude ? bot.ready : undefined
   let pty: ReturnType<typeof spawn>
   try {
+    if (botRuns) {
+      spawnOpts = { ...spawnOpts, cwd: await enterFolder(botRuns) }
+      ;[runCommand, runArgs] = withRealFolder(botRuns, runCommand, runArgs)
+    }
     pty = await open()
   } catch (e) {
     if (!botRuns) throw e
@@ -2659,7 +2665,7 @@ async function createPtyUnguarded(
     releaseCompanionSpawn(companionOwner, 'pty-exit')
     // After the sideload retry above, which respawns from the same argv.
     removeSpilledPromptFiles(id)
-    if (bot && 'args' in bot) void dropGate(bot.ready.gate)
+    if (bot && 'args' in bot) void sessionEnded(bot.ready)
     // BUG-70 §3.2: the fact travels WITH the event rather than suppressing it —
     // other `pty:exit` consumers (pre-prompt gate, prompt submitter, helper-pane
     // watch) still need the cancel signal on a park. `reason` absent on the wire

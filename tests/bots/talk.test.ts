@@ -56,8 +56,10 @@ vi.mock('electron', () => ({
   }
 }))
 vi.mock('node-pty', () => ({
-  spawn: (command: string, args: string[], opts: { cwd?: string }): unknown => {
-    h.terminals.push({ command, args: [...args], cwd: opts.cwd })
+  spawn: (first: string, all: string[], opts: { cwd?: string }): unknown => {
+    // `env PWD=<folder>` goes before a bot's program, and becomes it.
+    const [command, ...args] = first === '/usr/bin/env' ? all.slice(1) : [first, ...all]
+    h.terminals.push({ command, args, cwd: opts.cwd })
     const nothing = (): void => {}
     return {
       pid: 4242,
@@ -409,7 +411,8 @@ describe('opens with the context', () => {
     ] as const) {
       const { row, spawned } = await talkTo(made.id)
       expectGate(spawned, 'talk', made.home)
-      expect(spawned.cwd).toBe(folder)
+      const at = execFileSync('/bin/pwd', ['-P'], { cwd: spawned.cwd, encoding: 'utf8' })
+      expect(at.trimEnd()).toBe(folder)
       const routine = h.runs.find((r) => r.args.join(' ').includes(`${made.id} likes tea`))!
       const told = value(spawned.args, '--append-system-prompt')!
       expect(told).toContain(`${made.id} likes tea`)
