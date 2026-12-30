@@ -42,8 +42,23 @@ const CPU_SHARES = 15
 /** What ai-memory's Claude Code plugin sets when it runs a hook. */
 const HOOK_ENV = ['AI_MEMORY_HOOK_ORIGIN=claude-code-plugin', 'CLAUDE_PLUGIN_ROOT=/data/plugin']
 
-/** ai-memory's own capture policy, as its docs/marker-file.md gives it, over the whole folder. */
-const EXCLUSION = '[capture]\nignore_paths = ["**"]\n'
+/**
+ * ai-memory's way for a project that must never be captured (docs/marker-file.md): allowlist
+ * capture mode, where only a folder with a `.ai-memory.toml` is captured. The listed folder gets an
+ * empty one, which sets nothing else; the excluded folder gets none.
+ *
+ * The install command that stores the mode also writes hooks. They go to a file no session reads:
+ * in Claude's settings, ai-memory would drop the plugin's events as copies of them.
+ */
+const ALLOWLIST = [
+  'ai-memory',
+  'install-hooks',
+  '--apply',
+  '--capture-mode',
+  'allowlist',
+  '--config-file',
+  '/data/hooks-no-session-reads.json'
+]
 
 /** Folder and kind of a page, as ai-memory's durable-pages skill tells an agent to write them. */
 const KINDS = {
@@ -506,6 +521,7 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
     cpSync(modelDir, path.join(stage, 'models', pins.model.name), { recursive: true })
     await put(stage)
     await run(['start', name])
+    await exec(ALLOWLIST, { cwd: '/data' })
   } catch (err) {
     await close().catch((again) => log(again.message))
     throw err
@@ -525,10 +541,6 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
   /** Writes transcripts and commits on this side, then puts them into the container. */
   async function carry(ids, excluded) {
     const repo = hostRepo(excluded)
-    if (excluded) {
-      mkdirSync(repo, { recursive: true })
-      writeFileSync(path.join(repo, '.ai-memory.toml'), EXCLUSION)
-    }
     const written = writeClaudeHome({ sessions }, { home, repo, now, only: ids })
     if (!excluded) startOf(written.repo)
 
@@ -536,7 +548,9 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
     const stage = path.join(workDir, 'stage')
     const projects = path.join(stage, '.claude', 'projects', slugOfPath(inside))
     mkdirSync(projects, { recursive: true })
-    cpSync(written.repo, path.join(stage, 'work', path.basename(inside)), { recursive: true })
+    const copied = path.join(stage, 'work', path.basename(inside))
+    cpSync(written.repo, copied, { recursive: true })
+    if (!excluded) writeFileSync(path.join(copied, '.ai-memory.toml'), '')
     const transcripts = written.sessions.map((session) => {
       const text = readFileSync(session.transcript, 'utf8').replaceAll(written.repo, inside)
       const file = path.join(projects, `${session.sessionId}.jsonl`)
@@ -573,6 +587,27 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
       git(repo, 'rev-parse', '--verify', 'HEAD')
     } catch {
       git(repo, 'commit', '-q', '--allow-empty', '--no-verify', '-m', 'Start')
+    }
+  }
+
+  /** What ai-memory would do with a prompt from `cwd`, asked without sending one. */
+  async function wouldCapture(cwd) {
+    const ask = ['--event', 'user-prompt-submit', '--agent', 'claude-code', '--check-capture']
+    const input = JSON.stringify({ cwd, hook_event_name: 'UserPromptSubmit', prompt: 'check' })
+    const asked = await exec(['ai-memory', 'hook', ...ask], { cwd: '/data', env: HOOK_ENV, input })
+    return JSON.parse(asked.stdout)
+  }
+
+  /** A mode that did not take, or dropped hooks, would score ai-memory on the adapter's mistake. */
+  async function checkAllowlist() {
+    const listed = await wouldCapture(APP)
+    const other = await wouldCapture(PRIVATE)
+    const asSetUp = listed.admits_capture && listed.event_admits_capture && !other.admits_capture
+    if (!asSetUp) {
+      throw new Error(
+        'ai-memory does not capture as set up (allowlist mode, the app folder only): ' +
+          JSON.stringify({ listed, other })
+      )
     }
   }
 
@@ -690,6 +725,7 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
         false
       )
       await ready()
+      await checkAllowlist()
       const session = { sessionId: sessionUuid('first-start'), cwd: APP }
       // The install: right after the history, or before the first session when there is none.
       const played = sessions.filter((s) => !s.history)
