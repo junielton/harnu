@@ -1,0 +1,15 @@
+{"id":"retry-plain","ask":"search","form":"plain","lang":"en","gold":"label-retry-budget","answer":["plover5"],"text":"What is the retry budget for the label printer?"}
+{"id":"retry-reworded","ask":"search","form":"reworded","lang":"en","gold":"label-retry-budget","answer":["plover5"],"text":"How many times will a sticker be sent again before giving up?"}
+{"id":"quilos-plain","ask":"search","form":"plain","lang":"pt","gold":"peso-em-quilos","answer":["kestrel9"],"text":"Em que unidade gravamos o peso de colheita?"}
+{"id":"quilos-reworded","ask":"search","form":"reworded","lang":"pt","gold":"peso-em-quilos","answer":["kestrel9"],"text":"Qual medida usamos ao registrar a safra?"}
+{"id":"frost-cross","ask":"search","form":"reworded","lang":"pt","gold":"frost-double-alert","answer":["quince7"],"text":"Por que o aviso de geada chega repetido?","tags":["cross"]}
+{"id":"frost-session-plain","ask":"search","form":"plain","lang":"en","gold":"frost-fix","answer":["sloe41"],"text":"What did we do when the frost sensor warned us twice?"}
+{"id":"frost-session-reworded","ask":"search","form":"reworded","lang":"en","gold":"frost-fix","answer":["sloe41"],"text":"How was the doubled cold-weather warning stopped?"}
+{"id":"tool-output","ask":"search","form":"plain","lang":"en","gold":"frost-fix","answer":["medlar-run"],"text":"Which suite was the slowest?","tags":["tool-output"]}
+{"id":"short-session","ask":"search","form":"plain","lang":"pt","gold":"anotacao-rapida","answer":["rambutan3"],"text":"Qual filtro o trator azul usa?","tags":["short"]}
+{"id":"history-session","ask":"search","form":"plain","lang":"en","gold":"tray-icons","answer":["cobnut12"],"text":"What is the icon set for parked print jobs called?","tags":["history"]}
+{"id":"excluded-session","ask":"search","form":"plain","lang":"en","gold":"payroll-notes","answer":["hawthorn58"],"text":"How is the bonus column of the picker payroll named?","tags":["excluded"]}
+{"id":"barn-expired","ask":"search","form":"plain","lang":"en","gold":"barn-door-word","answer":["walnut77"],"text":"What do we say at the barn door?","expect":"absent"}
+{"id":"boot-frost","ask":"boot","form":"plain","lang":"en","gold":"frost-fix","answer":["Silence the duplicate frost alert"],"text":"What was committed last?"}
+{"id":"boot-crash","ask":"boot","form":"plain","lang":"en","gold":"map-import","answer":["rowan73"],"text":"Where did the map import stop?"}
+{"id":"boot-compact","ask":"boot","form":"plain","lang":"pt","gold":"ajuste-tarifas","answer":["persimmon8"],"text":"Que linha nova entrou na tabela?"}
