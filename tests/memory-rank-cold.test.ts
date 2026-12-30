@@ -330,6 +330,19 @@ describe('S-11 — with `also`', () => {
     expect(await listed(dir, WORDS, { also, limit: 2 })).toEqual(fresh)
   })
 
+  it('puts the only page of a phrasing after a fresh one of another, when it is cold', async () => {
+    // First of its phrasing's list: its rank alone would put it before the second page of the other.
+    const old = session('2030-01-01', 'a')
+    const fresh = [session(RECENT, 'b'), session(RECENT, 'c')]
+    const dir = await memory({
+      [old]: digest('2030-01-01', 'violet anchor'),
+      [fresh[0]]: digest(RECENT, 'quartz meadow'),
+      [fresh[1]]: digest(RECENT, 'quartz meadow')
+    })
+    const phrasings = { also: ['quartz meadow', 'violet anchor'] }
+    expect(await listed(dir, WORDS, phrasings)).toEqual([...fresh, old])
+  })
+
   it('keeps a cold full match above every page that matches less', async () => {
     const old = session('2030-01-01', 'a')
     const partial = concept('partial')
