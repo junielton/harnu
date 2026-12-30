@@ -439,13 +439,7 @@ async function clientSessionMcp(cwd: string): Promise<ClientMcp | undefined> {
   return {
     mcp: { name: MCP_SERVER_NAME, url, headers },
     runsAs: (address) => void (session.address = address),
-    end() {
-      endSession(session)
-      const key = callerKey({ kind: 'client', session })
-      for (const [sid, transport] of [...transports]) {
-        if (transportCallers.get(sid) === key) void transport.close().catch(() => {})
-      }
-    }
+    end: () => endSession(session)
   }
 }
 
@@ -1251,8 +1245,6 @@ export async function handleToolCall(
   // scope's (a step it left out is its own). Its session id is the credential's, never an argument.
   if (caller?.kind === 'client') {
     const { session } = caller
-    // It may have ended while the request was on its way.
-    if (!isSessionLive(session)) return errorResult('SESSION_ENDED')
     if (session.address === undefined)
       return errorResult('SESSION_STARTING: call again in a moment')
     const own = withCallersOwnId(def.op, args, session.address)

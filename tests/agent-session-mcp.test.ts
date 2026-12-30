@@ -5,6 +5,7 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
+import { request } from 'node:http'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -140,7 +141,8 @@ describe.skipIf(process.platform === 'win32')('Harnu’s MCP server for another 
       ...base,
       start: async (c: AdapterContext) => ((ctx = c), base.start(c)),
       launch: async (req: LaunchRequest) => (keep(req), base.launch(req)),
-      resume: async (req: LaunchRequest & { nativeId: string }) => (keep(req), base.resume!(req))
+      resume: async (req: LaunchRequest & { nativeId: string }) => (keep(req), base.resume!(req)),
+      fork: async (req: LaunchRequest & { fromNativeId: string }) => (keep(req), base.launch(req))
     }
     undo = registerFactoryForTests(P, {
       make: () => adapter,
@@ -212,6 +214,32 @@ describe.skipIf(process.platform === 'win32')('Harnu’s MCP server for another 
     return { isError: res.isError === true, text: res.content[0]?.text ?? '' }
   }
 
+  /** One request to the server, on a connection of its own or on an open one. */
+  const post = (bearer: string, sid?: string) =>
+    fetch(main.url, {
+      method: 'POST',
+      headers: {
+        Authorization: bearer,
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        ...(sid ? { 'mcp-session-id': sid } : {})
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        ...(sid
+          ? { method: 'tools/list' }
+          : {
+              method: 'initialize',
+              params: {
+                protocolVersion: '2025-06-18',
+                capabilities: {},
+                clientInfo: { name: 't', version: '0' }
+              }
+            })
+      })
+    })
+
   describe('a session the operator starts', () => {
     it('gets the server with a token of its own, and every verb an ordinary session has', async () => {
       const { req, mcp } = await open()
@@ -228,30 +256,6 @@ describe.skipIf(process.platform === 'win32')('Harnu’s MCP server for another 
       const a = await open()
       const b = await open()
       expect(a.mcp.headers.Authorization).not.toBe(b.mcp.headers.Authorization)
-      const post = (bearer: string, sid?: string) =>
-        fetch(a.mcp.url, {
-          method: 'POST',
-          headers: {
-            Authorization: bearer,
-            'content-type': 'application/json',
-            accept: 'application/json, text/event-stream',
-            ...(sid ? { 'mcp-session-id': sid } : {})
-          },
-          body: JSON.stringify({
-            jsonrpc: '2.0',
-            id: 1,
-            ...(sid
-              ? { method: 'tools/list' }
-              : {
-                  method: 'initialize',
-                  params: {
-                    protocolVersion: '2025-06-18',
-                    capabilities: {},
-                    clientInfo: { name: 't', version: '0' }
-                  }
-                })
-          })
-        })
       const sid = (await post(a.mcp.headers.Authorization)).headers.get('mcp-session-id')!
       expect((await post(a.mcp.headers.Authorization, sid)).status).toBe(200)
       expect((await post(b.mcp.headers.Authorization, sid)).status).toBe(403)
@@ -306,6 +310,18 @@ describe.skipIf(process.platform === 'win32')('Harnu’s MCP server for another 
       expect((await c.listTools()).tools.length).toBeGreaterThan(0)
     })
 
+    it('another session’s token goes on when one loses its server', async () => {
+      const [a, b] = [await open(), await open()]
+      const c = await connect(b.mcp)
+      ctx.emit({
+        ref: { harnuSessionId: a.row },
+        at: Date.now(),
+        type: 'provider.error',
+        kind: 'disconnected'
+      })
+      expect((await c.listTools()).tools.length).toBeGreaterThan(0)
+    })
+
     it('a launch that fails leaves no token behind, whether its client or its terminal fails', async () => {
       failLaunch = true
       expect(await refused(open())).toBe(true)
@@ -335,6 +351,26 @@ describe.skipIf(process.platform === 'win32')('Harnu’s MCP server for another 
       expect(await refused(connect(first.mcp))).toBe(true)
     })
 
+    it('a request whose body is still on its way when the session ends is refused', async () => {
+      const { mcp, id } = await open()
+      const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' })
+      const status = await new Promise<number | undefined>((resolve, reject) => {
+        const req = request(mcp.url, {
+          method: 'POST',
+          headers: { ...mcp.headers, 'content-type': 'application/json', expect: '100-continue' }
+        })
+        req.on('response', (res) => (res.resume(), resolve(res.statusCode)))
+        req.on('error', reject)
+        // The server has the headers, the token among them, and waits for the rest.
+        req.on('continue', () => {
+          h.listeners.get('pty:destroy')!({}, id)
+          req.end(body)
+        })
+        req.flushHeaders()
+      })
+      expect(status).toBe(401)
+    })
+
     it('a request that is still arriving when the session ends does nothing', async () => {
       const { mcp, id } = await open()
       const c = await connect(mcp)
@@ -359,8 +395,11 @@ describe.skipIf(process.platform === 'win32')('Harnu’s MCP server for another 
       await noteRunSpawnedSession(`${P}:n-of-a-run`)
       const byRow = await open({ sessionKey: 'synthetic-of-a-run' })
       const byId = await open({}, { resumeNativeId: 'n-of-a-run' })
+      const copy = await open({}, { forkFromNativeId: 'n-of-a-run' })
       expect(byRow.req).not.toHaveProperty('mcp')
       expect(byId.req).not.toHaveProperty('mcp')
+      expect(copy.req).not.toHaveProperty('mcp')
+      expect((await open({}, { forkFromNativeId: 'n-other' })).req.mcp).toBeDefined()
     })
 
     it('one in a blocked folder, below it, or behind a link to it; each opening is judged again', async () => {
