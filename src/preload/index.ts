@@ -180,6 +180,8 @@ import type {
   GlobalRejectResult,
   GlobalRetireResult,
   HandoffInjectionResult,
+  KeptCountResult,
+  KeptForgetResult,
   LastInjectionResult,
   MemoryGraphResult,
   MemoryPageResult,
@@ -2154,6 +2156,11 @@ const api = {
     ipcRenderer.invoke('memory:sessionDigests:get', { folder }),
   memorySessionDigestsSet: (folder: string, enabled: boolean): Promise<SessionDigestsResult> =>
     ipcRenderer.invoke('memory:sessionDigests:set', { folder, enabled }),
+  // Prompts and replies kept from transcripts that are gone: how many sessions, and erasing them.
+  memoryKeptCount: (folder: string): Promise<KeptCountResult> =>
+    ipcRenderer.invoke('memory:kept:count', { folder }),
+  memoryKeptForget: (folder: string): Promise<KeptForgetResult> =>
+    ipcRenderer.invoke('memory:kept:forget', { folder }),
   // The operator's import of digests for older sessions: count, run, stop; changes are pushed.
   memoryImport: (folder: string, action: MemoryImportAction): Promise<MemoryImportResult> =>
     ipcRenderer.invoke('memory:import', { folder, action }),
