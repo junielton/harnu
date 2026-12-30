@@ -333,6 +333,25 @@ describe('I1: the action says what it would do, then says what it did', () => {
     expect(page(name).match(/^_Session /gm)).toHaveLength(2)
   })
 
+  it('masks a brief page and still rewrites its one entry', async () => {
+    // Built at run time: no text shaped like a credential is kept in a file.
+    const value = ['hunter2', 'hunter2x9'].join('')
+    const bearer = `${['scp', ''].join('_')}${'A'.repeat(20)}.${'ab12'.repeat(10)}`
+    const last = `Use os.getenv("API_KEY", "${value}") with ${bearer} here.`
+    transcript(sid(1), { turns: 1, typed: true, last })
+    expect(await run()).toMatchObject({ counts: { written: 1 } })
+    const name = pages()[0]!
+
+    transcript(sid(1), { turns: 2, typed: true, last: `${last} Done.` })
+    expect(await run(importer())).toMatchObject({ counts: { written: 1 } })
+    const text = page(name)
+    expect(text).toContain('Done.')
+    expect(text).toContain('[redacted:')
+    expect(text).not.toContain(value)
+    expect(text).not.toContain(bearer)
+    expect(text.match(/^_Session /gm)).toHaveLength(1)
+  })
+
   it('says there is nothing to import', async () => {
     const subject = importer()
     await subject.scan(repo)
