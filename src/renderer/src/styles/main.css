@@ -1233,9 +1233,10 @@ aside[data-column] {
 
 /* floating-panels:end */
 
-/* The lifted row exists only during the gesture. Keep the cursor across drop targets. */
-body:has(> [data-reorder-ghost]),
-body:has(> [data-reorder-ghost]) * {
+/* A row is being dragged: keep the cursor across drop targets. The drag marks body with an
+   attribute; a page-wide `:has` here made every DOM change restyle the whole document (BUG-372). */
+body[data-reordering],
+body[data-reordering] * {
   cursor: grabbing !important;
 }
 

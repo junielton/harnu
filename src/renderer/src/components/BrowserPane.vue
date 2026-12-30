@@ -556,7 +556,10 @@ function startTracking(): void {
   })
   if (hostEl.value) resizeObserver.observe(hostEl.value)
   resizeObserver.observe(document.documentElement)
-  mutationObserver = new MutationObserver(() => {
+  mutationObserver = new MutationObserver((records) => {
+    // A code editor changes its own scroller on every keystroke, and nothing in there can move this pane. Reacting
+    // cost a forced layout per key and per open pane, while the window was busy with the keys (BUG-372).
+    if (records.every((r) => (r.target as Element).closest('.cm-scroller'))) return
     settleFrames = Math.max(settleFrames, 2)
     schedule()
   })

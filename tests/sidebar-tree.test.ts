@@ -814,6 +814,30 @@ describe('folder handle gestures', () => {
     expect(useUiStore().toasts).toHaveLength(0)
   })
 
+  // BUG-372: the grabbing cursor covers the page through an attribute on body. A `body:has(...)`
+  // rule would make every DOM change anywhere restyle the whole document, during and after drags.
+  it('marks the body only while a row is being dragged', async () => {
+    const { handle } = await setup()
+    expect(document.body.hasAttribute('data-reordering')).toBe(false)
+    pointer(handle, 'pointerdown', 12, 35)
+    pointer(handle, 'pointermove', 24, 35)
+    expect(document.body.hasAttribute('data-reordering')).toBe(true)
+    pointer(handle, 'pointerup', 24, 35)
+    expect(document.body.hasAttribute('data-reordering')).toBe(false)
+
+    pointer(handle, 'pointerdown', 12, 35)
+    pointer(handle, 'pointermove', 12, 110)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
+    expect(document.body.hasAttribute('data-reordering')).toBe(false)
+    pointer(handle, 'pointerup', 12, 110)
+  })
+
+  it('styles the drag cursor without a page-wide :has selector', () => {
+    const css = readFileSync('src/renderer/src/styles/main.css', 'utf8')
+    expect(css).toMatch(/body\[data-reordering\] \*[^{]*\{[^}]*cursor:\s*grabbing !important/)
+    expect(css.replace(/\/\*[\s\S]*?\*\//g, '')).not.toMatch(/(^|[\s,}])(html|body|:root):has\(/)
+  })
+
   it('keeps a drag active and drops into the latest gap when activity changes the sort', async () => {
     const { store, handle } = await setup()
     expect(names(store)).toEqual(['alpha', 'beta', 'gamma'])

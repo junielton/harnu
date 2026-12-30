@@ -149,6 +149,7 @@ export function useRowReorder(options: RowReorderOptions): RowReorder {
       if (list?.hasPointerCapture(pointerId)) list.releasePointerCapture(pointerId)
       ghost.remove()
       line.remove()
+      delete document.body.dataset.reordering
       draggingKey.value = null
       cancelDrag = undefined
       refreshDrag = undefined
@@ -166,6 +167,7 @@ export function useRowReorder(options: RowReorderOptions): RowReorder {
           const distance = Math.hypot(e.clientX - event.clientX, e.clientY - event.clientY)
           if (distance < DRAG_THRESHOLD_PX) return
           document.body.append(line, ghost)
+          document.body.dataset.reordering = ''
           draggingKey.value = key
         }
         y = e.clientY
