@@ -51,6 +51,7 @@ vi.mock('../src/main/user-projects', async (original) => ({
 import { i18n } from '@renderer/i18n'
 import ptBR from '../src/renderer/src/i18n/pt-BR.json'
 import MemoryKeptStrip from '../src/renderer/src/components/MemoryKeptStrip.vue'
+import type { PromptIndex } from '../src/main/mcp/prompt-index'
 
 useFakeHome()
 
@@ -120,9 +121,9 @@ describe('the kept-sessions row', () => {
   it('shows only when something is kept', async () => {
     await open()
     expect(count).toHaveBeenCalledWith(FOLDER)
-    expect(wrapper!.text()).toContain('3 deleted sessions are still searchable')
+    expect(wrapper!.text()).toContain('Deleted text from 3 sessions is still searchable')
     expect(buttons()).toEqual(['Forget'])
-    expect(button('Forget').attributes('title')).toBe('Erase what was kept from deleted sessions')
+    expect(button('Forget').attributes('title')).toBe('Erase the deleted text Harnu kept')
 
     count.mockResolvedValue({ ok: true, count: 0 })
     await wrapper!.setProps({ folder: OTHER })
@@ -134,7 +135,7 @@ describe('the kept-sessions row', () => {
   it('counts one in the singular, in both languages', async () => {
     count.mockResolvedValue({ ok: true, count: 1 })
     await open()
-    expect(wrapper!.text()).toContain('1 deleted session is still searchable')
+    expect(wrapper!.text()).toContain('Deleted text from 1 session is still searchable')
     i18n.global.locale.value = 'pt-BR'
     await flushPromises()
     const one = ptBR.memoryPane.kept.row.split(' | ')[0]!.replace('{count}', '1')
@@ -189,12 +190,9 @@ describe('Forget on the row', () => {
     await open()
     await press('Forget')
     expect(forget).not.toHaveBeenCalled()
+    // Only what was deleted: a session that lost one prompt keeps its others.
     expect(wrapper!.text()).toContain(
-      "Forget them? Their prompts, Claude's replies and command output are erased for good."
-    )
-    // Also what a transcript that is still there has lost: Forget takes that too.
-    expect(wrapper!.text()).toContain(
-      'So are prompts and replies that a transcript no longer holds.'
+      "Forget it? The deleted prompts, Claude's replies and command output from these sessions are erased for good. Session summaries stay."
     )
     expect(buttons()).toEqual(['Forget', 'Cancel'])
     expect(focused()).toBe('Cancel')
@@ -205,7 +203,48 @@ describe('Forget on the row', () => {
     }
     i18n.global.locale.value = 'pt-BR'
     await flushPromises()
-    expect(wrapper!.text()).toContain(ptBR.memoryPane.kept.alsoGone)
+    expect(wrapper!.text()).toContain(ptBR.memoryPane.kept.confirm.split(' | ')[1]!)
+  })
+
+  it('asks about one session in the singular', async () => {
+    count.mockResolvedValue({ ok: true, count: 1 })
+    await open()
+    await press('Forget')
+    expect(wrapper!.text()).toContain('from this session are erased')
+  })
+
+  // The region is there before the row and stays after it: success is the one thing no row says.
+  it('tells a screen reader what happens, success included', async () => {
+    const slow = held<Count>()
+    count.mockReturnValueOnce(slow.promise)
+    await open()
+    const region = wrapper!.find('[aria-live="polite"]').element
+    expect(region.textContent).toBe('')
+    slow.answer({ ok: true, count: 3 })
+    await flushPromises()
+    forget.mockResolvedValueOnce({ ok: false, code: 'outside-roots' })
+    await press('Forget')
+    await press('Forget')
+    expect(region.textContent).toBe("Couldn't forget. Try again.")
+    await press('Forget')
+    await press('Forget')
+    expect(row()).toBe(false)
+    expect(region.isConnected).toBe(true)
+    expect(region.textContent).toBe('Forgotten.')
+    expect(wrapper!.findAll('[aria-live]')).toHaveLength(1)
+
+    await wrapper!.setProps({ folder: OTHER })
+    await flushPromises()
+    expect(region.textContent).toBe('')
+  })
+
+  it('moves the focus without scrolling to it', async () => {
+    await open()
+    const next = around.lastElementChild!.lastElementChild!.querySelector('button')!
+    const focus = vi.spyOn(next, 'focus')
+    await press('Forget')
+    await press('Forget')
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true })
   })
 
   it('goes back on Cancel and on Esc, with the focus on Forget, and calls nothing', async () => {
@@ -313,7 +352,7 @@ describe('Forget on the row', () => {
     await open()
     await press('Forget')
     await press('Forget')
-    expect(wrapper!.text()).toBe(
+    expect(wrapper!.find('[data-testid="memory-kept"]').text()).toBe(
       "Harnu couldn't read every file, so some text may remain. Try again.Forget"
     )
     expect(focused()).toBe('Forget')
@@ -338,8 +377,177 @@ describe('Forget on the row', () => {
     await flushPromises()
     slow.answer({ ok: true, count: 3 })
     await flushPromises()
-    expect(wrapper!.text()).toContain('2 deleted sessions are still searchable')
+    expect(wrapper!.text()).toContain('Deleted text from 2 sessions is still searchable')
     expect(buttons()).toEqual(['Forget'])
+  })
+})
+
+describe('a Forget that has not answered', () => {
+  beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }))
+  afterEach(() => vi.useRealTimers())
+
+  async function waiting(): Promise<(value: Forgot) => void> {
+    const slow = held<Forgot>()
+    forget.mockReturnValue(slow.promise)
+    await open()
+    await press('Forget')
+    await press('Forget')
+    return slow.answer
+  }
+
+  async function pass(ms: number): Promise<void> {
+    vi.advanceTimersByTime(ms)
+    await flushPromises()
+  }
+
+  it('says after 30 s that it is still working, and lets the person leave', async () => {
+    await waiting()
+    await pass(29_999)
+    expect(wrapper!.text()).toContain('Forgetting…')
+    await pass(1)
+    expect(wrapper!.text()).toContain('Still forgetting. You can close this; it goes on by itself.')
+    expect(buttons()).toEqual(['Forget', 'Close'])
+    expect(button('Forget').attributes('aria-disabled')).toBe('true')
+    expect(button('Close').attributes('aria-disabled')).toBeUndefined()
+    await press('Forget')
+    expect(forget).toHaveBeenCalledTimes(1)
+    await press('Close')
+    expect(row()).toBe(false)
+    expect(focused()).toBe('Import older sessions')
+    expect(forget).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves on Esc too, and says when it is done', async () => {
+    const answer = await waiting()
+    await pass(30_000)
+    await button('Close').trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect(row()).toBe(false)
+    answer({ ok: true, count: 3 })
+    await flushPromises()
+    expect(row()).toBe(false)
+    expect(wrapper!.find('[aria-live="polite"]').text()).toBe('Forgotten.')
+  })
+
+  it('brings the row back when the Forget that was left fails', async () => {
+    const answer = await waiting()
+    await pass(30_000)
+    await press('Close')
+    answer({ ok: false, code: 'outside-roots' })
+    await flushPromises()
+    expect(wrapper!.text()).toContain("Couldn't forget. Try again.")
+    expect(buttons()).toEqual(['Forget'])
+    expect(focused()).toBe('Import older sessions')
+  })
+
+  it('says nothing of it on another folder', async () => {
+    await waiting()
+    await wrapper!.setProps({ folder: OTHER })
+    await flushPromises()
+    await pass(60_000)
+    expect(wrapper!.text()).toContain('Deleted text from 3 sessions is still searchable')
+    expect(buttons()).toEqual(['Forget'])
+  })
+})
+
+/** Main and preload as the app wires them, over an index that erases when the test says so. */
+describe('a count asked while a Forget runs', () => {
+  let tmp: string
+  let repo: string
+  let second: string
+  let erased: boolean
+  let end: { done: () => void; fail: () => void }
+  let asked: string[]
+
+  beforeEach(async () => {
+    tmp = mkRealTmp('kept-running-')
+    host.userData = path.join(tmp, 'userData')
+    repo = path.join(tmp, 'example-web')
+    second = path.join(tmp, 'api-gateway')
+    for (const dir of [host.userData, repo, second]) await fs.mkdir(dir)
+    host.roots = [repo, second]
+    erased = false
+    asked = []
+    const { setPromptIndex } = await import('../src/main/mcp/prompt-index')
+    setPromptIndex({
+      keptSessions: async (checkout: string) => {
+        asked.push(checkout)
+        return checkout === repo && erased ? 0 : 3
+      },
+      forget: () =>
+        new Promise<number>((resolve, reject) => {
+          end = {
+            done: () => {
+              erased = true
+              resolve(3)
+            },
+            fail: () => reject(new Error('the index keeps changing'))
+          }
+        })
+    } as unknown as PromptIndex)
+    const { registerMemoryReadHandlers } = await import('../src/main/memory-ipc')
+    registerMemoryReadHandlers()
+    vi.resetModules()
+    delete (window as unknown as { api?: unknown }).api
+    await import('../src/preload')
+  })
+
+  /** Two whole counts of another repository: one that does not wait would have answered. */
+  async function others(): Promise<void> {
+    for (let i = 0; i < 2; i++)
+      await expect(window.api.memoryKeptCount(second)).resolves.toEqual({ ok: true, count: 3 })
+  }
+
+  afterEach(async () => {
+    const { setPromptIndex } = await import('../src/main/mcp/prompt-index')
+    setPromptIndex(null)
+    host.roots = []
+    await fs.rm(tmp, { recursive: true, force: true })
+  })
+
+  for (const [how, leaveAndReturn] of [
+    [
+      'the row left and shown again',
+      async (): Promise<void> => {
+        wrapper!.unmount()
+        around.remove()
+        await open(repo)
+      }
+    ],
+    [
+      'another folder and back',
+      async (): Promise<void> => {
+        await wrapper!.setProps({ folder: second })
+        await wrapper!.setProps({ folder: repo })
+      }
+    ]
+  ] as const) {
+    it(`never says what is being erased is searchable: ${how}`, async () => {
+      await open(repo)
+      await vi.waitFor(() => expect(row()).toBe(true))
+      await press('Forget')
+      await press('Forget')
+      await vi.waitFor(() => expect(end).toBeDefined())
+      await leaveAndReturn()
+      // Another repository's count is not held back.
+      await others()
+      expect(row()).toBe(false)
+      end.done()
+      await window.api.memoryKeptCount(repo)
+      await flushPromises()
+      expect(row()).toBe(false)
+    })
+  }
+
+  it('gives what is really left when the Forget fails', async () => {
+    const forgetting = window.api.memoryKeptForget(repo)
+    const counting = window.api.memoryKeptCount(repo)
+    await others()
+    expect(asked).toEqual([second, second])
+    end.fail()
+    await expect(forgetting).rejects.toThrow()
+    await expect(counting).resolves.toEqual({ ok: true, count: 3 })
+    expect(asked).toEqual([second, second, repo])
   })
 })
 
@@ -357,6 +565,7 @@ describe('the two calls behind the row', () => {
   }
 
   beforeEach(async () => {
+    vi.resetModules() // the preload puts window.api up only when it is loaded
     tmp = mkRealTmp('kept-strip-')
     host.userData = path.join(tmp, 'userData')
     await fs.mkdir(host.userData, { recursive: true })
@@ -411,7 +620,7 @@ describe('the two calls behind the row', () => {
 
       await open(worktree)
       await vi.waitFor(() =>
-        expect(wrapper!.text()).toContain('1 deleted session is still searchable')
+        expect(wrapper!.text()).toContain('Deleted text from 1 session is still searchable')
       )
       await press('Forget')
       await press('Forget')

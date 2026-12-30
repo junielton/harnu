@@ -366,11 +366,11 @@ describe('every state of the Memory chapter has its words', () => {
     'memoryPane.backup.cleared': 'History cleared',
     'memoryPane.backup.clearFailed': "Couldn't clear the history.",
     'memoryPane.kept.row':
-      '{count} deleted session is still searchable | {count} deleted sessions are still searchable',
+      'Deleted text from {count} session is still searchable | Deleted text from {count} sessions is still searchable',
     'memoryPane.kept.forget': 'Forget',
-    'memoryPane.kept.forgetHint': 'Erase what was kept from deleted sessions',
+    'memoryPane.kept.forgetHint': 'Erase the deleted text Harnu kept',
     'memoryPane.kept.confirm':
-      "Forget it? Its prompts, Claude's replies and command output are erased for good. Session summaries stay. | Forget them? Their prompts, Claude's replies and command output are erased for good. Session summaries stay.",
+      "Forget it? The deleted prompts, Claude's replies and command output from this session are erased for good. Session summaries stay. | Forget it? The deleted prompts, Claude's replies and command output from these sessions are erased for good. Session summaries stay.",
     'memoryPane.kept.cancel': 'Cancel',
     'memoryPane.kept.forgetting': 'Forgetting…',
     'memoryPane.kept.failed': "Couldn't forget. Try again.",
