@@ -64,6 +64,8 @@ export interface MigrateDataDirOptions {
   /** Stamped into the marker. */
   appVersion?: string
   now?: () => Date
+  /** This folder's copy was held back by a link, so its memory is still to be copied. */
+  owed?: boolean
 }
 
 const inFlight = new Map<string, Promise<DataDirOutcome>>()
@@ -133,6 +135,8 @@ async function migrate(
     if (!legacyName) return { outcome: 'noop', reason: 'no-legacy' }
 
     const targetPath = path.join(root, target)
+    // What is copied: the whole data dir, or the memory alone into a dir made meanwhile.
+    let part = ''
     if (await lstat(targetPath).catch(() => null)) {
       const ours = await Promise.any(
         legacyDirs.map((n) => lstat(path.join(targetPath, markerName(n))))
@@ -140,9 +144,20 @@ async function migrate(
         () => true,
         () => false
       )
-      return ours
-        ? { outcome: 'noop', reason: 'already-migrated' }
-        : { outcome: 'conflict', from: legacyName }
+      if (ours) return { outcome: 'noop', reason: 'already-migrated' }
+      // With no memory of its own yet, that dir must not be read as an empty one.
+      const there = (dir: string): Promise<boolean> =>
+        lstat(path.join(dir, 'memory')).then(
+          () => true,
+          () => false
+        )
+      if ((await there(targetPath)) || !(await there(source))) {
+        return { outcome: 'conflict', from: legacyName }
+      }
+      const held = await memoryNotFollowed(path.join(root, legacyName, 'memory'))
+      if (held) return { outcome: 'error', message: memoryClosedMessage(held), closed: held }
+      if (!opts.owed) return { outcome: 'conflict', from: legacyName }
+      part = 'memory'
     }
 
     // The memory stays inside its project; a tracked link is not followed, by the copy either.
@@ -152,7 +167,7 @@ async function migrate(
     // The temp sibling must never show up as untracked while it fills (best-effort).
     await ensureDataDirExcluded(root)
     await rm(tmp, { recursive: true, force: true }) // debris from a crashed earlier run
-    await cp(source, tmp, {
+    await cp(path.join(source, part), path.join(tmp, part), {
       recursive: true,
       preserveTimestamps: true,
       verbatimSymlinks: true,
@@ -161,18 +176,23 @@ async function migrate(
     const rewrittenMd = await rewriteMemoryMarkdown(path.join(tmp, 'memory'), legacyName, target)
     await carryOverDefaultBoard(tmp)
     const now = (opts.now ?? ((): Date => new Date()))()
+    const marker = markerName(legacyName)
     await writeFile(
-      path.join(tmp, markerName(legacyName)),
+      path.join(tmp, marker),
       `Copied from ${legacyName}/ on ${now.toISOString()} by app version ${opts.appVersion ?? dataDirAppVersion() ?? 'unknown'}.\n` +
         `The original ${legacyName}/ was left untouched; delete it by hand when you no longer need it.\n`
     )
-    await restoreTimes(source, tmp)
+    await restoreTimes(path.join(source, part), path.join(tmp, part))
     // Last look before the swap: someone may have created the target meanwhile.
-    if (await lstat(targetPath).catch(() => null)) {
+    if (await lstat(path.join(targetPath, part)).catch(() => null)) {
       await rm(tmp, { recursive: true, force: true })
       return { outcome: 'conflict', from: legacyName }
     }
-    await rename(tmp, targetPath)
+    await rename(path.join(tmp, part), path.join(targetPath, part))
+    if (part) {
+      await rename(path.join(tmp, marker), path.join(targetPath, marker))
+      await rm(tmp, { recursive: true, force: true })
+    }
     // The new dir must never show up as untracked (best-effort; never throws).
     await ensureDataDirExcluded(root)
     return { outcome: 'copied', from: legacyName, rewrittenMd }
