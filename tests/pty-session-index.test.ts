@@ -184,6 +184,27 @@ describe('PtySessionIndex.resolveAlias (BUG-197)', () => {
     expect(idx.resolveAlias('a')).toBe('c')
   })
 
+  it('follows a terminal that goes back to a session it left (T545 F5)', () => {
+    const idx = new PtySessionIndex()
+    idx.register('row', 'pty-1')
+    idx.rekey('row', 'a')
+    idx.rekey('a', 'b')
+    idx.rekey('b', 'a')
+    expect(idx.resolveAlias('row')).toBe('a')
+    expect(idx.resolveAlias('a')).toBe('a')
+    expect(idx.resolveAlias('b')).toBe('a')
+  })
+
+  it('a session a terminal left, once opened again, is itself; the terminal keeps its own (T545 F5)', () => {
+    const idx = new PtySessionIndex()
+    idx.register('row', 'pty-1')
+    idx.rekey('row', 'a')
+    idx.rekey('a', 'b')
+    idx.forgetAlias('a')
+    expect(idx.resolveAlias('a')).toBe('a')
+    expect(idx.resolveAlias('row')).toBe('b')
+  })
+
   it('a re-key of an unregistered key records nothing', () => {
     const idx = new PtySessionIndex()
     idx.rekey('ghost', 'real')

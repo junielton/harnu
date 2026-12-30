@@ -3,8 +3,11 @@ import type { CapabilityManifest, SessionSummary } from '../src/shared/agent-ada
 import { ALL_OFF_MANIFEST } from '../src/shared/capability-gates'
 import {
   MAX_SESSIONS,
+  refreshAdapterSessions,
+  refreshAllAdapterSessions,
   refreshProviderSessions,
   sourceProviders,
+  startAdapterSessionSource,
   summaryToEntry,
   type AdapterSourceDeps
 } from '../src/main/adapter-sessions'
@@ -107,6 +110,42 @@ describe('refreshProviderSessions', () => {
     })
     await refreshProviderSessions('copilot', d)
     expect(d.apply).not.toHaveBeenCalled()
+  })
+})
+
+describe('when the list must not come from an adapter’s memory (T545 F5)', () => {
+  it('a new session and a Rescan ask for a fresh one; the timer does not', async () => {
+    const list = vi.fn(async () => ({ sessions: [SUMMARY], cursor: '' }))
+    const stop = startAdapterSessionSource(deps({ list }), 5)
+    await vi.waitFor(() => expect(list.mock.calls.length).toBeGreaterThan(1))
+    expect(list.mock.calls.every((c) => !('fresh' in (c as unknown[])[1]!))).toBe(true)
+    stop()
+    list.mockClear()
+    const stopSlow = startAdapterSessionSource(deps({ list }), 60_000)
+    await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(1))
+    await refreshAdapterSessions('copilot', { fresh: true })
+    expect(list.mock.calls.at(-1)).toEqual(['copilot', { limit: MAX_SESSIONS, fresh: true }])
+    await refreshAllAdapterSessions({ fresh: true })
+    expect(list.mock.calls.at(-1)).toEqual(['copilot', { limit: MAX_SESSIONS, fresh: true }])
+    stopSlow()
+  })
+
+  it('a fresh one asked for during a refresh is not lost', async () => {
+    const gates: Array<() => void> = []
+    const list = vi.fn(async () => {
+      await new Promise<void>((r) => gates.push(r))
+      return { sessions: [SUMMARY], cursor: '' }
+    })
+    const stop = startAdapterSessionSource(deps({ list }), 60_000)
+    await vi.waitFor(() => expect(gates).toHaveLength(1))
+    const asked = refreshAdapterSessions('copilot', { fresh: true })
+    void refreshAdapterSessions('copilot')
+    gates[0]()
+    await vi.waitFor(() => expect(gates).toHaveLength(2))
+    gates[1]()
+    await asked
+    expect(list.mock.calls.at(-1)).toEqual(['copilot', { limit: MAX_SESSIONS, fresh: true }])
+    stop()
   })
 })
 
