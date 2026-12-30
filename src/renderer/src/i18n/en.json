@@ -5824,7 +5824,7 @@
       "recordsLostTitle": "Harnu lost track of which sessions agents opened",
       "recordsLost": "Older sessions now resume without Harnu's tools and without the permission flags. A new session has everything.",
       "recordsUnwrittenTitle": "Harnu cannot save which sessions agents opened",
-      "recordsUnwritten": "Harnu keeps trying. Check the disk space and the permissions of its data folder. Restarting before it can save may change the rights an older session resumes with."
+      "recordsUnwritten": "Agent sessions opened since saving failed may resume with your rights after a restart. Harnu keeps trying: check the disk space and the permissions of its data folder."
     },
     "readOnly": "Automations are read-only.",
     "days": {
