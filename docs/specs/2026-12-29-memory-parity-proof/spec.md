@@ -278,5 +278,7 @@ Rows closed: R32 by AC-3, AC-6, AC-9 and AC-11; N3 by AC-9 and AC-12; R19b by AC
 
 Append-only after approval.
 
-| date | kind | what changed | by  |
-| ---- | ---- | ------------ | --- |
+| date       | kind      | what changed                                                                                                                                                                                                                                                                                    | by     |
+| ---------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| 2026-12-30 | deviation | Found by E-S-6. `by-choice` is accepted only through the decision that accepts that very row (R18: search D-1; R19, R24, R25, R26: D-3 of this spec; N1: every-session D-1; R21: safe-store D-4; R22: safe-store D-5), and only when the row's own evidence is complete and of an allowed kind. | leader |
+| 2026-12-30 | deviation | Found by E-S-6. Each result file carries the commit of Harnu and the version of ai-memory. A `right.*` key has a floor for how many questions it counts, and tagged or excluded questions never count toward the 48 and the 20.                                                                 | leader |
