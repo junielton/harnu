@@ -88,7 +88,7 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
   addRouterSink(({ provider, address, event }) => {
     if (event.type !== 'identity.bound') return
     // T545 D2: a client's fresh launch lands as its own row at once, not at the next listing.
-    void refreshAdapterSessions(provider)
+    void refreshAdapterSessions(provider, { fresh: true })
     const win = getWindow()
     if (!win || win.isDestroyed()) return
     const wire: IdentityBoundWire = {

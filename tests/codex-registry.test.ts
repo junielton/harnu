@@ -82,7 +82,7 @@ describe('Codex CLI in the registry', () => {
       mcpRegistration: 'none',
       headless: false,
       answersApprovals: true,
-      externalSessions: 'none',
+      externalSessions: 'all',
       receivesMessages: false,
       subagents: 'none',
       liveness: { firstEventMs: 10_000, countsFrom: 'launch' },

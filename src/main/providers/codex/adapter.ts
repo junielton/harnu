@@ -23,8 +23,10 @@ import type {
   Posture
 } from '../../../shared/agent-adapter'
 import { providerProbeStore } from '../probe-store'
+import { createBorrowedServer } from './borrowed-server'
 import { codexBinaryStamp, resolveCodexPath, runCodex } from './cli'
 import { CODEX_TESTED_RANGE } from './contract/contract'
+import { createCodexListing } from './listing'
 import { codexProbeHome } from './paths'
 import { createCodexProber, type CodexProbeDeps, type ManifestDefaults } from './probe'
 import { CODEX_PROVIDER_ID } from './provider-id'
@@ -64,7 +66,7 @@ export const CODEX_MANIFEST_DEFAULTS: ManifestDefaults = {
   mcpRegistration: 'none', // 'launch' after F5
   headless: false, // F9
   answersApprovals: true, // from the Inbox, once each; the terminal keeps its own prompt
-  externalSessions: 'none', // 'all' after F5 (D-7)
+  externalSessions: 'all', // also those started in a plain terminal (D-7)
   receivesMessages: false, // F10
   subagents: 'none',
   liveness: { firstEventMs: 10_000, countsFrom: 'launch' }, // its first event comes with the launch
@@ -120,14 +122,28 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter {
   )
   let ctx: AdapterContext | null = null
 
+  async function binary(): Promise<string> {
+    const bin = await probeDeps.resolveCommand()
+    if (bin) return bin
+    throw new Error(
+      `Harnu could not find Codex CLI. Install it with "${CODEX_CLIENT_STATICS.installCommand}", then try again.`
+    )
+  }
+
+  const borrowed = createBorrowedServer({
+    host: () => ctx,
+    bin: binary,
+    prepareSocketDir,
+    clientVersion: () => app.getVersion(),
+    ...(deps.openSocket ? { openSocket: deps.openSocket } : {}),
+    ...(deps.requestTimeoutMs !== undefined ? { requestTimeoutMs: deps.requestTimeoutMs } : {}),
+    ...(deps.reconnectDelaysMs ? { reconnectDelaysMs: deps.reconnectDelaysMs } : {})
+  })
+  const listing = createCodexListing({ running: () => sessions.ask(), borrow: borrowed.borrow })
+
   /** The binary to run, or a throw that says what is missing, before anything starts. */
   async function check(req: LaunchRequest): Promise<string> {
-    const bin = await probeDeps.resolveCommand()
-    if (!bin) {
-      throw new Error(
-        `Harnu could not find Codex CLI. Install it with "${CODEX_CLIENT_STATICS.installCommand}", then try again.`
-      )
-    }
+    const bin = await binary()
     const manifest = await prober.probe(CODEX_MANIFEST_DEFAULTS)
     if (!manifest.resume) {
       // A new session needs it too: the terminal attaches to the thread Harnu started.
@@ -150,6 +166,8 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter {
     const host = ctx
     const servers = host?.servers
     if (!host || !servers) throw new Error('Codex CLI sessions need a running Harnu.')
+    // What this session does is not in an earlier answer.
+    listing.forget()
     let terminal: { command: string; socketPath: string } | undefined
     const nativeId = await sessions.start(req.harnuSessionId, async (claim) => {
       const bin = await check(req)
@@ -204,7 +222,7 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter {
     },
     async dispose(): Promise<void> {
       ctx = null
-      await sessions.releaseAll()
+      await Promise.all([sessions.releaseAll(), borrowed.stop()])
     },
     launch: (req) => open(req),
     resume: (req) => open(req, req.nativeId),
@@ -214,6 +232,10 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter {
     async answerApproval(ref, requestId, answer) {
       return sessions.find(ref)?.answer(requestId, answer) ?? 'expired'
     },
-    release: (ref) => sessions.release(ref)
+    release: (ref) => sessions.release(ref),
+    // The whole list in one answer: there is no next page to ask for.
+    listSessions: async (req) => ({ sessions: await listing.list(req), cursor: '' }),
+    sessionExists: async ({ nativeId }) =>
+      nativeId === undefined ? 'unknown' : listing.exists(nativeId)
   }
 }

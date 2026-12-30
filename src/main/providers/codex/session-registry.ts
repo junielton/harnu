@@ -7,6 +7,7 @@
  * row whose end the host has not told yet. The new row waits for it a moment, and always for its
  * server: two servers never run one thread.
  */
+import type { CodexAsk } from './listing'
 import type { CodexSession } from './session'
 
 export interface Claim {
@@ -48,6 +49,8 @@ export interface CodexSessionRegistry {
   start(row: string, open: (claim: Claim) => Promise<CodexSession>): Promise<string>
   /** The running session a reference names. */
   find(ref: { harnuSessionId?: string; nativeId?: string }): CodexSession | undefined
+  /** The server of any session that can be asked now. */
+  ask(): CodexAsk | undefined
   /** Close the row's session. Resolves when its server is gone; nothing when it runs none. */
   release(ref: { harnuSessionId?: string; nativeId?: string }): Promise<void>
   releaseAll(): Promise<void>
@@ -157,6 +160,13 @@ export function createCodexSessionRegistry(
     find: (ref) => {
       const entry = named(ref)
       return entry?.phase === 'live' ? entry.session : undefined
+    },
+    ask: () => {
+      for (const e of entries) {
+        const ask = e.phase === 'closing' ? undefined : e.session?.ask
+        if (ask) return ask
+      }
+      return undefined
     },
     async release(ref) {
       const entry = named(ref)
