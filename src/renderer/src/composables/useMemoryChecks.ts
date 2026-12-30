@@ -45,7 +45,12 @@ export function useMemoryChecks(folder: () => string): MemoryChecks {
   const stale = (at: string): boolean => !alive || at !== folder()
 
   async function ask(at: string): Promise<void> {
-    const res = await window.api.memoryChecks(at).catch(() => null)
+    let res: Awaited<ReturnType<typeof window.api.memoryChecks>> | null = null
+    try {
+      res = await window.api.memoryChecks(at)
+    } catch {
+      // No answer reads as a failed check.
+    }
     if (stale(at)) return
     listed.value = res?.ok ? res.data.rows : []
     if (res?.ok) gitMissing.value = res.data.gitMissing
