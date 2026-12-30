@@ -98,10 +98,10 @@ const DSN_PASSWORD = /[^\s@"'`]{1,200}(?=@)/y
 
 function dsnPassword(text: string, from: number): Span | undefined {
   const user = at(DSN_USER, text, from)
-  if (!user) return
+  if (!user) return undefined
   const start = from + user[0].length
   const password = at(DSN_PASSWORD, text, start)?.[0]
-  if (password && !isMask(password)) return [start, start + password.length]
+  return password && !isMask(password) ? [start, start + password.length] : undefined
 }
 /** `DB_PW`, `PGPASS`: a password's name the shared list does not have. */
 const PW_NAME = /^(?:[A-Z][A-Z0-9_]*_PW|PGPASS)$/

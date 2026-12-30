@@ -72,6 +72,24 @@ function regexPattern(kind: string, source: string, flags = ''): SecretPattern {
   }
 }
 
+/**
+ * A key that is a word of its own, from its prefix to its last character. The prefixes are looked
+ * for first: most text holds none, and a plain search is far cheaper than the shape's.
+ */
+function vendorKey(kind: string, prefixes: string, shape: string): SecretPattern {
+  const key = regexPattern(
+    kind,
+    String.raw`(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))(?:${shape})(?![A-Za-z0-9_])`
+  )
+  const starts = prefixes.split(' ')
+  return {
+    kind,
+    *find(text) {
+      if (starts.some((start) => text.includes(start))) yield* key.find(text)
+    }
+  }
+}
+
 /** The characters of a URL scheme. */
 const SCHEME_CHAR = /[A-Za-z0-9+.-]/
 
@@ -649,6 +667,31 @@ const SECRET_PATTERNS: readonly SecretPattern[] = [
   regexPattern('stripe-webhook-secret', LEAD + String.raw`whsec_[A-Za-z0-9]{24,}`),
   regexPattern('google-oauth-secret', LEAD + String.raw`GOCSPX-[A-Za-z0-9_-]{20,}`),
   regexPattern('google-access-token', LEAD + String.raw`ya29\.[A-Za-z0-9_-]{30,}`),
+  // Vendor keys with a prefix and a length their vendors document; a longer run is something else.
+  vendorKey('twilio-api-key', 'SK', 'SK[0-9a-f]{32}'),
+  vendorKey('shopify-token', 'shpat_ shpca_ shppa_ shpss_', 'shp(?:at|ca|pa|ss)_[A-Fa-f0-9]{32}'),
+  vendorKey('digitalocean-token', 'dop_v1_ doo_v1_ dor_v1_', 'do[opr]_v1_[a-f0-9]{64}'),
+  vendorKey('databricks-token', 'dapi', 'dapi[a-f0-9]{32}'),
+  vendorKey(
+    'age-secret-key',
+    'AGE-SECRET-KEY-1',
+    'AGE-SECRET-KEY-1[QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L]{58}'
+  ),
+  vendorKey('linear-key', 'lin_api_', 'lin_api_[A-Za-z0-9]{40}'),
+  vendorKey('newrelic-user-key', 'NRAK-', 'NRAK-[A-Z0-9]{27}'),
+  vendorKey('grafana-service-token', 'glsa_', 'glsa_[A-Za-z0-9]{32}_[A-Fa-f0-9]{8}'),
+  vendorKey('doppler-token', 'dp.pt.', String.raw`dp\.pt\.[A-Za-z0-9]{43}`),
+  vendorKey('postman-key', 'PMAK-', 'PMAK-[A-Fa-f0-9]{24}-[A-Fa-f0-9]{34}'),
+  vendorKey('rubygems-key', 'rubygems_', 'rubygems_[a-f0-9]{48}'),
+  vendorKey('sentry-user-token', 'sntryu_', 'sntryu_[a-f0-9]{64}'),
+  vendorKey('perplexity-key', 'pplx-', 'pplx-[A-Za-z0-9]{48}'),
+  vendorKey('shippo-token', 'shippo_', 'shippo_(?:live|test)_[A-Fa-f0-9]{40}'),
+  vendorKey('heroku-key', 'HRKU-AA', 'HRKU-AA[A-Za-z0-9_-]{58}'),
+  vendorKey(
+    'gitlab-other-token',
+    'gldt- glrt- glft- glsoat-',
+    'gl(?:dt|rt|ft|soat)-[A-Za-z0-9_-]{20}'
+  ),
   // A webhook URL is its own credential: the host stays, the path that posts goes.
   regexPattern(
     'slack-webhook',
