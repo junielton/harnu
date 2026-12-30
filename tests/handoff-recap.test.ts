@@ -494,4 +494,36 @@ describe('compactRecap and what surrounds it', () => {
     expect(row.length).toBeLessThanOrEqual(202)
     expect(row.endsWith('…')).toBe(true)
   })
+
+  it('leaves memory_query to the brief when the brief has said it', async () => {
+    keep([reply('REPLY')])
+    await noteSessionStarted(SID, 'dispatched')
+    const memory = join(repo, '.harnu', 'memory')
+    mkdirSync(memory, { recursive: true })
+    const card = join(memory, 'roadmap', 'a.md')
+    mkdirSync(join(memory, 'roadmap'), { recursive: true })
+    writeFileSync(
+      card,
+      `---\nid: T1\ntitle: Search box\nstatus: in-progress\nsession: ${SID}\n---\n`
+    )
+    const entry = (watch: string): void =>
+      writeFileSync(
+        join(memory, 'decisions.md'),
+        `Rule.\n\n> entry: e-0000beef · watches=${watch}\n> provenance: author=agent · at=2026-12-01\n`
+      )
+    entry('payments')
+    expect(await recap()).toContain('memory_query')
+
+    entry('search-box')
+    const out = await recap()
+    expect(out).toContain('REPLY')
+    expect(out).not.toContain('memory_query')
+  })
+
+  it('does not quote a brief back', async () => {
+    keep([reply('before\n<harnu-brief>\nBRIEF-MARK\n</harnu-brief>\nafter')])
+    const out = await recap()
+    expect(out).toContain('after')
+    expect(out).not.toContain('BRIEF-MARK')
+  })
 })
