@@ -30,9 +30,17 @@ export interface LeftOutFile {
   path: string
   /**
    * Why the folder's `path` (a file, or a folder with all in it) is not in the history as it is now.
-   * What the history already had of it is kept. `in-the-way`: it stands where a held page was.
+   * What the history already had of it is kept. `outside`: a link that leads out of the memory
+   * and its project. `in-the-way`: it stands where a held page was.
    */
-  why: 'too-big' | 'nested-repo' | 'unreadable' | 'not-a-file' | 'broken-link' | 'in-the-way'
+  why:
+    | 'too-big'
+    | 'nested-repo'
+    | 'unreadable'
+    | 'not-a-file'
+    | 'broken-link'
+    | 'outside'
+    | 'in-the-way'
 }
 
 export interface HistoryStatus {
@@ -95,6 +103,8 @@ const AHEAD_MS = 5_000
 /** A file changed this recently could change again and keep its times: it is read again. */
 const UNSETTLED_MS = 2_000
 const GIT_TIMEOUT_MS = 2 * 60_000
+/** All the questions of one look at the project together: they are small, or they never answer. */
+const PROJECT_MS = 5_000
 const MAX_OUTPUT = 64 * 1024 * 1024
 const MAX_FILE_BYTES = 20 * 1024 * 1024
 const BATCH = 64
@@ -160,6 +170,8 @@ function gitEnv(): NodeJS.ProcessEnv {
     GIT_CONFIG_GLOBAL: emptyConfig(),
     GIT_ATTR_NOSYSTEM: '1',
     GIT_NO_LAZY_FETCH: '1',
+    // For a git that does not know the line above: no transport, so no program of a partial clone.
+    GIT_ALLOW_PROTOCOL: '',
     GIT_OPTIONAL_LOCKS: '0',
     GIT_TERMINAL_PROMPT: '0',
     GIT_AUTHOR_NAME: 'Harnu',
@@ -169,11 +181,16 @@ function gitEnv(): NodeJS.ProcessEnv {
   }
 }
 
-async function gitIn(cwd: string | undefined, args: string[], stdin?: string): Promise<string> {
+async function gitIn(
+  cwd: string | undefined,
+  args: string[],
+  stdin?: string,
+  timeout = GIT_TIMEOUT_MS
+): Promise<string> {
   const run = await runFile('git', args, {
     cwd,
     env: gitEnv(),
-    timeout: GIT_TIMEOUT_MS,
+    timeout,
     maxBuffer: MAX_OUTPUT,
     stdin
   })
@@ -330,13 +347,6 @@ async function checkoutOf(dir: string): Promise<string | null> {
   return /^- \*\*Project:\*\* `(.+)`\r?$/m.exec(where)?.[1] ?? null
 }
 
-/** A question to the project's own repository. It only reads; null when git cannot answer. */
-const askProject = (checkout: string, ...args: string[]): Promise<string | null> =>
-  gitIn(checkout, args).then(
-    (out) => out.trim(),
-    () => null
-  )
-
 /** The project now at the memory's path, and whether it is another than the history's. */
 async function projectAt(dir: string, was: Project): Promise<Project & { another: boolean }> {
   if (dir === path.resolve(globalRoot())) {
@@ -345,32 +355,43 @@ async function projectAt(dir: string, was: Project): Promise<Project & { another
   const checkout = (await checkoutOf(dir)) ?? was.checkout
   const unknown = { ...was, checkout, known: false, another: false }
   if (!checkout || !(await statMaybe(path.join(checkout, '.git')))) return unknown
-  if ((await askProject(checkout, 'rev-parse', '-q', '--verify', 'HEAD^{commit}')) === null) {
-    return unknown
+  const until = Date.now() + PROJECT_MS
+  /** A question to the project's own repository. It only reads; null when git cannot answer. */
+  const ask = async (...args: string[]): Promise<string | null> => {
+    const left = until - Date.now()
+    if (left <= 0) return null
+    return gitIn(checkout, args, undefined, left).then(
+      (out) => out.trim(),
+      () => null
+    )
   }
-  const same = { checkout, id: was.id, known: true, another: false }
+  if ((await ask('rev-parse', '-q', '--verify', 'HEAD^{commit}')) === null) return unknown
   // Asked of the objects, not of the branch: a branch with a first commit of its own is no other project.
-  if (was.id && (await askProject(checkout, 'cat-file', '-e', `${was.id}^{commit}`)) !== null) {
-    return same
+  if (was.id && (await ask('cat-file', '-e', `${was.id}^{commit}`)) !== null) {
+    return { checkout, id: was.id, known: true, another: false }
   }
   // A shallow clone does not have its first commit.
-  if ((await askProject(checkout, 'rev-parse', '--is-shallow-repository')) !== 'false') {
-    return unknown
-  }
-  if (was.id) return { ...same, another: true }
-  const roots = await askProject(checkout, 'rev-list', '--max-parents=0', 'HEAD')
-  return roots ? { ...same, id: roots.split('\n').at(-1)! } : unknown
+  if ((await ask('rev-parse', '--is-shallow-repository')) !== 'false') return unknown
+  const id = (await ask('rev-list', '--max-parents=0', 'HEAD'))?.split('\n').at(-1)
+  return id ? { checkout, id, known: true, another: was.id !== null } : unknown
 }
 
-/** A history taken from another project is set aside under a dated name, and never deleted. */
-async function setAsideAnotherProject(dir: string): Promise<void> {
+/**
+ * Look at the project, once for a run. A history taken from another project is set aside under a
+ * dated name, and never deleted. Null when another instance is at work and it cannot be done now.
+ */
+async function faceProject(dir: string): Promise<Project | null> {
   const gitDir = historyDirFor(dir)
-  const { project } = await readState(gitDir)
-  if (!project.id || !(await projectAt(dir, project)).another) return
+  const { project: was } = await readState(gitDir)
+  const { another, ...now } = await projectAt(dir, was)
+  if (!another) return now
   const unlock = await takeLock(gitDir)
-  if (!unlock) return
+  if (!unlock) return null
   // Another instance may have set it aside while we looked.
-  if ((await readState(gitDir)).project.id !== project.id) return unlock()
+  if ((await readState(gitDir)).project.id !== was.id) {
+    await unlock()
+    return null
+  }
   const at = Date.now()
   const date = new Date(at).toISOString().replace(/[-:.]/g, '')
   const aside = `${gitDir.slice(0, -'.git'.length)}.aside-${date}.git`
@@ -383,7 +404,12 @@ async function setAsideAnotherProject(dir: string): Promise<void> {
   await fs.unlink(path.join(aside, LOCK_FILE)).catch(() => {})
   await fs.unlink(path.join(aside, OWED_FILE)).catch(() => {})
   await fs.mkdir(gitDir, { recursive: true, mode: 0o700 })
-  await writeState(gitDir, { ...emptyState(), setAside: { at, name: path.basename(aside) } })
+  await writeState(gitDir, {
+    ...emptyState(),
+    project: now,
+    setAside: { at, name: path.basename(aside) }
+  })
+  return now
 }
 
 // ---- What the folder holds ------------------------------------------------------
@@ -399,6 +425,30 @@ const isLeftOutByName = (file: string): boolean =>
 
 const isGitDir = (name: string): boolean => name.toLowerCase() === '.git'
 
+const within = (file: string, folder: string): boolean =>
+  file === folder || file.startsWith(folder.endsWith(path.sep) ? folder : `${folder}${path.sep}`)
+
+/**
+ * Whether a link may be followed to `to`: only inside the memory's own folder or inside its
+ * project. A memory that came with a clone must not copy a person's own files into the history.
+ */
+async function linkRule(memory: string, checkout: string | null): Promise<(to: string) => boolean> {
+  const realOr = (folder: string): Promise<string> => fs.realpath(folder).catch(() => folder)
+  const history = await realOr(historyRoot())
+  // A linked memory folder is the person's choice, but one that holds the history is no memory.
+  if (within(history, memory) || within(memory, history)) {
+    throw new Error(`the memory folder holds the history itself: ${memory}`)
+  }
+  const project = checkout && (await realOr(checkout))
+  const inside = (to: string, folder: string): boolean =>
+    within(to, folder) && !path.relative(folder, to).split(path.sep).some(isGitDir)
+  return (to) =>
+    !within(to, history) &&
+    !within(history, to) &&
+    // A folder above the memory holds more than the memory.
+    (inside(to, memory) || (!!project && inside(to, project) && !within(memory, to)))
+}
+
 /**
  * Every file of the folder by its path in the memory, following links, and what cannot be taken
  * with the reason. A path that cannot be read never stops the others. A repository inside the folder
@@ -406,7 +456,8 @@ const isGitDir = (name: string): boolean => name.toLowerCase() === '.git'
  */
 async function walk(
   dir: string,
-  ours: Set<string>
+  ours: Set<string>,
+  checkout: string | null
 ): Promise<{ files: Map<string, Found>; leftOut: LeftOutFile[] }> {
   const files = new Map<string, Found>()
   const leftOut: LeftOutFile[] = []
@@ -439,12 +490,15 @@ async function walk(
       if (stat.isSymbolicLink()) {
         try {
           at = await fs.realpath(at)
+          // Judged by where it leads, before anything there is looked at.
+          if (!mayFollow(at)) return skip(file, 'outside')
           stat = await fs.stat(at)
         } catch {
           return skip(file, 'broken-link')
         }
-        const back = (up: string): boolean => up === at || up.startsWith(at + path.sep)
-        if (stat.isDirectory() && above.some(back)) return skip(file, 'broken-link')
+        if (stat.isDirectory() && above.some((up) => within(up, at))) {
+          return skip(file, 'broken-link')
+        }
       }
       if (stat.isDirectory()) folders.push([at, file])
       else if (!stat.isFile()) skip(file, 'not-a-file')
@@ -457,7 +511,9 @@ async function walk(
     for (const [at, file] of folders) await enter(at, file, [...above, at])
   }
 
-  await enter(dir, '', [await fs.realpath(dir)])
+  const memory = await fs.realpath(dir)
+  const mayFollow = await linkRule(memory, checkout)
+  await enter(dir, '', [memory])
   return { files, leftOut }
 }
 
@@ -571,10 +627,11 @@ async function isBack(
 async function snapshot(dir: string, accept: boolean): Promise<SnapshotOutcome> {
   const gitDir = historyDirFor(dir)
   await ensureEmpty()
-  await setAsideAnotherProject(dir)
   const there = (await statMaybe(dir))?.isDirectory() === true
   // A folder with no memory gets no history.
   if (!there && !(await statMaybe(path.join(gitDir, 'HEAD')))) return 'missing'
+  const project = await faceProject(dir)
+  if (!project) return 'busy'
   await fs.mkdir(gitDir, { recursive: true, mode: 0o700 })
   const unlock = await takeLock(gitDir)
   if (!unlock) return 'busy'
@@ -590,7 +647,11 @@ async function snapshot(dir: string, accept: boolean): Promise<SnapshotOutcome> 
 
     // With the folder gone, an accepted removal is made from the history alone.
     const { files, leftOut } = there
-      ? await walk(dir, new Set([...at.keys()].flatMap((file) => [...foldersOf(file)])))
+      ? await walk(
+          dir,
+          new Set([...at.keys()].flatMap((file) => [...foldersOf(file)])),
+          project.checkout
+        )
       : { files: new Map<string, Found>(), leftOut: [] }
     const seenFile = path.join(gitDir, SEEN_FILE)
     const seen = (await readJson<Seen>(seenFile)) ?? {}
@@ -640,6 +701,10 @@ async function snapshot(dir: string, accept: boolean): Promise<SnapshotOutcome> 
       accept ? [] : removals.map(([file]) => file).filter((f) => holdAll || state.held[f])
     )
     for (const file of holding) held[file] ??= { why: 'missing' }
+    // Only the page coming back or Accept removal releases it, not its path being left out.
+    for (const [file, h] of Object.entries(state.held)) {
+      if (!accept && h.why === 'missing' && covered(file)) held[file] = h
+    }
 
     await breathe()
     const next = new Map(at)
@@ -654,7 +719,6 @@ async function snapshot(dir: string, accept: boolean): Promise<SnapshotOutcome> 
       else next.set(file, { mode: '100644', oid })
     }
 
-    const { another: _another, ...project } = await projectAt(dir, state.project)
     const record: State = { ...state, held, leftOut, missing: false, project }
     // Written before the commit, so that a stop in between does not forget what is held.
     await writeState(gitDir, record)
@@ -774,7 +838,7 @@ export async function historyStatus(memoryDir: string): Promise<HistoryStatus> {
   const gitDir = historyDirFor(dir)
   const enabled = await hasGit()
   // Never another project's pages as this one's to restore, even before a snapshot.
-  await serializeByKey(queues, gitDir, () => setAsideAnotherProject(dir)).catch(() => {})
+  const project = await serializeByKey(queues, gitDir, () => faceProject(dir)).catch(() => null)
   const state = await readState(gitDir)
   const folderMissing = (await statMaybe(dir))?.isDirectory() !== true
   // A history that cannot be read is told by `lastFailure`, not by a status that fails.
@@ -798,7 +862,8 @@ export async function historyStatus(memoryDir: string): Promise<HistoryStatus> {
       commit: h.why === 'emptied' ? h.commit : (head ?? '')
     })),
     leftOut: state.leftOut,
-    projectKnown: state.project.known,
+    // Told apart now, not by an earlier run: the folder at this path may have changed since.
+    projectKnown: project?.known === true,
     setAside: state.setAside
   }
 }
