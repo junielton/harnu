@@ -2674,15 +2674,23 @@ describe('one bot does not stop the others', () => {
       const cwd = name.endsWith('app') ? folder : repo
       const rex = name.endsWith('app') ? ada : await bot()
       let swapped = 0
-      const [open, lstat] = [fs.open.bind(fs), fs.lstat.bind(fs)]
+      const [open, lstat, readFile] = [fs.open, fs.lstat, fs.readFile].map((f) => f.bind(fs)) as [
+        (...a: unknown[]) => Promise<never>,
+        (...a: unknown[]) => Promise<never>,
+        (...a: unknown[]) => Promise<never>
+      ]
+      const swap = async (p: unknown): Promise<void> => {
+        if (p === dotGit && swapped++ === 0) await makePipe(dotGit)
+      }
+      const before = (call: typeof open) =>
+        (async (p: string, ...more: never[]) => (await swap(p), call(p, ...more))) as never
       const spies = [
-        vi.spyOn(fs, 'open').mockImplementation(async (p, ...more) => {
-          if (p === dotGit && swapped++ === 0) await makePipe(dotGit)
-          return open(p, ...more)
-        }),
+        vi.spyOn(fs, 'open').mockImplementation(before(open)),
+        vi.spyOn(fs, 'readFile').mockImplementation(before(readFile)),
+        // A look before the read finds what was there.
         vi.spyOn(fs, 'lstat').mockImplementation((async (p: string, ...more: never[]) => {
           const stats = await lstat(p, ...more)
-          if (p === dotGit && swapped++ === 0) await makePipe(dotGit)
+          await swap(p)
           return stats
         }) as never)
       ]
