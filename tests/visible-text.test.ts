@@ -1,6 +1,6 @@
 /** A character nobody can see is shown as an escape; text people write stays as it is (T545 F5). */
 import { describe, expect, it } from 'vitest'
-import { hasHiddenChars, visibleText } from '../src/shared/visible-text'
+import { fromCrlf, hasHiddenChars, visibleText } from '../src/shared/visible-text'
 
 describe('a character nobody can see', () => {
   it.each([
@@ -25,7 +25,12 @@ describe('a character nobody can see', () => {
     ['a backspace', '\b', '8'],
     ['a carriage return', '\r', 'D'],
     ['a C1 control', '\u0085', '85'],
-    ['half a character', '\ud800', 'D800']
+    ['half a character', '\ud800', 'D800'],
+    ['a private-use character', '\uec03', 'EC03'],
+    ['one of the last plane', '\u{10fffd}', '10FFFD'],
+    ['an unassigned character', '\u0e00', 'E00'],
+    ['an object replacement', '\ufffc', 'FFFC'],
+    ['an annotation mark, a format character and nothing else', '\ufff9', 'FFF9']
   ])('is shown: %s', (_, char, code) => {
     expect(hasHiddenChars(`a${char}b`)).toBe(true)
     expect(visibleText(`a${char}b`)).toBe(`a\\u{${code}}b`)
@@ -54,6 +59,40 @@ describe('what people write stays as it is', () => {
 
   it('an emoji does not hide what stands beside it', () => {
     expect(visibleText('👩‍💻\u200d')).toBe('👩‍💻\\u{200D}')
+  })
+})
+
+describe('a text whose every line ends in CRLF', () => {
+  const HEAD = '@@ -1,3 +1,3 @@\n'
+  const NO_NEWLINE = '\n\\ No newline at end of file\n'
+
+  it.each([
+    ['is read with plain newlines', 'a\r\nb\r\n', false, 'a\nb\n'],
+    ['the last line may have no ending', 'a\r\nb', false, 'a\nb'],
+    ['a carriage return of its own stays', 'a\rb\r\n', false, 'a\rb\n'],
+    ['one more before the ending stays', 'a\r\r\n', false, 'a\r\n'],
+    ['a diff has a header of its own', `${HEAD} a\r\n-b\r\n+c\r\n`, true, `${HEAD} a\n-b\n+c\n`],
+    [
+      'and a line for a missing last newline',
+      `${HEAD} a\r\n-b${NO_NEWLINE}+b\r\n`,
+      true,
+      `${HEAD} a\n-b${NO_NEWLINE}+b\n`
+    ]
+  ])('%s', (_, text, diff, plain) => {
+    expect(fromCrlf(text, diff)).toBe(plain)
+  })
+
+  it.each([
+    ['plain newlines only', 'a\nb\n', false],
+    ['no newline', 'a', false],
+    ['both kinds', 'a\r\nb\n', false],
+    ['a carriage return alone', 'a\rb', false],
+    ['a header in a text that is no diff', `${HEAD}a\r\n`, false],
+    ['a diff that changes only the endings', `${HEAD}-a\r\n+a\n`, true],
+    ['a changed line that looks like a header', `${HEAD}-a\r\n+@@ -1 +1 @@\n`, true],
+    ['a header after a carriage return', `${HEAD}-a\r@@ -1 +1 @@\n+a\r\n`, true]
+  ])('is not one with %s', (_, text, diff) => {
+    expect(fromCrlf(text, diff)).toBeNull()
   })
 })
 

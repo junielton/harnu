@@ -41,6 +41,7 @@ const hook = (provider: string, tool_name: string, tool_input: unknown): Pending
 
 describe('a call with one needs the full call opened first', () => {
   it.each([
+    ['that the font draws blank', { input: { command: 'touch ran.txt\uec03--dry-run', cwd: OWN } }],
     ['in the command', { input: { command: `sh ./${RLO}txt.cod`, cwd: OWN } }],
     ['in the reason', { reason: `to look${ZW}` }],
     ['in the tool’s name', { tool: `shell${ZW}` }],
@@ -84,10 +85,14 @@ describe('a call with one needs the full call opened first', () => {
 })
 
 describe('the row', () => {
-  const mountRow = (wire: PendingApprovalWire, sessionSummary = 'a session'): VueWrapper =>
+  const mountRow = (
+    wire: PendingApprovalWire,
+    sessionSummary = 'a session',
+    folderAlias = 'example-web'
+  ): VueWrapper =>
     mount(ApprovalRow, {
       global: { plugins: [i18n] },
-      props: { approval: { ...wire, folderAlias: 'example-web', sessionSummary } }
+      props: { approval: { ...wire, folderAlias, sessionSummary } }
     })
 
   beforeEach(() => {
@@ -116,6 +121,25 @@ describe('the row', () => {
     expect(full.findAll('dt').map((n) => n.text())).toEqual(['command', 'x\\u{200B}'])
     expect(full.findAll('dd').map((n) => n.text())).toEqual(['sh ./\\u{202E}txt.cod', '1\\u{202E}'])
     expect(w.html()).not.toMatch(/[\u202e\u200b]/)
+  })
+
+  it('shows one in the tool’s name', () => {
+    const w = mountRow(event({ tool: `sh${RLO}ell` }))
+    expect(w.get('[data-approval-command]').text()).toBe('sh\\u{202E}ell(command=ls)')
+    const bare = mountRow(event({ tool: `sh${RLO}ell`, input: {} }))
+    expect(bare.get('[data-approval-command]').text()).toBe('sh\\u{202E}ell')
+  })
+
+  it('shows one in the folder’s name, also in what a screen reader says', () => {
+    const w = mountRow(event(), 'a session', `exa${RLO}mple`)
+    expect(w.get('[data-approval-context]').text()).toContain('exa\\u{202E}mple')
+    const spoken = w
+      .findAll('[data-approval-actions] button')
+      .map((b) => b.attributes('aria-label'))
+    expect(spoken).toEqual([
+      'Allow shell(ls) in exa\\u{202E}mple',
+      'Deny shell(ls) in exa\\u{202E}mple'
+    ])
   })
 
   it('has no Allow until the call is open', async () => {

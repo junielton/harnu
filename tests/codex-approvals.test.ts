@@ -3,7 +3,12 @@
  * show of each. `parseEventApproval` is Harnu's own: it decides whether Allow is there.
  */
 import { describe, expect, it } from 'vitest'
-import { parseEventApproval, type PendingApprovalWire } from '../src/main/approval-parse'
+import {
+  callView,
+  parseEventApproval,
+  toolSummary,
+  type PendingApprovalWire
+} from '../src/main/approval-parse'
 import {
   approvalAnswer,
   approvalEvent,
@@ -147,13 +152,34 @@ describe('a file change', () => {
     })
   })
 
+  it('its line names the files and holds none of their text', () => {
+    const row = rowOf(
+      request({ grantRoot: '/etc' }),
+      withChanges([
+        change('/x/a.ts', { type: 'add' }, 'secret text'),
+        change('/x/b.ts', { type: 'delete' }, 'bye'),
+        change('/x/c.ts', { type: 'update', move_path: '/x/d.ts' }, '@@')
+      ])
+    )
+    const line = 'add /x/a.ts, delete /x/b.ts, update /x/c.ts → /x/d.ts'
+    expect(toolSummary(row.toolName, row.toolInput, Infinity)).toBe(`apply_patch(${line})`)
+    expect(row.toolInput['add /x/a.ts']).toBe('secret text')
+    expect(row).toMatchObject({ view: 'part', answers: ['allow', 'deny'] })
+  })
+
+  it('needs opening whatever it holds', () => {
+    expect(callView('codex', 'apply_patch', { files: 'add /x' })).toBe('part')
+    expect(callView('codex', 'apply_patch', { files: 'add /x', cwd: CWD }, CWD)).toBe('part')
+  })
+
   it('one file is still not all on the line: it needs opening', () => {
     expect(rowOf(request(), withChanges([ADD])).view).toBe('part')
   })
 
   it('two changes of one file are both there', () => {
     const row = rowOf(request(), withChanges([ADD, change(`${CWD}/a.txt`, { type: 'add' }, 'x')]))
-    expect(Object.values(row.toolInput)).toEqual(['hello\n', 'x'])
+    const twice = `add ${CWD}/a.txt, add ${CWD}/a.txt`
+    expect(Object.values(row.toolInput)).toEqual([twice, 'hello\n', 'x'])
   })
 
   it('shows the folder it asks to write in from now on, and what Harnu does not know', () => {
@@ -171,6 +197,7 @@ describe('a file change', () => {
     }
     const { toolInput } = rowOf(request(), withChanges([ADD, odd]))
     expect(toolInput).toEqual({
+      files: `add ${CWD}/a.txt, update /x`,
       [`add ${CWD}/a.txt`]: 'hello\n',
       'update /x': '@@',
       'update /x: kind.mode': '0777',
@@ -180,15 +207,19 @@ describe('a file change', () => {
 
   it('no name hides another', () => {
     const { toolInput } = rowOf(
-      request({ [`add ${CWD}/a.txt`]: 'top' }),
+      request({ [`add ${CWD}/a.txt`]: 'top', files: 'none' }),
       withChanges([ADD, { ...(ADD as object), sudo: 1 }, { ...(ADD as object), sudo: 2 }])
     )
+    const name = `add ${CWD}/a.txt`
+    expect(toolInput.files).toBe([name, name, name].join(', '))
     expect(Object.values(toolInput).sort()).toEqual([
       '1',
       '2',
+      toolInput.files,
       'hello\n',
       'hello\n',
       'hello\n',
+      'none',
       'top'
     ])
   })
@@ -284,8 +315,36 @@ describe('a permission request', () => {
 
   it('needs opening also when it asks for one thing, in the session’s own folder', () => {
     const row = rowOf(request({ permissions: { network: { enabled: true } } }))
-    expect(Object.keys(row.toolInput)).toEqual(['cwd', 'network'])
-    expect(row.view).toBe('part')
+    expect(Object.keys(row.toolInput)).toEqual(['asks', 'cwd', 'network'])
+    expect(row).toMatchObject({ cwd: CWD, sessionCwd: CWD, view: 'part' })
+  })
+
+  it.each([
+    ['network', { network: { enabled: true } }],
+    ['network, fileSystem', PERMISSIONS],
+    ['0', { 0: true }],
+    ['0, network', { network: { enabled: true }, 0: true }],
+    ['asks', { asks: '' }],
+    ['cwd', { cwd: '' }]
+  ])('its line says what is asked (%s), and it needs opening', (line, permissions) => {
+    for (const over of [
+      {},
+      { cwd: '' },
+      { cwd: null },
+      { cwd: '/etc' },
+      { 0: 'x', asks: 'none' }
+    ]) {
+      const row = rowOf(request({ permissions, ...over }))
+      expect(toolSummary(row.toolName, row.toolInput)).toBe(`request_permissions(${line})`)
+      expect(row).toMatchObject({ view: 'part', answers: ['allow', 'deny'] })
+    }
+  })
+
+  it('needs opening whatever it holds', () => {
+    for (const input of [{ asks: 'network', cwd: CWD }, { cwd: CWD }, { asks: 'network' }, {}]) {
+      expect(callView('codex', 'request_permissions', input, CWD)).toBe('part')
+      expect(callView('codex', 'request_permissions', input)).toBe('part')
+    }
   })
 
   it('shows a key Harnu does not know, also one named like a permission or the folder', () => {
