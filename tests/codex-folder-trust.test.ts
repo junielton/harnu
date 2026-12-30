@@ -558,6 +558,47 @@ describe('with `project_root_markers` in Codex’s settings, outside git', () =>
   })
 })
 
+describe('below the folder that has Codex’s own home in it, with a marker there', () => {
+  const below = (own: boolean) => {
+    const home = dir('home', '.codex', '.hg')
+    const cwd = dir('home/x', ...(own ? ['.codex'] : []))
+    world.settings = { project_root_markers: ['.hg'] }
+    world.folders.set(cwd, { project: null, hg: home, codex: own, above: [home], home })
+    return { home, cwd }
+  }
+  const noneLoaded = (): void => expect(world.asked.filter((a) => a.loadedProject)).toEqual([])
+
+  it.each([[false], [true]])(
+    'only the folder itself has to be trusted (settings of its own: %s)',
+    async (own) => {
+      const { home, cwd } = below(own)
+      for (const list of [{}, { [home]: 'trusted' }]) {
+        world.list = list
+        const said = await refusal(launch(cwd))
+        expect(said).toContain(`[projects.${JSON.stringify(cwd)}]`)
+        expect(said).not.toContain(`[projects.${JSON.stringify(home)}]`)
+      }
+      expect(starts()).toBe(0)
+      world.list = { [cwd]: 'trusted' }
+      await launch(cwd)
+      world.list = { [cwd]: 'trusted', [home]: 'trusted' }
+      await launch(cwd, { harnuSessionId: 'row-2' })
+      expect(starts()).toBe(2)
+      noneLoaded()
+    }
+  )
+
+  it('is found through a link too', async () => {
+    const { cwd } = below(true)
+    world.list = { [cwd]: 'trusted' }
+    symlinkSync(join(root, 'home'), join(root, 'to-home'))
+    const link = join(root, 'to-home/x')
+    world.folders.set(link, { ...world.folders.get(cwd)!, above: [] })
+    await launch(link)
+    expect(starts()).toBe(1)
+  })
+})
+
 describe('with no posture of Harnu’s, Codex’s own settings decide', () => {
   const cases: Array<[string, Record<string, unknown>, boolean]> = [
     ['workspace-write', { sandbox_mode: 'workspace-write' }, false],
