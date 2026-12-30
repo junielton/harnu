@@ -309,6 +309,12 @@ describe('the folder menu', () => {
     await settle()
     expect(memoryOnScreen()).toBe(API)
     expect(memoryTabs(API)).toEqual([API])
+    // One pane behind that one tab: a second would live on with no tab to close it.
+    expect(
+      useHelpersStore()
+        .byWorktree.get(API)
+        ?.panes.map((p) => p.type)
+    ).toEqual(['memory'])
   })
 })
 
