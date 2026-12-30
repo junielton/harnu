@@ -753,6 +753,19 @@ const DECISION_ROW = /^- e-[0-9a-f]{8} · /
 const ROW_ENDS = /\]\]\) · expires=(\d{4}-\d{2}-\d{2})(?: \(check: [^()]*\))?\r?$/
 
 /**
+ * A handoff as it can be told today: without the decision rows that ended since it was written.
+ */
+export function dropEndedDecisions(page: string, today: string): string {
+  return page
+    .split('\n')
+    .filter((row) => {
+      const ends = DECISION_ROW.test(row) ? ROW_ENDS.exec(row)?.[1] : undefined
+      return !ends || !(ends < today)
+    })
+    .join('\n')
+}
+
+/**
  * The `additionalContext` of a `SessionStart`: header lines that are Harnu's own words and
  * metadata, then the page body inside a fence its text cannot close. Empty when the page holds
  * nothing.
@@ -760,14 +773,9 @@ const ROW_ENDS = /\]\]\) · expires=(\d{4}-\d{2}-\d{2})(?: \(check: [^()]*\))?\r
 export function renderBootBlock(input: BootBlockInput): string {
   const { frontmatter, body } = split(input.hot)
   // The page is as old as the last session: a decision may have ended since it was written.
-  const holding = body.split('\n').filter((row) => {
-    const ends = DECISION_ROW.test(row) ? ROW_ENDS.exec(row)?.[1] : undefined
-    return !ends || !(ends < input.today)
-  })
+  const holding = dropEndedDecisions(body, input.today)
   // A derived page was masked when written; a page typed by hand or by an older Harnu was not.
-  const text = fenced(
-    maskCapture(holding.join('\n').replace(/^> provenance: author=.*$/gm, ''))
-  ).trim()
+  const text = fenced(maskCapture(holding.replace(/^> provenance: author=.*$/gm, ''))).trim()
   if (!text) return ''
 
   const typed = isTypedHandoff(input.hot)
