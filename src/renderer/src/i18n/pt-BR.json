@@ -787,9 +787,7 @@
       "branch": " · branch {branch}",
       "prompts": " + prompts",
       "none": "Nada foi injetado ainda",
-      "off": "A injeção está desligada nesta pasta: escolha “{item}” em {menu}.",
       "hooksOff": "Nada é injetado: os hooks por sessão estão desligados.",
-      "digestsOff": "Os digests de sessão estão desligados nesta pasta: escolha “{item}” em {menu}.",
       "digestsUnreadable": "Os digests de sessão estão parados em todas as pastas: não dá para ler {file}. Corrija o arquivo se puder; removê-lo liga os digests em todo lugar, também para sessões que já rodaram.",
       "notGiven": "Nesta pasta, as sessões novas não recebem a nota de onde você parou.",
       "bothOff": "Os resumos de sessão estão desligados nesta pasta, e as sessões novas não recebem a nota de onde você parou."
@@ -800,7 +798,6 @@
     "openSession": "Abrir sessão",
     "sessionNotFound": "Essa sessão não está carregada.",
     "import": {
-      "idle": "Sessões antigas podem estar sem digest.",
       "open": "Importar sessões antigas",
       "counting": "Contando sessões…",
       "countingOf": "Contando sessões, {done} de {total}…",
