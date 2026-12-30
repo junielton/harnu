@@ -462,9 +462,20 @@ function isWrittenSecret(value: string): boolean {
 /** What a value must be where its name alone does not say a secret is written. */
 export const LOOKS_LIKE_KEY = /^(?=[^\s/#=]{16,}$)(?=.*\p{L})(?=.*\p{N})/u
 
-/** A setting of a login, `AUTH_HEADER`, beside a value that is no key. */
+/** A host, a URL or a path, with no user before the host. */
+const PLAIN_ADDRESS =
+  /^(?:[a-z][a-z0-9+.-]{0,20}:\/\/[^\s@/?#]*(?:[/?#]\S*)?|(?:localhost|(?:[a-z0-9-]{1,63}\.)+[a-z]{2,24})(?::\d{1,5})?(?:\/\S*)?|(?:\$\w+|\.{1,2}|~)?\/[\w./{}:@%-]*(?:\?\S*)?|[a-z][a-z0-9_-]*(?:\/[a-z0-9_{}:-]+)+\/?)$/
+/** Words and what separates them: a scope, a header's name, a label. */
+const PLAIN_WORDS =
+  /^(?:[A-Z]+|[A-Z]?[a-z]+(?:[A-Z][a-z]{2,})*)(?:[ _.:,-]+(?:[A-Z]+|[A-Z]?[a-z]+(?:[A-Z][a-z]{2,})*))*$/
+
+/**
+ * A setting of a login, `AUTH_HEADER`, beside a value that is no secret by its look: a short one,
+ * an address or plain words.
+ */
 export function isPlainSetting(name: string, value: string): boolean {
-  return SETTING.test(name.split(PART).pop()!) && !LOOKS_LIKE_KEY.test(value)
+  if (!SETTING.test(name.split(PART).pop()!)) return false
+  return value.length < 16 || PLAIN_ADDRESS.test(value) || PLAIN_WORDS.test(value)
 }
 
 /** Whether a name says `value`, written as its default, is a secret. */
