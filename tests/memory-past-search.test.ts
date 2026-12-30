@@ -163,6 +163,7 @@ const textsOf = (answer: PromptAnswer): string[] => (answer.prompts ?? []).map((
 
 /** The `memory_query` verb, as an agent calls it. */
 async function verb(args: Record<string, unknown>): Promise<PromptAnswer> {
+  await index.refresh(repo)
   setPromptIndex(index)
   const handler = WIRED_TOOLS.find((t) => t.op === 'memory_query')!.handler!
   const res = await handler({ folder: repo, ...args }, {
