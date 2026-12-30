@@ -10448,7 +10448,8 @@ color/radius/easing.
     12px spinner in the hint's place. A pane opened over that erase shows the same and follows it to its end.
   - A change that could not be saved says so in the hint's place, and the switch shows what is stored.
   - An erase that did not finish says "Capture is off, but some kept text couldn't be erased. Harnu tries again
-    at its next start.", with the button **Erase again** under it.
+    at its next start.", with the button **Erase again** under it. It stays until an erase gets through: a pane
+    opened later says it too, also when the erase that failed was a later one, at a start of Harnu.
   - A switch file that cannot be read says the Memory pane's own line, naming the file, and the switch is
     disabled and drawn off.
   - All these notes share one grid cell, so which one shows moves nothing. Keys: `memoryLocation.capture.*`.

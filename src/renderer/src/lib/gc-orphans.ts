@@ -107,14 +107,16 @@ export function orphanDigestState(item: OrphanTranscriptItem): OrphanDigestState
 export function orphanDigestChip(item: OrphanTranscriptItem): { key: string; n: number } {
   const { missing } = orphanDigestState(item)
   const refused = item.digest?.refused
-  const key = !refused
-    ? 'partial'
-    : refused.why === 'off'
-      ? 'off'
-      : // Sessions that ran while off are only part of what is missing: the chip counts them all.
-        refused.sessions < missing
-        ? 'partial'
-        : 'beforeOn'
+  // `unknown` says no more than that the digests are missing.
+  const key =
+    !refused || refused.why === 'unknown'
+      ? 'partial'
+      : refused.why === 'off'
+        ? 'off'
+        : // Sessions that ran while off are only part of what is missing: the chip counts them all.
+          refused.sessions < missing
+          ? 'partial'
+          : 'beforeOn'
   return { key: `cleanup.gc.orphans.digest.${key}`, n: missing }
 }
 
