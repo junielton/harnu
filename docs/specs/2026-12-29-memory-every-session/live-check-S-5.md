@@ -22,7 +22,8 @@ task back was not observed, only that the context it would receive does.
 
 The `SessionStart` route answered `{}` each time (the invented repository has no handoff page).
 
-What C was given:
+What C was given (by `44422a212`; later commits mark each reply line with `>` and changed what
+else can be said, not this route):
 
 ```
 Harnu project memory: an earlier session in this repo was never seen to end (session 54d73d7c, branch main, last active 2026-12-30 08:07 UTC).
