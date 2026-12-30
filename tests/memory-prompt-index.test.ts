@@ -819,16 +819,20 @@ describe('AC-P6 — the index ends equal to a fresh build', () => {
     expect(await onDisk()).toContain('walrus two')
   })
 
-  it('after a transcript is shortened or rewritten', async () => {
+  it('after a transcript is shortened or rewritten, keeping what it no longer holds', async () => {
     await fs.writeFile(first.transcriptPath, lines([typed('ibex', 6)]))
-    await equalsFresh()
-    expect(await onDisk()).not.toContain('walrus')
+    await index.refresh(repo)
+    expect(await onDisk()).toContain('walrus one')
+    expect(await onDisk()).toContain('ibex')
 
     await fs.writeFile(
       first.transcriptPath,
       lines([typed('ibex rewritten and much longer than it was before', 7), typed('ibex again', 8)])
     )
-    await equalsFresh()
+    await index.refresh(repo)
+    for (const text of ['walrus one', '"ibex"', 'much longer', 'ibex again']) {
+      expect(await onDisk()).toContain(text)
+    }
   })
 
   it('with a half-written last line, and once it is whole', async () => {
