@@ -294,3 +294,6 @@ Not measured: how often the clash rules are wrong on real entries. On this memor
 | 2026-12-30 | deviation | Found by D-S-7. A past `expires` is refused.                                                                                   | leader |
 | 2026-12-30 | deviation | Found by D-S-7. A page with an end date is not promoted to global memory.                                                      | leader |
 | 2026-12-30 | deviation | Found by D-S-7. When past sessions are consolidated, what had ended is judged on the digest's date, not on the day of the run. | leader |
+| 2026-12-30 | deviation | Found by D-S-2. No link inside the memory is followed: a link is kept as a link.                                               | leader |
+| 2026-12-30 | deviation | Found by D-S-2. A memory folder that is a link git tracks is not followed.                                                     | leader |
+| 2026-12-30 | deviation | Found by D-S-2. The history of another project at the same path is set aside, never deleted.                                   | leader |
