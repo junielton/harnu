@@ -2161,8 +2161,8 @@ const api = {
     confirm?: string
   ): Promise<RestoreMemoryResult> =>
     ipcRenderer.invoke('memoryHistory:restoreMemory', { ...scope, confirm }),
-  memoryHistoryAcceptRemoval: (scope: MemoryScope): Promise<AcceptRemovalResult> =>
-    ipcRenderer.invoke('memoryHistory:acceptRemoval', scope),
+  memoryHistoryAcceptRemoval: (scope: MemoryScope, token?: string): Promise<AcceptRemovalResult> =>
+    ipcRenderer.invoke('memoryHistory:acceptRemoval', { ...scope, token }),
   // Memory U2: the newest boot injection of a folder's memory, and the folder's switch for it.
   memoryLastInjection: (folder: string): Promise<LastInjectionResult> =>
     ipcRenderer.invoke('memory:lastInjection', { folder }),
