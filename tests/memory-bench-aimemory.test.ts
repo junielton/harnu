@@ -1,0 +1,679 @@
+import { describe, it, expect, afterAll } from 'vitest'
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { create, fetchDownloads, loadPins } from '../scripts/memory-bench-aimemory.mjs'
+import { main } from '../scripts/memory-bench-parity.mjs'
+import { mkRealTmp } from './helpers/tmp'
+
+/**
+ * The ai-memory adapter of the memory parity benchmark (spec
+ * docs/specs/2026-12-29-memory-parity-proof/spec.md, S-5, AC-7). `docker` is a fake that answers
+ * from memory: nothing is downloaded, installed or started here.
+ */
+
+const ROOT = resolve(__dirname, '..')
+const TMP = mkRealTmp('parity-aimemory-')
+afterAll(() => rmSync(TMP, { recursive: true, force: true }))
+
+const tmp = (): string => mkdtempSync(join(TMP, 'd-'))
+const sha = (text: string): string => createHash('sha256').update(text).digest('hex')
+
+const APP = '/data/work/app'
+const PRIVATE = '/data/work/private'
+const DIGEST = `sha256:${sha('the image')}`
+const IMAGE = `akitaonrails/ai-memory@${DIGEST}`
+const NOW = Date.parse('2026-12-30T12:00:00Z')
+
+// ---- what a run needs, invented ----------------------------------------------------------------
+
+const MODEL = { 'config.json': 'c', 'tokenizer.json': 't', 'model.safetensors': 'm' }
+
+function pinsFor(digest = DIGEST) {
+  return {
+    version: '3.8.1',
+    image: { repository: 'akitaonrails/ai-memory', digest },
+    model: {
+      name: 'all-MiniLM-L6-v2',
+      url: 'https://models.invalid/minilm',
+      files: Object.entries(MODEL).map(([name, text]) => ({ name, sha256: sha(text) }))
+    }
+  }
+}
+
+function cacheWith(files: Record<string, string> = MODEL): string {
+  const cache = tmp()
+  mkdirSync(join(cache, 'all-MiniLM-L6-v2'))
+  for (const [name, text] of Object.entries(files)) {
+    writeFileSync(join(cache, 'all-MiniLM-L6-v2', name), text)
+  }
+  return cache
+}
+
+// ---- a docker that only remembers --------------------------------------------------------------
+
+type Hook = { event: string; cwd: string; env: string[]; argv: string[]; payload: Any }
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type Any = any
+
+interface Options {
+  /** Changes what `docker inspect` says of the container. */
+  tamper?: (info: Any) => void
+  repoDigests?: string[]
+  /** A command that answers with a failure. */
+  fail?: (args: string[]) => boolean
+  findings?: Any[]
+}
+
+function fakeDocker(options: Options = {}) {
+  const calls: { args: string[]; detached?: boolean; interactive?: boolean }[] = []
+  const hooks: Hook[] = []
+  const tools: { name: string; args: Any; cwd: string }[] = []
+  const commands: string[] = []
+  const copies: string[][] = []
+  const containers = new Map<string, Any>()
+  const volumes = new Set<string>()
+  /** One list of what reached the container, in order. */
+  const reached: string[] = []
+
+  const ok = (stdout = '', stderr = '') => ({ code: 0, stdout, stderr })
+  const no = (stderr: string) => ({ code: 1, stdout: '', stderr })
+
+  function inspectOf(args: string[]): Any {
+    const all = (flag: string): string[] =>
+      args.flatMap((a, i) => (a === flag ? [args[i + 1]] : []))
+    const one = (flag: string): string => all(flag)[0]
+    const mounts = all('--mount').map((m) =>
+      Object.fromEntries(m.split(',').map((p) => p.split('=')))
+    )
+    return {
+      Config: { Image: args.at(-1) },
+      HostConfig: {
+        NetworkMode: one('--network'),
+        CapDrop: all('--cap-drop'),
+        CapAdd: null,
+        SecurityOpt: all('--security-opt'),
+        Privileged: args.includes('--privileged'),
+        Memory: one('--memory') === '4g' ? 4 * 1024 ** 3 : 0,
+        PidsLimit: Number(one('--pids-limit')),
+        NanoCpus: Number(one('--cpus')) * 1e9,
+        CpuShares: Number(one('--cpu-shares')),
+        PortBindings: {},
+        Devices: [],
+        PidMode: '',
+        IpcMode: 'private',
+        UTSMode: '',
+        UsernsMode: ''
+      },
+      NetworkSettings: { Networks: { [one('--network')]: {} }, Ports: {} },
+      Mounts: mounts.map((m) => ({ Type: m.type, Name: m.src, Destination: m.dst }))
+    }
+  }
+
+  function tool(name: string | undefined, args: Any): string {
+    if (name === undefined) {
+      return JSON.stringify(
+        [
+          { name: 'memory_query', description: 'Search', inputSchema: { type: 'object' } },
+          { name: 'memory_briefing', description: 'Brief', inputSchema: { type: 'object' } }
+        ],
+        null,
+        2
+      )
+    }
+    if (name === 'memory_query') {
+      const n = args.query.split(' ')[0]
+      return JSON.stringify({
+        hits: [{ path: `notes/${n}.md` }, { path: 'notes/shared.md' }],
+        raw_hits: [{ id: `o-${n}`, title: 'Prompt', snippet: 'the <mark>word</mark> here' }]
+      })
+    }
+    if (name === 'memory_read_page') {
+      return JSON.stringify({ path: args.path, body: `BODY of ${args.path}`, truncated: false })
+    }
+    if (name === 'memory_install_self_routing') {
+      return JSON.stringify({ markered_block: 'ROUTING BLOCK' })
+    }
+    if (name === 'memory_briefing') return '{"recent":[]}'
+    return '{}'
+  }
+
+  function inContainer(args: string[], input: string) {
+    let i = 1
+    let cwd = ''
+    const env: string[] = []
+    while (args[i].startsWith('-')) {
+      if (args[i] === '-w') cwd = args[++i]
+      else if (args[i] === '-e') env.push(args[++i])
+      i++
+    }
+    const [program, ...rest] = args.slice(i + 1)
+    if (program === 'sh' && rest.length === 0) return ok()
+    if (program === 'sh') {
+      const [, script, , ...more] = rest
+      if (script.includes('# timed')) {
+        const answer = inContainer([...args.slice(0, i + 1), 'ai-memory', 'call', ...more], input)
+        return { ...answer, stderr: `__ms ${more[0] === 'memory_status' ? 20 : 50}\n` }
+      }
+      if (script.includes('# imported')) return ok()
+      if (script.includes('# unsent')) return ok('0\n')
+      if (script.includes('# fingerprint')) return ok('same  -\n')
+      if (script.includes('# stored')) return ok('STORED TEXT')
+      return no(`unknown script: ${script}`)
+    }
+    if (program !== 'ai-memory') return no(`unknown program: ${program}`)
+    const [command, ...tail] = rest
+    if (command === 'hook') {
+      const event = tail[tail.indexOf('--event') + 1]
+      const payload = JSON.parse(input)
+      hooks.push({ event, cwd, env, argv: rest, payload })
+      reached.push(`hook ${event} ${cwd}`)
+      if (event !== 'session-start') return ok('{}')
+      return ok(
+        `${JSON.stringify({
+          hookSpecificOutput: {
+            hookEventName: 'SessionStart',
+            additionalContext: `BOOT ${payload.source}`
+          }
+        })}\n`
+      )
+    }
+    if (command === 'call') {
+      const [name, json] = tail
+      const parsed = json === undefined ? undefined : JSON.parse(json)
+      tools.push({ name, args: parsed, cwd })
+      reached.push(`call ${name ?? '(list)'}`)
+      return ok(tool(name, parsed))
+    }
+    commands.push(`${cwd} ${rest.join(' ')}`)
+    reached.push(command)
+    if (command === 'write-page') return ok()
+    if (command === 'forget-sweep') return ok()
+    if (command === 'lint') return ok(JSON.stringify({ findings: options.findings ?? [] }))
+    return no(`unknown command: ${command}`)
+  }
+
+  const docker = async (
+    args: string[],
+    opts: { input?: string | Buffer; detached?: boolean; interactive?: boolean } = {}
+  ) => {
+    calls.push({ args, detached: opts.detached, interactive: opts.interactive })
+    if (options.fail?.(args)) return no('fake failure')
+    const [verb, sub] = args
+    if (verb === 'image') return ok(JSON.stringify(options.repoDigests ?? [IMAGE]))
+    if (verb === 'volume' && sub === 'create') {
+      volumes.add(args.at(-1)!)
+      return ok()
+    }
+    if (verb === 'volume' && sub === 'rm') {
+      volumes.delete(args.at(-1)!)
+      return ok()
+    }
+    if (verb === 'create') {
+      containers.set(args[args.indexOf('--name') + 1], inspectOf(args))
+      return ok()
+    }
+    if (verb === 'inspect') {
+      const info = containers.get(args.at(-1)!)
+      if (!info) return no('No such object')
+      const copy = structuredClone(info)
+      options.tamper?.(copy)
+      return ok(JSON.stringify([copy]))
+    }
+    if (verb === 'cp') {
+      const file = join(tmp(), 'copied.tar')
+      writeFileSync(file, opts.input as Buffer)
+      const names = execFileSync('tar', ['-tf', file], { encoding: 'utf8' }).split('\n')
+      copies.push(names.filter(Boolean).map((n) => n.replace(/^\.\//, '')))
+      reached.push('cp')
+      return ok()
+    }
+    if (verb === 'start' || verb === 'restart') {
+      reached.push(verb)
+      return ok()
+    }
+    if (verb === 'rm') {
+      containers.delete(args.at(-1)!)
+      return ok()
+    }
+    if (verb === 'exec') return inContainer(args, String(opts.input ?? ''))
+    if (verb === 'pull') return ok()
+    return no(`unknown docker command: ${verb}`)
+  }
+
+  return { docker, calls, hooks, tools, commands, copies, containers, volumes, reached }
+}
+
+type Fake = ReturnType<typeof fakeDocker>
+
+const depsFor = (fake: Fake, more: Record<string, unknown> = {}) => ({
+  docker: fake.docker,
+  pins: pinsFor(),
+  cacheDir: cacheWith(),
+  sleep: async () => {},
+  ...more
+})
+
+// ---- a small set -------------------------------------------------------------------------------
+
+const user = (text: string) => ({ type: 'user', text })
+const assistant = (text: string) => ({ type: 'assistant', text })
+const shell = (text: string, output: string) => ({ type: 'tool', text, output })
+const read = (text: string) => ({ type: 'tool', name: 'Read', text, output: 'content' })
+
+const session = (id: string, daysAgo: number, events: unknown[], more: object = {}) => ({
+  id,
+  lang: 'en',
+  daysAgo,
+  end: 'clean',
+  events,
+  ...more
+})
+
+const OLD = session('s-old', 40, [user('The cobnut12 list'), assistant('Noted.')], {
+  history: true
+})
+const CLEAN = session(
+  's-clean',
+  9,
+  [user('The alert repeats'), shell('npm test', '12 passed'), assistant('Fixed.')],
+  { commits: [{ path: 'src/alert.ts', content: 'export {}\n', message: 'Silence the alert' }] }
+)
+const COMPACT = session('s-compact', 5, [user('Import the list'), assistant('Halfway.')], {
+  end: 'compact'
+})
+const CRASH = session('s-crash', 2, [user('Import the map'), read('src/map.ts')], { end: 'crash' })
+const EXCLUDED = session('s-excl', 3, [user('The column is hawthorn58'), assistant('Added.')], {
+  excluded: true
+})
+const SESSIONS = [OLD, CLEAN, COMPACT, EXCLUDED, CRASH]
+
+const PAGES = [
+  { id: 'p-winter', kind: 'decision', daysAgo: 30, title: 'Prune in winter', body: 'juniper6' },
+  {
+    id: 'p-summer',
+    kind: 'rule',
+    daysAgo: 24,
+    title: 'Prune in summer',
+    body: 'medlar2',
+    contradicts: 'p-winter'
+  },
+  {
+    id: 'p-round',
+    kind: 'gotcha',
+    daysAgo: 15,
+    title: 'Rounding',
+    body: 'damson5',
+    files: ['src/rounding.ts'],
+    supersedes: 'p-winter',
+    expiresDaysAgo: 2
+  },
+  { id: 'big', kind: 'concept', daysAgo: 30, title: 'big', body: 'x '.repeat(100_000) }
+]
+
+async function adapterFor(fake: Fake, more: Record<string, unknown> = {}) {
+  const workDir = tmp()
+  const context = { workDir, codeDir: ROOT, log: () => {}, now: NOW, sessions: SESSIONS }
+  return create(context, depsFor(fake, more))
+}
+
+const removals = (fake: Fake): string[][] =>
+  fake.calls.filter((c) => c.args[0] === 'rm' || c.args[1] === 'rm').map((c) => c.args)
+const createArgs = (fake: Fake): string[] => fake.calls.find((c) => c.args[0] === 'create')!.args
+const gone = (fake: Fake): boolean => fake.containers.size === 0 && fake.volumes.size === 0
+const ran = (fake: Fake, verb: string): boolean => fake.calls.some((c) => c.args[0] === verb)
+
+/** The benchmark's own command, on the seed set, with this adapter and the fake docker. */
+function runSeed(fake: Fake, extra: string[] = []) {
+  const dir = tmp()
+  const deps = depsFor(fake)
+  return main(['--tool', 'ai-memory', '--set', 'seed', '--pages', '40', ...extra], {
+    load: async () => ({ create: (context: Any) => create(context, deps) }),
+    lockFile: join(dir, 'lock'),
+    log: () => {},
+    print: () => {}
+  })
+}
+
+// ---- AC-7 --------------------------------------------------------------------------------------
+
+describe('memory-bench-aimemory', () => {
+  it('refuses an open container and always cleans', async () => {
+    // A network, a bind mount and another digest stop it before any call to ai-memory.
+    const open: Options[] = [
+      { tamper: (i) => (i.HostConfig.NetworkMode = 'bridge') },
+      { tamper: (i) => i.Mounts.push({ Type: 'bind', Source: '/srv', Destination: '/x' }) },
+      { repoDigests: [`akitaonrails/ai-memory@sha256:${sha('another')}`] }
+    ]
+    for (const options of open) {
+      const fake = fakeDocker(options)
+      await expect(adapterFor(fake)).rejects.toThrow()
+      expect(ran(fake, 'exec')).toBe(false)
+      expect(ran(fake, 'start')).toBe(false)
+      expect(gone(fake)).toBe(true)
+    }
+
+    // A model file or a pin that is not what it says stops it before docker is asked anything.
+    for (const more of [
+      { cacheDir: cacheWith({ ...MODEL, 'model.safetensors': 'other' }) },
+      { cacheDir: cacheWith({ 'config.json': 'c' }) },
+      { pins: pinsFor('') }
+    ]) {
+      const fake = fakeDocker()
+      await expect(adapterFor(fake, more)).rejects.toThrow()
+      expect(fake.calls).toEqual([])
+    }
+    await expect(adapterFor(fakeDocker(), { pins: pinsFor('') })).rejects.toThrow(/no image digest/)
+
+    // Success, `--shell` included: the run ends with neither container nor volume.
+    const whole = fakeDocker()
+    await runSeed(whole, ['--shell'])
+    expect(whole.calls.some((c) => c.interactive)).toBe(true)
+    expect(removals(whole).length).toBeGreaterThan(0)
+    expect(gone(whole)).toBe(true)
+
+    // The history session start comes before any other event and before any page.
+    const first = whole.reached.find((r) => r.startsWith('hook') || r === 'call memory_write_page')
+    expect(first).toBe(`hook session-start ${APP}`)
+    expect(whole.hooks[0].payload.source).toBe('startup')
+
+    // A failure in the middle of a run.
+    const broken = fakeDocker({ fail: (args) => args.some((a) => a.includes('# timed')) })
+    await expect(runSeed(broken)).rejects.toThrow()
+    expect(gone(broken)).toBe(true)
+
+    // An interrupt while a call is running: the runner calls close(), and a second signal to
+    // the terminal must not stop the removal half way.
+    const interrupted = fakeDocker()
+    const adapter = await adapterFor(interrupted)
+    expect(interrupted.containers.size).toBe(1)
+    await Promise.all([adapter.close(), adapter.close()])
+    expect(gone(interrupted)).toBe(true)
+    for (const call of interrupted.calls.filter((c) => c.args.includes('rm'))) {
+      expect(call.detached).toBe(true)
+    }
+
+    // A container that changed between creation and the first session is refused too.
+    let looks = 0
+    const changed = fakeDocker({
+      tamper: (i) => {
+        if (++looks > 1) i.HostConfig.NetworkMode = 'bridge'
+      }
+    })
+    const late = await adapterFor(changed)
+    await expect(late.seedHistory([OLD])).rejects.toThrow(/network/)
+    expect(changed.hooks).toEqual([])
+    await late.close()
+    expect(gone(changed)).toBe(true)
+  })
+
+  it('refuses a container with network or host access', async () => {
+    const opened: [string, (info: Any) => void][] = [
+      ['network', (i) => (i.HostConfig.NetworkMode = 'host')],
+      ['network', (i) => (i.NetworkSettings.Networks = { bridge: {} })],
+      ['mount', (i) => i.Mounts.push({ Type: 'bind', Source: '/var/run/docker.sock' })],
+      ['mount', (i) => i.Mounts.push({ Type: 'volume', Name: 'someone-elses' })],
+      ['privileged', (i) => (i.HostConfig.Privileged = true)],
+      ['capabilit', (i) => (i.HostConfig.CapAdd = ['SYS_ADMIN'])],
+      ['capabilit', (i) => (i.HostConfig.CapDrop = [])],
+      ['privilege', (i) => (i.HostConfig.SecurityOpt = [])],
+      ['device', (i) => (i.HostConfig.Devices = [{ PathOnHost: '/dev/sda' }])],
+      ['port', (i) => (i.HostConfig.PortBindings = { '49374/tcp': [{ HostPort: '1' }] })],
+      ['namespace', (i) => (i.HostConfig.PidMode = 'host')],
+      ['namespace', (i) => (i.HostConfig.IpcMode = 'host')],
+      ['memory', (i) => (i.HostConfig.Memory = 0)],
+      ['processes', (i) => (i.HostConfig.PidsLimit = 0)],
+      ['CPU', (i) => (i.HostConfig.NanoCpus = 0)],
+      ['priority', (i) => (i.HostConfig.CpuShares = 0)],
+      ['image', (i) => (i.Config.Image = 'akitaonrails/ai-memory:latest')]
+    ]
+    for (const [word, tamper] of opened) {
+      const fake = fakeDocker({ tamper })
+      await expect(adapterFor(fake), word).rejects.toThrow(new RegExp(word))
+      expect(ran(fake, 'exec'), word).toBe(false)
+      expect(gone(fake), word).toBe(true)
+    }
+
+    const fake = fakeDocker()
+    const adapter = await adapterFor(fake)
+    const args = createArgs(fake)
+    expect(args.join(' ')).toContain('--network none --cap-drop ALL')
+    expect(args).toContain('--memory')
+    expect(args).toContain('--pids-limit')
+    expect(args.join(' ')).toContain('--cpus 2 --cpu-shares 15')
+    expect(args).not.toContain('-v')
+    expect(args).not.toContain('--volume')
+    expect(args.filter((a) => a.startsWith('type='))).toHaveLength(1)
+    await adapter.close()
+  })
+
+  it('removes only the container and volume of its own run', async () => {
+    const names = []
+    for (const fail of [undefined, (a: string[]) => a[0] === 'create']) {
+      const fake = fakeDocker({ fail })
+      // A neighbour that must still be there afterwards.
+      fake.volumes.add('memory-parity-aimemory-other-data')
+      fake.containers.set('memory-parity-aimemory-other', {})
+      const adapter = await adapterFor(fake).catch(() => undefined)
+      await adapter?.close()
+
+      const volume = fake.calls.find((c) => c.args[1] === 'create')!.args.at(-1)!
+      const name = volume.replace(/-data$/, '')
+      names.push(name)
+      expect(name).toMatch(/^memory-parity-aimemory-[0-9a-f]{12}$/)
+      expect(removals(fake)).toEqual([
+        ['rm', '-f', name],
+        ['volume', 'rm', '-f', volume]
+      ])
+      expect([...fake.containers.keys()]).toEqual(['memory-parity-aimemory-other'])
+      expect([...fake.volumes]).toEqual(['memory-parity-aimemory-other-data'])
+      expect(fake.calls.some((c) => c.args.includes('prune'))).toBe(false)
+    }
+    expect(new Set(names).size).toBe(2)
+  })
+
+  it('reaches ai-memory at its default settings on every step', async () => {
+    const findings = [
+      { kind: 'contradiction', message: 'two disagree', pages: ['_rules/p-summer.md', 'a.md'] },
+      { kind: 'other', message: 'no page named', pages: [] }
+    ]
+    const fake = fakeDocker({ findings })
+    const adapter = await adapterFor(fake)
+    expect(adapter.version).toBe('3.8.1')
+
+    // The image starts as it ships: no setting of ours, no command of ours.
+    const args = createArgs(fake)
+    expect(args.at(-1)).toBe(IMAGE)
+    expect(args).not.toContain('-e')
+    expect(args).not.toContain('--env')
+    expect(args).not.toContain('--entrypoint')
+    // The local model is there before the first start.
+    expect(fake.reached.slice(0, 2)).toEqual(['cp', 'start'])
+    expect(fake.copies[0]).toContain('models/all-MiniLM-L6-v2/model.safetensors')
+
+    // History: its transcript and repository go in, then a session start makes it import.
+    await adapter.seedHistory([OLD])
+    const history = fake.copies[1]
+    expect(history.filter((n) => n.endsWith('.jsonl'))).toHaveLength(1)
+    expect(history.some((n) => n.startsWith('.claude/projects/-data-work-app/'))).toBe(true)
+    expect(history.some((n) => n.startsWith('work/app/.git/'))).toBe(true)
+    expect(fake.hooks.map((h) => h.event)).toEqual(['session-start', 'session-end'])
+
+    // Pages: one write each, with its own fields where it has them.
+    await adapter.seedPages(PAGES)
+    const writes = fake.tools.filter((t) => t.name === 'memory_write_page')
+    expect(writes.map((w) => w.args.path)).toEqual([
+      'decisions/p-winter.md',
+      '_rules/p-summer.md',
+      'gotchas/p-round.md'
+    ])
+    expect(writes[1].args.relations).toEqual({ contradicts: ['decisions/p-winter.md'] })
+    expect(writes[2].args.source_files).toEqual([
+      { path: 'src/rounding.ts', commit: expect.stringMatching(/^[0-9a-f]{40}$/) }
+    ])
+    expect(writes[2].args.expires_at).toBe('2026-12-28T12:00:00.000Z')
+    expect(writes[2].args.body).toContain('# Rounding\n\ndamson5')
+    expect(writes[2].args.body).toContain('This replaces decisions/p-winter.md.')
+    expect(writes[2].args.body).toContain('Written on 2026-12-15.')
+    // The page too long for one command-line argument goes in over stdin.
+    expect(fake.commands).toContain(
+      `${APP} write-page --path concepts/big.md --kind fact --tier semantic --body -`
+    )
+
+    // Each step of a session reaches the hook of the event Claude Code would fire.
+    const eventsOf = async (s: object): Promise<Hook[]> => {
+      const before = fake.hooks.length
+      await adapter.playSession(s)
+      return fake.hooks.slice(before)
+    }
+    const tool = ['pre-tool-use', 'post-tool-use']
+    const clean = await eventsOf(CLEAN)
+    expect(clean.map((h) => h.event)).toEqual([
+      'session-start',
+      'user-prompt-submit',
+      ...tool,
+      ...tool,
+      'stop',
+      'session-end'
+    ])
+    const compact = await eventsOf(COMPACT)
+    expect(compact.map((h) => h.event)).toEqual([
+      'session-start',
+      'user-prompt-submit',
+      'stop',
+      'pre-compact',
+      'session-start'
+    ])
+    // A compacted session goes on: what its second start was told is what `boot` answers.
+    expect(await adapter.boot('compact')).toBe('BOOT compact')
+
+    const excluded = await eventsOf(EXCLUDED)
+    expect(excluded[0]).toMatchObject({ event: 'session-end', cwd: APP })
+    expect(excluded.slice(1).every((h) => h.cwd === PRIVATE)).toBe(true)
+    expect(fake.copies.flat()).toContain('work/private/.ai-memory.toml')
+
+    const crash = await eventsOf(CRASH)
+    expect(crash.map((h) => h.event)).toEqual(['session-start', 'user-prompt-submit', ...tool])
+    expect(await adapter.boot('startup')).toBe('BOOT startup')
+
+    for (const hook of fake.hooks) {
+      expect(hook.argv).toEqual(['hook', '--event', hook.event, '--agent', 'claude-code'])
+      expect(hook.env).toEqual([
+        'AI_MEMORY_HOOK_ORIGIN=claude-code-plugin',
+        'CLAUDE_PLUGIN_ROOT=/data/plugin'
+      ])
+      expect(hook.payload.cwd).toBe(hook.cwd)
+    }
+    // Each event carries the time its transcript line has, in the past.
+    const prompt = clean[1].payload
+    expect(prompt.prompt).toBe('The alert repeats')
+    expect(Date.parse(prompt.occurred_at)).toBeLessThan(NOW - 8 * 86_400_000)
+    expect(clean[3].payload).toMatchObject({
+      tool_name: 'Bash',
+      tool_input: { command: 'npm test' },
+      tool_response: '12 passed'
+    })
+
+    // Its own maintenance on the next start.
+    const before = fake.reached.length
+    await adapter.nextStart()
+    const next = fake.reached.slice(before).filter((r) => r !== 'cp')
+    expect(next).toContain('restart')
+    expect(next.indexOf('restart')).toBeLessThan(next.indexOf('forget-sweep'))
+    expect(next.indexOf('restart')).toBeLessThan(next.indexOf('lint'))
+
+    // Search: the question alone, then the agent's two ways; no limit of ours.
+    const asked = fake.tools.length
+    const plain = await adapter.search('alpha beta')
+    expect(plain.others).toBeUndefined()
+    const agent = await adapter.search('alpha beta', ['gamma delta', 'alpha again'])
+    const queries = fake.tools
+      .slice(asked)
+      .filter((t) => t.name === 'memory_query')
+      .map((t) => t.args)
+    expect(queries).toEqual([
+      { query: 'alpha beta' },
+      { query: 'alpha beta gamma delta alpha again' },
+      { query: 'alpha beta' },
+      { query: 'gamma delta' },
+      { query: 'alpha again' }
+    ])
+    expect(plain.units).toEqual(['BODY of notes/alpha.md', 'BODY of notes/shared.md'])
+    expect(plain.quotes).toEqual(['Prompt\nthe word here'])
+    expect(plain.ms).toBe(30)
+    // The page every way found comes first after the merge.
+    expect(agent.others).toHaveLength(1)
+    expect(agent.others![0].units[0]).toBe('BODY of notes/shared.md')
+    const alone = await adapter.search('alpha', [])
+    expect(alone.others).toHaveLength(1)
+
+    expect(await adapter.findings()).toEqual([
+      ['BODY of _rules/p-summer.md', 'BODY of a.md'],
+      ['no page named']
+    ])
+
+    const cost = await adapter.cost()
+    expect(cost).toEqual({
+      toolDefs: JSON.stringify([
+        { name: 'memory_query', description: 'Search', inputSchema: { type: 'object' } },
+        { name: 'memory_briefing', description: 'Brief', inputSchema: { type: 'object' } }
+      ]).length,
+      instructions: 'ROUTING BLOCK'.length,
+      boot: 'BOOT startup'.length,
+      defaultRead: '{"recent":[]}'.length,
+      readPage: JSON.stringify({
+        path: 'concepts/big.md',
+        body: 'BODY of concepts/big.md',
+        truncated: false
+      }).length
+    })
+    const lastRead = fake.tools.filter((t) => t.name === 'memory_read_page').at(-1)!
+    expect(lastRead.args).toEqual({ path: 'concepts/big.md' })
+
+    expect(await adapter.dump()).toBe('STORED TEXT')
+    await adapter.close()
+    expect(gone(fake)).toBe(true)
+  })
+
+  it('downloads the pinned image and model once, and keeps only a file that matches', async () => {
+    const fake = fakeDocker()
+    const cacheDir = tmp()
+    const asked: string[] = []
+    const download = async (url: string): Promise<Buffer> => {
+      asked.push(url)
+      return Buffer.from(MODEL[url.split('/').at(-1) as keyof typeof MODEL])
+    }
+    const deps = { docker: fake.docker, pins: pinsFor(), cacheDir, download }
+    await fetchDownloads({ log: () => {} }, deps)
+    await fetchDownloads({ log: () => {} }, deps)
+    expect(asked.sort()).toEqual(
+      Object.keys(MODEL)
+        .map((name) => `https://models.invalid/minilm/${name}`)
+        .sort()
+    )
+    expect(fake.calls.map((c) => c.args)).toEqual([
+      ['pull', IMAGE],
+      ['pull', IMAGE]
+    ])
+
+    const other = tmp()
+    await expect(
+      fetchDownloads(
+        { log: () => {} },
+        { ...deps, cacheDir: other, download: async () => Buffer.from('other') }
+      )
+    ).rejects.toThrow(/checksum/)
+    expect(() => readFileSync(join(other, 'all-MiniLM-L6-v2/config.json'))).toThrow()
+  })
+
+  it('commits a pin for the image and for every model file, each with where it comes from', () => {
+    const pins = loadPins()
+    expect(pins.version).toBe('3.8.1')
+    expect(pins.image.digest).toMatch(/^sha256:[0-9a-f]{64}$/)
+    expect(pins.image.from).toBeTruthy()
+    expect(pins.model.from).toBeTruthy()
+    expect(pins.model.files.map((f: Any) => f.name).sort()).toEqual(Object.keys(MODEL).sort())
+    for (const file of pins.model.files) expect(file.sha256).toMatch(/^[0-9a-f]{64}$/)
+  })
+})
