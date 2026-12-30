@@ -6856,10 +6856,13 @@ names is gone" / **Code gone**, "Past its date" / **Expired** — then its facts
 too". The open list ends with **"To fix one, ask a session."** (11px `--text-4`). A clash is one row for its two entries;
 **Open** takes the newer. **Open** on a decision goes to the decisions tab, at the entry; on a typed page it opens the
 page in a Markdown pane; an entry that is no longer there says "That entry is gone." under the line (12px `--warning`,
-`role="status"`) and the list is read again. An end date that is no date is not an end that passed: "Its end date
+`role="status"`), the focus goes to the next row, else to the head, as after **Dismiss**, and the list is read again. An end date that is no date is not an end that passed: "Its end date
 cannot be read" / **Bad date**, with "Its end date is not a date (YYYY-MM-DD), so it never ends.". The warning chip is
 the shared row's `tone="warning"` (`--warning-line`, `--warning-soft`, `--warning`). Titles and paths are one line each,
-cut with an ellipsis and whole in `title`. Without `git` the closed checks line is two such lines from
+cut with an ellipsis and whole in `title`; a title and a path that do not fit side by side take a line each, decided
+by the pane's width alone, so no row changes height once shown. A path is the one written, with a line break in it drawn
+as "⏎" and any other control or direction character as "�". The list is asked again for a write to this project's
+memory or to the global one; one that comes while the pane is hidden is asked about when it is shown. Without `git` the closed checks line is two such lines from
 the first paint, the second reading "Missing code is not checked: git is not installed on this computer.". While the check runs:
 "Checking entries…"; when it fails: "Couldn't check the entries." and a **Try again** text link on the same line; a
 dismiss that fails says so in its row. No badge,
