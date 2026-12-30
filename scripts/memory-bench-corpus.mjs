@@ -556,6 +556,28 @@ function timeline(sessions, now) {
   return out
 }
 
+/** In `.git` once the files that are gone from the repository have been put in it. */
+const GONE_MARKER = 'memory-bench-gone'
+const MINUTE_MS = 60_000
+
+/**
+ * The files the pages name that no session commits, with the time each was last written about, the
+ * earliest first.
+ */
+function goneFiles(pages, sessions, now) {
+  const committed = new Set(sessions.flatMap((s) => (s.commits ?? []).map((c) => c.path)))
+  const named = new Map()
+  for (const page of pages) {
+    for (const file of page.files ?? []) {
+      if (committed.has(file)) continue
+      named.set(file, Math.max(named.get(file) ?? 0, atDaysAgo(page.daysAgo, now)))
+    }
+  }
+  return [...named]
+    .map(([file, writtenAt]) => ({ path: file, writtenAt }))
+    .sort((a, b) => a.writtenAt - b.writtenAt)
+}
+
 /** Runs git on `repo` alone: no configuration, hooks or variables of the machine. */
 function makeGit(repo, home) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
@@ -584,18 +606,29 @@ function makeGit(repo, home) {
  * commits into the git repository `repo` (made here when absent). `home` stands for a `$HOME`;
  * both must be away from the real one. Times count back from `now`; `only` names the sessions to
  * write, each keeping the time the whole set gives it. Calls on the same folders go oldest first,
- * each session once. Returns what was written, oldest first, with the paths resolved.
+ * each session once. Returns what was written, oldest first, with the paths resolved, and in
+ * `removed` the files this call removed from the repository.
+ *
+ * A file that a page names and no session commits is one the project had and lost: it is committed
+ * before the first session and removed just after the page was written, in date order with the
+ * sessions, so that git knows it is gone. A file git never held is not measured. A repository that
+ * only excluded sessions are written to gets none of this.
  */
 export function writeClaudeHome(set, { home, repo, now = Date.now(), only }) {
   const homeDir = awayFromRealHome(home)
   const repoDir = awayFromRealHome(repo)
   const unknown = (only ?? []).filter((id) => !set.sessions.some((s) => s.id === id))
   if (unknown.length > 0) throw new Error(`only: no session "${unknown.join('", "')}"`)
-  const picked = timeline(set.sessions, now).filter((s) => !only || only.includes(s.session.id))
+  const all = timeline(set.sessions, now)
+  const picked = all.filter((s) => !only || only.includes(s.session.id))
+  const kept = all.filter((s) => !s.session.excluded)
+  const keeps = picked.some((s) => !s.session.excluded)
+  const gone = keeps ? goneFiles(set.pages ?? [], set.sessions, now) : []
   const project = `.claude/projects/${slugOfPath(repoDir)}`
 
   // Everything is checked before anything is written.
   const init = needsInit(repoDir)
+  for (const { path: rel } of gone) noLinkBelow(repoDir, rel)
   for (const { session } of picked) {
     noLinkBelow(homeDir, `${project}/${sessionUuid(session.id)}.jsonl`)
     for (const { path: rel } of session.commits ?? []) {
@@ -614,7 +647,31 @@ export function writeClaudeHome(set, { home, repo, now = Date.now(), only }) {
     writeFileSync(path.join(repoDir, '.git', GIT_MARKER), '')
   }
 
+  const marker = path.join(repoDir, '.git', GONE_MARKER)
+  if (gone.length > 0 && !existsSync(marker)) {
+    const before = Math.min(kept[0].start, gone[0].writtenAt) - MINUTE_MS
+    for (const { path: rel } of gone) {
+      mkdirSync(path.dirname(path.join(repoDir, rel)), { recursive: true })
+      writeFileSync(path.join(repoDir, rel), `${rel}\n`)
+      git(['add', '-f', '--', rel])
+    }
+    git(['commit', '-q', '-m', 'Add the files the notes name'], before)
+    writeFileSync(marker, '')
+  }
+  const removed = []
+  /** Removes the files whose page was written before `time`. */
+  const removeBefore = (time) => {
+    for (const { path: rel, writtenAt } of gone) {
+      const at = writtenAt + MINUTE_MS
+      if (at >= time || !existsSync(path.join(repoDir, rel))) continue
+      git(['rm', '-q', '--', rel])
+      git(['commit', '-q', '-m', `Remove ${rel}`], at)
+      removed.push(rel)
+    }
+  }
+
   const sessions = picked.map(({ session, steps, start, end }) => {
+    if (!session.excluded) removeBefore(start)
     const sessionId = sessionUuid(session.id)
     let parentUuid = null
     const lines = steps.map(({ commit, ...step }, i) => {
@@ -649,5 +706,7 @@ export function writeClaudeHome(set, { home, repo, now = Date.now(), only }) {
     utimesSync(transcript, end / 1000, end / 1000)
     return { id: session.id, sessionId, transcript, startedAt: start, endedAt: end }
   })
-  return { now, repo: repoDir, sessions }
+  // Nothing is left to come before a page's removal once the newest session is in.
+  if (picked.some((s) => s.session.id === kept.at(-1)?.session.id)) removeBefore(Infinity)
+  return { now, repo: repoDir, sessions, removed }
 }

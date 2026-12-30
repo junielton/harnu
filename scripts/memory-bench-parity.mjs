@@ -26,8 +26,10 @@
 //     log       (message) → void, for progress. It goes to stderr.
 //     now       the run's clock in ms. `daysAgo` and `expiresDaysAgo` count back from it (0 days is
 //               ten minutes ago: `atDaysAgo` in memory-bench-corpus.mjs).
-//     sessions  every session of the set. To write transcripts, `writeClaudeHome({ sessions },
-//               { home, repo, now, only })` needs all of them to give a session its time; `home` and
+//     sessions  every session of the set.
+//     pages     the set's pages, without the filler. To write transcripts, `writeClaudeHome({
+//               sessions, pages }, { home, repo, now, only })` needs all sessions to give a session
+//               its time, and the pages to put the files they name in the repository; `home` and
 //               `repo` are required, inside workDir. Excluded ones go in a second call with another
 //               `repo`.
 //     When create throws it has already removed what it made.
@@ -456,7 +458,8 @@ async function runOnce(options, { load, log, print, lockFile, sayLeft, done }) {
   try {
     const module = await load(options.tool)
     const { history } = options
-    const context = { workDir, codeDir, log, now: Date.now(), sessions: set.sessions, history }
+    const { sessions, pages: notes } = set
+    const context = { workDir, codeDir, log, now: Date.now(), sessions, pages: notes, history }
     creating = module.create(context)
     const adapter = stoppable(await creating, () => interrupted)
     if (typeof adapter.version !== 'string' || !adapter.version.trim()) {
