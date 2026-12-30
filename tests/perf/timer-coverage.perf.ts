@@ -16,6 +16,7 @@ const SRC = join(__dirname, '..', '..', 'src', 'main')
 
 /** file → [timer count, the case ids that measure it]. */
 const COVERED: Record<string, [number, string[]]> = {
+  'mcp/memory-gate.ts': [1, ['main/memory-gate-look']],
   'memory-history.ts': [1, ['main/memory-history-sweep']],
   'your-move/ipc.ts': [1, ['main/your-move-gate-tick', 'main/your-move-mid-turn-sweep']],
   'pty.ts': [1, ['main/hibernation-mission-owners', 'main/main-checkout-root']]
