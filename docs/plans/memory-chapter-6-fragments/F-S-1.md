@@ -4,8 +4,8 @@
 
 ### Changed
 
-- In the Memory pane, the "hot" tab is now called "now" and "timeline" is now "sessions". In
-  Portuguese they read "agora" and "sessões".
+- In the Memory pane, the "hot" tab is now called "now" and "timeline" is now "sessions", in both
+  languages.
 - The memory consolidation dialog says how to turn it off without opening a menu: press Turn off in
   the review tab of Project memory.
 
