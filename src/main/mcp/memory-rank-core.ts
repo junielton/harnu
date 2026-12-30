@@ -28,7 +28,7 @@ const FROM_MAX = 3
 /** The share of `limit` that pages added by a link may take while a page with a hit is left out. */
 const LINK_SHARE = 0.5
 /** Reciprocal rank fusion's constant. */
-const RRF_K = 60
+export const RRF_K = 60
 
 /** A maintained page weighs more than a record of one session. It orders and never filters. */
 const TIERS: Readonly<Record<string, number>> = {
@@ -55,6 +55,9 @@ export const MEMORY_QUERY_PAGE_MATCHES = 8
 
 /** How many words of the query the page's best passage lacks; 0 lacks none. */
 const lacks = (found: Found): number => found.lacks ?? 0
+
+/** Whether the query stands on the page as written, or its best passage lacks none of its words. */
+export const isFullMatch = (found: Found): boolean => !!found.asWritten || !lacks(found)
 
 /**
  * Which pages come before which, whatever their kind and score: first those with the query as
@@ -239,7 +242,43 @@ function keepPages(ranked: readonly RankedPage[], hits: number, limit: number): 
   return ranked.filter((page) => page.via === 'hit' || linkRoom-- > 0).slice(0, limit)
 }
 
-export function rankMemoryQuery(input: RankInput): RankedAnswer {
+/** The pages of one query in order, and what their rows of matches are cut from. */
+export interface RankedList {
+  pages: RankedPage[]
+  /** What the matcher found, by page: every page with a hit, listed or not. */
+  hits: ReadonlyMap<string, PageHits>
+  /** The lines a listed page can show, best first, before any budget. */
+  linesOf: (page: RankedPage) => readonly MemoryMatch[]
+}
+
+/** A page of the answer and the lines it can show. */
+export interface MatchRow {
+  page: RankedPage
+  lines: readonly MemoryMatch[]
+  /** The page gives one line only. */
+  short: boolean
+}
+
+/**
+ * The matches of the rows, under one budget: every row keeps its first line, so none is listed
+ * without a match; the rest of the room goes to the rows in order, up to the most a page gives.
+ */
+export function budgetMatches(rows: readonly MatchRow[]): RankedMatch[] {
+  let spare = MEMORY_QUERY_MAX_MATCHES - rows.length
+  const matches: RankedMatch[] = []
+  for (const { page, lines, short } of rows) {
+    const { via, from, scope } = page
+    const wanted = Math.min(lines.length, MEMORY_QUERY_PAGE_MATCHES) - 1
+    const extra = short ? 0 : Math.min(spare, wanted)
+    spare -= extra
+    for (const line of lines.slice(0, 1 + extra)) {
+      matches.push({ ...line, via, ...(from ? { from } : {}), scope })
+    }
+  }
+  return matches
+}
+
+export function rankList(input: RankInput): RankedList {
   const lexical = [...input.hits].sort((a, b) => compareFound(a, b) || byText(a.page, b.page))
   const found = new Map(lexical.map((hits, at) => [hits.page, { hits, rank: at + 1 }]))
   const linked =
@@ -295,29 +334,28 @@ export function rankMemoryQuery(input: RankInput): RankedAnswer {
   )
   const pages = keepPages(all, lexical.length, input.limit ?? QUERY_LIMIT_DEFAULT)
 
-  // Every listed page keeps one line, so none is listed without a match; the rest of the room goes
-  // to the pages in order, up to the most a page gives. While a page holds every word, a page with
-  // only some gets no more. This asks the whole page, not its best passage: a long page with every
-  // word spread out keeps its lines, which is where the answer often is.
-  const whole = pages.some((page) => page.via === 'hit' && !page.missing)
-  let spare = MEMORY_QUERY_MAX_MATCHES - pages.length
-  const matches: RankedMatch[] = []
-  let returned = 0
-  for (const { page, via, from, missing } of pages) {
-    if (via === 'link') {
-      const line = titleMatch(page, input.contentOf(page) ?? '', input.index!.pages[page])
-      matches.push({ ...line, via, from, scope: scopeOf(page) })
-      continue
-    }
-    const own = found.get(page)!.hits.matches
-    const wanted = Math.min(own.length, MEMORY_QUERY_PAGE_MATCHES) - 1
-    const extra = whole && missing ? 0 : Math.min(spare, wanted)
-    spare -= extra
-    const scope = scopeOf(page)
-    for (const match of own.slice(0, 1 + extra)) matches.push({ ...match, via, scope })
-    returned += 1 + extra
+  return {
+    pages,
+    hits: new Map(lexical.map((hits) => [hits.page, hits])),
+    linesOf: ({ page, via }) =>
+      via === 'link'
+        ? [titleMatch(page, input.contentOf(page) ?? '', input.index!.pages[page])]
+        : found.get(page)!.hits.matches
   }
-  const total = lexical.reduce((sum, hits) => sum + hits.lines.length, 0)
+}
+
+export function rankMemoryQuery(input: RankInput): RankedAnswer {
+  const { pages, hits, linesOf } = rankList(input)
+  // While a page holds every word, a page with only some gets one line. This asks the whole page,
+  // not its best passage: a long page with every word spread out keeps its lines, which is where
+  // the answer often is.
+  const whole = pages.some((page) => page.via === 'hit' && !page.missing)
+  const matches = budgetMatches(
+    pages.map((page) => ({ page, lines: linesOf(page), short: whole && !!page.missing }))
+  )
+  const returned = matches.filter((match) => match.via === 'hit').length
+  let total = 0
+  for (const found of hits.values()) total += found.lines.length
 
   return { pages, matches, truncated: returned < total }
 }
