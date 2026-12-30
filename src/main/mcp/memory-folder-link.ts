@@ -165,7 +165,19 @@ export async function clonedMemoryLink(
   if (path.basename(dir) !== 'memory' || path.basename(parent) !== DATA_DIR) return null
   const project = await fs.realpath(path.dirname(parent)).catch(() => null)
   if (!project) return null
-  const links = await linksOnTheWay(project, [DATA_DIR, 'memory'])
+  return trackedLink(project, [DATA_DIR, 'memory'], ask)
+}
+
+/**
+ * The same rule for any path of a project: the link on the way from its top folder along `parts`
+ * that is not followed. `project` is the folder's real path.
+ */
+export async function trackedLink(
+  project: string,
+  parts: string[],
+  ask: Ask = asker()
+): Promise<NotFollowed | null> {
+  const links = await linksOnTheWay(project, parts)
   let unasked: NotFollowed | null = null
   // Any tracked link on the way refuses; the one nearest its end is the one named.
   for (const link of links.reverse()) {

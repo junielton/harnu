@@ -156,6 +156,7 @@ interface GitState {
   uncommitted: number
   lastCommit?: HandoffBranch['lastCommit']
   files: HandoffInput['files']
+  filesNote?: string
   reverts: HandoffInput['failed']
 }
 
@@ -234,7 +235,8 @@ async function gatherGit(
     state.uncommitted++
     if (!files.has(file)) files.set(file, { added: 0, deleted: 0 })
   }
-  const ignore = loadCaptureIgnore(folder, repoRoot(folder))
+  const ignore = await loadCaptureIgnore(folder, repoRoot(folder))
+  if (ignore.broken) state.filesNote = ignore.broken
   state.files = [...files]
     .filter(([file]) => !ownFile(file) && !ignore.file(file))
     .map(([file, churn]) => ({ path: clean(file), ...churn }))
@@ -843,6 +845,7 @@ async function derive(
       : {}),
     ...(pr ? { pr } : {}),
     files: state?.files ?? [],
+    ...(state?.filesNote ? { filesNote: state.filesNote } : {}),
     next,
     lastSession,
     questions,
