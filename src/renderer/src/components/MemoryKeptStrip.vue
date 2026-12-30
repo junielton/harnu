@@ -4,9 +4,9 @@ import { useI18n } from 'vue-i18n'
 import Button from './ui/Button.vue'
 
 /**
- * The kept-sessions row of the Memory pane's foot (design.md §6): how many deleted sessions are
- * still searchable, and Forget, which asks once in place. Nothing until a count says something is
- * kept, so the pane never waits for it. Its place is below the scroll body, which gives up the
+ * The kept-sessions row of the Memory pane's foot (design.md §6): of how many sessions deleted
+ * text is still searchable, and Forget, which asks once in place. Nothing until a count says
+ * something is kept, so the pane never waits for it. Its place is below the scroll body, which gives up the
  * room: nothing above the fold and nothing under the row moves when it arrives or leaves.
  */
 const props = defineProps<{ folder: string }>()
@@ -15,9 +15,15 @@ const { t } = useI18n()
 const textId = useId()
 const root = ref<HTMLElement | null>(null)
 
-type Step = 'idle' | 'confirm' | 'busy' | 'failed' | 'partial'
+/** `slow` is a Forget still unanswered after {@link SLOW_MS}: the person may leave the question. */
+type Step = 'idle' | 'confirm' | 'busy' | 'slow' | 'failed' | 'partial'
+const SLOW_MS = 30_000
 const step = ref<Step>('idle')
 const count = ref(0)
+/** The row was closed over a Forget that goes on. */
+const left = ref(false)
+/** A Forget erased everything: no row is there to say it, the live region does. */
+const done = ref(false)
 /** Raised with each folder shown: an answer asked for under an older one is dropped. */
 let shown = 0
 
@@ -27,6 +33,8 @@ watch(
     const mine = ++shown
     count.value = 0
     step.value = 'idle'
+    left.value = false
+    done.value = false
     // A count that cannot be read shows no row: the row says only what is known to be kept.
     const answer = await window.api.memoryKeptCount(folder).catch(() => null)
     if (mine === shown && answer?.ok) count.value = answer.count
@@ -34,15 +42,17 @@ watch(
   { immediate: true }
 )
 
-const asking = computed(() => step.value === 'confirm' || step.value === 'busy')
+const asking = computed(() => ['confirm', 'busy', 'slow'].includes(step.value))
 
 /** The sentences of the current state, one per line. */
 const lines = computed<string[]>(() => {
   switch (step.value) {
     case 'confirm':
-      return [t('memoryPane.kept.confirm', count.value), t('memoryPane.kept.alsoGone')]
+      return [t('memoryPane.kept.confirm', count.value)]
     case 'busy':
       return [t('memoryPane.kept.forgetting')]
+    case 'slow':
+      return [t('memoryPane.kept.slow')]
     case 'failed':
       return [t('memoryPane.kept.failed')]
     case 'partial':
@@ -52,6 +62,13 @@ const lines = computed<string[]>(() => {
   }
 })
 
+// The question is read with the focused button that it describes, and the count is not news: the
+// region says what becomes of a Forget.
+const announcement = computed(() => {
+  if (done.value) return t('memoryPane.kept.done')
+  return ['idle', 'confirm'].includes(step.value) ? '' : lines.value.join(' ')
+})
+
 /** Draws the step, then puts the focus on the row's button of that name. */
 async function go(to: Step, focus: 'ask' | 'no'): Promise<void> {
   step.value = to
@@ -59,8 +76,19 @@ async function go(to: Step, focus: 'ask' | 'no'): Promise<void> {
   root.value?.querySelector<HTMLElement>(`[data-act="${focus}"]`)?.focus()
 }
 
+/** Takes the row off the screen; the focus it held goes to {@link neighbour}. */
+async function removeRow(change: () => void): Promise<void> {
+  const held = root.value?.contains(document.activeElement) ?? false
+  const next = held ? neighbour(root.value!) : null
+  change()
+  await nextTick()
+  next?.focus({ preventScroll: true })
+}
+
 function cancel(): void {
   if (step.value === 'confirm') void go('idle', 'ask')
+  // Leaving stops nothing, and the step stays: no second Forget is started beside the first.
+  else if (step.value === 'slow') void removeRow(() => (left.value = true))
 }
 
 function onEsc(event: KeyboardEvent): void {
@@ -73,20 +101,26 @@ async function forget(): Promise<void> {
   if (step.value !== 'confirm') return
   step.value = 'busy'
   const mine = shown
+  const slow = setTimeout(() => {
+    if (mine === shown && step.value === 'busy') step.value = 'slow'
+  }, SLOW_MS)
   const answer = await window.api.memoryKeptForget(props.folder).catch(() => null)
+  clearTimeout(slow)
   if (mine !== shown) return
-  const held = root.value?.contains(document.activeElement) ?? false
   const to: Step | null = !answer?.ok ? 'failed' : answer.count === null ? 'partial' : null
-  if (to) {
-    if (held) void go(to, 'ask')
-    else step.value = to
+  if (!to) {
+    await removeRow(() => {
+      count.value = 0
+      step.value = 'idle'
+      done.value = true
+    })
     return
   }
-  const next = held ? neighbour(root.value!) : null
-  count.value = 0
-  step.value = 'idle'
-  await nextTick()
-  next?.focus({ preventScroll: true })
+  // A row that was closed comes back to say it, and takes no focus.
+  const held = root.value?.contains(document.activeElement) ?? false
+  left.value = false
+  if (held) void go(to, 'ask')
+  else step.value = to
 }
 
 /**
@@ -114,8 +148,9 @@ function dropSecondClick(event: MouseEvent): void {
 </script>
 
 <template>
+  <span class="sr-only" aria-live="polite">{{ announcement }}</span>
   <div
-    v-if="count > 0"
+    v-if="count > 0 && !left"
     ref="root"
     class="shrink-0 border-t border-border bg-surface"
     style="padding: 6px 8px"
@@ -129,7 +164,6 @@ function dropSecondClick(event: MouseEvent): void {
         :id="textId"
         class="min-w-0 flex-1 text-text-3"
         style="padding: 4px 0; font-size: 11px; line-height: 1.45"
-        aria-live="polite"
       >
         <div v-for="line in lines" :key="line">{{ line }}</div>
       </div>
@@ -140,7 +174,7 @@ function dropSecondClick(event: MouseEvent): void {
           class="aria-disabled:cursor-default aria-disabled:opacity-50"
           data-act="yes"
           :aria-describedby="textId"
-          :aria-disabled="step === 'busy' || undefined"
+          :aria-disabled="step !== 'confirm' || undefined"
           @click="forget"
         >
           {{ $t('memoryPane.kept.forget') }}
@@ -154,7 +188,7 @@ function dropSecondClick(event: MouseEvent): void {
           :aria-disabled="step === 'busy' || undefined"
           @click="cancel"
         >
-          {{ $t('memoryPane.kept.cancel') }}
+          {{ $t(step === 'slow' ? 'memoryPane.kept.close' : 'memoryPane.kept.cancel') }}
         </Button>
       </template>
       <Button
