@@ -3129,6 +3129,30 @@ describe('a folder that a bot swapped for a link', () => {
         expect(await sessions.botLinkOn(other)).toBe(other)
     }, 30_000)
 
+    it('in a folder that was a submodule: the pull leaves its `.git` there, which knows of no link', async () => {
+      const lib = path.join(root, 'work', 'lib')
+      git(root, 'clone', '-q', repo, lib)
+      const allow = ['-c', 'protocol.file.allow=always']
+      git(repo, ...allow, 'submodule', '--quiet', 'add', lib, 'vendor')
+      git(repo, 'commit', '-qm', 'vendor')
+      git(root, ...allow, 'clone', '-q', '--recurse-submodules', repo, clone)
+      const at = path.join(clone, 'vendor', 'l')
+      // The operator's own link there works.
+      await fs.symlink(out, at)
+      expect(await sessions.botLinkOn(at)).toBeNull()
+      await fs.rm(at)
+      git(repo, 'rm', '-qf', 'vendor')
+      await fs.mkdir(path.join(repo, 'vendor'))
+      await fs.symlink(out, path.join(repo, 'vendor', 'l'))
+      commit(repo)
+      git(clone, 'pull', '-q')
+      expect(await fs.readlink(at)).toBe(out)
+      expect((await fs.lstat(path.join(clone, 'vendor', '.git'))).isFile()).toBe(true)
+      const gen = await general(at)
+      await refusedRun(gen, at, at)
+      expectRefused(await terminal({ ...startOf(gen), cwd: at }), says(at, at))
+    }, 30_000)
+
     it('a link of the operator’s that git does not track works; one that git cannot tell of does not', async () => {
       git(root, 'clone', '-q', repo, clone)
       const at = path.join(clone, 'mine')
@@ -3151,8 +3175,7 @@ describe('a folder that a bot swapped for a link', () => {
     })
   })
 
-  it('in the other places where a bot can write: temporary folders, npm’s logs, a session’s old folder', async () => {
-    const { SANDBOX_TEMP } = await import('../../src/main/bots/network')
+  it('in the other places where a bot can write: temporary folders and npm’s logs', async () => {
     await bot({ newRoutines: [] })
     const tmp = path.join(root, 'claude-tmp')
     const mine = `claude-${process.getuid!()}`
@@ -3168,7 +3191,8 @@ describe('a folder that a bot swapped for a link', () => {
     } finally {
       vi.unstubAllEnvs()
     }
-    const at = SANDBOX_TEMP.at(-1)!
+    // `/tmp` is itself a link on macOS, and a folder on Linux.
+    const at = path.join(await fs.realpath('/tmp'), mine)
     await fs.mkdir(at, { recursive: true })
     const own = await fs.mkdtemp(path.join(at, 'harnu-test-'))
     try {
