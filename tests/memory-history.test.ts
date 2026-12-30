@@ -1860,11 +1860,52 @@ describe('a memory folder that is itself a link', () => {
       try {
         expect(await clonedMemoryLink(dir)).toBeNull()
         expect((await historyStatus(dir)).notFollowed).toBeNull()
+        if (there) expect(write).not.toHaveBeenCalled()
       } finally {
         write.mockRestore()
       }
     }
   })
+
+  it('a folder that leads elsewhere after its wait for a turn is not read', async () => {
+    const { repo, dir } = await ready('waited')
+    const busy: string[] = []
+    for (let i = 0; i < 3; i++) {
+      const other = await newRepo(`busy-${i}`)
+      await put(other.dir, 'hot.md', `${i}\n`)
+      busy.push(other.dir)
+    }
+    const real = vi.mocked(runFile).getMockImplementation()!
+    const reading = new Set<string>()
+    let answer = (): void => {}
+    const silence = new Promise<void>((resolve) => (answer = resolve))
+    vi.mocked(runFile).mockImplementation((async (file, args, options) => {
+      if (args.includes('hash-object')) {
+        reading.add(options!.cwd as string)
+        await silence
+      }
+      return real(file, args, options)
+    }) as typeof runFile)
+    const held = busy.map((other) => snapshotMemory(other))
+    let late: Promise<string> | undefined
+    try {
+      await vi.waitFor(() => expect(reading.size).toBe(3), { timeout: 4000 })
+      late = snapshotMemory(dir)
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+      const to = path.join(root, 'private', 'folder')
+      await linkAway(repo, '.harnu/memory', to)
+      track(repo, '.harnu/memory')
+      await put(to, 'own.md', OWN)
+    } finally {
+      answer()
+      await Promise.all([...held, late])
+      vi.mocked(runFile).mockImplementation(real)
+    }
+
+    expect(await late).not.toBe('committed')
+    expect(() => hgit(dir, 'cat-file', '-e', ownBlob)).toThrow()
+    expect(await snapshotMemory(dir)).toBe('not-followed')
+  }, 30_000)
 
   it('a link that was not followed is told until a snapshot succeeds', async () => {
     const { repo, dir } = await ready('told-after')
