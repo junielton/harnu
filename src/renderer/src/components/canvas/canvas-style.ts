@@ -79,9 +79,8 @@ export const DASH_BY_STROKE: Readonly<Record<string, string>> = { dashed: '6 4',
 export const FLOW_DASH = '10 14'
 export const FLOW_WIDTH = 2.5
 
-/** The keys a node can take: every style key but the arrow's own `motion`. */
-const ALL_KEYS: readonly CanvasStyleKey[] = CANVAS_STYLE_KEYS.filter((k) => k !== 'motion')
-const NO_CORNERS: readonly CanvasStyleKey[] = ALL_KEYS.filter((k) => k !== 'corners')
+/** A box takes every key; an ellipse and a diamond have no corners to round. */
+const NO_CORNERS: readonly CanvasStyleKey[] = CANVAS_STYLE_KEYS.filter((k) => k !== 'corners')
 
 /**
  * Which keys each shape takes, in {@link CANVAS_STYLE_KEYS} order. Mirrors the
@@ -90,7 +89,7 @@ const NO_CORNERS: readonly CanvasStyleKey[] = ALL_KEYS.filter((k) => k !== 'corn
  * (an unknown kind from a newer Harnu) takes no style.
  */
 export const PANE_STYLE_KEYS_BY_SHAPE: Readonly<Record<string, readonly CanvasStyleKey[]>> = {
-  box: ALL_KEYS,
+  box: CANVAS_STYLE_KEYS,
   ellipse: NO_CORNERS,
   diamond: NO_CORNERS,
   text: ['tone', 'fontSize', 'align', 'opacity'],

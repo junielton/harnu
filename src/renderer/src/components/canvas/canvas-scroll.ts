@@ -65,14 +65,25 @@ export interface SelectionCorner {
   follow: () => void
 }
 
+/** The private parts of X6's selection plugin, or nothing when any one of them is missing. */
+function selectionInternals(graph: Graph): SelectionInternals | undefined {
+  const plugin = graph.getPlugin('selection') as
+    { selectionImpl?: Partial<SelectionInternals> } | undefined
+  const impl = plugin?.selectionImpl
+  const whole =
+    typeof impl?.startSelecting === 'function' &&
+    typeof impl.getEventData === 'function' &&
+    !!impl.container
+  return whole ? (impl as SelectionInternals) : undefined
+}
+
 /**
  * X6 keeps a selection box's first corner in screen pixels, in the data of its own events, and
- * offers no way to move it. This reads that data as the box starts; an X6 without it reports
- * none, and the corner then stays where it was on screen. Wire it once per graph.
+ * offers no way to move it. This reads that data as the box starts; an X6 without any part of
+ * it reports none, and the corner then stays where it was on screen. Wire it once per graph.
  */
 export function selectionCorner(graph: Graph): SelectionCorner {
-  const plugin = graph.getPlugin('selection') as { selectionImpl?: SelectionInternals } | undefined
-  const impl = plugin?.selectionImpl
+  const impl = selectionInternals(graph)
   let held: { data: Selecting; at: { x: number; y: number } } | null = null
   if (impl) {
     const start = impl.startSelecting.bind(impl)

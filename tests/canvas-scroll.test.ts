@@ -2,7 +2,12 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import type { CanvasDocument } from '../src/main/canvas-core'
-import { isOverBoard, wheelDistance } from '../src/renderer/src/components/canvas/canvas-scroll'
+import type { Graph } from '@antv/x6'
+import {
+  isOverBoard,
+  selectionCorner,
+  wheelDistance
+} from '../src/renderer/src/components/canvas/canvas-scroll'
 import { installJsdomSvgShim } from './helpers/jsdom-svg'
 import {
   bodyOf,
@@ -164,6 +169,27 @@ describe('over the board', () => {
     expect(offsetOf(w)).toEqual(after)
   })
 
+  it('tells a drag under way that a zoom moved the board', async () => {
+    const w = await mountPaneReady(['n-a'])
+    const zoom = (): string => w.find('[data-testid="diagram-zoom"]').text()
+    down(svgOf(w), [300, 300])
+    const heard: { x: number; y: number; buttons: number }[] = []
+    const hear = (ev: MouseEvent): void => {
+      heard.push({ x: ev.clientX, y: ev.clientY, buttons: ev.buttons })
+    }
+    document.addEventListener('mousemove', hear, true)
+
+    svgOf(w).dispatchEvent(
+      new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -100, ctrlKey: true })
+    )
+    await waitFor('the zoom', () => zoom() !== '100%')
+
+    // The pointer did not move: the pane says where it still is, button held.
+    expect(heard).toContainEqual({ x: 300, y: 300, buttons: 1 })
+    document.removeEventListener('mousemove', hear, true)
+    up([300, 300])
+  })
+
   it('stops listening for the wheel when the pane goes away', async () => {
     const live = new Set<unknown>()
     const add = HTMLElement.prototype.addEventListener
@@ -195,6 +221,46 @@ describe('over the board', () => {
 
     expect(live.size).toBe(0)
   })
+})
+
+describe('the first corner of a selection box', () => {
+  // X6 keeps it in a private member: a version without any part of it must be left alone.
+  const data = { clientX: 10, clientY: 20, offsetX: 10, offsetY: 20 }
+  const parts = () => ({
+    container: document.createElement('div'),
+    startSelecting: vi.fn(),
+    getEventData: vi.fn(() => ({ ...data }))
+  })
+  const graphWith = (impl: object | undefined): Graph =>
+    ({
+      getPlugin: () => ({ selectionImpl: impl }),
+      clientToLocal: (x: number, y: number) => ({ x, y }),
+      localToClient: (x: number, y: number) => ({ x: x + 5, y: y + 7 })
+    }) as unknown as Graph
+
+  it('follows the board when every part is there', () => {
+    const impl = parts()
+    const corner = selectionCorner(graphWith(impl))
+    impl.startSelecting({})
+    corner.follow()
+    expect(impl.container.style.left).toBe('15px')
+    expect(impl.container.style.top).toBe('27px')
+  })
+
+  for (const missing of ['startSelecting', 'getEventData', 'container'] as const) {
+    it(`does nothing without ${missing}`, () => {
+      const impl: Partial<ReturnType<typeof parts>> = parts()
+      delete impl[missing]
+      const before = impl.startSelecting
+
+      const corner = selectionCorner(graphWith(impl))
+
+      expect(impl.startSelecting).toBe(before)
+      expect(() => impl.startSelecting?.({})).not.toThrow()
+      expect(() => corner.follow()).not.toThrow()
+      expect(() => corner.forget()).not.toThrow()
+    })
+  }
 })
 
 /** Where the board is on screen, read off what X6 draws. */

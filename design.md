@@ -6788,8 +6788,9 @@ button, right edges aligned, and is held inside the window. Rows, in order:
   needs nothing else: `width`, `height` and `viewBox` in board units (scale 1), the solid `--bg`,
   the theme's colours written as values (no `var()`), board images as data inside it, each drawn
   again so nothing written inside the picture goes along (PNG, or JPEG from a JPEG; an SVG or GIF
-  image becomes a still PNG). The arrows that move in the pane move in the file (`canvas-flow`'s dashes,
-  period and duration) and stand still under reduced motion. Every line of canvas text is a `<text>`
+  image becomes a still PNG). The arrows and borders that move in the pane move in the file
+  (`canvas-flow`'s dashes, period and duration) and stand still under reduced motion; the PNG shows
+  their dashes still. Every line of canvas text is a `<text>`
   of its own that carries its drawn width, so another font stays inside its shape; a card's text is HTML and wraps in the
   card's own box.
 - **Result.** A success toast (`Image copied`, `PNG saved` or `SVG saved`, the last two with the
@@ -6952,7 +6953,7 @@ the pane, and adds no undo step and no unsaved mark. There are no scroll bars.
   scroll left it. The Eraser marks nothing from a scroll; the next move marks.
 - An open field stays open, and on its box.
 
-**Node styles (T536 U3).** A node carries an optional `style` of seven keys, written to the
+**Node styles (T536 U3).** A node carries an optional `style` of eight keys, written to the
 file as the spelling in the first column. A key that is absent renders as its default, so
 a canvas drawn before U3 gains no style (how it draws still follows "Label wrapping" and
 "Arrow routing" below). No new colour: every tone is an
@@ -6967,6 +6968,7 @@ existing token pair.
 | `fontSize`    | `s` `m` `l` `xl`                                                 | `m`       | 11 / 12 / 15 / 20 px (Caption, today's canvas 12, Subtitle, Title) |
 | `align`       | `left` `center` `right`                                          | `center`  | `textAnchor` start / middle / end, on the edge of the text area    |
 | `opacity`     | `25` `50` `75` `100` (JSON numbers)                              | `100`     | `opacity` 0.25 … 1 on body, label and image; ports unchanged       |
+| `motion`      | `none` `flow` (box, ellipse, diamond)                            | `none`    | `flow`: the border in moving dashes, see "Motion" below            |
 
 | Tone      | Stroke       | Fill             | Label      |
 | --------- | ------------ | ---------------- | ---------- |
@@ -7014,7 +7016,7 @@ as typed. Component: `canvas/canvas-text.ts` (the pure rules) and `canvas/canvas
   every zoom.
 - `text` nodes, image captions and `harnu/mockup-card` do not wrap.
 
-Which shapes take which keys: `box` all seven; `ellipse` and `diamond` all but `corners`;
+Which shapes take which keys: `box` all eight; `ellipse` and `diamond` all but `corners`;
 `text` `tone`, `fontSize`, `align` and `opacity`; `image` `opacity` only;
 `harnu/mockup-card` none; an unknown kind none (it keeps the dashed fallback and ignores
 any style).
@@ -7209,10 +7211,19 @@ is one of seven spots along the arrow (0.5, 0.35, 0.65, 0.25, 0.75, 0.15, 0.85 o
 chosen in this order: clear of nodes, then of frame names, then of other pills, then of the line of
 another arrow from the same node, then of frame edges and other arrows.
 
-**Motion.** `flow` draws the line 2.5px wide in dashes `10 14` that move one period from start to
-end every 1.1s; it wins over `stroke`. Under `prefers-reduced-motion` the dashes stand still.
-Only the first **8** `flow` arrows of the file move; the rest keep the same dashes, still. The
-animation is the `.canvas-flow` class in `main.css`.
+**Motion.** `flow` draws an arrow's line 2.5px wide, and a box's, an ellipse's or a diamond's
+border in its own colour and thickness, in dashes `10 14` that move one period every 1.1s: from
+start to end on an arrow, clockwise round a shape. While the border of a shape with no tone moves,
+it is drawn in `--color-accent`, the colour of an arrow with no tone, in the pane and the exports,
+also under reduced motion. It wins over `stroke`, whose group stays
+enabled. The shape, its text, its icon and its size do not change. Under `prefers-reduced-motion`
+the dashes stand still.
+
+At most **8** things move on a board: the first `flow` arrows of the file, then the first `flow`
+shapes of the file while there is room. Arrows and shapes not saved yet come after those of the
+file. The rest keep the same dashes, still. The count is made again after every change on the
+board (`canvas/canvas-motion.ts`, the one count for the pane and the SVG). The animation is the
+`.canvas-flow` class in `main.css`.
 
 **Properties panel (T536 U3).** A floating panel that edits the style of the selected
 nodes and arrows. Component: `CanvasPropertiesPanel.vue`, over the pure `canvas/canvas-style.ts`
@@ -7256,8 +7267,8 @@ module. Absolute to the viewport, so it neither pans nor zooms.
 - **Visibility.** Only while the tool is Select (the chosen tool, so holding `Space` does
   not hide it) and the selection holds **at least one node or arrow**. The style groups
   show only the keys **and values** every selected element accepts: an arrow alone shows
-  Color (seven tones), Stroke and Motion; a box plus an arrow shows Color without `accent`, and
-  Stroke; a box plus an arrow plus a mockup card shows no style group. The Layers group
+  Color (seven tones), Stroke and Motion; a box plus an arrow shows Color without `accent`,
+  Stroke and Motion; a box plus an arrow plus a mockup card shows no style group. The Layers group
   shows for any selection holding a node, every kind included, so a box plus a mockup
   card, or `Ctrl+A`, shows the Layers group alone; it acts on the selected nodes only, and
   an arrow-only selection shows no Layers.

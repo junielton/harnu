@@ -3,6 +3,7 @@ import type { CanvasPalette } from './canvas-theme'
 import { renderStackZ } from './canvas-layers'
 import {
   DASH_BY_STROKE,
+  FLOW_DASH,
   edgeLineAttrs,
   edgeToneStroke,
   readCanvasStyle,
@@ -266,6 +267,8 @@ function styledAttrs(
   if (typeof style.stroke === 'string' && style.stroke in DASH_BY_STROKE) {
     body.strokeDasharray = DASH_BY_STROKE[style.stroke]
   }
+  // The moving dashes win over `stroke`, as on an arrow; colour and thickness stay the shape's.
+  if (style.motion === 'flow') body.strokeDasharray = FLOW_DASH
   if (typeof style.strokeWidth === 'string') {
     body.strokeWidth = WIDTH_BY_STROKE_WIDTH[style.strokeWidth]
   }
