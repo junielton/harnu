@@ -21,6 +21,11 @@ vi.mock('electron', () => ({
   BrowserWindow: class {},
   ipcMain: { handle: (): void => {}, on: (): void => {} }
 }))
+// Passes through: two tests look at what git is asked for, or act in the middle of a run.
+vi.mock('../src/main/spawn-runner', async (original) => {
+  const real = await original<typeof import('../src/main/spawn-runner')>()
+  return { ...real, runFile: vi.fn(real.runFile) }
+})
 
 import {
   appendMemoryEntry,
@@ -41,6 +46,8 @@ import {
   registerMemoryHistory
 } from '../src/main/memory-history'
 import { centralMemoryFolderName } from '../src/main/mcp/memory-core'
+import { runFile } from '../src/main/spawn-runner'
+import { noteMemoryWrite } from '../src/main/mcp/memory-write-note'
 import { realTmpdir } from './helpers/tmp'
 
 const NOW = Date.parse('2026-11-02T10:00:00Z')
@@ -791,4 +798,394 @@ describe('AC-7', () => {
     await pass(2000)
     expect(commits(dir)).toBe(before + 1)
   }, 120_000)
+})
+
+// ---- What an ordinary folder can hold (check of 3cf33e6df) --------------------------------------
+
+const noPermissions = process.platform === 'win32' || process.getuid?.() === 0
+
+/** An ordinary edit, a snapshot, and whether it was kept beside whatever else the folder holds. */
+async function stillKeeps(dir: string, tag: string): Promise<void> {
+  await put(dir, 'pages/concept-after.md', `after ${tag}\n`)
+  expect(await snapshotMemory(dir), tag).toBe('committed')
+  expect(kept(dir, 'pages/concept-after.md'), tag).toBe(`after ${tag}\n`)
+}
+
+const leftOut = async (dir: string): Promise<string[]> =>
+  (await historyStatus(dir)).leftOut.map((f) => `${f.path} ${f.why}`).sort()
+
+/** A memory of 6 pages and one card, already in its history. */
+async function ready(name: string): Promise<{ repo: string; dir: string }> {
+  const at = await newRepo(name)
+  await fill(at.dir, 6)
+  await put(at.dir, 'roadmap/T1-card.md', 'a card\n')
+  expect(await snapshotMemory(at.dir)).toBe('committed')
+  return at
+}
+
+describe('one bad path never stops the rest', () => {
+  /** `from` moved out of the memory, and a link to it left in its place. */
+  async function moveOut(dir: string, from: string): Promise<string> {
+    const out = path.join(path.dirname(path.dirname(dir)), `out-${from.replace(/\W+/g, '-')}`)
+    await fs.rename(path.join(dir, from), out)
+    await fs.symlink(out, path.join(dir, from))
+    return out
+  }
+
+  it('a folder linked elsewhere, and made real again', async () => {
+    const { dir } = await ready('linked-away')
+    const out = await moveOut(dir, 'roadmap')
+    await put(out, 'T2-card.md', 'behind the link\n')
+    await stillKeeps(dir, 'linked')
+    expect(kept(dir, 'roadmap/T2-card.md')).toBe('behind the link\n')
+
+    await fs.unlink(path.join(dir, 'roadmap'))
+    await fs.rename(out, path.join(dir, 'roadmap'))
+    await put(dir, 'roadmap/T3-card.md', 'real again\n')
+    await stillKeeps(dir, 'real again')
+    expect(kept(dir, 'roadmap/T3-card.md')).toBe('real again\n')
+  })
+
+  it('a file replaced by a folder of its name, and back', async () => {
+    const { dir } = await ready('swapped')
+    await put(dir, 'notes', 'a file\n')
+    await snapshotMemory(dir)
+    await fs.unlink(path.join(dir, 'notes'))
+    await put(dir, 'notes/one.md', 'one\n')
+    await stillKeeps(dir, 'folder')
+    expect(kept(dir, 'notes/one.md')).toBe('one\n')
+
+    await fs.rm(path.join(dir, 'notes'), { recursive: true })
+    await put(dir, 'notes', 'a file again\n')
+    await stillKeeps(dir, 'file')
+    expect(kept(dir, 'notes')).toBe('a file again\n')
+  })
+
+  it.skipIf(noPermissions)('an unreadable page or folder is held as it is', async () => {
+    const { dir } = await ready('unreadable')
+    await put(dir, 'pages/new-locked.md', 'x\n')
+    await fs.chmod(path.join(dir, 'pages/new-locked.md'), 0)
+    await put(dir, 'pages/concept-0.md', 'changed, then locked\n')
+    await fs.chmod(path.join(dir, 'pages/concept-0.md'), 0)
+    await fs.chmod(path.join(dir, 'roadmap'), 0)
+    try {
+      await stillKeeps(dir, 'locked')
+      expect(kept(dir, 'pages/concept-0.md')).toBe('# Concept 0\n')
+      expect(kept(dir, 'roadmap/T1-card.md')).toBe('a card\n')
+      expect(await leftOut(dir)).toEqual([
+        'pages/concept-0.md unreadable',
+        'pages/new-locked.md unreadable',
+        'roadmap unreadable'
+      ])
+      expect(await acceptRemoval(dir)).not.toBe('failed')
+      expect(tracked(dir)).toContain('pages/concept-0.md')
+      expect(tracked(dir)).toContain('roadmap/T1-card.md')
+    } finally {
+      await fs.chmod(path.join(dir, 'roadmap'), 0o755)
+      await fs.chmod(path.join(dir, 'pages/concept-0.md'), 0o644)
+      await fs.chmod(path.join(dir, 'pages/new-locked.md'), 0o644)
+    }
+
+    // Well again, it comes back by itself.
+    expect(await snapshotMemory(dir)).toBe('committed')
+    expect(kept(dir, 'pages/concept-0.md')).toBe('changed, then locked\n')
+    expect(await leftOut(dir)).toEqual([])
+  })
+
+  it.skipIf(process.platform === 'win32')('a pipe is left out, never read', async () => {
+    const { dir } = await ready('pipe')
+    await fs.unlink(path.join(dir, 'pages/concept-0.md'))
+    execFileSync('mkfifo', [path.join(dir, 'pages/concept-0.md')])
+    execFileSync('mkfifo', [path.join(dir, 'pages/pipe.md')])
+
+    await stillKeeps(dir, 'pipe')
+
+    expect(kept(dir, 'pages/concept-0.md')).toBe('# Concept 0\n')
+    expect(await leftOut(dir)).toEqual([
+      'pages/concept-0.md not-a-file',
+      'pages/pipe.md not-a-file'
+    ])
+    expect((await historyStatus(dir)).held).toEqual([])
+  })
+
+  it('linked content is kept by its content', async () => {
+    const { repo, dir } = await ready('linked-page')
+    const out = path.join(repo, 'elsewhere.md')
+    await fs.rename(path.join(dir, 'decisions.md'), out)
+    await fs.symlink(out, path.join(dir, 'decisions.md'))
+    await fs.symlink(dir, path.join(dir, 'loop'))
+
+    await appendMemoryEntry({
+      memoryDir: dir,
+      page: 'decisions',
+      entry: '## Through the link',
+      author: 'agent',
+      now: NOW
+    })
+    expect(await snapshotMemory(dir)).toBe('committed')
+    expect(hgit(dir, 'ls-tree', 'HEAD', 'decisions.md')).toMatch(/^100644 blob/)
+    expect(kept(dir, 'decisions.md')).toContain('## Through the link')
+    expect(await leftOut(dir)).toEqual(['loop broken-link'])
+
+    await fs.rm(out)
+    await stillKeeps(dir, 'target gone')
+    expect(kept(dir, 'decisions.md')).toContain('## Through the link')
+    expect(await leftOut(dir)).toContain('decisions.md broken-link')
+
+    await fs.writeFile(out, 'x'.repeat(21 * 1024 * 1024))
+    await stillKeeps(dir, 'target too big')
+    expect(kept(dir, 'decisions.md')).toContain('## Through the link')
+    expect(await leftOut(dir)).toContain('decisions.md too-big')
+  })
+})
+
+describe('git is set up the same on every system', () => {
+  it('no device name, an empty config file and an empty hooks folder of our own', async () => {
+    const { dir } = await newRepo()
+    await put(dir, 'hot.md', 'x\n')
+    vi.mocked(runFile).mockClear()
+
+    await snapshotMemory(dir)
+
+    const ours = path.join(home, '.harnu')
+    const calls = vi.mocked(runFile).mock.calls.filter(([, args]) => args.includes('commit-tree'))
+    expect(calls).not.toEqual([])
+    for (const [, args, options] of calls) {
+      const env = options?.env ?? {}
+      expect([...args, ...Object.values(env)].join(' ')).not.toContain(os.devNull)
+      for (const file of [env.GIT_CONFIG_GLOBAL!, env.GIT_CONFIG_SYSTEM!]) {
+        expect(file.startsWith(ours)).toBe(true)
+        expect(await fs.readFile(file, 'utf8')).toBe('')
+      }
+      const hooks = args.find((a) => a.startsWith('core.hooksPath='))!.split('=')[1]
+      expect(hooks.startsWith(ours)).toBe(true)
+      expect(await fs.readdir(hooks)).toEqual([])
+    }
+    expect(hgit(dir, 'symbolic-ref', 'HEAD').trim()).toBe('refs/heads/history')
+  })
+})
+
+describe('every lock clears', () => {
+  it('one dated in the future, a config lock, any branch lock, an empty one of ours', async () => {
+    const { dir } = await newRepo()
+    await put(dir, 'hot.md', 'one\n')
+    await snapshotMemory(dir)
+    const at = historyDirFor(dir)
+    const change = async (tag: string): Promise<string> => {
+      await put(dir, 'hot.md', `${tag}\n`)
+      return snapshotMemory(dir)
+    }
+
+    for (const lock of ['harnu.lock', 'config.lock', 'refs/heads/master.lock']) {
+      await put(at, lock, 'held')
+      expect(await change(`${lock} young`), lock).toBe('busy')
+      const ahead = new Date(Date.now() + 60 * 60_000)
+      await fs.utimes(path.join(at, lock), ahead, ahead)
+      expect(await change(`${lock} ahead`), lock).toBe('committed')
+    }
+
+    await put(at, 'harnu.lock', '')
+    expect(await change('empty')).toBe('committed')
+  })
+})
+
+describe('a NUL byte', () => {
+  it('neither releases a held page nor hides an emptied one', async () => {
+    const { dir } = await newRepo('nul')
+    const pages = await fill(dir, 6)
+    await snapshotMemory(dir)
+    await put(dir, 'decisions.md', 'cut\n')
+    await snapshotMemory(dir)
+    await put(dir, 'decisions.md', 'cut\n\0\n')
+    await snapshotMemory(dir)
+    expect((await historyStatus(dir)).held.map((h) => h.path)).toEqual(['decisions.md'])
+
+    // A file of zeros the size of the page, as a crash can leave it.
+    await put(dir, 'hot.md', '\0'.repeat(pages.get('hot.md')!.length))
+    await snapshotMemory(dir)
+    const held = (await historyStatus(dir)).held.find((h) => h.path === 'hot.md')
+    expect(held?.why).toBe('emptied')
+    expect(hgit(dir, 'show', `${held!.commit}:hot.md`)).toBe(pages.get('hot.md'))
+  })
+})
+
+describe('the doors', () => {
+  it('a busy run is tried again', async () => {
+    const { dir } = await newRepo()
+    await put(dir, 'hot.md', 'one\n')
+    await snapshotMemory(dir)
+    const lock = path.join(historyDirFor(dir), 'harnu.lock')
+    fakeTimers()
+    await registerMemoryHistory()
+    await fs.writeFile(lock, 'held')
+    await appendMemoryEntry({
+      memoryDir: dir,
+      page: 'decisions',
+      entry: '## While another was at work',
+      author: 'agent',
+      now: NOW
+    })
+    await pass(2000)
+    expect(tracked(dir)).not.toContain('decisions.md')
+
+    await fs.unlink(lock)
+    await pass(2000)
+
+    expect(kept(dir, 'decisions.md')).toContain('## While another was at work')
+  })
+
+  it('quit takes every memory, not only those waiting', async () => {
+    const { repo, dir } = await newRepo()
+    await put(dir, 'hot.md', 'one\n')
+    fakeTimers()
+    await registerMemoryHistory()
+    await resolveMemoryLocation(repo)
+    await pass(0)
+    await put(dir, 'hot.md', 'by hand, just before quitting\n')
+
+    await quitMemoryHistory()
+
+    expect(kept(dir, 'hot.md')).toBe('by hand, just before quitting\n')
+  })
+
+  it('writes in a row do not postpone the snapshot', async () => {
+    const { dir } = await newRepo()
+    fakeTimers()
+    await registerMemoryHistory()
+    const append = (entry: string) =>
+      appendMemoryEntry({ memoryDir: dir, page: 'decisions', entry, author: 'agent', now: NOW })
+    await append('## First')
+    await pass(1500)
+    await append('## Second')
+    await pass(500)
+
+    expect(kept(dir, 'decisions.md')).toContain('## Second')
+  })
+
+  it('a run busy at quit is taken first at the next start', async () => {
+    const { dir } = await newRepo()
+    await put(dir, 'hot.md', 'one\n')
+    fakeTimers()
+    await registerMemoryHistory()
+    // Written to, never resolved and not pinned: only what quit recorded can bring it back.
+    noteMemoryWrite(dir)
+    await pass(2000)
+    await put(dir, 'hot.md', 'changed\n')
+    const lock = path.join(historyDirFor(dir), 'harnu.lock')
+    await fs.writeFile(lock, 'held')
+
+    await quitMemoryHistory()
+    await fs.unlink(lock)
+    vi.mocked(runFile).mockClear()
+    await registerMemoryHistory()
+    await pass(0)
+
+    expect(kept(dir, 'hot.md')).toBe('changed\n')
+    const first = vi.mocked(runFile).mock.calls.find(([, args]) => args.includes('commit-tree'))
+    expect(first?.[1][0]).toBe(`--git-dir=${historyDirFor(dir)}`)
+  })
+
+  it('one new file covers one removal, not every one of the same content', async () => {
+    const { dir } = await newRepo()
+    await ensureScaffold(dir, NOW)
+    for (let i = 0; i < 5; i++) await put(dir, `pages/concept-${i}.md`, 'the same\n')
+    await snapshotMemory(dir)
+    await fs.rm(path.join(dir, 'pages'), { recursive: true })
+    await put(dir, 'moved.md', 'the same\n')
+
+    await snapshotMemory(dir)
+
+    expect((await historyStatus(dir)).held).toHaveLength(4)
+  })
+
+  it('a commit never lands over one the run did not see', async () => {
+    const { dir } = await newRepo()
+    await put(dir, 'hot.md', 'one\n')
+    await snapshotMemory(dir)
+    const real = vi.mocked(runFile).getMockImplementation()!
+    let other = ''
+    vi.mocked(runFile).mockImplementation(async (file, args, options) => {
+      // Another instance, past a stale lock, commits while this run is at work.
+      if (args.includes('commit-tree') && !other) {
+        const tree = hgit(dir, 'rev-parse', 'HEAD^{tree}').trim()
+        other = hgit(dir, 'commit-tree', tree, '-p', 'HEAD', '-m', 'other').trim()
+        hgit(dir, 'update-ref', 'HEAD', other)
+      }
+      return real(file, args, options)
+    })
+    await put(dir, 'hot.md', 'two\n')
+
+    expect(await snapshotMemory(dir)).toBe('failed')
+    expect(hgit(dir, 'rev-parse', 'HEAD').trim()).toBe(other)
+    vi.mocked(runFile).mockImplementation(real)
+  })
+
+  it('the app starts the history and takes it at quit', async () => {
+    const source = await fs.readFile(path.resolve(__dirname, '../src/main/index.ts'), 'utf8')
+    const code = source.replace(/^\s*(\/\/|\*|\/\*).*$/gm, '')
+    const ready = code.slice(code.indexOf('app.whenReady()'))
+    expect(ready).toMatch(/\bregisterMemoryHistory\(\)/)
+    const quit = /createShutdown\(\{[\s\S]*?\n\}\)/.exec(code)?.[0] ?? ''
+    expect(quit).toMatch(/quitMemoryHistory\(\),[\s\S]*stopServices\(\)/)
+  })
+})
+
+describe('another project at an old path', () => {
+  /** The folder replaced by a new repository with a first commit of its own. */
+  async function replaced(repo: string, dir: string, commit: boolean): Promise<void> {
+    await fs.rm(repo, { recursive: true })
+    await fs.mkdir(repo)
+    git(repo, 'init', '-q')
+    if (commit) {
+      await put(repo, 'other.txt', 'another project\n')
+      git(repo, 'add', '-A')
+      git(repo, 'commit', '-qm', 'another')
+    }
+    await put(dir, 'hot.md', 'the other project\n')
+  }
+
+  it('gets a history of its own, and the old one is set aside', async () => {
+    const { repo, dir } = await ready('reused')
+    expect(await historyStatus(dir)).toMatchObject({ projectKnown: true, setAside: null })
+    await replaced(repo, dir, true)
+
+    expect(await snapshotMemory(dir)).toBe('committed')
+
+    expect(tracked(dir)).toEqual(['hot.md'])
+    const status = await historyStatus(dir)
+    expect(status).toMatchObject({ projectKnown: true, held: [] })
+    const aside = path.join(home, '.harnu', 'history', status.setAside!.name)
+    expect(git(root, '--git-dir', aside, 'show', 'HEAD:pages/concept-0.md')).toBe('# Concept 0\n')
+  })
+
+  it('is told apart even before it has a memory', async () => {
+    const { repo, dir } = await ready('reused-empty')
+    await replaced(repo, dir, true)
+    await fs.rm(path.join(repo, '.harnu'), { recursive: true })
+
+    const status = await historyStatus(dir)
+
+    expect(status.held).toEqual([])
+    expect(status.setAside).not.toBeNull()
+  })
+
+  it('cannot be told apart without a commit, and says so', async () => {
+    const { repo, dir } = await ready('reused-bare')
+    await replaced(repo, dir, false)
+
+    await snapshotMemory(dir)
+
+    expect(await historyStatus(dir)).toMatchObject({ projectKnown: false, setAside: null })
+    expect(tracked(dir)).toContain('pages/concept-0.md')
+  })
+
+  it('is the same project on another branch with a first commit of its own', async () => {
+    const { repo, dir } = await ready('orphan')
+    git(repo, 'checkout', '-q', '--orphan', 'pages')
+    git(repo, 'commit', '-qm', 'orphan')
+
+    await snapshotMemory(dir)
+
+    expect((await historyStatus(dir)).setAside).toBeNull()
+  })
 })
