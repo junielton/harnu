@@ -1310,6 +1310,116 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await useSize(WIDTH, HEIGHT)
     })
   })
+
+  test('reverses an arrow', async () => {
+    test.setTimeout(150_000)
+    const placed = {
+      ...E1,
+      props: { style: { tone: 'green', stroke: 'dashed' }, path: { labelAt: 0.2 } }
+    }
+    const board = { ...BOARD, edges: [placed, E2] }
+    const reverse = pane().getByTestId('canvas-action-reverse')
+    const actions = pane().getByTestId('canvas-actions').getByRole('button')
+    const nearShape = async (end: End, shape: string, what: string): Promise<void> => {
+      const box = await nodeBox(shape)
+      await expect.poll(async () => outsideBy(await lineEnd('e-1', end), box), what).toBeLessThan(4)
+    }
+    const ends = (edge: SavedEdge): [string, string] => [edge.source, edge.target]
+    const pillAt = async (): Promise<Point> => centre(await pillBox('e-1'))
+
+    await showBoard(board)
+    await clickLine('e-1')
+    const before = await pillAt()
+    const route = await linePathD('e-1')
+
+    await test.step('it is the first action, with its name and tooltip', async () => {
+      await expect(actions.first()).toHaveAttribute('data-testid', 'canvas-action-reverse')
+      await expect(reverse).toHaveAttribute('title', 'Reverse arrow')
+      await expect(reverse).toHaveAttribute('aria-label', 'Reverse arrow')
+      await expect(reverse).toBeEnabled()
+    })
+
+    let byHand: SavedEdge
+    await test.step('the ends swap, the head goes to the other shape, the text stays', async () => {
+      await nearShape('target', 'n-b', 'before: the head is at the second box')
+      await reverse.click()
+      await nearShape('target', 'n-a', 'after: the head is at the first box')
+      await nearShape('source', 'n-b', 'and the line leaves the second')
+      await expect.poll(async () => distance(await pillAt(), before)).toBeLessThan(2)
+      await expect(pane().locator('g.x6-edge[data-cell-id="e-1"] [marker-start]')).toHaveCount(0)
+      expect(await selectedIds()).toEqual(['e-1'])
+      byHand = (await saveAndRead()).edges[0]
+      expect(ends(byHand)).toEqual(['n-b', 'n-a'])
+      expect(byHand.props).toEqual({
+        style: { tone: 'green', stroke: 'dashed' },
+        path: { labelAt: 0.8 }
+      })
+    })
+
+    await test.step('it is one undo step', async () => {
+      await page.keyboard.press('Control+z')
+      await nearShape('target', 'n-b', 'undone')
+      await expect.poll(async () => distance(await pillAt(), before)).toBeLessThan(2)
+      await expect.poll(() => linePathD('e-1')).toBe(route)
+      const undone = (await saveAndRead()).edges[0]
+      expect(ends(undone)).toEqual(['n-a', 'n-b'])
+      expect(undone.props).toEqual(placed.props)
+      await page.keyboard.press('Control+Shift+Z')
+      await nearShape('target', 'n-a', 'redone')
+      expect((await saveAndRead()).edges[0]).toEqual(byHand)
+    })
+
+    await test.step('by keyboard', async () => {
+      await clickLine('e-1')
+      await reverse.focus()
+      await page.keyboard.press('Enter')
+      await nearShape('target', 'n-b', 'reversed again')
+      await expect(pane().getByTestId('diagram-rename-input')).toHaveCount(0)
+      expect(ends((await saveAndRead()).edges[0])).toEqual(['n-a', 'n-b'])
+    })
+
+    await test.step('a session that swaps both ends gets the same file', async () => {
+      const swap = async (more: Record<string, unknown> = {}): Promise<SavedDoc> => {
+        writeFileSync(boardPath, JSON.stringify({ ...board, edges: shown.edges }, null, 2))
+        const res = await mcp.call('draw_canvas', {
+          folder,
+          ops: [{ op: 'update_edge', id: 'e-1', source: 'n-b', target: 'n-a', ...more }]
+        })
+        expect(res.ok).toBe(true)
+        return readBoard()
+      }
+      await showBoard(board)
+      expect((await swap()).edges[0]).toEqual(byHand)
+
+      const both = { ...board, edges: [placed, E2, E_BACK] }
+      await showBoard(both)
+      // A style it has already, so that this call is not answered from the one above.
+      const accepted = await swap({ style: { tone: 'green' } })
+      expect(accepted.edges[0]).toEqual(byHand)
+      expect(accepted.edges).toHaveLength(3)
+    })
+
+    await test.step('not when an arrow already goes the other way', async () => {
+      await showBoard({ ...board, edges: [placed, E2, E_BACK] })
+      await clickLine('e-1')
+      await expect(reverse).toBeDisabled()
+      await expect(reverse).toHaveAttribute('title', 'An arrow already goes the other way')
+      await expect(reverse).toHaveAttribute('aria-label', 'Reverse arrow')
+      await reverse.hover({ force: true })
+      await expect(page.getByTestId('app-tooltip')).toHaveText(
+        'An arrow already goes the other way'
+      )
+      await reverse.click({ force: true })
+      await expect(pane().getByTestId('diagram-dirty-dot')).toHaveCount(0)
+    })
+
+    await test.step('nor on an arrow that joins a shape to itself', async () => {
+      await showBoard({ ...BOARD, edges: [{ ...E1, id: 'e-1', target: 'n-a' }] })
+      await clickLine('e-1')
+      await expect(reverse).toBeDisabled()
+      await expect(reverse).toHaveAttribute('title', 'Reverse arrow')
+    })
+  })
 })
 
 // ── The S-3 boards ────────────────────────────────────────────────────────────
@@ -1317,6 +1427,8 @@ test.describe('canvas arrows by hand (S-2)', () => {
 const E3: SavedEdge = { id: 'e-3', source: 'n-b', target: 'n-d', origin: 'agent' }
 const E4: SavedEdge = { id: 'e-4', source: 'n-a', target: 'n-b', origin: 'agent' }
 const E5: SavedEdge = { id: 'e-5', source: 'n-c', target: 'n-d', origin: 'agent' }
+/** The opposite of `e-1`. */
+const E_BACK: SavedEdge = { id: 'e-back', source: 'n-b', target: 'n-a', origin: 'agent' }
 
 /** The first board and a bare line Harnu routes itself. */
 const WRITE_BOARD = { ...BOARD, edges: [E1, E2, E3] }

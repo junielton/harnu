@@ -2478,3 +2478,84 @@ describe('arrow heads', () => {
     expect(res.ok && res.doc.edges[0].props).toEqual({ style: { endHead: 'comet', tone: 'amber' } })
   })
 })
+
+describe('reverses an arrow', () => {
+  const ENDS: CanvasDocument['nodes'] = [
+    { id: 'a', shape: 'box', x: 0, y: 0, origin: 'operator' },
+    { id: 'b', shape: 'box', x: 200, y: 0, origin: 'operator' }
+  ]
+  const run = (
+    op: Record<string, unknown>,
+    doc: CanvasDocument
+  ): ReturnType<typeof applyCanvasOps> =>
+    applyCanvasOps({
+      doc,
+      ops: [{ op: 'update_edge', id: 'e1', ...op }],
+      mintId: counterMinter()
+    })
+  const board = (
+    props: Record<string, unknown> | undefined,
+    more: CanvasDocument['edges'] = [],
+    target = 'b'
+  ): CanvasDocument =>
+    docWith(ENDS, [
+      { id: 'e1', source: 'a', target, origin: 'operator', ...(props ? { props } : {}) },
+      ...more
+    ])
+  const first = (res: ReturnType<typeof applyCanvasOps>): unknown => res.ok && res.doc.edges[0]
+
+  it('both ends swapped: the text stays where it was, the heads stay with their ends', () => {
+    const style = { startHead: 'bar', endHead: 'circle' }
+    const res = run({ source: 'b', target: 'a' }, board({ style, path: { labelAt: 0.3 } }))
+    expect(first(res)).toEqual({
+      id: 'e1',
+      source: 'b',
+      target: 'a',
+      origin: 'operator',
+      props: { style, path: { labelAt: 0.7 } }
+    })
+  })
+
+  it('twice over gives the arrow back, to the last digit', () => {
+    let doc = board({ path: { labelAt: 0.3 } })
+    for (const [source, target] of [
+      ['b', 'a'],
+      ['a', 'b']
+    ]) {
+      const res = run({ source, target }, doc)
+      expect(res.ok).toBe(true)
+      if (res.ok) doc = res.doc
+    }
+    expect(doc.edges[0].props).toEqual({ path: { labelAt: 0.3 } })
+  })
+
+  it('an arrow with no stored place gains none', () => {
+    const res = run({ source: 'b', target: 'a' }, board(undefined))
+    expect(res.ok && res.doc.edges[0]).not.toHaveProperty('props')
+  })
+
+  it('accepts the swap when the opposite arrow exists', () => {
+    const back = { id: 'e2', source: 'b', target: 'a', origin: 'operator' as const }
+    const res = run({ source: 'b', target: 'a' }, board({ path: { labelAt: 0.3 } }, [back]))
+    expect(res.ok && res.doc.edges).toHaveLength(2)
+    expect(res.ok && res.doc.edges[0].props).toEqual({ path: { labelAt: 0.7 } })
+  })
+
+  it('a place sent with the swap is the one stored', () => {
+    const res = run(
+      { source: 'b', target: 'a', path: { labelAt: 0.2 } },
+      board({ path: { labelAt: 0.3 } })
+    )
+    expect(res.ok && res.doc.edges[0].props).toEqual({ path: { labelAt: 0.2 } })
+  })
+
+  it('one end moved, or both sent where they are, is no reversal', () => {
+    const doc = board({ path: { labelAt: 0.3 } })
+    for (const op of [{ source: 'b' }, { target: 'a' }, { source: 'a', target: 'b' }]) {
+      const res = run(op, doc)
+      expect(res.ok && res.doc.edges[0].props).toEqual({ path: { labelAt: 0.3 } })
+    }
+    const loop = run({ source: 'a', target: 'a' }, board({ path: { labelAt: 0.3 } }, [], 'a'))
+    expect(loop.ok && loop.doc.edges[0].props).toEqual({ path: { labelAt: 0.3 } })
+  })
+})
