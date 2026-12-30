@@ -4,7 +4,8 @@
 
 - A decision can now say when it ends. An agent sets `expires` (a date) on a `decisions` entry or a
   typed page, or you write it by hand. From the next day it is no longer handed to new missions or
-  listed in the handoff; it stays on its page and in search. An entry can also name one it disagrees
+  listed in the handoff; it stays on its page and in search. A rule with an end date is not copied
+  to the global memory. An entry can also name one it disagrees
   with (`contradicts`).
 
 ## docs/harnu-features.md
@@ -16,7 +17,8 @@ are recalled"):
 `expires: 'YYYY-MM-DD'` (today or later, the last local day it holds) and `contradicts: <entryId>`
 (a standing entry this one disagrees with and does not replace; both stay). From the day after
 `expires` the entry is left out of mission recall and the boot handoff; it stays on the page, in
-`memory_query`, and can still be superseded. A past or impossible date, a date with a time, or a
+`memory_query`, and can still be superseded. `memory_read` with no page leaves its `hot.md` row out, and a
+`rule` or `gotcha` page with `expires` cannot be promoted (`PROMOTE_NOT_PROMOTABLE`). A past or impossible date, a date with a time, or a
 `contradicts` that is unknown, replaced, retracted or equal to `supersedes` is refused `BAD_ENTRY`
 and nothing is written. An expired replacement does not bring back what it replaced. In `hot.md` a
 decision row that ends shows ` · expires=<date>`.
@@ -38,4 +40,8 @@ page:
 ```
 
 A value Harnu cannot read, such as `2027-02-30` or `next week`, is ignored, and the decision stays in
-force. Copying a page to the global memory does not keep either field.
+force. On a typed page a comment after the date (`expires: 2027-03-31 # end of Q1`) is fine.
+
+The global memory cannot end a rule, so a page with an end date is not copied there, even when the
+date was added after you were asked to accept it: take the date off first, or keep the rule in this
+project. A `contradicts` is not copied.

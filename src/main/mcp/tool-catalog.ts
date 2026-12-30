@@ -1793,7 +1793,7 @@ export const MCP_TOOLS: McpToolDef[] = [
         .string()
         .optional()
         .describe(
-          'decisions and typed pages only: `YYYY-MM-DD`, today or later, the last day this holds. From the next day mission recall and the handoff leave it out; it stays on the page and in search.'
+          'decisions and typed pages only: `YYYY-MM-DD`, today or later, the last day this holds. After it, recall and the handoff leave it out and nothing it replaced comes back; it stays on the page and in search.'
         ),
       contradicts: z
         .string()
