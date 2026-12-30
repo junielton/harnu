@@ -22,12 +22,9 @@ export const PREFIX_FROM = 4
 /** The most full matches of the query that lead the merged answer, as pages have it. */
 const LEADS_MAX = 3
 
-const NEWLINE = 10
 const BACKSLASH = 92
 
 // ---- Folding --------------------------------------------------------------------
-
-const LOWER = Uint8Array.from({ length: 256 }, (_, c) => (c >= 65 && c <= 90 ? c + 32 : c))
 
 /** For each two-byte character from U+00C0: the bytes it folds to, or null when it stays. */
 const FOLDED: (Buffer | null)[] = []
@@ -42,46 +39,77 @@ for (let point = 0xc0; point < 0x800; point++) {
   FOLDED[point] = to === char || bytes.length > 2 ? null : bytes
 }
 
-interface Folded {
-  /** Lower case, accents gone. */
-  view: Buffer
-  /** Where the byte at `at` of {@link view} stands in the text as written. */
-  written: (at: number) => number
-}
+/** A typed array that holds `length`, the one given when it already does. */
+const roomFor = <T extends Int32Array | Uint32Array>(array: T, length: number): T =>
+  array.length >= length
+    ? array
+    : (new (array.constructor as new (n: number) => T)(length * 2) as T)
 
-function folded(text: Buffer): Folded {
-  const out = Buffer.allocUnsafe(text.length)
+/**
+ * Folds one text after another into the same memory: lower case, accents gone. A full log is a
+ * hundred chunks, so nothing is made anew for each.
+ */
+function folder(): (text: Buffer) => { view: Buffer; shifts: Int32Array; shifted: number } {
+  let out = Buffer.alloc(0)
+  let out32 = new Uint32Array(0)
+  /** Where each two-byte character that may fold starts. */
+  let leads = new Int32Array(1024)
   /** After each byte that is gone: where the view goes on, and how many bytes are gone by then. */
-  const shifts: number[] = []
-  let length = 0
-  let gone = 0
-  for (let i = 0; i < text.length; i++) {
-    const byte = text[i]
-    if (byte >= 0xc3 && byte < 0xe0 && i + 1 < text.length) {
-      const to = FOLDED[((byte & 31) << 6) | (text[i + 1] & 63)]
-      if (to) {
-        for (const each of to) out[length++] = each
-        if (to.length < 2) {
-          gone += 2 - to.length
-          shifts.push(length, gone)
-        }
-        i++
-        continue
+  let shifts = new Int32Array(1024)
+
+  return (text) => {
+    if (out.length < text.length) {
+      const memory = new ArrayBuffer((text.length * 2 + 3) & ~3)
+      out = Buffer.from(memory)
+      out32 = new Uint32Array(memory)
+    }
+    let found = 0
+    const one = (i: number): void => {
+      const byte = text[i]
+      out[i] = byte >= 65 && byte <= 90 ? byte + 32 : byte
+      if (byte < 0xc3 || byte >= 0xe0) return
+      if (found === leads.length) {
+        const more = new Int32Array(found * 2)
+        more.set(leads)
+        leads = more
+      }
+      leads[found++] = i
+    }
+    // Four bytes at once where all are ASCII, which most of a log is.
+    const words = text.byteOffset % 4 ? 0 : text.length >>> 2
+    const text32 = new Uint32Array(text.buffer, words ? text.byteOffset : 0, words)
+    for (let w = 0; w < words; w++) {
+      const four = text32[w]
+      if (four & 0x80808080) {
+        for (let i = w * 4; i < w * 4 + 4; i++) one(i)
+      } else {
+        // A byte from `A` to `Z` gets its 0x20 bit.
+        out32[w] = four | (((four + 0x3f3f3f3f) & ~(four + 0x25252525) & 0x80808080) >>> 2)
       }
     }
-    out[length++] = LOWER[byte]
-  }
-  const written = (at: number): number => {
-    let low = 0
-    let high = shifts.length >> 1
-    while (low < high) {
-      const middle = (low + high) >> 1
-      if (shifts[middle * 2] <= at) low = middle + 1
-      else high = middle
+    for (let i = words * 4; i < text.length; i++) one(i)
+
+    shifts = roomFor(shifts, found * 2)
+    let shifted = 0
+    let kept = 0
+    let done = 0
+    let gone = 0
+    for (let n = 0; n < found; n++) {
+      const at = leads[n]
+      const to = at + 1 < text.length && FOLDED[((text[at] & 31) << 6) | (text[at + 1] & 63)]
+      if (!to) continue
+      out.copyWithin(kept, done, at)
+      kept += at - done
+      for (const byte of to) out[kept++] = byte
+      done = at + 2
+      if (to.length === 2) continue
+      gone += 2 - to.length
+      shifts[shifted++] = kept
+      shifts[shifted++] = gone
     }
-    return low ? at + shifts[low * 2 - 1] : at
+    out.copyWithin(kept, done, text.length)
+    return { view: out.subarray(0, kept + text.length - done), shifts, shifted: shifted >> 1 }
   }
-  return { view: out.subarray(0, length), written }
 }
 
 // ---- Where a word stands --------------------------------------------------------
@@ -97,16 +125,22 @@ function wordAt(view: Buffer, at: number): boolean {
   return byte < 0x80 ? plain(byte) : LETTER_OR_DIGIT.test(view.toString('utf8', at, at + 4))
 }
 
+/** `b`, `f`, `n`, `r`, `t`: what may follow the backslash of an escape of JSON. */
+const escaped = (byte: number): boolean =>
+  byte === 98 || byte === 102 || byte === 110 || byte === 114 || byte === 116
+
 /** Whether a word goes on up to `at`. An escape of JSON ends one. */
 function wordBefore(view: Buffer, at: number): boolean {
   if (at === 0) return false
-  if (view[at - 2] === BACKSLASH && 'bfnrt'.includes(String.fromCharCode(view[at - 1]))) {
-    return false
-  }
-  if (view[at - 6] === BACKSLASH && view[at - 5] === 117) return false
   let start = at - 1
-  while (start > 0 && (view[start] & 0xc0) === 0x80) start--
-  return wordAt(view, start)
+  if (view[start] >= 0x80) {
+    while (start > 0 && (view[start] & 0xc0) === 0x80) start--
+    return wordAt(view, start)
+  }
+  if (!plain(view[start])) return false
+  if (view[at - 2] === BACKSLASH && escaped(view[start])) return false
+  // `\uXXXX`
+  return !(view[at - 6] === BACKSLASH && view[at - 5] === 117)
 }
 
 const upper = (byte: number): boolean => byte >= 65 && byte <= 90
@@ -129,7 +163,8 @@ export type Within = (
 /**
  * Which of `words` (folded, as a query's are) each line of `chunk` holds. `chunk` is whole lines,
  * each ending in a line break. `found` hears every line that holds some: its number in the chunk,
- * where it stands, and one bit a word. Answers how many lines there are.
+ * where it stands, and one bit a word, to be read before it returns. Answers how many lines there
+ * are.
  */
 export function lineScanner(
   words: readonly string[]
@@ -138,28 +173,63 @@ export function lineScanner(
   found: (line: number, start: number, end: number, mask: Uint32Array) => void,
   within?: Within
 ) => number {
-  const needles = words.map((word) => Buffer.from(word))
+  const needles = words.map((word) => Buffer.from(word).toString('latin1'))
   const prefix = words.map((word) => Array.from(word).length >= PREFIX_FROM)
   const width = Math.max(1, Math.ceil(words.length / 32))
+  const fold = folder()
+  let starts = new Int32Array(4096)
+  let masks = new Uint32Array(4096)
+  /** Of each line asked: from, gap, skip, to; `from` is -1 until asked and -2 when not searched. */
+  let regions = new Int32Array(0)
+  const mask = new Uint32Array(width)
+  /** The folding of the chunk at hand. */
+  let last: ReturnType<ReturnType<typeof folder>>
 
   return (chunk, found, within) => {
-    const { view, written } = folded(chunk)
-    const starts = [0]
-    for (let at = view.indexOf(NEWLINE); at >= 0; at = view.indexOf(NEWLINE, at + 1)) {
-      starts.push(at + 1)
+    const { view, shifts, shifted } = (last = fold(chunk))
+    // One char a byte: a string is searched many times faster than a buffer, hit after hit.
+    const text = view.toString('latin1')
+    let lines = 0
+    starts[0] = 0
+    for (let at = text.indexOf('\n'); at >= 0; at = text.indexOf('\n', at + 1)) {
+      if (lines + 1 === starts.length) {
+        const more = new Int32Array(starts.length * 2)
+        more.set(starts)
+        starts = more
+      }
+      starts[++lines] = at + 1
     }
-    const lines = starts.length - 1
-    const masks = new Uint32Array(lines * width)
-    const regions = new Array<ReturnType<Within> | undefined>(within ? lines : 0)
+    masks = roomFor(masks, lines * width)
+    masks.fill(0, 0, lines * width)
+    if (within) {
+      regions = roomFor(regions, lines * 4)
+      regions.fill(-1, 0, lines * 4)
+    }
+    /** Where the byte at `at` of the view stands in the text as written, given how many shifts. */
+    const written = (at: number, passed: number): number =>
+      passed ? at + shifts[passed * 2 - 1] : at
 
     for (let word = 0; word < needles.length; word++) {
       const needle = needles[word]
       if (!needle.length) continue
       const slot = word >> 5
       const bit = 1 << (word & 31)
+      const whole = !prefix[word]
       let line = 0
-      let at = view.indexOf(needle)
+      /** The shifts before the hit at hand: hits only go forward. */
+      let passed = 0
+      let at = text.indexOf(needle)
       while (at >= 0) {
+        while (passed < shifted && shifts[passed * 2] <= at) passed++
+        const end = at + needle.length
+        // Most hits of a short word are inside another: they are left first.
+        if (
+          (wordBefore(view, at) && !partAt(chunk, written(at, passed))) ||
+          (whole && end < view.length && wordAt(view, end) && !endsPart(chunk, view, end, passed))
+        ) {
+          at = text.indexOf(needle, at + 1)
+          continue
+        }
         // Far lines are jumped to, near ones walked.
         if (starts[line + 1] <= at) {
           let step = 1
@@ -173,38 +243,57 @@ export function lineScanner(
           }
           line = low
         }
-        const end = at + needle.length
-        let holds =
-          (!wordBefore(view, at) || partAt(chunk, written(at))) &&
-          (prefix[word] || end >= view.length || !wordAt(view, end) || partAt(chunk, written(end)))
-        if (holds && within) {
-          let region = regions[line]
-          if (region === undefined) {
-            region = regions[line] = within(view, starts[line], starts[line + 1] - 1)
+        if (within) {
+          const r = line * 4
+          if (regions[r] === -1) {
+            const region = within(view, starts[line], starts[line + 1] - 1)
+            regions[r] = region ? region.from : -2
+            if (region) {
+              regions[r + 1] = region.gap
+              regions[r + 2] = region.skip
+              regions[r + 3] = region.to
+            }
           }
-          holds =
-            !!region &&
-            at >= region.from &&
-            at < region.to &&
-            (at < region.gap || at >= region.gap + region.skip)
-        }
-        if (!holds) {
-          at = view.indexOf(needle, at + 1)
-          continue
+          const from = regions[r]
+          const gap = regions[r + 1]
+          if (
+            from === -2 ||
+            at < from ||
+            at >= regions[r + 3] ||
+            (at >= gap && at < gap + regions[r + 2])
+          ) {
+            at = text.indexOf(needle, at + 1)
+            continue
+          }
         }
         masks[line * width + slot] |= bit
         if (line + 1 >= lines) break
-        at = view.indexOf(needle, starts[line + 1])
+        at = text.indexOf(needle, starts[line + 1])
       }
     }
 
+    let passed = 0
+    const whereWritten = (at: number): number => {
+      while (passed < shifted && shifts[passed * 2] <= at) passed++
+      return written(at, passed)
+    }
     for (let line = 0; line < lines; line++) {
-      const mask = masks.subarray(line * width, (line + 1) * width)
-      if (mask.some((bits) => bits !== 0)) {
-        found(line, written(starts[line]), written(starts[line + 1] - 1), mask)
+      let held = 0
+      for (let slot = 0; slot < width; slot++) held |= mask[slot] = masks[line * width + slot]
+      if (held) {
+        found(line, whereWritten(starts[line]), whereWritten(starts[line + 1] - 1), mask)
       }
     }
     return lines
+  }
+
+  /** Whether a part in camel case starts at `end`, which `passed` shifts or more precede. */
+  function endsPart(chunk: Buffer, view: Buffer, end: number, passed: number): boolean {
+    if (end >= view.length) return true
+    const { shifts, shifted } = last
+    let k = passed
+    while (k < shifted && shifts[k * 2] <= end) k++
+    return partAt(chunk, k ? end + shifts[k * 2 - 1] : end)
   }
 }
 
@@ -225,7 +314,7 @@ export interface Ranking<T> {
   /** One record that holds some word: its bits, its time, and what stands for it. */
   add: (mask: ArrayLike<number>, at: number, record: T) => void
   /** The list of each query, best first, at most `most`; the newest of equals first. */
-  lists: () => Ranked<T>[][]
+  lists: (pause: () => Promise<unknown>) => Promise<Ranked<T>[][]>
 }
 
 /**
@@ -299,9 +388,14 @@ export function ranking<T>(
       times.push(at)
       records.push(record)
     },
-    lists: () => {
+    lists: async (pause) => {
       const idf = df.map((held) => Math.log(1 + (total - held + 0.5) / (held + 0.5)))
-      return queries.map((query) => listOf(query, idf))
+      const out: Ranked<T>[][] = []
+      for (const query of queries) {
+        await pause()
+        out.push(listOf(query, idf))
+      }
+      return out
     }
   }
 }
