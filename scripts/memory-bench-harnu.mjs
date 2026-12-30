@@ -226,7 +226,7 @@ async function filesBelow(dir, skip) {
 // ---- the adapter -------------------------------------------------------------------------------
 
 export async function create(context, deps = {}) {
-  const { codeDir, log, now, sessions } = context
+  const { codeDir, log, now, sessions, pages = [] } = context
   const { realHome = userInfo().homedir } = deps
   const workDir = awayFromRealHome(context.workDir, realHome)
   const at = (name) => path.join(workDir, name)
@@ -248,7 +248,7 @@ export async function create(context, deps = {}) {
     })
     // Each folder is a git repository of its own before anything is written to it.
     for (const folder of [repo, other]) {
-      writeClaudeHome({ sessions }, { home, repo: folder, now, only: [] })
+      writeClaudeHome({ sessions, pages }, { home, repo: folder, now, only: [] })
     }
     await app.configureSessionRecords?.(userData)
     return harnu({
@@ -270,7 +270,7 @@ export async function create(context, deps = {}) {
 }
 
 function harnu({ app, clock, context, codeDir, version, home, userData, repo, other, restore }) {
-  const { log, now, sessions } = context
+  const { log, now, sessions, pages = [] } = context
   const ctx = { folder: repo, folders: [], denyFolders: [] }
   const tools = new Map(app.WIRED_TOOLS.map((tool) => [tool.name, tool]))
   const schemaOf = (tool) => app.toJSONSchema(tool.inputSchema, { io: 'input' })
@@ -415,7 +415,7 @@ function harnu({ app, clock, context, codeDir, version, home, userData, repo, ot
 
   /** Writes a session's transcript and commits, and lets the fleet list see it. */
   async function writeTranscript(folder, ids) {
-    const written = writeClaudeHome({ sessions }, { home, repo: folder, now, only: ids })
+    const written = writeClaudeHome({ sessions, pages }, { home, repo: folder, now, only: ids })
     await app.requestFullRescan()
     return written.sessions
   }
