@@ -59,7 +59,7 @@ When in doubt the command is kept and its output is not. That happens when the c
   `docker inspect`, `git config -l`, `kubectl get secret` and the like);
 - reads a file whose name Harnu cannot tell (a substitution, a wildcard such as `cat logs/*` that
   does not name code or documents, a variable it cannot follow), or searches folders without
-  printing file names. A variable is followed only when the whole command is made of plain forms:
+  printing file names, or compares folders (`diff -r`). A variable is followed only when the whole command is made of plain forms:
   commands joined by `;`, `&&`, `||` or a pipe, plain words and quotes, common programs, and the
   variable set to plain text, as in `F=notes.txt; cat $F`. Anything else in the command, such as
   `$(…)`, parentheses or a here-document, leaves every variable in it unknown;
