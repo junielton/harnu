@@ -207,6 +207,11 @@ async function readDotGit(
   const commondir = await orAbsent(fs.readFile(path.join(gitDir, 'commondir'), 'utf8'))
   const commonDir =
     commondir === null ? gitDir : path.resolve(gitDir, commondir.replace(/[\r\n]+$/, ''))
+  // A `.git` file whose common dir is no git directory (a linked worktree's `commondir` missing,
+  // empty or cut short) is one git itself refuses, so it says nothing about whose the folder is.
+  if (!isDirectory && !(await isGitDirectory(commonDir))) {
+    return { kind: 'unknown', reason: 'gitdir-missing' }
+  }
   const head = await counted(fs.readFile(path.join(gitDir, 'HEAD'), 'utf8'))
   const repoId = await counted(fs.realpath(commonDir))
 
