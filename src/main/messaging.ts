@@ -20,6 +20,7 @@
 
 import * as net from 'node:net'
 import * as os from 'node:os'
+import * as path from 'node:path'
 import { promises as fs } from 'node:fs'
 import {
   buildPeerEnvelope,
@@ -50,11 +51,17 @@ export interface SocketResolution {
   candidates: string[]
 }
 
-/** A socket at `p` that this user owns: `/tmp/cc-socks` carries no uid, so another user could make it. Never throws. */
+/**
+ * A socket at `p` that this user owns, in a directory only this user can change: `/tmp/cc-socks`
+ * carries no uid, so another user could make it first, and swap the socket between this look and the
+ * connect. No link is followed, for the same reason. Never throws.
+ */
 async function ownSocket(p: string): Promise<boolean> {
   try {
-    const st = await fs.stat(p)
-    return st.isSocket() && st.uid === (process.getuid?.() ?? st.uid)
+    const [st, dir] = await Promise.all([fs.lstat(p), fs.lstat(path.dirname(p))])
+    const mine = (uid: number): boolean => uid === (process.getuid?.() ?? uid)
+    const writableByOthers = process.platform !== 'win32' && (dir.mode & 0o022) !== 0
+    return st.isSocket() && mine(st.uid) && dir.isDirectory() && mine(dir.uid) && !writableByOthers
   } catch {
     return false
   }

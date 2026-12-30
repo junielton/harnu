@@ -20,7 +20,8 @@ import { openJobsStore } from '../../src/main/automations/jobs-store'
 import {
   createSummarizer,
   createTranscriptGate,
-  type Summarizer
+  type Summarizer,
+  type SummarizerDeps
 } from '../../src/main/automations/jobs-summary'
 import type { JobInput, WorkerJob } from '../../src/main/automations/jobs-types'
 import type { SpawnChildOptions, SpawnedChild } from '../../src/main/spawn-runner'
@@ -132,13 +133,14 @@ afterEach(() => {
 
 const summarizerOver = (
   claude: ReturnType<typeof fakeClaude>,
-  over: { binary?: () => Promise<string> } = {}
+  over: { binary?: () => Promise<string>; ownEndpoint?: SummarizerDeps['ownEndpoint'] } = {}
 ): Summarizer =>
   createSummarizer({
     binary: over.binary ?? (async () => '/usr/local/bin/claude'),
     promptPath: path.join(ROOT, 'resources/automations/worker-summary-v1.md'),
     emptyDir: path.join(dir, 'empty'),
     env: { PATH: '/usr/bin' },
+    ownEndpoint: over.ownEndpoint ?? (async () => false),
     spawn: claude.spawn
   })
 
@@ -162,6 +164,7 @@ interface World {
 interface Setup {
   claude?: ReturnType<typeof fakeClaude>
   binary?: () => Promise<string>
+  ownEndpoint?: SummarizerDeps['ownEndpoint']
   transcripts?: Record<string, Lines>
   mayRead?: JobEngineDeps['mayReadTranscript']
   summarize?: JobEngineDeps['summarize']
@@ -384,6 +387,23 @@ describe('fallback', () => {
     })
     await wake(w)
 
+    expect(claude.calls).toEqual([])
+    facts(w.starts[0].prompt)
+  })
+
+  it('sends nothing to the default account when the folder has its own endpoint', async () => {
+    const claude = fakeClaude()
+    const asked: (string | undefined)[] = []
+    const w = await world([sleeping(61)], {
+      claude,
+      ownEndpoint: async (folder) => {
+        asked.push(folder)
+        return true
+      }
+    })
+    await wake(w)
+
+    expect(asked).toEqual([FOLDER])
     expect(claude.calls).toEqual([])
     facts(w.starts[0].prompt)
   })

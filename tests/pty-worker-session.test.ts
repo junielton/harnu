@@ -178,7 +178,7 @@ describe("a worker's first spawn", () => {
     note.refuse()
     const before = h.spawned.length
 
-    await expect(createRow('synthetic-b', 'first prompt B')).rejects.toThrow(/cancelled/)
+    await expect(createRow('synthetic-b', 'first prompt B')).rejects.toThrow(/nothing was started/)
     expect(h.spawned).toHaveLength(before)
   })
 

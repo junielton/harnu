@@ -353,9 +353,12 @@ export function resultOf(w: WorkerView, t: Translate): Result {
       ? 'closed'
       : how === 'you'
         ? 'ended'
-        : { pr: 'merged', checks: 'checks', step: 'step', card: 'card', confirm: 'confirmed' }[
-            w.finish.kind
-          ]
+        : // Merged before it was green often enough: that ended it, not its checks.
+          w.finish.kind === 'checks' && w.facts.pr === 'MERGED'
+          ? 'merged'
+          : { pr: 'merged', checks: 'checks', step: 'step', card: 'card', confirm: 'confirmed' }[
+              w.finish.kind
+            ]
   const result = t(`${W}.result.${key}`)
   const n = w.wakeCount
   return { text: t(`${W}.resultWakes`, { result, n }, n), result, done }

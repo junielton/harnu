@@ -10,6 +10,7 @@ import { resolveSpawnSpec } from '../src/renderer/src/components/spawn-spec'
 import type { FolderEntry } from '../src/preload'
 import { registerWriter, unregisterWriter } from '../src/renderer/src/lib/terminal-bus'
 import { encodePathToSlug } from '../src/renderer/src/lib/folder-slug'
+import { bindIdentity } from '../src/renderer/src/lib/identity-claims'
 import { AGENT_BOOT_TIMEOUT_MS } from '../src/renderer/src/stores/synthetic-reaper'
 import { shouldMarkExited } from '../src/renderer/src/components/TerminalPane.vue'
 import { injectionLedger } from '../src/renderer/src/stores/injection-ledger'
@@ -1363,6 +1364,17 @@ describe('useSessionsStore activateSession (BUG-31 — reveal + focus)', () => {
 
     expect(store.selectedId).toBe('s1')
     expect(store.keyboardCursor).toBeNull()
+  })
+
+  it('opens the launch row of a session whose transcript does not exist yet', async () => {
+    installWindow([folder('/repos/alpha', [session({ sessionId: 'synthetic-w' })])])
+    const store = useSessionsStore()
+    await store.reloadModel()
+    bindIdentity('synthetic-w', 'real-w')
+
+    expect(store.activateSession('real-w')).toBe(true)
+    expect(store.selectedId).toBe('synthetic-w')
+    expect(store.revealSessionId).toBe('synthetic-w')
   })
 
   it('returns false for an unknown session id and true for a known one (BUG-173 S2)', async () => {

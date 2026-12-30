@@ -845,7 +845,12 @@ export async function defaultGcShellDeps(
     presenceOf,
     headOf: async (path) => (await executor.git(path, ['rev-parse', 'HEAD'])).trim() || null,
     // The scan-time flags for now; S3 replaces this with a live read of the prefs.
-    isProtectedNow: (b) => b.keep || b.neverClean || b.isMainCheckout || isMainCheckoutByPath(b),
+    isProtectedNow: (b) =>
+      b.keep ||
+      b.neverClean ||
+      b.workerHold === true ||
+      b.isMainCheckout ||
+      isMainCheckoutByPath(b),
     realpath,
     // A git failure rejects, so the reprobe and the recheck refuse as probe-failed.
     listWorktrees: async (repoPath) =>

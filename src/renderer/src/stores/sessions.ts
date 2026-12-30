@@ -1331,7 +1331,17 @@ export const useSessionsStore = defineStore('sessions', () => {
     const write = window.api?.sessionArchiveSet
     if (typeof write !== 'function') return
     try {
-      void Promise.resolve(write(sessionIds, archived)).catch(() => {})
+      void Promise.resolve(write(sessionIds, archived))
+        .then((res) => {
+          // Main keeps the session of a worker that is, or may be, live: it stays in the list.
+          if (!archived || !res?.ok || !Array.isArray(res.ids)) return
+          const saved = new Set(res.ids)
+          const refused = new Set(sessionIds.filter((id) => !saved.has(id)))
+          if (refused.size > 0) {
+            setArchivedIds([...archivedIds.value].filter((id) => !refused.has(id)))
+          }
+        })
+        .catch(() => {})
     } catch {
       /* IPC unavailable (tests, HMR) — the local set still reflects the action */
     }
@@ -5270,9 +5280,11 @@ export const useSessionsStore = defineStore('sessions', () => {
    * Returns whether the session was found (BUG-173): `false` is the "owner not
    * loaded" signal a caller may route to a fallback. Existing callers ignore it.
    */
-  function activateSession(sessionId: string): boolean {
-    const session = findSessionById(sessionId)
-    if (!session) return false
+  function activateSession(id: string): boolean {
+    // Main knows a session it launched by its real id before a transcript exists. Until then its row
+    // is the one it was launched from (a worker waiting at "Trust this folder?").
+    const sessionId = findSessionById(id) ? id : (claimFor(id)?.key ?? id)
+    if (!findSessionById(sessionId)) return false
     const folder = findFolderBySessionId(sessionId)
     if (folder && filterQuery.value.trim() && !filteredFolders.value.includes(folder)) {
       setFilterQuery('')

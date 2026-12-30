@@ -14,6 +14,7 @@ import * as path from 'node:path'
 import { sanitizeSpawnEnv } from '../appimage-env'
 import { deliverUserTurn } from '../browser/page-delivery'
 import { resolveClaudePath } from '../claude-cli'
+import { resolveClaudeBootArgs } from '../claude-config'
 import { scanFolders } from '../claude-reader'
 import type { CommandBridge } from '../command-bridge'
 import { encodePathToSlug } from '../../shared/claude-slug'
@@ -57,8 +58,8 @@ import { openJobsStore } from './jobs-store'
 import { createSummarizer, createTranscriptGate, isBlockedBy } from './jobs-summary'
 import type { Limits, WorkerJob } from './jobs-types'
 import { observeTools } from './run-ledger'
-import { isTickSession } from './tick-sessions'
-import { noteWorkerWake, setWorkerHolds } from './worker-holds'
+import { isTickSession, workerSessions } from './tick-sessions'
+import { noteWorkerWake, setWorkerHolds, withUnsure } from './worker-holds'
 import { createWorkerStarter } from './worker-start'
 
 const BEAT_MS = 30_000
@@ -385,7 +386,9 @@ export function registerWorkers(
     },
     promptPath: summaryPromptPath(),
     emptyDir: path.join(app.getPath('userData'), 'worker-summary', 'empty'),
-    env: sanitizeSpawnEnv(process.env)
+    env: sanitizeSpawnEnv(process.env),
+    ownEndpoint: async (folder) =>
+      (await resolveClaudeBootArgs(folder, [])).env.ANTHROPIC_BASE_URL !== undefined
   })
   cleanups.push(() => summarizer.closeAll())
 
@@ -494,7 +497,7 @@ export function registerWorkers(
     engine = eng
     if (stopped) return eng
     cleanups.push(
-      setWorkerHolds(() => eng.holds()),
+      setWorkerHolds(() => (readOnly ? withUnsure(eng.holds(), workerSessions()) : eng.holds())),
       () => eng.dispose()
     )
 

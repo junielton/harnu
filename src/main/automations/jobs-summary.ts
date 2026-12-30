@@ -86,6 +86,8 @@ export interface SummarizerDeps {
   /** An empty directory of its own: no project files around the call. */
   emptyDir: string
   env: NodeJS.ProcessEnv
+  /** Whether sessions of this folder run on an endpoint of the operator's own, not Anthropic's. */
+  ownEndpoint(folder: string | undefined): Promise<boolean>
   spawn?: typeof spawnChild
 }
 
@@ -149,6 +151,11 @@ export function createSummarizer(deps: SummarizerDeps): Summarizer {
     async summarize(req) {
       const tail = tailOf(req.lines)
       if (!tail) throw new Error('nothing to summarize')
+      // This call goes to the default account, where such a transcript was never meant to go.
+      const cwd = req.lines.map((l) => l.cwd).findLast((c) => typeof c === 'string')
+      if (await deps.ownEndpoint(req.folder ?? (cwd as string | undefined))) {
+        throw new Error('the folder uses its own endpoint')
+      }
       const bin = await deps.binary()
       await fs.mkdir(deps.emptyDir, { recursive: true })
       if (closed) throw new Error('summarizer closed')

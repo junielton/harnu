@@ -182,7 +182,9 @@ export function isMainCheckoutByPath(b: WorktreeBundle): boolean {
  * Returns the refusal, or null when the bundle may run.
  */
 export function refusalOf(b: WorktreeBundle, opts: GcRunOptions): string | null {
-  if (b.isMainCheckout || b.neverClean || b.keep || isMainCheckoutByPath(b)) return 'not-ready'
+  if (b.isMainCheckout || b.neverClean || b.workerHold || b.keep || isMainCheckoutByPath(b)) {
+    return 'not-ready'
+  }
   // A shared stack a guided action is stopping is the cause being fixed, not a second refusal.
   const stopping = new Set(b.assume?.stoppedStacks ?? [])
   if (b.sharedStackIds.some((id) => !stopping.has(id))) return 'shared-stack'

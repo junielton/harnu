@@ -1036,6 +1036,16 @@ describe('reply and bounds', () => {
     expect(w.job().asked ?? []).toEqual([])
   })
 
+  it('says in the answer when only the operator can free the worker', async () => {
+    const { w, sid } = await waiting()
+    await w.engine.apply(w.job().id, { type: 'message', text: 'I will commit it' })
+    await w.engine.apply(w.job().id, { type: 'approval', text: 'Allow this?' })
+    await open(sid, w.repo)
+    const ack = await message(sid, 'And one more thing', { folder: w.repo })
+    expect(ack).toMatchObject({ ok: true, queued: true, waitsForOperator: 'approval' })
+    expect(h.sent).toEqual([])
+  })
+
   it('keeps a reply sent while the worker writes its last words, and wakes it with it', async () => {
     const { w, sid } = await waiting()
     // Working again, its question still open.

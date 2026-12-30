@@ -99,6 +99,8 @@ export interface BundleFacts {
   depsBytes: number | null
   keep: boolean
   neverClean: boolean
+  /** A live worker runs in it (Automations P6). As protected as `neverClean`, for its own reason. */
+  workerHold?: boolean
   isMainCheckout: boolean
   /**
    * The local tip the fate was judged on (the checked-out commit for a detached worktree).
@@ -316,7 +318,7 @@ export function bucketOf(
     reason: { code, detail }
   })
 
-  if (f.isMainCheckout || f.neverClean) return inUse
+  if (f.isMainCheckout || f.neverClean || f.workerHold) return inUse
   if (f.session === 'working' || f.session === 'needs-input') return inUse
   if (f.fate.fate === 'open') return inUse
   // No sign of life at all is "unknown age", which must not read as "old enough". Neither
@@ -707,11 +709,9 @@ export function buildBundles(input: BuildBundlesInput): WorktreeBundle[] {
       ),
       depsBytes: item.hydration?.reclaimableBytes ?? null,
       keep: input.keep.has(item.id),
+      neverClean: neverClean.has(path) || neverClean.has(real(item.repoPath)),
       // A live worker's folder is never cleaned from under it (Automations P6).
-      neverClean:
-        neverClean.has(path) ||
-        neverClean.has(real(item.repoPath)) ||
-        held.some((h) => h === path || isInside(h, path)),
+      ...(held.some((h) => h === path || isInside(h, path)) ? { workerHold: true } : {}),
       isMainCheckout: path === real(item.repoPath),
       localTip:
         item.kind === 'detached-worktree' ? (item.headSha ?? null) : (fateInput?.localTip ?? null),

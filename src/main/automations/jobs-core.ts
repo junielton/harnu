@@ -72,6 +72,26 @@ export const currentSession = (job: WorkerJob): JobSession | undefined => job.se
 export const holdsSlot = (job: WorkerJob): boolean =>
   job.state === 'working' || job.sending !== undefined
 
+/**
+ * It stopped at a prompt before its first turn ("Trust this folder?", or only a slow start): it may
+ * begin that turn at any moment.
+ */
+const beforeFirstTurn = (job: WorkerJob): boolean =>
+  job.state === 'needs-you' && job.ask?.kind === 'approval' && currentSession(job)?.begun !== true
+
+/** Whether no other worker may be woken in its folder. */
+export const holdsFolder = (job: WorkerJob): boolean => holdsSlot(job) || beforeFirstTurn(job)
+
+/** Names the pending prompt of a job, so an answer read a moment ago is not taken for another's. */
+export const promptId = (job: WorkerJob): string =>
+  JSON.stringify([job.ask, job.events.filter((e) => e.kind === 'asked').at(-1)?.at])
+
+/** What only the operator can get it out of, or `undefined`: a message to it waits for them. */
+export function heldFor(job: WorkerJob): 'stopped' | Ask['kind'] | undefined {
+  if (job.state === 'stopped') return 'stopped'
+  return job.state === 'needs-you' ? job.ask?.kind : undefined
+}
+
 /** Whether its process must be left running. */
 export const keepsProcess = (job: WorkerJob): boolean =>
   holdsSlot(job) || (job.state === 'needs-you' && isPrompt(job.ask))
@@ -139,7 +159,10 @@ function apply(d: WorkerJob, input: JobInput, now: number, effects: JobEffect[])
       boot(d, input, now, effects)
       return
     case 'delivered':
-      delivered(d, input.key, input.sessionId, now, effects)
+      delivered(d, input, now, effects)
+      return
+    case 'body':
+      bodyAnswered(d, input)
       return
     case 'delivery-failed':
       if (d.sending?.key !== input.key) return
@@ -149,8 +172,8 @@ function apply(d: WorkerJob, input: JobInput, now: number, effects: JobEffect[])
       park(d, effects)
       return
     case 'turn-start':
-      // Stop can have dropped that session while its turn was being noted.
-      if (input.sessionId && currentSession(d)?.id !== input.sessionId) return
+      if (outdated(d, input)) return
+      delete d.held
       d.turn = { startedAt: now, foreign: input.foreign ?? [] }
       begun(d)
       delete d.waiting
@@ -165,6 +188,7 @@ function apply(d: WorkerJob, input: JobInput, now: number, effects: JobEffect[])
       d.tree = input.tree
       return
     case 'question':
+      if (outdated(d, input)) return
       asks(
         d,
         {
@@ -176,10 +200,13 @@ function apply(d: WorkerJob, input: JobInput, now: number, effects: JobEffect[])
       )
       return
     case 'approval':
+      if (outdated(d, input)) return
+      if (input.beforeTurn && (d.state !== 'working' || currentSession(d)?.begun)) return
       asks(d, { kind: 'approval', text: input.text }, now, input.beforeTurn)
       return
     case 'answered':
       if (d.state !== 'needs-you' || !isPrompt(d.ask)) return
+      if (input.prompt !== undefined && input.prompt !== promptId(d)) return
       dropPrompt(d)
       d.state = 'working'
       log(d, 'answered', '', now)
@@ -240,8 +267,11 @@ function apply(d: WorkerJob, input: JobInput, now: number, effects: JobEffect[])
       delete d.backoff
       wakeAtOnce(d, 'try again', now)
       return
-    case 'stop':
+    case 'stop': {
       if (d.state !== 'working') return
+      const session = currentSession(d)
+      if (session) session.stoppedAt = now
+      d.held = true
       // The turn being stopped is the wake in flight: stopping it must not deliver it again.
       takeSent(d, now)
       delete d.turn
@@ -251,6 +281,7 @@ function apply(d: WorkerJob, input: JobInput, now: number, effects: JobEffect[])
       if (unsaved(d, input.noTranscript)) dropSession(d)
       settle(d, now, effects)
       return
+    }
     case 'folder-gone':
       if (d.stoppedWhy === 'folder-gone') return
       delete d.turn
@@ -260,6 +291,13 @@ function apply(d: WorkerJob, input: JobInput, now: number, effects: JobEffect[])
       stopped(d, 'folder-gone', now)
       return
   }
+}
+
+/** Seen in a session Stop has dropped since, or whose process it has ended since. */
+function outdated(d: WorkerJob, seen: { sessionId?: string; at?: number }): boolean {
+  const session = currentSession(d)
+  if (seen.sessionId !== undefined && session?.id !== seen.sessionId) return true
+  return seen.at !== undefined && session?.stoppedAt !== undefined && seen.at <= session.stoppedAt
 }
 
 // ── the queue ───────────────────────────────────────────────────────────────
@@ -274,6 +312,7 @@ const eligible = (q: QueueItem, now: number): boolean =>
 
 /** A continuation goes behind the other continuations and ahead of everything else. */
 function insert(d: WorkerJob, item: QueueItem): void {
+  delete d.held
   if (!isContinuation(item)) {
     d.queue.push(item)
     return
@@ -329,6 +368,7 @@ function merged(items: readonly QueueItem[], now: number): QueueItem {
   base.line = joined([base.line, ...words])
   base.extra = [...(base.extra ?? []), ...words]
   if (bodies.length > 0) base.text = bodies.join('\n\n')
+  delete base.sentTo
   return base
 }
 
@@ -359,6 +399,7 @@ function addEvents(d: WorkerJob, events: readonly WakeEvent[], now: number, clos
     return true
   })
   if (fresh.length === 0) return
+  delete d.held
   d.seenKeys = [
     ...d.seenKeys.filter((s) => now - s.at < SEEN_MAX_AGE_MS),
     ...fresh.map((e) => ({ key: e.key, at: now }))
@@ -387,6 +428,7 @@ function addEvents(d: WorkerJob, events: readonly WakeEvent[], now: number, clos
 
 /** Wake now and Try again: what already waits goes first, else an empty wake of its own. */
 function wakeAtOnce(d: WorkerJob, label: string, now: number): void {
+  delete d.held
   if (d.queue.length > 0) {
     d.queue[0].now = true
     return
@@ -413,7 +455,7 @@ function pump(d: WorkerJob, env: WakeEnv, now: number, effects: JobEffect[]): vo
     return
   }
   if (d.waiting === 'blocked') delete d.waiting
-  if (d.state !== 'asleep' || !head) {
+  if (d.state !== 'asleep' || !head || d.held) {
     delete d.waiting
     return
   }
@@ -456,10 +498,18 @@ function pump(d: WorkerJob, env: WakeEnv, now: number, effects: JobEffect[]): vo
     ...(head.text !== undefined ? { text: head.text } : {})
   }
   const session = currentSession(d)
+  const resent = head.text !== undefined && head.sentTo === session?.id
   if (!session) effects.push({ type: 'start', reason: 'first', ...delivery })
   else if ((d.contextPercent ?? 0) > CONTEXT_FRESH_PERCENT) {
     effects.push({ type: 'start', reason: 'context', ...delivery })
-  } else effects.push({ type: 'wake', sessionId: session.id, ...delivery })
+  } else {
+    effects.push({
+      type: 'wake',
+      sessionId: session.id,
+      ...delivery,
+      ...(resent ? { resent } : {})
+    })
+  }
 }
 
 /** The wake in flight is known to have arrived: off the queue, counted, kept for a retry. */
@@ -477,10 +527,33 @@ function takeSent(d: WorkerJob, now: number): void {
   log(d, 'woke', item.line, now)
 }
 
+/** Whether the inbox of a session just started took the body its start left out of the prompt. */
+function bodyAnswered(d: WorkerJob, input: Extract<JobInput, { type: 'body' }>): void {
+  const current = d.current?.key === input.key ? d.current : undefined
+  const item = current ?? d.queue.find((q) => q.key === input.key)
+  if (item?.text === undefined) return
+  if (input.ok) {
+    item.sentTo = input.sessionId
+    return
+  }
+  // Queued again already: its text is still with it.
+  if (!current) return
+  const text = current.text
+  delete current.text
+  delete current.sentTo
+  requeue(d, {
+    key: `${current.key}:body`,
+    kind: current.kind === 'reply' ? 'reply' : 'message',
+    line: current.kind === 'reply' ? current.line : 'message',
+    at: current.at,
+    text,
+    counted: true
+  })
+}
+
 function delivered(
   d: WorkerJob,
-  key: string,
-  sessionId: string,
+  { key, sessionId, sent }: Extract<JobInput, { type: 'delivered' }>,
   now: number,
   effects: JobEffect[]
 ): void {
@@ -504,9 +577,10 @@ function delivered(
     }
     d.sessions.push({ id: sessionId, startedAt: now })
     delete d.contextPercent
-  }
+  } else delete last.stoppedAt
   if (d.state === 'asleep') d.state = 'working'
   takeSent(d, now)
+  if (sent && d.current?.text !== undefined) d.current.sentTo = sessionId
 }
 
 /** Phase 1's transient back-off: 1, 5, 15, then 60 minutes, or the reset time of a usage limit. */
@@ -608,14 +682,16 @@ function turnEnd(
   const failure = input.failure
   // The wake was handed over and no turn of it ever began: it is still to be done.
   const unstarted = current !== undefined && failure?.kind === 'inert' && !turned
+  // Esc and a closed session end a turn for good; a process that died left its wake undone.
+  const undone = unstarted || input.crashed === true
   if (!unstarted) begun(d)
-  if (current && failure && failure.kind !== 'ok' && (failure.kind !== 'inert' || unstarted)) {
+  if (current && failure && failure.kind !== 'ok' && (failure.kind !== 'inert' || undone)) {
     requeue(d, current)
     // A first turn that never wrote anything leaves a session that cannot be resumed.
     const drop = unstarted && unsaved(d, input.noTranscript)
     park(d, effects, drop ? true : undefined)
     if (drop) dropSession(d)
-    if (failure.kind === 'real' || unstarted) {
+    if (failure.kind === 'real' || undone) {
       d.failureStreak = (d.failureStreak ?? 0) + 1
       // The wake stays queued for Try again.
       if (d.failureStreak >= FAILURE_STREAK_LIMIT) {
@@ -691,6 +767,7 @@ function update(d: WorkerJob, patch: DealPatch, now: number): void {
   if (d.heldAsk?.kind === 'limit') delete d.heldAsk
   if (d.ask?.kind !== 'limit') return
   delete d.ask
+  delete d.held
   if (d.state === 'needs-you') d.state = 'asleep'
   log(d, 'extended', '', now)
 }
@@ -706,6 +783,7 @@ function extend(d: WorkerJob, now: number): void {
     }
   }
   delete d.ask
+  delete d.held
   if (d.state === 'needs-you') d.state = 'asleep'
   log(d, 'extended', '', now)
 }
@@ -729,6 +807,7 @@ function finish(
   delete d.waiting
   delete d.sending
   delete d.current
+  delete d.held
   delete d.backoff
   delete d.talk
   delete d.turn

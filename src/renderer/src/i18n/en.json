@@ -3379,6 +3379,7 @@
         "inUse": {
           "mainCheckout": "The repo's main checkout. Never touched.",
           "neverClean": "On your never-clean list. Never touched.",
+          "worker": "A worker uses this folder. End it under Automations to free the folder.",
           "sessionWorking": "A session is working here right now.",
           "openPr": "Its pull request is still open.",
           "unknownAge": "Harnu has no sign of when it was last used.",
@@ -5560,7 +5561,7 @@
       "startedByAgent": "started by a session",
       "ends": {
         "pr": "#{n} is merged or closed. Harnu checks it, not the worker",
-        "checks": "The checks of {branch} are green {n} time in a row. Harnu checks it, not the worker | The checks of {branch} are green {n} times in a row. Harnu checks it, not the worker",
+        "checks": "The checks of {branch} are green {n} time in a row, or its pull request is merged or closed. Harnu checks it, not the worker | The checks of {branch} are green {n} times in a row, or its pull request is merged or closed. Harnu checks it, not the worker",
         "step": "Its mission step is done. Harnu checks it, not the worker",
         "card": "Its card is done. Harnu checks it, not the worker",
         "confirm": "It says the goal is met and you confirm it"

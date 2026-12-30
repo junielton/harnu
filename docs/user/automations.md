@@ -37,7 +37,7 @@ One row per problem, even when the problem touches several projects or automatio
 | A worker stopped                       | Open · **Try again**               |
 | A worker says its goal is met          | Not yet · **Yes, end it**          |
 
-For a worker's row, **Open** shows the worker's page, and **Answer** and **Review** open its session, where you give the answer. Each of these rows is also one card in Your move, and clearing either clears both.
+For a worker's row, **Open** shows the worker's page, and **Answer** and **Review** open its session, where you give the answer. Each of these rows is also one card in Your move. Solving the row closes the card, and closing the card leaves the row.
 
 There is no dismiss button: a row leaves by itself when its cause is gone. A new row is read out once by a screen reader.
 
@@ -84,7 +84,7 @@ A [worker](agent-control.md#handing-work-to-a-worker) is one job: a session that
 The form asks for:
 
 - **Goal** (one line) and **Project**.
-- **Ends when**: the pull request merges or closes, its branch's checks pass a number of times in a row, a mission step is done, a card is done, or you confirm it. All but the last need a target, picked under it.
+- **Ends when**: the pull request merges or closes, its branch's checks pass a number of times in a row (or its pull request merges or closes first), a mission step is done, a card is done, or you confirm it. All but the last need a target, picked under it.
 - **Wakes when**: a check turns red, someone reviews or comments, the branch has a conflict (these three need a pull request or a checks finish), a mission step is done, or every morning at 09:00.
 - **Gives up**: after 7 days or 10 wakes unless you change it.
 - **Brief**: what it needs to know. If you clear it, none is written for you.

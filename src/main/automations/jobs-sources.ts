@@ -32,7 +32,14 @@ import { prConversation, readPages } from './github-confirm'
 import { newReplies, parseComments, parseReviews } from './github-confirm-core'
 import type { GithubReader } from './github-reader'
 import { GITHUB_LOGIN_RE, parseCollaborators, type ReaderPr } from './github-reader-core'
-import type { JobFacts, JobInput, JobReading, WakeEvent, WorkerJob } from './jobs-types'
+import type {
+  FinishOutcome,
+  JobFacts,
+  JobInput,
+  JobReading,
+  WakeEvent,
+  WorkerJob
+} from './jobs-types'
 import { missedTime } from './times-core'
 
 /** The derived step states of one mission. */
@@ -169,7 +176,9 @@ function target(job: WorkerJob): Target | null {
       : job.pr
         ? { repo: job.pr.repo, number: job.pr.number }
         : f.kind === 'checks'
-          ? { repo: f.repo, branch: f.branch }
+          ? job.facts.prNumber !== undefined
+            ? { repo: f.repo, number: job.facts.prNumber }
+            : { repo: f.repo, branch: f.branch }
           : null
   if (!t || !validRepo(t.repo)) return null
   if (t.number !== undefined && !(Number.isSafeInteger(t.number) && t.number > 0)) return null
@@ -232,11 +241,14 @@ function prReading(job: WorkerJob, p: ReaderPr, repo: string, now: number): Read
   out.facts.checks = checks
   if (head) out.facts.headSha = head
   if (mergeable) out.facts.mergeable = mergeable
+  if (mergeable === 'CONFLICTING' && head) out.facts.conflictSha = head
+  const over: FinishOutcome | undefined =
+    state === 'OPEN' ? undefined : state === 'MERGED' ? 'done' : 'closed-unmerged'
 
-  if (job.finish.kind === 'pr' && p.number === job.finish.number && state !== 'OPEN') {
-    out.finish = state === 'MERGED' ? 'done' : 'closed-unmerged'
-  }
+  if (job.finish.kind === 'pr' && p.number === job.finish.number && over) out.finish = over
   if (job.finish.kind === 'checks') {
+    // Kept, so the PR is still found by its number once it is merged or closed.
+    out.facts.prNumber = p.number
     const before = was.greens ?? 0
     const completed =
       !baseline && checks === 'passing' && !(was.checks === 'passing' && head === was.headSha)
@@ -244,6 +256,8 @@ function prReading(job: WorkerJob, p: ReaderPr, repo: string, now: number): Read
     out.facts.greens = greens
     if (completed && head) out.facts.greenSha = head
     if (greens >= Math.max(1, job.finish.times)) out.finish = 'done'
+    // No more checks will run on it.
+    else if (over) out.finish = over
   }
   if (out.finish || baseline || state !== 'OPEN') return out
 
@@ -273,11 +287,11 @@ function prReading(job: WorkerJob, p: ReaderPr, repo: string, now: number): Read
       })
     }
   }
-  if (
-    wakesOnPr(job, 'conflict') &&
-    mergeable === 'CONFLICTING' &&
-    was.mergeable !== 'CONFLICTING'
-  ) {
+  // `UNKNOWN` is not kept, so a push that conflicts again shows only in its head.
+  const newConflict =
+    was.mergeable !== 'CONFLICTING' ||
+    (head !== undefined && was.conflictSha !== undefined && was.conflictSha !== head)
+  if (wakesOnPr(job, 'conflict') && mergeable === 'CONFLICTING' && newConflict) {
     out.events.push({
       key: `pr:${repo}#${p.number}:conflict:${short ?? 'nosha'}:${now}`,
       line: joined('conflict', about, short),
@@ -610,7 +624,7 @@ export function createJobSources(deps: JobSourceDeps): JobSources {
     // A branch with no open PR is an answer too; a numbered PR has to be found.
     if (job.facts.prUnread && (p || t.number === undefined)) out.facts.prUnread = false
     if (!p) return out
-    if (out.finish === 'done' && job.finish.kind === 'pr') {
+    if (out.finish === 'done' && p.state === 'MERGED') {
       out.quiet = await mergedByOperator(t.repo, p)
     }
     if (!out.finish) {

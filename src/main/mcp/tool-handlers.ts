@@ -3083,13 +3083,21 @@ const messageSessionHandler: Handler = async (args, ctx) => {
         `PEER_MESSAGE_RATE_LIMIT: this recipient already received ${PEER_MESSAGE_LIMIT_PER_DAY} brokered messages today — the cap resets at UTC midnight. It is a loop-abandon backstop, not a normal ceiling; if the two sessions genuinely need to talk more, ask the operator.`
       )
     }
-    const taken = recipient ? await engine!.receiveMessage(recipient.id, body) : undefined
+    const { taken, held } = recipient
+      ? await engine!.receiveMessage(recipient.id, body)
+      : { taken: undefined, held: undefined }
     if (taken === 'ended') {
       return errorResult('WORKER_NOT_FOUND: that worker has ended and takes no more messages.')
     }
     if (taken === 'queued') {
       reportSent(ctx, sessionId, message, { pid: 0, bytes: Buffer.byteLength(body, 'utf8') })
-      return textResult({ ok: true, op: 'message_session', sessionId, queued: true })
+      return textResult({
+        ok: true,
+        op: 'message_session',
+        sessionId,
+        queued: true,
+        ...(held ? { waitsForOperator: held } : {})
+      })
     }
     return sendNow(target, body, message, ctx)
   }

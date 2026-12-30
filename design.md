@@ -12502,7 +12502,7 @@ A block that is **planned, not done** (first-cycle report-only) takes a dashed b
     the repo, the size, then **bucket — reason**. Ready to clean reads "Merged, clean and idle past the
     grace period."; Needs review reads its reason code's sentence; **In use** reads one sentence derived from
     the bundle's own facts, first match wins: "the repo's main checkout", "on your never-clean list",
-    "a session is working here right now", "its pull request is still open", "no sign of when it was last
+    "a worker uses this folder" (with how to end it), "a session is working here right now", "its pull request is still open", "no sign of when it was last
     used", "last activity {ago}, inside the grace period", "you marked it Keep".
 
 - **States** (the block's whole state machine; the row in Needs review mirrors it):

@@ -328,6 +328,52 @@ describe('state transitions', () => {
     expect(out).toEqual([{ type: 'park', sessionId: 's-1', force: true }])
   })
 
+  it('Stop holds what is queued until something new happens', () => {
+    const sim = new Sim().asleep()
+    sim.send({ type: 'events', events: [event('a')] })
+    sim.beat({}, JOIN_MS)
+    sim.deliver()
+    sim.send({ type: 'events', events: [event('b')] })
+    const out = sim.send({ type: 'stop', env: ENV }, JOIN_MS)
+    expect(types(out)).toEqual(['park'])
+    expect(sim.beat({}, JOIN_MS)).toEqual([])
+    expect(sim.job).toMatchObject({ state: 'asleep', wakeCount: 1 })
+    expect(sim.job.queue).toHaveLength(1)
+
+    sim.send({ type: 'events', events: [event('c')] })
+    expect(wakes(sim.beat({}, JOIN_MS))).toHaveLength(1)
+    sim.deliver()
+    expect(sim.job).toMatchObject({ wakeCount: 2, queue: [] })
+  })
+
+  it.each([
+    ['Wake now', { type: 'wake-now' }],
+    ['a message', { type: 'message', text: 'Go on.' }],
+    ['the operator typing in its session', { type: 'turn-start' }]
+  ] as [string, JobInput][])('%s ends the hold of a Stop', (_what, input) => {
+    const sim = new Sim().asleep()
+    sim.wake('a')
+    sim.send({ type: 'turn-start' })
+    sim.send({ type: 'events', events: [event('b')] })
+    sim.send({ type: 'stop' })
+    sim.send(input)
+    if (input.type === 'turn-start') sim.endTurn()
+    expect(wakes(sim.beat({}, JOIN_MS))).toHaveLength(1)
+  })
+
+  it('a prompt read before Stop dropped the session files nothing', () => {
+    const sim = new Sim().asleep()
+    sim.wake('a')
+    sim.send({ type: 'turn-start' })
+    const sessionId = sim.job.sessions.at(-1)!.id
+    const at = sim.now
+    sim.send({ type: 'stop' }, 1_000)
+    sim.send({ type: 'approval', text: 'A prompt', sessionId, at })
+    expect(sim.job.state).toBe('asleep')
+    sim.send({ type: 'approval', text: 'A prompt', sessionId: 'dropped' })
+    expect(sim.job.ask).toBeUndefined()
+  })
+
   it('Stop drops a wake whose turn started before delivery answered', () => {
     const sim = new Sim().asleep()
     sim.send({ type: 'events', events: [event('a')] })

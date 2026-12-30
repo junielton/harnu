@@ -61,6 +61,8 @@ export interface JobSession {
   endedAt?: number
   /** A turn of it is known to have run. */
   begun?: boolean
+  /** Stop ended its process then: a hook from before that says nothing any more. */
+  stoppedAt?: number
   /** What it had used when another session replaced it. */
   contextPercent?: number
 }
@@ -76,6 +78,10 @@ export interface JobFacts {
   headSha?: string
   /** The last known `mergeable`. The sources leave it out when a read says `UNKNOWN`. */
   mergeable?: string
+  /** The head the last known conflict was on: a new head that conflicts too is news. */
+  conflictSha?: string
+  /** For a `checks` finish that names only a branch: its PR, once found. */
+  prNumber?: number
   /** The PR's `updatedAt` when its comments were last read. */
   prUpdatedAt?: string
   /** A `checks` finish: green completions in a row, and the head the last one was on. */
@@ -133,6 +139,8 @@ export interface QueueItem {
    * several whole, so an item's text can be longer.
    */
   text?: string
+  /** The session whose inbox took `text`: a retry there looks before it sends it again. */
+  sentTo?: string
   /** Events only: the enum words the joined line lists, what they are about, and why. */
   labels?: string[]
   about?: string
@@ -186,6 +194,8 @@ export interface WorkerJobExtra {
 export interface WorkerJobRun {
   /** The queue item being delivered. It stays queued until delivery answers. */
   sending?: { key: string; at: number }
+  /** Stop was pressed: what is queued waits until something new happens. */
+  held?: true
   /** The wake of the turn in progress, kept to be tried again if the turn fails. */
   current?: QueueItem
   /**
@@ -296,6 +306,12 @@ export interface DealPatch {
   limits?: Limits
 }
 
+/** Which session something was seen in, and when: it is written later, and Stop can land between. */
+interface Seen {
+  sessionId?: string
+  at?: number
+}
+
 /**
  * Everything that happens to a job. Any input may carry `env`: with it, a wake that is due and free
  * to go is taken in the same step. Without it the queue waits for the next beat.
@@ -308,14 +324,18 @@ export type JobInput = { env?: WakeEnv } & (
   | { type: 'beat'; env: WakeEnv }
   /** Harnu just started, with the first read. Feed it once per job. */
   | ({ type: 'boot'; noTranscript?: true } & JobReading)
-  | { type: 'delivered'; key: string; sessionId: string }
+  /** `sent`: the inbox of that session took the wake's `text`. */
+  | { type: 'delivered'; key: string; sessionId: string; sent?: true }
+  /** The same for a session just started, whose inbox opens later. `ok: false`: it took nothing. */
+  | { type: 'body'; key: string; sessionId: string; ok: boolean }
   /** `busy`: nothing was tried, its folder was taken or blocked while the prompt was being written. */
   | { type: 'delivery-failed'; key: string; busy?: true }
-  /** A turn of its session started, from a wake, a message or the operator. `sessionId`: whose. */
-  | { type: 'turn-start'; sessionId?: string; foreign?: TreeFile[] }
+  /** A turn of its session started, from a wake, a message or the operator. */
+  | ({ type: 'turn-start'; foreign?: TreeFile[] } & Seen)
   /**
    * `ran`: the transcript grew since the wake was handed over, so a turn ran whatever the hooks
-   * said. `noTranscript`: the session has none on disk.
+   * said. `noTranscript`: the session has none on disk. `crashed`: its process is gone and never
+   * said that it was ending.
    */
   | {
       type: 'turn-end'
@@ -323,15 +343,16 @@ export type JobInput = { env?: WakeEnv } & (
       failure?: FailureClass
       ran?: boolean
       noTranscript?: boolean
+      crashed?: true
     }
   /** The worker's own changes, after a file tool or a shell call. */
   | { type: 'tree'; tree: TreeFile[] }
   /** A pending `AskUserQuestion` or `ExitPlanMode`. */
-  | { type: 'question'; text: string; options?: string[] }
+  | ({ type: 'question'; text: string; options?: string[] } & Seen)
   /** A pending permission prompt. */
-  | { type: 'approval'; text: string; beforeTurn?: true }
-  /** The question or the prompt was answered. */
-  | { type: 'answered' }
+  | ({ type: 'approval'; text: string; beforeTurn?: true } & Seen)
+  /** The question or the prompt was answered. `prompt`: which one (`promptId`). */
+  | { type: 'answered'; prompt?: string }
   /** `finish_worker`. */
   | { type: 'finish-requested'; summary: string }
   /** The worker sent `message_session`; `files` are the changes it asked about. */
@@ -365,6 +386,8 @@ export interface WakeDelivery {
   line: string
   /** A message's or reply's body, for the session's inbox, never part of the line. */
   text?: string
+  /** This session's inbox took `text` before. */
+  resent?: true
 }
 
 export type JobEffect =

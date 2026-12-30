@@ -123,6 +123,19 @@ describe('archived sessions through the main-owned store', () => {
     expect(store.archiveSession('s-1')).toBe(false)
   })
 
+  it('puts back a session main refused to archive', async () => {
+    const mocks = installWindow({ ids: [], legacyImported: true })
+    mocks.set.mockImplementation(async () => ({ ok: true, ids: ['s-2'] }))
+    const store = useSessionsStore()
+    await store.init()
+
+    store.archiveSession('s-1')
+    store.archiveSession('s-2')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(store.isArchived('s-1')).toBe(false)
+    expect(store.isArchived('s-2')).toBe(true)
+  })
+
   it('hydrates the archived set from main at init', async () => {
     installWindow({ ids: ['s-2'], legacyImported: true })
     const store = useSessionsStore()

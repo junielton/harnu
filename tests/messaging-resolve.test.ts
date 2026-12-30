@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
+import { chmodSync, mkdtempSync, mkdirSync, renameSync, rmSync, symlinkSync } from 'node:fs'
 import { createServer, type Server } from 'node:net'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -35,6 +35,18 @@ describe.skipIf(process.platform === 'win32')('resolvePeerSocket', () => {
 
   it('finds the live socket of the session', async () => {
     expect(await resolvePeerSocket('s1')).toMatchObject({ pid: PID, socket: socket() })
+  })
+
+  it('never writes to a socket in a directory others can change', async () => {
+    chmodSync(join(dir, 'cc-socks'), 0o777)
+    expect((await resolvePeerSocket('s1'))?.socketFound).toBe(false)
+  })
+
+  it.each(['the socket', 'its directory'])('never follows a link in place of %s', async (what) => {
+    const at = what === 'the socket' ? socket() : join(dir, 'cc-socks')
+    renameSync(at, join(dir, 'real'))
+    symlinkSync(join(dir, 'real'), at)
+    expect((await resolvePeerSocket('s1'))?.socketFound).toBe(false)
   })
 
   it('never writes to a socket another user owns', async () => {

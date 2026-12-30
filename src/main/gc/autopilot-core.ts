@@ -82,6 +82,7 @@ export function isProtectedNow(
     b.isMainCheckout ||
     isMainCheckoutByPath(b) ||
     b.keep ||
+    b.workerHold === true ||
     prefs.keep[b.item.id] !== undefined ||
     isNeverClean(b, prefs, canonical)
   )
@@ -355,7 +356,7 @@ export function refusalFor(
   if (b.isMainCheckout || isMainCheckoutByPath(b)) return 'main-checkout'
   if (isNeverClean(b, prefs)) return 'never-clean'
   if (b.keep) return 'kept'
-  if (b.bucket === 'in-use') return 'in-use'
+  if (b.workerHold || b.bucket === 'in-use') return 'in-use'
   // A detached worktree is review-only: archived by sha and removed on the operator's confirm, never
   // as a ready item (no merge proof to stand on). Any other kind the executor cannot clean.
   if (!REVIEW_CLEANABLE_KINDS.includes(b.item.kind)) return 'unsupported-kind'

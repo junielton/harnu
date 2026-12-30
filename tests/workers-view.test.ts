@@ -161,6 +161,15 @@ describe('overview', () => {
         })
       )
     ).toEqual(['Checks passed · 1 wake', true])
+    expect(
+      say(
+        finished('b2', NOW, {
+          wakeCount: 1,
+          finish: { kind: 'checks', repo: 'org/portal', branch: 'main', times: 3 },
+          facts: { pr: 'MERGED' }
+        })
+      )
+    ).toEqual(['Merged · 1 wake', true])
     expect(say(finished('c', NOW, { wakeCount: 4, finish: { kind: 'confirm' } }))).toEqual([
       'You confirmed it · 4 wakes',
       true

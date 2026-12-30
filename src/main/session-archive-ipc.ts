@@ -7,7 +7,7 @@ import {
   type SessionArchiveStore
 } from './session-archive-core'
 import { planArchiveSession } from './mcp/archive-session-core'
-import { workerOfSession } from './automations/worker-holds'
+import { workerHoldsSession } from './automations/worker-holds'
 import { getTaskStates } from './hook-bridge'
 import { liveSessionKeys } from './pty'
 import { holdsTarget, yourMoveGuardStore } from './your-move/guard'
@@ -55,7 +55,7 @@ export function registerSessionArchive(getWindow: () => BrowserWindow | null): v
     if (!sessionIds || typeof p?.archived !== 'boolean') return { ok: false as const }
     const store = await ready
     // Automations P6: a live worker's session stays, whoever asks. The window says so itself.
-    if (p.archived) await store.archive(sessionIds.filter((id) => !workerOfSession(id)))
+    if (p.archived) await store.archive(sessionIds.filter((id) => !workerHoldsSession(id)))
     else await store.unarchive(sessionIds)
     return { ok: true as const, ids: [...store.ids()] }
   })

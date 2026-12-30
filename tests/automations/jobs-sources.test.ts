@@ -343,6 +343,26 @@ describe('red check line', () => {
     expect(events(w)).toEqual(['conflict · PR #412 · 4be1c02'])
   })
 
+  it('wakes again for a new head that conflicts too', async () => {
+    const w = await watching()
+    await w.poll([pr({ mergeable: 'CONFLICTING' })])
+    await w.poll([pr({ headRefOid: SHA_B, mergeable: 'UNKNOWN' })])
+    await w.poll([pr({ headRefOid: SHA_B, mergeable: 'CONFLICTING' })])
+    await w.poll([pr({ headRefOid: SHA_B, mergeable: 'CONFLICTING' })])
+    expect(events(w)).toHaveLength(1)
+    expect(w.job().queue[0].also).toHaveLength(1)
+  })
+
+  it('does not wake for a conflict that was there when it started, until the head moves', async () => {
+    const w = await watching([asleep()], (w) => {
+      w.list = [pr({ mergeable: 'CONFLICTING' })]
+    })
+    await w.poll([pr({ mergeable: 'CONFLICTING' })])
+    expect(events(w)).toEqual([])
+    await w.poll([pr({ headRefOid: SHA_B, mergeable: 'CONFLICTING' })])
+    expect(events(w)).toEqual(['conflict · PR #412 · 9f8e7d6'])
+  })
+
   it('emits no wake the deal does not name', async () => {
     const w = await watching([asleep({ wakes: [{ kind: 'pr', on: 'conflict' }] })])
     await w.poll([pr({ statusCheckRollup: [failing] })])
@@ -599,6 +619,25 @@ describe('finish facts', () => {
     await w.poll([pr({ headRefOid: SHA_B, statusCheckRollup: [running] })])
     await w.poll([pr({ headRefOid: SHA_B })])
     expect(w.job().state).toBe('finished')
+  })
+
+  it.each([
+    ['MERGED', 'fact'],
+    ['CLOSED', 'closed-unmerged']
+  ])('ends a checks worker whose PR is %s before it is green enough', async (state, how) => {
+    const finish: Finish = { kind: 'checks', repo: 'org/repo', branch: 'feat/x', times: 3 }
+    const w = await watching([asleep({ finish })])
+    await w.poll([pr({ state })])
+    expect(w.job().ended?.how).toBe(how)
+  })
+
+  it('ends a checks worker that knows only its branch when that PR merges', async () => {
+    const finish: Finish = { kind: 'checks', repo: 'org/repo', branch: 'feat/x', times: 3 }
+    const w = await watching([asleep({ finish, pr: undefined })])
+    await w.poll([pr()])
+    expect(w.job().state).toBe('asleep')
+    await w.poll([pr({ state: 'MERGED' })])
+    expect(w.job().ended?.how).toBe('fact')
   })
 
   it('finds the PR of a branch, and only the operator own one', async () => {

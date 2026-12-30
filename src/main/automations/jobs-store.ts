@@ -77,6 +77,7 @@ const OPTIONAL: ReadonlyArray<[string, (v: unknown) => boolean]> = [
   ['talk', (v) => isObject(v) && isText(v.sessionId) && isNum(v.askedAt) && isNum(v.sent)],
   ['sending', (v) => isObject(v) && isText(v.key) && isNum(v.at)],
   ['current', (v) => isObject(v) && isQueueItem(v)],
+  ['held', (v) => v === true],
   ['backoff', (v) => isObject(v) && isNum(v.attempts) && isNum(v.retryAt)],
   ['ended', (v) => isObject(v) && isNum(v.at)],
   ['contextPercent', isNum],

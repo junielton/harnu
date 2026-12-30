@@ -8,7 +8,7 @@
  * `alreadyArchived` even when its session is busy: nothing would change, so nothing is refused.
  */
 
-import { workerOfSession } from '../automations/worker-holds'
+import { workerHoldsSession } from '../automations/worker-holds'
 
 export type ArchiveOutcome =
   'archived' | 'alreadyArchived' | 'restored' | 'alreadyActive' | 'notFound' | 'refused'
@@ -92,7 +92,7 @@ export function planArchiveSession(
       rows.push({ sessionId, outcome: 'alreadyArchived' })
       continue
     }
-    if (workerOfSession(sessionId)) {
+    if (workerHoldsSession(sessionId)) {
       rows.push({ sessionId, outcome: 'refused', reason: 'WORKER_LIVE', hint: WORKER_LIVE_HINT })
       continue
     }

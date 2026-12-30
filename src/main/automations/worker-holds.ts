@@ -14,6 +14,11 @@ export interface WorkerHolds {
   sessions: ReadonlyMap<string, { workerId: string; goal: string }>
   /** Sessions with a pending question or permission prompt: ending their process would lose it. */
   prompting: ReadonlySet<string>
+  /**
+   * The list of workers cannot be read: sessions of a worker that may still be live. `folders` holds
+   * theirs too. An unreadable list is not an empty one (lesson code-patterns/005).
+   */
+  unsure?: ReadonlySet<string>
 }
 
 const NONE: WorkerHolds = { folders: [], sessions: new Map(), prompting: new Set() }
@@ -36,7 +41,26 @@ export const workerOfSession = (
   sessionId: string
 ): { workerId: string; goal: string } | undefined => holds().sessions.get(sessionId)
 
+/** Whether a session must not be archived: a live worker's, or one that may be. */
+export const workerHoldsSession = (sessionId: string): boolean => {
+  const held = holds()
+  return held.sessions.has(sessionId) || held.unsure?.has(sessionId) === true
+}
+
 export const workerPrompting = (sessionId: string): boolean => holds().prompting.has(sessionId)
+
+/** What is held while the list of workers cannot be read: every session that ever was a worker's. */
+export function withUnsure(
+  known: WorkerHolds,
+  recorded: ReadonlyMap<string, { folder: string }>
+): WorkerHolds {
+  const folders = [...recorded.values()].map((r) => r.folder)
+  return {
+    ...known,
+    folders: [...new Set([...known.folders, ...folders])],
+    unsure: new Set(recorded.keys())
+  }
+}
 
 // ---- The wake about to resume a session ---------------------------------------------------------
 

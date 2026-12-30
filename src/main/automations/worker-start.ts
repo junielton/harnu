@@ -6,6 +6,7 @@
  * Electron-free.
  */
 
+import { realpath } from 'node:fs/promises'
 import type { StartAnswer } from './jobs-shell'
 import { noteWorkerSpawn } from './tick-sessions'
 
@@ -45,13 +46,15 @@ export function createWorkerStarter(
       signal?.addEventListener('abort', cancel)
     })
     const booted = async (): Promise<StartAnswer> => {
-      let ack = (await deps.dispatch(folder, prompt)) as Ack
+      // The window knows a folder by its real path and looks it up as spelled.
+      const real = await realpath(folder).catch(() => folder)
+      let ack = (await deps.dispatch(real, prompt)) as Ack
       if (ack?.error === 'FOLDER_NOT_FOUND' && !gaveUp) {
-        await deps.adopt(folder)
+        await deps.adopt(real)
         // The window learns of the folder a moment later; the start's own timeout ends the wait.
         while (ack?.error === 'FOLDER_NOT_FOUND' && !gaveUp) {
           await new Promise((resolve) => setTimeout(resolve, ADOPTED_POLL_MS))
-          if (!gaveUp) ack = (await deps.dispatch(folder, prompt)) as Ack
+          if (!gaveUp) ack = (await deps.dispatch(real, prompt)) as Ack
         }
       }
       if (typeof ack?.sessionId !== 'string' || !ack.sessionId) {

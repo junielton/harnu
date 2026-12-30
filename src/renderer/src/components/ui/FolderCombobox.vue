@@ -316,6 +316,7 @@ onBeforeUnmount(() => {
       }"
       style="border-radius: 7px; box-shadow: var(--shadow-pop)"
       data-folder-combobox-panel
+      data-esc-owner
     >
       <input
         ref="searchInputRef"

@@ -133,6 +133,9 @@ export function workerSessionOf(sid: string): WorkerSessionRecord | undefined {
   return workers.get(sid)
 }
 
+/** Every session recorded as a worker's own, live or not. */
+export const workerSessions = (): ReadonlyMap<string, WorkerSessionRecord> => workers
+
 /** Resolves once what an earlier run of the app left in the store is read back. */
 export function tickSessionsReady(): Promise<void> {
   return loaded ?? Promise.resolve()
@@ -400,7 +403,7 @@ interface WorkerNote {
 
 /** A boot can queue behind others before its spawn. A refused note stays until it expires. */
 let workerSpawns: WorkerNote[] = []
-/** Rows whose start was given up: refused by name for as long as Harnu runs. */
+/** Rows of worker starts that were given up or are done: refused by name while Harnu runs. */
 const refusedRows = new Set<string>()
 const REFUSED_ROWS_MAX = 200
 
@@ -471,6 +474,9 @@ export function takeWorkerSpawn(
     ...(note.job ? { job: note.job } : {}),
     spawned(sessionId) {
       if (note.refused) return false
+      // Harnu wakes a worker's session by its own id. Its row, which keeps the prompt until a
+      // transcript exists, may never start another: that one would be an ordinary session.
+      if (row) refuseRow(row)
       workerSpawns = workerSpawns.filter((n) => n !== note)
       note.resolve(sessionId)
       return true

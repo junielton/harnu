@@ -2001,13 +2001,16 @@ async function createPtyUnguarded(
     /** Automations P6: this is a worker's own session, so it holds the credential of its job. */
     let workerJob: WorkerSessionRecord | undefined
     if (kind === 'claude-new') {
-      // A worker's start that was given up spawns nothing, however late its row boots.
+      // A worker's start that was given up spawns nothing, however late its row boots; nor does the
+      // row of one that already ran.
       const claimed = takeWorkerSpawn(
         opts.spawnedBy === 'agent' ? opts.bootOverride?.prePrompt : undefined,
         opts.sessionKey
       )
       if (claimed === 'refused') {
-        throw new Error('This worker start was cancelled, so its session is not started.')
+        throw new Error(
+          "This row was a worker's. Only Harnu starts a worker's session, so nothing was started."
+        )
       }
       const workerStart = claimed
       // A card a manifest drain or the board dispatches for a step is `spawnedBy: 'agent'` without being

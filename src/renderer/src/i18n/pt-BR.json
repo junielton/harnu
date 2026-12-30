@@ -3379,6 +3379,7 @@
         "inUse": {
           "mainCheckout": "O checkout principal do repositório. Nunca é tocado.",
           "neverClean": "Está na sua lista de nunca limpar. Nunca é tocado.",
+          "worker": "Um worker usa esta pasta. Encerre-o em Automações para liberar a pasta.",
           "sessionWorking": "Uma sessão está trabalhando aqui agora.",
           "openPr": "O pull request dele ainda está aberto.",
           "unknownAge": "O Harnu não sabe quando ele foi usado pela última vez.",
@@ -5560,7 +5561,7 @@
       "startedByAgent": "iniciado por uma sessão",
       "ends": {
         "pr": "#{n} for mesclado ou fechado. Quem verifica é o Harnu, não o worker",
-        "checks": "Os checks de {branch} ficarem verdes {n} vez seguida. Quem verifica é o Harnu, não o worker | Os checks de {branch} ficarem verdes {n} vezes seguidas. Quem verifica é o Harnu, não o worker",
+        "checks": "Os checks de {branch} ficarem verdes {n} vez seguida, ou o pull request dela for mesclado ou fechado. Quem verifica é o Harnu, não o worker | Os checks de {branch} ficarem verdes {n} vezes seguidas, ou o pull request dela for mesclado ou fechado. Quem verifica é o Harnu, não o worker",
         "step": "O passo da missão for concluído. Quem verifica é o Harnu, não o worker",
         "card": "O card for concluído. Quem verifica é o Harnu, não o worker",
         "confirm": "Ele disser que a meta foi cumprida e você confirmar"
