@@ -2885,11 +2885,10 @@ describe('useSessionsStore identity claims (T389 P1W3)', () => {
       expect(store.findSessionById(fork)).toMatchObject({ provider: 'codex', forkSourceId: 'T1' })
     })
 
-    it('a request of a listed conversation is at its row', async () => {
-      const { store } = await open('T1')
+    const asks = (sessionId: string) =>
       cb.onApprovalPending!({
         requestId: 'r1',
-        sessionId: 'codex:T1',
+        sessionId,
         provider: 'codex',
         cwd: ALPHA,
         sessionCwd: ALPHA,
@@ -2900,8 +2899,32 @@ describe('useSessionsStore identity claims (T389 P1W3)', () => {
         createdAtMs: 1,
         deadlineMs: null
       })
+
+    it('a request of a listed conversation is at its row', async () => {
+      const { store } = await open('T1')
+      asks('codex:T1')
       expect(store.pendingApprovalList[0]).toMatchObject({ sessionId: 'T1' })
     })
+
+    it.each(['first', 'last'])(
+      'a request of one that two unlisted rows had is at the one that runs it, made %s',
+      async (made) => {
+        const { store } = await open('T1')
+        const create = (): string =>
+          store.createNewSession(ALPHA, undefined, undefined, { provider: 'codex' })!
+        const first = create()
+        boundTo(first, 'T3', true)
+        const last = create()
+        boundTo(last, 'T4', true)
+        expect(last).not.toBe(first)
+        const [runs, ended] = made === 'first' ? [first, last] : [last, first]
+        cb.onIdentityReleased!({ harnuSessionId: ended })
+        const onlyTheEnded = made === 'first' ? 'T4' : 'T3'
+        boundTo(runs, onlyTheEnded, true)
+        asks(`codex:${onlyTheEnded}`)
+        expect(store.pendingApprovalList[0]).toMatchObject({ sessionId: runs })
+      }
+    )
   })
 
   it("T545 E1: an agent's session on a client that returns its own id stays unbound until its first hook binds it, then materializes", async () => {
