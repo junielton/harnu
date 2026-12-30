@@ -11,6 +11,7 @@ import { readRemovedFolders } from './gc-removed-folders'
 import { digestOrphans, fsOrphanSessions, inspectOrphanTranscript } from './gc-orphan-digest'
 import type { OrphanTranscriptItem } from './gc-orphan-transcripts'
 import { runFile as runGit } from '../spawn-runner'
+import { branchTip } from '../mcp/digest-io'
 import { claudeProjectsRoot } from '../providers/claude/paths'
 
 export interface OrphanSourceContext {
@@ -65,6 +66,7 @@ async function withDigests(
       hasDigest: orphanHasDigest,
       heldBrief,
       worth: orphanWorth,
+      tip: branchTip,
       refusal: digestRefusal,
       digest: digestOrphanTranscript
     })

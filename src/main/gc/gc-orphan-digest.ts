@@ -17,7 +17,7 @@ import {
   type HasDigest,
   type HeldBrief
 } from '../mcp/digest-core'
-import { readTranscriptFacts } from '../mcp/digest-io'
+import { listSubagentTranscripts, readTranscriptFacts } from '../mcp/digest-io'
 import { gitWindows } from '../mcp/digest-transcript'
 import type { OrphanTranscriptItem } from './gc-orphan-transcripts'
 
@@ -102,6 +102,8 @@ export interface OrphanSessionFile {
   sessionId: string
   transcriptPath: string
   mtimeMs: number
+  /** The transcript's size in bytes: with the time, what says it did not change. */
+  size?: number
 }
 
 export interface OrphanDigestDeps {
@@ -131,6 +133,8 @@ export interface OrphanDigestDeps {
     branch: string | null
     mtimeMs: number
   }): Promise<DigestWorth | null>
+  /** The commit `branch` points at in `home`; null without one. What `worth` may change with. */
+  tip?(home: string, branch: string): Promise<string | null>
   /** Digests one session into `memoryFolder`'s memory. Absent: the gather only counts. */
   digest?(args: {
     sessionId: string
@@ -153,6 +157,8 @@ export interface SessionInfo {
   /** A git call that could make a commit, and a typed prompt with its answer. */
   ranGit?: boolean
   answered?: boolean
+  /** The session has subagent transcripts, which may have run git themselves. */
+  subagents?: boolean
   /** What a brief entry would be written from now. */
   source?: string
   /** The session's last activity; absent or null when the transcript does not say. */
@@ -167,6 +173,14 @@ interface Pending {
   worth: DigestWorth
   source: string | undefined
 }
+
+/**
+ * What short sessions turned out to be worth where git had to be asked, by everything that decides
+ * it: the transcript's path, size and time, the owning repo and where its branch points. Memory
+ * only, so a gather that finds nothing new reads no transcript again.
+ */
+const worths = new Map<string, DigestWorth | null>()
+const WORTHS_MAX = 2_000
 
 /**
  * The gather step (D-4): for every item, finds its owning repo, counts the sessions worth a page
@@ -190,20 +204,31 @@ export async function digestOrphans(
     refused: undefined as { why: DigestRefusal; sessions: number } | undefined
   }))
   const pending: Pending[] = []
-  // Done is holding the page the session is worth: a brief page is none for a full session.
-  // A brief page is the one due only while it tells the session as it is.
+  /** Each branch's tip, asked once a gather. */
+  const tips = new Map<string, Promise<string | null>>()
+  const tipOf = (home: string, branch: string): Promise<string | null> => {
+    const key = `${home}\0${branch}`
+    let tip = tips.get(key)
+    if (!tip) {
+      tip = deps.tip ? deps.tip(home, branch).catch(() => null) : Promise.resolve(null)
+      tips.set(key, tip)
+    }
+    return tip
+  }
+  // A brief page is the one due only while it tells the session as it is. An idle gather looks
+  // each such page up once.
   const has = async (
     home: string,
     sessionId: string,
     worth: DigestWorth,
     source: string | undefined
   ): Promise<boolean> => {
+    if (worth === 'brief' && deps.heldBrief) {
+      const held = await deps.heldBrief(home, sessionId).catch(() => null)
+      if (held && (held.full || held.from === source)) return true
+    }
     const page = await deps.hasDigest(home, sessionId).catch(() => false as const)
-    if (page === true) return true
-    if (page !== 'brief' || worth !== 'brief') return false
-    if (!deps.heldBrief) return true
-    const held = await deps.heldBrief(home, sessionId).catch(() => null)
-    return !!held && (held.full || held.from === source)
+    return page === true || (worth === 'brief' && !deps.heldBrief && page === 'brief')
   }
 
   for (const [i, row] of rows.entries()) {
@@ -237,9 +262,26 @@ export async function digestOrphans(
         branch,
         mtimeMs: file.mtimeMs
       }
-      // A session whose git cannot be asked is guessed at: that fails closed.
-      const worth =
-        userTurns < min && args && deps.worth ? await deps.worth(args).catch(guess) : guess()
+      // Without a git command of its own or of a subagent, nothing more can be learnt by asking.
+      let worth: DigestWorth | null | undefined
+      if (userTurns < min && args && deps.worth && (info.ranGit || info.subagents)) {
+        const { transcriptPath, memoryFolder, mtimeMs } = args
+        const tip = branch ? await tipOf(memoryFolder, branch) : null
+        const key = [transcriptPath, file.size, mtimeMs, memoryFolder, branch, tip].join('\0')
+        worth = worths.get(key)
+        if (worth === undefined) {
+          // A session whose git cannot be asked is guessed at, and asked again: that fails closed.
+          worth = await deps.worth(args).then(
+            (known) => {
+              if (worths.size >= WORTHS_MAX) worths.clear()
+              worths.set(key, known)
+              return known
+            },
+            () => undefined
+          )
+        }
+      }
+      if (worth === undefined) worth = guess()
       if (!worth) continue
       row.total++
       if (!row.home) continue
@@ -308,7 +350,8 @@ export function fsOrphanSessions(
       out.push({
         sessionId: e.name.slice(0, -'.jsonl'.length),
         transcriptPath,
-        mtimeMs: st.mtimeMs
+        mtimeMs: st.mtimeMs,
+        size: st.size
       })
     }
     return out
@@ -340,7 +383,7 @@ const INSPECTED_MAX = 2_000
  * the file is the same one (path and modification time): Cleanup gathers often.
  */
 export async function inspectOrphanTranscript(file: OrphanSessionFile): Promise<SessionInfo> {
-  const key = `${file.transcriptPath}\0${file.mtimeMs}`
+  const key = `${file.transcriptPath}\0${file.size}\0${file.mtimeMs}`
   const known = inspected.get(key)
   if (known) return known
   const { facts } = await readTranscriptFacts(file.transcriptPath)
@@ -359,7 +402,8 @@ export async function inspectOrphanTranscript(file: OrphanSessionFile): Promise<
   const { userTurns, answered, lastAt } = facts
   const ranGit = gitWindows(facts, Date.now()).length > 0
   const source = briefSource(facts)
-  const answer = { userTurns, gitBranch, ranGit, answered, source, lastAt }
+  const subagents = (await listSubagentTranscripts(file.transcriptPath, file.sessionId)).length > 0
+  const answer = { userTurns, gitBranch, ranGit, answered, subagents, source, lastAt }
   if (inspected.size >= INSPECTED_MAX) inspected.clear()
   inspected.set(key, answer)
   return answer

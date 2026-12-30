@@ -28,6 +28,7 @@ import {
 import type { DigestState } from '../src/main/mcp/digest-state'
 import { emptyFacts, type TranscriptFacts } from '../src/main/mcp/digest-transcript'
 import {
+  sealBriefEntry,
   shouldNotifyDigestFailure,
   type DigestCommit,
   type GitEvidence
@@ -41,7 +42,7 @@ import {
   replaceBriefEntry
 } from '../src/main/mcp/digest-io'
 import { digestMark } from '../src/main/mcp/handoff-core'
-import { memoryDirFor } from '../src/main/mcp/memory-core'
+import { renderProvenance, memoryDirFor } from '../src/main/mcp/memory-core'
 import { digestOrphans, inspectOrphanTranscript } from '../src/main/gc/gc-orphan-digest'
 import type { OrphanTranscriptItem } from '../src/main/gc/gc-orphan-transcripts'
 import { createHandoffWriter } from '../src/main/memory-handoff'
@@ -694,10 +695,11 @@ async function briefWorld(over: Partial<DigestEngineDeps> = {}) {
     writeDigest: vi.fn(async (_folder: string, page: string, entry: string, id: string) => {
       const branch = branches.get(id) ?? 'main'
       const by = { author: 'agent' as const, at: '2026-11-03', branch, sessionId: id }
-      if (await replaceBriefEntry(memory, page, entry, by)) return { ok: true as const }
+      const stamp = renderProvenance(by)
+      const sealed = sealBriefEntry(entry, stamp)
+      if (await replaceBriefEntry(memory, page, sealed, by)) return { ok: true as const }
       await mkdir(join(memory, 'sessions'), { recursive: true })
-      const stamp = `> provenance: author=harnu · at=2026-11-03 · branch=${branches.get(id) ?? 'main'} · session=${id}`
-      await appendFile(join(memory, `${page}.md`), `${entry}\n${stamp}\n\n`)
+      await appendFile(join(memory, `${page}.md`), `${sealed}\n${stamp}\n\n`)
       return { ok: true as const }
     }),
     hasDigest: vi.fn((_folder: string, id: string) => hasSessionDigest(memory, id)),
