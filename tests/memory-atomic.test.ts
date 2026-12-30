@@ -19,10 +19,16 @@ vi.mock('electron', () => ({
 
 import {
   appendMemoryEntry,
+  archiveDigest,
+  finishSupersede,
+  moveMemoryDir,
   queryMemory,
   readMemoryForFolder,
+  readyArchive,
   regenerateIndex,
   resolveMemoryLocation,
+  retractTypedPage,
+  rewritePage,
   updateRollupPage,
   writeHandoffPage
 } from '../src/main/mcp/memory-store'
@@ -43,6 +49,7 @@ import {
   restoreCardFile,
   writeCardFields
 } from '../src/main/roadmap-ipc'
+import { fileTriggerMatches } from '../src/main/automations/events-core'
 import { realTmpdir } from './helpers/tmp'
 
 const NOW = Date.parse('2026-11-02T10:00:00Z')
@@ -478,6 +485,295 @@ describe('the notes the history listens to', () => {
       if (!res.ok) throw new Error(res.detail)
       page = res.page
     })
+    const accepted = path.join(global, `${page.slice('global/'.length)}.md`)
+    expect((await fs.stat(accepted)).mode & 0o777).toBe(0o600)
     await notes(global, () => retireGlobalPage(global, page))
   })
 })
+
+/** A typed page, and the `id:` it was given. */
+async function typedPage(
+  title: string,
+  extra: Record<string, unknown> = {}
+): Promise<{ file: string; page: string; id: string }> {
+  const res = await append('pages/gotcha-new', `${title} body`, {
+    title,
+    evidence: ['[[decisions]]'],
+    ...extra
+  })
+  if (!res.ok || !res.entryId) throw new Error('setup')
+  return { file: res.file, page: res.page, id: res.entryId }
+}
+
+const textAt = (file: string): Promise<string | null> => fs.readFile(file, 'utf8').catch(() => null)
+
+describe('delta 1 · a link is followed as the file system follows it', () => {
+  /** `memory/hop` links to `far/deep`, so `hop/..` is `far/`, not `memory/`. */
+  for (const form of ['relative', 'absolute'] as const) {
+    for (const there of ['a page that is there', 'a page not made yet'] as const) {
+      it(`${form} link through a linked folder and "..", to ${there}`, async () => {
+        await append('decisions', '## Seed')
+        const far = path.join(root, 'far')
+        await fs.mkdir(path.join(far, 'deep'), { recursive: true })
+        await fs.symlink(path.join(far, 'deep'), path.join(dir, 'hop'))
+        await fs.writeFile(path.join(dir, 'dec.md'), 'BYSTANDER\n')
+        if (there === 'a page that is there') {
+          await fs.writeFile(path.join(far, 'dec.md'), '# real page\n')
+        }
+        const link = path.join(dir, 'decisions.md')
+        await fs.rm(link)
+        await fs.symlink(form === 'relative' ? 'hop/../dec.md' : `${dir}/hop/../dec.md`, link)
+
+        await append('decisions', '## Through the hop')
+
+        expect(await textAt(path.join(far, 'dec.md'))).toContain('## Through the hop')
+        expect(await read('dec.md')).toBe('BYSTANDER\n')
+        expect(await isLink('decisions.md')).toBe(true)
+      })
+    }
+  }
+
+  for (const there of ['a page that is there', 'a page not made yet'] as const) {
+    it(`a relative link in a linked folder counts from where the folder is, to ${there}`, async () => {
+      await append('decisions', '## Seed')
+      const far = path.join(root, 'far')
+      await fs.mkdir(path.join(far, 'sessions'), { recursive: true })
+      await fs.rm(path.join(dir, 'sessions'), { recursive: true })
+      await fs.symlink(path.join(far, 'sessions'), path.join(dir, 'sessions'))
+      await fs.symlink('../kept.md', path.join(dir, `${SESSION}.md`))
+      if (there === 'a page that is there') await fs.writeFile(path.join(far, 'kept.md'), 'old\n')
+
+      await append(SESSION, 'where the folder really is')
+
+      expect(await textAt(path.join(far, 'kept.md'))).toContain('where the folder really is')
+      expect(await textAt(path.join(dir, 'kept.md'))).toBeNull()
+    })
+  }
+})
+
+// Root writes a read-only file anyway, and so has nothing to refuse.
+describe.skipIf(process.getuid?.() === 0)('delta 1 · who may write is as it was', () => {
+  const readOnly = (file: string): Promise<void> => fs.chmod(path.join(dir, file), 0o444)
+
+  it('an append to a read-only page is refused, and nothing changes', async () => {
+    await append('decisions', '## Seed')
+    await append(SESSION, 'a digest')
+    for (const [page, file] of [
+      [SESSION, `${SESSION}.md`],
+      ['hot', 'hot.md']
+    ]) {
+      const before = await read(file)
+      await readOnly(file)
+      await expect(append(page, 'more')).rejects.toThrow('EACCES')
+      expect(await read(file)).toBe(before)
+      await fs.chmod(path.join(dir, file), 0o644)
+    }
+  })
+
+  it('a read-only index.md still refuses the append before anything lands', async () => {
+    await append('decisions', '## Seed')
+    const before = await read('decisions.md')
+    await readOnly('index.md')
+    await expect(append('decisions', '## Once')).rejects.toThrow('EACCES')
+    expect(await read('decisions.md')).toBe(before)
+  })
+
+  it('a read-only card is still written, and stays read-only', async () => {
+    const folder = path.join(root, 'repo')
+    await fs.mkdir(folder)
+    await createCardFile(folder, 'T1-card', '---\nid: T1\nstatus: backlog\n---\nbody\n')
+    dir = path.join(folder, '.harnu', 'memory')
+    await append('decisions', '## Seed')
+    await readOnly('roadmap/T1-card.md')
+
+    expect((await writeCardFields(folder, 'T1-card', { status: 'ready' })).ok).toBe(true)
+    expect((await replaceCardBodyCore(folder, 'T1-card', 'a new body')).ok).toBe(true)
+    expect((await append('roadmap/T1-card', 'a note')).ok).toBe(true)
+
+    const card = await read('roadmap/T1-card.md')
+    for (const part of ['status: ready', 'a new body', 'a note']) expect(card).toContain(part)
+    expect(await modeOf(path.join(dir, 'roadmap', 'T1-card.md'))).toBe(0o444)
+  })
+
+  it('a read-only page is still marked superseded or retracted', async () => {
+    const decision = await append('decisions', '## Old decision')
+    if (!decision.ok) throw new Error('setup')
+    const old = await typedPage('Old gotcha')
+    await readOnly('decisions.md')
+    await readOnly(old.file)
+
+    await typedPage('Replaces a decision', { supersedes: decision.entryId })
+    const next = await typedPage('Replaces a page', { supersedes: old.id })
+    expect(await read('decisions.md')).toContain('superseded_by=')
+    expect(await read(old.file)).toContain(`superseded_by: ${next.id}`)
+    expect(await retractTypedPage(dir, old.page, NOW)).toBe(true)
+    expect(await read(old.file)).toContain('retracted:')
+  })
+
+  it('a read-only rollup, hot.md for the handoff and a page of the runner are still rewritten', async () => {
+    await append('decisions', '## Seed')
+    await updateRollupPage(dir, '2026-W44', () => 'one\n')
+    await readOnly('sessions/rollup-2026-W44.md')
+    await readOnly('hot.md')
+    const page = await typedPage('A gotcha')
+    await readOnly(page.file)
+
+    await updateRollupPage(dir, '2026-W44', () => 'two\n')
+    await writeHandoffPage({ memoryDir: dir, now: NOW, build: () => '# handoff\n' })
+    await rewritePage(dir, path.join(dir, page.file), 'rewritten\n')
+
+    expect(await read('sessions/rollup-2026-W44.md')).toBe('two\n')
+    expect(await read('hot.md')).toBe('# handoff\n')
+    expect(await read(page.file)).toBe('rewritten\n')
+  })
+
+  it('a folder with no write right fails the append, and the caller is told', async () => {
+    await append('decisions', '## Seed')
+    const before = await read('decisions.md')
+    await fs.chmod(dir, 0o555)
+    try {
+      await expect(append('decisions', '## Once')).rejects.toThrow('EACCES')
+    } finally {
+      await fs.chmod(dir, 0o755)
+    }
+    expect(await read('decisions.md')).toBe(before)
+  })
+})
+
+describe('delta 1 · a write that landed is not reported as failed', () => {
+  it('an index that fails after the page is logged, and the write is reported as done', async () => {
+    await append('decisions', '## Seed')
+    const old = await typedPage('Old gotcha')
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    failHalfWay('index.md')
+    expect((await append('decisions', '## Once')).ok).toBe(true)
+    const made = await typedPage('A second gotcha')
+    expect(await retractTypedPage(dir, made.page, NOW + 86_400_000)).toBe(true)
+    await expect(
+      writeHandoffPage({ memoryDir: dir, now: NOW + 86_400_000, build: () => '# handoff\n' })
+    ).resolves.toBe('# handoff\n')
+    await fs.writeFile(path.join(dir, old.file), await read(old.file))
+    await expect(finishSupersede(dir, old.id, made.id)).resolves.toBeUndefined()
+
+    expect((await read('decisions.md')).match(/## Once/g)).toHaveLength(1)
+    expect(warned.mock.calls.flat().join(' ')).toContain('index.md was not updated')
+  })
+})
+
+describe('delta 1 · only our temporary files are swept, and no trigger hears them', () => {
+  const theirs = [
+    `.report.xlsx.${uuid(3)}.tmp`,
+    `.${uuid(4)}.tmp`,
+    'export.harnu-tmp-12-3',
+    'mine.tmp'
+  ]
+  const hourAgo = new Date(Date.now() - 2 * 3_600_000)
+  async function plant(at: string, names: string[]): Promise<void> {
+    for (const name of names) {
+      await fs.writeFile(path.join(at, name), 'x')
+      await fs.utimes(path.join(at, name), hourAgo, hourAgo)
+    }
+  }
+
+  it('leaves another program its temporary files, and behind a link takes only its own', async () => {
+    await append('decisions', '## Seed')
+    const outside = path.join(root, 'their-notes')
+    await fs.mkdir(outside)
+    await fs.rename(path.join(dir, 'decisions.md'), path.join(outside, 'dec.md'))
+    await fs.symlink(path.join(outside, 'dec.md'), path.join(dir, 'decisions.md'))
+    const otherPage = `.other.md.7.${uuid(5)}.tmp`
+    const ownPage = `.dec.md.7.${uuid(6)}.tmp`
+    await plant(dir, theirs)
+    await plant(outside, [...theirs, otherPage, ownPage])
+
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 15 * 60_000)
+    await append('decisions', '## Another')
+
+    expect((await temps(dir)).sort()).toEqual(theirs.filter((n) => n.endsWith('.tmp')).sort())
+    const left = await fs.readdir(outside)
+    expect(left).not.toContain(ownPage)
+    for (const name of [...theirs, otherPage]) expect(left, name).toContain(name)
+  })
+
+  it('a file trigger on the memory does not fire for a temporary file of ours', () => {
+    const at = '.harnu/memory'
+    for (const name of [`.decisions.md.7.${uuid(7)}.tmp`, 'roadmap/T1-card.md.harnu-tmp-7-1.tmp']) {
+      expect(fileTriggerMatches(at, `${at}/${name}`), name).toBe(false)
+    }
+    expect(fileTriggerMatches(at, `${at}/decisions.md`)).toBe(true)
+    expect(fileTriggerMatches(at, `${at}/.notes.tmp`)).toBe(true)
+  })
+})
+
+describe('delta 1 · what the next slice and the criteria lean on', () => {
+  it('the runner, a retract, a finished supersede, an archived digest and a move each tell', async () => {
+    await append('decisions', '## Seed')
+    await append(SESSION, 'a digest')
+    const old = await typedPage('Old gotcha')
+    const next = await typedPage('New gotcha')
+    const other = await typedPage('Third gotcha')
+    const written: string[] = []
+    const off = onMemoryNote({ written: (d) => written.push(d) })
+    const told = async (at: string, run: () => Promise<unknown>): Promise<void> => {
+      written.length = 0
+      await run()
+      expect([...new Set(written)]).toEqual([at])
+    }
+    try {
+      await told(dir, () => rewritePage(dir, path.join(dir, other.file), 'rewritten\n'))
+      await told(dir, () => finishSupersede(dir, old.id, next.id))
+      await told(dir, () => retractTypedPage(dir, next.page, NOW))
+      await readyArchive(dir)
+      const stem = SESSION.slice('sessions/'.length)
+      await told(dir, () => archiveDigest(dir, stem, stem))
+      const to = path.join(root, 'moved')
+      await told(to, () => moveMemoryDir(dir, to))
+    } finally {
+      off()
+    }
+  })
+
+  it('a card create never writes over a card, with hard links or without', async () => {
+    const folder = path.join(root, 'repo')
+    await fs.mkdir(folder)
+    await createCardFile(folder, 'T1-card', 'first\n')
+    dir = path.join(folder, '.harnu', 'memory')
+    expect((await createCardFile(folder, 'T1-card', 'second\n')).ok).toBe(false)
+    noHardLinks()
+    expect((await createCardFile(folder, 'T1-card', 'third\n')).ok).toBe(false)
+    expect(await read('roadmap/T1-card.md')).toBe('first\n')
+  })
+
+  it('without hard links, a new page that fails half way leaves no file', async () => {
+    const folder = path.join(root, 'repo')
+    await fs.mkdir(folder)
+    await createCardFile(folder, 'T0-card', 'first\n')
+    noHardLinks()
+    // Only the create in place: the file written aside holds the name, it is not the name.
+    const real = fs.writeFile.bind(fs)
+    vi.spyOn(fs, 'writeFile').mockImplementation(async (file, data, options) => {
+      if (path.basename(String(file)) !== 'T1-card.md') return real(file, data, options)
+      await real(file, 'ha', options)
+      throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' })
+    })
+    expect((await createCardFile(folder, 'T1-card', 'whole\n')).ok).toBe(false)
+    const roadmap = path.join(folder, '.harnu', 'memory', 'roadmap')
+    expect(await fs.readdir(roadmap)).toEqual(['T0-card.md'])
+  })
+
+  it('a page keeps its setgid bit', async () => {
+    await append('decisions', '## Seed')
+    const file = path.join(dir, 'decisions.md')
+    await fs.chmod(file, 0o2660)
+    await append('decisions', '## Another')
+    expect((await fs.stat(file)).mode & 0o7777).toBe(0o2660)
+  })
+})
+
+/** A file system that cannot make a hard link. */
+function noHardLinks(): void {
+  vi.spyOn(fs, 'link').mockRejectedValue(
+    Object.assign(new Error('EPERM: no hard links here'), { code: 'EPERM' })
+  )
+}
