@@ -6,12 +6,19 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
+import { elideLine } from '../src/main/mcp/memory-core'
 import { queryMemory } from '../src/main/mcp/memory-store'
 import { searchPrompts } from '../src/main/mcp/prompt-index-core'
 import { cutPage, keptBytes, pageText, wordSearch } from '../src/main/mcp/memory-words-core'
 // @ts-expect-error - a script of plain JavaScript, shared with the recorder
 import { answersOf, makeSet } from './fixtures/memory-search/golden/set.mjs'
 import { realTmpdir } from './helpers/tmp'
+
+// Counts the lines quoted for an answer.
+vi.mock('../src/main/mcp/memory-core', async (load) => {
+  const core = await load<typeof import('../src/main/mcp/memory-core')>()
+  return { ...core, elideLine: vi.fn(core.elideLine) }
+})
 
 // With `on`, the searches under test read every page through its kept form, cut once, as the page
 // cache of S-3 will.
@@ -167,6 +174,48 @@ describe('the kept form of a page', () => {
       const all = Object.values(set.pages).join('\n')
       const page = all.slice(0, size)
       expect(keptBytes(cutPage(page)) / Buffer.byteLength(page), `${size}`).toBeLessThan(2.1)
+    }
+  })
+})
+
+describe('the quoted lines', () => {
+  const page = (i: number): string => `# Page ${i}\n\n${'stock of the warehouse\n'.repeat(9)}`
+
+  it('are built when a page is read for them, and once', async () => {
+    const search = wordSearch('warehouse stock')
+    for (let i = 0; i < 50; i++) search.readKept(`p${i}`, cutPage(page(i)))
+    vi.mocked(elideLine).mockClear()
+    const found = await search.found(
+      () => ({ title: '', headings: [1] }),
+      async () => {}
+    )
+    expect(found).toHaveLength(50)
+    expect(elideLine).not.toHaveBeenCalled()
+    const matches = found[3].matches
+    expect(matches.map((m) => [m.page, m.line])).toEqual([
+      ['p3', 3],
+      ['p3', 4],
+      ['p3', 5]
+    ])
+    expect(found[3].matches).toBe(matches)
+    expect(elideLine).toHaveBeenCalledTimes(3)
+  })
+
+  it('are built for the shown pages of a query only', async () => {
+    const root = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-words-shown-'))
+    try {
+      await fs.mkdir(path.join(root, 'sessions'))
+      for (let i = 0; i < 40; i++) {
+        await fs.writeFile(path.join(root, 'sessions', `2099-01-01-${i}.md`), page(i))
+      }
+      vi.mocked(elideLine).mockClear()
+      // A phrase that stands on no line, so the substring matcher of `read` quotes nothing.
+      const answer = await queryMemory(root, 'warehouse stock', { limit: 5, persist: false })
+      expect(answer.pages).toHaveLength(5)
+      expect(answer.truncated).toBe(true)
+      expect(vi.mocked(elideLine).mock.calls.length).toBeLessThanOrEqual(5 * 3)
+    } finally {
+      await fs.rm(root, { recursive: true, force: true })
     }
   })
 })
