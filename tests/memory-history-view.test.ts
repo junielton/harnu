@@ -494,7 +494,7 @@ describe('restore previous', () => {
     ['link', 'a link is not followed', true],
     ['in-the-way', 'not a file', true],
     ['changed', 'changed while it was being restored', true],
-    ['write-failed', 'History still has the earlier text', true],
+    ['write-failed', 'Nothing was written. Check the disk, then try again.', true],
     ['unreadable', "couldn't be read", true],
     ['outside-roots', "doesn't know this folder", false],
     ['invalid-path', "doesn't know this folder", false]
@@ -547,6 +547,22 @@ describe('restore memory', () => {
     expect(api.memoryHistoryRestoreMemory).toHaveBeenCalledWith({ folder: REPO }, undefined)
     expect(said()).toContain('1 page restored')
     expect(q('[data-testid="history-held"]')).toBeNull()
+  })
+
+  it('a restore that could not write says nothing was written, or which page stands', async () => {
+    api.memoryHistoryRestoreMemory
+      .mockResolvedValueOnce({ ok: false, why: 'write-failed' })
+      .mockResolvedValueOnce({
+        ok: true,
+        written: [],
+        left: [{ path: 'a.md', why: 'write-failed' }]
+      })
+    await history()
+    const button = '[data-testid="history-held"] [data-act="restore-all"]'
+    await press(q(button))
+    expect(said()).toContain('Nothing was written.')
+    await press(q(button))
+    expect(said()).toContain("a.md couldn't be written, so it stands as it was.")
   })
 
   it('says how many entries came back, and each page left with its reason', async () => {

@@ -164,8 +164,9 @@ const outcome = computed<Said | null>(() => {
     const said = failure(
       answer.why === 'not-followed'
         ? notFollowedText(t, answer.link, answer.unchecked)
-        : answer.why === 'write-failed'
-          ? t('memoryPane.history.restoreFailed')
+        : // The core answers this one only before it has written any page.
+          answer.why === 'write-failed'
+          ? t('memoryPane.history.nothingWritten')
           : whyText(answer.why, page),
       !FINAL.includes(answer.why)
     )
