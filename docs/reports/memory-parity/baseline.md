@@ -94,6 +94,20 @@ is **not judged** and is not ai-memory's default.
 | `agent.cases.excluded`          |   4 |         4 |            4 |            4 |                 — |                              4 |
 | `agent.cases.expired`           |   3 |         3 |            3 |            3 |                 3 |                              3 |
 
+## How these are read against Harnu's
+
+Harnu's number is compared on **the same 3,600 pages** and with the spec's margin, **max(2, 5 % of the
+subset)**, on each track: a `right.*` key is `worse` when Harnu is under ai-memory's number by more than
+that. For the reworded keys, which decide whether Harnu's search needs more work:
+
+| Key                    |  of | ai-memory, as written | Harnu is `worse` at | ai-memory, as an agent asks | Harnu is `worse` at |
+| ---------------------- | --: | --------------------: | ------------------: | --------------------------: | ------------------: |
+| `right.pages.reworded` |  56 |                     5 |          2 or fewer |                      **34** |         31 or fewer |
+| `right.reworded.en`    |  34 |                     5 |          2 or fewer |                          16 |         13 or fewer |
+| `right.reworded.pt`    |  42 |                     0 |               never |                          18 |         15 or fewer |
+
+For 34 of 56 the margin is 2.8: Harnu is `worse` at 31 or fewer, `equal` from 32 to 36, `better` from 37.
+
 ## Its default beside its reply capture
 
 By default ai-memory keeps no reply, and 19 of 20 session answers and 10 of 10 boot answers of the set
