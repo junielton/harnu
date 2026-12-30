@@ -16,7 +16,7 @@
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { isWithheldSession, tickSessionsReady } from './automations/tick-sessions'
-import { briefNamesReads } from './handoff-brief'
+import { briefNamesReads, until } from './handoff-brief'
 import { readBranchSnapshot } from './memory-handoff'
 import { branchKeyOf, pickBootPage, renderBootBlock } from './mcp/handoff-core'
 import { localDate } from './mcp/memory-entries'
@@ -37,6 +37,11 @@ const COMMANDS_MAX = 3
 const COMMAND_MAX = 200
 /** Reading stops this long after it began, well inside the route's 1,000 ms. */
 const READ_MS = 500
+/**
+ * How long into the recap the brief's answer is waited for, of the route's one second. Past it the
+ * recap names `memory_query` itself: twice said is better than not at all.
+ */
+const BRIEF_ANSWER_MS = 700
 const CHUNK = 256 * 1024
 /** A boundary with no reply after it is this compaction's only when it is this new. */
 const JUST_WRITTEN_MS = 60_000
@@ -78,12 +83,15 @@ async function handoffNamesIt(cwd: string): Promise<boolean> {
  * An agent session has only the verbs of its role: a step's, or the two reads of a `create_session`
  * child with no step.
  */
-async function namesMemoryQuery(at: { cwd: string; sessionId: string }): Promise<boolean> {
+async function namesMemoryQuery(
+  at: { cwd: string; sessionId: string },
+  deadline: number
+): Promise<boolean> {
   const origin = await sessionOrigin(at.sessionId)
   // Only a session of yours is given the handoff; only an agent's, the brief.
   if (origin === 'yours') return !(await handoffNamesIt(at.cwd))
   if (origin === 'spawned' && !(await roleReadsMemory(at.sessionId))) return false
-  return !(await briefNamesReads(at))
+  return !(await until(deadline, briefNamesReads(at), false))
 }
 
 /** Whether the role the session was started with holds `memory_query`; false with no role. */
@@ -299,7 +307,7 @@ export async function compactRecap(at: { cwd: string; sessionId: string }): Prom
   const transcript = await transcriptOf(at.cwd, at.sessionId)
   if (!transcript) return ''
   // Asked while the transcript is read: it may have to work out the brief.
-  const names = namesMemoryQuery(at).catch(() => true)
+  const names = namesMemoryQuery(at, began + BRIEF_ANSWER_MS).catch(() => true)
   let done: Done
   try {
     done = await windowOf(transcript, began, deadline)
