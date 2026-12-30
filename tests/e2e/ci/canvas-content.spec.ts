@@ -803,10 +803,13 @@ const textOf = (id: string, text: string): Locator =>
 const iconFrame = (id: string): Locator =>
   pane().locator(`g.x6-node[data-cell-id="${id}"] [data-canvas-icon-frame]`)
 
+/** Where it is drawn. It retries: the pane redraws on its own when the file changes. */
 async function boxOf(locator: Locator): Promise<Box> {
-  const box = await locator.boundingBox()
-  expect(box, `${String(locator)} on screen`).not.toBeNull()
-  return box as Box
+  let box: Box | null = null
+  await expect
+    .poll(async () => (box = await locator.boundingBox()), `${String(locator)} on screen`)
+    .not.toBeNull()
+  return box as unknown as Box
 }
 
 const nodeBox = (id: string): Promise<Box> =>
