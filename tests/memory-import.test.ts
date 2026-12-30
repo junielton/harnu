@@ -1310,10 +1310,13 @@ describe('a short session that committed is imported, as it is digested live', (
   })
 
   it('reports one whose commit cannot be found as too short, not as failed', async () => {
+    // There when it is counted, gone before the run. A commit that never was is not counted.
+    commit(repo, 'feat: dropped before the run', IN_MARCH)
     transcript(sid(1), { turns: 1, committed: IN_MARCH })
     const subject = importer()
     await subject.scan(repo)
     expect(await subject.state(repo)).toMatchObject({ phase: 'ready', count: 1 })
+    git(repo, ['reset', '-q', '--hard', 'HEAD~1'])
     await subject.start(repo)
     expect(await subject.state(repo)).toMatchObject({
       counts: { written: 0, failed: 0, skipped: { 'too-short': 1 } }
