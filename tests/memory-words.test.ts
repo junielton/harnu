@@ -500,10 +500,11 @@ describe('U4 S-5 — a long page among pages with some words', () => {
     const answer = await queryMemory(dir, 'alpha bravo charlie delta')
     expect(answer.pages[0].page).toBe('decisions')
     expect(answer.pages[0].missing).toBeUndefined()
-    // With `echo`, which is on no page, no page lacks no word: rarity and length order them all,
-    // and a short page with two of the words stands above the long one with four.
+    // With `echo`, which is on no page, the long page still stands first: it is a very long one, and
+    // its passage with the four words is weighed as a page of its own.
     const partial = await queryMemory(dir, 'alpha bravo charlie delta echo')
-    expect(partial.pages[0].page).toMatch(/^pages\/rule-s/)
+    expect(partial.pages[0].page).toBe('decisions')
+    expect(partial.pages[0].missing).toEqual(['echo'])
   })
 })
 
