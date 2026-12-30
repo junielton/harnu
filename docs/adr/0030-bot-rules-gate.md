@@ -184,8 +184,10 @@ A fifth round, on 2026-12-26 with 2.1.358 on macOS, with a throwaway SSH agent, 
       - **What is left of it:** when a bot worked in the home folder itself, or in a repository whose main checkout is the home folder (dotfiles kept that way), every link under it counts as a bot's again.
       - **A repository counts as the session's own only when it names the session's folder back:** its git folder is the first `.git` above the folder, or names it in a worktree's `gitdir` or a submodule's `core.worktree`.
         A bot can write a `.git` file that names any repository. Before this rule, one file made Harnu record a repository of the operator as a place where bots work, and every bot could then read a key behind a second link in it, also after
-        the file was gone (measured, 2026-12-30). A bot can also take the `.git` of its worktree away, so a repository found above a folder where a bot already worked does not count either, unless it is recorded. A git folder that `git init
---separate-git-dir` keeps apart names nothing back and never counts; the gate still protects its config and hooks, and git works. A repository that a build before this one recorded wrongly stays in `bot-folders` until its line is
+        the file was gone (measured, 2026-12-30). What
+        is only named this way stays closed like any other place: it opens no key deeper in a linked repository, and the verbs of a session do not count it as the session's own.
+        A repository found above a folder where a bot already worked does not count either, unless it is recorded. That is a second guard, for a bot that takes the `.git` of its worktree away: it could not in four tries,
+        because the gate refuses them. A git folder kept apart with `git init --separate-git-dir` names nothing back and never counts; the gate still protects its config and hooks, and git works. A repository that a build before this one recorded wrongly stays in `bot-folders` until its line is
         taken out by hand with Harnu closed. That build was not released.
       - **Two cases where a bot's link is still followed:** the project was renamed after the bot made the link, or the bot committed the link and it was checked out in another clone. Both need a link in `~/.ssh` that leads there, and cost
         other bots their programs, not a key.
@@ -212,6 +214,20 @@ A fifth round, on 2026-12-26 with 2.1.358 on macOS, with a throwaway SSH agent, 
     refused, and an alias from `config` is unknown. Harnu does not switch host checking off.
   - **Not taken:** `~/.ssh` in `sandbox.filesystem.allowRead`, with which a bot can copy the key; the agent left closed; the agent open without blocking this
     computer, or a list of allowed sites in place of `*`, which takes the free web away.
+- **A bot does not start in a folder that is reached through a link a bot can have made** (2026-12-30). A bot could swap the folder of another bot's routine for a link (`mv app app-old && ln -s ~ app`). Harnu followed it, wrote
+  the home folder down as a place where bots work, and the next run wrote there, `Library/LaunchAgents` included (measured). Now nothing starts, nothing is written there and nothing is recorded: `linkedFolder`.
+  - **What is judged:** every link on the way to the work folder and to the bot's home, one at a time, also one that leads through a second one, and a folder above that was swapped. A link counts when the folder it lies in is a place
+    where a bot can write. The operator's own links elsewhere work as before. One that the operator made inside a project where a bot worked is refused too, because nothing tells it from a bot's; the message says to name the folder it leads to.
+  - **Where a bot can write, for this rule:** `bot-folders`, the folders in the session records, and the sandbox's temporary folders. That is enough because a command of a bot writes only in the folder its session started in, in its notes and in
+    those temporary folders, and Harnu writes the first two down before the session starts. The homes and folders of the bots in the store are added for a project that was renamed since.
+  - **Three looks:** before anything is opened, before the first write, and right before the process starts. The process then enters the folder by a name that stays the same folder whatever is put in its place: `/.vol/<disk>/<number>` on macOS, and on Linux
+    Harnu's own open folder under `/proc`. By its path it followed a swap in between, and its commands wrote in the home folder (measured). This is so for routines, terminals, Talks, children, resumes and forks.
+  - **After the start a swap opens nothing** (measured with Claude Code 2.1.358 on macOS): 200 runs with a swap 2 to 850 ms after the start, and none wrote where the link led. Claude Code compares real places: commands get "Operation not permitted", and the
+    `Write` tool refuses. A bot cannot swap the folder its own session works in.
+  - **A shelved worktree** is not restored through such a link, for any session, because a restore moves and makes folders where the path leads.
+  - **What is left:** a disk without such names, some network disks, is entered by its path, right after the last look. A swap in the instant between a look and Harnu's own first write in the folder could still lead that one write away: a folder `.harnu` with
+    its ignore file, never a bot's text. The same goes for a restore of a shelved worktree. The Linux name was not measured on Linux. A project that was renamed, and whose bots are all removed, is known by its old path only. And a bot can stop another's routine this way:
+    it says so, counts no failure, and goes on by itself when the folder is back.
 - **This computer is blocked for a bot's commands, by every address it has** (2026-12-26). The rounds above say a local port is refused. That is true only for a
   command that connects directly, or through a public name. **Until 2026-12-26 a command could reach any local port** by asking Claude Code's own proxy, which runs
   outside the sandbox, for `127.0.0.1` or an address of the network: `allowedDomains: ["*"]` allows them. With the agent open and an SSH server on the Mac that takes one of its
