@@ -39,7 +39,7 @@ try `GDK_BACKEND=x11 npm run dev`.
 | `npm run typecheck`      | Both `typecheck:node` (main/preload) and `typecheck:web` (renderer). |
 | `npm run typecheck:node` | `tsc` over `tsconfig.node.json` (main + preload).                    |
 | `npm run typecheck:web`  | `vue-tsc` over `tsconfig.web.json` (renderer + Vue SFCs).            |
-| `npm run lint`           | ESLint across the repo (cached).                                     |
+| `npm run lint`           | ESLint across the repo (cached; a new worktree borrows the cache).   |
 | `npm run format`         | Prettier write across the repo.                                      |
 | `npm run format:check`   | Prettier check (no writes) — the same gate CI runs.                  |
 | `npm test`               | Vitest (single run). `npm run test:watch` for watch mode.            |
