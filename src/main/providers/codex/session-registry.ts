@@ -91,11 +91,16 @@ export function createCodexSessionRegistry(
     }
   }
 
-  const heldByOther = (mine: Entry, id: string): Entry | undefined =>
-    [...entries].find((e) => e !== mine && (e.threadId === id || e.left.has(id)))
+  const heldByOther = (
+    mine: Entry,
+    id: string,
+    counts: (e: Entry) => boolean = () => true
+  ): Entry | undefined =>
+    [...entries].find((e) => e !== mine && counts(e) && (e.threadId === id || e.left.has(id)))
 
   function moveThread(mine: Entry, id: string): boolean {
-    if (heldByOther(mine, id)) return false
+    // One that is being let go of runs the thread no more: Codex let this terminal in.
+    if (heldByOther(mine, id, (e) => e.phase !== 'closing')) return false
     if (mine.threadId !== undefined) mine.left.add(mine.threadId)
     mine.left.delete(id)
     mine.threadId = id
@@ -123,13 +128,16 @@ export function createCodexSessionRegistry(
     }
   }
 
-  /** The entry a reference names, by row first. A starting one is its launch's own to end. */
+  /**
+   * The entry a reference names, by row first, then the one that runs the thread before one that is
+   * being let go of. A starting one is its launch's own to end.
+   */
   function named(ref: { harnuSessionId?: string; nativeId?: string }): Entry | undefined {
     const all = [...entries].filter((e) => e.phase !== 'starting')
-    return (
-      all.find((e) => e.row === ref.harnuSessionId) ??
-      (ref.nativeId !== undefined ? all.find((e) => e.threadId === ref.nativeId) : undefined)
-    )
+    const byRow = all.find((e) => e.row === ref.harnuSessionId)
+    if (byRow || ref.nativeId === undefined) return byRow
+    const onThread = all.filter((e) => e.threadId === ref.nativeId)
+    return onThread.find((e) => e.phase === 'live') ?? onThread[0]
   }
 
   return {
