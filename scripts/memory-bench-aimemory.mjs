@@ -11,6 +11,7 @@
 import { execFile, execFileSync, spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import {
+  copyFileSync,
   cpSync,
   createReadStream,
   mkdirSync,
@@ -71,28 +72,58 @@ const KINDS = {
 /** Above this a page cannot be one command-line argument (Linux stops at 128 KiB). */
 const ARGUMENT_BYTES = 100_000
 
+/** The files of the local embedding model; the pins name exactly these. */
+const MODEL_FILES = ['config.json', 'model.safetensors', 'tokenizer.json']
+
+/** The longest a download or one docker command may take. */
+const PULL_MS = 30 * 60_000
+const DOCKER_MS = 10 * 60_000
+
+/**
+ * The missing-file check is the one thing this run has ai-memory do that it never does by itself:
+ * only the command run by hand, inside the repository, compares a page's files with the checkout.
+ */
+const NOTES = [
+  "ai-memory's missing-file findings come from running `ai-memory lint` by hand inside the " +
+    'repository, which its own scheduled lint does not do: this run credits ai-memory with them.'
+]
+
 // ---- docker ------------------------------------------------------------------------------------
 
 /**
  * One `docker` command. `detached` keeps a Ctrl-C at the terminal from reaching it, so a removal is
- * not cut half way.
+ * not cut half way. `timeout` of 0 is no limit: the shell of `--shell` is a person's.
  */
-export function spawnDocker(args, { input, detached, interactive } = {}) {
+export function spawnDocker(args, { input, detached, interactive, timeout } = {}) {
+  const limit = timeout ?? (args[0] === 'pull' ? PULL_MS : interactive ? 0 : DOCKER_MS)
   return new Promise((resolve, reject) => {
     const stdio = interactive ? 'inherit' : ['pipe', 'pipe', 'pipe']
     const child = spawn('docker', args, { stdio, detached })
     const out = []
     const err = []
+    const timer = limit
+      ? setTimeout(() => {
+          child.kill('SIGKILL')
+          child.stdout?.destroy()
+          child.stderr?.destroy()
+          const after = `${Math.round(limit / 1000)} s`
+          reject(new Error(`docker ${args[0]} did not answer within ${after}; it was stopped`))
+        }, limit)
+      : undefined
     child.stdout?.on('data', (chunk) => out.push(chunk))
     child.stderr?.on('data', (chunk) => err.push(chunk))
-    child.on('error', (e) => reject(new Error(`docker could not be started: ${e.message}`)))
-    child.on('close', (code) =>
+    child.on('error', (e) => {
+      clearTimeout(timer)
+      reject(new Error(`docker could not be started: ${e.message}`))
+    })
+    child.on('close', (code) => {
+      clearTimeout(timer)
       resolve({
         code: code ?? 1,
         stdout: Buffer.concat(out).toString('utf8'),
         stderr: Buffer.concat(err).toString('utf8')
       })
-    )
+    })
     // A command that ends before it read everything says so in its exit code.
     child.stdin?.on('error', () => {})
     child.stdin?.end(input)
@@ -108,37 +139,74 @@ async function must(docker, args, options) {
   return result
 }
 
-/** Why `info` (one `docker inspect`) is not the closed container of this run. Empty when it is. */
+/**
+ * Why `info` (one `docker inspect`) is not the closed container of this run. Empty when it is. Each
+ * field has to be there with the value the run asked for: what cannot be told is refused.
+ */
 function openings(info, { volume, image }) {
   const host = info.HostConfig ?? {}
   const found = []
-  const say = (when, what) => when && found.push(what)
+  const need = (holds, otherwise) => holds || found.push(otherwise)
+  const none = (value) => value === null || (Array.isArray(value) && value.length === 0)
+  const only = (value, one) => Array.isArray(value) && value.length === 1 && one.test(value[0])
+  const bytes = 4 * 1024 ** 3
 
   const networks = Object.keys(info.NetworkSettings?.Networks ?? {})
-  say(host.NetworkMode !== 'none' || networks.some((n) => n !== 'none'), 'its network is not none')
+  need(host.NetworkMode === 'none' && networks.join() === 'none', 'its network is not none')
   const mounts = info.Mounts ?? []
   const own = (m) => m.Type === 'volume' && m.Name === volume && m.Destination === '/data'
-  say(mounts.length !== 1 || !mounts.every(own), 'it has a mount other than its own volume')
-  say(host.Privileged, 'it is privileged')
-  say((host.CapAdd ?? []).length > 0, 'it has added capabilities')
-  say(!(host.CapDrop ?? []).some((c) => /^(CAP_)?ALL$/.test(c)), 'its capabilities are not dropped')
-  say(
-    !(host.SecurityOpt ?? []).some((o) => o.startsWith('no-new-privileges')),
-    'new privileges are not forbidden'
+  need(
+    mounts.length === 1 && mounts.every(own) && none(host.Binds) && none(host.VolumesFrom),
+    'it has a mount other than its own volume'
   )
-  say((host.Devices ?? []).length > 0, 'a host device is passed in')
-  say(Object.keys(host.PortBindings ?? {}).length > 0, 'a port is published')
-  const namespaces = ['PidMode', 'IpcMode', 'UTSMode', 'UsernsMode', 'CgroupnsMode']
-  say(
-    namespaces.some((n) => host[n] === 'host'),
-    'it shares a host namespace'
+  need(host.Privileged === false, 'it is privileged, or does not say it is not')
+  need(none(host.CapAdd), 'it has added capabilities')
+  need(only(host.CapDrop, /^(CAP_)?ALL$/), 'its capabilities are not all dropped')
+  need(
+    only(host.SecurityOpt, /^no-new-privileges$/),
+    'its security options are not exactly no-new-privileges'
   )
-  say(!(host.Memory > 0), 'it has no memory limit')
-  say(!(host.PidsLimit > 0), 'it has no limit of processes')
-  say(host.NanoCpus !== CPUS * 1e9, `it is not limited to ${CPUS} CPUs`)
-  say(host.CpuShares !== CPU_SHARES, 'it is not at the low CPU priority')
-  say(info.Config?.Image !== image, 'its image is not the pinned one')
+  need(none(host.Devices) && none(host.DeviceRequests), 'a host device is passed in')
+  const ports = host.PortBindings
+  need(ports !== undefined && Object.keys(ports ?? {}).length === 0, 'a port is published')
+  need(
+    host.PidMode === '' &&
+      host.IpcMode === 'private' &&
+      host.UTSMode === '' &&
+      host.UsernsMode === '' &&
+      host.CgroupnsMode === 'private',
+    'one of its namespaces is not its own'
+  )
+  need(host.Memory === bytes && host.MemorySwap === bytes, 'its memory limit is not the one set')
+  need(host.PidsLimit === PIDS, 'its limit of processes is not the one set')
+  need(host.NanoCpus === CPUS * 1e9, `it is not limited to ${CPUS} CPUs`)
+  need(host.CpuShares === CPU_SHARES, 'it is not at the low CPU priority')
+  need(info.Config?.Image === image, 'its image is not the pinned one')
   return found
+}
+
+/**
+ * The daemon has to be on this machine, on the one platform the benchmark measures: elsewhere the
+ * set would leave the machine, and an emulated image would look slow.
+ */
+async function checkDaemon(docker, env) {
+  const host =
+    env.DOCKER_HOST ||
+    (
+      await must(docker, ['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'])
+    ).stdout.trim()
+  if (!/^(unix|npipe):\/\//.test(host)) {
+    throw new Error(
+      `docker points at ${host}, not at this machine: unset DOCKER_HOST or choose a local ` +
+        'context. Nothing was started.'
+    )
+  }
+  const server = (
+    await must(docker, ['version', '--format', '{{.Server.Os}}/{{.Server.Arch}}'])
+  ).stdout.trim()
+  if (server !== 'linux/amd64') {
+    throw new Error(`the comparison runs on Linux x86_64 only, and docker here is ${server}`)
+  }
 }
 
 /** The first two CPUs this process may use, which are the two the runner pinned itself to. */
@@ -171,8 +239,14 @@ function checkPins(pins) {
       `ai-memory-pins.json has no ${what}. Read it from its source and write it there with ` +
         'where it came from; nothing was started.'
     )
-  if (!/^sha256:[0-9a-f]{64}$/.test(pins.image?.digest ?? '')) throw unread('image digest')
-  for (const file of pins.model.files) {
+  if (!pins.version) throw unread('version')
+  if (!pins.image?.repository) throw unread('image repository')
+  if (!/^sha256:[0-9a-f]{64}$/.test(pins.image.digest ?? '')) throw unread('image digest')
+  if (!pins.model?.name || !pins.model.url) throw unread('model name and address')
+  const files = pins.model.files ?? []
+  const names = files.map((file) => file.name).sort()
+  if (names.join() !== MODEL_FILES.join()) throw unread(`list of ${MODEL_FILES.join(', ')}`)
+  for (const file of files) {
     if (!/^[0-9a-f]{64}$/.test(file.sha256 ?? '')) throw unread(`checksum for ${file.name}`)
   }
 }
@@ -202,7 +276,7 @@ async function checkModel(pins, dir) {
 }
 
 async function getFile(url) {
-  const response = await fetch(url)
+  const response = await fetch(url, { signal: AbortSignal.timeout(PULL_MS) })
   if (!response.ok) throw new Error(`${url}: ${response.status} ${response.statusText}`)
   return Buffer.from(await response.arrayBuffer())
 }
@@ -213,9 +287,11 @@ export async function fetchDownloads({ log }, deps = {}) {
     docker = spawnDocker,
     pins = loadPins(),
     cacheDir = cacheHome(),
-    download = getFile
+    download = getFile,
+    env = process.env
   } = deps
   checkPins(pins)
+  await checkDaemon(docker, env)
   log(`pulling ${imageOf(pins)}`)
   await must(docker, ['pull', imageOf(pins)], { interactive: true })
   const dir = path.join(cacheDir, pins.model.name)
@@ -312,16 +388,27 @@ function eventsOf(lines, end) {
   return events
 }
 
-/** What a hook's answer adds to the session's context. */
-function contextOf(stdout) {
-  const parts = stdout.split('\n').map((line) => {
-    try {
-      return JSON.parse(line).hookSpecificOutput?.additionalContext ?? ''
-    } catch {
-      return ''
-    }
-  })
-  return parts.join('')
+/**
+ * What a session start hook's answer adds to the session's context. Claude Code gets one of two
+ * answers from the pinned version: an empty object, or the envelope below. A fetch that failed also
+ * answers the empty object, and says so only on stderr.
+ */
+function contextOf({ stdout, stderr }) {
+  const wrong = (why) => new Error(`ai-memory's session start ${why.slice(0, 300)}`)
+  if (stderr.includes('ai-memory hook warning')) throw wrong(`warned: ${stderr.trim()}`)
+  let answer
+  try {
+    answer = JSON.parse(stdout)
+  } catch {
+    answer = undefined
+  }
+  const object = typeof answer === 'object' && answer !== null && !Array.isArray(answer)
+  if (object && Object.keys(answer).length === 0) return ''
+  const told = answer?.hookSpecificOutput
+  if (told?.hookEventName !== 'SessionStart' || typeof told.additionalContext !== 'string') {
+    throw wrong(`answered in another shape: ${JSON.stringify(stdout)}`)
+  }
+  return told.additionalContext
 }
 
 // ---- answers -----------------------------------------------------------------------------------
@@ -338,6 +425,11 @@ function byReciprocalRank(lists) {
   }
   return [...scores.values()].sort((a, b) => b.score - a.score).map((found) => found.item)
 }
+
+/** The five characters ai-memory escapes in the snippets it quotes. */
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" }
+const plain = (snippet) =>
+  snippet.replace(/<\/?mark>/g, '').replace(/&(amp|lt|gt|quot|#39);/g, (_, name) => ENTITIES[name])
 
 const median = (values) => {
   const sorted = [...values].sort((a, b) => a - b)
@@ -376,12 +468,14 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
     docker = spawnDocker,
     pins = loadPins(),
     cacheDir = cacheHome(),
-    sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+    sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    env = process.env
   } = deps
   checkPins(pins)
   const modelDir = path.join(cacheDir, pins.model.name)
   await checkModel(pins, modelDir)
 
+  await checkDaemon(docker, env)
   const image = imageOf(pins)
   const present = await docker(['image', 'inspect', '--format', '{{json .RepoDigests}}', image])
   if (present.code !== 0) {
@@ -392,6 +486,16 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
   }
   if (!JSON.parse(present.stdout).includes(image)) {
     throw new Error(`the image digest differs from the pins: ${present.stdout.trim()}`)
+  }
+
+  // A run that was killed could not remove what it made. It is named here and never removed.
+  const filter = ['--filter', 'label=harnu.memory-parity', '--format', '{{.Names}}']
+  const earlier = await docker(['ps', '-a', ...filter])
+  for (const left of earlier.stdout.split('\n').filter(Boolean)) {
+    log(
+      `ai-memory: a container of another run is there: ${left}. If no run is using it, remove it ` +
+        `with: docker rm -f ${left} && docker volume rm ${left}-data`
+    )
   }
 
   const name = `memory-parity-aimemory-${randomBytes(6).toString('hex')}`
@@ -479,7 +583,8 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
       if (await done()) return
       await sleep(ms)
     }
-    throw new Error(`ai-memory: ${what} after ${Math.round((ms * times) / 1000)} s`)
+    const said = typeof what === 'function' ? what() : what
+    throw new Error(`ai-memory: ${said} after ${Math.round((ms * times) / 1000)} s`)
   }
 
   try {
@@ -500,6 +605,8 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
       'no-new-privileges',
       '--cgroupns',
       'private',
+      '--ipc',
+      'private',
       '--memory',
       MEMORY,
       '--memory-swap',
@@ -517,8 +624,13 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
     ])
     await check()
     // The model files are in place before the first start, so search has vectors from the start.
+    // Only the pinned files, and what a link points to, not the link.
     const stage = path.join(workDir, 'model')
-    cpSync(modelDir, path.join(stage, 'models', pins.model.name), { recursive: true })
+    const models = path.join(stage, 'models', pins.model.name)
+    mkdirSync(models, { recursive: true })
+    for (const file of MODEL_FILES) {
+      copyFileSync(path.join(modelDir, file), path.join(models, file))
+    }
     await put(stage)
     await run(['start', name])
     await exec(ALLOWLIST, { cwd: '/data' })
@@ -622,7 +734,7 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
       ...data
     }
     const command = ['ai-memory', 'hook', '--event', event, '--agent', 'claude-code']
-    return (await exec(command, { cwd, env: HOOK_ENV, input: JSON.stringify(payload) })).stdout
+    return exec(command, { cwd, env: HOOK_ENV, input: JSON.stringify(payload) })
   }
   const starting = (at, source = 'startup') => ({
     event: 'session-start',
@@ -639,6 +751,76 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
 
   const unsent = async () => Number((await script(UNSENT)).stdout.trim())
   const stored = () => until(async () => (await unsent()) === 0, 'events were still not sent')
+
+  // ---- what was sent is what is stored
+
+  /** What the history and each played session sent: prompts, and results of tools. */
+  const historySent = []
+  const playedSent = []
+
+  /** How many events of one kind ai-memory holds for a session; 0 when it has none of it. */
+  async function storedCount(sessionId, kind) {
+    const args = JSON.stringify({ session_id: sessionId, kinds: [kind], limit: 1 })
+    const tool = ['ai-memory', 'call', 'memory_read_session_observations', args]
+    const result = await docker(['exec', '-w', APP, name, ...tool])
+    if (result.code !== 0) return 0
+    const { total } = JSON.parse(result.stdout)
+    if (!Number.isInteger(total)) {
+      throw new Error(`ai-memory's session read answered in another shape: ${result.stdout}`)
+    }
+    return total
+  }
+
+  /**
+   * ai-memory drops an event it could not deliver, and marks an import done when it took nothing:
+   * an empty queue and a done marker prove neither. So each session is read back.
+   */
+  async function mustHaveStored(sent) {
+    let gaps = []
+    await until(
+      async () => {
+        gaps = []
+        for (const { id, sessionId, prompts, tools } of sent) {
+          for (const [kind, expected] of [
+            ['user-prompt', prompts],
+            ['post-tool-use', tools]
+          ]) {
+            if (expected === 0) continue
+            const held = await storedCount(sessionId, kind)
+            if (held < expected) gaps.push(`${id}: ${held} of ${expected} ${kind} events`)
+          }
+        }
+        return gaps.length === 0
+      },
+      () => `it did not store all it was sent (${gaps.join('; ')})`,
+      { ms: 2000, times: 60 }
+    )
+  }
+
+  /**
+   * A model that does not load is only a warning to ai-memory, which then searches by words alone
+   * and would be scored as if that were its best.
+   */
+  async function mustHaveEmbedded(pages) {
+    let seen
+    await until(
+      async () => {
+        const report = JSON.parse((await exec(['ai-memory', 'status', '--json'])).stdout)
+        seen = {
+          embedder: report.providers?.embedding?.status,
+          pages: report.counts?.pages_latest,
+          vectors: report.derived?.embedding_rows,
+          without: report.derived?.latest_pages_missing_embeddings
+        }
+        if (seen.embedder !== 'ok' && seen.embedder !== 'unknown') {
+          throw new Error(`ai-memory has no working embedder: ${JSON.stringify(seen)}`)
+        }
+        return seen.pages >= pages && seen.vectors > 0 && seen.without === 0
+      },
+      () => `not every page was stored with its embedding (${JSON.stringify(seen)})`,
+      { ms: 5000, times: 360 }
+    )
+  }
 
   /** A session that goes on past its last line (compacted, or just started) ends before the next. */
   let goingOn
@@ -694,12 +876,16 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
   }
 
   const answerOf = (json) => {
-    const { hits = [], raw_hits: raw = [] } = JSON.parse(json)
+    // The pinned version always sends `hits`, and `raw_hits` only when it has some.
+    const { hits, raw_hits: raw = [] } = JSON.parse(json)
+    if (!Array.isArray(hits) || !Array.isArray(raw)) {
+      throw new Error(`ai-memory's search answered in another shape: ${json.slice(0, 300)}`)
+    }
     return {
       pages: hits.map((hit) => ({ key: hit.path, file: hit.path })),
       quotes: raw.map((hit) => ({
         key: hit.id,
-        text: `${hit.title}\n${hit.snippet.replace(/<\/?mark>/g, '')}`
+        text: `${hit.title}\n${plain(hit.snippet)}`
       }))
     }
   }
@@ -708,6 +894,7 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
     quotes: quotes.map((q) => q.text)
   })
 
+  let pagesSent = 0
   const commandCosts = []
   const timed = async (tool, args) => {
     // In the project's folder, like every other call: the folder names the project that is asked.
@@ -717,6 +904,7 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
 
   return {
     version: pins.version,
+    notes: NOTES,
 
     /** The history is there before the first session start, which makes ai-memory import it. */
     async seedHistory(history) {
@@ -742,6 +930,14 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
       )
       await hook(ending(at), session)
       await stored()
+      for (const [i, taking] of taken.entries()) {
+        const prompted = (line) => line.origin?.kind === 'human' && !line.isCompactSummary
+        // The importer keeps a tool's result under a kind of its own, so only prompts are counted.
+        const prompts = taking.lines.filter(prompted).length
+        const { sessionId } = taking
+        historySent.push({ id: history[i].id, sessionId, prompts, tools: 0 })
+      }
+      await mustHaveStored(historySent)
     },
 
     async seedPages(pages) {
@@ -768,6 +964,10 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
           args.expires_at = new Date(atDaysAgo(page.expiresDaysAgo, now)).toISOString()
         }
         if (Buffer.byteLength(JSON.stringify(args)) > ARGUMENT_BYTES) {
+          // `write-page`, which reads the body from stdin, has no option for these.
+          if (args.relations || args.source_files || args.expires_at) {
+            throw new Error(`page ${page.id} is too large to be written with its fields`)
+          }
           const flags = ['--path', file, '--kind', kind, '--tier', 'semantic', '--body', '-']
           await exec(['ai-memory', 'write-page', ...flags], { input: args.body })
         } else {
@@ -779,6 +979,8 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
         }
         if (++written % 500 === 0) log(`ai-memory: ${written} of ${pages.length} pages`)
       }
+      pagesSent = pages.length
+      await mustHaveEmbedded(pagesSent)
     },
 
     async playSession(session) {
@@ -791,6 +993,13 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
       for (const event of events) {
         const told = await hook(event, own)
         if (event.data.source === 'compact') toldAfterCompaction = contextOf(told)
+      }
+      // What an excluded session leaves behind is the benchmark's to judge, not a gap.
+      if (!excluded) {
+        const count = (kind) => events.filter((e) => e.event === kind).length
+        const prompts = count('user-prompt-submit')
+        const tools = count('post-tool-use')
+        playedSent.push({ id: session.id, sessionId: own.sessionId, prompts, tools })
       }
       lastEnd = written.endedAt
       if (session.end === 'compact') goingOn = { ...own, at: events.at(-1).at }
@@ -812,6 +1021,9 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
         await hook(ending(at), session)
         await stored()
       }
+      // A session cut off in a turn has its events sent by now: all of it must be there.
+      await mustHaveStored([...historySent, ...playedSent])
+      if (pagesSent) await mustHaveEmbedded(pagesSent)
       // Its own jobs that are due start within a minute of the server.
       await sleep(70_000)
       await exec(['ai-memory', 'forget-sweep'])
