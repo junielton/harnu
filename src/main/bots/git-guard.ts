@@ -201,12 +201,22 @@ export async function isRepoOf(folder: string, gitDir: string): Promise<boolean>
 /**
  * Whether git tracks the link at `link`: a bot can have committed it, and the operator taken it in with a pull. True
  * also when git cannot tell, or when a bot could have changed what git says.
+ *
+ * Every repository above the link is asked, not only the first: when a commit turns a submodule into a plain folder, a
+ * pull leaves the submodule's `.git` there, and that one does not know the link.
  */
 export async function isTracked(link: string): Promise<boolean> {
-  const folder = await nearestReal(path.dirname(link))
   // Not the way git looks for it: a commit can hold a folder that looks like a git folder, but no `.git`.
-  const repo = await find(folder)
-  if (!repo) return false
+  let repo = await find(path.dirname(link))
+  while (repo) {
+    if (await tracks(repo, link)) return true
+    const above = path.dirname(repo.at)
+    repo = above === repo.at ? null : await find(above)
+  }
+  return false
+}
+
+async function tracks(repo: Repo, link: string): Promise<boolean> {
   const all = await known()
   if (under(all, repo.at) || under(all, repo.common)) return true
   try {
