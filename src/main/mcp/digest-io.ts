@@ -316,3 +316,21 @@ export async function hasSessionDigest(memoryDir: string, sessionId: string): Pr
   }
   return brief && 'brief'
 }
+
+/** A digest's file name, whatever its session (a rollup page has another shape). */
+const DIGEST_NAME = /^\d{4}-\d{2}-\d{2}-[0-9a-f]{8}(-\d+)?\.md$/
+
+/**
+ * Whether the memory holds any digest that is not a brief page: one with only those still counts as
+ * having none. An unreadable page counts as a digest.
+ */
+export async function holdsDigest(memoryDir: string): Promise<boolean> {
+  for (const dir of ['sessions', 'archive']) {
+    const names = await fs.readdir(join(memoryDir, dir)).catch((): string[] => [])
+    for (const name of names.filter((n) => DIGEST_NAME.test(n))) {
+      const page = await fs.readFile(join(memoryDir, dir, name), 'utf8').catch(() => null)
+      if (page === null || digestMark(page) !== 'brief') return true
+    }
+  }
+  return false
+}
