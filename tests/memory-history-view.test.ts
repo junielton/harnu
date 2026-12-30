@@ -621,10 +621,14 @@ describe('restore memory', () => {
   })
 })
 
+/** A memory that is gone: every page its history holds is held. */
+const lost = (count: number): Obj[] =>
+  Array.from({ length: count }, (_, i) => held(`pages/p${i}.md`))
+
 describe('the empty pane', () => {
   beforeEach(() => {
     exists = false
-    status = statusOf({ lastSnapshotAt: yesterday(18, 2) })
+    status = statusOf({ lastSnapshotAt: yesterday(18, 2), held: lost(42) })
   })
 
   it('offers Restore memory with the page count and the date, and one press restores', async () => {
@@ -744,6 +748,7 @@ describe('what the first pass missed', () => {
 
   it('opening the history does not drop a question on its way', async () => {
     exists = false
+    status = statusOf({ held: lost(1) })
     const answer = deferred<Obj>()
     api.memoryHistoryRestoreMemory.mockReturnValueOnce(answer.promise)
     await pane()
@@ -823,7 +828,330 @@ describe('what the running app showed', () => {
     })
     await history()
     const line = q('[data-testid="history-state"]')!.textContent!
-    expect(line).toContain('The last save failed: EACCES: permission denied')
+    expect(line).toContain('The last save failed: no permission to write the history.')
     expect(line).not.toContain('/home/')
+  })
+})
+
+// ---- Delta 1 ----------------------------------------------------------------------
+
+/** A mouse press: `detail` is 2 for the second click of a double-click, 0 for a key. */
+async function click(el: Element | null | undefined, detail = 1): Promise<void> {
+  expect(el, 'the button to press').toBeTruthy()
+  el!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail }))
+  await flushPromises()
+}
+
+const restoreRow = (page = 'hot.md', over: Obj = {}): Obj =>
+  row(page, 'changed', today(10, 0), { restored: true, commit: 'r1', ...over })
+
+/** A restore of `hot.md` puts its own row on top, as the core's history does. */
+function restoreAddsItsRow(): void {
+  api.memoryHistoryRestorePage.mockImplementation(async (_: Obj, req: Obj) => {
+    rows = [restoreRow(req.page as string), ...rows]
+    return { ok: true, written: true }
+  })
+}
+
+const calls = (): number => api.memoryHistoryRestorePage.mock.calls.length
+
+describe('a second click does not undo a restore (M1)', () => {
+  it('no button that writes takes the second click of a double-click', async () => {
+    status = statusOf({ held: [held('a.md')] })
+    api.memoryHistoryRestorePage.mockResolvedValue({
+      ok: false,
+      why: 'confirm',
+      token: 't',
+      newest: false,
+      linesLost: 1,
+      source: source()
+    })
+    await history()
+    await click(restoreOf(), 2)
+    await click(q('[data-testid="history-held"] [data-act="restore-all"]'), 2)
+    await click(q('[data-testid="history-held"] [data-act="accept-removal"]'), 2)
+    expect(calls()).toBe(0)
+    expect(api.memoryHistoryRestoreMemory).not.toHaveBeenCalled()
+    expect(api.memoryHistoryAcceptRemoval).not.toHaveBeenCalled()
+
+    await click(restoreOf())
+    await click(inAsk('confirm'), 2)
+    expect(calls()).toBe(1)
+  })
+
+  it('nor do the empty pane offer and Try again', async () => {
+    exists = false
+    status = statusOf({ held: [held('a.md')] })
+    api.memoryHistoryRestoreMemory.mockResolvedValue({ ok: false, why: 'busy' })
+    await pane()
+    await click(q('[data-act="restore-all"]'), 2)
+    expect(api.memoryHistoryRestoreMemory).not.toHaveBeenCalled()
+    await click(q('[data-act="restore-all"]'))
+    await click(q('[data-testid="memory-restore-said"] [data-act="try-again"]'), 2)
+    expect(api.memoryHistoryRestoreMemory).toHaveBeenCalledTimes(1)
+  })
+
+  it('the restore is a row of its own, and says restored', async () => {
+    restoreAddsItsRow()
+    await history()
+    await click(restoreOf())
+    expect(historyRows()[0].textContent).toContain('restored')
+    expect(historyRows()[0].textContent).not.toContain('changed')
+    i18n.global.locale.value = 'pt-BR'
+    await flushPromises()
+    expect(historyRows()[0].textContent).toContain('restaurada')
+  })
+
+  it('at 250, 600 and 2,000 ms on the same spot, nothing is undone without asking', async () => {
+    restoreAddsItsRow()
+    await history()
+    await click(restoreOf(0))
+    for (const [after, detail] of [
+      [250, 2],
+      [600, 1],
+      [2000, 1]
+    ]) {
+      vi.setSystemTime(NOW + after)
+      await click(restoreOf(0), detail)
+      expect(calls(), `a press after ${after} ms`).toBe(1)
+    }
+    expect(asked()).toContain('Undo the restore?')
+    expect(asked()).toContain(
+      'hot.md goes back to how it was before the change made today at 10:00.'
+    )
+    await click(inAsk('cancel'))
+    expect(calls()).toBe(1)
+    await click(restoreOf(0))
+    await click(inAsk('confirm'))
+    expect(calls()).toBe(2)
+    expect(api.memoryHistoryRestorePage.mock.calls[1][1]).toMatchObject({ commit: 'r1' })
+  })
+
+  it('a row that moved under the pointer takes no press for a second', async () => {
+    rows = [row('a.md'), row('b.md', 'changed', today(9, 30))]
+    restoreAddsItsRow()
+    await history()
+    await click(restoreOf(1))
+    // Where b was, a is now.
+    vi.setSystemTime(NOW + 600)
+    await click(restoreOf(1))
+    expect(calls()).toBe(1)
+    vi.setSystemTime(NOW + 2000)
+    await click(restoreOf(1))
+    expect(calls()).toBe(2)
+  })
+
+  it('a key acts on the button it is on, however the rows moved', async () => {
+    rows = [row('a.md'), row('b.md', 'changed', today(9, 30))]
+    restoreAddsItsRow()
+    await history()
+    await click(restoreOf(1))
+    await click(restoreOf(2), 0)
+    expect(calls()).toBe(2)
+  })
+})
+
+describe('the empty pane offers only what a press brings back (M2)', () => {
+  beforeEach(() => {
+    exists = false
+  })
+
+  it('counts the held pages, not every page of the history', async () => {
+    status = statusOf({ pages: 5, held: [held('hot.md'), held('decisions.md')] })
+    const w = await pane()
+    expect(w.text()).toContain('The history holds 2 pages')
+  })
+
+  it('says removed pages are in the history, with one button that opens it', async () => {
+    status = statusOf({ pages: 4, held: [] })
+    rows = [row('hot.md', 'removed'), row('decisions.md', 'removed')]
+    const w = await pane()
+    expect(q('[data-act="restore-all"]')).toBeNull()
+    expect(w.text()).toContain('The history has pages that were removed.')
+    await click(q('[data-act="open-history"]'))
+    expect(view()).not.toBeNull()
+  })
+
+  it('says neither for cards, or for a page that came back', async () => {
+    status = statusOf({ pages: 5, held: [] })
+    rows = [
+      row('roadmap/T1-card.md', 'removed'),
+      row('hot.md', 'added', today(9, 50)),
+      row('hot.md', 'removed', today(9, 41))
+    ]
+    const w = await pane()
+    expect(q('[data-act="restore-all"]')).toBeNull()
+    expect(q('[data-act="open-history"]')).toBeNull()
+    expect(w.text()).not.toContain('history')
+  })
+})
+
+describe('why a save failed, in words (M3)', () => {
+  const git = (last: string): string =>
+    'Command failed: git --git-dir=/home/example/.harnu/history/a.git -c core.hooksPath=/dev/null hash-object -w --stdin-paths\n' +
+    last +
+    '\n'
+
+  async function line(message: string): Promise<string> {
+    status = statusOf({ lastFailure: { at: NOW, message } })
+    await history()
+    const said = text('[data-testid="history-state"]')
+    expect(said).not.toContain('Command failed')
+    expect(said).not.toContain('--git-dir')
+    expect(said).not.toContain('/home/')
+    expect(said).not.toContain('Users')
+    return said
+  }
+
+  it.each([
+    [
+      'no permission',
+      git(
+        'error: insufficient permission for adding an object to repository database /home/example/.harnu/history/a.git/objects\nfatal: Unable to add pages/a.md to database'
+      ),
+      'no permission to write the history. Check who may write to .harnu in your home folder'
+    ],
+    [
+      'a full disk',
+      git('fatal: unable to write file: No space left on device'),
+      'the disk is full. Free some space'
+    ],
+    [
+      'a lock left behind',
+      git("fatal: Unable to create '/home/example/.harnu/history/a.git/index.lock': File exists."),
+      'a lock was left behind. Wait a few minutes'
+    ],
+    ['git not found', 'spawn git ENOENT', 'git was not found. Install it'],
+    [
+      'another reason, as git says it',
+      git("fatal: bad object 'HEAD' in /home/example/.harnu/history/a.git"),
+      "bad object 'HEAD' in a.git"
+    ],
+    [
+      'a Windows path',
+      "fatal: cannot open 'C:\\Users\\example\\.harnu\\history\\a.git\\HEAD'",
+      "cannot open 'HEAD'"
+    ],
+    ['nothing but the command', git(''), 'the history could not be written']
+  ])('%s', async (_, message, words) => {
+    expect(await line(message)).toContain(words)
+  })
+})
+
+describe('which version comes back is said (S2)', () => {
+  it('names the date and time in the question and in the button', async () => {
+    rows = [row('hot.md', 'changed', new Date(2026, 10, 3, 14, 2).getTime())]
+    api.memoryHistoryRestorePage.mockResolvedValue({
+      ok: false,
+      why: 'confirm',
+      token: 't',
+      newest: false,
+      linesLost: 2,
+      source: source()
+    })
+    await history()
+    const day = new Date(2026, 10, 3).toLocaleDateString('en', { dateStyle: 'medium' })
+    expect(restoreOf()!.getAttribute('aria-label')).toBe(
+      `Restore previous: hot.md, ${day} at 14:02`
+    )
+    await click(restoreOf())
+    expect(asked()).toContain(`before the change made ${day} at 14:02.`)
+    expect(asked()).toContain('2 lines of the current hot.md would go.')
+  })
+})
+
+describe('what the planted faults got past (S3)', () => {
+  it('Restore memory and Accept removal of every project act on every project', async () => {
+    status = statusOf({ held: [held('a.md')] })
+    api.memoryHistoryRestoreMemory.mockResolvedValue({ ok: true, written: [], left: [] })
+    api.memoryHistoryAcceptRemoval.mockResolvedValue({ ok: true, outcome: 'committed' })
+    await history()
+    await scopeGlobal()
+    await click(q('[data-testid="history-held"] [data-act="restore-all"]'))
+    expect(api.memoryHistoryRestoreMemory.mock.calls[0][0]).toEqual({ global: true })
+    await click(q('[data-testid="history-held"] [data-act="accept-removal"]'))
+    expect(api.memoryHistoryAcceptRemoval.mock.calls[0][0]).toEqual({ global: true })
+  })
+
+  it('Show older changes keeps the page filter', async () => {
+    next = 'abc:100'
+    await history()
+    await click(q('[data-testid="history-row"] [data-act="filter"]'))
+    await click(q('[data-act="more"]'))
+    expect(api.memoryHistoryList.mock.calls.at(-1)![1]).toEqual({
+      page: 'hot.md',
+      cursor: 'abc:100'
+    })
+  })
+
+  it('another folder closes the history', async () => {
+    const w = await history()
+    await w.setProps({ pane: { id: 'h1', type: 'memory', folder: '/work/other' } } as never)
+    await flushPromises()
+    expect(view()).toBeNull()
+  })
+
+  it('a tracked link colours the header button', async () => {
+    status = statusOf({ notFollowed: { link: '.harnu', why: 'tracked' } })
+    await pane()
+    expect(button().className).toContain('text-warning')
+  })
+
+  it('without git the empty pane offers nothing', async () => {
+    exists = false
+    status = statusOf({ enabled: false, held: [held('a.md')] })
+    await pane()
+    expect(q('[data-act="restore-all"]')).toBeNull()
+  })
+
+  it('Accept removal with the folder gone does not say it was accepted', async () => {
+    status = statusOf({ held: [held('a.md')] })
+    api.memoryHistoryAcceptRemoval.mockResolvedValueOnce({ ok: true, outcome: 'missing' })
+    await history()
+    await click(q('[data-testid="history-held"] [data-act="accept-removal"]'))
+    expect(said()).not.toContain('Removal accepted')
+    expect(said()).toContain('The memory folder is missing')
+  })
+})
+
+describe('the smaller findings', () => {
+  it('day headings are eyebrows', async () => {
+    await history()
+    expect(q('[data-testid="history-day"]')!.classList).toContain('eyebrow')
+  })
+
+  it('the list is read again when a question comes, so what caused it shows', async () => {
+    api.memoryHistoryRestorePage.mockResolvedValue({
+      ok: false,
+      why: 'confirm',
+      token: 't',
+      newest: false,
+      linesLost: 1,
+      source: source()
+    })
+    await history()
+    const before = api.memoryHistoryList.mock.calls.length
+    await click(restoreOf())
+    expect(api.memoryHistoryList.mock.calls.length).toBeGreaterThan(before)
+    expect(asked()).not.toBe('')
+  })
+
+  it('the header button warns for pages held in the memory of every project', async () => {
+    api.memoryHistoryStatus.mockImplementation(async (scope: Obj) => ({
+      ok: true,
+      status: statusOf(scope.global ? { held: [held('rule-a.md')] } : {})
+    }))
+    await pane()
+    expect(button().className).toContain('text-warning')
+    expect(button().getAttribute('title')).toBe('History: 1 page of every project disappeared')
+  })
+
+  it('the place a restore is told in is there before it speaks', async () => {
+    await history()
+    const live = q('[data-testid="memory-restore-live"]')!
+    expect(live.getAttribute('role')).toBe('status')
+    await click(restoreOf())
+    expect(q('[data-testid="memory-restore-live"]')).toBe(live)
+    expect(live.textContent).toContain('Restored hot.md')
   })
 })
