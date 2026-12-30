@@ -188,6 +188,231 @@ for (const [name, of, own, ...more] of [
     r
   )
 }
+
+// ---- 2b. A `.codex` counts by the trust of its own folder, or of its worktree; what a start saves goes by
+// the folder it is in and by the repository. So each part can be trusted without the other.
+/** Run `use` with the operator's Codex having these settings and this list, and nothing of either before. */
+async function having(list, use, settings = '') {
+  const was = await fs.readFile(d.file, 'utf8')
+  const rest = was.replace(/^\[projects.*\ntrust_level.*\n/gm, '')
+  await fs.writeFile(d.file, settings + rest)
+  for (const [p, level] of Object.entries(list)) await d.trust(p, level)
+  const r = await use()
+  await fs.writeFile(d.file, was)
+  return r
+}
+const [T, U] = ['trusted', 'untrusted']
+const PARTLY = /does not trust every \.codex folder that counts here/
+const partly = (r, ...names) =>
+  PARTLY.test(r.said) && !r.saved && names.every((n) => r.said.includes(`[projects."${n}"]`))
+const layouts = {}
+for (const [where, inside] of Object.entries({
+  'the subfolder': ['a'],
+  'the root': ['.'],
+  both: ['.', 'a']
+})) {
+  const name = `parts-${inside.length}${inside[0] === '.' ? 'r' : 's'}`
+  const q = await repo(name)
+  const wt = await worktree(q, d.at('elsewhere', name))
+  for (const top of [q, wt]) {
+    await fs.mkdir(path.join(top, 'a/c'), { recursive: true })
+    for (const i of inside) await own(path.join(top, i))
+  }
+  layouts[where] = { q, wt, a: path.join(q, 'a'), c: path.join(q, 'a/c') }
+}
+/** What a start in each place must be: 's' starts, or the check of its refusal. */
+const not = (q) => (r) => refused(r, RUN, `${q} yet`)
+const mark = (q) => (r) => refused(r, UNTRUSTED, q)
+for (const [where, { q, wt, a, c }] of Object.entries(layouts)) {
+  const rest = (r) => partly(r, q)
+  const sub = where === 'the subfolder'
+  const lists = {
+    'only the subfolder trusted': [
+      { [a]: T },
+      not(q),
+      sub ? 's' : rest,
+      where === 'both' ? rest : not(q)
+    ],
+    'the subfolder trusted, the repository marked untrusted': [
+      { [a]: T, [q]: U },
+      mark(q),
+      sub ? 's' : rest,
+      where === 'both' ? rest : mark(q)
+    ],
+    'the repository trusted': [{ [q]: T }, 's', 's', 's'],
+    'both trusted': [{ [q]: T, [a]: T }, 's', 's', 's']
+  }
+  for (const [name, [list, ...want]] of Object.entries(lists)) {
+    for (const [i, cwd] of [q, a, c].entries()) {
+      const at = path.relative(q, cwd) || 'the root'
+      const all = await having(list, async () => [
+        await start(cwd),
+        await start(cwd, { posture: 'bypass' })
+      ])
+      check(
+        `.codex in ${where}, ${name}, in ${at}: ${want[i] === 's' ? 'starts' : 'not started'}`,
+        all.every(want[i] === 's' ? started : want[i]),
+        all
+      )
+    }
+  }
+  const inWt = [wt, path.join(wt, 'a'), path.join(wt, 'a/c')]
+  const all = await having({ [q]: T }, async () => {
+    const out = []
+    for (const cwd of inWt) out.push(await start(cwd), await start(cwd, { posture: 'bypass' }))
+    return out
+  })
+  check(`.codex in ${where}: a worktree of the trusted repository starts`, all.every(started), all)
+  // The worktree by an entry of its own: enough for itself, not for what is below it.
+  const [top, below] = await having({ [wt]: T }, async () => [
+    await start(wt),
+    await start(path.join(wt, 'a/c'))
+  ])
+  check(
+    `.codex in ${where}: a worktree trusted by itself starts, a folder below it does not`,
+    started(top) && refused(below, RUN, `${q} yet`),
+    [top, below]
+  )
+}
+{
+  const { q, a, c } = layouts['the subfolder']
+  await own(a, 'sandbox_mode = "danger-full-access"\napproval_policy = "never"\n')
+  const r = await having({ [a]: T }, () => start(c, { posture: undefined }))
+  check("a trusted subfolder's own settings make it write: not started", not(q)(r), r)
+  await own(a, settings)
+  const read = await having({ [a]: T }, () => start(c, { posture: undefined }))
+  check("a trusted subfolder's own settings are read-only: starts", started(read), read)
+  const enough = await having({ [a]: T, [q]: T }, () => start(c))
+  check('trusting the repository it names is enough', started(enough), enough)
+}
+{
+  const { q, a, c } = layouts.both
+  for (const [name, list, names] of [
+    ['the root', { [q]: U, [a]: T }, q],
+    ['the subfolder', { [q]: T, [a]: U }, a]
+  ]) {
+    const first = await having(list, () => start(c))
+    const then = await having({ ...list, [names]: T }, () => start(c))
+    check(
+      `.codex in both, ${name} left out: that entry is named, and it is enough`,
+      partly(first, names) && started(then),
+      [first, then]
+    )
+  }
+}
+
+// ---- 2c. `project_root_markers` in the operator's settings: outside git too, a start can save a folder.
+// Below a marker, whoever trusts the folder with the marker, Codex saves the folder itself: a start there needs
+// entries in config.toml, for `codex` asks about the whole.
+const ENTRY = /project_root_markers in Codex CLI's settings/
+const entriesIn = (said) =>
+  [...said.matchAll(/\[projects\.(".*?")\]/g)].map((m) => JSON.parse(m[1]))
+const inGit = await repo('marker-git')
+await fs.mkdir(path.join(inGit, 's/.hg'), { recursive: true })
+await fs.mkdir(path.join(inGit, 's/x'), { recursive: true })
+const hg = d.at('marker-hg')
+for (const p of ['.hg', 'pkg/deep']) await fs.mkdir(path.join(hg, p), { recursive: true })
+const hgOwn = d.at('marker-own')
+for (const p of ['.hg', 'pkg/.codex', 'x']) await fs.mkdir(path.join(hgOwn, p), { recursive: true })
+await own(hgOwn, '')
+const [pkg, deep] = [path.join(hg, 'pkg'), path.join(hg, 'pkg/deep')]
+const x = path.join(hgOwn, 'x')
+const [gx, gs] = [path.join(inGit, 's/x'), path.join(inGit, 's')]
+const plainHg = d.at('marker-none')
+await fs.mkdir(plainHg)
+const broken = d.at('marker-broken')
+await fs.mkdir(path.join(broken, 'pkg'), { recursive: true })
+await fs.mkdir(path.join(broken, '.hg'))
+await fs.writeFile(path.join(broken, '.git'), 'nonsense')
+// Each: the start, the list, and what a refusal names: `run` the folder for `codex`, or the `add` entries.
+const markers = {
+  '[".git", ".hg"]': [
+    ['no marker, no .codex', plainHg, {}],
+    ['a marker at the folder', hg, {}, { run: hg }],
+    ['a marker at the folder, trusted', hg, { [hg]: T }],
+    ['a marker above', pkg, {}, { add: [pkg] }],
+    ['a marker above, its folder trusted', pkg, { [hg]: T }, { add: [pkg] }],
+    ['a marker above, its folder marked untrusted', pkg, { [hg]: U }, { add: [pkg] }],
+    ['a marker two above, its folder trusted', deep, { [hg]: T }, { add: [deep] }],
+    ['a marker above, the folder itself trusted', pkg, { [pkg]: T }],
+    ['a marker and a .codex', hgOwn, {}, { run: hgOwn }],
+    ['a marker and a .codex, trusted', hgOwn, { [hgOwn]: T }],
+    ['a marker and a .codex above', x, {}, { add: [x, hgOwn] }],
+    ['a marker and a .codex above, trusted', x, { [hgOwn]: T }, { add: [x] }],
+    ['a .codex, no marker', dotOnly, {}, { run: dotOnly }],
+    ['a .codex, no marker, trusted', dotOnly, { [dotOnly]: T }],
+    ['inside git', gx, {}, { run: inGit }],
+    ['inside git, the repository trusted', gx, { [inGit]: T }],
+    ['inside git, the marker trusted', gx, { [gs]: T }, { run: inGit }],
+    ['a .git that is no repository, above, trusted', path.join(broken, 'pkg'), { [broken]: T }, {}]
+  ],
+  '[]': [
+    ['no .codex', hg, {}],
+    ['a .codex', dotOnly, {}, { run: dotOnly }],
+    ['a .codex, trusted', dotOnly, { [dotOnly]: T }],
+    ['inside git', inGit, {}, { run: inGit }],
+    ['inside git, trusted', inGit, { [inGit]: T }]
+  ]
+}
+for (const [value, list] of Object.entries(markers)) {
+  for (const [name, cwd, trust, no] of list) {
+    const set = `project_root_markers = ${value}\n`
+    const all = []
+    for (const [posture, wish] of [
+      ['ask', ''],
+      ['bypass', ''],
+      [undefined, 'sandbox_mode = "workspace-write"\n']
+    ])
+      all.push(await having(trust, () => start(cwd, { posture }), wish + set))
+    const right = (r) =>
+      !no
+        ? started(r)
+        : no.add
+          ? ENTRY.test(r.said) && !r.saved && entriesIn(r.said).join() === no.add.join()
+          : refused(r, RUN, no.run ?? '')
+    check(`markers ${value}, ${name}: ${no ? 'not started' : 'starts'}`, all.every(right), all)
+    if (!no?.add) continue
+    const more = Object.fromEntries(no.add.map((p) => [p, T]))
+    const then = await having({ ...trust, ...more }, () => start(cwd), set)
+    check(`markers ${value}, ${name}: the entries it names are enough`, started(then), then)
+  }
+}
+{
+  const set = 'project_root_markers = [".hg"]\n'
+  const [first, without, again] = [
+    await having({}, () => start(hg), set),
+    await having({}, () => start(hg)),
+    await having({}, () => start(hg), set)
+  ]
+  check(
+    'the setting counts as it is at each start',
+    [first, again].every((r) => refused(r, RUN, hg)) && started(without),
+    [first, without, again]
+  )
+  // Codex reports the setting of a project it trusts, and goes by the operator's.
+  await own(hgOwn, 'project_root_markers = ["other"]\n')
+  const theirs = await having({ [hgOwn]: T }, () => start(x), set)
+  await own(hgOwn, 'project_root_markers = [".hg"]\n')
+  const only = await having({ [hgOwn]: T }, () => start(x))
+  check(
+    "a trusted project's own setting changes nothing",
+    ENTRY.test(theirs.said) && !theirs.saved && started(only),
+    [theirs, only]
+  )
+  await own(hgOwn, '')
+  for (const bad of ['".hg"', '[1]', '{ a = 1 }', '[']) {
+    const all = [
+      await having({}, () => start(hg), `project_root_markers = ${bad}\n`),
+      await having({}, () => start(hg, { posture: 'bypass' }), `project_root_markers = ${bad}\n`)
+    ]
+    check(
+      `markers ${bad}: not started, and the message says that the settings cannot be read`,
+      all.every((r) => /settings cannot be read/.test(r.said) && !r.saved),
+      all
+    )
+  }
+}
+
 const homes = (await exists(ran))
   ? [...new Set((await fs.readFile(ran, 'utf8')).trim().split('\n'))]
   : []
@@ -374,17 +599,26 @@ check('a second Codex that dies stops the start', UNCLEAR.test(killed), killed)
 check('one that dies leaves nothing', await gone())
 
 // ---- 7. What it costs.
-const timed = async (posture) => {
+const timed = async (posture, cwd = known) => {
   const ms = []
-  for (let i = 0; i < 10; i++) ms.push((await start(known, { posture })).ms)
+  for (let i = 0; i < 10; i++) ms.push((await start(cwd, { posture })).ms)
   return ms.sort((a, b) => a - b)
 }
 facts.ms = { withTheCheck: await timed('ask'), without: await timed('read-only') }
+// Where the repository has settings of its own, one more question.
+const { q: ownRepo } = layouts['the root']
+await having({ [ownRepo]: T }, async () => {
+  facts.ms.ownSettings = {
+    withTheCheck: await timed('ask', ownRepo),
+    without: await timed('read-only', ownRepo)
+  }
+})
 const median = (a) => (a[4] + a[5]) / 2
-facts.ms.added = Math.round(median(facts.ms.withTheCheck) - median(facts.ms.without))
+for (const t of [facts.ms, facts.ms.ownSettings])
+  t.added = Math.round(median(t.withTheCheck) - median(t.without))
 check(
   'ten starts with the check stay below the 5 s deadline',
-  facts.ms.withTheCheck[9] < 5000,
+  facts.ms.withTheCheck[9] < 5000 && facts.ms.ownSettings.withTheCheck[9] < 5000,
   facts.ms
 )
 check('no path of the list is in a warning', !warnings.join('\n').includes(d.root), warnings)

@@ -4,8 +4,8 @@
  * A `thread/start` that may write in a folder Codex does not know saves the folder as trusted, with no
  * question, and the settings of that project can run code from then on. Codex has no request that says
  * whether it trusts a folder. So before such a start a second Codex runs for a moment, in a home of
- * Harnu's own whose config has only the operator's list of projects, as `config/read` gives it. What
- * that one makes of the folder is what the operator's would: which repository a worktree belongs to is
+ * Harnu's own whose config has only the operator's list of projects and, outside git, their
+ * `project_root_markers`, as `config/read` gives them. What that one makes of the folder is what the operator's would: which repository a worktree belongs to is
  * Codex's to work out, never Harnu's.
  *
  * It rests on what 0.180.0 does and no document says (`contract/contract.ts`, the `trust-shows-*` pins).
@@ -18,7 +18,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { access, realpath, writeFile } from 'node:fs/promises'
-import { dirname, isAbsolute, join } from 'node:path'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
 import type { AdapterContext, Posture, ServerSpec } from '../../../shared/agent-adapter'
 import type { CodexAsk } from './listing'
 import type { ServerLoan } from './borrowed-server'
@@ -52,6 +52,13 @@ export interface FolderTrustDeps {
 const NOT_TRUSTED = (project: string): string =>
   `Codex CLI does not trust ${project} yet, so Harnu did not start the session. ` +
   'Open a terminal in that folder, run "codex" once and answer its question, then start the session again.'
+/** A table of the operator's `config.toml`, or several. */
+const entries = (folders: string[]): string =>
+  folders.map((folder) => `[projects.${tomlString(folder)}]`).join(' and ')
+const BELOW_MARKER = (folder: string, others: string[]): string =>
+  `Codex CLI does not trust ${folder} yet, so Harnu did not start the session. project_root_markers in Codex CLI's ` +
+  'settings makes that folder a part of a bigger project, where "codex" asks only about the whole. Add ' +
+  `${entries([folder, ...others])} with trust_level = "trusted" to Codex CLI's config.toml, then start the session again.`
 const UNTRUSTED = (project: string): string =>
   `Codex CLI's settings mark ${project} as untrusted, so Harnu did not start a session that can write there. ` +
   "To allow it, change that project's trust_level in Codex CLI's config.toml. A read-only session starts as it is."
@@ -62,15 +69,23 @@ const CANNOT_TELL =
   'Harnu could not find out whether Codex CLI trusts this folder, so it did not start the session. ' +
   'Try again. A read-only session starts as it is.'
 
+const UNREADABLE =
+  "Harnu could not find out whether Codex CLI trusts this folder, because Codex CLI's settings cannot be read. " +
+  'Check its config.toml, then start the session again.'
+
 const PARTLY = (left: string[]): string =>
   'Codex CLI does not trust every .codex folder that counts here, so Harnu did not start a session that can write. ' +
   "To start it, trust the rest too: in Codex CLI's config.toml, " +
-  `${left.map((folder) => `[projects.${tomlString(folder)}]`).join(' and ')} needs trust_level = "trusted". ` +
+  `${entries(left)} needs trust_level = "trusted". ` +
   'A read-only session starts as it is.'
 
 /** An answer nobody has seen before. */
 class Unclear extends Error {
   override name = 'Unclear'
+}
+/** The operator's settings have something Codex cannot read, or that is not what it should be. */
+class Unreadable extends Error {
+  override name = 'Unreadable'
 }
 const unclear = (): Error => new Unclear('Codex gave an answer Harnu does not know.')
 
@@ -92,6 +107,23 @@ function listIn(answer: unknown): TrustList {
       return [path, level]
     })
   )
+}
+
+/**
+ * The operator's `project_root_markers`, or undefined when Codex's default counts. The highest layer that
+ * is not a project's: Codex ignores theirs, though the settings it reports have it.
+ */
+function markersIn(answer: unknown): string[] | undefined {
+  const layers = isTable(answer) ? answer.layers : undefined
+  if (!Array.isArray(layers)) throw unclear()
+  for (const { name, config } of layers.filter(isTable)) {
+    if (!isTable(config) || (isTable(name) && name.type === 'project')) continue
+    const value = config.project_root_markers ?? null
+    if (value === null) continue
+    if (Array.isArray(value) && value.every((v) => typeof v === 'string')) return value
+    throw new Unreadable()
+  }
+  return undefined
 }
 
 interface ProjectLayer {
@@ -149,7 +181,8 @@ plugins = false
 shell_snapshot = false
 `
 
-const configOf = (list: TrustList): string =>
+const configOf = (list: TrustList, markers: string[] | undefined): string =>
+  (markers ? `project_root_markers = [${markers.map(tomlString).join(',')}]\n` : '') +
   QUIET +
   Object.entries(list)
     .map(
@@ -228,16 +261,22 @@ function questionsTo(ask: CodexAsk, write: (list: TrustList) => Promise<void>): 
   return { read, says, unloaded, saved, project }
 }
 
-/** A `.git` in the folder or above it. */
-async function inRepository(folder: string): Promise<boolean> {
+/** The nearest folder, from this one up, that has one of these in it. */
+async function markedFrom(folder: string, markers: string[]): Promise<string | null> {
   for (let at = folder; ; at = dirname(at)) {
-    const here = await access(join(at, '.git')).then(
-      () => true,
-      () => false
-    )
-    if (here || dirname(at) === at) return here
+    for (const marker of markers) {
+      const here = await access(resolve(at, marker)).then(
+        () => true,
+        () => false
+      )
+      if (here) return at
+    }
+    if (dirname(at) === at) return null
   }
 }
+
+/** Codex's own markers, when the operator names none. */
+const GIT = ['.git']
 
 const FOLDER = /^trust-[0-9a-f]{8}$/
 
@@ -256,23 +295,30 @@ async function expected({ read, says, saved }: Questions, control: string): Prom
 /** What stops a start in `cwd` that could write, if anything. `operators`: what their own Codex says. */
 async function verdict(
   to: Questions,
-  o: { cwd: string; list: TrustList; operators: unknown; always: boolean }
+  o: {
+    cwd: string
+    list: TrustList
+    operators: unknown
+    always: boolean
+    /** The operator's own, where they count: outside git. */
+    markers: string[] | undefined
+  }
 ): Promise<string | undefined> {
   const { cwd, list } = o
   const layers = projectLayers(await to.read(cwd))
   const left = layers.filter(({ why }) => why !== null)
-  const partly = (): string => {
+  const leftOut = (): string[] => {
     const folders = left.flatMap(({ folder }) => folder ?? [])
     if (folders.length < left.length) throw unclear()
-    return PARTLY(folders)
+    return folders
   }
   // Asking on would load the settings of the part that is trusted.
-  if (left.length > 0 && left.length < layers.length) return partly()
+  if (left.length > 0 && left.length < layers.length) return PARTLY(leftOut())
   // A `.codex` counts by the trust of the folder it is in, or of its worktree. What a start saves goes by
   // the trust of `cwd` itself and of its repository.
   const loads = layers.length > 0 && left.length === 0
   const said = loads ? await to.unloaded(cwd, list) : await to.says(cwd)
-  if (said === 'trusted') return left.length > 0 ? partly() : undefined
+  if (said === 'trusted') return left.length > 0 ? PARTLY(leftOut()) : undefined
   if (said === 'untrusted') {
     // The mark on the folder itself counts before the one on its repository.
     const marked = list[cwd] === 'untrusted' ? cwd : await to.project(cwd)
@@ -282,18 +328,25 @@ async function verdict(
   if (!o.always) return undefined
   // The operator's Codex sees no project where only its own home is; this one, with another home, does.
   const isCodexHome = layers.length > 0 && projectLayers(o.operators).length === 0
-  if (isCodexHome && !(await inRepository(cwd))) return undefined
+  const marked = await markedFrom(cwd, o.markers ?? GIT)
+  if (isCodexHome && marked === null) return undefined
   const project = await to.project(cwd)
-  return project === null ? undefined : NOT_TRUSTED(project)
+  if (project === null) return undefined
+  if (!o.markers || marked === null || marked === cwd) return NOT_TRUSTED(project)
+  // The settings above it are not trusted by the folder's own entry.
+  return BELOW_MARKER(
+    cwd,
+    leftOut().filter((folder) => folder !== cwd)
+  )
 }
 
 export function createFolderTrust(deps: FolderTrustDeps): FolderTrust {
   /** The questions that run, each until its server and its folder are gone. */
   const running = new Set<{ end: AbortController; gone: Promise<void> }>()
 
-  /** Run `use` against a second Codex that has the operator's list. */
+  /** Run `use` against a second Codex that has the operator's list and markers. */
   async function withSecond<T>(
-    list: TrustList,
+    { list, markers }: { list: TrustList; markers: string[] | undefined },
     use: (to: Questions, write: (list: TrustList) => Promise<void>, control: string) => Promise<T>
   ): Promise<T> {
     const host = deps.host()
@@ -303,7 +356,7 @@ export function createFolderTrust(deps: FolderTrustDeps): FolderTrust {
     const root = join(codexSocketDir(host.dataDir), name)
     const [codexHome, home, control] = ['codex', 'home', 'control'].map((d) => join(root, d))
     const file = join(codexHome, 'config.toml')
-    const write = (l: TrustList): Promise<void> => writeFile(file, configOf(l))
+    const write = (l: TrustList): Promise<void> => writeFile(file, configOf(l, markers))
     const end = new AbortController()
     const spec = (socketPath: string): ServerSpec => {
       const key = `${CODEX_PROVIDER_ID}:${name}`
@@ -316,7 +369,7 @@ export function createFolderTrust(deps: FolderTrustDeps): FolderTrust {
       for (const dir of [codexHome, home, join(control, '.git'), join(control, '.codex')]) {
         mkdirSync(dir, { recursive: true, mode: 0o700 })
       }
-      writeFileSync(file, configOf(list), { mode: 0o600 })
+      writeFileSync(file, configOf(list, markers), { mode: 0o600 })
     } catch (err) {
       rmSync(root, { recursive: true, force: true })
       throw err
@@ -338,15 +391,21 @@ export function createFolderTrust(deps: FolderTrustDeps): FolderTrust {
 
   async function check({ cwd, posture, config }: TrustQuestion): Promise<string | undefined> {
     if (posture === 'read-only') return undefined
-    const operators = await config()
+    const operators = await config().catch((err: unknown) => {
+      // It answered: a line it cannot read. Asking again would not help.
+      throw err instanceof CodexRpcError && err.code === 'RPC_ERROR' ? new Unreadable() : err
+    })
     const how = writes(posture, operators)
     if (how === 'never') return undefined
     const list = listIn(operators)
+    const own = markersIn(operators)
     const folder = await realpath(cwd)
-    const stop = await withSecond(list, async (to, write, control) => {
+    // In git Codex goes by the repository, whatever the markers.
+    const markers = (await markedFrom(folder, GIT)) === null ? own : undefined
+    const stop = await withSecond({ list, markers }, async (to, write, control) => {
       if (!(await expected(to, control))) return NO_METHOD
       await write(list)
-      return verdict(to, { cwd: folder, list, operators, always: how === 'always' })
+      return verdict(to, { cwd: folder, list, operators, markers, always: how === 'always' })
     })
     if (stop === undefined && (await realpath(cwd)) !== folder) throw unclear()
     return stop
@@ -358,7 +417,7 @@ export function createFolderTrust(deps: FolderTrustDeps): FolderTrust {
         // Its message can name the operator's folders or quote their config.
         const what = err instanceof CodexRpcError ? err.code : (err as Error).name
         deps.host()?.log.warn(`[codex] could not tell whether a folder is trusted (${what})`)
-        return CANNOT_TELL
+        return err instanceof Unreadable ? UNREADABLE : CANNOT_TELL
       })
       if (stop !== undefined) throw new Error(stop)
     },
