@@ -319,6 +319,20 @@ describe('I1: the action says what it would do, then says what it did', () => {
     expect(page(name).match(/^_Session /gm)).toHaveLength(1)
   })
 
+  it('keeps a brief entry whose provenance line a person edited', async () => {
+    transcript(sid(1), { turns: 1, typed: true })
+    await run()
+    const name = pages()[0]!
+    const mine = page(name).replace(/^> provenance: .*$/m, '$& · checked by me')
+    writeFileSync(join(sessionsDir(), name), mine)
+
+    transcript(sid(1), { turns: 2, typed: true, last: 'It is in limits.ts.' })
+    expect(await run(importer())).toMatchObject({ counts: { written: 1 } })
+    expect(page(name)).toContain('· checked by me')
+    expect(page(name)).toContain('It is in limits.ts.')
+    expect(page(name).match(/^_Session /gm)).toHaveLength(2)
+  })
+
   it('says there is nothing to import', async () => {
     const subject = importer()
     await subject.scan(repo)
