@@ -5,6 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CODEX_MANIFEST_DEFAULTS } from '../src/main/providers/codex/adapter'
+import { createCodexListing, type CodexAsk } from '../src/main/providers/codex/listing'
 import { codexHarness, launchReq, tick, type CodexHarness } from './helpers/codex-harness'
 import type { FakeCall } from './fakes/codex-server'
 
@@ -208,6 +209,25 @@ describe('with a Codex session running', () => {
     expect(ids(await list())).toEqual(['t2'])
     expect(h.codex.started).toHaveLength(1)
     expect(lists.every((c) => c.server === h.codex.started[0])).toBe(true)
+  })
+
+  it('asks it also when a result from before the session ran still stands', async () => {
+    // The host can ask while a session starts: a server is borrowed then, and its answer is kept.
+    let running = false
+    const asked: string[] = []
+    const answers = (who: string): CodexAsk =>
+      (async () => {
+        asked.push(who)
+        return { data: [thread(who)], nextCursor: null }
+      }) as CodexAsk
+    const listing = createCodexListing({
+      running: () => (running ? answers('the running one') : undefined),
+      borrow: (use) => use(answers('a borrowed one'))
+    })
+    await listing.list({ limit: 10 })
+    running = true
+    expect((await listing.list({ limit: 10 })).map((s) => s.nativeId)).toEqual(['the running one'])
+    expect(asked).toEqual(['a borrowed one', 'the running one'])
   })
 
   it('uses another session when one lost its server', async () => {
