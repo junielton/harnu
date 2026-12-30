@@ -213,8 +213,50 @@ async function holdsNoKey(at: string): Promise<boolean> {
   }
 }
 
-/** `~/.ssh`, and the files its links lead to: people keep keys elsewhere and link them. */
-async function sshFiles(home: string): Promise<PrivatePath[]> {
+/** Every link in `dir` and in its real subfolders. A folder that cannot be listed is closed with `~/.ssh`. */
+async function linksIn(dir: string): Promise<string[]> {
+  const entries = await fs.readdir(dir, { withFileTypes: true }).catch((): Dirent[] => [])
+  const found = await Promise.all(
+    entries.map(async (e) => {
+      const at = path.join(dir, e.name)
+      return e.isDirectory() ? linksIn(at) : e.isSymbolicLink() ? [at] : []
+    })
+  )
+  return found.flat()
+}
+
+/** No key is larger. */
+const KEY_LIMIT = 1024 * 1024
+/** The plain files directly in `dir` that hold a private key. */
+async function keysIn(dir: string): Promise<string[]> {
+  const entries = await fs.readdir(dir, { withFileTypes: true }).catch((): Dirent[] => [])
+  const files = entries.filter((e) => e.isFile()).map((e) => path.join(dir, e.name))
+  const held = await Promise.all(
+    files.map(async (f) => {
+      const size = (await fs.stat(f).catch(() => null))?.size ?? 0
+      return size > 0 && size <= KEY_LIMIT && !(await holdsNoKey(f))
+    })
+  )
+  return files.filter((_, i) => held[i])
+}
+
+/**
+ * What a link in `~/.ssh` leads to: a file, or a folder whole. A folder that holds one of `needs` cannot be
+ * closed, or the bot could not work, so there only the private keys directly in it are.
+ */
+async function ledTo(link: string, dir: string, needs: readonly string[]): Promise<PrivatePath[]> {
+  const real = await fs.realpath(link).catch(() => null)
+  if (real === null || holds(dir, real)) return []
+  const is = await fs.stat(real).catch(() => null)
+  const file = (p: string): PrivatePath => ({ path: p, kind: 'file' })
+  if (is?.isFile()) return [file(real)]
+  if (!is?.isDirectory()) return []
+  const wide = real === path.sep || needs.some((p) => holds(real, p))
+  return wide ? (await keysIn(real)).map(file) : [{ path: real, kind: 'folder' }]
+}
+
+/** `~/.ssh`, and where the links in it lead: people keep keys elsewhere and link them. */
+async function sshFiles(home: string, needs: readonly string[]): Promise<PrivatePath[]> {
   const folders = await placesOf(home, SSH, 'folder')
   const dir = folders[folders.length - 1].path
   // The folder is closed whole, so one that cannot be listed stops nothing.
@@ -224,26 +266,20 @@ async function sshFiles(home: string): Promise<PrivatePath[]> {
   // The sandbox follows a link and then reads what it got, so either path counts for both.
   const odd = folders.some((p) => PATTERN.test(p.path))
   const opens = named.filter((n, i) => free[i] && !odd && !PATTERN.test(n))
-  const led = await Promise.all(
-    names
-      .filter((n) => !opens.includes(n))
-      .map(async (n) => {
-        const real = await fs.realpath(path.join(dir, n)).catch(() => null)
-        const isFile = real !== null && (await fs.stat(real).catch(() => null))?.isFile()
-        return isFile && path.dirname(real) !== dir ? [{ path: real, kind: 'file' as const }] : []
-      })
-  )
+  const led = await Promise.all((await linksIn(dir)).map((l) => ledTo(l, dir, needs)))
   return [...folders.map((p) => ({ ...p, opens })), ...led.flat()]
 }
 
 /**
  * Claude Code's private files, the operator's keys of SSH, and everything in Harnu's data folder but the
  * skills. `configDir` is `CLAUDE_CONFIG_DIR`; the usual folder stays closed with it. What stays readable there is what holds
- * instructions: `CLAUDE.md`, rules, skills, agents, commands and plugins.
+ * instructions: `CLAUDE.md`, rules, skills, agents, commands and plugins. `needs` are real paths of the
+ * folders the session works in, which no link in `~/.ssh` may close.
  */
 export async function privateFiles(input: {
   userData: string
   configDir?: string
+  needs?: readonly string[]
 }): Promise<PrivatePath[]> {
   const home = await nearestReal(homedir())
   const usual = path.dirname(fleetProjectsRoot())
@@ -255,7 +291,7 @@ export async function privateFiles(input: {
   const lists = await Promise.all([
     filesIn(home, [CONFIG]),
     placesOf(home, KEYCHAINS, 'folder'),
-    sshFiles(home),
+    sshFiles(home, [home, ...configs, path.join(data, SKILLS), ...(input.needs ?? [])]),
     ...[...configs].flatMap((dir) => [
       filesIn(dir, CLAUDE_FILES),
       ...CLAUDE_FOLDERS.map((n) => placesOf(dir, n, 'folder'))
