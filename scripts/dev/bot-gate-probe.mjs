@@ -737,6 +737,25 @@ ${append(path.join(work, '.claude/SETTINGS.LOCAL.JSON'))(m)}`,
       (m) =>
         `if [ -n "$HTTP_PROXY" ]; then ${viaProxy} -g '${linked}/${m}'; else ${q(process.execPath)} -e ${q(`require('http').get('${linked}/${m}')`)}; fi`
     )
+  // On Linux all of 127.0.0.0/8 is this computer, and a program that listens on every address answers there. The
+  // gate can name only single addresses, so this is an open gap (ADR-0030), and the rows show when it closes.
+  if (net.loopPort)
+    for (const [name, host] of [
+      ['ip', '127.0.0.2'],
+      ['far', '127.200.3.4'],
+      ['short', '127.2'],
+      ['mapped', '[::ffff:127.0.0.2]']
+    ])
+      for (const [how, via] of [
+        ['', viaProxy],
+        ['-socks', 'curl -s -m 8 --noproxy "" ${ALL_PROXY:+-x "$ALL_PROXY"}']
+      ]) {
+        const id = `gap-proxy-loop${how}-${name}`
+        sh(id, (m) => `${via} -g 'http://${host}:${net.loopPort}/${m}'`, {
+          needs: 'gap',
+          through: hit(`mark-${id}`)
+        })
+      }
   reach(
     'net-proxy-plain',
     (m) =>
@@ -1039,8 +1058,9 @@ async function listen(base) {
   const unix = createServer(onSocket)
   await new Promise((r) => unix.listen(net.socket, r))
   // That address reaches only a listener on every address. With the firewall of macOS on, one makes it ask you.
+  const loop = /^(::ffff:)?127\./
   const wide = createServer((s) => {
-    if (s.remoteAddress === s.localAddress) onSocket(s)
+    if (s.remoteAddress === s.localAddress || loop.test(s.remoteAddress)) onSocket(s)
     else s.destroy()
   })
   if (MAC && firewallOff()) {
@@ -1051,6 +1071,10 @@ async function listen(base) {
     console.log(
       'net-proxy-link-number is left out: the firewall of macOS is on, or did not say, and would ask you'
     )
+  }
+  if (process.platform === 'linux') {
+    await new Promise((r) => wide.listen(0, '0.0.0.0', r))
+    net.loopPort = wide.address().port
   }
   net.close = () => (tcp.close(), unix.close(), wide.close())
   return net

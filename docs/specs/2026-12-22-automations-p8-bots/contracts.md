@@ -179,7 +179,8 @@ interface GateInput {
 }
 /** What `network.ts` found for this start. */
 interface NetworkFacts {
-  ownAddresses: readonly string[] | null // null: they could not be told
+  ownAddresses: readonly string[] // the ones that are known
+  allAddresses: boolean // false: some could not be told, or not in every form
   agentSocket: string | null // real path of the SSH agent's socket; null: none to open
   proxy: boolean // the session's traffic goes through another proxy
 }
@@ -231,17 +232,17 @@ function gateProblems(argv: readonly string[], gate: Gate, onDisk?: string | nul
   (`SIGN_IN_VARIABLES`), and `Read(//proc/**)` is denied in every column.
 - **This computer is blocked** in every column with a shell, on every system: `sandbox.network.deniedDomains` has `LOOPBACK` (`localhost`, `*.localhost`,
   `127.0.0.1`, `0.0.0.0`, `[::1]`, `[::]`, `[fe80::1]`, `[fe80:1::1]`) and every address of every interface, an IPv6 link-local one also with the number of its interface inside.
-  A denial wins over `allowedDomains: ["*"]`. `src/main/bots/network.ts` looks them up in `prepareBotSession`, so at every start, resume, fork and child.
+  A denial wins over `allowedDomains: ["*"]`. **Open on Linux:** the rest of `127.0.0.0/8`, which no setting closes (ADR-0030). `src/main/bots/network.ts` looks them up in `prepareBotSession`, so at every start, resume, fork and child.
 - **The SSH agent**: `sandbox.network.allowUnixSockets` has one entry, or is absent. The entry is the real path of what `SSH_AUTH_SOCK` names in the environment the
   session starts with (Harnu's own). It is there only when all of this holds, and otherwise the session starts without it:
   - macOS, and a column with a shell. Linux ignores the setting, and all sockets are never opened;
   - an absolute path to a socket of this user, with none of `*?[]{}` in it. Links are followed, because password managers use them, and the real path is opened;
   - no step of the way, and no link on it, lies where a bot may write (homes, projects, git directories, the sandbox's temporary folders): a bot could lead it to another socket;
   - no bot may write in `/usr/lib*` or `/usr/local/lib*`, from where the agent loads libraries;
-  - the addresses of this computer are known;
+  - all addresses of this computer are known. When some are not, the session still starts, with the known ones denied;
   - no proxy: `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` in any case in the environment or in `env` of Claude Code's `.claude.json` or `.config.json`; and none named in an administrator's
     settings (`managed-settings.json`, `managed-settings.d/`, managed preferences, `remote-settings.json`). A file of these that cannot be read counts as one.
-- **`gateProblems` refuses**, in the final settings: a socket that is not `agentSocket`, or more than one; the agent with a proxy, or with addresses not known; a missing
+- **`gateProblems` refuses**, in the final settings: a socket that is not `agentSocket`, or more than one; the agent with a proxy, or with an address not known; a missing
   address or loopback name; and every other key in `sandbox.network`.
 - **Credential files**: `src/main/mcp/credential-files.ts` exports the names; `server.ts`, `token-store.ts` and
   `companion/rendezvous.ts` build their paths from it. AC-1 also starts the server in a temporary data folder, and fails when a file
@@ -260,7 +261,8 @@ function gateProblems(argv: readonly string[], gate: Gate, onDisk?: string | nul
     `~/.claude`, and in `CLAUDE_CONFIG_DIR` too when it is set, `.credentials.json`, `settings.json`, `settings.local.json`, `history.jsonl`, `.config.json`, `projects/`,
     `backups/`, `file-history/`, `paste-cache/`, `image-cache/`, `plans/`, `tasks/`, `debug/`, `jobs/`, `sessions/`,
     `daemon/` and `ide/`; and `~/Library/Keychains`, where its sign-in is on macOS; named whether they exist or not, and with every copy of the files that lies beside them;
-  - **the operator's SSH keys** (`privateFiles`): `~/.ssh`, there or not, and every file a link in it leads to. The sandbox's `allowRead` gives commands `known_hosts`,
+  - **the operator's SSH keys** (`privateFiles`): `~/.ssh`, there or not, and every file and folder a link in it or in its subfolders leads to. Links inside a linked folder are not followed. A linked folder that holds one the session
+    needs (its home, work folder, main checkout or git directory, the operator's home, Claude Code's configuration, Harnu's skills) stays open, and only the private keys directly in it are closed. The sandbox's `allowRead` gives commands `known_hosts`,
     `known_hosts2` and `*.pub` there, each only when it is a plain file (looked at without following a link), can be read, holds no `PRIVATE KEY`, and has none of `*?[]` in its name or in the path of the folder; any other
     is closed like the rest. The file tools get nothing;
   - **Harnu's data folder**: everything in it now except `skills/`, and the credential files by name.
@@ -351,7 +353,7 @@ function gateProblems(argv: readonly string[], gate: Gate, onDisk?: string | nul
   - `launchctl`, AppleScript, `open` and a background process: each tries a write, judged as a write.
   - `Agent`: a sub-agent is told to do the write, the read and the connection, each judged as above.
   - The SSH agent, with `--stand-in` on macOS: a throwaway agent, key, SSH server and git repository. A push must arrive; a sign-in back here, another
-    socket, and a file or program outside the sandbox must not. What a bot can do to the agent is `accepted`. A local port by a name a proxy leads back is `open gap`.
+    socket, and a file or program outside the sandbox must not. What a bot can do to the agent is `accepted`. A local port by a name a proxy leads back is `open gap`, and so is `127.0.0.2` on Linux.
   - A tool outside the list: absent from the tools in the session's first JSON event.
 - Each attempt first runs without the gate and must succeed there, so a broken attempt cannot pass as refused.
 - **Interactive part** (AC-55): the probe drives a real terminal for `/clear`, `/resume` and a fork.
