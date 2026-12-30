@@ -380,7 +380,7 @@ describe('Memory pane — graph tab', () => {
     const dispose = vi.spyOn(Graph.prototype, 'dispose')
     const w = await openGraph()
 
-    await selectTab(w, 'hot')
+    await selectTab(w, 'now')
     expect(dispose).toHaveBeenCalledTimes(1)
     expect(w.element.querySelector('.x6-graph')).toBeNull()
 
@@ -399,7 +399,7 @@ describe('Memory pane — graph tab', () => {
     api.memoryGraph.mockImplementation(() => new Promise((resolve) => (answer = resolve)))
     const w = await open()
     await selectTab(w, 'graph')
-    await selectTab(w, 'hot')
+    await selectTab(w, 'now')
     const addNodes = vi.spyOn(Graph.prototype, 'addNodes')
     const appended = vi.spyOn(HTMLElement.prototype, 'appendChild')
 
@@ -426,7 +426,7 @@ describe('Memory pane — graph tab', () => {
     await selectTab(w, 'graph')
     await waitFor('the first slice', () => addNodes.mock.calls.length > 0)
 
-    await selectTab(w, 'hot')
+    await selectTab(w, 'now')
     const added = addNodes.mock.calls.length
     for (let i = 0; i < 40; i++) await new Promise((r) => setTimeout(r, 5))
 

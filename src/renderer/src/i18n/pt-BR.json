@@ -207,7 +207,8 @@
       "explorer": "Explorador",
       "openInEditor": "Abrir no editor",
       "githubPulls": "Pull requests no GitHub",
-      "githubPullsNone": "O origin desta pasta não está no GitHub"
+      "githubPullsNone": "O origin desta pasta não está no GitHub",
+      "projectMemory": "Memória do projeto"
     },
     "terminal": "Terminal"
   },
@@ -774,16 +775,18 @@
     "loading": "Carregando memória…",
     "error": "Não foi possível ler a memória deste repo.",
     "tab": {
-      "hot": "hot",
+      "hot": "agora",
       "decisions": "decisões",
-      "timeline": "timeline",
+      "timeline": "sessões",
       "graph": "grafo",
       "global": "global",
-      "proposed": "propostas"
+      "proposed": "propostas",
+      "review": "revisão"
     },
     "empty": {
       "title": "Ainda sem memória de projeto",
-      "body": "O Harnu mantém uma memória compartilhada por repo — onde você parou, decisões e digests de sessão. Aparece aqui assim que uma sessão registrar algo."
+      "body": "O Harnu mantém uma memória compartilhada por repo — onde você parou, decisões e digests de sessão. Aparece aqui assim que uma sessão registrar algo.",
+      "off": "Os digests de sessão estão desligados nesta pasta, então nada está sendo escrito."
     },
     "injection": {
       "last": "Última injeção {time} · {source} · {chars} caracteres · sessão {session}",
@@ -793,9 +796,11 @@
       "off": "A injeção está desligada nesta pasta: escolha “{item}” em {menu}.",
       "hooksOff": "Nada é injetado: os hooks por sessão estão desligados.",
       "digestsOff": "Os digests de sessão estão desligados nesta pasta: escolha “{item}” em {menu}.",
-      "digestsUnreadable": "Os digests de sessão estão parados em todas as pastas: não dá para ler {file}. Corrija o arquivo se puder; removê-lo liga os digests em todo lugar, também para sessões que já rodaram."
+      "digestsUnreadable": "Os digests de sessão estão parados em todas as pastas: não dá para ler {file}. Corrija o arquivo se puder; removê-lo liga os digests em todo lugar, também para sessões que já rodaram.",
+      "notGiven": "Nesta pasta, as sessões novas não recebem esta nota.",
+      "bothOff": "Os digests de sessão estão desligados nesta pasta, e as sessões novas não recebem esta nota."
     },
-    "hotEmpty": "Ainda sem nota hot — é aqui que fica o “onde paramos”.",
+    "hotEmpty": "Ainda não há nada aqui. É onde fica o “onde paramos”.",
     "decisionsEmpty": "Nenhuma decisão registrada ainda.",
     "timelineEmpty": "Ainda sem digests de sessão — eles aparecem aqui conforme as sessões se encerram.",
     "openSession": "Abrir sessão",
@@ -836,7 +841,9 @@
         "unsafe-root": "Esta pasta não guarda memória de projeto.",
         "failed": "Não foi possível contar as sessões."
       },
-      "close": "Fechar"
+      "close": "Fechar",
+      "offer": "Pode haver sessões antigas fora da memória.",
+      "dismiss": "Dispensar"
     },
     "evidence": {
       "noCommits": "Sem commits",
@@ -1010,6 +1017,147 @@
         "FAILED": "Não funcionou. Tente de novo.",
         "PROPOSAL_ACCEPTED": "Esta já foi aceita. Use Aceitar de novo para limpar esta cópia, ou Retirar, em Aceitas, para tirar a página."
       }
+    },
+    "turnOn": "Ligar",
+    "turnOnFailed": "Não deu para ligar. Tente de novo.",
+    "announce": {
+      "title": "O Harnu guarda uma memória de cada projeto",
+      "body": "O que foi decidido e onde você parou.",
+      "open": "Abrir a memória"
+    },
+    "review": {
+      "off": "Desativada neste projeto. O Harnu pode ler sessões passadas e propor decisões e regras.",
+      "turnOn": "Ativar…",
+      "turnOff": "Desativar",
+      "turnFailed": "Não deu para mudar a consolidação. Tente de novo.",
+      "thisProject": "Este projeto",
+      "everyProject": "Todos os projetos · de {folder} · salva como {page}",
+      "nothing": "Nada esperando você.",
+      "appliedHere": "Aplicadas aqui",
+      "shared": "Compartilhadas com todos os projetos",
+      "appliedEmpty": "Nada aplicado aqui ainda.",
+      "sharedEmpty": "Nada compartilhado ainda.",
+      "tabCount": "{count} para revisar"
+    },
+    "checks": {
+      "count": "{count} entrada precisa de atenção | {count} entradas precisam de atenção",
+      "none": "Nenhuma entrada precisa de atenção.",
+      "noGit": "Código que sumiu não é verificado: o git não está instalado neste computador.",
+      "checking": "Verificando as entradas…",
+      "failed": "Não deu para verificar as entradas.",
+      "title": {
+        "clash": "Duas decisões podem se contradizer",
+        "clashEntries": "Duas entradas podem se contradizer",
+        "code-gone": "Um arquivo citado sumiu",
+        "expired": "Passou da validade"
+      },
+      "chip": {
+        "clash": "Conflito",
+        "code-gone": "Código sumiu",
+        "expired": "Vencida"
+      },
+      "older": "Antiga:",
+      "newer": "Nova:",
+      "movedTo": "Foi para {path}",
+      "expiredOn": "Venceu em {date}",
+      "open": "Abrir",
+      "dismiss": "Dispensar",
+      "dismissHint": "As sessões também deixam de ver este aviso",
+      "dismissFailed": "Não deu para dispensar o aviso. Tente de novo.",
+      "entryGone": "Essa entrada não existe mais.",
+      "fixHint": "Para corrigir, peça a uma sessão."
+    },
+    "history": {
+      "title": "Histórico",
+      "buttonHeld": "Histórico: {count} página sumiu | Histórico: {count} páginas sumiram",
+      "buttonFailed": "Histórico: a última gravação falhou",
+      "back": "Voltar",
+      "scope": {
+        "label": "Histórico de",
+        "project": "Este projeto",
+        "global": "Global"
+      },
+      "lastSaved": "Salvo pela última vez {when}.",
+      "neverSaved": "Ainda não foi salvo.",
+      "when": {
+        "today": "hoje às {time}",
+        "yesterday": "ontem às {time}",
+        "date": "em {date} às {time}"
+      },
+      "saveFailed": "A última gravação falhou: {reason}",
+      "leftOut": "Fora do histórico: {files}.",
+      "off": "O histórico está desligado: o git não está instalado neste computador.",
+      "loading": "Carregando o histórico…",
+      "error": "Não deu para ler o histórico.",
+      "empty": "Nenhuma mudança registrada ainda.",
+      "today": "Hoje",
+      "yesterday": "Ontem",
+      "change": {
+        "added": "criada",
+        "changed": "alterada",
+        "removed": "removida"
+      },
+      "filter": "Mostrar só {page}",
+      "filtered": "Mostrando só {page}.",
+      "clearFilter": "Mostrar todas as páginas",
+      "filterEmpty": "Nenhuma mudança registrada em {page}.",
+      "more": "Mostrar mudanças mais antigas",
+      "restore": "Restaurar anterior",
+      "restoring": "Restaurando…",
+      "restored": "Restaurado: {page}",
+      "restoredAll": "{count} página restaurada | {count} páginas restauradas",
+      "restoredNone": "Nada para restaurar.",
+      "restoreFailed": "Não deu para restaurar. Nada foi gravado.",
+      "restoreNoSnapshot": "O Harnu não conseguiu guardar o texto atual antes, então nada foi gravado.",
+      "confirm": {
+        "title": "Restaurar uma versão mais antiga?",
+        "body": "{count} linha do {page} atual vai sair. Ela fica no histórico, então dá para trazer de volta. | {count} linhas do {page} atual vão sair. Elas ficam no histórico, então dá para trazer de volta.",
+        "run": "Restaurar",
+        "cancel": "Cancelar"
+      },
+      "held": "{count} página sumiu. Ela está guardada aqui. | {count} páginas sumiram. Elas estão guardadas aqui.",
+      "heldMixed": "{count} página sumiu ou perdeu quase todo o texto. Ela está guardada aqui. | {count} páginas sumiram ou perderam quase todo o texto. Elas estão guardadas aqui.",
+      "restoreAll": "Restaurar memória",
+      "acceptRemoval": "Aceitar remoção",
+      "acceptRemovalHint": "O histórico passa a registrar estas páginas como estão agora. As versões antigas continuam.",
+      "acceptRemovalFailed": "Não deu para aceitar a remoção. Tente de novo.",
+      "emptyHolds": "O histórico guarda {count} página, salva pela última vez {when}. | O histórico guarda {count} páginas, salvas pela última vez {when}."
+    },
+    "backup": {
+      "save": "Salvar backup…",
+      "restore": "Restaurar de um backup…",
+      "clear": "Limpar histórico…",
+      "clearBlocked": "Não enquanto houver páginas retidas ou a pasta estiver faltando: o histórico tem a única cópia.",
+      "saving": "Salvando o backup…",
+      "restoring": "Restaurando do backup…",
+      "clearing": "Limpando o histórico…",
+      "saveDialog": "Salvar backup da memória",
+      "openDialog": "Escolher um backup da memória",
+      "saved": "Backup salvo",
+      "leftOut": "Ficou fora do backup: {files}.",
+      "saveFailed": "Não deu para salvar o backup.",
+      "restored": "{count} página recuperada do backup | {count} páginas recuperadas do backup",
+      "restoredNone": "Todas as páginas desse backup já estão aqui.",
+      "badFile": "Esse arquivo não é um backup da memória.",
+      "restoreFailed": "Não deu para restaurar desse backup. Nada foi gravado.",
+      "confirm": {
+        "titleProject": "Limpar o histórico deste projeto?",
+        "titleGlobal": "Limpar o histórico global?",
+        "body": "Isso apaga todas as versões anteriores: uma página que você excluiu não volta mais. As páginas de hoje ficam. Um backup que você salvou antes ainda guarda o texto antigo.",
+        "run": "Limpar histórico",
+        "cancel": "Cancelar"
+      },
+      "cleared": "Histórico limpo",
+      "clearFailed": "Não deu para limpar o histórico."
+    },
+    "kept": {
+      "row": "A busca ainda encontra {count} sessão apagada | A busca ainda encontra {count} sessões apagadas",
+      "forget": "Esquecer",
+      "forgetHint": "Apagar o que ficou guardado das sessões apagadas",
+      "confirm": "Esquecer? Os prompts e as saídas de comando dela são apagados de vez. As páginas de digest ficam. | Esquecer? Os prompts e as saídas de comando delas são apagados de vez. As páginas de digest ficam.",
+      "cancel": "Cancelar",
+      "forgetting": "Esquecendo…",
+      "failed": "Não deu para esquecer. Tente de novo."
     }
   },
   "explorerPane": {
@@ -1054,7 +1202,7 @@
     "hideHidden": "Ocultar de novo",
     "label": "Ações da pasta",
     "bootOptions": "Opções de inicialização…",
-    "projectMemory": "Memória do projeto…",
+    "projectMemory": "Memória do projeto",
     "handoffInjectionOn": "Dar o último handoff às novas sessões",
     "handoffInjectionOff": "Parar de dar o último handoff às novas sessões",
     "sessionDigestsOn": "Escrever digests de sessão",
@@ -1112,7 +1260,7 @@
     "memoryApprovalOff": "Gravar na memória sem perguntar",
     "memoryConsolidationRollupDisclosure": "Também junta em páginas semanais os resumos de sessão com mais de 30 dias e move os originais para a pasta de arquivo dessa memória. Nada é apagado, e desativar não traz nada de volta. Essa parte não chama nenhum modelo, então também acontece com outro provedor, menos com os resumos que ainda esperam leitura.",
     "memoryConsolidationTitle": "Ativar consolidação de memória",
-    "memoryConsolidationDisclosure": "O Harnu vai enviar à Anthropic, pelo seu CLI claude e o login dele (ou o que o próprio ambiente do Harnu definir): trechos de transcript e resumos das sessões deste repo, o nome da pasta e os títulos das decisões e páginas que já existem. Ele grava na memória do projeto o que as sessões decidiram. Se este repo estiver configurado para usar outro provedor, endpoint ou chave, a consolidação não roda. Fica desativado até você ativar. Para desativar, abra este menu de novo e escolha Desativar consolidação de memória.",
+    "memoryConsolidationDisclosure": "O Harnu vai enviar à Anthropic, pelo seu CLI claude e o login dele (ou o que o próprio ambiente do Harnu definir): trechos de transcript e resumos das sessões deste repo, o nome da pasta e os títulos das decisões e páginas que já existem. Ele grava na memória do projeto o que as sessões decidiram. Se este repo estiver configurado para usar outro provedor, endpoint ou chave, a consolidação não roda. Fica desativado até você ativar. Para desativar, clique em Desativar na aba revisão da Memória do projeto.",
     "memoryConsolidationConfirm": "Ativar"
   },
   "memoryLocation": {
@@ -1152,7 +1300,13 @@
     "moveNothing": "Nada a mover — o local antigo estava vazio.",
     "moveSameLocation": "Já está nesse local.",
     "moveTargetExists": "O destino já tem memória — movimentação pulada para não sobrescrever.",
-    "moveFailed": "Falha ao mover: {detail}"
+    "moveFailed": "Falha ao mover: {detail}",
+    "capture": {
+      "eyebrow": "Captura",
+      "label": "Capturar sessões por padrão",
+      "hint": "Desligado: só são capturadas as pastas em que você escolheu “{item}”. Desligar também apaga os prompts e as saídas de comando guardados de todas as outras pastas.",
+      "failed": "Não deu para mudar a captura. Tente de novo."
+    }
   },
   "newFolder": {
     "title": "Nova pasta",
@@ -2686,7 +2840,10 @@
     },
     "memory": {
       "text": "{count} proposta de memória espera você | {count} propostas de memória esperam você",
-      "open": "Abrir as propostas de memória de {alias}"
+      "open": "Abrir as propostas de memória de {alias}",
+      "lessons": "{count} lição para todos os projetos espera você | {count} lições para todos os projetos esperam você",
+      "lessonsFrom": "de {folder}",
+      "openLessons": "Abrir as lições que esperam para todos os projetos"
     }
   },
   "activityBell": {

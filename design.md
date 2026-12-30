@@ -503,12 +503,12 @@ fleet-wide like the sidebar itself.
 | `copy`                                   | Duplicate / per-code-block copy button (Markdown viewer, hover-revealed) / "Copy file" toolbar action (Markdown pane) · copy a path in an open step's Links (Mission dropdown)                                                                                         |
 | `external-link`                          | Open in new tab · strip dots → Pull requests on GitHub (disabled without a GitHub `origin`)                                                                                                                                                                            |
 | `file-text`                              | Markdown pane header / file row in the Explorer pane / "Copy transcript path" (§6)                                                                                                                                                                                     |
-| `history`                                | Give new sessions the last handoff (FolderMenu → Folder settings, memory U2)                                                                                                                                                                                           |
+| `history`                                | Give new sessions the last handoff (FolderMenu → Folder settings, memory U2) · the history button of the Memory pane header                                                                                                                                            |
 | `scroll-text`                            | Write / Stop writing session digests (FolderMenu → Folder settings)                                                                                                                                                                                                    |
-| `notebook-text`                          | Memory pane header / "Project memory" item (FolderMenu)                                                                                                                                                                                                                |
+| `notebook-text`                          | Memory pane header / "Project memory" row (folder menu and the dots of a tab strip)                                                                                                                                                                                    |
 | `brain`                                  | Memory consolidation switch (FolderMenu → Agent access ▸)                                                                                                                                                                                                              |
 | `user-check`                             | Memory approval switch (FolderMenu → Agent access ▸)                                                                                                                                                                                                                   |
-| `undo-2`                                 | Revert an applied memory proposal (Memory pane "Proposed" tab)                                                                                                                                                                                                         |
+| `undo-2`                                 | Revert an applied memory proposal (Memory pane, "review" tab)                                                                                                                                                                                                          |
 | `notebook-pen`                           | Today's note in the `+` of a tab strip (§6 "Notes picker")                                                                                                                                                                                                             |
 | `arrow-up-right`                         | Open the source session of a digest (Memory pane timeline, T79)                                                                                                                                                                                                        |
 | `file-plus`                              | New markdown file (Explorer pane header — Cluster E, creates + opens in edit mode)                                                                                                                                                                                     |
@@ -4646,7 +4646,7 @@ The Topbar is gone (spec "Where the Topbar goes", approved screen `shell` states
 - **`+` rows, in order:** New session (today's New session dialog, unchanged), Terminal, Browser (a click adds a
   page to the browser used last and focuses its tab; Shift always opens a new browser), File… (the Explorer tab
   with its search focused; the file picked opens as a tab, or focuses the tab that shows it), Today's note (T4).
-- **Dots rows, in order:** Roadmap board, PR stack, Review this branch, Walks, Explorer, a divider (`1px`
+- **Dots rows, in order:** Roadmap board, Project memory, PR stack, Review this branch, Walks, Explorer, a divider (`1px`
   `--border`, margin `4px 2px`), Open in {editor} (the configured editor's name), Pull requests on GitHub. The last
   is always drawn and disabled (`--text-disabled`, `aria-disabled`, no hover) until the folder's origin is read, and
   for good with the tooltip "This folder's origin is not on GitHub" when it is not. Nothing else goes in either menu
@@ -6604,27 +6604,38 @@ over `MarkdownRenderer.vue` (the same reusable prose) + the `useMemoryStore` cac
 per repo** (`.harnu/memory/`, resolved to the main checkout) — every worktree sees the
 same spotlight.
 
-**How it opens.** Via the **"Project memory…"** item in the `FolderMenu` (`notebook-text`
-icon, right below "Launch options…"). The pane enters the **selected worktree's** stack
-(appears in the split visible at the time); with no session selected, it enters the
-target folder's own stack and appears when one of its sessions is opened. The target
-`folder` is what the pane resolves — never the worktree it's anchored to. **Always
-available** (every folder has memory: per-repo, or per-folder outside git, §3.1).
+**How it opens.** Via the **"Project memory"** row (`notebook-text` icon, no ellipsis: it opens a pane) of the dots of
+a tab strip and of the folder menu's top level, both right after **Roadmap board**, and from the command palette (no
+default chord). Every way in ends with the pane on screen. With a session selected the pane enters the **selected
+worktree's** stack; with none, the target folder's own, and it is shown. The target `folder` is what the pane resolves
+— never the worktree it's anchored to. **Always available** (every folder has memory: per-repo, or per-folder outside
+git, §3.1). Keys: `tabs.viewsMenu.projectMemory`, `folderMenu.projectMemory`.
+
+**First day.** At the first start with this version that has a folder in the sidebar, one `info` toast (§6 "Toast")
+stays until closed: **"Harnu keeps a memory of each project"**, "What was decided and where you left off.", one action
+**Open memory** and the usual dismiss. It opens the pane of the selected folder, else of the first pinned one. It shows
+once, ever, and is **not** kept in the Activity bell, where its button would do nothing. Keys: `memoryPane.announce.*`.
 
 **Header (title bar, 24px).** Reuses the "Pane header" (`h-6`, `--surface`,
 `border-bottom --border`, header = resize handle). Left to right: `notebook-text` icon
-(12px, `--text-3`); **folder basename** (`title` = full path, truncated); **reload**
-button (`rotate-ccw`, forces a bypass of the TTL cache → rereads disk); **close** button
+(12px, `--text-3`); **folder basename** (`title` = full path, truncated); the **history**
+button; **reload** (`rotate-ccw`, forces a bypass of the TTL cache → rereads disk); **close**
 (`x`, `removeHelper`). Same 18×18 targets and `mousedown.stop` as the Markdown pane.
 
-**Tab strip (hot · decisions · timeline · graph · global · Proposed).** Below the header, a `border-b --border`
-strip (`bg-bg`, `px-2`), `role=tablist`. Each tab: `padding 6px`, 11.5px; active in
-`--text` with a `1.5px --accent` underline (`absolute inset-x-1 bottom-0`), inactive in
-`--text-3` → `--text-2` on hover. Default = **hot** (the "where we left off"). Labels via
-`memoryPane.tab.*` (`hot`/`timeline` tech nouns left untranslated; `decisions` and `graph` are
-translated in pt-BR; `global` is the same word in both). The tabs sit side by side with no gap
-between them (their own padding separates the labels), so the strip stays on one line in a 320px
-pane, in both languages.
+**The history button.** `history` icon, 12px, in the header just before reload, always there, `aria-pressed` while the
+History view is open. Its tooltip and `aria-label` are **"History"**. While pages are held back the icon is
+`--warning` and the tooltip says why ("History: 2 pages disappeared"); while the last snapshot failed it is `--warning`
+with "History: the last save failed" (held wins). Colour and tooltip only: its size and place never change. It opens
+the History view (below); there is no history tab. Keys: `memoryPane.history.title`, `.buttonHeld`, `.buttonFailed`.
+
+**Tab strip (now · decisions · sessions · graph · review).** Below the header, a `border-b --border`
+strip (`bg-bg`, `px-2`), `role=tablist`. **Always these five**, in this order, in every folder. Each tab:
+`padding 6px`, 11.5px; active in `--text` with a `1.5px --accent` underline (`absolute inset-x-1 bottom-0`), inactive
+in `--text-3` → `--text-2` on hover. Default = **now** (the "where we left off"). Labels via `memoryPane.tab.*`, all
+translated in pt-BR. The tabs sit side by side with no gap between them (their own padding separates the labels), so
+the strip stays on one line in a 320px pane, in both languages. **review** is the last tab, so the number after it
+(10.5px `--text-3` `tabular-nums`, absent at zero, `title` `memoryPane.review.tabCount`) moves nothing: it counts
+what waits for a yes plus the entries that need a look. With the History view open, no tab is selected.
 
 **"graph" tab (memory U4).** A read-only picture of the pages that link to each other.
 Component: `MemoryGraphView.vue`, over the pure `lib/memory-graph.ts` (the data to a
@@ -6679,164 +6690,165 @@ body with no padding, on the Diagram pane's dot grid. Nothing on it can be moved
   line stays until the picture is whole.
 - **Reload** is the header's button. On this tab it reads every page again, redraws and fits.
 
-**Injection line (hot tab only, memory U2).** One line at the top of the hot tab body, above the note and also
-when there is no note: 11px `--text-3`, one line with `truncate` (the full text in the `title`), `10px` below it,
-`data-testid="memory-injection-line"`. It says, in this order of precedence: **"Injection is off for this folder:
-choose “Give new sessions the last handoff” in Folder settings."** (the folder's switch; the item and the submenu
-are named with the folder menu's own keys); **"Nothing is injected: per-session hooks are switched
-off."**; **"Not injected yet"**; or **"Last injected {time} · {source} · {chars} chars · session {8 chars}"**,
-followed by ` · branch {branch}` when the branch's own snapshot was given instead of `hot.md`, and ` + prompts` when
-the block also gave a compacted session its own prompts back. `{time}` is `HH:MM`, with the date in front when not
-today. It is read with the memory itself, so it is there on the first paint and nothing moves; the reload button
-reads it again. No control of its own. Keys: `memoryPane.injection.*`.
+**The "now" line (memory U2).** One line at the top of the "now" tab body, above the note and also
+when there is no note: 11px `--text-3`, `10px` below it, `data-testid="memory-injection-line"`, the full text in the
+`title`. It says one thing, in this order of precedence: the digest switch file cannot be read (below); notes and
+digests both off ("Session digests are off for this folder, and new sessions are not given this note."); notes off
+(**"New sessions are not given this note in this folder."**); digests off ("Session digests are off for this folder,
+so nothing is being written."); **"Nothing is injected: per-session hooks are switched off."**; **"Not injected
+yet"**; or **"Last injected {time} · {source} · {chars} chars · session {8 chars}"**, followed by
+` · branch {branch}` when the branch's own snapshot was given instead of `hot.md`, and ` + prompts` when the block
+also gave a compacted session its own prompts back. `{time}` is `HH:MM`, with the date in front when not today. It is
+read with the memory itself, so it is there on the first paint and nothing moves; the reload button reads it again.
 
-While the folder's session digests are off, the same line starts with **"Session digests are off for this folder:
-choose “Write session digests” in Folder settings."** and then says what it would have said. It **wraps**
-(`break-words`, no `truncate`), so the whole of it can be read in a narrow pane.
+Where notes or digests are off for the folder, the line **ends with a "Turn on" button** (a text link, `--accent`),
+which switches on each of the two that is off. The line never names a menu. With a button the sentence **wraps**
+(`break-words`) and the button stays on its first line, at the right; without one it is one line with `truncate`. A
+switch that could not be flipped says "Couldn't turn it on. Try again." in the same place (`role="alert"`,
+`--warning`). Keys: `memoryPane.injection.*`, `memoryPane.empty.off`, `memoryPane.turnOn`, `memoryPane.turnOnFailed`.
 
 While the switch file cannot be read, capture is stopped for every folder, and the line says so instead: **"Session
 digests are stopped for every folder: {file} cannot be read. Fix the file if you can; removing it turns digests on
-everywhere, also for sessions that already ran."** This line **wraps** (`break-words`, no `truncate`) and is `--warning`, because it holds what to do. A
-folder with no memory yet shows the same sentence under the empty state's body. A click on the folder menu's digest
-item then raises a sticky `warning` toast, **"Session digests are stopped"**, with the same sentence, and the item
-shows no **On** / **Off**. Keys: `memoryPane.injection.digestsUnreadable`, `folderMenu.sessionDigestsStopped`.
+everywhere, also for sessions that already ran."** This line **wraps**, is `--warning`, and has no button, because
+it holds what to do. A folder with no memory yet shows the same sentence under the empty state's body. A click on the
+folder menu's digest item then raises a sticky `warning` toast, **"Session digests are stopped"**, with the same
+sentence, and the item shows no **On** / **Off**. Keys: `memoryPane.injection.digestsUnreadable`,
+`folderMenu.sessionDigestsStopped`.
 
-**"Proposed" tab (memory U3).** The last tab, so showing it moves no other. It exists
-where memory consolidation is on for the repo, and also while a proposal waits for the
-operator or an applied one can still be reverted, so nothing is left without a way out
-when consolidation is turned off. Its first row is the **sweep
-line** (`data-testid="memory-sweep-line"`): one `flex` row, `items-baseline`,
-`justify-between`, `gap 12px`, `flex-wrap`, `padding 7px 8px`, `rounded-sm`,
-`bg-surface`, `border --border`. Left, 12px `--text-2`: the last beat in words
-(`memoryPane.sweep.*`: what a tick consolidated, how it ended, or why it was
-skipped; "No sweep yet" before the first), its full time in `title`. Right, 10.5px
-`--text-4` `tabular-nums`, never wrapping: the age of the oldest digest still to
-consolidate ("Oldest waiting: 3 days"), absent when none waits. Where the repo
-uses another provider, the line says it was not run, and why, naming the
-worktree (as its sidebar row does) when it is not the repo's own folder.
-A settings file that cannot be read says that, not that another provider is used. A folder of
-transcripts that cannot be opened is named by its path (from `~` where it is under the home directory),
-and the line says consolidation waits until it can be opened. Where every session still waiting ran in a
-folder with session digests off, it says that, naming the folder (`memoryPane.sweep.digestsOffIn`, the
-first of them) where the repository's own switch is on; where the digest switch file cannot be read, it shows the
-injection line's message (`memoryPane.injection.digestsUnreadable`), naming the file. When sessions were
-left out because Anthropic did not answer them directly, or their transcript could not be read, the line ends with their count,
-after a middle dot. When a weekly rollup could not move old digests, a second line inside the
-sweep line, under the first (12px `--warning`, `data-testid="memory-rollup-stuck"`), names the
-file or folder in the way; it goes when a later pass gets through. No icon and no
-button; the header's reload refreshes it, and opening the tab re-reads it.
+**The "review" tab.** Everything that waits for a yes or needs a look, in every Memory pane, with or without a memory
+in the pane's own project. Component: `MemoryReview.vue`, which composes the two lanes (`MemoryProposedLane.vue`,
+`MemoryGlobalLane.vue`) over the shared row. The proposals row of Needs you selects this tab. Top to bottom:
 
-**The lane (`MemoryProposedLane.vue`), under the sweep line.** Two lists with an eyebrow
-heading each (`text-eyebrow`, `--text-4`), 10px above: **Waiting for you** (parked
-proposals, oldest first) and **Applied** (the last 50 that can be reverted, newest
-first). A list with no rows has no heading; both empty → one line, 12px `--text-3`. No
-counters, filters or bulk actions. One row anatomy for both lists, `rounded-sm`,
-`border --border`, `padding 7px 8px`, 4px between rows:
+1. **The consolidation line** (`data-testid="memory-sweep-line"`): one `flex` row, `items-baseline`,
+   `justify-between`, `gap 12px`, `flex-wrap`, `padding 7px 8px`, `rounded-sm`, `bg-surface`, `border --border`.
+2. **Waiting for you** (eyebrow heading, `text-eyebrow`, `--text-4`, 10px above): this project's parked proposals,
+   oldest first, then the lessons for every project, oldest first. With nothing waiting, no heading and one line,
+   12px `--text-3`: **"Nothing waits for you."**
+3. **The checks line** (below).
+4. Two **folded lists**, closed by default, each a head button (`chevron-right` 12px, turned 90° when open; the
+   name, 12px `--text-2`; the count, 10.5px `--text-4` `tabular-nums`): **Applied here** (the last 50 proposals that
+   can be reverted, newest first) and **Shared with every project** (the accepted global pages, newest first). Both
+   heads are always there, so nothing moves when a count changes; an unfolded empty list says "Nothing applied here
+   yet." or "Nothing shared yet.".
 
-- **Head line** (`flex`, `items-center`, gap 8px): a toggle button (`chevron-right`
-  12px `--text-4`, turned 90° when open; the **title**, 12px `--text`, truncated, full in
-  `title`; the **kind** chip, the Badge _Default_ triple, `text-eyebrow`). An applied row
-  ends with two **16px cells, 4px apart**: _open page_ (`file-text`) and _revert_
-  (`undo-2`), icon 12px, each with `title` and `aria-label`. A row a newer page replaced
-  keeps the revert cell empty, so nothing moves.
-- **Facts** (11px `--text-4`, indented 18px): "Replaces “…”" (parked: "Would replace",
-  a weak match: "May replace"), "Replaced by “…”".
-- **Why it waits** (parked only, 11.5px `--text-3`, indented 18px): one sentence for the
-  park reason, then what the buttons will do. A weak match that parked for another reason
-  says both sentences. A reason about replacing a page that is gone by now says instead
-  that what it would have replaced is gone. What the operator rejected or reverted before
-  says "You took this back before." Where the target is a line of `decisions.md`, the
-  second sentence says the entry stays in the file, marked as replaced. A row whose page
-  exists shows one sentence at a time: "edit it first" while the edited title and text are
-  still that page's, then, once they differ, that accepting writes it beside the existing
+No filters or bulk actions. Keys: `memoryPane.review.*`, `memoryPane.proposed.*`, `memoryPane.global.*`.
+
+**The consolidation line, on and off.** **Off:** "Off for this project. Harnu can read past sessions and propose
+decisions and rules." (12px `--text-2`) and a small **Turn on…** button, which opens the folder menu's own disclosure
+dialog with the repository's main checkout, also from a linked worktree's pane. **On:** left, the last beat in words
+(`memoryPane.sweep.*`: what a tick consolidated, how it ended, or why it was skipped; "No sweep yet" before the
+first), its full time in `title`; right, never wrapping, the age of the oldest digest still to consolidate ("Oldest
+waiting: 3 days", 10.5px `--text-4` `tabular-nums`, absent when none waits) and a **Turn off** text link, which flips
+at once. A switch that could not be flipped says so under the line ("Couldn't change consolidation. Try again.",
+`role="alert"`, `--warning`). Where the repo uses another provider, the line says it was not run, and why, naming the
+worktree (as its sidebar row does) when it is not the repo's own folder. A settings file that cannot be read says
+that, not that another provider is used. A folder of transcripts that cannot be opened is named by its path (from
+`~` where it is under the home directory), and the line says consolidation waits until it can be opened. Where every
+session still waiting ran in a folder with session digests off, it says that, naming the folder
+(`memoryPane.sweep.digestsOffIn`, the first of them) where the repository's own switch is on; where the digest switch
+file cannot be read, it shows the "now" line's message (`memoryPane.injection.digestsUnreadable`), naming the file.
+When sessions were left out because Anthropic did not answer them directly, or their transcript could not be read, the
+line ends with their count, after a middle dot. When a weekly rollup could not move old digests, a second line inside
+the box, under the first (12px `--warning`, `data-testid="memory-rollup-stuck"`), names the file or folder in the way;
+it goes when a later pass gets through. The header's reload refreshes it, and opening the tab re-reads it.
+
+**The rows.** One component draws every row: `MemoryRow.vue` (the frame, the head line, the 18px indent),
+`MemoryRowBody.vue` (a model's text, plain), `MemoryRowButton.vue` (the small text buttons: `accent`, `plain`,
+`danger`) and `MemoryRowCell.vue` (a labelled 16px icon cell). `rounded-sm`, `border --border`, `padding 7px 8px`,
+4px between rows. The lists differ only in what they give it.
+
+**A waiting proposal of this project** folds:
+
+- **Head line** (`flex`, `items-center`, gap 8px): a toggle button (`chevron-right` 12px `--text-4`, turned 90° when
+  open; the **title**, 12px `--text`, truncated, full in `title`; the **kind** chip, the Badge _Default_ triple,
+  `text-eyebrow`).
+- **Facts** (11px `--text-4`, indented 18px): **"This project"**, then "Would replace “…”" (a weak match: "May
+  replace") where it applies.
+- **Why it waits** (11.5px `--text-3`, indented 18px): one sentence for the park reason, then what the buttons will
+  do. A weak match that parked for another reason says both sentences. A reason about replacing a page that is gone
+  by now says instead that what it would have replaced is gone. What the operator rejected or reverted before says
+  "You took this back before." Where the target is a line of `decisions.md`, the second sentence says the entry stays
+  in the file, marked as replaced. A row whose page exists shows one sentence at a time: "edit it first" while the
+  edited title and text are still that page's, then, once they differ, that accepting writes it beside the existing
   page.
-- **On demand** (the toggle): the body as **plain text** (`pre-wrap`, 11.5px `--text-2`),
-  never markdown or HTML, since a model wrote it from transcripts; then the **source
-  digest** as a text button, or, when the file is gone, plain text saying it is missing.
-- **Actions** (parked only, gap 6px, small text buttons): **Accept** (accent) · **Edit** ·
-  **Reject** (`--red`). A weak match has **Replace** (accent) and **Keep both** instead of
-  Accept, whatever the row parked for. A row whose page already exists has Edit and Reject
-  only. **Edit** swaps the
-  body for a title input and a body textarea, with the focus in the title; the accept
-  buttons then take the edited text, and **Cancel** restores the row and takes the focus
-  back to **Edit**.
+- **On demand** (the toggle): the body as **plain text** (`pre-wrap`, 11.5px `--text-2`), never markdown or HTML,
+  since a model wrote it from transcripts; then the **source digest** as a text button, or, when the file is gone,
+  plain text saying it is missing.
+- **Actions** (gap 6px): **Accept** (accent) · **Edit** · **Reject** (`--red`). A weak match has **Replace** (accent)
+  and **Keep both** instead of Accept, whatever the row parked for. A row whose page already exists has Edit and
+  Reject only. **Edit** swaps the body for a title input and a body textarea, with the focus in the title; the accept
+  buttons then take the edited text, and **Cancel** restores the row and takes the focus back to **Edit**.
 
-**The proposal row (shared).** One component draws a row in this tab and in the global tab:
-`MemoryRow.vue` (the frame, the head line, the 18px indent), `MemoryRowBody.vue` (a model's text,
-plain), `MemoryRowButton.vue` (the small text buttons: `accent`, `plain`, `danger`) and
-`MemoryRowCell.vue` (a labelled 16px icon cell). The two tabs differ only in what they give it.
+**A lesson waiting for every project** does not fold: the operator is the last check before a page reaches every
+project, so **everything that would travel is on screen before the Accept button**. No chevron; the **title wraps**
+whole, the kind chip (**Rule** or **Gotcha**) on its first line. Under the head, at the row's left edge: one fact line
+(11px `--text-4`), "Every project · from {folder} · saves as global/rules/{slug}"; the proposer's note when there is
+one (11.5px `--text-3`, "Note: …"), which stays on this machine; where the page quotes a tool's output, the quoting
+sentence (11.5px `--warning`); then the **whole body** as plain text, never markdown, and **Accept** (accent) ·
+**Reject** (danger). `{folder}` is the folder's name as this machine knows it, else "another repo". Accept sends back
+the version of the file that was listed: when the file changed since, nothing is written, the list re-reads and the
+row says to read it again (`PROPOSAL_CHANGED`).
 
-**"global" tab (memory U4).** The memory shared by every project on this machine
-(`~/.harnu/global/`), in every Memory pane, with or without a memory in the pane's own project. It
-sits before "Proposed", which stays last. Component: `MemoryGlobalLane.vue`, over the shared row.
-The operator is the last check before a page reaches every project, so **everything that would
-travel is on screen before the Accept button**. Two lists with an eyebrow heading each, 10px apart:
+**The folded rows.** **Applied here:** the title, the kind chip, "Replaced by “…”" under it where it applies, and two
+16px cells, 4px apart: _open page_ (`file-text`) and _revert_ (`undo-2`), icon 12px, each with `title` and
+`aria-label`; a row a newer page replaced keeps the revert cell empty, so nothing moves. **Shared with every
+project:** the title truncated (whole in `title`), the kind chip, _open page_ (`file-text`, a Markdown pane, read
+only) and _retire_ (`archive`, red on hover); under it "From {folder}".
 
-- **Waiting for you** (oldest first). A row that cannot be folded: no chevron, the **title wraps**
-  whole, the kind chip (**Rule** or **Gotcha**) on the title's first line. Under the head, at the row's left edge: one fact
-  line (11px `--text-4`), "From {folder} · saves as global/rules/{slug}"; the proposer's note when
-  there is one (11.5px `--text-3`, "Note: …"), which stays on this machine; then the **whole body**
-  as plain text, never markdown, and **Accept** (accent) · **Reject** (danger).
-- **Accepted** (newest first). The title truncated (whole in `title`), the kind chip, and two 16px
-  cells, 4px apart: _open page_ (`file-text`, a Markdown pane, read only) and _retire_
-  (`archive`, red on hover). Under it, one fact line: "From {folder}".
+**No confirm dialog** for these answers: a retired page stays on disk in `retired/`, and a rejected proposal can be
+proposed again. After Accept, Reject or Retire of a lesson for every project, a `success` toast says what happened,
+with the file's path from `~` as its description. The list re-reads when the pane's reload is pressed and when the
+global memory changes.
 
-`{folder}` is the folder's name as this machine knows it, else "another repo". With nothing in
-either list, one line, 12px `--text-3`: "No global memory yet. A session proposes a rule or gotcha
-with memory_promote, and it waits here for you."
+**What an answer leaves to say.** For a lesson for every project it is written **in the row it is about**, under its
+buttons, as a `role="alert"` (12px `--warning`), scrolled into view; nothing above the row moves. A refusal names
+the kinds of private text it found and the fields that hold them (title, file name, text, note), never the text, and
+says how to go on; the proposal stays. An accepted page whose proposal could not be cleared says that. Only a
+sentence about a row that is gone goes in a `role="status"` line above the lists. For this project's proposals, an
+action that could not be done writes one sentence in a `role="status"` line above the lists (12px `--warning`) and
+re-reads them.
 
-A pending row whose page quotes a tool's output says so above the body, with the Proposed tab's
-sentence (11.5px `--warning`).
+**While an answer is worked on** every row's buttons and the retire cell carry `aria-disabled` (`opacity .5`,
+`cursor-default`): same size, no shift, and a click does nothing.
 
-Accept sends back the version of the file that was listed: when the file changed since, nothing is
-written, the list re-reads and the row says to read it again (`PROPOSAL_CHANGED`).
+**Focus and held keys.** After answering a lesson for every project, the focus lands on the next row **itself** (the
+`<li>`, focusable, named by its title), the one before it on the last row of a list, and **never on a button**; with
+no row left in that list it lands on the heading of a list, else on the tab's body. A row with something to say takes
+the focus itself. Accept, Reject and Retire ignore a key that repeats, so one press of Enter is one answer. After an
+accept, a reject or a revert of this project's proposals, the focus moves to the next row's toggle (the previous one
+on the last row, the tab's body when none is left). An edit under way on one row survives an answer to another.
+Accept retires only the text the row showed: if the target changed since, nothing is written and the sentence says
+so. A failed write names the file.
 
-**No confirm dialog**: a retired page stays on disk in `retired/`, and a rejected proposal can be
-proposed again. After Accept, Reject or Retire a `success` toast says what happened, with the
-file's path from `~` as its description. The list re-reads when the pane's reload is pressed and
-when the global memory changes. Keys: `memoryPane.global.*`.
+**Page view.** _Open page_ and the source digest replace the lists with the page: a **Back to proposals** text
+button, the title (13px / 600) and `MarkdownRenderer` over the page without its frontmatter. The focus goes to
+**Back**, and Back returns it to the button that opened the page.
 
-**What an answer leaves to say** is written **in the row it is about**, under its buttons, as a
-`role="alert"` (12px `--warning`), scrolled into view; nothing above the row moves. A refusal names
-the kinds of private text it found and the fields that hold them (title, file name, text, note),
-never the text, and says how to go on; the proposal stays. An accepted page whose proposal could
-not be cleared says that. Only a sentence about a row that is gone goes in a `role="status"` line
-above the lists.
+**A log that cannot be used.** When a month of the proposal log, or its folder, cannot be read or written, one 12px
+`--warning` sentence names it and replaces this project's waiting rows and its Applied list. The consolidation line
+says the run is paused.
 
-**While an answer is worked on** every row's buttons and the retire cell carry `aria-disabled`
-(`opacity .5`, `cursor-default`): same size, no shift, and a click does nothing.
-
-**Focus and held keys.** After an answer the focus lands on the next row **itself** (the `<li>`,
-focusable, named by its title), the one before it on the last row of a list, and **never on a
-button**. With no row left in that list it lands on the heading of a list, else on the lane. A
-row with something to say takes the focus itself. Accept, Reject and Retire ignore a key that
-repeats, so one press of Enter is one answer.
-
-**Page view.** _Open page_ and the source digest replace the lists with the page: a
-**Back to proposals** text button, the title (13px / 600) and `MarkdownRenderer` over the
-page without its frontmatter. The focus goes to **Back**, and Back returns it to the button
-that opened the page.
-
-**Refusals and focus.** An action that could not be done writes one sentence in a
-`role="status"` line above the lists (12px `--warning`) and re-reads the lane. After an
-accept, a reject or a revert the focus moves to the next row's toggle (the previous one
-on the last row, the lane itself when none is left, the pane's body when the tab goes
-with it). An edit under way on one row survives an answer to another. Accept retires only
-the text the row showed: if the target changed since, nothing is written and the sentence
-says so. A failed write names the file.
-
-**A log that cannot be used.** When a month of the proposal log, or its folder, cannot be
-read or written, one 12px `--warning` sentence names it and replaces both lists and the
-empty line. The tab stays, and the sweep line says the run is paused.
+**The checks line.** In "review", between what waits and the folded lists, and nowhere else. Component:
+`MemoryChecksLine.vue`. One line of fixed height (24px), the same with no entry and with many: **"No entry needs a
+look."** (11px `--text-4`, plain text) or a head button like the folded lists, **"3 entries need a look"**
+(`--warning`; entries, not flags). Open, it lists one row per flag, the shared row without a chevron: the title and a
+chip in `--warning` — "Two decisions may disagree" ("Two entries may disagree" for typed pages) / **Conflict**, "A
+named file is gone" / **Code gone**, "Past its date" / **Expired** — then its facts (11px `--text-4`: "Older: …" and
+"Newer: …" with each entry's title as a text button; the entry's title and the path, "Moved to {path}" after a rename;
+"Expired on {date}"), then **Open** (the entry) and **Dismiss**, whose tooltip says "Sessions stop seeing this flag
+too". The open list ends with **"To fix one, ask a session."** (11px `--text-4`). Without `git`, a second line under
+the head says "Missing code is not checked: git is not installed on this computer.". While the check runs:
+"Checking entries…"; when it fails: "Couldn't check the entries."; a dismiss that fails says so in its row. No badge,
+toast, Needs you row or Activity entry. Keys: `memoryPane.checks.*`.
 
 **Body (scroll, `padding 14px 16px`).**
 
-- **hot / decisions:** the rendered prose of `hot.md` / `decisions.md` via
-  `MarkdownRenderer` (a typed handoff on the hot tab is shown without its frontmatter block and its
+- **now / decisions:** the rendered prose of `hot.md` / `decisions.md` via
+  `MarkdownRenderer` (a typed handoff on the "now" tab is shown without its frontmatter block and its
   two Notes marker lines, which are machine data; the text between the markers and the provenance line
   stay; any other page as written); missing page → an empty note per tab (`memoryPane.hotEmpty` /
   `memoryPane.decisionsEmpty`, `--text-3` 12px).
-- **timeline** (default view of the digests, §4.2): the `sessions/` list, **most recent
+- **sessions** (default view of the digests, §4.2): the `sessions/` list, **most recent
   on top** (`buildTimeline`, pure), without the weekly rollup pages: a row opens a session, and
   the pane has no way to open a page from here. Each row: **date** (`YYYY-MM-DD`, mono
   `tabular-nums` 10.5px `--text-4`) + **title** (digest's first `# `, 12px, truncated) +
@@ -6858,15 +6870,19 @@ empty line. The tab stays, and the sweep line says the run is paused.
   `allSessions`). **Graceful degradation:** with no matching live session, a `warning`
   toast (`memoryPane.sessionNotFound`) instead of navigating nowhere.
 
-**Import strip (`MemoryImportStrip.vue`, "Import older sessions").** A foot **below** the scroll body, on the
-**timeline** tab and on the empty-memory state: `border-t --border`, `--surface`, `padding 6px 8px`, so nothing in
-the list moves as it changes. One row, at least 24px: the sentences on the left (11px `--text-3`, one per line,
-wrapping, `padding 4px 0`) and `Button size="xs"` controls on the right, always labelled. The row is aligned to its
-bottom (`items-end`) and it is the last thing in the strip, so the controls keep one height on screen while the
-sentences above grow and shrink. Until pressed it is one line ("Older sessions may have no
-digest.") and one ghost button (**Import older sessions**); after a run or a count that left nothing waiting, the
-button alone. No button of the strip takes the second click of a double-click, since **Import** and **Cancel** appear where the
-first one landed.
+**The foot.** Below the scroll body, never inside it: at most the kept-sessions row and, under it, the import strip.
+Both share one anatomy — `border-t --border`, `--surface`, `padding 6px 8px`, one row of at least 24px with the
+sentences on the left (11px `--text-3`, wrapping, `padding 4px 0`) and labelled `Button size="xs"` controls on the
+right, aligned to the bottom (`items-end`), so the controls keep one height on screen while the sentences above grow
+and shrink. Appearing or leaving, a foot row never moves what is above the fold of the list.
+
+**Import strip (`MemoryImportStrip.vue`, "Import older sessions").** On **every tab**, until it is closed or an import
+leaves nothing waiting. Until pressed it is one line — **"Older sessions may not be in memory."** — the ghost button
+**Import older sessions** and a **Dismiss** button (`x`, 16px cell, always visible, `title` and `aria-label`). No
+number before the press: counting reads the old transcripts. Dismiss shows only before a press; once used, for that
+repository and also after a restart, the strip is back to the **sessions** tab and the empty-memory state, which is
+also where it lives once nothing waits (there, the button alone). No button of the strip takes the second click of a
+double-click, since **Import** and **Cancel** appear where the first one landed.
 Every count in these sentences has its plural forms. Then, in place: _counting_ ("Counting sessions, {done} of {total}…", the bar, **Cancel** `ghost`); _ready_ (count and date range, "Nothing
 is sent now. Consolidation, if on, may send recent ones later." (one sentence whether consolidation is on or off, so
 nothing moves when it changes), the removed-folder and before-turn-on counts when not zero, what is
@@ -6879,10 +6895,47 @@ For a screen reader, a hidden `aria-live="polite"` line says each answer's sente
 one line that holds still (never one per session); the bar is named. When a change of state replaces the buttons and
 the keyboard focus was in the strip, it lands on the last button, the one that writes nothing.
 
+**The kept-sessions row (`MemoryKeptStrip.vue`).** In the foot, on the **sessions** tab, above the import strip, and
+only when something is kept: **"3 deleted sessions are still searchable"** and a ghost **Forget** (`title` "Erase what
+was kept from deleted sessions"). Forget asks once, **inline**: the sentence becomes "Forget them? Their prompts and
+command output are erased for good. Digest pages stay.", and the buttons **Forget** (`--red`) and **Cancel**, which
+takes the focus. While it runs, "Forgetting…" and both buttons `aria-disabled`; a failure says "Couldn't forget. Try
+again." in the row. No dialog. Keys: `memoryPane.kept.*`.
+
+**History view (`MemoryHistoryView.vue`).** Takes the place of the tab body; the header and the tabs stay. Top to
+bottom: a **Back** text button (returns to the tab that was open); a head row with **History** (13px / 600) and a
+`SegmentedControl` `size=sm` **This project / Global**; the state line; the list.
+
+- **State line** (11px `--text-3`): "Last saved today at 09:41." ("yesterday at …", "{date} at …", "Not saved yet."),
+  or the failure in `--warning`, "The last save failed: {reason}". Files left out follow on their own line, "Not kept
+  in history: {files}.".
+- **Held pages** replace the state line with a box in the consolidation line's anatomy: "2 pages disappeared. They
+  are kept here." ("… disappeared or lost most of their text" when one only shrank), **Restore memory** (accent) and
+  **Accept removal** (plain, its tooltip "History records these pages as they are now. Older versions stay.").
+- **List:** newest first under day headings (eyebrow: Today, Yesterday, the date), one row per change: the time (mono
+  `tabular-nums` 10.5px `--text-4`), the page as a text button ("Show only {page}") over the word **added**,
+  **changed** or **removed**, and **Restore previous** at the right, its column kept empty on an added row. 100 rows,
+  then **Show older changes**. A filtered list says "Showing {page} only." with **Show all pages**.
+- **Restoring** is one press. Only an older change of a page asks first, in a `Dialog` `size="sm"` ("Restore an older
+  version?", how many lines of the current page would go, Cancel and **Restore**). A toast says what came back; a
+  refusal stays in the view as `role="alert"` and says nothing was written. Hover and loading move nothing.
+- **Foot:** **Save backup…**, **Restore from backup…** and **Clear history…**, acting on the list's scope, in the
+  foot anatomy (buttons only, wrapping at 320px). Clear history is `aria-disabled` while the folder is missing or
+  anything is held, its tooltip "Not while pages are held back or the folder is missing: history holds the only
+  copy."; otherwise it confirms in a `Dialog` `size="sm"` that names what is lost and that a saved backup still holds
+  it, with a destructive **Clear history**.
+- **Empty and off:** "No changes recorded yet."; "Loading history…"; "Couldn't read the history."; without `git`,
+  one line, "History is off: git is not installed on this computer.", with no list and no foot.
+
+Keys: `memoryPane.history.*`, `memoryPane.backup.*`.
+
 **States.** `loading` (`memoryPane.loading`), `error` (read denied/failed →
 `memoryPane.error`, centered `--text-3`), and **memory empty** (`data.exists === false`
 → title + body `memoryPane.empty.*`, centered) — honest: a repo with no memory yet
-still shows the empty state, never an error. Today's empty timeline (S2's digest
+still shows the empty state, never an error. With digests off for the folder, the body is instead "Session digests
+are off for this folder, so nothing is being written." with a primary **Turn on**. While the history holds pages, it
+is "The history holds 42 pages, last saved yesterday at 18:02." with a primary **Restore memory** and **Restore from
+backup…**; this wins over the digests-off body. Today's empty sessions list (S2's digest
 doesn't run yet) falls to `memoryPane.timelineEmpty`.
 
 **Persistence.** Reproducible only from the `folder` → **persists** in `helpers.json`
@@ -7610,24 +7663,24 @@ Four menus act on a folder or a session. Each has one job, and an action lives i
 duplicates are named below). A new action goes in the menu whose job it is.
 
 - **`+` of a tab strip makes things:** New session, Terminal, Browser, File…, Today's note.
-- **The dots of a tab strip open views of the folder and ways out of Harnu:** Roadmap board, PR stack, Review this
-  branch, Walks, Explorer, a divider, Open in {editor} (the configured editor's name), Pull requests on GitHub.
+- **The dots of a tab strip open views of the folder and ways out of Harnu:** Roadmap board, Project memory, PR stack,
+  Review this branch, Walks, Explorer, a divider, Open in {editor} (the configured editor's name), Pull requests on GitHub.
 - **The folder menu (right-click on a folder row) holds the folder's broader options.** Its top level, in blocks:
   1. New session (`plus`; the same New session dialog as the `+`, prefilled with the right-clicked folder, on a repo
      group header its main checkout), Open in {editor}, Open folder, Rename…, Use branch as name / Use folder name,
      Show hidden sessions ({n}) / Hide them again (only while there is something to show or it is revealed).
-  2. Roadmap board, All notes…, Modes ▸, Subfolder ▸ (New subfolder…, Open subfolder…).
+  2. Roadmap board, Project memory, All notes…, Modes ▸, Subfolder ▸ (New subfolder…, Open subfolder…).
   3. Worktree ▸ (git only: New worktree…, Create WORKTREE.md while there is none, Ask an agent to write WORKTREE.md,
      Set parent folder ▸ when candidates exist, Clear parent folder when one is set), Agent access ▸ (Block agent
      control, Auto-organize and Memory consolidation on the main checkout, New sessions start as Orchestrator, Let agents read terminals I
      open, Let agents read browser panes I open, Trusted dev hosts…), Folder settings ▸
-     (Startup options…, Project memory, Give new sessions the last handoff, Stop writing session digests,
+     (Startup options…, Give new sessions the last handoff, Stop writing session digests,
      Store memory in…).
   4. Rename repo, Reset name, Clean up (on a repo group header), Hide / Unhide.
   5. Tag (see "Sidebar colour tags").
   6. Remove worktree (linked worktree only, destructive, last, never in a flyout).
 
-  On a linked git worktree with every condition true the top level has 16 rows, Tag included. A toggle inside a flyout
+  On a linked git worktree with every condition true the top level has 17 rows, Tag included. A toggle inside a flyout
   keeps its on/off label flip. Show hidden reveals the older and the archived sessions together and hides both again; their
   own chords (`folder.toggleOlder`, `folder.toggleArchived`) still act on one group, so while one group is shown and
   the other still hidden the row offers Show hidden for the hidden one, and reads Hide them again only once nothing
@@ -7638,8 +7691,9 @@ duplicates are named below). A new action goes in the menu whose job it is.
   No row carries a wrapped paragraph: Remote control shows no explanation at all, and Promote to orchestrator shows a
   one-line hint (at most 60 characters) with its full explanation as the row's tooltip.
 
-The three duplicates: **New session** (the `+` and the folder menu), **Open in {editor}** (the folder menu's first
-block and the dots) and **Roadmap board** (folder menu and the dots). What left a menu stays reachable: Terminal
+The four duplicates: **New session** (the `+` and the folder menu), **Open in {editor}** (the folder menu's first
+block and the dots), **Roadmap board** and **Project memory** (both in the folder menu and the dots). What left a menu
+stays reachable: Terminal
 through `+` and its chord, Focus through the folder header's hover button, Today's note through `+`, PR stack, Walks
 and Pull requests on GitHub through the dots, No flicker mode through `session.toggleNoFlicker`. "Open WORKTREE.md" is
 gone on purpose (the Explorer opens it).
@@ -7802,7 +7856,7 @@ Walks, Pull requests on GitHub and Open WORKTREE.md are no longer in this menu (
   WORKTREE.md, Set parent folder ▸, Clear parent folder.
 - **Agent access ▸** (icon `bot`, T4) → the eight agent switches below, from Block agent control to Trusted dev
   hosts….
-- **Folder settings ▸** (icon `folder-cog`, T4) → Startup options…, Project memory, Give new sessions the last
+- **Folder settings ▸** (icon `folder-cog`, T4) → Startup options…, Give new sessions the last
   handoff, Stop writing session digests, Store memory in….
 - **Modes ▸** (icon `graduation-cap`, T123) → opens the **Submenu** flyout
   described above, beside All notes…. One row per
@@ -7822,7 +7876,7 @@ Walks, Pull requests on GitHub and Open WORKTREE.md are no longer in this menu (
   custom alias always wins). Appears/disappears with the toggle. Non-destructive.
 - **Startup options…** (icon `sliders-horizontal`) → opens the folder's Claude Boot.
 - Toggle **Give new sessions the last handoff / Stop giving new sessions the last handoff** (icon `history`,
-  memory U2), right under Project memory: whether a session the operator starts here is given the memory handoff
+  memory U2), right under Startup options…: whether a session the operator starts here is given the memory handoff
   at `SessionStart`. On by default; a folder with no value of its own follows its main checkout. A label pair like
   the other switches. Non-destructive.
 - Toggle **Write session digests / Stop writing session digests** (icon `scroll-text`), right under the handoff
@@ -7915,11 +7969,12 @@ Walks, Pull requests on GitHub and Open WORKTREE.md are no longer in this menu (
   (what is sent, that it goes to Anthropic, and that another provider means it does
   not run) and `folderMenu.memoryConsolidationRollupDisclosure` (what moves on disk, with another provider too, except digests still waiting to be read)
   (12.5px / 19px, `--text-2`). Its footer is Cancel (ghost, initial focus)
-  and "Turn on" (primary). Esc, the scrim and ✕ cancel: the switch stays off.
+  and "Turn on" (primary). Esc, the scrim and ✕ cancel: the switch stays off. The "review" tab's **Turn on…** opens
+  this same dialog.
 
 - **Toggle "Ask before writing memory"** (icon `user-check`, memory U3), right after the
   consolidation switch and **only while consolidation is on**: every proposal then waits
-  in the "Proposed" tab. **Default OFF.** Alternates "Ask before writing memory" / "Write
+  in the "review" tab. **Default OFF.** Alternates "Ask before writing memory" / "Write
   memory without asking"; flips at once, no dialog. Per REPO, like consolidation.
 
 - **Toggle "New sessions start as Orchestrator"** (icon `crown`, T344), right
@@ -10291,6 +10346,12 @@ color/radius/easing.
   known project** (dedup by checkout; projects with their own override are skipped) to the new
   location — fs move + verify + report (`{moved}`/`{skipped}`). No `window.confirm`.
 
+- **Eyebrow "CAPTURE"** and one row (memory chapter 6): the label **"Capture sessions by default"** on the left, a
+  `ToggleSwitch` on the right, **on** by default, and under it a `SettingHint` that is always there, so the click moves
+  nothing: "Off: only folders where you chose “Write session digests” are captured. Turning it off also erases the
+  prompts and command output kept from every other folder." A change that could not be saved says so in the hint's
+  place. Keys: `memoryLocation.capture.*`.
+
 ### New session dialog
 
 `NewSessionDialog.vue` — `Dialog` variant (z-60, peer via `ui.dialog ===
@@ -10853,7 +10914,11 @@ the order toggle have nothing to act on. What the dock inherits is the row anato
 - **Memory proposals row (memory U3):** one per repo with parked proposals, after the
   questions. Same anatomy as a question row (`NeedsYouRow`, which both use): the text is
   "{n} memory proposals wait for you", the sub-line the repo's alias. A click selects the
-  folder and opens its Memory pane on the "Proposed" tab.
+  folder and opens its Memory pane on the "review" tab.
+- **Lessons row (memory chapter 6):** one, after the proposals rows, while lessons wait for every project, also when
+  nothing else waits: "{n} lesson for every project waits for you", the sub-line "from {folder}" (the oldest one's
+  origin, else "another repo"). Same anatomy. A click opens the pane of the selected folder, else of the first pinned
+  one, on "review". It appears and goes with no pane open. Keys: `approvalInbox.memory.lessons*`, `.openLessons`.
 - **Allow/Deny buttons:** combinations of existing tokens, **no new color**. **Allow**
   = `bg-green-soft` / `text-green`; **Deny** = `bg-red-soft` / `text-red`
   (same anatomy as `SessionMenu`'s destructive item). `check` / `x` icons,
