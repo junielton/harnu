@@ -3,8 +3,8 @@
  * scripted Codex that reads and writes a `config.toml`. The second Codex Harnu asks gets a real folder,
  * so what Harnu wrote there is what this one goes by.
  */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import type { FakeCall, FakeCodex } from './codex-server'
 
 export interface Folder {
@@ -29,6 +29,8 @@ type List = Record<string, string | null>
 
 export class TrustWorld {
   readonly folders = new Map<string, Folder>()
+  /** The folder with the operator's own Codex home in it, where the disk counts: only a second Codex takes it for a project's. */
+  codexHome: string | null = null
   /** The operator's list, as their own Codex reports it. */
   list: List = {}
   /** The operator's own top-level settings. */
@@ -79,9 +81,34 @@ export class TrustWorld {
       const marked = ((this.markers(c) ?? ['.git']) as string[]).includes('.hg')
       return marked ? { ...known, project: cwd, root: known.hg } : { ...known, above: [] }
     }
-    if (known) return known
-    const codex = existsSync(join(cwd, '.codex'))
-    return { project: codex || existsSync(join(cwd, '.git', 'HEAD')) ? cwd : null, codex }
+    return known ?? this.onDisk(c, cwd)
+  }
+
+  /** What Codex makes of a folder no test describes: a `.git` folder is a repository only with a HEAD in it. */
+  private onDisk(c: FakeCall, cwd: string): Folder {
+    const up: string[] = [cwd]
+    while (dirname(up[0]) !== up[0]) up.unshift(dirname(up[0]))
+    up.reverse()
+    const has = (at: string, name: string): boolean => {
+      const path = join(at, name)
+      if (name !== '.git' || !existsSync(path)) return existsSync(path)
+      return statSync(path).isFile() || existsSync(join(path, 'HEAD'))
+    }
+    const names = (this.markers(c) ?? ['.git']) as string[]
+    const repo = up.find((at) => existsSync(join(at, '.git', 'HEAD')))
+    const marked = up.find((at) => names.some((name) => has(at, name)))
+    const settings = up
+      .slice(0, up.indexOf(marked ?? cwd) + 1)
+      .filter((at) => existsSync(join(at, '.codex')))
+    const own = settings.includes(cwd)
+    return {
+      project: repo ?? (marked || own ? cwd : null),
+      codex: own && cwd === this.codexHome ? 'second-only' : own,
+      above: settings.filter((at) => at !== cwd),
+      root: marked,
+      ...(this.codexHome ? { home: this.codexHome } : {}),
+      ...(repo ? {} : { hg: marked ?? cwd })
+    }
   }
 
   /** The first of these the list has an entry for decides, also one without a level. */
