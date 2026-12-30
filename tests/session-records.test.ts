@@ -22,7 +22,8 @@ const h = vi.hoisted(() => ({
   boot: [] as string[],
   userDataDir: '',
   /** A file whose whole write fails, by the end of its name. */
-  unwritable: undefined as string | undefined
+  unwritable: undefined as string | undefined,
+  written: [] as string[]
 }))
 
 vi.mock('../src/main/mcp/atomic-write', async (importOriginal) => {
@@ -31,6 +32,7 @@ vi.mock('../src/main/mcp/atomic-write', async (importOriginal) => {
     atomicWriteFile: async (...args: Parameters<typeof real.atomicWriteFile>): Promise<void> => {
       if (h.unwritable && String(args[0]).endsWith(h.unwritable)) throw new Error('ENOSPC')
       await real.atomicWriteFile(...args)
+      h.written.push(String(args[0]))
     }
   }
 })
@@ -459,6 +461,12 @@ describe('session records', () => {
     await agentSession()
     const [main, copy] = await copies()
     expect(copy).toBe(main)
+  })
+
+  it('writes the record file first and its copy second', async () => {
+    h.written.length = 0
+    await agentSession()
+    expect(h.written).toEqual([recordFile(), `${recordFile()}.prev`])
   })
 
   it('a copy that cannot be written never stops the record file, and is tried again', async () => {
