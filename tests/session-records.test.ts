@@ -469,6 +469,43 @@ describe('session records', () => {
     expect(h.written).toEqual([recordFile(), `${recordFile()}.prev`])
   })
 
+  it.each(['old', 'missing'])(
+    'a start writes the copy again when it is %s, before any other change',
+    async (state) => {
+      quiet()
+      await agentSession()
+      const before = (await copies())[1]
+      const last = await agentSession()
+      const copy = `${recordFile()}.prev`
+      if (state === 'old') await fs.writeFile(copy, before)
+      else await fs.rm(copy)
+      await restart()
+      await records.sessionRecordsSettled()
+      const [main, again] = await copies()
+      expect(again).toBe(main)
+      await fs.writeFile(recordFile(), '{')
+      await restart()
+      await expect(records.sessionOrigin(last)).resolves.toBe('spawned')
+    }
+  )
+
+  it('a start with two copies that agree writes nothing', async () => {
+    await agentSession()
+    h.written.length = 0
+    await restart()
+    await records.sessionRecordsSettled()
+    expect(h.written).toEqual([])
+  })
+
+  it('the cannot-save notice names the agent sessions at risk', async () => {
+    let sent: Record<string, unknown> = {}
+    await records.sessionRecordsNotice(async (_command, payload) => {
+      sent = payload as Record<string, unknown>
+    }, storeDir)('unwritten')
+    expect(sent.description).toBe(en.scheduler.notice.recordsUnwritten)
+    expect(sent.description).toMatch(/^Agent sessions opened since saving failed .*your rights/)
+  })
+
   it('a copy that cannot be written never stops the record file, and is tried again', async () => {
     quiet()
     await agentSession()
