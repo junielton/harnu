@@ -15,6 +15,9 @@ import { useThemeStore } from '../stores/theme'
 import { useUiStore } from '../stores/ui'
 import { useCanvasSelection } from '../composables/useCanvasSelection'
 import { useCanvasRename } from '../composables/useCanvasRename'
+import { useCanvasContent } from '../composables/useCanvasContent'
+import CanvasIconPicker from './CanvasIconPicker.vue'
+import { CANVAS_ICON_PATHS } from './canvas/canvas-icons'
 import { useCanvasGestures } from '../composables/useCanvasGestures'
 import { useCanvasArrows } from '../composables/useCanvasArrows'
 import { useCanvasImages } from '../composables/useCanvasImages'
@@ -165,10 +168,13 @@ const zoomPct = ref(100)
  * bytes identical to what is already on disk, which is harmless.
  */
 const dirty = ref(false)
+/** A box's open field holds something the board does not have yet (canvas shapes S-1). */
+const visitPending = ref(false)
+const unsaved = computed(() => dirty.value || visitPending.value)
 // Tabs shell S-6: the unsaved edits are unsaved work for the rest of the app too (the pane cap never recycles this
 // pane, a close from anywhere asks first, the quit guard names the file), as a markdown pane's are.
 watch(
-  [dirty, filePath],
+  [unsaved, filePath],
   ([isDirty, path]) => {
     setDraftDirty(
       { paneId: props.pane.id, filePath: path, worktreePath: props.worktreePath },
@@ -323,9 +329,9 @@ function wireEditing(g: Graph): void {
     withoutTracking(() => setCanvasPortsVisible(g, node.id, false))
   })
 
-  g.on('node:dblclick', ({ node }) => {
+  g.on('node:dblclick', ({ node, e }) => {
     if (nodeIntent(activeTool.value, 'dblclick', nodeKind(node)) === 'rename-node') {
-      startRename(node.id)
+      startRename(node.id, fieldAt(node.id, e.clientX, e.clientY))
     }
   })
   g.on('blank:dblclick', placeTextOnDoubleClick)
@@ -359,6 +365,8 @@ function wireEditing(g: Graph): void {
   const restyled = (): void => {
     styleRevision.value++
   }
+  // An open field stays on its box while the board moves under it.
+  for (const event of ['scale', 'translate', 'resize']) g.on(event, () => repositionRename())
   g.on('history:undo', restyled)
   g.on('history:redo', restyled)
   g.on('node:change:size', restyled)
@@ -492,9 +500,14 @@ const {
   startRename,
   commitRename,
   cancelRename,
+  tabRename,
+  fieldAt,
+  reposition: repositionRename,
+  dropRename,
   placeTextOnDoubleClick,
   endPlaceTextBatch
 } = text
+watch(text.pending, (pending) => (visitPending.value = pending), { flush: 'sync' })
 
 const gestures = useCanvasGestures({
   graph,
@@ -557,7 +570,8 @@ useCanvasKeys({
   bodyEl,
   toolState,
   setToolState,
-  renaming: () => rename.value !== null,
+  // The icon popover keeps the board's keys to itself, as a field does.
+  renaming: () => rename.value !== null || iconPicker.value !== null,
   save: () => void save(),
   undo: onUndo,
   redo: onRedo,
@@ -590,6 +604,7 @@ const panelOpen = ref(false)
 const panelCollapsed = ref(false)
 /** Measured top offset, in px from the top of the body. */
 const panelTop = ref(stylePanelTop(0, false, 0))
+const panelRoom = ref<number | undefined>(undefined)
 
 /** What a cell is in the selection maths: its node kind, or {@link EDGE_STYLE_KIND} for an arrow. */
 function cellKind(cell: Cell): string {
@@ -613,6 +628,16 @@ const panelCells = computed<Cell[]>(() => {
 /** The selected NODES only: Layers acts on nodes, never on an arrow (T536 U4) or a frame. */
 const panelNodes = computed<Node[]>(() =>
   panelCells.value.filter((c): c is Node => c.isNode() && !isCanvasFrame(c))
+)
+const { content, iconPicker, toggleIcons, closeIcons, chooseIcon, openSubtitle } = useCanvasContent(
+  {
+    graph,
+    bodyEl,
+    cells: panelCells,
+    nodeKind,
+    endVisit: commitRename,
+    writeSubtitle: (id) => startRename(id, 'sub')
+  }
 )
 /** What EVERY selected cell takes, per key (U3 Review Focus 4, U5 Review Focus 3). */
 const panelOptions = computed<StyleOptions>(() =>
@@ -746,11 +771,14 @@ function onPanelToggle(): void {
 // ── Undo, redo, zoom ──────────────────────────────────────────────────────
 function onUndo(): void {
   arrows.cancel()
+  // An open field ends first, so its visit is the step taken back.
+  commitRename()
   graph.value?.undo()
   refreshHistoryFlags()
 }
 function onRedo(): void {
   arrows.cancel()
+  commitRename()
   graph.value?.redo()
   refreshHistoryFlags()
 }
@@ -842,6 +870,8 @@ async function load(path: string, fit: boolean): Promise<void> {
     doc.value = null
     return
   }
+  // The board a field was open on is being replaced: nothing of it is written.
+  dropRename()
   doc.value = res.doc
   images.value = await resolveImages(res.doc, dirname(res.path))
   state.value = { status: 'ready' }
@@ -855,7 +885,6 @@ async function load(path: string, fit: boolean): Promise<void> {
   dirty.value = false
   staleOnDisk.value = false
   dismissUnsavedToast()
-  rename.value = null
   graph.value?.cleanHistory()
   refreshHistoryFlags()
 }
@@ -884,6 +913,7 @@ watch(
     // read from disk, and re-rendering it here would silently throw away every
     // unsaved edit the operator has made. `dirty` is untouched: recolouring is
     // not an edit.
+    commitRename()
     const wasDirty = dirty.value
     // The redraw replaces every cell, which empties the selection and closes any
     // resize handles — and would close the properties panel under the operator.
@@ -928,7 +958,7 @@ async function handleCanvasChanged(payload: { path: string; writerId?: string })
   if (payload.path !== filePath.value) return
   // The echo of this pane's own Save — it already holds exactly what it wrote.
   if (payload.writerId === writerId) return
-  if (dirty.value) {
+  if (unsaved.value) {
     staleOnDisk.value = true
     return
   }
@@ -1004,7 +1034,7 @@ watch(
  */
 let unsavedToastId: string | null = null
 function withDiscardGuard(proceed: () => void): void {
-  if (!dirty.value) {
+  if (!unsaved.value) {
     proceed()
     return
   }
@@ -1055,6 +1085,7 @@ function dismissUnsavedToast(): void {
  * (U1 writes nothing when validation fails).
  */
 async function save(): Promise<void> {
+  commitRename()
   const base = doc.value
   if (state.value.status !== 'ready' || !base || !dirty.value || saving.value) return
   saving.value = true
@@ -1087,7 +1118,7 @@ const EXPORT_SAID: Record<CanvasExportChoice, { done: string; failed: string }> 
  * and copied or saved. It never writes the board file and never marks it dirty.
  */
 async function exportBoard(choice: CanvasExportChoice): Promise<void> {
-  if (rename.value) commitRename()
+  commitRename()
   const base = doc.value
   if (state.value.status !== 'ready' || !base || exporting.value) return
   exporting.value = true
@@ -1188,6 +1219,9 @@ function measureStylePanel(): void {
       toolbarOwnRow.value,
       bar ? bar.offsetTop + bar.offsetHeight : 0
     )
+    // The panel ends 12px above the pane's bottom and scrolls past that.
+    const height = box?.clientHeight ?? 0
+    panelRoom.value = height > 0 ? Math.max(0, height - panelTop.value - 12) : undefined
   })
 }
 
@@ -1226,6 +1260,7 @@ function onZoom(factor: number): void {
 function onClose(): void {
   // AC U3-8: a dirty pane never closes on the first click — the discard toast
   // does, and only its action actually removes the pane.
+  commitRename()
   withDiscardGuard(() => helpers.removeHelper(props.worktreePath, props.pane.id))
 }
 
@@ -1274,7 +1309,7 @@ useFocusRegion(props.pane.id, rootEl, {
       </template>
       <!-- Dirty dot (design.md §6): an accent bullet, only with unsaved edits. -->
       <span
-        v-if="dirty"
+        v-if="unsaved"
         data-testid="diagram-dirty-dot"
         class="shrink-0 text-accent"
         style="font-size: 14px; line-height: 1"
@@ -1319,12 +1354,12 @@ useFocusRegion(props.pane.id, rootEl, {
       <button
         class="flex shrink-0 items-center justify-center rounded transition"
         :class="
-          dirty
+          unsaved
             ? 'text-accent hover:bg-surface-2'
             : 'cursor-default text-text-disabled hover:bg-transparent'
         "
         style="width: 18px; height: 18px"
-        :disabled="!dirty"
+        :disabled="!unsaved"
         data-testid="diagram-save"
         :title="$t('diagramPane.save')"
         :aria-label="$t('diagramPane.save')"
@@ -1426,15 +1461,27 @@ useFocusRegion(props.pane.id, rootEl, {
         ref="renameEl"
         v-model="rename.value"
         data-testid="diagram-rename-input"
-        class="absolute rounded border border-accent-line bg-surface px-1 text-center text-[12px] text-text outline-none"
+        class="absolute rounded border border-accent-line bg-surface px-1 outline-none placeholder:text-text-4"
+        :class="rename.field === 'sub' ? 'text-text-3' : 'text-text'"
         :style="{
           left: `${rename.left}px`,
           top: `${rename.top}px`,
           width: `${rename.width}px`,
-          height: `${rename.height}px`
+          height: `${rename.height}px`,
+          textAlign: rename.align,
+          fontSize: `${rename.fontSize}px`
         }"
-        :aria-label="$t('diagramPane.rename')"
+        :placeholder="
+          rename.field === 'sub' ? $t('diagramPane.content.subtitlePlaceholder') : undefined
+        "
+        :aria-label="
+          rename.field === 'sub'
+            ? $t('diagramPane.content.subtitleField')
+            : $t('diagramPane.rename')
+        "
         @mousedown.stop
+        @dblclick.stop
+        @keydown.tab.prevent="tabRename($event.shiftKey)"
         @keydown.enter.prevent="commitRename"
         @keydown.esc.prevent="cancelRename"
         @blur="commitRename"
@@ -1515,11 +1562,25 @@ useFocusRegion(props.pane.id, rootEl, {
           :collapsed="panelCollapsed"
           :open="panelOpen"
           :layers="panelNodes.length > 0"
+          :content="content"
+          :icons-open="iconPicker !== null"
+          :max-height="panelRoom"
+          @icons="toggleIcons"
+          @subtitle="openSubtitle"
           @change="applyStylePatch"
           @layer="applyLayerMove"
           @toggle="onPanelToggle"
         />
       </div>
+
+      <CanvasIconPicker
+        v-if="panelVisible && iconPicker"
+        :icons="CANVAS_ICON_PATHS"
+        :current="content?.icon"
+        :anchor="iconPicker"
+        @choose="chooseIcon"
+        @close="closeIcons"
+      />
     </div>
   </div>
 </template>

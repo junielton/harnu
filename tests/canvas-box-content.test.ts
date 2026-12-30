@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import type { VueWrapper } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import type { CanvasDocument, CanvasNode } from '../src/main/canvas-core'
-import { grownBoxSize } from '../src/renderer/src/components/canvas/canvas-box-content'
+import { fieldRect, grownBoxSize } from '../src/renderer/src/components/canvas/canvas-box-content'
 import { boxLayout, type BoxContent } from '../src/renderer/src/components/canvas/canvas-text'
 import { MOCKUP_CARD_SHAPE } from '../src/renderer/src/components/canvas/shapes/mockup-card'
 import { installJsdomSvgShim } from './helpers/jsdom-svg'
@@ -312,7 +312,7 @@ const iconOf = (w: VueWrapper, id: string): string | null =>
   nodeEl(w, id).querySelector('[data-canvas-icon]')?.getAttribute('data-canvas-icon') ?? null
 const texts = (w: VueWrapper, id: string): string[] =>
   [...nodeEl(w, id).querySelectorAll('text')]
-    .map((t) => t.textContent?.replace(/​/g, '').trim() ?? '')
+    .map((t) => t.textContent?.replace(/\u200b/g, '').trim() ?? '')
     .filter((t) => t !== '')
 const paths = (w: VueWrapper): (string | null)[] =>
   ['e-1', 'e-2'].map(
@@ -394,6 +394,9 @@ describe('a box changes kind', () => {
     await settleUntil(() => iconOf(w, 'n-k') === null && texts(w, 'n-k').length === 1)
     expect(iconOf(w, 'n-k')).toBeNull()
     expect(texts(w, 'n-k')).toEqual(['K'])
+    // The parts go too, not only their attributes: nothing of the icon is left to draw.
+    expect(nodeEl(w, 'n-k').querySelectorAll('[data-canvas-icon-frame]')).toHaveLength(0)
+    expect(nodeEl(w, 'n-k').querySelectorAll('text')).toHaveLength(1)
     expect(selected(w)).toEqual(['n-k'])
     expect(paths(w)).toEqual(routes)
 
@@ -544,5 +547,21 @@ describe('untouched boxes', () => {
     expect(nodeOf(saved, 'n-icon').props).toEqual({ style: { tone: 'red' } })
     expect(nodeOf(saved, 'n-both').props).toEqual({ subtitle: 'two', style: { align: 'right' } })
     expect(bytes(nodeOf(saved, 'n-plain'))).toBe(bytes(nodeOf(ALL_DOC, 'n-plain')))
+  })
+})
+
+describe('where the fields sit', () => {
+  const layout = boxLayout({
+    ...content({ label: 'Build', subtitle: 'two hours', icon: true }),
+    width: 200,
+    height: 64
+  })
+  const box = { left: 0, top: 0, height: 64 }
+
+  it.each([0.5, 1, 1.5])('the name field never covers the subtitle, at zoom %s', (zoom) => {
+    const name = fieldRect('name', layout, box, zoom, 12, false)
+    const subTop = (layout.sub!.y - (11 * 1.4) / 2) * zoom
+    expect(name.height).toBeGreaterThanOrEqual(20)
+    expect(name.top + name.height).toBeLessThanOrEqual(subTop + 0.01)
   })
 })

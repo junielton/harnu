@@ -7112,7 +7112,8 @@ rename input ("Other edit gestures").
   a box too low for both lines the field sits **4px** on screen under the box.
 - **Name field.** On a box that is not plain it covers only the name's lines (one line above
   the subtitle when the name is empty), as wide as the text area, in the name's alignment, so the
-  icon and the subtitle stay in sight. Font size, smallest size and single line are the rename
+  icon and the subtitle stay in sight. When the smallest size is taller than those lines (zoomed
+  out) the field grows upward, so the subtitle stays uncovered. Font size, smallest size and single line are the rename
   input's. On a plain box it covers the box.
 - A field stays open, and on its box, while the board is zoomed or panned.
 

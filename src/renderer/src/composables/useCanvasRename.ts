@@ -1,16 +1,41 @@
-import { nextTick, onBeforeUnmount, ref, type Ref, type ShallowRef } from 'vue'
-import type { Cell, Graph, Node } from '@antv/x6'
+import { computed, nextTick, onBeforeUnmount, ref, type Ref, type ShallowRef } from 'vue'
+import { ObjectExt, type Cell, type Graph, type Node } from '@antv/x6'
 import { isCanvasFrame } from '../components/canvas/canvas-graph'
-import type { X6CellSpec } from '../components/canvas/canvas-cells'
-import { FRAME_NAME_INSET, FRAME_NAME_X, FRAME_NAME_Y } from '../components/canvas/canvas-text'
+import { CANVAS_DERIVED_CHANGE, type X6CellSpec } from '../components/canvas/canvas-cells'
+import {
+  fieldRect,
+  grownBoxSize,
+  withBoxSubtitle,
+  type BoxField,
+  type FieldRect
+} from '../components/canvas/canvas-box-content'
+import {
+  contentOfNode,
+  labelOfNode,
+  propsOfData,
+  withProps
+} from '../components/canvas/canvas-box-node'
+import {
+  boxLayout,
+  FRAME_NAME_INSET,
+  FRAME_NAME_X,
+  FRAME_NAME_Y,
+  LABEL_LINE_HEIGHT,
+  SUB_FONT_SIZE
+} from '../components/canvas/canvas-text'
 import { operatorNode, placedRect } from '../components/canvas/canvas-edit'
 import { blankIntent, type CanvasTool } from '../components/canvas/canvas-tools'
 import type { CanvasNode } from '../../../main/canvas-core'
 
 /**
- * Writing on the canvas pane (design.md §6, "Diagram pane"): the inline rename, and placing a new
- * node, which opens that rename. The two are one job because a placed text is only finished once
- * its name is written, and both share the history batch that says so.
+ * Writing on the canvas pane (design.md §6, "Diagram pane"): the inline rename, the two fields of a
+ * box, and placing a new node, which opens the rename. They are one job because a placed text is
+ * only finished once its name is written, and both share the history batch that says so.
+ *
+ * **A box's visit** (canvas shapes S-1) runs from the first of its fields opened until none is
+ * open. Nothing is written while it runs: the box only *draws* what is held, with changes that
+ * neither dirty the board nor enter its history, and {@link CanvasRename.commitRename} is the one
+ * place it ends, writing everything as one undo step.
  *
  * The input is in the pane's template and its handlers are bound there, so this adds no listeners.
  */
@@ -35,18 +60,53 @@ export interface CanvasRenameOptions {
 export interface CanvasRenameState {
   id: string
   value: string
+  field: BoxField
+  /** The value the field opened with: what Esc goes back to. */
+  from: string
   left: number
   top: number
   width: number
   height: number
+  align: FieldRect['align']
+  /** On screen: the subtitle follows the zoom, a name does not. */
+  fontSize: number
 }
+
+/** A box's visit: what the file has, and what the two fields hold. */
+interface Visit {
+  id: string
+  label: string
+  data: Record<string, unknown>
+  name: string
+  sub: string
+  openedSub: boolean
+  /** The box has no line for the subtitle, so its field sits under it until the visit ends. */
+  below: boolean | null
+}
+
+/** Holds the empty subtitle's line open while its field is over it. */
+const EMPTY_LINE = '\u00a0'
+const NAME_FONT_SIZE = 12
+const DERIVED = { [CANVAS_DERIVED_CHANGE]: true }
 
 export interface CanvasRename {
   /** The rename in progress, positioned over its node; `null` when none. */
   rename: Ref<CanvasRenameState | null>
-  startRename: (nodeId: string) => void
+  /** Is something written or held that the board does not have? */
+  pending: Readonly<Ref<boolean>>
+  startRename: (nodeId: string, field?: BoxField) => void
+  /** Keep what is written and held, and close. */
   commitRename: () => void
+  /** Drop the open field's text, keep what is held, and close. */
   cancelRename: () => void
+  /** Tab and Shift+Tab: move between a box's two fields, else do what Enter does. */
+  tabRename: (back: boolean) => void
+  /** The field a double-click at this client point opens. */
+  fieldAt: (nodeId: string, clientX: number, clientY: number) => BoxField
+  /** Put the open field back on its node after a zoom, a pan or a resize. */
+  reposition: () => void
+  /** Forget the visit without writing: the board it was on is gone. */
+  dropRename: () => void
   createNode: (node: CanvasNode, tool: CanvasTool) => void
   placeTextOnDoubleClick: () => void
   endPlaceTextBatch: () => void
@@ -82,6 +142,7 @@ export function useCanvasRename(options: CanvasRenameOptions): CanvasRename {
    * disk change, a theme switch) and unmount.
    */
   const PLACE_TEXT_BATCH = 'place-text'
+  const VISIT_BATCH = 'visit'
   let placeTextBatch: Graph | null = null
 
   function beginPlaceTextBatch(g: Graph): void {
@@ -111,16 +172,37 @@ export function useCanvasRename(options: CanvasRenameOptions): CanvasRename {
 
   // ── Double-click renames (AC U3-1) ────────────────────────────────────────
   const rename = ref<CanvasRenameState | null>(null)
+  let visit: Visit | null = null
 
-  function startRename(nodeId: string): void {
-    const g = graph.value
-    const box = bodyEl.value
-    if (!g || !box) return
-    const cell = g.getCellById(nodeId)
-    if (!cell || !cell.isNode()) return
-    const own = cell.getBBox()
+  function nodeOf(id: string): Node | null {
+    const cell = graph.value?.getCellById(id)
+    return cell && cell.isNode() ? cell : null
+  }
+
+  /** Draw the box with what the visit holds; neither an edit nor an undo step. */
+  function preview(node: Node, field: BoxField): void {
+    if (!visit) return
+    const sub = field === 'sub' && visit.sub.trim() === '' ? EMPTY_LINE : visit.sub
+    // A line of spaces only removes a subtitle: the empty one is added past that rule.
+    const props =
+      sub === EMPTY_LINE
+        ? { ...propsOfData(visit.data), subtitle: EMPTY_LINE }
+        : withBoxSubtitle(propsOfData(visit.data), sub)
+    draw(node, visit.name, withProps(visit.data, visit.openedSub ? props : propsOfData(visit.data)))
+  }
+
+  function draw(node: Node, label: string, data: Record<string, unknown>): void {
+    node.setAttrs({ text: { text: label }, label: { text: label } }, DERIVED)
+    node.setData(data, { overwrite: true, ...DERIVED })
+  }
+
+  /** Where the field sits now, over the node as it is drawn now. */
+  function place(node: Node, field: BoxField): Omit<CanvasRenameState, 'id' | 'value' | 'from'> {
+    const g = graph.value!
+    const host = bodyEl.value!.getBoundingClientRect()
+    const own = node.getBBox()
     // A frame's name is renamed where it is written, not over the whole frame.
-    const bbox = isCanvasFrame(cell)
+    const bbox = isCanvasFrame(node)
       ? {
           x: own.x + FRAME_NAME_X / 2,
           y: own.y,
@@ -130,19 +212,162 @@ export function useCanvasRename(options: CanvasRenameOptions): CanvasRename {
       : own
     const tl = g.localToClient(bbox.x, bbox.y)
     const br = g.localToClient(bbox.x + bbox.width, bbox.y + bbox.height)
-    const host = box.getBoundingClientRect()
-    rename.value = {
-      id: nodeId,
-      value: String(cell.attr('label/text') ?? cell.attr('text/text') ?? ''),
-      left: tl.x - host.left,
-      top: tl.y - host.top,
+    const left = tl.x - host.left
+    const top = tl.y - host.top
+    const whole = {
+      field,
+      left,
+      top,
       width: Math.max(48, br.x - tl.x),
-      height: Math.max(20, br.y - tl.y)
+      height: Math.max(20, br.y - tl.y),
+      align: 'center' as const,
+      fontSize: NAME_FONT_SIZE
     }
+    if (!visit) return whole
+    const data = node.getData() as Record<string, unknown>
+    const content = contentOfNode(node, labelOfNode(node), propsOfData(data))
+    // A plain box's name is written over the whole box, as before.
+    if (field === 'name' && !content.icon && content.subtitle === '') return whole
+    const layout = boxLayout({ ...content, ...node.getSize() })
+    if (field === 'sub') visit.below ??= layout.sub === null
+    const zoom = g.zoom()
+    const rect = fieldRect(
+      field,
+      layout,
+      { left, top, height: bbox.height },
+      zoom,
+      content.fontSize,
+      visit.below === true
+    )
+    return {
+      field,
+      ...rect,
+      fontSize: field === 'sub' ? SUB_FONT_SIZE * zoom : NAME_FONT_SIZE
+    }
+  }
+
+  function openField(node: Node, field: BoxField): void {
+    if (visit) {
+      if (field === 'sub') visit.openedSub = true
+      preview(node, field)
+    }
+    const value = visit ? visit[field] : labelOfNode(node)
+    rename.value = { id: node.id, value, from: value, ...place(node, field) }
     void nextTick(() => {
       renameEl.value?.focus()
       renameEl.value?.select()
     })
+  }
+
+  function startRename(nodeId: string, field: BoxField = 'name'): void {
+    // Another field still open ends first, keeping the focus where it is.
+    if (rename.value) finish(true, false)
+    const node = nodeOf(nodeId)
+    if (!node || !bodyEl.value) return
+    if (nodeKind(node) === 'box') {
+      const data = ObjectExt.cloneDeep(node.getData() as Record<string, unknown>)
+      const label = labelOfNode(node)
+      const sub = propsOfData(data)?.subtitle
+      visit = {
+        id: nodeId,
+        label,
+        data,
+        name: label,
+        sub: typeof sub === 'string' ? sub : '',
+        openedSub: false,
+        below: null
+      }
+    }
+    openField(node, visit ? field : 'name')
+  }
+
+  function tabRename(back: boolean): void {
+    const r = rename.value
+    const node = r && nodeOf(r.id)
+    const next: BoxField | null =
+      visit && r && (r.field === 'name' ? (back ? null : 'sub') : back ? 'name' : null)
+    if (!r || !node || !visit || next === null) {
+      commitRename()
+      return
+    }
+    visit[r.field] = r.value
+    openField(node, next)
+  }
+
+  /** What the visit would write, over what the board had. */
+  function outcome(held: Visit): { name: boolean; props: Record<string, unknown> | undefined } {
+    const before = propsOfData(held.data)
+    return {
+      name: held.name !== held.label,
+      props: held.openedSub ? withBoxSubtitle(before, held.sub) : before
+    }
+  }
+
+  const pending = computed<boolean>(() => {
+    const r = rename.value
+    if (!r) return false
+    if (!visit) return r.value !== r.from
+    const out = outcome({ ...visit, [r.field]: r.value })
+    return out.name || !ObjectExt.isEqual(out.props, propsOfData(visit.data))
+  })
+
+  /**
+   * Write the visit, as one undo step, or nothing at all. The box first goes back to what the
+   * file has, so the history records the change from there. It grows to fit only when the visit
+   * opened the subtitle's field, changed something and left a subtitle.
+   */
+  function writeVisit(held: Visit): void {
+    const g = graph.value
+    const node = nodeOf(held.id)
+    if (!g || !node) return
+    draw(node, held.label, held.data)
+    const out = outcome(held)
+    const changedProps = !ObjectExt.isEqual(out.props, propsOfData(held.data))
+    if (!out.name && !changedProps) return
+    g.startBatch(VISIT_BATCH)
+    try {
+      if (out.name) node.attr({ text: { text: held.name }, label: { text: held.name } })
+      if (changedProps) node.setData(withProps(held.data, out.props), { overwrite: true })
+      if (held.openedSub && typeof out.props?.subtitle === 'string') {
+        const size = node.getSize()
+        const grown = grownBoxSize(contentOfNode(node, held.name, out.props), size)
+        if (!ObjectExt.isEqual(grown, size)) node.resize(grown.width, grown.height)
+      }
+    } finally {
+      g.stopBatch(VISIT_BATCH)
+    }
+  }
+
+  /**
+   * The one end of a visit and of a rename: Enter, Tab, a press elsewhere, Save, an export,
+   * undo, closing the pane, and Esc (`keep` false). `refocus` hands the focus back to the board.
+   */
+  function finish(keep: boolean, refocus: boolean): void {
+    const r = rename.value
+    const held = visit
+    rename.value = null
+    visit = null
+    // The input is about to leave the DOM, taking focus to `<body>` with it —
+    // and every board shortcut is gated on the focus being INSIDE this pane, so
+    // without this the operator would have to click the board again before
+    // Delete or undo did anything.
+    if (refocus) void nextTick(focusBody)
+    try {
+      if (!r) return
+      if (held) writeVisit({ ...held, [r.field]: keep ? r.value : r.from })
+      else if (keep) applyRename(r)
+      else discardRename(r)
+    } finally {
+      endPlaceTextBatch()
+    }
+  }
+
+  function commitRename(): void {
+    if (rename.value) finish(true, true)
+  }
+
+  function cancelRename(): void {
+    if (rename.value) finish(false, true)
   }
 
   /**
@@ -151,26 +376,10 @@ export function useCanvasRename(options: CanvasRenameOptions): CanvasRename {
    * the name the node had before the rename; one call, because two would cost the
    * operator two presses of undo to take back one rename.
    */
-  function commitRename(): void {
-    try {
-      applyRename()
-    } finally {
-      endPlaceTextBatch()
-    }
-  }
-
-  function applyRename(): void {
-    const r = rename.value
-    rename.value = null
-    // The input is about to leave the DOM, taking focus to `<body>` with it —
-    // and every board shortcut is gated on the focus being INSIDE this pane, so
-    // without this the operator would have to click the board again before
-    // Delete or undo did anything.
-    void nextTick(focusBody)
+  function applyRename(r: CanvasRenameState): void {
     const g = graph.value
-    if (!g || !r) return
-    const cell = g.getCellById(r.id)
-    if (!cell || !cell.isNode()) return
+    const cell = nodeOf(r.id)
+    if (!g || !cell) return
     // A text node IS its label: committed empty, it would be an invisible node
     // nobody can find again, so it goes (spec §5). A framed shape stays,
     // unlabelled.
@@ -181,19 +390,38 @@ export function useCanvasRename(options: CanvasRenameOptions): CanvasRename {
     cell.attr({ text: { text: r.value }, label: { text: r.value } })
   }
 
-  function cancelRename(): void {
-    const r = rename.value
-    rename.value = null
-    void nextTick(focusBody)
-    // Esc on a text that was never given a label (a fresh Text-tool placement)
-    // leaves nothing behind, for the same reason an empty commit does not.
+  /** Esc on a text that was never given a label (a fresh placement) leaves nothing behind. */
+  function discardRename(r: CanvasRenameState): void {
     const g = graph.value
-    const cell = g && r ? g.getCellById(r.id) : null
-    if (g && cell && cell.isNode() && nodeKind(cell) === 'text') {
-      const label = String(cell.attr('label/text') ?? cell.attr('text/text') ?? '')
-      if (label.trim() === '') g.removeCell(cell)
-    }
-    endPlaceTextBatch()
+    const cell = nodeOf(r.id)
+    if (g && cell && nodeKind(cell) === 'text' && labelOfNode(cell).trim() === '')
+      g.removeCell(cell)
+  }
+
+  function fieldAt(nodeId: string, clientX: number, clientY: number): BoxField {
+    const g = graph.value
+    const node = nodeOf(nodeId)
+    if (!g || !node || nodeKind(node) !== 'box') return 'name'
+    const data = node.getData() as Record<string, unknown>
+    const content = contentOfNode(node, labelOfNode(node), propsOfData(data))
+    const { sub, area } = boxLayout({ ...content, ...node.getSize() })
+    if (!sub) return 'name'
+    const at = g.clientToLocal(clientX, clientY)
+    const { x, y } = node.getPosition()
+    const half = (SUB_FONT_SIZE * LABEL_LINE_HEIGHT) / 2
+    const onLine = Math.abs(at.y - y - sub.y) <= half
+    return onLine && at.x >= x + area.x && at.x <= x + area.x + area.width ? 'sub' : 'name'
+  }
+
+  function reposition(): void {
+    const r = rename.value
+    const node = r && nodeOf(r.id)
+    if (r && node && bodyEl.value) Object.assign(r, place(node, r.field))
+  }
+
+  function dropRename(): void {
+    rename.value = null
+    visit = null
   }
 
   // Registered before the pane's own unmount hook, so the graph is still there.
@@ -201,9 +429,14 @@ export function useCanvasRename(options: CanvasRenameOptions): CanvasRename {
 
   return {
     rename,
+    pending,
     startRename,
     commitRename,
     cancelRename,
+    tabRename,
+    fieldAt,
+    reposition,
+    dropRename,
     createNode,
     placeTextOnDoubleClick,
     endPlaceTextBatch

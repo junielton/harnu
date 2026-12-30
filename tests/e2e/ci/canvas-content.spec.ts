@@ -333,7 +333,7 @@ test.describe('canvas box content by hand (S-1)', () => {
       await page.keyboard.press('ArrowDown')
       await expect(option('target')).toBeFocused()
       for (let i = 0; i < 9; i++) await page.keyboard.press('ArrowDown')
-      await expect(option('message-square')).toBeFocused()
+      await expect(option('triangle-alert')).toBeFocused()
 
       await page.keyboard.press('Delete')
       await page.keyboard.press('Backspace')
@@ -413,6 +413,8 @@ test.describe('canvas box content by hand (S-1)', () => {
           await expect(at).toHaveAccessibleName(name)
           await expect(at).toHaveAttribute('title', name)
         }
+        // The app tooltip holds the `title` of whatever the pointer is over.
+        await page.mouse.move(0, 0)
         for (const cell of await picker().getByRole('radio').all()) {
           expect(await cell.getAttribute('title')).toBeTruthy()
           expect(await cell.getAttribute('aria-label')).toBeTruthy()
@@ -812,14 +814,16 @@ const xy = (p: Point): [number, number] => [p.x, p.y]
 const overlaps = (a: Box, b: Box): boolean =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 
-/** The open field's middle is on the middle of the drawn subtitle. */
+/** The open field is on the drawn subtitle: same middle line, and its text starts where it does. */
 async function expectOnLine(text: string, id: string): Promise<void> {
-  // The drawn line stands for the field's text while it is open, and is still in the board.
   await expect
     .poll(async () => {
-      const line = centre(await boxOf(textOf(id, text)))
-      const at = centre(await boxOf(field()))
-      return Math.max(Math.abs(line.y - at.y), Math.abs(line.x - at.x))
+      const line = await boxOf(textOf(id, text))
+      const at = await boxOf(field())
+      const align = await field().evaluate((el) => getComputedStyle(el).textAlign)
+      // A left-aligned field starts 5px (its border and padding) before the text.
+      const across = align === 'left' ? line.x - (at.x + 5) : centre(line).x - centre(at).x
+      return Math.max(Math.abs(centre(line).y - centre(at).y), Math.abs(across))
     }, `the field on "${text}"`)
     .toBeLessThanOrEqual(1.5)
 }

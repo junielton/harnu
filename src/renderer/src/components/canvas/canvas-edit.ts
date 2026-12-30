@@ -383,7 +383,11 @@ export function nodeDraftFromCell(
     y: typeof position.y === 'number' ? position.y : (base?.y ?? 0),
     ...(typeof size.width === 'number' ? { width: size.width } : {}),
     ...(typeof size.height === 'number' ? { height: size.height } : {}),
-    ...(label === undefined ? {} : { label }),
+    // A cell always carries a label, `''` when it has none: a node the file has without one
+    // (a session's card) must not gain it on a Save.
+    ...(label === undefined || (label === '' && base !== undefined && base.label === undefined)
+      ? {}
+      : { label }),
     ...readOrigin(data),
     // zIndex is the BASE document's only: the z a cell renders at is never written
     // (it would add a field to every node on the first Save). The stacking order
