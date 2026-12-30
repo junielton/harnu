@@ -1373,6 +1373,34 @@ describe('the switch and the block hold while a tick is under way', () => {
     expect(state().spentAll.tokens).toBe(2_000)
   })
 
+  it.skipIf(process.platform === 'win32')(
+    'writes nothing when the memory became a tracked link while the model answered',
+    async () => {
+      const r = await repo('example-web')
+      await pin(r)
+      digest(r, TODAY, 1)
+      execFileSync('git', ['-C', r.path, 'init', '-q', '-b', 'main'])
+      const outside = write(path.join(root, 'outside', 'page.md'), 'MINE\n')
+      answer(reply([proposal('One file per note')], 2_000))
+      await turn(r, true)
+      // The last step before the process starts: the link arrives while the call runs.
+      runs.onRoute = () => {
+        const link = path.join(r.memoryDir, 'pages', 'rule-x.md')
+        fs.mkdirSync(path.dirname(link), { recursive: true })
+        fs.symlinkSync(outside, link)
+        execFileSync('git', ['-C', r.path, 'add', '-f', '.harnu/memory/pages/rule-x.md'])
+      }
+
+      await advance(5_000)
+      await until(() => calls().length === 1, 'the call')
+      await until(() => !!state().repos[r.memoryDir].lastReport, 'the report')
+
+      expect(pages(r)).toEqual(['rule-x.md'])
+      expect(state().repos[r.memoryDir].lastDigest).toBeNull()
+      expect(state().spentAll.tokens).toBe(2_000)
+    }
+  )
+
   it('keeps a call running when the fleet cannot be read for a moment', async () => {
     const r = await repo('example-web')
     await pin(r)
