@@ -1532,6 +1532,25 @@ describe('two terminals whose rows become the same conversation (T545 F5)', () =
     expect(host.sessionInHost('B')).toBe('both')
   })
 
+  it('the group that shows the ended one shows the moved one at once', async () => {
+    const { host, terminalsIn, a } = await two()
+    await host.showInHost('B', null)
+    env.exit('pty-1')
+    move('s1', 'both')
+    move('s2', 'both')
+    expect(terminalsIn(a)).toEqual(['pty-2'])
+    expect(host.sessionInHost('A')).toBe('both')
+  })
+
+  it('both run: neither is ended by the move', async () => {
+    const { b, terminalsIn } = await two()
+    move('s1', 'both')
+    move('s2', 'both')
+    expect([termOf('pty-1').disposed, termOf('pty-2').disposed]).toEqual([false, false])
+    expect(terminalsIn(b)).toEqual(['pty-2'])
+    expect(env.api.ptyDestroy).not.toHaveBeenCalled()
+  })
+
   it('in every other case the terminal moves as it did, ended or not', async () => {
     const { host, terminalsIn, a, b } = await two()
     env.exit('pty-1')

@@ -50,8 +50,11 @@ export function fakeCodexAdapter(codex: FakeCodex, over: CodexAdapterDeps = {}):
   })
 }
 
-export async function codexHarness(over: CodexAdapterDeps = {}): Promise<CodexHarness> {
-  const codex = new FakeCodex()
+export async function codexHarness(
+  over: CodexAdapterDeps = {},
+  server: ConstructorParameters<typeof FakeCodex>[0] = {}
+): Promise<CodexHarness> {
+  const codex = new FakeCodex(server)
   const events: AdapterEvent[] = []
   const logged: string[] = []
   const line = (m: string): void => void logged.push(m)

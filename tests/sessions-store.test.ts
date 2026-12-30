@@ -2840,6 +2840,26 @@ describe('useSessionsStore identity claims (T389 P1W3)', () => {
       expect(rowsOf(store).sort()).toEqual(['T1', 'T3'])
     })
 
+    it('a new row that resumes one made in this window becomes its row', async () => {
+      const { store, migrated } = await open('T1')
+      const made = store.createNewSession(ALPHA, undefined, undefined, { provider: 'codex' })!
+      boundTo(made, 'T3', true)
+      await lists(['T1', 'T3'])
+      cb.onIdentityReleased!({ harnuSessionId: 'T3' })
+      const next = store.createNewSession(ALPHA, undefined, undefined, { provider: 'codex' })!
+      boundTo(next, 'T3', true)
+      // At once: nothing makes Harnu read the list again until something changes in it.
+      const joined = [
+        [made, 'T3'],
+        [next, 'T3']
+      ]
+      expect(migrated).toEqual(joined)
+      expect(rowsOf(store).sort()).toEqual(['T1', 'T3'])
+      await lists(['T1', 'T3'])
+      expect(migrated).toEqual(joined)
+      expect(rowsOf(store).sort()).toEqual(['T1', 'T3'])
+    })
+
     it('one that ended keeps the row it had, and the new one gets its own', async () => {
       const { store, migrated } = await open('T1')
       boundTo('T1', 'T2', true)
