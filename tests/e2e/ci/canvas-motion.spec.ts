@@ -216,9 +216,25 @@ test.describe('canvas moving borders (S-3)', () => {
       }
     })
 
+    // Delta 1: the diamond has no tone, so while it moves it has the arrows' colour.
+    const accent = (await styleOf(lineOf('e-go'))).stroke
+    const movingLook = (id: string): Look => ({
+      ...look[id],
+      dash: DASH,
+      ...(id === 'n-diamond' ? { stroke: accent } : {})
+    })
+
+    await test.step('with no tone the border takes the arrow’s colour', async () => {
+      expect(look['n-diamond'].stroke, 'quiet while it stands').not.toBe(accent)
+      expect((await styleOf(lineOf('n-diamond'))).stroke).toBe(accent)
+      for (const id of ['n-box', 'n-oval']) {
+        expect((await styleOf(lineOf(id))).stroke, `${id} keeps its tone`).toBe(look[id].stroke)
+      }
+    })
+
     await test.step('size, text, colour and thickness do not change', async () => {
       const now = await looks()
-      for (const id of SHAPES) expect(now[id], id).toEqual({ ...look[id], dash: DASH })
+      for (const id of SHAPES) expect(now[id], id).toEqual(movingLook(id))
     })
 
     await test.step('after reopen the file and the screen agree', async () => {
@@ -236,7 +252,7 @@ test.describe('canvas moving borders (S-3)', () => {
       await reload()
       await expect.poll(() => moving(picked)).toEqual(picked)
       const reopened = await looks()
-      for (const id of SHAPES) expect(reopened[id], id).toEqual({ ...look[id], dash: DASH })
+      for (const id of SHAPES) expect(reopened[id], id).toEqual(movingLook(id))
     })
 
     await test.step('None gives the dots back, in one undo step', async () => {
@@ -263,6 +279,7 @@ test.describe('canvas moving borders (S-3)', () => {
     await showBoard(byHand('flow'))
     const all = [...SHAPES, 'e-go']
     await expect.poll(() => moving(all)).toEqual(all)
+    const accent = (await styleOf(lineOf('e-go'))).stroke
     const svg = await exportSvg(join(folder, 'still.svg'))
 
     await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -272,6 +289,8 @@ test.describe('canvas moving borders (S-3)', () => {
         expect(await styleOf(lineOf(id)), id).toMatchObject({ dash: DASH, animation: 'none' })
         expect((await offsets(lineOf(id), 300)).fallen, id).toBe(0)
       }
+      // Delta 1: standing still, the dashes keep the colour they move in.
+      expect((await styleOf(lineOf('n-diamond'))).stroke).toBe(accent)
     } finally {
       await page.emulateMedia({ reducedMotion: null })
     }
@@ -300,8 +319,17 @@ test.describe('canvas moving borders (S-3)', () => {
     const arrows = ARROWS.map((i) => `f${i}`)
     await expect.poll(() => moving([...shapes, ...arrows])).toEqual(['s1', 's2', ...arrows])
     const outlines = await Promise.all(shapes.map((id) => outlineOf(MANY, id)))
+    // Delta 1: no shape here has a tone. The two that move have the arrows' colour.
+    const accent = (await styleOf(lineOf('f0'))).stroke
+    expect(outlines.map((o) => o.stroke === accent)).toEqual([true, true, false, false])
 
     const svg = await exportSvg(join(folder, 'many.svg'))
+
+    await test.step('the SVG has the same colours as the pane', async () => {
+      const { moves, stands } = await dashedStrokes(svg)
+      expect(moves, 'two shapes and six arrows').toEqual(Array(8).fill(accent))
+      expect(stands, 'past the limit').toEqual([outlines[2].stroke, outlines[3].stroke])
+    })
 
     await test.step('the animated SVG moves the borders the pane moves', async () => {
       const shapeAreas = shapes.map((id) =>
@@ -635,6 +663,20 @@ async function outlineOf(doc: SavedDoc, id: string): Promise<{ points: Point[]; 
     points: local.map((p) => ({ x: p.x + at.x, y: p.y + at.y })),
     stroke: (await styleOf(lineOf(id))).stroke
   }
+}
+
+/** The stroke of every dashed line in an exported SVG, the moving ones apart. */
+function dashedStrokes(svg: string): Promise<{ moves: string[]; stands: string[] }> {
+  return page.evaluate((text) => {
+    const doc = new DOMParser().parseFromString(text, 'image/svg+xml')
+    const found = { moves: [] as string[], stands: [] as string[] }
+    for (const el of doc.querySelectorAll<SVGElement>('[style]')) {
+      if (el.style.strokeDasharray.replace(/px|,/g, '').replace(/\s+/g, ' ') !== '10 14') continue
+      const list = el.classList.contains('harnu-flow') ? found.moves : found.stands
+      list.push(el.style.stroke)
+    }
+    return found
+  }, svg)
 }
 
 /**

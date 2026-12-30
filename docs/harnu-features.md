@@ -344,7 +344,8 @@ Node tones include `blue` and `purple`. Arrows take `style` on `add_edge` / `upd
 same merge rules: `tone` (`default`, `green`, `amber`, `red`, `blue`, `purple`, `muted` — no `accent`,
 because an arrow's default already is the accent), `stroke` (`solid`, `dashed`, `dotted`) and `motion`
 (`none`, `flow`). Use `flow`, moving dashes, only for the path in progress: a `box`, `ellipse` or
-`diamond` takes `motion` too and moves its border, clockwise, in its own colour and thickness. At most
+`diamond` takes `motion` too and moves its border, clockwise: in its tone's colour, or with no tone in
+the arrows' accent. At most
 8 things move on a board, the file's arrows first and then its shapes; the rest stand still, with the
 same dashes. The ACK's `edgeStyle` lists the arrow values. `update_edge` with only
 `style` is a valid change, and other edge props are kept. Harnu 0.3.46 and earlier drops all of an arrow's extra

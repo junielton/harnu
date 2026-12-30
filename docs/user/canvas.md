@@ -178,7 +178,7 @@ Select one or more shapes or arrows in **Select** and a small **Properties** pan
 
 The first option of each group (Default, Solid, Regular, Round, Medium, Center, 100%, None) is how a shape looks before you style it.
 
-**A moving border.** **Flowing** draws the outline in the same dashes as a flowing arrow and moves them clockwise, at the same speed. The outline keeps its colour and thickness, and the shape, its text, its icon and its size do not change. The dashes take the place of the **Stroke** pattern, which comes back when you choose **None**. In a dark theme the Default outline is faint, so give the shape a colour if the movement should stand out.
+**A moving border.** **Flowing** draws the outline in the same dashes as a flowing arrow and moves them clockwise, at the same speed. A shape with a colour keeps it; one with no colour takes the arrows' accent colour while its border moves, so the movement can be seen. The thickness, and the shape, its text, its icon and its size, do not change. The dashes take the place of the **Stroke** pattern, which comes back when you choose **None**.
 
 **At most eight things move on a board**, so a full one stays calm: first the flowing arrows, in the order of the file, then the flowing shapes while there is room. Shapes and arrows you have not saved yet come after those already in the file. The others show the same dashes, standing still. They stand still too when your system asks for reduced motion.
 

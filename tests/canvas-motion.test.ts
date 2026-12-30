@@ -207,6 +207,54 @@ describe('eight things move', () => {
   })
 })
 
+// Delta 1: a border that moves with no tone takes the arrows' accent. The mark is what
+// `main.css` colours; the colour itself is `tests/e2e/ci/canvas-motion.spec.ts`.
+describe('a moving border with no tone', () => {
+  const ACCENT = 'canvas-flow-accent'
+  const accented = (w: VueWrapper): string[] =>
+    ['n-note', ...SHAPES, 'e-still', ...arrowIds(8)].filter((id) =>
+      nodeEl(w, id)?.classList.contains(ACCENT)
+    )
+  const becomes = async (w: VueWrapper, ids: string[], why: string): Promise<void> => {
+    await settleUntil(() => accented(w).join() === ids.join(), 2000)
+    expect(accented(w), why).toEqual(ids)
+  }
+  const restyle = (g: Graph, id: string, style: Record<string, unknown>): void => {
+    g.getCellById(id)!.setData(
+      { origin: 'agent', kind: 'box', props: { style } },
+      { overwrite: true }
+    )
+  }
+
+  it('is marked only while it moves, and never an arrow or a shape past the limit', async () => {
+    const { w } = await open(6)
+    await becomes(w, ['s-1', 's-2'], 'the two that move; s-3 and s-4 stand past the limit')
+  })
+
+  it('follows the tone', async () => {
+    const { w, g } = await open(6)
+    await becomes(w, ['s-1', 's-2'], 'before')
+
+    restyle(g, 's-1', { motion: 'flow', tone: 'green' })
+    await becomes(w, ['s-2'], 'a tone keeps its own colour')
+    expect(movingShapes(w), 'and still moves').toEqual(['s-1', 's-2'])
+
+    restyle(g, 's-1', { motion: 'flow', tone: 'accent' })
+    await becomes(w, ['s-2'], 'the accent tone is a tone')
+
+    restyle(g, 's-1', { motion: 'flow', tone: 'default' })
+    await becomes(w, ['s-1', 's-2'], '`default` is no tone')
+  })
+
+  it('None takes the mark away, and the next to move gets it', async () => {
+    const { w, g } = await open(6)
+    await becomes(w, ['s-1', 's-2'], 'before')
+
+    restyle(g, 's-1', {})
+    await becomes(w, ['s-2', 's-3'], 'the quiet outline is back')
+  })
+})
+
 describe('the look of a moving border', () => {
   const palette = new Proxy({} as CanvasPalette, { get: (_t, k) => `#${String(k)}` })
   const bodyOfNode = (spec: ReturnType<typeof toX6Node>): Record<string, unknown> =>

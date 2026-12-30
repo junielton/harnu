@@ -7213,7 +7213,9 @@ another arrow from the same node, then of frame edges and other arrows.
 
 **Motion.** `flow` draws an arrow's line 2.5px wide, and a box's, an ellipse's or a diamond's
 border in its own colour and thickness, in dashes `10 14` that move one period every 1.1s: from
-start to end on an arrow, clockwise round a shape. It wins over `stroke`, whose group stays
+start to end on an arrow, clockwise round a shape. While the border of a shape with no tone moves,
+it is drawn in `--color-accent`, the colour of an arrow with no tone, in the pane and the exports,
+also under reduced motion. It wins over `stroke`, whose group stays
 enabled. The shape, its text, its icon and its size do not change. Under `prefers-reduced-motion`
 the dashes stand still.
 
