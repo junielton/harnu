@@ -28,6 +28,8 @@ export const ALLOWED_PATHS = [
   /^src\/renderer\/src\/components\/SettingsDialog\.vue$/,
   // Fixtures that exercise locale, unicode or non-English input handling.
   /^tests\/push-relay\.test\.ts$/,
+  // Translated password labels that the mask must leave as they are (BUG-395).
+  /^tests\/capture-mask-commands\.test\.ts$/,
   // Scans a Portuguese sample to prove only the pt-BR handoff labels are exempt (memory U2).
   /^tests\/handoff-core\.test\.ts$/,
   // Ordinary lessons in Portuguese that the global memory's privacy check must let through.
