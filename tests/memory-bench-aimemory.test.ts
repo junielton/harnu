@@ -442,6 +442,7 @@ describe('memory-bench-aimemory', () => {
     expect(args).toContain('--memory')
     expect(args).toContain('--pids-limit')
     expect(args.join(' ')).toContain('--cpus 2 --cpu-shares 15')
+    expect(args.join(' ')).toContain('--cgroupns private')
     expect(args).not.toContain('-v')
     expect(args).not.toContain('--volume')
     expect(args.filter((a) => a.startsWith('type='))).toHaveLength(1)
@@ -499,6 +500,10 @@ describe('memory-bench-aimemory', () => {
     expect(history.some((n) => n.startsWith('.claude/projects/-data-work-app/'))).toBe(true)
     expect(history.some((n) => n.startsWith('work/app/.git/'))).toBe(true)
     expect(fake.hooks.map((h) => h.event)).toEqual(['session-start', 'session-end'])
+    // The install is after the history and before every session that is then played.
+    const installed = Date.parse(fake.hooks[0].payload.occurred_at)
+    expect(installed).toBeGreaterThan(NOW - 41 * 86_400_000)
+    expect(installed).toBeLessThan(NOW - 9 * 86_400_000 - 60_000)
 
     // Pages: one write each, with its own fields where it has them.
     await adapter.seedPages(PAGES)
