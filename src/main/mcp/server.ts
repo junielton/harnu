@@ -126,8 +126,8 @@ import { listInflightSessions } from './inflight-session-registry'
 import { foldersForAutomationId, setObserverMcpConfigWriter } from '../scheduler-shell'
 import {
   mintScopedBearer,
-  SCOPED_VERBS,
   scopeCallRefusal,
+  verbsOf,
   isRunScope,
   scopedAllowedTools,
   scopeKey,
@@ -1046,7 +1046,8 @@ export async function actuate(
   if (!def.handler) return errorResult('NO_HANDLER')
   // BUG-296: a step's session is born attached, even when it calls before its dispatch bound it.
   const proven = callerOfCall.getStore()
-  if (proven?.kind === 'scoped' && proven.scope.role !== 'observer') {
+  // Only a step's: an observer and a reader are on no mission.
+  if (proven?.kind === 'scoped' && 'missionId' in proven.scope) {
     await ensureScopedAttached(proven.scope)
   }
 
@@ -1948,7 +1949,7 @@ async function applyInheritDiscoveryScope(
 function registerTools(server: McpServer, caller?: McpCaller): void {
   // Missions v4 S-25: a scoped session is offered the verbs of its role and no others, so the model
   // never sees (and never wastes a turn on) a verb the server would refuse.
-  const offered = caller?.kind === 'scoped' ? new Set(SCOPED_VERBS[caller.scope.role]) : undefined
+  const offered = caller?.kind === 'scoped' ? new Set(verbsOf(caller.scope)) : undefined
   for (const def of WIRED_TOOLS) {
     if (offered && !offered.has(def.op)) continue
     server.registerTool(
