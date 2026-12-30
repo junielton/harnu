@@ -160,14 +160,14 @@ interface GitState {
 const ownFile = (p: string): boolean => p.startsWith('.harnu/') || p.startsWith('.capy/')
 
 /** The ref `base` resolves to here, the remote's first; null when neither exists. */
-async function refOf(folder: string, base: string): Promise<string | null> {
+export async function refOf(folder: string, base: string): Promise<string | null> {
   for (const ref of [`refs/remotes/origin/${base}`, `refs/heads/${base}`]) {
     if ((await git(folder, ['rev-parse', '--verify', '-q', ref])) !== null) return ref
   }
   return null
 }
 
-async function defaultBase(folder: string): Promise<string> {
+export async function defaultBase(folder: string): Promise<string> {
   const head = await git(folder, ['symbolic-ref', '-q', 'refs/remotes/origin/HEAD'])
   const named = head?.trim().replace(/^refs\/remotes\/origin\//, '')
   if (named) return named
