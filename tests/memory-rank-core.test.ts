@@ -32,6 +32,21 @@ vi.mock('../src/main/mcp/memory-rank-core', async (original) => {
   }
   return { ...core, substringMatcher }
 })
+// S-3: `queryMemory` matches its kept pages through `readKept`, which these count as well.
+vi.mock('../src/main/mcp/memory-words-core', async (original) => {
+  const core = await original<typeof import('../src/main/mcp/memory-words-core')>()
+  const wordSearch: typeof core.wordSearch = (query, asking) => {
+    const search = core.wordSearch(query, asking)
+    return {
+      ...search,
+      readKept: (...args) => {
+        matched.pages++
+        search.readKept(...args)
+      }
+    }
+  }
+  return { ...core, wordSearch }
+})
 vi.mock('../src/main/mcp/memory-links-core', async (original) => {
   const core = await original<typeof import('../src/main/mcp/memory-links-core')>()
   const assembleIndex: typeof core.assembleIndex = (entries, builtAt) => {
