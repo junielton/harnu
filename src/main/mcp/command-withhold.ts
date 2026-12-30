@@ -176,6 +176,15 @@ function showsSecretFile(output: string): boolean {
   return false
 }
 
+/** The paths an output names over or before lines of a file, as a search or a diff prints them. */
+export function* shownPaths(output: string): Generator<string> {
+  for (const shape of [HEADER, NUMBERED, PREFIX]) {
+    for (const [, ...paths] of output.matchAll(shape)) {
+      for (const path of paths) if (path !== undefined) yield path
+    }
+  }
+}
+
 /** What Claude Code writes where it cut a long output short: the last bytes may be half a secret. */
 const CUT_SHORT = /truncated\][ .]*$/
 
@@ -193,7 +202,7 @@ export function keptOutput(text: string, headOnly: boolean): { output: string; c
 
 // ---- A command read as words ------------------------------------------------------
 
-interface Word {
+export interface Word {
   text: string
   /** Holds a variable or a substitution: what it stands for is not known. */
   expands: boolean
@@ -213,7 +222,7 @@ interface Heredoc {
 }
 
 /** A command's simple commands as words, its substitutions apart; null when it cannot be read. */
-function shellParts(command: string): {
+export function shellParts(command: string): {
   parts: Word[][]
   /** The simple commands that are fed by a pipe. */
   piped: Set<Word[]>
@@ -689,7 +698,7 @@ function globsSecret(pattern: string): boolean {
 
 const SEARCHERS = /^(?:grep|egrep|fgrep|zgrep|rg|ag|ack)$/
 /** Commands that print what a file holds. */
-const READERS: ReadonlySet<string> = new Set(
+export const READERS: ReadonlySet<string> = new Set(
   (
     'cat tac head tail less more most bat batcat nl grep egrep fgrep zgrep zcat rg ag ack awk gawk ' +
     'mawk sed cut sort uniq tee strings xxd od hexdump base64 base32 jq yq diff cmp comm paste ' +
@@ -976,7 +985,7 @@ const assigned = (word: Written | undefined): string | undefined =>
  * anything the plain forms do not name, or nothing to write in. A variable is believed where it is
  * set once, to plain text, before the use: at the head of a list, or to the end of that list.
  */
-function withKnownValues(command: string): Word[][] | null {
+export function withKnownValues(command: string): Word[][] | null {
   const commands = plainCommands(command)
   if (!commands) return null
   const known = new Map<string, readonly string[]>(HARMLESS_FOLDERS.map((n) => [n, [A_FOLDER]]))

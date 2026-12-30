@@ -8,6 +8,9 @@
  * of commands that it knows to read secret files or to print settings, and hides what looks like a
  * secret in the rest. It cannot know every command.
  *
+ * A command that names a path of `.harnu/capture-ignore` is not recorded at all, and an output that
+ * shows one is left out (`capture-ignore.ts`).
+ *
  * The log grows by appending. It is written anew only to erase (the switch, Forget) and, past the
  * size cap, to drop the oldest.
  */
@@ -17,6 +20,7 @@ import { createReadStream, promises as fs } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { atomicWriteFile } from './atomic-write'
+import { loadCaptureIgnore, type CaptureIgnore } from './capture-ignore'
 import { keptOutput, masked, maskedCommand, withholdsOutput } from './command-withhold'
 import { digestTargetAllowed, type DigestRefusal } from './digest-core'
 import { readTranscriptLines } from './digest-io'
@@ -87,14 +91,20 @@ interface Transcript {
 
 type Printed = { output: string; cut: boolean }
 
+/** A command as it was written, which what is kept of it is masked and cut from. */
+const asWritten = new WeakMap<OpenCall, string>()
+
+/** `keptOutput`, unless what was printed shows a left-out path. */
+type Keep = (text: string, headOnly: boolean) => Printed
+
 /** What the call printed, as its result line holds it. */
-function printedBy(entry: Obj, block: Obj): Printed {
+function printedBy(entry: Obj, block: Obj, keep: Keep): Printed {
   const result = entry.toolUseResult
   if (isObj(result) && typeof result.stdout === 'string') {
     if (result.isImage === true) return { output: '', cut: false }
     const text = [result.stdout, result.stderr].filter((s) => typeof s === 'string' && s).join('\n')
     // Claude Code keeps only the start of a long output in the transcript.
-    return keptOutput(text, result.persistedOutputPath !== undefined)
+    return keep(text, result.persistedOutputPath !== undefined)
   }
   const content =
     typeof block.content === 'string'
@@ -105,7 +115,7 @@ function printedBy(entry: Obj, block: Obj): Printed {
             .map((b) => (b.type === 'text' && typeof b.text === 'string' ? b.text : ''))
             .join('\n')
         : ''
-  if (!content.startsWith('<persisted-output>')) return keptOutput(content, false)
+  if (!content.startsWith('<persisted-output>')) return keep(content, false)
   const preview = /\nPreview \(first [^)\n]*\):\n/.exec(content)
   if (!preview) return { output: '', cut: true }
   const shown = content
@@ -113,7 +123,7 @@ function printedBy(entry: Obj, block: Obj): Printed {
     .replace(/(?:\n\.\.\.)?\n<\/persisted-output>\s*$/, '')
   // The preview stops anywhere: its last line may be half of something.
   const end = Math.max(shown.lastIndexOf('\n'), 0) || Math.max(shown.lastIndexOf(' '), 0)
-  return { output: keptOutput(shown.slice(0, end), false).output, cut: true }
+  return { output: keep(shown.slice(0, end), false).output, cut: true }
 }
 
 const recordOf = (
@@ -143,10 +153,14 @@ function foldCommandLines(
   about: Transcript,
   open: Map<string, OpenCall>,
   seen: Set<string>,
-  out: CommandRecord[]
+  out: CommandRecord[],
+  ignoredIn: (cwd: string) => CaptureIgnore
 ): void {
   const done = (call: OpenCall, printed: Printed, failed: boolean): void => {
     open.delete(call.id)
+    // A path may have been listed since a call that waited was read, in an earlier pass.
+    const cwd = call.cwd ?? about.folder
+    if (!asWritten.has(call) && ignoredIn(cwd).command(call.command, cwd) === 'out') return
     out.push(recordOf(call, about, printed, failed))
   }
   for (const raw of lines) {
@@ -174,18 +188,24 @@ function foldCommandLines(
         const ms = typeof entry.timestamp === 'string' ? Date.parse(entry.timestamp) : NaN
         if (!Number.isFinite(ms)) continue
         seen.add(id)
-        const { command, cut } = maskedCommand(input.command)
         const cwd = typeof entry.cwd === 'string' ? entry.cwd : about.folder
-        open.set(id, {
+        const verdict = ignoredIn(cwd).command(input.command, cwd)
+        if (verdict === 'out') continue
+        const { command, cut } = maskedCommand(input.command)
+        const call: OpenCall = {
           id,
           at: new Date(ms).toISOString(),
           msg,
           chain,
           command,
           cut,
-          ...(withholdsOutput(input.command) ? { withheld: true as const } : {}),
+          ...(verdict === 'no-output' || withholdsOutput(input.command)
+            ? { withheld: true as const }
+            : {}),
           ...(cwd !== about.folder ? { cwd } : {})
-        })
+        }
+        asWritten.set(call, input.command)
+        open.set(id, call)
       }
     } else if (entry.type === 'user') {
       for (const block of contentBlocks(entry)) {
@@ -193,9 +213,17 @@ function foldCommandLines(
         const call = open.get(block.tool_use_id as string)
         if (!call) continue
         const result = entry.toolUseResult
+        const cwd = call.cwd ?? about.folder
+        const keep: Keep = (text, headOnly) => {
+          const kept = keptOutput(text, headOnly)
+          const written = asWritten.get(call) ?? call.command
+          return ignoredIn(cwd).shows(text, kept.output, written, cwd)
+            ? { output: '', cut: false }
+            : kept
+        }
         done(
           call,
-          call.withheld ? { output: '', cut: false } : printedBy(entry, block),
+          call.withheld ? { output: '', cut: false } : printedBy(entry, block, keep),
           block.is_error === true || (isObj(result) && result.interrupted === true)
         )
       }
@@ -702,6 +730,15 @@ export function createCommandLog(deps: CommandLogDeps): {
     // Oldest first, so a call a fork carries a copy of is its parent's.
     present.sort((a, b) => a.born - b.born || (a.path < b.path ? -1 : 1))
 
+    // Asked once per folder and working directory for the whole pass.
+    const lists = new Map<string, CaptureIgnore>()
+    const ignored = (folder: string, cwd: string): CaptureIgnore => {
+      const key = `${folder}\0${cwd}`
+      let list = lists.get(key)
+      if (!list) lists.set(key, (list = loadCaptureIgnore(folder, checkout, cwd)))
+      return list
+    }
+
     let records: CommandRecord[] = []
     let lost = new Map<string, Set<string>>()
     const flush = async (): Promise<void> => {
@@ -716,6 +753,9 @@ export function createCommandLog(deps: CommandLogDeps): {
       const same = cursor?.sessionId === sessionId && cursor.folder === folder
       if (same && cursor.size === size && cursor.mtimeMs === mtimeMs) continue
       if (await off(folder)) continue
+      // A list that cannot be applied leaves everything out: nothing is read, so that what is
+      // there is read once the list is put right.
+      if (ignored(folder, folder).all) continue
       await deps.pause()
       if (deps.closed()) return
       const grown =
@@ -727,7 +767,9 @@ export function createCommandLog(deps: CommandLogDeps): {
       const seen = new Set<string>()
       const found: CommandRecord[] = []
       const offset = await readTranscriptLines(path, grown ? cursor.offset : 0, (lines) => {
-        if (!deps.closed()) foldCommandLines(lines, file, open, seen, found)
+        if (!deps.closed()) {
+          foldCommandLines(lines, file, open, seen, found, (cwd) => ignored(folder, cwd))
+        }
       })
       if (deps.closed()) return
       if (offset === null) continue
