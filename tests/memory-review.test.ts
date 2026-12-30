@@ -544,6 +544,11 @@ describe('the lessons row in Needs you', () => {
     expect(add).not.toHaveBeenCalled()
     expect(row(w).text()).toContain('Add a folder to review them.')
 
+    // A folder added to the sidebar takes the sentence away, before any new click.
+    folders([OTHER, true])
+    await flushPromises()
+    expect(row(w).text()).toContain('from example-web')
+
     // The directory is back: the same click opens the pane, and the row says where it came from.
     gone = []
     await row(w).trigger('click')
