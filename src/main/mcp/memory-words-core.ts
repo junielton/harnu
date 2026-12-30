@@ -781,11 +781,23 @@ export interface PageFound extends Found {
   page: string
 }
 
+/**
+ * What one page was asked, by the word or identifier looked for. The searches that read a page one
+ * after the other share it, so a word that stands in several of them is looked up once.
+ */
+export type Looked = Map<
+  string,
+  { /** Where the word's entry opens, or -1. */ open: number; values?: number[]; whole?: number }
+>
+
 export interface WordSearch {
   /** Look at one page. Every page searched must pass here or `readKept`: BM25 counts them all. */
   read: (file: MemoryFile) => void
-  /** `read` for a page already cut. `outline` is what the page says of itself, when at hand. */
-  readKept: (page: string, kept: KeptPage, outline?: Outline) => void
+  /**
+   * `read` for a page already cut. `outline` is what the page says of itself, when at hand; `seen`
+   * is what other searches looked up on this page, and on no other.
+   */
+  readKept: (page: string, kept: KeptPage, outline?: Outline, seen?: Looked) => void
   /**
    * The pages that hold something of the query, once every page has been read. `pause` is awaited
    * after every {@link PAGES_PER_PAUSE} of them, so a caller can give its process back.
@@ -951,13 +963,22 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
   }
 
   /** How often each identifier written whole stands in the page. */
-  const countWholes = (kept: KeptPage, count: number[]): void => {
+  const countWholes = (kept: KeptPage, count: number[], seen?: Looked): void => {
     const { data } = kept
     wholes.forEach((whole, at) => {
+      // Apart from the words, which an identifier can spell too.
+      const key = `=${whole}`
+      const known = seen?.get(key)
+      if (known) {
+        count[keys.length + at] = known.whole!
+        return
+      }
+      const note = (): void => void seen?.set(key, { open: -1, whole: count[keys.length + at] })
       // Folding can give an identifier a sign that joins nothing, and a mark can start a part of
       // one: then the page is folded again.
       if (!joinable[at]) {
         count[keys.length + at] = countWhole(fold(pageText(kept)).toLowerCase(), whole)
+        note()
         return
       }
       const from = kept.refolded ? kept.linesEnd : 0
@@ -972,6 +993,7 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
         count[keys.length + at] += countWhole(data.toString('utf8', start, end), whole)
         found = data.indexOf(bytes, end)
       }
+      note()
     })
   }
 
@@ -1008,7 +1030,7 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
     count(scan)
   }
 
-  const readKept = (page: string, kept: KeptPage, outline?: Outline): void => {
+  const readKept = (page: string, kept: KeptPage, outline?: Outline, seen?: Looked): void => {
     const scan: Scan = {
       ...blank(page, kept.length, []),
       source: kept,
@@ -1020,11 +1042,25 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
     const opens: number[] = []
     const lacks = (bit: number): boolean =>
       !(kept.data[kept.joinedEnd + (bit >> 3)] & (1 << (bit & 7)))
-    const openOf = (word: number): number =>
-      (opens[word] ??=
-        kept.textEnd >= SIGNED_FROM && pieces[word].some(lacks) ? -1 : entryAt(kept, bytes[word]))
+    const openOf = (word: number): number => {
+      if (opens[word] !== undefined) return opens[word]
+      let known = seen?.get(sought[word])
+      if (!known) {
+        const open =
+          kept.textEnd >= SIGNED_FROM && pieces[word].some(lacks) ? -1 : entryAt(kept, bytes[word])
+        seen?.set(sought[word], (known = { open }))
+        return (opens[word] = open)
+      }
+      return (opens[word] = known.open)
+    }
+    const valuesAt = (word: number): number[] => {
+      const open = openOf(word)
+      const known = seen?.get(sought[word])
+      if (!known) return valuesOf(kept, bytes[word], open)
+      return (known.values ??= valuesOf(kept, bytes[word], open))
+    }
     scan.lines = tally(
-      (word) => valuesOf(kept, bytes[word], openOf(word)),
+      valuesAt,
       (place) => {
         if (place < before) line = 0
         before = place
@@ -1035,7 +1071,7 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
       (word) => openOf(word) >= 0
     )
     scan.asWritten = asWrittenIn(page, kept, scan.lines)
-    countWholes(kept, scan.count)
+    countWholes(kept, scan.count, seen)
     count(scan)
   }
 
