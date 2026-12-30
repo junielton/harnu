@@ -194,6 +194,11 @@ export function declaresInstructionInjection(provider: ProviderId): boolean {
   return factories.get(provider)?.defaults.instructionInjection === 'append'
 }
 
+/** T545 F5: whether `provider` takes Harnu's MCP server at launch, by the factory's declared value. */
+export function registersMcpAtLaunch(provider: ProviderId): boolean {
+  return factories.get(provider)?.defaults.mcpRegistration === 'launch'
+}
+
 /**
  * T545 E5: where `provider`'s "no signal" deadline starts (ADR-0028 §5). Like {@link mintsSessionIdFor}
  * it is a fact about how the client starts, not its version, so the factory's declared value answers

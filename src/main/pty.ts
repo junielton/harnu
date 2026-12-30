@@ -1,6 +1,6 @@
 import { DEFAULT_SESSION_PROVIDER, isBareSessionUuid } from '../shared/session-id'
 import { randomUUID } from 'crypto'
-import type { Posture, ProviderId } from '../shared/agent-adapter'
+import type { LaunchRequest, Posture, ProviderId } from '../shared/agent-adapter'
 import { resolveAgentLaunch } from './agent-launch'
 import { app, ipcMain, BrowserWindow } from 'electron'
 import os from 'os'
@@ -603,6 +603,8 @@ interface PtyRec {
    * `session.ended` under it.
    */
   endedKey?: string
+  /** T545 F5: Harnu's MCP server as this process holds it; its token ends with the process. */
+  mcp?: ClientMcp
   /** What this PTY is, so `pty:list` can hand it back for re-adoption. */
   kind: PtyKind
   /** Current grid size, kept fresh on resize so adoption spawns at parity. */
@@ -792,6 +794,53 @@ let recipientConfigWriter: ((scope: Scope) => Promise<string | undefined>) | nul
 /** Wire the recipient-config writer (called once by the MCP server's registration). */
 export function setRecipientConfigWriter(fn: (scope: Scope) => Promise<string | undefined>): void {
   recipientConfigWriter = fn
+}
+
+/** T545 F5: Harnu's MCP server for one launch of another client's session, and the end of its token. */
+export interface ClientMcp {
+  mcp: NonNullable<LaunchRequest['mcp']>
+  /** The session's address, once it is known: what its calls are recorded as. */
+  runsAs(address: string): void
+  /** The token is refused from here on, also on a connection that is open. */
+  end(): void
+}
+
+let clientMcpProvider: (cwd: string) => Promise<ClientMcp | undefined> = async () => undefined
+
+/** Wire the server that gives a client's session its credential (called once by the MCP server). */
+export function setClientMcpProvider(fn: (cwd: string) => Promise<ClientMcp | undefined>): void {
+  clientMcpProvider = fn
+}
+
+/** The credentials in use, by the row whose process holds each one. */
+const clientMcps = new Set<{ provider: ProviderId; row: string; end(): void }>()
+
+/**
+ * The server for a session, or undefined where a Claude session would not get the whole of it either:
+ * one an agent starts, a read-only one, one an automation's run started, or a copy of one.
+ */
+async function clientMcpFor(
+  opts: CreateOpts,
+  agent: NonNullable<CreateOpts['agent']>,
+  row: string
+): Promise<ClientMcp | undefined> {
+  if (opts.spawnedBy === 'agent' || opts.agentControlled || opts.readOnly) return undefined
+  await tickSessionsReady()
+  const native = [agent.resumeNativeId, agent.forkFromNativeId].filter((n) => n !== undefined)
+  const ids = [row, ...native, ...native.map((n) => sessionAddress(agent.provider, n))]
+  if (ids.some(isWithheldSession)) return undefined
+  const given = await clientMcpProvider(opts.cwd ?? os.homedir()).catch(() => undefined)
+  if (!given) return undefined
+  const held = {
+    provider: agent.provider,
+    row,
+    end() {
+      clientMcps.delete(held)
+      given.end()
+    }
+  }
+  clientMcps.add(held)
+  return { ...given, end: held.end }
 }
 
 export function setScopedMcpArgsProvider(fn: (scope: Scope) => Promise<string[]>): void {
@@ -1044,6 +1093,14 @@ addRouterSink(({ provider, event }) => {
   }
 })
 
+/** T545 F5: a session that lost its server runs no more, though its terminal may still be open. */
+addRouterSink(({ provider, event }) => {
+  if (event.type !== 'provider.error' || event.kind !== 'disconnected') return
+  for (const held of [...clientMcps]) {
+    if (held.provider === provider && held.row === event.ref.harnuSessionId) held.end()
+  }
+})
+
 /**
  * T545 D7: write bytes Harnu itself chose into a live terminal (a message notice, through the guard in
  * `message-notice-guard.ts`). Not the operator's keystrokes: nothing here stamps their typing signal.
@@ -1147,6 +1204,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     if (!ptyId) return
     const rec = ptys.get(ptyId)
     if (!rec) return
+    rec.mcp?.end()
     release(ptyId)
     // BUG-70 §3.1: tag BEFORE `.kill()` — `onExit` can fire on a later tick, and
     // by then `sessionIndex.getSessionKey(ptyId)` returns undefined (the index
@@ -1508,6 +1566,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
  */
 export async function quitPtys(): Promise<void> {
   cancelPreparingLaunches()
+  for (const held of [...clientMcps]) held.end()
   const ended = [...ptys.keys()]
   try {
     await cleanupPtys()
@@ -1739,6 +1798,7 @@ export function livePtyFolders(): string[] {
 function destroyPty(id: string): string | undefined {
   const rec = ptys.get(id)
   if (!rec) return undefined
+  rec.mcp?.end()
   // Output the host has not sent yet (at most one coalesce window) is not in this snapshot.
   release(id)
   const output = rec.ring.snapshot()
@@ -2064,6 +2124,7 @@ async function launchPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<string>
     if (launch.launchingHolder !== undefined) heldEnds.delete(launch.launchingHolder)
     return ptyId
   } catch (err) {
+    launch.mcp?.end()
     const endsRow = failLaunch(launch)
     const row = launch.failedRow
     // T545 F5: the row was bound to a session that will not run: nothing else would let go of it.
@@ -2138,6 +2199,8 @@ interface LaunchGuard {
   /** BUG-24: {@link failLaunch}'s answer and its row, kept for its second caller. */
   endsRow?: boolean
   failedRow?: string
+  /** T545 F5: the MCP server this launch's session got. */
+  mcp?: ClientMcp
 }
 
 /** Every launch not yet settled, so a close or a quit can stop one before it spawns. */
@@ -2664,6 +2727,7 @@ async function createPtyUnguarded(
     launch.launchingProvider = agentRoute.provider
     count(launchingHolders, agentRoute.harnuSessionId)
     count(launchingProviders, agentRoute.provider)
+    const agentRow = agentRoute.harnuSessionId
     const agentLaunch = await resolveAgentLaunch({
       provider: opts.agent.provider,
       cwd: opts.cwd ?? os.homedir(),
@@ -2685,6 +2749,13 @@ async function createPtyUnguarded(
         const board = doc ? autoOrganizeLine(await getUserProjectAutoOrganize(opts.cwd ?? '')) : ''
         return [doc, mode, board].filter(Boolean).join('\n\n')
       },
+      mcp: async () => {
+        launch.mcp = await clientMcpFor(opts, opts.agent!, agentRow)
+        if (opts.agent!.resumeNativeId) {
+          launch.mcp?.runsAs(sessionAddress(opts.agent!.provider, opts.agent!.resumeNativeId))
+        }
+        return launch.mcp?.mcp
+      },
       // T545 D7: a session Harnu starts for an agent can read the messages sent to it, never the
       // operator's own (message_session refuses those anyway).
       ...(opts.spawnedBy === 'agent' && !opts.readOnly && recipientConfigWriter
@@ -2700,6 +2771,9 @@ async function createPtyUnguarded(
     })
     messageToolLaunched = agentLaunch.messageTool
     agentRoute.nativeId = agentLaunch.nativeId
+    if (agentLaunch.nativeId !== null) {
+      launch.mcp?.runsAs(sessionAddress(agentRoute.provider, agentLaunch.nativeId))
+    }
     // The adapter announced `session.started`: a failure from here on routes the end.
     announceLaunch(launch, agentRoute.harnuSessionId)
     launch.announcedProvider = agentRoute.provider
@@ -2816,6 +2890,7 @@ async function createPtyUnguarded(
     stageFolder: opts.cwd ?? '',
     applied: { cols: opts.cols, rows: opts.rows },
     ...(agentRoute ? { agent: agentRoute } : {}),
+    ...(launch.mcp ? { mcp: launch.mcp } : {}),
     ...(kind === 'claude-new' && opts.claudeSessionId
       ? { claudeSessionId: opts.claudeSessionId }
       : {})
@@ -2887,6 +2962,7 @@ async function createPtyUnguarded(
 
   /** The end of this PTY. Runs exactly once, whichever way it ends. */
   const finalizeExit = (evt: PtyExit): void => {
+    rec.mcp?.end()
     releaseCompanionSpawn(companionOwner, 'pty-exit')
     // After the sideload retry above, which respawns from the same argv.
     removeSpilledPromptFiles(id)

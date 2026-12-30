@@ -201,7 +201,10 @@ export interface LaunchRequest {
   instructions?: string
   /** T545 E8: there is a doc, and the client cannot take it at this launch. */
   instructionsWithheld?: true
-  /** Harnu's MCP server; applied per `mcpRegistration`. */
+  /**
+   * Harnu's MCP server; applied per `mcpRegistration`. The headers hold a secret: it goes to the client
+   * in an environment named in `secretEnv`, never in a config, an argv or a log.
+   */
   mcp?: { name: string; url: string; headers: Record<string, string> }
   /**
    * T545 D7: a config file that gives this session one Harnu tool, `message_read`, under a credential

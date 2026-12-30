@@ -30,7 +30,8 @@ import {
   declaresInstructionInjection,
   launchCatalogFor,
   mintsSessionIdFor,
-  probeManifest
+  probeManifest,
+  registersMcpAtLaunch
 } from './adapter-registry'
 import { cancelAdapterLaunch, noteAdapterLaunch, releaseAdapterSession } from './adapter-router'
 import { isClientEnabled } from './experimental-clients'
@@ -88,6 +89,8 @@ export interface AgentLaunchOptions {
    * for a client that takes them then too (`AgentAdapter.instructionsOnResume`).
    */
   instructions?: (clientDoc?: string) => string | Promise<string>
+  /** T545 F5: Harnu's MCP server for this one session, or none. Asked only for a client that takes it. */
+  mcp?: () => Promise<LaunchRequest['mcp']>
   /**
    * BUG-24: asked once, if this launch fails: whether no other launch or live PTY holds the row. False
    * leaves what the adapter and the router hold for it, which is the other one's. Absent: true.
@@ -140,6 +143,8 @@ export interface AgentLaunchDeps {
   injectsInstructions?: (provider: ProviderId) => boolean | Promise<boolean>
   /** T545 E8: whether the client can take instructions at all, whatever it takes now. */
   declaresInjection?: (provider: ProviderId) => boolean
+  /** T545 F5: whether the client's manifest takes Harnu's MCP server at launch (absent: it does not). */
+  registersMcp?: (provider: ProviderId) => boolean
   /** The client's saved launch defaults; absent or null = none. */
   launchDefaults?: (
     provider: ProviderId,
@@ -204,6 +209,7 @@ const DEFAULT_DEPS: AgentLaunchDeps = {
   receivesMessages: manifestReceivesMessages,
   injectsInstructions: manifestInjectsInstructions,
   declaresInjection: declaresInstructionInjection,
+  registersMcp: registersMcpAtLaunch,
   launchDefaults: savedLaunchDefaults
 }
 
@@ -307,12 +313,14 @@ export async function resolveAgentLaunch(
     // says what it misses. With the setting off there is no doc to miss.
     const withheld =
       !takes && deps.declaresInjection?.(opts.provider) === true && (await compose()) !== ''
+    const mcp = deps.registersMcp?.(opts.provider) ? await opts.mcp?.() : undefined
     const req = {
       harnuSessionId: opts.harnuSessionId,
       cwd: opts.cwd,
       ...launchFields(opts, defaults),
       ...(instructions ? { instructions } : {}),
-      ...(withheld ? { instructionsWithheld: true as const } : {})
+      ...(withheld ? { instructionsWithheld: true as const } : {}),
+      ...(mcp ? { mcp } : {})
     }
     const { forkFromNativeId } = opts
     if (forkFromNativeId && !adapter.fork) {
