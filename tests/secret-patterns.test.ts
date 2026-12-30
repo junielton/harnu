@@ -208,6 +208,9 @@ describe('the fixed formats of memory capture gaps S-1 (AC-4)', () => {
     expect(redactSecrets(once)).toEqual({ text: once, kinds: [] })
     expect(findSecret(once)).toBeNull()
     expect(maskCapture(maskCapture(pair))).toBe(maskCapture(pair))
+    // A key of a fixed length hides the start of the next until it is gone itself.
+    const glued = redactSecrets(`${j('np', 'm_', body(36))}${first}`).text
+    expect(glued).toBe('[redacted:npm-token][redacted:anthropic-key]')
 
     // 5 MB of near-matches of the shared list and the wide mask together.
     const near =
