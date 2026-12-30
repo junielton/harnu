@@ -5,6 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { mkRealTmp } from './helpers/tmp'
@@ -165,7 +166,9 @@ const found = async (query: string, checkout: string = repo): Promise<string[]> 
 
 /** Every index file, as one string. */
 async function onDisk(dir: string = indexDir()): Promise<string> {
-  const names = await fs.readdir(dir).catch((): string[] => [])
+  const names = (await fs.readdir(dir).catch((): string[] => [])).filter((n) =>
+    n.endsWith('.jsonl')
+  )
   const texts = await Promise.all(
     names.sort().map((name) => fs.readFile(path.join(dir, name), 'utf8'))
   )
@@ -257,16 +260,16 @@ describe('AC-P1 — what was asked in a past session is found', () => {
     expect([...window.text].length).toBeLessThanOrEqual(240)
   })
 
-  it('keeps the newest 200 prompts of a session, each cut at 2,000 characters', async () => {
+  it('keeps the newest 200 prompts of a session, each cut at 16,000 characters', async () => {
     const many = Array.from({ length: 205 }, (_, i) => typed(`prompt word${i}x`, i))
-    await session(repo, [...many, typed(`${'a '.repeat(1_500)}tailword`, 300)])
+    await session(repo, [...many, typed(`${'a '.repeat(8_500)}tailword`, 300)])
     expect(await found('word0x')).toEqual([])
     expect(await found('word5x')).toEqual([])
     expect(await found('word6x')).toHaveLength(1)
     expect(await found('tailword')).toEqual([])
     const stored = JSON.parse((await onDisk()).split('\n')[1]) as { prompts: { text: string }[] }
     expect(stored.prompts).toHaveLength(200)
-    expect(Math.max(...stored.prompts.map((p) => [...p.text].length))).toBeLessThanOrEqual(2_000)
+    expect(Math.max(...stored.prompts.map((p) => [...p.text].length))).toBeLessThanOrEqual(16_000)
   })
 
   it('is absent when nothing matches', async () => {
@@ -802,10 +805,11 @@ describe('AC-P6 — the index ends equal to a fresh build', () => {
 
   it('after a transcript is deleted', async () => {
     await fs.rm(second.transcriptPath)
-    // Before any build: a transcript that is gone is not answered.
-    expect((await index.search(repo, 'narwhal', { build: false })).prompts).toBeUndefined()
-    await equalsFresh()
-    expect(await onDisk()).not.toContain('narwhal')
+    // Before any build and after one: what was typed outlives the transcript.
+    expect((await index.search(repo, 'narwhal', { build: false })).prompts).toHaveLength(1)
+    await index.refresh(repo)
+    expect((await index.search(repo, 'narwhal', { build: false })).prompts).toHaveLength(1)
+    expect(await onDisk()).toContain('narwhal one')
   })
 
   it('after a transcript grows, reading only what is new', async () => {
@@ -1082,5 +1086,218 @@ describe('AC-P7 — the rest of the answer keeps its bytes', () => {
       }
     })
     expect(answer).toEqual({ ...plain, promptIndex: 'unavailable' })
+  })
+})
+
+// ---- Prompts outlive their transcript ------------------------------------------
+
+/** The index file's name for a checkout: `kept` is the current one, plain is what schema 5 wrote. */
+const fileOf = (checkout: string, kept = true): string =>
+  `${createHash('sha256').update(checkout).digest('hex').slice(0, 24)}${kept ? '.kept' : ''}.jsonl`
+
+/** Every file of the index folder, whatever its name: an erased text is in none of them. */
+async function everything(dir: string = indexDir()): Promise<string> {
+  const names = await fs.readdir(dir).catch((): string[] => [])
+  const texts = await Promise.all(names.map((name) => fs.readFile(path.join(dir, name), 'utf8')))
+  return texts.join('')
+}
+
+/** An index as schema 5 wrote it, with the prompts it had cut at 2,000 characters. */
+async function schema5(
+  checkout: string,
+  records: { from: PromptSession; texts: string[] }[]
+): Promise<void> {
+  await fs.mkdir(indexDir(), { recursive: true })
+  const rows = records.map(({ from, texts }) =>
+    JSON.stringify({
+      sessionId: from.sessionId,
+      path: from.transcriptPath,
+      folder: from.folder,
+      size: 1,
+      mtimeMs: 1,
+      born: 1,
+      offset: 1,
+      mark: 'x',
+      firstAt: at(1),
+      lastAt: at(2),
+      prompts: texts.map((text) => ({ at: at(1), text: text.slice(0, 2_000) }))
+    })
+  )
+  const head = JSON.stringify({ schema: 5, checkout })
+  await fs.writeFile(
+    path.join(indexDir(), fileOf(checkout, false)),
+    `${[head, ...rows].join('\n')}\n`
+  )
+}
+
+const storedSessions = async (): Promise<
+  { sessionId: string; prompts: { text: string; reply?: string }[] }[]
+> =>
+  (await onDisk())
+    .split('\n')
+    .filter((line) => line.includes('"sessionId"'))
+    .map((line) => JSON.parse(line))
+
+describe('prompts outlive their transcript', () => {
+  it('keeps prompts of a gone file', async () => {
+    const long = `${'word '.repeat(700)}farword`
+    const live = await session(repo, [typed(long, 1), said('ok', 2)])
+    // Deleted after the old version indexed it: its record there is the only copy left.
+    const lost = await session(repo, [typed('narwhal from before the upgrade', 1)])
+    await schema5(repo, [
+      { from: live, texts: [long] },
+      { from: lost, texts: ['narwhal from before the upgrade'] }
+    ])
+    await fs.rm(lost.transcriptPath)
+    sessions = [live]
+
+    expect(await found('farword')).toEqual([live.sessionId])
+    expect(await found('narwhal upgrade')).toEqual([lost.sessionId])
+    expect(await onDisk()).toContain('"schema":6')
+    expect((await fs.readdir(indexDir())).sort()).toEqual([fileOf(repo)])
+
+    await fs.rm(live.transcriptPath)
+    sessions = []
+    await index.refresh(repo)
+    await index.refresh()
+    const answer = await index.search(repo, 'farword', { build: true })
+    expect(answer.promptIndex).toBeUndefined()
+    expect(answer.prompts?.map((p) => p.sessionId)).toEqual([live.sessionId])
+    expect(await found('narwhal upgrade')).toEqual([lost.sessionId])
+
+    // A file that does not parse is set aside as it was, never written over.
+    const file = path.join(indexDir(), fileOf(repo))
+    const broken = `${await fs.readFile(file, 'utf8')}{"sessionId":"cut of`
+    await fs.writeFile(file, broken)
+    await session(repo, [typed('ibex after the damage', 5)])
+    await index.refresh(repo)
+    const aside = (await fs.readdir(indexDir())).filter((name) => name.endsWith('.aside'))
+    expect(aside).toHaveLength(1)
+    expect(await fs.readFile(path.join(indexDir(), aside[0]), 'utf8')).toBe(broken)
+    expect(await found('ibex damage')).toHaveLength(1)
+  })
+
+  it('cuts a prompt at 16,000 characters, masked before the cut', async () => {
+    const value = ['Zq9', 'xLm2Ra7vT4bN8kW3'].join('')
+    const pad = 'zebra '.repeat(3_000).slice(0, 16_000 - 'DB_PASS='.length - 6)
+    await session(repo, [typed(`walrus ${pad.slice(7)}DB_PASS=${value}`, 1)])
+    await index.refresh(repo)
+    const [{ prompts }] = await storedSessions()
+    expect(PROMPT_MAX_CHARS).toBe(16_000)
+    expect([...prompts[0].text].length).toBeLessThanOrEqual(16_000)
+    expect(await everything()).not.toContain(value.slice(0, 5))
+  })
+
+  it('keeps the reply with its prompt', async () => {
+    const value = ['Zq9', 'xLm2Ra7vT4bN8kW3'].join('')
+    // The cut at 2,000 falls inside the value: a cut before the mask would keep its first half.
+    const lead = 'fine '.repeat(500).slice(0, 2_000 - 'DB_PASS='.length - 6)
+    const talk = await session(repo, [
+      typed('walrus: what should the export skip?', 1),
+      said('Let me look.', 2),
+      said('It should skip cancelled orders.', 3),
+      { ...said('a sidechain must not answer', 4), isSidechain: true },
+      typed('narwhal: and the connection line?', 5),
+      said(`${lead}DB_PASS=${value} and more`, 6),
+      typed('ibex with no answer', 7)
+    ])
+    await index.refresh(repo)
+    let stored = (await storedSessions())[0].prompts
+    expect(stored.map((p) => p.reply?.slice(0, 30))).toEqual([
+      'It should skip cancelled order',
+      lead.slice(0, 30),
+      undefined
+    ])
+    expect([...stored[1].reply!].length).toBeLessThanOrEqual(2_000)
+    expect(await everything()).not.toContain(value.slice(0, 5))
+
+    // It is written when it arrives, in a later read of the same transcript.
+    await append(talk, [said('Here is the late answer.', 8)])
+    await index.refresh(repo)
+    stored = (await storedSessions())[0].prompts
+    expect(stored[2].reply).toBe('Here is the late answer.')
+    expect(await onDisk()).toBe(await freshBuild())
+
+    await fs.rm(talk.transcriptPath)
+    sessions = []
+    await index.refresh(repo)
+    expect((await storedSessions())[0].prompts).toEqual(stored)
+
+    await setSessionDigests(repo, false)
+    await index.refresh()
+    expect(await everything()).not.toContain('late answer')
+    expect(await everything()).not.toContain('cancelled orders')
+  })
+
+  it('hides a private key split over two parts of one reply, also across two reads', async () => {
+    const begin = ['-----BEGIN ', 'PRIVATE KEY-----'].join('')
+    const end = ['-----END ', 'PRIVATE KEY-----'].join('')
+    const body = ['QWJjZGVmZ2hp', 'amtsbW5vcHFy'].join('')
+    const part = (text: string, minute: number): Rec =>
+      record({
+        type: 'assistant',
+        timestamp: at(minute),
+        message: { id: 'm-split', role: 'assistant', content: [{ type: 'text', text }] }
+      })
+    const talk = await session(repo, [typed('walrus key', 1), part(`Here:\n${begin}`, 2)])
+    await index.refresh(repo)
+    await append(talk, [part(`${body}\n${end}\nThat is all.`, 3)])
+    await index.refresh(repo)
+    expect((await storedSessions())[0].prompts[0].reply).toContain('That is all.')
+    expect(await everything()).not.toContain(body)
+  })
+
+  it('keeps the prompts of a removed worktree git cannot place any more', async () => {
+    const beside = path.join(tmp, 'example-web-side')
+    git(repo, 'worktree', 'add', '-q', '-b', 'side', beside)
+    const there = await session(beside, [typed('walrus beside the repository', 1)])
+    expect(await found('walrus')).toEqual([there.sessionId])
+    git(repo, 'worktree', 'remove', '--force', beside)
+    // A new index has not seen the folder while it was there.
+    index = newIndex(indexDir())
+    await index.refresh()
+    expect(await found('walrus')).toEqual([there.sessionId])
+    await fs.rm(there.transcriptPath)
+    await index.refresh()
+    expect(await found('walrus')).toEqual([there.sessionId])
+  })
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'never writes over an index it cannot read',
+    async () => {
+      const one = await session(repo, [typed('walrus kept', 1)])
+      await index.refresh(repo)
+      await fs.rm(one.transcriptPath)
+      sessions = []
+      const file = path.join(indexDir(), fileOf(repo))
+      const before = await fs.readFile(file, 'utf8')
+      await fs.chmod(file, 0o000)
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        await index.refresh(repo)
+        await index.refresh()
+      } finally {
+        warn.mockRestore()
+        await fs.chmod(file, 0o600)
+      }
+      expect(await fs.readFile(file, 'utf8')).toBe(before)
+    }
+  )
+
+  it('leaves the index of a newer version as it is', async () => {
+    await session(repo, [typed('walrus now', 1)])
+    await fs.mkdir(indexDir(), { recursive: true })
+    const file = path.join(indexDir(), fileOf(repo))
+    const newer = `${JSON.stringify({ schema: 99, checkout: repo })}\n{"other":"shape"}\n`
+    await fs.writeFile(file, newer)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      await index.refresh(repo)
+      await index.refresh()
+      expect((await index.search(repo, 'walrus')).promptIndex).toBe('unavailable')
+    } finally {
+      warn.mockRestore()
+    }
+    expect(await fs.readFile(file, 'utf8')).toBe(newer)
   })
 })
