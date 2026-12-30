@@ -1,7 +1,7 @@
 import { describe, it, expect, afterAll } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { create, fetchDownloads, loadPins, spawnDocker } from '../scripts/memory-bench-aimemory.mjs'
 import { main } from '../scripts/memory-bench-parity.mjs'
@@ -66,6 +66,21 @@ interface Options {
   findings?: Any[]
   /** The install stores no mode, or writes its hooks where the live ones are. */
   install?: 'ignored' | 'live'
+  /** Events ai-memory loses between the hook and its store. */
+  lose?: (hook: Hook) => boolean
+  /** The history is not imported. */
+  noImport?: boolean
+  /** Changes what `ai-memory status` says, `restarts` times after the first start. */
+  status?: (report: Any, restarts: number) => void
+  /** The answers of `memory_query` and of a session start hook, as text. */
+  query?: string
+  start?: { stdout: string; stderr?: string }
+  body?: (path: string, restarts: number) => string
+  /** How many events the spool still holds, every time it is asked. */
+  unsent?: string
+  host?: string
+  server?: string
+  leftover?: string
 }
 
 function fakeDocker(options: Options = {}) {
@@ -76,6 +91,29 @@ function fakeDocker(options: Options = {}) {
   /** Every marker file that was copied in, by folder. */
   const markers = new Map<string, string>()
   const rules = { allowlist: false, liveHooks: false }
+  /** Human prompts of every transcript that was there before the first event. */
+  const history = new Map<string, number>()
+  const links: string[] = []
+  const restarts = (): number => reached.filter((r) => r === 'restart').length
+  function observed(session: string, kind: string): number | undefined {
+    const own = captured.filter((h) => h.payload.session_id === session)
+    if (own.length === 0 && !history.has(session)) return undefined
+    const event = kind === 'user-prompt' ? 'user-prompt-submit' : kind
+    const kept = own.filter((h) => h.event === event && !options.lose?.(h)).length
+    return kept + (kind === 'user-prompt' ? (history.get(session) ?? 0) : 0)
+  }
+  function status(): string {
+    const written =
+      tools.filter((t) => t.name === 'memory_write_page').length +
+      commands.filter((c) => c.includes(' write-page ')).length
+    const report = {
+      counts: { pages_latest: written },
+      derived: { embedding_rows: written, latest_pages_missing_embeddings: 0 },
+      providers: { embedding: { status: 'ok' } }
+    }
+    options.status?.(report, restarts())
+    return JSON.stringify(report)
+  }
   const admits = (cwd: string): boolean => !rules.allowlist || markers.has(cwd)
   const isCopy = (env: string[]): boolean =>
     rules.liveHooks && env.includes('AI_MEMORY_HOOK_ORIGIN=claude-code-plugin')
@@ -103,6 +141,11 @@ function fakeDocker(options: Options = {}) {
         NetworkMode: one('--network'),
         CapDrop: all('--cap-drop'),
         CapAdd: null,
+        Binds: null,
+        VolumesFrom: null,
+        DeviceRequests: null,
+        MemorySwap: one('--memory-swap') === '4g' ? 4 * 1024 ** 3 : -1,
+        CgroupnsMode: one('--cgroupns'),
         SecurityOpt: all('--security-opt'),
         Privileged: args.includes('--privileged'),
         Memory: one('--memory') === '4g' ? 4 * 1024 ** 3 : 0,
@@ -112,7 +155,7 @@ function fakeDocker(options: Options = {}) {
         PortBindings: {},
         Devices: [],
         PidMode: '',
-        IpcMode: 'private',
+        IpcMode: one('--ipc') ?? 'shareable',
         UTSMode: '',
         UsernsMode: ''
       },
@@ -133,6 +176,7 @@ function fakeDocker(options: Options = {}) {
       )
     }
     if (name === 'memory_query') {
+      if (options.query !== undefined) return options.query
       const n = args.query.split(' ')[0]
       return JSON.stringify({
         hits: [{ path: `notes/${n}.md` }, { path: 'notes/shared.md' }],
@@ -140,7 +184,8 @@ function fakeDocker(options: Options = {}) {
       })
     }
     if (name === 'memory_read_page') {
-      return JSON.stringify({ path: args.path, body: `BODY of ${args.path}`, truncated: false })
+      const body = options.body?.(args.path, restarts()) ?? `BODY of ${args.path}`
+      return JSON.stringify({ path: args.path, body, truncated: false })
     }
     if (name === 'memory_install_self_routing') {
       return JSON.stringify({ markered_block: 'ROUTING BLOCK' })
@@ -167,7 +212,7 @@ function fakeDocker(options: Options = {}) {
         return { ...answer, stderr: `__ms ${more[0] === 'memory_status' ? 20 : 50}\n` }
       }
       if (script.includes('# imported')) return ok()
-      if (script.includes('# unsent')) return ok('0\n')
+      if (script.includes('# unsent')) return ok(options.unsent ?? '0\n')
       if (script.includes('# fingerprint')) return ok('same  -\n')
       if (script.includes('# stored')) return ok('STORED TEXT')
       return no(`unknown script: ${script}`)
@@ -188,6 +233,7 @@ function fakeDocker(options: Options = {}) {
       if (admits(payload.cwd) && !isCopy(env)) captured.push(hooks.at(-1)!)
       reached.push(`hook ${event} ${cwd}`)
       if (event !== 'session-start') return ok('{}')
+      if (options.start) return ok(options.start.stdout, options.start.stderr)
       return ok(
         `${JSON.stringify({
           hookSpecificOutput: {
@@ -202,11 +248,17 @@ function fakeDocker(options: Options = {}) {
       const parsed = json === undefined ? undefined : JSON.parse(json)
       tools.push({ name, args: parsed, cwd })
       reached.push(`call ${name ?? '(list)'}`)
+      if (name === 'memory_read_session_observations') {
+        const total = observed(parsed.session_id, parsed.kinds[0])
+        if (total === undefined) return no(`session ${parsed.session_id} not found`)
+        return ok(JSON.stringify({ total, observations: [] }))
+      }
       return ok(tool(name, parsed))
     }
     commands.push(`${cwd} ${rest.join(' ')}`)
     reached.push(command)
     if (command === 'write-page') return ok()
+    if (command === 'status') return ok(status())
     if (command === 'install-hooks') {
       if (options.install === 'ignored') return ok()
       const file = tail.indexOf('--config-file')
@@ -226,6 +278,9 @@ function fakeDocker(options: Options = {}) {
     calls.push({ args, detached: opts.detached, interactive: opts.interactive })
     if (options.fail?.(args)) return no('fake failure')
     const [verb, sub] = args
+    if (verb === 'context') return ok(`${options.host ?? 'unix:///var/run/docker.sock'}\n`)
+    if (verb === 'version') return ok(`${options.server ?? 'linux/amd64'}\n`)
+    if (verb === 'ps') return ok(options.leftover ?? '')
     if (verb === 'image') return ok(JSON.stringify(options.repoDigests ?? [IMAGE]))
     if (verb === 'volume' && sub === 'create') {
       volumes.add(args.at(-1)!)
@@ -250,6 +305,17 @@ function fakeDocker(options: Options = {}) {
       const file = join(tmp(), 'copied.tar')
       writeFileSync(file, opts.input as Buffer)
       const names = execFileSync('tar', ['-tf', file], { encoding: 'utf8' }).split('\n')
+      const listing = execFileSync('tar', ['-tvf', file], { encoding: 'utf8' }).split('\n')
+      links.push(...listing.filter((line) => line.startsWith('l')))
+      for (const name of names.filter((n) => n.endsWith('.jsonl') && hooks.length === 0)) {
+        const text = execFileSync('tar', ['-xOf', file, name], { encoding: 'utf8' })
+        const lines = text
+          .trim()
+          .split('\n')
+          .map((line) => JSON.parse(line))
+        const prompts = lines.filter((l) => l.origin?.kind === 'human').length
+        if (!options.noImport) history.set(name.split('/').at(-1)!.replace('.jsonl', ''), prompts)
+      }
       copies.push(names.filter(Boolean).map((n) => n.replace(/^\.\//, '')))
       for (const name of names.filter((n) => n.endsWith('/.ai-memory.toml'))) {
         const text = execFileSync('tar', ['-xOf', file, name], { encoding: 'utf8' })
@@ -276,6 +342,7 @@ function fakeDocker(options: Options = {}) {
     calls,
     hooks,
     captured,
+    links,
     markers,
     tools,
     commands,
@@ -293,6 +360,7 @@ const depsFor = (fake: Fake, more: Record<string, unknown> = {}) => ({
   pins: pinsFor(),
   cacheDir: cacheWith(),
   sleep: async () => {},
+  env: {},
   ...more
 })
 
@@ -467,7 +535,24 @@ describe('memory-bench-aimemory', () => {
       ['processes', (i) => (i.HostConfig.PidsLimit = 0)],
       ['CPU', (i) => (i.HostConfig.NanoCpus = 0)],
       ['priority', (i) => (i.HostConfig.CpuShares = 0)],
-      ['image', (i) => (i.Config.Image = 'akitaonrails/ai-memory:latest')]
+      ['image', (i) => (i.Config.Image = 'akitaonrails/ai-memory:latest')],
+      // What cannot be told is refused: a field that is not there, or says something else.
+      ['privileged', (i) => delete i.HostConfig.Privileged],
+      ['capabilit', (i) => delete i.HostConfig.CapAdd],
+      ['privilege', (i) => (i.HostConfig.SecurityOpt = ['no-new-privileges:false'])],
+      ['privilege', (i) => (i.HostConfig.SecurityOpt = ['no-new-privileges=false'])],
+      ['privilege', (i) => i.HostConfig.SecurityOpt.push('seccomp=unconfined')],
+      ['device', (i) => delete i.HostConfig.Devices],
+      ['device', (i) => (i.HostConfig.DeviceRequests = [{ Capabilities: [['gpu']] }])],
+      ['port', (i) => delete i.HostConfig.PortBindings],
+      ['namespace', (i) => delete i.HostConfig.PidMode],
+      ['namespace', (i) => (i.HostConfig.PidMode = 'container:other')],
+      ['namespace', (i) => (i.HostConfig.IpcMode = 'container:other')],
+      ['namespace', (i) => (i.HostConfig.IpcMode = 'shareable')],
+      ['mount', (i) => (i.HostConfig.Binds = ['/:/host'])],
+      ['mount', (i) => (i.HostConfig.VolumesFrom = ['other'])],
+      ['network', (i) => delete i.NetworkSettings],
+      ['memory', (i) => (i.HostConfig.MemorySwap = -1)]
     ]
     for (const [word, tamper] of opened) {
       const fake = fakeDocker({ tamper })
@@ -484,6 +569,9 @@ describe('memory-bench-aimemory', () => {
     expect(args).toContain('--pids-limit')
     expect(args.join(' ')).toContain('--cpus 2 --cpu-shares 15')
     expect(args.join(' ')).toContain('--cgroupns private')
+    expect(args.join(' ')).toContain('--ipc private')
+    // Nothing is downloaded after `--fetch`.
+    expect(args.join(' ')).toContain('--pull never')
     expect(args).not.toContain('-v')
     expect(args).not.toContain('--volume')
     expect(args.filter((a) => a.startsWith('type='))).toHaveLength(1)
@@ -728,6 +816,207 @@ describe('memory-bench-aimemory', () => {
       await adapter.close()
       expect(gone(fake)).toBe(true)
     }
+  })
+
+  /** An adapter past its history, so that pages and sessions can go in. */
+  async function seeded(options: Options) {
+    const fake = fakeDocker(options)
+    const adapter = await adapterFor(fake)
+    await adapter.seedHistory([OLD])
+    return { fake, adapter }
+  }
+
+  it('stops unless the model is loaded and every page has its embedding', async () => {
+    const lacking: ((s: Any) => void)[] = [
+      (s) => (s.providers.embedding.status = 'disabled'),
+      (s) => (s.providers.embedding.status = 'error'),
+      (s) => (s.derived.embedding_rows = 0),
+      (s) => (s.derived.latest_pages_missing_embeddings = 1),
+      (s) => (s.counts.pages_latest = 0),
+      (s) => delete s.derived
+    ]
+    for (const status of lacking) {
+      const { adapter } = await seeded({ status })
+      await expect(adapter.seedPages(PAGES), String(status)).rejects.toThrow(/embed/)
+      await adapter.close()
+    }
+    // The vectors stay in the store when the model does not load again.
+    const { adapter } = await seeded({
+      status: (s, restarts) => restarts && (s.providers.embedding.status = 'disabled')
+    })
+    await adapter.seedPages(PAGES)
+    await expect(adapter.nextStart()).rejects.toThrow(/embed/)
+    await adapter.close()
+  })
+
+  it('copies the three listed model files only, following links', async () => {
+    const cacheDir = cacheWith()
+    const model = join(cacheDir, 'all-MiniLM-L6-v2')
+    writeFileSync(join(cacheDir, 'blob'), 'm')
+    rmSync(join(model, 'model.safetensors'))
+    symlinkSync(join(cacheDir, 'blob'), join(model, 'model.safetensors'))
+    writeFileSync(join(model, 'unlisted.bin'), 'x')
+    const fake = fakeDocker()
+    const adapter = await adapterFor(fake, { cacheDir })
+    expect(fake.links).toEqual([])
+    expect(fake.copies[0].filter((n) => !n.endsWith('/')).sort()).toEqual(
+      Object.keys(MODEL)
+        .map((n) => `models/all-MiniLM-L6-v2/${n}`)
+        .sort()
+    )
+    await adapter.close()
+  })
+
+  it('stops when the tool did not store what it was sent', async () => {
+    const lost: [Options['lose'], RegExp][] = [
+      [(h) => h.payload.prompt === 'The alert repeats', /s-clean: 0 of 1 user-prompt/],
+      [(h) => h.event === 'post-tool-use', /s-clean: 0 of 2 post-tool-use/]
+    ]
+    for (const [lose, says] of lost) {
+      const { adapter } = await seeded({ lose })
+      await adapter.seedPages(PAGES)
+      await adapter.playSession(CLEAN)
+      await expect(adapter.nextStart()).rejects.toThrow(says)
+      await adapter.close()
+    }
+    const fake = fakeDocker({ noImport: true })
+    const adapter = await adapterFor(fake)
+    await expect(adapter.seedHistory([OLD])).rejects.toThrow(/s-old: 0 of 1 user-prompt/)
+    await adapter.close()
+  })
+
+  it('reads an answer in another shape as a failure, never as nothing found', async () => {
+    for (const query of [
+      '{}',
+      '{"error":"busy"}',
+      '{"results":[]}',
+      '{"hits":{}}',
+      '{"hits":[],"raw_hits":{}}'
+    ]) {
+      const { adapter } = await seeded({ query })
+      await expect(adapter.search('alpha'), query).rejects.toThrow(/shape/)
+      await adapter.close()
+    }
+    const none = await seeded({ query: '{"hits":[]}' })
+    expect(await none.adapter.search('alpha')).toMatchObject({ units: [], quotes: [] })
+    await none.adapter.close()
+
+    for (const start of [
+      { stdout: '' },
+      { stdout: '[]' },
+      { stdout: 'try again' },
+      { stdout: '{"additionalContext":"x"}' },
+      { stdout: '{}', stderr: 'ai-memory hook warning: handoff fetch failed (timed out)' }
+    ]) {
+      const fake = fakeDocker({ start })
+      const adapter = await adapterFor(fake)
+      await expect(adapter.boot('startup'), start.stdout).rejects.toThrow(/session start/)
+      await expect(adapter.playSession(COMPACT), start.stdout).rejects.toThrow(/session start/)
+      await adapter.close()
+    }
+    // With nothing to tell, the pinned version answers an empty object.
+    const silent = await adapterFor(fakeDocker({ start: { stdout: '{}\n' } }))
+    expect(await silent.boot('startup')).toBe('')
+    await silent.close()
+  })
+
+  it('decodes what ai-memory escapes in a quote', async () => {
+    const snippet = '&lt;b&gt; &amp; it&#39;s &quot;<mark>x</mark>&quot; &amp;lt;'
+    const query = JSON.stringify({ hits: [], raw_hits: [{ id: 'o', title: 'P', snippet }] })
+    const { adapter } = await seeded({ query })
+    expect((await adapter.search('x')).quotes).toEqual(['P\n<b> & it\'s "x" &lt;'])
+    await adapter.close()
+  })
+
+  it('reads a page again after the restart', async () => {
+    const { adapter } = await seeded({ body: (_path, restarts) => `read ${restarts}` })
+    await adapter.seedPages(PAGES)
+    expect((await adapter.search('alpha')).units[0]).toBe('read 0')
+    await adapter.nextStart()
+    expect((await adapter.search('alpha')).units[0]).toBe('read 1')
+    await adapter.close()
+  })
+
+  it('does not go on while events are still not sent', async () => {
+    const fake = fakeDocker({ unsent: '2\n' })
+    const adapter = await adapterFor(fake)
+    await expect(adapter.seedHistory([OLD])).rejects.toThrow(/still not sent/)
+    await adapter.close()
+  })
+
+  it('refuses a page too large to carry its fields', async () => {
+    const { adapter } = await seeded({})
+    const big = { ...PAGES[3], expiresDaysAgo: 2 }
+    await expect(adapter.seedPages([big])).rejects.toThrow(/big is too large/)
+    await adapter.close()
+  })
+
+  it('runs on this machine and on x86_64 only', async () => {
+    const elsewhere: [Options, Record<string, unknown>, RegExp][] = [
+      [{}, { env: { DOCKER_HOST: 'tcp://10.0.0.1:2375' } }, /this machine/],
+      [{ host: 'ssh://someone@other' }, {}, /this machine/],
+      [{ server: 'linux/arm64' }, {}, /x86_64/]
+    ]
+    for (const [options, more, says] of elsewhere) {
+      const fake = fakeDocker(options)
+      await expect(adapterFor(fake, more)).rejects.toThrow(says)
+      expect(ran(fake, 'create') || ran(fake, 'volume')).toBe(false)
+      const deps = depsFor(fake, { ...more, download: async () => Buffer.from('') })
+      await expect(fetchDownloads({ log: () => {} }, deps)).rejects.toThrow(says)
+      expect(ran(fake, 'pull')).toBe(false)
+    }
+    const local = fakeDocker()
+    const adapter = await adapterFor(local, { env: { DOCKER_HOST: 'unix:///run/d.sock' } })
+    await adapter.close()
+  })
+
+  it('names a container an earlier run left, and leaves it there', async () => {
+    const left = 'memory-parity-aimemory-000000000000'
+    const fake = fakeDocker({ leftover: `${left}\n` })
+    const said: string[] = []
+    const context = { workDir: tmp(), codeDir: ROOT, now: NOW, sessions: SESSIONS }
+    const adapter = await create({ ...context, log: (m: string) => said.push(m) }, depsFor(fake))
+    expect(said.join('\n')).toContain(`docker rm -f ${left} && docker volume rm ${left}-data`)
+    await adapter.close()
+    expect(removals(fake).flat()).not.toContain(left)
+  })
+
+  it('refuses pins that do not name the image and the three model files', async () => {
+    const pins = pinsFor()
+    const incomplete: Any[] = [
+      { ...pins, version: undefined },
+      { ...pins, image: undefined },
+      { ...pins, model: undefined },
+      { ...pins, model: { ...pins.model, url: undefined } },
+      { ...pins, model: { ...pins.model, files: undefined } },
+      { ...pins, model: { ...pins.model, files: [] } },
+      { ...pins, model: { ...pins.model, files: pins.model.files.slice(1) } }
+    ]
+    for (const bad of incomplete) {
+      const fake = fakeDocker()
+      await expect(adapterFor(fake, { pins: bad })).rejects.toThrow(/ai-memory-pins\.json/)
+      expect(fake.calls).toEqual([])
+    }
+  })
+
+  it('puts a time limit on a docker command', async () => {
+    const bin = tmp()
+    writeFileSync(join(bin, 'docker'), '#!/bin/sh\nexec sleep 30\n', { mode: 0o755 })
+    const path = process.env.PATH
+    process.env.PATH = `${bin}:${path}`
+    try {
+      await expect(spawnDocker(['ps'], { timeout: 200 })).rejects.toThrow(/ps did not answer/)
+    } finally {
+      process.env.PATH = path
+    }
+  })
+
+  it('says in the result file that lint is run by hand', async () => {
+    const out = join(tmp(), 'result.json')
+    await runSeed(fakeDocker(), ['--out', out])
+    expect(JSON.parse(readFileSync(out, 'utf8')).notes).toEqual([
+      expect.stringMatching(/`ai-memory lint` by hand/)
+    ])
   })
 
   it('downloads the pinned image and model once, and keeps only a file that matches', async () => {
