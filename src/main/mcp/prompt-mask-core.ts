@@ -14,7 +14,9 @@
 
 import {
   cannotBeSecret,
+  credentialDefault,
   findSecret,
+  isSecretName,
   PLAIN_MAX,
   redactionMarker,
   redactSecrets,
@@ -51,34 +53,6 @@ function at(re: RegExp, text: string, index: number): RegExpExecArray | null {
 }
 
 // ---- A name, then `=` or `:` ---------------------------------------------------
-
-/** Whole parts of a name that say its value is a secret. */
-const NAME_PARTS = new Set(
-  'pass pwd sshpass apikey appkey accesskey privatekey credential credentials auth senha senhas'.split(
-    ' '
-  )
-)
-/** Endings that say it however the name is glued: `PGPASSWORD`, `authtoken`. */
-const NAME_ENDINGS = /(?:password|passwords|passwd|passphrase|secret|secrets|token|tokens|apikey)$/
-const PAIRS = new Set(['apikey', 'appkey', 'accesskey', 'privatekey'])
-/** A last part that says the value describes a secret: `TOKEN_FILE`, `secretName`, `token_type`. */
-const ABOUT_A_SECRET = /^(?:limit|length|len|count|size|name|file|path|type|sock|max|min|ms|rate)$/
-/** Where one part of a name ends: a sign, or a change of case (`apiKey`, `APIToken`). */
-const PART = /[_.-]+|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/
-
-function isSecretName(name: string, before: string): boolean {
-  const parts = name
-    .split(PART)
-    .filter(Boolean)
-    .map((part) => part.toLowerCase())
-  if (parts.length > 1 && ABOUT_A_SECRET.test(parts[parts.length - 1])) return false
-  // "API key", written apart.
-  if (parts[0] === 'key' && /\b(?:api|app|access|private)[ \t]+$/i.test(before)) return true
-  return parts.some(
-    (part, i) =>
-      NAME_PARTS.has(part) || NAME_ENDINGS.test(part) || PAIRS.has(part + (parts[i + 1] ?? ''))
-  )
-}
 
 /**
  * A name and what assigns to it. After the name, a closing quote (and a bracket, as in
@@ -187,7 +161,7 @@ const assignments: Rule = function* (text) {
     if (/tokens$/i.test(name) && !isEnvName(name) && !/\d/.test(found)) continue
     if (found.length === 1) continue
     const env = isEnvName(name)
-    if (cannotBeSecret(text, start, end, { separator, quoted: !!quote, env })) continue
+    if (cannotBeSecret(text, start, end, { separator, quoted: !!quote, env, name })) continue
     re.lastIndex = Math.max(end, re.lastIndex)
     if (!found || isMask(found)) continue
     if (/^(?:OLD)?PWD$/i.test(name) && FOLDER_VALUE.test(found)) continue
@@ -221,7 +195,8 @@ const authorization: Rule = function* (text) {
     }
     re.lastIndex = start + word.length
     const end = start + word.length
-    if (cannotBeSecret(text, start, end, { separator: ':', quoted: true, env: false })) continue
+    const how = { separator: ':', quoted: true, env: false, name: 'authorization' }
+    if (cannotBeSecret(text, start, end, how)) continue
     if (!isMask(word)) yield [start, end]
   }
 }
@@ -534,7 +509,12 @@ const PLACES: readonly RegExp[] = [
   // Kubernetes: `- name: NAME` above its `value:`.
   /(?<![\p{L}\p{N}_])name:[ \t]*["']?([A-Z][A-Z0-9_]{1,79})["']?[ \t]*(?:\r?\n|\\n)[ \t]*value:[ \t]*/gu,
   /\bgh[ \t]+secret[ \t]+set[ \t][^\n]{0,200}?(?<=[ \t])(?:--body|-b)[ \t=]+/g,
-  /\b(?:WITH[ \t]+(?:ENCRYPTED[ \t]+)?PASSWORD|IDENTIFIED[ \t]+BY)[ \t]+(?=')/gi,
+  // SQL, with the role's other options between `WITH` and `PASSWORD`.
+  /\b(?:WITH(?:[ \t]+(?:(?:UN)?ENCRYPTED|(?:NO)?(?:LOGIN|SUPERUSER|CREATEDB|CREATEROLE|INHERIT|REPLICATION)|CONNECTION[ \t]+LIMIT[ \t]+\d{1,9}|VALID[ \t]+UNTIL[ \t]+'[^'\n]{0,40}')){0,8}[ \t]+PASSWORD|IDENTIFIED[ \t]+BY)[ \t]+(?=')/gi,
+  // A value piped into a command that reads it from stdin.
+  /\b(?:echo|printf)[ \t]+(?:-[A-Za-z]{1,4}[ \t]+)?(?:["']%s(?:\\n)?["'][ \t]+)?(?=(?:"[^"\n]{1,200}"|'[^'\n]{1,200}'|[^\s|"']{1,200})[ \t]{0,8}\|[^\n|]{0,200}?--(?:password-stdin|with-token))/g,
+  // fish: `set -x NAME value`.
+  /\bset[ \t]+(?=(?:-[A-Za-z]{1,8}[ \t]+){0,3}(?:-[A-Za-wyz]{0,4}x[A-Za-z]{0,4}|--export)[ \t])(?:--?[A-Za-z]{1,8}[ \t]+){1,4}([A-Za-z_]\w{1,79})[ \t]+(?!-)/gu,
   // A netrc's `password` line with its machine elsewhere.
   /^[ \t]*password[ \t]+(?=\S*[^\p{L}\s,;.:])(?=\S+[ \t\r]*$)/gmu,
   // `<password>value</password>`.
@@ -562,8 +542,8 @@ const placed = PLACES.map(
         re.lastIndex = Math.max(end, re.lastIndex)
         const value = text.slice(start, end)
         if (!value || isMask(value) || (envKey && !KEY_VALUE.test(value))) continue
-        if (cannotBeSecret(text, start, end, { separator: '=', quoted: !!quote, env: true }))
-          continue
+        const how = { separator: '=', quoted: !!quote, env: true, name: name ?? '' }
+        if (cannotBeSecret(text, start, end, how)) continue
         yield [start, end]
       }
     }
@@ -631,6 +611,11 @@ const restAfterMask: Rule = function* (text) {
   }
 }
 
+/** The written defaults again: a mask above can move where the expression around one starts. */
+const defaultsAfterMask: Rule = function* (text) {
+  for (const { start, end } of credentialDefault.find(text)) yield [start, end]
+}
+
 // ---------------------------------------------------------------------------------
 
 /** Cut tokens first: another rule could mask one half and leave the other. */
@@ -665,7 +650,9 @@ function apply(text: string, rule: Rule): string {
 
 /** `text` with the values of the shapes above masked. Call it after `sanitizeQuoted`. */
 export function maskPrompt(text: string): string {
-  return RULES.reduce(apply, text)
+  const out = RULES.reduce(apply, text)
+  // Text nothing changed was already asked for its written defaults, by the shared list.
+  return out === text ? out : apply(out, defaultsAfterMask)
 }
 
 /**
