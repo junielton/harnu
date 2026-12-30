@@ -213,7 +213,16 @@ async function load(key: string, files: readonly PageFile[], asker?: string): Pr
   if (asker) root.askers.add(asker)
   root.used = ++clock
   clearTimeout(root.idle)
+  try {
+    return await refresh(root, files)
+  } finally {
+    // Also after a read that failed: what was kept before still has to go when idle.
+    release(key, root)
+  }
+}
 
+/** The pages of `root` as `files` name them now. */
+async function refresh(root: Root, files: readonly PageFile[]): Promise<KeptPages> {
   // Every file is looked at first: what is to be read says how much room to make.
   const pause = pacer()
   const started = Date.now()
@@ -231,7 +240,6 @@ async function load(key: string, files: readonly PageFile[], asker?: string): Pr
   // The same pages as last time, all kept and unchanged: there is nothing to do over.
   const asBefore = unchanged.length === files.length && files.length === root.pages.size
   if (asBefore && root.bytes <= limits.maxBytes) {
-    release(key, root)
     return { pages: unchanged, version: root.version, memo: root.memo }
   }
   makeRoom(incoming, root)
@@ -289,7 +297,6 @@ async function load(key: string, files: readonly PageFile[], asker?: string): Pr
   if (changed || next.size !== root.pages.size) root.version++
   root.pages = next
   root.bytes = bytes
-  release(key, root)
   return { pages, version: root.version, memo: root.memo }
 }
 
