@@ -407,7 +407,15 @@ const SECRETS: Record<string, { text: string; secret: string }> = (() => {
       text: ['https://deploy:', password, '@db.example.invalid/app'].join(''),
       secret: password
     },
-    'credential-assignment': { text: `${'pass' + 'word'}=${assigned}`, secret: assigned }
+    'credential-assignment': { text: `${'pass' + 'word'}=${assigned}`, secret: assigned },
+    'credential-default': {
+      text: `apiKey = process.env.API_KEY || '${assigned}'`,
+      secret: assigned
+    },
+    'harnu-scoped-bearer': {
+      text: ['scp', `_${body(24)}.${'0123456789abcdef'.repeat(2)}`].join(''),
+      secret: '0123456789abcdef'.repeat(2)
+    }
   }
 })()
 

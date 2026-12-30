@@ -191,10 +191,41 @@ const FILE_PATH = /^[a-z][\w.-]*(?:\/[\w.@-]+)+\.[a-z]{1,5}(?= |$)/
 const ANNOTATED = /[ \t]{1,8}=(?![=>])/y
 /** A value the structure around it closes: `NAME: OTHER_NAME })`. */
 const CLOSED = /[ \t]{0,8}[,})\]]/y
+/** What follows a ternary's condition. */
+const TERNARY_MARK = /[ \t]{1,8}\?(?=[ \t\r\n]|$)/y
 /** A word that is no word. */
 const MIXED_WORD = /^(?=.{8})(?=.*\p{L})(?=.*\p{N})/u
 /** What a value in a sentence must be to still be the secret: not a word. */
 const MIXED = /^(?=.{8})(?=.*\p{L})(?=.*\p{N})|^(?=.{6})(?=.*[^\p{L}\p{N}_.'’/:()-])/u
+
+/** Whole parts of a name that say its value is a secret. */
+const NAME_PARTS = new Set(
+  'pass pwd sshpass apikey appkey accesskey privatekey credential credentials auth senha senhas'.split(
+    ' '
+  )
+)
+/** Endings that say it however the name is glued: `PGPASSWORD`, `authtoken`. */
+const NAME_ENDINGS = /(?:password|passwords|passwd|passphrase|secret|secrets|token|tokens|apikey)$/
+const PAIRS = new Set(['apikey', 'appkey', 'accesskey', 'privatekey'])
+/** A last part that says the value describes a secret: `TOKEN_FILE`, `secretName`, `token_type`. */
+const ABOUT_A_SECRET = /^(?:limit|length|len|count|size|name|file|path|type|sock|max|min|ms|rate)$/
+/** Where one part of a name ends: a sign, or a change of case (`apiKey`, `APIToken`). */
+const PART = /[_.-]+|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/
+
+/** Whether a name says its value is a secret. `before`: what stands just before the name. */
+export function isSecretName(name: string, before: string): boolean {
+  const parts = name
+    .split(PART)
+    .filter(Boolean)
+    .map((part) => part.toLowerCase())
+  if (parts.length > 1 && ABOUT_A_SECRET.test(parts[parts.length - 1])) return false
+  // "API key", written apart.
+  if (parts[0] === 'key' && /\b(?:api|app|access|private)[ \t]+$/i.test(before)) return true
+  return parts.some(
+    (part, i) =>
+      NAME_PARTS.has(part) || NAME_ENDINGS.test(part) || PAIRS.has(part + (parts[i + 1] ?? ''))
+  )
+}
 
 /** `passwordSchema`, `user_token`, `API_KEY`: words joined, no digit. */
 function isIdentifier(value: string): boolean {
@@ -209,6 +240,24 @@ export function trimMarks(value: string, marks: string): string {
   return value.slice(0, end)
 }
 
+/** A name that asks for a password. */
+const PASSWORD_KEY = /pass|pwd|senha/i
+
+/**
+ * A quoted value after a password's name that reads as a label or as a file's path and is the
+ * password: one long word that is not the name's own words, or slashes and dots around both cases
+ * and a digit.
+ */
+function isPasswordLiteral(value: string, name: string): boolean {
+  if (!PASSWORD_KEY.test(name) || /\s/.test(value)) return false
+  if (/[./]/.test(value)) return /^(?=.*\p{Ll})(?=.*\p{Lu})(?=.*\p{N})/u.test(value)
+  if (!/^\p{L}{12,}$/u.test(value)) return false
+  let rest = value.toLowerCase()
+  for (const word of name.split(PART))
+    if (word.length > 1) rest = rest.split(word.toLowerCase()).join('')
+  return rest !== ''
+}
+
 /** Where the value stands: what assigns it, and what its line says around it. */
 export interface Assigned {
   /** `=`, `:`, `:=` or `=>`. */
@@ -217,6 +266,8 @@ export interface Assigned {
   quoted: boolean
   /** After an upper-case env name (`DB_PASSWORD`), where a lone value is the secret. */
   env: boolean
+  /** What names the value. */
+  name: string
 }
 
 /**
@@ -228,7 +279,7 @@ export function cannotBeSecret(
   text: string,
   start: number,
   end: number,
-  { separator, quoted, env }: Assigned
+  { separator, quoted, env, name }: Assigned
 ): boolean {
   if (end - start > PLAIN_MAX) return false
   const value = text.slice(start, end)
@@ -248,12 +299,15 @@ export function cannotBeSecret(
   const backticked = quoted && text[start - 1] === '`'
   if (backticked && BACKTICKED.test(value)) return true
   if (quoted && !backticked) {
-    if (env) return false
+    if (env || isPasswordLiteral(value, name)) return false
     if (FILE_PATH.test(value)) return true
     // A sentence or a label: no word of it mixes letters and digits as a password does.
     if (value.split(' ').some((part) => MIXED_WORD.test(part))) return false
     return LABEL.test(value) || (/\p{L}[^ ]* +[^ ]/u.test(value) && SENTENCE_LIKE.test(value))
   }
+  // The condition of a ternary: `token = isCi ? …`.
+  TERNARY_MARK.lastIndex = end
+  if (/^\p{L}+$/u.test(bare) && TERNARY_MARK.test(text)) return true
   if (ENV_ACCESSOR.test(bare) || CALL.test(bare) || TYPE.test(bare) || EXPRESSION.test(bare))
     return true
   if (STRUCTURE.test(bare) || PATH.test(bare)) return true
@@ -311,7 +365,8 @@ const credentialAssignment: SecretPattern = {
       const name = NAME_BEFORE.exec(text.slice(Math.max(0, at - 60), at))![0] + m[1]
       const separator = m[1].includes('=') ? '=' : ':'
       const env = /^[A-Z][A-Z0-9_]*[=:]/.test(name)
-      if (cannotBeSecret(text, valueAt, end, { separator, quoted, env })) {
+      const key = /^[\w-]*/.exec(name)![0]
+      if (cannotBeSecret(text, valueAt, end, { separator, quoted, env, name: key })) {
         // The skipped value can hold a keyword of its own (`config.password = "…"`): the scan goes
         // on from its start, not past it. It holds no space, `:` or `=`, so a match found inside it
         // takes its value from after it: each is scanned at most twice, which stays linear.
@@ -319,6 +374,204 @@ const credentialAssignment: SecretPattern = {
         continue
       }
       yield { start: valueAt, end: at + m[0].length }
+    }
+  }
+}
+
+// ---- A default written beside code that reads a secret --------------------------
+
+/**
+ * What stands before a written default: `??`, `?:`, `||`, `or`, a ternary's `:`, a getter's `,`.
+ * Then the quote that opens the literal.
+ */
+// No look-around here: the engine then skips to the next candidate on long text.
+const DEFAULT_AT = /(\?\?|\?:|\|\||or|[:,])[ \t]{0,4}(["'`])/g
+/** The shell's `${NAME:-value}`. */
+const SHELL_DEFAULT = /\$\{([A-Za-z_]\w{0,79}):?[-=](["']?)/g
+const LITERAL = /[^"'`\n]{0,200}/y
+const SHELL_LITERAL = /[^}"'`\n]{0,200}/y
+/** As far back as the expression before a default is read. */
+const LOOKBACK = 200
+/** No name in reach says secret without one of these: asked first, so most text costs nothing. */
+const SECRET_HINT = /pass|pwd|secret|token|key|auth|credential|senha/i
+/** Words a developer writes where the real value comes from somewhere else. */
+const STAND_IN =
+  /^(?:test|testing|dev|development|local|localhost|example|sample|demo|dummy|fake|default|none|empty|root|admin|guest|placeholder|change[-_]?me|changeit)$/i
+/** A URL or a path. A password in a URL is the URL rule's. */
+const ADDRESS = /^(?:[a-z][\w+.-]{0,20}:\/\/|\.{0,2}\/|~\/)/i
+/** A name, with the chain it stands at the end of. */
+const CHAINED = /[A-Za-z_$][\w$]*(?:(?:\?\.|\.|->|::)\$?[A-Za-z_]\w*)*/g
+/** `isSecret`, `showToken`: a yes or no about a secret, not one. */
+const PREDICATE = /^(?:is|has|show|hide|should|needs?|use|can|require)(?=[A-Z_])/
+/** The call that ends here. */
+const CALLEE = /[A-Za-z_$][\w$]*(?:(?:\.|->|::)[A-Za-z_]\w*)*$/
+/** A call that takes a default for what it reads. */
+const PLAIN_GETTER = /^(?:env|getenv|get|fetch|config)$/
+/** A call named for the secret it reads: `readKey`, `secret`. */
+const NAMED_GETTER =
+  /^(?:(?:get|read|load|fetch|lookup|resolve)\w*(?:key|secret|token|password|passwd|credential)\w*|(?:api_?key|secret|token|password)s?)$/i
+/** What the call reads: its first argument. */
+const FIRST_ARGUMENT = /^[ \t]*["']([^"'\n]{1,80})["']/
+/** The name a call's answer is assigned to. */
+const ASSIGNED_TO = /([A-Za-z_$][\w$]*)["'\]]{0,2}[ \t]*(?:=>|:=|=|:)[ \t]*$/
+
+/** Whether a literal written as a default is a value, not a stand-in for one. */
+function isWrittenSecret(value: string): boolean {
+  if (value.length < 4 || /\s/.test(value)) return false
+  if (value.includes('${') || value.includes('[redacted') || /^\$\w+$/.test(value)) return false
+  if (NOT_A_SECRET.test(value) || STAND_IN.test(value) || PLACEHOLDER_VALUE.test(value))
+    return false
+  if (REFERENCE.test(value) || ADDRESS.test(value) || /^[\d.,_:+-]+$/.test(value)) return false
+  // Letters alone: a mode, or the name of a key, unless it is long.
+  return !/^[\p{L}_.-]+$/u.test(value) || (value.length >= 12 && !isSecretName(value, ''))
+}
+
+/** Whether a name in `code` says secret: the last part of each chain. */
+function readsSecret(code: string): boolean {
+  for (const [chain] of code.matchAll(CHAINED)) {
+    const last = chain
+      .split(/\?\.|\.|->|::/)
+      .pop()!
+      .replace('$', '')
+    if (!PREDICATE.test(last) && isSecretName(last, '')) return true
+  }
+  return false
+}
+
+/** Where the expression that ends at `at` starts: after a `;`, or a `,` or `{` outside it. */
+function expressionStart(text: string, at: number): number {
+  let depth = 0
+  let i = at - 1
+  for (; i >= 0 && i >= at - LOOKBACK; i--) {
+    const c = text[i]
+    if (c === '\n' || c === ';') break
+    if (c === ')' || c === ']' || c === '}') depth++
+    else if (c === '(' || c === '[' || c === '{') {
+      if (depth > 0) depth--
+      else if (c === '{') break
+    } else if (c === ',' && depth === 0) break
+  }
+  return i + 1
+}
+
+/** The `(` of the call whose argument list holds `at`, or -1. */
+function callOpen(text: string, at: number): number {
+  let depth = 0
+  for (let i = at - 1; i >= 0 && i >= at - LOOKBACK; i--) {
+    const c = text[i]
+    if (c === '\n' || c === ';') return -1
+    if (c === ')' || c === ']' || c === '}') depth++
+    else if (c === '(' || c === '[' || c === '{') {
+      if (depth > 0) depth--
+      else return c === '(' ? i : -1
+    }
+  }
+  return -1
+}
+
+/** Whether the literal after the `,` at `at` is the default of a getter that reads a secret. */
+function isGetterDefault(text: string, at: number): boolean {
+  const open = callOpen(text, at)
+  if (open < 0) return false
+  const from = Math.max(0, open - 80)
+  const before = text.slice(from, open)
+  const callee = CALLEE.exec(before)
+  if (!callee) return false
+  const name = callee[0].split(/\.|->|::/).pop()!
+  if (NAMED_GETTER.test(name)) return true
+  if (!PLAIN_GETTER.test(name)) return false
+  const read = FIRST_ARGUMENT.exec(text.slice(open + 1, at))?.[1]
+  if (read && isSecretName(read.split('.').pop()!, '')) return true
+  const assigned = ASSIGNED_TO.exec(before.slice(0, callee.index))?.[1]
+  return !!assigned && isSecretName(assigned, '')
+}
+
+/** `or` as a word of its own, and a `:` that is no part of `::` or `?:`. */
+function isOperator(text: string, at: number, operator: string): boolean {
+  if (operator === 'or') return /^[ \t]or[ \t]$/.test(text.slice(at - 1, at + 3))
+  return operator !== ':' || (text[at - 1] !== ':' && text[at - 1] !== '?')
+}
+
+/** Whether the literal after `operator` at `at` stands as a default for something secret. */
+function isDefaultOfSecret(text: string, at: number, operator: string): boolean {
+  if (operator === ',') return isGetterDefault(text, at)
+  const code = text.slice(expressionStart(text, at), at)
+  if (operator !== ':') return readsSecret(code)
+  // A ternary's second branch: the first one, or what the whole is assigned to, names the secret.
+  const mark = code.search(/\?(?![.?:\]])/)
+  if (mark < 0) return false
+  if (readsSecret(code.slice(mark + 1))) return true
+  const assigned = /([A-Za-z_$][\w$]*)["'\]]{0,2}[ \t]*(?:=(?!=)|:)/.exec(code.slice(0, mark))?.[1]
+  return !!assigned && !PREDICATE.test(assigned) && isSecretName(assigned, '')
+}
+
+/** The literal that opens with `quote` at `from`, when its line closes it. */
+function literalAt(text: string, from: number, quote: string, body: RegExp): string | null {
+  body.lastIndex = from
+  const value = body.exec(text)![0]
+  const next = text[from + value.length]
+  return next === quote || (quote === '' && next === '}') ? value : null
+}
+
+/**
+ * Reading a secret is not a secret; the default written beside it is. Only the literal goes, so the
+ * code around it stays. Linear: two regex passes, each match reading a bounded stretch behind it.
+ */
+export const credentialDefault: SecretPattern = {
+  kind: 'credential-default',
+  *find(text) {
+    // A default is quoted, but in the shell's `${NAME:-value}`.
+    if (!/["'`]|\$\{/.test(text)) return
+    const found: Span[] = []
+    for (const m of text.matchAll(DEFAULT_AT)) {
+      if (!isOperator(text, m.index, m[1])) continue
+      const start = m.index + m[0].length
+      // Nothing that says `or` quotes a literal in backticks: that is prose.
+      if (m[1] === 'or' && m[2] === '`') continue
+      const value = literalAt(text, start, m[2], LITERAL)
+      if (value === null || !isWrittenSecret(value)) continue
+      const end = start + value.length
+      // A getter's default is its last argument.
+      if (m[1] === ',' && !/^[ \t]*\)/.test(text.slice(end + 1, end + 9))) continue
+      if (!SECRET_HINT.test(text.slice(Math.max(0, m.index - LOOKBACK), m.index))) continue
+      if (isDefaultOfSecret(text, m.index, m[1])) found.push({ start, end })
+    }
+    for (const m of text.includes('${') ? text.matchAll(SHELL_DEFAULT) : []) {
+      const start = m.index + m[0].length
+      const value = literalAt(text, start, m[2], SHELL_LITERAL)
+      if (value !== null && isWrittenSecret(value) && isSecretName(m[1], ''))
+        found.push({ start, end: start + value.length })
+    }
+    let last = 0
+    for (const span of found.sort((a, b) => a.start - b.start)) {
+      if (span.start < last) continue
+      last = span.end
+      yield span
+    }
+  }
+}
+
+// ---- Harnu's own bearer ----------------------------------------------------------
+
+const SCOPED_RUN = /[A-Za-z0-9_-]*/y
+const SCOPED_MAC = /\.[0-9a-f]{32,}/y
+
+/** The bearer Harnu mints for a session it spawns (`mcp/scope.ts`): `scp_<base64url>.<hex mac>`. */
+const scopedBearer: SecretPattern = {
+  kind: 'harnu-scoped-bearer',
+  *find(text) {
+    for (let i = text.indexOf('scp_'); i !== -1;) {
+      SCOPED_RUN.lastIndex = i + 4
+      SCOPED_RUN.exec(text)
+      let next = SCOPED_RUN.lastIndex
+      SCOPED_MAC.lastIndex = next
+      const mac = next - i - 4 >= 16 ? SCOPED_MAC.exec(text) : null
+      if (mac) {
+        next += mac[0].length
+        yield { start: i, end: next }
+      }
+      // A later `scp_` inside a run that failed ends where it does, and is shorter.
+      i = text.indexOf('scp_', next)
     }
   }
 }
@@ -375,8 +628,13 @@ const SECRET_PATTERNS: readonly SecretPattern[] = [
     '(' + LEAD + String.raw`[Bb]earer[ \t]+)(?=[A-Za-z0-9._~+/-]*[0-9])[A-Za-z0-9._~+/-]{20,}=*`
   ),
   urlPassword,
-  credentialAssignment
+  credentialDefault,
+  credentialAssignment,
+  scopedBearer
 ]
+
+/** The kind of every shape above: what the write lint refuses, and the mask hides. */
+export const secretKinds: readonly string[] = SECRET_PATTERNS.map((p) => p.kind)
 
 /** The marker a redacted match becomes. No pattern matches it. */
 export function redactionMarker(kind: string): string {
