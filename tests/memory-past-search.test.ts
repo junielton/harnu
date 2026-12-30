@@ -25,8 +25,14 @@ import {
   type PromptSession
 } from '../src/main/mcp/prompt-index'
 import { searchPrompts, type IndexedSession } from '../src/main/mcp/prompt-index-core'
+import { configurePastWords, pastBuilds, pastBytes } from '../src/main/mcp/past-words-index'
 import { WIRED_TOOLS, type ToolHandlerCtx } from '../src/main/mcp/tool-handlers'
 import { findSecret } from '../src/main/mcp/secret-patterns'
+import {
+  pageCacheBytes,
+  pageCacheContents,
+  releasePageCache
+} from '../src/main/mcp/memory-page-cache'
 import { digestRefusal, sessionDigestsStamp, setSessionDigests } from '../src/main/session-digests'
 import { useFakeHome } from './helpers/fake-home'
 
@@ -86,6 +92,8 @@ afterEach(async () => {
     await each.settled()
   }
   setPromptIndex(null)
+  await pastBuilds()
+  configurePastWords()
   await fs.rm(tmp, { recursive: true, force: true })
 })
 
@@ -156,6 +164,13 @@ async function ask(
 ): Promise<PromptAnswer> {
   await index.refresh(repo)
   return index.search(repo, query, { build: false, also, denied })
+}
+
+/** Asks once and waits for what that asking has built, so the next one looks words up. */
+async function warm(query: string): Promise<void> {
+  await ask(query)
+  await pastBuilds()
+  expect(pastBytes()).toBeGreaterThan(0)
 }
 
 const commandsOf = (answer: PromptAnswer): string[] => (answer.commands ?? []).map((c) => c.command)
@@ -364,6 +379,7 @@ describe('what was erased', () => {
     await session([typed('Feed the here-walrus.', 2), ...ran('echo here-walrus', 'walrus', 2)])
     await index.refresh(repo)
     expect(all(await walrus())).toContain('gone-walrus')
+    await warm('walrus')
 
     // Forget, in this process and as a second one sees it.
     await fs.rm(gone.transcriptPath)
@@ -374,6 +390,7 @@ describe('what was erased', () => {
     const second = newIndex()
     expect(all(await second.search(repo, 'walrus', { build: false }))).not.toContain('gone-walrus')
     expect(all(await walrus())).toContain('here-walrus')
+    await warm('walrus')
 
     // The folder switch.
     await setSessionDigests(repo, false)
@@ -385,6 +402,7 @@ describe('what was erased', () => {
     const s = await session(ran('echo old-walrus', 'walrus', 1))
     await index.refresh(repo)
     expect(commandsOf(await walrus())).toEqual(['echo old-walrus'])
+    await warm('walrus')
     const more = Array.from({ length: 60 }, (_, i) =>
       ran(`echo ${i}`, 'walrus '.repeat(20), 10 + i)
     ).flat()
@@ -403,6 +421,7 @@ describe('what was erased', () => {
     })
     await session(ran('echo gone-walrus', 'walrus', 1))
     await index.refresh(repo)
+    await warm('walrus')
     const dir = path.join(userData.dir, 'command-log')
     const [name] = (await fs.readdir(dir)).filter((n) => n.endsWith('.jsonl'))
     const file = path.join(dir, name)
@@ -421,5 +440,185 @@ describe('what was erased', () => {
     await session([typed('Feed the walrus.', 1), ...ran('echo walrus', 'walrus', 1)])
     expect(await ask('walrus', { denied: (dir) => dir === repo })).toEqual({})
     expect(textsOf(await walrus())).toEqual(['Feed the walrus.'])
+  })
+})
+
+// ---- The word index -------------------------------------------------------------
+
+describe('the word index', () => {
+  /** A small seeded generator, so the same words come out each run. */
+  function random(seed: number): () => number {
+    return () => {
+      seed = (seed + 0x6d2b79f5) >>> 0
+      let t = seed
+      t = Math.imul(t ^ (t >>> 15), t | 1)
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    }
+  }
+  const HASH = '9f2c4e1ab7d05c3e8a91f4b6c2d7e0a1'
+  const WORDS = [
+    ...'the a of and to is we it de que não frost yard walrus install installed installer'.split(
+      ' '
+    ),
+    ...'why did offline queue retry café résumé ação naïve straße Ωmega привет 東京'.split(' '),
+    ...'PTYManager sessionStore keepPages onDataChange memory_query GitHub getUserByID'.split(' '),
+    ...'src/main/pty.ts BUG-363 3.14 0x1F a1b2c3 e.g. x I it’s İstanbul'.split(' '),
+    HASH,
+    `${HASH}0123`,
+    'x'.repeat(70)
+  ]
+  /** Between words: what JSON escapes, and what only joins. */
+  const GAPS = [' ', ' ', ' ', '\n', '\t', '"', '\\', '\\n', '/', '_', '-', '.', '', '\u0001']
+
+  function invented(seed: number): { text: (words: number) => string; query: () => string } {
+    const r = random(seed)
+    const pick = <T>(list: readonly T[]): T => list[Math.floor(r() * list.length)]
+    const word = (): string => {
+      const out = pick(WORDS)
+      const roll = r()
+      return roll < 0.1
+        ? out.toUpperCase()
+        : roll < 0.15
+          ? out.slice(0, 2 + ((roll * 97) % 5))
+          : out
+    }
+    return {
+      text: (words) =>
+        Array.from({ length: 1 + Math.floor(r() * words) }, () => word() + pick(GAPS)).join(''),
+      query: () => Array.from({ length: 1 + Math.floor(r() * (r() < 0.2 ? 9 : 4)) }, word).join(' ')
+    }
+  }
+
+  async function answers(
+    queries: { query: string; also?: string[] }[]
+  ): Promise<Pick<PromptAnswer, 'prompts' | 'commands'>[]> {
+    const out: Pick<PromptAnswer, 'prompts' | 'commands'>[] = []
+    for (const { query, also } of queries) {
+      const { prompts, commands } = await index.search(repo, query, { build: false, also })
+      out.push({ prompts, commands })
+    }
+    return out
+  }
+
+  async function invent(seed: number, count: number): Promise<void> {
+    const made = invented(seed)
+    for (let i = 0; i < count; i++) {
+      await session([
+        typed(made.text(12), 10 * i),
+        said(made.text(60), 10 * i),
+        ...ran(made.text(4), made.text(40), 10 * i + 1),
+        ...ran(made.text(3), made.text(20), 10 * i + 2)
+      ])
+    }
+    await index.refresh(repo)
+  }
+
+  const asked = (seed: number, count: number): { query: string; also?: string[] }[] => {
+    const made = invented(seed)
+    return Array.from({ length: count }, (_, i) => ({
+      query: made.query(),
+      also: i % 4 ? undefined : [made.query(), made.query()]
+    }))
+  }
+
+  it('answers as reading the log does', async () => {
+    configurePastWords({ piece: 4_000 })
+    await invent(1, 120)
+    const queries = asked(2, 500)
+
+    configurePastWords({ ceiling: 0 })
+    const read = await answers(queries)
+    expect(pastBytes()).toBe(0)
+
+    configurePastWords({ piece: 4_000 })
+    await warm('walrus')
+    expect(await answers(queries)).toEqual(read)
+    expect(read.filter((a) => a.commands).length).toBeGreaterThan(300)
+    expect(read.filter((a) => a.prompts).length).toBeGreaterThan(300)
+  }, 300_000)
+
+  it('finds what was appended after it was built', async () => {
+    await session(ran('echo first-walrus', 'walrus', 1))
+    await index.refresh(repo)
+    await warm('walrus')
+    await session(ran('echo later-walrus', 'walrus', 2))
+    const both = ['echo later-walrus', 'echo first-walrus']
+    expect(commandsOf(await ask('walrus'))).toEqual(both)
+    await pastBuilds()
+    expect(commandsOf(await ask('walrus'))).toEqual(both)
+  })
+
+  it('still finds what stayed after the log was written anew', async () => {
+    const gone = await session(ran(`echo ${'gone '.repeat(30)}`, 'walrus', 1))
+    await session(ran('echo here-walrus', 'walrus', 2))
+    await index.refresh(repo)
+    await warm('walrus')
+    await fs.rm(gone.transcriptPath)
+    sessions = sessions.filter((s) => s !== gone)
+    await index.refresh(repo)
+    await index.forget(repo)
+    expect(commandsOf(await ask('walrus'))).toEqual(['echo here-walrus'])
+    // And as written by another process: nothing in this one is told.
+    const dir = path.join(userData.dir, 'command-log')
+    const [name] = (await fs.readdir(dir)).filter((n) => n.endsWith('.jsonl'))
+    const file = path.join(dir, name)
+    await warm('walrus')
+    const [head, kept] = (await fs.readFile(file, 'utf8')).split('\n')
+    const other = kept.replace('echo here-walrus', 'echo moved-walrus and more besides')
+    await fs.writeFile(`${file}.tmp`, `${head}\n${other}\n`, { mode: 0o600 })
+    await fs.rename(`${file}.tmp`, file)
+    expect(commandsOf(await index.search(repo, 'walrus', { build: false }))).toEqual([
+      'echo moved-walrus and more besides'
+    ])
+  })
+
+  it('answers the same with no room for it, only by reading', async () => {
+    await invent(3, 40)
+    const queries = asked(4, 60)
+    configurePastWords({ piece: 4_000 })
+    await warm('walrus')
+    const all = await answers(queries)
+    const whole = pastBytes()
+
+    // Room for a part: the oldest lines are read again.
+    configurePastWords({ piece: 4_000, bytes: whole / 2 })
+    expect(await answers(queries)).toEqual(all)
+    await pastBuilds()
+    expect(pastBytes()).toBeLessThanOrEqual(whole / 2)
+
+    configurePastWords({ ceiling: 0 })
+    expect(await answers(queries)).toEqual(all)
+    expect(pastBytes()).toBe(0)
+  })
+
+  it('gives way when pages need the room, and takes none of theirs', async () => {
+    await invent(5, 30)
+    configurePastWords({ piece: 4_000 })
+    await warm('walrus')
+    const whole = pastBytes()
+    const pages = path.join(repo, '.harnu', 'memory', 'pages')
+    await fs.mkdir(pages, { recursive: true })
+    for (let i = 0; i < 20; i++) {
+      await fs.writeFile(
+        path.join(pages, `rule-${i}.md`),
+        `# Rule ${i}\n\n${invented(i).text(80)}\n`
+      )
+    }
+    const load = async (): Promise<number> => {
+      releasePageCache()
+      await verb({ query: 'walrus', prompts: false })
+      return pageCacheBytes()
+    }
+    const taken = await load()
+    releasePageCache()
+    // What the pages leave: half of the pieces. The process grows by 1.1 times what they count.
+    configurePastWords({ piece: 4_000, ceiling: taken * 1.1 + whole / 2 })
+    await warm('walrus')
+    expect(pastBytes()).toBeGreaterThan(whole / 2)
+    await load()
+    // No search of past sessions was made: the pages' load alone did it.
+    expect(pastBytes()).toBeLessThanOrEqual(whole / 2)
+    expect(pageCacheContents()[0].pages).toHaveLength(20)
   })
 })

@@ -18,6 +18,7 @@ import {
   ranking,
   unionOf
 } from './command-search-core'
+import { canLookUp, lookUp, pieceBytes, type Piece } from './past-words-core'
 import { cutText, NOT_A_TURN } from './digest-transcript'
 import { compareFound } from './memory-rank-core'
 import {
@@ -533,8 +534,25 @@ const wordsOfEach = (phrasings: readonly string[]): string[][] =>
 /** How much of the prompts and replies is searched between two pauses. */
 const SCAN_CHARS = 1 << 19
 
+/** How many prompts are looked up between two pauses. */
+const PROMPTS_PER_PAUSE = 1000
+
 /** A JSON line, so a line break of the text is an escape and one record is one line. */
 const asLine = (text: string): string => `${JSON.stringify(text)}\n`
+
+/** The pieces a caller holds of the prompts: looked up, they spare the text being searched. */
+export interface PromptWords {
+  /** Whether there is room to hold them. */
+  fit(): boolean
+  /** The pieces of one session's prompts, in order, one line a prompt as `lineOf` gives it. */
+  pieces<T extends object>(
+    prompts: readonly T[],
+    lineOf: (prompt: T) => string,
+    pause: () => Promise<unknown>
+  ): Promise<readonly Piece[]>
+  /** What the pieces of the prompts just asked take. */
+  hold(bytes: number): void
+}
 
 /**
  * The prompts close to the query and to its other phrasings, best first, searched with what Claude
@@ -547,7 +565,8 @@ export async function rankPrompts(
   sessions: readonly IndexedSession[],
   query: string,
   also: readonly string[],
-  pause: () => Promise<unknown>
+  pause: () => Promise<unknown>,
+  index?: PromptWords
 ): Promise<FoundPrompt[][]> {
   const asked = [query, ...also]
   const { words, queries } = unionOf(wordsOfEach(asked))
@@ -557,7 +576,16 @@ export async function rankPrompts(
   const records: { session: IndexedSession; prompt: Prompt }[] = []
   const ranked = ranking<number>(words.length, queries)
   const masks = new Map<number, number[]>()
+  const needles = words.map((word) => Buffer.from(word))
+  const look = !!index && canLookUp(needles) && index.fit()
+  const width = Math.max(1, Math.ceil(words.length / 32))
   const scan = lineScanner(words)
+  const lineOf = (prompt: Prompt): string =>
+    asLine(prompt.reply === undefined ? prompt.text : `${prompt.text}\n${prompt.reply}`)
+  const add = (record: number, mask: Uint32Array): void => {
+    masks.set(record, Array.from(mask))
+    ranked.add(mask, Date.parse(records[record].prompt.at), record)
+  }
   let lines: string[] = []
   let length = 0
   let scanned = 0
@@ -566,27 +594,45 @@ export async function rankPrompts(
     const first = scanned
     scanned = records.length
     ranked.count(
-      scan(Buffer.from(lines.join('')), (line, _start, _end, mask) => {
-        masks.set(first + line, Array.from(mask))
-        ranked.add(mask, Date.parse(records[first + line].prompt.at), first + line)
-      })
+      scan(Buffer.from(lines.join('')), (line, _start, _end, mask) => add(first + line, mask))
     )
     lines = []
     length = 0
     await pause()
   }
+  let looked = 0
+  let kept = 0
   for (const session of sessions) {
-    for (const prompt of session.prompts) {
-      records.push({ session, prompt })
-      const line = asLine(
-        prompt.reply === undefined ? prompt.text : `${prompt.text}\n${prompt.reply}`
-      )
-      lines.push(line)
-      length += line.length
-      if (length >= SCAN_CHARS) await search()
+    let record = records.length
+    for (const prompt of session.prompts) records.push({ session, prompt })
+    if (!look) {
+      // No pieces, a word longer than they keep, or no room: the text itself is searched.
+      for (const prompt of session.prompts) {
+        const line = lineOf(prompt)
+        lines.push(line)
+        length += line.length
+        if (length >= SCAN_CHARS) await search()
+      }
+      continue
+    }
+    for (const piece of await index!.pieces(session.prompts, lineOf, pause)) {
+      kept += pieceBytes(piece)
+      const held = new Uint32Array(piece.lines * width)
+      lookUp(piece, needles, held, width)
+      for (let line = 0; line < piece.lines; line++, record++) {
+        const mask = held.subarray(line * width, (line + 1) * width)
+        if (mask.some(Boolean)) add(record, mask)
+      }
+      ranked.count(piece.lines)
+      looked += piece.lines
+    }
+    if (looked >= PROMPTS_PER_PAUSE) {
+      looked = 0
+      await pause()
     }
   }
   if (lines.length) await search()
+  if (look) index!.hold(kept)
 
   interface Group {
     holders: FoundPrompt[]
