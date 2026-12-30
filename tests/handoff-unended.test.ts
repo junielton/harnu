@@ -929,7 +929,7 @@ describe('typed while the CLI was busy and never delivered', () => {
       prompt: text
     }
   })
-  const unanswered = `\nTyped after it, not answered: ${STOP}\n`
+  const unanswered = `\nQueued, not delivered: ${STOP}\n`
   const given = async (...rows: Row[]): Promise<string> => {
     await dead(DEAD, { rows: [prompt(TASK), ...rows] })
     return recap()
@@ -1063,5 +1063,127 @@ describe('a queued message the CLI did hand over', () => {
   it('that never was, a slash command with a request, is quoted', async () => {
     await dead(DEAD, { rows: [say('a1', 'Done.'), enqueue('/plan drop nothing else at all')] })
     expect(await recap()).toContain('/plan drop nothing else at all')
+  })
+})
+
+// ---- The closing list --------------------------------------------------------
+
+describe('a command that went to the background', () => {
+  const SENT = '(sent to the background, its end is not known)'
+  const COMMAND = 'sleep 200 && ./drop-invented-tables.sh'
+  /** The result row as the CLI writes it, with what it says of the call beside the text. */
+  const moved = (extra: Row): Row => ({
+    ...result('b1', false, 'Command moved to the background.'),
+    toolUseResult: { stdout: '', stderr: '', backgroundTaskId: 'bx1', ...extra }
+  })
+  const call = (extra: Row = {}): Row => use('b1', 'Bash', { command: COMMAND, ...extra })
+  const SHAPES: [string, Row, Row][] = [
+    ['asked for', { run_in_background: true }, { backgroundOutputPath: '/invented/bx1' }],
+    [
+      'moved to deliver a message',
+      {},
+      { backgroundedToDeliverMessage: true, backgroundedForAgentReport: true }
+    ],
+    ['moved by ctrl+b', {}, { backgroundedByUser: true }],
+    ['moved by a timeout', {}, { timedOutAfterMs: 120_000 }]
+  ]
+  const given = async (...rows: Row[]): Promise<string> => {
+    await dead(DEAD, { rows: [prompt(TASK), ...rows] })
+    return recap()
+  }
+
+  it.each(SHAPES)('%s is not told as ended', async (_how, input, extra) => {
+    const text = await given(call(input), moved(extra))
+    expect(text).toContain(`Last command: ${COMMAND} ${SENT}`)
+    expect(text).not.toContain('succeeded')
+  })
+
+  const notice = (status: string, id = 'b1'): string =>
+    `<task-notification>\n<task-id>bx1</task-id>\n<tool-use-id>${id}</tool-use-id>\n<status>${status}</status>\n<summary>Background command "invented" ended</summary>\n</task-notification>`
+  const CARRIERS: [string, (text: string) => Row][] = [
+    ['in the queue', (content) => ({ type: 'queue-operation', operation: 'enqueue', content })],
+    [
+      'as a turn',
+      (content) => ({
+        type: 'user',
+        origin: { kind: 'task-notification' },
+        message: { role: 'user', content }
+      })
+    ],
+    [
+      'inside a turn',
+      (content) => ({
+        type: 'attachment',
+        attachment: { type: 'queued_command', commandMode: 'task-notification', prompt: content }
+      })
+    ]
+  ]
+
+  it.each(CARRIERS)('takes its end from a later notice %s', async (_how, carry) => {
+    const text = await given(call(), moved({}), carry(notice('completed')))
+    expect(text).toContain('(sent to the background, then succeeded)')
+  })
+
+  it.each([
+    ['failed', 'failed'],
+    ['killed', 'stopped'],
+    ['stopped', 'stopped']
+  ])('says a %s notice as %s', async (status, said) => {
+    const text = await given(call(), moved({}), CARRIERS[0][1](notice(status)))
+    expect(text).toContain(`(sent to the background, then ${said})`)
+  })
+
+  it('takes no end from the notice of another call', async () => {
+    const text = await given(call(), moved({}), CARRIERS[0][1](notice('completed', 'other')))
+    expect(text).toContain(SENT)
+  })
+
+  it('is enough to make a session worth telling while its end is not known', async () => {
+    await dead(DEAD, { rows: [call(), moved({})] })
+    expect(await recap()).toContain(SENT)
+  })
+
+  it('says nothing by itself once it is known to have succeeded', async () => {
+    await dead(DEAD, { rows: [call(), moved({}), CARRIERS[0][1](notice('completed'))] })
+    expect(await recap()).toBe('')
+  })
+})
+
+describe('a message queued and never delivered, by its label', () => {
+  it('is not said to have been typed', async () => {
+    await dead(DEAD, {
+      rows: [
+        say('a1', 'Done.'),
+        { type: 'queue-operation', operation: 'enqueue', content: 'stop and drop nothing' }
+      ]
+    })
+    const given = await recap()
+    expect(given).toContain('Queued, not delivered: stop and drop nothing')
+    expect(given).not.toContain('Typed')
+  })
+})
+
+describe('a line the CLI wrote in the place of a reply', () => {
+  const STOP = 'STOP. Do not drop anything else.'
+  const REPLY = 'Dropped staging_orders. Dropping staging_users next.'
+  const written = (text: string): Row => ({
+    type: 'assistant',
+    message: {
+      id: 'synthetic-1',
+      role: 'assistant',
+      model: '<synthetic>',
+      content: [{ type: 'text', text }]
+    }
+  })
+
+  it.each([
+    ['an API error', { ...written('API Error: 529 Overloaded'), isApiErrorMessage: true }],
+    ['a filler line', written('No response requested.')]
+  ])('%s after a STOP is no answer to it', async (_what, row) => {
+    await dead(DEAD, { rows: [prompt(TASK), say('a1', REPLY), prompt(STOP), row] })
+    const given = await recap()
+    expect(given).toContain(`\nTyped after it, not answered: ${STOP}\n`)
+    expect(given).toContain(`> ${REPLY}`)
+    expect(given).not.toContain((row.message as { content: { text: string }[] }).content[0].text)
   })
 })
