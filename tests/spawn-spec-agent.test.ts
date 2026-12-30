@@ -57,6 +57,13 @@ describe('resolveSpawnSpec for a new session of another client (T545 D3)', () =>
       agent: { provider: 'copilot', model: 'gpt-5', effort: 'high', prompt: 'say hi' }
     })
   })
+  it('says that create_session made it, as for a Claude session', () => {
+    const made = { sessionId: SYN, synthetic: true, provider: 'codex' }
+    expect(resolveSpawnSpec(row({ ...made, agentControlled: true }), SYN).agentControlled).toBe(
+      true
+    )
+    expect(resolveSpawnSpec(row(made), SYN)).not.toHaveProperty('agentControlled')
+  })
   it('the dialog posture rides along as a posture; a Claude-only mode does not (T545 D4)', () => {
     const spec = (permissionMode: string) =>
       resolveSpawnSpec(
