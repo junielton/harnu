@@ -23,6 +23,8 @@ export interface MemoryChecks {
   /** The rows whose Dismiss could not be written, by {@link checkKey}. */
   refused: Ref<Set<string>>
   gitMissing: Ref<boolean>
+  /** Whether a write to the memory at `dir` can change what is listed. Unknown says it can. */
+  concerns(dir: string | undefined): boolean
   load(): Promise<void>
   dismiss(row: CheckRow): Promise<boolean>
 }
@@ -35,6 +37,8 @@ export function useMemoryChecks(folder: () => string): MemoryChecks {
   /** The rows whose Dismiss could not be written. */
   const refused = ref(new Set<string>())
   let alive = true
+  /** This repository's memory and the global one, once an answer has named them. */
+  let dirs: string[] | undefined
   let running: { at: string; again: boolean; done: Promise<void> } | null = null
 
   const rows = computed(() => listed.value.filter((r) => !leaving.value.has(checkKey(r))))
@@ -53,7 +57,10 @@ export function useMemoryChecks(folder: () => string): MemoryChecks {
     }
     if (stale(at)) return
     listed.value = res?.ok ? res.data.rows : []
-    if (res?.ok) gitMissing.value = res.data.gitMissing
+    if (res?.ok) {
+      gitMissing.value = res.data.gitMissing
+      dirs = res.data.dirs
+    }
     status.value = res?.ok ? 'ready' : 'failed'
   }
 
@@ -104,7 +111,10 @@ export function useMemoryChecks(folder: () => string): MemoryChecks {
     return !!res?.ok
   }
 
+  const concerns = (dir: string | undefined): boolean => !dir || !dirs || dirs.includes(dir)
+
   watch(folder, () => {
+    dirs = undefined
     status.value = 'checking'
     listed.value = []
     leaving.value = new Set()
@@ -112,7 +122,7 @@ export function useMemoryChecks(folder: () => string): MemoryChecks {
   })
   onScopeDispose(() => (alive = false))
 
-  return { status, rows, count, refused, gitMissing, load, dismiss }
+  return { status, rows, count, refused, gitMissing, concerns, load, dismiss }
 }
 
 /**

@@ -2264,8 +2264,8 @@ const api = {
     flag: CheckRow['flag']
   ): Promise<MemoryChecksDismissResult> =>
     ipcRenderer.invoke('memory:checks:dismiss', { folder, flag }),
-  onMemoryChecksChanged: (cb: () => void): (() => void) => {
-    const handler = (): void => cb()
+  onMemoryChecksChanged: (cb: (dir: string) => void): (() => void) => {
+    const handler = (_e: unknown, dir: string): void => cb(dir)
     ipcRenderer.on('memory:checks:changed', handler)
     return () => ipcRenderer.removeListener('memory:checks:changed', handler)
   },

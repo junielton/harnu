@@ -198,7 +198,8 @@ export type MemoryGraphResult =
   { ok: true; data: MemoryGraph } | { ok: false; error: MemoryDenyCode | 'read-failed' }
 export type MemoryPageResult = { ok: true; content: string } | { ok: false }
 export type MemoryChecksResult =
-  { ok: true; data: CheckList } | { ok: false; code: MemoryDenyCode | 'read-failed' }
+  | { ok: true; data: CheckList & { dirs: string[] } }
+  | { ok: false; code: MemoryDenyCode | 'read-failed' }
 export type MemoryChecksDismissResult =
   { ok: true } | { ok: false; code: MemoryDenyCode | 'bad-args' | 'write-failed' }
 
@@ -271,7 +272,10 @@ function asFlag(flag: unknown): CheckRow['flag'] | null {
 function registerCheckHandlers(): void {
   onMemory('memory:checks:list', async (memoryDir, _a, checkout): Promise<MemoryChecksResult> => {
     try {
-      return { ok: true, data: await memoryCheckList(memoryDir, checkout) }
+      const list = await memoryCheckList(memoryDir, checkout)
+      // The memories a write to which concerns this pane: its own and the global one.
+      const dirs = [memoryDir, globalRoot()].map((d) => resolve(d))
+      return { ok: true, data: { ...list, dirs } }
     } catch {
       return { ok: false, code: 'read-failed' }
     }
@@ -290,11 +294,11 @@ function registerCheckHandlers(): void {
       return { ok: true }
     }
   )
-  // A write of Harnu's to any memory: an open pane asks again.
+  // A write of Harnu's to any memory: a pane of that memory asks again.
   onMemoryNote({
-    written: () => {
+    written: (dir) => {
       for (const win of BrowserWindow.getAllWindows()) {
-        win.webContents.send('memory:checks:changed')
+        win.webContents.send('memory:checks:changed', dir)
       }
     }
   })
