@@ -1022,7 +1022,7 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     }
     const prompts: PromptHit[] = []
     const answered = new Set<string>()
-    for (const holders of await rankPrompts(allowed, query, also, pause, promptWords)) {
+    for (const holders of await rankPrompts(allowed, query, also, pause, promptWords(checkout))) {
       if (prompts.length === ANSWER_PROMPTS_MAX) break
       // The oldest whose transcript is still there, which can be resumed; else the oldest.
       let best = holders[0]

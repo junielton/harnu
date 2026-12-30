@@ -12,6 +12,7 @@
  * {@link LOG_BYTES_MAX}, the log's oldest giving way first. Pages are never dropped for them.
  */
 
+import { createHash } from 'crypto'
 import { promises as fs } from 'fs'
 import type { FileHandle } from 'fs/promises'
 import type { Within } from './command-search-core'
@@ -100,15 +101,11 @@ let limits = DEFAULTS
 /** Other limits, for a test or a measurement; with none, the app's. The prompts' pieces go. */
 export function configurePastWords(next: Partial<typeof limits> = {}): void {
   limits = { ...DEFAULTS, ...next }
-  prompts = new WeakMap()
-  promptBytes = 0
+  dropPrompts()
 }
 
-/** What the pieces of the prompts last asked take. */
+/** What the pieces of the prompts take. */
 let promptBytes = 0
-const promptsHold = (bytes: number): void => {
-  promptBytes = bytes
-}
 /** What the pieces may take now, pages being kept. */
 const allowed = (): number =>
   Math.max(0, Math.min(limits.bytes, limits.ceiling - pageCacheBytes() * PAGE_GROWTH))
@@ -159,10 +156,7 @@ export function createLogWords(deps: LogWordsDeps): {
         state.cut = room()
       }
     }
-    if (!promptsFit()) {
-      prompts = new WeakMap()
-      promptBytes = 0
-    }
+    if (!promptsFit()) dropPrompts()
   }
   onPagesGrown(trim)
   held = () => [...logs.values()].reduce((all, state) => all + state.bytes, 0)
@@ -312,34 +306,29 @@ export function createLogWords(deps: LogWordsDeps): {
 
 // ---- Prompts --------------------------------------------------------------------
 
-/** The pieces of one session's prompts, and the prompts they were made of. */
+/** The pieces of one session's prompts, and the digest of what they were made of. */
 interface Kept {
-  members: readonly object[]
+  of: string
   pieces: readonly Piece[]
 }
 
-let prompts = new WeakMap<readonly object[], Kept>()
+/** By repository, then by session: the sessions of the last search of that repository. */
+const prompts = new Map<string, Map<string, Kept>>()
 let promptsIdle: NodeJS.Timeout | undefined
 const makePrompts = pieceMaker()
 
-/**
- * The pieces of a session's prompts, in their order, one line each. `lineOf` gives a prompt's line.
- * Made again when a prompt was added, dropped or replaced; the session's own array holds them, so
- * they go when it does.
- */
-async function promptPieces<T extends object>(
+function dropPrompts(): void {
+  clearTimeout(promptsIdle)
+  prompts.clear()
+  promptBytes = 0
+}
+
+/** The pieces of one session's prompts, in their order, one line each as `lineOf` gives it. */
+async function piecesOf<T extends { text: string; reply?: string }>(
   held: readonly T[],
   lineOf: (prompt: T) => string,
   pause: () => Promise<unknown>
-): Promise<readonly Piece[]> {
-  clearTimeout(promptsIdle)
-  promptsIdle = setTimeout(() => (prompts = new WeakMap()), limits.idleMs)
-  promptsIdle.unref()
-  const kept = prompts.get(held)
-  if (kept?.members.length === held.length && held.every((one, i) => kept.members[i] === one)) {
-    return kept.pieces
-  }
-  const members = [...held]
+): Promise<Piece[]> {
   const pieces: Piece[] = []
   let lines: string[] = []
   let length = 0
@@ -349,19 +338,48 @@ async function promptPieces<T extends object>(
     length = 0
     await pause()
   }
-  for (const prompt of members) {
+  for (const prompt of held) {
     const line = lineOf(prompt)
     lines.push(line)
     length += line.length
     if (length >= PROMPT_CHARS) await cut()
   }
   if (lines.length) await cut()
-  prompts.set(held, { members, pieces })
   return pieces
 }
 
-export const promptWords: PromptWords = {
-  fit: promptsFit,
-  pieces: promptPieces,
-  hold: promptsHold
+/**
+ * The pieces one search of `checkout` looks its prompts up in. A session's are made again when its
+ * prompts or replies are not the ones they were made of; those of a session that was not asked this
+ * time are let go. A search reads the kept file anew each time, so they are told apart by what they
+ * say, not by which objects say it.
+ */
+export function promptWords(checkout: string): PromptWords {
+  const before = prompts.get(checkout)
+  const now = new Map<string, Kept>()
+  return {
+    fit: promptsFit,
+    async pieces(session, held, lineOf, pause) {
+      const digest = createHash('sha1')
+      for (const { text, reply } of held) digest.update(`${text}\0${reply ?? ''}\0`)
+      const of = digest.digest('base64')
+      const known = before?.get(session)
+      const pieces = known?.of === of ? known.pieces : await piecesOf(held, lineOf, pause)
+      now.set(session, { of, pieces })
+      return pieces
+    },
+    done() {
+      clearTimeout(promptsIdle)
+      promptsIdle = setTimeout(dropPrompts, limits.idleMs)
+      promptsIdle.unref()
+      prompts.set(checkout, now)
+      let bytes = 0
+      for (const sessions of prompts.values()) {
+        for (const { pieces } of sessions.values()) {
+          for (const piece of pieces) bytes += pieceBytes(piece)
+        }
+      }
+      promptBytes = bytes
+    }
+  }
 }
