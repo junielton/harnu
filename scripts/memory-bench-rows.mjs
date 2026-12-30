@@ -9,7 +9,10 @@
 // docs/reports/memory-parity/rows.json. A `bench` row is computed from the two result files; a
 // `probe` or `read` row is typed in the verdicts file with its evidence. A `decision` is written
 // as `docs/specs/<dir>/spec.md#D-n` and counts only when it is the row's `acceptedBy` decision in
-// rows.json, resolved with that option. Exit 0 only when no row is `worse` and none is `unknown`.
+// rows.json, resolved with that option, and only on a row whose evidence is complete and allowed.
+// Exit 0 only when no row is `worse` and none is `unknown`.
+// The `right.*` floors are the spec's 48 page and 20 session facts: tagged and excluded questions
+// never count toward the 48 and 20.
 // Owners in rows.json are the chapter's specs: A every-session, B search, C capture,
 // D safe-store, E parity proof, F first use.
 
@@ -147,6 +150,7 @@ function judgeBench(row, harnu, theirs) {
     verdict: ['worse', 'unknown', 'better'].find(has) ?? 'equal',
     harnu: parts.map((p) => p.harnu).join('; '),
     theirs: parts.map((p) => p.theirs).join('; '),
+    complete: !has('unknown'),
     notes: parts.flatMap((p) => p.note ?? [])
   }
 }
@@ -220,14 +224,19 @@ function judgeRow(row, entry, results, readSpec) {
   // A refusal never hides a number that already says worse.
   if (refused.length && !(computed && verdict === 'worse')) verdict = 'unknown'
 
-  // A decision only takes a row that was judged: refused, it leaves the verdict as it is.
+  // A decision only takes a row that was judged: refused, it leaves the verdict as it is. An
+  // accepted one takes it only on complete and allowed evidence, so the table prints what was
+  // measured.
   if (typed === 'by-choice') {
     const { status, refusal } = acceptance(row, entry.decision, readSpec)
     // On a probe or read row the typed verdict is the claim itself, so nothing is left without it.
     if (refusal) {
       notes.push(`by-choice refused: ${refusal}`)
       if (!computed) verdict = 'unknown'
-    } else if (verdict !== 'unknown') {
+    } else if (refused.length || computed?.complete === false) {
+      if (computed?.complete === false) notes.push('by-choice refused: a key was not measured')
+      verdict = 'unknown'
+    } else {
       notes.push(`${entry.decision}: ${status}`)
       if (computed) measured = verdict
       verdict = 'by-choice'
