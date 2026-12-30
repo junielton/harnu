@@ -399,6 +399,9 @@ const SECRETS: Record<string, { text: string; secret: string }> = (() => {
       text: ['https://discord', '.com/api/webhooks/123456789012345678/', key].join(''),
       secret: key
     },
+    'stripe-webhook-secret': prefixed(['wh', 'sec_'].join(''), 32),
+    'google-oauth-secret': prefixed(['GOC', 'SPX-'].join(''), 28),
+    'google-access-token': prefixed(['ya', '29.'].join(''), 60),
     'azure-account-key': { text: ['Account', 'Key=', key].join(''), secret: key },
     'url-password': {
       text: ['https://deploy:', password, '@db.example.invalid/app'].join(''),
