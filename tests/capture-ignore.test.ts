@@ -702,8 +702,14 @@ describe('ordinary lines and ordinary commands', () => {
   it('swallows at most three of 175 harmless commands', () => {
     expect(harmless).toHaveLength(175)
     const rules = rulesFor('build/\n*.log\ndata\nsrc/gen/**\n', nothingThere)
-    const lost = harmless.filter((c) => rules.command(c, ROOT) !== 'keep')
-    expect(lost.length, lost.join('\n')).toBeLessThanOrEqual(3)
+    const lost = harmless.filter((c) => rules.command(c, ROOT) === 'out')
+    expect(lost.length, lost.join('\n')).toBeLessThanOrEqual(1)
+    // A quoted text that names a listed word costs the output, not the command.
+    expect(harmless.filter((c) => rules.command(c, ROOT) === 'no-output')).toEqual([
+      'git commit -m "fix the data loading on first paint"',
+      'echo "no data yet"',
+      'sqlite3 app.db "select data from t"'
+    ])
   })
 
   it('takes a piece of code for no path, in a command or an output', () => {
@@ -975,7 +981,7 @@ describe('a listed name whose role is not known', () => {
 
   it('keeps the command and not its output for any other quoted text', () => {
     for (const command of [
-      'concurrently "git show HEAD:ledger.txt"',
+      'concurrently "git show ledger.txt"',
       'psql -c "\\copy t from people.csv csv"',
       'git commit -m "drop ledger.txt"',
       'docker run -e "ENV_FILE=ledger.txt now" img',

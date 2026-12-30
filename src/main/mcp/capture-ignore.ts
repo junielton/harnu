@@ -17,6 +17,16 @@
 
 import * as path from 'node:path'
 import { DATA_DIR } from '../../shared/data-dir'
+import {
+  finderOf,
+  gitHandedVariable,
+  gitNames,
+  namedOn,
+  plainQuotes,
+  printingOf,
+  runsText,
+  unoctal
+} from './capture-ignore-text'
 import { innerCommands, READERS, shellParts, withKnownValues, type Word } from './command-withhold'
 
 export const IGNORE_FILE = 'capture-ignore'
@@ -206,7 +216,8 @@ const FOLDER_FLAG = /^(?:-C|--cwd|--directory|--prefix|--project-directory|--chd
 const BEFORE_CD: ReadonlySet<string> = new Set(
   '! { then do else elif if while until builtin command time sudo'.split(' ')
 )
-const SHELL = /^(?:(?:ba|da|z|k)?sh|ssh)$/
+/** Where a text a program prints or reads as lines splits. */
+const SPOKEN_BREAK = /\\[ntr]|[\s"'`()<>;|{}[\]]+/
 /** How many commands inside one another are looked into. */
 const DEPTH = 4
 /** Their first operand is a pattern or a program, unless a flag gave it. */
@@ -222,6 +233,8 @@ interface Named {
   words: Set<string>
   /** Patterns and programs handed to a search: only a name the list writes out counts. */
   programs: Set<string>
+  /** The words of a quoted text whose role is not known: one of them listed costs the output. */
+  said: Set<string>
   /** The folders a `cd` or a flag sends it to. */
   moves: string[]
   /** What it reads cannot be told: what it prints is not kept. */
@@ -234,6 +247,7 @@ function namedBy(command: string, windows: boolean): Named {
   const out: Named = {
     words: new Set(),
     programs: new Set(),
+    said: new Set(),
     moves: [],
     untold: false,
     globs: []
@@ -242,6 +256,13 @@ function namedBy(command: string, windows: boolean): Named {
   const code = (text: string): void => {
     for (const [, a, b, c] of text.matchAll(QUOTED)) out.words.add(a ?? b ?? c)
     for (const token of text.split(TOKEN)) if (token.includes('/')) out.words.add(token)
+  }
+  /** A text with blanks: any of its words may be a name. */
+  const mention = (text: string, toShell: boolean): void => {
+    // `\n` as `printf` reads it splits words too.
+    const tokens = [...text.split(TOKEN), ...text.split(SPOKEN_BREAK)].filter(Boolean)
+    const into = toShell || READERS.has(path.posix.basename(tokens[0] ?? '')) ? out.words : out.said
+    for (const token of tokens) into.add(token)
   }
   /** Notes what one simple command reads; the word it takes for a pattern or a program. */
   const reads = (words: readonly Word[], at: number): { any: boolean; program?: Word } => {
@@ -266,6 +287,7 @@ function namedBy(command: string, windows: boolean): Named {
   const takeParts = (parts: readonly Word[][], depth: number, judged: boolean): void => {
     let lost = false
     let reading = false
+    const toShell = runsText(parts)
     for (const words of parts) {
       const at = words.findIndex((w) => !BEFORE_CD.has(w.text))
       const first = words[at]?.text
@@ -280,6 +302,7 @@ function namedBy(command: string, windows: boolean): Named {
       }
       const read = reads(words, at)
       if (judged && read.any) reading = true
+      if (judged && gitHandedVariable(words)) out.untold = true
       for (const [i, word] of words.entries()) {
         const { text } = word
         const to = FOLDER_FLAG.test(text) ? words[i + 1]?.text : /^-C./.test(text) && text.slice(2)
@@ -291,6 +314,7 @@ function namedBy(command: string, windows: boolean): Named {
         const into = word === read.program ? out.programs : out.words
         for (const one of word.brace ? (braces(text) ?? [text]) : [text]) into.add(one)
         if (/[\s"'`()]/.test(text)) code(text)
+        if (/\s/.test(text)) mention(text, toShell)
       }
       // `bash -c`, `ssh` and their like run a string as a command of its own.
       if (depth < DEPTH) for (const inner of innerCommands(words)) takeText(inner, depth + 1)
@@ -298,7 +322,8 @@ function namedBy(command: string, windows: boolean): Named {
     // A reader after a folder nobody can name.
     if (judged && lost && reading) out.untold = true
   }
-  const takeText = (text: string, depth: number): void => {
+  const takeText = (written: string, depth: number): void => {
+    const text = plainQuotes(written)
     const read = shellParts(text)
     if (!read) {
       for (const piece of text.split(BETWEEN)) out.words.add(piece)
@@ -310,17 +335,25 @@ function namedBy(command: string, windows: boolean): Named {
     const known = depth === 0 ? withKnownValues(text) : null
     takeParts(read.parts, depth, !known)
     if (known) takeParts(known, DEPTH, true)
-    const toShell = read.parts.some((words) =>
-      words.some((w) => SHELL.test(path.posix.basename(w.text)))
-    )
+    const toShell = runsText(read.parts)
+    // Inside quotes the shell keeps the `\` of a `\n`, which a `printf` then reads.
+    for (const [, a, b] of text.matchAll(QUOTED)) {
+      const quoted = a ?? b ?? ''
+      if (/\\[ntr]/.test(quoted)) mention(quoted, toShell)
+    }
     for (const body of read.text) {
       if (toShell && depth < DEPTH) takeText(body, depth + 1)
-      else code(body)
+      else {
+        code(body)
+        mention(body, false)
+      }
     }
   }
   takeText(command, 0)
   // Inside quotes, a `\` of a Windows path is no escape.
-  if (windows) for (const [, a, b] of command.matchAll(QUOTED)) out.words.add(a ?? b ?? '')
+  if (windows) {
+    for (const [, a, b] of plainQuotes(command).matchAll(QUOTED)) out.words.add(a ?? b ?? '')
+  }
   return out
 }
 
@@ -328,50 +361,11 @@ function namedBy(command: string, windows: boolean): Named {
 function* formsOf(word: string): Generator<string> {
   const bare = word.replace(ADDRESS, '').replace(MAGIC, '')
   yield bare
-  const line = /(?::\d+)+:?$/.exec(bare)
+  const line = /(?::\d{1,9}){1,3}:?$/.exec(bare)
   if (line) yield bare.slice(0, line.index)
   for (const { index } of bare.matchAll(PREFIX_END)) yield bare.slice(index + 1).replace(MAGIC, '')
   // A value joined to a short flag, as in `-Idata/x`.
   if (bare.startsWith('-') && bare.length > 2) yield bare.slice(2)
-}
-
-// ---- What an output names ------------------------------------------------------------
-
-/** A line that names a file over or before what follows, each with the name it gives. */
-const NAMED_LINE: readonly RegExp[] = [
-  /^(?:--- |\+\+\+ |rename (?:from|to) |copy (?:from|to) |==> )(.+?)(?:\t.*| <==)?$/,
-  // `name:<line>:` and `name-<line>-` of a search, and `name:` before its line.
-  /^(.+?)[:-]\d+[:-]/,
-  /^([^:]+):/,
-  // `--stat`, the two kinds of status, `ls -l`, `tree` and `wc`.
-  /^ (.+?)\s+\|\s+(?:\d+|Bin)\b/,
-  /^[ MADRCTU?!]{2} (.+)$/,
-  /^\s+(?:modified|new file|deleted|renamed|copied|both modified|typechange):\s+(.+)$/,
-  /^[-dlbcsp][-rwxsStT]{9}[.+@]?\s+\d+(?:\s+\S+){6}\s+(.+)$/,
-  /^[\s│|]*(?:├──|└──|\|--|`--)\s+(.+)$/,
-  /^\s*\d+\s+(.+)$/
-]
-/** Commands whose output names the files its lines come from, when they print names at all. */
-const NAMES_FILES =
-  /\bgit\b[^|;&\n]*?\s(?:diff|show|blame|grep|status|stash\s+show|log\b[^|;&\n]*\s(?:-p|--patch|--stat))\b/
-const SEARCH_WITHOUT_NAMES =
-  /\b(?:[efz]?grep|rg|ag|ack)\b[^|;&\n]*\s(?:-[a-zA-Z]*h[a-zA-Z]*|--no-filename)\b/
-
-/** The paths one line of an output names, read from the line whole. */
-function* namedOn(line: string): Generator<string> {
-  const header = /^diff --(?:git|cc|combined) (.+)$/.exec(line)
-  if (header) {
-    const quoted = header[1].match(/"(?:[^"\\]|\\.)*"/g)
-    if (quoted) yield* quoted
-    for (const { index } of header[1].matchAll(/ b\//g)) {
-      yield header[1].slice(0, index)
-      yield header[1].slice(index + 1)
-    }
-  }
-  for (const shape of NAMED_LINE) {
-    const name = shape.exec(line)?.[1]
-    if (name) yield* name.split(' -> ')
-  }
 }
 
 /** Whether some name is both globs'. */
@@ -417,25 +411,6 @@ const absolute = (p: string): boolean => p.startsWith('/') || /^[A-Za-z]:\//.tes
 /** A worktree under the checkout holds the same paths one level down. */
 const WORKTREE = /^\.claude\/worktrees\/[^/]+(?:\/|$)/
 
-/** A git path as it is: out of its quotes, and both names of a rename. */
-function gitNames(written: string): string[] {
-  const unquoted = (name: string): string => {
-    if (!name.startsWith('"') || !name.endsWith('"')) return name
-    // Git writes bytes outside ASCII as octal.
-    const bytes = name
-      .slice(1, -1)
-      .replace(/\\([0-7]{3})|\\(.)/g, (_, octal: string | undefined, other: string) =>
-        octal ? String.fromCharCode(parseInt(octal, 8)) : other
-      )
-    return Buffer.from(bytes, 'latin1').toString('utf8')
-  }
-  const braced = /^(.*)\{(.*) => (.*)\}(.*)$/.exec(written)
-  const names = braced
-    ? [braced[1] + braced[2] + braced[4], braced[1] + braced[3] + braced[4]]
-    : written.split(' => ')
-  return [written, ...names].map(unquoted)
-}
-
 /**
  * The rules of one list. `text` is its content, `null` where there is none and `false` where one is
  * there and cannot be read.
@@ -463,9 +438,22 @@ export function createCaptureIgnore(
   const tops = [...new Set([...roots, ...(context.others ?? []).map(clean)])].sort(
     (a, b) => b.length - a.length
   )
-  // A name with a blank or a letter outside ASCII is one an output may write unreadably.
-  const hard = patterns.some((p) =>
-    p.segments.some((s) => s !== DEEP && /\s|[^\x20-\x7e]/.test(s.text))
+  // A blank or a letter outside ASCII is what an output may write unreadably.
+  const unusual = (p: Pattern, wild: boolean): boolean =>
+    p.segments.some((s) => s !== DEEP && s.wild === wild && /\s|[^\x20-\x7e]/.test(s.text))
+  const hardName = patterns.some((p) => unusual(p, false))
+  const hardGlob = patterns.some(
+    (p) => p.segments.some((s) => s !== DEEP && s.wild) && (unusual(p, true) || unusual(p, false))
+  )
+  // A line without a wildcard is looked for as text. A bare word, as `data` is, only where a path
+  // stands.
+  const find = finderOf(
+    patterns.flatMap(({ segments }) => {
+      const named = segments[0] === DEEP ? segments.slice(1) : segments
+      if (named.some((s) => s === DEEP || s.wild)) return []
+      const name = named.map((s) => (s as Segment).atoms.join('')).join('/')
+      return /[/.\s]/.test(name) ? [name] : []
+    })
   )
   let steps = 0
   const step = (n = 1): void => {
@@ -706,7 +694,10 @@ export function createCaptureIgnore(
           for (const form of formsOf(word)) if (names(form, bases, cwd)) return 'out'
         }
         for (const word of named.programs) if (writtenOut(word, bases, cwd)) return 'out'
-        const untold = named.untold || named.globs.some((glob) => reaches(glob, bases, cwd))
+        const untold =
+          named.untold ||
+          [...named.said].some((word) => [...formsOf(word)].some((f) => names(f, bases, cwd))) ||
+          named.globs.some((glob) => reaches(glob, bases, cwd))
         return untold ? 'no-output' : 'keep'
       })
     },
@@ -715,34 +706,42 @@ export function createCaptureIgnore(
       if (!active) return false
       return bounded(true, () => {
         const bases = basesOf(read(command).moves, cwd)
+        const printing = printingOf(command)
         const seen = new Set<string>()
-        const hit = (shown: string, test = names): boolean => {
-          const asked = `${test === names}\0${shown}`
-          if (seen.has(asked)) return false
-          seen.add(asked)
+        const hit = (shown: string): boolean => {
+          if (seen.has(shown)) return false
+          seen.add(shown)
+          // A diff writes `a/` and `b/` before the two names.
           return gitNames(shown).some(
-            // A diff writes `a/` and `b/` before the two names.
             (name) =>
-              test(name, bases, cwd) || (/^[ab]\//.test(name) && test(name.slice(2), bases, cwd))
+              names(name, bases, cwd) || (/^[ab]\//.test(name) && names(name.slice(2), bases, cwd))
           )
         }
-        let named = false
-        for (const line of full.split(/\r?\n/)) {
-          for (const name of namedOn(line)) {
+        const hitAny = (shown: string): boolean => [...formsOf(shown)].some(hit)
+        const text = unoctal(full)
+        step(text.length >> 6)
+        if (find?.(fold(slashed(text)))) return true
+        /** A line of the output that names nothing where one is looked for. */
+        let unread = false
+        for (const line of text.split(/\r?\n/)) {
+          step(1 + (line.length >> 6))
+          let named = printing.lister && !/\s/.test(line.trim())
+          for (const name of namedOn(line, printing)) {
             named = true
-            for (const form of formsOf(name)) if (hit(form)) return true
+            if (hitAny(name)) return true
           }
+          unread ||= !named && !!line.trim()
         }
-        // A listing: one name a line, and whatever in it is written as a path.
-        for (const line of kept.split(/\r?\n/)) {
-          const whole = line.trim().replace(MAGIC, '')
-          if (whole && hit(whole)) return true
+        for (const line of unoctal(kept).split(/\r?\n/)) {
+          step(1 + (line.length >> 6))
+          // A listing has one name a line.
+          if (printing.lister && line.trim() && hit(line.trim().replace(MAGIC, ''))) return true
           for (const token of line.split(TOKEN)) {
-            if (token && hit(token, writtenOut)) return true
+            if (token.includes('/') && hitAny(token)) return true
           }
         }
-        if (!hard || !kept.trim()) return false
-        return SEARCH_WITHOUT_NAMES.test(command) || (NAMES_FILES.test(command) && !named)
+        if (hardName && printing.nameless) return true
+        return hardGlob && unread && (printing.git || printing.search || printing.lister)
       })
     }
   }
