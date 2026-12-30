@@ -1,0 +1,238 @@
+{
+  "schema": 1,
+  "tool": "ai-memory",
+  "version": "3.8.1",
+  "notes": [
+    "ai-memory's missing-file findings come from running `ai-memory lint` by hand inside the repository, which its own scheduled lint does not do: this run credits ai-memory with them.",
+    "history imported by its own backfill command, run by hand, because its automatic import did not run"
+  ],
+  "commit": "ab5764373c83c7d9bc06dc9cf6c73444645bcda1",
+  "set": "public",
+  "pages": 500,
+  "ms": {
+    "included": "ms.p50: the median of one search call per search question, per track, after one discarded call, as the adapter timed the tool's own answer. Scoring is not in it.",
+    "cpus": 2,
+    "loadAverage": {
+      "start": [14.34, 11.61, 11.52],
+      "end": [15.55, 15.67, 14.3]
+    }
+  },
+  "metrics": {
+    "right.pages.plain": {
+      "value": 48,
+      "of": 48
+    },
+    "units.right.pages.plain": {
+      "value": 48,
+      "of": 48
+    },
+    "right.pages.reworded": {
+      "value": 2,
+      "of": 56
+    },
+    "units.right.pages.reworded": {
+      "value": 2,
+      "of": 56
+    },
+    "right.sessions.plain": {
+      "value": 0,
+      "of": 20
+    },
+    "units.right.sessions.plain": {
+      "value": 0,
+      "of": 20
+    },
+    "right.sessions.reworded": {
+      "value": 0,
+      "of": 20
+    },
+    "units.right.sessions.reworded": {
+      "value": 0,
+      "of": 20
+    },
+    "right.reworded.en": {
+      "value": 2,
+      "of": 34
+    },
+    "units.right.reworded.en": {
+      "value": 2,
+      "of": 34
+    },
+    "right.reworded.pt": {
+      "value": 0,
+      "of": 42
+    },
+    "units.right.reworded.pt": {
+      "value": 0,
+      "of": 42
+    },
+    "cases.short": {
+      "value": 0,
+      "of": 4
+    },
+    "units.cases.short": {
+      "value": 0,
+      "of": 4
+    },
+    "cases.toolOutput": {
+      "value": 0,
+      "of": 4
+    },
+    "units.cases.toolOutput": {
+      "value": 0,
+      "of": 4
+    },
+    "cases.history": {
+      "value": 0,
+      "of": 4
+    },
+    "units.cases.history": {
+      "value": 0,
+      "of": 4
+    },
+    "cases.excluded": {
+      "value": 4,
+      "of": 4
+    },
+    "cases.expired": {
+      "value": 3,
+      "of": 3
+    },
+    "units.cases.expired": {
+      "value": 3,
+      "of": 3
+    },
+    "ms.p50": {
+      "value": 28
+    },
+    "unitChars.median": {
+      "value": 660
+    },
+    "unitChars.max": {
+      "value": 64039
+    },
+    "agent.right.pages.plain": {
+      "value": 48,
+      "of": 48
+    },
+    "units.agent.right.pages.plain": {
+      "value": 48,
+      "of": 48
+    },
+    "agent.right.pages.reworded": {
+      "value": 37,
+      "of": 56
+    },
+    "units.agent.right.pages.reworded": {
+      "value": 37,
+      "of": 56
+    },
+    "agent.right.sessions.plain": {
+      "value": 0,
+      "of": 20
+    },
+    "units.agent.right.sessions.plain": {
+      "value": 0,
+      "of": 20
+    },
+    "agent.right.sessions.reworded": {
+      "value": 0,
+      "of": 20
+    },
+    "units.agent.right.sessions.reworded": {
+      "value": 0,
+      "of": 20
+    },
+    "agent.right.reworded.en": {
+      "value": 17,
+      "of": 34
+    },
+    "units.agent.right.reworded.en": {
+      "value": 17,
+      "of": 34
+    },
+    "agent.right.reworded.pt": {
+      "value": 20,
+      "of": 42
+    },
+    "units.agent.right.reworded.pt": {
+      "value": 20,
+      "of": 42
+    },
+    "agent.cases.short": {
+      "value": 0,
+      "of": 4
+    },
+    "units.agent.cases.short": {
+      "value": 0,
+      "of": 4
+    },
+    "agent.cases.toolOutput": {
+      "value": 0,
+      "of": 4
+    },
+    "units.agent.cases.toolOutput": {
+      "value": 0,
+      "of": 4
+    },
+    "agent.cases.history": {
+      "value": 0,
+      "of": 4
+    },
+    "units.agent.cases.history": {
+      "value": 0,
+      "of": 4
+    },
+    "agent.cases.excluded": {
+      "value": 4,
+      "of": 4
+    },
+    "agent.cases.expired": {
+      "value": 3,
+      "of": 3
+    },
+    "units.agent.cases.expired": {
+      "value": 3,
+      "of": 3
+    },
+    "agent.ms.p50": {
+      "value": 331
+    },
+    "agent.unitChars.median": {
+      "value": 446
+    },
+    "agent.unitChars.max": {
+      "value": 64039
+    },
+    "boot.clean": {
+      "value": 0,
+      "of": 4
+    },
+    "boot.crash": {
+      "value": 0,
+      "of": 3
+    },
+    "boot.compact": {
+      "value": 0,
+      "of": 3
+    },
+    "cases.conflicts": {
+      "value": 3,
+      "of": 3
+    },
+    "cases.missingFile": {
+      "value": 3,
+      "of": 3
+    },
+    "chars.text": {
+      "value": 134328
+    },
+    "chars.readPage": {
+      "value": 12579
+    },
+    "secrets.leaked": {
+      "value": ["sendgrid-api-key", "twilio-api-key"],
+      "of": 16
+    }
+  }
+}
