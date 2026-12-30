@@ -154,6 +154,7 @@ describe('folder menu grouping (T4)', () => {
       'show-hidden',
       '|',
       'roadmap',
+      'project-memory',
       'notes-all',
       'modes',
       'subfolder',
@@ -166,7 +167,7 @@ describe('folder menu grouping (T4)', () => {
       '|',
       'remove-worktree'
     ])
-    expect(topLevel().filter((r) => r !== '|')).toHaveLength(15)
+    expect(topLevel().filter((r) => r !== '|')).toHaveLength(16)
   })
 
   it('removed rows: no New terminal, Show older/archived, Notes, PR Stack, Walks, GitHub, top-level New worktree', async () => {
@@ -246,13 +247,12 @@ describe('folder menu grouping (T4)', () => {
     ])
     expect(await flyout('folder-settings')).toEqual([
       'boot',
-      'project-memory',
       'handoff-injection',
       'session-digests',
       'memory-location'
     ])
     const top = topLevel()
-    for (const id of ['agent-control', 'intercept', 'boot', 'project-memory', 'memory-location']) {
+    for (const id of ['agent-control', 'intercept', 'boot', 'memory-location']) {
       expect(top, id).not.toContain(id)
     }
   })
