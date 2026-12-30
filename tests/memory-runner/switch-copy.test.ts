@@ -320,8 +320,6 @@ describe('every state of the Memory chapter has its words', () => {
     'memoryPane.history.restoredNone': 'Nothing to restore.',
     'memoryPane.history.restoreFailed':
       "Couldn't finish restoring. History still has the earlier text.",
-    'memoryPane.history.restoreNoSnapshot':
-      "Harnu couldn't save the current text first, so nothing was written.",
     'memoryPane.history.confirm.title': 'Restore an older version?',
     'memoryPane.history.confirm.body':
       '{count} line of the current {page} would go. History keeps it, so you can bring it back. | {count} lines of the current {page} would go. History keeps them, so you can bring them back.',

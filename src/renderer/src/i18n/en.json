@@ -1080,7 +1080,8 @@
       "change": {
         "added": "added",
         "changed": "changed",
-        "removed": "removed"
+        "removed": "removed",
+        "restored": "restored"
       },
       "filter": "Show only {page}",
       "filtered": "Showing {page} only.",
@@ -1093,7 +1094,6 @@
       "restoredAll": "{count} page restored | {count} pages restored",
       "restoredNone": "Nothing to restore.",
       "restoreFailed": "Couldn't finish restoring. History still has the earlier text.",
-      "restoreNoSnapshot": "Harnu couldn't save the current text first, so nothing was written.",
       "confirm": {
         "title": "Restore an older version?",
         "body": "{count} line of the current {page} would go. History keeps it, so you can bring it back. | {count} lines of the current {page} would go. History keeps them, so you can bring them back.",
@@ -1105,7 +1105,10 @@
         "nothing": "Nothing of the current {page} would go.",
         "would": "These pages would come back:",
         "bring-back": "{page} is brought back",
-        "join": "{page} gets its lost entries back"
+        "join": "{page} gets its lost entries back",
+        "version": "{page} goes back to how it was before the change made {when}.",
+        "titleUndo": "Undo the restore?",
+        "undo": "Undo restore"
       },
       "held": "{count} page disappeared. It is kept here. | {count} pages disappeared. They are kept here.",
       "heldMixed": "{count} page disappeared or lost most of its text. It is kept here. | {count} pages disappeared or lost most of their text. They are kept here.",
@@ -1151,6 +1154,19 @@
         "unreadable": "{page} couldn't be read, so it was left as it is. Check its permissions, then try again.",
         "too-many-versions": "{page} was written from its kept version and its newest 500. Older entries may be missing: check its rows in History.",
         "folder": "Harnu doesn't know this folder anymore. Add it to the sidebar again."
+      },
+      "buttonHeldGlobal": "History: {count} page of every project disappeared | History: {count} pages of every project disappeared",
+      "buttonHeldGlobalMixed": "History: {count} page of every project disappeared or lost most of its text | History: {count} pages of every project disappeared or lost most of their text",
+      "restoreNamed": "Restore previous: {page}, {when}",
+      "emptyRemoved": "The history has pages that were removed.",
+      "openHistory": "Open history",
+      "failedWhy": {
+        "permission": "no permission to write the history. Check who may write to .harnu in your home folder, then try again.",
+        "diskFull": "the disk is full. Free some space, then try again.",
+        "lock": "a lock was left behind. Wait a few minutes, then try again.",
+        "noGit": "git was not found. Install it, then try again.",
+        "other": "{line}.",
+        "unknown": "the history could not be written."
       }
     },
     "backup": {
