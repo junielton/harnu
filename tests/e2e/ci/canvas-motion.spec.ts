@@ -310,9 +310,7 @@ test.describe('canvas moving borders (S-3)', () => {
           MANY.nodes.find((n) => n.id === id)!
         )
       )
-      const rows = ARROWS.map((i) =>
-        areaOf(svg, { x: 120, y: i * 90 + 14, width: 220, height: 16 })
-      )
+      const rows = ARROWS.map((i) => areaOf(svg, { x: 96, y: i * 90 + 14, width: 268, height: 16 }))
       const diff = await framesOf(svg, [...shapeAreas, ...rows])
       expect(diff.inside.map((n) => n > 20)).toEqual([
         true,
@@ -557,7 +555,9 @@ async function serve(files: Record<string, string>): Promise<{ url: string; serv
 
 /**
  * Show the SVG as an image in a browser of its own and compare two frames 300 ms apart: how many
- * pixels changed in each area, and outside all of them.
+ * pixels changed in each area, and outside all of them. A still file gives two frames that are the
+ * same to the pixel, and the default border is only some 19 levels from its own fill in a dark
+ * theme, so the bar for "changed" is low.
  */
 async function framesOf(
   svg: string,
@@ -605,7 +605,7 @@ async function differing(
       const inside = args.areas.map(() => 0)
       let outside = 0
       for (let i = 0; i < one.data.length; i += 4) {
-        if (![0, 1, 2].some((c) => Math.abs(one.data[i + c] - two.data[i + c]) > 24)) continue
+        if (![0, 1, 2].some((c) => Math.abs(one.data[i + c] - two.data[i + c]) > 8)) continue
         const x = (i / 4) % one.width
         const y = Math.floor(i / 4 / one.width)
         const at = args.areas.findIndex(
