@@ -295,3 +295,14 @@ steps, the context each start received (invented project only) and pass or fail 
 **Accepted by choice if the defaults stand:** agent-started sessions get a brief where ai-memory
 gives its handoff (D-1), read decisions and pages only where ai-memory's read everything (D-3), and
 cannot write memory (NG-1).
+
+## Amendments · Deviations
+
+Append-only after approval.
+
+| date       | kind      | what changed                                                                                                                                                                                                                                                                                                                                                           | by     |
+| ---------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| 2026-12-30 | deviation | Found by A-S-1. Each write puts the same text in `session-records.json` and then in `session-records.json.prev`; a damaged, empty, unreadable or missing file is read from the copy. A copy that cannot be written is removed, so an older one is never read in its place.                                                                                             | leader |
+| 2026-12-30 | deviation | Found by A-S-1. With neither file readable, an unnamed id is `spawned` from then on (the spec says it is the operator's). An empty `.lost` file carries that across a restart, also when an agent's session could not be saved. Activity says so once per loss, and once per streak of failing writes (second failure, 30 s retry), under `scheduler.notice.records*`. | leader |
+| 2026-12-30 | deviation | Found by A-S-1. `transcriptOf` looks in the folder given and then in every folder above it, the home folder included, because a `cd` moves the session's folder and not its transcript. One project directory name can stand for two folders, so it can read another project's directory, only ever for the file named after the asked id.                             | leader |
+| 2026-12-30 | deviation | Found by A-S-1. After `/clear` a session has its pane's origin; after `/branch`, the fewer rights of the pane and of the conversation on screen.                                                                                                                                                                                                                       | leader |
