@@ -79,7 +79,7 @@
 //                          what the tool's checks found, one list of texts per finding: the whole
 //                          text of each page the finding names. The finding's own text only when it
 //                          names no page: a message alone holds no token, and reads as not found.
-//   cost() → { toolDefs, instructions, boot, defaultRead, readPage }
+//   cost() → { toolDefs, instructions, boot, defaultRead, readPage, readPageNext? }
 //                          sizes in characters ("Cost per session" in the spec), `boot` for a
 //                          'startup' one. A part the tool cannot do is 'unsupported', never 0; a part
 //                          it simply does not add is 0.
@@ -160,17 +160,30 @@ const isAnswer = (v) =>
 /** Oldest first; lines of the same day keep their order. */
 const byAge = (lines) => [...lines].sort((a, b) => b.daysAgo - a.daysAgo)
 
+/** One step of a run: what stops it says which. */
+async function during(step, work) {
+  try {
+    return await work()
+  } catch (err) {
+    throw new Error(`${step}: ${err.message}`, { cause: err })
+  }
+}
+
 /** Drives `adapter` through the set in the spec's order and returns what `score` reads. */
 async function drive(adapter, set, pages, log) {
   const history = set.sessions.filter((s) => s.history)
-  const historyTaken = (await adapter.seedHistory(history)) !== UNSUPPORTED
+  const seeded = await during('seeding the history', () => adapter.seedHistory(history))
+  const historyTaken = seeded !== UNSUPPORTED
   log(`seeding ${pages.length} pages`)
-  await adapter.seedPages(byAge(pages))
+  await during('seeding the pages', () => adapter.seedPages(byAge(pages)))
 
   const boots = []
   let exclusionKept = true
   for (const session of byAge(set.sessions.filter((s) => !s.history))) {
-    if ((await adapter.playSession(session)) === UNSUPPORTED) {
+    const played = await during(`playing session "${session.id}"`, () =>
+      adapter.playSession(session)
+    )
+    if (played === UNSUPPORTED) {
       if (!session.excluded) {
         throw new Error(`the adapter cannot play session "${session.id}", which is not excluded`)
       }
@@ -179,11 +192,14 @@ async function drive(adapter, set, pages, log) {
     const asked = set.questions.filter((q) => q.ask === 'boot' && q.gold === session.id)
     if (asked.length === 0) continue
     const source = session.end === 'compact' ? 'compact' : 'startup'
-    const text = answered(await adapter.boot(source), (v) => typeof v === 'string', 'boot')
+    const told = await during(`the start text after session "${session.id}"`, () =>
+      adapter.boot(source)
+    )
+    const text = answered(told, (v) => typeof v === 'string', 'boot')
     boots.push(...asked.map((question) => ({ question, text })))
   }
 
-  await adapter.nextStart()
+  await during('the next start', () => adapter.nextStart())
 
   const also = new Map(set.phrasings.map((p) => [p.question, p.also]))
   const searches = set.questions.filter((q) => q.ask === 'search')
@@ -195,10 +211,12 @@ async function drive(adapter, set, pages, log) {
   for (const [track, args] of Object.entries(argsOf)) {
     log(`searching ${searches.length} questions, ${track} track`)
     // One discarded call, so no first call of a track is timed.
-    if (searches.length > 0) await adapter.search(...args(searches[0]))
+    const ask = (question) =>
+      during(`question "${question.id}", ${track} track`, () => adapter.search(...args(question)))
+    if (searches.length > 0) await ask(searches[0])
     tracks[track] = []
     for (const question of searches) {
-      const answer = answered(await adapter.search(...args(question)), isAnswer, 'search')
+      const answer = answered(await ask(question), isAnswer, 'search')
       if (track === 'plain' && answer.others !== undefined) {
         throw new Error("the adapter's search gave `others` on the first track")
       }
@@ -207,13 +225,14 @@ async function drive(adapter, set, pages, log) {
   }
 
   const findings = answered(
-    await adapter.findings(),
+    await during('the findings', () => adapter.findings()),
     (v) => Array.isArray(v) && v.every(isTexts),
     'findings'
   )
-  const cost = await adapter.cost()
+  const cost = await during('the costs', () => adapter.cost())
   for (const part of COST_PARTS) answered(cost?.[part], isSize, `cost (${part})`)
-  const dump = await adapter.dump()
+  if (cost.readPageNext !== undefined) answered(cost.readPageNext, isSize, 'cost (readPageNext)')
+  const dump = await during('the dump', () => adapter.dump())
   if (typeof dump !== 'string') throw new Error("the adapter's dump answered out of shape")
 
   return { set, historyTaken, exclusionKept, boots, tracks, findings, cost, dump }

@@ -5,7 +5,9 @@
 // It bundles the app's own main-process modules from `codeDir` and calls them as the app does: the
 // MCP tool handlers, the digest engine, the hook fold, the start injections, the importer's
 // first-open pass. What the app does that no function can be called for, it imitates, and says so
-// in the result's notes. HOME, Electron's userData and every path the app sees are inside
+// in the result's notes. A failure inside the app is never a miss: the app answers with less and
+// says so in a field of the answer or in a log, and either one stops the run.
+// HOME, Electron's userData and every path the app sees are inside
 // `workDir`: nothing here opens the operator's home.
 
 import { build } from 'esbuild'
@@ -28,6 +30,39 @@ const SOON_MS = 60_000
 const LONG_BODY = 'long body to be edited in'
 /** More catch-up passes than any set needs: past it, something is wrong. */
 const MAX_PASSES = 100
+/** How long the MCP server gives one call. */
+const CALL_LIMIT_MS = 120_000
+/** How often, and how long apart, the memory checks are asked until they have looked at the code. */
+const CHECK_TRIES = 20
+const CHECK_PAUSE_MS = 500
+/** What the adapter is asked for, as far as a failure of the app can change it. */
+const STEPS = [
+  'seedHistory',
+  'seedPages',
+  'playSession',
+  'boot',
+  'nextStart',
+  'search',
+  'findings',
+  'cost',
+  'dump'
+]
+
+/** `work`, or an error saying `late` when it has not ended in `ms`. */
+async function inTime(work, ms, late) {
+  let timer
+  try {
+    return await Promise.race([
+      work,
+      new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(late)), ms)))
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** Whether the text of a `memory_read` page holds a character of the page's body. */
+const holdsBody = (content) => content.replace(/^---\n[\s\S]*?\n---\n/, '').trim() !== ''
 
 /** The app's modules, from `codeDir`. */
 const MODULES = [
@@ -225,6 +260,10 @@ async function filesBelow(dir, skip) {
 
 // ---- the adapter -------------------------------------------------------------------------------
 
+/**
+ * `deps` is how a test plants a failure: `app(modules)` gives back the app's modules, `engine(deps)`
+ * and `index(deps)` what the digest engine and the prompt index are built with.
+ */
 export async function create(context, deps = {}) {
   const { codeDir, log, now, sessions, pages = [] } = context
   const { realHome = userInfo().homedir } = deps
@@ -240,12 +279,19 @@ export async function create(context, deps = {}) {
     await mkdir(path.join(home, '.claude', 'sessions'), { recursive: true })
     await mkdir(userData, { recursive: true })
     const clock = makeClock(now)
-    const say = (...parts) => log(`harnu: ${parts.join(' ')}`)
-    const app = await loadApp(codeDir, at('app/app.mjs'), {
+    /** What the app said went wrong. Every warning and error of its own is a failure. */
+    const failures = []
+    const failed = (...parts) => {
+      const said = parts.join(' ')
+      failures.push(said)
+      log(`harnu: ${said}`)
+    }
+    const loaded = await loadApp(codeDir, at('app/app.mjs'), {
       Date: clock.Date,
-      console: { log: nothing, info: nothing, debug: nothing, warn: say, error: say },
+      console: { log: nothing, info: nothing, debug: nothing, warn: failed, error: failed },
       electron: fakeElectron(workDir, version)
     })
+    const app = deps.app?.({ ...loaded }) ?? loaded
     // Each folder is a git repository of its own before anything is written to it.
     for (const folder of [repo, other]) {
       writeClaudeHome({ sessions, pages }, { home, repo: folder, now, only: [] })
@@ -261,7 +307,10 @@ export async function create(context, deps = {}) {
       userData,
       repo,
       other,
-      restore
+      restore,
+      failures,
+      failed,
+      deps
     })
   } catch (err) {
     restore()
@@ -269,7 +318,10 @@ export async function create(context, deps = {}) {
   }
 }
 
-function harnu({ app, clock, context, codeDir, version, home, userData, repo, other, restore }) {
+function harnu(made) {
+  const { app, clock, context, codeDir, version, home, userData, repo, other, restore } = made
+  const { failures, failed, deps } = made
+  const { callLimitMs = CALL_LIMIT_MS, checkPauseMs = CHECK_PAUSE_MS } = deps
   const { log, now, sessions, pages = [] } = context
   const ctx = { folder: repo, folders: [], denyFolders: [] }
   const tools = new Map(app.WIRED_TOOLS.map((tool) => [tool.name, tool]))
@@ -280,7 +332,11 @@ function harnu({ app, clock, context, codeDir, version, home, userData, repo, ot
   async function call(name, args) {
     const tool = tools.get(name)
     // As the MCP server does before a handler: defaults applied, undeclared fields dropped.
-    const answer = await tool.handler(tool.inputSchema.parse(args), ctx)
+    const answer = await inTime(
+      tool.handler(tool.inputSchema.parse(args), ctx),
+      callLimitMs,
+      `${name} gave no answer in ${callLimitMs / 1000} s`
+    )
     const text = answer.content[0].text
     if (answer.isError) throw new Error(`${name}: ${text}`)
     return text
@@ -318,49 +374,48 @@ function harnu({ app, clock, context, codeDir, version, home, userData, repo, ot
 
   /** What one start of the app holds. */
   function start() {
-    engine = app.createDigestEngine(
-      {
-        resolveSession,
-        readFacts: app.readTranscriptFacts,
-        readTruth: app.readTranscriptTruth,
-        gatherGit: app.gatherGitEvidence,
-        writeDigest: app.writeDigest,
-        captureRefusal: app.digestRefusal,
-        writeHandoff: app.createHandoffWriter({
-          now: clock.now,
-          locale: app.appLocale,
-          prs: app.lastPrsOf,
-          log: nothing,
-          folderOfSession: async (id) => (await resolveSession(id))?.folder
-        }),
-        keptLocal: app.keepsLocal && ((session) => app.keepsLocal(home, session)),
-        memoryCheckout: app.memoryCheckout,
-        folderExists: app.folderExists,
-        subagentTranscripts: async (id) => {
-          const session = await resolveSession(id)
-          return session ? app.listSubagentTranscripts(session.transcriptPath, id) : []
-        },
-        commitFileStats: app.commitFileStats,
-        saveState: (state) => (saved = structuredClone(state)),
-        hasDigest: app.hasDigest,
-        heldBrief: app.heldBrief,
-        notify: (folder, reason) => log(`harnu: digest failed in ${folder}: ${reason}`),
+    const engineDeps = {
+      resolveSession,
+      readFacts: app.readTranscriptFacts,
+      readTruth: app.readTranscriptTruth,
+      gatherGit: app.gatherGitEvidence,
+      writeDigest: app.writeDigest,
+      captureRefusal: app.digestRefusal,
+      writeHandoff: app.createHandoffWriter({
         now: clock.now,
-        setTimer: (fire, ms) => {
-          const timer = { fire, ms }
-          timers.push(timer)
-          return timer
-        },
-        clearTimer: (timer) => (timers = timers.filter((t) => t !== timer))
+        locale: app.appLocale,
+        prs: app.lastPrsOf,
+        log: nothing,
+        folderOfSession: async (id) => (await resolveSession(id))?.folder
+      }),
+      keptLocal: app.keepsLocal && ((session) => app.keepsLocal(home, session)),
+      memoryCheckout: app.memoryCheckout,
+      folderExists: app.folderExists,
+      subagentTranscripts: async (id) => {
+        const session = await resolveSession(id)
+        return session ? app.listSubagentTranscripts(session.transcriptPath, id) : []
       },
-      { state: saved }
-    )
-    index = app.createPromptIndex({
+      commitFileStats: app.commitFileStats,
+      saveState: (state) => (saved = structuredClone(state)),
+      hasDigest: app.hasDigest,
+      heldBrief: app.heldBrief,
+      notify: (folder, reason) => failed(`digest failed in ${folder}: ${reason}`),
+      now: clock.now,
+      setTimer: (fire, ms) => {
+        const timer = { fire, ms }
+        timers.push(timer)
+        return timer
+      },
+      clearTimer: (timer) => (timers = timers.filter((t) => t !== timer))
+    }
+    engine = app.createDigestEngine(deps.engine?.(engineDeps) ?? engineDeps, { state: saved })
+    const indexDeps = {
       dir: () => path.join(userData, 'prompt-index'),
       sessions: async () => (await listed()).filter((s) => !s.sidechain),
       refusal: app.digestRefusal,
       switchStamp: app.sessionDigestsStamp
-    })
+    }
+    index = app.createPromptIndex(deps.index?.(indexDeps) ?? indexDeps)
     app.setPromptIndex(index)
   }
 
@@ -624,6 +679,19 @@ function harnu({ app, clock, context, codeDir, version, home, userData, repo, ot
       const answered = await call('memory_query', args)
       const ms = performance.now() - before
       const answer = JSON.parse(answered)
+      // The app answers with less and says it here: scored, that would be a miss.
+      if (answer.promptIndex !== undefined) {
+        throw new Error(
+          `the search answered with promptIndex "${answer.promptIndex}": past prompts and ` +
+            'commands are missing from it, so it is not scored'
+        )
+      }
+      if (answer.graph === 'unavailable') {
+        throw new Error(
+          'the link index was cut at its time limit (graph "unavailable"): this is a failed run, ' +
+            'not a fast search. Repeat it on a quiet machine.'
+        )
+      }
       const { memoryDir } = await memory()
       const units = []
       for (const found of answer.pages) units.push(await readPage(memoryDir, found.page))
@@ -637,9 +705,15 @@ function harnu({ app, clock, context, codeDir, version, home, userData, repo, ot
       const { memoryDir, checkout } = await memory()
       let checked = await app.checkMemory(memoryDir, checkout, clock.now())
       // The code checks ask git and do not wait for it: ask again until they have looked.
-      for (let i = 0; i < 20 && !checked.codeChecked; i++) {
-        await new Promise((resolve) => setTimeout(resolve, 500))
+      // A checkout without the field has nothing to wait for.
+      for (let i = 0; i < CHECK_TRIES && checked.codeChecked === false; i++) {
+        await new Promise((resolve) => setTimeout(resolve, checkPauseMs))
         checked = await app.checkMemory(memoryDir, checkout, clock.now())
+      }
+      if (checked.codeChecked === false) {
+        throw new Error(
+          `the memory checks never looked at the code (codeChecked false after ${CHECK_TRIES} tries)`
+        )
       }
       const found = []
       for (const flag of checked.flags) {
@@ -662,12 +736,25 @@ function harnu({ app, clock, context, codeDir, version, home, userData, repo, ot
       const to = doc.indexOf('**Offer a Markdown report', from)
       if (from < 0 || to < 0) throw new Error('docs/harnu-features.md has no memory section')
       const boot = await adapter.boot('startup')
+      // What an agent reads to reach the text: the default window of the biggest page and, when
+      // that stops before the first character of its body, the window it points to.
+      const first = await call('memory_read', { folder: repo, page: biggest })
+      const { content, nextLine, nextColumn } = JSON.parse(first)
+      let next
+      if (content !== undefined && !holdsBody(content) && nextLine) {
+        const where = { from_line: nextLine, ...(nextColumn ? { column: nextColumn } : {}) }
+        next = await call('memory_read', { folder: repo, page: biggest, ...where })
+        if (!holdsBody(JSON.parse(next).content)) {
+          throw new Error(`the window after the default read of ${biggest} brought no body either`)
+        }
+      }
       return {
         toolDefs: JSON.stringify(definitions).length,
         instructions: doc.slice(from, to).length,
         boot: boot === UNSUPPORTED ? boot : boot.length,
         defaultRead: (await call('memory_read', { folder: repo })).length,
-        readPage: (await call('memory_read', { folder: repo, page: biggest })).length
+        readPage: first.length,
+        ...(next ? { readPageNext: next.length } : {})
       }
     },
 
@@ -694,6 +781,17 @@ function harnu({ app, clock, context, codeDir, version, home, userData, repo, ot
       } finally {
         restore()
       }
+    }
+  }
+  for (const name of STEPS) {
+    const step = adapter[name]
+    adapter[name] = async (...args) => {
+      const out = await step(...args)
+      if (failures.length > 0) {
+        const said = failures.join('; ')
+        throw new Error(`the app failed, so nothing here counts as a miss: ${said}`)
+      }
+      return out
     }
   }
   return adapter

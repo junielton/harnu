@@ -1219,12 +1219,21 @@ export async function create(context, deps = {}) {
         inputSchema
       }))
       const block = JSON.parse(await call('memory_install_self_routing', {})).markered_block
+      const started = (await boot('startup')).length
+      const briefing = (await call('memory_briefing', {})).length
+      const first = await call('memory_read_page', { path: biggest })
+      // As for Harnu: when the default read brings no body, the next one counts too.
+      let next
+      if (!JSON.parse(first).body?.trim()) {
+        next = await call('memory_read_page', { path: biggest, max_chars: 64_000 })
+      }
       return {
         toolDefs: JSON.stringify(definitions).length,
         instructions: block.length,
-        boot: (await boot('startup')).length,
-        defaultRead: (await call('memory_briefing', {})).length,
-        readPage: (await call('memory_read_page', { path: biggest })).length
+        boot: started,
+        defaultRead: briefing,
+        readPage: first.length,
+        ...(next !== undefined ? { readPageNext: next.length } : {})
       }
     },
 
