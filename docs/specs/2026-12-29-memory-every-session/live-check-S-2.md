@@ -1,6 +1,6 @@
 # Live check for S-2 · Read verbs for agent-started sessions (AC-7)
 
-Run on 2026-12-30, on the build of commit `0a5a189d9` (branch `card/ch6-a-s2`).
+Run on 2026-12-30, on the build of commit `9bc8e7c61` (branch `card/ch6-a-s2`).
 
 **The model part was not run.** A real child needs the operator's login, which the check does not
 use. Everything up to the first model call ran in the real app: the child's argv, the verbs its
@@ -27,6 +27,8 @@ spawn's `--mcp-config`.
 | Parked, then resumed          | the same                      | the same                               | not returned  | yes                        |
 | App stopped, started, resumed | the same                      | the same                               | not returned  | yes                        |
 | Fork of it (new session id)   | the same                      | the same                               | not returned  | yes                        |
+
+In all four states the server's instructions were the ones written for a role that only reads.
 
 In all four states `memory_read` with `page: 'decisions'` returned the decision, `memory_read` with no
 page and of the session digest were refused `MEMORY_SCOPE`, and `memory_append` was not a tool.
