@@ -6880,7 +6880,7 @@ bottom: a **Back** text button (returns to the tab that was open); a head row wi
 - **Foot:** **Save backup…**, **Restore from backup…** and **Clear history…**, acting on the list's scope, in the
   foot anatomy (buttons only, wrapping at 320px). Clear history is `aria-disabled` while the folder is missing or
   anything is held, its tooltip "You can't clear it while pages
-  are missing: history has the only copy."; otherwise it confirms in a `Dialog` `size="sm"` that names what is lost and that a saved backup still holds
+  are missing or cut short: history has the only copy of their text."; otherwise it confirms in a `Dialog` `size="sm"` that names what is lost and that a saved backup still holds
   it, with a destructive **Clear history**.
 - **Empty and off:** "No changes recorded yet."; "Loading history…"; "Couldn't read the history."; without `git`,
   one line, "History is off: git is not installed on this computer.", with no list and no foot.
