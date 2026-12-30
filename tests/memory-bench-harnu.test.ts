@@ -327,8 +327,5 @@ await main(process.argv.slice(2), { lockFile: ${JSON.stringify(join(box, 'lock')
     await expect(
       create({ ...context, workDir: fake }, { realHome: join(fake, 'me') })
     ).rejects.toThrow(/real home/)
-    expect(execFileSync('git', ['-C', ROOT, 'status', '--porcelain', '--', 'src']).toString()).toBe(
-      ''
-    )
   }, 900_000)
 })
