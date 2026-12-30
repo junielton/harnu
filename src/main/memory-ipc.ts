@@ -339,7 +339,8 @@ function registerGlobalMemoryHandlers(): void {
   })
 }
 
-export type KeptCountResult = { ok: true; count: number } | { ok: false; code: MemoryDenyCode }
+export type KeptCountResult =
+  { ok: true; count: number | 'forgetting' } | { ok: false; code: MemoryDenyCode }
 /** A `null` count: something could not be read, so not all of the text is known to be gone. */
 export type KeptForgetResult =
   { ok: true; count: number | null } | { ok: false; code: MemoryDenyCode }
@@ -353,8 +354,15 @@ async function keptCheckout(
   return { ok: true, checkout: (await resolveMemoryLocation(at.folder)).checkout }
 }
 
+/** How long a count waits for a running Forget before it says that it is still forgetting. */
+const SLOW_FORGET_MS = 30_000
+
 /** The Forgets that have not ended, each with the repository it turns out to be on. */
-const forgets = new Set<{ at: ReturnType<typeof keptCheckout>; ended: Promise<unknown> }>()
+const forgets = new Set<{
+  at: ReturnType<typeof keptCheckout>
+  ended: Promise<unknown>
+  overdue: Promise<unknown>
+}>()
 
 /** Noted before the first await, so a count asked right after it cannot overtake it. */
 function forgetKept(rawFolder: string): Promise<KeptForgetResult> {
@@ -362,30 +370,43 @@ function forgetKept(rawFolder: string): Promise<KeptForgetResult> {
   const answer = at.then(async (on): Promise<KeptForgetResult> =>
     on.ok ? { ok: true, count: await forgetKeptPrompts(on.checkout) } : on
   )
-  const running = { at, ended: answer.catch(() => null) }
+  const ended = answer.catch(() => null)
+  let timer: ReturnType<typeof setTimeout>
+  const overdue = new Promise((resolve) => (timer = setTimeout(resolve, SLOW_FORGET_MS)))
+  const running = { at, ended, overdue }
   forgets.add(running)
-  void running.ended.then(() => forgets.delete(running))
+  void ended.then(() => {
+    clearTimeout(timer)
+    forgets.delete(running)
+  })
   return answer
 }
 
 /**
  * What is left once every Forget asked before this count, on the same repository, has ended: the
- * index answers a count while it erases, and that number would name text that is going away.
+ * index answers a count while it erases, and that number would name text that is going away. One
+ * that has run for {@link SLOW_FORGET_MS} is answered `forgetting` instead, so that a Forget
+ * which never ends holds no count for ever; `untilEnd` asks for the number however long it takes.
  */
-async function countKept(rawFolder: string): Promise<KeptCountResult> {
+async function countKept(rawFolder: string, untilEnd: boolean): Promise<KeptCountResult> {
   const before = [...forgets]
   const on = await keptCheckout(rawFolder)
   if (!on.ok) return on
   for (const forget of before) {
     const other = await forget.at.catch(() => null)
-    if (other?.ok && other.checkout === on.checkout) await forget.ended
+    if (!other?.ok || other.checkout !== on.checkout) continue
+    const ends = [forget.ended.then(() => false)]
+    if (!untilEnd) ends.push(forget.overdue.then(() => true))
+    if (await Promise.race(ends)) return { ok: true, count: 'forgetting' }
   }
   return { ok: true, count: await keptPromptSessions(on.checkout) }
 }
 
 export function registerMemoryReadHandlers(): void {
-  ipcMain.handle('memory:kept:count', (_e, args: { folder: string }): Promise<KeptCountResult> =>
-    countKept(args?.folder ?? '')
+  ipcMain.handle(
+    'memory:kept:count',
+    (_e, args: { folder: string; untilEnd?: boolean }): Promise<KeptCountResult> =>
+      countKept(args?.folder ?? '', args?.untilEnd === true)
   )
   ipcMain.handle('memory:kept:forget', (_e, args: { folder: string }): Promise<KeptForgetResult> =>
     forgetKept(args?.folder ?? '')

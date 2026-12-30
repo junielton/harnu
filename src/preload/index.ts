@@ -2139,8 +2139,9 @@ const api = {
   memorySessionDigestsSet: (folder: string, enabled: boolean): Promise<SessionDigestsResult> =>
     ipcRenderer.invoke('memory:sessionDigests:set', { folder, enabled }),
   // Prompts and replies kept from transcripts that are gone: how many sessions, and erasing them.
-  memoryKeptCount: (folder: string): Promise<KeptCountResult> =>
-    ipcRenderer.invoke('memory:kept:count', { folder }),
+  // A count over a Forget that runs long answers `forgetting`; `untilEnd` waits for the number.
+  memoryKeptCount: (folder: string, untilEnd?: boolean): Promise<KeptCountResult> =>
+    ipcRenderer.invoke('memory:kept:count', { folder, untilEnd }),
   memoryKeptForget: (folder: string): Promise<KeptForgetResult> =>
     ipcRenderer.invoke('memory:kept:forget', { folder }),
   // The operator's import of digests for older sessions: count, run, stop; changes are pushed.
