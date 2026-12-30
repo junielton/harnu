@@ -137,7 +137,8 @@ describe('the kept-sessions row', () => {
     expect(wrapper!.text()).toContain('1 deleted session is still searchable')
     i18n.global.locale.value = 'pt-BR'
     await flushPromises()
-    expect(wrapper!.text()).toContain('A busca ainda encontra 1 sessão apagada')
+    const one = ptBR.memoryPane.kept.row.split(' | ')[0]!.replace('{count}', '1')
+    expect(wrapper!.text()).toContain(one)
   })
 
   it('shows nothing while it counts, nor when the count fails or is refused', async () => {
