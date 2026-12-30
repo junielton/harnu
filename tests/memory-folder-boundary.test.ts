@@ -812,6 +812,23 @@ describe('while the copy of an older data folder is held back', () => {
   )
 
   it.skipIf(posixOnly)(
+    'found with the new data folder already there, as after a restart: closed, not empty',
+    async () => {
+      const p = await older('restarted')
+      await put(path.join(p.repo, '.harnu', 'out', 'report.md'), 'A report.\n')
+      await put(path.join(p.memory, 'hot.md'), 'OLD-HOT\n')
+      await put(path.join(p.away, 'page.md'), OUTSIDE)
+      await linkPage(p, 'pages/rule-x.md', path.join(p.away, 'page.md'))
+      git(p.repo, 'add', '-f', '.capy/memory/pages/rule-x.md')
+
+      const answer = await call('memory_read', p)
+
+      expect(answer).toContain('MEMORY_LINK_TRACKED')
+      expect(answer).not.toContain('No project memory')
+    }
+  )
+
+  it.skipIf(posixOnly)(
     'because git gave no answer: could not check, never empty, and copied at the next call',
     async () => {
       const p = await older('slow')
