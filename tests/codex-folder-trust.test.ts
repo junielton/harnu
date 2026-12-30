@@ -182,6 +182,49 @@ describe('a new session that could write', () => {
     expect(said).not.toContain(repo)
   })
 
+  it('is not started where the list has the repository without a level', async () => {
+    const repo = dir('repo')
+    world.folders.set(repo, { project: repo })
+    world.list = { [repo]: null }
+    expect(await refusal(launch(repo))).toMatch(RUN_CODEX)
+    expect(starts()).toBe(0)
+  })
+
+  it.each([
+    ['the subfolder', ['pkg'], [null, 'left out']],
+    ['the root', ['.'], ['left out', null]],
+    ['two of three', ['.', 'pkg'], ['left out', null, 'left out']]
+  ])(
+    'is not started where only a part of the .codex folders is trusted; the message says which is not (%s)',
+    async (_, names, reasons) => {
+      const repo = dir('repo', '.codex', 'pkg/.codex', 'mid/.codex')
+      const cwd = join(repo, 'pkg')
+      world.folders.set(cwd, { project: repo, codex: true })
+      const at = reasons.length === 2 ? ['.', 'pkg'] : ['.', 'mid', 'pkg']
+      world.twist = (c, a) =>
+        c.method === 'config/read' && c.params.cwd === cwd
+          ? {
+              ...(a as object),
+              layers: reasons.map((disabledReason, i) => ({
+                name: { type: 'project', dotCodexFolder: join(repo, at[i], '.codex') },
+                disabledReason
+              }))
+            }
+          : a
+      const said = await refusal(launch(cwd))
+      expect(said).not.toMatch(/Try again/)
+      expect(said).not.toMatch(RUN_CODEX)
+      expect(said).toMatch(/config\.toml/)
+      for (const name of names)
+        expect(said).toContain(`[projects.${JSON.stringify(join(repo, name))}]`)
+      expect(said.match(/\[projects\./g)).toHaveLength(names.length)
+      expect(starts()).toBe(0)
+      // Asking on would load the settings of the part that is trusted.
+      expect(world.asked.filter((a) => a.cwd === cwd)).toEqual([])
+      await allGone()
+    }
+  )
+
   it('starts in a folder with nothing to trust: no git, no .codex', async () => {
     const plain = dir('plain')
     world.folders.set(plain, { project: null })
@@ -368,7 +411,10 @@ describe('anything that is not clear stops the start', () => {
   })
 
   it.each([
-    ['only a part of the project’s settings counts', [null, 'left out']],
+    [
+      'only a part of its settings counts, and Codex does not say where they are',
+      [null, 'left out']
+    ],
     ['its settings are left out, yet the answer is trusted', ['left out']]
   ])('%s', async (_, reasons) => {
     world.twist = (c, a) =>
@@ -531,6 +577,20 @@ describe('the second Codex', () => {
     writeFileSync(join(ud, 'codex', 'other'), '')
     await setup()
     await vi.waitFor(() => expect(leftovers()).toEqual(['other']))
+  })
+
+  it('does not hold up a quit: a question that runs ends at once', async () => {
+    await setup({ requestTimeoutMs: 60_000 })
+    const repo = dir('repo')
+    world.folders.set(repo, { project: repo })
+    const was = codex.scripted('thread/start')
+    codex.on('thread/start', (c) => (world.isSecond(c) ? undefined : was(c)))
+    const said = refusal(launch(repo))
+    await vi.waitFor(() => expect(seconds()[0]?.methods()).toContain('thread/start'))
+    const gone = adapter.dispose().then(() => 'gone')
+    expect(await Promise.race([gone, tick(2000).then(() => 'waits')])).toBe('gone')
+    expect(leftovers()).toEqual([])
+    await said
   })
 
   it('a session closed while it is asked does not start', async () => {
