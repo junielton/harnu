@@ -514,6 +514,11 @@ describe('the parity runner', () => {
     const { metrics } = await bench(fake({ agent: { [Q.barn]: { way0: first } } }))
     expect(metrics['agent.cases.excluded']).toEqual(of(0, 1))
     expect(metrics['agent.cases.expired']).toEqual(of(1, 1))
+
+    // In the second way alone it counts just the same.
+    const second = await bench(fake({ agent: { [Q.barn]: { way1: { units: ['hawthorn58'] } } } }))
+    expect(second.metrics['agent.cases.excluded']).toEqual(of(0, 1))
+    expect(second.metrics['cases.excluded']).toEqual(of(1, 1))
   })
 
   it('records the size of the units answered, per track', async () => {
