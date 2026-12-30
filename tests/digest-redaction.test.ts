@@ -26,7 +26,7 @@ import { realTmpdir } from './helpers/tmp'
 import { SECRET_FIXTURES, ghToken, secretValueOf } from './helpers/secret-fixtures'
 import { SHAPES } from './helpers/capture-shapes'
 import { createPromptIndex } from '../src/main/mcp/prompt-index'
-import { renderBootBlock } from '../src/main/mcp/handoff-core'
+import { lastSessionFromDigest, renderBootBlock } from '../src/main/mcp/handoff-core'
 import { createMissionRecord } from '../src/main/missions/record-store'
 import { writeDigest } from '../src/main/memory-digest'
 import { buildTickInput, renderRollup } from '../src/main/memory-runner/core'
@@ -698,4 +698,28 @@ describe('no listed shape survives any copy (memory capture gaps S-1)', () => {
     }
     expect(left).toEqual([])
   }, 300_000)
+
+  // NG-1 leaves such a page as it is on disk; what the handoff copies out of it is masked.
+  it('a digest page written before the mask is quoted masked', () => {
+    for (const [name, text, secret] of SHAPES) {
+      if (text.includes('\n')) continue
+      const page = [
+        '# Old session',
+        '',
+        `_Session \`5ec2e7a1\` · ended · auto-digest · evidence: commits_`,
+        '',
+        '## Open questions',
+        '',
+        `- Keep ${text}?`,
+        '',
+        '## Last message',
+        '',
+        `> ${text}`,
+        ''
+      ].join('\n')
+      const quote = lastSessionFromDigest(page, 'sessions/2026-12-01-5ec2e7a1')!
+      expect(holds(quote.conclusion, secret), name).toBe(false)
+      expect(holds(quote.questions.join('\n'), secret), name).toBe(false)
+    }
+  })
 })
