@@ -653,7 +653,8 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
 
   /** What a build with capture off left behind, until one of every repository leaves nothing. */
   async function noteErased(key: string, whole: boolean): Promise<void> {
-    if (closed || !deps.captureByDefault) return
+    // A whole build with nothing owed changes nothing, so the switch is not read for it.
+    if (closed || !deps.captureByDefault || (whole && !owed)) return
     // A switch that cannot be read says so itself; what was owed stays owed.
     const on = await deps.captureByDefault().catch(() => null)
     if (on === null) return
