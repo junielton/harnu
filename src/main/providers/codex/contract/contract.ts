@@ -280,5 +280,12 @@ export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
       'A `thread/start` that may write in a folder Codex does not know marks the folder as trusted in `config.toml`, without a question, and uses the config of that project from then on. A read-only one does not.',
     evidence: `${RECHECKED}, L6`,
     recheck: RECHECK_L
+  },
+  {
+    id: 'one-writer',
+    claim:
+      '`thread/resume` of a thread that another server runs fails with "already has an active writer". The daemon of a plain `codex` keeps a thread for about a minute after its terminal quit.',
+    evidence: `${RECHECKED}, L7`,
+    recheck: RECHECK_L
   }
 ]

@@ -109,6 +109,12 @@ const noTokensYet = (head: { ref: SessionRef; at: number }): AdapterEvent => ({
   telemetry: { sessionTokens: 0 }
 })
 
+/** Codex lets one server write a thread. The daemon of a plain `codex` keeps it after a quit (L7). */
+const HAS_A_WRITER = /already has an active writer/
+const OPEN_ELSEWHERE =
+  'Codex CLI has this session open in another terminal, or had it until about a minute ago. ' +
+  'Quit it there, wait a minute, and open it again.'
+
 const closedEarly = (): Error => new Error('The session was closed while it started.')
 
 /** Run one step; its failure says what did not work, in words for the operator. */
@@ -432,7 +438,9 @@ export function openCodexSession(
         'thread/resume',
         threadResumeParams({ ...opened, nativeId: resumeId })
       )
-    )
+    ).catch((err: Error) => {
+      throw HAS_A_WRITER.test(err.message) ? new Error(OPEN_ELSEWHERE, { cause: err }) : err
+    })
     if (answer?.thread?.id !== resumeId) {
       throw new Error(`${sentence} (it answered with another session)`)
     }
