@@ -10,12 +10,14 @@
 import {
   grepMemory,
   MEMORY_QUERY_MAX_MATCHES,
+  parseProvenanceLine,
   READ_TITLE_MAX_CHARS,
   splitFrontmatter,
   type MemoryFile,
   type MemoryMatch
 } from './memory-core'
 import { neighbours, type LinkIndex, type PageEntry } from './memory-links-core'
+import { isCalendarDate } from './memory-pages-core'
 
 export const QUERY_LIMIT_DEFAULT = 10
 export const QUERY_LIMIT_MAX = 20
@@ -64,6 +66,15 @@ const restFactor = (kind: string, linked: boolean, ended: boolean): number =>
 
 /** A page added by a link, one of whose seeds lacks words, stands after every page with a hit. */
 const LINK_LAST = Number.MAX_SAFE_INTEGER
+/**
+ * The standing of a page with no word of the query, above every match group of one with words:
+ * one a link added from a full match, and every other.
+ */
+const LINKED = 2
+const WORDLESS = 3
+
+/** A digest of more than this many days ago is cold. */
+const COLD_DAYS = 90
 
 /** The most matching lines one page gives. */
 export const MEMORY_QUERY_PAGE_MATCHES = 8
@@ -133,6 +144,47 @@ export function afterSuccessors<T>(
       placed.add(pageOf(each))
     }
   }
+  return out
+}
+
+/** The earliest day whose digests are not cold on `today` (`YYYY-MM-DD`). */
+export const coldBefore = (today: string): string =>
+  new Date(Date.parse(`${today}T00:00:00Z`) - COLD_DAYS * 86_400_000).toISOString().slice(0, 10)
+
+/**
+ * The day a session digest is of: the one the page's last stamp says, else the one in its name.
+ * Undefined for a page that is no digest (a weekly rollup is none) and for one without either.
+ * `text` is the page's, as a string or as its UTF-8 bytes.
+ */
+export function digestDay(page: string, text: string | Buffer): string | undefined {
+  const name = /^(?:sessions|archive)\/(?!rollup-)(\d{4}-\d{2}-\d{2})?/.exec(page)
+  if (!name) return undefined
+  const at = text.lastIndexOf('\n> provenance:')
+  if (at >= 0) {
+    const stamp = typeof text === 'string' ? text.slice(at) : text.toString('utf8', at)
+    const said = parseProvenanceLine(stamp).at?.slice(0, 10)
+    if (said && isCalendarDate(said)) return said
+  }
+  return name[1] && isCalendarDate(name[1]) ? name[1] : undefined
+}
+
+/**
+ * S-11: `items` in their order, but a cold one after every other of its group. Each group keeps the
+ * places it holds, so nothing moves past an item of another group: a better match that is cold
+ * stays above a weaker fresh one.
+ */
+export function coldLast<T>(
+  items: readonly T[],
+  groupOf: (item: T) => number,
+  cold: (item: T) => boolean
+): readonly T[] {
+  if (!items.some(cold)) return items
+  const places = items.map((_, at) => at)
+  const byGroup = (a: number, b: number): number => groupOf(items[a]) - groupOf(items[b])
+  const byCold = (a: number, b: number): number => Number(cold(items[a])) - Number(cold(items[b]))
+  const from = [...places].sort((a, b) => byGroup(a, b) || byCold(a, b) || a - b)
+  const out = [...items]
+  places.sort((a, b) => byGroup(a, b) || a - b).forEach((to, n) => (out[to] = items[from[n]]))
   return out
 }
 
@@ -239,6 +291,8 @@ export interface RankInput {
   ended?: (page: string) => boolean
   /** The page that replaced a page's decision. */
   successorOf?: (page: string) => string | undefined
+  /** Whether a page is cold: an old digest or an expired typed page. */
+  cold?: (page: string) => boolean
 }
 
 export interface RankedAnswer {
@@ -372,6 +426,9 @@ export interface RankedList {
    * path, or stands on it as written, and the lower the more so.
    */
   claim: (page: string) => number
+  /** The match group of the query's words on a page: {@link coldLast} moves a page inside it. */
+  standing: (page: string) => number
+  cold: (page: string) => boolean
   /** The lines a listed page can show, best first, before any budget. */
   linesOf: (page: RankedPage) => readonly MemoryMatch[]
 }
@@ -458,7 +515,22 @@ export function rankList(input: RankInput): RankedList {
   }
   all.sort((a, b) => a.group - b.group || b.key - a.key || byText(a.page, b.page))
   const successor = replacing(claim, (page) => found.has(page), input.successorOf)
-  const ordered = afterSuccessors(all, (row) => row.page, successor)
+  const standings = new Map(
+    all.map(({ page, via, group }) => [
+      page,
+      // An ended decision is half a step down its group, and still of it.
+      via === 'hit' ? Math.floor(group) : group === 0 ? LINKED : WORDLESS
+    ])
+  )
+  const standing = (page: string): number => standings.get(page) ?? WORDLESS
+  const cold = (page: string): boolean => !!input.cold?.(page)
+  const placed = coldLast(
+    all,
+    (row) => standing(row.page),
+    (row) => cold(row.page)
+  )
+  // After the cold ones sank: a replaced page follows its successor wherever that went.
+  const ordered = afterSuccessors(placed, (row) => row.page, successor)
 
   const rowOf = ({ page, via, from, score }: Placed): RankedPage => {
     if (via === 'hit') {
@@ -488,6 +560,7 @@ export function rankList(input: RankInput): RankedList {
       ...(missing.length ? { missing } : {})
     }
   }
+
   const pages = keepPages(ordered, lexical.length, input.limit ?? QUERY_LIMIT_DEFAULT).map(rowOf)
 
   return {
@@ -496,6 +569,8 @@ export function rankList(input: RankInput): RankedList {
     hits: lexical,
     hitOf: (page) => found.get(page)?.hits,
     claim,
+    standing,
+    cold,
     linesOf: ({ page, via }) =>
       via === 'link'
         ? [titleMatch(page, input.contentOf(page) ?? '', input.index!.pages[page])]
