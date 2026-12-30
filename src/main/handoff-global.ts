@@ -67,14 +67,14 @@ export async function claimStart(
       .map((c) => ({ n: Number(c.name.slice(key.length)) || 0, at: c.at }))
       .sort((a, b) => b.n - a.n)[0]
     const now = Date.now()
-    if (mine && now - mine.at < CLAIM_STALE_MS) return false
+    if (mine && Math.abs(now - mine.at) < CLAIM_STALE_MS) return false
     await fs.writeFile(path.join(dir, `${key}${(mine?.n ?? 0) + 1}`), '', {
       flag: 'wx',
       mode: 0o600
     })
     await Promise.all(
       claims
-        .filter((c) => now - c.at > CLAIM_KEPT_MS)
+        .filter((c) => Math.abs(now - c.at) > CLAIM_KEPT_MS)
         .map((c) => fs.rm(path.join(dir, c.name), { force: true }).catch(() => {}))
     )
     return true
