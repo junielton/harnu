@@ -411,6 +411,8 @@ export function openCodexSession(
       deps.log.warn(
         `[codex] left out Harnu’s MCP server: the operator has one named "${req.mcp.name}" in Codex’s config, or Codex could not say`
       )
+      // The server has the key in its environment already, and a conversation could read it there.
+      req.mcp.leftOut?.()
     }
     const ours = [req.instructions, registerMcp && req.mcp?.instructions]
       .filter(Boolean)

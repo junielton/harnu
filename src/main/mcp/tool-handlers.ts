@@ -22,7 +22,7 @@ import {
 import { adapterExists, adapterFor, knownProviders } from '../adapter-registry'
 import { canonicalIdOf, providerOf, qualifiedIdOf } from '../fleet-model-core'
 import { clientNameForSessionId, gatesForSessionId, LIVE_CLIENT_CHECK_DEPS } from '../session-gates'
-import { adapterBindings } from '../adapter-router'
+import { adapterBindings, sessionAddress } from '../adapter-router'
 import * as path from 'node:path'
 import * as os from 'node:os'
 import { promises as fs, constants as fsConstants } from 'node:fs'
@@ -1345,7 +1345,13 @@ const createSessionHandler: Handler = async (args, ctx) => {
   // Campaign spec §3.2: the dispatch is a ledger event — written here, once, on success.
   const sessionId = createdSessionId(res)
   // S-12: the real id, once it materialized (`pty:create` noted it already; this is belt and braces).
-  if (run && sessionId) await noteRunSpawnedSession(sessionId)
+  // Another client's by its address: its events name it so, and the store's clean-up looks for a Claude
+  // transcript of a bare id.
+  if (run && sessionId) {
+    const { provider } = client
+    const native = provider !== undefined && !sessionId.startsWith('synthetic-')
+    await noteRunSpawnedSession(native ? sessionAddress(provider, sessionId) : sessionId)
+  }
   if (sessionId) {
     await recordLedgerEvent(folder, { folder }, { kind: 'dispatched', ref: sessionId, sessionId })
   }

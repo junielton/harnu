@@ -840,7 +840,8 @@ async function clientMcpFor(
     }
   }
   clientMcps.add(held)
-  return { ...given, end: held.end }
+  const mcp = { ...given.mcp, leftOut: () => held.end() }
+  return { ...given, mcp, end: () => held.end() }
 }
 
 export function setScopedMcpArgsProvider(fn: (scope: Scope) => Promise<string[]>): void {
@@ -2728,6 +2729,18 @@ async function createPtyUnguarded(
     count(launchingHolders, agentRoute.harnuSessionId)
     count(launchingProviders, agentRoute.provider)
     const agentRow = agentRoute.harnuSessionId
+    // S-12, as for Claude above: a new session a run asked for. Its row is in the run set before its
+    // client starts, and its own id before its terminal does.
+    const { resumeNativeId: resumes, forkFromNativeId: copies } = opts.agent
+    const asked = opts.agentControlled || opts.spawnedBy === 'agent'
+    const run =
+      asked && !opts.readOnly && !resumes && !copies
+        ? takeRunSpawn(opts.cwd ?? '', Date.now(), {
+            agentControlled: !!opts.agentControlled,
+            prompt: opts.agent.prompt
+          })
+        : undefined
+    if (run) await noteRunSpawnedSession(agentRow)
     const agentLaunch = await resolveAgentLaunch({
       provider: opts.agent.provider,
       cwd: opts.cwd ?? os.homedir(),
@@ -2776,7 +2789,9 @@ async function createPtyUnguarded(
     messageToolLaunched = agentLaunch.messageTool
     agentRoute.nativeId = agentLaunch.nativeId
     if (agentLaunch.nativeId !== null) {
-      launch.mcp?.runsAs(sessionAddress(agentRoute.provider, agentLaunch.nativeId))
+      const address = sessionAddress(agentRoute.provider, agentLaunch.nativeId)
+      launch.mcp?.runsAs(address)
+      if (run) await noteRunSpawnedSession(address)
     }
     // The adapter announced `session.started`: a failure from here on routes the end.
     announceLaunch(launch, agentRoute.harnuSessionId)
