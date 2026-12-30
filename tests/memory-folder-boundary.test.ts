@@ -5,6 +5,7 @@
  */
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
@@ -56,7 +57,7 @@ import { acceptProposal, globalRoot, proposeGlobalPage } from '../src/main/mcp/m
 import { renderTypedPage } from '../src/main/mcp/memory-pages-core'
 import { createDigestEngine, type DigestEngineDeps } from '../src/main/mcp/digest-engine'
 import { emptyFacts } from '../src/main/mcp/digest-transcript'
-import { hasDigest, indexImported, writeDigest } from '../src/main/memory-digest'
+import { hasDigest, heldBrief, indexImported, writeDigest } from '../src/main/memory-digest'
 import { createHandoffWriter } from '../src/main/memory-handoff'
 import { createSessionStartInjection } from '../src/main/handoff-injection'
 import { recordMemoryDrafts } from '../src/main/mission-record'
@@ -1395,5 +1396,69 @@ describe.skipIf(process.platform === 'win32')('the parts that came with chapter 
       'MEMORY_LINK_TRACKED'
     )
     expect(reads()).toEqual([])
+  })
+
+  it('the brief page of a session: it is not read', async () => {
+    const p = await project('held')
+    await close(p)
+    const reads = opened(p)
+
+    await expect(heldBrief(p.repo, SESSION)).rejects.toThrow('MEMORY_LINK_TRACKED')
+    expect(reads()).toEqual([])
+  })
+
+  it('what a new mission recalls: nothing of a closed memory', async () => {
+    const p = await project('recall')
+    await close(p)
+    const reads = opened(p)
+
+    const answer = await call('mission_create', p, {
+      title: 'Make the decisions searchable',
+      doneWhen: 'The search answers from the decisions',
+      steps: [{ title: 'Write the search box', criteria: [{ text: 'The box takes typed words' }] }],
+      sessionId: SESSION
+    })
+
+    expect(answer).toContain('"ok":true')
+    expect(reads()).toEqual([])
+  })
+
+  it('a session asked for by name: its page is not touched once the link came', async () => {
+    const p = await project('lift')
+    const id = 'aaaaaaaa-0000-4000-8000-000000000000'
+    const page = path.join(p.memory, 'sessions', '2026-11-01-aaaaaaaa.md')
+    await put(page, '# A session\n\n_Session aaaaaaaa · local only · kept_\n')
+    const home = path.join(root, 'notes')
+    const name = createHash('sha256').update(id).digest('hex')
+    await put(path.join(home, '.harnu', 'first-import', 'local', name), '')
+    const transcript = path.join(root, 't.jsonl')
+    await put(transcript, '')
+    const deps = importDeps()
+    const importer = createDigestImporter({
+      ...deps,
+      sessions: async () => [
+        {
+          sessionId: id,
+          folder: p.repo,
+          transcriptPath: transcript,
+          branch: 'main',
+          title: 'A session',
+          mtimeMs: NOW - 86_400_000,
+          sidechain: false
+        }
+      ],
+      home
+    })
+    await importer.scan(p.repo)
+    expect(await importer.state(p.repo)).toMatchObject({ phase: 'ready', count: 1 })
+    const to = await close(p)
+    const before = await held(to)
+    const reads = opened(p)
+
+    await importer.start(p.repo)
+
+    expect(deps.importSession).not.toHaveBeenCalled()
+    expect(reads()).toEqual([])
+    expect(await held(to)).toEqual(before)
   })
 })
