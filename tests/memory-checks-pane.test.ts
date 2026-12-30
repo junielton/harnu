@@ -751,7 +751,8 @@ describe('what a row says', () => {
   it.skipIf(process.platform === 'win32')(
     'keeps a quote, and draws a line break in a name as a mark',
     async () => {
-      const quoted = 'src/say "hi".ts'
+      // No space: an entry writes a watch with `-` in its place.
+      const quoted = 'src/say-"hi".ts'
       await history([quoted, 'src/plain.ts'], async () => {
         git('rm', '-q', quoted)
         await move('src/plain.ts', 'src/two\nlines.ts')
@@ -955,5 +956,22 @@ describe('when the checks are asked, again', () => {
     await quiet()
     // Nothing was written meanwhile.
     expect(asks()).toBe(before + 1)
+  })
+})
+
+// Windows takes neither in a file name.
+describe.skipIf(process.platform === 'win32')('a path that would reorder its line', () => {
+  it('is drawn with a mark in place of the character that would', async () => {
+    const name = 'src/abc\u202Edef.ts'
+    await file(name, 'export const x = 1\n')
+    git('add', '-A')
+    git('commit', '-q', '-m', 'add')
+    git('rm', '-q', name)
+    git('commit', '-q', '-m', 'drop')
+    await decisionsPage({ id: GONE, title: 'Names are plain', meta: { watches: [name] } })
+    const w = await review()
+    await openList(w)
+    expect(checkRows(w)[0].text()).toContain('src/abc\uFFFDdef.ts')
+    expect(checkRows(w)[0].text()).not.toContain('\u202E')
   })
 })
