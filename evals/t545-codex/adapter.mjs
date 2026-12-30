@@ -237,6 +237,65 @@ try {
   })
   check('interrupt ends the turn', states('row-b').at(-1) === 'idle', states('row-b'))
 
+  // ── The operator's own instructions ────────────────────────────────────────────────────────────
+  const config = path.join(d.codexHome, 'config.toml')
+  const toml = await fs.readFile(config, 'utf8')
+  await fs.writeFile(config, 'developer_instructions = "MARK-OWN is the rule."\n' + toml)
+  const told = { instructions: 'MARK-HARNU is what Harnu says.' }
+  const inTui = async (name, spec, text) => {
+    await L.tuiStart(name, d, spec.args)
+    await L.tuiWait(name, /Ask Codex/, { what: 'the TUI' })
+    await L.tuiSubmit(name, text)
+    let seen
+    await until(`the turn "${text}"`, async () => {
+      const log = await L.readJsonl(path.join(L.SPIKE_DIR, 'mock-llm.log'))
+      seen = log.find((e) => e.user === text)?.marks
+      return seen !== undefined
+    })
+    await L.sleep(800)
+    return seen.filter((m) => m.startsWith('developer:')).join()
+  }
+  const BOTH = 'developer:MARK-OWN,developer:MARK-HARNU'
+  const [first, plain] = await Promise.all([open('row-c', told), open('row-e', {})])
+  const [atStart, without] = await Promise.all([
+    inTui('own-c', first.spec, 'rules at the start'),
+    inTui('own-e', plain.spec, 'rules without Harnu')
+  ])
+  check('both texts reach the model, the operator’s first', atStart === BOTH, atStart)
+  check('without Harnu’s, the operator’s alone', without === 'developer:MARK-OWN', without)
+  const copy = await adapter.fork({
+    harnuSessionId: 'row-f',
+    cwd: d.proj,
+    posture: 'ask',
+    ...told,
+    fromNativeId: plain.nativeId
+  })
+  port.servers().forEach((s) => pids.add(s.pid))
+  await L.tuiKill('own-e')
+  await adapter.release({ harnuSessionId: 'row-e' }, 'stop')
+  const resumed = await open('row-e', told, plain.nativeId)
+  // A conversation with turns takes new instructions at its next compaction.
+  const compacted = async (name, sock, id, spec, text) => {
+    const c = await L.connect(sock, name)
+    await c.request('thread/resume', { threadId: id, excludeTurns: true })
+    await c.request('thread/compact/start', { threadId: id })
+    await L.sleep(2000)
+    c.ws.close()
+    return inTui(name, spec, text)
+  }
+  const copySock = copy.spec.args.find((a) => a.startsWith('unix://')).slice('unix://'.length)
+  const [atResume, atFork] = await Promise.all([
+    compacted('own-e2', resumed.sock, plain.nativeId, resumed.spec, 'rules after a resume'),
+    compacted('own-f', copySock, copy.nativeId, copy.spec, 'rules in a copy')
+  ])
+  check('so they do after a resume', atResume === BOTH, atResume)
+  check('and in a copy', atFork === BOTH, atFork)
+  await Promise.all(['own-c', 'own-e2', 'own-f'].map((n) => L.tuiKill(n)))
+  await Promise.all(
+    ['row-c', 'row-e', 'row-f'].map((r) => adapter.release({ harnuSessionId: r }, 'stop'))
+  )
+  await fs.writeFile(config, toml)
+
   // ── A server that dies ─────────────────────────────────────────────────────────────────────────
   events.length = 0
   process.kill(port.servers()[0].pid, 'SIGKILL')

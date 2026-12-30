@@ -459,7 +459,130 @@ const l5 = () =>
     }
   })
 
-await Promise.all([l1(), l2(), l3(), l4(), l5()])
+// ---------------------------------------------------------------- L6: the operator's own instructions
+const own = (mark) => `developer_instructions = "${mark} is the rule."\n`
+const l6 = () =>
+  check('L6', async () => {
+    const WRITES = { approvalPolicy: 'on-request', sandbox: 'workspace-write' }
+    const READS = { approvalPolicy: 'on-request', sandbox: 'read-only' }
+    /** One start in a home and a project with rules of their own: what Codex says, then what it sends. */
+    const start = async (
+      key,
+      { known = true, project = true, worktree = false, params = WRITES }
+    ) => {
+      const d = await L.makeHome(`l6-${key}`)
+      const file = path.join(d.codexHome, 'config.toml')
+      const toml = await fs.readFile(file, 'utf8')
+      const trust = /\[projects[^\n]*\ntrust_level[^\n]*\n/
+      await fs.writeFile(file, own('MARK-HOME') + (known ? toml : toml.replace(trust, '')))
+      if (project) {
+        await fs.mkdir(path.join(d.proj, '.codex'), { recursive: true })
+        await fs.writeFile(path.join(d.proj, '.codex/config.toml'), own('MARK-PROJECT'))
+      }
+      let cwd = d.proj
+      if (worktree) {
+        cwd = path.join(d.root, 'wt')
+        const git = (...args) => pexec('git', ['-C', d.proj, ...args])
+        await git('add', '-A')
+        await git('-c', 'user.name=a', '-c', 'user.email=a@example.com', 'commit', '-qm', 'x')
+        await git('worktree', 'add', '-q', cwd)
+      }
+      const srv = await L.startServer(d, `l6-${key}.sock`)
+      const c = srv.client
+      const read = async () => {
+        const { config, layers } = await c.request('config/read', { cwd, includeLayers: true })
+        return {
+          says: config.developer_instructions,
+          leftOut: layers
+            .filter((l) => l.disabledReason)
+            .map((l) => l.config.developer_instructions)
+        }
+      }
+      const before = await read()
+      const { thread } = await c.request('thread/start', { cwd, ...params })
+      const after = await read()
+      await turn(c, thread.id, `L6 ${key}`)
+      await L.stopChild(srv.child)
+      const trusted = trust.test(await fs.readFile(file, 'utf8'))
+      return { before, after, trusted, model: (await asked(`L6 ${key}`))[0]?.marks }
+    }
+    const cases = {
+      home: { project: false },
+      project: {},
+      worktree: { worktree: true },
+      unknown: { known: false },
+      'unknown-read-only': { known: false, params: READS },
+      replaced: { params: { ...WRITES, developerInstructions: 'MARK-SENT' } }
+    }
+    const evidence = Object.fromEntries(
+      await Promise.all(Object.entries(cases).map(async ([k, v]) => [k, await start(k, v)]))
+    )
+    const model = Object.values(evidence).map((e) => String(e.model))
+    return {
+      pass:
+        model.join() ===
+          'developer:MARK-HOME,developer:MARK-PROJECT,developer:MARK-PROJECT,developer:MARK-PROJECT,developer:MARK-HOME,developer:MARK-SENT' &&
+        /MARK-HOME/.test(evidence.unknown.before.says) &&
+        /MARK-PROJECT/.test(evidence.unknown.before.leftOut[0]) &&
+        evidence.unknown.trusted &&
+        !evidence['unknown-read-only'].trusted,
+      summary:
+        'config/read says which rules count, and names the ones of a project it left out; a start that may write trusts an unknown folder',
+      evidence
+    }
+  })
+
+// ---------------------------------------------------------------- L7: one writer for each conversation
+/** A plain terminal leaves a daemon and its updater behind. Only those of this home are stopped. */
+async function stopDaemon(d) {
+  const stop = ['app-server', 'daemon', 'stop']
+  await pexec('codex', stop, { env: L.codexEnv(d) }).catch(() => {})
+  const { stdout } = await pexec('ps', ['-axo', 'pid=,command='])
+  for (const line of stdout.split('\n')) {
+    if (line.includes(`${d.codexHome}/packages/app-server-daemon/`))
+      process.kill(parseInt(line, 10))
+  }
+}
+const l7 = () =>
+  check('L7', async () => {
+    const d = await L.makeHome('l7')
+    // A plain terminal, as a person opens it: it keeps its conversation in a daemon of its own.
+    await L.tuiStart('l7', d, [])
+    await L.tuiWait('l7', /Ask Codex/, { what: 'the TUI' })
+    await L.tuiSubmit('l7', 'L7 hello')
+    await L.sleep(4000)
+    const srv = await L.startServer(d, 'l7.sock')
+    const id = (await srv.client.request('thread/list', LIST)).data[0].id
+    const open = () =>
+      srv.client.request('thread/resume', { threadId: id, excludeTurns: true }).then(
+        () => 'opened',
+        (e) => e.message.replace(id, '<id>')
+      )
+    const whileOpen = await open()
+    const copied = await srv.client
+      .request('thread/fork', { threadId: id, excludeTurns: true })
+      .then((r) => r.thread.id !== id)
+    await L.tuiSubmit('l7', '/quit')
+    await L.tuiWait('l7', /tui exited/, { what: 'the end of the terminal' })
+    const quit = Date.now()
+    const afterQuit = await open()
+    let last = afterQuit
+    while (last !== 'opened' && Date.now() - quit < 120_000) {
+      await L.sleep(1000)
+      last = await open()
+    }
+    const heldForSeconds = Math.round((Date.now() - quit) / 1000)
+    await L.stopChild(srv.child)
+    await stopDaemon(d)
+    return {
+      pass: /already has an active writer/.test(whileOpen) && copied && last === 'opened',
+      summary:
+        'a conversation a plain terminal has open is refused, also for a while after it quit; a copy is not',
+      evidence: { whileOpen, copied, afterQuit, last, heldForSeconds }
+    }
+  })
+
+await Promise.all([l1(), l2(), l3(), l4(), l5(), l6(), l7()])
 await L.cleanup()
 const d = L.homeDirs('version')
 await fs.mkdir(d.codexHome, { recursive: true })
