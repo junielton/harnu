@@ -481,6 +481,28 @@ describe('what is kept is counted', () => {
     expect(pageCacheContents()[0].links).toBe(true)
   })
 
+  it('holds one memory to its limit when the pages with their links pass it', async () => {
+    const dir = await tmp()
+    await write(dir, linked(40, 30))
+    settle()
+    const answer = await queryMemory(dir, 'needle')
+    const [whole] = pageCacheContents()
+
+    releasePageCache()
+    const oneBytes = Math.round(whole.bytes / 2)
+    configurePageCache({ oneBytes })
+    expect(await queryMemory(dir, 'needle')).toEqual(answer)
+    expect(await queryMemory(dir, 'needle')).toEqual(answer)
+    const [kept] = pageCacheContents()
+    expect(kept.bytes).toBeLessThanOrEqual(oneBytes)
+    expect(kept.pages.length).toBeLessThan(40)
+
+    // A page that is not kept is still not taken for a changed one: the index file is left alone.
+    const spy = vi.spyOn(fs, 'readFile')
+    await queryMemory(dir, 'needle')
+    expect(spy.mock.calls.filter(([file]) => String(file).endsWith('links.json'))).toEqual([])
+  })
+
   it('keeps no string cut from a page', async () => {
     const dir = await tmp()
     const small = await tmp()
