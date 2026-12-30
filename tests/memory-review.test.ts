@@ -128,6 +128,7 @@ beforeEach(() => {
       ok: true,
       data: {
         enabled,
+        checkout: REPO,
         approval: false,
         waiting: lane.parked.length,
         applied: lane.applied.length,

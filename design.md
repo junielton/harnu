@@ -504,7 +504,7 @@ fleet-wide like the sidebar itself.
 | `external-link`                          | Open in new tab · strip dots → Pull requests on GitHub (disabled without a GitHub `origin`)                                                                                                                                                                            |
 | `file-text`                              | Markdown pane header / file row in the Explorer pane / "Copy transcript path" (§6)                                                                                                                                                                                     |
 | `history`                                | Give new sessions the last handoff (FolderMenu → Folder settings, memory U2) · the history button of the Memory pane header                                                                                                                                            |
-| `scroll-text`                            | Write / Stop writing session digests (FolderMenu → Folder settings)                                                                                                                                                                                                    |
+| `scroll-text`                            | Write / Stop writing session summaries (FolderMenu → Folder settings)                                                                                                                                                                                                  |
 | `notebook-text`                          | Memory pane header / "Project memory" row (folder menu and the dots of a tab strip)                                                                                                                                                                                    |
 | `brain`                                  | Memory consolidation switch (FolderMenu → Agent access ▸)                                                                                                                                                                                                              |
 | `user-check`                             | Memory approval switch (FolderMenu → Agent access ▸)                                                                                                                                                                                                                   |
@@ -6938,7 +6938,10 @@ the focus. Esc is Cancel, and the focus goes back to Forget. While it runs, "For
 **Forget** stays held and Cancel's button becomes **Close**, which takes the row away and stops nothing; a failure
 brings the row back. That button keeps the width of the wider of the two words in the language shown (both laid in one
 cell, one unseen), so **Forget** does not move. A row mounted over a Forget that has run that long comes back in the
-same state, and gives the number once it ends. A failure says "Couldn't forget. Try again." in the row. When not every
+same state, and gives the number once it ends. A failure says "Couldn't forget. Try again." in the row. When only one of the
+two erases failed, it says which is left and what to press: "The command output is erased; the prompts and Claude's
+replies are not. Press Forget to try again.", or "The prompts and Claude's replies are erased; the command output is
+not. Press Forget to try again." When not every
 file could be read, the row stays and says "Harnu couldn't read every file, so some text may remain. Try again." Once
 all is erased the row goes, and focus that was in it moves to the next button after it, else to the pane's scroll body.
 It takes no second click of a double-click. Nothing shows while the count is read, or when it cannot be read, and a
@@ -7002,7 +7005,8 @@ bottom: a **Back** text button (returns to the tab that was open); a head row wi
 Keys: `memoryPane.history.*`, `memoryPane.backup.*`.
 
 **States.** `loading` (`memoryPane.loading`), `error` (read denied/failed → `memoryPane.error`, centered `--text-3`),
-and **memory empty** (`data.exists === false` → title + body `memoryPane.empty.*`, centered) — honest: a repo with no
+and **memory empty** (`data.exists === false` → title + body `memoryPane.empty.*`, centered; on the **sessions**
+tab it is top-aligned, so the kept-sessions row, which takes its height from below, moves nothing) — honest: a repo with no
 memory yet still shows the empty state, never an error. With digests off for the folder, the body is instead "Session
 summaries are off for this folder, so nothing is being written." with a primary **Turn on**, which stays with the
 failure sentence when a press left something off. While the history holds
@@ -7762,7 +7766,7 @@ duplicates are named below). A new action goes in the menu whose job it is.
      Set parent folder ▸ when candidates exist, Clear parent folder when one is set), Agent access ▸ (Block agent
      control, Auto-organize and Memory consolidation on the main checkout, New sessions start as Orchestrator, Let agents read terminals I
      open, Let agents read browser panes I open, Trusted dev hosts…), Folder settings ▸
-     (Startup options…, Give new sessions the last handoff, Stop writing session digests,
+     (Startup options…, Give new sessions the last handoff, Stop writing session summaries,
      Store memory in…).
   4. Rename repo, Reset name, Clean up (on a repo group header), Hide / Unhide.
   5. Tag (see "Sidebar colour tags").
@@ -7945,7 +7949,7 @@ Walks, Pull requests on GitHub and Open WORKTREE.md are no longer in this menu (
 - **Agent access ▸** (icon `bot`, T4) → the eight agent switches below, from Block agent control to Trusted dev
   hosts….
 - **Folder settings ▸** (icon `folder-cog`, T4) → Startup options…, Give new sessions the last
-  handoff, Stop writing session digests, Store memory in….
+  handoff, Stop writing session summaries, Store memory in….
 - **Modes ▸** (icon `graduation-cap`, T123) → opens the **Submenu** flyout
   described above, beside All notes…. One row per
   mode in the registry (`SESSION_MODES`) — today only **Learning**
@@ -7967,7 +7971,7 @@ Walks, Pull requests on GitHub and Open WORKTREE.md are no longer in this menu (
   memory U2), right under Startup options…: whether a session the operator starts here is given the memory handoff
   at `SessionStart`. On by default; a folder with no value of its own follows its main checkout. A label pair like
   the other switches. Non-destructive.
-- Toggle **Write session digests / Stop writing session digests** (icon `scroll-text`), right under the handoff
+- Toggle **Write session summaries / Stop writing session summaries** (icon `scroll-text`), right under the handoff
   switch: whether the sessions of this folder leave a digest in project memory. On by default, inherited like the
   handoff switch. Besides the label pair, the row ends with its state, **On** or **Off** (10.5px `--text-4`,
   `data-menu-state`): the label says what a click does, and a capture switch must also say what holds now. The word
@@ -8055,7 +8059,7 @@ Walks, Pull requests on GitHub and Open WORKTREE.md are no longer in this menu (
   confirm (title "Turn on memory consolidation", subtitle = folder basename)
   whose body is two paragraphs 8px apart, `folderMenu.memoryConsolidationDisclosure`
   (what is sent, that it goes to Anthropic, and that another provider means it does
-  not run) and `folderMenu.memoryConsolidationRollupDisclosure` (what moves on disk, with another provider too, except digests still waiting to be read)
+  not run) and `folderMenu.memoryConsolidationRollupDisclosure` (what moves on disk, with another provider too, except summaries still waiting to be read)
   (12.5px / 19px, `--text-2`). Its footer is Cancel (ghost, initial focus)
   and "Turn on" (primary). Esc, the scrim and ✕ cancel: the switch stays off. The "review" tab's **Turn on…** opens
   this same dialog.
@@ -10436,7 +10440,7 @@ color/radius/easing.
 
 - **Eyebrow "CAPTURE"** and one row (memory chapter 6): the label **"Capture sessions by default"** on the left, a
   `ToggleSwitch` on the right, **on** by default, and under it a `SettingHint` that is always there, so the click moves
-  nothing: "Off: only folders where you chose “Write session digests” are captured. Turning it off also erases the
+  nothing: "Off: only folders where you chose “Write session summaries” are captured. Turning it off also erases the
   prompts, Claude's replies and command output kept from every other folder." A change that could not be saved says so in the hint's
   place. Keys: `memoryLocation.capture.*`.
 
