@@ -847,10 +847,10 @@ describe('what the running app showed', () => {
 // ---- Delta 1 ----------------------------------------------------------------------
 
 /** A mouse press: `detail` is 2 for the second click of a double-click, 0 for a key. */
-async function click(el: Element | null | undefined, detail = 1): Promise<void> {
+async function click(el: Element | null | undefined, detail = 1, [x, y] = [0, 0]): Promise<void> {
   expect(el, 'the button to press').toBeTruthy()
   tick()
-  el!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail }))
+  el!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail, clientX: x, clientY: y }))
   await flushPromises()
 }
 
@@ -914,14 +914,14 @@ describe('a second click does not undo a restore (M1)', () => {
     expect(historyRows()[0].textContent).toContain('restaurada')
   })
 
-  it('at 250, 600 and 2,000 ms on the same spot, nothing is undone without asking', async () => {
+  it('at 250, 600 and 2,100 ms on the same spot, nothing is undone without asking', async () => {
     restoreAddsItsRow()
     await history()
     await click(restoreOf(0))
     for (const [after, detail] of [
       [250, 2],
       [600, 1],
-      [2000, 1]
+      [2100, 1]
     ]) {
       vi.setSystemTime(NOW.getTime() + after)
       await click(restoreOf(0), detail)
@@ -939,18 +939,85 @@ describe('a second click does not undo a restore (M1)', () => {
     expect(api.memoryHistoryRestorePage.mock.calls[1][1]).toMatchObject({ commit: 'r1' })
   })
 
-  it('a row that moved under the pointer takes no press for a second', async () => {
+  const twoRows = (): void => {
     rows = [row('a.md'), row('b.md', 'changed', today(9, 30))]
     restoreAddsItsRow()
+  }
+
+  it('the same spot takes no pointer press for two seconds after a restore', async () => {
+    twoRows()
     await history()
-    await click(restoreOf(1))
+    await click(restoreOf(1), 1, [300, 120])
     // Where b was, a is now.
-    vi.setSystemTime(NOW.getTime() + 600)
-    await click(restoreOf(1))
+    vi.setSystemTime(NOW.getTime() + 1200)
+    await click(restoreOf(1), 1, [303, 118])
     expect(calls()).toBe(1)
-    vi.setSystemTime(NOW.getTime() + 2000)
-    await click(restoreOf(1))
+    vi.setSystemTime(NOW.getTime() + 2500)
+    await click(restoreOf(1), 1, [300, 120])
     expect(calls()).toBe(2)
+  })
+
+  it('a press anywhere else counts at once', async () => {
+    twoRows()
+    await history()
+    await click(restoreOf(1), 1, [300, 120])
+    vi.setSystemTime(NOW.getTime() + 100)
+    await click(restoreOf(2), 1, [300, 160])
+    expect(calls()).toBe(2)
+  })
+
+  it('a press that only asked guards no spot', async () => {
+    api.memoryHistoryRestorePage.mockResolvedValue({
+      ok: false,
+      why: 'confirm',
+      token: 't',
+      newest: false,
+      linesLost: 1,
+      source: source()
+    })
+    await history()
+    await click(restoreOf(), 1, [300, 120])
+    await click(inAsk('cancel'), 1, [500, 400])
+    await click(restoreOf(), 1, [300, 120])
+    expect(calls()).toBe(2)
+  })
+
+  it('the spot of a yes, of Try again and of Accept removal is guarded as a row one is', async () => {
+    // Each on a spot of its own: what one notes must not stand in for another.
+    const after = async (ms: number, spot: number[]): Promise<void> => {
+      vi.setSystemTime(Date.now() + ms)
+      await click(restoreOf(), 1, spot)
+    }
+    status = statusOf({ held: [held('a.md')] })
+    api.memoryHistoryRestorePage
+      .mockResolvedValueOnce({
+        ok: false,
+        why: 'confirm',
+        token: 't',
+        newest: false,
+        linesLost: 1,
+        source: source()
+      })
+      .mockResolvedValueOnce({ ok: true, written: true })
+      .mockResolvedValueOnce({ ok: false, why: 'busy' })
+    await history()
+
+    await click(restoreOf(), 1, [10, 10])
+    await click(inAsk('confirm'), 1, [300, 120])
+    await after(500, [300, 120])
+    expect(calls(), 'after a yes').toBe(2)
+
+    await after(2500, [40, 40])
+    expect(calls()).toBe(3)
+    await click(q('[data-testid="memory-restore-said"] [data-act="try-again"]'), 1, [300, 200])
+    await after(500, [300, 200])
+    expect(calls(), 'after Try again').toBe(4)
+
+    vi.setSystemTime(Date.now() + 2500)
+    await click(q('[data-testid="history-held"] [data-act="accept-removal"]'), 1, [500, 90])
+    await after(500, [500, 90])
+    expect(api.memoryHistoryAcceptRemoval).toHaveBeenCalledTimes(1)
+    expect(calls(), 'after Accept removal').toBe(4)
   })
 
   it('a key acts on the button it is on, however the rows moved', async () => {
@@ -1081,7 +1148,7 @@ describe('what the planted faults got past (S3)', () => {
     await scopeGlobal()
     await click(q('[data-testid="history-held"] [data-act="restore-all"]'))
     expect(api.memoryHistoryRestoreMemory.mock.calls[0][0]).toEqual({ global: true })
-    await click(q('[data-testid="history-held"] [data-act="accept-removal"]'))
+    await click(q('[data-testid="history-held"] [data-act="accept-removal"]'), 1, [200, 0])
     expect(api.memoryHistoryAcceptRemoval.mock.calls[0][0]).toEqual({ global: true })
   })
 
