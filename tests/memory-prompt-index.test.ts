@@ -1417,6 +1417,23 @@ describe('a kept prompt leaves only by Forget, the switch or the size limits', (
     expect(await texts()).toEqual(['alpha one', 'bravo two'])
   })
 
+  it('keeps what only an older version wrote of a transcript that is gone', async () => {
+    const s = await session(repo, [typed('alpha one', 1)])
+    await index.refresh(repo)
+    await schema5(repo, [{ from: s, texts: ['alpha one', 'bravo two'] }])
+    await fs.rm(s.transcriptPath)
+    await index.refresh(repo)
+    expect(await texts()).toEqual(['alpha one', 'bravo two'])
+  })
+
+  it('takes no API error line for a reply', async () => {
+    const error = said('API Error: overloaded', 3) as { message: Rec }
+    error.message.model = '<synthetic>'
+    await session(repo, [typed('alpha one', 1), said('The answer.', 2), error as Rec])
+    await index.refresh(repo)
+    expect((await kept()).map((p) => p.reply)).toEqual(['The answer.'])
+  })
+
   it('holds what both transcripts of a session listed twice hold', async () => {
     const s = await session(repo, three())
     const copy = await session(
