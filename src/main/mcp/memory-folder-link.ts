@@ -1,24 +1,33 @@
 /**
- * Whether a project's memory folder is reached by a link that git tracks, and how git is run for
+ * Whether a project's memory is reached by, or holds, a link that git tracks, and how git is run for
  * the memory: with none of the machine's own set-up. It only reads the project. No Electron.
  */
 
 import { promises as fs, type Stats } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { DATA_DIR } from '../data-dir'
+import { DATA_DIR, LEGACY_DATA_DIRS } from '../data-dir'
 import { runFile, spawnChild, type SpawnedChild } from '../spawn-runner'
+import { memoryClosedMessage, type NotFollowed } from '../../shared/memory-closed'
 import { createPageFile } from './atomic-write'
 
-/**
- * A link the memory folder is not followed through. `tracked`: git tracks it. `unknown`: git could
- * not be asked, being missing, broken or too slow. A reader or writer tells the two apart; the
- * history follows neither. `link` is from the project's top folder: `.harnu`, `.harnu/memory`, or
- * one they lead through.
- */
-export interface NotFollowed {
-  link: string
-  why: 'tracked' | 'unknown'
+export type { NotFollowed }
+
+/** The memory of a project is closed: nothing of it is read or written. */
+export class MemoryNotFollowedError extends Error {
+  readonly link: string
+  readonly why: NotFollowed['why']
+
+  constructor(
+    closed: NotFollowed,
+    /** Where the memory would be, for what shows it. */
+    readonly place: { memoryDir: string; checkout: string; branch?: string }
+  ) {
+    super(memoryClosedMessage(closed))
+    this.name = 'MemoryNotFollowedError'
+    this.link = closed.link
+    this.why = closed.why
+  }
 }
 
 /** All the questions of one look at the project together: they are small, or they never answer. */
@@ -116,12 +125,19 @@ export function asker(): Ask {
   }
 }
 
-/** The links met inside `root` on the way from it along `parts`, however far each one leads. */
-async function linksOnTheWay(root: string, parts: string[]): Promise<string[]> {
+/**
+ * The way from `root` along `parts`: the links met on it that `keep` takes, however far each one
+ * leads, and where it ends, made yet or not. The end is null when it cannot be told: a loop.
+ */
+async function follow(
+  root: string,
+  parts: string[],
+  keep: (link: string) => boolean
+): Promise<{ links: string[]; end: string | null }> {
   const links: string[] = []
   const rest = [...parts]
   let at = root
-  for (let hops = 0; rest.length > 0 && hops <= 40;) {
+  for (let hops = 0; rest.length > 0;) {
     const name = rest.shift()!
     if (name === '' || name === '.') continue
     if (name === '..') {
@@ -134,13 +150,13 @@ async function linksOnTheWay(root: string, parts: string[]): Promise<string[]> {
       at = next
       continue
     }
-    hops += 1
-    if (within(next, root)) links.push(next)
+    if (keep(next)) links.push(next)
+    if (++hops > 40) return { links, end: null }
     const from = path.parse(to).root
     if (from) at = from
     rest.unshift(...to.slice(from.length).split(path.sep === '/' ? '/' : /[\\/]/))
   }
-  return links
+  return { links, end: at }
 }
 
 /** The nearest folder at or above `folder` that has a `.git`, or null. */
@@ -149,6 +165,90 @@ async function repoOf(folder: string): Promise<string | null> {
     if (await statMaybe(path.join(at, '.git'))) return at
     if (path.dirname(at) === at) return null
   }
+}
+
+/** One link to ask git about: where it is, and the name an answer gives it. */
+interface Link {
+  file: string
+  name: string
+}
+
+const posix = (file: string): string => file.split(path.sep).join('/')
+
+/** So that no command line grows past what a machine takes. */
+const PATHS_A_QUESTION = 200
+
+/**
+ * The first link, in the order given, that git tracks; else the first it could not say that of. Each
+ * repository that holds some is asked about them `together` at a time.
+ */
+async function firstNotFollowed(
+  links: Link[],
+  ask: Ask,
+  together: number
+): Promise<NotFollowed | null> {
+  let unasked: NotFollowed | null = null
+  const cannot = (link: Link): void => void (unasked ??= { link: link.name, why: 'unknown' })
+  const repos = new Map<string, Link[]>()
+  for (const link of links) {
+    const repo = await repoOf(path.dirname(link.file)).catch(() => undefined)
+    if (repo === undefined) cannot(link)
+    else if (repo !== null) repos.set(repo, [...(repos.get(repo) ?? []), link])
+  }
+  // A file of ours that cannot be written is git's to judge, by answering or not.
+  if (repos.size > 0) await ensureEmpty().catch(() => {})
+  const tracked = new Set<Link>()
+  for (const [repo, held] of repos) {
+    for (let from = 0; from < held.length; from += together) {
+      const asked = held.slice(from, from + together)
+      const at = asked.map((link) => posix(path.relative(repo, link.file)))
+      const answer = await ask(
+        repo,
+        [
+          '-c',
+          'core.fsmonitor=false',
+          'ls-files',
+          '-z',
+          '--',
+          ...at.map((p) => `:(icase,literal)${p}`)
+        ],
+        { GIT_CONFIG_GLOBAL: ownerConfig() }
+      )
+      if (answer === null) asked.forEach(cannot)
+      if (!answer) continue
+      const found = answer
+        .split('\0')
+        .filter(Boolean)
+        .map((entry) => entry.toLowerCase())
+      const named = asked.filter((_, i) => {
+        const of = at[i]!.toLowerCase()
+        return found.some((entry) => entry === of || entry.startsWith(`${of}/`))
+      })
+      // An answer that names none of them by these letters still says something there is tracked.
+      for (const link of named.length > 0 ? named : asked) tracked.add(link)
+    }
+  }
+  const first = links.find((link) => tracked.has(link))
+  return first ? { link: first.name, why: 'tracked' } : unasked
+}
+
+/** The links on the way to `<project>/<data>/memory`, the one nearest its end first. */
+async function linksToMemory(project: string, data: string): Promise<Link[]> {
+  const { links } = await follow(project, [data, 'memory'], (link) => within(link, project))
+  return links.reverse().map((file) => ({ file, name: posix(path.relative(project, file)) }))
+}
+
+/** The project whose `<data>/memory` this is, for the data folders named, or null. */
+async function projectOf(
+  memoryDir: string,
+  names: readonly string[]
+): Promise<{ project: string; data: string } | null> {
+  const dir = path.resolve(memoryDir)
+  const parent = path.dirname(dir)
+  const data = path.basename(parent)
+  if (path.basename(dir) !== 'memory' || !names.includes(data)) return null
+  const project = await fs.realpath(path.dirname(parent)).catch(() => null)
+  return project ? { project, data } : null
 }
 
 /**
@@ -160,29 +260,81 @@ export async function trackedMemoryLink(
   memoryDir: string,
   ask: Ask = asker()
 ): Promise<NotFollowed | null> {
-  const dir = path.resolve(memoryDir)
-  const parent = path.dirname(dir)
-  if (path.basename(dir) !== 'memory' || path.basename(parent) !== DATA_DIR) return null
-  const project = await fs.realpath(path.dirname(parent)).catch(() => null)
-  if (!project) return null
-  const links = await linksOnTheWay(project, [DATA_DIR, 'memory'])
-  let unasked: NotFollowed | null = null
-  // Any tracked link on the way refuses; the one nearest its end is the one named.
-  for (const link of links.reverse()) {
-    const named = path.relative(project, link).split(path.sep).join('/')
-    // Asked of the repository that holds the link.
-    const repo = await repoOf(path.dirname(link)).catch(() => undefined)
-    if (repo === null) continue
-    // A file of ours that cannot be written is git's to judge, by answering or not.
-    await ensureEmpty().catch(() => {})
-    const at = repo && path.relative(repo, link).split(path.sep).join('/')
-    const tracked = repo
-      ? await ask(repo, ['-c', 'core.fsmonitor=false', 'ls-files', '--', `:(icase,literal)${at}`], {
-          GIT_CONFIG_GLOBAL: ownerConfig()
-        })
-      : null
-    if (tracked === null) unasked ??= { link: named, why: 'unknown' }
-    else if (tracked !== '') return { link: named, why: 'tracked' }
+  const of = await projectOf(memoryDir, [DATA_DIR])
+  // One question a link: there are few, and one that gets no answer hides none that is tracked.
+  return of ? firstNotFollowed(await linksToMemory(of.project, of.data), ask, 1) : null
+}
+
+/**
+ * The links under these folders that lead out of the memory, by the real path, found by the entry
+ * types of the folders' own listings, so a page that is no link is never looked at; and the folders
+ * they lead to inside the project.
+ */
+async function linksOut(
+  folders: string[],
+  { memory, project, data }: { memory: string; project: string; data: string },
+  seen: Set<string>
+): Promise<{ links: Link[]; folders: string[] }> {
+  const links = new Map<string, Link>()
+  const out: string[] = []
+  const nameOf = (file: string): string =>
+    posix(
+      within(file, memory)
+        ? path.join(data, 'memory', path.relative(memory, file))
+        : path.relative(project, file)
+    )
+  const walk = async (dir: string): Promise<void> => {
+    if (seen.has(dir)) return
+    seen.add(dir)
+    const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => [])
+    const below: Promise<void>[] = []
+    for (const entry of entries) {
+      if (entry.isDirectory()) {
+        if (entry.name !== '.git') below.push(walk(path.join(dir, entry.name)))
+        continue
+      }
+      if (!entry.isSymbolicLink()) continue
+      const way = await follow(
+        dir,
+        [entry.name],
+        (link) => within(link, memory) || within(link, project)
+      )
+      if (way.end !== null && within(way.end, memory)) continue
+      for (const file of way.links.reverse()) links.set(file, { file, name: nameOf(file) })
+      if (way.end === null || !within(way.end, project)) continue
+      if ((await statMaybe(way.end).catch(() => null))?.isDirectory()) out.push(way.end)
+    }
+    await Promise.all(below)
   }
-  return unasked
+  await Promise.all(folders.map(walk))
+  return {
+    links: [...links.values()].sort((a, b) => a.name.localeCompare(b.name)),
+    folders: out
+  }
+}
+
+/**
+ * Why a project's memory is closed, or null when it is open: a link on the way to it is not
+ * followed, or one inside it that leads out of it. A folder a followed link leads to inside the
+ * project is part of it, so it is looked through as well. Null for a folder that is not a
+ * project's memory (central storage, say). It never throws.
+ */
+export async function memoryNotFollowed(
+  memoryDir: string,
+  ask: Ask = asker()
+): Promise<NotFollowed | null> {
+  const of = await projectOf(memoryDir, [DATA_DIR, ...LEGACY_DATA_DIRS])
+  if (!of) return null
+  const closed = await firstNotFollowed(await linksToMemory(of.project, of.data), ask, 1)
+  if (closed) return closed
+  const memory = await fs.realpath(memoryDir).catch(() => null)
+  if (!memory) return null
+  const seen = new Set<string>()
+  for (let folders = [memory]; folders.length > 0;) {
+    const found = await linksOut(folders, { memory, ...of }, seen)
+    const inside = await firstNotFollowed(found.links, ask, PATHS_A_QUESTION)
+    if (inside) return inside
+    folders = found.folders
+  }
+  return null
 }

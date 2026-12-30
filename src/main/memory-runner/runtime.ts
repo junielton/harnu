@@ -30,6 +30,7 @@ import {
   updateRollupPage,
   withPageFileLock
 } from '../mcp/memory-store'
+import { MemoryNotFollowedError } from '../mcp/memory-folder-link'
 import {
   PROPOSALS_MAX,
   applyDecision,
@@ -1626,7 +1627,12 @@ export async function setMemoryConsolidation(folder: string, on: boolean): Promi
   const repos = await enabledRepos()
   if (on) {
     // Creating the entry dates the turn-on; a repository turned on before keeps its watermark.
-    await updateState((await locate(folder)).memoryDir, () => undefined)
+    // A closed memory keeps the switch; its date is taken when it is next looked at.
+    const at = await locate(folder).catch((err: unknown) => {
+      if (err instanceof MemoryNotFollowedError) return null
+      throw err
+    })
+    if (at) await updateState(at.memoryDir, () => undefined)
     const now = Date.now()
     for (const repo of repos) if (!due.has(repo)) due.set(repo, now)
   } else {

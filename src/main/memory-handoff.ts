@@ -62,6 +62,8 @@ import { readTypedPages, resolveMemoryLocation, writeHandoffPage } from './mcp/m
 import { checkMemoryWithIds, type PageIds } from './memory-checks'
 import { baseDetail, type MemoryFlag } from './mcp/memory-checks-core'
 import { maskCapture } from './mcp/prompt-mask-core'
+import { MemoryNotFollowedError } from './mcp/memory-folder-link'
+import { findSecret, sanitizeQuoted } from './mcp/secret-patterns'
 import { cachedPrInputs, landedPrs } from './missions/facts'
 import { openEntry } from './missions/guard'
 import type { MissionLink, MissionV4, StepV4 } from './missions/model'
@@ -894,7 +896,12 @@ async function derive(
  */
 export function createHandoffWriter(deps: HandoffDeps): HandoffWriter {
   return async (folder, sessionId, opts = {}) => {
-    const loc = await resolveMemoryLocation(folder)
+    // A closed memory is written nothing; the operator is told once, by the notice.
+    const loc = await resolveMemoryLocation(folder).catch((err: unknown) => {
+      if (err instanceof MemoryNotFollowedError) return null
+      throw err
+    })
+    if (!loc) return
     const key = path.resolve(loc.memoryDir)
     const previous = pending.get(key)
     const settled = opts.after?.then(
