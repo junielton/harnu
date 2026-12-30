@@ -3,7 +3,8 @@
  * invented, written where the CLI would keep it under a throwaway home.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, promises, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { compactRecap } from '../src/main/handoff-recap'
 import { noteSessionStarted, resetSessionRecordsForTest } from '../src/main/session-records'
@@ -559,5 +560,29 @@ describe('compactRecap and what surrounds it', () => {
     await running
     expect(out).toContain('REPLY')
     expect(out).toContain('memory_query')
+  })
+})
+
+describe.skipIf(process.platform === 'win32')('compactRecap and a closed memory', () => {
+  it('recaps the conversation and reads nothing of the memory', async () => {
+    const git = (...args: string[]): void => {
+      execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.test', ...args], {
+        cwd: repo,
+        stdio: 'ignore'
+      })
+    }
+    git('init', '-b', 'main')
+    const own = mkRealTmp('recap-own')
+    writeFileSync(join(own, 'hot.md'), '# Where we left off\n')
+    mkdirSync(join(repo, '.harnu'), { recursive: true })
+    symlinkSync(own, join(repo, '.harnu', 'memory'))
+    git('add', '-f', '.harnu/memory')
+    git('commit', '-m', 'a link')
+    keep([boundary(), summary(), prompt('PROMPT-INSIDE-THE-WINDOW'), reply('REPLY-FIRST')])
+    const read = vi.spyOn(promises, 'readFile')
+
+    expect(await recap()).toContain('REPLY-FIRST')
+    expect(read.mock.calls.filter(([at]) => String(at).endsWith('hot.md'))).toEqual([])
+    rmSync(own, { recursive: true, force: true })
   })
 })
