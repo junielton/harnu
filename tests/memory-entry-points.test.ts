@@ -57,6 +57,8 @@ interface World {
   disk: FolderEntry[]
   pinned: string[]
   hidden: string[]
+  /** Folders whose directory is no longer on disk. */
+  gone: string[]
   /** Tab layouts "on disk", as main keeps them. */
   layouts: Map<string, unknown>
   /** The fake home the announcement is claimed in: shared by every start, as `~` is. */
@@ -82,7 +84,8 @@ function api() {
       world.layouts.set(folder, JSON.parse(JSON.stringify(layout)))
     }),
     helpersGet: vi.fn(async () => null),
-    memoryClaimAnnouncement: vi.fn(() => claimMemoryAnnouncement(world.home))
+    memoryClaimAnnouncement: vi.fn(() => claimMemoryAnnouncement(world.home)),
+    memoryFolderExists: vi.fn(async (path: string) => !world.gone.includes(path))
   }
   return new Proxy(known, {
     get: (target, key: string) =>
@@ -179,6 +182,7 @@ beforeEach(async () => {
     disk: DISK,
     pinned: [],
     hidden: [],
+    gone: [],
     layouts: new Map(),
     home: await mkdtemp(join(tmpdir(), 'memory-entry-'))
   }
@@ -384,13 +388,14 @@ describe('the one-time announcement', () => {
     announce()
     await settle()
     useSessionsStore().clearSelection()
-    await announced()[0].action!.handler()
+    const [toast] = announced()
+    await toast.action!.handler()
     await settle()
     expect(memoryOnScreen()).toBe(API)
 
     useSessionsStore().select('w1')
     await settle()
-    await announced()[0].action!.handler()
+    await toast.action!.handler()
     await settle()
     expect(memoryOnScreen()).toBe(WEB)
   })
@@ -405,5 +410,93 @@ describe('the one-time announcement', () => {
     await announced()[0].action!.handler()
     await settle()
     expect(memoryOnScreen()).toBe(API)
+  })
+
+  it('a claim that fails shows no notice', async () => {
+    vi.mocked(window.api.memoryClaimAnnouncement).mockRejectedValue(new Error('read-only home'))
+    announce()
+    await settle()
+    expect(window.api.memoryClaimAnnouncement).toHaveBeenCalled()
+    expect(announced()).toHaveLength(0)
+  })
+
+  it('a claim that cannot even be called shows nothing and throws nothing', async () => {
+    const unhandled: unknown[] = []
+    const note = (error: unknown): void => void unhandled.push(error)
+    process.on('unhandledRejection', note)
+    window.api.memoryClaimAnnouncement = () => {
+      throw new TypeError('window.api.memoryClaimAnnouncement is not a function')
+    }
+    announce()
+    await settle()
+    process.off('unhandledRejection', note)
+    expect(unhandled).toEqual([])
+    expect(announced()).toHaveLength(0)
+  })
+
+  it.each([
+    [
+      'the dots',
+      async () => {
+        mountDots(WEB)
+        await memoryFromDots()
+      }
+    ],
+    [
+      'the folder menu',
+      async () => {
+        await folderMenu(API)
+        click(document.querySelector(TOP_ROW))
+      }
+    ],
+    // The Needs you row and a reopened tab add the pane themselves.
+    ['any other way in', async () => void useHelpersStore().addMemoryHelper(WEB, WEB)]
+  ])('the notice goes away once memory is opened from %s', async (_name, open) => {
+    useSessionsStore().selectFolder(WEB)
+    await settle()
+    announce()
+    await settle()
+    expect(announced()).toHaveLength(1)
+    await open()
+    await settle()
+    expect(announced()).toHaveLength(0)
+  })
+
+  it('shows no notice when memory was opened before the claim answered', async () => {
+    let answer: (claimed: boolean) => void = () => {}
+    vi.mocked(window.api.memoryClaimAnnouncement).mockReturnValue(
+      new Promise<boolean>((resolve) => (answer = resolve))
+    )
+    announce()
+    await settle()
+    useHelpersStore().addMemoryHelper(WEB, WEB)
+    answer(true)
+    await settle()
+    expect(announced()).toHaveLength(0)
+  })
+
+  it('passes over a folder whose directory is gone', async () => {
+    world.pinned = [WEB, API]
+    world.gone = [WEB]
+    await start()
+    useSessionsStore().clearSelection()
+    announce()
+    await settle()
+    await announced()[0].action!.handler()
+    await settle()
+    expect(memoryOnScreen()).toBe(API)
+  })
+
+  it('waits while no folder has its directory', async () => {
+    world.gone = [WEB, API]
+    useSessionsStore().clearSelection()
+    announce()
+    await settle()
+    expect(announced()).toHaveLength(0)
+    expect(window.api.memoryClaimAnnouncement).not.toHaveBeenCalled()
+    world.gone = []
+    useSessionsStore().select('a1')
+    await settle()
+    expect(announced()).toHaveLength(1)
   })
 })
