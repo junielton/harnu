@@ -37,7 +37,9 @@ export const useMemoryImportStore = defineStore('memory-import', () => {
   /** The state of this folder's memory; null until it was asked for. */
   function peek(folder: string): MemoryImportState | null {
     const checkout = checkouts.value.get(folder)
-    return checkout === undefined ? null : (states.value.get(checkout) ?? null)
+    const state = checkout === undefined ? null : (states.value.get(checkout) ?? null)
+    // "Off" answers for the folder that asked, not for the repository's other folders.
+    return state?.phase === 'off' && state.folder !== folder ? { phase: 'idle' } : state
   }
 
   async function send(folder: string, action: Action): Promise<void> {

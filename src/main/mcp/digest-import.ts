@@ -74,7 +74,8 @@ export type ImportState =
   | { phase: 'idle'; complete?: true }
   /** Reading the sessions that may be imported; `total` is 0 until they are listed. */
   | { phase: 'scanning'; done: number; total: number }
-  | { phase: 'off' }
+  /** `folder` asked: the job is the checkout's, the switch that said no is the folder's. */
+  | { phase: 'off'; folder: string }
   | { phase: 'nothing'; skipped: ImportCounts['skipped'] }
   | {
       phase: 'ready'
@@ -311,7 +312,7 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
     set(checkout, { phase: 'scanning', done: 0, total: 0 })
     const switched = await gate(folder)
     if (job.stop) return set(checkout, { phase: 'idle' })
-    if (switched === 'off') return set(checkout, { phase: 'off' })
+    if (switched === 'off') return set(checkout, { phase: 'off', folder })
     if (switched !== 'on') return set(checkout, unreadable(switched.file))
     try {
       await count(checkout)
