@@ -25,7 +25,7 @@ export interface MemoryFlag {
   /** The other entry of a clash. */
   other?: string
   /** What the operator's screen says of it, as written. No agent is given it. */
-  seen?: Pick<GonePath, 'path' | 'movedTo'> & { expires?: string }
+  seen?: Partial<Pick<GonePath, 'path' | 'movedTo'>> & { expires?: string }
 }
 
 /** A watched path that is gone: the sentence an agent reads, and the path or paths as written. */
