@@ -28,4 +28,4 @@ A session can send up to five more phrasings in `also`, and gets one merged answ
 
 Add under "Amendments · Deviations" once the leader has decided on the two numbers in B-S-4's report:
 
-**AC-7 and AC-8 (B-S-4).** Reworded page questions right in the first five: 36% (20 of 56), under the 40% bar. Warm time with five phrasings at 8,100 pages: see the report, over the 300 ms limit. The merge rule is built as S-4 states it.
+**AC-7 and AC-8 (B-S-4).** Reworded page questions right in the first five: 36% (20 of 56), under the 40% bar. Warm time with five phrasings at 8,100 pages: 0.8 to 1.5 s, over the 300 ms limit, and 5.0 to 6.1 times the same query without `also` in the same run (load 11 to 13, shared machine). The merge rule is built as S-4 states it.
