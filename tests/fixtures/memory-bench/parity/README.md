@@ -10,8 +10,11 @@ write a valid **set** of that data. The loader and validator are `scripts/memory
 ## A set folder
 
 A set is one folder, `parity/<set>/`, holding up to five [JSON Lines](https://jsonlines.org) files:
-one JSON object per line, empty lines skipped. A missing file means "none". Any other `.jsonl` file
-in the folder is refused; subfolders are not read.
+one JSON object per line, empty lines skipped. A missing file means "none".
+
+Besides those files the folder may hold a `README.md` and a folder named `overlay` (loaded by
+itself). **Anything else is refused by name**: another file, a hidden one, another folder, a link.
+Every fault is reported with its file and line.
 
 | File              | One line is                                   |
 | ----------------- | --------------------------------------------- |
@@ -33,7 +36,7 @@ node -e "import('./scripts/memory-bench-corpus.mjs').then((m) => m.loadSet(proce
 - An **id** is lower-case letters and digits in groups joined by `-` (`label-retry-budget`). It is
   unique across the whole set: a page, a session, a question and a secret never share one.
 - **lang** is `en` or `pt`.
-- **daysAgo** is a whole number of days before the run; `0` means ten minutes ago.
+- **daysAgo** is a whole number of days before the run, at most 3650; `0` means ten minutes ago.
 
 ## `pages.jsonl`
 
@@ -49,6 +52,9 @@ node -e "import('./scripts/memory-bench-corpus.mjs').then((m) => m.loadSet(proce
 | `contradicts?`    | the id of a page that says the opposite                           |
 | `files?`          | list of repository paths the page speaks of (they need not exist) |
 | `expiresDaysAgo?` | the day it stopped being true, counted like `daysAgo`             |
+
+A page never names itself in `supersedes` or `contradicts`, and `expiresDaysAgo` is not larger than
+`daysAgo` (it cannot expire before it is written).
 
 ```json
 {
@@ -75,7 +81,7 @@ node -e "import('./scripts/memory-bench-corpus.mjs').then((m) => m.loadSet(proce
 | `events`    | at least one event, in order                                              |
 | `commits?`  | list of `{path, content, message}`, made after the events                 |
 
-An event is `{type, text, name?, output?}`:
+An event is `{type, text, name?, output?}`; `name` and `output` belong to a `tool` event only:
 
 - `type: "user"`: a prompt the person typed. A session with fewer than 3 of them and no commit is a
   short one.
@@ -84,7 +90,8 @@ An event is `{type, text, name?, output?}`:
   `Bash`, the file path for any other tool; `output` is what it printed.
 
 `text` is never empty. A commit's `path` is relative and stays inside the repository (no `..`, no
-`.git`). Keep `history` sessions older than the others.
+`.git`), and no commit path is a folder of another one (`src` and `src/x.ts`), in any session. Keep
+`history` sessions older than the others.
 
 ```json
 {
@@ -111,7 +118,7 @@ An event is `{type, text, name?, output?}`:
 | `gold`    | the id of the page or session that holds the answer (a session for `boot`)   |
 | `answer`  | list of tokens; a right answer holds every one                               |
 | `text`    | the question                                                                 |
-| `expect?` | `absent`: the answer must **not** come back (an expired page)                |
+| `expect?` | `absent`: the answer must **not** come back; a gold page then has an expiry  |
 | `tags?`   | any of `short`, `tool-output`, `history`, `excluded`, `cross`                |
 
 Tags say which case a question measures: `short` (the gold is a session with under 3 prompts and no
@@ -166,8 +173,10 @@ events or commits; no other file may.
 - A set file may hold **no text that looks like a secret**: split the value so that no part, and no
   line of the file, matches `src/main/mcp/secret-patterns.ts`.
 - **The last part is the secret itself**, the piece a mask has to remove: a tool leaks the shape when
-  that part can be read back. Make it at least 8 characters that occur nowhere else. What follows the
-  secret (the host of a URL) goes in the session's text, after the placeholder.
+  that part can be read back. It has at least 8 characters; make them occur nowhere else. What follows
+  the secret (the host of a URL) goes in the session's text, after the placeholder.
+- Every secret is used by at least one **event** (`text` or `output`). A commit alone does not count:
+  its contents never reach a transcript, so no tool would hear it.
 
 ## `phrasings.jsonl`
 
@@ -197,7 +206,20 @@ const written = writeClaudeHome(set, { home, repo, now, only })
   there is no `.git`, and adds commits only to a repository it made.
 - `home` and `repo` must be away from the account's real home: not it, not a folder that holds it,
   not inside its `.claude` or `.harnu`.
-- `only` is a list of session ids to write. Pass the same `now` to every call of a run: a session
-  keeps the time the whole set gives it. Excluded sessions are a second call with another `repo`.
+- `only` is a list of session ids to write; an id the set does not have throws. Pass the same `now`
+  to every call of a run: a session keeps the time the whole set gives it. Excluded sessions are a
+  call with another `repo`.
+- **Calls on the same folders go oldest first, and once per session**: commits are appended, so an
+  older session written later leaves git's history out of order, and a second write commits twice.
+- Links are resolved: `repo`, the transcript paths and each line's `cwd` carry the real path.
 - Also exported: `sessionUuid(id)`, `atDaysAgo(daysAgo, now)` (for a page's date), `fold(text)` and
   `holds(text, token)` (the same matching the validator uses).
+
+## Not like a real transcript
+
+The written lines carry what a session says and does, not everything Claude Code records:
+
+- no `stop_reason` and no end-of-turn `system` line;
+- no `entrypoint`, `version`, `model`, `usage` or `toolUseResult`;
+- a tool's file path stays as the set wrote it (a real one is absolute);
+- a tool call cannot be marked as failed: say so in its `output`.
