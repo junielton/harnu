@@ -583,7 +583,7 @@ export function createDigestEngine(
   async function orphanEvidence(
     a: OrphanDigestArgs,
     facts: TranscriptFacts
-  ): Promise<{ branch: string | null; git: GitEvidence; otherCommits: number }> {
+  ): Promise<{ branch: string | null; git: GitEvidence; otherCommits: number; failed?: true }> {
     // `HEAD` is what a detached checkout records, not a branch of the session's own.
     const branch = a.branch && a.branch !== 'HEAD' ? a.branch : null
 
@@ -592,9 +592,13 @@ export function createDigestEngine(
     if (branch && safeBranch(branch)) {
       const since = unixSec(facts.firstAt) ?? Math.floor(deps.now() / 1000) - DAY_SEC
       const probed = await deps.gatherGit(a.memoryFolder, since, null, branch)
+      // The owning repo is a checkout: saying it is none is a failure too.
+      const failed = probed.kind !== 'repo' || probed.failed ? { failed: true as const } : {}
       if (probed.kind === 'repo' && probed.head !== null) {
-        return { branch, ...(await attribute(a.sessionId, a.memoryFolder, probed, facts)) }
+        const own = await attribute(a.sessionId, a.memoryFolder, probed, facts)
+        return { branch, ...own, ...failed }
       }
+      return { branch, git: { kind: 'unavailable' }, otherCommits: 0, ...failed }
     }
     return { branch, git: { kind: 'unavailable' }, otherCommits: 0 }
   }
@@ -604,7 +608,13 @@ export function createDigestEngine(
     const { userTurns, answered } = facts
     if (userTurns >= DIGEST_GATE.minUserTurns) return 'full'
     const ran = await ranGit(a.sessionId, facts)
-    const committed = ran && committedBy((await orphanEvidence(a, facts)).git, ran)
+    let committed = false
+    if (ran) {
+      const { git, failed } = await orphanEvidence(a, facts)
+      // No answer is given from a failure, so that none is remembered.
+      if (failed) throw new Error('git did not answer')
+      committed = committedBy(git, ran)
+    }
     return digestWorth({ committed, userTurns, answered })
   }
 
@@ -612,7 +622,9 @@ export function createDigestEngine(
     const id = a.sessionId
     const { facts } = await deps.readFacts(a.transcriptPath)
 
-    const { branch, git, otherCommits } = await orphanEvidence(a, facts)
+    const { branch, git, otherCommits, failed } = await orphanEvidence(a, facts)
+    // A short session's page would stand on the failure for good: the next gather asks again.
+    if (failed && facts.userTurns < DIGEST_GATE.minUserTurns) return
     const standsIn = await gitCallStandsIn(id, facts, git)
 
     const plan = planDigest({ facts, git, last: null, orphan: true, ranGit: standsIn })
@@ -837,17 +849,22 @@ export function createDigestEngine(
   }
 
   /** What a session under the turn gate is worth, by the evidence its digest would be given. */
-  async function liveWorth(s: CatchUpSession, facts: TranscriptFacts): Promise<DigestWorth | null> {
+  async function liveWorth(
+    s: CatchUpSession,
+    facts: TranscriptFacts
+  ): Promise<{ worth: DigestWorth | null; failed: boolean }> {
     const { userTurns, answered } = facts
     const ran = await ranGit(s.sessionId, facts)
     let committed = false
+    let failed = false
     if (ran) {
       const since = unixSec(facts.firstAt) ?? Math.floor(deps.now() / 1000) - DAY_SEC
       const baseline = states.get(s.sessionId)?.last?.head ?? null
       const probed = await deps.gatherGit(s.folder, since, baseline)
+      failed = 'failed' in probed && !!probed.failed
       committed = committedBy((await attribute(s.sessionId, s.folder, probed, facts)).git, ran)
     }
-    return digestWorth({ committed, userTurns, answered })
+    return { worth: digestWorth({ committed, userTurns, answered }), failed }
   }
 
   async function catchUp(sessions: readonly CatchUpSession[]): Promise<string[]> {
@@ -889,13 +906,14 @@ export function createDigestEngine(
           },
           userTurns: async (s) => (await factsOf(s)).userTurns,
           short: async (s) => {
-            const worth = await liveWorth(s, await factsOf(s))
+            const { worth, failed } = await liveWorth(s, await factsOf(s))
             // Nothing to write, or its brief page already tells it as it is.
             const current =
               worth === 'brief' &&
               (await briefTarget(s.folder, s.sessionId, await factsOf(s), '')) === null
             if (worth && !current) return worth
-            caughtUp.set(s.sessionId, s.mtimeMs)
+            // Nothing learnt from a failure is remembered.
+            if (!failed) caughtUp.set(s.sessionId, s.mtimeMs)
             return null
           }
         },
