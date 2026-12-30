@@ -42,10 +42,12 @@ import { createThreadFollow, type OpenedThread } from './thread-follow'
 import {
   besideOwn,
   configReadParams,
+  nameIsFree,
   threadForkParams,
   threadName,
   threadResumeParams,
-  threadStartParams
+  threadStartParams,
+  type ThreadRequest
 } from './thread-params'
 
 export interface CodexSessionDeps {
@@ -388,22 +390,31 @@ export function openCodexSession(
     return closing
   }
 
-  /** The request with the operator's own instructions before Harnu's, or without Harnu's. */
-  async function keepingOwnInstructions(): Promise<LaunchRequest> {
-    if (!req.instructions) return req
+  /**
+   * The request beside what the operator has in Codex's config: their instructions come before Harnu's,
+   * and their own MCP server keeps its name. What is not certain leaves Harnu's out.
+   */
+  async function keepingOwn(): Promise<ThreadRequest> {
+    if (!req.instructions && !req.mcp) return req
     // Its error can quote a line of the config, and the config holds what is not Harnu's to log.
     const config = await client.request('config/read', configReadParams(req)).catch(() => undefined)
-    const instructions = besideOwn(config, req.instructions)
-    if (instructions === undefined) {
+    const registerMcp = req.mcp !== undefined && nameIsFree(config, req.mcp.name)
+    if (req.mcp && !registerMcp) {
+      deps.log.warn(
+        `[codex] left out Harnu’s MCP server: the operator has one named "${req.mcp.name}" in Codex’s config, or Codex could not say`
+      )
+    }
+    const instructions = req.instructions && besideOwn(config, req.instructions)
+    if (req.instructions && instructions === undefined) {
       deps.log.warn(
         '[codex] left out Harnu’s instructions: the operator’s own in Codex’s config are not certain'
       )
     }
-    return { ...req, instructions }
+    return { ...req, instructions, registerMcp }
   }
 
   /** A copy has turns and its source's name, so its terminal opens it as it is. */
-  async function forkThread(opened: LaunchRequest, fromNativeId: string): Promise<ThreadAnswer> {
+  async function forkThread(opened: ThreadRequest, fromNativeId: string): Promise<ThreadAnswer> {
     const sentence = 'Codex CLI could not fork this session.'
     const answer = await step(sentence, () =>
       client.request<ThreadAnswer>('thread/fork', threadForkParams({ ...opened, fromNativeId }))
@@ -416,7 +427,7 @@ export function openCodexSession(
   }
 
   async function openThread(): Promise<ThreadAnswer> {
-    const opened = await keepingOwnInstructions()
+    const opened = await keepingOwn()
     if (forkId !== undefined) return forkThread(opened, forkId)
     if (resumeId === undefined) {
       const sentence = 'Codex CLI could not start a session.'
@@ -449,7 +460,17 @@ export function openCodexSession(
   }
 
   async function start(): Promise<string> {
-    acquired = deps.servers.acquire(codexServerSpec({ bin, key, cwd: req.cwd, socketPath }), row)
+    const mcpToken = req.mcp?.headers.Authorization?.replace(/^Bearer /, '')
+    acquired = deps.servers.acquire(
+      codexServerSpec({
+        bin,
+        key,
+        cwd: req.cwd,
+        socketPath,
+        ...(mcpToken ? { mcpToken } : {})
+      }),
+      row
+    )
     await step(
       'Codex CLI could not start its server. Run "codex app-server" in a terminal to see why.',
       () => acquired
