@@ -63,8 +63,8 @@ const CANNOT_TELL =
   'Try again. A read-only session starts as it is.'
 
 const PARTLY = (left: string[]): string =>
-  "Codex CLI's settings trust only a part of the .codex folders that count here, so Harnu did not start a session " +
-  "that can write. To start it, trust the rest too: in Codex CLI's config.toml, " +
+  'Codex CLI does not trust every .codex folder that counts here, so Harnu did not start a session that can write. ' +
+  "To start it, trust the rest too: in Codex CLI's config.toml, " +
   `${left.map((folder) => `[projects.${tomlString(folder)}]`).join(' and ')} needs trust_level = "trusted". ` +
   'A read-only session starts as it is.'
 
@@ -261,20 +261,18 @@ async function verdict(
   const { cwd, list } = o
   const layers = projectLayers(await to.read(cwd))
   const left = layers.filter(({ why }) => why !== null)
-  if (left.length > 0 && left.length < layers.length) {
-    // Asking on would load the settings of the part that is trusted.
+  const partly = (): string => {
     const folders = left.flatMap(({ folder }) => folder ?? [])
     if (folders.length < left.length) throw unclear()
     return PARTLY(folders)
   }
+  // Asking on would load the settings of the part that is trusted.
+  if (left.length > 0 && left.length < layers.length) return partly()
   // A `.codex` counts by the trust of the folder it is in, or of its worktree. What a start saves goes by
   // the trust of `cwd` itself and of its repository.
   const loads = layers.length > 0 && left.length === 0
   const said = loads ? await to.unloaded(cwd, list) : await to.says(cwd)
-  if (said === 'trusted') {
-    if (left.length > 0) throw unclear()
-    return undefined
-  }
+  if (said === 'trusted') return left.length > 0 ? partly() : undefined
   if (said === 'untrusted') {
     // The mark on the folder itself counts before the one on its repository.
     const marked = list[cwd] === 'untrusted' ? cwd : await to.project(cwd)
