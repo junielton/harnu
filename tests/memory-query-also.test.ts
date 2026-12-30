@@ -390,3 +390,66 @@ describe('orders by rare words and by length', () => {
     expect(names(answer).indexOf(id('only'))).toBeLessThan(5)
   })
 })
+
+// ---- What a person relies on, which no order of the pages moves ------------------
+
+describe('keeps what a person relies on', () => {
+  const typed = (id: string, title: string, body: string, ...more: string[]): string =>
+    [
+      '---',
+      `id: ${id}`,
+      'kind: decision',
+      `title: ${title}`,
+      'valid_from: 2099-01-01',
+      'author: agent',
+      ...more,
+      '---',
+      '',
+      `# ${title}`,
+      '',
+      body,
+      ''
+    ].join('\n')
+
+  it('puts the page whose title is the query first', async () => {
+    const dir = await memory({
+      [id('titled')]: note('Harbor lantern', 'Nothing else here.'),
+      [id('repeats')]: note('Repeats', 'The harbor lantern. '.repeat(30))
+    })
+    expect(names(await queryMemory(dir, 'harbor lantern'))[0]).toBe(id('titled'))
+    expect(names(await queryMemory(dir, 'Harbor Lantern', { also: ['repeats'] }))[0]).toBe(
+      id('titled')
+    )
+  })
+
+  it('puts the page whose path is the query first', async () => {
+    const dir = await memory({
+      [id('lamp')]: note('Lamp', 'The concept of a lamp, across pages.'),
+      [id('cites')]: note('Cites', 'See pages/concept-lamp. '.repeat(10))
+    })
+    for (const query of [id('lamp'), `${id('lamp')}.md`]) {
+      expect(names(await queryMemory(dir, query, { graph: false }))[0], query).toBe(id('lamp'))
+    }
+  })
+
+  it('puts a current decision before the one it replaced, however well the old one matches', async () => {
+    const dir = await memory({
+      'pages/decision-old': typed(
+        'e-00000001',
+        'Harbor lantern hours',
+        'The harbor lantern burns all night.',
+        'superseded_by: e-00000002'
+      ),
+      'pages/decision-new': typed(
+        'e-00000002',
+        'Lamp hours',
+        'The lantern goes dark at one.',
+        'supersedes: e-00000001'
+      )
+    })
+    for (const also of [undefined, ['harbor lantern burns']]) {
+      const answer = await queryMemory(dir, 'harbor lantern', { also })
+      expect(names(answer), `${also}`).toEqual(['pages/decision-new', 'pages/decision-old'])
+    }
+  })
+})
