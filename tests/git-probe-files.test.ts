@@ -154,6 +154,16 @@ const layouts: Layout[] = [
   },
   { name: 'a submodule', make: makeSubmodule, isMainWorktree: false, branch: 'main' },
   {
+    name: 'a worktree of a bare repository',
+    make: () => {
+      const bare = path.join(root, 'bare.git')
+      git(root, 'clone', '-q', '--bare', makeRepo('repo'), bare)
+      return addWorktree(bare, path.join(root, 'of-bare'), 'topic')
+    },
+    isMainWorktree: false,
+    branch: 'topic'
+  },
+  {
     name: 'a symlinked path',
     make: () => {
       const link = path.join(root, 'link')
@@ -257,6 +267,21 @@ describe('edge layouts', () => {
     expect(git(dep, 'config', 'core.worktree')).not.toBe('')
 
     await expectReadFromFiles(dep, commonDirOf(dep))
+  })
+
+  // git answers `fatal` in each, so the folder is not known to belong to any repository.
+  it.each([
+    ['missing', null],
+    ['empty', ''],
+    ['cut short', '..']
+  ])('answers unknown for a linked worktree whose commondir is %s', async (_state, content) => {
+    const { linked, gitdir } = linkedWorktree()
+    if (content === null) rmSync(path.join(gitdir, 'commondir'))
+    else writeFileSync(path.join(gitdir, 'commondir'), content)
+    expect(() => commonDirOf(linked)).toThrow()
+
+    expect((await probeGitIdentity(linked)).state).toBe('unknown')
+    expect(await readGitIdentity(linked)).toEqual({ kind: 'unknown', reason: 'gitdir-missing' })
   })
 
   async function expectGitFallback(folder: string): Promise<void> {
