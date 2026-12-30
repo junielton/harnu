@@ -1,7 +1,7 @@
 # Public set
 
 The invented set both memory tools are measured on. The format is in [`../README.md`](../README.md).
-The set is frozen: a change to it is a new folder, so that results stay comparable.
+The set was frozen on 2026-12-30: a change to it is a new folder, so that results stay comparable.
 
 ## Reading the results
 
