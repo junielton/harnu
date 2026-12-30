@@ -215,6 +215,35 @@ describe('the foot of the history', () => {
     expect(api.memoryBackupSave).not.toHaveBeenCalled()
   })
 
+  it('says in the Clear question where an older history kept apart stays, only then', async () => {
+    const asks = (apart: Obj | null): void => {
+      api.memoryHistoryClear.mockResolvedValue({
+        ok: false,
+        why: 'confirm',
+        token: 't-1',
+        versions: 2,
+        since: new Date(2026, 10, 1, 9, 30).getTime(),
+        apart
+      })
+    }
+    asks(null)
+    await history()
+    await press(act('clear'))
+    expect(asked()).not.toContain('kept apart')
+    await press(inAsk('cancel'))
+
+    asks({ count: 1, path: '~/.harnu/history/example-web.aside-1.git' })
+    await press(act('clear'))
+    expect(asked()).toContain(
+      'An older history kept apart stays on disk, in ~/.harnu/history/example-web.aside-1.git.'
+    )
+    await press(inAsk('cancel'))
+
+    asks({ count: 2, path: '~/.harnu/history' })
+    await press(act('clear'))
+    expect(asked()).toContain('2 older histories kept apart stay on disk, in ~/.harnu/history.')
+  })
+
   it('asks before it clears, naming what is lost, and keeps to a no', async () => {
     await history()
     await press(act('clear'))

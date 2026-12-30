@@ -6991,7 +6991,8 @@ bottom: a **Back** text button (returns to the tab that was open); a head row wi
   asks first, with the pages that would come back. Clear history is `aria-disabled` while the folder is missing or
   anything is held, its tooltip "You can't clear it while pages are missing or cut short: history has the only copy of
   their text."; otherwise it confirms in a `Dialog` `size="sm"` that names what is lost (how many versions, since when)
-  and that a saved backup still holds it, with a destructive (`danger`) **Clear history**.
+  and that a saved backup still holds it; when an older history of this path was kept apart (another project stood
+  there), one more sentence says it stays on disk and where. The button is a destructive (`danger`) **Clear history**.
 - **Empty and off:** "No changes recorded yet."; "Loading history…"; "Couldn't read the history."; without `git`,
   one line, "History is off: git is not installed on this computer.", with no list and no foot.
 
