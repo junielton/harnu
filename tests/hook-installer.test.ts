@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { spawn } from 'node:child_process'
-import { createServer } from 'node:http'
+import { createServer, type RequestListener } from 'node:http'
+import { createServer as createTcpServer, type Socket } from 'node:net'
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import {
@@ -388,6 +389,72 @@ describe('the global SessionStart hooks (memory chapter 6, S-4)', () => {
       }
     }
   )
+
+  /** The boot command installed for a server that answers with `handler`, or never answers. */
+  async function bootFor(
+    handler: RequestListener | null
+  ): Promise<{ command: string; close: () => Promise<unknown> }> {
+    const server = handler ? createServer(handler) : createTcpServer()
+    const open: Socket[] = []
+    server.on('connection', (socket: Socket) => open.push(socket))
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+    await installHooks((server.address() as { port: number }).port, 'tok', { path })
+    return {
+      command: (await startEntries())[0].hooks[0].command,
+      close: () => {
+        for (const socket of open) socket.destroy()
+        return new Promise((r) => server.close(r))
+      }
+    }
+  }
+
+  it.skipIf(process.platform === 'win32')('reads no curlrc and goes through no proxy', async () => {
+    writeFileSync(join(dir, '.curlrc'), 'include\n')
+    const { command, close } = await bootFor((_req, res) => res.end('ANSWER'))
+    const proxy = 'http://127.0.0.1:9'
+    try {
+      expect(
+        await runHook(command, { HOME: dir, http_proxy: proxy, ALL_PROXY: proxy }, '{}')
+      ).toEqual({ stdout: 'ANSWER', code: 0 })
+    } finally {
+      await close()
+    }
+  })
+
+  it.skipIf(process.platform === 'win32').each([404, 501])(
+    'prints nothing of a %i answer',
+    async (status) => {
+      const { command, close } = await bootFor((_req, res) =>
+        res.writeHead(status).end('<html>another program</html>')
+      )
+      try {
+        expect(await runHook(command, {}, '{}')).toEqual({ stdout: '', code: 0 })
+      } finally {
+        await close()
+      }
+    }
+  )
+
+  it.skipIf(process.platform === 'win32')(
+    'gives up after a second when nothing answers',
+    async () => {
+      const { command, close } = await bootFor(null)
+      try {
+        const began = Date.now()
+        expect(await runHook(command, {}, '{}')).toEqual({ stdout: '', code: 0 })
+        expect(Date.now() - began).toBeGreaterThan(900)
+        expect(Date.now() - began).toBeLessThan(2_000)
+      } finally {
+        await close()
+      }
+    }
+  )
+
+  it('writes no start hook on Windows', async () => {
+    await installHooks(54000, 'tok', { path, platform: 'win32' })
+    expect(await startEntries()).toEqual([])
+    expect(Object.keys((await readClaudeSettings(path)).hooks as object)).toContain('Stop')
+  })
 
   it('installing over older entries leaves one of each kind, and uninstalling takes both away', async () => {
     const foreign = { type: 'command', command: 'echo mine' }
