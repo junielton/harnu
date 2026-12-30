@@ -442,6 +442,20 @@ function fieldIn(line: Buffer, key: string): string | undefined {
   }
 }
 
+/**
+ * The time of the record that starts at `start`, as a number that orders as times do: the digits of
+ * its `at` without the century. Read from the bytes, as a full log has a hundred thousand.
+ */
+function timeAt(chunk: Buffer, start: number): number {
+  let time = 0
+  const from = chunk.indexOf('"at":"', start) + '"at":"20'.length
+  for (let i = from; i < from + 22; i++) {
+    const digit = chunk[i] - 48
+    if (digit >= 0 && digit <= 9) time = time * 10 + digit
+  }
+  return time
+}
+
 /** Where a line stands in the log. */
 interface Place {
   offset: number
@@ -957,9 +971,7 @@ export function createCommandLog(deps: CommandLogDeps): {
         buffer.subarray(0, end),
         (_line, start, stop, mask) => {
           if (out(buffer.subarray(start, stop))) return
-          const found = buffer.indexOf('"at":"', start)
-          const time = Date.parse(buffer.toString('latin1', found + 6, found + 30))
-          ranked.add(mask, time || 0, { offset: at + start, length: stop - start })
+          ranked.add(mask, timeAt(buffer, start), { offset: at + start, length: stop - start })
         },
         commandAndOutput
       )
@@ -969,7 +981,7 @@ export function createCommandLog(deps: CommandLogDeps): {
       carried = have - end
       await deps.pause()
     }
-    return { lists: ranked.lists(), read, whole }
+    return { lists: await ranked.lists(deps.pause), read, whole }
   }
 
   async function search(
