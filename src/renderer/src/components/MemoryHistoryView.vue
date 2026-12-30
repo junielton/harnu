@@ -210,7 +210,9 @@ const trouble = computed(() => {
     return t(`memoryPane.history.${why === 'unknown' ? 'notChecked' : 'notFollowed'}`, { link })
   }
   if (!s.lastFailure) return ''
-  return t('memoryPane.history.saveFailed', { reason: s.lastFailure.message.split('\n')[0] })
+  // The first line, and of a system error not the path it could not use.
+  const reason = s.lastFailure.message.split('\n')[0].replace(/, \w+ '.*$/, '')
+  return t('memoryPane.history.saveFailed', { reason })
 })
 
 const saved = computed(() => {
