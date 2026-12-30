@@ -144,6 +144,11 @@ describe('the default capture switch', () => {
   })
 
   it('leaves focus on the switch once the change is over', async () => {
+    // A browser takes the focus from a control it disables; jsdom does not, so it is taken here.
+    set = vi.fn(async (on: boolean) => {
+      ;(document.activeElement as HTMLElement).blur()
+      return { ok: true, enabled: on } as CaptureDefaultResult
+    })
     await open()
     toggle().focus()
     await press(toggle())
