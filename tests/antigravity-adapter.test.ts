@@ -173,7 +173,10 @@ describe('refused before anything starts', () => {
 describe('hooks (E4)', () => {
   const TOKEN_FREE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/
 
-  function hookSetup(endpoint: string | null = '/ud/hook-endpoint'): {
+  function hookSetup(
+    endpoint: string | null = '/ud/hook-endpoint',
+    version: () => string = () => '1.5.30'
+  ): {
     adapter: ReturnType<typeof createAntigravityAdapter>
     deps: AntigravityHookDeps
     dir: string
@@ -188,8 +191,8 @@ describe('hooks (E4)', () => {
     let text: string | null = null
     const prober: AntigravityProbeDeps = {
       resolveCommand: async () => BIN,
-      stamp: async (b) => `${b}|100|1`,
-      readVersion: async () => '1.5.30',
+      stamp: async (b) => `${b}|100|${version()}`,
+      readVersion: async () => version(),
       runHelp: async () => TOP,
       store: {
         read: async () => text,
@@ -218,6 +221,7 @@ describe('hooks (E4)', () => {
   it('start writes the script, the group and the marker; a launch gets the endpoint file', async () => {
     const { adapter, deps, dir } = hookSetup()
     await adapter.start(ctx)
+    await adapter.probe() // the group waits for the version check, which boot does not wait for
     expect(existsSync(join(deps.scriptDir, 'harnu-hook.sh'))).toBe(true)
     expect(await checkHarnuGroup(deps.hooksFile, join(deps.scriptDir, 'harnu-hook.sh'))).toBe(
       'installed'
@@ -233,6 +237,24 @@ describe('hooks (E4)', () => {
       [HARNU_ANTIGRAVITY_ENDPOINT_ENV]: '/ud/hook-endpoint'
     })
     expect(JSON.stringify(r.spec)).not.toMatch(TOKEN_FREE)
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('an agy below the tested minimum gets no global group, and loses one Harnu left', async () => {
+    let version = '1.5.29'
+    const { adapter, deps, dir } = hookSetup('/ud/hook-endpoint', () => version)
+    await adapter.start(ctx)
+    expect((await adapter.probe()).answersApprovals).toBe(false)
+    expect(existsSync(deps.hooksFile)).toBe(false)
+    const old = await adapter.launch({ harnuSessionId: 'row-1', cwd: '/w' })
+    expect(old.spec.env).toEqual({ [ANTIGRAVITY_ROW_ENV]: 'row-1' })
+    // Updated while Harnu runs: the next probe installs it.
+    version = '1.5.30'
+    expect((await adapter.probe()).answersApprovals).toBe(true)
+    // And back: `{}` would deny every call there, so the group goes.
+    version = '1.5.29'
+    expect((await adapter.probe()).answersApprovals).toBe(false)
+    expect(readFileSync(deps.hooksFile, 'utf8')).not.toContain('harnu')
     rmSync(dir, { recursive: true, force: true })
   })
 
@@ -253,6 +275,7 @@ describe('hooks (E4)', () => {
     async (_n, how) => {
       const { adapter, deps, dir } = hookSetup()
       await adapter.start(ctx)
+      await adapter.probe()
       const script = join(deps.scriptDir, 'harnu-hook.sh')
       if (how === 'disabled') {
         writeFileSync(

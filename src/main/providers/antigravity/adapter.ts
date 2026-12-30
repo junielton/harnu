@@ -29,6 +29,7 @@ import type {
 import { providerProbeStore } from '../probe-store'
 import { agyBinaryStamp, readAgyVersion, resolveAgyPath, runAgy } from './cli'
 import { ANTIGRAVITY_TESTED_RANGE } from './contract/contract'
+import { compareAntigravityVersions } from './version'
 import { ANTIGRAVITY_PROVIDER_ID } from './provider-id'
 import { antigravityBrainDir } from './paths'
 import {
@@ -52,6 +53,7 @@ import {
 import {
   antigravityHookEnv,
   prepareAntigravityHooks,
+  removeAntigravityHooks,
   type AntigravityHookDeps
 } from './hook-launch'
 import type { HookGroupState } from './hook-file'
@@ -208,12 +210,49 @@ export function createAntigravityAdapter(
   /** The group's state as last read; Harnu answers approvals only while it is `installed` (D-7). */
   let groupState: HookGroupState | null = null
 
+  /** The `agy` version Harnu's hooks were last settled for; undefined before the first time. */
+  let settledFor: string | null | undefined
+  let settling: Promise<void> = Promise.resolve()
+
+  /**
+   * Put Harnu's group in the global `hooks.json` only for an `agy` that reads `{}` as "no decision"
+   * (review of #528). Below the tested minimum `{}` denies the call (vendor changelog, 1.5.30), so the
+   * group would deny every tool call, outside Harnu too: there it is not installed, and one Harnu left
+   * from a newer `agy` is removed. A version Harnu cannot read installs nothing and removes nothing.
+   */
+  function settleHooks(version: string | null): Promise<void> {
+    const hooks = deps.hooks
+    if (!hooks) return Promise.resolve()
+    settling = settling.then(async () => {
+      if (settledFor === version) return
+      settledFor = version
+      if (version === null) return
+      if (hooksFit(version)) {
+        groupState = await prepareAntigravityHooks(hooks, log)
+        return
+      }
+      log(
+        `[antigravity] agy ${version} is older than ${ANTIGRAVITY_TESTED_RANGE.min}: no hook group, approvals stay in the client`
+      )
+      await removeAntigravityHooks(hooks.markerFile).catch((err) =>
+        log(`[antigravity] the hook group could not be removed (${String(err)})`)
+      )
+      groupState = 'missing'
+    })
+    return settling
+  }
+
+  /** Whether the group may be used by an `agy` of this version. */
+  const hooksFit = (version: string | null): boolean =>
+    version !== null && compareAntigravityVersions(version, ANTIGRAVITY_TESTED_RANGE.min) >= 0
+
   /**
    * The probed manifest. While Harnu's group is not installed, approvals go back to the client and
    * nothing gates a call, so the Sentinel cannot deny one either.
    */
   async function manifest(): Promise<CapabilityManifest> {
     const m = await prober.probe(ANTIGRAVITY_MANIFEST_DEFAULTS)
+    await settleHooks(m.cliVersion)
     return groupState === 'installed' ? m : { ...m, answersApprovals: false, toolCallGate: 'none' }
   }
 
@@ -226,7 +265,8 @@ export function createAntigravityAdapter(
     if (!command) throw new Error(MISSING_CLI)
     const manifest = await prober.probe(ANTIGRAVITY_MANIFEST_DEFAULTS)
     let hookEnv: Record<string, string> = {}
-    if (deps.hooks) {
+    await settleHooks(manifest.cliVersion)
+    if (deps.hooks && hooksFit(manifest.cliVersion)) {
       const h = await antigravityHookEnv(deps.hooks, log)
       groupState = h.state
       hookEnv = h.env
@@ -262,7 +302,9 @@ export function createAntigravityAdapter(
     async start(context): Promise<void> {
       ctx = context
       // Only while the client is on: the registry starts no adapter for a client that is off.
-      if (deps.hooks) groupState = await prepareAntigravityHooks(deps.hooks, log)
+      // Not awaited: the version check runs the CLI, and boot waits on no CLI.
+      settledFor = undefined
+      if (deps.hooks) void manifest().catch((err) => log(`[antigravity] ${String(err)}`))
     },
     async dispose(): Promise<void> {
       ctx = null
