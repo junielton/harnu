@@ -1,0 +1,55 @@
+{
+  "right.pages.plain": {
+    "of": 48,
+    "asWritten": 37,
+    "joined": 37,
+    "merged": 46,
+    "either": 46,
+    "both": 37
+  },
+  "right.pages.reworded": {
+    "of": 56,
+    "asWritten": 2,
+    "joined": 26,
+    "merged": 35,
+    "either": 37,
+    "both": 24
+  },
+  "right.sessions.plain": {
+    "of": 20,
+    "asWritten": 0,
+    "joined": 0,
+    "merged": 0,
+    "either": 0,
+    "both": 0
+  },
+  "right.sessions.reworded": {
+    "of": 20,
+    "asWritten": 0,
+    "joined": 0,
+    "merged": 0,
+    "either": 0,
+    "both": 0
+  },
+  "right.reworded.en": {
+    "of": 34,
+    "asWritten": 0,
+    "joined": 12,
+    "merged": 12,
+    "either": 14,
+    "both": 10
+  },
+  "right.reworded.pt": {
+    "of": 42,
+    "asWritten": 2,
+    "joined": 14,
+    "merged": 23,
+    "either": 23,
+    "both": 14
+  },
+  "searchesWithAQuote": {
+    "asWritten": "0/163",
+    "joined": "0/163",
+    "merged": "0/163"
+  }
+}
