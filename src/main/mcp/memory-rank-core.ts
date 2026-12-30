@@ -47,6 +47,21 @@ const TIERS: Readonly<Record<string, number>> = {
 }
 const OTHER_TIER = 0.6
 
+/**
+ * The most that kind, links and "ended" together move a page among those that lack a word: none of
+ * them puts a page before one whose word weight is more than this many times its own.
+ */
+const REST_BOUND = 1.25
+
+/**
+ * What a page's word weight is multiplied by among the pages that lack a word: from 1, an ended
+ * archive file that no link reaches, to {@link REST_BOUND}, a current decision that a link reaches.
+ * Half of the way is that the page still holds, a quarter its links, a quarter its kind.
+ */
+const restFactor = (kind: string, linked: boolean, ended: boolean): number =>
+  REST_BOUND **
+  ((ended ? 0 : 0.5) + (linked ? 0.25 : 0) + ((TIERS[kind] ?? OTHER_TIER) - TIERS.archive) / 2)
+
 /** A page added by a link, one of whose seeds lacks words, stands after every page with a hit. */
 const LINK_LAST = Number.MAX_SAFE_INTEGER
 
@@ -332,6 +347,8 @@ interface Placed {
   via: RankedPage['via']
   from?: string[]
   group: number
+  /** What orders it in its group; `score` is this, rounded. */
+  key: number
   score: number
 }
 
@@ -408,12 +425,16 @@ export function rankList(input: RankInput): RankedList {
   }
 
   // What orders the pages. A row is made only for a page the answer keeps.
-  const all: Placed[] = keyed.map(({ hits: { page, kind }, group }) => ({
-    page,
-    via: 'hit',
-    group,
-    score: score(page, kind)
-  }))
+  const all: Placed[] = keyed.map(({ hits, group }) => {
+    const { page, kind } = hits
+    // Pages that lack a word hold anything from one word of the query to all of them.
+    if (exact.has(page) || hits.asWritten || !lacks(hits)) {
+      const fused = score(page, kind)
+      return { page, via: 'hit', group, key: fused, score: fused }
+    }
+    const key = hits.weight * restFactor(kind, linked.has(page), !!input.ended?.(page))
+    return { page, via: 'hit', group: 1, key, score: Number(key.toFixed(4)) }
+  })
   const claim = (page: string): number => {
     const hits = found.get(page)?.hits
     if (!hits) return 0
@@ -425,9 +446,10 @@ export function rankList(input: RankInput): RankedList {
     // A page with only some of the words brings no neighbour in ahead of a page with words, even
     // one that a page with them all reaches too.
     const group = from.some((seed) => lacks(found.get(seed)!.hits)) ? LINK_LAST : 0
-    all.push({ page, via: 'link', from, group, score: score(page, entry.kind) })
+    const fused = score(page, entry.kind)
+    all.push({ page, via: 'link', from, group, key: fused, score: fused })
   }
-  all.sort((a, b) => a.group - b.group || b.score - a.score || byText(a.page, b.page))
+  all.sort((a, b) => a.group - b.group || b.key - a.key || byText(a.page, b.page))
   const successor = replacing(claim, (page) => found.has(page), input.successorOf)
   const ordered = afterSuccessors(all, (row) => row.page, successor)
 
