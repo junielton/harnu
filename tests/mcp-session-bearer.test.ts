@@ -1,9 +1,11 @@
+// @vitest-environment jsdom
 /**
  * Artifacts S-1: every ordinary session holds an MCP credential of its own, and the server reads from it
  * which session is calling (ADR-0031).
  *
  * End to end on purpose: the real `pty:create` argv build and the real MCP server, joined the way the app
- * joins them. Only electron, `node-pty` and the probes of the operator's machine are mocked.
+ * joins them. Only electron, `node-pty`, the guest-page host and the probes of the operator's machine are
+ * mocked. The one case that counts tabs runs the window's command router and stores too (hence jsdom).
  */
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 import { promises as fs, existsSync } from 'node:fs'
@@ -11,12 +13,18 @@ import { randomUUID } from 'node:crypto'
 import * as path from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { setActivePinia, createPinia } from 'pinia'
 import { realTmpdir } from './helpers/tmp'
+import { paneTabRecordApi, settlePaneTabs } from './helpers/pane-tab-record'
 
 const h = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
   spawns: [] as Array<{ args: string[]; exit: () => void }>,
-  userDataDir: ''
+  userDataDir: '',
+  /** What the folder scan answers with: empty, but for the case that opens a window over a folder. */
+  folders: [] as unknown[],
+  /** The window's command router, when a case has a window. */
+  route: null as null | ((command: string, payload: unknown) => Promise<unknown>)
 }))
 
 vi.mock('electron', () => {
@@ -88,7 +96,16 @@ vi.mock('../src/main/appimage-env', async (importOriginal) => ({
 }))
 vi.mock('../src/main/claude-reader', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  scanFolders: async (): Promise<unknown[]> => []
+  scanFolders: async (): Promise<unknown[]> => h.folders
+}))
+vi.mock('../src/main/browser/view-host', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  // No guest page exists in a test: every call of the host is accepted and answers nothing.
+  BrowserViewHost: class {
+    constructor() {
+      return new Proxy({}, { get: () => () => null })
+    }
+  }
 }))
 
 import {
@@ -103,6 +120,12 @@ import { WIRED_TOOLS, type ToolHandlerCtx } from '../src/main/mcp/tool-handlers'
 import { noteRunSpawn } from '../src/main/automations/tick-sessions'
 import type { CapabilityManifest } from '../src/shared/agent-adapter'
 import { BARE_MANIFEST, createFakeAdapter } from './helpers/fake-adapter'
+import { useSessionsStore } from '../src/renderer/src/stores/sessions'
+import { useHelpersStore } from '../src/renderer/src/stores/helpers'
+import { useTabsStore } from '../src/renderer/src/stores/tabs'
+import { buildDispatchActions } from '../src/renderer/src/stores/command-dispatch'
+import { makeCommandRouter } from '../src/renderer/src/stores/command-router'
+import { installPaneTabSync } from '../src/renderer/src/lib/pane-tab-sync'
 
 let serverUrl = ''
 let serverToken = ''
@@ -203,7 +226,8 @@ beforeAll(async () => {
   await fs.writeFile(path.join(scopedDir(), 'session-leftover.json'), '{}')
   await registerMcpServer(() => null, {
     bridge: {
-      dispatch: async () => ({ syntheticId: `synthetic-${++dispatched}` }),
+      dispatch: async (command: string, payload: unknown) =>
+        h.route ? h.route(command, payload) : { syntheticId: `synthetic-${++dispatched}` },
       awaitMaterialization: async (syntheticId: string) => ({
         syntheticId,
         sessionId: randomUUID(),
@@ -485,6 +509,65 @@ describe('which verbs act again', () => {
     expect(await actedTimes('open_file', { path: path.join(repo, 'a.md') })).toBe(2)
     expect(await actedTimes('browser_open', { path: 'panel.html' })).toBe(2)
     expect(await actedTimes('browser_open', { html: '<p>x</p>', name: 'x' })).toBe(2)
+  })
+
+  /** A window over `repo`, as the app has one: its command router turns what a verb dispatches into tabs. */
+  async function openWindow(): Promise<void> {
+    setActivePinia(createPinia())
+    const api: Record<string, unknown> = {
+      ...paneTabRecordApi().api,
+      foldersLoad: async () => [],
+      userProjectsList: async () => []
+    }
+    ;(window as unknown as { api: unknown }).api = new Proxy(api, {
+      get: (t, p: string) =>
+        p in t ? t[p] : p.startsWith('on') ? () => () => {} : vi.fn(async () => null)
+    })
+    const sessions = useSessionsStore()
+    await sessions.init()
+    sessions.folders.push({
+      path: repo,
+      alias: 'main',
+      expanded: true,
+      pinned: true,
+      sessions: []
+    } as never)
+    installPaneTabSync()
+    useHelpersStore()
+    const router = makeCommandRouter(buildDispatchActions())
+    h.route = (command, payload) => router(command, payload)
+    h.folders = [{ path: repo, alias: 'main', sessions: [], isMainWorktree: true }]
+  }
+
+  const paneTabs = (): number =>
+    Object.values(useTabsStore().layoutOf(repo).tabs).filter((t) => t.kind !== 'session').length
+
+  it('open_file, and browser_open with path or html, run for real and end with one tab each', async () => {
+    await openWindow()
+    await fs.writeFile(path.join(repo, 'a.md'), '# A\n')
+    await fs.writeFile(path.join(repo, 'panel.html'), '<p>panel</p>')
+    const own = await connectAs(await bearerIn((await spawn()).config!))
+    const twice = async (op: string, args: Record<string, unknown>): Promise<Reply> => {
+      const before = paneTabs()
+      let last: Reply | undefined
+      for (let i = 0; i < 2; i++) {
+        last = await call(own, op, { folder: repo, ...args })
+        expect(last.isError, last.text).toBe(false)
+        await settlePaneTabs()
+        await settlePaneTabs()
+      }
+      expect(paneTabs() - before, `${op} ${JSON.stringify(args)}`).toBe(1)
+      return last!
+    }
+    try {
+      await twice('open_file', { path: path.join(repo, 'a.md') })
+      // `reused` is the second call's own answer: it acted, and found its pane.
+      expect((await twice('browser_open', { path: 'panel.html' })).body.reused).toBe(true)
+      expect((await twice('browser_open', { html: '<p>x</p>', name: 'x' })).body.reused).toBe(true)
+    } finally {
+      h.route = null
+      h.folders = []
+    }
   })
 
   it('draw_canvas, walk_open and browser_open of a URL are answered from memory', async () => {
