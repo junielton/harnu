@@ -505,6 +505,57 @@ describe('memory-bench-rows', () => {
     expect(table).not.toMatch(/^\| R25 .*measured worse/m)
   })
 
+  it('takes by-choice only on complete and allowed evidence', () => {
+    const rowOf = (row: string): Row => ROWS.find((r) => r.row === row)!
+    const claimed = (row: string, patch: Partial<Entry> = {}): Entry[] =>
+      entries({
+        [row]: { verdict: 'by-choice', decision: rowOf(row).acceptedBy!.decision, ...patch }
+      })
+    const judged = (row: string, over: Over, patch: Partial<Entry> = {}): string =>
+      verdictOf(row, { ...over, entries: claimed(row, patch) })
+    /** The key left out of one side's result with 3,600 pages. */
+    const missing = (tool: 'harnu' | 'ai-memory', key: string, over: Metrics): Over => {
+      const of = (name: string): ReturnType<typeof result>[] => {
+        const found = [result(name, 3600, name === 'harnu' ? over : {}), result(name, 8100)]
+        if (name === tool) delete found[0].metrics[key]
+        return found
+      }
+      return { results: { harnu: of('harnu'), theirs: of('ai-memory') } }
+    }
+
+    // a bench row: measured worse, then accepted, only when every key was measured
+    const worse: Metrics = { 'cases.conflicts': { value: 0, of: 48 } }
+    expect(judged('R21', { harnu: worse })).toBe('by-choice')
+    expect(judged('R21', { harnu: worse }, { harnu: side('probe'), theirs: side('probe') })).toBe(
+      'by-choice'
+    )
+    for (const tool of ['harnu', 'ai-memory'] as const) {
+      expect(judged('R21', missing(tool, 'cases.missingFile', worse)), tool).toBe('unknown')
+      const expired: Metrics = { 'cases.expired': { value: 0, of: 48 } }
+      expect(judged('R22', missing(tool, 'agent.cases.expired', expired)), tool).toBe('unknown')
+    }
+    // and only when the evidence typed beside it is allowed
+    for (const who of ['harnu', 'theirs'] as const) {
+      expect(judged('R21', { harnu: worse }, { [who]: side('read') }), who).toBe('unknown')
+      expect(judged('R21', { harnu: worse }, { [who]: { kind: 'probe', text: 'x' } }), who).toBe(
+        'unknown'
+      )
+      expect(judged('R21', {}, { [who]: side('read') }), who).toBe('unknown')
+    }
+
+    // a probe or read row: allowed evidence on both sides
+    for (const row of ['R18', 'R19', 'R24', 'R25', 'R26', 'N1']) {
+      expect(judged(row, {}), row).toBe('by-choice')
+      for (const who of ['harnu', 'theirs'] as const) {
+        const kind = rowOf(row).evidence
+        for (const given of [undefined, side('bench'), { kind, text: 'x' }]) {
+          expect(judged(row, {}, { [who]: given }), `${row} ${who} ${given?.kind}`).toBe('unknown')
+        }
+      }
+    }
+    expect(judged('N1', {}, { harnu: side('read') })).toBe('unknown')
+  })
+
   it('reads every search key on both tracks', () => {
     const searched: [string, string][] = [
       ['R04', 'cases.short'],
