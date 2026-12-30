@@ -10,7 +10,8 @@
 // `probe` or `read` row is typed in the verdicts file with its evidence. A `decision` is written
 // as `docs/specs/<dir>/spec.md#D-n` and counts only when it is the row's `acceptedBy` decision in
 // rows.json, resolved with that option, and only on a row whose evidence is complete and allowed.
-// Exit 0 only when no row is `worse` and none is `unknown`.
+// Exit 0 only when no row is `worse` and none is `unknown`. A row `not compared` is neither: R13,
+// when ai-memory had to read the page a second time.
 // The `right.*` floors are the spec's 48 page and 20 session facts: tagged and excluded questions
 // never count toward the 48 and 20.
 // Owners in rows.json are the chapter's specs: A every-session, B search, C capture,
@@ -132,6 +133,23 @@ function judgeKey(key, ours, theirs) {
   return out(worse(h, a) ? 'worse' : worse(a, h) ? 'better' : 'equal')
 }
 
+/**
+ * ai-memory reads a page again only when its default answer had no body, and then asks for up to
+ * 64,000 characters, far more than Harnu's next window: that number is not compared with Harnu's,
+ * whichever of the two is the smaller.
+ */
+function unlikeReads(key, part, theirs) {
+  if (key !== 'chars.readPage' || part.verdict === 'unknown') return part
+  if (theirs?.['chars.readPage.next'] === undefined) return part
+  return {
+    ...part,
+    verdict: 'not compared',
+    note:
+      'ai-memory needed a second read of up to 64,000 characters, which is not the size of ' +
+      "Harnu's window, so the two numbers are not compared"
+  }
+}
+
 /** A bench row: every key, on every track and size it is measured at. */
 function judgeBench(row, harnu, theirs) {
   const parts = row.keys.flatMap((key) => {
@@ -139,7 +157,8 @@ function judgeBench(row, harnu, theirs) {
     const sizes = key === 'ms.p50' ? SPEED_PAGES : [JUDGED_PAGES]
     return sizes.flatMap((pages) =>
       tracks.map((track) => {
-        const part = judgeKey(track, harnu.get(pages)?.[track], theirs.get(pages)?.[track])
+        const judged = judgeKey(track, harnu.get(pages)?.[track], theirs.get(pages)?.[track])
+        const part = unlikeReads(key, judged, theirs.get(pages))
         if (sizes.length === 1) return part
         return { ...part, harnu: `${part.harnu} @${pages}`, theirs: `${part.theirs} @${pages}` }
       })
@@ -147,7 +166,7 @@ function judgeBench(row, harnu, theirs) {
   })
   const has = (v) => parts.some((p) => p.verdict === v)
   return {
-    verdict: ['worse', 'unknown', 'better'].find(has) ?? 'equal',
+    verdict: ['worse', 'unknown', 'better', 'not compared'].find(has) ?? 'equal',
     harnu: parts.map((p) => p.harnu).join('; '),
     theirs: parts.map((p) => p.theirs).join('; '),
     complete: !has('unknown'),
@@ -295,7 +314,8 @@ export function judge({ rows, results, verdicts, readSpec }) {
   })
   const out = rows.map((row) => judgeRow(row, byRow.get(row.row), indexed, readSpec))
   const counts = { worse: 0, equal: 0, better: 0, 'by-choice': 0, unknown: 0 }
-  for (const r of out) counts[r.verdict]++
+  // `not compared` is counted only when a row has it: it is neither for Harnu nor against it.
+  for (const r of out) counts[r.verdict] = (counts[r.verdict] ?? 0) + 1
   const ok = counts.worse === 0 && counts.unknown === 0
   return { judged, rows: out, counts, ok }
 }

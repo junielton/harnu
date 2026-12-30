@@ -552,7 +552,8 @@ describe('the Harnu adapter: a failure is never a miss', () => {
   }, 120_000)
 
   it('stops when a session that was played has no digest after the next start', async () => {
-    const engine = (deps: Any) => ({ ...deps, resolveSession: async () => null })
+    // Said to be written, and nothing was.
+    const engine = (deps: Any) => ({ ...deps, writeDigest: async () => ({ ok: true }) })
     await run({ engine }, async (adapter, set) => {
       await adapter.playSession(set.sessions.find((s: Line) => s.id === 'frost-fix'))
       await expect(adapter.nextStart()).rejects.toThrow(
