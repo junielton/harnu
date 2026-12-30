@@ -348,18 +348,28 @@ function removalsOf(changes: Change[]): Change[] {
   })
 }
 
+/** Whether `after` lost most of what was written in `before`, the lines Harnu writes aside. */
+function startedAgain(before: string, after: string, seed: string): boolean {
+  const scaffold = new Set(seed.split('\n'))
+  const kept = new Set(after.split('\n'))
+  const written = before
+    .split('\n')
+    .filter((line) => line.trim() !== '' && !line.startsWith('>') && !scaffold.has(line))
+  return written.filter((line) => !kept.has(line)).length * 2 > written.length
+}
+
 /** Whether `hot.md` or `decisions.md` was gutted by this change. */
 async function wasEmptied(dir: string, c: Change): Promise<boolean> {
   const seed = SEEDS[c.path]
   if (c.status !== 'M' || seed === undefined) return false
   if (c.to === blobId(seed)) return true
   if ((await sizeOf(dir, c.to)) * 2 < (await sizeOf(dir, c.from))) return true
-  // Decisions are only added to: a page that lost most of its lines was started again.
-  if (c.path !== 'decisions.md') return false
-  const gone = await linesGone(dir, c.from, c.to)
-  if (gone === 0) return false
-  const before = await runHistoryGit(dir, ['cat-file', 'blob', c.from])
-  return gone * 2 > before.split('\n').length
+  // Decisions are only added to: the seed plus new entries, with little of the old, is a new page.
+  if (c.path !== 'decisions.md' || (await linesGone(dir, c.from, c.to)) === 0) return false
+  const [before, after] = await Promise.all(
+    [c.from, c.to].map((oid) => runHistoryGit(dir, ['cat-file', 'blob', oid]))
+  )
+  return startedAgain(before, after, seed)
 }
 
 /** Whether a page that was gutted has its content again. */
