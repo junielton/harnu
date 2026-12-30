@@ -1783,6 +1783,11 @@ describe('S-5: a new repository gets its past sessions', () => {
     expect(await fill()).toBe(1)
     expect(page(pages()[0]!)).toContain(' · brief · local only · ')
     expect(digestMark(page(pages()[0]!))).toBe('brief')
+    // Nothing new in it: a later look, the catch-up's say, does not rewrite it unmarked.
+    await engine.digestNow(sid(1), 'ended')
+    expect(pages()).toHaveLength(1)
+    expect(page(pages()[0]!)).toContain(' · brief · local only · ')
+    expect(page(pages()[0]!).match(/^_Session /gm)).toHaveLength(1)
   })
 
   it('gives a session with a commit and too few turns its full page', async () => {
