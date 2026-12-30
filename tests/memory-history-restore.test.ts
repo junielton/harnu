@@ -489,6 +489,22 @@ describe('a path the history does not have as it is', () => {
     expect((await read(dir, PAGE)).length).toBe(big.length)
   })
 
+  it('a held page grown too big is named as left out, and not written', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    await fs.rm(dir, { recursive: true })
+    await ensureScaffold(dir, NOW)
+    await snapshotMemory(dir)
+    const big = `${await read(dir, 'decisions.md')}\n${'x'.repeat(20 * 1024 * 1024)}\n`
+    await put(dir, 'decisions.md', big)
+
+    const answer = await restoreMemory(dir)
+    expect(answer).toMatchObject({ ok: true })
+    if (!answer.ok) return
+    expect(answer.left).toContainEqual({ path: 'decisions.md', why: 'left-out' })
+    expect((await read(dir, 'decisions.md')).length).toBe(big.length)
+  })
+
   it('a file where a lost folder was is not written over', async () => {
     const { dir } = await newRepo()
     await memory(dir)
@@ -727,6 +743,38 @@ describe('others at work during a restore', () => {
     expect(answer).toMatchObject({ why: 'confirm' })
     expect(await read(dir, PAGE)).toBe(THREE)
     expect(everKept(dir, PAGE, THREE)).toBe(true)
+  })
+
+  it('a hand edit that lands just before the write is not written over', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    const [, second] = await versions(dir, PAGE, [ONE, TWO])
+    // `log` is the last thing git is asked before the write.
+    during('log', () => put(dir, PAGE, THREE))
+
+    expect(await restorePage(dir, { commit: second, page: PAGE })).toEqual({
+      ok: false,
+      why: 'changed'
+    })
+    expect(await read(dir, PAGE)).toBe(THREE)
+  })
+
+  it.skipIf(!posix)('a folder made a link just before the write is not written into', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    const outside = path.join(root, 'elsewhere')
+    await fs.mkdir(outside)
+    await fs.rm(path.join(dir, PAGE))
+    await snapshotMemory(dir)
+    const removed = head(dir)
+    during('log', async () => {
+      await fs.rm(path.join(dir, 'pages'), { recursive: true })
+      await fs.symlink(outside, path.join(dir, 'pages'))
+    })
+
+    const answer = await restorePage(dir, { commit: removed, page: PAGE })
+    expect(answer).toMatchObject({ ok: false })
+    expect(await fs.readdir(outside)).toEqual([])
   })
 
   it('a restore of another instance makes this one wait its turn, unless it died', async () => {
