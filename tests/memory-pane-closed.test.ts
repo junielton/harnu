@@ -15,13 +15,16 @@ const LINK = '.harnu/memory'
 
 let pane: VueWrapper | null = null
 
-async function shown(why: 'tracked' | 'unknown'): Promise<string> {
+async function shown(
+  why: 'tracked' | 'unknown',
+  more: { untrack?: string; folder?: string } = {}
+): Promise<string> {
   const api: Record<string, unknown> = {
     memoryRead: async () => ({
       ok: true,
       data: {
         exists: false,
-        notFollowed: { link: LINK, why },
+        notFollowed: { link: LINK, why, ...more },
         memoryDir: `${FOLDER}/.harnu/memory`,
         hot: null,
         hotPreview: '',
@@ -67,6 +70,29 @@ describe('a memory that is not followed', () => {
     expect(await shown('unknown')).toContain(sentence('unknown'))
     expect(sentence('unknown')).not.toBe(sentence('tracked'))
   })
+
+  it.each([
+    ['en', en],
+    ['pt-BR', ptBR]
+  ] as const)(
+    'gives the command only when there is one, else the folder that holds the link (%s)',
+    async (locale, messages) => {
+      i18n.global.locale.value = locale
+      const closed = messages.memoryPane.closed as Record<string, string>
+
+      expect(await shown('tracked', { untrack: LINK })).toContain(
+        closed.trackedCommand
+          ?.replace('{link}', LINK)
+          .replace('{command}', `git rm --cached -- ${LINK}`)
+      )
+      pane?.unmount()
+      expect(await shown('tracked')).not.toContain('git rm')
+      pane?.unmount()
+      expect(await shown('tracked', { folder: '~/notes' })).toContain(
+        closed.trackedElsewhere?.replace('{link}', LINK).replace('{folder}', '~/notes')
+      )
+    }
+  )
 
   it('never says the memory is empty', async () => {
     const text = await shown('tracked')
