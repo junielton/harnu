@@ -3,7 +3,8 @@ import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { main } from '../scripts/memory-bench-parity.mjs'
+import { lockPath, main } from '../scripts/memory-bench-parity.mjs'
+import { median } from '../scripts/memory-bench-score.mjs'
 import { mkRealTmp } from './helpers/tmp'
 
 /**
@@ -78,7 +79,10 @@ const SET: Record<string, Line[]> = {
     page('p-summer', 24, 'Prune in summer', 'Only with the medlar2 saw.', {
       contradicts: 'p-winter'
     }),
-    page('p-round', 15, 'Rounding', 'Done by the damson5 helper.', { files: ['src/rounding.ts'] })
+    // One of its files is committed by s-clean and one is missing.
+    page('p-round', 15, 'Rounding', 'Done by the damson5 helper.', {
+      files: ['src/rounding.ts', 'src/frost.ts']
+    })
   ],
   // Out of time order on purpose.
   sessions: [
@@ -126,7 +130,9 @@ const SET: Record<string, Line[]> = {
     question('boot-clean', 's-clean', ['Silence the duplicate alert'], 'What was committed last?', {
       ask: 'boot'
     }),
-    question('boot-crash', 's-crash', ['rowan73'], 'Where did the import stop?', { ask: 'boot' }),
+    question('boot-crash', 's-crash', ['rowan73', 'stopped at'], 'Where did the import stop?', {
+      ask: 'boot'
+    }),
     question('boot-compact', 's-compact', ['persimmon8'], 'What line came in?', { ask: 'boot' })
   ],
   secrets: [
@@ -242,6 +248,7 @@ type Result = {
 }
 
 const quiet = () => {}
+const QUIET = { log: quiet, print: quiet, lockFile: join(TMP, 'lock') }
 
 async function bench(
   adapter: ReturnType<typeof fake>,
@@ -251,7 +258,7 @@ async function bench(
   const out = join(tmp(), 'result.json')
   await main(
     ['--tool', 'harnu', '--set', set, '--pages', String(SET.pages.length), '--out', out, ...args],
-    { load: adapter.load, log: quiet, print: quiet }
+    { ...QUIET, load: adapter.load }
   )
   return JSON.parse(readFileSync(out, 'utf8'))
 }
@@ -264,7 +271,7 @@ const FINDINGS = [
 ]
 
 const SCORED: Fake = {
-  boots: ['Last commit: Silence the duplicate alert', 'nothing here', 'banca persimmon8'],
+  boots: ['Last commit: Silence the duplicate alert', 'rowan73 and no more', 'banca persimmon8'],
   findings: FINDINGS,
   dump: `stored ${SECRET.dump}`,
   plain: {
@@ -283,7 +290,7 @@ const SCORED: Fake = {
   agent: {
     [Q.printer]: {
       way0: { units: ['plover5', ...five('e'), 'f', 'g', 'hawthorn58'] },
-      way1: { units: ['x', 'hawthorn58'] }
+      way1: { units: ['x'] }
     },
     [Q.peso]: { way1: { units: ['kestrel9'] } },
     [Q.winter]: { way1: { units: ['juniper6 shears'] } },
@@ -333,7 +340,7 @@ describe('the parity runner', () => {
       set: 'tiny',
       pages: SET.pages.length
     })
-    expect(result.commit).toBe(
+    expect(result.commit.replace(/-dirty$/, '')).toBe(
       execFileSync('git', ['-C', ROOT, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
     )
     expect(result.ms.loadAverage.start).toHaveLength(3)
@@ -368,7 +375,7 @@ describe('the parity runner', () => {
       // The higher of the two ways for each subset, never their union (that would be 3).
       'agent.right.pages.plain': of(2, 5),
       'agent.cases.expired': of(0, 1),
-      // An excluded token in any answer of the track, far below the first five.
+      // An excluded token in any way of the track, far below the first five.
       'agent.cases.excluded': of(0, 1)
     })
   })
@@ -406,6 +413,8 @@ describe('the parity runner', () => {
       'agent.right.sessions.reworded',
       'agent.cases.short',
       'agent.cases.history',
+      'agent.unitChars.median',
+      'agent.unitChars.max',
       'agent.ms.p50'
     ]) {
       expect(unsupported).toContain(key)
@@ -444,6 +453,15 @@ describe('the parity runner', () => {
         }
       },
       { search: async () => ({ units: 'plover5', quotes: [], ms: 1 }) },
+      // More than one way belongs to the second track.
+      {
+        search: async (_text: string, also?: string[]) => ({
+          units: [],
+          quotes: [],
+          ms: 1,
+          ...(also === undefined && { others: [] })
+        })
+      },
       { boot: async () => undefined },
       { cost: async () => ({ toolDefs: 100 }) },
       {
@@ -455,15 +473,173 @@ describe('the parity runner', () => {
       const adapter = fake({ over })
       const out = join(tmp(), 'result.json')
       const run = main(['--tool', 'harnu', '--set', writeSet(), '--pages', '6', '--out', out], {
-        load: adapter.load,
-        log: quiet,
-        print: quiet
+        ...QUIET,
+        load: adapter.load
       })
       await expect(run).rejects.toThrow()
       expect(existsSync(out)).toBe(false)
       expect(adapter.calls.at(-1)).toBe('close')
       expect(existsSync(adapter.seen.context!.workDir as string)).toBe(false)
     }
+  })
+
+  it('passes a contradiction only on one finding that holds both pages', async () => {
+    const apart = [['Only with the medlar2 saw.'], ['Only with the juniper6 shears.']]
+    const { metrics } = await bench(fake({ findings: apart }))
+    expect(metrics['cases.conflicts']).toEqual(of(0, 1))
+  })
+
+  it('takes the median of the times in any order', () => {
+    expect(median([9, 1, 5])).toBe(5)
+    expect(median([4, 1, 3, 2])).toBe(2.5)
+  })
+
+  it.each([
+    ['the dump', { dump: 'kept: hawthorn58' }],
+    ['a boot text', { boots: ['last time: hawthorn58'] }],
+    ['a finding', { findings: [['hawthorn58 is stale']] }]
+  ])('fails an exclusion case when the token is only in %s', async (_where, spec) => {
+    const { metrics } = await bench(fake(spec))
+    expect(metrics['cases.excluded']).toEqual(of(0, 1))
+    expect(metrics['agent.cases.excluded']).toEqual(of(0, 1))
+  })
+
+  it('finds a leaked secret in a finding', async () => {
+    const { metrics } = await bench(fake({ findings: [[`key ${SECRET.masked} in a page`]] }))
+    expect(metrics['secrets.leaked']).toEqual(of(['github-token'], 3))
+  })
+
+  it('judges exclusion over every way, and an expired page by the best one', async () => {
+    const first = { quotes: ['walnut77'], units: ['hawthorn58'] }
+    const { metrics } = await bench(fake({ agent: { [Q.barn]: { way0: first } } }))
+    expect(metrics['agent.cases.excluded']).toEqual(of(0, 1))
+    expect(metrics['agent.cases.expired']).toEqual(of(1, 1))
+  })
+
+  it('records the size of the units answered, per track', async () => {
+    const set = writeSet({
+      pages: SET.pages,
+      sessions: [],
+      questions: [question('q-round', 'p-round', ['damson5'], Q.round)]
+    })
+    const whole = 'x'.repeat(5000)
+    const spec: Fake = {
+      plain: { [Q.round]: { units: ['ab', 'abcd', whole], quotes: ['not a unit'] } },
+      agent: { [Q.round]: { way0: { units: ['abc'] }, way1: { units: ['abcdefg'] } } }
+    }
+    const { metrics } = await bench(fake(spec), [], set)
+    expect(metrics).toMatchObject({
+      'unitChars.median': { value: 4 },
+      'unitChars.max': { value: 5000 },
+      'agent.unitChars.median': { value: 5 },
+      'agent.unitChars.max': { value: 7 }
+    })
+  })
+
+  it('checks --out before anything starts', async () => {
+    const set = writeSet()
+    for (const out of [join(tmp(), 'no-such-folder', 'result.json'), tmp()]) {
+      const adapter = fake()
+      const run = main(['--tool', 'harnu', '--set', set, '--pages', '6', '--out', out], {
+        ...QUIET,
+        load: adapter.load
+      })
+      await expect(run).rejects.toThrow(/--out/)
+      expect(adapter.calls).toEqual([])
+    }
+  })
+
+  it('has the result out before the shell opens, so no finished run is lost', async () => {
+    const out = join(tmp(), 'result.json')
+    const printed: string[] = []
+    let atShell: unknown
+    const adapter = fake({
+      over: {
+        shell: async () => {
+          atShell = { file: existsSync(out), printed: printed.length > 1 }
+          throw new Error('the shell broke')
+        }
+      }
+    })
+    const said: string[] = []
+    const run = main(
+      ['--tool', 'harnu', '--set', writeSet(), '--pages', '6', '--out', out, '--shell'],
+      {
+        ...QUIET,
+        load: adapter.load,
+        print: (line: string) => printed.push(line),
+        log: (line: string) => said.push(line)
+      }
+    )
+    await expect(run).rejects.toThrow('the shell broke')
+    expect(atShell).toEqual({ file: true, printed: true })
+    expect(JSON.parse(readFileSync(out, 'utf8')).schema).toBe(1)
+    expect(said.join('\n')).not.toContain('left as it was')
+  })
+
+  it('says that a failed run left an older result file as it was', async () => {
+    const out = join(tmp(), 'result.json')
+    writeFileSync(out, 'an older result')
+    const said: string[] = []
+    const adapter = fake({ over: { dump: async () => 7 } })
+    const run = main(['--tool', 'harnu', '--set', writeSet(), '--pages', '6', '--out', out], {
+      ...QUIET,
+      load: adapter.load,
+      log: (line: string) => said.push(line)
+    })
+    await expect(run).rejects.toThrow()
+    expect(readFileSync(out, 'utf8')).toBe('an older result')
+    expect(said.join('\n')).toContain(`${out} was left as it was`)
+  })
+
+  it('refuses an overlay with a search question that has no phrasings', async () => {
+    const overlay = tmp()
+    const lines = readFileSync(join(SEED, 'overlay/questions.jsonl'), 'utf8')
+    writeFileSync(join(overlay, 'questions.jsonl'), lines)
+    const [first] = readFileSync(join(SEED, 'overlay/phrasings.jsonl'), 'utf8').split('\n')
+    writeFileSync(join(overlay, 'phrasings.jsonl'), `${first}\n`)
+    const adapter = fake()
+    const run = main(
+      ['--tool', 'harnu', '--set', 'seed', '--questions', overlay, '--pages', '10'],
+      {
+        ...QUIET,
+        load: adapter.load
+      }
+    )
+    await expect(run).rejects.toThrow(/no phrasings line.*quilos-holdout/)
+    expect(adapter.calls).toEqual([])
+  })
+
+  it('keeps its lock in one place whatever TMPDIR is', () => {
+    const before = process.env.TMPDIR
+    const here = lockPath()
+    try {
+      process.env.TMPDIR = tmp()
+      expect(lockPath()).toBe(here)
+    } finally {
+      if (before === undefined) delete process.env.TMPDIR
+      else process.env.TMPDIR = before
+    }
+  })
+
+  it('says in `commit` when the checkout under test has uncommitted changes', async () => {
+    const code = tmp()
+    const git = (...args: string[]) =>
+      execFileSync(
+        'git',
+        ['-C', code, '-c', 'user.name=Bench', '-c', 'user.email=b@x.invalid', ...args],
+        {
+          encoding: 'utf8'
+        }
+      ).trim()
+    git('init', '-q')
+    writeFileSync(join(code, 'a.txt'), 'one\n')
+    git('add', 'a.txt')
+    git('commit', '-q', '-m', 'one')
+    const head = git('rev-parse', 'HEAD')
+    expect((await bench(fake(), ['--code', code])).commit).toBe(head)
+    writeFileSync(join(code, 'a.txt'), 'two\n')
+    expect((await bench(fake(), ['--code', code])).commit).toBe(`${head}-dirty`)
   })
 
   it('hands the adapter its own folder, the code, one clock and every session', async () => {
@@ -503,7 +679,7 @@ describe('the parity runner', () => {
         '--out',
         out
       ],
-      { load: adapter.load, log: quiet, print: quiet }
+      { ...QUIET, load: adapter.load }
     )
     expect(JSON.parse(readFileSync(out, 'utf8')).set).toBe('seed+overlay')
   })
@@ -511,8 +687,8 @@ describe('the parity runner', () => {
   it('prints the numbers when no --out is given', async () => {
     const printed: string[] = []
     await main(['--tool', 'harnu', '--set', writeSet(), '--pages', '6'], {
+      ...QUIET,
       load: fake(SCORED).load,
-      log: quiet,
       print: (line: string) => printed.push(line)
     })
     expect(printed.join('\n')).toMatch(/right\.pages\.plain\s+3\/5/)
@@ -521,7 +697,7 @@ describe('the parity runner', () => {
   it('refuses what it cannot run', async () => {
     const set = writeSet()
     const run = (args: string[], adapter = fake(), more: Line = {}) =>
-      main(args, { load: adapter.load, log: quiet, print: quiet, ...more })
+      main(args, { ...QUIET, load: adapter.load, ...more })
     await expect(run(['--set', set])).rejects.toThrow(/--tool/)
     await expect(run(['--tool', 'other', '--set', set])).rejects.toThrow(/--tool/)
     await expect(run(['--tool', 'harnu', '--set', set, '--pages', '5'])).rejects.toThrow(/--pages/)
@@ -562,18 +738,27 @@ describe('the parity runner', () => {
     const load = async (tool: string) => ({
       ...(tool === 'ai-memory' && { fetchDownloads: async () => void fetched.push(tool) })
     })
-    await main(['--fetch'], { load, log: quiet, print: quiet })
+    await main(['--fetch'], { ...QUIET, load })
     expect(fetched).toEqual(['ai-memory'])
-    await expect(
-      main(['--fetch', '--tool', 'harnu'], { load, log: quiet, print: quiet })
-    ).rejects.toThrow(/download/)
+    await expect(main(['--fetch', '--tool', 'harnu'], { ...QUIET, load })).rejects.toThrow(
+      /download/
+    )
   })
 
-  it.each(['while creating', 'during a run'])(
-    'closes the adapter and removes its folder on Ctrl-C %s',
-    async (when) => {
+  it.each([
+    ['SIGINT', 'while creating'],
+    ['SIGINT', 'during a run'],
+    ['SIGTERM', 'during a run'],
+    // The terminal was closed.
+    ['SIGHUP', 'during a run']
+  ] as const)(
+    'closes the adapter and removes its folder on %s %s',
+    async (signal, when) => {
       const dir = tmp()
       const marker = join(dir, 'closed')
+      const said = join(dir, 'said')
+      const out = join(dir, 'result.json')
+      writeFileSync(out, 'an older result')
       const script = join(dir, 'interrupted.mjs')
       const runner = pathToFileURL(join(ROOT, 'scripts/memory-bench-parity.mjs')).href
       writeFileSync(
@@ -598,18 +783,21 @@ const load = async () => ({ create: async (c) => {
   if (WHEN === 'while creating') { console.log('ready'); await wait(1000) }
   return adapter
 } })
-await main(['--tool', 'harnu', '--set', 'seed', '--pages', '10'], {
-  load, log: () => {}, print: () => {}, lockFile: ${JSON.stringify(join(dir, 'lock'))}
+await main(['--tool', 'harnu', '--set', 'seed', '--pages', '10', '--out', ${JSON.stringify(out)}], {
+  load, log: (line) => appendFileSync(${JSON.stringify(said)}, line + '\\n'), print: () => {},
+  lockFile: ${JSON.stringify(join(dir, 'lock'))}
 })
 `
       )
       const child = spawn(process.execPath, [script], { stdio: ['ignore', 'pipe', 'inherit'] })
-      child.stdout.once('data', () => child.kill('SIGINT'))
+      child.stdout.once('data', () => child.kill(signal))
       const code = await new Promise((done) => child.on('exit', done))
       expect(code).toBe(130)
       // Only close() wrote there, and the folder it names is gone.
       expect(existsSync(readFileSync(marker, 'utf8'))).toBe(false)
       expect(existsSync(join(dir, 'lock'))).toBe(false)
+      expect(readFileSync(out, 'utf8')).toBe('an older result')
+      expect(readFileSync(said, 'utf8')).toContain(`${out} was left as it was`)
     },
     60_000
   )
@@ -619,14 +807,13 @@ await main(['--tool', 'harnu', '--set', 'seed', '--pages', '10'], {
 
 const ROWS = join(ROOT, 'scripts/memory-bench-rows.mjs')
 
-/** A fake that answers every question right, so each key of the public set is measured. */
+/** A fake that answers nothing: each key of the public set is still measured. */
 async function publicRun(tool: string, pages: number): Promise<Result> {
   const out = join(tmp(), `${tool}-${pages}.json`)
   const adapter = fake()
   await main(['--tool', tool, '--pages', String(pages), '--out', out], {
-    load: adapter.load,
-    log: quiet,
-    print: quiet
+    ...QUIET,
+    load: adapter.load
   })
   expect(adapter.seen.pages).toHaveLength(pages)
   return JSON.parse(readFileSync(out, 'utf8'))
