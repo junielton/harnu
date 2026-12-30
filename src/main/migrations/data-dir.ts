@@ -64,8 +64,6 @@ export interface MigrateDataDirOptions {
   /** Stamped into the marker. */
   appVersion?: string
   now?: () => Date
-  /** This folder's copy was held back by a link, so its memory is still to be copied. */
-  owed?: boolean
 }
 
 const inFlight = new Map<string, Promise<DataDirOutcome>>()
@@ -145,7 +143,8 @@ async function migrate(
         () => false
       )
       if (ours) return { outcome: 'noop', reason: 'already-migrated' }
-      // With no memory of its own yet, that dir must not be read as an empty one.
+      // With no memory of its own, that dir must not be read as an empty one: the older
+      // memory is still owed to it, and the disk alone says so.
       const there = (dir: string): Promise<boolean> =>
         lstat(path.join(dir, 'memory')).then(
           () => true,
@@ -154,9 +153,6 @@ async function migrate(
       if ((await there(targetPath)) || !(await there(source))) {
         return { outcome: 'conflict', from: legacyName }
       }
-      const held = await memoryNotFollowed(path.join(root, legacyName, 'memory'))
-      if (held) return { outcome: 'error', message: memoryClosedMessage(held), closed: held }
-      if (!opts.owed) return { outcome: 'conflict', from: legacyName }
       part = 'memory'
     }
 

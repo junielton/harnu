@@ -250,6 +250,24 @@ describe('migrateDataDir — states that must not copy', () => {
     expect(existsSync(join(repo, '.capy/memory/hot.md'))).toBe(true)
   })
 
+  it('copies the memory alone into a new data folder that has none of its own', async () => {
+    const repo = tmpRepo()
+    seedLegacy(repo)
+    mkdirSync(join(repo, '.harnu/out'), { recursive: true })
+    writeFileSync(join(repo, '.harnu/out/mine.md'), 'made meanwhile')
+
+    expect((await migrateDataDir(repo, OPTS)).outcome).toBe('copied')
+
+    expect(readdirSync(join(repo, '.harnu')).sort()).toEqual([
+      '.migrated-from-capy',
+      'memory',
+      'out'
+    ])
+    expect(readFileSync(join(repo, '.harnu/memory/hot.md'), 'utf8')).toContain('.harnu/out/')
+    expect(readFileSync(join(repo, '.harnu/out/mine.md'), 'utf8')).toBe('made meanwhile')
+    expect((await migrateDataDir(repo, OPTS)).outcome).toBe('noop')
+  })
+
   it('is a quiet no-op on every boot after a successful copy (both dirs stay, marker present)', async () => {
     const repo = tmpRepo()
     seedLegacy(repo)
@@ -456,7 +474,7 @@ describe('git exclude after a copy', () => {
     const repo = tmpRepo()
     execFileSync('git', ['init', '-q', repo])
     seedLegacy(repo)
-    mkdirSync(join(repo, '.harnu'))
+    mkdirSync(join(repo, '.harnu', 'memory'), { recursive: true })
     const before = excludeText(repo)
     expect((await migrateDataDir(repo, OPTS)).outcome).toBe('conflict')
     expect(excludeText(repo)).toBe(before)
