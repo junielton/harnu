@@ -127,11 +127,12 @@ export const inOneOf = (roots: readonly string[], at: string): boolean =>
 
 /**
  * Where `named` leads, one link at a time, or null when `refused` says so of a step on the way. `..` goes up from
- * where the links before it lead, as the system does it, and not by the name.
+ * where the links before it lead, as the system does it, and not by the name. `look` says what is there: `lstat`.
  */
 export async function leadsTo(
   named: string,
-  refused: (at: string, isLink: boolean) => boolean
+  refused: (at: string, isLink: boolean) => boolean,
+  look: (at: string) => Promise<{ isSymbolicLink: () => boolean }> = fs.lstat
 ): Promise<string | null> {
   const parts = (p: string): string[] => p.split(path.sep).filter((n) => n !== '' && n !== '.')
   let left = parts(named)
@@ -144,7 +145,7 @@ export async function leadsTo(
       continue
     }
     const next = path.join(at, name)
-    const isLink = (await fs.lstat(next)).isSymbolicLink()
+    const isLink = (await look(next)).isSymbolicLink()
     if (refused(next, isLink)) return null
     if (!isLink) {
       at = next

@@ -741,7 +741,7 @@ suggestion in `proposals/`, or ask with `your_move`. A session you start, and a 
 without the operator's confirm, gets the same protection and no Harnu verbs, and a worktree you cut runs no setup, no seed and no git hook, so install what
 you need yourself. Harnu runs no git in a repository you make inside your project (a clone, a submodule, a
 `git init`): it shows no status or diff there. A start can be refused with a reason to pass on, not to retry: `NO_SANDBOX`,
-`BOT_HOME_GONE`, `BOT_HOME_IS_LINK`, `BOT_HOME_FAILED`, `BOT_STORE_UNREAD`, `BOT_GONE`, `BOT_HOMES_TOO_MANY`,
+`BOT_HOME_GONE`, `BOT_HOME_IS_LINK`, `BOT_HOME_FAILED`, `BOT_FOLDER_LINKED`, `BOT_STORE_UNREAD`, `BOT_GONE`, `BOT_HOMES_TOO_MANY`,
 `BOT_LINKED_FOLDER_TOO_FULL`, `BOT_RULES_TOO_BIG`, `BOT_START_TOO_LONG`, `BOT_START_FAILED`, `BOT_GATE_LOST`. `create_session` answers with it at once. A
 `git push` over SSH works in your commands only on macOS, in a session with a shell, when the operator's SSH agent is running and holds the key
 (`ssh-add -l` lists it), and no proxy is set; the server must be in their `known_hosts`, and aliases from `~/.ssh/config` are unknown. In every other

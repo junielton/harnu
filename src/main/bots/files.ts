@@ -344,6 +344,42 @@ export async function openWay(
   }
 }
 
+/**
+ * A name for `folder`, a real path, that a process can start in, and that stays that folder whatever is put in its
+ * place meanwhile; `done` lets go of it, when the process has ended. Throws `BAD_HOME` when a link is on the way, and
+ * then nothing was followed. Where the
+ * system or the disk has no such names, as some network disks, it is the path itself.
+ */
+export async function holdToStart(
+  folder: string
+): Promise<{ name: string; done: () => Promise<void> }> {
+  const { O_RDONLY, O_DIRECTORY, O_NOFOLLOW } = constants
+  // Windows, where no bot runs.
+  if (O_DIRECTORY === undefined) return { name: folder, done: async () => {} }
+  const mac = process.platform === 'darwin'
+  const handle = await fs
+    .open(folder, O_RDONLY | O_DIRECTORY | (mac ? MACOS_NOFOLLOW_ANY : O_NOFOLLOW))
+    .catch((e) => {
+      throw LINK_CODES.includes(errorCode(e)) ? badHome(folder) : e
+    })
+  try {
+    const open = await handle.stat({ bigint: true })
+    // Another process opens it, so not `/proc/self`.
+    const name = mac ? volName(open) : `/proc/${process.pid}/fd/${handle.fd}`
+    // Where it is now, or null on a system that does not say.
+    const at = mac ? folder : await fs.readlink(name).catch(() => null)
+    if (at !== null && at !== folder) throw badHome(folder)
+    const named = await fs.stat(name, { bigint: true }).catch(() => null)
+    const steady = named?.dev === open.dev && named.ino === open.ino
+    // The name of macOS needs no open folder.
+    if (mac) await handle.close()
+    return { name: steady ? name : folder, done: async () => (mac ? undefined : handle.close()) }
+  } catch (e) {
+    await handle.close().catch(() => {})
+    throw e
+  }
+}
+
 /** `readHome` for a bot. One whose whole project is gone cannot be helped by a save: `homeFailed`. */
 export async function readBotHome(bot: Bot): Promise<HomeContents> {
   const found = await readHome(botHome(bot))
