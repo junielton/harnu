@@ -12,7 +12,13 @@ import type { MemoryImportState } from '../../../preload'
  * and, while the import is still offered, a close button; once pressed, what the import would do,
  * its progress and its result. Below the scroll body, so nothing above it moves as it changes.
  */
-const props = defineProps<{ folder: string }>()
+const props = defineProps<{
+  folder: string
+  /** The pane above shows a "Turn on" for the summaries, so the strip shows none. */
+  turnOnOffered?: boolean
+  /** The offer was closed in this pane: its cell stays, so no button slides under the pointer. */
+  heldCell?: boolean
+}>()
 const emit = defineEmits<{ imported: []; closed: [] }>()
 
 const { t } = useI18n()
@@ -20,11 +26,7 @@ const imports = useMemoryImportStore()
 const memory = useMemoryStore()
 
 const state = computed<MemoryImportState>(() => imports.peek(props.folder) ?? { phase: 'idle' })
-/** Closed just now: its cell stays, so the button does not slide under the pointer. */
-const closedHere = ref(false)
-
 function close(): void {
-  closedHere.value = true
   imports.closeOffer(props.folder)
   emit('closed')
 }
@@ -32,10 +34,7 @@ function close(): void {
 onMounted(() => void imports.send(props.folder, 'state'))
 watch(
   () => props.folder,
-  (folder) => {
-    closedHere.value = false
-    void imports.send(folder, 'state')
-  }
+  (folder) => void imports.send(folder, 'state')
 )
 // The pages are on disk by the end of a run: the timeline above has to show them.
 watch(
@@ -159,9 +158,24 @@ function dropSecondClick(event: MouseEvent): void {
   if (event.detail > 1) event.stopPropagation()
 }
 
+// Main's "off" answer outlives the switch: with the summaries on again, whoever turned them on,
+// it counts again.
+const stale = computed(
+  () => state.value.phase === 'off' && memory.peekSessionDigests(props.folder) === true
+)
+watch(
+  stale,
+  async (now) => {
+    // Read again first: a copy behind main's would count, be told "off", and count again.
+    if (now && (await memory.loadSessionDigests(props.folder))) send('scan')
+  },
+  { immediate: true }
+)
+
 async function turnOn(): Promise<void> {
   await memory.setSessionDigestsEnabled(props.folder, true)
-  send('scan')
+  // Once on, the watch above counts; a switch file that cannot be read still has to be said.
+  if (memory.digestsUnreadable) send('scan')
 }
 </script>
 
@@ -209,7 +223,7 @@ async function turnOn(): Promise<void> {
         >
           <X :size="12" :stroke-width="1.6" />
         </button>
-        <span v-else-if="closedHere" class="size-4 shrink-0" aria-hidden="true" />
+        <span v-else-if="heldCell" class="size-4 shrink-0" aria-hidden="true" />
       </template>
       <template v-else-if="state.phase === 'ready'">
         <Button size="xs" variant="primary" @click="send('start')">
@@ -231,7 +245,12 @@ async function turnOn(): Promise<void> {
         {{ $t('memoryPane.import.cancel') }}
       </Button>
       <template v-else>
-        <Button v-if="state.phase === 'off'" size="xs" variant="soft" @click="turnOn">
+        <Button
+          v-if="state.phase === 'off' && !turnOnOffered"
+          size="xs"
+          variant="soft"
+          @click="turnOn"
+        >
           {{ $t('memoryPane.import.turnOn') }}
         </Button>
         <Button size="xs" variant="ghost" @click="send('dismiss')">
