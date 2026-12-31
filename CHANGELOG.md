@@ -10,7 +10,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
-## 2026-12-30
+## 2026-12-31
 
 ### Added
 
@@ -20,25 +20,25 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - A memory search finds what past commands printed, and can carry up to five other ways of asking in the same call, in other words and in the other language.
 - A decision can say when it ends or what it disagrees with. Harnu flags decisions that have expired, name code that is gone or may clash, shows them in the **review** tab, and tells your sessions.
 - Every project memory has a history on your computer. The Memory pane's **History** button restores a page or a whole memory, saves it to a backup file, restores from one and clears old versions.
-- List paths in `.harnu/capture-ignore` and project memory leaves them out.
-- **Settings → Memory** has **Capture sessions by default**: turn it off and only the folders you chose are captured, and what was kept from the others is erased.
+- List paths in `.harnu/capture-ignore`: project memory records no command that names them and leaves them out of its file lists. What you typed and what Claude answered can still name them.
+- **Settings → Memory** has **Capture sessions by default**: turn it off and only the folders you chose are captured, and the prompts, Claude's replies and command output kept from the others are erased. Summaries already written stay.
 - The Memory pane says from how many sessions deleted text is still searchable, and **Forget** erases it.
 
 ### Changed
 
 - The Memory pane has five tabs: **now**, **decisions**, **sessions**, **graph** and **review**. **review** holds everything that waits for your yes, and **Needs you** shows it too. Consolidation can be turned on and off there.
 - The app says **session summaries** where it said "session digests", in Cleanup too. "Import older sessions" sits at the foot of the pane until you close it, and places where summaries are off have a **Turn on** button.
-- Searching a large memory is much faster after the first time, and pages are ordered better: what you typed by name comes first, rare words count for more, and a long page is not buried for its length. A decision that replaced another is listed right before it, unless you searched the old page's exact title.
-- A memory search now finds what Claude answered in past sessions, not only what you asked: the quote carries the part of the reply that holds your words. Past prompts and past commands are ranked by how rare the words they hold are, so a result no longer needs most of your words, and one that only shares everyday words is left out. Commands come best match first (before: newest first), and both use the other ways of asking that a session sends with a search.
-- In a memory search, a session summary more than 90 days old, or a page whose end date has passed, now comes after the other pages that match just as well. When nothing newer answers, it is still the answer.
-- A search also finds what you typed after Claude Code removed the session's transcript, and keeps longer prompts. Turning session summaries off for a folder erases what was kept from it.
+- Searching a large memory is much faster after the first time, and pages are ordered better: what you typed by name comes first, rare words count for more, and a long page is not buried for its length. A decision that replaced another is listed right before it, unless you searched the old page's exact title or only the old one holds it as written.
+- A memory search now finds what Claude answered in past sessions, not only what you asked: the quote carries the part of the reply that holds your words. Past prompts and past commands are ranked by how rare the words they hold are, so a result no longer needs most of your words, and one that only shares everyday words is left out. Commands come best match first, and both use the other ways of asking that a session sends with a search.
+- In a memory search, a session summary more than 90 days old, or a page whose end date has passed, now comes after the other pages that match just as well (in a search with other phrasings, only among pages that hold every word). When nothing newer answers, it is still the answer.
+- A search also finds what you typed after Claude Code removed the session's transcript, and keeps longer prompts. Turning session summaries off for a folder erases the prompts, Claude's replies and command output kept from it; summaries already written stay.
 - Agents read a long memory page in pieces, so a large `decisions` page no longer fills a session's context.
 - A folder that is not a git repository now covers its subfolders for the summary switch.
 
 ### Fixed
 
 - The memory stays inside its project; a tracked link is not followed. Harnu says which link and what to do.
-- A session an agent started stays one after a restart: resuming or copying it no longer gives it your permission-bypass flags, your handoff or more Harnu tools. Activity says so if Harnu loses the record of which sessions agents started.
+- From this version on, a session an agent started stays one after a restart: resuming or copying it no longer gives it your permission-bypass flags, your handoff or more Harnu tools. Activity says so if Harnu loses the record of which sessions agents started.
 - Project memory hides secrets the same way everywhere, recognizes many more shapes, including a password typed inside a command, and hides fewer harmless lines. It goes by shape and cannot know every one.
 - A memory page is written whole or not at all, so a full disk or a crash no longer leaves an empty or half page.
 - **Import older sessions** shows the number it will really write, and the consolidation switch works from a linked worktree. Memory rows in **Needs you** open while the Automations screen is up, and opening Project memory with no session selected always shows the pane.
