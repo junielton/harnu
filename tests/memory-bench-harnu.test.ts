@@ -580,6 +580,49 @@ describe('the Harnu adapter: a failure is never a miss', () => {
       await expect(adapter.findings()).rejects.toThrow(/codeChecked/)
     })
   }, 120_000)
+
+  /** An app whose search answers in part `times` times, each way it says so, then whole. */
+  const inPart = (times: { left: number }) =>
+    withTool('memory_query', (answer: Any) => {
+      if (times.left === 0) return answer
+      times.left--
+      const said = times.left % 2 ? { promptIndex: 'unavailable' } : { graph: 'unavailable' }
+      return changed(said)(answer)
+    })
+
+  it('asks again for an answer in part when only counts are read', async () => {
+    const times = { left: 2 }
+    const whole: string[][] = []
+    await run({ app: inPart(times), patient: true, askPauseMs: 1 }, async (adapter, set) => {
+      await ready(adapter, set)
+      const question = set.questions.find((q: Question) => q.ask === 'search')
+      state.broken = true
+      whole.push((await adapter.search(question.text)).units)
+      expect(times.left).toBe(0)
+      whole.push((await adapter.search(question.text)).units)
+    })
+    expect(whole[0]).toEqual(whole[1])
+  }, 120_000)
+
+  it('refuses an answer in part when its time is read', async () => {
+    await run({ app: inPart({ left: 2 }) }, async (adapter, set) => {
+      await ready(adapter, set)
+      state.broken = true
+      const question = set.questions.find((q: Question) => q.ask === 'search')
+      await expect(adapter.search(question.text)).rejects.toThrow(/graph|promptIndex/)
+    })
+  }, 120_000)
+
+  it('asks again for a start text cut by time when only counts are read', async () => {
+    // Two readings for each try: two that are too slow, then one in time.
+    const ticks = [0, 600, 1000, 1700, 2000, 2010]
+    const patient = { stopwatch: () => ticks.shift(), patient: true, askPauseMs: 1 }
+    await run(patient, async (adapter, set) => {
+      await adapter.playSession(set.sessions.find((s: Line) => s.id === 'frost-fix'))
+      expect(await adapter.boot('startup')).not.toBe('')
+      expect(ticks).toEqual([])
+    })
+  }, 120_000)
 })
 
 // The app trusts what it kept of a page only when the file is at least two seconds older than its
