@@ -123,13 +123,20 @@ Harnu holds a Codex session to the [Orchestrator](agent-control.md#promoting-a-s
 2. Select the hook whose command has `harnu-hook.sh`. Codex shows its whole command.
 3. Press `t`. Then right-click the session's row: **Promote to orchestrator** is there, once the session has had its first turn.
 
-The hook only ever denies a call; what Codex asks you about, it still asks you. In a session that is not an orchestrator it does nothing. Your trust stays when Harnu or Codex restarts and when Harnu updates. Harnu never gives it for you and does not write to Codex's settings. To take it back, switch the hook off in the same screen with Space.
+The hook runs only when Codex is about to patch files, and it only ever denies; what Codex asks you about, it still asks you. In a session that is not an orchestrator it does nothing. Your trust stays when Harnu or Codex restarts and when Harnu updates. Harnu never gives it for you and does not write to Codex's settings. To take it back, switch the hook off in the same screen with Space. The crown can stay on the row until the session's next turn.
 
-A promoted Codex session can read the repository, write under `.harnu/`, use Harnu's verbs and hand work to subagents, which are not held back. Everything else is denied before it runs: a patch elsewhere, a shell command Harnu does not know as one that only reads (that includes running tests or a build), and every tool of your other MCP servers, since Harnu cannot tell which of them only read. If Harnu does not answer, the call is denied after at most 5 seconds.
+A promoted Codex session has the access a promoted Claude Code session has. A patch to a file outside `.harnu/` is denied before it runs, and Codex is told to delegate the work; Claude's own memory folders and `/tmp/claude-…` are open too. Its subagents are not held back. If Harnu does not answer, the patch is denied after at most 5 seconds; nothing else waits for Harnu.
+
+**What the guard does not cover.** It keeps the session to its role; it is not a security boundary:
+
+- **Shell commands.** A command that writes a file runs, as in a promoted Claude Code session. So do the tools of your MCP servers. A patch that Codex runs from a shell is denied when Codex itself recognizes it as one; written another way it is a shell command like any other.
+- **Text typed into a command that is already running.** Codex asks nobody about it.
+
+Codex's own sandbox and questions still apply to all of these.
 
 Good to know:
 
-- Promoting restarts the session, as for Claude Code: the conversation goes on, and commands it left running end. When an agent arms the guard on a session it started, nothing restarts, and Codex does not ask Harnu before it types into a command that is already running: a shell opened before can still be used.
+- Promoting restarts the session, as for Claude Code: the conversation goes on, and commands it left running end. When an agent arms the guard on a session it started, nothing restarts.
 - A conversation opened with `/new` in the terminal does not have the hook. Its row shows no crown and no **Promote to orchestrator** until you quit Codex and open the row again.
 - The guard works at once. The orchestrator instructions reach an existing conversation when Codex next compacts it.
 - A promoted Codex session stays promoted, also after it ends, until you turn it off in the same menu.
