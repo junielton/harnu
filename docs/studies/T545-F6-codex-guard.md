@@ -6,21 +6,21 @@ Harnu's own adapter, hook bridge and script.
 
 Run on 2026-12-31 on macOS with `evals/t545-codex/guard.mjs`: scratch `HOME` and `CODEX_HOME`, the fake model,
 `approvalPolicy: "never"` and no sandbox, a profile file that prints text before every command, and the trust given
-in the terminal's `/hooks`. 59 checks, all passed: `evals/t545-codex/results/0.180.0/2026-12-31-guard.json`. Rows
+in the terminal's `/hooks`. 66 checks, all passed: `evals/t545-codex/results/0.180.0/2026-12-31-guard.json`. Rows
 marked _probe_ were seen in single runs by hand against the same version and are not in that file.
 
 ## Trust
 
-| Question                                                    | Seen                                                                                              |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| The entry in a thread's `config` (`hooks.PreToolUse`)       | listed with source `sessionFlags`; the same on start, resume and fork, and as with `-c` (_probe_) |
-| Before the operator trusts it                               | `untrusted`, never run, and Codex shows no review question for it                                 |
-| After `t` in `/hooks`                                       | `trusted`, at once, for the threads that run too                                                  |
-| Harnu and Codex restarted, the script's content changed     | still `trusted`, still denies                                                                     |
-| Switched off with Space in one session                      | `enabled: false` there; another running session still denied                                      |
-| `/new` in the terminal                                      | that thread has no hook; its row is told, and the badge and the menu item go                      |
-| Two Harnu data folders on one Codex home (_probe_)          | they share one place in Codex's list, so each reads the other's trust as `modified`               |
-| Whether Codex tells anyone that the trust changed (_probe_) | no. `hooks/list` costs 0.13 ms, so Harnu asks at each turn and when the row's menu opens          |
+| Question                                                    | Seen                                                                                                                                                  |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The entry in a thread's `config` (`hooks.PreToolUse`)       | listed with source `sessionFlags`; the same on start, resume and fork, and as with `-c` (_probe_)                                                     |
+| Before the operator trusts it                               | `untrusted`, never run, and Codex shows no review question for it                                                                                     |
+| After `t` in `/hooks`                                       | `trusted` at once in that thread and in threads started later; a thread already open stays `untrusted`, also after a turn, until `t` is pressed there |
+| Harnu and Codex restarted, the script's content changed     | still `trusted`, still denies                                                                                                                         |
+| Switched off with Space in one session                      | `enabled: false` there; another running session still denied                                                                                          |
+| `/new` in the terminal                                      | that thread has no hook; its row is told, and the badge and the menu item go                                                                          |
+| Two Harnu data folders on one Codex home (_probe_)          | they share one place in Codex's list, so each reads the other's trust as `modified`                                                                   |
+| Whether Codex tells anyone that the trust changed (_probe_) | no. `hooks/list` costs 0.13 ms, so Harnu asks at each turn and when the row's menu opens                                                              |
 
 The trust is kept by the entry's place and a hash of the matcher, the command string and the timeout. The script is
 not in the hash. So the entry may never change, and `tests/codex-guard-hook.test.ts` pins its bytes.
@@ -52,6 +52,17 @@ An operator's own trusted hook that answers "allow" ran beside Harnu's and did n
 exiting 2 with the reason on stderr. A deny printed as JSON is lost when a profile file prints something first, and the
 call then runs (_probe_).
 
+## What a patch names
+
+The guard reads a patch as Codex 0.180.0 does (`apply-patch/src/streaming_parser.rs` of that tag). Read otherwise, a
+path can look allowed and be written elsewhere:
+
+- Only a line feed ends a line. A carriage return or U+2028 in a path is part of it: `.harnu/k<CR>/../../a` is `a`.
+- The path is all that follows `File: `. With a second space it starts with a space, so `/tmp/claude-…` after it is a
+  folder of the repo.
+- White space around a header is trimmed, but while a file is updated only after it. There a line that starts with a
+  space is the file's text, so a file under `.harnu/` may quote a patch.
+
 ## What the guard does not see
 
 - **A file written by a shell command** or by a tool of an MCP server, as with Claude.
@@ -76,7 +87,12 @@ way in two cases only: the session is not armed, or Harnu answered, with its pro
 Two more cases are denied with a reason of their own (`tests/codex-guard-hook.test.ts` and
 `tests/codex-guard-decision.test.ts`): Harnu's list of armed sessions cannot be read, which holds back the patches of
 every session until the file is deleted; and a patch of more than 8 MB in an armed session. The script calls
-`curl -q`, so a `~/.curlrc` changes nothing.
+`curl -q`, so a `~/.curlrc` changes nothing. curl gets the address, which holds the bridge's token, from a pipe and not
+as an argument, so `ps` does not show it.
+
+A subagent's patch is held back in none of these cases: the script lets it through before it asks. It reads `agent_id`
+only from the fields Codex writes before `tool_input`, where the model has no text. The rows for a script that fails or
+is missing are the exception: there Codex blocks every patch, a subagent's too.
 
 ## macOS holds the first run of a new file
 
