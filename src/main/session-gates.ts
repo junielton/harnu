@@ -9,7 +9,12 @@
 import type { ProviderId } from '../shared/agent-adapter'
 import { ALL_OFF_MANIFEST, capabilityGates, type CapabilityGates } from '../shared/capability-gates'
 import { parseSessionId } from '../shared/session-id'
-import { adapterExists, clientInfos, mintsSessionIdFor } from './adapter-registry'
+import {
+  adapterExists,
+  clientInfos,
+  mintsSessionIdFor,
+  registersMcpAtLaunch
+} from './adapter-registry'
 import { isClientEnabled } from './experimental-clients'
 import { providerOf } from './fleet-model-core'
 import type { FolderEntry } from './folder-model'
@@ -32,7 +37,8 @@ export const LIVE_CLIENT_CHECK_DEPS = {
     clientInfos().find((c) => c.provider === p)?.displayName ?? p,
   gates: (p: ProviderId): CapabilityGates => gatesForProvider(p),
   known: (): ProviderId[] => clientInfos().map((c) => c.provider),
-  mintsSessionId: mintsSessionIdFor
+  mintsSessionId: mintsSessionIdFor,
+  registersMcp: registersMcpAtLaunch
 }
 
 /** The gates of the session `id` names (bare or `provider:nativeId`); all-off for an unreadable id. */

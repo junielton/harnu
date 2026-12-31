@@ -10149,8 +10149,8 @@ entry is left out.
    `padding 2px 6px`, truncated) and a `copy` icon button (12px, `title`/`aria-label` "Copy install
    command"). Harnu never runs the install itself.
 3. **Unmanaged** — only while Settings → General → "Show other agent CLIs as Unmanaged" is on: the
-   CLIs the terminal-only tier recognizes (Codex, Aider), each with the Unmanaged badge. Informational,
-   no action.
+   CLIs the terminal-only tier recognizes (Codex, Aider), each with the Unmanaged badge, less those
+   that are on as clients. Informational, no action.
 
 Esc or a click outside closes it. The menu runs nothing itself; the dialog that opens it asks main
 for a version check of every client not known to be installed (`clients:probe`), so a client

@@ -69,7 +69,12 @@ describe('antigravity behind the flag (listed while off)', () => {
   const antigravity = () => clientInfos().find((c) => c.provider === 'antigravity')!
 
   it('flag off: a row and its switch, but no adapter and not a known provider', () => {
-    expect(clientInfos().map((c) => c.provider)).toEqual(['claude', 'copilot', 'antigravity'])
+    expect(clientInfos().map((c) => c.provider)).toEqual([
+      'claude',
+      'copilot',
+      'antigravity',
+      'codex'
+    ])
     expect(antigravity()).toMatchObject({ experimental: true, enabled: false, hookFile: null })
     // Listed, so a launch gets past "no adapter" and is refused as CLIENT_DISABLED.
     expect(adapterExists('antigravity')).toBe(true)
@@ -190,12 +195,22 @@ describe('a platform Harnu has not checked a client on', () => {
   }
 
   it('is Windows, for Antigravity only', () => {
-    expect(unverifiedOn('win32')).toEqual({ claude: false, copilot: false, antigravity: true })
+    expect(unverifiedOn('win32')).toEqual({
+      claude: false,
+      copilot: false,
+      antigravity: true,
+      codex: false
+    })
   })
 
   it('is neither macOS nor Linux', () => {
     for (const platform of ['darwin', 'linux'] as const) {
-      expect(unverifiedOn(platform)).toEqual({ claude: false, copilot: false, antigravity: false })
+      expect(unverifiedOn(platform)).toEqual({
+        claude: false,
+        copilot: false,
+        antigravity: false,
+        codex: false
+      })
     }
   })
 })

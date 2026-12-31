@@ -62,6 +62,7 @@ import type {
   BootPromptLabels,
   RoadmapMergeEvidence,
   RoadmapWriteCode,
+  CardTakenCode,
   DispatchConfirmReason,
   ResolvedRouting,
   ArtifactKey,
@@ -704,14 +705,15 @@ const dispatchConfirmClient = computed(() => {
 })
 const dispatching = ref(false)
 
-function writeError(code: RoadmapWriteCode): string {
+function writeError(code: RoadmapWriteCode | CardTakenCode): string {
   return t(`roadmap.dispatch.error.${code}`)
 }
 
 /** A refused plan as a danger toast; a refused client (T545 D3) says which client and why. */
 function toastPlanRefusal(
   res:
-    { ok: false; code: RoadmapWriteCode } | { ok: false; code: 'client-refused'; message: string }
+    | { ok: false; code: RoadmapWriteCode | CardTakenCode }
+    | { ok: false; code: 'client-refused'; message: string }
 ): void {
   if (res.code === 'client-refused') {
     ui.pushToast({
@@ -724,10 +726,27 @@ function toastPlanRefusal(
   ui.pushToast({ kind: 'danger', title: writeError(res.code) })
 }
 
+/** A dispatch that started no session. */
+interface NotStarted {
+  /** The operator was told why already. */
+  told?: true
+  /** Why the client refused the launch. */
+  reason?: string
+}
+
+function toastNotStarted(res: NotStarted): void {
+  if (res.told) return
+  ui.pushToast({
+    kind: 'danger',
+    title: t('roadmap.dispatch.error.spawnFailed'),
+    ...(res.reason ? { description: res.reason } : {})
+  })
+}
+
 /**
  * Spawn a fresh HUMAN full-permission session with the card's boot prompt and
  * bind it to the card (`session:` + in-progress). Returns the session id or
- * null (spawn failure, or the card resolved to `internal` — which never
+ * a {@link NotStarted} (spawn failure, or the card resolved to `internal` — which never
  * spawns a Harnu session at all, T102). The bind is best-effort — the session
  * is already spawning; a failed bind only misses the link (S3 re-binds on the
  * synth→real migrate).
@@ -760,13 +779,40 @@ async function spawnAndBind(
   routing: ResolvedRouting,
   substrateOverride?: string,
   bind = true
-): Promise<string | null> {
+): Promise<string | NotStarted> {
   const folder = roadmap.folderPath
-  if (!folder) return null
+  if (!folder) return {}
+  const start = (): Promise<string | NotStarted> =>
+    startAndBind(folder, card, prompt, routing, substrateOverride, bind)
+  // T545 F7: another client's card is bound only once its launch is known. Main holds it until then: a
+  // manifest, the drain or this board opened again could start a second session for it.
+  if (!bind || !otherClientOf(card)) return start()
+  const held = await roadmap.holdCard(card.slug, folder)
+  if (!held.ok) {
+    toastPlanRefusal(held)
+    return { told: true }
+  }
+  try {
+    return await start()
+  } finally {
+    void roadmap.letGoCard(held.hold)
+  }
+}
+
+async function startAndBind(
+  folder: string,
+  card: RoadmapCard,
+  prompt: string,
+  routing: ResolvedRouting,
+  substrateOverride: string | undefined,
+  bind: boolean
+): Promise<string | NotStarted> {
   const target = planCardDispatch(card, folder, substrateOverride)
-  if (target.kind === 'skip-internal') return null
+  if (target.kind === 'skip-internal') return {}
 
   let spawnFolder = folder
+  /** Take back the worktree cut for a session that never started. */
+  let undoWorktree = async (): Promise<void> => {}
   if (target.kind === 'worktree') {
     try {
       const created = await window.api.worktreeCreate({
@@ -785,6 +831,16 @@ async function spawnAndBind(
       // landed in the model via the 250ms `onFolderAdopted` debounce, guaranteeing
       // a miss that orphaned the freshly-seeded worktree on every retry.
       sessions.registerFolderImmediate(created.adopted)
+      undoWorktree = async () => {
+        await window.api
+          .worktreeRemove({
+            repoPath: target.repoPath,
+            worktreePath: created.path,
+            force: true,
+            deleteBranch: created.createdBranch !== null
+          })
+          .catch((err) => console.error('[roadmap] could not remove the worktree of a card:', err))
+      }
     } catch (err) {
       // BUG-40 §3.2: surface the real cause instead of a bare `catch {}`.
       ui.pushToast({
@@ -792,7 +848,7 @@ async function spawnAndBind(
         title: t('roadmap.dispatch.error.worktreeFailed'),
         description: err instanceof Error ? err.message : String(err)
       })
-      return null
+      return {}
     }
   }
 
@@ -808,9 +864,15 @@ async function spawnAndBind(
       title: t('roadmap.dispatch.error.spawnFailed'),
       description: dispatch.reason
     })
-    return null
+    return {}
   }
   const sessionId = dispatch.sessionId
+  // T545 F7: another client can still refuse the launch. The caller says why; the card stays put.
+  const refusal = launch.provider ? await sessions.cardLaunchRefusal(sessionId) : null
+  if (refusal !== null) {
+    await undoWorktree()
+    return { reason: refusal }
+  }
   if (!bind) return sessionId
   const teammateOf = target.kind === 'same-folder' ? target.teammateOf : undefined
   const note = teammateOf ? `${launch.note}\nteammate-of: ${teammateOf}` : launch.note
@@ -822,7 +884,7 @@ async function spawnAndBind(
     target.kind === 'worktree'
       ? target.branch
       : (sessions.findFolderByPath(spawnFolder)?.gitBranch ?? undefined) || undefined
-  await roadmap.bindSession(card.slug, sessionId, note, target.substrate, executedIn)
+  await roadmap.bindSession(card.slug, sessionId, note, target.substrate, executedIn, folder)
   return sessionId
 }
 
@@ -883,10 +945,10 @@ async function autoDispatch(
   if (dispatching.value) return
   dispatching.value = true
   try {
-    const sessionId = await spawnAndBind(card, prompt, routing)
-    if (!sessionId) {
+    const started = await spawnAndBind(card, prompt, routing)
+    if (typeof started !== 'string') {
       if (grantId) await roadmap.releaseDispatch(grantId) // refund the reserved unit
-      ui.pushToast({ kind: 'danger', title: t('roadmap.dispatch.error.spawnFailed') })
+      toastNotStarted(started)
       return
     }
     ui.pushToast({
@@ -969,10 +1031,10 @@ async function autoGenerate(
   if (dispatching.value) return
   dispatching.value = true
   try {
-    const sessionId = await spawnAndBind(card, prompt, routing, undefined, false)
-    if (!sessionId) {
+    const started = await spawnAndBind(card, prompt, routing, undefined, false)
+    if (typeof started !== 'string') {
       if (grantId) await roadmap.releaseDispatch(grantId)
-      ui.pushToast({ kind: 'danger', title: t('roadmap.dispatch.error.spawnFailed') })
+      toastNotStarted(started)
       return
     }
     ui.pushToast({
@@ -1041,15 +1103,11 @@ async function confirmDispatch(): Promise<void> {
     // pickers — prefilled from the routing table / the card's substrate,
     // editable before Allow (T97/T102). `!dc.isGenerate` (T130 S4): a Generate
     // confirm never binds the spawned session to the card.
-    const sessionId = await spawnAndBind(
-      dc.card,
-      dc.prompt,
-      dc.routing,
-      dc.substrate,
-      !dc.isGenerate
-    )
-    if (!sessionId) {
-      ui.pushToast({ kind: 'danger', title: t('roadmap.dispatch.error.spawnFailed') })
+    const started = await spawnAndBind(dc.card, dc.prompt, dc.routing, dc.substrate, !dc.isGenerate)
+    if (typeof started !== 'string') {
+      toastNotStarted(started)
+      // Another dispatch has the card: this dialog has nothing left to start.
+      if (started.told) dispatchConfirm.value = null
       return
     }
     dispatchConfirm.value = null

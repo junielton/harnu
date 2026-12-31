@@ -200,7 +200,7 @@ export interface CommandRouterActions {
     bootOverride?: { model?: string; effort?: string },
     /** T545 D3: the card's client; absent for the default client. */
     opts?: { provider: string }
-  ): string | null
+  ): string | null | Promise<{ sessionId: string } | { error: string }>
   /**
    * BUG-63: register a just-created worktree's folder into the live model
    * SYNCHRONOUSLY — the same `registerFolderImmediate` (BUG-40) the manual board
@@ -634,11 +634,13 @@ function readAdoptedFolder(
  * runs FIRST — synchronously, in this same command — so `dispatchCardSession`'s
  * own folder lookup can never miss the worktree this command is dispatching
  * into, independent of the renderer's 250ms `onFolderAdopted` debounce.
+ *
+ * T545 F7: another client's answer comes once its launch is known, with the reason when it was refused.
  */
 function handleSessionDispatchCard(
   actions: CommandRouterActions,
   payload: unknown
-): DispatchResult {
+): DispatchResult | Promise<DispatchResult> {
   if (!actions.dispatchCardSession) return { ok: false, error: 'dispatchCardSession not wired' }
   if (!isRecord(payload)) return BAD_ARGS
   if (!isNonEmptyString(payload.folderPath)) return BAD_ARGS
@@ -659,6 +661,7 @@ function handleSessionDispatchCard(
   const sessionId = provider
     ? actions.dispatchCardSession(payload.folderPath, payload.prompt, bootOverride, { provider })
     : actions.dispatchCardSession(payload.folderPath, payload.prompt, bootOverride)
+  if (sessionId instanceof Promise) return sessionId
   if (!sessionId) return { error: 'FOLDER_NOT_FOUND' }
   return { sessionId }
 }

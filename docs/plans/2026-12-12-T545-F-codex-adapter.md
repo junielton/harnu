@@ -516,8 +516,8 @@ reaching the renderer, Codex moving from "Detected but unsupported" to the suppo
 **Acceptance criteria:**
 
 - `create_session({ provider: 'codex' })` with the flag off is refused `CLIENT_DISABLED` and starts nothing.
-- A Codex row offers no fork, no "Promote to orchestrator" (until F6) and no subagents, and its dot reads `unknown`
-  after a restart.
+- A Codex row offers no "Promote to orchestrator" (until F6) and no subagents, and its dot reads `unknown`
+  after a restart. (This said "no fork" too. F5 built fork, so the row keeps it.)
 - Settings → Clients' matrix row for Codex matches its manifest, cell for cell (generated, as for Copilot).
 
 **Size:** 3 to 5 days. **Depends on:** F5. **Parallel with:** F6, F9, F10.

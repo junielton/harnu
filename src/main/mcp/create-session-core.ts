@@ -102,6 +102,8 @@ export interface ClientCheckDeps {
    * only when its first prompt runs. Absent: every client mints.
    */
   mintsSessionId?: (provider: ProviderId) => boolean
+  /** T545 F7: whether the client takes Harnu's MCP server at launch, so a step's session gets its verbs. */
+  registersMcp: (provider: ProviderId) => boolean
 }
 
 /** {@link checkClient}'s answer: the client to stamp (none for the default), or the refusal. */
@@ -155,13 +157,13 @@ export function checkClient(
     )
   }
   const gates = deps.gates(provider)
-  // T545 F5: a step's session is one an agent starts, and no other client's gets verbs then.
-  if (req.missionId !== undefined) {
+  // T545 F7: a step's session reports through its step's verbs, so its client must take the server.
+  if (req.missionId !== undefined && !deps.registersMcp(provider)) {
     return clientRefusal(
       'CLIENT_NO_MCP',
-      `${name} has no Harnu verbs in a session an agent starts, so it cannot work a mission step`,
+      `${name} takes no Harnu verbs, so it cannot work a mission step`,
       'Start the step on the default client, or start this session without missionId and stepId.',
-      'A session started for a step reports through the mission verbs, which it does not get there.'
+      'A session started for a step reports through the mission verbs, which this client does not take.'
     )
   }
   if (req.bootOverride?.effort !== undefined && !gates.effortField.on) {
@@ -182,6 +184,7 @@ export function checkClient(
   }
   // T545 E1 (plan D-3): such a client names its session only from the hook its first prompt fires,
   // so a session started without one would never bind, and `ok: true` would never come.
+  // Codex names it as it starts, but lists it only once a prompt ran, and that is what the ACK waits for.
   if (req.hasFirstPrompt === false && deps.mintsSessionId?.(provider) === false) {
     return clientRefusal(
       'FIRST_PROMPT_REQUIRED',

@@ -8,6 +8,7 @@ import { CLAUDE_MANIFEST_DEFAULTS } from '../src/main/providers/claude/adapter'
 import { COPILOT_MANIFEST_DEFAULTS } from '../src/main/providers/copilot/adapter'
 import { ANTIGRAVITY_MANIFEST_DEFAULTS } from '../src/main/providers/antigravity/adapter'
 import { CODEX_CLIENT_STATICS, CODEX_MANIFEST_DEFAULTS } from '../src/main/providers/codex/adapter'
+import { capabilityGates, type CapabilityGates } from '../src/shared/capability-gates'
 import { CLIENT_FEATURES } from '../src/renderer/src/lib/client-choice'
 import { matrixRows } from '../src/renderer/src/lib/client-matrix'
 
@@ -89,6 +90,43 @@ describe('matrixRows', () => {
       environmentDoc: 'not-delivered',
       mcpVerbs: 'not-registered',
       activeElsewhere: 'on'
+    })
+  })
+
+  describe('Codex (T545 F7)', () => {
+    const manifest = { ...structuredClone(CODEX_MANIFEST_DEFAULTS), cliVersion: '0.180.0' }
+
+    it('its column is what its manifest declares', () => {
+      expect(column([info('codex', manifest)], 'codex')).toEqual({
+        approvalInbox: 'on',
+        fork: 'on',
+        resume: 'on',
+        usagePanels: 'on',
+        observeWorker: 'refused',
+        actWorker: 'refused',
+        messageSession: 'refused',
+        orchestratorGuard: 'refused',
+        environmentDoc: 'on',
+        mcpVerbs: 'on',
+        activeElsewhere: 'on'
+      })
+    })
+
+    it('every cell is the gate its features read, whatever the manifest turns on later', () => {
+      const later = [
+        manifest,
+        { ...manifest, toolCallGate: 'per-call' as const },
+        { ...manifest, headless: true, receivesMessages: true },
+        { ...manifest, fork: false, usage: 'none' as const, mcpRegistration: 'none' as const }
+      ]
+      for (const m of later) {
+        const gates = capabilityGates(m)
+        const cells = column([info('codex', m)], 'codex')
+        for (const key of CLIENT_FEATURES) {
+          const gate = gates[key as keyof CapabilityGates] as { on: boolean; whenOff?: string }
+          expect(cells[key], key).toBe(gate.on ? 'on' : gate.whenOff)
+        }
+      }
     })
   })
 

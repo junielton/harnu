@@ -1208,6 +1208,72 @@ describe('a launch that failed counts as ended (BUG-13)', () => {
   })
 })
 
+// T545 F7: another client's start can be refused after its row exists (a folder Codex does not trust).
+describe('a card’s launch on another client, waited for (T545 F7)', () => {
+  const REFUSED = 'Codex would save this folder as trusted'
+  async function dispatched() {
+    const { host, sessions } = await load()
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+    const res = sessions.dispatchCardSession('/work/acme', 'go', undefined, {
+      select: false,
+      provider: 'codex'
+    })
+    if (!res.ok) throw new Error(res.reason)
+    return { host, sessions, id: res.sessionId, refusal: sessions.cardLaunchRefusal(res.sessionId) }
+  }
+
+  it('refused: answers why, and its dead row goes away with its tab', async () => {
+    const { host, sessions, id, refusal } = await dispatched()
+    const tabClosed = vi.fn()
+    sessions.registerPutAwayHandler(tabClosed)
+    // The way an error of main reaches the window: the card's notice says main's own words only.
+    env.api.ptyCreate.mockRejectedValue(
+      new Error(`Error invoking remote method 'pty:create': Error: ${REFUSED}`)
+    )
+    const { useUiStore } = await import('../src/renderer/src/stores/ui')
+    await host.showInHost('A', id)
+    expect(await refusal).toBe(REFUSED)
+    expect(tabClosed).toHaveBeenCalledWith(id)
+    // Whoever dispatched the card tells the operator, once.
+    expect(useUiStore().toasts).toEqual([])
+    expect(sessions.findSessionById(id)).toBeNull()
+  })
+
+  it('started: answers null, and the row stays', async () => {
+    const { host, sessions, id, refusal } = await dispatched()
+    await host.showInHost('A', id)
+    expect(await refusal).toBeNull()
+    expect(sessions.findSessionById(id)).toBeTruthy()
+  })
+
+  it('closed before it started: not a start', async () => {
+    const { host, sessions, id, refusal } = await dispatched()
+    const held = heldCreate()
+    const shown = host.showInHost('A', id)
+    await vi.waitFor(() => expect(env.api.ptyCreate).toHaveBeenCalled())
+    sessions.closeSession(id)
+    held.answer('pty-9')
+    await shown
+    expect(await refusal).toMatch(/closed/)
+  })
+
+  it('no answer in time counts as started: the row says how it goes on', async () => {
+    const { sessions } = await load()
+    vi.useFakeTimers()
+    try {
+      const res = sessions.dispatchCardSession('/work/acme', 'go', undefined, { provider: 'codex' })
+      if (!res.ok) throw new Error(res.reason)
+      const refusal = sessions.cardLaunchRefusal(res.sessionId)
+      // Under the 45 s main waits for the answer to its command.
+      await vi.advanceTimersByTimeAsync(40_000)
+      expect(await refusal).toBeNull()
+      expect(sessions.findSessionById(res.sessionId)).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('a row that goes away while it starts (T545 F5)', () => {
   /** Main answers a launch only when the test says so. */
   function holdLaunches(): Array<{ done: (ptyId: string) => void; fail: (e: Error) => void }> {

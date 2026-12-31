@@ -3,11 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Copy } from '@lucide/vue'
 import type { ClientInfo } from '../../../shared/agent-adapter'
-import {
-  BUILTIN_UNMANAGED_IDS,
-  clientDisplayName,
-  unmanagedClientsEnabled
-} from '../lib/unmanaged-clients'
+import { unmanagedClientList } from '../lib/unmanaged-clients'
 import UnmanagedBadge from './UnmanagedBadge.vue'
 import { useUiStore } from '../stores/ui'
 
@@ -34,11 +30,7 @@ const rootRef = ref<HTMLElement | null>(null)
 const installed = computed(() => props.clients.filter((c) => c.installed === true))
 const checking = computed(() => props.clients.filter((c) => c.installed === null))
 const notInstalled = computed(() => props.clients.filter((c) => c.installed === false))
-const unmanaged = computed(() =>
-  unmanagedClientsEnabled.value
-    ? BUILTIN_UNMANAGED_IDS.map((id) => ({ id, name: clientDisplayName(id, t) }))
-    : []
-)
+const unmanaged = computed(() => unmanagedClientList(props.clients, t))
 
 /** An installed client that is off is turned on in Settings → Clients (it applies after a restart). */
 function turnOn(): void {

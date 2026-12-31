@@ -102,6 +102,13 @@ import { LIVE_CLIENT_CHECK_DEPS } from './session-gates'
 import { getExtensionBoardTemplatePath } from './extensions/extensions-loader'
 import { DATA_DIR, mkdirDataDir, onDataDirMigrated } from './data-dir'
 import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
+import {
+  cardStartingRefusal,
+  holdCardFile,
+  isCardHeld,
+  letGoOfCard,
+  letGoOfWindowCards
+} from './card-launches'
 import { runFile as runGit } from './spawn-runner'
 
 /** A card-name segment: filesystem-safe, no traversal, no separators. */
@@ -110,6 +117,9 @@ const SAFE_SLUG = /^[A-Za-z0-9._-]+$/
 /** Machine-readable failure codes — the renderer maps each to a localized steer. */
 export type RoadmapWriteCode =
   'bad-args' | 'not-found' | 'bad-status' | 'write-failed' | 'contains-secret' | 'card-done'
+
+/** T545 F7: another dispatch has the card: its session is starting, or it already has one. */
+export type CardTakenCode = 'card-starting' | 'card-bound'
 
 /**
  * The result of `roadmap:planDispatch` (T80 S2 §3.4): whether moving a card into
@@ -140,7 +150,7 @@ export type RoadmapDispatchPlan =
       /** T104: set only for `reason: 'manifest-stale'` — the "summarized diff". */
       staleFields?: ApprovalStaleField[]
     }
-  | { ok: false; code: RoadmapWriteCode }
+  | { ok: false; code: RoadmapWriteCode | CardTakenCode }
   /** T545 D3: the card's client is refused; `message` names the code, the card and the client. */
   | { ok: false; code: 'client-refused'; message: string }
 
@@ -1028,6 +1038,24 @@ export function registerRoadmapHandlers(getWindow: () => Electron.BrowserWindow 
     }
   )
 
+  // T545 F7: the board holds a card on another client while its session starts, and lets it go after. A
+  // window that closes, crashes or reloads gives back what it held.
+  const watchedWindows = new WeakSet<Electron.WebContents>()
+  ipcMain.handle('roadmap:holdCard', (e, args: { folder: string; slug: string }) => {
+    const { id } = e.sender
+    if (!watchedWindows.has(e.sender)) {
+      watchedWindows.add(e.sender)
+      e.sender.once('destroyed', () => letGoOfWindowCards(id))
+      e.sender.on('render-process-gone', () => letGoOfWindowCards(id))
+    }
+    return holdCardForLaunch(args?.folder ?? '', args?.slug, id)
+  })
+  ipcMain.on('renderer:ready', (e) => letGoOfWindowCards(e.sender.id))
+  ipcMain.handle('roadmap:letGoCard', (_e, args: { hold: string }): { ok: true } => {
+    if (typeof args?.hold === 'string') letGoOfCard(args.hold)
+    return { ok: true }
+  })
+
   // T130 S4 (M8-Generate, E8): the SAME auto-vs-confirm gate as planDispatch —
   // "no new free path" — but the built prompt is the 3-tier GENERATOR prompt
   // for the requested artifact, not the card's own boot prompt.
@@ -1249,7 +1277,8 @@ async function buildDispatchPrompt(
   slug: unknown,
   labels: BootPromptLabels
 ): Promise<
-  { ok: true; prompt: string; card: RoadmapCard } | { ok: false; code: RoadmapWriteCode }
+  | { ok: true; prompt: string; card: RoadmapCard; file: string }
+  | { ok: false; code: RoadmapWriteCode }
 > {
   const { roadmapDir } = await resolveRoadmap(folder)
   const file = resolveCardFile(roadmapDir, slug)
@@ -1262,7 +1291,7 @@ async function buildDispatchPrompt(
   }
   const card = parseCard(content, String(slug))
   if (!lintSecrets(card.body).ok) return { ok: false, code: 'contains-secret' }
-  return { ok: true, prompt: buildBootPrompt(card, labels), card }
+  return { ok: true, prompt: buildBootPrompt(card, labels), card, file }
 }
 
 /**
@@ -1399,7 +1428,29 @@ export async function planDispatchCore(
     await noticeVerifierRefused(folder, built.card.slug)
     return { ok: false, code: 'bad-args' }
   }
+  if (isCardHeld(built.file)) return { ok: false, code: 'card-starting' }
   return gateAndReserve(folder, built.card, built.prompt)
+}
+
+/**
+ * T545 F7: holds a card on another client while its session starts, so that no second dispatch starts one
+ * too. The holder lets it go once the card is bound, or once the launch failed.
+ */
+export async function holdCardForLaunch(
+  folder: string,
+  slug: unknown,
+  windowId?: number
+): Promise<{ ok: true; hold: string } | { ok: false; code: RoadmapWriteCode | CardTakenCode }> {
+  const { roadmapDir } = await resolveRoadmap(folder)
+  const file = resolveCardFile(roadmapDir, slug)
+  if (!file) return { ok: false, code: 'bad-args' }
+  const hold = holdCardFile(file, windowId)
+  if (hold === null) return { ok: false, code: 'card-starting' }
+  // Read under the hold: the last holder may have bound the card since this one planned.
+  const found = await readCard(folder, slug)
+  if (found.ok && !found.card.session) return { ok: true, hold }
+  letGoOfCard(hold)
+  return { ok: false, code: found.ok ? 'card-bound' : found.code }
 }
 
 /**
@@ -1754,7 +1805,7 @@ export function manifestClientRefusal(
     return `CLIENT_DISABLED: card "${slug}" asks for ${p}, which is off. The operator turns it on in Settings → Clients and restarts Harnu`
   }
   if (code === 'CLIENT_NO_MCP') {
-    return `CLIENT_NO_MCP: card "${slug}" is a mission step and ${p} has no Harnu verbs in a session an agent starts`
+    return `CLIENT_NO_MCP: card "${slug}" is a mission step and ${p} takes no Harnu verbs`
   }
   return `${code}: card "${slug}" cannot dispatch on ${p}`
 }
@@ -1790,6 +1841,14 @@ export async function buildManifestDisclosure(
     if (card.status === 'done') return { ok: false, code: 'card-done', slug: entry.slug }
     if (asksForVerifier(card.role)) return { ok: false, code: 'verifier-role', slug: entry.slug }
     if (!lintSecrets(card.body).ok) return { ok: false, code: 'contains-secret', slug: entry.slug }
+    if (isCardHeld(found.file)) {
+      return {
+        ok: false,
+        code: 'client-refused',
+        slug: entry.slug,
+        message: `${cardStartingRefusal(card.slug)}. Read the card again in a moment, then decide.`
+      }
+    }
 
     const row: ManifestCardResolved = {
       slug: card.slug,

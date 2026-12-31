@@ -613,6 +613,9 @@ const idleTimers = new Map<string, ReturnType<typeof setTimeout>>()
  */
 const ACTIVE_TO_IDLE_MS = 5000
 
+/** T545 F7: how long a card waits for its client's launch, under main's 45 s for `session.dispatchCard`. */
+const CARD_LAUNCH_WAIT_MS = 35_000
+
 /**
  * How long an MCP agent-created synthetic's correlation-bound migrate stays
  * armed (MCP fleet, T16/T25). After this window the binding is discarded —
@@ -4042,6 +4045,7 @@ export const useSessionsStore = defineStore('sessions', () => {
         /* swallow — never let a teardown error block model removal */
       }
     }
+    launchWaiters.get(sessionId)?.('the session was closed before it started')
     unregisterLiveSession(sessionId)
     dropArchived(sessionId)
     // Retire any pending background-boot bookkeeping (BUG-23): a dismissed dead
@@ -5757,14 +5761,41 @@ export const useSessionsStore = defineStore('sessions', () => {
 
   /**
    * BUG-13: marks a row as starting. The returned call ends that; a failed launch counts as ended.
-   * It holds the row, not the id, which a new session can change while main is being asked.
+   * It holds the row, not the id, which a new session can change while main is being asked. It answers
+   * whether a card waited for this launch: whoever dispatched that card then tells the operator why it failed.
    */
-  function beginLaunch(sessionId: string): (failed: boolean) => void {
+  function beginLaunch(sessionId: string): (failed: boolean, reason?: string) => boolean {
     const row = findSessionById(sessionId)
     if (row) row.launch = 'pending'
-    return (failed) => {
+    return (failed, reason) => {
       if (row) row.launch = failed ? 'failed' : undefined
+      const waiter = launchWaiters.get(sessionId)
+      waiter?.(failed ? (reason ?? 'the session did not start') : null)
+      return waiter !== undefined
     }
+  }
+
+  /** T545 F7: who waits for the launch of a row, by the id the row was made with. */
+  const launchWaiters = new Map<string, (refusal: string | null) => void>()
+
+  /**
+   * T545 F7: why the launch of a card's row was refused, or null once it started. Another client can
+   * refuse after the row exists (a folder Codex does not trust), so its card is bound only after this.
+   * A refused row goes, and its tab with it. No answer in time counts as started: the row itself shows how it goes on.
+   */
+  async function cardLaunchRefusal(sessionId: string): Promise<string | null> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const refusal = await new Promise<string | null>((resolve) => {
+      launchWaiters.set(sessionId, resolve)
+      timer = setTimeout(() => resolve(null), CARD_LAUNCH_WAIT_MS)
+    })
+    clearTimeout(timer)
+    launchWaiters.delete(sessionId)
+    if (refusal !== null) {
+      putAway(sessionId)
+      closeSession(sessionId)
+    }
+    return refusal
   }
 
   /**
@@ -8055,6 +8086,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     registerRowsGoneHandler,
     markSessionExited,
     beginLaunch,
+    cardLaunchRefusal,
     toggleFolder,
     toggleGroup,
     groupInVisible,

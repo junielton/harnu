@@ -274,7 +274,11 @@ export function buildDispatchActions(): CommandRouterActions {
       if (!result.ok) return null
       sessions.enqueueAgentBoot(result.sessionId)
       sessions.armAgentBootDeadline(result.sessionId)
-      return result.sessionId
+      if (!opts?.provider) return result.sessionId
+      const { sessionId } = result
+      return sessions
+        .cardLaunchRefusal(sessionId)
+        .then((error) => (error === null ? { sessionId } : { error }))
     },
     // BUG-63: register a just-created worktree's folder into the live model
     // SYNCHRONOUSLY, before the router calls `dispatchCardSession` above —

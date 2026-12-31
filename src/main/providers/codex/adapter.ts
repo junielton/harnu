@@ -74,7 +74,7 @@ export const CODEX_MANIFEST_DEFAULTS: ManifestDefaults = {
   // (`toolGate`). It answers no approval either, which 'per-call' would claim.
   toolCallGate: 'none',
   instructionInjection: 'append', // developerInstructions, after the operator's own
-  mcpRegistration: 'launch', // for a session the operator starts, by a token of its own
+  mcpRegistration: 'launch', // for a session the operator starts or of a mission step, by a token of its own
   headless: true, // the seam only: no automation may use it (D-9), and nothing else does yet
   answersApprovals: true, // from the Inbox, once each; the terminal keeps its own prompt
   externalSessions: 'all', // also those started in a plain terminal (D-7)
@@ -125,6 +125,16 @@ function defaultProbeDeps(log: (line: string) => void): CodexProbeDeps {
     store: providerProbeStore,
     log
   }
+}
+
+/**
+ * T545 F7: the installed Codex's version, null when there is none. For the client list while Codex is
+ * off: it runs `codex --version` in the probe's home, never the operator's, and builds no adapter.
+ */
+export async function resolveCodexVersion(): Promise<string | null> {
+  const { resolveCommand, readVersion } = defaultProbeDeps(() => {})
+  const bin = await resolveCommand()
+  return bin === null ? null : readVersion(bin)
 }
 
 export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter & ToolGuardSource {

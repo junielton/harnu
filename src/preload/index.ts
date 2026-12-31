@@ -185,6 +185,7 @@ import type {
   RoadmapPeekResult,
   RoadmapWriteCode,
   RoadmapDispatchPlan,
+  CardTakenCode,
   RoadmapMergeEvidence
 } from '../main/roadmap-ipc'
 // Reaper cleanup engine wire types (T5/T6). `scan-core.ts` and `reaper-core.ts`
@@ -408,6 +409,7 @@ export type {
   RoadmapPeekResult,
   RoadmapWriteCode,
   RoadmapDispatchPlan,
+  CardTakenCode,
   RoadmapMergeEvidence
 } from '../main/roadmap-ipc'
 export type {
@@ -2240,6 +2242,14 @@ const api = {
     slug: string
     labels: BootPromptLabels
   }): Promise<RoadmapDispatchPlan> => ipcRenderer.invoke('roadmap:planDispatch', args),
+  // T545 F7: hold a card on another client while its session starts, so no second dispatch starts one too.
+  roadmapHoldCard: (args: {
+    folder: string
+    slug: string
+  }): Promise<{ ok: true; hold: string } | { ok: false; code: RoadmapWriteCode | CardTakenCode }> =>
+    ipcRenderer.invoke('roadmap:holdCard', args),
+  roadmapLetGoCard: (args: { hold: string }): Promise<{ ok: true }> =>
+    ipcRenderer.invoke('roadmap:letGoCard', args),
   // T130 S4 (M8-Generate, E8): the SAME auto-vs-confirm gate as planDispatch —
   // "no new free path" — building the 3-tier GENERATOR prompt for the
   // requested artifact instead of the card's own boot prompt.
@@ -3416,6 +3426,8 @@ const api = {
      */
     adopted: FolderAdoptedWire
     warnings: string[]
+    /** The branch this call made, or null when it made none. */
+    createdBranch: string | null
     /** BUG-40 §3.5 / BUG-50 absorbed: non-blocking slug-collision warning. */
     existingWork?: ExistingWorkMatch[]
   }> => ipcRenderer.invoke('worktree:create', args),

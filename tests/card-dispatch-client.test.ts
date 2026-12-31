@@ -84,16 +84,16 @@ describe('planDispatchWithClient', () => {
     await fs.rm(folder, { recursive: true, force: true })
   })
 
-  it('refuses a card whose client is off, naming the card', async () => {
+  it.each(['copilot', 'codex'])('refuses a card whose client (%s) is off', async (client) => {
     await createCardFile(
       folder,
       'fix-login',
-      '---\nid: fix-login\ntitle: Fix\nstatus: ready\nprovider: copilot\n---\nDo it.'
+      `---\nid: fix-login\ntitle: Fix\nstatus: ready\nprovider: ${client}\n---\nDo it.`
     )
     const plan = await planDispatchWithClient(folder, 'fix-login', MANIFEST_BOOT_LABELS)
     expect(plan).toMatchObject({ ok: false, code: 'client-refused' })
-    expect(plan.ok === false && 'message' in plan && plan.message).toMatch(
-      /^CLIENT_DISABLED: card "fix-login" asks for copilot, which is off/
+    expect(plan.ok === false && 'message' in plan && plan.message).toContain(
+      `CLIENT_DISABLED: card "fix-login" asks for ${client}, which is off`
     )
   })
 

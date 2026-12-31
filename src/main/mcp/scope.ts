@@ -55,7 +55,10 @@ export type ScopedRole = 'worker' | 'verifier' | 'observer' | 'run' | 'recipient
 export type Scope =
   | {
       role: 'worker' | 'verifier'
-      /** The Claude session this credential was minted for: the caller's id, whatever a call says. */
+      /**
+       * The session this credential was minted for: the caller's id, whatever a call says. A Claude
+       * session's is bare; another client's is its address (`codex:<id>`, T545 F7).
+       */
       sessionId: string
       /** The folder the session was spawned in. */
       folder: string
@@ -79,6 +82,9 @@ export interface RunScope {
   /** The run's own Claude session id (`--session-id`, minted by the engine). */
   sessionId: string
 }
+
+/** T545 F7: a step's scope before the session has an id, for a client that names its own sessions. */
+export type StepScope = Omit<Extract<Scope, { role: 'worker' | 'verifier' }>, 'sessionId'>
 
 /** A step or observer credential: the roles the server narrows. */
 export type NarrowScope = Exclude<Scope, RunScope>

@@ -28,6 +28,8 @@ const { adapter, bearers, of, open, states, warnings } = harnu
 
 /** Harnu's server, played: it takes a token only while Harnu's own list has its session. */
 const calls = []
+/** The calls that came with a token of a mission step, and which step it said. */
+const stepCalls = []
 const server = http.createServer((req, res) => {
   let body = ''
   req.on('data', (c) => (body += c))
@@ -43,7 +45,10 @@ const server = http.createServer((req, res) => {
       inputSchema: { type: 'object', properties: {} },
       ...extra
     })
-    if (m.method === 'tools/call') calls.push(m.params.name)
+    if (m.method === 'tools/call') {
+      calls.push(m.params.name)
+      if (own.step) stepCalls.push({ ...own.step, tool: m.params.name })
+    }
     const result =
       m.method === 'initialize'
         ? {
@@ -70,8 +75,8 @@ const accepts = (bearer) =>
 
 const issued = []
 /** One session as Harnu starts it: a token of its own, which ends with it. */
-async function session(name, nativeId) {
-  const { bearer, session: own } = bearers.issueSessionBearer()
+async function session(name, nativeId, step) {
+  const { bearer, session: own } = bearers.issueSessionBearer(step)
   issued.push(bearer)
   const mcp = { name: 'harnu', url, headers: { Authorization: `Bearer ${bearer}` } }
   const r = await open(name, { mcp }, nativeId)
@@ -206,6 +211,35 @@ try {
   check('the new one works', again.bearer !== one.bearer && (await accepts(again.bearer)))
   check('the old one is still refused', !(await accepts(one.bearer)))
   await again.end()
+
+  // ------------------------------------------------------------ F7: a session for a mission step
+  // What each step may call is Harnu's server's to say: tests/mission-dispatch-client.test.ts.
+  const STEP = { role: 'worker', missionId: 'mnt-0a1b2c3d', stepId: 'stp-1' }
+  const worker = await session('worker', undefined, STEP)
+  facts.step = await look('worker', 'step')
+  check(
+    'a step’s session has the tools, and its commands do not see the token',
+    facts.step.tools.length > 0 && hidden.test(facts.step.command),
+    facts.step
+  )
+  facts.filesInStep = await onDisk()
+  check('no file holds a step’s token', facts.filesInStep.length === 0, facts.filesInStep)
+  const { stdout: psStep } = await pexec('ps', ['-axo', 'command='])
+  check('no command line holds a step’s token', !issued.some((b) => psStep.includes(b)))
+  await L.tuiSubmit('worker', 'CALL mcp__harnu/act {}')
+  await L.tuiWait('worker', /Allow the harnu MCP server/, { what: 'the question of the step' })
+  await L.sleep(1500)
+  check('nothing is allowed ahead for a step: Codex asks', stepCalls.length === 0, stepCalls)
+  await L.tuiKeys('worker', 'Enter')
+  await until('the step’s call', () => stepCalls.length > 0)
+  check(
+    'the call names its step to Harnu',
+    JSON.stringify(stepCalls) === JSON.stringify([{ ...STEP, tool: 'act' }]),
+    stepCalls
+  )
+  check('a step’s token works while its session runs', await accepts(worker.bearer))
+  await worker.end()
+  check('and is refused once it ended', !(await accepts(worker.bearer)))
 
   // ------------------------------------------------------------ an operator's server of that name
   const before = await fs.readFile(toml, 'utf8')

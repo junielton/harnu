@@ -89,6 +89,7 @@ describe('checkClient', () => {
     displayName: (p) => (p === 'copilot' ? 'Copilot CLI' : 'Claude Code'),
     gates: (p) => (p === 'copilot' ? COPILOT : CLAUDE),
     known: () => ['claude', 'copilot'],
+    registersMcp: (p) => p === 'claude',
     ...over
   })
   const refusal = (r: ReturnType<typeof checkClient>): Record<string, unknown> => {
@@ -130,12 +131,12 @@ describe('checkClient', () => {
   })
 
   // T545 F5: a step's session is one an agent starts, and Harnu gives such a session no verbs there.
-  it('CLIENT_NO_MCP refuses one too on a client whose sessions get verbs only from the operator', () => {
-    expect(CLAUDE.mcpVerbs.on).toBe(true)
-    const out = refusal(
-      checkClient('copilot', { missionId: 'mnt-0a1b2c3d' }, deps({ gates: () => CLAUDE }))
-    )
-    expect(out.error).toBe('CLIENT_NO_MCP')
+  it('T545 F7: a mission step starts on a client that takes Harnu’s server when it starts', () => {
+    const takes = deps({ registersMcp: () => true })
+    expect(checkClient('copilot', { missionId: 'mnt-0a1b2c3d' }, takes)).toEqual({
+      ok: true,
+      provider: 'copilot'
+    })
   })
 
   it('PROMPT_TOO_LARGE refuses a first prompt another client could only get pasted after boot', () => {
@@ -308,6 +309,32 @@ describe('the create_session handler', () => {
     } finally {
       unregister()
     }
+  })
+
+  it('T545 F7: Codex, with no first prompt or a blank one, is refused FIRST_PROMPT_REQUIRED and starts nothing', async () => {
+    h.enabled = ['codex']
+    h.gates.set('codex', COPILOT)
+    h.restore.mockClear()
+    const step = { missionId: 'mnt-0a1b2c3d', stepId: 'stp-1' }
+    for (const args of [{}, { prePrompt: '  ' }, step]) {
+      const res = await createSession({ ...args, provider: 'codex' }, ctx())
+      expect(body(res).error, JSON.stringify(args)).toBe('FIRST_PROMPT_REQUIRED')
+    }
+    expect(dispatch).not.toHaveBeenCalled()
+    expect(h.restore).not.toHaveBeenCalled()
+    await createSession({ provider: 'codex', prePrompt: 'go' }, ctx())
+    expect(sent()).toMatchObject({ prePrompt: 'go', provider: 'codex' })
+  })
+
+  it('T545 F7: Codex, off, is refused CLIENT_DISABLED and starts nothing', async () => {
+    h.enabled = []
+    const res = body(await createSession({ provider: 'codex', prePrompt: 'go' }, ctx()))
+    expect(res).toMatchObject({
+      error: 'CLIENT_DISABLED',
+      message:
+        'Codex CLI is an experimental client and is off. The operator turns it on in Settings → Clients and restarts Harnu'
+    })
+    expect(dispatch).not.toHaveBeenCalled()
   })
 
   it('a refused client restores no shelved worktree', async () => {

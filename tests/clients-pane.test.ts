@@ -14,6 +14,7 @@ import { setUnmanagedClientsEnabled } from '../src/renderer/src/lib/unmanaged-cl
 import type { ClientInfo } from '../src/shared/agent-adapter'
 import { CLAUDE_MANIFEST_DEFAULTS } from '../src/main/providers/claude/adapter'
 import { COPILOT_MANIFEST_DEFAULTS } from '../src/main/providers/copilot/adapter'
+import { CODEX_MANIFEST_DEFAULTS } from '../src/main/providers/codex/adapter'
 import { ANTIGRAVITY_MANIFEST_DEFAULTS } from '../src/main/providers/antigravity/adapter'
 
 const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
@@ -45,6 +46,16 @@ const COPILOT_OFF: ClientInfo = {
   hookFile: null,
   unverifiedHere: false,
   manifest: { ...structuredClone(COPILOT_MANIFEST_DEFAULTS), cliVersion: '1.0.124' }
+}
+
+const CODEX_OFF: ClientInfo = {
+  ...COPILOT_OFF,
+  provider: 'codex',
+  displayName: 'Codex CLI',
+  installCommand: 'npm install -g @openai/codex',
+  resumeCommand: null,
+  cliVersion: '0.180.0',
+  manifest: { ...structuredClone(CODEX_MANIFEST_DEFAULTS), cliVersion: '0.180.0' }
 }
 
 let list: ClientInfo[] = []
@@ -229,6 +240,32 @@ describe('ClientsPane', () => {
     expect(u.text()).toContain('Aider')
   })
 
+  it('T545 F7: Codex, off, has its experimental row and switch, as Copilot', async () => {
+    list = [CLAUDE, COPILOT_OFF, CODEX_OFF]
+    const w = await open()
+    const codex = row(w, 'codex')
+    expect(codex.text()).toContain('Codex CLI')
+    expect(codex.text()).toContain('Experimental')
+    expect(codex.get('[role="switch"]').attributes()).toMatchObject({
+      'aria-label': 'Use Codex CLI',
+      'aria-checked': 'false'
+    })
+    expect(w.findAll('[data-test="client-matrix"] [data-cell="codex"]')).toHaveLength(11)
+  })
+
+  it('T545 F7: a client that is on is not listed as Unmanaged too', async () => {
+    setUnmanagedClientsEnabled(true)
+    list = [CLAUDE, CODEX_OFF]
+    let w = await open()
+    expect(w.get('[data-test="unmanaged-clients"]').text()).toContain('Codex')
+    w.unmount()
+    setActivePinia(createPinia())
+    list = [CLAUDE, { ...CODEX_OFF, enabled: true }]
+    w = await open()
+    expect(w.get('[data-test="unmanaged-clients"]').text()).not.toContain('Codex')
+    expect(w.get('[data-test="unmanaged-clients"]').text()).toContain('Aider')
+  })
+
   it('draws the matrix from the gates: a check for on, the fallback for off', async () => {
     const w = await open()
     const matrix = w.get('[data-test="client-matrix"]')
@@ -236,6 +273,40 @@ describe('ClientsPane', () => {
     const fork = matrix.get('[data-row="fork"]')
     expect(fork.get('[data-cell="claude"] [aria-label="Available"]').exists()).toBe(true)
     expect(fork.get('[data-cell="copilot"]').text()).toBe('Hidden')
+  })
+})
+
+describe('ClientMenu → Codex (T545 F7)', () => {
+  const menu = async (codex: ClientInfo): Promise<VueWrapper> => {
+    const { default: ClientMenu } = await import('../src/renderer/src/components/ClientMenu.vue')
+    const w = mount(ClientMenu, {
+      props: { clients: [CLAUDE, codex] },
+      global: { plugins: [i18n], stubs: { Teleport: true } }
+    })
+    wrappers.push(w)
+    return w
+  }
+
+  it('off: with the installed clients, to turn on; the Unmanaged list stays as it was', async () => {
+    setUnmanagedClientsEnabled(true)
+    const w = await menu(CODEX_OFF)
+    expect(w.get('[data-group="installed"]').text()).toContain('Codex CLI')
+    expect(w.get('[data-group="installed"]').text()).toContain('Turn on')
+    expect(w.get('[data-group="unmanaged"]').text()).toContain('Codex')
+  })
+
+  it('on: with the installed clients, and not as Unmanaged too', async () => {
+    setUnmanagedClientsEnabled(true)
+    const w = await menu({ ...CODEX_OFF, enabled: true })
+    expect(w.get('[data-group="installed"]').text()).toContain('Codex CLI')
+    expect(w.get('[data-group="installed"]').text()).not.toContain('Turn on')
+    expect(w.get('[data-group="unmanaged"]').text()).not.toContain('Codex')
+    expect(w.get('[data-group="unmanaged"]').text()).toContain('Aider')
+  })
+
+  it('not installed: its install command to copy', async () => {
+    const w = await menu({ ...CODEX_OFF, installed: false, cliVersion: null })
+    expect(w.text()).toContain('npm install -g @openai/codex')
   })
 })
 

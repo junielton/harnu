@@ -150,6 +150,19 @@ describe('submit_manifest with a client', () => {
     }
   })
 
+  it('T545 F7: Codex, off, is refused like that from the entry and from the card', async () => {
+    await makeCard(folder, 'by-entry')
+    await makeCard(folder, 'by-card', 'provider: codex\n')
+    for (const card of [{ slug: 'by-entry', provider: 'codex' }, { slug: 'by-card' }]) {
+      const res = await submitManifest({ folder, cards: [card] }, { ...baseCtx, folder })
+      expect(text(res)).toContain(
+        `CLIENT_DISABLED: card "${card.slug}" asks for codex, which is off. The operator turns it on in Settings → Clients and restarts Harnu`
+      )
+      const found = await readCard(folder, card.slug)
+      expect(found.ok && found.card.approved).toBeFalsy()
+    }
+  })
+
   it('an unknown client is refused UNKNOWN_PROVIDER, naming the slug', async () => {
     await makeCard(folder, 'fix-login')
     const res = await submitManifest(

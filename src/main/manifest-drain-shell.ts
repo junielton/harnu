@@ -18,8 +18,10 @@ import {
   type DrainPassDeps,
   type DrainPlanResult
 } from './manifest-drain'
+import { cardStartingRefusal, letGoOfCard } from './card-launches'
 import {
   bindSessionCore,
+  holdCardForLaunch,
   listCardSlugs,
   manifestClientRefusal,
   planDispatchCore,
@@ -32,7 +34,7 @@ import { probeGitMeta } from './git-probe'
 import { getFleetFolders } from './fleet-model'
 import { isHibernated } from './hibernation'
 import { liveSessionKeys, resolveSessionAlias } from './pty'
-import { getUserProjectWipLimit } from './user-projects'
+import { detachFromSidebar, getUserProjectWipLimit } from './user-projects'
 import { createDrainBinder, setBindNotifier, setBootWaiter } from './missions/dispatch'
 import { awaitSessionBoot } from './mcp/session-boot'
 
@@ -174,7 +176,11 @@ export function registerManifestDrain(
       const labels = ack?.labels
       if (!isLabels(labels)) return { ok: false }
       const res = await planDispatchCore(folder, slug, labels)
-      if (!res.ok) return { ok: false }
+      if (!res.ok) {
+        return res.code === 'card-starting'
+          ? { ok: false, reason: cardStartingRefusal(slug) }
+          : { ok: false }
+      }
       binder.planned(folder, slug)
       if (res.mode === 'auto') {
         return {
@@ -260,7 +266,7 @@ export function registerManifestDrain(
           ack && typeof ack.error === 'string' && ack.error
             ? ack.error
             : 'session.dispatchCard returned no sessionId'
-        return { ok: false, reason }
+        return { ok: false, reason, refused: true }
       } catch (err) {
         undoNote()
         // A `CommandBridgeError` (`NO_WINDOW`/`TIMEOUT`) or any other throw —
@@ -269,11 +275,31 @@ export function registerManifestDrain(
       }
     },
 
-    rollbackWorktree: async (repoRoot, path, createdBranch) =>
-      rollbackWorktree(repoRoot, path, createdBranch),
+    rollbackWorktree: async (repoRoot, path, createdBranch) => {
+      const done = await rollbackWorktree(repoRoot, path, createdBranch)
+      // The cut listed the folder, so its row goes too, as when the board takes back a worktree.
+      if (done.rolledBack) {
+        await detachFromSidebar(getWindow, path).catch((err) =>
+          console.warn(`[roadmap] the folder of ${path} stays listed:`, err)
+        )
+      }
+      return done
+    },
 
     // T545 D3: the flag can go off between the stamp and the drain; the card then fails, naming why.
     clientRefusal: (slug, provider, mission) => manifestClientRefusal(slug, provider, mission),
+
+    refusedApprovals: new Set<string>(),
+
+    holdCard: async (folder, slug) => {
+      const res = await holdCardForLaunch(folder, slug)
+      if (res.ok) return { ok: true, letGo: () => letGoOfCard(res.hold) }
+      if (res.code === 'card-starting') return { ok: false, reason: cardStartingRefusal(slug) }
+      if (res.code === 'card-bound') {
+        return { ok: false, reason: `CARD_BOUND: card "${slug}" already has a session` }
+      }
+      return { ok: false, reason: `${res.code}: card "${slug}" could not be read` }
+    },
 
     bindSession: async (folder, slug, sessionId, dispatchedWith, substrate, executedIn) =>
       (await bindSessionCore(folder, slug, sessionId, dispatchedWith, substrate, executedIn)).ok,

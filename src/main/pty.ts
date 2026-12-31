@@ -46,7 +46,13 @@ import {
 import { injectHookSettings, type HookSettingsBlobOptions } from './hook-settings-blob'
 import { forceDowngradePermission } from './mcp/agent-boot'
 import { orderMcpArgs } from './mcp/config-file'
-import { scopedSpawnLine, takePendingSpawn, type PendingSpawn, type Scope } from './mcp/scope'
+import {
+  scopedSpawnLine,
+  takePendingSpawn,
+  type PendingSpawn,
+  type Scope,
+  type StepScope
+} from './mcp/scope'
 import { rememberScopedSession, scopedSessionFor } from './mcp/scoped-sessions'
 import {
   isWithheldSession,
@@ -805,10 +811,11 @@ export interface ClientMcp {
   end(): void
 }
 
-let clientMcpProvider: (cwd: string) => Promise<ClientMcp | undefined> = async () => undefined
+type ClientMcpProvider = (cwd: string, step?: StepScope) => Promise<ClientMcp | undefined>
+let clientMcpProvider: ClientMcpProvider = async () => undefined
 
 /** Wire the server that gives a client's session its credential (called once by the MCP server). */
-export function setClientMcpProvider(fn: (cwd: string) => Promise<ClientMcp | undefined>): void {
+export function setClientMcpProvider(fn: ClientMcpProvider): void {
   clientMcpProvider = fn
 }
 
@@ -817,19 +824,24 @@ const clientMcps = new Set<{ provider: ProviderId; row: string; end(): void }>()
 
 /**
  * The server for a session, or undefined where a Claude session would not get the whole of it either:
- * one an agent starts, a read-only one, one an automation's run started, or a copy of one.
+ * one an agent starts, a read-only one, one an automation's run started, or a copy of one. A session
+ * started for a mission `step` gets it narrowed to that step's verbs, as a Claude one does (T545 F7).
  */
 async function clientMcpFor(
   opts: CreateOpts,
   agent: NonNullable<CreateOpts['agent']>,
-  row: string
+  row: string,
+  step?: StepScope
 ): Promise<ClientMcp | undefined> {
-  if (opts.spawnedBy === 'agent' || opts.agentControlled || opts.readOnly) return undefined
-  await tickSessionsReady()
-  const native = [agent.resumeNativeId, agent.forkFromNativeId].filter((n) => n !== undefined)
-  const ids = [row, ...native, ...native.map((n) => sessionAddress(agent.provider, n))]
-  if (ids.some(isWithheldSession)) return undefined
-  const given = await clientMcpProvider(opts.cwd ?? os.homedir()).catch(() => undefined)
+  if (opts.readOnly) return undefined
+  if (!step) {
+    if (opts.spawnedBy === 'agent' || opts.agentControlled) return undefined
+    await tickSessionsReady()
+    const native = [agent.resumeNativeId, agent.forkFromNativeId].filter((n) => n !== undefined)
+    const ids = [row, ...native, ...native.map((n) => sessionAddress(agent.provider, n))]
+    if (ids.some(isWithheldSession)) return undefined
+  }
+  const given = await clientMcpProvider(opts.cwd ?? os.homedir(), step).catch(() => undefined)
   if (!given) return undefined
   const held = {
     provider: agent.provider,
@@ -2386,11 +2398,17 @@ async function createPtyUnguarded(
   // S-12, as for Claude below: a new session of another client that a run asked for. Its row is in the
   // run set before anything here can fail, for the operator can start a failed row again much later;
   // its own id goes there before its terminal starts.
+  /** T545 F7: the mission step that session of another client is started for. */
+  let agentStep: StepScope | undefined
   if (opts.agent && (opts.agentControlled || opts.spawnedBy === 'agent') && !opts.readOnly) {
     const { resumeNativeId, forkFromNativeId, prompt } = opts.agent
     const claim = { agentControlled: !!opts.agentControlled, prompt }
-    if (!resumeNativeId && !forkFromNativeId && takeRunSpawn(opts.cwd ?? '', Date.now(), claim)) {
-      await noteRunSpawnedSession(opts.sessionKey ?? `synthetic-${id}`)
+    if (!resumeNativeId && !forkFromNativeId) {
+      const spawn = takePendingSpawn(opts.cwd ?? '', Date.now(), claim)
+      if (spawn) agentStep = { ...spawn, folder: opts.cwd ?? '' }
+      if (takeRunSpawn(opts.cwd ?? '', Date.now(), claim)) {
+        await noteRunSpawnedSession(opts.sessionKey ?? `synthetic-${id}`)
+      }
     }
   }
   // U2.3a (design C3): a session or terminal starting in a shelved worktree brings it back first.
@@ -2764,11 +2782,17 @@ async function createPtyUnguarded(
         return [doc, armed ? HARNU_ORCHESTRATOR_DOC : '', mode].filter(Boolean).join('\n\n')
       },
       mcp: async () => {
-        launch.mcp = await clientMcpFor(opts, opts.agent!, agentRow)
+        if (launch.resumingAddress !== undefined) {
+          // Opened again, by whoever: it is still that step's (as BUG-6 for a Claude session).
+          const known = await scopedSessionFor(launch.resumingAddress)
+          if (known) agentStep = { ...known.spawn, folder: known.folder }
+        }
+        launch.mcp = await clientMcpFor(opts, opts.agent!, agentRow, agentStep)
         if (opts.agent!.resumeNativeId) {
           launch.mcp?.runsAs(sessionAddress(opts.agent!.provider, opts.agent!.resumeNativeId))
         }
         if (!launch.mcp) return undefined
+        if (agentStep) return { ...launch.mcp.mcp, instructions: scopedSpawnLine(agentStep) }
         // It asks for draft cards, which only a session with Harnu's verbs can make.
         const board = harnuPreambleProvider()
           ? autoOrganizeLine(await getUserProjectAutoOrganize(opts.cwd ?? ''))
@@ -2794,6 +2818,11 @@ async function createPtyUnguarded(
       const address = sessionAddress(agentRoute.provider, agentLaunch.nativeId)
       launch.mcp?.runsAs(address)
       if (isWithheldSession(agentRow)) await noteRunSpawnedSession(address)
+      if (agentStep && !opts.agent.resumeNativeId) {
+        // The step is bound to this address, whatever row the renderer keys the session by.
+        noteSpawnedSessionId(agentRow, address)
+        await rememberScopedSession(address, agentStep, agentStep.folder)
+      }
     }
     // The adapter announced `session.started`: a failure from here on routes the end.
     announceLaunch(launch, agentRoute.harnuSessionId)
