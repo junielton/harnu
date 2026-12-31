@@ -432,5 +432,12 @@ export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
       'The `clientUserMessageId` of `turn/start` is the `clientId` of that user message in `thread/turns/list` with `itemsView: "full"`.',
     evidence: MESSAGES,
     recheck: RECHECK_MESSAGES
+  },
+  {
+    id: 'marker-loads',
+    claim:
+      'In a user turn, also one another client starts, `$name` and `[$name](path)` add that skill to the conversation and `[@name](plugin://…)` that plugin’s text; `@name`, `/name` and a marker in a tool’s output add nothing.',
+    evidence: 'evals/t545-codex/titles.mjs (T545-F10, on 0.180.0)',
+    recheck: 'Run evals/t545-codex/run.sh with SCENARIOS=titles.mjs against the new version.'
   }
 ]

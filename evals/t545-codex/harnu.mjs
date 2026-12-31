@@ -1,5 +1,6 @@
 // T545 F5: Harnu's own code for the live checks (adapter.mjs, approvals.mjs, guard.mjs, mcp.mjs,
-// trust.mjs): its Codex adapter, its server port and its token store, bundled from `src/main/`, over a connection the check can cut.
+// messages.mjs, titles.mjs, trust.mjs): its Codex adapter, its server port and its token store, bundled
+// from `src/main/`, over a connection the check can cut.
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
@@ -24,6 +25,7 @@ async function bundle(root, userData, more) {
         export { createServerPort, realServerPortDeps } from './server-port'
         export { createTelemetryStore } from './telemetry-store'
         export { parseEventApproval } from './approval-parse'
+        export { originAlias } from '../shared/message-envelope'
         export * as bearers from './mcp/session-bearers'
         ${more}`,
       resolveDir: SRC,
@@ -177,6 +179,7 @@ export async function startHarnu(d, over = {}, more = '') {
   return {
     adapter,
     bearers: h.bearers,
+    originAlias: h.originAlias,
     code: h,
     port,
     line,

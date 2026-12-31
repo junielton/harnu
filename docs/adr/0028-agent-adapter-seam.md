@@ -708,7 +708,10 @@ from the spike:
   and never repeated. A session an agent launched gets a server credential as F5's, narrowed to D7's `recipient`
   role (`LaunchRequest.mcp`, not `messageTool`: Codex returns its id only after the launch). A client without
   hooks tells no end of its own, so the queue takes it from the router: `session.ended` but for a park, and
-  `provider.error` with `disconnected`.
+  `provider.error` with `disconnected`. An end is the end for every conversation the row had (`/new`). Codex loads what
+  `$name`, `[$name](path)` and `[@name](plugin://…)` in a user turn name, so the line keeps only letters, digits and
+  plain punctuation of a title. The queue asks again, for every client, whether the folder is blocked or the client is
+  off when a message goes.
 
 ### 11. IPC: rename once, no alias layer
 

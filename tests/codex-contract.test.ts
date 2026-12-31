@@ -149,7 +149,8 @@ describe('Codex CLI contract', () => {
       'hook-failure-blocks',
       'no-hook-for-typed-input',
       'message-beside-draft',
-      'client-id-listed'
+      'client-id-listed',
+      'marker-loads'
     ])
     // Every one was seen on the tested version, not only on the spike's.
     for (const pin of CODEX_BEHAVIOUR_PINS) {

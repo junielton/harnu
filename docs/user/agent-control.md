@@ -516,13 +516,20 @@ Claude Code has its own cross-session inbox — one session can send another a m
 
 **Messages to a Codex CLI session (experimental).** Harnu keeps the text here too, and Codex gets the same one-line notice, starting `[harnu-message]`. Harnu types nothing for it: it hands the notice to Codex over its own connection, and Codex shows it in the conversation as a message to it.
 
-- **While Codex is idle** the notice shows at once. What you are typing in Codex's terminal stays there, and is not sent with it.
+- **While Codex is idle** the notice shows at once. After you open a session again, one that was parked included, it waits until a turn has ended there, as for Copilot. What you are typing in Codex's terminal stays there, and is not sent with it.
 - **While it works, or waits for your answer**, the notice waits until Codex is idle, for up to an hour and at most 10 per session. It never answers a request of Codex.
 - **Codex reads the text with `message_read`, and as a rule asks you first**, in its terminal, as before Harnu's other verbs ([the table above](#harnus-verbs-in-a-codex-session-experimental) says when it does not). Harnu allows nothing in advance. If you say no, or Codex runs with approvals off inside a sandbox and refuses the call, the text stays unread; it can be read for 24 hours, until Harnu restarts.
 - **If the connection to Codex drops while the notice goes out**, Harnu asks Codex whether it arrived. If Codex cannot say, the sender is told that it may have arrived, and Harnu does not send it again.
-- **When the session ends**, or its Codex server is gone, what still waits for it expires at once and Activity shows it. Restarting Harnu drops the waiting list without a word, as for Copilot.
+- **When the session ends**, or its Codex server is gone, what still waits for it expires at once and Activity shows it, also when you went on with another conversation in its terminal meanwhile. Quitting Harnu ends its sessions, so you see it in Activity after the next start. Only if Harnu crashes is the waiting list lost without a word.
+- **If you block the folder while a message waits**, the message does not go, and Activity shows it. This is so for a Copilot session too.
 
-Only a Codex session an agent started can get a message, and only in the conversation Harnu opened: not in one you go to with `/new`, `/fork` or `/resume` in its terminal. It has a key of its own that opens the messages sent to it and nothing else. If your own Codex settings already have an MCP server named `harnu`, it cannot read messages, so sending one is refused.
+Only a Codex session an agent started can get a message, and only in the conversation Harnu opened: not in one you go to with `/new`, `/fork` or `/resume` in its terminal. It has a key of its own that opens the messages sent to it and nothing else.
+
+That key can be read where [the key to the verbs](#harnus-verbs-in-a-codex-session-experimental) can: by a command in a conversation you go to with `/new`, and by one outside the sandbox (**Bypass**). Whoever reads it can read the messages sent to this session, without Codex asking you, until the session ends. It opens no other verb and no other session's messages.
+
+The notice shows the title without `$`, `@`, brackets, slashes and other signs: Codex takes some of them as the name of a skill or a plugin and would load it without showing you. `message_read` gives the title as it was written.
+
+If your own Codex settings already have an MCP server named `harnu`, it cannot read messages, so sending one is refused.
 
 **What the sender is told.** That the message was _queued_ — not that it was read, agreed to, or acted on. Harnu has no way to hear back what the recipient did with it, and it says so rather than implying more. Every refusal is specific enough for the sending session to know what to do next instead of retrying blindly.
 

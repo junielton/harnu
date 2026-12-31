@@ -11,7 +11,7 @@ import {
 
 /**
  * Codex reads markers in a user turn: `$name` and `[$name](path)` add an installed skill to the
- * conversation, `@` and `[@name](plugin://…)` a plugin, and its terminal shows none of it. So a title keeps
+ * conversation, `[@name](plugin://…)` a plugin's text, and its terminal shows none of it. So a title keeps
  * letters, digits and the punctuation of a sentence, and nothing else; `message_read` returns it whole.
  * The origin needs none of this: it is letters, digits and `. _ -` already.
  */
