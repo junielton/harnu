@@ -254,3 +254,50 @@ export function projectGroups(
     })
     .filter((g) => g.rows.length > 0)
 }
+
+/* ---- Where the popover and its row menu stand ---------------------------------------------------- */
+
+export const INDEX_WIDTH = 356
+const INDEX_MAX_HEIGHT = 384
+const INDEX_MIN_HEIGHT = 200
+/** What the popover leaves free at the foot of its terminal. */
+const TERMINAL_FOOT = 56
+/** What every floating box keeps from the window's edge. */
+const EDGE = 8
+
+/** Below the seal, right edge on the seal's, never past the window; `maxHeight` leaves the prompt free. */
+export function indexPlacement(at: {
+  seal: { right: number; bottom: number }
+  terminalBottom: number
+  viewportWidth: number
+}): { left: number; top: number; maxHeight: number } {
+  const top = at.seal.bottom + 4
+  const right = Math.min(at.seal.right, at.viewportWidth - EDGE)
+  return {
+    left: Math.max(EDGE, right - INDEX_WIDTH),
+    top,
+    maxHeight: Math.max(
+      INDEX_MIN_HEIGHT,
+      Math.min(INDEX_MAX_HEIGHT, at.terminalBottom - TERMINAL_FOOT - top)
+    )
+  }
+}
+
+/** A context menu below its button, right-aligned to it, or at the pointer; flipped up when it does not fit. */
+export function menuPlacement(at: {
+  anchor: { top: number; bottom: number; right: number }
+  point: { x: number; y: number } | null
+  size: { width: number; height: number }
+  viewport: { width: number; height: number }
+}): { left: number; top: number; up: boolean } {
+  const { anchor, point, size, viewport } = at
+  const below = point ? point.y : anchor.bottom + 2
+  const up = below + size.height > viewport.height - EDGE
+  const top = up ? (point ? point.y : anchor.top - 2) - size.height : below
+  const left = point ? point.x : anchor.right - size.width
+  return {
+    left: Math.max(EDGE, Math.min(left, viewport.width - EDGE - size.width)),
+    top: Math.max(EDGE, Math.min(top, viewport.height - EDGE - size.height)),
+    up
+  }
+}

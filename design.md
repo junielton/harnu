@@ -5285,8 +5285,8 @@ A tab the **operator** opened draws nothing. The state follows the **selected** 
   inner box); a focusable `role="img"` span for unknown, whose click does nothing.
 - **Words** (the `title`, also the `aria-label`): "This session: ‹name›" / "From ‹name›. Click to go to it."
   plus "Owner is parked." or "Owner tab is closed."; "Origin unknown". When the owner has nothing running and its
-  provider cannot resume it, the words promise no click: "From ‹name›." plus "This session is closed and cannot
-  be resumed." (the seal's "Go to" row says the same).
+  provider cannot resume it, the words promise no click: "From ‹name›.", the parked or closed sentence, then "It
+  cannot be resumed." (the index's "Go to" row and group header say the same, without "Go to").
 - **Click or Enter** selects the owner. A parked or closed one, with nothing running, is woken or opened again only
   when its provider can resume it, else nothing starts and a toast says "This session is closed and cannot be resumed".
 - **In the browser** the agent's own icon **is** this icon: while an agent is connected the glyph is `bot`

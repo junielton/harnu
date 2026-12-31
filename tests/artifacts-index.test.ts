@@ -6,9 +6,43 @@
  * xterm, the font metrics and the system calls are faked. Main's own half is in `artifacts-open.test.ts` and
  * `artifacts-remove.test.ts`; row geometry is measured in the running app.
  */
-import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { mkRealTmp } from './helpers/tmp'
+import { bootShell, fakeApi, resetShell, settle, type ShellEnv } from './helpers/tab-shell-env'
+import { installJsdomSvgShim } from './helpers/jsdom-svg'
+import { createArtifactStore } from '../src/main/artifacts/store'
+import { artifactFile } from '../src/main/artifacts/open'
+import type { ArtifactListItem } from '../src/shared/artifacts'
+
+vi.mock('@xterm/xterm', async () => ({
+  Terminal: (await import('./helpers/tab-shell-env')).FakeTerminal
+}))
+vi.mock('@xterm/addon-web-links', () => ({ WebLinksAddon: class {} }))
+vi.mock('@xterm/addon-image', () => ({ ImageAddon: class {} }))
+vi.mock('../src/renderer/src/lib/terminalMetrics', () => ({
+  ensureTerminalFontLoaded: async () => {},
+  measureCells: () => ({ cols: 80, rows: 24 }),
+  measureXtermCells: () => ({ cols: 80, rows: 24 })
+}))
+vi.mock('../src/renderer/src/lib/terminal-gpu-renderer', () => ({
+  acquireGpuRenderer: () => {},
+  releaseGpuRenderer: () => {}
+}))
+vi.mock('../src/renderer/src/lib/terminal-file-links', () => ({
+  registerFileLinkProvider: () => () => {}
+}))
+vi.mock('../src/renderer/src/lib/terminalKeymap', () => ({ installTerminalKeymap: () => {} }))
+vi.mock('electron', () => ({
+  ipcMain: { handle: () => {}, on: () => {} },
+  app: { getPath: () => '/nowhere', isPackaged: false }
+}))
+
+// jsdom has no layout, and the markdown pane's editor measures ranges.
+Range.prototype.getClientRects = () => [] as unknown as DOMRectList
+installJsdomSvgShim()
 
 /* ---- The dot's colours ------------------------------------------------------------------------------------- */
 
@@ -103,5 +137,705 @@ describe('dot contrast in every theme', () => {
     for (const row of ['--color-surface-2', '--color-surface']) {
       expect(contrast(dot, colour(theme!, `var(${row})`)), row).toBeGreaterThanOrEqual(3)
     }
+  })
+})
+
+/* ---- The popover ------------------------------------------------------------------------------------------- */
+
+const A = '/work/acme'
+const HOUR = 3_600_000
+
+type Api = Record<string, ReturnType<typeof vi.fn>>
+let env: ShellEnv
+let api: Api
+/** What main holds; a test changes it and says so with `emit`. */
+let records: ArtifactListItem[]
+let changed: (change: { id: string; reason: string; record: unknown }) => void
+let made = 0
+
+function record(title: string, over: Partial<ArtifactListItem> = {}): ArtifactListItem {
+  const id = `art-${String(++made).padStart(8, '0')}`
+  const at = new Date(Date.now() - made * HOUR).toISOString()
+  return {
+    id,
+    kind: 'doc',
+    title,
+    via: 'open_file',
+    source: { worktree: A, path: `.harnu/out/${title}` },
+    snapshot: `files/${title}`,
+    worktree: { path: A, branch: 'main', removed: false },
+    sessionId: 's1',
+    sessionName: 'Session s1',
+    createdAt: at,
+    updatedAt: at,
+    rev: 1,
+    seenAt: at,
+    bytes: 1,
+    sourceMtime: null,
+    partial: false,
+    ...over
+  }
+}
+
+const emit = async (reason: string, id: string): Promise<void> => {
+  changed({ id, reason, record: records.find((r) => r.id === id) ?? null })
+  await settle()
+}
+
+const clipboard = vi.fn(async (_text: string) => {})
+
+async function boot(first: ArtifactListItem[] = []): Promise<void> {
+  vi.resetModules()
+  records = first
+  const saved = new Map<string, unknown>()
+  api = fakeApi({
+    artifactsList: vi.fn(async () => ({
+      artifacts: records.map((r) => ({ ...r })),
+      counts: { session: 0, project: records.length }
+    })),
+    artifactsSeen: vi.fn(async ({ id }: { id: string }) => {
+      const found = records.find((r) => r.id === id)
+      if (found && !found.seenAt) {
+        found.seenAt = new Date().toISOString()
+        changed({ id, reason: 'seen', record: found })
+      }
+      return { ok: true }
+    }),
+    artifactsOpen: vi.fn(async () => ({ ok: false, error: 'NOT_UNDER_TEST' })),
+    artifactsFile: vi.fn(async ({ id }: { id: string }) => ({
+      ok: true,
+      path: `${A}/.harnu/out/${records.find((r) => r.id === id)!.title}`
+    })),
+    artifactsRemove: vi.fn(async ({ id }: { id: string }) => {
+      records = records.filter((r) => r.id !== id)
+      changed({ id, reason: 'removed', record: null })
+      return { ok: true }
+    }),
+    onArtifactsChanged: vi.fn((cb: typeof changed) => {
+      changed = cb
+      return () => {}
+    }),
+    showItemInFolder: vi.fn(async () => {}),
+    tabLayoutsGet: vi.fn(async (folder: string) => saved.get(folder) ?? null),
+    tabLayoutsSet: vi.fn((folder: string, layout: unknown) => void saved.set(folder, layout)),
+    adaptersGates: vi.fn(async () => ({ claude: { resume: true } })),
+    markdownRead: vi.fn(async (path: string) => ({
+      ok: true,
+      path,
+      content: '# x',
+      kind: 'text'
+    }))
+  }) as Api
+  resetShell(api)
+  Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText: clipboard },
+    configurable: true
+  })
+  clipboard.mockClear()
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+  env = await bootShell({ [A]: ['s1', 's2'] })
+  env.sessions.select('s1')
+  await settle()
+}
+
+const $ = <T extends Element = HTMLElement>(selector: string, root: ParentNode = document): T => {
+  const el = root.querySelector<T>(selector)
+  if (!el) throw new Error(`nothing matches ${selector}`)
+  return el
+}
+const $$ = (selector: string, root: ParentNode = document): HTMLElement[] => [
+  ...root.querySelectorAll<HTMLElement>(selector)
+]
+
+const terminalRoot = (session = 's1'): HTMLElement => $(`[data-terminal-session="${session}"]`)
+const sealOf = (session = 's1'): HTMLElement | null =>
+  terminalRoot(session).querySelector('[data-testid="terminal-seal"]')
+const seal = (session = 's1'): HTMLElement =>
+  $('[data-testid="terminal-seal"]', terminalRoot(session))
+const panel = (): HTMLElement | null => document.querySelector('[data-testid="artifacts-index"]')
+const search = (): HTMLInputElement => $<HTMLInputElement>('[data-artifacts-search]')
+const rows = (): HTMLElement[] => $$('[data-artifact-row]', panel()!)
+const names = (): string[] => rows().map((r) => $('[data-row-name]', r).textContent!.trim())
+const row = (name: string): HTMLElement =>
+  rows().find((r) => $('[data-row-name]', r).textContent!.trim() === name)!
+const openButton = (name: string): HTMLButtonElement =>
+  $<HTMLButtonElement>('[data-row-open]', row(name))
+const more = (name: string): HTMLButtonElement | null => row(name).querySelector('[data-row-more]')
+const dot = (name: string): HTMLElement => $('[data-dot]', row(name))
+const menu = (): HTMLElement | null => document.querySelector('[data-artifact-menu]')
+const items = (): string[] => $$('[role="menuitem"]', menu()!).map((i) => i.textContent!.trim())
+const item = (text: string): HTMLElement =>
+  $$('[role="menuitem"]', menu()!).find((i) => i.textContent!.trim() === text)!
+const scope = (value: 'session' | 'project'): HTMLElement => $(`[data-scope="${value}"]`, panel()!)
+const kind = (value: string): HTMLElement => $(`[data-kind="${value}"]`, panel()!)
+const empty = (): string =>
+  [...$('[data-artifacts-empty]', panel()!).children]
+    .map((c) => c.textContent!.replace(/\s+/g, ' ').trim())
+    .join(' ')
+
+async function click(el: HTMLElement): Promise<void> {
+  el.click()
+  await settle()
+}
+async function openIndex(session = 's1'): Promise<void> {
+  await click(seal(session))
+}
+async function type(text: string): Promise<void> {
+  search().value = text
+  search().dispatchEvent(new Event('input', { bubbles: true }))
+  await settle()
+}
+async function key(name: string, on: Element = document.activeElement!): Promise<KeyboardEvent> {
+  const event = new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true })
+  on.dispatchEvent(event)
+  await settle()
+  return event
+}
+/** A tab counts as on screen only once a frame was painted with it (two animation frames). */
+const painted = (): Promise<void> => settle(80)
+/** An agent opens an artifact, owned by `owner`, in a group beside the terminals. */
+async function agentOpens(rec: ArtifactListItem, owner = rec.sessionId!): Promise<string> {
+  const id = env.helpers.addMarkdownHelper(A, `${A}/${rec.source!.path}`, A, {
+    origin: 'agent',
+    ownerSessionId: owner,
+    artifactId: rec.id
+  })
+  await painted()
+  return id
+}
+
+afterEach(() => {
+  env?.wrapper.unmount()
+  env = undefined as never
+  vi.restoreAllMocks()
+})
+
+describe('seal presence follows the project', () => {
+  it('is absent when neither the project nor the session has an artifact', async () => {
+    await boot()
+    expect(sealOf()).toBeNull()
+  })
+
+  it('stays, without a number, while the project has one and this session has no tab', async () => {
+    await boot([record('notes.md', { sessionId: 's2' })])
+    expect(seal().querySelector('[data-testid="terminal-seal-count"]')).toBeNull()
+    expect(seal().getAttribute('title')).toBe('No artifact open. Show the index')
+    expect(seal().getAttribute('aria-label')).toBe('No artifact open. Show the index')
+
+    records = []
+    await emit('removed', 'art-gone')
+    expect(sealOf()).toBeNull()
+  })
+
+  it('counts the session’s tabs when the project has nothing recorded', async () => {
+    await boot()
+    env.helpers.addMarkdownHelper(A, `${A}/.harnu/out/loose.md`, A, {
+      origin: 'agent',
+      ownerSessionId: 's1'
+    })
+    await settle()
+    expect($('[data-testid="terminal-seal-count"]', seal()).textContent!.trim()).toBe('1')
+  })
+})
+
+describe('updates on the changed event', () => {
+  it('shows the seal and a new row when a verb records, and never polls', async () => {
+    await boot()
+    expect(sealOf()).toBeNull()
+    const first = record('plan.md', { seenAt: null })
+    records = [first]
+    await emit('recorded', first.id)
+    expect(sealOf()).not.toBeNull()
+
+    await openIndex()
+    expect(names()).toEqual(['plan.md'])
+    const second = record('report.md', { seenAt: null, updatedAt: new Date().toISOString() })
+    records = [...records, second]
+    await emit('recorded', second.id)
+    expect(names()).toEqual(['report.md', 'plan.md'])
+
+    const asked = api.artifactsList!.mock.calls.length
+    await new Promise((r) => setTimeout(r, 1200))
+    expect(api.artifactsList!.mock.calls.length).toBe(asked)
+  })
+})
+
+describe('dot lifecycle', () => {
+  const state = (name: string): string => dot(name).dataset.state!
+
+  it('is new until the tab is on screen, then open, then none once closed', async () => {
+    const report = record('report.md', { seenAt: null })
+    const other = record('zz-other.md')
+    await boot([report, other])
+    const first = await agentOpens(other)
+    const behind = await agentOpens(report)
+    env.sync.focusTabOf(A, first)
+    await painted()
+    await openIndex()
+    expect(state('report.md')).toBe('new')
+    expect(dot('report.md').classList.contains('bg-artifact-new')).toBe(true)
+    expect(openButton('report.md').getAttribute('aria-label')).toMatch(/New, open$/)
+    expect(state('zz-other.md')).toBe('open')
+    expect(dot('zz-other.md').classList.contains('bg-artifact-open')).toBe(true)
+    expect(openButton('zz-other.md').getAttribute('aria-label')).toMatch(/, Open$/)
+
+    env.sync.focusTabOf(A, behind)
+    await painted()
+    expect(api.artifactsSeen).toHaveBeenCalledWith({ folder: A, id: report.id })
+    expect(state('report.md')).toBe('open')
+
+    env.helpers.removeHelper(A, behind)
+    await settle()
+    expect(state('report.md')).toBe('none')
+    expect(dot('report.md').className).not.toMatch(/bg-artifact/)
+    expect(openButton('report.md').getAttribute('aria-label')).toMatch(/Closed$/)
+  })
+
+  it('reserves the same cell in every row, whatever its state', async () => {
+    const unseen = record('a.md', { seenAt: null })
+    const closed = record('b.md')
+    await boot([unseen, closed])
+    await openIndex()
+    const box = (name: string): string =>
+      [...dot(name).classList].filter((c) => !c.startsWith('bg-')).join(' ')
+    expect(box('a.md')).toBe(box('b.md'))
+    expect(openButton('a.md').firstElementChild).toBe(dot('a.md'))
+    expect(openButton('b.md').firstElementChild).toBe(dot('b.md'))
+    expect(openButton('a.md').getAttribute('aria-label')).toMatch(/, New$/)
+  })
+
+  it('brings the accent back on a re-publish, unless the artifact is on screen', async () => {
+    const shown = record('shown.md', { seenAt: null })
+    const away = record('away.md')
+    await boot([shown, away])
+    await agentOpens(shown)
+    await openIndex()
+    expect(state('shown.md')).toBe('open')
+
+    for (const id of [shown.id, away.id]) {
+      records.find((r) => r.id === id)!.seenAt = null
+      await emit('recorded', id)
+      await painted()
+    }
+    expect(state('away.md')).toBe('new')
+    expect(state('shown.md')).toBe('open')
+  })
+
+  it('counts as seen when opened from the index', async () => {
+    const report = record('report.md', { seenAt: null })
+    await boot([report])
+    await openIndex()
+    await click(openButton('report.md'))
+    expect(api.artifactsSeen).toHaveBeenCalledWith({ folder: A, id: report.id })
+    expect(api.artifactsOpen).toHaveBeenCalledWith({ id: report.id, folder: A })
+    expect(panel()).toBeNull()
+  })
+})
+
+describe('search and stable height', () => {
+  const three = (): ArtifactListItem[] => [
+    record('webhooks-plan.md'),
+    record('Queue map', {
+      kind: 'canvas',
+      source: { worktree: A, path: '.harnu/out/canvas/flow.harnucanvas.json' }
+    }),
+    record('invoice-report.md', { sessionId: 's2', sessionName: 'Session s2' })
+  ]
+
+  it('matches name and file name, ignoring case, inside the scope and the kind', async () => {
+    await boot(three())
+    await openIndex()
+    await type('PLAN')
+    expect(names()).toEqual(['webhooks-plan.md'])
+    await type('harnucanvas')
+    expect(names()).toEqual(['Queue map'])
+    await click(kind('doc'))
+    expect(rows()).toEqual([])
+    await click(kind('canvas'))
+    expect(names()).toEqual(['Queue map'])
+  })
+
+  it('offers the same search in Project when the session has no match', async () => {
+    await boot(three())
+    await openIndex()
+    await type('invoice')
+    expect(empty()).toBe('No artifact matches “invoice”. Search the project (1)')
+    await click($('[data-artifacts-empty] button', panel()!))
+    expect(scope('project').getAttribute('aria-pressed')).toBe('true')
+    expect(search().value).toBe('invoice')
+    expect(names()).toEqual(['invoice-report.md'])
+
+    await type('nothing-like-it')
+    expect(empty()).toBe('No artifact matches “nothing-like-it”. Clear')
+    await click($('[data-artifacts-empty] button', panel()!))
+    expect(search().value).toBe('')
+    expect(names()).toHaveLength(3)
+  })
+
+  it('keeps its height while typing or filtering, until the scope changes or it reopens', async () => {
+    await boot(three())
+    await openIndex()
+    const tall = (): void => {
+      Object.defineProperty(panel()!, 'offsetHeight', { value: 300, configurable: true })
+    }
+    tall()
+    expect(panel()!.style.height).toBe('')
+    await type('plan')
+    expect(panel()!.style.height).toBe('300px')
+    await click(kind('page'))
+    await type('')
+    expect(panel()!.style.height).toBe('300px')
+    await click(scope('project'))
+    expect(panel()!.style.height).toBe('')
+
+    tall()
+    await click(kind('doc'))
+    expect(panel()!.style.height).toBe('300px')
+    await openIndex()
+    expect(panel()).toBeNull()
+    await openIndex()
+    expect(panel()!.style.height).toBe('')
+  })
+})
+
+describe('keyboard and focus', () => {
+  const two = (): ArtifactListItem[] => [record('first.md'), record('second.md')]
+  const active = (): string | null =>
+    document
+      .getElementById(search().getAttribute('aria-activedescendant')!)
+      ?.closest('[data-artifact-row]')
+      ?.querySelector('[data-row-name]')?.textContent ?? null
+
+  it('arrows move, Enter opens and typing goes to the search', async () => {
+    await boot(two())
+    await openIndex()
+    expect(document.activeElement).toBe(search())
+    expect(active()).toBe('first.md')
+    await key('ArrowUp')
+    expect(active()).toBe('first.md')
+    await key('ArrowDown')
+    await key('ArrowDown')
+    expect(active()).toBe('second.md')
+
+    openButton('first.md').focus()
+    await settle()
+    expect(active()).toBe('first.md')
+    await key('a')
+    expect(document.activeElement).toBe(search())
+
+    await key('ArrowDown')
+    await key('Enter')
+    expect(api.artifactsOpen).toHaveBeenCalledWith({ id: records[1]!.id, folder: A })
+    expect(panel()).toBeNull()
+  })
+
+  it('reaches the row’s menu button with → and returns with ←', async () => {
+    await boot(two())
+    await openIndex()
+    openButton('second.md').focus()
+    await key('ArrowRight')
+    expect(document.activeElement).toBe(more('second.md'))
+    await key('ArrowLeft')
+    expect(document.activeElement).toBe(openButton('second.md'))
+
+    search().focus()
+    await key('ArrowRight')
+    expect(document.activeElement).toBe(more('second.md'))
+  })
+
+  it('closes an open menu first, then itself, and gives the terminal the focus', async () => {
+    await boot(two())
+    await openIndex()
+    await click(more('first.md')!)
+    expect(document.activeElement).toBe(menu()!.querySelector('[role="menuitem"]'))
+    await key('ArrowUp')
+    expect(document.activeElement!.textContent!.trim()).toBe('Remove')
+    await key('ArrowDown')
+    expect(document.activeElement!.textContent!.trim()).toBe('Show in files')
+    await key('Escape')
+    expect(menu()).toBeNull()
+    expect(panel()).not.toBeNull()
+    expect(document.activeElement).toBe(openButton('first.md'))
+
+    // The terminal class this run's `TerminalPane` was given by the mock.
+    const { Terminal } = (await import('@xterm/xterm')) as unknown as {
+      Terminal: typeof import('./helpers/tab-shell-env').FakeTerminal
+    }
+    for (const t of Terminal.all) t.focus.mockClear()
+    expect(Terminal.all.length).toBeGreaterThan(0)
+    await key('Escape')
+    expect(panel()).toBeNull()
+    expect(Terminal.all.some((t) => t.focus.mock.calls.length > 0)).toBe(true)
+  })
+
+  it('takes no key while the focus is in the terminal', async () => {
+    await boot(two())
+    await openIndex()
+    const inTerminal = $('.xterm', terminalRoot())
+    for (const name of ['ArrowDown', 'ArrowUp', 'Enter', 'Escape', 'a', 'ArrowRight']) {
+      expect((await key(name, inTerminal)).defaultPrevented, name).toBe(false)
+    }
+    expect(panel()).not.toBeNull()
+    expect(api.artifactsOpen).not.toHaveBeenCalled()
+  })
+
+  it('opens on Session every time', async () => {
+    await boot(two())
+    await openIndex()
+    await click(scope('project'))
+    await openIndex()
+    await openIndex()
+    expect(scope('session').getAttribute('aria-pressed')).toBe('true')
+    expect(scope('project').getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('closes on a press outside', async () => {
+    await boot(two())
+    await openIndex()
+    document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    await settle()
+    expect(panel()).toBeNull()
+  })
+})
+
+describe('go to the owner', () => {
+  it('offers "Go to" between the filters and the list only for another session’s artifact', async () => {
+    const theirs = record('theirs.md')
+    await boot([theirs, record('mine.md', { sessionId: 's2' })])
+    const tab = await agentOpens(theirs)
+    env.sync.focusTabOf(A, tab)
+    await settle()
+
+    await openIndex()
+    expect(panel()!.querySelector('[data-goto-owner]')).toBeNull()
+    await openIndex()
+
+    const terminal = Object.values(env.tabs.layoutOf(A).tabs).find((t) => t.target === 's1')!
+    env.sync.focusTabOf(A, terminal.id)
+    await settle()
+    env.sessions.select('s2')
+    await settle()
+    await openIndex('s2')
+    const goTo = $('[data-goto-owner]', panel()!)
+    expect(goTo.textContent!.trim()).toBe('Go to Session s1')
+    const order = [
+      ...panel()!.querySelectorAll('[data-kind="all"], [data-goto-owner], [data-artifacts-list]')
+    ]
+    expect(order.map((el) => el.getAttribute('data-goto-owner') !== null)).toEqual([
+      false,
+      true,
+      false
+    ])
+    await click(goTo)
+    expect(env.sessions.selectedId).toBe('s1')
+    expect(panel()).toBeNull()
+  })
+})
+
+describe('row menu', () => {
+  const two = (): ArtifactListItem[] => [record('first.md'), record('last.md')]
+
+  it('takes the age’s place on hover and focus, and changes no box', async () => {
+    await boot(two())
+    await openIndex()
+    const boxes = (): string =>
+      [row('last.md'), ...row('last.md').querySelectorAll('*')]
+        .filter((n) => !n.closest('svg'))
+        .map((n) =>
+          [...n.classList]
+            .filter((c) => /^(h|w|size|p[xylrtb]?|m[xylrtb]?|gap|flex|shrink)-/.test(c))
+            .join(' ')
+        )
+        .join('|')
+    const before = boxes()
+    const slot = (): HTMLElement => $('[data-row-slot]', row('last.md'))
+    expect(slot().querySelector('[data-row-age]')!.textContent!.trim()).toMatch(/^\d+[mhd]$/)
+    row('last.md').dispatchEvent(new MouseEvent('mouseenter'))
+    more('last.md')!.focus()
+    await settle()
+    expect(boxes()).toBe(before)
+    expect(more('last.md')!.getAttribute('aria-label')).toBe('More actions')
+    expect(more('last.md')!.getAttribute('title')).toBe('More actions')
+    expect(slot().querySelector('[data-row-age]')!.className).toContain('absolute')
+    expect(more('last.md')!.parentElement!.className).toContain('absolute')
+  })
+
+  it('opens the same menu from the button and a right-click, without opening the artifact', async () => {
+    await boot(two())
+    await openIndex()
+    const tabsBefore = Object.keys(env.tabs.layoutOf(A).tabs)
+    await click(more('last.md')!)
+    const fromButton = items()
+    expect(fromButton).toEqual(['Show in files', 'Copy path', 'Remove'])
+    expect(more('last.md')!.getAttribute('aria-expanded')).toBe('true')
+    await key('Escape')
+
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 })
+    openButton('last.md').dispatchEvent(event)
+    await settle()
+    expect(event.defaultPrevented).toBe(true)
+    expect(items()).toEqual(fromButton)
+    expect(api.artifactsOpen).not.toHaveBeenCalled()
+    expect(Object.keys(env.tabs.layoutOf(A).tabs)).toEqual(tabsBefore)
+    expect(panel()).not.toBeNull()
+  })
+
+  it('stays inside the window on the last row', async () => {
+    await boot(two())
+    await openIndex()
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(96)
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(200)
+    more('last.md')!.getBoundingClientRect = () =>
+      ({
+        top: window.innerHeight - 30,
+        bottom: window.innerHeight - 14,
+        right: 500,
+        left: 484
+      }) as DOMRect
+    await click(more('last.md')!)
+    const top = parseFloat(menu()!.style.top)
+    expect(top + 96).toBeLessThanOrEqual(window.innerHeight - 8)
+    expect(parseFloat(menu()!.style.left)).toBe(300)
+  })
+
+  it('only closes on a press outside it, and on a window resize', async () => {
+    await boot(two())
+    await openIndex()
+    await click(more('last.md')!)
+    await click(openButton('first.md'))
+    expect(menu()).toBeNull()
+    expect(panel()).not.toBeNull()
+    expect(api.artifactsOpen).not.toHaveBeenCalled()
+
+    await click(more('last.md')!)
+    window.dispatchEvent(new Event('resize'))
+    await settle()
+    expect(menu()).toBeNull()
+  })
+
+  it('is not offered for an external site, which has no record', async () => {
+    await boot(two())
+    env.helpers.addBrowserHelper(
+      A,
+      { paneId: 'bp-9', name: 'Dashboard', url: 'http://localhost:1/' },
+      { origin: 'agent', ownerSessionId: 's1' }
+    )
+    await settle()
+    await openIndex()
+    const site = rows().find((r) => !r.querySelector('[data-row-more]'))!
+    expect(site).toBeDefined()
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 })
+    $('[data-row-open]', site).dispatchEvent(event)
+    await settle()
+    expect(menu()).toBeNull()
+  })
+})
+
+describe('show in files and copy path', () => {
+  it('asks main for the opened file and reveals or copies that path', async () => {
+    await boot([record('report.md')])
+    await openIndex()
+    await click(more('report.md')!)
+    await click(item('Show in files'))
+    expect(api.artifactsFile).toHaveBeenCalledWith({ folder: A, id: records[0]!.id })
+    expect(api.showItemInFolder).toHaveBeenCalledWith(`${A}/.harnu/out/report.md`)
+    expect(menu()).toBeNull()
+
+    await click(more('report.md')!)
+    await click(item('Copy path'))
+    expect(clipboard).toHaveBeenCalledWith(`${A}/.harnu/out/report.md`)
+    expect(api.artifactsOpen).not.toHaveBeenCalled()
+  })
+
+  it('that file is the source while it exists, else the kept copy', async () => {
+    const root = mkRealTmp('harnu-artifacts-index-')
+    const repo = join(root, 'example-web')
+    mkdirSync(repo, { recursive: true })
+    execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repo })
+    const source = join(repo, '.harnu/out/notes.md')
+    mkdirSync(dirname(source), { recursive: true })
+    writeFileSync(source, '# Notes\n')
+    const rec = (await createArtifactStore(repo).record({
+      worktree: repo,
+      via: 'open_file',
+      sessionId: 's1',
+      sessionName: 'Fix the queue',
+      target: { file: source }
+    }))!
+
+    expect(await artifactFile({ folder: repo, id: rec.id })).toEqual({ ok: true, path: source })
+    unlinkSync(source)
+    const kept = await artifactFile({ folder: repo, id: rec.id })
+    expect(kept).toEqual({ ok: true, path: join(repo, '.harnu/artifacts', rec.snapshot!) })
+    expect(readFileSync((kept as { path: string }).path, 'utf8')).toBe('# Notes\n')
+    rmSync(root, { recursive: true, force: true })
+  })
+})
+
+describe('remove from the index', () => {
+  const dirtyPane = async (paneId: string): Promise<void> => {
+    const { setDraftDirty } = await import('../src/renderer/src/lib/unsaved-drafts')
+    setDraftDirty({ paneId, filePath: `${A}/.harnu/out/first.md`, worktreePath: A }, true)
+  }
+  const remove = async (name: string): Promise<void> => {
+    await click(more(name)!)
+    await click(item('Remove'))
+  }
+  const button = (text: string): HTMLElement =>
+    $$('button').find((b) => b.textContent!.trim() === text)!
+  const tabIds = (): string[] => Object.keys(env.tabs.layoutOf(A).tabs)
+
+  it('drops the row, closes its tab and moves on to the next row', async () => {
+    const first = record('first.md')
+    const second = record('second.md')
+    await boot([first, second])
+    const tab = await agentOpens(first)
+    await openIndex()
+    expect(menu()).toBeNull()
+    await remove('first.md')
+    expect(api.artifactsRemove).toHaveBeenCalledWith({ folder: A, id: first.id })
+    expect(names()).toEqual(['second.md'])
+    expect(tabIds()).not.toContain(tab)
+    expect(document.activeElement).toBe(openButton('second.md'))
+  })
+
+  it('asks first with unsaved edits; Cancel removes nothing and leaves the tab', async () => {
+    const first = record('first.md')
+    await boot([first, record('second.md')])
+    const tab = await agentOpens(first)
+    await dirtyPane(tab)
+    await openIndex()
+    await remove('first.md')
+    expect(api.artifactsRemove).not.toHaveBeenCalled()
+    await click(button('Cancel'))
+    expect(api.artifactsRemove).not.toHaveBeenCalled()
+    expect(tabIds()).toContain(tab)
+    expect(panel()).not.toBeNull()
+    expect(names()).toContain('first.md')
+
+    await remove('first.md')
+    await click(button('Remove and discard the changes'))
+    expect(api.artifactsRemove).toHaveBeenCalledTimes(1)
+    expect(tabIds()).not.toContain(tab)
+  })
+
+  it('keeps the row and the tab when the trash fails, and says so', async () => {
+    const first = record('first.md')
+    await boot([first])
+    const tab = await agentOpens(first)
+    api.artifactsRemove!.mockResolvedValueOnce({ ok: false, error: 'TRASH_UNAVAILABLE' })
+    await openIndex()
+    await remove('first.md')
+    expect(names()).toEqual(['first.md'])
+    expect(tabIds()).toContain(tab)
+    expect(env.ui.toasts.some((t) => t.kind === 'danger')).toBe(true)
+  })
+
+  it('closes the index when nothing is left', async () => {
+    await boot([record('only.md')])
+    await openIndex()
+    await remove('only.md')
+    expect(panel()).toBeNull()
+    expect(sealOf()).toBeNull()
   })
 })

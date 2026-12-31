@@ -383,7 +383,7 @@ describe('a session of another provider', () => {
       async () => {
         terminal('s1').querySelector<HTMLElement>('[data-testid="terminal-seal"]')!.click()
         await settle()
-        document.querySelector<HTMLElement>('[data-seal-goto]')!.click()
+        document.querySelector<HTMLElement>('[data-goto-owner]')!.click()
       }
     ]
   ]

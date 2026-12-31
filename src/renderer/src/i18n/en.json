@@ -6309,20 +6309,77 @@
     "closed": "Owner tab is closed.",
     "unknown": "Origin unknown",
     "agentConnected": "Agent connected.",
-    "cannotResume": "This session is closed and cannot be resumed"
+    "cannotResume": "This session is closed and cannot be resumed",
+    "otherStill": "From {name}.",
+    "noResume": "It cannot be resumed."
   },
   "terminalSeal": {
     "open": "No artifacts open in this session | 1 artifact open in this session | {n} artifacts open in this session",
     "viewing": "Viewing {name}'s artifact.",
-    "header": "{n} open · {name}",
     "goTo": "Go to {name}",
-    "empty": "No artifacts open in this session.",
-    "kind": {
-      "doc": "doc",
-      "image": "image",
-      "canvas": "canvas",
-      "page": "page",
-      "walk": "walk"
-    }
+    "none": "No artifact open. Show the index"
+  },
+  "artifactsIndex": {
+    "title": "Artifacts",
+    "search": "Search artifacts",
+    "scopeGroup": "Scope",
+    "session": "Session",
+    "project": "Project",
+    "sessionTip": "Only this session",
+    "projectTip": "Every session in this project",
+    "kindGroup": "Kind",
+    "kinds": {
+      "all": "All",
+      "doc": "Docs",
+      "page": "Pages",
+      "canvas": "Canvas",
+      "walk": "Walks",
+      "image": "Images"
+    },
+    "groupBy": "Group by",
+    "bySession": "Group by session",
+    "byDay": "Group by day",
+    "open": "Open",
+    "earlier": "Earlier",
+    "thisSession": "This session",
+    "unknown": "Origin unknown",
+    "days": {
+      "today": "Today",
+      "yesterday": "Yesterday",
+      "thisWeek": "This week",
+      "lastWeek": "Last week",
+      "older": "Older"
+    },
+    "showTab": "Show the tab: {name}",
+    "reopen": "Reopen in a tab: {name}",
+    "from": "from {name}",
+    "state": {
+      "new": "New",
+      "newOpen": "New, open",
+      "open": "Open",
+      "closed": "Closed"
+    },
+    "keptCopy": "Worktree removed. Opens the kept copy",
+    "more": "More actions",
+    "showInFiles": "Show in files",
+    "copyPath": "Copy path",
+    "remove": "Remove",
+    "removeTip": "Remove (moves the copy to the trash)",
+    "noMatchQuery": "No artifact matches “{query}”.",
+    "noMatch": "No artifact matches this filter.",
+    "searchProject": "Search the project ({n})",
+    "clear": "Clear",
+    "nothing": "Nothing from this session yet.",
+    "seeProject": "See the {n} in this project",
+    "confirm": {
+      "title": "Remove {name}?",
+      "body": "Its tab has unsaved changes.",
+      "discard": "Remove and discard the changes",
+      "cancel": "Cancel"
+    },
+    "openFailed": "Could not open the artifact",
+    "removeFailed": "Could not remove the artifact",
+    "fileGone": "Its file is gone",
+    "ownerStill": "From {name}"
   }
 }

@@ -3,13 +3,19 @@
  * index"): the records of the repo of each folder that shows a seal, the artifact tabs on screen, and what a row
  * does. It reads main again on `artifacts:changed`, never on a timer.
  */
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import type { ArtifactListItem } from '../../../shared/artifacts'
 import { artifactKind, artifactTabs, artifactTargetOf } from '../lib/artifact-origin'
-import { indexRows, type IndexRow, type TabFacts, type TabRef } from '../lib/artifacts-view'
+import {
+  indexRows,
+  type IndexRow,
+  type KindFilter,
+  type TabFacts,
+  type TabRef
+} from '../lib/artifacts-view'
 import { headerTitle } from '../lib/browser-pane'
-import { ensurePanes, isTabSeen, seenTick, unseenAgentTabList } from '../lib/pane-tab-sync'
+import { ensurePanes, isTabSeen, markKey, seenTick, unseenAgentTabList } from '../lib/pane-tab-sync'
 import { sessionTitle } from '../lib/session-label'
 import { closeTab } from '../lib/tab-layout'
 import { folderOnScreen, focusTabOf, jumpToAgentTab } from '../lib/tab-sync'
@@ -24,6 +30,20 @@ import { useUiStore } from './ui'
 import { useWalkStore } from './walk'
 
 const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
+
+/** What the open popover shows. It lives here so a rebuilt terminal shows the popover as it was. */
+export interface IndexView {
+  sessionId: string
+  scope: 'session' | 'project'
+  kind: KindFilter
+  query: string
+  groupBy: 'session' | 'day'
+  /** The frozen height, or `null` while it follows the content. */
+  height: number | null
+  highlighted: string | null
+  /** The row that takes the focus when the popover is drawn; else the search does. */
+  focusRow: string | null
+}
 
 export const useArtifactsStore = defineStore('artifacts', () => {
   const sessions = useSessionsStore()
@@ -68,7 +88,7 @@ export const useArtifactsStore = defineStore('artifacts', () => {
   function reportSeen(): void {
     for (const [folder, layout] of Object.entries(tabs.layouts)) {
       for (const tab of Object.values(layout.tabs)) {
-        if (tab.artifactId && !reported.has(tab.artifactId) && isTabSeen(tab.id)) {
+        if (tab.artifactId && !reported.has(tab.artifactId) && isTabSeen(markKey(folder, tab.id))) {
           markSeen(folder, tab.artifactId)
         }
       }
@@ -141,6 +161,44 @@ export const useArtifactsStore = defineStore('artifacts', () => {
     const session = sessions.findSessionById(id)
     if (!session) return null
     return sessionTitle(session, sessions.allSessions, i18n.global.t) || null
+  }
+
+  /* ---- The popover ------------------------------------------------------------------------------- */
+
+  const view = ref<IndexView | null>(null)
+  /** How many seals each session has drawn. */
+  const seals = new Map<string, number>()
+
+  /** It opens on Session every time. */
+  function openIndex(sessionId: string): void {
+    view.value = {
+      sessionId,
+      scope: 'session',
+      kind: 'all',
+      query: '',
+      groupBy: 'session',
+      height: null,
+      highlighted: null,
+      focusRow: null
+    }
+  }
+
+  function closeIndex(): void {
+    view.value = null
+  }
+
+  /**
+   * A seal was drawn; call the result when it goes. The popover closes once its session has no seal left, which a
+   * terminal rebuilt in place does not count as.
+   */
+  function sealDrawn(sessionId: string): () => void {
+    seals.set(sessionId, (seals.get(sessionId) ?? 0) + 1)
+    return () => {
+      seals.set(sessionId, seals.get(sessionId)! - 1)
+      void nextTick(() => {
+        if (!seals.get(sessionId) && view.value?.sessionId === sessionId) closeIndex()
+      })
+    }
   }
 
   /* ---- What a row does --------------------------------------------------------------------------- */
@@ -255,6 +313,10 @@ export const useArtifactsStore = defineStore('artifacts', () => {
 
   return {
     listening: computed(() => !!listening),
+    view,
+    openIndex,
+    closeIndex,
+    sealDrawn,
     watchFolder,
     load,
     recordsOf,

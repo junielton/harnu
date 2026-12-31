@@ -2,7 +2,7 @@
  * Who opened an artifact (spec docs/specs/2026-12-30-artifacts, "Owner icon" and design.md §6): the rules shared
  * by the pane bar's owner icon, the terminal seal and the mark on a session's tab.
  */
-import { computed, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { isArtifactTarget, type ArtifactTarget } from '../../../shared/artifact-rule'
@@ -154,7 +154,24 @@ export const useArtifactScreen = defineStore('artifact-screen', () => {
 export interface SessionLink {
   name: (id: string) => string
   presence: (id: string) => OwnerPresence
+  /**
+   * Whether a click on a link to this session would reach it, or `null` until its provider has answered: words
+   * promise a click only on `true`, and say it cannot be resumed only on `false`.
+   */
+  reachable: (id: string) => boolean | null
   goTo: (id: string) => Promise<void>
+}
+
+/** By session id, whether its provider can open it again. Filled as ids are asked about. */
+const resumable = reactive(new Map<string, boolean>())
+const askedResume = new Set<string>()
+
+function canResumeNow(id: string): boolean | null {
+  if (!askedResume.has(id)) {
+    askedResume.add(id)
+    void canResume(id).then((yes) => resumable.set(id, yes))
+  }
+  return resumable.get(id) ?? null
 }
 
 /** A session an artifact points at: its name, how it stands, and the one way to go to it. */
@@ -179,6 +196,12 @@ export function useSessionLink(): SessionLink {
     })
   }
 
+  function reachable(id: string): boolean | null {
+    const now = presence(id)
+    if (now === 'open') return true
+    return now === 'lost' ? false : canResumeNow(id)
+  }
+
   /**
    * Select the session. One with no process, parked or closed, is opened again only when its provider can resume
    * it: the rule a reply to it is held by.
@@ -189,5 +212,5 @@ export function useSessionLink(): SessionLink {
     else ui.pushToast({ kind: 'warning', title: t('artifactOwner.cannotResume') })
   }
 
-  return { name, presence, goTo }
+  return { name, presence, reachable, goTo }
 }

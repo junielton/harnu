@@ -3,117 +3,88 @@
  * The terminal seal (design.md §6 "Terminal seal"): how many artifact tabs this session owns, over the top right
  * of its terminal. The selected session's seal also says when another session's artifact is on screen.
  */
-import { useBrowserStore } from '../stores/browser'
-import { headerTitle } from '../lib/browser-pane'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
-import { FileText, Globe, Image, Layers, ListChecks, Shapes } from '@lucide/vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Layers } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
+import ArtifactsIndex from './ArtifactsIndex.vue'
+import { useArtifactsStore } from '../stores/artifacts'
 import { useSessionsStore } from '../stores/sessions'
 import { useTabsStore } from '../stores/tabs'
-import {
-  artifactKind,
-  artifactTabsOf,
-  useArtifactScreen,
-  useSessionLink,
-  type ArtifactKind,
-  type ArtifactTab
-} from '../lib/artifact-origin'
-import { folderOnScreen, focusTabOf, jumpToAgentTab } from '../lib/tab-sync'
-import { paneTabText } from '../lib/tab-view'
+import { artifactTabsOf, useArtifactScreen, useSessionLink } from '../lib/artifact-origin'
+import { focusHost } from '../lib/session-host'
 
 const props = defineProps<{ sessionId: string }>()
 
 const { t } = useI18n()
 const sessions = useSessionsStore()
 const tabs = useTabsStore()
-const browser = useBrowserStore()
+const artifacts = useArtifactsStore()
 const screen = useArtifactScreen()
 const link = useSessionLink()
 
-const ICONS: Record<ArtifactKind, Component> = {
-  doc: FileText,
-  image: Image,
-  canvas: Shapes,
-  page: Globe,
-  walk: ListChecks
-}
+const session = computed(() => sessions.findSessionById(props.sessionId))
+/** Where the project's records are listed from: the session's own folder. */
+const folder = computed(() => session.value?.projectPath ?? null)
+watch(
+  folder,
+  (path) => {
+    if (path && !session.value?.isShellTerminal) artifacts.watchFolder(path)
+  },
+  { immediate: true }
+)
 
 const owned = computed(() => artifactTabsOf(tabs.everyLayout, props.sessionId))
 /** Another session whose artifact is on screen; only the selected session's seal says so. */
 const foreign = computed(() =>
   props.sessionId === sessions.selectedId ? screen.foreign[0] : undefined
 )
+const recorded = computed(() => !!folder.value && artifacts.recordsOf(folder.value).length > 0)
 const visible = computed(
   () =>
-    !sessions.findSessionById(props.sessionId)?.isShellTerminal &&
-    (owned.value.length > 0 || !!foreign.value)
+    !session.value?.isShellTerminal && (owned.value.length > 0 || !!foreign.value || recorded.value)
 )
 
 const words = computed(() => {
   const n = owned.value.length
-  const own = t('terminalSeal.open', { n }, n)
-  return foreign.value
-    ? `${t('terminalSeal.viewing', { name: link.name(foreign.value) })} ${own}`
-    : own
+  if (foreign.value) {
+    return `${t('terminalSeal.viewing', { name: link.name(foreign.value) })} ${t('terminalSeal.open', { n }, n)}`
+  }
+  return n ? t('terminalSeal.open', { n }, n) : t('terminalSeal.none')
 })
 
-const rows = computed(() =>
-  owned.value.map((entry) => {
-    // Named as its tab is in the strip: a browser tab by the page's own title.
-    const state = entry.tab.kind === 'browser' ? browser.states[entry.tab.id] : undefined
-    return {
-      ...entry,
-      name: paneTabText(
-        entry.tab,
-        entry.layout,
-        (k, v) => t(k, v ?? {}),
-        state ? headerTitle(state) : null
-      ).title,
-      kind: artifactKind(entry.tab)
-    }
-  })
-)
-
 const sealEl = ref<HTMLElement | null>(null)
-const popoverEl = ref<HTMLElement | null>(null)
-const open = ref(false)
+const open = computed(() => artifacts.view?.sessionId === props.sessionId)
+const shut = (): void => {
+  if (open.value) artifacts.closeIndex()
+}
+function toggle(): void {
+  if (open.value) artifacts.closeIndex()
+  else artifacts.openIndex(props.sessionId)
+}
 const selecting = ref(false)
 
-async function toggle(): Promise<void> {
-  open.value = !open.value
-  if (!open.value) return
+/** Closing from inside the popover hands the focus back to this seal's terminal. */
+async function close(back: boolean): Promise<void> {
+  shut()
+  if (!back) return
+  const host = sealEl.value?.closest<HTMLElement>('[data-focus-region]')?.dataset.focusRegion
   await nextTick()
-  popoverEl.value?.querySelector('button')?.focus()
-}
-
-function dismiss(): void {
-  open.value = false
-  sealEl.value?.focus()
+  if (host) focusHost(host)
 }
 
 watch(visible, (on) => {
-  if (!on) open.value = false
+  if (!on) shut()
 })
 
-async function show({ folder, tab }: ArtifactTab): Promise<void> {
-  open.value = false
-  await tabs.load(folder)
-  if (folder === folderOnScreen(sessions)) focusTabOf(folder, tab.id)
-  else jumpToAgentTab(folder, tab.id)
-}
-
-function goToOwner(): void {
-  open.value = false
-  if (foreign.value) void link.goTo(foreign.value)
-}
+const gone = artifacts.sealDrawn(props.sessionId)
+onBeforeUnmount(gone)
 
 /* A drag in this session's terminal is a text selection: the seal fades and lets the pointer through. */
 let pressed: { x: number; y: number } | null = null
 
 function onDown(e: MouseEvent): void {
   const target = e.target as Element | null
-  if (sealEl.value?.contains(target) || popoverEl.value?.contains(target)) return
-  open.value = false
+  if (sealEl.value?.contains(target)) return
   const terminal = target?.closest?.<HTMLElement>('[data-terminal-session]')
   if (e.button === 0 && terminal?.dataset.terminalSession === props.sessionId) {
     pressed = { x: e.clientX, y: e.clientY }
@@ -177,50 +148,13 @@ onBeforeUnmount(() => {
       }}</span>
     </button>
 
-    <div
-      v-if="open"
-      ref="popoverEl"
-      class="anim-fade-in-scale absolute top-9 right-3 z-30 w-[264px] max-w-[calc(100%-44px)] rounded-lg border border-border-2 bg-surface-2 p-1.5 shadow-pop"
-      data-testid="terminal-seal-popover"
-      @keydown.esc.stop.prevent="dismiss"
-    >
-      <p class="truncate px-1.5 pt-0.5 pb-1 text-[11px] font-semibold text-text-2">
-        {{ $t('terminalSeal.header', { n: owned.length, name: link.name(sessionId) }) }}
-      </p>
-      <template v-if="foreign">
-        <button
-          type="button"
-          class="grid h-7 w-full grid-cols-[16px_minmax(0,1fr)] items-center gap-2 rounded-sm px-1.5 text-left text-xs text-text hover:bg-surface focus-visible:bg-surface"
-          data-seal-goto
-          @click="goToOwner"
-        >
-          <span class="grid h-4 w-4 place-items-center">
-            <span class="grid h-3.5 w-3.5 place-items-center rounded-xs bg-warning text-bg">
-              <Layers :size="10" :stroke-width="2.2" aria-hidden="true" />
-            </span>
-          </span>
-          <span class="truncate">{{ $t('terminalSeal.goTo', { name: link.name(foreign) }) }}</span>
-        </button>
-        <div class="my-1 border-t border-border-2" />
-      </template>
-      <div v-if="rows.length" class="max-h-[200px] overflow-y-auto [scrollbar-gutter:stable]">
-        <button
-          v-for="row in rows"
-          :key="`${row.folder}:${row.tab.id}`"
-          type="button"
-          class="grid h-7 w-full grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-2 rounded-sm px-1.5 text-left text-xs text-text hover:bg-surface focus-visible:bg-surface"
-          data-seal-row
-          @click="show(row)"
-        >
-          <span class="grid h-4 w-4 place-items-center text-text-2">
-            <component :is="ICONS[row.kind]" :size="12" :stroke-width="1.6" aria-hidden="true" />
-          </span>
-          <span class="truncate">{{ row.name }}</span
-          >{{ ' '
-          }}<span class="text-[11px] text-text-2">{{ $t(`terminalSeal.kind.${row.kind}`) }}</span>
-        </button>
-      </div>
-      <p v-else class="px-1.5 py-1 text-xs text-text-2">{{ $t('terminalSeal.empty') }}</p>
-    </div>
+    <ArtifactsIndex
+      v-if="open && folder && sealEl"
+      :session-id="sessionId"
+      :folder="folder"
+      :anchor="sealEl"
+      :foreign="foreign"
+      @close="close"
+    />
   </template>
 </template>
