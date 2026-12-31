@@ -12722,13 +12722,14 @@ volume), size right.
 - **A bot inside is named (`BotInsideWarning.vue`).** When a picked worktree is a bot's home, or one of its
   routines is set to run there, the callout says so before anything else, in `--warning` 600 weight, one
   line per case: _The bot {names} lives here. Its notes go to the OS trash with the folder, and the archive refs
-  hold no file that git ignores. Use Remove bot in Automations first._ · _A routine of the bot {names} is set to
+  hold no file that git ignores. Copy the notes you want to keep to another folder first, then use Remove bot in
+  Automations: it leaves them here._ · _A routine of the bot {names} is set to
   run here, and it cannot run without this folder. …_ · _Harnu could not read its list of bots. …_ Two bots
   of one name are both named (_Ada, Ada_). The names
   come from the row's facts, not from its reason, so they show whatever the first reason is, and in the guided
   dialog as well. It is a warning, never a refusal: the confirm stays enabled.
-  A merged, clean worktree that only a bot keeps in review does not count as holding work that no other branch
-  has.
+  A merged worktree that was read as clean and that only a bot keeps in review does not count as holding work that
+  no other branch has. When its state could not be read, it does.
 - **Footer:** total (12.5px/500) left, reading **"{n} ready · {size}"** for the ready dialog and
   **"{n} selected · {size}"** for remove-selected; **Cancel** (Ghost) and the confirm, which carries a leading
   icon (`Recycle` on Success, `Trash2` on Danger). Confirm is **Success** for proven-ready items (positive

@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   root: '',
   ipc: new Map<string, (e: unknown, arg: unknown) => unknown>(),
   items: [] as unknown[],
+  sent: [] as Array<[string, unknown]>,
   trashed: [] as string[],
   onTrash: (): void => {}
 }))
@@ -98,7 +99,9 @@ beforeEach(() => {
   h.onTrash = () => {}
   h.items = [item('one'), item('two')]
   setBotSource(async () => ({ bots: [], automations: [] }))
-  registerReaperHandlers(() => null)
+  h.sent = []
+  const send = (c: string, a: unknown): void => void h.sent.push([c, a])
+  registerReaperHandlers(() => ({ isDestroyed: () => false, webContents: { send } }) as never)
   registerWorktreeHandlers(() => null)
 })
 
@@ -126,6 +129,24 @@ describe('a folder a bot needs is refused by the channels that name no bot', () 
     expect(h.trashed).toEqual(['one'])
     expect(r.map((x) => x.itemId)).toEqual(['one', 'two'])
     expect(r[1]).toMatchObject({ ok: false, steps: [{ id: 'guard', ok: false }] })
+    // The dialog reads only what is sent while it runs: the refused one has to be in there too.
+    const told = h.sent.filter(([c]) => c === 'reaper:progress').map(([, a]) => a as CleanResult)
+    expect(told.map((x) => [x.itemId, x.ok])).toEqual([
+      ['one', true],
+      ['two', false]
+    ])
+  })
+
+  it('says ways out that work from there: what is hidden is never in Needs review', async () => {
+    live('one')
+    const why = async (): Promise<string> => {
+      const r = await call('reaper:clean', { itemId: 'one', deleteRemote: false })
+      return (r as CleanResult).steps[0]!.error!
+    }
+    expect(await why()).toMatch(/unhide the folder.*Needs review/i)
+    expect(await why()).toMatch(/copy.*notes.*Remove bot in Automations/i)
+    setBotSource(async () => null)
+    expect(await why()).toMatch(/try again.*unhide the folder.*Needs review/i)
   })
 
   it('both, when the list cannot be read', async () => {
