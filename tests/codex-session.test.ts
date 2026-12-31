@@ -874,11 +874,12 @@ describe('the tokens of a turn, across a lost connection', () => {
 })
 
 describe('what stays private', () => {
-  it('asks for no experimental API', async () => {
+  // Without it Codex leaves out what more a command asks for (BUG-37).
+  it('asks for the experimental API, on every connection', async () => {
     await adapter.launch(req('row-1'))
     expect(codex.started[0].frames[0]).toMatchObject({
       method: 'initialize',
-      params: { capabilities: { experimentalApi: false } }
+      params: { capabilities: { experimentalApi: true } }
     })
   })
 
