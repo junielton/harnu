@@ -70,6 +70,13 @@ case "$map" in
     ;;
   *) silent='${LIST_DAMAGED}' ;;
 esac
+# A subagent works, with Harnu running or not. Codex names it in the fields before the tool's input,
+# which holds the model's own text. A quote inside a field is always written with a backslash before
+# it, so no text can fake this.
+case "$(printf '%s\\n' "$call" | sed 's/"tool_input".*//;q')" in
+  *'"agent_id":""'*) ;;
+  *'"agent_id":"'*) exit 0 ;;
+esac
 [ "\${#call}" -le ${TOOL_GUARD_MAX_BYTES} ] ||
   deny 'This patch is too large for Harnu to check (more than ${TOOL_GUARD_MAX_BYTES >> 20} MB), so it is denied in an orchestrator session. Split it, or delegate it.'
 
@@ -81,11 +88,13 @@ case "$port" in '' | *[!0-9]*) deny "$silent" ;; esac
 case "$token" in '' | *[!A-Za-z0-9-]*) deny "$silent" ;; esac
 nonce="$(od -An -N16 -tx1 /dev/urandom 2>/dev/null | tr -d ' \\n')"
 [ "\${#nonce}" -eq 32 ] || deny "$silent"
+# The address has Harnu's token, so curl reads it from a pipe: any program can read curl's arguments.
 # No .curlrc may change the answer (-q comes first), no proxy may see the address, and "Expect:" keeps
 # an interim answer from coming first.
-answer="$(printf '%s' "$call" | curl -q -sS --noproxy '*' --fail -i --max-time ${GUARD_CURL_MAX_TIME_S} \\
+url="http://127.0.0.1:$port/agent/${CODEX_PROVIDER_ID}/$token/preToolUse"
+answer="$(printf '%s' "$call" | { printf 'url = "%s"\\n' "$url" | curl -q -K /dev/fd/3 -sS --noproxy '*' --fail -i --max-time ${GUARD_CURL_MAX_TIME_S} \\
   -H 'Expect:' -H 'content-type: application/json' -H "${AGENT_REPLY_NONCE_HEADER}: $nonce" \\
-  --data-binary @- "http://127.0.0.1:$port/agent/${CODEX_PROVIDER_ID}/$token/preToolUse" 2>/dev/null)" || deny "$silent"
+  --data-binary @- 3<&0 0<&4 2>/dev/null; } 4<&0)" || deny "$silent"
 eol="$(printf '\\r')
 "
 head="\${answer%%"$eol$eol"*}"

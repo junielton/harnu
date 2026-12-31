@@ -386,9 +386,16 @@ export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
     recheck: RECHECK_G
   },
   {
+    id: 'patch-headers',
+    claim:
+      'In a patch only a line feed ends a line. A header is `*** Add File: `, `*** Delete File: `, `*** Update File: ` or `*** Move to: ` with white space around the line trimmed, but only after it while a file is updated, where a line that starts with a space is context. The rest of the header is the path, a space before it included.',
+    evidence: `${GUARDED}, "What a patch names"`,
+    recheck: `${RECHECK_G} Read \`apply-patch/src/streaming_parser.rs\` of that version too.`
+  },
+  {
     id: 'hook-exit-2-denies',
     claim:
-      'A trusted `PreToolUse` hook that exits 2 stops the call before it runs, with its stderr as the reason, whatever the shell printed before it, under `never` and `danger-full-access`, and beside a hook of the operator’s that allows. A subagent’s call comes with the parent’s `session_id` and an `agent_id`.',
+      'A trusted `PreToolUse` hook that exits 2 stops the call before it runs, with its stderr as the reason, whatever the shell printed before it, under `never` and `danger-full-access`, and beside a hook of the operator’s that allows. A subagent’s call comes with the parent’s `session_id` and an `agent_id`, written before `tool_input`; another call has no `agent_id`.',
     evidence: `${GUARDED}, "Each kind of call"`,
     recheck: RECHECK_G
   },

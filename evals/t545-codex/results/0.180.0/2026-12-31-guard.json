@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-31T14:33:36.006Z",
+  "date": "2026-12-31T16:10:50.626Z",
   "codex": "codex-cli 0.180.0",
   "checks": {
     "beside the operator’s own hook, Harnu’s is trusted by itself": {
@@ -17,7 +17,7 @@
     },
     "code mode: a patch in the script is denied before it runs": {
       "pass": true,
-      "detail": "[{\"type\":\"input_text\",\"text\":\"Script failed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"Script error:\\nCommand blocked by PreToolUse hook: orchestrator session — delegate this write (contract: docs/harnu-orchestrator.md)\"}]"
+      "detail": "[{\"type\":\"input_text\",\"text\":\"Script failed\\nWall time 0.1 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"Script error:\\nCommand blocked by PreToolUse hook: orchestrator session — delegate this write (contract: docs/harnu-orchestrator.md)\"}]"
     },
     "code mode: and one under .harnu/ runs": {
       "pass": true
@@ -59,12 +59,19 @@
       "pass": true,
       "detail": "{\"previous_status\":{\"completed\":\"done:  {}\"}}"
     },
+    "v2 subagents: with the bridge down, a patch runs": {
+      "pass": true
+    },
+    "code mode: with the bridge down, the session’s own patch is denied": {
+      "pass": true,
+      "detail": "[{\"type\":\"input_text\",\"text\":\"Script failed\\nWall time 0.1 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"Script error:\\nCommand blocked by PreToolUse hook: Harnu did not answer, so this patch of an orchestrator session is denied. Is Harnu running?\"}]"
+    },
     "no process is left (modern)": {
       "pass": true
     },
     "AC-4: a hook that times out lets no patch through": {
       "pass": true,
-      "detail": 30698
+      "detail": 30758
     },
     "no process is left (timeout)": {
       "pass": true
@@ -85,6 +92,9 @@
     "and its row is told": {
       "pass": true,
       "detail": ["per-call"]
+    },
+    "a session that was open is trusted by t there": {
+      "pass": true
     },
     "AC-5: an unarmed session goes on": {
       "pass": true
@@ -120,6 +130,16 @@
         {
           "tool": "apply_patch",
           "agent": false,
+          "reply": "{\"deny\":\"orchestrator session — delegate this write (contract: docs/harnu-orchestrator.md)\"}"
+        },
+        {
+          "tool": "apply_patch",
+          "agent": false,
+          "reply": "{\"deny\":\"orchestrator session — delegate this write (contract: docs/harnu-orchestrator.md)\"}"
+        },
+        {
+          "tool": "apply_patch",
+          "agent": false,
           "reply": "{}"
         },
         {
@@ -129,7 +149,7 @@
         },
         {
           "tool": "apply_patch",
-          "agent": true,
+          "agent": false,
           "reply": "{}"
         },
         {
@@ -164,22 +184,33 @@
       "pass": true,
       "detail": "Command blocked by PreToolUse hook: orchestrator session — delegate this write (contract: docs/harnu-orchestrator.md)"
     },
+    "AC-1: a carriage return in the path is denied before it runs": {
+      "pass": true,
+      "detail": "Command blocked by PreToolUse hook: orchestrator session — delegate this write (contract: docs/harnu-orchestrator.md)"
+    },
+    "AC-1: a space before the path is denied before it runs": {
+      "pass": true,
+      "detail": "Command blocked by PreToolUse hook: orchestrator session — delegate this write (contract: docs/harnu-orchestrator.md)"
+    },
     "a patch under .harnu/ runs": {
       "pass": true
     },
     "and one from a shell, by the folder it changes to": {
       "pass": true
     },
+    "and one of a file that quotes a patch": {
+      "pass": true
+    },
     "a subagent works": {
       "pass": true,
-      "detail": "{\"agent_id\":\"01a2cc84-b90d-7523-a1e5-8e1a031a25fb\",\"nickname\":\"Newton\"}"
+      "detail": "{\"agent_id\":\"01a2ccdd-b3bc-7c33-ac8c-042e224f88b6\",\"nickname\":\"Anscombe\"}"
     },
     "armed, a shell command goes on": {
       "pass": true
     },
     "armed, an MCP call goes on": {
       "pass": true,
-      "detail": "[{\"type\":\"input_text\",\"text\":\"Wall time: 0.0010 seconds\\nOutput:\"},{\"type\":\"input_text\",\"text\":\"token=(none)\"}]"
+      "detail": "[{\"type\":\"input_text\",\"text\":\"Wall time: 0.0015 seconds\\nOutput:\"},{\"type\":\"input_text\",\"text\":\"token=(none)\"}]"
     },
     "and Harnu is not asked about any of them": {
       "pass": true,
@@ -203,7 +234,11 @@
     },
     "with the bridge down, an MCP call goes on": {
       "pass": true,
-      "detail": "[{\"type\":\"input_text\",\"text\":\"Wall time: 0.0010 seconds\\nOutput:\"},{\"type\":\"input_text\",\"text\":\"token=(none)\"}]"
+      "detail": "[{\"type\":\"input_text\",\"text\":\"Wall time: 0.0015 seconds\\nOutput:\"},{\"type\":\"input_text\",\"text\":\"token=(none)\"}]"
+    },
+    "with the bridge down, a subagent works": {
+      "pass": true,
+      "detail": "{\"agent_id\":\"01a2ccdd-e1f9-7da2-acc8-a352fac245a5\",\"nickname\":\"Mendel\"}"
     },
     "AC-4: with a bridge that hangs, the patch is denied": {
       "pass": true,
@@ -216,7 +251,7 @@
     "AC-4: a bridge that hangs costs its limit and no more": {
       "pass": true,
       "detail": {
-        "ms": 5701
+        "ms": 5814
       }
     },
     "AC-4: a hook that crashes lets no patch through": {
@@ -236,7 +271,7 @@
     },
     "with the hook missing, an MCP call goes on": {
       "pass": true,
-      "detail": "[{\"type\":\"input_text\",\"text\":\"Wall time: 0.0011 seconds\\nOutput:\"},{\"type\":\"input_text\",\"text\":\"token=(none)\"}]"
+      "detail": "[{\"type\":\"input_text\",\"text\":\"Wall time: 0.0025 seconds\\nOutput:\"},{\"type\":\"input_text\",\"text\":\"token=(none)\"}]"
     },
     "AC-3: after a restart with another script the hook is still trusted": {
       "pass": true,
@@ -246,7 +281,7 @@
     },
     "the first call after a start is not held": {
       "pass": true,
-      "detail": 711
+      "detail": 773
     },
     "AC-3: and still denies": {
       "pass": true,
@@ -310,25 +345,14 @@
       "wait_agent": "{\"message\":\"Wait completed.\",\"timed_out\":false}",
       "interrupt_agent": "{\"previous_status\":{\"completed\":\"done:  {}\"}}"
     },
-    "modernAsked": [
-      {
-        "tool": "apply_patch",
-        "agent": true,
-        "reply": "{}"
-      },
-      {
-        "tool": "apply_patch",
-        "agent": true,
-        "reply": "{}"
-      }
-    ],
-    "timeoutMs": 30698,
+    "modernAsked": [],
+    "timeoutMs": 30758,
     "hooksScreen": [
       "  >_ OpenAI Codex (v0.180.0)",
       "     $SPIKE/proj",
       "  permissions: YOLO mode",
       "› PATCH untrusted.txt",
-      "▸ Worked for <1s • 11:32",
+      "▸ Worked for <1s • 13:09",
       "• done: Success. Updated the following files: A untrusted.txt",
       "  PreToolUse hooks",
       "  1 hook needs review before it can run.",
@@ -342,6 +366,11 @@
       "  Trust     New hook - review required",
       "  t trust · esc back"
     ],
+    "trustInAnotherOpenSession": {
+      "at once": "not trusted",
+      "after a turn": "not trusted",
+      "after t there": "trusted"
+    },
     "pipedPatch": "ran, as a shell command",
     "asked": [
       {
@@ -372,6 +401,16 @@
       {
         "tool": "apply_patch",
         "agent": false,
+        "reply": "{\"deny\":\"orchestrator session — delegate"
+      },
+      {
+        "tool": "apply_patch",
+        "agent": false,
+        "reply": "{\"deny\":\"orchestrator session — delegate"
+      },
+      {
+        "tool": "apply_patch",
+        "agent": false,
         "reply": "{}"
       },
       {
@@ -381,7 +420,7 @@
       },
       {
         "tool": "apply_patch",
-        "agent": true,
+        "agent": false,
         "reply": "{}"
       }
     ],
@@ -390,13 +429,13 @@
       "hookCalls": 0
     },
     "with the bridge down": {
-      "ms": 713
+      "ms": 726
     },
     "with a bridge that hangs": {
-      "ms": 5701
+      "ms": 5814
     },
     "with another program on its port": {
-      "ms": 712
+      "ms": 779
     },
     "brokenHook": {
       "crashes": "blocked",
@@ -405,8 +444,8 @@
       "is missing": "blocked",
       "prints nothing and exits 0": "the patch ran"
     },
-    "firstCallWithANewScriptMs": 711,
+    "firstCallWithANewScriptMs": 773,
     "switchedOff": "still denied",
-    "unarmedPatchMs": 11.1
+    "unarmedPatchMs": 23.1
   }
 }

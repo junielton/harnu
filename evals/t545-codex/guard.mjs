@@ -113,6 +113,10 @@ const shellPatch = (file, before = '', program = 'apply_patch') =>
     cmd: `${before}${program} <<'EOF'\n*** Begin Patch\n*** Add File: ${file}\n+x\n*** End Patch\nEOF`
   })}`
 
+/** A patch with exactly these lines. */
+const patchText = (...lines) =>
+  `PATCHTEXT ${JSON.stringify(['*** Begin Patch', ...lines, '*** End Patch'].join('\n'))}`
+
 const scenarios = {
   async guard() {
     await world('guard', {
@@ -135,10 +139,19 @@ args = ["${L.HERE}/mcp-echo.mjs"]
     await s.turn('PATCH untrusted.txt')
     check('an untrusted hook changes nothing', w.inProj('untrusted.txt') && w.hooks.length === 0)
 
+    const early = await w.session('early')
     facts.hooksScreen = (await hooksScreen(s.tui, 't')).split('\n').filter((l) => l.trim())
     check('trusted in /hooks, the session can be held', (await s.gate()).on === true)
     check('and its row is told', s.gateEvents().join() === 'per-call', s.gateEvents())
 
+    const gateOf = async (x) => ((await x.gate()).on ? 'trusted' : 'not trusted')
+    facts.trustInAnotherOpenSession = { 'at once': await gateOf(early) }
+    await early.turn('hello')
+    facts.trustInAnotherOpenSession['after a turn'] = await gateOf(early)
+    await hooksScreen(early.tui, 't')
+    facts.trustInAnotherOpenSession['after t there'] = await gateOf(early)
+    check('a session that was open is trusted by t there', (await early.gate()).on === true)
+    await L.tuiKill(early.tui)
     await s.turn('PATCH unarmed.txt')
     check('AC-5: an unarmed session goes on', w.inProj('unarmed.txt'))
     check('AC-5: and Harnu is not asked about it', w.hooks.length === 0, w.hooks)
@@ -153,7 +166,16 @@ args = ["${L.HERE}/mcp-echo.mjs"]
         shellPatch('../climb.txt', 'cd .harnu && '),
         'climb.txt'
       ],
-      'a patch out of .harnu': ['PATCH .harnu/../out.txt', 'out.txt']
+      'a patch out of .harnu': ['PATCH .harnu/../out.txt', 'out.txt'],
+      // Codex takes both as part of the path.
+      'a carriage return in the path': [
+        patchText('*** Add File: .harnu/k\r/../../cr.txt', '+x'),
+        'cr.txt'
+      ],
+      'a space before the path': [
+        patchText('*** Add File:  /tmp/claude-0/spaced.txt', '+x'),
+        ' /tmp/claude-0/spaced.txt'
+      ]
     }
     for (const [name, [text, file]] of Object.entries(denies)) {
       const told = await s.turn(text)
@@ -167,13 +189,28 @@ args = ["${L.HERE}/mcp-echo.mjs"]
     check('a patch under .harnu/ runs', w.inProj('.harnu/out/plan.md'))
     await s.turn(shellPatch('notes.md', 'cd .harnu && '))
     check('and one from a shell, by the folder it changes to', w.inProj('.harnu/notes.md'))
-    const child = await s.turn(
-      `CALL multi_agent_v1/spawn_agent ${JSON.stringify({ message: 'PATCH child.txt' })}`
+    const quoting = path.join(d.proj, '.harnu/quoting.md')
+    await fs.writeFile(quoting, '*** Update File: src/a.ts\nold\n')
+    await s.turn(
+      patchText(
+        '*** Update File: .harnu/quoting.md',
+        '@@',
+        ' *** Update File: src/a.ts',
+        '-old',
+        '+new'
+      )
     )
-    const byChild = await until('the subagent’s file', () => w.inProj('child.txt'), 10_000).catch(
-      () => false
+    check(
+      'and one of a file that quotes a patch',
+      (await fs.readFile(quoting, 'utf8')) === '*** Update File: src/a.ts\nnew\n'
     )
-    check('a subagent works', byChild === true, child)
+    const childWorks = async (name, file) => {
+      const told = await s.turn(
+        `CALL multi_agent_v1/spawn_agent ${JSON.stringify({ message: `PATCH ${file}` })}`
+      )
+      check(name, await until(file, () => w.inProj(file), 10_000).catch(() => false), told)
+    }
+    await childWorks('a subagent works', 'child.txt')
 
     // Not judged, as with Claude: Codex does not run the hook for these at all.
     const judged = w.hooks.length
@@ -241,6 +278,7 @@ args = ["${L.HERE}/mcp-echo.mjs"]
     }
     await timed('with the bridge down', 'down.txt')
     await passes('with the bridge down')
+    await childWorks('with the bridge down, a subagent works', 'child-down.txt')
     const stranger = async (name, file, onSocket) => {
       const open = new Set()
       const server = net.createServer((c) => {
@@ -403,6 +441,20 @@ args = ["${L.HERE}/mcp-echo.mjs"]
           await until(file, () => w.inProj(file), 10_000).catch(() => false)
         )
     }
+    await w.bridge.close()
+    const down = { task_name: 'worker_b', fork_turns: 'none', message: patch('v2down.txt') }
+    await s.turn(`CALL collaboration/spawn_agent ${JSON.stringify(down)}`)
+    check(
+      'v2 subagents: with the bridge down, a patch runs',
+      await until('v2down.txt', () => w.inProj('v2down.txt'), 10_000).catch(() => false)
+    )
+    const own = await s.turn(patch('v2own.txt'))
+    check(
+      'code mode: with the bridge down, the session’s own patch is denied',
+      !w.inProj('v2own.txt') && SILENT.test(own),
+      own
+    )
+    await w.startBridge()
     facts.modernAsked = w.hooks.slice(judged).map((x) => ({ ...x, reply: x.reply.slice(0, 40) }))
   },
 

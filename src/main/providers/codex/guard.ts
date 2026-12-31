@@ -35,11 +35,31 @@ export function isAllowedSurface(path: string, folder: string): boolean {
   )
 }
 
-/** Every file a patch names, as Codex reads its headers: space around a line does not matter. */
+/** What Codex trims from a line: Unicode's white space, which is not quite what `trim()` takes. */
+const SPACE = /[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/
+const HEADER = /^\*\*\* (Add File|Delete File|Update File|Move to): (.*)$/s
+
+/**
+ * Every file a patch names, read as Codex 0.180.0 reads it (`apply-patch/src/streaming_parser.rs`; the
+ * pin `patch-headers`). Only a line feed ends a line. Space around a header is trimmed, but while a file
+ * is updated only after it: a line that starts with a space is that file's text there, also when it
+ * quotes a header. The rest of a header is the path as it stands, any space before it included.
+ */
 function patchPaths(patch: string): string[] {
-  return [...patch.matchAll(/^\s*\*\*\* (?:(?:Add|Update|Delete) File|Move to):(.*)$/gm)].map((m) =>
-    m[1].trim()
-  )
+  const paths: string[] = []
+  let updating = false
+  for (const line of patch.split('\n')) {
+    let from = 0
+    let to = line.length
+    if (!updating) while (from < to && SPACE.test(line[from])) from++
+    if (!line.startsWith('*** ', from)) continue
+    while (to > from && SPACE.test(line[to - 1])) to--
+    const header = HEADER.exec(line.slice(from, to))
+    if (!header) continue
+    paths.push(header[2])
+    if (header[1] !== 'Move to') updating = header[1] === 'Update File'
+  }
+  return paths
 }
 
 /** Why this call is denied, or null when Harnu has no objection. */

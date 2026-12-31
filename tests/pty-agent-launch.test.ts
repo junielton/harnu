@@ -450,6 +450,7 @@ describe('an experimental agent client in the PTY host', () => {
     const row = { sessionId: NATIVE, provider: 'copilot', projectPath: cwd }
     const folders = [{ path: cwd, alias: 'w', sessions: [row] }] as never
     const target = (): string => resolveAgentTarget(`copilot:${NATIVE}`, folders)
+    for (const earlier of h.spawned) earlier.exit({ exitCode: 0 }) // they share this native id
     for (const [spawnedBy, answer] of [
       ['agent', 'ok'],
       ['operator', 'operator_owned']
