@@ -29,8 +29,14 @@ const SYNTHETIC_PREFIX = 'synthetic-'
 
 const minted = new Map<string, string>()
 const booted = new Map<string, BootedSession>()
+/**
+ * Why a session of another client got none of Harnu's verbs. `left-out`: the client kept Harnu's server
+ * out, for only it reads the operator's own settings. `unknown`: anything Harnu has no name for.
+ */
+export type NoVerbsWhy = 'switch-off' | 'server-off' | 'folder-blocked' | 'left-out' | 'unknown'
+
 /** Rows started for a mission step whose session runs without the step's verbs (review of #759). */
-const withoutVerbs = new Map<string, true>()
+const withoutVerbs = new Map<string, NoVerbsWhy>()
 const waiters = new Map<string, Set<(b: BootedSession) => void>>()
 
 function remember<V>(map: Map<string, V>, key: string, value: V): void {
@@ -52,14 +58,14 @@ export function spawnedSessionId(sessionKey: string): string | undefined {
   return minted.get(sessionKey)
 }
 
-/** `pty:create` started `sessionKey` for a mission step, and its client did not take Harnu's server. */
-export function noteStepWithoutVerbs(sessionKey: string): void {
-  if (sessionKey.startsWith(SYNTHETIC_PREFIX)) remember(withoutVerbs, sessionKey, true)
+/** `pty:create` started `sessionKey` for a mission step, and its session has none of the step's verbs. */
+export function noteStepWithoutVerbs(sessionKey: string, why: NoVerbsWhy): void {
+  if (sessionKey.startsWith(SYNTHETIC_PREFIX)) remember(withoutVerbs, sessionKey, why)
 }
 
-/** Whether the session `sessionKey` was started for a step and runs without the step's verbs. */
-export function startedWithoutVerbs(sessionKey: string): boolean {
-  return withoutVerbs.has(sessionKey)
+/** Why the session `sessionKey`, started for a step, runs without the step's verbs; undefined: it has them. */
+export function whyWithoutVerbs(sessionKey: string): NoVerbsWhy | undefined {
+  return withoutVerbs.get(sessionKey)
 }
 
 /** The PTY of `fromKey` is now `toKey`'s: the transcript exists. Anything but a synthetic row is ignored. */

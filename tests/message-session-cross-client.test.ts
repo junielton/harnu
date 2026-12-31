@@ -36,6 +36,7 @@ vi.mock('../src/main/pty', async (orig) => ({
   // As in production: a live index entry, or a parked session (`harnuOwnsSession`).
   sessionOwnedByHarnu: (key: string) => h.owned.has(key) || h.parked.has(key),
   spawnOriginForSession: () => h.origin,
+  livePtyIdForSession: () => 'pty-1',
   messageToolGap: (key: string) => (h.tool.has(key) ? undefined : 'no-tool'),
   waitForSessionReady: async () => true
 }))
@@ -100,6 +101,7 @@ import {
 import { resetAdapterRouterForTests } from '../src/main/adapter-router'
 import { resetAdaptersForTests } from '../src/main/adapter-registry'
 import {
+  noticeGuard,
   reportMessagesAtQuit,
   resetMessageDeliveryForTests,
   setMessageDeliveryBridge,
@@ -435,6 +437,71 @@ describe('message_session to a Copilot CLI session', () => {
     expect(activity).toHaveLength(1)
     expect(activity[0]!.payload).toMatchObject({ kind: 'warning', sessionId: r.id })
     expect(sharedMessageStore().read(ack.messageId as string, r.id)).toBe('not-found')
+  })
+
+  // The prompt's reason is of the last attempt, which can be an hour old, or of an earlier message.
+  it.each([
+    ['idle, its prompt full', 'idle', false, /prompt kept holding text/],
+    [
+      'working',
+      'working',
+      false,
+      /awake, idle and free of open requests, and .* which conversation/
+    ],
+    ['asleep', 'idle', true, /awake, idle and free of open requests, and .* which conversation/]
+  ] as const)('expiry while the session is %s says why', async (_, state, asleep, why) => {
+    vi.useFakeTimers()
+    const hold = vi.spyOn(noticeGuard, 'lastHold').mockReturnValue('not-empty')
+    try {
+      const r = recipient(state)
+      h.pasteAnswer = 'busy'
+      const b = bridge()
+      await handler({ sessionId: r.id, message: 'hi' }, ctx(folders(r.native), b))
+      if (asleep) {
+        h.owned.delete(r.native)
+        h.parked.add(r.native)
+      }
+      setMessageDeliveryBridge(b)
+      const before = b.calls.length
+      await vi.advanceTimersByTimeAsync(MESSAGE_QUEUE_MAX_WAIT_MS)
+      // A try can be in flight at the deadline: its folder check is real.
+      await vi.waitFor(() => {
+        const told = b.calls.slice(before).filter((c) => c.command === 'notify.push')
+        expect(told).toMatchObject([{ payload: { description: expect.stringMatching(why) } }])
+      })
+    } finally {
+      hold.mockRestore()
+    }
+  })
+
+  it('expiry of a message that was never tried does not get the reason of the one before it', async () => {
+    vi.useFakeTimers()
+    const r = recipient('idle')
+    h.pasteAnswer = 'busy'
+    const b = bridge()
+    setMessageDeliveryBridge(b)
+    const reasons = (): string[] =>
+      b.calls
+        .map((c) => c.payload as { title?: string; description: string })
+        .filter((p) => /expired/.test(p.title ?? ''))
+        .map((p) => p.description)
+    await handler({ sessionId: r.id, message: 'one' }, ctx(folders(r.native), b))
+    // No screen to read: the real guard holds the notice.
+    noticeGuard.arm(r.native, r.id)
+    expect(await noticeGuard.deliver(r.native, 'pty-1', 'a notice')).toBe('busy')
+    noticeGuard.disarm(r.native)
+    await vi.advanceTimersByTimeAsync(MESSAGE_QUEUE_MAX_WAIT_MS)
+    await vi.waitFor(() =>
+      expect(reasons()).toEqual([expect.stringMatching(/could not find an empty prompt/)])
+    )
+
+    h.states.set(r.id, 'working')
+    await handler({ sessionId: r.id, message: 'two' }, ctx(folders(r.native), b))
+    // Idle again only at the deadline, for example after the machine slept: no try came first.
+    h.states.set(r.id, 'idle')
+    await vi.advanceTimersByTimeAsync(MESSAGE_QUEUE_MAX_WAIT_MS)
+    await vi.waitFor(() => expect(reasons()).toHaveLength(2))
+    expect(reasons()[1]).toMatch(/found no moment to deliver it/)
   })
 
   it('MESSAGE_QUEUE_FULL stores nothing and is not charged against the daily cap', async () => {

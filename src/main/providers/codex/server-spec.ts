@@ -39,7 +39,7 @@ export const MCP_TOKEN_ENV = 'HARNU_MCP_TOKEN'
 
 const remoteAddress = (socketPath: string): string => `unix://${socketPath}`
 
-/** What a server is started with. The sweep for servers a crash left knows them by it (`left-servers.ts`). */
+/** What a server is started with. */
 export const codexListenArgs = (socketPath: string): string[] => [
   'app-server',
   '--listen',

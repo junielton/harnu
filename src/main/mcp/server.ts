@@ -153,6 +153,7 @@ import { snapshotInheritOnce, addInheritOnce, closeInheritOnce } from './inherit
 import type { CommandBridge } from '../command-bridge'
 import { canonicalIdOf } from '../fleet-model-core'
 import { registersMcpAtLaunch } from '../adapter-registry'
+import type { NoVerbsWhy } from './session-boot'
 import { parseSessionId } from '../../shared/session-id'
 import type { FolderEntry } from '../folder-model'
 import { scanFolders } from '../claude-reader'
@@ -438,14 +439,15 @@ async function scopedMcpArgsFor(scope: Scope): Promise<string[]> {
 
 /**
  * T545 F5: Harnu's MCP server for one session of another client that starts in `cwd`, or undefined where
- * it gets none: the control server or auto-register is off, or the operator blocked the folder (its
- * real path, so a link to it is blocked too). A `scope` narrows it: to a mission step's verbs (F7), or to
+ * it gets none, and why: the control server or auto-register is off, or the operator blocked the folder
+ * (its real path, so a link to it is blocked too). A `scope` narrows it: to a mission step's verbs (F7), or to
  * the messages sent to the session (F10).
  */
-async function clientSessionMcp(cwd: string, scope?: ClientScope): Promise<ClientMcp | undefined> {
-  if (await isBlockedForAgents(cwd)) return undefined
+async function clientSessionMcp(cwd: string, scope?: ClientScope): Promise<ClientMcp | NoVerbsWhy> {
+  if (await isBlockedForAgents(cwd)) return 'folder-blocked'
   // Read last: the operator may have switched it off meanwhile.
-  if (!running || !autoRegisterEnabled || listeningPort === 0) return undefined
+  if (!running || listeningPort === 0) return 'server-off'
+  if (!autoRegisterEnabled) return 'switch-off'
   const { bearer, session } = issueSessionBearer(scope)
   const { url, headers } = buildHarnuMcpConfig({ port: listeningPort, token: bearer }).mcpServers
     .harnu

@@ -71,6 +71,8 @@ export interface NoticeGuard {
   deliver(sessionKey: string, ptyId: string, line: string): Promise<NoticeOutcome>
   /** Why the last attempt for `address` wrote nothing, if it did not. Cleared by a write. */
   lastHold(address: string): NoticeHoldReason | undefined
+  /** The message it held is over: what it says is not true of the next one, which may never be tried. */
+  forgetHold(address: string): void
   /**
    * Whether the notice was typed at `sessionKey`'s prompt since it was last armed, so a caller that
    * lost the outcome (a timeout) knows something may be at the prompt.
@@ -242,6 +244,7 @@ export function createNoticeGuard(deps: NoticeGuardDeps): NoticeGuard {
     disarm: (sessionKey) => void armed.delete(sessionKey),
     deliver,
     lastHold: (address) => holdOf.get(address),
+    forgetHold: (address) => void holdOf.delete(address),
     typed: (sessionKey) => typedAt.has(sessionKey)
   }
 }

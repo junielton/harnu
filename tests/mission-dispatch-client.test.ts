@@ -28,7 +28,9 @@ vi.mock('electron', () => ({
   },
   dialog: {},
   shell: {},
-  BrowserWindow: class {},
+  BrowserWindow: class {
+    static getAllWindows = (): unknown[] => []
+  },
   ipcMain: {
     handle: (channel: string, fn: (...args: unknown[]) => unknown): void =>
       void h.handlers.set(channel, fn),
@@ -76,6 +78,7 @@ import { registerFactoryForTests } from '../src/main/adapter-registry'
 import {
   adapterBindings,
   resetAdapterRouterForTests,
+  routeAdapterEvent,
   startAdapterRouter
 } from '../src/main/adapter-router'
 import {
@@ -96,7 +99,11 @@ import { registerManifestDrain } from '../src/main/manifest-drain-shell'
 import { pokeManifestDrain, setDrainPoke } from '../src/main/manifest-drain'
 import { registerRoadmapHandlers, resolveRoadmap } from '../src/main/roadmap-ipc'
 import { readMissionRecord } from '../src/main/missions/record-store'
-import { readUserProjects } from '../src/main/user-projects'
+import {
+  addUserProject,
+  readUserProjects,
+  setUserProjectAgentDenied
+} from '../src/main/user-projects'
 import { stampCardForStep } from '../src/main/missions/dispatch'
 import { parseCard, type BootPromptLabels, type RoadmapCard } from '../src/main/roadmap-core'
 import type { MissionV4 } from '../src/main/missions/model'
@@ -146,6 +153,8 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
   let refusal = ''
   /** The client keeps Harnu's server out: the operator's own has its name, or nobody could say. */
   let ownServer = false
+  /** Harnu loses its connection to the client while it starts. */
+  let lost = false
   /** Set, a drained card's launch waits for it. */
   let gate: Promise<unknown> | null = null
   /** What the drain told the window. */
@@ -166,6 +175,14 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
     )
     clients.push(c)
     return c
+  }
+  /** With Harnu's own key, for as long as the control server runs. */
+  async function connectMain(): Promise<void> {
+    const file = JSON.parse(
+      await fs.readFile(path.join(h.userDataDir, 'harnu.mcp.json'), 'utf8')
+    ) as { mcpServers: { harnu: Mcp } }
+    main = await connect(file.mcpServers.harnu)
+    clients.splice(clients.indexOf(main), 1)
   }
   const parse = (isError: boolean, text: string): Reply => {
     let body: Record<string, unknown> = {}
@@ -347,11 +364,7 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
         now: () => Date.now()
       })
     })
-    const file = JSON.parse(
-      await fs.readFile(path.join(h.userDataDir, 'harnu.mcp.json'), 'utf8')
-    ) as { mcpServers: { harnu: Mcp } }
-    main = await connect(file.mcpServers.harnu)
-    clients.splice(0)
+    await connectMain()
     registerRoadmapHandlers(() => null)
     const send = (channel: string, event: unknown): void => {
       const { folder, path: removed } = event as { folder?: string; path?: string }
@@ -374,7 +387,13 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
           if (refusal) throw new Error(refusal)
           asked.push(req)
           if (ownServer) req.mcp?.leftOut?.()
-          return base.launch(req)
+          const launched = await base.launch(req)
+          if (lost) {
+            const ref = { harnuSessionId: req.harnuSessionId, nativeId: launched.nativeId }
+            const gone = { type: 'provider.error', kind: 'disconnected' } as const
+            routeAdapterEvent(P, { ...gone, ref, at: Date.now() })
+          }
+          return launched
         },
         resume: async (req: LaunchRequest & { nativeId: string }) => (
           asked.push(req),
@@ -402,6 +421,7 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
     notices = []
     refusal = ''
     ownServer = false
+    lost = false
     gate = null
     drained.splice(0)
     gone.splice(0)
@@ -497,7 +517,7 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
     await expectWorker(id, row)
   })
 
-  describe('its client left Harnu’s server out (review of #759, note 17)', () => {
+  describe('it runs without the step’s verbs (review of #759, notes 17 and 23)', () => {
     const readLog = async (id: string): Promise<string> => {
       const read = await readMissionRecord(repo, id)
       if (!read.ok) throw new Error(read.error)
@@ -531,6 +551,95 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
       const { launchedWithMessageTool } = await import('../src/main/pty')
       expect(launchedWithMessageTool(row.syntheticId)).toBe(false)
       await expectTold(id, row)
+    })
+
+    /** The agent that started it, the notice and the mission Log give one reason. */
+    async function expectOneReason(id: string, why: RegExp, verbsError?: unknown): Promise<void> {
+      await vi.waitFor(() => expect(notices).toHaveLength(1), { timeout: 10_000 })
+      const reason = String(notices[0].description)
+      expect(reason).toMatch(/^NO_STEP_VERBS: /)
+      expect(reason).toMatch(why)
+      expect(reason).toMatch(/To give it the verbs, the operator (.+ and )?restarts the session\.$/)
+      expect(CAUSES.filter(([, , text]) => text.test(reason))).toHaveLength(1)
+      if (verbsError !== undefined) expect(verbsError).toBe(reason)
+      await vi.waitFor(async () => expect(await readLog(id)).toContain(reason))
+    }
+    const setTo = async (channel: string, on: boolean): Promise<void> =>
+      void (await h.handlers.get(channel)!({}, on))
+    const block = (on: boolean) => async (): Promise<void> => {
+      const addedAt = new Date(0).toISOString()
+      if (on) await addUserProject({ path: repo, alias: 'repo', addedAt, worktrees: [] })
+      await setUserProjectAgentDenied(repo, on)
+    }
+    /** What leaves it without them, how it is put right, and what only its own text says. */
+    const CAUSES: Array<[string, { cause(): Promise<void>; undo(): Promise<void> }, RegExp]> = [
+      [
+        'the switch is off',
+        {
+          cause: () => setTo('mcp:autoRegister:set', false),
+          undo: () => setTo('mcp:autoRegister:set', true)
+        },
+        /"Auto-register in new sessions" is off in Settings → Control server/
+      ],
+      [
+        'the control server is off',
+        {
+          cause: () => setTo('mcp:setEnabled', false),
+          undo: async () => {
+            await setTo('mcp:setEnabled', true)
+            await connectMain()
+          }
+        },
+        /control server was not running/
+      ],
+      [
+        'its folder is blocked',
+        { cause: block(true), undo: block(false) },
+        /its folder, or one above it, is blocked for agents/
+      ],
+      [
+        'its client left the server out',
+        { cause: async () => void (ownServer = true), undo: async () => {} },
+        /MCP server named harnu/
+      ],
+      [
+        'the connection to its client was lost as it started',
+        { cause: async () => void (lost = true), undo: async () => {} },
+        /lost its connection to it/
+      ]
+    ]
+    describe.each(CAUSES)('%s', (_, { cause, undo }, why) => {
+      it('create_session, the notice and the Log say so', async () => {
+        const id = await newMission()
+        await cause()
+        try {
+          const { reply } = await createSession({ missionId: id, stepId: 'stp-1' })
+          expect(reply.body).toMatchObject({ ok: true, worker: { stepId: 'stp-1' } })
+          await expectOneReason(id, why, reply.body.verbsError)
+        } finally {
+          await undo()
+        }
+      })
+
+      it('so do the notice and the Log of a card', async () => {
+        const id = await newMission()
+        const slug = await newCard('Add the CSV exporter')
+        await stampCardForStep(repo, { slug, missionId: id, stepId: 'stp-1' })
+        const plan = (await h.handlers.get('roadmap:planDispatch')!(
+          {},
+          { folder: repo, slug, labels: LABELS }
+        )) as { prompt: string }
+        await cause()
+        try {
+          const row = await boot({ spawnedBy: 'agent' }, { prompt: plan.prompt })
+          const bound = { folder: repo, slug, sessionId: row.syntheticId }
+          await h.handlers.get('roadmap:bindSession')!({}, bound)
+          rekey(row)
+          await expectOneReason(id, why)
+        } finally {
+          await undo()
+        }
+      })
     })
 
     it('a session with no step has nothing to miss', async () => {

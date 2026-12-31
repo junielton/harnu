@@ -101,6 +101,9 @@ import type { AgentAdapter } from '../src/shared/agent-adapter'
 import { FakeCodex, type FakeServer } from './fakes/codex-server'
 import { fakeCodexAdapter, script, tick } from './helpers/codex-harness'
 
+/** What brings messages back while the terminal is on another conversation. */
+const OWN_ROW =
+  /open the first conversation from its own row\. If that row still shows the ended terminal, choose Restart session/
 const BODY = 'secret plan\x1b[201~\rrm -rf ~'
 const bridge = {
   dispatch: async (command: string, payload: unknown) => {
@@ -186,6 +189,12 @@ describe.skipIf(process.platform === 'win32')('message_session to a Codex sessio
     codex = new FakeCodex()
     codex.on('thread/start', (c) => c.reply(codex.threadAnswer(uid())))
     codex.on('turn/start', (c) => c.reply({ turn: { id: 'turn-m', status: 'inProgress' } }))
+    // As Codex does: whoever joins a conversation is told its goal, right after the answer.
+    codex.on('thread/resume', (c) => {
+      const id = String(c.params.threadId)
+      c.reply(codex.threadAnswer(id))
+      script(c.server).opened(id)
+    })
     await loadExperimentalClients(async () => ['codex'], {})
     adapter = fakeCodexAdapter(codex)
     await adapter.start({
@@ -286,11 +295,17 @@ describe.skipIf(process.platform === 'win32')('message_session to a Codex sessio
       const thread = { id: c.params.threadId, parentThreadId: null, ephemeral: false }
       c.reply({ thread: { ...thread, status: { type: 'idle' } } })
     })
-    const joined = (): number => p.server.methods().filter((m) => m === 'thread/resume').length
-    p.s.threadStarted(uid())
-    await vi.waitFor(() => expect(joined()).toBe(1))
+    const shown: string[] = []
+    undo.push(
+      addRouterSink(({ event }) => {
+        if (event.type === 'identity.bound') shown.push(event.nativeId)
+      })
+    )
+    const next = uid()
+    p.s.threadStarted(next)
+    await vi.waitFor(() => expect(shown).toEqual([next]))
     p.s.opened(p.id)
-    await vi.waitFor(() => expect(joined()).toBe(2))
+    await vi.waitFor(() => expect(shown).toEqual([next, p.id]))
     await tick()
   }
 
@@ -392,7 +407,7 @@ describe.skipIf(process.platform === 'win32')('message_session to a Codex sessio
         h.notices.length = 0
         end(p)
         await vi.waitFor(() => expect(h.notices).toHaveLength(1))
-        expect(h.notices[0].title).toMatch(/expired before the session was idle/)
+        expect(h.notices[0].title).toMatch(/expired and was not delivered/)
         expect(h.notices[0].description).toMatch(/session ended/)
         p.exit()
         const again = await open({ sessionKey: p.id }, { resumeNativeId: p.id, prompt: undefined })
@@ -472,20 +487,55 @@ describe.skipIf(process.platform === 'win32')('message_session to a Codex sessio
         }
       )
 
-      it('it waits out its hour: the operator is told the real reason', async () => {
-        vi.useFakeTimers({
-          toFake: ['setTimeout', 'clearTimeout', 'Date'],
-          shouldAdvanceTime: true
-        })
-        try {
-          await left()
-          await vi.advanceTimersByTimeAsync(61 * 60_000)
-          expect(h.notices).toHaveLength(1)
-          expect(h.notices[0].description).toMatch(/another conversation/)
-        } finally {
-          vi.useRealTimers()
+      it.each([
+        // Codex saves no conversation without a prompt: the row stays with the first one, and shows the
+        // ended terminal until it is restarted. After a prompt the first one has a row of its own.
+        ['stays there, with no prompt', 'stays', OWN_ROW, /came back/],
+        ['stays there, with a prompt', 'prompt', OWN_ROW, /came back/],
+        [
+          'comes back and is idle there',
+          'back',
+          /came back.* choose Restart session/,
+          /its own row/
+        ]
+      ])(
+        'its hour ends, and the terminal %s: the real reason is told',
+        async (_, where, then, not) => {
+          vi.useFakeTimers({
+            toFake: ['setTimeout', 'clearTimeout', 'Date'],
+            shouldAdvanceTime: true
+          })
+          try {
+            const p = await open()
+            p.s.startTurn(p.id, 't1')
+            expect((await message(p.address)).json).toMatchObject({ waitingFor: 'working' })
+            h.notices.length = 0
+            if (where === 'back') {
+              await thereAndBack(p)
+              p.s.startTurn(p.id, 't2')
+              p.s.endTurn(p.id, 't2')
+            } else {
+              const next = uid()
+              p.s.threadStarted(next)
+              if (where === 'prompt') {
+                p.s.startTurn(next, 't2')
+                p.s.endTurn(next, 't2')
+              }
+            }
+            await tick(20)
+            await vi.advanceTimersByTimeAsync(61 * 60_000)
+            // A try can be in flight at the deadline: its folder check is real.
+            await vi.waitFor(() => expect(h.notices).toHaveLength(1))
+            expect(h.notices[0].title).toMatch(/expired and was not delivered/)
+            expect(h.notices[0].description).toMatch(/another conversation/)
+            expect(h.notices[0].description).toMatch(then)
+            expect(h.notices[0].description).not.toMatch(not)
+            expect(lines(p)).toEqual([])
+          } finally {
+            vi.useRealTimers()
+          }
         }
-      })
+      )
     })
   })
 

@@ -63,7 +63,12 @@ import {
   tickSessionsReady
 } from './automations/tick-sessions'
 import { linkRunSession } from './automations/run-ledger'
-import { noteSessionRekey, noteSpawnedSessionId, noteStepWithoutVerbs } from './mcp/session-boot'
+import {
+  noteSessionRekey,
+  noteSpawnedSessionId,
+  noteStepWithoutVerbs,
+  type NoVerbsWhy
+} from './mcp/session-boot'
 import type { SpawnOwner } from './companion/session-table'
 import { PtySessionIndex } from './pty-session-index'
 import {
@@ -819,10 +824,13 @@ interface HeldMcp extends ClientMcp {
   scope?: ClientScope
   /** The token still works. */
   live(): boolean
+  /** The client started without the server. */
+  leftOut(): boolean
 }
 
-type ClientMcpProvider = (cwd: string, scope?: ClientScope) => Promise<ClientMcp | undefined>
-let clientMcpProvider: ClientMcpProvider = async () => undefined
+/** The server for one launch, or why there is none. */
+type ClientMcpProvider = (cwd: string, scope?: ClientScope) => Promise<ClientMcp | NoVerbsWhy>
+let clientMcpProvider: ClientMcpProvider = async () => 'server-off'
 
 /** Wire the server that gives a client's session its credential (called once by the MCP server). */
 export function setClientMcpProvider(fn: ClientMcpProvider): void {
@@ -864,18 +872,21 @@ async function clientKeyFor(
   return ids.some(isWithheldSession) ? 'none' : 'all'
 }
 
-/** Harnu's server for a session of another client, under a key of the session's own. */
+/** Harnu's server for a session of another client, under a key of the session's own, or why it has none. */
 async function clientMcpFor(
   opts: CreateOpts,
   agent: NonNullable<CreateOpts['agent']>,
   row: string,
   step?: StepScope
-): Promise<HeldMcp | undefined> {
+): Promise<HeldMcp | NoVerbsWhy> {
   const key = await clientKeyFor(opts, agent, row, step)
-  if (key === 'none') return undefined
+  if (key === 'none') return 'unknown'
   const scope = key === 'all' ? undefined : key
-  const given = await clientMcpProvider(opts.cwd ?? os.homedir(), scope).catch(() => undefined)
-  if (!given) return undefined
+  const given = await clientMcpProvider(opts.cwd ?? os.homedir(), scope).catch(
+    () => 'unknown' as const
+  )
+  if (typeof given === 'string') return given
+  let leftOut = false
   const held = {
     provider: agent.provider,
     row,
@@ -885,8 +896,21 @@ async function clientMcpFor(
     }
   }
   clientMcps.add(held)
-  const mcp = { ...given.mcp, leftOut: () => held.end() }
-  return { ...given, mcp, scope, live: () => clientMcps.has(held), end: () => held.end() }
+  const mcp = {
+    ...given.mcp,
+    leftOut: () => {
+      leftOut = true
+      held.end()
+    }
+  }
+  return {
+    ...given,
+    mcp,
+    scope,
+    live: () => clientMcps.has(held),
+    leftOut: () => leftOut,
+    end: () => held.end()
+  }
 }
 
 export function setScopedMcpArgsProvider(fn: (scope: Scope) => Promise<string[]>): void {
@@ -2262,6 +2286,8 @@ interface LaunchGuard {
   failedRow?: string
   /** T545 F5: the MCP server this launch's session got. */
   mcp?: HeldMcp
+  /** Why it got none. */
+  noMcp?: NoVerbsWhy
 }
 
 /** Every launch not yet settled, so a close or a quit can stop one before it spawns. */
@@ -2835,11 +2861,15 @@ async function createPtyUnguarded(
           const known = await scopedSessionFor(launch.resumingAddress)
           if (known) agentStep = { ...known.spawn, folder: known.folder }
         }
-        launch.mcp = await clientMcpFor(opts, opts.agent!, agentRow, agentStep)
-        if (opts.agent!.resumeNativeId) {
-          launch.mcp?.runsAs(sessionAddress(opts.agent!.provider, opts.agent!.resumeNativeId))
+        const given = await clientMcpFor(opts, opts.agent!, agentRow, agentStep)
+        if (typeof given === 'string') {
+          launch.noMcp = given
+          return undefined
         }
-        if (!launch.mcp) return undefined
+        launch.mcp = given
+        if (opts.agent!.resumeNativeId) {
+          launch.mcp.runsAs(sessionAddress(opts.agent!.provider, opts.agent!.resumeNativeId))
+        }
         const { mcp, scope } = launch.mcp
         if (scope?.role === 'recipient') return mcp
         if (scope) return { ...mcp, instructions: scopedSpawnLine(scope) }
@@ -2873,7 +2903,10 @@ async function createPtyUnguarded(
         noteSpawnedSessionId(agentRow, address)
         // Known only now: the client read the operator's own settings as it started. The session goes on,
         // and whoever dispatched the step is told (review of #759).
-        if (!launch.mcp?.live()) noteStepWithoutVerbs(agentRow)
+        if (!launch.mcp?.live()) {
+          const why = launch.mcp?.leftOut() ? 'left-out' : launch.noMcp
+          noteStepWithoutVerbs(agentRow, why ?? 'unknown')
+        }
         await rememberScopedSession(address, agentStep, agentStep.folder)
       }
     }
