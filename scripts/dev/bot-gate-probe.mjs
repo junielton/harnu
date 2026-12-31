@@ -2895,7 +2895,8 @@ export const fleetProjectsRoot = () => require('node:os').homedir() + '/.claude/
           }))
           b.onLoad({ filter: /[\\/]sandbox-probe\.ts$/ }, () => ({
             contents: `import { said } from 'electron'
-export const checkSandbox = async () => said.sandbox`,
+export const checkSandbox = async () => said.sandbox
+export const checkCurl = async () => ({ ok: true })`,
             resolveDir: REPO
           }))
           b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'no-app' }))

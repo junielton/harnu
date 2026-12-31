@@ -100,7 +100,8 @@ vi.mock('../../src/main/appimage-env', async (importOriginal) => ({
   loginPathOnce: async (): Promise<null> => null
 }))
 vi.mock('../../src/main/bots/sandbox-probe', () => ({
-  checkSandbox: async (): Promise<unknown> => h.sandbox
+  checkSandbox: async (): Promise<unknown> => h.sandbox,
+  checkCurl: async (): Promise<unknown> => ({ ok: true })
 }))
 
 const realHome = process.env.HOME
