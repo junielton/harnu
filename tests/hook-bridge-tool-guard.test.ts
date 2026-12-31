@@ -68,8 +68,8 @@ const post = async (
 const write = {
   session_id: 'thr-1',
   cwd: '/w',
-  tool_name: 'Bash',
-  tool_input: { command: 'touch a' }
+  tool_name: 'apply_patch',
+  tool_input: { command: '*** Begin Patch\n*** Add File: a\n+x\n*** End Patch' }
 }
 
 describe('the guard route', () => {
@@ -79,7 +79,8 @@ describe('the guard route', () => {
     const denied = await post(write)
     expect(denied).toMatchObject({ status: 200, proof: NONCE })
     expect(denied.text).toMatch(/^\{"deny":"orchestrator session — [^"\\]+"\}$/)
-    expect((await post({ ...write, tool_input: { command: 'git status' } })).text).toBe('{}')
+    const own = { command: '*** Begin Patch\n*** Add File: .harnu/a\n+x\n*** End Patch' }
+    expect((await post({ ...write, tool_input: own })).text).toBe('{}')
   })
 
   it('opens no row and tells no state', async () => {

@@ -36,10 +36,12 @@ const ARMED = '0199aaaa-0000-7000-8000-000000000001'
 const OTHER = '0199aaaa-0000-7000-8000-000000000002'
 
 describe('the entry', () => {
-  it('is one command for every call, blocks on failure, and holds nothing of a boot or a session', () => {
+  // Codex runs the hook for a patch alone, so no shell command or MCP call waits for it or for Harnu.
+  // It names a patch run from a shell `apply_patch` too, where it knows it as one.
+  it('is one command for every patch, blocks on failure, and holds nothing of a boot or a session', () => {
     expect(codexGuardEntry('/Users/a b/Harnu')).toEqual([
       {
-        matcher: '*',
+        matcher: 'apply_patch',
         hooks: [
           {
             type: 'command',
@@ -55,7 +57,7 @@ describe('the entry', () => {
   it('does not change: a trusted entry with other bytes is not trusted any more', () => {
     // The operator trusts exactly this. To change it is to ask every one of them again.
     expect(JSON.stringify(codexGuardEntry('/ud'))).toBe(
-      '[{"matcher":"*","hooks":[{"type":"command","command":"/bin/sh \'/ud/codex/harnu-hook.sh\' preToolUse","timeout":30,"onFailure":"block"}]}]'
+      '[{"matcher":"apply_patch","hooks":[{"type":"command","command":"/bin/sh \'/ud/codex/harnu-hook.sh\' preToolUse","timeout":30,"onFailure":"block"}]}]'
     )
   })
 
@@ -144,8 +146,8 @@ describe.skipIf(process.platform === 'win32')('the script', () => {
   const payload = (session: string, over: object = {}): string =>
     JSON.stringify({
       session_id: session,
-      tool_name: 'Bash',
-      tool_input: { command: 'ls' },
+      tool_name: 'apply_patch',
+      tool_input: { command: '*** Begin Patch' },
       ...over
     })
 

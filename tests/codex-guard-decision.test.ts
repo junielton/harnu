@@ -1,8 +1,7 @@
 /**
  * T545 F6: what an armed Codex session may do. The rules are Claude's guard's
- * (`resources/orchestrator-guard/guard.mjs`): a subagent works, the orchestrator writes only where
- * Harnu keeps its own things. Codex's hook also sees the shell and other MCP servers, so those are
- * held to the same rule.
+ * (`resources/orchestrator-guard/guard.mjs`): a subagent works, the orchestrator edits files only where
+ * Harnu keeps its own things, and only the edit tool is judged. Codex's is `apply_patch`.
  */
 import { describe, expect, it } from 'vitest'
 import { homedir } from 'node:os'
@@ -32,19 +31,20 @@ const verdict = (...a: Parameters<typeof call>): Promise<string | null> =>
 const patch = (...lines: string[]): { command: string } => ({
   command: ['*** Begin Patch', ...lines, '*** End Patch'].join('\n')
 })
+const OUTSIDE = patch('*** Add File: a.md', '+x')
 const WRITE = 'orchestrator session — delegate this write (contract: docs/harnu-orchestrator.md)'
 
 describe('who is held to it', () => {
   it('a session that is not armed is not', async () => {
-    expect(await verdict('Bash', { command: 'rm -rf .' }, { session_id: 'thr-2' })).toBeNull()
+    expect(await verdict('apply_patch', OUTSIDE, { session_id: 'thr-2' })).toBeNull()
   })
 
   it('a subagent of an armed session is not, as with Claude', async () => {
-    expect(await verdict('Bash', { command: 'npm ci' }, { agent_id: 'thr-9' })).toBeNull()
+    expect(await verdict('apply_patch', OUTSIDE, { agent_id: 'thr-9' })).toBeNull()
   })
 
-  it('a call that names no session is refused: nobody can say it is not armed', async () => {
-    expect(await guardVerdict({ tool_name: 'Bash' }, armed)).toBeTruthy()
+  it('a patch that names no session is denied: nobody can say it is not armed', async () => {
+    expect(await verdict('apply_patch', OUTSIDE, { session_id: undefined })).toBe(WRITE)
   })
 })
 
@@ -103,41 +103,16 @@ describe('apply_patch', () => {
   })
 })
 
-describe('other tools', () => {
-  it.each(['mcp__harnu__create_card', 'mcp__capy__get_fleet'])('%s runs', async (tool) => {
-    expect(await verdict(tool, {})).toBeNull()
-  })
-
-  it.each(['mcp__files__write_file', 'mcp__harnux__write', 'mcp__harnu'])(
-    '%s is denied',
-    async (tool) => {
-      expect(await verdict(tool, {})).toContain('delegate this call')
-    }
-  )
-
-  it.each([
-    'view_image',
-    'update_plan',
-    'spawn_agent',
-    'multi_agent_v1spawn_agent',
-    'multi_agent_v1send_input',
-    'list_mcp_resources'
-  ])('%s runs: it reads, plans or delegates', async (tool) => {
-    expect(await verdict(tool, {})).toBeNull()
-  })
-
-  it.each(['exec', 'multi_agent_v1exec', 'spawn_agents_on_disk', '', undefined])(
-    '%s, a tool Harnu does not know, is denied',
-    async (tool) => {
-      expect(await verdict(tool as string, {})).toContain('delegate this call')
-    }
-  )
-
-  it('a shell command is judged by what it runs', async () => {
-    expect(await verdict('Bash', { command: 'git status --short' })).toBeNull()
-    expect(await verdict('Bash', { command: 'touch src/a.ts' })).toContain('delegate this command')
-    expect(await verdict('Bash', { command: 'touch .harnu/a.md' })).toBeNull()
-    expect(await verdict('Bash', { command: ['ls'] })).toContain('delegate this command')
+describe('everything else goes on, as with Claude, whose guard sees only the edit tools', () => {
+  it.each<[string, unknown]>([
+    ['Bash', { command: 'touch src/a.ts' }],
+    ['Bash', { command: 'npm test' }],
+    ['mcp__files__write_file', { path: 'src/a.ts' }],
+    ['mcp__harnu__create_card', {}],
+    ['spawn_agent', { message: 'x' }],
+    ['view_image', {}]
+  ])('%s %j', async (tool, input) => {
+    expect(await verdict(tool, input)).toBeNull()
   })
 })
 

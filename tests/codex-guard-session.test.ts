@@ -89,7 +89,7 @@ describe('the entry goes with the thread', () => {
     }
   })
 
-  it('without the script the entry is left out: a trusted hook that is missing denies every call', async () => {
+  it('without the script the entry is left out: a trusted hook that is missing denies every patch', async () => {
     await start({ prepareGuardScript: () => Promise.reject(new Error('EROFS')) })
     await h.adapter.launch(launchReq('row-1', CWD))
     expect(sent('thread/start')[0].config).toBeUndefined()

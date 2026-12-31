@@ -143,6 +143,7 @@ describe('Codex CLI contract', () => {
       'exec-event-stream',
       'exec-rules-and-reviewer',
       'hook-trust-by-place-and-entry',
+      'hook-matcher-takes-patches',
       'hook-exit-2-denies',
       'hook-failure-blocks',
       'no-hook-for-typed-input'
