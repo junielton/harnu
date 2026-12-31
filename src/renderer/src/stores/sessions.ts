@@ -5778,7 +5778,7 @@ export const useSessionsStore = defineStore('sessions', () => {
   /**
    * T545 F7: why the launch of a card's row was refused, or null once it started. Another client can
    * refuse after the row exists (a folder Codex does not trust), so its card is bound only after this.
-   * A refused row is closed. No answer in time counts as started: the row itself shows how it goes on.
+   * A refused row goes, and its tab with it. No answer in time counts as started: the row itself shows how it goes on.
    */
   async function cardLaunchRefusal(sessionId: string): Promise<string | null> {
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -5788,7 +5788,10 @@ export const useSessionsStore = defineStore('sessions', () => {
     })
     clearTimeout(timer)
     launchWaiters.delete(sessionId)
-    if (refusal !== null) closeSession(sessionId)
+    if (refusal !== null) {
+      putAway(sessionId)
+      closeSession(sessionId)
+    }
     return refusal
   }
 
