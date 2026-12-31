@@ -1,4 +1,5 @@
 import type { ArtifactList, ArtifactMatchAsk, OpenArtifactResult } from '../shared/artifacts'
+import type { KeepLocalResult, KeepLocalState } from '../shared/agent-adapter'
 import { contextBridge, ipcRenderer, webUtils, webFrame, type IpcRendererEvent } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { createPreloadLink, type PreloadPort } from './pty-link'
@@ -3002,6 +3003,11 @@ const api = {
     folder: string
     tabs: ArtifactMatchAsk[]
   }): Promise<Record<string, string>> => ipcRenderer.invoke('artifacts:match', payload),
+  /** "Keep artifacts local" for the folder's repo, read from the settings files. */
+  artifactsKeepLocalRead: (payload: { folder: string }): Promise<KeepLocalState> =>
+    ipcRenderer.invoke('artifacts:keepLocalRead', payload),
+  artifactsKeepLocalSet: (payload: { folder: string; on: boolean }): Promise<KeepLocalResult> =>
+    ipcRenderer.invoke('artifacts:keepLocalSet', payload),
   /** Every artifact of the folder's repo, newest first (the Artifacts index). */
   artifactsList: (payload: { folder: string }): Promise<ArtifactList> =>
     ipcRenderer.invoke('artifacts:list', payload),

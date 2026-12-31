@@ -70,6 +70,9 @@ const DISK = [
 ] as unknown as FolderEntry[]
 
 let worktreeMdExists = false
+// No adapter offers it by default, so the grouping tests see the menu without the row.
+let keepLocal = { available: false, on: false, clients: [] as string[] }
+let keepLocalResult: unknown = { ok: true }
 const known: Record<string, unknown> = {
   foldersLoad: vi.fn(async () => DISK),
   userProjectsList: vi.fn(async () => ({
@@ -86,7 +89,9 @@ const known: Record<string, unknown> = {
   })),
   userProjectsListBornFromCandidates: vi.fn(async () => [{ path: SIB, alias: 'app-other' }]),
   githubPullsUrl: vi.fn(async () => null),
-  userProjectsSetBornFrom: vi.fn(async () => undefined)
+  userProjectsSetBornFrom: vi.fn(async () => undefined),
+  artifactsKeepLocalRead: vi.fn(async () => keepLocal),
+  artifactsKeepLocalSet: vi.fn(async () => keepLocalResult)
 }
 
 let wrapper: VueWrapper | null = null
@@ -95,6 +100,10 @@ beforeEach(async () => {
   setActivePinia(createPinia())
   localStorage.clear()
   worktreeMdExists = false
+  keepLocal = { available: false, on: false, clients: [] }
+  keepLocalResult = { ok: true }
+  vi.mocked(known.artifactsKeepLocalRead as () => unknown).mockClear()
+  vi.mocked(known.artifactsKeepLocalSet as () => unknown).mockClear()
   ;(window as unknown as { api: unknown }).api = new Proxy(known, {
     get: (target, key: string) => target[key] ?? vi.fn(async () => undefined)
   })
@@ -248,6 +257,65 @@ describe('folder menu grouping (T4)', () => {
     const top = topLevel()
     for (const id of ['agent-control', 'intercept', 'boot', 'project-memory', 'memory-location']) {
       expect(top, id).not.toContain(id)
+    }
+  })
+
+  it('keep artifacts local row', async () => {
+    const row = (): HTMLElement =>
+      document.querySelector<HTMLElement>('[data-menu-item="keep-local"]')!
+    const reopen = async (): Promise<string[]> => {
+      wrapper?.unmount()
+      document.body.innerHTML = ''
+      useUiStore().closeFolderMenu()
+      await openMenu()
+      return flyout('agent-access')
+    }
+
+    // No adapter can block publishing: no row.
+    expect(await reopen()).not.toContain('keep-local')
+
+    // Off: beside "Block agent control", with the anatomy of the rows around it.
+    keepLocal = { available: true, on: false, clients: ['Claude Code', 'Other CLI'] }
+    expect((await reopen()).slice(0, 2)).toEqual(['agent-control', 'keep-local'])
+    expect(known.artifactsKeepLocalRead).toHaveBeenLastCalledWith({ folder: WT })
+    const sibling = document.querySelector<HTMLElement>('[data-menu-item="agent-control"]')!
+    expect(label('keep-local')).toBe('Keep artifacts local')
+    expect(row().className).toBe(sibling.className)
+    expect(row().getAttribute('role')).toBe('menuitem')
+    expect([...row().children].map((c) => c.tagName)).toEqual(
+      [...sibling.children].map((c) => c.tagName)
+    )
+    // One sentence, naming what it stops and in which clients.
+    expect(row().title).toBe(
+      'Keeps this project’s artifacts on this machine by stopping Claude Code, Other CLI from publishing to the cloud.'
+    )
+    row().click()
+    await flushPromises()
+    expect(known.artifactsKeepLocalSet).toHaveBeenLastCalledWith({ folder: WT, on: true })
+    expect(useUiStore().toasts).toEqual([])
+
+    // On, as read from the files: the label flips, and a click removes it.
+    keepLocal = { available: true, on: true, clients: ['Claude Code'] }
+    await reopen()
+    expect(label('keep-local')).toBe('Stop keeping artifacts local')
+    row().click()
+    await flushPromises()
+    expect(known.artifactsKeepLocalSet).toHaveBeenLastCalledWith({ folder: WT, on: false })
+
+    // A failure names what stopped it.
+    keepLocal = { available: true, on: false, clients: ['Claude Code'] }
+    for (const [result, words] of [
+      [{ ok: false, reason: 'unreadable', paths: ['/repos/a/s.json'] }, 'nothing was changed'],
+      [{ ok: false, reason: 'write-failed', paths: ['/repos/a', '/repos/b'] }, 'not blocked in']
+    ] as const) {
+      keepLocalResult = result
+      await reopen()
+      row().click()
+      await flushPromises()
+      const toast = useUiStore().toasts.at(-1)!
+      expect(toast.kind).toBe('danger')
+      expect(toast.description).toContain(words)
+      for (const path of result.paths) expect(toast.description).toContain(path)
     }
   })
 
