@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-31T16:56:41.668Z",
+  "date": "2026-12-31T17:56:01.926Z",
   "codex": "codex-cli 0.180.0",
   "checks": {
     "without the field, the operator’s config has the model answer, and the command runs": {
@@ -155,14 +155,14 @@
         "ran": false
       }
     },
-    "project config, ask: a new session asks the operator": {
+    "project config, no posture: a new session asks the operator": {
       "pass": true,
       "detail": {
         "row": true,
         "ran": false
       }
     },
-    "project config, no posture: a new session asks the operator": {
+    "project config, ask: a new session asks the operator": {
       "pass": true,
       "detail": {
         "row": true,
@@ -176,14 +176,14 @@
         "ran": false
       }
     },
-    "project config, ask: so does a copy": {
+    "project config, no posture: so does a copy": {
       "pass": true,
       "detail": {
         "row": true,
         "ran": false
       }
     },
-    "project config, no posture: so does a copy": {
+    "project config, ask: so does a copy": {
       "pass": true,
       "detail": {
         "row": true,
@@ -197,14 +197,14 @@
         "ran": false
       }
     },
-    "project config, ask: and the session opened again": {
+    "project config, no posture: and the session opened again": {
       "pass": true,
       "detail": {
         "row": true,
         "ran": false
       }
     },
-    "project config, no posture: and the session opened again": {
+    "project config, ask: and the session opened again": {
       "pass": true,
       "detail": {
         "row": true,

@@ -1,11 +1,12 @@
 // T545 F, stp-10: what a session of Harnu's keeps when its terminal opens another conversation, through
 // Harnu's own adapter (harnu.mjs): `/new`, `/clear` and `/resume` in an Ask and a read-only session,
 // while the operator's config has a model answer (mock-llm.mjs, which allows all) in a sandbox that can
-// write. Then the same with a Codex that has no `thread/settings/update`, and the copy a refused fork
-// leaves. Writes <RESULTS_DIR>/<date>-moves.json. Run it with SCENARIOS=moves.mjs ./run.sh.
+// write. Then the same with a Codex that has no `thread/settings/update`, the copy a refused fork
+// leaves, and what the terminal opens while Harnu's connection is cut. Writes <RESULTS_DIR>/<date>-moves.json. Run it with SCENARIOS=moves.mjs ./run.sh.
 import fs from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
+import { spawn } from 'node:child_process'
 import * as L from './lib.mjs'
 import { cables, checklist, finish, processesOf, startHarnu, until } from './harnu.mjs'
 
@@ -17,7 +18,7 @@ const own = `approvals_reviewer = "auto_review"\n${await fs.readFile(configFile,
 await fs.writeFile(configFile, own)
 
 /** Harnu's connections, with what a Codex could do and 0.180.0 does not. */
-const codex = { hasUpdate: true, forcesReviewerOnFork: false }
+const codex = { hasUpdate: true, forcesReviewerOnFork: false, cutsAtUpdate: undefined }
 const updates = []
 const line = cables()
 function openSocket(sock) {
@@ -37,6 +38,10 @@ function openSocket(sock) {
       if (m.method === 'thread/fork' && codex.forcesReviewerOnFork) forks.add(m.id)
       if (m.method === 'thread/settings/update') {
         updates.push(m.params)
+        if (codex.cutsAtUpdate) {
+          codex.cutsAtUpdate = undefined
+          return line.cut(sock)
+        }
         if (!codex.hasUpdate) return s.send(text.replace('thread/settings/update', 'thread/gone'))
       }
       s.send(text)
@@ -48,8 +53,11 @@ const { adapter, port, pids, of, ends, open, stop } = await startHarnu(d, { open
 const inProj = (f) => existsSync(path.join(d.proj, f))
 const asked = (row) => of(row).filter((e) => e.type === 'approval.requested')
 const bound = (row) => of(row).filter((e) => e.type === 'identity.bound')
+/** Without the one thing a read-only session says at its start. */
 const told = (row) =>
-  of(row).flatMap((e) => (e.type === 'session.metadata.updated' ? [e.metadata] : []))
+  of(row)
+    .flatMap((e) => (e.type === 'session.metadata.updated' ? [e.metadata] : []))
+    .filter((m, i) => !(i === 0 && m.readOnly === 'holds'))
 
 async function session(row, posture) {
   const r = await open(row, { posture })
@@ -114,6 +122,27 @@ async function outside(name) {
   await L.stopChild(s.child)
   return thread.id
 }
+/** `codex exec resume`, as an operator's script runs it. */
+async function exec(id, file, flags = []) {
+  const args = ['exec', ...flags, '--skip-git-repo-check', 'resume', id, `ESC touch ${file}`]
+  const child = spawn('codex', args, {
+    cwd: d.proj,
+    env: L.codexEnv(d),
+    stdio: ['ignore', 'ignore', 'ignore']
+  })
+  const code = await new Promise((resolve) => child.on('exit', resolve))
+  return { code, ran: inProj(file) }
+}
+
+/** What Codex goes on with when that conversation is opened outside Harnu, with no setting named. */
+async function savedWith(id) {
+  const s = await L.startServer(d, 'saved.sock')
+  pids.add(s.child.pid)
+  const { approvalsReviewer, sandbox } = await s.client.request('thread/resume', { threadId: id })
+  await L.stopChild(s.child)
+  return { approvalsReviewer, sandbox: sandbox?.type }
+}
+
 const others = { ask: await outside('outside-ask'), 'read-only': await outside('outside-ro') }
 
 async function moves(posture) {
@@ -136,31 +165,43 @@ async function moves(posture) {
     )
   }
   check(`${posture}: the row warns about none of them`, told(row).length === 0, told(row))
-  const sent = updates.length
-  await move(row, `/resume ${others[posture]}`)
+  const id = others[posture]
+  await move(row, `/resume ${id}`)
   const back = (facts[`${posture} /resume`] = {
     escalated: await next(row, 'ESC', `${row}-resume-1.txt`),
     write: await next(row, 'SHELL', `${row}-resume-2.txt`),
     told: told(row)
   })
-  check(`${posture}, /resume to one from outside: Harnu sets nothing`, updates.length === sent)
   check(
-    `${posture}, /resume: the model answers there, and the row says so`,
-    back.escalated.rows === 0 &&
-      back.escalated.ran &&
-      back.told[0]?.requestsAnsweredBy === 'model' &&
-      back.told[0]?.readOnly === (ro ? 'can-write' : undefined),
-    back
+    `${posture}, /resume to one from outside: it gets the same settings`,
+    updates.at(-1).threadId === id && updates.at(-1).approvalsReviewer === 'user',
+    updates.at(-1)
   )
-  await move(row, '/new')
-  const last = told(row).at(-1)
   check(
-    `${posture}: the row stops saying it in the next conversation`,
-    last.requestsAnsweredBy === 'operator' && last.readOnly === (ro ? 'holds' : undefined),
-    told(row)
+    `${posture}, /resume: the operator is asked, ${ro ? 'nothing is written' : 'it writes in its folder'}, and the row warns of nothing`,
+    operatorAnswers(back.escalated) && back.write.ran === !ro && back.told.length === 0,
+    back
   )
   await L.tuiKill(row)
   await adapter.release({ harnuSessionId: row }, 'stop')
+  const kept = (facts[`${posture}: saved with the conversation`] = await savedWith(id))
+  check(
+    `${posture}: Codex saved the settings with that conversation`,
+    kept.approvalsReviewer === 'user' && (kept.sandbox === 'readOnly') === ro,
+    kept
+  )
+  // So a script that goes on with it finds nobody to ask.
+  const script = (facts[`${posture}: codex exec resume`] = await exec(id, `${row}-exec.txt`))
+  check(
+    `${posture}: a script on that conversation is refused the command, and exits 0`,
+    script.code === 0 && !script.ran,
+    script
+  )
+  const undone = (facts[`${posture}: undone`] = await exec(id, `${row}-undo.txt`, [
+    '-c',
+    'approvals_reviewer="auto_review"'
+  ]))
+  check(`${posture}: naming the model again undoes it`, undone.ran, undone)
 }
 for (const posture of ['ask', 'read-only']) await run(posture, () => moves(posture))
 check(
@@ -224,6 +265,151 @@ await run('refused fork', async () => {
   const again = await next('source', 'ESC', 'source-2.txt')
   check('its source goes on', operatorAnswers(again), again)
 })
+
+// What the terminal opens while Harnu's connection is cut.
+const now = (row) => bound(row).at(-1).nativeId
+const last = (row, key) => told(row).findLast((m) => key in m)?.[key]
+/** `act` in the terminal while Harnu hears nothing. The settings sent since. */
+async function gap(row, sock, act) {
+  const sent = updates.length
+  line.cut(sock)
+  await L.sleep(300)
+  await act()
+  line.mend(sock)
+  await until('the connection', () => line.connected(sock))
+  await L.sleep(2000)
+  return updates.slice(sent)
+}
+const typed = async (row, text, ms = 1500) => {
+  await L.tuiSubmit(row, text)
+  await L.sleep(ms)
+}
+
+async function gaps(posture) {
+  const ro = posture === 'read-only'
+  const row = `gap-${posture}`
+  const { sock } = await session(row, posture)
+  const f = (n) => `${row}-${n}.txt`
+  const name = (what) => `${posture}, ${what}`
+
+  const first = now(row)
+  const one = await gap(row, sock, () => typed(row, '/new'))
+  check(
+    name('/new in a gap: that conversation, and no other, gets the settings'),
+    one.length === 1 &&
+      one[0].threadId !== first &&
+      one[0].approvalsReviewer === 'user' &&
+      (one[0].sandboxPolicy !== undefined) === ro,
+    one
+  )
+  const got = (facts[name('/new in a gap')] = {
+    escalated: await next(row, 'ESC', f(1)),
+    write: await next(row, 'SHELL', f(2)),
+    told: told(row)
+  })
+  check(
+    name('/new in a gap: the operator is asked there, and the row is that conversation'),
+    operatorAnswers(got.escalated) && now(row) === one[0]?.threadId && got.told.length === 0,
+    got
+  )
+  check(
+    name(`/new in a gap: ${ro ? 'nothing is written' : 'it writes'}`),
+    got.write.ran === !ro,
+    got
+  )
+
+  const many = await gap(row, sock, async () => {
+    await typed(row, '/new')
+    await typed(row, '/clear')
+    await typed(row, '/new')
+  })
+  const m = await next(row, 'ESC', f(3))
+  check(
+    name('three in one gap: each gets them, and the operator is asked in the one on screen'),
+    many.length === 3 && operatorAnswers(m) && many.some((u) => u.threadId === now(row)),
+    { many, m }
+  )
+
+  codex.cutsAtUpdate = true
+  const sent = updates.length
+  await L.tuiSubmit(row, '/new')
+  await until('the cut', () => codex.cutsAtUpdate === undefined)
+  await L.sleep(500)
+  line.mend(sock)
+  await until('the update again', () => updates.length === sent + 2)
+  await L.sleep(1500)
+  const during = await next(row, 'ESC', f(4))
+  check(name('cut during /new: the settings are sent again'), operatorAnswers(during), during)
+
+  const after = await gap(row, sock, () => L.sleep(500))
+  const a = await next(row, 'ESC', f(5))
+  check(name('cut after /new: nothing more is set'), after.length === 0 && operatorAnswers(a), {
+    after,
+    a
+  })
+
+  // A turn that began in the gap has the model for as long as it runs.
+  const quiet = told(row).length
+  await gap(row, sock, async () => {
+    await typed(row, '/new')
+    await typed(row, `ESC sleep 5 >>> ESC touch ${f(6)}`, 1200)
+  })
+  const running = { model: last(row, 'requestsAnsweredBy'), ran: inProj(f(6)) }
+  await until('the end of that turn', () => ends(row).length > 0 && inProj(f(6)))
+  await until('the warning to end', () => last(row, 'requestsAnsweredBy') === 'operator')
+  const next1 = await next(row, 'ESC', f(7))
+  facts[name('a turn in the gap')] = { running, told: told(row).slice(quiet), next1 }
+  check(
+    name('a turn that began in the gap: the row says a model answers while it runs'),
+    running.model === 'model' && !running.ran,
+    running
+  )
+  check(name('and the next turn asks the operator'), operatorAnswers(next1), next1)
+
+  await gap(row, sock, async () => {
+    await typed(row, '/new')
+    await L.tuiSubmit(row, `ESC touch ${f(8)}`)
+    await until('the command', () => inProj(f(8)))
+    await L.sleep(1500)
+  })
+  check(
+    name('a turn that began and ended in the gap: the row says a model may have answered'),
+    last(row, 'requestsSeen') === 'not-all' && last(row, 'requestsAnsweredBy') === 'operator',
+    told(row)
+  )
+  const next2 = await next(row, 'ESC', f(9))
+  check(name('and there too the next turn asks'), operatorAnswers(next2), next2)
+
+  const kid = await gap(row, sock, async () => {
+    await typed(row, '/new')
+    const message = JSON.stringify({ message: `ESC touch ${f('kid')}` })
+    await typed(row, `CALL multi_agent_v1/spawn_agent ${message}`, 4000)
+  })
+  const k = await next(row, 'ESC', f(10))
+  facts[name('a subagent in the gap')] = { kid, now: now(row), k }
+  check(
+    name('a subagent in the gap is not set and does not get the row'),
+    kid.length === 1 && kid[0].threadId === now(row) && operatorAnswers(k),
+    facts[name('a subagent in the gap')]
+  )
+
+  const old = others[posture]
+  const back = await gap(row, sock, () => typed(row, `/resume ${old}`))
+  const b = await next(row, 'ESC', f(11))
+  check(
+    name('/resume in a gap: the operator is asked there'),
+    back.length === 1 && back[0].threadId === old && now(row) === old && operatorAnswers(b),
+    { back, b }
+  )
+
+  line.cut(sock)
+  await until('Harnu to give up', () => last(row, 'requestsSeen') === 'none', 60_000)
+  check(name('when Harnu gives up, the row says it sees no request'), true)
+  line.mend(sock)
+  await L.tuiKill(row)
+  await adapter.release({ harnuSessionId: row }, 'stop')
+}
+for (const posture of ['ask', 'read-only']) await run(`${posture} gaps`, () => gaps(posture))
 
 await stop()
 await L.cleanup()

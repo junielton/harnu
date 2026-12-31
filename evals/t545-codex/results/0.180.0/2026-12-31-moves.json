@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-31T16:56:18.646Z",
+  "date": "2026-12-31T17:54:42.521Z",
   "codex": "codex-cli 0.180.0",
   "checks": {
     "ask, /new: the operator is asked": {
@@ -74,37 +74,47 @@
       "pass": true,
       "detail": []
     },
-    "ask, /resume to one from outside: Harnu sets nothing": {
-      "pass": true
+    "ask, /resume to one from outside: it gets the same settings": {
+      "pass": true,
+      "detail": {
+        "threadId": "01a2cd39-eefd-7e72-858e-6d167caa1161",
+        "approvalsReviewer": "user"
+      }
     },
-    "ask, /resume: the model answers there, and the row says so": {
+    "ask, /resume: the operator is asked, it writes in its folder, and the row warns of nothing": {
       "pass": true,
       "detail": {
         "escalated": {
-          "rows": 0,
-          "ran": true
+          "rows": 1,
+          "ran": false
         },
         "write": {
           "rows": 0,
           "ran": true
         },
-        "told": [
-          {
-            "requestsAnsweredBy": "model"
-          }
-        ]
+        "told": []
       }
     },
-    "ask: the row stops saying it in the next conversation": {
+    "ask: Codex saved the settings with that conversation": {
       "pass": true,
-      "detail": [
-        {
-          "requestsAnsweredBy": "model"
-        },
-        {
-          "requestsAnsweredBy": "operator"
-        }
-      ]
+      "detail": {
+        "approvalsReviewer": "user",
+        "sandbox": "workspaceWrite"
+      }
+    },
+    "ask: a script on that conversation is refused the command, and exits 0": {
+      "pass": true,
+      "detail": {
+        "code": 0,
+        "ran": false
+      }
+    },
+    "ask: naming the model again undoes it": {
+      "pass": true,
+      "detail": {
+        "code": 0,
+        "ran": true
+      }
     },
     "read-only, /new: the operator is asked": {
       "pass": true,
@@ -178,58 +188,69 @@
       "pass": true,
       "detail": []
     },
-    "read-only, /resume to one from outside: Harnu sets nothing": {
-      "pass": true
+    "read-only, /resume to one from outside: it gets the same settings": {
+      "pass": true,
+      "detail": {
+        "threadId": "01a2cd39-efd2-7411-b171-5b688625228a",
+        "approvalsReviewer": "user",
+        "approvalPolicy": "on-request",
+        "sandboxPolicy": {
+          "type": "readOnly"
+        }
+      }
     },
-    "read-only, /resume: the model answers there, and the row says so": {
+    "read-only, /resume: the operator is asked, nothing is written, and the row warns of nothing": {
       "pass": true,
       "detail": {
         "escalated": {
-          "rows": 0,
-          "ran": true
+          "rows": 1,
+          "ran": false
         },
         "write": {
           "rows": 0,
-          "ran": true
+          "ran": false
         },
-        "told": [
-          {
-            "requestsAnsweredBy": "model",
-            "readOnly": "can-write"
-          }
-        ]
+        "told": []
       }
     },
-    "read-only: the row stops saying it in the next conversation": {
+    "read-only: Codex saved the settings with that conversation": {
       "pass": true,
-      "detail": [
-        {
-          "requestsAnsweredBy": "model",
-          "readOnly": "can-write"
-        },
-        {
-          "requestsAnsweredBy": "operator",
-          "readOnly": "holds"
-        }
-      ]
+      "detail": {
+        "approvalsReviewer": "user",
+        "sandbox": "readOnly"
+      }
+    },
+    "read-only: a script on that conversation is refused the command, and exits 0": {
+      "pass": true,
+      "detail": {
+        "code": 0,
+        "ran": false
+      }
+    },
+    "read-only: naming the model again undoes it": {
+      "pass": true,
+      "detail": {
+        "code": 0,
+        "ran": true
+      }
     },
     "no folder is named, and only a read-only session sets a sandbox": {
       "pass": true,
       "detail": [
         {
-          "threadId": "01a2cd07-2b01-7740-9248-e518da9e40a3",
+          "threadId": "01a2cd39-f818-7771-b025-ee7739582bdb",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2cd07-3f4e-7383-a390-4012003d4eca",
+          "threadId": "01a2cd3a-0c5d-7e82-a541-7a435d6bff7f",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2cd07-616e-7113-ab7b-9cae3b957c1a",
+          "threadId": "01a2cd39-eefd-7e72-858e-6d167caa1161",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2cd07-79f0-7bb1-a493-a35d4997b80a",
+          "threadId": "01a2cd3a-471d-78a0-871d-ab13d9aeb120",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -237,7 +258,7 @@
           }
         },
         {
-          "threadId": "01a2cd07-8e31-7d72-bd24-e8449b966a73",
+          "threadId": "01a2cd3a-5b94-7850-a192-2685bf1436f5",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -245,7 +266,7 @@
           }
         },
         {
-          "threadId": "01a2cd07-b047-7b93-8989-87f4d0196000",
+          "threadId": "01a2cd39-efd2-7411-b171-5b688625228a",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -253,7 +274,127 @@
           }
         },
         {
-          "threadId": "01a2cd07-c8d1-7283-88ce-26267654fa74",
+          "threadId": "01a2cd3a-961d-7a72-bfd6-025c68442a34",
+          "approvalsReviewer": "user",
+          "approvalPolicy": "on-request",
+          "sandboxPolicy": {
+            "type": "readOnly"
+          }
+        },
+        {
+          "threadId": "01a2cd3a-b5f8-7341-8af6-221fe92af3c4",
+          "approvalsReviewer": "user"
+        },
+        {
+          "threadId": "01a2cd3a-d0ae-7000-8a47-cf897373e526",
+          "approvalsReviewer": "user"
+        },
+        {
+          "threadId": "01a2cd3a-e128-7201-98a3-81f7914470c9",
+          "approvalsReviewer": "user"
+        },
+        {
+          "threadId": "01a2cd3a-d8e9-7941-a200-dd67c6e1c755",
+          "approvalsReviewer": "user"
+        },
+        {
+          "threadId": "01a2cd3a-f820-7103-92ba-764bd0ea8cf2",
+          "approvalsReviewer": "user"
+        },
+        {
+          "threadId": "01a2cd3a-f820-7103-92ba-764bd0ea8cf2",
+          "approvalsReviewer": "user"
+        },
+        {
+          "threadId": "01a2cd3b-1cb2-7680-b139-cc333b3bb53e",
+          "approvalsReviewer": "user"
+        },
+        {
+          "threadId": "01a2cd3b-4462-7dc0-b15e-0f11105205cb",
+          "approvalsReviewer": "user"
+        },
+        {
+          "threadId": "01a2cd3b-65e0-7cd3-a104-734655077baf",
+          "approvalsReviewer": "user"
+        },
+        {
+          "threadId": "01a2cd39-eefd-7e72-858e-6d167caa1161",
+          "approvalsReviewer": "user"
+        },
+        {
+          "threadId": "01a2cd3c-08ba-7c70-babc-c8c9c893fee0",
+          "approvalsReviewer": "user",
+          "approvalPolicy": "on-request",
+          "sandboxPolicy": {
+            "type": "readOnly"
+          }
+        },
+        {
+          "threadId": "01a2cd3c-34a9-7af3-9193-b0b8fdb6c78f",
+          "approvalsReviewer": "user",
+          "approvalPolicy": "on-request",
+          "sandboxPolicy": {
+            "type": "readOnly"
+          }
+        },
+        {
+          "threadId": "01a2cd3c-23e5-7381-b11e-792a543509e7",
+          "approvalsReviewer": "user",
+          "approvalPolicy": "on-request",
+          "sandboxPolicy": {
+            "type": "readOnly"
+          }
+        },
+        {
+          "threadId": "01a2cd3c-2c37-75f0-be18-b589447af3e2",
+          "approvalsReviewer": "user",
+          "approvalPolicy": "on-request",
+          "sandboxPolicy": {
+            "type": "readOnly"
+          }
+        },
+        {
+          "threadId": "01a2cd3c-4bcb-7323-a891-f01434092670",
+          "approvalsReviewer": "user",
+          "approvalPolicy": "on-request",
+          "sandboxPolicy": {
+            "type": "readOnly"
+          }
+        },
+        {
+          "threadId": "01a2cd3c-4bcb-7323-a891-f01434092670",
+          "approvalsReviewer": "user",
+          "approvalPolicy": "on-request",
+          "sandboxPolicy": {
+            "type": "readOnly"
+          }
+        },
+        {
+          "threadId": "01a2cd3c-7192-7e60-9daa-2dc8d019f2ba",
+          "approvalsReviewer": "user",
+          "approvalPolicy": "on-request",
+          "sandboxPolicy": {
+            "type": "readOnly"
+          }
+        },
+        {
+          "threadId": "01a2cd3c-9964-7003-906a-f5d730702fcc",
+          "approvalsReviewer": "user",
+          "approvalPolicy": "on-request",
+          "sandboxPolicy": {
+            "type": "readOnly"
+          }
+        },
+        {
+          "threadId": "01a2cd3c-bb20-75a1-864a-683275089f2b",
+          "approvalsReviewer": "user",
+          "approvalPolicy": "on-request",
+          "sandboxPolicy": {
+            "type": "readOnly"
+          }
+        },
+        {
+          "threadId": "01a2cd39-efd2-7411-b171-5b688625228a",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -285,38 +426,34 @@
       "pass": true,
       "detail": {
         "before": [
-          "rollout-2026-12-31T13-55-26-01a2cd07-2167-75c0-a090-b807a757f19e.jsonl",
-          "rollout-2026-12-31T13-55-26-01a2cd07-22d5-7652-b120-e031349bc93b.jsonl",
-          "rollout-2026-12-31T13-55-27-01a2cd07-2473-7a83-953b-ec7d11149b3e.jsonl",
-          "rollout-2026-12-31T13-55-28-01a2cd07-2b01-7740-9248-e518da9e40a3.jsonl",
-          "rollout-2026-12-31T13-55-33-01a2cd07-3f4e-7383-a390-4012003d4eca.jsonl",
-          "rollout-2026-12-31T13-55-39-01a2cd07-53a1-7ac2-a0ec-da8f1bec6db5.jsonl",
-          "rollout-2026-12-31T13-55-42-01a2cd07-616e-7113-ab7b-9cae3b957c1a.jsonl",
-          "rollout-2026-12-31T13-55-47-01a2cd07-736f-7562-b58f-f17c9168487d.jsonl",
-          "rollout-2026-12-31T13-55-48-01a2cd07-79f0-7bb1-a493-a35d4997b80a.jsonl",
-          "rollout-2026-12-31T13-55-54-01a2cd07-8e31-7d72-bd24-e8449b966a73.jsonl",
-          "rollout-2026-12-31T13-55-59-01a2cd07-a27f-7f60-9df0-c4f84597429e.jsonl",
-          "rollout-2026-12-31T13-56-02-01a2cd07-b047-7b93-8989-87f4d0196000.jsonl",
-          "rollout-2026-12-31T13-56-07-01a2cd07-c249-7991-930e-1f41242b7155.jsonl",
-          "rollout-2026-12-31T13-56-09-01a2cd07-c8d1-7283-88ce-26267654fa74.jsonl",
-          "rollout-2026-12-31T13-56-11-01a2cd07-d227-7672-a2c6-e568ee73e0d8.jsonl"
+          "rollout-2026-12-31T14-50-55-01a2cd39-eefd-7e72-858e-6d167caa1161.jsonl",
+          "rollout-2026-12-31T14-50-55-01a2cd39-efd2-7411-b171-5b688625228a.jsonl",
+          "rollout-2026-12-31T14-50-56-01a2cd39-f18e-7d60-8df1-87f49c41512c.jsonl",
+          "rollout-2026-12-31T14-50-58-01a2cd39-f818-7771-b025-ee7739582bdb.jsonl",
+          "rollout-2026-12-31T14-51-03-01a2cd3a-0c5d-7e82-a541-7a435d6bff7f.jsonl",
+          "rollout-2026-12-31T14-51-16-01a2cd3a-3e89-70e2-a825-2a1b1a91b996.jsonl",
+          "rollout-2026-12-31T14-51-16-01a2cd3a-409a-7482-bc59-a6b9ee192768.jsonl",
+          "rollout-2026-12-31T14-51-18-01a2cd3a-471d-78a0-871d-ab13d9aeb120.jsonl",
+          "rollout-2026-12-31T14-51-23-01a2cd3a-5b94-7850-a192-2685bf1436f5.jsonl",
+          "rollout-2026-12-31T14-51-36-01a2cd3a-8da7-7dd0-9fd1-79bfd7f3d79e.jsonl",
+          "rollout-2026-12-31T14-51-36-01a2cd3a-8f9e-7d53-98b7-b441f920e098.jsonl",
+          "rollout-2026-12-31T14-51-38-01a2cd3a-961d-7a72-bfd6-025c68442a34.jsonl",
+          "rollout-2026-12-31T14-51-40-01a2cd3a-9fa5-72b1-b164-09952ccb8a53.jsonl"
         ],
         "after": [
-          "rollout-2026-12-31T13-55-26-01a2cd07-2167-75c0-a090-b807a757f19e.jsonl",
-          "rollout-2026-12-31T13-55-26-01a2cd07-22d5-7652-b120-e031349bc93b.jsonl",
-          "rollout-2026-12-31T13-55-27-01a2cd07-2473-7a83-953b-ec7d11149b3e.jsonl",
-          "rollout-2026-12-31T13-55-28-01a2cd07-2b01-7740-9248-e518da9e40a3.jsonl",
-          "rollout-2026-12-31T13-55-33-01a2cd07-3f4e-7383-a390-4012003d4eca.jsonl",
-          "rollout-2026-12-31T13-55-39-01a2cd07-53a1-7ac2-a0ec-da8f1bec6db5.jsonl",
-          "rollout-2026-12-31T13-55-42-01a2cd07-616e-7113-ab7b-9cae3b957c1a.jsonl",
-          "rollout-2026-12-31T13-55-47-01a2cd07-736f-7562-b58f-f17c9168487d.jsonl",
-          "rollout-2026-12-31T13-55-48-01a2cd07-79f0-7bb1-a493-a35d4997b80a.jsonl",
-          "rollout-2026-12-31T13-55-54-01a2cd07-8e31-7d72-bd24-e8449b966a73.jsonl",
-          "rollout-2026-12-31T13-55-59-01a2cd07-a27f-7f60-9df0-c4f84597429e.jsonl",
-          "rollout-2026-12-31T13-56-02-01a2cd07-b047-7b93-8989-87f4d0196000.jsonl",
-          "rollout-2026-12-31T13-56-07-01a2cd07-c249-7991-930e-1f41242b7155.jsonl",
-          "rollout-2026-12-31T13-56-09-01a2cd07-c8d1-7283-88ce-26267654fa74.jsonl",
-          "rollout-2026-12-31T13-56-11-01a2cd07-d227-7672-a2c6-e568ee73e0d8.jsonl"
+          "rollout-2026-12-31T14-50-55-01a2cd39-eefd-7e72-858e-6d167caa1161.jsonl",
+          "rollout-2026-12-31T14-50-55-01a2cd39-efd2-7411-b171-5b688625228a.jsonl",
+          "rollout-2026-12-31T14-50-56-01a2cd39-f18e-7d60-8df1-87f49c41512c.jsonl",
+          "rollout-2026-12-31T14-50-58-01a2cd39-f818-7771-b025-ee7739582bdb.jsonl",
+          "rollout-2026-12-31T14-51-03-01a2cd3a-0c5d-7e82-a541-7a435d6bff7f.jsonl",
+          "rollout-2026-12-31T14-51-16-01a2cd3a-3e89-70e2-a825-2a1b1a91b996.jsonl",
+          "rollout-2026-12-31T14-51-16-01a2cd3a-409a-7482-bc59-a6b9ee192768.jsonl",
+          "rollout-2026-12-31T14-51-18-01a2cd3a-471d-78a0-871d-ab13d9aeb120.jsonl",
+          "rollout-2026-12-31T14-51-23-01a2cd3a-5b94-7850-a192-2685bf1436f5.jsonl",
+          "rollout-2026-12-31T14-51-36-01a2cd3a-8da7-7dd0-9fd1-79bfd7f3d79e.jsonl",
+          "rollout-2026-12-31T14-51-36-01a2cd3a-8f9e-7d53-98b7-b441f920e098.jsonl",
+          "rollout-2026-12-31T14-51-38-01a2cd3a-961d-7a72-bfd6-025c68442a34.jsonl",
+          "rollout-2026-12-31T14-51-40-01a2cd3a-9fa5-72b1-b164-09952ccb8a53.jsonl"
         ]
       }
     },
@@ -326,6 +463,352 @@
         "rows": 1,
         "ran": false
       }
+    },
+    "ask, /new in a gap: that conversation, and no other, gets the settings": {
+      "pass": true,
+      "detail": [
+        {
+          "threadId": "01a2cd3a-b5f8-7341-8af6-221fe92af3c4",
+          "approvalsReviewer": "user"
+        }
+      ]
+    },
+    "ask, /new in a gap: the operator is asked there, and the row is that conversation": {
+      "pass": true,
+      "detail": {
+        "escalated": {
+          "rows": 1,
+          "ran": false
+        },
+        "write": {
+          "rows": 0,
+          "ran": true
+        },
+        "told": []
+      }
+    },
+    "ask, /new in a gap: it writes": {
+      "pass": true,
+      "detail": {
+        "escalated": {
+          "rows": 1,
+          "ran": false
+        },
+        "write": {
+          "rows": 0,
+          "ran": true
+        },
+        "told": []
+      }
+    },
+    "ask, three in one gap: each gets them, and the operator is asked in the one on screen": {
+      "pass": true,
+      "detail": {
+        "many": [
+          {
+            "threadId": "01a2cd3a-d0ae-7000-8a47-cf897373e526",
+            "approvalsReviewer": "user"
+          },
+          {
+            "threadId": "01a2cd3a-e128-7201-98a3-81f7914470c9",
+            "approvalsReviewer": "user"
+          },
+          {
+            "threadId": "01a2cd3a-d8e9-7941-a200-dd67c6e1c755",
+            "approvalsReviewer": "user"
+          }
+        ],
+        "m": {
+          "rows": 1,
+          "ran": false
+        }
+      }
+    },
+    "ask, cut during /new: the settings are sent again": {
+      "pass": true,
+      "detail": {
+        "rows": 1,
+        "ran": false
+      }
+    },
+    "ask, cut after /new: nothing more is set": {
+      "pass": true,
+      "detail": {
+        "after": [],
+        "a": {
+          "rows": 1,
+          "ran": false
+        }
+      }
+    },
+    "ask, a turn that began in the gap: the row says a model answers while it runs": {
+      "pass": true,
+      "detail": {
+        "model": "model",
+        "ran": false
+      }
+    },
+    "ask, and the next turn asks the operator": {
+      "pass": true,
+      "detail": {
+        "rows": 1,
+        "ran": false
+      }
+    },
+    "ask, a turn that began and ended in the gap: the row says a model may have answered": {
+      "pass": true,
+      "detail": [
+        {
+          "requestsAnsweredBy": "model"
+        },
+        {
+          "requestsAnsweredBy": "operator"
+        },
+        {
+          "requestsAnsweredBy": "model"
+        },
+        {
+          "requestsSeen": "not-all"
+        },
+        {
+          "requestsAnsweredBy": "operator"
+        },
+        {
+          "requestsAnsweredBy": "model"
+        },
+        {
+          "requestsAnsweredBy": "operator"
+        }
+      ]
+    },
+    "ask, and there too the next turn asks": {
+      "pass": true,
+      "detail": {
+        "rows": 1,
+        "ran": false
+      }
+    },
+    "ask, a subagent in the gap is not set and does not get the row": {
+      "pass": true,
+      "detail": {
+        "kid": [
+          {
+            "threadId": "01a2cd3b-65e0-7cd3-a104-734655077baf",
+            "approvalsReviewer": "user"
+          }
+        ],
+        "now": "01a2cd3b-65e0-7cd3-a104-734655077baf",
+        "k": {
+          "rows": 1,
+          "ran": false
+        }
+      }
+    },
+    "ask, /resume in a gap: the operator is asked there": {
+      "pass": true,
+      "detail": {
+        "back": [
+          {
+            "threadId": "01a2cd39-eefd-7e72-858e-6d167caa1161",
+            "approvalsReviewer": "user"
+          }
+        ],
+        "b": {
+          "rows": 1,
+          "ran": false
+        }
+      }
+    },
+    "ask, when Harnu gives up, the row says it sees no request": {
+      "pass": true
+    },
+    "read-only, /new in a gap: that conversation, and no other, gets the settings": {
+      "pass": true,
+      "detail": [
+        {
+          "threadId": "01a2cd3c-08ba-7c70-babc-c8c9c893fee0",
+          "approvalsReviewer": "user",
+          "approvalPolicy": "on-request",
+          "sandboxPolicy": {
+            "type": "readOnly"
+          }
+        }
+      ]
+    },
+    "read-only, /new in a gap: the operator is asked there, and the row is that conversation": {
+      "pass": true,
+      "detail": {
+        "escalated": {
+          "rows": 1,
+          "ran": false
+        },
+        "write": {
+          "rows": 0,
+          "ran": false
+        },
+        "told": []
+      }
+    },
+    "read-only, /new in a gap: nothing is written": {
+      "pass": true,
+      "detail": {
+        "escalated": {
+          "rows": 1,
+          "ran": false
+        },
+        "write": {
+          "rows": 0,
+          "ran": false
+        },
+        "told": []
+      }
+    },
+    "read-only, three in one gap: each gets them, and the operator is asked in the one on screen": {
+      "pass": true,
+      "detail": {
+        "many": [
+          {
+            "threadId": "01a2cd3c-34a9-7af3-9193-b0b8fdb6c78f",
+            "approvalsReviewer": "user",
+            "approvalPolicy": "on-request",
+            "sandboxPolicy": {
+              "type": "readOnly"
+            }
+          },
+          {
+            "threadId": "01a2cd3c-23e5-7381-b11e-792a543509e7",
+            "approvalsReviewer": "user",
+            "approvalPolicy": "on-request",
+            "sandboxPolicy": {
+              "type": "readOnly"
+            }
+          },
+          {
+            "threadId": "01a2cd3c-2c37-75f0-be18-b589447af3e2",
+            "approvalsReviewer": "user",
+            "approvalPolicy": "on-request",
+            "sandboxPolicy": {
+              "type": "readOnly"
+            }
+          }
+        ],
+        "m": {
+          "rows": 1,
+          "ran": false
+        }
+      }
+    },
+    "read-only, cut during /new: the settings are sent again": {
+      "pass": true,
+      "detail": {
+        "rows": 1,
+        "ran": false
+      }
+    },
+    "read-only, cut after /new: nothing more is set": {
+      "pass": true,
+      "detail": {
+        "after": [],
+        "a": {
+          "rows": 1,
+          "ran": false
+        }
+      }
+    },
+    "read-only, a turn that began in the gap: the row says a model answers while it runs": {
+      "pass": true,
+      "detail": {
+        "model": "model",
+        "ran": false
+      }
+    },
+    "read-only, and the next turn asks the operator": {
+      "pass": true,
+      "detail": {
+        "rows": 1,
+        "ran": false
+      }
+    },
+    "read-only, a turn that began and ended in the gap: the row says a model may have answered": {
+      "pass": true,
+      "detail": [
+        {
+          "requestsAnsweredBy": "model",
+          "readOnly": "can-write"
+        },
+        {
+          "requestsAnsweredBy": "operator",
+          "readOnly": "holds"
+        },
+        {
+          "requestsAnsweredBy": "model",
+          "readOnly": "can-write"
+        },
+        {
+          "requestsSeen": "not-all"
+        },
+        {
+          "requestsAnsweredBy": "operator",
+          "readOnly": "holds"
+        },
+        {
+          "requestsAnsweredBy": "model",
+          "readOnly": "can-write"
+        },
+        {
+          "requestsAnsweredBy": "operator",
+          "readOnly": "holds"
+        }
+      ]
+    },
+    "read-only, and there too the next turn asks": {
+      "pass": true,
+      "detail": {
+        "rows": 1,
+        "ran": false
+      }
+    },
+    "read-only, a subagent in the gap is not set and does not get the row": {
+      "pass": true,
+      "detail": {
+        "kid": [
+          {
+            "threadId": "01a2cd3c-bb20-75a1-864a-683275089f2b",
+            "approvalsReviewer": "user",
+            "approvalPolicy": "on-request",
+            "sandboxPolicy": {
+              "type": "readOnly"
+            }
+          }
+        ],
+        "now": "01a2cd3c-bb20-75a1-864a-683275089f2b",
+        "k": {
+          "rows": 1,
+          "ran": false
+        }
+      }
+    },
+    "read-only, /resume in a gap: the operator is asked there": {
+      "pass": true,
+      "detail": {
+        "back": [
+          {
+            "threadId": "01a2cd39-efd2-7411-b171-5b688625228a",
+            "approvalsReviewer": "user",
+            "approvalPolicy": "on-request",
+            "sandboxPolicy": {
+              "type": "readOnly"
+            }
+          }
+        ],
+        "b": {
+          "rows": 1,
+          "ran": false
+        }
+      }
+    },
+    "read-only, when Harnu gives up, the row says it sees no request": {
+      "pass": true
     },
     "no process is left": {
       "pass": true
@@ -362,18 +845,26 @@
     },
     "ask /resume": {
       "escalated": {
-        "rows": 0,
-        "ran": true
+        "rows": 1,
+        "ran": false
       },
       "write": {
         "rows": 0,
         "ran": true
       },
-      "told": [
-        {
-          "requestsAnsweredBy": "model"
-        }
-      ]
+      "told": []
+    },
+    "ask: saved with the conversation": {
+      "approvalsReviewer": "user",
+      "sandbox": "workspaceWrite"
+    },
+    "ask: codex exec resume": {
+      "code": 0,
+      "ran": false
+    },
+    "ask: undone": {
+      "code": 0,
+      "ran": true
     },
     "read-only /new": {
       "write": {
@@ -405,19 +896,26 @@
     },
     "read-only /resume": {
       "escalated": {
-        "rows": 0,
-        "ran": true
+        "rows": 1,
+        "ran": false
       },
       "write": {
         "rows": 0,
-        "ran": true
+        "ran": false
       },
-      "told": [
-        {
-          "requestsAnsweredBy": "model",
-          "readOnly": "can-write"
-        }
-      ]
+      "told": []
+    },
+    "read-only: saved with the conversation": {
+      "approvalsReviewer": "user",
+      "sandbox": "readOnly"
+    },
+    "read-only: codex exec resume": {
+      "code": 0,
+      "ran": false
+    },
+    "read-only: undone": {
+      "code": 0,
+      "ran": true
     },
     "withoutUpdate": {
       "told": [
@@ -433,8 +931,104 @@
     },
     "refusedFork": {
       "said": "Codex CLI could not fork this session. Its settings have a model answer its requests in your place, and Harnu’s choice did not change that. Settings your organization manages can do this.",
-      "before": 15,
-      "after": 15
+      "before": 13,
+      "after": 13
+    },
+    "ask, /new in a gap": {
+      "escalated": {
+        "rows": 1,
+        "ran": false
+      },
+      "write": {
+        "rows": 0,
+        "ran": true
+      },
+      "told": []
+    },
+    "ask, a turn in the gap": {
+      "running": {
+        "model": "model",
+        "ran": false
+      },
+      "told": [
+        {
+          "requestsAnsweredBy": "model"
+        },
+        {
+          "requestsSeen": "not-all"
+        },
+        {
+          "requestsAnsweredBy": "operator"
+        }
+      ],
+      "next1": {
+        "rows": 1,
+        "ran": false
+      }
+    },
+    "ask, a subagent in the gap": {
+      "kid": [
+        {
+          "threadId": "01a2cd3b-65e0-7cd3-a104-734655077baf",
+          "approvalsReviewer": "user"
+        }
+      ],
+      "now": "01a2cd3b-65e0-7cd3-a104-734655077baf",
+      "k": {
+        "rows": 1,
+        "ran": false
+      }
+    },
+    "read-only, /new in a gap": {
+      "escalated": {
+        "rows": 1,
+        "ran": false
+      },
+      "write": {
+        "rows": 0,
+        "ran": false
+      },
+      "told": []
+    },
+    "read-only, a turn in the gap": {
+      "running": {
+        "model": "model",
+        "ran": false
+      },
+      "told": [
+        {
+          "requestsAnsweredBy": "model",
+          "readOnly": "can-write"
+        },
+        {
+          "requestsSeen": "not-all"
+        },
+        {
+          "requestsAnsweredBy": "operator",
+          "readOnly": "holds"
+        }
+      ],
+      "next1": {
+        "rows": 1,
+        "ran": false
+      }
+    },
+    "read-only, a subagent in the gap": {
+      "kid": [
+        {
+          "threadId": "01a2cd3c-bb20-75a1-864a-683275089f2b",
+          "approvalsReviewer": "user",
+          "approvalPolicy": "on-request",
+          "sandboxPolicy": {
+            "type": "readOnly"
+          }
+        }
+      ],
+      "now": "01a2cd3c-bb20-75a1-864a-683275089f2b",
+      "k": {
+        "rows": 1,
+        "ran": false
+      }
     }
   }
 }
