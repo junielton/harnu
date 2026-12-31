@@ -39,7 +39,7 @@ import {
 import { setCanvasFileOrder } from './canvas/canvas-routing'
 import { FRAME_SHAPE, toX6Node, type ResolvedImages } from './canvas/canvas-cells'
 import { resolveImages } from './canvas/canvas-images'
-import { CANVAS_WORK_LIMIT, canvasWork } from '../lib/canvas-work'
+import { CANVAS_WORK_LIMIT, canvasWork, imagesTooBig } from '../lib/canvas-work'
 import Button from './ui/Button.vue'
 import { FRAME_NAME_INSET, FRAME_NAME_X, FRAME_NAME_Y } from './canvas/canvas-text'
 import { arrowEdgeEnds, pointInRect, topmostNodeId } from './canvas/canvas-arrow'
@@ -1633,9 +1633,10 @@ async function load(path: string, fit: boolean): Promise<void> {
   try {
     const res = await window.api.canvasRead(path)
     if (res.ok) began = performance.now()
-    const tooBig =
-      res.ok && !drawnAnyway.has(askedFor(path)) && canvasWork(res.doc, 'pane') > CANVAS_WORK_LIMIT
+    const asks = !drawnAnyway.has(askedFor(path))
+    let tooBig = res.ok && asks && canvasWork(res.doc, 'pane') > CANVAS_WORK_LIMIT
     const found = res.ok && !tooBig ? await resolveImages(res.doc, dirname(res.path)) : {}
+    tooBig ||= asks && imagesTooBig(found)
     if (mine !== turn) return
     if (dirty.value && !editedBefore) {
       // The operator edited the board while this was read: theirs stays (§7.3 case B).

@@ -15,6 +15,28 @@ export const CANVAS_WORK_LIMIT = 1_000_000
 
 /** Farther out than this a coordinate is a mistake, and X6 may step towards it for ever. */
 const FARTHEST = 1_000_000
+
+/*
+ * What no ordinary board has is not weighed: over any of these a board waits, however small it is. An
+ * ordinary board: the examples of the canvas skill, and plans of 60 steps in frames as `draw_canvas`
+ * lays them out.
+ */
+/** The longest text drawn: a label may be no longer in the file. Ordinary: 42. */
+const LONGEST_TEXT = 2000
+/** The lines of one text. Ordinary: 1, a few by hand. */
+const MOST_LINES = 100
+/** Characters of one text that take no room. Ordinary: 0, in Arabic with every vowel up to half. */
+const MOST_WITHOUT_ROOM = 200
+/** The width or height of a shape. Ordinary: 1,436, a frame round 60 steps. */
+const LONGEST_SIDE = 20_000
+/** The ids in all frames together: a file holds no more shapes. Ordinary: 60, every shape once. */
+const MOST_FRAMED = 2000
+/** Shapes that lie on one another, in pairs, for a picture. Ordinary: 60, a frame and what is in it. */
+const MOST_OVERLAPS = 20_000
+/** Names of frames along the way of one arrow. Ordinary: 0. */
+const MOST_NAMES = 4
+/** What an SVG image draws through links to its own parts. Ordinary: the letters of a chart, hundreds. */
+const MOST_COPIES = 10_000
 /** The steps X6's search may take: ours (`canvas-routing.ts`), and its own for a router in the file. */
 const SEARCH_STEPS = 100_000
 const OWN_ROUTER_STEPS = 2000
@@ -43,6 +65,55 @@ function charsIn(value: unknown): number {
   if (typeof value === 'string') return value.length
   if (typeof value !== 'object' || value === null) return 0
   return Object.values(value).reduce((sum: number, inner) => sum + charsIn(inner), 0)
+}
+
+const oddText = (text: unknown): boolean =>
+  typeof text === 'string' &&
+  (text.length > LONGEST_TEXT ||
+    (text.match(/[\p{Mn}\p{Me}\p{Cf}]/gu) ?? []).length > MOST_WITHOUT_ROOM ||
+    text.split(/\r\n|\r|\n/).length > MOST_LINES)
+
+/** Whether `doc` holds something no ordinary board has. */
+function isOdd(doc: CanvasDocument): boolean {
+  let framed = 0
+  return (
+    doc.edges.some((edge) => oddText(edge.label)) ||
+    doc.nodes.some(({ width = 0, height = 0, label, props = {} }) => {
+      framed += Array.isArray(props.around) ? props.around.length : 0
+      return (
+        Math.max(width, height) > LONGEST_SIDE ||
+        framed > MOST_FRAMED ||
+        [label, props.title, props.subtitle, props.status, props.body].some(oddText)
+      )
+    })
+  )
+}
+
+/**
+ * Whether one of the images read for a board draws itself over and over: an SVG can link to its own
+ * parts, and those to others, so a file of 1 KB can hold a hundred thousand shapes.
+ */
+export function imagesTooBig(images: Readonly<Record<string, string>>): boolean {
+  return Object.values(images).some((url) => {
+    const svg = url.startsWith('data:image/svg+xml;base64,') ? atob(url.split(',')[1]) : ''
+    if (!svg.includes('<use')) return false
+    const file = new DOMParser().parseFromString(svg, 'image/svg+xml')
+    const known = new Map<string, number>()
+    const copies = (part: Element): number => {
+      let sum = 1
+      for (const use of [...(part.matches('use') ? [part] : []), ...part.querySelectorAll('use')]) {
+        const id = (use.getAttribute('href') ?? use.getAttribute('xlink:href') ?? '').slice(1)
+        if (!known.has(id)) {
+          known.set(id, 0) // a part that links to itself is not drawn
+          const linked = file.getElementById(id)
+          if (linked) known.set(id, copies(linked))
+        }
+        sum += known.get(id)!
+      }
+      return sum
+    }
+    return copies(file.documentElement) > MOST_COPIES
+  })
 }
 
 /** Wrapping `text` in `width` x `height`: the strings that get measured, by their length, and the lines. */
@@ -150,6 +221,14 @@ function boxOf(node: CanvasNode, down: boolean): Box {
   }
 }
 
+/** About where a frame's name is drawn (`canvas-routing.ts`), which an arrow goes round. */
+function nameOf({ x, y, width = 0, label = '' }: CanvasNode, down: boolean): RouteBox {
+  const long = Math.min(label.length * 6.5, Math.max(0, width - 28))
+  return down
+    ? { x: y + 3, y: x + 14, width: 14, height: long }
+    : { x: x + 14, y: y + 3, width: long, height: 14 }
+}
+
 /** Which ways an arrow can leave or reach a box past the others in its row, as the router runs it. */
 function openings(
   box: Box,
@@ -174,6 +253,7 @@ function openings(
  * every line back and checks it for problems. Stops counting once it is over the limit.
  */
 export function canvasWork(doc: CanvasDocument, use: 'pane' | 'picture'): number {
+  if (isOdd(doc)) return Infinity
   let draw = 0
   // What only a picture does, in steps of its own: painting, and looking for problems.
   let paint = 0
@@ -205,8 +285,17 @@ export function canvasWork(doc: CanvasDocument, use: 'pane' | 'picture'): number
     if (node.shape === 'image') paint += 30_000
   }
   if (work() > CANVAS_WORK_LIMIT) return work()
+  if (use === 'picture') {
+    let overlaps = 0
+    for (const [i, box] of boxes.entries())
+      for (let j = 0; j < i; j++)
+        if (touch(box, boxes[j]) && ++overlaps > MOST_OVERLAPS) return Infinity
+  }
 
   const nodes = boxes.filter((box) => !box.frame)
+  const names = doc.nodes
+    .filter((n) => n.shape === 'frame' && n.label)
+    .map((n) => nameOf(n, doc.meta.layout === 'down'))
   const byId = new Map(boxes.map((box) => [box.id, box]))
   const rowOf = rowsOf(nodes)
   const rows = new Map<number, Box[]>()
@@ -267,7 +356,9 @@ export function canvasWork(doc: CanvasDocument, use: 'pane' | 'picture'): number
         between.width >= 0 &&
         (a === b || between.width <= 260) &&
         !nodes.some((n) => n !== from && n !== to && touch(n, between))
-      most = lane || straight ? 0 : SEARCH_STEPS
+      // Names over the whole way close it.
+      const closed = names.filter((n) => touch(n, area) && n.width > area.width / 2).length
+      most = (lane || straight) && closed <= MOST_NAMES ? 0 : SEARCH_STEPS
     }
     if (most > 0) {
       const steps = from === to ? most : searchSteps(from, to, others, most)
