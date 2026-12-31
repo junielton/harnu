@@ -185,6 +185,11 @@ const rowEl = (key: string): HTMLElement | null =>
 const focusIn = (key: string, part: '[data-row-open]' | '[data-row-more]'): void =>
   rowEl(key)?.querySelector<HTMLElement>(part)?.focus({ preventScroll: true })
 const focusInput = (): void => inputEl.value?.focus({ preventScroll: true })
+/** A press or Alt+P leaves the keyboard on the search. */
+function togglePreview(): void {
+  artifacts.togglePreview()
+  focusInput()
+}
 
 function highlight(key: string): void {
   if (!menu.value) highlighted.value = key
@@ -234,7 +239,7 @@ function onKeydown(e: KeyboardEvent): void {
     // By `code`: with Option held, macOS gives another character for the key.
     e.preventDefault()
     e.stopPropagation()
-    artifacts.togglePreview()
+    togglePreview()
   } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault()
     if (!onInput) focusInput()
@@ -563,7 +568,7 @@ const MENU_ITEM =
           :title="$t('artifactsIndex.preview.toggle')"
           :aria-label="$t('artifactsIndex.preview.toggle')"
           data-preview-toggle
-          @click="artifacts.togglePreview()"
+          @click="togglePreview"
         >
           <PanelLeft :size="14" :stroke-width="1.7" aria-hidden="true" />
         </button>

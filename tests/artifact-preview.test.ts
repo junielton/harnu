@@ -833,6 +833,13 @@ describe('toggle is remembered and moves nothing', () => {
     await settle(40)
     expect(pv()).toBeNull()
     expect(geometry()).toBe(before)
+    // As in the mockup: a press on the toggle leaves the keyboard on the search, not on the button.
+    toggle().focus()
+    toggle().click()
+    await settle(40)
+    expect(document.activeElement).toBe(search())
+    toggle().click()
+    await settle(40)
   })
 
   it('is off until asked for, and the choice outlives a restart', async () => {
