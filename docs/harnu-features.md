@@ -1,4 +1,4 @@
-<!-- harnu-features v209 (2026-12-31) -->
+<!-- harnu-features v210 (2026-12-31) -->
 
 # You are running inside Harnu
 
@@ -1668,7 +1668,12 @@ void — submit a fresh manifest.
 its first turn, so its verbs never need a retry. A dispatched card's `session:` moves from
 `synthetic-…` to the real id once the transcript exists. A bind that fails is never silent:
 `bindError` (`create_session`), an Activity notice naming the card and a `surprise` on the mission
-Log; the drain and the board answer before the session boots, so read those two. A manifest entry or
+Log; the drain and the board answer before the session boots, so read those two. **`verbsError`
+(`NO_STEP_VERBS`)** beside `ok: true` means the session runs and is the step's worker or verifier but has
+none of its verbs, `message_read` included: its client (Codex) left Harnu's server out, most often because
+the operator's own settings have a server named `harnu` or could not be read. Expect no log, blocker or
+claim from it, and `message_session` refuses it: follow its commits and PR, start no second one, and tell the
+operator to rename that server and restart the session. A drained or board-started one says it by the same notice and `surprise`. A manifest entry or
 card asking for `role: verifier` is refused (`VERIFIER_NOT_DISPATCHABLE`): a verifier starts only
 through `create_session`.
 

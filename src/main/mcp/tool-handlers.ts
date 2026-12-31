@@ -189,6 +189,7 @@ import {
   realBoardIo,
   asksForVerifier,
   reportBindFailure,
+  stepVerbsError,
   stampCardForStep,
   verifierRefusal
 } from '../missions/dispatch'
@@ -1103,7 +1104,12 @@ async function bindCreatedStepSession(
       },
       await realBoardIo(folder)
     )
-    if (done.ok) return dispatchAck(done)
+    if (done.ok) {
+      const verbsError = stepVerbsError(booted.syntheticId)
+      if (verbsError === undefined) return dispatchAck(done)
+      await reportStepBindFailure(folder, spawn, verbsError, bridge, sessionId, true)
+      return { ...dispatchAck(done), verbsError }
+    }
     reason = done.error
   } catch (err) {
     reason = err instanceof Error ? err.message : String(err)
@@ -1112,16 +1118,17 @@ async function bindCreatedStepSession(
   return { bindError: reason }
 }
 
-/** The report of a step session that could not be attached. */
+/** The report of a step session that could not be attached, or that was and has no verbs (`attached`). */
 async function reportStepBindFailure(
   folder: string,
   spawn: PendingSpawn,
   reason: string,
   bridge: CommandBridge,
-  sessionId: string
+  sessionId: string,
+  attached = false
 ): Promise<void> {
   await reportBindFailure(
-    { folder, missionId: spawn.missionId, stepId: spawn.stepId, reason, sessionId },
+    { folder, missionId: spawn.missionId, stepId: spawn.stepId, reason, sessionId, attached },
     (notice) => bridge.dispatch('notify.push', notice)
   )
 }

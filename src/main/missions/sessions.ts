@@ -365,19 +365,21 @@ export async function attachDispatchedWorker(
 /**
  * A dispatched session could not be attached to its step (AC-13): a `surprise` on the Log, naming the
  * card (when the dispatch had one) and the step by its title, with the reason and never a session id.
+ * `attached`: it was, and `reason` says what else is wrong with it.
  */
 export async function logBindSurprise(
   folder: string,
   missionId: string,
-  args: { stepId: string; card?: string; reason: string; at?: string }
+  args: { stepId: string; card?: string; reason: string; at?: string; attached?: boolean }
 ): Promise<DoorResult> {
   const at = args.at ?? new Date().toISOString()
   return applyChange(folder, missionId, { kind: 'harnu' }, 'operator', (record, log) => {
     const stepId = resolveStepId(record, args.stepId, missionId)
     const what = [
-      `Harnu could not attach the session started for step ${quotedTitle(record, stepId ?? args.stepId)}`,
+      args.attached ? 'The session started' : 'Harnu could not attach the session started',
+      ` for step ${quotedTitle(record, stepId ?? args.stepId)}`,
       args.card !== undefined ? `, card ${args.card}` : '',
-      `. ${args.reason}`
+      args.attached ? ` runs without Harnu's verbs. ${args.reason}` : `. ${args.reason}`
     ].join('')
     const heading = `surprise${stepId ? ` · ${stepId}` : ''}`
     return { record, log: `${logEntry(log, at, heading)}\n${oneLine(what)}\n` }
