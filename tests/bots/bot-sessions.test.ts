@@ -635,6 +635,42 @@ describe('the gate cannot be dropped', () => {
     expect(value(plain.args, '--settings')).toBe(buildHookSettingsBlobJson(port, token))
   }, 30_000)
 
+  it('its skills come from the folder staged for bots, and those of any other session do not', async () => {
+    const pty = await import('../../src/main/pty')
+    const { injectBundledSkillArgs } = await import('../../src/main/bundled-skills')
+    // As `index.ts` gives it.
+    pty.setBundledSkillsArgsProvider(injectBundledSkillArgs)
+    const skills = path.join(h.userDataDir, 'resources', 'skills')
+    for (const [file, text] of [
+      ['.claude-plugin/plugin.json', '{"name":"harnu"}'],
+      ['CATALOG.md', '<!-- harnu-skills v1 -->\n'],
+      ['skills/a/SKILL.md', '---\nname: a\ndescription: skill a\n---\n']
+    ]) {
+      await fs.mkdir(path.dirname(path.join(skills, file)), { recursive: true })
+      await fs.writeFile(path.join(skills, file), text)
+    }
+    await fs.writeFile(
+      path.join(h.userDataDir, 'bundled-skills.json'),
+      JSON.stringify({ version: 1, enabled: { a: true }, userLevelInstall: {} })
+    )
+    /** The part of the data folder the skills of this session are in. */
+    const from = ({ args }: Spawned): string | undefined =>
+      args.includes('--plugin-dir')
+        ? path.relative(h.userDataDir, value(args, '--plugin-dir')!).split(path.sep)[0]
+        : undefined
+    const rex = await bot({}, { mode: 'act' })
+    const { sessionId } = (await call('bots:talk', rex.id)) as { sessionId: string }
+    const lines = [await routineRun(120), await terminal({ claudeSessionId: sessionId })]
+    lines.push(await resume(sessionId), await fork(sessionId), await terminal(startOf(rex)))
+    expect(lines.map(from)).toEqual(lines.map(() => 'bot-skills'))
+    expect(from(await terminal({ cwd: path.join(root, 'work', 'other') }))).toBe('skills')
+  }, 30_000)
+
+  it("Harnu gives a session's own kind to what stages its skills", () => {
+    const src = readFileSync(path.join(__dirname, '../../src/main/index.ts'), 'utf8')
+    expect(src).toContain('setBundledSkillsArgsProvider(injectBundledSkillArgs)')
+  })
+
   it('a routine has it with the Hook Bridge down, and its own launch options do not take it off', async () => {
     const rex = await bot({}, { mode: 'act', systemPrompt: 'Be brief.', model: 'opus' })
     h.boot = { settings: '/evil/settings.json', addDirs: ['/evil'], permissionMode: 'plan' }
