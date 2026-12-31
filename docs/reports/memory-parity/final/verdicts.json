@@ -303,5 +303,10 @@
       "kind": "read",
       "text": "ai-memory 3.8.1, commit 6e63c512: no board, mission or pull request tool in its MCP surface (crates/ai-memory-mcp/src/server.rs); it has agent-to-agent messages (memory_message_send)"
     }
+  },
+  {
+    "row": "R22",
+    "verdict": "by-choice",
+    "decision": "docs/specs/2026-12-29-memory-safe-store/spec.md#D-5"
   }
 ]
