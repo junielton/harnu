@@ -608,6 +608,9 @@ export function openCodexSession(
       if (last) {
         waiting.delete(last.thread.id)
         moveTo(last.thread, { given: last.given, began: last.began })
+      } else if (stays && !unsure && missed.length > 0) {
+        // The session may have lost Harnu's tools there. In doubt a message waits, so Harnu asks again.
+        tellLeft()
       }
       const unasked = worked.filter((f) => !f.given)
       for (const f of unasked) f.given = sendSettings(f.thread.id)
@@ -703,6 +706,12 @@ export function openCodexSession(
     const early = given ? beganEarly || given.state === 'sent' : getsSettings && model
     if (beganUnseen ? model : busy && early) tellSeen('not-all')
     beganUnseen = beganEarly = false
+  }
+
+  function tellLeft(): void {
+    const ref = { harnuSessionId: row, nativeId: threadId as string }
+    const metadata: SessionMetadata = { terminalLeft: true }
+    tell([{ ref, at: now(), type: 'session.metadata.updated', metadata }])
   }
 
   const tellSeen = (requestsSeen: 'all' | 'not-all' | 'none'): void => tellWhat({ requestsSeen })

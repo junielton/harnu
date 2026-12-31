@@ -129,9 +129,15 @@ const updates = (): Array<Record<string, unknown>> =>
       )
   )
 const boundTo = (): string[] => h.of('identity.bound').map((e) => e.nativeId)
+/** The rows whose terminal went elsewhere, as the app is told: no line on the row says it. */
+const left = (): string[] =>
+  h
+    .of('session.metadata.updated')
+    .flatMap((e) => (e.metadata.terminalLeft ? [e.ref.nativeId!] : []))
 const told = (): unknown[] =>
   h
     .of('session.metadata.updated')
+    .filter((e) => !e.metadata.terminalLeft)
     .filter((e) => !('readOnly' in e.metadata && e.metadata.readOnly === 'holds'))
     .map((e) => [e.ref.nativeId, e.metadata])
 const asks = (threadId: string): AdapterEvent[] => {
@@ -381,6 +387,54 @@ describe('more than one gap, more than one conversation', () => {
     await gap(() => undefined)
     await vi.waitFor(() => expect(told()).toEqual([['thr-1', { requestsSeen: 'not-all' }]]))
     expect(sent('thread/loaded/list').length).toBeLessThanOrEqual(50)
+  })
+})
+
+describe('whether its terminal left the conversation', () => {
+  const failing = (method: string): (() => void) => {
+    const answer = h.codex.scripted(method)
+    let fails = true
+    h.codex.on(method, (c) => (fails ? c.fail('no') : answer(c)))
+    return () => void (fails = false)
+  }
+
+  it.each<[string, () => Thread]>([
+    ['with no prompt', () => ({})],
+    ['with a turn before one of the row’s own', () => ({ turnAt: Date.now() - 5000 })]
+  ])('it went to another one, %s: the row stays, and the app is told', async (_, thread) => {
+    await launch()
+    await gap(() => void (open[codexId(Date.now() + 1000)] = thread()))
+    expect(boundTo()).toEqual(['thr-1'])
+    expect(left()).toEqual(['thr-1'])
+  })
+
+  it('it went to none: nothing is told', async () => {
+    await launch()
+    await gap(() => {})
+    expect(left()).toEqual([])
+  })
+
+  it('the row goes along: that says it already', async () => {
+    await launch()
+    const id = codexId(Date.now() + 1000)
+    await gap(() => void (open[id] = { turnAt: Date.now() + 1000 }))
+    expect(boundTo()).toEqual(['thr-1', id])
+    expect(left()).toEqual([])
+  })
+
+  it('only once Codex could say all, so that a waiting message has Harnu ask again', async () => {
+    await launch()
+    const id = codexId(Date.now() + 1000)
+    const heals = failing('thread/turns/list')
+    await gap(() => void (open[id] = { turnAt: Date.now() - 5000 }))
+    expect(left()).toEqual([])
+    heals()
+    void h.adapter.deliverMessage!(
+      { harnuSessionId: 'row-1', nativeId: 'thr-1' },
+      { kind: 'peer', title: 'Rebase done', origin: 'example-web · 3f2a91bc', id: 'msg-1a2b3c4d' },
+      ''
+    )
+    await vi.waitFor(() => expect(left()).toEqual(['thr-1']))
   })
 })
 

@@ -518,7 +518,7 @@ function expiredWhy(recipient: string, sentAt: number): string {
   if (wasLeft(recipient))
     return 'The terminal of the session went to another conversation, for example with /new, and Harnu delivers no message there. To get messages again, quit it and open the first conversation from its own row. If that row still shows the ended terminal, choose Restart session in its right-click menu.'
   if (messageToolGap(recipientSessionKey(recipient)) === 'moved')
-    return "The terminal of the session went to another conversation and came back, and the session may have lost Harnu's message tool meanwhile. To get messages again, quit it and choose Restart session in the row's right-click menu."
+    return "The terminal of the session went to another conversation, and may have come back. The session may have lost Harnu's message tool meanwhile. To get messages again, quit it and choose Restart session in the row's right-click menu."
   // The last try can be long ago, or older than this message: then it does not say why.
   const triedNow =
     getTaskState(recipient) === 'idle' && !isHibernated(recipientSessionKey(recipient))

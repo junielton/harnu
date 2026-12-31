@@ -117,6 +117,11 @@ export interface SessionMetadata {
    * may have answered. `none`: Harnu lost the client for good, and its terminal goes on.
    */
   requestsSeen?: 'all' | 'not-all' | 'none'
+  /**
+   * T545 stp-10: the terminal went to another conversation, and the client does not say which one it
+   * shows now. The row stays, so no `identity.bound` tells it.
+   */
+  terminalLeft?: true
 }
 
 /** T545 F6: whether a session can be held to the orchestrator guard; `why` says what to do about it. */

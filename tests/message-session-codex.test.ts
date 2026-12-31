@@ -566,12 +566,12 @@ describe.skipIf(process.platform === 'win32')('message_session to a Codex sessio
       it.each([
         // Codex saves no conversation without a prompt: the row stays with the first one, and shows the
         // ended terminal until it is restarted. After a prompt the first one has a row of its own.
-        ['stays there, with no prompt', 'stays', OWN_ROW, /came back/],
-        ['stays there, with a prompt', 'prompt', OWN_ROW, /came back/],
+        ['stays there, with no prompt', 'stays', OWN_ROW, /come back/],
+        ['stays there, with a prompt', 'prompt', OWN_ROW, /come back/],
         [
           'comes back and is idle there',
           'back',
-          /came back.* choose Restart session/,
+          /come back.* choose Restart session/,
           /its own row/
         ]
       ])(
