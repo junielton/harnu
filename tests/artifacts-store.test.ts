@@ -38,6 +38,18 @@ vi.mock('../src/main/mcp/atomic-write', async (orig) => {
   }
 })
 
+// The sidebar, as the known roots read it: no scanned folder, only what a test pins.
+const sidebar = vi.hoisted(() => ({ paths: [] as string[] }))
+vi.mock('../src/main/user-projects', async (orig) => ({
+  ...(await orig<typeof import('../src/main/user-projects')>()),
+  readUserProjects: async () => ({ projects: sidebar.paths.map((path) => ({ path })) })
+}))
+vi.mock('../src/main/claude-reader', async (orig) => ({
+  ...(await orig<typeof import('../src/main/claude-reader')>()),
+  scanFolders: async () => []
+}))
+
+import { markdownKnownRoots, readMarkdownFile } from '../src/main/markdown-read'
 import {
   createArtifactStore,
   onArtifactsChanged,
@@ -816,5 +828,37 @@ describe('records follow the first id change only', () => {
         (x) => x.id
       )
     ).toEqual([b.id])
+  })
+})
+
+describe('the store is a known root', () => {
+  afterEach(() => {
+    sidebar.paths = []
+  })
+
+  it('of each folder’s repo, also when the main checkout is not in the sidebar', async () => {
+    const tree = worktree('feature-tree')
+    const kept = join(repo, '.harnu/artifacts/art-aaaaaaaa/files/notes.md')
+    mkdirSync(dirname(kept), { recursive: true })
+    writeFileSync(kept, '# Kept\n')
+    mkdirSync(join(repo, '.harnu/memory'), { recursive: true })
+    writeFileSync(join(repo, '.harnu/memory/hot.md'), 'memory\n')
+    sidebar.paths = [tree]
+
+    const roots = await markdownKnownRoots()
+
+    expect(roots).toContain(join(repo, '.harnu', 'artifacts'))
+    expect(roots).not.toContain(repo)
+    expect(await readMarkdownFile(kept)).toMatchObject({ ok: true, content: '# Kept\n' })
+    // Nothing else of that checkout comes with it.
+    for (const other of [join(repo, 'README.md'), join(repo, '.harnu/memory/hot.md')]) {
+      expect((await readMarkdownFile(other)).ok, other).toBe(false)
+    }
+  })
+
+  it('names it once for two folders of one repo', async () => {
+    sidebar.paths = [repo, worktree('feature-tree')]
+    const store = join(repo, '.harnu', 'artifacts')
+    expect((await markdownKnownRoots()).filter((r) => r === store)).toEqual([store])
   })
 })

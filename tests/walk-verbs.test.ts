@@ -21,6 +21,7 @@ import {
 import { createWalkService, type WalkRuntime } from '../src/main/walk/walk-service'
 import { createWalkProbe } from '../src/main/walk/walk-links'
 import { realTmpdir } from './helpers/tmp'
+import { recordingIdle } from '../src/main/artifacts/record'
 
 const VERBS = ['walk_open', 'walk_extend', 'walk_report', 'walk_get'] as const
 
@@ -31,7 +32,11 @@ beforeEach(() => {
   folder = join(root, 'repo')
   mkdirSync(folder)
 })
-afterEach(() => rmSync(root, { recursive: true, force: true }))
+afterEach(async () => {
+  // A verb does not wait for its artifact record: let it end before the folder goes.
+  await recordingIdle()
+  rmSync(root, { recursive: true, force: true })
+})
 
 const check = (id: string, over: Record<string, unknown> = {}): Record<string, unknown> => ({
   id,

@@ -30,6 +30,7 @@ import {
 } from '../src/renderer/src/components/canvas/canvas-edit'
 import type { CanvasDocument, CanvasNode } from '../src/main/canvas-core'
 import { realTmpdir } from './helpers/tmp'
+import { recordingIdle } from '../src/main/artifacts/record'
 
 /**
  * T218 U6-7 — the origin chain, end to end, through the SHIPPED pieces.
@@ -93,6 +94,8 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  // A verb does not wait for its artifact record: let it end before the folder goes.
+  await recordingIdle()
   await fs.rm(folder, { recursive: true, force: true })
   delete (globalThis as Record<string, unknown>).__TEST_ROOT__
 })

@@ -37,6 +37,7 @@ import { i18n } from '@renderer/i18n'
 import { installJsdomSvgShim } from './helpers/jsdom-svg'
 import { waitFor } from './helpers/canvas-pane-harness'
 import { realTmpdir } from './helpers/tmp'
+import { recordingIdle } from '../src/main/artifacts/record'
 
 installJsdomSvgShim()
 
@@ -230,6 +231,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
   for (const w of [...mountedPanes]) w.unmount()
+  // A verb does not wait for its artifact record: let it end before the folder goes.
+  await recordingIdle()
   await fs.rm(folder, { recursive: true, force: true })
   delete (globalThis as Record<string, unknown>).__TEST_ROOT__
 })

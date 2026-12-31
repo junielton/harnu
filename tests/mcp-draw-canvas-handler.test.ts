@@ -26,6 +26,7 @@ import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
 import { serializeCanvasDocument, type CanvasDocument } from '../src/main/canvas-core'
 import { __resetCanvasWatchStateForTests } from '../src/main/canvas-watch'
 import { realTmpdir } from './helpers/tmp'
+import { recordingIdle } from '../src/main/artifacts/record'
 
 /**
  * T218 U5 — `draw_canvas` driven through the REAL wired handler.
@@ -103,6 +104,8 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  // A verb does not wait for its artifact record: let it end before the folder goes.
+  await recordingIdle()
   await fs.rm(folder, { recursive: true, force: true })
   delete (globalThis as Record<string, unknown>).__TEST_ROOT__
 })
@@ -418,7 +421,9 @@ describe('drawCanvasHandler — opening the pane', () => {
     )
     expect(dispatch).toHaveBeenCalledWith('pane.openMarkdown', {
       worktreePath: folder,
-      filePath: canvasPath
+      filePath: canvasPath,
+      // The id of the board's artifact record goes with the open, so the tab stores it.
+      artifactId: expect.stringMatching(/^art-[0-9a-f]{8}$/)
     })
     expect(payload(res).opened).toBe(true)
   })
