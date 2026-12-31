@@ -227,6 +227,10 @@ export interface BrowserVerbDeps {
     partition: BrowserPartition
     /** A page pane's folder-relative file (T569 U2). */
     pagePath?: string
+    /** The directory that page is served from, when it is not the folder (artifacts S-3). */
+    pageRoot?: string
+    /** The record of what the pane shows, for the tab to keep. */
+    artifactId?: string
   }): Promise<boolean>
   hidePane(folder: string, paneId: string): Promise<boolean>
   /** Redact page-derived text (home path, secret shapes). Best-effort, not a security boundary. */
@@ -670,6 +674,7 @@ export async function announceOwner(
       ownerSessionId: owner,
       partition: rec.partition,
       ...(rec.pagePath ? { pagePath: rec.pagePath } : {}),
+      ...(rec.pageRoot ? { pageRoot: rec.pageRoot } : {}),
       ...(artifactId ? { artifactId } : {})
     })
     .catch(() => false)

@@ -514,7 +514,7 @@ export async function resolveBrowserGate(
           agentPaneIds: browserRegistry.agentPanesIn(folder).map((p) => p.paneId),
           pagePathsInFolder: browserRegistry
             .list()
-            .filter((p) => p.folder === folder && p.pagePath)
+            .filter((p) => p.folder === folder && p.pagePath && !p.pageRoot)
             .map((p) => p.pagePath as string),
           openFolder: folder
         }

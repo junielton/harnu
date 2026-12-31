@@ -12,6 +12,8 @@ import type { BrowserEmulationState } from '../../../preload'
 export interface PersistableState {
   url: string
   pagePath: string | null
+  /** The directory `pagePath` is served from, when it is not the tab's folder (artifacts S-3). */
+  pageRoot?: string | null
   zoom: number
   emulation: BrowserEmulationState
   allowNetwork: boolean
@@ -23,6 +25,7 @@ export interface PersistableState {
 export interface PersistedPayloadFields {
   url?: string
   pagePath?: string | null
+  pageRoot?: string | null
   zoom?: number
   emulation?: BrowserEmulationState
   allowNetwork?: boolean
@@ -71,6 +74,7 @@ export function payloadPatchFromState(
   const patch: PersistedPayloadFields = {}
   if (state.url !== '' && state.url !== saved.url) patch.url = state.url
   if ((state.pagePath ?? null) !== (saved.pagePath ?? null)) patch.pagePath = state.pagePath
+  if ((state.pageRoot ?? null) !== (saved.pageRoot ?? null)) patch.pageRoot = state.pageRoot ?? null
   if (Number.isFinite(state.zoom) && state.zoom !== (saved.zoom ?? 1)) patch.zoom = state.zoom
   if (
     !sameJson(

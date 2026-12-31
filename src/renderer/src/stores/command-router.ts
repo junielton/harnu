@@ -162,6 +162,7 @@ export interface CommandRouterActions {
       partition: 'agent' | 'operator'
       ownerSessionId: string | null
       pagePath?: string | null
+      pageRoot?: string | null
     }
   ): string
   /**
@@ -533,7 +534,8 @@ function handlePaneBrowser(actions: CommandRouterActions, payload: unknown): Dis
     openedBy,
     partition,
     ownerSessionId: isNonEmptyString(payload.ownerSessionId) ? payload.ownerSessionId : null,
-    pagePath: isNonEmptyString(payload.pagePath) ? payload.pagePath : null
+    pagePath: isNonEmptyString(payload.pagePath) ? payload.pagePath : null,
+    ...(isNonEmptyString(payload.pageRoot) ? { pageRoot: payload.pageRoot } : {})
   })
   return { paneId }
 }

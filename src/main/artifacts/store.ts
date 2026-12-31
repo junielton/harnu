@@ -323,6 +323,12 @@ export async function checkoutOf(dir: string): Promise<string | null> {
   }
 }
 
+/** The `art-<id>/files/` directory `file` lies in, or `null` for a file that is not a snapshot's. */
+export function snapshotRootOf(file: string): string | null {
+  const owner = storeFileOwner(file)
+  return owner ? join(owner.dir, owner.id, 'files') : null
+}
+
 /** The store and record a file of a snapshot belongs to, or `null` for any other file. */
 function storeFileOwner(file: string): { dir: string; id: string } | null {
   const parts = resolve(file).split(sep)

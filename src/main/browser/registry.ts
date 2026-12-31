@@ -56,6 +56,11 @@ export interface BrowserPaneRecord {
    * CLASS is always read off the live URL, never off this field.
    */
   pagePath?: string | null
+  /**
+   * The directory `pagePath` is relative to and the page is served from, when it is not `folder` (artifacts
+   * S-3): another checkout, or a snapshot's `files/`. Only Harnu sets it; no verb takes it.
+   */
+  pageRoot?: string | null
   /** The operator's per-pane "Allow network" switch (spec §4.3). Off by default; NO verb sets it. */
   allowNetwork?: boolean
 }
@@ -107,7 +112,11 @@ export interface BrowserRegistry {
   beginWrite(paneId: string): WriteToken
   endWrite(token: WriteToken): WriteReport
   /** A page pane in `folder` showing `relPath`, for `browser_open({ path })` dedupe (spec §6.2). */
-  findPagePane(folder: string, relPath: string): TabbedPaneRecord | undefined
+  findPagePane(
+    folder: string,
+    relPath: string,
+    pageRoot?: string | null
+  ): TabbedPaneRecord | undefined
   /**
    * An agent INPUT verb (`click`, `type`, `fill`, `press`, `upload`, an `eval` that dispatches input) is running
    * on the pane (spec §5.4 condition 2). U4 calls these around its input verbs; the emit gate reads them.
@@ -184,8 +193,10 @@ export function createBrowserRegistry(now: () => number): BrowserRegistry {
       [...panes.values()]
         .filter((p) => p.folder === folder && p.openedBy === 'agent' && !isDisconnected(p.paneId))
         .sort((a, b) => a.createdAt - b.createdAt),
-    findPagePane: (folder, relPath) =>
-      [...panes.values()].find((p) => p.folder === folder && p.pagePath === relPath),
+    findPagePane: (folder, relPath, pageRoot = null) =>
+      [...panes.values()].find(
+        (p) => p.folder === folder && p.pagePath === relPath && (p.pageRoot ?? null) === pageRoot
+      ),
     beginAgentInput(id) {
       const cur = agentInputs.get(id) ?? { running: 0, at: null, open: [], done: [] }
       cur.running++

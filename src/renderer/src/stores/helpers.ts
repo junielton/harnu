@@ -262,6 +262,8 @@ export interface BrowserPanePayload {
   ownerSessionId: string | null
   /** The folder-relative page file this pane was opened on (T569 U2), or `null`. */
   pagePath?: string | null
+  /** The directory `pagePath` is served from, when it is not the tab's folder (artifacts S-3). */
+  pageRoot?: string | null
   /**
    * What a restart restores (T574, spec §10.3), kept current by main's pushes (`lib/browser-persist.ts`): the page
    * zoom, the emulation record, the page pane's network switch, the scroll position and the pins (draft and sent).
@@ -289,7 +291,8 @@ export function browserPayload(pane: AnyHelperPane): BrowserPanePayload {
     openedBy: p.openedBy === 'agent' ? 'agent' : 'operator',
     partition: p.partition === 'agent' ? 'agent' : 'operator',
     ownerSessionId: p.ownerSessionId ?? null,
-    pagePath: p.pagePath ?? null
+    pagePath: p.pagePath ?? null,
+    ...(p.pageRoot ? { pageRoot: p.pageRoot } : {})
   }
 }
 
