@@ -128,6 +128,8 @@ export function mergeRanked(
         (row) => row.via === 'hit' && (own.claim(row.page) < 0 || isFullMatch(own.hitOf(row.page)!))
       )
       .map((row) => row.page)
+      // As the query ranks them before the cold rule, which is applied once, to the merged pages.
+      .sort((a, b) => own.placeOf(a) - own.placeOf(b))
   )
   const sums = new Map([...held].map(([page, { ranks }]) => [page, fused(ranks)]))
   const best = new Map([...held].map(([page, { ranks }]) => [page, Math.min(...ranks)]))
@@ -142,12 +144,13 @@ export function mergeRanked(
     if (full.has(stepped[at])) end = at + 1
   }
   let first = stepped.slice(0, end)
+  let brought: string | undefined
   // The leads leave one place to a phrasing's best page when the limit would cut it. At a limit of 1
   // the first page stands alone.
   if (limit > 1 && first.length >= limit) {
     const shown = new Set(first.slice(0, limit))
     const opens = new Set(lists.slice(1).map((list) => list.pages[0]?.page))
-    const brought = sorted.find((page) => opens.has(page) && !shown.has(page))
+    brought = sorted.find((page) => opens.has(page) && !shown.has(page))
     if (brought !== undefined) first = [...first.slice(0, limit - 1), brought]
   }
   const merged = [...first, ...sorted.filter((page) => !first.includes(page))]
@@ -169,6 +172,13 @@ export function mergeRanked(
   // Cold pages behind those of their group, so a fresh full match leads before a cold one.
   const placed = coldLast(merged, standing, own.cold)
   let ordered = up([...placed]).slice(0, limit)
+  // Fresh matches that came up do not take the place left to a phrasing.
+  if (brought !== undefined && !ordered.includes(brought)) {
+    ordered = [...ordered.slice(0, limit - 1), brought]
+  }
+  // The leading pages, as the cold rule left them.
+  const leading = new Set(placed.slice(0, first.length))
+  if (brought !== undefined) leading.add(brought)
 
   // The only page with all the words of the query has a place, never in a leading page's or in the
   // one left to a phrasing. It goes right after what replaced it, which stays where it is: only a
@@ -180,16 +190,16 @@ export function mergeRanked(
     const block = next === undefined ? [only] : [next, only]
     block.forEach(hold)
     const at = next === undefined ? -1 : ordered.indexOf(next)
-    let placed: string[]
+    let given: string[]
     if (at >= 0 && at < limit - 1) {
-      placed = [...ordered.slice(0, at + 1), only, ...ordered.slice(at + 1)]
+      given = [...ordered.slice(0, at + 1), only, ...ordered.slice(at + 1)]
     } else {
       const others = ordered.filter((page) => !block.includes(page))
       const before = others.slice(0, limit - block.length)
-      placed = [...before, ...block, ...others.slice(before.length)]
+      given = [...before, ...block, ...others.slice(before.length)]
     }
-    if (placed.slice(limit).every((page) => !first.includes(page))) {
-      ordered = placed.slice(0, limit)
+    if (given.slice(limit).every((page) => !leading.has(page))) {
+      ordered = given.slice(0, limit)
     }
   }
   const chosen = ordered.map((page) => held.get(page)!)
