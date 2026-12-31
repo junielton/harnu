@@ -13,6 +13,7 @@ import { writeCanvasFile } from '../src/main/canvas-write'
 import { readCanvasFile } from '../src/main/canvas-read'
 import { __resetCanvasWatchStateForTests } from '../src/main/canvas-watch'
 import type { CanvasDocument } from '../src/main/canvas-core'
+import { endsWith, makePipe } from './helpers/pipe'
 import { realTmpdir } from './helpers/tmp'
 
 /**
@@ -365,6 +366,44 @@ describe('copyCanvasAssets — one implementation, two callers', () => {
     if (!res.ok) return
     expect(res.srcs).toEqual(['assets/board-1.png', 'assets/board-2.png'])
   })
+
+  it.skipIf(process.platform === 'win32')(
+    'an image that is there and cannot be opened is a failed read, not a missing file',
+    async () => {
+      const inside = join(dir, 'loop.png')
+      await fs.symlink(inside, inside)
+      expect(
+        await copyCanvasAssets(assetsDir, 'board', [{ source: inside, ext: '.png', raw: 'p' }])
+      ).toEqual({ ok: false, code: 'SOURCE_READ_FAILED', message: 'image "p" could not be read.' })
+    }
+  )
+
+  it.skipIf(process.platform === 'win32')(
+    'an image swapped for a named pipe during the look holds up no copy',
+    async () => {
+      const inside = join(dir, 'swapped.png')
+      await fs.writeFile(inside, PNG)
+      const stat = fs.stat.bind(fs)
+      const spy = vi.spyOn(fs, 'stat').mockImplementation((async (p: string) => {
+        const is = await stat(p)
+        if (p === inside && is.isFile()) await makePipe(inside)
+        return is
+      }) as never)
+      const copy = (): ReturnType<typeof copyCanvasAssets> =>
+        copyCanvasAssets(assetsDir, 'board', [{ source: inside, ext: '.png', raw: inside }])
+      try {
+        expect(await endsWith(copy(), [inside])).not.toBe('hangs')
+      } finally {
+        spy.mockRestore()
+      }
+      // And one that is a pipe from the start is no image.
+      await makePipe(inside)
+      expect(await endsWith(copy(), [inside])).toMatchObject({
+        ok: false,
+        code: 'SOURCE_NOT_FOUND'
+      })
+    }
+  )
 
   // BUG-149 — a source the jail accepted under the Claude tmp images root is
   // realpath-confirmed before it is read.

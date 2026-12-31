@@ -307,6 +307,18 @@ Every node and edge records whether **you** or **the agent** created it, and tha
 
 Themes apply live: switch theme with a canvas open and it recolours in place. Nothing reloads, the view does not move, your selection stays, and unsaved edits are kept.
 
+## A board too big to draw at once
+
+Drawing a very big board would hold up all of Harnu. So before anything is drawn, Harnu counts the work in the file: the shapes, the arrows, how far the arrows go and how much text there is. It also looks for things a usual board never has: a text of more than 2,000 characters or 100 lines, a shape more than 20,000 wide or tall, or an SVG image that repeats its own parts thousands of times. If it is too much, the pane says how many shapes and arrows the board has and shows a **Draw anyway** button. Nothing is drawn until you press it, and Harnu may then stop answering for a while: seconds for a few hundred shapes with hundreds of arrows, much longer for the largest files.
+
+The count is an estimate. A board that is built in an odd way can pass it and still hold up Harnu for a while when it opens.
+
+- Your choice holds for that pane as long as it is open, also when the file changes. After a restart Harnu asks again.
+- If a file changes into a board that is too big while you have it open, the message takes the place of the board. With unsaved edits your board stays, and you get the strip above.
+- A session gets no picture of a board that is too big for one. The file is still written, and the session is told to split the board. A picture takes more work than the pane, so a board can be drawn for you and still be too big for a picture.
+
+When a file changes many times a second, the pane rests after each drawing for as long as the drawing took, then draws the last version. If you edit the board while a newer version is waiting, the strip above shows at once.
+
 ## When it can't open a file
 
 The pane refuses rather than guessing, and says which of these it is:

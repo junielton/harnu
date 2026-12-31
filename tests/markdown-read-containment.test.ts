@@ -189,3 +189,28 @@ describe.skipIf(process.platform === 'win32')('markdown read — a file a bot ca
     }
   })
 })
+
+describe('markdown read — a file that is there but cannot be opened', () => {
+  const file = path.join(realTmpdir(), 'harnu-md-open.md')
+  const failing = async (code: string): ReturnType<typeof readMarkdownFile> => {
+    const spy = vi
+      .spyOn(fs, 'open')
+      .mockRejectedValue(Object.assign(new Error(code), { code }) as never)
+    try {
+      return await readMarkdownFile(file, undefined, file)
+    } finally {
+      spy.mockRestore()
+    }
+  }
+
+  it.each(['EMFILE', 'EBUSY', 'EIO', 'EACCES', 'EPERM'])(
+    '%s says the read failed, not that the file is missing',
+    async (code) => {
+      expect(await failing(code)).toMatchObject({ ok: false, code: 'read-failed' })
+    }
+  )
+
+  it.each(['ENOENT', 'ENOTDIR'])('%s says not found', async (code) => {
+    expect(await failing(code)).toMatchObject({ ok: false, code: 'not-found' })
+  })
+})

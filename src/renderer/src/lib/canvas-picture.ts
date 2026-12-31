@@ -21,6 +21,7 @@ import {
 import type { Point, RouteBox } from '../components/canvas/canvas-route'
 import { readCanvasPalette } from '../components/canvas/canvas-theme'
 import { xmlSafe } from '../components/canvas/canvas-xml'
+import { CANVAS_WORK_LIMIT, canvasWork, imagesTooBig } from './canvas-work'
 
 export interface BoardPictureRequest {
   doc: CanvasDocument
@@ -43,7 +44,7 @@ export type BoardPicture =
       lines: Record<string, string[]>
       routes: Record<string, Point[]>
     }
-  | { ok: false; code: 'PICTURE_FAILED'; error: string }
+  | { ok: false; code: 'PICTURE_FAILED' | 'BOARD_TOO_BIG'; error: string }
 
 /** What the copied SVG elements keep of their computed styles. */
 const PAINT = [
@@ -177,6 +178,13 @@ function areaOf(geometry: BoardGeometry, ids: string[] | undefined): RouteBox {
 
 export async function drawBoardPicture(request: BoardPictureRequest): Promise<BoardPicture> {
   const { doc, dir, ids } = request
+  // Judged from the file, before anything of it is measured, routed or drawn.
+  const tooBig = {
+    ok: false,
+    code: 'BOARD_TOO_BIG',
+    error: 'the board is too big for a picture'
+  } as const
+  if (canvasWork(doc, 'picture') > CANVAS_WORK_LIMIT) return tooBig
   const host = document.createElement('div')
   // Off screen and not hidden: a hidden element would be copied into the picture as hidden.
   host.style.cssText =
@@ -187,6 +195,7 @@ export async function drawBoardPicture(request: BoardPictureRequest): Promise<Bo
   let graph: Graph | null = null
   try {
     const images = await resolveImages(doc, dir)
+    if (imagesTooBig(images)) return tooBig
     const palette = readCanvasPalette()
     document.body.appendChild(host)
     graph = createCanvasGraph({ container, palette, width: 800, height: 600, drawNow: true })

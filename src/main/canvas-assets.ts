@@ -1,9 +1,10 @@
 import { ipcMain } from 'electron'
-import { constants as fsConstants, promises as fs } from 'node:fs'
+import { promises as fs } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, resolve, sep } from 'node:path'
 import { markdownKnownRoots } from './markdown-read'
 import { checkCanvasPathAllowed } from './canvas-read'
+import { openPlain } from './plain-file'
 import { CANVAS_SUFFIX, canvasStem } from './canvas-core'
 import { claudeTmpRoot, confirmTmpImageSource } from './claude-tmp-images'
 import { canvasAssetsDir, planCanvasAssets, MAX_CANVAS_IMAGES_PER_CALL } from './mcp/canvas-ops'
@@ -92,8 +93,8 @@ export type CopyCanvasAssetsResult =
   { ok: true; srcs: string[] } | { ok: false; code: string; message: string }
 
 /**
- * Place every item in `assetsDir`, exclusively (`COPYFILE_EXCL` / the `wx`
- * open flag, retrying the index on `EEXIST`) so a later attach never overwrites
+ * Place every item in `assetsDir`, exclusively (the `wx` open flag, retrying
+ * the index on `EEXIST`) so a later attach never overwrites
  * an earlier one, and **validate every item before writing any of them** (§4.6:
  * no partial attach on disk). Each item's extension and — for a path source —
  * its jail were already decided by the caller; what needs `fs` (existence,
@@ -108,8 +109,9 @@ export async function copyCanvasAssets(
   items: readonly CanvasAssetItem[]
 ): Promise<CopyCanvasAssetsResult> {
   // ---- validate ALL, write NONE ------------------------------------------
-  // Tmp-root sources are copied from their REAL path, after the symlink check.
-  const realSource = new Map<CanvasAssetItem, string>()
+  // A source is opened once and judged by what was opened, and those bytes are what is written: a
+  // bot can swap the file for a named pipe after a look, and a plain copy of one waits for ever.
+  const payload = new Map<CanvasAssetItem, Uint8Array>()
   for (const a of items) {
     if (a.bytes) {
       if (a.bytes.byteLength > CANVAS_ASSET_MAX_BYTES) {
@@ -119,6 +121,7 @@ export async function copyCanvasAssets(
           message: `image "${a.raw}" is ${a.bytes.byteLength} bytes — cap is ${CANVAS_ASSET_MAX_BYTES} bytes (~2 MB).`
         }
       }
+      payload.set(a, a.bytes)
       continue
     }
     if (!a.source) {
@@ -128,7 +131,9 @@ export async function copyCanvasAssets(
         message: `image "${a.raw}" has no source and no bytes.`
       }
     }
+    let source = a.source
     if (a.tmpRoot) {
+      // Read from its REAL path, after the symlink check.
       const real = await confirmTmpImageSource(a.source, a.tmpRoot)
       if (real === null) {
         return {
@@ -137,26 +142,41 @@ export async function copyCanvasAssets(
           message: `image "${a.raw}" is not a genuine pasted image under the Claude tmp images dir.`
         }
       }
-      realSource.set(a, real)
+      source = real
     }
-    let size: number
+    const unread = {
+      ok: false as const,
+      code: 'SOURCE_READ_FAILED',
+      message: `image "${a.raw}" could not be read.`
+    }
+    let file: Awaited<ReturnType<typeof openPlain>>
     try {
-      const st = await fs.stat(realSource.get(a) ?? a.source)
-      if (!st.isFile()) throw new Error('not a file')
-      size = st.size
-    } catch {
+      file = await openPlain(source)
+    } catch (e) {
+      if (!['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException).code ?? '')) return unread
+      file = null
+    }
+    if (!file) {
       return {
         ok: false,
         code: 'SOURCE_NOT_FOUND',
         message: `image "${a.raw}" does not exist on disk.`
       }
     }
-    if (size > CANVAS_ASSET_MAX_BYTES) {
-      return {
-        ok: false,
-        code: 'IMAGE_TOO_LARGE',
-        message: `image "${a.raw}" is ${size} bytes — cap is ${CANVAS_ASSET_MAX_BYTES} bytes (~2 MB).`
+    try {
+      const { size } = await file.stat()
+      if (size > CANVAS_ASSET_MAX_BYTES) {
+        return {
+          ok: false,
+          code: 'IMAGE_TOO_LARGE',
+          message: `image "${a.raw}" is ${size} bytes — cap is ${CANVAS_ASSET_MAX_BYTES} bytes (~2 MB).`
+        }
       }
+      payload.set(a, await file.readFile())
+    } catch {
+      return unread
+    } finally {
+      await file.close()
     }
   }
 
@@ -173,16 +193,9 @@ export async function copyCanvasAssets(
         return { ok: false, code: 'WRITE_FAILED', message: `could not place image "${a.raw}".` }
       }
       try {
-        // Both branches are EXCLUSIVE creates — `COPYFILE_EXCL` for a copy, the
-        // `wx` open flag for bytes. Same guarantee either way: the write fails
-        // rather than clobbering an asset an earlier attach already placed.
-        if (a.bytes) await fs.writeFile(dest, a.bytes, { flag: 'wx', mode: 0o644 })
-        else
-          await fs.copyFile(
-            realSource.get(a) ?? (a.source as string),
-            dest,
-            fsConstants.COPYFILE_EXCL
-          )
+        // An EXCLUSIVE create: the write fails rather than clobbering an asset an
+        // earlier attach already placed.
+        await fs.writeFile(dest, payload.get(a)!, { flag: 'wx', mode: 0o644 })
         srcs.push(`assets/${filename}`)
         placed = true
       } catch (err) {
