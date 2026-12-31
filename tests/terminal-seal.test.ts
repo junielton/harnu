@@ -5,7 +5,7 @@
  * The real `TabLayout`, `TerminalPane`, stores, tab sync and main's `tab-layouts.json` store run; only xterm, the
  * font metrics and the rest of `window.api` are faked.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   bootShell,
   fakeApi,

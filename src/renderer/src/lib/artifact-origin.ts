@@ -141,8 +141,14 @@ export const useArtifactScreen = defineStore('artifact-screen', () => {
   return { foreign }
 })
 
+export interface SessionLink {
+  name: (id: string) => string
+  presence: (id: string) => OwnerPresence
+  goTo: (id: string) => Promise<void>
+}
+
 /** A session an artifact points at: its name, how it stands, and the one way to go to it. */
-export function useSessionLink() {
+export function useSessionLink(): SessionLink {
   const sessions = useSessionsStore()
   const tabs = useTabsStore()
   const ui = useUiStore()
