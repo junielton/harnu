@@ -1,7 +1,7 @@
 /**
  * Memory chapter 6, safe-store spec S-11 (AC-22) — cold pages rank last: a digest of more than 90
  * days ago and an expired typed page stand after every other page of their match group, and are
- * never left out. Invented pages in a tmp dir, on a clock of the test's own.
+ * never left out. Among pages that lack a word, their age is a part of the bounded factor instead. Invented pages in a tmp dir, on a clock of the test's own.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createHash } from 'node:crypto'
