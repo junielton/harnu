@@ -361,6 +361,12 @@ describe('restore: scrub, owner, duplicates (Delta 2)', () => {
     expect(restorePane(pane({ ownerSessionId: 'synthetic-' + ok }), 1)!.rec.ownerSessionId).toBe(
       'synthetic-' + ok
     )
+    // A session of another client owns its pane by its address (review of #759).
+    const codex = 'codex:' + ok
+    expect(restorePane(pane({ ownerSessionId: codex }), 1)!.rec.ownerSessionId).toBe(codex)
+    for (const bad of ['claude:' + ok, 'codex:../../etc', 'codex:synthetic-' + ok, 'codex:']) {
+      expect(restorePane(pane({ ownerSessionId: bad }), 1)!.rec.ownerSessionId).toBeNull()
+    }
   })
 
   it('a repeated pane id keeps the first pane but never loses a Disconnect', () => {

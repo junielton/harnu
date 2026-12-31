@@ -27,6 +27,7 @@ const sessionsFake = vi.hoisted(() => ({
   folders: [] as unknown[],
   allSessions: [] as unknown[],
   sessionIndex: new Map(),
+  rowIdOf: (id: string) => id,
   activateSession: vi.fn((_id: string) => true)
 }))
 vi.mock('../../src/renderer/src/stores/sessions', () => ({ useSessionsStore: () => sessionsFake }))

@@ -543,6 +543,34 @@ describe('closes on archive and folder removal', () => {
     expect(store.state().cards.find((c) => c.id === 'b')?.closedAt).toBeUndefined()
   })
 
+  it('a card that names its session by address closes when that row is archived (review of #759)', async () => {
+    await seed([card('a', 'codex:n-1', '/f'), card('b', 'codex:n-2', '/f'), card('c', 'n-1', '/f')])
+    let listener: ((ids: string[]) => void) | undefined
+    const archived = new Set(['n-2'])
+    watchArchive({
+      store,
+      archive: {
+        onChange: (cb) => {
+          listener = cb
+          return () => undefined
+        },
+        has: (id) => archived.has(id)
+      },
+      now: () => 77,
+      rowKeyOf: (id) => (id === 'codex:n-1' ? 'synthetic-1' : id.replace('codex:', ''))
+    })
+    // Archived while the app was closed.
+    await vi.waitFor(() =>
+      expect(store.state().cards.find((c) => c.id === 'b')?.closedBy).toBe('archived')
+    )
+    archived.add('synthetic-1')
+    listener!(['synthetic-1'])
+    await vi.waitFor(() =>
+      expect(store.state().cards.find((c) => c.id === 'a')?.closedBy).toBe('archived')
+    )
+    expect(store.state().cards.find((c) => c.id === 'c')?.closedAt).toBeUndefined()
+  })
+
   it('unarchiving a session closes nothing', async () => {
     await seed([card('a', 'sess-1', '/f')])
     let listener: ((ids: string[]) => void) | undefined

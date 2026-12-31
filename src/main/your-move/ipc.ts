@@ -12,6 +12,7 @@ import { promises as fs } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import * as os from 'node:os'
 import * as path from 'node:path'
+import { rowKeyOf } from '../adapter-router'
 import { sanitizeSpawnEnv } from '../appimage-env'
 import { classifyTranscriptLines } from '../claude-watcher'
 import { addTaskEventObserver, getTaskStates } from '../detect/task-state-hub'
@@ -113,6 +114,10 @@ function promptPath(name: string): string {
 const transcripts = fleetTranscriptLocator()
 const locateTranscript = (sessionId: string): Promise<string | null> =>
   transcripts.locate(sessionId)
+
+/** The archive holds rows; a card and a mission name a session by its address (`codex:<id>`). */
+const isArchived = (sessionId: string): boolean =>
+  getSessionArchive()?.has(rowKeyOf(sessionId)) ?? false
 
 /** The first `cwd` the transcript names: where a session with no hook payload runs. */
 async function cwdFromTranscript(file: string): Promise<string | null> {
@@ -239,7 +244,7 @@ export function registerYourMove(getWindow: () => BrowserWindow | null): void {
     if ((await presence(folder)) === 'missing') return false
     return (
       !isFolderDenied(folder, denyFolders) &&
-      !(getSessionArchive()?.has(sessionId) ?? false) &&
+      !isArchived(sessionId) &&
       !(prefs ? isFolderDisabled(prefs, folder) : false)
     )
   }
@@ -280,7 +285,7 @@ export function registerYourMove(getWindow: () => BrowserWindow | null): void {
         now: () => Date.now(),
         mintId: () => randomUUID(),
         isBlocked: (folder) => isFolderDenied(folder, denyFolders),
-        isArchived: (id) => getSessionArchive()?.has(id) ?? false,
+        isArchived,
         isFolderOff: (folder) => (prefs ? isFolderDisabled(prefs, folder) : false),
         mode,
         midTurnLive: () => prefs?.midTurnLive ?? false,
@@ -437,7 +442,7 @@ export function registerYourMove(getWindow: () => BrowserWindow | null): void {
       const attachArchive = (tries: number): void => {
         const archive = getSessionArchive()
         if (archive) {
-          stopArchive = watchArchive({ store, archive, now: () => Date.now() })
+          stopArchive = watchArchive({ store, archive, now: () => Date.now(), rowKeyOf })
         } else if (tries < 60) {
           archiveRetry = setTimeout(() => attachArchive(tries + 1), 1_000)
           archiveRetry.unref()
@@ -471,7 +476,7 @@ export function registerYourMove(getWindow: () => BrowserWindow | null): void {
         // The owner's archive keeps a mission's items out of the queue (a card closed by archiving
         // must not come back with the next poll); a folder switched off leaves its cards untouched.
         const picked = selectForReconcile(result, roots, {
-          ownerArchived: (id) => getSessionArchive()?.has(id) ?? false,
+          ownerArchived: isArchived,
           folderOff: (root) => (prefs ? isFolderDisabled(prefs, root) : false)
         })
         const lane = laneFor(mode(), 'stop', prefs?.midTurnLive ?? false)
