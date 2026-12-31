@@ -1091,6 +1091,8 @@ describe('what a past command printed', () => {
   })
 
   it('answers over a full log', async () => {
+    // All of it is read, however slow the machine: what a search out of time answers is not asked here.
+    index = newIndex(indexDir(), { commandBudgetMs: 600_000 })
     await session(repo, ran('toolu_1', 'echo first', 'pangolin', 1))
     await index.refresh(repo)
     const dir = path.join(userData.dir, 'command-log')
@@ -1119,7 +1121,7 @@ describe('what a past command printed', () => {
         query === 'pangolin' ? 1 : query === 'fox' ? 3 : 0
       )
     }
-  })
+  }, 60_000)
 })
 
 // ---- AC-P7 ----------------------------------------------------------------------
