@@ -102,8 +102,6 @@ export interface ClientCheckDeps {
    * only when its first prompt runs. Absent: every client mints.
    */
   mintsSessionId?: (provider: ProviderId) => boolean
-  /** T545 F7: whether a client that returns its own id names the session as it starts. Absent: no. */
-  namedAtLaunch?: (provider: ProviderId) => boolean
   /** T545 F7: whether the client takes Harnu's MCP server at launch, so a step's session gets its verbs. */
   registersMcp: (provider: ProviderId) => boolean
 }
@@ -186,12 +184,8 @@ export function checkClient(
   }
   // T545 E1 (plan D-3): such a client names its session only from the hook its first prompt fires,
   // so a session started without one would never bind, and `ok: true` would never come.
-  // One that names it as it starts (T545 F7) needs none.
-  if (
-    req.hasFirstPrompt === false &&
-    deps.mintsSessionId?.(provider) === false &&
-    !deps.namedAtLaunch?.(provider)
-  ) {
+  // Codex names it as it starts, but lists it only once a prompt ran, and that is what the ACK waits for.
+  if (req.hasFirstPrompt === false && deps.mintsSessionId?.(provider) === false) {
     return clientRefusal(
       'FIRST_PROMPT_REQUIRED',
       `${name} names its session only when its first prompt runs, so a session started without one would never be bound`,

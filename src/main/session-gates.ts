@@ -13,7 +13,6 @@ import {
   adapterExists,
   clientInfos,
   mintsSessionIdFor,
-  namedAtLaunch,
   registersMcpAtLaunch
 } from './adapter-registry'
 import { isClientEnabled } from './experimental-clients'
@@ -39,7 +38,6 @@ export const LIVE_CLIENT_CHECK_DEPS = {
   gates: (p: ProviderId): CapabilityGates => gatesForProvider(p),
   known: (): ProviderId[] => clientInfos().map((c) => c.provider),
   mintsSessionId: mintsSessionIdFor,
-  namedAtLaunch,
   registersMcp: registersMcpAtLaunch
 }
 

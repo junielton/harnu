@@ -137,8 +137,8 @@ refused again), `CLIENT_NO_MCP` (with `missionId`: the client takes no Harnu ver
 cannot work a step; Claude Code and Codex can, Copilot and Antigravity cannot), `INVALID_BOOT_OVERRIDE` (an `effort` for a client that takes none; Copilot takes one and checks the level itself), `PROMPT_TOO_LARGE` (a
 `prePrompt` over 24,000 characters: the client takes its first prompt on its command line, with no paste
 after boot) and `FIRST_PROMPT_REQUIRED` (no `prePrompt`, or a blank one, for a client that names its own
-session id: it names it only when its first prompt runs, so the session could never be bound; send one;
-Antigravity is such a client, and takes an `effort` of `none`, `low`, `medium`, `high`, `xhigh` or `max`;
+session id: it is known only when its first prompt runs, so the session could never be bound; send one;
+Codex and Antigravity are such clients. Antigravity takes an `effort` of `none`, `low`, `medium`, `high`, `xhigh` or `max`;
 its session binds to `antigravity:<conversationId>` when its first prompt runs. If its row stays unbound, the
 call ends `SPAWN_NOT_MATERIALIZED`: do not retry it, the session is there; it may be asking in its terminal
 whether to trust the folder, so tell the operator to look). Harnu follows an Antigravity
