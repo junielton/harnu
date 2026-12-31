@@ -917,11 +917,20 @@ describe('a bot in the worktree', () => {
     })
   })
 
-  it('does not say that merged work is nowhere else, and still does for work that is not merged', () => {
-    expect(rowOf({ reason: reason('bot-home') }).risk).toBe(false)
+  it('does not say that merged work is nowhere else, and still does where that is not proven', () => {
+    const riskOf = (state: 'green' | 'unknown' | null, over: Parameters<typeof wt>[3]): boolean => {
+      const b = wt('x', 'review', MIB, { bots, ...over })
+      b.item.checkpoints = state ? [{ id: 'local-clean', state }] : []
+      return dialogRows(buildGcModel(snap({ bundles: [b] })), [b.item.id])[0]!.risk
+    }
+    const forBot = { reason: reason('bot-home') }
+    expect(riskOf('green', forBot)).toBe(false)
     const fate = { fate: 'closed-unmerged', signal: 'none', strong: false } as never
-    expect(rowOf({ reason: reason('bot-home'), fate }).risk).toBe(true)
-    expect(rowOf({ reason: reason('locked') }).risk).toBe(true)
+    expect(riskOf('green', { ...forBot, fate })).toBe(true)
+    expect(riskOf('green', { reason: reason('locked') })).toBe(true)
+    // Harvestable all the same, but nobody could read whether the folder is clean.
+    expect(riskOf('unknown', forBot)).toBe(true)
+    expect(riskOf(null, forBot)).toBe(true)
   })
 
   it('is a fact of the confirm: one that comes later makes the open dialog stale', () => {

@@ -4230,8 +4230,8 @@
         "lockAnyway": "Lock this worktree anyway"
       },
       "bots": {
-        "home": "The bot {names} lives here. Its notes go to the OS trash with the folder, and the archive refs hold no file that git ignores. Use Remove bot in Automations first. | The bots {names} live here. Their notes go to the OS trash with the folder, and the archive refs hold no file that git ignores. Use Remove bot in Automations first.",
-        "homeForGood": "The bot {names} lives here. Its instructions and notes are deleted with the folder, without the OS trash. Use Remove bot in Automations first. | The bots {names} live here. Their instructions and notes are deleted with the folder, without the OS trash. Use Remove bot in Automations first.",
+        "home": "The bot {names} lives here. Its notes go to the OS trash with the folder, and the archive refs hold no file that git ignores. Copy the notes you want to keep to another folder first, then use Remove bot in Automations: it leaves them here. | The bots {names} live here. Their notes go to the OS trash with the folder, and the archive refs hold no file that git ignores. Copy the notes you want to keep to another folder first, then use Remove bot in Automations: it leaves them here.",
+        "homeForGood": "The bot {names} lives here. Its instructions and notes are deleted with the folder, without the OS trash. Copy what you want to keep to another folder first, then use Remove bot in Automations: it leaves the files here. | The bots {names} live here. Their instructions and notes are deleted with the folder, without the OS trash. Copy what you want to keep to another folder first, then use Remove bot in Automations: it leaves the files here.",
         "routine": "A routine of the bot {names} is set to run here, and it cannot run without this folder. Change the routine or use Remove bot in Automations first. | Routines of the bots {names} are set to run here, and they cannot run without this folder. Change the routines or use Remove bot in Automations first.",
         "unread": "Harnu could not read its list of bots. If one lives here, its notes go with the folder."
       }

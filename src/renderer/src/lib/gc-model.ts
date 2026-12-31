@@ -425,11 +425,17 @@ export function isDetachedBlock(b: Pick<GcBlock, 'bundle'>): boolean {
   return b.bundle?.item.kind === 'detached-worktree'
 }
 
-/** In review for a bot alone: merged for real and clean, so no work in it is nowhere else. */
+/**
+ * In review for a bot alone: merged for real and read as clean, so no work in it is nowhere else. As in
+ * `bucketOf`, only a green `local-clean` shows that: a verdict of `harvestable` also covers a failed probe.
+ */
 function onlyBotHolds(b: GcBlock): boolean {
   const x = b.bundle
   const bot = ['bot-home', 'bot-routine', 'bots-unread'].includes(x?.reason?.code ?? '')
-  return bot && x?.fate.fate === 'merged' && x.fate.strong && x.item.verdict === 'harvestable'
+  const clean = x?.item.checkpoints.find((c) => c.id === 'local-clean')?.state === 'green'
+  return (
+    bot && clean && x?.fate.fate === 'merged' && x.fate.strong && x.item.verdict === 'harvestable'
+  )
 }
 
 /** What the scan's list of bots says of a block, for the dialogs that remove it. */
