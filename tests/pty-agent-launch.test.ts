@@ -428,6 +428,22 @@ describe('an experimental agent client in the PTY host', () => {
     expect(pty.operatorWritesTo(id)).toBe(2)
   })
 
+  it('an armed session of another client is resumed with the orchestrator contract (T545 F6)', async () => {
+    const { arm, disarm } = await import('../src/main/orchestrator-guard')
+    const { HARNU_ORCHESTRATOR_DOC } = await import('../src/main/harnu-orchestrator')
+    const told = async (): Promise<string> => {
+      await create({
+        agent: { provider: 'copilot', resumeNativeId: 'armed-1' },
+        sessionKey: `armed-${h.launches.length}`
+      })
+      return (h.launches.at(-1)!.instructions as () => Promise<string>)()
+    }
+    expect(await told()).not.toContain(HARNU_ORCHESTRATOR_DOC)
+    await arm('copilot:armed-1', '/w')
+    expect(await told()).toContain(HARNU_ORCHESTRATOR_DOC)
+    await disarm('copilot:armed-1')
+  })
+
   it('a row key becomes the harnu session id, owns the session, and dedupes a second open', async () => {
     const pty = await import('../src/main/pty')
     const before = h.spawned.length

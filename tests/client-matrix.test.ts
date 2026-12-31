@@ -7,6 +7,7 @@ import type { ClientInfo } from '../src/shared/agent-adapter'
 import { CLAUDE_MANIFEST_DEFAULTS } from '../src/main/providers/claude/adapter'
 import { COPILOT_MANIFEST_DEFAULTS } from '../src/main/providers/copilot/adapter'
 import { ANTIGRAVITY_MANIFEST_DEFAULTS } from '../src/main/providers/antigravity/adapter'
+import { CODEX_CLIENT_STATICS, CODEX_MANIFEST_DEFAULTS } from '../src/main/providers/codex/adapter'
 import { CLIENT_FEATURES } from '../src/renderer/src/lib/client-choice'
 import { matrixRows } from '../src/renderer/src/lib/client-matrix'
 
@@ -62,6 +63,17 @@ describe('matrixRows', () => {
     expect(column(all, 'claude').approvalInbox).toBe('approvals-in-client')
     expect(column(all, 'copilot').approvalInbox).toBe('on')
     expect(column(all, 'antigravity').approvalInbox).toBe('on')
+  })
+
+  it('a client whose sessions are held once its hook is trusted says so (T545 F6)', () => {
+    const codex = info('codex', {
+      ...structuredClone(CODEX_MANIFEST_DEFAULTS),
+      cliVersion: '0.180.0'
+    })
+    expect(column([{ ...codex, hookNeedsTrust: true }], 'codex').orchestratorGuard).toBe(
+      'until-trusted'
+    )
+    expect(CODEX_CLIENT_STATICS.hookNeedsTrust).toBe(true)
   })
 
   it("Copilot's column is what its gates say", () => {
