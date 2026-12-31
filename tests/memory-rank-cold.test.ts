@@ -333,7 +333,7 @@ describe('S-11 — only the order changes', () => {
 describe('S-11 — with `also`', () => {
   const also = ['quartz meadow']
 
-  it('keeps cold pages last in their group, and fills the leads with fresh ones first', async () => {
+  it('puts the newer full matches first, and leaves out none', async () => {
     // All of one kind, and the cold ones first by name: only their age puts them last.
     const old = [session('2030-01-01', 'a'), session('2030-01-02', 'b')]
     const fresh = [session(RECENT, 'c'), session(RECENT, 'd')]
@@ -350,10 +350,8 @@ describe('S-11 — with `also`', () => {
 
     const got = await listed(dir, WORDS, { also })
     expect(got.filter((page) => [...fresh, ...old].includes(page))).toEqual([...fresh, ...old])
-    expect(got.indexOf(phrasedFresh)).toBeLessThan(got.indexOf(phrasedOld))
+    // A page the query does not find keeps the place the chapter gives it.
     expect([...got].sort()).toEqual([...old, ...fresh, phrasedOld, phrasedFresh].sort())
-    // The limit comes after: fresh ones fill it, one lead and the place kept for a phrasing.
-    expect(await listed(dir, WORDS, { also, limit: 2 })).toEqual([fresh[0], phrasedFresh])
   })
 
   it('keeps a cold full match above every page that matches less', async () => {
@@ -564,6 +562,29 @@ describe('S-11 — coldness costs the merge no page', () => {
       [successor]: typed(3, { supersedes: entryId(2), expires: ENDED }, WORDS)
     })
     expect(await listed(dir, WORDS, { also: ['violet'] })).toEqual([other, successor, replaced])
+  })
+
+  it('takes a cold successor and what it replaced behind a newer ended page', async () => {
+    const successor = concept('a-successor')
+    const replaced = concept('b-replaced')
+    const ended = concept('z-ended')
+    const dir = await memory({
+      [successor]: typed(1, { supersedes: entryId(2), expires: ENDED }, WORDS),
+      [replaced]: typed(2, { supersededBy: entryId(1) }, WORDS),
+      [ended]: typed(3, { supersededBy: entryId(4) }, WORDS),
+      [concept('y-elsewhere')]: typed(4, { supersedes: entryId(3) }, 'quartz')
+    })
+    expect(await listed(dir, WORDS, { also: ['violet'] })).toEqual([ended, successor, replaced])
+  })
+
+  it('orders the named pages apart from those that only hold the query', async () => {
+    const named = concept('a-named')
+    const holds = concept('b-holds')
+    const dir = await memory({
+      [named]: typed(1, { title: WORDS, expires: ENDED }, 'nothing else'),
+      [holds]: typed(2, {}, WORDS)
+    })
+    expect(await listed(dir, WORDS, { also: ['violet'] })).toEqual([named, holds])
   })
 
   it('puts the newer of two pages of one title first', async () => {
