@@ -40,7 +40,7 @@ The dot at the start of a row says how it stands:
 | Green  | Open in a tab, and seen       |
 | None   | Closed, and seen              |
 
-Click a row, or press `Enter` on it, to open it. An open artifact comes to the front; a closed one opens again, owned by the same session, so an answer you give in it goes where it would have gone before. Harnu opens the original file while it exists, and the kept copy once the file or its worktree is gone. A row with a box icon is one whose worktree was removed. An external site is listed only while its tab is open.
+Click a row, or press `Enter` on it, to open it. An open artifact comes to the front; a closed one opens again beside the terminal, owned by the same session, so an answer you give in it goes where it would have gone before. Harnu opens the original file while it exists, and the kept copy once the file or its worktree is gone. A row with a box icon is one whose worktree was removed. An external site is listed only while its tab is open.
 
 The `⋮` button on a row (or a right-click) has:
 

@@ -397,7 +397,8 @@ export const useHelpersStore = defineStore('helpers', () => {
     const agent = opts?.origin === 'agent' || (pane as { origin?: unknown }).origin === 'agent'
     paneListener?.opened(worktreePath, pane, {
       focus: !agent,
-      beside: !agent && pane.type === 'review-companion',
+      // A reopen from the artifacts index (S-4) stands beside the terminal it was asked from, never over it.
+      beside: !agent && (pane.type === 'review-companion' || !!opts?.reopen),
       mark: opts?.origin === 'agent',
       // An agent's file never takes the operator's preview (T3): it opens as a normal tab.
       preview: !agent && opts?.preview === true

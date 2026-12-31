@@ -5361,6 +5361,8 @@ none.
     right-aligned; on hover, highlight
     or focus it gives its place to one 16×16 `ellipsis-vertical` button, "More actions". Nothing moves. A row
     with no record shows its age always and has no button.
+- **Where it opens:** a closed artifact reopens beside the terminal (the next tab group to the right, else a new
+  split), shown and focused, never over the terminal. An open one is shown where its tab is.
 - **Words:** the open button's tooltip is "Show the tab: ‹name›" or "Reopen in a tab: ‹name›", plus the state
   ("New", "New, open", "Open", "Closed"); its accessible name adds the session, the age and the state.
 - **Row menu** (from the button, or a right-click on the row): the context menu of §6, 200px: **Show in files**

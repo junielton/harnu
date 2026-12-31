@@ -537,6 +537,28 @@ describe('a reopened tab keeps its owner', () => {
     expect(bumped).toEqual([])
   })
 
+  it.each(['doc', 'page', 'walk'])(
+    'shows a reopened %s beside the terminal, which stays on screen',
+    async (kind) => {
+      const made = await oneOfEach(repo)
+      await boot()
+
+      await reopen(made[kind]!.id)
+
+      const layout = env.tabs.layoutOf(repo)
+      const groups = Object.values(layout.groups)
+      const tab = (await ownedTabs())[0]!
+      const holds = groups.find((g) => g.tabOrder.includes(tab.id))!
+      // Shown and focused in a group of its own: the terminal's group still shows the terminal.
+      expect(holds.activeTabId).toBe(tab.id)
+      expect(layout.activeGroupId).toBe(holds.id)
+      expect(holds.tabOrder.map((id) => layout.tabs[id]!.kind)).not.toContain('session')
+      expect(
+        groups.some((g) => g !== holds && layout.tabs[g.activeTabId!]?.kind === 'session')
+      ).toBe(true)
+    }
+  )
+
   it('counts it on the owner’s seal', async () => {
     const made = await oneOfEach(repo)
     await boot()
