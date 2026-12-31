@@ -828,6 +828,15 @@ describe('what the lists hold', () => {
   })
 })
 
+describe('the list’s scrollbar', () => {
+  it('is the app’s thin one, never the native bar', async () => {
+    await boot([record('report.md')])
+    await openIndex()
+    const scroller = row('report.md').closest('.overflow-y-auto')!
+    expect([...scroller.classList]).toContain('scrollable')
+  })
+})
+
 describe('the owner column, by day', () => {
   it('shows the fixed labels whole and lets the name give way', async () => {
     await boot([

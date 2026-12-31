@@ -575,7 +575,7 @@ const MENU_ITEM =
 
       <div
         :id="`${uid}-list`"
-        class="mt-0.5 min-h-0 overflow-y-auto [scrollbar-gutter:stable]"
+        class="scrollable mt-0.5 min-h-0 overflow-y-auto [scrollbar-gutter:stable]"
         :class="locked === null ? 'flex-initial' : 'flex-1'"
         data-artifacts-list
       >
