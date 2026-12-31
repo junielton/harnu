@@ -121,11 +121,21 @@ function world(...automations: StoredAutomation[]) {
     lookedAt: undefined as number | undefined,
     beat(
       now: number,
-      opts: { reason?: PlanReason; running?: string[]; missing?: string[] } = {}
+      opts: {
+        reason?: PlanReason
+        running?: string[]
+        missing?: string[]
+        worksIn?: string
+      } = {}
     ): Plan {
       const p = plan(
         w.automations,
-        { reason: opts.reason ?? 'beat', missing: new Set(opts.missing), lookedAt: w.lookedAt },
+        {
+          reason: opts.reason ?? 'beat',
+          missing: new Set(opts.missing),
+          lookedAt: w.lookedAt,
+          workerIn: (folder) => folder === opts.worksIn
+        },
         now,
         TZ,
         opts.running ?? []
@@ -659,6 +669,16 @@ describe('queue', () => {
     expect(w.of().pending).toBeUndefined()
     // The interval counts from the start, as it does today.
     expect(w.of().lastRunAt).toBe(at('08:36'))
+  })
+
+  it("a routine of a bot waits for a worker's turn in its folder, and no run of it is lost", () => {
+    const w = world(due({ ownerBot: 'rex' }), due({ id: 'a2' }))
+    // Only the bot's: an operator's automation starts beside a worker as it did.
+    expect(starts(w.beat(at('08:30'), { worksIn: WWW }))).toEqual([`a2 ${WWW}`])
+    expect(w.of()).toMatchObject({ pending: { at: at('08:30'), line: 'interval' } })
+    expect(w.beat(at('08:31'), { worksIn: WWW })).toMatchObject({ start: [], skip: [] })
+    expect(starts(w.beat(at('08:32')))).toEqual([`a1 ${WWW}`])
+    expect(w.of().pending).toBeUndefined()
   })
 
   it('a new due instant while one waits is consumed with one queued skip', () => {

@@ -1411,7 +1411,8 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
         sessions.set(sessionId, { workerId: job.id, goal: job.goal })
         if (isPrompt(job)) prompting.add(sessionId)
       }
-      return { folders: [...new Set(jobs.map((j) => j.folder))], sessions, prompting }
+      const turns = jobs.filter(holdsFolder).map((j) => j.folder)
+      return { folders: [...new Set(jobs.map((j) => j.folder))], sessions, prompting, turns }
     },
     onChange(fn) {
       listeners.add(fn)
