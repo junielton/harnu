@@ -183,6 +183,9 @@ row names each part of it on a line of its own:
   and a name that starts with a colon, such as `:tmpdir`, is Codex's own name for a folder.
 - "Blocks reading …": a path the command is kept from.
 
+A line break, a tab, two spaces in a row or a space at the end of such a path is written out, so `/work/a\u{20}` is a
+folder whose name ends in a space. The folder line and the names of changed files do the same.
+
 Harnu follows the links in these paths when the row appears and shows where they lead. It shows the path as Codex
 gave it when a link leads to something that does not exist yet, after a name that starts with a colon, and in a
 request for more permissions.

@@ -15,7 +15,7 @@ import { useCompanionStore } from '../stores/companion'
 import { useSessionsStore } from '../stores/sessions'
 import { useClientsStore } from '../stores/clients'
 import { fileText, isOwnFolder, toolSummary } from '../../../main/approval-parse'
-import { fromCrlf, visibleText } from '../../../shared/visible-text'
+import { fromCrlf, visiblePath, visibleText } from '../../../shared/visible-text'
 import type { PendingApprovalWire } from '../../../preload'
 
 type EnrichedApproval = PendingApprovalWire & { folderAlias: string; sessionSummary: string }
@@ -82,7 +82,7 @@ const folderLine = computed(() => {
   if (sessionCwd === undefined || !Object.hasOwn(toolInput ?? {}, 'cwd')) return null
   if (!cwd) return { own: false, text: t('approvalInbox.noFolder', { client: clientName.value }) }
   const own = isOwnFolder(cwd, sessionCwd)
-  const text = t(`approvalInbox.${own ? 'folder' : 'otherFolder'}`, { folder: visibleText(cwd) })
+  const text = t(`approvalInbox.${own ? 'folder' : 'otherFolder'}`, { folder: visiblePath(cwd) })
   return { own, text }
 })
 
@@ -93,7 +93,7 @@ const accessLines = computed(() => {
   return access.map((a) =>
     a.kind === 'network'
       ? t('approvalInbox.access.network')
-      : t(`approvalInbox.access.${a.kind}`, { path: visibleText(a.path) })
+      : t(`approvalInbox.access.${a.kind}`, { path: visiblePath(a.path) })
   )
 })
 const accessUnreadable = computed(() => props.approval.access === 'unreadable')
@@ -109,7 +109,7 @@ const args = computed(() =>
       const kind = fileText(props.approval.toolName, name)
       const plain = kind && fromCrlf(value, kind === 'diff')
       return {
-        name: visibleText(name),
+        name: visiblePath(name),
         value: visibleText(plain ?? value),
         crlf: typeof plain === 'string'
       }

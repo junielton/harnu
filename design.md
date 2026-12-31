@@ -10804,10 +10804,15 @@ the order toggle have nothing to act on. What the dock inherits is the row anato
   the session's name, each argument's name and value, the `aria-label`s) these characters are written as an
   escape in the text's own style, `sh ./\u{202E}txt.cod`: control and format characters, line and paragraph
   separators, fillers and joiners, every space but the plain one, the object replacement character, and
-  private-use and unassigned characters (so a font's own icons, too). Newlines and tabs stay as they are, and
-  so does what people write: accents, right-to-left letters, and an emoji with the joiners that belong to it.
+  private-use and unassigned characters (so a font's own icons, too). Newlines and tabs stay as they are, but
+  for the three places below, and so does what people write: accents, right-to-left letters, and an emoji with
+  the joiners that belong to it.
   A call that has such a character anywhere (its reason included, the session's name not) is **part**: Show
   full call comes first. One place decides both (`src/shared/visible-text.ts`), for every client.
+  **A path within a line** (the folder line, the access lines, and the name of an argument in the full call,
+  which for a file change is the file) also has its newlines, tabs, repeated spaces and a space at either end
+  written out: `/work/a\u{A}b`, `/work/a\u{20}`. Drawn as they are, a newline in a path could pass for one more
+  access line, and a space at the end is not seen at all. This alone does not make a call part.
   **What this does not do:** it goes by the kind of character, not by what a font draws, so a letter the font
   has no picture for can still look blank; look-alike letters are not marked; and text around right-to-left
   letters can be drawn in another order than it runs.

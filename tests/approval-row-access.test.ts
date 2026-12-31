@@ -77,6 +77,23 @@ describe('the access a call asks for', () => {
     expect(lines(w)).toEqual(['Also asks to write to /a\\u{202E}b'])
   })
 
+  it.each([
+    [
+      'a newline, which could pass for a line of its own',
+      '/a\nAlso asks to read /b',
+      '/a\\u{A}Also asks to read /b'
+    ],
+    ['a tab', '/a\tb', '/a\\u{9}b'],
+    ['two spaces', '/a  b', '/a\\u{20}\\u{20}b'],
+    ['a space at the end', '/a ', '/a\\u{20}'],
+    ['a space at the start, as a pattern can have', ' a/*.key', '\\u{20}a/*.key'],
+    ['not a plain space', '/a b', '/a b']
+  ])('writes out what a line would lose of a path: %s', (_, path, shown) => {
+    // The raw text: the browser collapses what `text()` would trim.
+    const li = mountRow({ access: [{ kind: 'write', path }] }).findAll('[data-approval-access] li')
+    expect(li.map((n) => n.element.textContent)).toEqual([`Also asks to write to ${shown}`])
+  })
+
   it('that Harnu cannot read says where to answer, and Allow never comes', async () => {
     const w = mountRow({ access: 'unreadable', answers: ['deny'] })
     const says =

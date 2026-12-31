@@ -54,6 +54,12 @@ describe('the folder line', () => {
     expect(folder(w)).toBe("Folder: /etc (not this session's)")
   })
 
+  it('writes out a newline and a space that the line would lose', () => {
+    const cwd = '/etc\n/a  b '
+    const w = mountRow({ cwd, toolInput: { command: 'ls', cwd }, view: 'part' })
+    expect(folder(w)).toBe("Folder: /etc\\u{A}/a\\u{20}\\u{20}b\\u{20} (not this session's)")
+  })
+
   it('says when the client named none', () => {
     const w = mountRow({ cwd: '', toolInput: { command: 'ls', cwd: '' }, view: 'part' })
     expect(folder(w)).toBe('codex did not say which folder this runs in.')
