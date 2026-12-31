@@ -108,6 +108,23 @@ describe('the exact word wins over a form', () => {
     expect(names(answer)).toEqual([id(exact), id(form)])
   })
 
+  it.each([
+    ['first', 'second'],
+    ['second', 'first']
+  ])(
+    'puts the exact word first among pages that lack another (%s holds it)',
+    async (exact, form) => {
+      const answer = await ask(
+        {
+          [id(exact)]: note('Note', 'One scale by the door.'),
+          [id(form)]: note('Note', 'One scales by the door.')
+        },
+        'scale zebra'
+      )
+      expect(names(answer)).toEqual([id(exact), id(form)])
+    }
+  )
+
   it('puts a page that lacks nothing exactly before one that does only with a form', async () => {
     const answer = await ask(
       {
