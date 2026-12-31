@@ -235,7 +235,8 @@ problem. An empty `problems` is not a pass: the picture decides. After at most t
 the drawing, hand it over and name every problem still there. With `picture: null` + `pictureError`
 (no window could draw it; the file IS written and `ok` is true), say the drawing was not checked.
 `BOARD_TOO_BIG` there means the board is too much work for one picture, and the operator's pane may ask
-them before it draws it: split it into smaller boards.
+them before it draws it: split it into smaller boards. It also comes for what no usual board has: a
+text over 2,000 characters or 100 lines, a side over 20,000, hundreds of shapes on one spot.
 
 **`view_canvas({ folder, path?, ids? })`** is the same picture without drawing: a board you want
 closer, or one the operator changed. `ids` zooms on those nodes (an arrow id means its two ends) and

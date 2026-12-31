@@ -6904,8 +6904,11 @@ plain scroll gesture never fights the pane's own scrolling.
 **A board too big to draw at once.** Before anything of a board is measured, routed or drawn, its
 work is counted from the file (`lib/canvas-work.ts`: shapes, texts, arrows and how they meet). Over
 the limit, about a second of a busy window, the pane draws nothing and shows a notice in the place of
-the board, the way the error state sits: centred, 12px, `--text-3`, at most 420px wide, no icon and no
-colour, because nothing is wrong. One sentence with both counts (`diagramPane.tooBig.title`: "This
+the board. What no ordinary board has is not weighed but capped, each far above the largest ordinary
+value: characters and lines of one text, characters that take no room, the side of a shape, the ids in
+frames, and copies inside an SVG image; for a picture also shapes on one spot. The count is an
+estimate: an oddly built board can pass it and still hold the window for a while. The notice sits the way the error state does: centred, 12px,
+`--text-3`, at most 420px wide, no icon and no colour, because nothing is wrong. One sentence with both counts (`diagramPane.tooBig.title`: "This
 canvas is too big to draw without holding up Harnu (shapes: 400, arrows: 800).") and, 12px under it,
 one **Soft** `Button` size `sm`, **Draw anyway** (`diagramPane.tooBig.draw`). No toolbar, no zoom
 cluster and no grid until the board is drawn. The choice holds for that pane and file while the pane
