@@ -1154,14 +1154,14 @@ describe('a heavy doc is rendered by its head', () => {
       await record({
         file: file(
           path,
-          numbered(3000, (i) => `row-${i}-end\n`)
+          numbered(3000, (i) => `entry ${i} of the file\n`)
         )
       })
       await boot()
       await openIndex()
       await turnOn()
-      expect(artText()).toContain('row-0-end')
-      expect(artText()).not.toContain('row-500-end')
+      expect(artText()).toContain('entry 0 of')
+      expect(artText()).not.toContain('entry 500 of')
       if (name === 'markdown') {
         expect(Math.max(...rendered.map((source) => source.length))).toBeLessThanOrEqual(4096)
       }
