@@ -9468,7 +9468,8 @@ for it opens General.
 
 - **Row** (the Sidebar tab's switch row, no new token): a column on the left (`flex-1`, `min-w-0`) with
   the **name** (`--text-2` 12px) and **one sentence** (`SettingHint`); a `ToggleSwitch` on the right.
-  Rows align to the top, `gap 12px` between column and switch, `16px` between rows. The row's anchor is
+  Rows align to the top, `gap 12px` between column and switch, `16px` between rows. The name's line is
+  `20px` tall, the switch's height, so the two centres match. The row's anchor is
   `id="set-experiment-<id>"`, so a search hit scrolls to it and flashes it (`.anim-setting-flash`).
 - **Result line** (optional, per experiment): under the sentence, `--text-3` 11px, `tabular-nums`, e.g.
   "You replied to 41 of 50". Shown only once there are numbers, whether the switch is on or off. The

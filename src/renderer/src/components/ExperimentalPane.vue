@@ -27,7 +27,9 @@ const anchor = (e: ExperimentDef): string => `set-experiment-${e.id}`
       style="gap: 12px; margin-bottom: 16px"
     >
       <div style="flex: 1; min-width: 0">
-        <div class="text-text-2" style="font-size: 12px">{{ $t(e.nameKey) }}</div>
+        <div class="text-text-2" style="font-size: 12px; line-height: 20px">
+          {{ $t(e.nameKey) }}
+        </div>
         <SettingHint>{{ $t(e.hintKey) }}</SettingHint>
         <div
           v-if="e.resultKey && experiments.results[e.id]"
