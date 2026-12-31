@@ -78,7 +78,7 @@ function onContext(e: MouseEvent): void {
     <button
       :id="rowId"
       type="button"
-      class="relative flex h-7 min-w-0 flex-1 items-center gap-2 rounded-sm pl-3 text-left"
+      class="relative flex h-7 min-w-0 flex-1 items-center gap-2 rounded-sm pl-3 text-left focus-visible:-outline-offset-2!"
       :title="tip"
       :aria-label="label"
       data-row-open

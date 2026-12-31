@@ -184,7 +184,8 @@ function onKeydown(e: KeyboardEvent): void {
   if (e.key === 'Escape') {
     e.preventDefault()
     e.stopPropagation()
-    emit('close', true)
+    if (menu.value) closeMenu(true)
+    else emit('close', true)
   } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault()
     if (!onInput) focusInput()
@@ -293,6 +294,8 @@ async function openMenu(
     top: `${top}px`,
     transformOrigin: up ? 'bottom right' : 'top right'
   }
+  // Only once it is placed: a browser ignores `focus()` on a hidden element.
+  await nextTick()
   el.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true })
 }
 
@@ -439,7 +442,7 @@ const MENU_ITEM =
             ref="inputEl"
             type="text"
             :value="query"
-            class="min-w-0 flex-1 bg-transparent text-xs/4 text-text outline-none"
+            class="no-default-ring min-w-0 flex-1 bg-transparent text-xs/4 text-text outline-none"
             :placeholder="$t('artifactsIndex.search')"
             :aria-label="$t('artifactsIndex.search')"
             :aria-controls="`${uid}-list`"
@@ -560,7 +563,7 @@ const MENU_ITEM =
           <component
             :is="goes(group) ? 'button' : 'div'"
             :type="goes(group) ? 'button' : undefined"
-            class="group/head sticky top-0 z-10 flex h-6 w-full items-center gap-2 bg-surface-2 pr-1 pl-3 text-left text-[11px] text-text-2"
+            class="group/head sticky top-0 z-10 flex h-6 w-full items-center gap-2 bg-surface-2 pr-1 pl-3 text-left text-[11px] text-text-2 focus-visible:-outline-offset-2!"
             :title="goes(group) ? linkWords(group.owner!, group.sessionName!) : undefined"
             data-artifact-head
             @click="goes(group) && goTo(group.owner!)"

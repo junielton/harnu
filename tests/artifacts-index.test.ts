@@ -568,6 +568,36 @@ describe('keyboard and focus', () => {
     expect(Terminal.all.some((t) => t.focus.mock.calls.length > 0)).toBe(true)
   })
 
+  it('takes the focus into the menu as a browser would, which ignores a hidden element', async () => {
+    const focus = HTMLElement.prototype.focus
+    const spy = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (
+      this: HTMLElement,
+      options?: FocusOptions
+    ) {
+      for (let el: HTMLElement | null = this; el; el = el.parentElement) {
+        if (el.style.visibility === 'hidden') return
+      }
+      focus.call(this, options)
+    })
+    try {
+      await boot(two())
+      await openIndex()
+      await click(more('first.md')!)
+      expect(document.activeElement).toBe(menu()!.querySelector('[role="menuitem"]'))
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('closes only the menu on Esc when the focus stayed on the row', async () => {
+    await boot(two())
+    await openIndex()
+    await click(more('first.md')!)
+    await key('Escape', more('first.md')!)
+    expect(menu()).toBeNull()
+    expect(panel()).not.toBeNull()
+  })
+
   it('takes no key while the focus is in the terminal', async () => {
     await boot(two())
     await openIndex()
