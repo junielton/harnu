@@ -32,10 +32,14 @@ const POSTURES: Partial<Record<Posture, CodexPosture>> = {
  */
 const ASKED = { approvalsReviewer: 'user' } as const
 
-/** Whether a thread's answer has someone other than the operator answer its requests. */
-export const asksAnother = (answer: unknown): boolean => {
+/**
+ * Who answers a thread's requests, as an answer of Codex says it. `unsaid` when it does not. A thread
+ * that never asks has nobody answer in the operator's place.
+ */
+export function whoAnswers(answer: unknown): 'operator' | 'model' | 'unsaid' {
   const { approvalPolicy, approvalsReviewer } = (answer ?? {}) as Record<string, unknown>
-  return approvalPolicy !== 'never' && approvalsReviewer !== ASKED.approvalsReviewer
+  if (approvalPolicy === 'never' || approvalsReviewer === ASKED.approvalsReviewer) return 'operator'
+  return typeof approvalsReviewer === 'string' ? 'model' : 'unsaid'
 }
 
 function postureParams(posture: Posture): CodexPosture {

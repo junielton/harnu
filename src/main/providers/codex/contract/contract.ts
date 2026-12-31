@@ -108,6 +108,7 @@ export const CODEX_DECLARED_CLIENT_REQUESTS: readonly DeclaredMethod[] = [
   },
   { method: 'thread/resume', usedBy: f5('resume'), gates: ['resume'] },
   { method: 'thread/fork', usedBy: f5('a copy of a session'), gates: ['fork'] },
+  { method: 'thread/delete', usedBy: f5('the copy a refused fork leaves') },
   { method: 'thread/read', usedBy: f5('one thread') },
   { method: 'thread/list', usedBy: f5('the session listing') },
   { method: 'thread/loaded/list', usedBy: f5('the threads the server holds') },

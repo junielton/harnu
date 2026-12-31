@@ -323,7 +323,7 @@ describe('launch', () => {
       })
 
       it('stays when Codex does not say it is a copy of this session', async () => {
-        for (const from of ['thr-7', null, undefined]) {
+        for (const from of ['thr-7', null, '']) {
           copy('fork-9', from)
           expect(await fork()).toMatch(refused)
         }

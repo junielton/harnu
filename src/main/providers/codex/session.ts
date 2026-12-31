@@ -43,7 +43,6 @@ import { createSessionApprovals } from './session-approvals'
 import { createThreadFold, type ThreadFold } from './thread-events'
 import { createThreadFollow, type OpenedThread } from './thread-follow'
 import {
-  asksAnother,
   besideOwn,
   configReadParams,
   nameIsFree,
@@ -51,6 +50,7 @@ import {
   threadName,
   threadResumeParams,
   threadStartParams,
+  whoAnswers,
   type ThreadRequest
 } from './thread-params'
 
@@ -153,16 +153,26 @@ async function step<T>(sentence: string, run: () => Promise<T>): Promise<T> {
   }
 }
 
-/** The company's managed settings can choose the reviewer over what Harnu sends. */
+/** Why a session cannot open, when its requests do not go to the operator. */
+function notAsked(answer: unknown): string | undefined {
+  switch (whoAnswers(answer)) {
+    case 'operator':
+      return undefined
+    case 'unsaid':
+      return 'It did not say who answers its requests, so Harnu cannot tell that they come to you.'
+    // The company's managed settings can choose the reviewer over what Harnu sends.
+    case 'model':
+      return 'Its settings have a model answer its requests in your place, and Harnu’s choice did not change that. Settings your organization manages can do this.'
+  }
+}
+
 function mustAskOperator(sentence: string, answer: unknown): void {
-  if (!asksAnother(answer)) return
-  throw new Error(
-    `${sentence} Its settings have a model answer its requests in your place, and Harnu’s choice did not change that. Settings your organization manages can do this.`
-  )
+  const why = notAsked(answer)
+  if (why) throw new Error(`${sentence} ${why}`)
 }
 
 interface ThreadAnswer {
-  thread?: { id?: unknown; status?: unknown; parentThreadId?: unknown }
+  thread?: { id?: unknown; status?: unknown; parentThreadId?: unknown; forkedFromId?: unknown }
 }
 
 interface TurnsAnswer {
@@ -540,9 +550,26 @@ export function openCodexSession(
     const id = answer?.thread?.id
     if (typeof id !== 'string' || !id) throw new Error(`${sentence} (its answer has no id)`)
     if (id === fromNativeId) throw new Error(`${sentence} (it answered with its source)`)
-    mustAskOperator(sentence, answer)
+    const why = notAsked(answer)
+    if (why) {
+      const removed = await removeCopy(answer, id, fromNativeId)
+      const left = removed ? '' : ' The copy stays in Codex’s conversations.'
+      throw new Error(`${sentence} ${why}${left}`)
+    }
     threadId = id
     return answer
+  }
+
+  /** Codex wrote the copy before Harnu could refuse it. Only what it names as that copy is removed. */
+  async function removeCopy(answer: ThreadAnswer, id: string, of: string): Promise<boolean> {
+    if (answer.thread?.forkedFromId !== of) return false
+    try {
+      await client.request('thread/delete', { threadId: id })
+      return true
+    } catch (err) {
+      deps.log.warn(`[codex] could not remove the copy of a refused fork: ${reason(err)}`)
+      return false
+    }
   }
 
   async function openThread(): Promise<ThreadAnswer> {
