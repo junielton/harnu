@@ -689,7 +689,7 @@ export const MCP_TOOLS: McpToolDef[] = [
           .min(1)
           .optional()
           .describe(
-            'Optional: the client the session runs on, `claude` (the default) or an experimental client the operator turned on, such as `copilot`. Refused before anything starts: UNKNOWN_PROVIDER (no such client), CLIENT_DISABLED (an experimental client that is off; the operator turns it on in Settings → Clients and restarts Harnu, so retrying before the restart is refused again), CLIENT_NO_MCP (with `missionId`: only a Claude Code session can work a mission step), INVALID_BOOT_OVERRIDE (an `effort` the client does not take), PROMPT_TOO_LARGE (a `prePrompt` over 24,000 characters: the client has no paste after boot) or FIRST_PROMPT_REQUIRED (no `prePrompt` for a client that names its own session id only when its first prompt runs). The ACK carries `provider`, and `result.qualifiedId` is `<provider>:<id>`; address the session by that qualified id.'
+            'Optional: the client the session runs on, `claude` (the default) or an experimental client the operator turned on, such as `copilot`. Refused before anything starts: UNKNOWN_PROVIDER (no such client), CLIENT_DISABLED (an experimental client that is off; the operator turns it on in Settings → Clients and restarts Harnu, so retrying before the restart is refused again), CLIENT_NO_MCP (with `missionId`: a client that takes no Harnu verbs, such as `copilot`, cannot work a mission step), INVALID_BOOT_OVERRIDE (an `effort` the client does not take), PROMPT_TOO_LARGE (a `prePrompt` over 24,000 characters: the client has no paste after boot) or FIRST_PROMPT_REQUIRED (no `prePrompt` for a client that names its own session id only when its first prompt runs). The ACK carries `provider`, and `result.qualifiedId` is `<provider>:<id>`; address the session by that qualified id.'
           ),
         sessionId: HINT_SESSION_ID_SCHEMA
       })
@@ -2137,7 +2137,7 @@ export const MCP_TOOLS: McpToolDef[] = [
                 .max(32)
                 .optional()
                 .describe(
-                  "T545 D3: the client this card's session runs on, overriding the card's own `provider` and written on the card with the stamp. Another client skips the routing table: it launches with this entry's `model`/`effort`, else its own defaults (`dispatched-with: <client> · <model>·<effort>`, `default` for a value left out). A refused client refuses the WHOLE batch before anything is stamped, naming the slug: UNKNOWN_PROVIDER, CLIENT_DISABLED (an experimental client that is off), or CLIENT_NO_MCP (with `missionId`: only a Claude Code session can work a mission step)."
+                  "T545 D3: the client this card's session runs on, overriding the card's own `provider` and written on the card with the stamp. Another client skips the routing table: it launches with this entry's `model`/`effort`, else its own defaults (`dispatched-with: <client> · <model>·<effort>`, `default` for a value left out). A refused client refuses the WHOLE batch before anything is stamped, naming the slug: UNKNOWN_PROVIDER, CLIENT_DISABLED (an experimental client that is off), or CLIENT_NO_MCP (with `missionId`: a client that takes no Harnu verbs, such as `copilot`, cannot work a mission step)."
                 ),
               missionId: z
                 .string()

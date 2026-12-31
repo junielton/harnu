@@ -74,7 +74,7 @@ export const CODEX_MANIFEST_DEFAULTS: ManifestDefaults = {
   // (`toolGate`). It answers no approval either, which 'per-call' would claim.
   toolCallGate: 'none',
   instructionInjection: 'append', // developerInstructions, after the operator's own
-  mcpRegistration: 'launch', // for a session the operator starts, by a token of its own
+  mcpRegistration: 'launch', // for a session the operator starts or of a mission step, by a token of its own
   headless: true, // the seam only: no automation may use it (D-9), and nothing else does yet
   answersApprovals: true, // from the Inbox, once each; the terminal keeps its own prompt
   externalSessions: 'all', // also those started in a plain terminal (D-7)

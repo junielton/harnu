@@ -84,7 +84,7 @@ What is hidden comes from what the installed client says it supports, so a newer
 
 ### Codex CLI sessions (experimental)
 
-Settings → Clients does not list Codex yet: add `"experimentalClients": ["codex"]` to [Harnu's own settings.json](settings.md#experimental-clients) and restart Harnu. Then pick Codex CLI in the New session dialog.
+Turn Codex CLI on in [Settings → Clients](settings.md#clients) and restart Harnu. Then pick it under **Run with** in the New session dialog. An agent can start one too, and so can a [roadmap card](roadmap-board.md#a-cards-client).
 
 **A folder Codex does not trust yet.** Plain `codex` asks whether you trust a folder; started by Harnu it would trust it without a question. So Harnu starts no new session that could write there. It says which folder it is: open a terminal in it, run `codex` once and answer, then start the session again, with **+ New session** or from the row that is already there. You do not have to restart Harnu. Once per repository is enough: every worktree of it, wherever it is, starts from then on. An exception is a repository that git does not keep in a folder named `.git` (a bare repository, a submodule, one made with `--separate-git-dir`): there Codex wants an answer for each worktree. If your Codex settings mark the folder as untrusted, Harnu says that instead. In two cases answering `codex` does not help, and Harnu names the entry to add to Codex's `config.toml`, such as `[projects."/work/example/notes"]` with `trust_level = "trusted"`: where Codex trusts only a part of a project's `.codex` folders, and outside git below a folder that has one of your `project_root_markers`. There Codex asks about the folder with the marker, and then trusts only that one. One exception to know: a folder that you do trust is still refused while a `.codex` above it, up to the repository or the folder with the marker, is not trusted; Harnu then names the entry for that one. If Codex cannot read its own settings, or those of a project you trust, Harnu names the file to check. A read-only session, a past conversation and a fork open without this.
 
@@ -109,8 +109,8 @@ The row then stays on the conversation it had until you open another.
 
 What does not work yet:
 
-- A session an agent or an automation started, and a conversation you open with `/new`, `/clear`, `/fork` or `/resume` in Codex's terminal, has no [Harnu verbs](agent-control.md#harnus-verbs-in-a-codex-session-experimental). No Codex session can work a mission step or get a message from another session.
-- An automation cannot run on Codex. A roadmap card can, when an agent names Codex as [its client](roadmap-board.md#a-cards-client), but not one that is a mission step.
+- A session an agent or an automation started, and a conversation you open with `/new`, `/clear`, `/fork` or `/resume` in Codex's terminal, has no [Harnu verbs](agent-control.md#harnus-verbs-in-a-codex-session-experimental). One started for a mission step has only the verbs of that step. No Codex session can get a message from another session.
+- An automation cannot run on Codex. A roadmap card can, when an agent names Codex as [its client](roadmap-board.md#a-cards-client), also one that is a mission step.
 - Harnu never parks a Codex session to save memory. Closing its tab leaves it running, too: it ends when you quit Codex in its terminal, close the session in the System Monitor, or quit Harnu. A session closed in the System Monitor leaves the sidebar until you rescan.
 - The New session dialog has no options for Codex (a model, or a posture such as Read only). A session runs with what your own Codex settings say about approvals and the sandbox.
 - The rows show no cost, no subagents and no transcript copy.

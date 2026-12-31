@@ -140,6 +140,8 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
   let rows: Row[] = []
   let notices: Array<Record<string, unknown>> = []
   let synthetic = 0
+  /** What the client answers a launch with, when it refuses it. */
+  let refusal = ''
   const asked: LaunchRequest[] = []
   const clients: Client[] = []
 
@@ -339,7 +341,11 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
     undo = registerFactoryForTests(P, {
       make: () => ({
         ...base,
-        launch: async (req: LaunchRequest) => (asked.push(req), base.launch(req)),
+        launch: async (req: LaunchRequest) => {
+          if (refusal) throw new Error(refusal)
+          asked.push(req)
+          return base.launch(req)
+        },
         resume: async (req: LaunchRequest & { nativeId: string }) => (
           asked.push(req),
           base.resume!(req)
@@ -364,6 +370,7 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
     await fs.mkdir(path.join(repo, '.git'))
     rows = []
     notices = []
+    refusal = ''
   })
   afterEach(async () => {
     for (const p of h.spawned.splice(0)) p.exit({ exitCode: 0 })
@@ -381,6 +388,41 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
     resetScopedSessionsForTest()
     for (const d of [dir, h.userDataDir])
       await fs.rm(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  })
+
+  it('create_session gives the caller the reason the client refused, and starts and binds nothing', async () => {
+    const id = await newMission()
+    const pty = await import('../src/main/pty')
+    const failures = new Map<string, string>()
+    pty.onSpawnFailures({
+      failed: (key, why) => void failures.set(key, why),
+      unconfirmed: () => {}
+    })
+    refusal = 'Codex does not trust /work/acme yet: run "codex" once there'
+    const key = 'synthetic-00000000-0000-4000-8000-0000000refus'
+    const reply = await handler(
+      'create_session',
+      { provider: P, prePrompt: 'go', missionId: id, stepId: 'stp-1' },
+      {
+        bridge: {
+          dispatch: async () => {
+            await boot({ spawnedBy: 'agent', agentControlled: true }, {}, key).catch(() => {})
+            return { syntheticId: key }
+          },
+          awaitMaterialization: async () => null,
+          materializationFailure: (k: string) => failures.get(k)
+        }
+      }
+    )
+    expect(reply.text).toContain(refusal)
+    expect(reply.text).not.toContain('SPAWN_NOT_MATERIALIZED')
+    expect(h.spawned).toHaveLength(0)
+    expect((await record(id)).sessions.map((s) => s.id)).toEqual([LEADER])
+    expect((await record(id)).steps[0]!.links).toEqual([])
+
+    // The step's note went with it: the next session an agent starts there gets no verbs.
+    refusal = ''
+    expect((await boot({ spawnedBy: 'agent' })).mcp).toBeUndefined()
   })
 
   /** What a worker does in its first turn, and what it is refused. */
