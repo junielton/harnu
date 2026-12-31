@@ -26,6 +26,9 @@ vi.mock('../src/renderer/src/lib/terminal-file-links', () => ({
 }))
 vi.mock('../src/renderer/src/lib/terminalKeymap', () => ({ installTerminalKeymap: () => {} }))
 
+// jsdom has no layout, and the markdown pane's editor measures ranges.
+Range.prototype.getClientRects = () => [] as unknown as DOMRectList
+
 const A = '/work/acme'
 const REPORT = '/work/acme/.harnu/out/report.md'
 
@@ -45,6 +48,8 @@ beforeEach(async () => {
       kind: 'text'
     })),
     adaptersGates: vi.fn(() => gates()),
+    canvasRead: vi.fn(async () => ({ ok: false, code: 'NOT_FOUND' })),
+    walkLoad: vi.fn(async () => ({ ok: false, error: 'WALK_NOT_FOUND' })),
     browserDisconnect: vi.fn(async () => true)
   }) as Api
   resetShell(api)
@@ -141,6 +146,31 @@ describe('state follows the selected session', () => {
     await select('s1')
     await openReport({ by: 'agent', owner: 's1' })
     expect(icon().closest('header')!.lastElementChild).toBe(icon())
+  })
+})
+
+describe('one icon and no name in every kind of pane', () => {
+  const OWNER = { origin: 'agent', ownerSessionId: 's1' } as const
+  const OPEN: Array<[string, () => string]> = [
+    ['an image', () => env.helpers.addMarkdownHelper(A, `${A}/.harnu/out/chart.png`, A, OWNER)],
+    [
+      'a canvas',
+      () => env.helpers.addCanvasHelper(A, `${A}/.harnu/out/canvas/map.harnucanvas.json`, A, OWNER)
+    ],
+    ['a walk', () => env.helpers.addWalkHelper(A, 'wlk-1', 'run-1', OWNER)]
+  ]
+
+  it.each(OPEN)('shows it on %s, last in the bar', async (_kind, open) => {
+    await select('s2')
+    const id = open()
+    await settle()
+    env.sync.focusTabOf(A, id)
+    await settle()
+
+    const bar = icon().closest('header')!
+    expect(bar.lastElementChild).toBe(icon())
+    expect(bar.textContent).not.toContain('Session s1')
+    expect(icon().textContent?.trim()).toBe('')
   })
 })
 
