@@ -1,6 +1,6 @@
 # Probe rows of the parity comparison, ai-memory side. Runs inside the sealed container, fed to the
-# runner's shell:
-#   npm run memory:parity -- --tool ai-memory --set seed --pages 20 --shell \
+# runner's shell, one container session per script (`--fetch` must have been run once):
+#   npm run memory:parity -- --tool ai-memory --set seed --pages 20 --history by-hand --shell \
 #     < docs/reports/memory-parity/final/probes-ai-memory.sh
 # Invented data only. Each block is headed by the row it answers.
 export AI_MEMORY_HOOK_ORIGIN=claude-code-plugin CLAUDE_PLUGIN_ROOT=/data/plugin
