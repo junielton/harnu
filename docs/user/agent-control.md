@@ -93,7 +93,7 @@ It works in two ways:
 - **From text.** The session hands over Markdown (a doc) or HTML (a page), up to 1 MiB. Harnu writes the file into the repository's artifact store, so nothing lands in your source tree. The session can update the same artifact later.
 - **From a file.** The session names a file inside your known folders and Harnu keeps a copy of it: a document, a page, a canvas or an image. Saving the same file again updates that artifact. A file over 10 MiB is listed but not copied: the artifact points at your file, and is lost with it.
 
-The saved artifact opens in a tab beside your work (a page rendered, offline), unless the session asks not to open it, and it is listed in the [index](artifacts.md) under the session that saved it. The session gets back `artifactId`, `kind`, `path`, `rev` (how many times it was saved), `created` and `opened`.
+The saved artifact opens in a tab beside your work (a page rendered, offline), unless the session asks not to open it or the file is too large to show, and it is listed in the [index](artifacts.md) under the session that saved it. The session gets back `artifactId`, `kind`, `path`, `rev` (how many times it was saved), `created` and `opened`.
 
 It runs without asking you, like opening a file. With **Ask before agent actions** on, you are asked `Save the artifact "<title>" (<kind>) in <folder>` first. A blocked folder refuses it. It refuses a secret file, a path outside your known folders and anything a link brings from outside your projects.
 

@@ -205,7 +205,8 @@ in. Give exactly one of:
 
 `open: false` saves without a tab. The answer is `{ artifactId, kind, path, rev, created, opened }`;
 `path` is the file (your source for `path`, Harnu's copy for `content`) and `opened: false` means
-saved but not on screen. Say "Save", never "publish": it stays on this machine. Refusals, each with
+saved but not on screen. A file too large for the pane (over 2 MiB; a page over 8 MiB) is kept and listed but
+opens no tab: `opened: false` with `openError: 'TOO_LARGE_TO_SHOW'`. Say "Save", never "publish": it stays on this machine. Refusals, each with
 nothing written: `BAD_ARGS` (both or neither of `path` and `content`, `content` over 1 MiB or for a
 canvas or image, a `kind` that disagrees with the extension, `artifactId` with `path`, a blank title
 or one over 200 characters, a binary file), `ARTIFACT_NOT_FOUND` (that `artifactId` is not an artifact
@@ -220,8 +221,8 @@ the main checkout, shared by every worktree), so it outlives its source and its 
 `open_file` for a file under a data dir (`.harnu/`, not Harnu's own `memory/`, `walks/` and the
 like). A tracked source file you open for reading is not kept, so write a deliverable under
 `.harnu/out/`. Showing the same file again updates its record. When one of those four verbs
-recorded it, its ACK carries `artifactId`; no field means nothing was recorded (the call still
-succeeded). That id is not for `save_artifact`'s `artifactId`, which takes only its own `content`
+recorded it, its ACK carries `artifactId`; no field means nothing was recorded, or not within 2
+seconds on a slow disk (the call still succeeded). That id is not for `save_artifact`'s `artifactId`, which takes only its own `content`
 artifacts. A secret-named file (`.env*`, `*.pem`, `*.key`, `id_*`…) or a link that leaves the known
 folders is never copied. **The operator finds it again from the seal on your terminal:** an index of
 this session's and the project's artifacts that reopens a closed one, still owned by its session, also

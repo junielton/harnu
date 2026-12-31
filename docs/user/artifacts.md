@@ -49,6 +49,8 @@ The `⋮` button on a row (or a right-click) has:
 
 Arrows move through the rows, typing goes to the search, and `→` reaches a row's `⋮` button.
 
+A file a session saves that is too large for a tab to show (over 2 MB, or 8 MB for an HTML page) is listed without opening one, and **Show in files** on its row takes you to it.
+
 ## The preview
 
 The button at the top right of the index, or `Alt+P`, shows a preview of the row you point at or move to with the arrows, without opening it. It is off until you turn it on, and Harnu remembers your choice. `Alt+P` works only while the index has the keyboard.
