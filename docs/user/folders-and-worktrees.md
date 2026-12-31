@@ -79,6 +79,10 @@ Choose **Custom colour** to drag in the colour field or hue slider, enter a hex 
 one of your last six custom colours. The tag updates as you edit. **Done**, Enter in the hex
 field, or Esc closes the picker and keeps the live changes. To clear the tag, choose **No tag**.
 
+## Keep artifacts local
+
+A folder's **Agent access ▸ Keep artifacts local** stops your agent from publishing this repository's artifacts to its cloud. One switch covers the main checkout and every worktree, and a worktree you create in Harnu is born with it. It does not stop other connectors, a browser or a shell command from sending a file out. [What it writes and when it reads off](artifacts.md#keep-artifacts-local).
+
 ## Shelved worktrees
 
 When Cleanup [shelves](cleanup.md#shelving-idle-worktrees) an idle worktree, its folder is gone on purpose but the branch and the sessions are kept. Such a worktree never shows as a normal row, and never as a "ghost" folder either. It waits in a **Shelved** section (pt-BR: **Guardadas**) at the **end of its repository's folder**, after the live worktrees:

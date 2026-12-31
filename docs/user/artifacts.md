@@ -77,6 +77,26 @@ An artifact gets there when a session saves it with `save_artifact`, draws a can
 
 See [what a session can keep](agent-control.md#saving-something-as-an-artifact) for the limits and what is never copied.
 
+## Keep artifacts local
+
+Harnu's artifacts are saved on your machine. Your agent's own client may also be able to publish a page to its cloud: Claude Code can, to claude.ai. To stop that for a project, right-click its folder and choose **Agent access ▸ Keep artifacts local**. The row then reads **Stop keeping artifacts local**.
+
+It applies to the whole repository: the main checkout, every worktree that exists, and every worktree Harnu creates afterwards. Outside git it applies to that folder. Harnu writes into `.claude/settings.local.json` in each of them:
+
+- `"enableArtifact": false`, which turns the built-in publishing tool off;
+- the deny rule `Artifact`, for an older Claude Code that does not know that setting;
+- the deny rule `mcp__claude-artifacts`, the whole `claude-artifacts` server.
+
+**What it stops.** Publishing through those two, and, as the price of denying the whole server, reading a claude.ai artifact through it while the option is on.
+
+**What it does not stop.** Another connector, a browser or a shell command can still send a file out. This is not a network block.
+
+**Your settings are kept.** Every other key and rule stays, in order. Turning it off removes exactly those three values, so an identical rule you wrote by hand goes with them. If any of those files does not parse, or is a link that leads somewhere else, nothing is written anywhere and a message names the file. If a write fails partway, the message names the checkouts it did not reach.
+
+**When the row reads off again.** The state is read from the files each time you open the menu, and it is "on" only while every checkout has all three. A worktree made outside Harnu starts without them: turn the option on again to complete it. If Harnu cannot write them into a new worktree, the worktree is still created, with a warning.
+
+If your repository does not ignore `.claude/settings.local.json`, git shows the file as new in each checkout; add it to your ignore rules.
+
 ## Where your answer goes
 
 An answer you give in an artifact (a lesson's result, a page's button, a comment, a walk answer) goes to the session that owns it, waking it if it is resting. A lesson that names a session at the top of its file goes to that one.

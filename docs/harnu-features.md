@@ -1,4 +1,4 @@
-<!-- harnu-features v199 (2026-12-31) -->
+<!-- harnu-features v200 (2026-12-31) -->
 
 # You are running inside Harnu
 
@@ -189,6 +189,15 @@ cloud link. A tool of your own client that publishes a page to its cloud (in Cla
 `Artifact` tool and the `claude-artifacts` server) is different. Use it only when the operator
 explicitly asks for a cloud link or to share outside this machine, and never for client code. When
 both could apply, the Harnu artifact is the default.
+
+**"Keep artifacts local".** When the operator wants nothing of a project published to a cloud (client
+work, for one), offer the folder menu's Agent access ▸ **Keep artifacts local**. It covers the whole
+repo, main checkout and worktrees, and makes the publishing tools of your client refused there (in
+Claude Code: the `Artifact` tool and the whole `claude-artifacts` server, so cloud artifacts cannot
+be read through them either). A publish refused in such a project is this option: use `save_artifact`,
+and do not edit the settings files to get around it. Only the operator switches it. It closes those
+doors only: another connector, a browser or a shell command can still send a file out, so do not use
+one to publish there.
 
 **`save_artifact` — keep a deliverable with one call.**
 `save_artifact({ folder, kind, title, content?, path?, artifactId?, open? })` records it in the
