@@ -413,7 +413,7 @@ test.describe('canvas scroll (S-2)', () => {
       await select('n-plain')
       await stays('the panel', pane().getByTestId('canvas-properties'))
       await pane().getByTestId('canvas-content-icon').click()
-      await stays('a popover', pane().getByTestId('canvas-icon-picker'))
+      await stays('a popover', page.getByTestId('canvas-icon-picker'))
       await page.keyboard.press('Escape')
       await pane().getByTestId('diagram-export').click()
       await stays('a menu', page.getByRole('menu'))

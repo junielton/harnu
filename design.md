@@ -7307,16 +7307,13 @@ module. Absolute to the viewport, so it neither pans nor zooms.
   the word when every selected box has the same one, and opens the popover below. **Subtitle**
   opens the subtitle field; with more than one box it is `aria-disabled` (`--text-disabled`),
   tooltip "Select one box to write its subtitle".
-- **Icon popover** (`CanvasIconPicker.vue`). The panel's surface, 8px padding, 196px wide. A
+- **Icon popover** (`CanvasIconPicker.vue`). The popover of the panel (below), 196px wide. A
   "No icon" row (24px, full width), 4px, then the 30 icons in catalog order: **6 columns, 28px
   cells, 16px glyphs, 2px gaps**. The current one is checked in the panel's checked look; none
   when the boxes differ. Each cell has a tooltip and an accessible name (the catalog name, spaces
-  for hyphens, first letter capital). It opens right of the panel, level with the button, over
-  the panel when there is no room, moved up to stay **12px** inside the pane, and scrolls when the
-  pane is lower than it. A choice applies to every selected box in one undo step and closes it.
-  Focus starts on the checked option or "No icon"; arrows move by row and stop at the edges;
-  `Enter`/`Space` choose; `Esc` and `Tab` close; the focus returns to the Icon button. While open
-  no key acts on the board except `Ctrl/⌘+S`; a press elsewhere closes it and still does its job.
+  for hyphens, first letter capital). A choice applies to every selected box in one undo step and
+  closes it. Focus starts on the checked option or "No icon"; arrows move by row and stop at the
+  edges; `Enter`/`Space` choose; `Esc` and `Tab` close and the focus returns to the Icon button.
 - **Groups.** One group per key (the two head keys share one, "Heads"), each headed by an
   Eyebrow label (`.eyebrow`, `--text-4`).
   Options are 24px buttons: active `bg-accent-soft text-accent` + `aria-checked="true"`,
@@ -7343,12 +7340,16 @@ module. Absolute to the viewport, so it neither pans nor zooms.
   A press opens a popover (below) with the six heads in two rows of three 24px options, named None,
   Arrow, Outlined triangle, Circle, Diamond and Bar; the current one is checked. A choice applies
   to every selected arrow, in one undo step. Components: `CanvasHeadPicker.vue`, once per end.
-- **Popover of the panel.** The frame any popover of the panel uses (`CanvasPanelPopover.vue`):
-  the panel's surface, 8px padding, 8px to the right of the panel, level with its button, and kept
-  inside the pane. It closes on a choice, on a press anywhere else, on `Esc` and on `Tab`; a choice
-  and `Esc` give the focus back to the button. Opened, the focus is on the checked option;
-  `ArrowLeft` / `ArrowRight` move by one and `ArrowUp` / `ArrowDown` by one row, wrapping, and
-  `Enter` or `Space` picks. Its button carries `aria-haspopup` and `aria-expanded`.
+- **Popover of the panel.** The one frame of every popover of the panel, icons and heads
+  (`CanvasPanelPopover.vue`): the panel's surface, 8px padding, 8px to the right of the panel and
+  level with its button, over the panel when there is no room at the right, moved up to stay
+  **12px** inside the pane and scrolling when the pane is lower than it. It follows a pane that
+  changes size. It closes on a choice, on a press anywhere else (which still does its job), on
+  `Esc` and on `Tab`; a choice and `Esc` give the focus back to the button. While open no key acts
+  on the board except `Ctrl/⌘+S`, and a wheel over it does not move the board. Opened, the focus is
+  on the checked option. Its button carries `aria-haspopup` and `aria-expanded`. In the heads'
+  popover `ArrowLeft` / `ArrowRight` move by one and `ArrowUp` / `ArrowDown` by one row, wrapping,
+  `Enter` or `Space` picks, and `Tab` moves on from the button.
 - **Visibility.** Only while the tool is Select (the chosen tool, so holding `Space` does
   not hide it) and the selection holds **at least one node or arrow**. The style groups
   show only the keys **and values** every selected element accepts: an arrow alone shows

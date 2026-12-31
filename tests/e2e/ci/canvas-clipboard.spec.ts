@@ -441,7 +441,7 @@ test.describe('canvas clipboard by hand (S-4)', () => {
       await clickShape('n-a')
       await page.keyboard.press('Control+c')
       await pane().getByTestId('canvas-content-icon').click()
-      await expect(pane().getByTestId('canvas-icon-picker')).toBeVisible()
+      await expect(page.getByTestId('canvas-icon-picker')).toBeVisible()
       await page.keyboard.press('Control+v')
       await page.keyboard.press('Control+x')
       await page.waitForTimeout(300)

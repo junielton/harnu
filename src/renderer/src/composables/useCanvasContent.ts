@@ -4,9 +4,16 @@
  * a choice writes, with the growth it brings. The subtitle button only opens the field of
  * `useCanvasRename`.
  */
-import { computed, nextTick, ref, watch, type ComputedRef, type Ref, type ShallowRef } from 'vue'
+import {
+  computed,
+  nextTick,
+  shallowRef,
+  watch,
+  type ComputedRef,
+  type Ref,
+  type ShallowRef
+} from 'vue'
 import { ObjectExt, type Cell, type Graph, type Node } from '@antv/x6'
-import type { CanvasIconAnchor } from '../components/CanvasIconPicker.vue'
 import { boxIconOf, grownBoxSize, withBoxIcon } from '../components/canvas/canvas-box-content'
 import {
   contentOfNode,
@@ -25,7 +32,6 @@ export interface CanvasContentState {
 
 export function useCanvasContent(options: {
   graph: ShallowRef<Graph | null>
-  bodyEl: Ref<HTMLElement | null>
   /** The selected cells. */
   cells: Readonly<Ref<Cell[]>>
   nodeKind: (node: Node) => string
@@ -36,15 +42,16 @@ export function useCanvasContent(options: {
 }): {
   /** `null` unless everything selected is a box. */
   content: ComputedRef<CanvasContentState | null>
-  iconPicker: Ref<CanvasIconAnchor | null>
+  /** The Icon button while its popover is open. */
+  iconPicker: ShallowRef<HTMLElement | null>
   toggleIcons: (button: HTMLElement) => void
   closeIcons: (refocus: boolean) => void
-  /** The pane changed size: put the open popover beside its button again. */
+  /** The panel changed shape: close the popover whose button went with it. */
   placeIcons: () => void
   chooseIcon: (icon: string | null) => void
   openSubtitle: () => void
 } {
-  const { graph, bodyEl, cells, nodeKind } = options
+  const { graph, cells, nodeKind } = options
 
   const boxes = computed<Node[]>(() => {
     const selected = cells.value
@@ -59,7 +66,7 @@ export function useCanvasContent(options: {
     return { icon: icons.size === 1 ? [...icons][0] : undefined, single: nodes.length === 1 }
   })
 
-  const iconPicker = ref<CanvasIconAnchor | null>(null)
+  const iconPicker = shallowRef<HTMLElement | null>(null)
   let opener: HTMLElement | null = null
 
   function closeIcons(refocus: boolean): void {
@@ -70,34 +77,14 @@ export function useCanvasContent(options: {
   function toggleIcons(button: HTMLElement): void {
     if (iconPicker.value) return closeIcons(true)
     opener = button
-    iconPicker.value = anchorOf(button)
-  }
-
-  function anchorOf(button: HTMLElement): CanvasIconAnchor | null {
-    const body = bodyEl.value
-    if (!body) return null
-    const pane = body.getBoundingClientRect()
-    const panel = (
-      button.closest('[role="group"][data-canvas-panel]') ?? button
-    ).getBoundingClientRect()
-    return {
-      panelLeft: panel.left - pane.left,
-      panelRight: panel.right - pane.left,
-      buttonTop: button.getBoundingClientRect().top - pane.top,
-      paneWidth: body.clientWidth,
-      paneHeight: body.clientHeight
-    }
+    iconPicker.value = button
   }
 
   function placeIcons(): void {
-    if (!iconPicker.value || !opener) return
     // The button went with the panel, which folded away.
-    if (!opener.isConnected) {
-      closeIcons(false)
-      options.focusBoard()
-      return
-    }
-    iconPicker.value = anchorOf(opener)
+    if (!iconPicker.value || iconPicker.value.isConnected) return
+    closeIcons(false)
+    options.focusBoard()
   }
 
   /** One choice, one undo step, however many boxes it changes. Only a new icon grows a box. */

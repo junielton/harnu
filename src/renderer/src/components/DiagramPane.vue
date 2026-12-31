@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  provide,
+  ref,
+  shallowRef,
+  watch
+} from 'vue'
 import { useFocusRegion } from '../composables/useTerminalFocus'
 import { forgetDraft, setDraftDirty } from '../lib/unsaved-drafts'
 import { useI18n } from 'vue-i18n'
@@ -20,6 +29,7 @@ import { useCanvasClipboard } from '../composables/useCanvasClipboard'
 import type { CanvasPasteRefusal } from '../../../main/canvas-paste'
 import { useCanvasContent } from '../composables/useCanvasContent'
 import CanvasIconPicker from './CanvasIconPicker.vue'
+import { CANVAS_POPOVER_SAVE } from './canvas/canvas-popover'
 import { CANVAS_ICON_PATHS } from './canvas/canvas-icons'
 import { useCanvasGestures } from '../composables/useCanvasGestures'
 import { useCanvasArrows } from '../composables/useCanvasArrows'
@@ -694,7 +704,6 @@ const panelNodes = computed<Node[]>(() =>
 const { content, iconPicker, toggleIcons, closeIcons, placeIcons, chooseIcon, openSubtitle } =
   useCanvasContent({
     graph,
-    bodyEl,
     cells: panelCells,
     nodeKind,
     endVisit: commitRename,
@@ -1186,6 +1195,8 @@ async function save(): Promise<void> {
     ui.pushToast({ kind: 'danger', title: t(errorKey(res.code)) })
   }
 }
+
+provide(CANVAS_POPOVER_SAVE, () => void save())
 
 // ── Export (design.md §6 "Diagram pane → Export menu") ───────────────────
 

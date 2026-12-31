@@ -901,7 +901,7 @@ async function capture(name: string): Promise<void> {
 // ── What is on screen ─────────────────────────────────────────────────────────
 
 const field = (): Locator => pane().getByTestId('diagram-rename-input')
-const picker = (): Locator => pane().getByTestId('canvas-icon-picker')
+const picker = (): Locator => page.getByTestId('canvas-icon-picker')
 const iconButton = (): Locator => pane().getByTestId('canvas-content-icon')
 
 const textOf = (id: string, text: string): Locator =>

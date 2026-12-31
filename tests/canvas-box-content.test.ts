@@ -290,7 +290,12 @@ async function click(w: VueWrapper, testid: string): Promise<void> {
 
 async function chooseIcon(w: VueWrapper, name: string | null): Promise<void> {
   await click(w, 'canvas-content-icon')
-  await click(w, name === null ? 'canvas-icon-none' : `canvas-icon-${name}`)
+  // The popover is on the page, outside the pane.
+  const testid = name === null ? 'canvas-icon-none' : `canvas-icon-${name}`
+  const option = document.querySelector<HTMLElement>(`[data-testid="${testid}"]`)
+  expect(option, `no ${testid}`).not.toBeNull()
+  option!.click()
+  await settle()
 }
 
 async function writeSubtitle(w: VueWrapper, text: string): Promise<void> {
