@@ -20,8 +20,9 @@ const props = withDefaults(
 )
 const { t } = useI18n()
 
+/** Each bot once over several rows, by its id: two bots may have one name, and then it is there twice. */
 const namesOf = (notes: boolean): string[] => [
-  ...new Set(props.bots.filter((b) => b.notes === notes).map((b) => b.name))
+  ...new Map(props.bots.filter((b) => b.notes === notes).map((b) => [b.id, b.name])).values()
 ]
 const homes = computed(() => namesOf(true))
 const routines = computed(() => namesOf(false))

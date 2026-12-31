@@ -26,7 +26,7 @@ afterEach(() => {
   i18n.global.locale.value = 'en'
 })
 
-const ada = { name: 'Ada', notes: true }
+const ada = { id: 'b1', name: 'Ada', notes: true }
 const show = (props: InstanceType<typeof BotInsideWarning>['$props']): void => {
   w = mount(BotInsideWarning, { props, global, attachTo: document.body })
 }
@@ -39,9 +39,21 @@ describe('the lines', () => {
   })
 
   it('name each bot once over several rows, and tell a routine from a home', () => {
-    show({ bots: [ada, ada, { name: 'Cy', notes: true }, { name: 'Bo', notes: false }] })
+    show({
+      bots: [
+        ada,
+        ada,
+        { id: 'b2', name: 'Cy', notes: true },
+        { id: 'b3', name: 'Bo', notes: false }
+      ]
+    })
     expect(text('bot-home')).toContain('Ada, Cy live here')
     expect(text('bot-routine')).toMatch(/routine.*Bo/i)
+  })
+
+  it('do not show two bots of one name as one', () => {
+    show({ bots: [ada, { ...ada, id: 'b9' }] })
+    expect(text('bot-home')).toContain('Ada, Ada live here')
   })
 
   it('say when the list could not be read, and nothing at all without a bot', () => {
@@ -121,21 +133,62 @@ describe('the dialogs', () => {
     )!
   }
 
-  it('the sidebar’s Remove worktree asks, and a click before the answer removes nothing', async () => {
-    let answer: (v: unknown) => void = () => {}
-    const asked = vi.fn(() => new Promise((r) => (answer = r)))
-    const confirm = await openRemove(asked)
+  /** Opens it, then clicks Remove `clicks` times; `answers[i]` is what the list says at look i. */
+  const removeAfter = async (
+    answers: unknown[],
+    clicks: number
+  ): Promise<ReturnType<typeof vi.fn>> => {
+    let at = 0
+    const look = vi.fn(async () => answers[Math.min(at++, answers.length - 1)])
+    const confirm = await openRemove(look)
     const worktreeRemove = vi.fn(async () => ({ alreadyGone: true }))
     Object.assign(window.api, { worktreeRemove })
-    expect(asked).toHaveBeenCalledWith('/ws/wt/x')
+    for (let i = 0; i < clicks; i++) {
+      confirm.click()
+      await flushPromises()
+    }
+    expect(look).toHaveBeenCalledWith('/ws/wt/x')
+    return worktreeRemove
+  }
+  const none = { bots: [], unread: false }
+  const home = { bots: [ada], unread: false }
+
+  it('the sidebar’s Remove worktree warns when it opens, and one click then removes', async () => {
+    expect(await removeAfter([home], 0)).not.toHaveBeenCalled()
+    expect(text('bot-home')).toMatch(/Ada lives here.*deleted/)
+    w!.unmount()
+    expect(await removeAfter([home], 1)).toHaveBeenCalledOnce()
+    w!.unmount()
+    expect(await removeAfter([none], 1)).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['a bot made since', none, home],
+    ['another bot of the same name', home, { bots: [ada, { ...ada, id: 'b9' }], unread: false }],
+    ['a home where a routine was named', { bots: [{ ...ada, notes: false }], unread: false }, home],
+    ['a list that no longer reads', none, { bots: [], unread: true }]
+  ])(
+    'asks again on the click: %s is read first, and needs a second click',
+    async (_n, was, now) => {
+      expect(await removeAfter([was, now], 1)).not.toHaveBeenCalled()
+      w!.unmount()
+      expect(await removeAfter([was, now], 2)).toHaveBeenCalledOnce()
+    }
+  )
+
+  it('a click before the first answer removes nothing when there is a warning to read', async () => {
+    const answers: ((v: unknown) => void)[] = []
+    const confirm = await openRemove(() => new Promise((r) => answers.push(r)))
+    const worktreeRemove = vi.fn(async () => ({ alreadyGone: true }))
+    Object.assign(window.api, { worktreeRemove })
     confirm.click()
-    answer({ bots: [ada], unread: false })
+    answers[1]!(home)
+    await flushPromises()
+    // The older answer comes last and does not take the warning away.
+    answers[0]!(none)
     await flushPromises()
     expect(text('bot-home')).toMatch(/Ada lives here.*deleted/)
     expect(worktreeRemove).not.toHaveBeenCalled()
-    confirm.click()
-    await flushPromises()
-    expect(worktreeRemove).toHaveBeenCalledOnce()
   })
 
   it('and says so when it cannot tell', async () => {

@@ -91,6 +91,7 @@ export interface ReviewReason {
 
 /** A bot that needs this worktree. `notes`: it lives here, so its own files go with the folder. */
 export interface BotInside {
+  id: string
   name: string
   notes: boolean
 }
