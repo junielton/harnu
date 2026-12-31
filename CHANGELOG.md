@@ -14,6 +14,8 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
+- **Experimental: Codex sessions have startup options.** Settings → Startup, a folder's **Startup options…** and the New session dialog now offer a model, an effort, a posture (Ask, Read only or Bypass) and **Normal screen**, which keeps the terminal's scrollback. A conversation you open again keeps the model, effort and posture it had. A saved Bypass is not used for a session that an agent starts.
+- **Experimental: see your Codex settings in Settings → Client config.** Harnu shows 15 keys of Codex's `config.toml`, among them the model, the sandbox and the approval policy, and no other key, because those can hold tokens. The page is read only: Codex's own way of saving can change line endings and remove comments, so Harnu does not use it.
 - **Experimental: turn Codex CLI on in Settings → Clients.** Codex is now listed there while it is off, with its installed version and a switch. Once another experimental client is on, it is also in the client menu of the New session dialog. It stays off until you turn it on and restart Harnu.
 - **Experimental: an agent, a manifest or a roadmap card can start a Codex session**, also for a mission step. A session for a step gets only that step's verbs and can read the messages sent to it, and Codex asks you in its terminal before it uses one.
 - **Experimental: Harnu says why Codex can't run automations.** Creating an automation on Codex CLI, or moving one there, is refused with the reason and nothing is saved: Codex has no exact list of read-only tools, and automations that make changes run on Claude Code only. While Codex is on, the Automations screen says so too.

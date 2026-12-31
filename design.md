@@ -9540,6 +9540,11 @@ With one, the tab is **Claude config** and exactly as above.
 - **Out of range** (`withinTestedRange` false): the pane is read-only, with a `--text-3` 12px line
   above the groups, "{client} {version}, tested up to {max}. Read only until Harnu is updated." Every
   control is shown but disabled, and the Save bar never appears.
+- **Never written** (the descriptor has a `readOnlyKey`; Codex CLI, T545 F8): the same line holds the
+  reason instead, whatever the version is, and the scope note says "Shows {client}'s user settings"
+  and that a key not listed is not shown. There is no raw block: such a client reads its own file,
+  and only the listed values reach the window. A file it cannot load shows
+  `clientConfig.cannotLoad` in the error box.
 
 ### Claude Boot (Startup)
 
@@ -10129,7 +10134,9 @@ menu** below it. With one enabled client the row is absent and the dialog is exa
 - **Advanced — launch options** follows the chosen client. For Claude Code it is the `ClaudeBootForm`
   as today. For another client it is `ClientLaunchForm` (`scope="session"`) with that client's
   catalog, inheriting its saved global ⊕ folder values (T545 D5): for Copilot CLI, Model, Effort,
-  Posture (Ask, Plan, Bypass), its context, tools and advanced options, and Extra arguments. No
+  Posture (Ask, Plan, Bypass), its context, tools and advanced options, and Extra arguments. For Codex
+  CLI, Model, Effort, Posture (Ask, Read only, Bypass) and Normal screen, and no Extra arguments: its
+  terminal takes no other option in a session Harnu started (T545 F8). No
   Claude-only row (Chrome, IDE, Provider) is offered. The values travel one-shot, not persisted.
 - **Start session** starts the chosen client and remembers it as the folder's last-used client.
 
