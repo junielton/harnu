@@ -664,6 +664,7 @@ describe('the row says when a model answers (stp-10)', () => {
     const WORKS = { id: 'new-1', status: { type: 'active', activeFlags: [] } }
     const seen = (): unknown[] =>
       h.of('session.metadata.updated').map((e) => [e.ref.nativeId, e.metadata])
+    const answeredBy = (): unknown[] => told().filter((e) => (e as unknown[])[1] !== undefined)
     beforeEach(async () => {
       held = []
       h.codex.on('thread/settings/update', (c) => void held.push(c))
@@ -674,14 +675,14 @@ describe('the row says when a model answers (stp-10)', () => {
     it('a model reviews that turn: the row says so from its start to its end', async () => {
       says = { ...says, approvalsReviewer: 'auto_review', thread: WORKS }
       s.startTurn('new-1', 'n1')
-      await vi.waitFor(() => expect(told()).toEqual([['new-1', 'model']]))
+      await vi.waitFor(() => expect(answeredBy()).toEqual([['new-1', 'model']]))
       // From here Codex names the operator, and the turn that runs still has the model.
       says.approvalsReviewer = 'user'
       held[0].reply({})
       await tick(20)
-      expect(told()).toHaveLength(1)
+      expect(answeredBy()).toHaveLength(1)
       s.endTurn('new-1', 'n1')
-      await vi.waitFor(() => expect(told().at(-1)).toEqual(['new-1', 'operator']))
+      await vi.waitFor(() => expect(answeredBy().at(-1)).toEqual(['new-1', 'operator']))
       // What ran in that turn cannot be undone, so the row goes on to say that a model may have answered.
       const said = seen().map((e) => (e as [string, object])[1])
       expect(Object.assign({}, ...said)).toEqual({

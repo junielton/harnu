@@ -2,7 +2,7 @@
 // Harnu's own adapter (harnu.mjs): `/new`, `/clear` and `/resume` in an Ask and a read-only session,
 // while the operator's config has a model answer (mock-llm.mjs, which allows all) in a sandbox that can
 // write. Then the same with a Codex that has no `thread/settings/update`, the copy a refused fork
-// leaves, and what the terminal opens while Harnu's connection is cut. Writes <RESULTS_DIR>/<date>-moves.json. Run it with SCENARIOS=moves.mjs ./run.sh.
+// leaves, a first prompt before Harnu's settings, and what the terminal opens while Harnu's connection is cut. Writes <RESULTS_DIR>/<date>-moves.json. Run it with SCENARIOS=moves.mjs ./run.sh.
 import fs from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
@@ -18,7 +18,12 @@ const own = `approvals_reviewer = "auto_review"\n${await fs.readFile(configFile,
 await fs.writeFile(configFile, own)
 
 /** Harnu's connections, with what a Codex could do and 0.180.0 does not. */
-const codex = { hasUpdate: true, forcesReviewerOnFork: false, cutsAtUpdate: undefined }
+const codex = {
+  hasUpdate: true,
+  forcesReviewerOnFork: false,
+  cutsAtUpdate: undefined,
+  updateLateBy: 0
+}
 const updates = []
 const line = cables()
 function openSocket(sock) {
@@ -43,6 +48,7 @@ function openSocket(sock) {
           return line.cut(sock)
         }
         if (!codex.hasUpdate) return s.send(text.replace('thread/settings/update', 'thread/gone'))
+        if (codex.updateLateBy) return void setTimeout(() => s.send(text), codex.updateLateBy)
       }
       s.send(text)
     }
@@ -264,6 +270,41 @@ await run('refused fork', async () => {
   )
   const again = await next('source', 'ESC', 'source-2.txt')
   check('its source goes on', operatorAnswers(again), again)
+})
+
+// A first prompt that is there before Harnu's settings are.
+await run('early prompt', async () => {
+  const row = 'early'
+  await session(row, 'ask')
+  codex.updateLateBy = 3000
+  const sent = updates.length
+  await L.tuiSubmit(row, '/new')
+  await until('the update', () => updates.length > sent)
+  const during = await next(row, 'ESC', 'early-1.txt')
+  const whileLate = told(row)
+  await until('the warning to end', () =>
+    told(row).some((m) => m.requestsAnsweredBy === 'operator')
+  )
+  codex.updateLateBy = 0
+  const after = await next(row, 'ESC', 'early-2.txt')
+  const said = Object.assign({}, ...told(row))
+  facts['a prompt before the settings'] = { during, whileLate, after, told: told(row) }
+  check(
+    'a prompt before the settings: a model answers, and the row says so',
+    during.ran && whileLate.some((m) => m.requestsAnsweredBy === 'model'),
+    facts['a prompt before the settings']
+  )
+  check(
+    'and after that turn the row says that a model may have answered, and the next one asks',
+    said.requestsAnsweredBy === 'operator' &&
+      said.requestsSeen === 'not-all' &&
+      operatorAnswers(after),
+    facts['a prompt before the settings']
+  )
+  await move(row, '/new')
+  check('until the next conversation', Object.assign({}, ...told(row)).requestsSeen === 'all')
+  await L.tuiKill(row)
+  await adapter.release({ harnuSessionId: row }, 'stop')
 })
 
 // What the terminal opens while Harnu's connection is cut.

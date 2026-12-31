@@ -253,6 +253,8 @@ export function openCodexSession(
   let beganUnseen = false
   /** Whether a turn of this thread runs, as far as Harnu heard. */
   let busy = false
+  /** It began while Harnu's settings were under way, and nobody looked yet who reviews it. */
+  let beganEarly = false
   /** Called when a turn of the thread the terminal opened begins: nothing waits for the settings then. */
   let turnBegan: () => void = () => {}
   /** What the row was last told. A session opens with the operator answering, in its own sandbox. */
@@ -344,6 +346,7 @@ export function openCodexSession(
       if (isWarned()) void lookAtSettings()
     } else if (n.method === 'thread/status/changed') {
       statusesHeard++
+      if (!busy && isActive(p.status)) beganEarly = given?.state === 'sent'
       busy = isActive(p.status)
       if (busy) turnBegan()
       if (busy && joined === 'no') void join()
@@ -434,6 +437,7 @@ export function openCodexSession(
     getsSettings = gap !== undefined || GETS_SETTINGS.has(kind)
     given = stillGiven(gap?.given)
     beganUnseen = gap !== undefined && !given
+    beganEarly = false
     // A turn keeps who reviewed it when it began: first Harnu looks at who that is.
     if (!busy && !beganUnseen) giveSettings()
     void join()
@@ -597,10 +601,11 @@ export function openCodexSession(
         readOnly: wide || (keeps && told.readOnly === 'can-write') ? 'can-write' : 'holds'
       })
     }
-    // A turn went by with a model. Or one runs that began while the settings were under way, and which
-    // of the two came first is not known.
-    if (beganUnseen ? model : busy && given?.state === 'sent' && !model) tellSeen('not-all')
-    beganUnseen = false
+    // A turn went by with a model, or one runs that began before Harnu's settings were there. When they
+    // were under way, which of the two came first is not known.
+    const early = given ? beganEarly || given.state === 'sent' : getsSettings && model
+    if (beganUnseen ? model : busy && early) tellSeen('not-all')
+    beganUnseen = beganEarly = false
   }
 
   const tellSeen = (requestsSeen: 'all' | 'not-all' | 'none'): void => tellWhat({ requestsSeen })
