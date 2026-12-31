@@ -32,9 +32,12 @@ const list = (c: FakeCall): void => {
     : []
   c.reply({ data: [{ cwd: CWD, hooks, warnings: [], errors: [] }] })
 }
-async function start(over: CodexAdapterDeps = {}): Promise<void> {
+async function start(
+  over: CodexAdapterDeps = {},
+  host: Parameters<typeof codexHarness>[2] = {}
+): Promise<void> {
   trust = {}
-  h = await codexHarness({ prepareGuardScript: async () => {}, ...over })
+  h = await codexHarness({ prepareGuardScript: async () => {}, ...over }, {}, host)
   h.codex.on('hooks/list', list)
 }
 const sent = (method: string): Array<Record<string, unknown>> =>
@@ -94,6 +97,30 @@ describe('the entry goes with the thread', () => {
     await h.adapter.launch(launchReq('row-1', CWD))
     expect(sent('thread/start')[0].config).toBeUndefined()
     expect(h.logged.join('\n')).toContain('EROFS')
+  })
+
+  it.each([
+    ['an orchestrator', async (a: string) => (a === 'codex:old-1' ? CWD : null)],
+    ['one when Harnu cannot read who is one', () => Promise.reject(new Error('armed.json'))]
+  ])(
+    'without the script, %s that is opened again keeps the entry, so its patches are denied',
+    async (_n, armedFolderOf) => {
+      await start(
+        { prepareGuardScript: () => Promise.reject(new Error('EROFS')) },
+        { armedFolderOf }
+      )
+      await h.adapter.resume!({ ...launchReq('row-1', CWD), nativeId: 'old-1' })
+      expect(sent('thread/resume')[0].config).toEqual({ 'hooks.PreToolUse': ENTRY })
+    }
+  )
+
+  it('without the script, any other session that is opened again has no entry', async () => {
+    await start(
+      { prepareGuardScript: () => Promise.reject(new Error('EROFS')) },
+      { armedFolderOf: async () => null }
+    )
+    await h.adapter.resume!({ ...launchReq('row-1', CWD), nativeId: 'old-1' })
+    expect(sent('thread/resume')[0].config ?? {}).not.toHaveProperty(['hooks.PreToolUse'])
   })
 })
 

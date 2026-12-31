@@ -13,11 +13,12 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   statSync,
   writeFileSync
 } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { realTmpdir } from './helpers/tmp'
 import {
   CODEX_GUARD_SCRIPT,
@@ -189,6 +190,12 @@ describe.skipIf(process.platform === 'win32')('the script', () => {
     await writeCodexGuardScript(ud)
     expect(readFileSync(codexGuardScriptPath(ud), 'utf8')).toBe(CODEX_GUARD_SCRIPT)
     expect(statSync(codexGuardScriptPath(ud)).mode & 0o777).toBe(0o600)
+  })
+
+  it('is written by several sessions that open at once, and none of them loses it', async () => {
+    await Promise.all(Array.from({ length: 20 }, () => writeCodexGuardScript(ud)))
+    expect(readFileSync(codexGuardScriptPath(ud), 'utf8')).toBe(CODEX_GUARD_SCRIPT)
+    expect(readdirSync(dirname(codexGuardScriptPath(ud)))).toEqual(['harnu-hook.sh'])
   })
 
   it('an armed session: sends the call to Harnu, and says nothing when Harnu has no objection', async () => {

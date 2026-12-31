@@ -58,6 +58,7 @@ import { readExperimentalClientsSetting } from './settings'
 import { observeRouted } from './detect/task-state-hub'
 import { resolveSessionAlias } from './pty'
 import { messagePromptPort } from './message-delivery'
+import { armedFolderOf } from './orchestrator-guard'
 
 /** One `identity.bound`, as the renderer reads it. */
 export interface IdentityBoundWire {
@@ -219,7 +220,9 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
               prompt: messagePromptPort,
               runFile: (file, args, opts) => runFile(file, args, opts),
               // T545 F3: a server-shaped adapter runs its server through the host.
-              servers: serverPort()
+              servers: serverPort(),
+              // T545 F6: an orchestrator session is never opened without its guard.
+              armedFolderOf
             },
             {
               // T545 E5: a client that lists only its own sessions reads them from the ledger.

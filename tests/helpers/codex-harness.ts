@@ -6,7 +6,12 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createCodexAdapter, type CodexAdapterDeps } from '../../src/main/providers/codex/adapter'
 import type { CodexProbeDeps } from '../../src/main/providers/codex/probe'
-import type { AdapterEvent, AgentAdapter, LaunchRequest } from '../../src/shared/agent-adapter'
+import type {
+  AdapterContext,
+  AdapterEvent,
+  AgentAdapter,
+  LaunchRequest
+} from '../../src/shared/agent-adapter'
 import { FakeCodex, type FakeServer } from '../fakes/codex-server'
 
 const page = (name: string): string =>
@@ -63,7 +68,8 @@ export function fakeCodexAdapter(codex: FakeCodex, over: CodexAdapterDeps = {}):
 
 export async function codexHarness(
   over: CodexAdapterDeps = {},
-  server: ConstructorParameters<typeof FakeCodex>[0] = {}
+  server: ConstructorParameters<typeof FakeCodex>[0] = {},
+  host: Partial<AdapterContext> = {}
 ): Promise<CodexHarness> {
   const codex = new FakeCodex(server)
   const events: AdapterEvent[] = []
@@ -75,7 +81,8 @@ export async function codexHarness(
     dataDir: '/ud',
     log: { info: line, warn: line, error: line },
     runFile: async () => ({ stdout: '', stderr: '' }),
-    servers: codex.servers
+    servers: codex.servers,
+    ...host
   })
   const of = <T extends AdapterEvent['type']>(type: T): Of<T>[] =>
     events.filter((e): e is Of<T> => e.type === type)

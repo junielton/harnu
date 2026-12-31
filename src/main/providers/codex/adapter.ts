@@ -197,15 +197,34 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter & 
     return bin
   }
 
-  /** Whether the hook's script is in place: a trusted hook whose script is missing denies every patch. */
-  async function guardScript(host: AdapterContext): Promise<boolean> {
+  /** Whether this conversation is an orchestrator's; also true when Harnu cannot read who is one. */
+  async function isArmed(host: AdapterContext, nativeId: string | undefined): Promise<boolean> {
+    if (nativeId === undefined || !host.armedFolderOf) return false
+    try {
+      return (await host.armedFolderOf(`${CODEX_PROVIDER_ID}:${nativeId}`)) !== null
+    } catch {
+      return true
+    }
+  }
+
+  /**
+   * Whether the session gets the hook. A trusted hook whose script is missing denies every patch, so a
+   * session goes without it when the script cannot be written, except an orchestrator's: that one must
+   * not patch unchecked.
+   */
+  async function guardScript(host: AdapterContext, resumeId?: string): Promise<boolean> {
     if (process.platform === 'win32') return false
     try {
       await prepareGuardScript(host.dataDir)
       return true
     } catch (err) {
-      host.log.warn(`[codex] a session starts without Harnu’s hook: ${String(err)}`)
-      return false
+      const armed = await isArmed(host, resumeId)
+      host.log.warn(
+        armed
+          ? `[codex] an orchestrator session starts with a hook that may deny every patch: ${String(err)}`
+          : `[codex] a session starts without Harnu’s hook: ${String(err)}`
+      )
+      return armed
     }
   }
 
@@ -226,7 +245,7 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter & 
       // A new path each time: a socket a crash left behind is never in the way.
       const socketPath = codexSocketPath(host.dataDir, randomUUID())
       await prepareSocketDir(codexSocketDir(host.dataDir))
-      const guarded = await guardScript(host)
+      const guarded = await guardScript(host, resumeId)
       terminal = { command: bin, socketPath }
       return openCodexSession(
         {

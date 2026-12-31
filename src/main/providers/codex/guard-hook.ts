@@ -16,7 +16,7 @@
  * Harnu or a broken script holds back no shell command and no MCP tool. A patch run from a shell in a
  * form Codex knows is an `apply_patch` call to it as well.
  */
-import { chmod, mkdir, rename, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, posix } from 'node:path'
 import {
   AGENT_REPLY_NONCE_HEADER,
@@ -146,14 +146,24 @@ export function codexGuardEntry(dataDir: string): CodexHookGroup[] {
   ]
 }
 
-/** Write the script. By rename, so a hook that runs now reads the old file or the new one whole. */
+let writes = 0
+
+/**
+ * Write the script. By rename, so a hook that runs now reads the old file or the new one whole. Each
+ * write has a name of its own: two sessions can open at once.
+ */
 export async function writeCodexGuardScript(dataDir: string): Promise<void> {
   const target = codexGuardScriptPath(dataDir)
   await mkdir(dirname(target), { recursive: true, mode: 0o700 })
-  const tmp = `${target}.${process.pid}.tmp`
-  await writeFile(tmp, CODEX_GUARD_SCRIPT, { mode: 0o600 })
-  await chmod(tmp, 0o600)
-  await rename(tmp, target)
+  const tmp = `${target}.${process.pid}.${++writes}.tmp`
+  try {
+    await writeFile(tmp, CODEX_GUARD_SCRIPT, { mode: 0o600 })
+    await chmod(tmp, 0o600)
+    await rename(tmp, target)
+  } catch (err) {
+    await rm(tmp, { force: true }).catch(() => {})
+    throw err
+  }
 }
 
 /** `absent`: Codex lists no such hook, as in a thread of `/new` or with its hooks feature off. */

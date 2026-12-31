@@ -52,7 +52,9 @@ describe('the context an adapter starts with', () => {
     })
     registerAdapterRouter(() => null)
     await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(1))
-    const { servers } = start.mock.calls[0][0]
+    const { servers, armedFolderOf } = start.mock.calls[0][0]
+    // T545 F6: read from the guard's own list, which is empty here.
+    await expect(armedFolderOf!('fake-ctx:1')).resolves.toBeNull()
     expect(servers).toMatchObject({
       acquire: expect.any(Function),
       release: expect.any(Function),

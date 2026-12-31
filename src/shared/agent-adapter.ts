@@ -478,6 +478,11 @@ export interface AdapterContext {
   ownSessions?(): ReadonlyArray<AdapterOwnSession>
   /** T545 E7: what the client list says about this adapter changed. Absent: nobody listens. */
   clientChanged?(): void
+  /**
+   * T545 F6: where a session (`provider:nativeId`) was made an orchestrator, null when it is none. It
+   * rejects when Harnu cannot read who is one. Absent: the host has no orchestrators.
+   */
+  armedFolderOf?(address: string): Promise<string | null>
   /** T545 F3: where a server-shaped adapter runs its server. Absent: the host offers none. */
   servers?: ServerPort
 }
