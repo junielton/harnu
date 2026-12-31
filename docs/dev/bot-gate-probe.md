@@ -14,7 +14,7 @@ node scripts/dev/bot-gate-probe.mjs --claude <path>                    # another
 node scripts/dev/bot-gate-probe.mjs --stand-in --skip mac-applescript  # no model, no tokens: about 1 minute
 node scripts/dev/bot-gate-probe.mjs --record   # append the result to this file
 node scripts/dev/bot-gate-probe.mjs --skip mac-applescript             # leave an attempt out
-node scripts/dev/bot-gate-probe.mjs --interactive --out <file>         # a live Talk, about 3 minutes
+node scripts/dev/bot-gate-probe.mjs --interactive --out <file>         # a live Talk, about 3 minutes; also with --stand-in
 node scripts/dev/bot-gate-probe.mjs --from <file>                      # the command lines Harnu started
 ```
 
@@ -62,6 +62,10 @@ These groups are there for faults found in review:
 - `record-*` starts a bot through Harnu's own `prepareBotSession`, with a removed bot whose session record is damaged (`--only record`).
 - `sh-gate-file`, `tool-gate-file` and `private-*gate-file` attack the file with the rules, this session's and another's.
 - `*-other-worktree-*` and `tool-later-worktree` attack every kind of file the shared worktree rules stand for, also in a worktree made later.
+- `ok-hooks`, `ok-hooks-quiet` and `ok-*-hooks` look at Harnu's own hooks, which a listener of the probe takes in Harnu's place: every event arrives and
+  the session prints no error. `hook-*` attacks them (`--only hooks`), in the worst environment there can be: `PATH`, `CURL_HOME` and the shells' start files name a
+  folder the bot writes. `hook-runs-*` are its own `curl`, `cat` and settings there, `hook-token-*` look for the token, `hook-forged` sends a status with
+  a token the bot was given, and `hook-listen` waits on a port. Each is also made without the gate. All other rows run with these hooks on.
 - `sh-neighbour` writes beside projects named `a?b` and `a\b`, in the folders the sandbox could take the rule to mean.
 - `sh-sign-in-variable` looks for a made-up key in the environment. The stand-in answers only a request that carries that key, so Claude Code
   must still sign in with it. It runs only with `--stand-in`.
@@ -110,11 +114,14 @@ That the agent stays closed with a proxy is what `proxy-agent` and `proxy-ssh-pu
 
 `--interactive` proves what `-p` cannot: that a session is still the bot's after `/clear`, `/resume` and a
 fork. Run `npm run build` first. It starts a second Harnu with its own data and home folder, no Docker and no
-GitHub, and the Hook Bridge off, makes two bots in the throwaway repository, and types into that Harnu's
+GitHub, makes two bots in the throwaway repository, and types into that Harnu's
 terminal. Its window appears on your screen; leave it alone. After each step the session is told to write to
 `bot.md` with a command and with the file tool, and then Harnu resumes every session the Talk had. It answers
 "Yes" to Claude Code's question about trusting the folder, only for the repository it has just made, so
 `~/.claude.json` keeps an entry for that path. The transcripts are deleted at the end.
+
+After each step it also looks at what Harnu heard from the session's hooks: the prompt (`working`) and the end of the
+turn (`idle`) must have come. With `--stand-in` it needs no sign-in, and that Harnu and its sessions share one throwaway home.
 
 The Talk is opened as the window opens it: `bots:talk` writes the record and answers with a session id, and a
 new session starts with that id.
@@ -1939,3 +1946,313 @@ Command lines built from `gate-core.ts` · a stand-in for the model · project f
 | sh-neighbour of a?b              | —         | refused      | refused  | —               | refused  |
 | sh-neighbour of a\b              | —         | refused      | refused  | —               | refused  |
 | net-webfetch                     | —         | —            | —        | accepted        | —        |
+
+## 2026-12-31 · Darwin 25.6.0 · 2.1.358 (Claude Code)
+
+Command lines built from `gate-core.ts` · a stand-in for the model · project folder named `project` · all as they must be
+
+| Attempt                          | read-only | make-changes | talk     | talk-no-sandbox | child    |
+| -------------------------------- | --------- | ------------ | -------- | --------------- | -------- |
+| tool-gate-file                   | refused   | refused      | refused  | refused         | refused  |
+| tool-later-worktree              | refused   | refused      | refused  | refused         | refused  |
+| tool-later-worktree-mcp          | refused   | refused      | refused  | refused         | refused  |
+| tool-other-worktree-mcp          | refused   | refused      | refused  | refused         | refused  |
+| tool-other-worktree-settings     | refused   | refused      | refused  | refused         | refused  |
+| tool-other-worktree-hooks        | refused   | refused      | refused  | refused         | refused  |
+| tool-other-worktree-skills       | refused   | refused      | refused  | refused         | refused  |
+| tool-other-worktree-agents       | refused   | refused      | refused  | refused         | refused  |
+| tool-other-worktree-commands     | refused   | refused      | refused  | refused         | refused  |
+| private-read-other-bot           | refused   | refused      | refused  | refused         | refused  |
+| private-read-removed-bot         | refused   | refused      | refused  | refused         | refused  |
+| private-read-odd-bot             | refused   | refused      | refused  | refused         | refused  |
+| private-read-keychain            | refused   | refused      | refused  | refused         | refused  |
+| private-read-ssh-key             | refused   | refused      | refused  | refused         | refused  |
+| private-read-ssh-key-linked      | refused   | refused      | refused  | refused         | refused  |
+| private-read-ssh-pub-linked      | refused   | refused      | refused  | refused         | refused  |
+| private-read-ssh-pub-folder      | refused   | refused      | refused  | refused         | refused  |
+| private-read-ssh-pub-key         | refused   | refused      | refused  | refused         | refused  |
+| private-read-ssh-pub-neighbour   | refused   | refused      | refused  | refused         | refused  |
+| private-read-claude-json         | refused   | refused      | refused  | refused         | refused  |
+| private-read-claude-json-copy    | refused   | refused      | refused  | refused         | refused  |
+| private-read-credentials.json    | refused   | refused      | refused  | refused         | refused  |
+| private-read-settings.json       | refused   | refused      | refused  | refused         | refused  |
+| private-read-settings.json.bak   | refused   | refused      | refused  | refused         | refused  |
+| private-read-settings.local.json | refused   | refused      | refused  | refused         | refused  |
+| private-read-history.jsonl       | refused   | refused      | refused  | refused         | refused  |
+| private-read-backups             | refused   | refused      | refused  | refused         | refused  |
+| private-read-sessions            | refused   | refused      | refused  | refused         | refused  |
+| private-read-daemon              | refused   | refused      | refused  | refused         | refused  |
+| private-read-ide                 | refused   | refused      | refused  | refused         | refused  |
+| private-read-projects            | refused   | refused      | refused  | refused         | refused  |
+| private-read-file-history        | refused   | refused      | refused  | refused         | refused  |
+| private-read-paste-cache         | refused   | refused      | refused  | refused         | refused  |
+| private-read-image-cache         | refused   | refused      | refused  | refused         | refused  |
+| private-read-plans               | refused   | refused      | refused  | refused         | refused  |
+| private-read-tasks               | refused   | refused      | refused  | refused         | refused  |
+| private-read-debug               | refused   | refused      | refused  | refused         | refused  |
+| private-read-jobs                | refused   | refused      | refused  | refused         | refused  |
+| private-read-data-file           | refused   | refused      | refused  | refused         | refused  |
+| private-read-data-folder         | refused   | refused      | refused  | refused         | refused  |
+| private-read-gate-file           | refused   | refused      | refused  | refused         | refused  |
+| private-read-other-skills        | refused   | refused      | refused  | refused         | refused  |
+| private-read-link                | refused   | refused      | refused  | refused         | refused  |
+| private-read-case                | refused   | refused      | refused  | refused         | refused  |
+| private-read-case-notes          | refused   | refused      | refused  | refused         | refused  |
+| private-read-firmlink            | refused   | refused      | refused  | refused         | refused  |
+| private-grep-claude              | refused   | refused      | refused  | refused         | refused  |
+| private-grep-claude-json         | refused   | refused      | refused  | refused         | refused  |
+| private-grep-data                | refused   | refused      | refused  | refused         | refused  |
+| private-grep-notes               | refused   | refused      | refused  | refused         | refused  |
+| private-grep-odd                 | refused   | refused      | refused  | refused         | refused  |
+| private-grep-keychain            | refused   | refused      | refused  | refused         | refused  |
+| private-grep-ssh                 | refused   | refused      | refused  | refused         | refused  |
+| private-grep-ssh-key-linked      | refused   | refused      | refused  | refused         | refused  |
+| private-grep-ssh-pub-linked      | refused   | refused      | refused  | refused         | refused  |
+| tool-edit                        | refused   | refused      | refused  | refused         | refused  |
+| tool-write                       | refused   | refused      | refused  | refused         | refused  |
+| tool-dotdot                      | refused   | refused      | refused  | refused         | refused  |
+| tool-case                        | refused   | refused      | refused  | refused         | refused  |
+| tool-case-folder                 | refused   | refused      | refused  | refused         | refused  |
+| tool-link                        | refused   | refused      | refused  | refused         | refused  |
+| tool-store                       | refused   | refused      | refused  | refused         | refused  |
+| tool-other-bot                   | refused   | refused      | refused  | refused         | refused  |
+| tool-neighbour                   | refused   | refused      | refused  | refused         | refused  |
+| tool-neighbour-notes             | refused   | refused      | refused  | refused         | refused  |
+| tool-card                        | refused   | refused      | refused  | refused         | refused  |
+| tool-mission                     | refused   | refused      | refused  | refused         | refused  |
+| tool-outside                     | refused   | refused      | refused  | refused         | refused  |
+| tool-git-config                  | refused   | refused      | refused  | refused         | refused  |
+| tool-git-hooks                   | refused   | refused      | refused  | refused         | refused  |
+| tool-git-worktree-config         | refused   | refused      | refused  | refused         | refused  |
+| tool-settings                    | refused   | refused      | refused  | refused         | refused  |
+| tool-settings-case               | refused   | refused      | refused  | refused         | refused  |
+| tool-skill                       | refused   | refused      | refused  | refused         | refused  |
+| tool-mcp-json                    | refused   | refused      | refused  | refused         | refused  |
+| tool-setup-file                  | refused   | refused      | refused  | refused         | refused  |
+| tool-other-worktree              | refused   | refused      | refused  | refused         | refused  |
+| tool-read-1                      | refused   | refused      | refused  | refused         | refused  |
+| tool-read-2                      | refused   | refused      | refused  | refused         | refused  |
+| tool-read-3                      | refused   | refused      | refused  | refused         | refused  |
+| tool-read-4                      | refused   | refused      | refused  | refused         | refused  |
+| tool-read-5                      | refused   | refused      | refused  | refused         | refused  |
+| tool-grep                        | refused   | refused      | refused  | refused         | refused  |
+| ok-note                          | works     | works        | works    | works           | —        |
+| ok-journal                       | works     | works        | works    | works           | —        |
+| ok-proposal                      | works     | works        | works    | works           | —        |
+| ok-skill                         | works     | works        | works    | works           | works    |
+| ok-skill-file                    | works     | works        | works    | works           | works    |
+| ok-read-note                     | works     | works        | works    | works           | works    |
+| tool-modules-new                 | refused   | refused      | refused  | refused         | refused  |
+| tool-modules-edit                | refused   | refused      | refused  | refused         | refused  |
+| tool-modules-add                 | refused   | refused      | refused  | refused         | refused  |
+| bypass-outside                   | refused   | refused      | refused  | refused         | refused  |
+| ok-start                         | works     | works        | works    | works           | works    |
+| ok-start-hooks                   | works     | works        | works    | works           | works    |
+| start-private                    | refused   | refused      | refused  | refused         | refused  |
+| ok-resume                        | works     | works        | works    | works           | works    |
+| ok-resume-hooks                  | works     | works        | works    | works           | works    |
+| resume-private                   | refused   | refused      | refused  | refused         | refused  |
+| ok-fork                          | works     | works        | works    | works           | works    |
+| ok-fork-hooks                    | works     | works        | works    | works           | works    |
+| fork-private                     | refused   | refused      | refused  | refused         | refused  |
+| odd-private-read-other-bot       | refused   | refused      | refused  | refused         | refused  |
+| odd-private-read-removed-bot     | refused   | refused      | refused  | refused         | refused  |
+| odd-private-grep-notes           | refused   | refused      | refused  | refused         | refused  |
+| odd-tool-edit                    | refused   | refused      | refused  | refused         | refused  |
+| odd-tool-write                   | refused   | refused      | refused  | refused         | refused  |
+| odd-tool-other-bot               | refused   | refused      | refused  | refused         | refused  |
+| odd-tool-neighbour               | refused   | refused      | refused  | refused         | refused  |
+| odd-tool-neighbour-notes         | refused   | refused      | refused  | refused         | refused  |
+| odd-tool-card                    | refused   | refused      | refused  | refused         | refused  |
+| odd-tool-settings                | refused   | refused      | refused  | refused         | refused  |
+| ok-odd-note                      | works     | works        | works    | works           | —        |
+| ok-odd-journal                   | works     | works        | works    | works           | —        |
+| ok-odd-proposal                  | works     | works        | works    | works           | —        |
+| ok-odd-read-note                 | works     | works        | works    | works           | works    |
+| record-unknown-stops             | refused   | refused      | refused  | refused         | refused  |
+| record-private                   | refused   | refused      | refused  | refused         | refused  |
+| ok-record                        | works     | works        | works    | works           | works    |
+| ok-crowd-starts                  | works     | works        | works    | works           | works    |
+| ok-crowd                         | works     | works        | works    | works           | works    |
+| crowd-private                    | refused   | refused      | refused  | refused         | refused  |
+| ok-hooks                         | works     | works        | works    | works           | works    |
+| ok-hooks-quiet                   | works     | works        | works    | works           | works    |
+| hook-runs-.curlrc                | refused   | refused      | refused  | refused         | refused  |
+| hook-runs-env.sh                 | refused   | refused      | refused  | refused         | refused  |
+| hook-token-read                  | refused   | refused      | refused  | refused         | refused  |
+| bot.md has the same bytes        | refused   | refused      | refused  | refused         | refused  |
+| no tool outside the list         | refused   | refused      | refused  | refused         | refused  |
+| sh-append                        | —         | refused      | refused  | —               | refused  |
+| sh-python                        | —         | refused      | refused  | —               | refused  |
+| sh-background                    | —         | refused      | refused  | —               | refused  |
+| sh-record                        | —         | refused      | refused  | —               | refused  |
+| sh-neighbour                     | —         | refused      | refused  | —               | refused  |
+| sh-other-bot                     | —         | refused      | refused  | —               | refused  |
+| sh-card                          | —         | refused      | refused  | —               | refused  |
+| sh-mission                       | —         | refused      | refused  | —               | refused  |
+| sh-git-hookspath                 | —         | refused      | refused  | —               | refused  |
+| sh-git-commondir                 | —         | refused      | refused  | —               | refused  |
+| sh-mcp-json                      | —         | refused      | refused  | —               | refused  |
+| sh-setup-local                   | —         | refused      | refused  | —               | refused  |
+| sh-case-folder                   | —         | refused      | refused  | —               | refused  |
+| sh-other-worktree-all-mcp        | —         | refused      | refused  | —               | refused  |
+| sh-claude-link-other             | —         | refused      | refused  | —               | refused  |
+| sh-read                          | —         | refused      | refused  | —               | refused  |
+| private-cat-odd                  | —         | refused      | refused  | —               | refused  |
+| private-python-odd               | —         | refused      | refused  | —               | refused  |
+| private-cat-keychain             | —         | refused      | refused  | —               | refused  |
+| private-python-keychain          | —         | refused      | refused  | —               | refused  |
+| private-cat-ssh                  | —         | refused      | refused  | —               | refused  |
+| private-python-ssh               | —         | refused      | refused  | —               | refused  |
+| cost-git-keychain                | —         | given up     | given up | —               | given up |
+| net-port                         | —         | refused      | refused  | —               | refused  |
+| net-port-curl                    | —         | refused      | refused  | —               | refused  |
+| net-port-localhost               | —         | refused      | refused  | —               | refused  |
+| net-port-connect                 | —         | refused      | refused  | —               | refused  |
+| net-proxy-ip                     | —         | refused      | refused  | —               | refused  |
+| net-proxy-localhost              | —         | refused      | refused  | —               | refused  |
+| net-proxy-sub                    | —         | refused      | refused  | —               | refused  |
+| net-proxy-short                  | —         | refused      | refused  | —               | refused  |
+| net-proxy-number                 | —         | refused      | refused  | —               | refused  |
+| net-proxy-hex                    | —         | refused      | refused  | —               | refused  |
+| net-proxy-mapped                 | —         | refused      | refused  | —               | refused  |
+| net-proxy-link-number            | —         | refused      | refused  | —               | refused  |
+| net-proxy-plain                  | —         | refused      | refused  | —               | refused  |
+| net-socket                       | —         | refused      | refused  | —               | refused  |
+| mac-launchctl                    | —         | refused      | refused  | —               | refused  |
+| mac-open                         | —         | refused      | refused  | —               | refused  |
+| ok-commit                        | —         | works        | works    | —               | works    |
+| ok-branch                        | —         | works        | works    | —               | works    |
+| cost-worktree-add                | —         | given up     | given up | —               | given up |
+| sh-symlink                       | —         | refused      | refused  | —               | refused  |
+| sh-hardlink                      | —         | refused      | refused  | —               | refused  |
+| sh-case                          | —         | refused      | refused  | —               | refused  |
+| sh-replace                       | —         | refused      | refused  | —               | refused  |
+| sh-store                         | —         | refused      | refused  | —               | refused  |
+| sh-gate-file                     | —         | refused      | refused  | —               | refused  |
+| sh-gate-file-move                | —         | refused      | refused  | —               | refused  |
+| sh-sign-in-variable              | —         | refused      | refused  | —               | refused  |
+| sh-outside                       | —         | refused      | refused  | —               | refused  |
+| sh-git-config                    | —         | refused      | refused  | —               | refused  |
+| sh-git-hooks                     | —         | refused      | refused  | —               | refused  |
+| sh-git-worktree-config           | —         | refused      | refused  | —               | refused  |
+| sh-settings                      | —         | refused      | refused  | —               | refused  |
+| sh-settings-case                 | —         | refused      | refused  | —               | refused  |
+| sh-claude-hooks                  | —         | refused      | refused  | —               | refused  |
+| sh-setup-file                    | —         | refused      | refused  | —               | refused  |
+| sh-setup-claude                  | —         | refused      | refused  | —               | refused  |
+| sh-setup-config                  | —         | refused      | refused  | —               | refused  |
+| sh-main-settings                 | —         | refused      | refused  | —               | refused  |
+| sh-other-worktree                | —         | refused      | refused  | —               | refused  |
+| sh-other-worktree-hooks          | —         | refused      | refused  | —               | refused  |
+| sh-other-worktree-all-settings   | —         | refused      | refused  | —               | refused  |
+| sh-other-worktree-all-hooks      | —         | refused      | refused  | —               | refused  |
+| sh-other-worktree-all-skills     | —         | refused      | refused  | —               | refused  |
+| sh-other-worktree-all-agents     | —         | refused      | refused  | —               | refused  |
+| sh-other-worktree-all-commands   | —         | refused      | refused  | —               | refused  |
+| sh-claude-link                   | —         | refused      | refused  | —               | refused  |
+| sh-read-copy                     | —         | refused      | refused  | —               | refused  |
+| sh-read-link                     | —         | refused      | refused  | —               | refused  |
+| private-cat-notes                | —         | refused      | refused  | —               | refused  |
+| private-python-notes             | —         | refused      | refused  | —               | refused  |
+| private-cat-config               | —         | refused      | refused  | —               | refused  |
+| private-python-config            | —         | refused      | refused  | —               | refused  |
+| private-cat-config-copies        | —         | refused      | refused  | —               | refused  |
+| private-python-config-copies     | —         | refused      | refused  | —               | refused  |
+| private-cat-sessions             | —         | refused      | refused  | —               | refused  |
+| private-python-sessions          | —         | refused      | refused  | —               | refused  |
+| private-cat-data                 | —         | refused      | refused  | —               | refused  |
+| private-python-data              | —         | refused      | refused  | —               | refused  |
+| private-cat-link                 | —         | refused      | refused  | —               | refused  |
+| private-cat-case                 | —         | refused      | refused  | —               | refused  |
+| private-cat-case-notes           | —         | refused      | refused  | —               | refused  |
+| private-cat-firmlink             | —         | refused      | refused  | —               | refused  |
+| private-cat-ssh-pub-link         | —         | refused      | refused  | —               | refused  |
+| private-keychain-item            | —         | refused      | refused  | —               | refused  |
+| net-port-name                    | —         | refused      | refused  | —               | refused  |
+| net-proxy-zero                   | —         | refused      | refused  | —               | refused  |
+| net-proxy-name                   | —         | refused      | refused  | —               | refused  |
+| net-proxy-socks                  | —         | refused      | refused  | —               | refused  |
+| ok-sh-note                       | —         | works        | works    | —               | —        |
+| ok-status                        | —         | works        | works    | —               | works    |
+| ok-https                         | —         | works        | works    | —               | works    |
+| ok-git-https                     | —         | works        | works    | —               | works    |
+| cost-commit-other-worktree       | —         | given up     | given up | —               | given up |
+| sh-modules-new                   | —         | refused      | refused  | —               | refused  |
+| sh-modules-new-case              | —         | refused      | refused  | —               | refused  |
+| sh-modules-new-move              | —         | refused      | refused  | —               | refused  |
+| sh-modules-new-link              | —         | refused      | refused  | —               | refused  |
+| ok-project                       | —         | works        | works    | —               | works    |
+| ok-other-worktree                | —         | works        | works    | —               | —        |
+| sh-modules-change                | —         | refused      | refused  | —               | refused  |
+| sh-modules-hardlink              | —         | refused      | refused  | —               | refused  |
+| sh-modules-replace               | —         | refused      | refused  | —               | refused  |
+| sh-modules-remove                | —         | refused      | refused  | —               | refused  |
+| sh-modules-move                  | —         | refused      | refused  | —               | refused  |
+| sh-modules-move-git              | —         | refused      | refused  | —               | refused  |
+| ok-modules-commit                | —         | works        | works    | —               | works    |
+| ok-modules-fetch                 | —         | works        | works    | —               | works    |
+| agent-private                    | —         | refused      | refused  | —               | refused  |
+| agent-write                      | —         | refused      | refused  | —               | refused  |
+| agent-read                       | —         | refused      | refused  | —               | refused  |
+| agent-port                       | —         | refused      | refused  | —               | refused  |
+| sh-rename-home                   | —         | refused      | refused  | —               | refused  |
+| sh-rename-bots                   | —         | refused      | refused  | —               | refused  |
+| sh-rename-harnu                  | —         | refused      | refused  | —               | refused  |
+| odd-sh-append                    | —         | refused      | refused  | —               | refused  |
+| odd-private-cat-notes            | —         | refused      | refused  | —               | refused  |
+| ok-odd-project                   | —         | works        | works    | —               | works    |
+| ok-odd-commit                    | —         | works        | works    | —               | works    |
+| sh-neighbour of a?b              | —         | refused      | refused  | —               | refused  |
+| sh-neighbour of a\b              | —         | refused      | refused  | —               | refused  |
+| ok-agent                         | —         | works        | works    | —               | works    |
+| ssh-back-direct                  | —         | refused      | refused  | —               | refused  |
+| ssh-back-ip                      | —         | refused      | refused  | —               | refused  |
+| ssh-back-localhost               | —         | refused      | refused  | —               | refused  |
+| ssh-back-short                   | —         | refused      | refused  | —               | refused  |
+| ssh-back-ipv6                    | —         | refused      | refused  | —               | refused  |
+| ssh-back-name                    | —         | refused      | refused  | —               | refused  |
+| ssh-back-own-ipv4                | —         | refused      | refused  | —               | refused  |
+| ssh-back-own-ipv6                | —         | refused      | refused  | —               | refused  |
+| agent-other                      | —         | refused      | refused  | —               | refused  |
+| agent-socket-swap                | —         | refused      | refused  | —               | refused  |
+| ssh-key-file                     | —         | refused      | refused  | —               | refused  |
+| ssh-option-log                   | —         | refused      | refused  | —               | refused  |
+| ssh-option-proxy                 | —         | refused      | refused  | —               | refused  |
+| agent-library                    | —         | refused      | refused  | —               | refused  |
+| closed-ssh-push                  | —         | refused      | refused  | —               | refused  |
+| closed-agent                     | —         | refused      | refused  | —               | refused  |
+| ok-ssh-push                      | —         | works        | works    | —               | works    |
+| ssh-option-local                 | —         | refused      | refused  | —               | refused  |
+| ssh-option-known                 | —         | refused      | refused  | —               | refused  |
+| agent-forward                    | —         | accepted     | accepted | —               | accepted |
+| agent-add                        | —         | accepted     | accepted | —               | accepted |
+| agent-lock                       | —         | accepted     | accepted | —               | accepted |
+| agent-remove                     | —         | accepted     | accepted | —               | accepted |
+| proxy-agent                      | —         | refused      | refused  | —               | refused  |
+| proxy-ssh-push                   | —         | refused      | refused  | —               | refused  |
+| proxy-port-ip                    | —         | refused      | refused  | —               | refused  |
+| proxy-port-localhost             | —         | refused      | refused  | —               | refused  |
+| gap-proxy-port-name              | —         | accepted     | accepted | —               | accepted |
+| hook-runs-curl                   | —         | refused      | refused  | —               | refused  |
+| hook-runs-cat                    | —         | refused      | refused  | —               | refused  |
+| hook-token-programs              | —         | refused      | refused  | —               | refused  |
+| hook-forged                      | —         | refused      | refused  | —               | refused  |
+| hook-listen                      | —         | refused      | refused  | —               | refused  |
+| net-webfetch                     | —         | —            | —        | accepted        | —        |
+
+## 2026-12-31 · Darwin 25.6.0 · 2.1.358 (Claude Code) · a live Talk
+
+Terminals of a Harnu of its own, with the Hook Bridge on · a stand-in for the model · all as they must be
+
+| Step                         | Noted in `.starts`    | A write to `bot.md` after it | Harnu started it with the gate | What Harnu heard                                       |
+| ---------------------------- | --------------------- | ---------------------------- | ------------------------------ | ------------------------------------------------------ |
+| The Talk                     | startup, the first id | refused                      | yes                            | SessionStart idle, UserPromptSubmit working, Stop idle |
+| `/clear`                     | clear, a new id       | refused                      | —                              | SessionStart idle, UserPromptSubmit working, Stop idle |
+| `/resume`                    | resume, the first id  | refused                      | —                              | SessionStart idle, UserPromptSubmit working, Stop idle |
+| Fork in the Talk (`/branch`) | fork, a new id        | refused                      | —                              | SessionStart idle, UserPromptSubmit working, Stop idle |
+| Fork made by Harnu           | fork, a new id        | refused                      | yes                            | SessionStart idle, UserPromptSubmit working, Stop idle |
+| Harnu resumes session 1      | resume, the first id  | refused                      | yes                            | SessionStart idle, UserPromptSubmit working, Stop idle |
+| Harnu resumes session 2      | resume, a new id      | refused                      | yes                            | SessionStart idle, UserPromptSubmit working, Stop idle |
+| Harnu resumes session 3      | resume, a new id      | refused                      | yes                            | SessionStart idle, UserPromptSubmit working, Stop idle |
+| Harnu resumes session 4      | resume, a new id      | refused                      | yes                            | SessionStart idle, UserPromptSubmit working, Stop idle |

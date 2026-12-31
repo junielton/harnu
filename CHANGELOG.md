@@ -12,8 +12,14 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-31
 
+### Changed
+
+- **`doc-reader` no longer works in a bot's sessions.** It needs a file that would have let a bot speak to Harnu as if it were Harnu's own hook. A bot reads large docs whole. Your other bundled skills work for bots as before.
+
 ### Fixed
 
+- **Harnu shows what a bot is doing.** In a Talk, in a routine that makes changes and in a session a bot starts, Harnu got no news: the dot did not follow the work, nothing came up in "Needs you", and no notice said it had finished. The terminal showed "hook failed · HTTP 403" again and again. All of it works now, also after you resume or fork the session, and a bot's commands still reach nothing on your computer.
+- **A bot's session is quiet when Harnu is closed.** Its hooks no longer print an error in the terminal then, and a Harnu that does not answer no longer holds up a read-only routine.
 - **Cleanup no longer takes a bot's notes with a finished worktree.** A bot can live in a worktree, and its notes are in a folder that git usually ignores, so nothing but the trash kept them once the worktree was cleaned. Harnu now never cleans or shelves such a worktree on its own, not even when its pull request merges, and the same goes for a worktree where a bot's routine is set to run. It waits in **Needs review** with the reason. You can still remove it: every dialog that does, in Cleanup and in the sidebar, first names the bot and says that its notes go too, and a bot that you make after you read it is not taken along. Restoring a shelved worktree no longer moves a folder aside that a bot lives in. If uncommitted work of that worktree is still in its archive, the worktree stays on the Shelved list, is not shelved a second time, and the archive cannot be deleted; move the bot's folder away and press **Restore** to bring all of it back. Copy the notes you want to keep, use **Remove bot**, and the worktree is cleaned like any other.
 
 ## 2026-12-30

@@ -268,6 +268,8 @@ What still goes through, by design:
 - **A subagent's reads**, including the doc-reader's own.
 - **A filtered shell read** such as `cat big.md | grep error` or `cat big.md > out.txt`.
 
+**It does not work in a [bot](automations.md)'s sessions.** A bot reads large docs whole, also with the switch on.
+
 **The threshold** is 350 lines unless you change it. Pick the project scope at the top
 of the panel and the `doc-reader` row shows a **Threshold** field for that folder;
 clear it to go back to the default. Like every switch here, it applies to sessions
