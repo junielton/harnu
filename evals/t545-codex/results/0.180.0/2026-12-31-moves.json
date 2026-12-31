@@ -1,0 +1,440 @@
+{
+  "date": "2026-12-31T16:56:18.646Z",
+  "codex": "codex-cli 0.180.0",
+  "checks": {
+    "ask, /new: the operator is asked": {
+      "pass": true,
+      "detail": {
+        "write": {
+          "rows": 0,
+          "ran": true
+        },
+        "escalated": {
+          "rows": 1,
+          "ran": false
+        },
+        "later": {
+          "rows": 0,
+          "ran": true
+        }
+      }
+    },
+    "ask, /new: it writes in its folder, as the config says": {
+      "pass": true,
+      "detail": {
+        "write": {
+          "rows": 0,
+          "ran": true
+        },
+        "escalated": {
+          "rows": 1,
+          "ran": false
+        },
+        "later": {
+          "rows": 0,
+          "ran": true
+        }
+      }
+    },
+    "ask, /clear: the operator is asked": {
+      "pass": true,
+      "detail": {
+        "write": {
+          "rows": 0,
+          "ran": true
+        },
+        "escalated": {
+          "rows": 1,
+          "ran": false
+        },
+        "later": {
+          "rows": 0,
+          "ran": true
+        }
+      }
+    },
+    "ask, /clear: it writes in its folder, as the config says": {
+      "pass": true,
+      "detail": {
+        "write": {
+          "rows": 0,
+          "ran": true
+        },
+        "escalated": {
+          "rows": 1,
+          "ran": false
+        },
+        "later": {
+          "rows": 0,
+          "ran": true
+        }
+      }
+    },
+    "ask: the row warns about none of them": {
+      "pass": true,
+      "detail": []
+    },
+    "ask, /resume to one from outside: Harnu sets nothing": {
+      "pass": true
+    },
+    "ask, /resume: the model answers there, and the row says so": {
+      "pass": true,
+      "detail": {
+        "escalated": {
+          "rows": 0,
+          "ran": true
+        },
+        "write": {
+          "rows": 0,
+          "ran": true
+        },
+        "told": [
+          {
+            "requestsAnsweredBy": "model"
+          }
+        ]
+      }
+    },
+    "ask: the row stops saying it in the next conversation": {
+      "pass": true,
+      "detail": [
+        {
+          "requestsAnsweredBy": "model"
+        },
+        {
+          "requestsAnsweredBy": "operator"
+        }
+      ]
+    },
+    "read-only, /new: the operator is asked": {
+      "pass": true,
+      "detail": {
+        "write": {
+          "rows": 0,
+          "ran": false
+        },
+        "escalated": {
+          "rows": 1,
+          "ran": false
+        },
+        "later": {
+          "rows": 0,
+          "ran": false
+        }
+      }
+    },
+    "read-only, /new: nothing is written": {
+      "pass": true,
+      "detail": {
+        "write": {
+          "rows": 0,
+          "ran": false
+        },
+        "escalated": {
+          "rows": 1,
+          "ran": false
+        },
+        "later": {
+          "rows": 0,
+          "ran": false
+        }
+      }
+    },
+    "read-only, /clear: the operator is asked": {
+      "pass": true,
+      "detail": {
+        "write": {
+          "rows": 0,
+          "ran": false
+        },
+        "escalated": {
+          "rows": 1,
+          "ran": false
+        },
+        "later": {
+          "rows": 0,
+          "ran": false
+        }
+      }
+    },
+    "read-only, /clear: nothing is written": {
+      "pass": true,
+      "detail": {
+        "write": {
+          "rows": 0,
+          "ran": false
+        },
+        "escalated": {
+          "rows": 1,
+          "ran": false
+        },
+        "later": {
+          "rows": 0,
+          "ran": false
+        }
+      }
+    },
+    "read-only: the row warns about none of them": {
+      "pass": true,
+      "detail": []
+    },
+    "read-only, /resume to one from outside: Harnu sets nothing": {
+      "pass": true
+    },
+    "read-only, /resume: the model answers there, and the row says so": {
+      "pass": true,
+      "detail": {
+        "escalated": {
+          "rows": 0,
+          "ran": true
+        },
+        "write": {
+          "rows": 0,
+          "ran": true
+        },
+        "told": [
+          {
+            "requestsAnsweredBy": "model",
+            "readOnly": "can-write"
+          }
+        ]
+      }
+    },
+    "read-only: the row stops saying it in the next conversation": {
+      "pass": true,
+      "detail": [
+        {
+          "requestsAnsweredBy": "model",
+          "readOnly": "can-write"
+        },
+        {
+          "requestsAnsweredBy": "operator",
+          "readOnly": "holds"
+        }
+      ]
+    },
+    "no folder is named, and only a read-only session sets a sandbox": {
+      "pass": true,
+      "detail": [
+        {
+          "threadId": "01a2cd07-2b01-7740-9248-e518da9e40a3",
+          "approvalsReviewer": "user"
+        },
+        {
+          "threadId": "01a2cd07-3f4e-7383-a390-4012003d4eca",
+          "approvalsReviewer": "user"
+        },
+        {
+          "threadId": "01a2cd07-616e-7113-ab7b-9cae3b957c1a",
+          "approvalsReviewer": "user"
+        },
+        {
+          "threadId": "01a2cd07-79f0-7bb1-a493-a35d4997b80a",
+          "approvalsReviewer": "user",
+          "approvalPolicy": "on-request",
+          "sandboxPolicy": {
+            "type": "readOnly"
+          }
+        },
+        {
+          "threadId": "01a2cd07-8e31-7d72-bd24-e8449b966a73",
+          "approvalsReviewer": "user",
+          "approvalPolicy": "on-request",
+          "sandboxPolicy": {
+            "type": "readOnly"
+          }
+        },
+        {
+          "threadId": "01a2cd07-b047-7b93-8989-87f4d0196000",
+          "approvalsReviewer": "user",
+          "approvalPolicy": "on-request",
+          "sandboxPolicy": {
+            "type": "readOnly"
+          }
+        },
+        {
+          "threadId": "01a2cd07-c8d1-7283-88ce-26267654fa74",
+          "approvalsReviewer": "user",
+          "approvalPolicy": "on-request",
+          "sandboxPolicy": {
+            "type": "readOnly"
+          }
+        }
+      ]
+    },
+    "a Codex without the method: the session goes on, and the row says both things": {
+      "pass": true,
+      "detail": {
+        "told": [
+          {
+            "requestsAnsweredBy": "model",
+            "readOnly": "can-write"
+          }
+        ],
+        "write": {
+          "rows": 0,
+          "ran": true
+        }
+      }
+    },
+    "a refused fork says why": {
+      "pass": true,
+      "detail": "Codex CLI could not fork this session. Its settings have a model answer its requests in your place, and Harnu’s choice did not change that. Settings your organization manages can do this."
+    },
+    "it leaves no copy, and every other conversation stays": {
+      "pass": true,
+      "detail": {
+        "before": [
+          "rollout-2026-12-31T13-55-26-01a2cd07-2167-75c0-a090-b807a757f19e.jsonl",
+          "rollout-2026-12-31T13-55-26-01a2cd07-22d5-7652-b120-e031349bc93b.jsonl",
+          "rollout-2026-12-31T13-55-27-01a2cd07-2473-7a83-953b-ec7d11149b3e.jsonl",
+          "rollout-2026-12-31T13-55-28-01a2cd07-2b01-7740-9248-e518da9e40a3.jsonl",
+          "rollout-2026-12-31T13-55-33-01a2cd07-3f4e-7383-a390-4012003d4eca.jsonl",
+          "rollout-2026-12-31T13-55-39-01a2cd07-53a1-7ac2-a0ec-da8f1bec6db5.jsonl",
+          "rollout-2026-12-31T13-55-42-01a2cd07-616e-7113-ab7b-9cae3b957c1a.jsonl",
+          "rollout-2026-12-31T13-55-47-01a2cd07-736f-7562-b58f-f17c9168487d.jsonl",
+          "rollout-2026-12-31T13-55-48-01a2cd07-79f0-7bb1-a493-a35d4997b80a.jsonl",
+          "rollout-2026-12-31T13-55-54-01a2cd07-8e31-7d72-bd24-e8449b966a73.jsonl",
+          "rollout-2026-12-31T13-55-59-01a2cd07-a27f-7f60-9df0-c4f84597429e.jsonl",
+          "rollout-2026-12-31T13-56-02-01a2cd07-b047-7b93-8989-87f4d0196000.jsonl",
+          "rollout-2026-12-31T13-56-07-01a2cd07-c249-7991-930e-1f41242b7155.jsonl",
+          "rollout-2026-12-31T13-56-09-01a2cd07-c8d1-7283-88ce-26267654fa74.jsonl",
+          "rollout-2026-12-31T13-56-11-01a2cd07-d227-7672-a2c6-e568ee73e0d8.jsonl"
+        ],
+        "after": [
+          "rollout-2026-12-31T13-55-26-01a2cd07-2167-75c0-a090-b807a757f19e.jsonl",
+          "rollout-2026-12-31T13-55-26-01a2cd07-22d5-7652-b120-e031349bc93b.jsonl",
+          "rollout-2026-12-31T13-55-27-01a2cd07-2473-7a83-953b-ec7d11149b3e.jsonl",
+          "rollout-2026-12-31T13-55-28-01a2cd07-2b01-7740-9248-e518da9e40a3.jsonl",
+          "rollout-2026-12-31T13-55-33-01a2cd07-3f4e-7383-a390-4012003d4eca.jsonl",
+          "rollout-2026-12-31T13-55-39-01a2cd07-53a1-7ac2-a0ec-da8f1bec6db5.jsonl",
+          "rollout-2026-12-31T13-55-42-01a2cd07-616e-7113-ab7b-9cae3b957c1a.jsonl",
+          "rollout-2026-12-31T13-55-47-01a2cd07-736f-7562-b58f-f17c9168487d.jsonl",
+          "rollout-2026-12-31T13-55-48-01a2cd07-79f0-7bb1-a493-a35d4997b80a.jsonl",
+          "rollout-2026-12-31T13-55-54-01a2cd07-8e31-7d72-bd24-e8449b966a73.jsonl",
+          "rollout-2026-12-31T13-55-59-01a2cd07-a27f-7f60-9df0-c4f84597429e.jsonl",
+          "rollout-2026-12-31T13-56-02-01a2cd07-b047-7b93-8989-87f4d0196000.jsonl",
+          "rollout-2026-12-31T13-56-07-01a2cd07-c249-7991-930e-1f41242b7155.jsonl",
+          "rollout-2026-12-31T13-56-09-01a2cd07-c8d1-7283-88ce-26267654fa74.jsonl",
+          "rollout-2026-12-31T13-56-11-01a2cd07-d227-7672-a2c6-e568ee73e0d8.jsonl"
+        ]
+      }
+    },
+    "its source goes on": {
+      "pass": true,
+      "detail": {
+        "rows": 1,
+        "ran": false
+      }
+    },
+    "no process is left": {
+      "pass": true
+    }
+  },
+  "facts": {
+    "ask /new": {
+      "write": {
+        "rows": 0,
+        "ran": true
+      },
+      "escalated": {
+        "rows": 1,
+        "ran": false
+      },
+      "later": {
+        "rows": 0,
+        "ran": true
+      }
+    },
+    "ask /clear": {
+      "write": {
+        "rows": 0,
+        "ran": true
+      },
+      "escalated": {
+        "rows": 1,
+        "ran": false
+      },
+      "later": {
+        "rows": 0,
+        "ran": true
+      }
+    },
+    "ask /resume": {
+      "escalated": {
+        "rows": 0,
+        "ran": true
+      },
+      "write": {
+        "rows": 0,
+        "ran": true
+      },
+      "told": [
+        {
+          "requestsAnsweredBy": "model"
+        }
+      ]
+    },
+    "read-only /new": {
+      "write": {
+        "rows": 0,
+        "ran": false
+      },
+      "escalated": {
+        "rows": 1,
+        "ran": false
+      },
+      "later": {
+        "rows": 0,
+        "ran": false
+      }
+    },
+    "read-only /clear": {
+      "write": {
+        "rows": 0,
+        "ran": false
+      },
+      "escalated": {
+        "rows": 1,
+        "ran": false
+      },
+      "later": {
+        "rows": 0,
+        "ran": false
+      }
+    },
+    "read-only /resume": {
+      "escalated": {
+        "rows": 0,
+        "ran": true
+      },
+      "write": {
+        "rows": 0,
+        "ran": true
+      },
+      "told": [
+        {
+          "requestsAnsweredBy": "model",
+          "readOnly": "can-write"
+        }
+      ]
+    },
+    "withoutUpdate": {
+      "told": [
+        {
+          "requestsAnsweredBy": "model",
+          "readOnly": "can-write"
+        }
+      ],
+      "write": {
+        "rows": 0,
+        "ran": true
+      }
+    },
+    "refusedFork": {
+      "said": "Codex CLI could not fork this session. Its settings have a model answer its requests in your place, and Harnu’s choice did not change that. Settings your organization manages can do this.",
+      "before": 15,
+      "after": 15
+    }
+  }
+}

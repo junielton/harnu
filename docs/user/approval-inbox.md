@@ -217,24 +217,50 @@ its settings). With an OpenAI account it does so by itself when nothing in the s
 starts, resumes or forks, you answer**, whatever your Codex settings or those of a project you trust say. If settings your
 organization manages still choose the model, Harnu does not open the session and says why.
 
-What you change in Codex's own terminal counts there:
+A conversation you open with `/new` or `/clear` in Codex's terminal asks you as well, and so does one you open with `/fork`
+from a conversation that did.
+
+What you choose in that terminal counts, and Harnu does not set it back:
 
 - **Approve for me** in `/permissions` has the model answer from then on, with no row in Needs you. **Ask for approval** in
   the same list gives the requests back to you, and so does opening the session again in Harnu.
-- **A conversation you open with `/new` or `/clear`** starts with Codex's own settings, not with Harnu's. If those have the
-  model answer, it answers there too. One you open with `/fork` keeps asking you.
+- **A conversation you open with `/resume`** keeps the settings it was saved with. If those have the model answer, it
+  answers there too.
+- **Full Access** in `/permissions` has Codex ask nobody. Commands run without a question and without a row.
+
+**When a model answers, the session's row says so**: a warning triangle at its right end, and the line "A model answers
+this session's requests, not you." when you point at the row. Harnu looks when a conversation opens and each time Codex starts to
+work, so a choice you just made in `/permissions` shows from the next prompt. The warning goes when you answer again. It
+is missing in [the two cases](sessions.md#codex-cli-sessions-experimental) in which the row does not follow Codex's terminal.
+
+Two things of your own can still answer for you, and Harnu shows neither:
+
+- **A hook of yours for `PermissionRequest`**, once you have trusted it in Codex. It can allow a command with no row in
+  Needs you, in a read-only session too.
 - **An app connected to your ChatGPT account** can have a reviewer of its own in your Codex settings
   (`approvals_reviewer` under `[apps]`). Harnu does not change that one.
 
 ### "Don't ask again" in Codex's terminal
 
-"Yes, and don't ask again" saves a rule in Codex's `rules` folder. **It applies to every later Codex session, in Harnu and
+For a command, "Yes, and don't ask again" saves a rule in Codex's `rules` folder. **It applies to every later Codex session, in Harnu and
 outside it, not only to the one you answered in.** A command that matches runs outside the sandbox, with no question and no
 row in Needs you. A project you trust can bring such rules too, in its `.codex/rules`.
 
 **A read-only session obeys these rules as well**, so a command that matches one can change files there. To take an answer
 back, delete its line from `~/.codex/rules/default.rules`. Rules that forbid a command, or have Codex ask first, apply in
 every session too.
+
+For a file change, "don't ask again for these files" saves no rule: it holds in that session, and a later one asks again.
+
+### What a read-only session keeps
+
+A conversation you open with `/new` or `/clear` in the terminal of a read-only session is read-only as well. One you open
+with `/resume` keeps the sandbox it was saved with, and `/permissions` can change it. When a session started read-only is in a
+conversation that can write, its row shows the warning triangle and "Started read-only, but this conversation can write
+files." Saved "don't ask again" rules and a trusted hook still let single commands through, without that warning.
+
+In any other session, `/new` and `/clear` start with the sandbox and the approvals of your own Codex settings, as in
+a terminal outside Harnu.
 
 ## Where this fits together
 

@@ -97,8 +97,8 @@ thread from a subagent's.
 
 ## R10: who answers Codex's requests
 
-Added for mission `mnt-507c6272`, step `stp-10`, on 2026-12-31. `reviewer.mjs`, results in `2026-12-31-reviewer.json`: 36 of
-36 checks pass. The reviewer is the fake model, which allows everything.
+Added for mission `mnt-507c6272`, step `stp-10`, on 2026-12-31. `reviewer.mjs`, results in `2026-12-31-reviewer.json`: 39 of
+39 checks pass; `moves.mjs`, results in `2026-12-31-moves.json`: 22 of 22. The reviewer is the fake model, which allows everything.
 
 | Case                                                                                | Who answers                                                         |
 | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
@@ -108,7 +108,8 @@ Added for mission `mnt-507c6272`, step `stp-10`, on 2026-12-31. `reviewer.mjs`, 
 | `approvalsReviewer: "user"` on start, resume or fork: ask, read-only and no posture | The operator, in both configs, also for a subagent's command        |
 | `/fork` in the terminal                                                             | As before the fork                                                  |
 | "Approve for me", then "Ask for approval", in the terminal's `/permissions`         | The model, then the operator. Codex also saves the choice           |
-| `/new`, `/clear` in the terminal                                                    | What Codex's own config says; Harnu's choice does not go along      |
+| `/new`, `/clear` in the terminal, nothing sent                                      | What Codex's own config says; Harnu's choice does not go along      |
+| The same, then `thread/settings/update` with `approvalsReviewer: "user"`            | The operator                                                        |
 | `turn/start` with `approvalsReviewer`                                               | That reviewer from then on. Harnu sends no turn with that field     |
 
 - The answer to `thread/start`, `thread/resume` and `thread/fork` names the reviewer. Harnu refuses a session whose answer
@@ -116,6 +117,19 @@ Added for mission `mnt-507c6272`, step `stp-10`, on 2026-12-31. `reviewer.mjs`, 
   (`allowed_approvals_reviewers`); that comes from Codex's source and was not run.
 - `approvals_reviewer` under `[apps]` is a choice of its own for the apps of a ChatGPT account. It needs a login, so it was not run.
 - `/new` was run with `auto_review` in the config. The `turn/start` row was seen in a probe that is not kept as a result file.
+
+**A conversation that is already open.** Codex ignores the settings in a `thread/resume` of a loaded thread.
+`thread/settings/update` changes them for the next turns, and saves them with the conversation. It is experimental: the
+connection must have said `experimentalApi`, so Harnu sends it over a short connection of its own. With `sandboxPolicy`
+`{ "type": "readOnly" }` and `on-request`, a conversation of `/new` or `/clear` in a read-only session writes nothing, where
+without it the config's sandbox counts; no folder is named and none is saved as trusted. It took 1 to 2 ms, so a prompt sent
+right after `/new` wrote nothing in two tries of each kind; with the update held back 1.5 s, it wrote.
+
+Codex tells no other client of a change in `/permissions`. The answer to a repeated `thread/resume` names the reviewer and
+the sandbox of the moment, so Harnu asks again when a turn starts.
+
+**A refused fork.** The copy exists before Harnu can read who reviews it. `thread/delete` (stable) removes it and no other
+conversation.
 
 **"Don't ask again".** The answer writes an `allow` rule to `rules/default.rules`. A later session runs that command outside
 the sandbox with no request, in `ask` and in `read-only`.

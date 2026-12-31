@@ -277,7 +277,22 @@ export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
     claim:
       '`thread/settings/update` (experimental) with `approvalsReviewer: "user"`, from a second connection, holds for the next turns of an open thread, `/new` and `/clear` included, and is saved with the conversation. The answer to a later `thread/resume` says who reviews then.',
     evidence: `${RECHECKED}, R10`,
-    recheck: 'Run evals/t545-codex/run.sh with SCENARIOS=reviewer.mjs against the new version.'
+    recheck:
+      'Run evals/t545-codex/run.sh with SCENARIOS=reviewer.mjs, then moves.mjs, against the new version.'
+  },
+  {
+    id: 'read-only-set-later',
+    claim:
+      'The same update with `approvalPolicy: "on-request"` and `sandboxPolicy: { type: "readOnly" }` makes an open thread read-only for its next turns, and saves no folder as trusted when it names none. The answer to a later `thread/resume` has the sandbox of the moment in `sandbox.type`.',
+    evidence: `${RECHECKED}, R10`,
+    recheck: 'Run evals/t545-codex/run.sh with SCENARIOS=moves.mjs against the new version.'
+  },
+  {
+    id: 'delete-one-thread',
+    claim:
+      '`thread/delete` of a fork removes that conversation and leaves its source and every other one.',
+    evidence: `${RECHECKED}, R10`,
+    recheck: 'Run evals/t545-codex/run.sh with SCENARIOS=moves.mjs against the new version.'
   },
   {
     id: 'quiet-until-resumed',

@@ -138,6 +138,8 @@ describe('Codex CLI contract', () => {
       'posture-survives-attach',
       'operator-is-asked',
       'reviewer-set-later',
+      'read-only-set-later',
+      'delete-one-thread',
       'quiet-until-resumed',
       'total-after-resume',
       'running-turn-listed',

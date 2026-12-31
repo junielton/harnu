@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-31T14:32:42.109Z",
+  "date": "2026-12-31T16:56:41.668Z",
   "codex": "codex-cli 0.180.0",
   "checks": {
     "without the field, the operator’s config has the model answer, and the command runs": {
@@ -17,14 +17,14 @@
         "ran": false
       }
     },
-    "operator config, no posture: a new session asks the operator": {
+    "operator config, ask: a new session asks the operator": {
       "pass": true,
       "detail": {
         "row": true,
         "ran": false
       }
     },
-    "operator config, ask: a new session asks the operator": {
+    "operator config, no posture: a new session asks the operator": {
       "pass": true,
       "detail": {
         "row": true,
@@ -38,14 +38,14 @@
         "ran": false
       }
     },
-    "operator config, no posture: so does a copy": {
+    "operator config, ask: so does a copy": {
       "pass": true,
       "detail": {
         "row": true,
         "ran": false
       }
     },
-    "operator config, ask: so does a copy": {
+    "operator config, no posture: so does a copy": {
       "pass": true,
       "detail": {
         "row": true,
@@ -59,14 +59,14 @@
         "ran": false
       }
     },
-    "operator config, no posture: and the session opened again": {
+    "operator config, ask: and the session opened again": {
       "pass": true,
       "detail": {
         "row": true,
         "ran": false
       }
     },
-    "operator config, ask: and the session opened again": {
+    "operator config, no posture: and the session opened again": {
       "pass": true,
       "detail": {
         "row": true,
@@ -93,12 +93,24 @@
         "ran": true
       }
     },
+    "and the row says so": {
+      "pass": true,
+      "detail": ["model"]
+    },
     "“Ask for approval” there gives it back": {
       "pass": true,
       "detail": {
         "row": true,
         "ran": false
       }
+    },
+    "and the row stops saying it": {
+      "pass": true,
+      "detail": ["model", "operator"]
+    },
+    "one request is one row": {
+      "pass": true,
+      "detail": 2
     },
     "opened again in Harnu, the operator is asked": {
       "pass": true,
@@ -114,18 +126,18 @@
         "ran": false
       }
     },
-    "a conversation of /new has the reviewer of the operator’s config": {
+    "and in a conversation of /new, whatever the operator’s config says": {
       "pass": true,
       "detail": {
-        "row": false,
-        "ran": true
+        "row": true,
+        "ran": false
       }
     },
-    "and so has one of /clear": {
+    "and in one of /clear": {
       "pass": true,
       "detail": {
-        "row": false,
-        "ran": true
+        "row": true,
+        "ran": false
       }
     },
     "without the field, a trusted project’s config has the model answer, and the command runs": {
@@ -143,14 +155,14 @@
         "ran": false
       }
     },
-    "project config, no posture: a new session asks the operator": {
+    "project config, ask: a new session asks the operator": {
       "pass": true,
       "detail": {
         "row": true,
         "ran": false
       }
     },
-    "project config, ask: a new session asks the operator": {
+    "project config, no posture: a new session asks the operator": {
       "pass": true,
       "detail": {
         "row": true,
@@ -164,14 +176,14 @@
         "ran": false
       }
     },
-    "project config, no posture: so does a copy": {
+    "project config, ask: so does a copy": {
       "pass": true,
       "detail": {
         "row": true,
         "ran": false
       }
     },
-    "project config, ask: so does a copy": {
+    "project config, no posture: so does a copy": {
       "pass": true,
       "detail": {
         "row": true,
@@ -185,14 +197,14 @@
         "ran": false
       }
     },
-    "project config, no posture: and the session opened again": {
+    "project config, ask: and the session opened again": {
       "pass": true,
       "detail": {
         "row": true,
         "ran": false
       }
     },
-    "project config, ask: and the session opened again": {
+    "project config, no posture: and the session opened again": {
       "pass": true,
       "detail": {
         "row": true,
@@ -231,12 +243,12 @@
           "ran": false
         },
         "/new": {
-          "row": false,
-          "ran": true
+          "row": true,
+          "ran": false
         },
         "/clear": {
-          "row": false,
-          "ran": true
+          "row": true,
+          "ran": false
         },
         "controlProject": {
           "reviewer": "auto_review",
@@ -315,12 +327,12 @@
       "ran": false
     },
     "/new": {
-      "row": false,
-      "ran": true
+      "row": true,
+      "ran": false
     },
     "/clear": {
-      "row": false,
-      "ran": true
+      "row": true,
+      "ran": false
     },
     "controlProject": {
       "reviewer": "auto_review",

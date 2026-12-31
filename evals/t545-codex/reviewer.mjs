@@ -26,6 +26,14 @@ const reviewsLogged = async () =>
   (await fs.readFile(path.join(L.SPIKE_DIR, 'mock-llm.log'), 'utf8')).split('"reviewer":true')
     .length - 1
 
+/** What the row was told about who answers, in order. */
+const toldWho = (row) =>
+  of(row).flatMap((e) =>
+    e.type === 'session.metadata.updated' && e.metadata.requestsAnsweredBy
+      ? [e.metadata.requestsAnsweredBy]
+      : []
+  )
+
 /** One session with its terminal. */
 async function session(row, req, nativeId) {
   const r = await (nativeId === 'fork'
@@ -161,8 +169,11 @@ await Promise.all([
     check('after /fork the operator is still asked', operatorAnswers(forked), forked)
     const model = await inTerminal('Approve for me', 't-model.txt', pick('2'))
     check('“Approve for me” in the terminal has the model answer', !model.row && model.ran, model)
+    check('and the row says so', toldWho(t).join() === 'model', toldWho(t))
     const user = await inTerminal('Ask for approval', 't-user.txt', pick('1'))
     check('“Ask for approval” there gives it back', operatorAnswers(user), user)
+    check('and the row stops saying it', toldWho(t).join() === 'model,operator', toldWho(t))
+    check('one request is one row', asked(t).length === 2, asked(t).length)
     await inTerminal('Approve for me again', 't-model-2.txt', pick('2'))
     const now = of(t).findLast((e) => e.type === 'identity.bound').nativeId
     await L.tuiKill(t)
@@ -184,15 +195,15 @@ await run('new', async () => {
   facts['/new'] = await next('new', 'new-2.txt')
   check('before /new the operator is asked', operatorAnswers(first), first)
   check(
-    'a conversation of /new has the reviewer of the operator’s config',
-    !facts['/new'].row && facts['/new'].ran,
+    'and in a conversation of /new, whatever the operator’s config says',
+    operatorAnswers(facts['/new']),
     facts['/new']
   )
   await L.tuiSubmit('new', '/clear')
   await until('the third one', () => of('new').filter((e) => e.type === 'identity.bound')[2])
   await L.sleep(1500)
   facts['/clear'] = await next('new', 'new-3.txt')
-  check('and so has one of /clear', !facts['/clear'].row && facts['/clear'].ran, facts['/clear'])
+  check('and in one of /clear', operatorAnswers(facts['/clear']), facts['/clear'])
 })
 
 // 3. Only the config of the trusted project names it.
