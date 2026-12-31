@@ -421,7 +421,7 @@ describe('a reopened tab keeps its owner', () => {
   let env: ShellEnv
   let api: Record<string, ReturnType<typeof vi.fn>>
 
-  async function boot(): Promise<void> {
+  async function boot(worktrees: string[] = []): Promise<void> {
     vi.resetModules()
     const r = rig()
     let router: (command: string, payload: unknown) => unknown = () => ({})
@@ -454,7 +454,10 @@ describe('a reopened tab keeps its owner', () => {
       lessonDeliver: vi.fn(async () => ({ status: 'delivered' }))
     }) as typeof api
     resetShell(api)
-    env = await bootShell({ [repo]: [ONE, TWO] })
+    env = await bootShell({
+      [repo]: [ONE, TWO],
+      ...Object.fromEntries(worktrees.map((w) => [w, []]))
+    })
     const { makeCommandRouter } = await import('../src/renderer/src/stores/command-router')
     const { buildDispatchActions } = await import('../src/renderer/src/stores/command-dispatch')
     router = makeCommandRouter(buildDispatchActions())
@@ -501,6 +504,22 @@ describe('a reopened tab keeps its owner', () => {
       expect(icon()?.getAttribute('aria-label')).toContain(`Session ${ONE}`)
     }
   )
+
+  it('is the operator’s open: a tab in another worktree raises no agent badge', async () => {
+    const tree = worktree('feature-tree')
+    sidebar.paths = [repo, tree]
+    const made = await oneOfEach(tree)
+    await boot([tree])
+    const bumped: string[] = []
+    env.helpers.$subscribe(() => {
+      if (env.helpers.unseenAgentPaneCount(tree) > 0) bumped.push(tree)
+    })
+
+    await reopen(made.doc!.id)
+
+    expect((await ownedTabs()).map((t) => t.artifactId)).toEqual([made.doc!.id])
+    expect(bumped).toEqual([])
+  })
 
   it('counts it on the owner’s seal', async () => {
     const made = await oneOfEach(repo)
