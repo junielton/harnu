@@ -133,7 +133,8 @@ export interface CommandRouterActions {
     filePath: string,
     cwd: string,
     ownerSessionId?: string,
-    artifactId?: string
+    artifactId?: string,
+    reopen?: boolean
   ): string
   /**
    * Headless: open a file-backed CANVAS viewer pane (T218) in a worktree's
@@ -147,7 +148,8 @@ export interface CommandRouterActions {
     filePath: string,
     cwd: string,
     ownerSessionId?: string,
-    artifactId?: string
+    artifactId?: string,
+    reopen?: boolean
   ): string
   /**
    * T564 U1: show a browser pane main already created in the TARGET worktree's stack, headlessly (an agent's
@@ -166,7 +168,8 @@ export interface CommandRouterActions {
       pagePath?: string | null
       pageRoot?: string | null
     },
-    artifactId?: string
+    artifactId?: string,
+    reopen?: boolean
   ): string
   /**
    * T569 U2 `session.userTurn`: deliver `text` to a session as a user turn through the paste+quiescence-submit
@@ -513,6 +516,10 @@ function handlePaneOpenMarkdown(actions: CommandRouterActions, payload: unknown)
   // Absent when main could prove nobody: the tab's owner is then unknown.
   const owner = isNonEmptyString(payload.ownerSessionId) ? payload.ownerSessionId : undefined
   const artifactId = isNonEmptyString(payload.artifactId) ? payload.artifactId : undefined
+  // Artifacts S-4: the operator's reopen from the index, not an agent's open.
+  if (payload.reopen === true && artifactId) {
+    return { paneId: open(worktreePath, filePath, cwd, owner, artifactId, true) }
+  }
   // Only what exists is passed on, so an open with nobody to name and no record keeps its old shape.
   const paneId = artifactId
     ? open(worktreePath, filePath, cwd, owner, artifactId)
@@ -543,6 +550,9 @@ function handlePaneBrowser(actions: CommandRouterActions, payload: unknown): Dis
     ownerSessionId: isNonEmptyString(payload.ownerSessionId) ? payload.ownerSessionId : null,
     pagePath: isNonEmptyString(payload.pagePath) ? payload.pagePath : null,
     ...(isNonEmptyString(payload.pageRoot) ? { pageRoot: payload.pageRoot } : {})
+  }
+  if (payload.reopen === true && artifactId) {
+    return { paneId: actions.addBrowserHelper(payload.worktreePath, spec, artifactId, true) }
   }
   const paneId = artifactId
     ? actions.addBrowserHelper(payload.worktreePath, spec, artifactId)

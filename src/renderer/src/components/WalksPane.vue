@@ -18,7 +18,8 @@ import {
   deleteConfirm,
   libraryView,
   type LibraryIcon,
-  type LibraryRowView
+  type LibraryRowView,
+  walkRunToOpen
 } from '../lib/walk-library'
 import { useHelpersStore, type AnyHelperPane } from '../stores/helpers'
 import { useSettingsStore } from '../stores/settings'
@@ -117,20 +118,20 @@ function openRun(walkId: string, runId: string, past: boolean): void {
   close()
 }
 
-async function onRerun(row: LibraryRowView): Promise<void> {
-  const res = await walk.rerun(folder.value, row.walkId)
-  if (!res.ok) {
-    ui.pushToast({ kind: 'danger', title: t('walksLibrary.rerunFailed') })
-    return
-  }
-  openRun(res.walkId, res.runId, false)
+async function openRow(
+  row: LibraryRowView,
+  target: Pick<LibraryRowView, 'openAs' | 'openRunId'>
+): Promise<void> {
+  const run = await walkRunToOpen(row.walkId, target, (id) => walk.rerun(folder.value, id))
+  if (!run) ui.pushToast({ kind: 'danger', title: t('walksLibrary.rerunFailed') })
+  else openRun(run.walkId, run.runId, run.past)
 }
 
-async function onOpen(row: LibraryRowView): Promise<void> {
-  // a walk never started has no run to show: opening it starts its first run from the roadmap
-  if (row.openAs === 'start' || !row.openRunId) return onRerun(row)
-  openRun(row.walkId, row.openRunId, row.openAs === 'past')
-}
+const onRerun = (row: LibraryRowView): Promise<void> =>
+  openRow(row, { openAs: 'start', openRunId: null })
+
+// a walk never started has no run to show: opening it starts its first run from the roadmap
+const onOpen = (row: LibraryRowView): Promise<void> => openRow(row, row)
 
 // ---- Delete: a row menu, then one question asked inline ---------------------------------------------
 

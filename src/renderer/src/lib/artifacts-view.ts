@@ -42,6 +42,8 @@ export interface IndexRow {
   fileName: string | null
   /** An open row's tab owner; a closed one's recording session. */
   owner: string | null
+  /** A tab the operator opened that shows it: not an artifact tab, but a click goes to it. */
+  shownIn: TabRef | null
   /** The name the record kept for its session. */
   recordedName: string | null
   branch: string | null
@@ -68,7 +70,11 @@ export interface IndexGroup {
 
 const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
 
-function recordRow(record: ArtifactListItem, tab: TabFacts | null): IndexRow {
+function recordRow(
+  record: ArtifactListItem,
+  tab: TabFacts | null,
+  shownIn: TabRef | null = null
+): IndexRow {
   const at = Date.parse(record.updatedAt)
   const fileName = record.source ? baseName(record.source.path) : null
   return {
@@ -79,10 +85,11 @@ function recordRow(record: ArtifactListItem, tab: TabFacts | null): IndexRow {
     name: record.title,
     fileName: fileName ?? (record.snapshot ? baseName(record.snapshot) : null),
     owner: tab ? tab.owner : record.sessionId,
+    shownIn,
     recordedName: record.sessionName,
     branch: record.worktree.branch || null,
     at: Number.isNaN(at) ? null : at,
-    dot: record.seenAt === null ? 'new' : tab ? 'open' : null,
+    dot: record.seenAt === null ? 'new' : tab || shownIn ? 'open' : null,
     removed: record.worktree.removed,
     site: false,
     menu: true
@@ -98,6 +105,7 @@ function tabRow(tab: TabFacts): IndexRow {
     name: tab.name,
     fileName: tab.fileName,
     owner: tab.owner,
+    shownIn: null,
     recordedName: null,
     branch: null,
     at: tab.openedAt,
@@ -118,7 +126,9 @@ function byTime(a: IndexRow, b: IndexRow): number {
  */
 export function indexRows(
   records: readonly ArtifactListItem[],
-  tabs: readonly TabFacts[]
+  tabs: readonly TabFacts[],
+  /** By record id: a tab the operator opened on it. */
+  operatorTabs: ReadonlyMap<string, TabRef> = new Map()
 ): IndexRow[] {
   const byId = new Map(records.map((r) => [r.id, r]))
   const shown = new Set<string>()
@@ -128,7 +138,11 @@ export function indexRows(
     shown.add(record.id)
     return recordRow(record, tab)
   })
-  for (const record of records) if (!shown.has(record.id)) rows.push(recordRow(record, null))
+  for (const record of records) {
+    if (!shown.has(record.id)) {
+      rows.push(recordRow(record, null, operatorTabs.get(record.id) ?? null))
+    }
+  }
   return rows.sort(byTime)
 }
 

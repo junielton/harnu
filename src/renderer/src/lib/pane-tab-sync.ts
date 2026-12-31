@@ -13,6 +13,7 @@ import { nextTick, ref, shallowReactive, watch, type WatchStopHandle } from 'vue
 import { i18n } from '../i18n'
 import { useHelpersStore, type AnyHelperPane, type PaneListener } from '../stores/helpers'
 import { useSessionsStore } from '../stores/sessions'
+import { useArtifactsStore } from '../stores/artifacts'
 import { useTabsStore } from '../stores/tabs'
 import { useUiStore } from '../stores/ui'
 import { useBrowserStore } from '../stores/browser'
@@ -159,6 +160,9 @@ export function markTabSeen(tabId: string): void {
   markUnseen(tabId, false)
 }
 
+/** Moves when what the operator can see may have changed: what the Artifacts index marks as seen reads it. */
+export const seenTick = ref(0)
+
 /** What each mounted group shows with nothing over it, by host id: the tabs the operator sees while the window looks. */
 const seenByGroup = new Map<string, string>()
 
@@ -185,6 +189,7 @@ export const windowOnView = ref(true)
 function windowBack(): void {
   if (windowLooks()) for (const id of seenByGroup.values()) markTabSeen(id)
   windowOnView.value = windowLooks()
+  seenTick.value++
 }
 
 let windowWatched = false
@@ -217,6 +222,7 @@ export function reportShownTab(folder: string, groupId: string, tabId: string | 
   const mark = markKey(folder, tabId)
   seenByGroup.set(key, mark)
   if (windowLooks()) markTabSeen(mark)
+  seenTick.value++
 }
 
 /** Whether a group shows `tabId` uncovered right now, in a window the operator can see. */
@@ -569,6 +575,8 @@ export function installPaneTabSync(): void {
   ready.clear()
   helpers.setPaneListener(listener)
   watchWindow()
+  // It marks a record as seen when its tab comes on screen, also with no seal or index mounted.
+  useArtifactsStore()
   // A tab that becomes its group's shown one never shines, also when no strip is mounted to see it happen. A session
   // tab that is closed takes its mark with it: the next tab of the folder can be minted with the same id.
   const tabs = useTabsStore()

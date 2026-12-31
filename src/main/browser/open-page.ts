@@ -93,7 +93,10 @@ export async function openOperatorPage(
   const target = await pageTarget(args.folder, args.file, deps)
   if ('ok' in target) return target
   const held = deps.registry.findPagePane(args.folder, target.pagePath, target.pageRoot)
-  if (held) return { ok: true, paneId: held.paneId, reused: true, ...target }
+  if (held) {
+    if (args.ownerSessionId) held.ownerSessionId = args.ownerSessionId
+    return { ok: true, paneId: held.paneId, reused: true, ...target }
+  }
 
   const paneId = deps.newPaneId()
   const rec = pagePane(
