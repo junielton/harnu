@@ -902,3 +902,35 @@ describe('toggle is remembered and moves nothing', () => {
     expect(at(600, 300)).toEqual({ docked: false, left: 300, top: 8, width: 296, height: 284 })
   })
 })
+
+/* ---- The caption ------------------------------------------------------------------------------ */
+
+describe('the caption of a preview', () => {
+  const caption = (): string => $('[data-preview-meta]', pv()!).textContent!.trim()
+
+  it('says how old the artifact is, and that only a removed worktree opens a kept copy', async () => {
+    const tree = join(dirname(repo), 'example-web-tree')
+    git(repo, 'worktree', 'add', '-q', '-b', 'tree', tree)
+    const gone = (await store().record({
+      worktree: tree,
+      via: 'open_file',
+      sessionId: 's1',
+      sessionName: 'Session s1',
+      target: { file: file('.harnu/out/gone.md', '# Gone\n', tree) }
+    }))!
+    git(repo, 'worktree', 'remove', '--force', tree)
+    const here = await makers.doc()
+    await boot()
+    await openIndex()
+    await turnOn()
+
+    expect(pvName()).toBe(here.title)
+    expect(caption()).toMatch(/ ago$/)
+    expect(caption()).not.toContain('kept copy')
+
+    hover(gone.title)
+    await settle(220)
+    expect(pvName()).toBe(gone.title)
+    expect(caption()).toMatch(/ ago · kept copy, worktree removed$/)
+  })
+})
