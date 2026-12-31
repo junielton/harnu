@@ -11,3 +11,21 @@ question and nothing else, with the instructions of `scripts/memory-bench-phrasi
 
 It was made to judge how the lists of a search with `also` are merged, and committed before any
 candidate rule ran.
+
+## How it is counted
+
+`node scripts/memory-merge-places.mjs <commit> ...` prints parts a and b (the two halves above) and
+part c (`../merge-set-c`) for the search of each commit. Each memory holds **3,600 pages**: these 80
+and invented filler made from the set's own words. A question is right when **one of the first five
+pages** of a search with the usual limit of 10 holds every answer word of the question, whichever
+page it is. A memory of only the set's pages (`--pages 80`) gives much higher counts: it is another
+measure, and it does not show what a light page among thousands does.
+
+Right with `also`, then alone. a and b have 36 reworded questions each; a has 18 plain ones and b
+has 2; c has 36 reworded and 20 plain.
+
+| search                            | a reworded | a plain | b reworded | b plain | c reworded | c plain |
+| --------------------------------- | ---------- | ------- | ---------- | ------- | ---------- | ------- |
+| `af0c1b11a`, without other forms  | 20 / 0     | 17 / 15 | 16 / 0     | 1 / 2   | 24 / 0     | 17 / 18 |
+| `c49003a6a`, other forms of words | 21 / 1     | 17 / 15 | 24 / 0     | 1 / 2   | 27 / 0     | 18 / 19 |
+| `27b14de1b`, words as typed first | 21 / 1     | 17 / 15 | 24 / 0     | 1 / 2   | 27 / 0     | 18 / 19 |
