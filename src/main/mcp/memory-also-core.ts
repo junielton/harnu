@@ -77,7 +77,8 @@ const fused = (ranks: number[]): number =>
  * phrasing's best page; every other page follows by the best place any list gives it, so the first page of
  * each list stays near the top, and among equals by its ranks in all of them. The only page with
  * every word of the query takes the last place when nothing else gave it one, or the place after its
- * successor when that is listed. A row's fields are
+ * successor when that is listed; where the leads did not fill the limit, that place can be a
+ * phrasing's best page's. A row's fields are
  * those of the first list that holds the page, its `missing` the words of the query.
  */
 export function mergeRanked(
@@ -149,7 +150,8 @@ export function mergeRanked(
   let ordered = up([...first, ...sorted.filter((page) => !first.includes(page))]).slice(0, limit)
 
   // The only page with all the words of the query has a place, never in a leading page's or in the
-  // one left to a phrasing. It goes right after what replaced it, which stays where it is: only a
+  // one given to a phrasing above. That one is given only when the leads fill the limit: otherwise
+  // this page can take the place of a phrasing's best page. It goes right after what replaced it, which stays where it is: only a
   // successor that the limit cut comes along, directly before it.
   // A page that holds them as themselves stays the only one beside pages that hold forms of them.
   const all = own.hits.filter((hit) => !hit.missing?.length)
