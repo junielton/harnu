@@ -20,6 +20,7 @@ import { parseSessionId } from '../../shared/session-id'
 import { canvasStem } from '../canvas-core'
 import { dataDirAt, mkdirDataDir, repoRoot } from '../data-dir'
 import { isDeniedPagePath, isInsideFolder } from '../browser/page-url'
+import { secretFileReason } from '../browser/upload-plan'
 import { sidecarPath } from '../browser/page-state'
 import { readGitIdentity } from '../git-probe'
 import { atomicWriteFile } from '../mcp/atomic-write'
@@ -237,14 +238,26 @@ const fileSize = async (file: string): Promise<number | null> => {
   }
 }
 
-/** The real path of `file` when it is a regular file inside `realRoot`, and its size. */
+/** Whether `path` goes through a store: `.harnu/artifacts`, at any depth. */
+export function isStorePath(path: string): boolean {
+  const parts = path.toLowerCase().split(sep)
+  return parts.some((part, i) => part === '.harnu' && parts[i + 1] === 'artifacts')
+}
+
+/**
+ * The real path of `file`, and its size, when a snapshot may take it: a regular file inside `realRoot`, no
+ * secret by either name, and no file of a store (looked for below `checkout`).
+ */
 async function inside(
   realRoot: string,
-  file: string
+  file: string,
+  checkout: string = realRoot
 ): Promise<{ real: string; size: number } | null> {
   const real = await fs.realpath(file).catch(() => null)
   if (real === null || !isInsideFolder(realRoot, real)) return null
   if (isDeniedPagePath(relative(realRoot, real).split(sep))) return null
+  if (secretFileReason(basename(file)) || secretFileReason(basename(real))) return null
+  if (isStorePath(relative(checkout, real))) return null
   const size = await fileSize(real)
   return size === null ? null : { real, size }
 }
@@ -252,9 +265,11 @@ async function inside(
 async function canvasCopies(source: string): Promise<Copy[]> {
   const copies: Copy[] = [{ from: source, to: [basename(source)] }]
   const assets = await fs.realpath(join(dirname(source), 'assets')).catch(() => null)
-  if (assets === null) return copies
+  const checkout = await fs.realpath((await checkoutOf(dirname(source))) ?? dirname(source))
+  // An `assets` that is a link out of the board's checkout: the board goes alone.
+  if (assets === null || !isInsideFolder(checkout, assets)) return copies
   for (const src of boardAssets((await readText(source)) ?? '')) {
-    const found = await inside(assets, join(dirname(source), src))
+    const found = await inside(assets, join(dirname(source), src), checkout)
     if (found) copies.push({ from: found.real, to: src.split('/') })
   }
   return copies
@@ -269,14 +284,16 @@ async function pageCopies(
 ): Promise<{ copies: Copy[]; partial: boolean }> {
   const rel = relative(root, source).split(sep)
   const entry: Copy = { from: source, to: rel }
-  const data = await fileSize(dataFile)
+  // The saved data is Harnu's own file: a link that leads out of its directory is not it.
+  const dataDir = await fs.realpath(dirname(dataFile)).catch(() => null)
+  const data = dataDir === null ? null : await inside(dataDir, dataFile)
   const sidecar: Copy[] =
     data === null
       ? []
-      : [{ from: dataFile, to: relative(root, sidecarPath(root, rel.join('/'))).split(sep) }]
+      : [{ from: data.real, to: relative(root, sidecarPath(root, rel.join('/'))).split(sep) }]
   const realRoot = await fs.realpath(root)
   const copies = [entry, ...sidecar]
-  let bytes = size + (data ?? 0)
+  let bytes = size + (data?.size ?? 0)
   const seen = new Set([rel.join('/')])
   const scan: { file: string; dir: string[]; type: 'html' | 'css' }[] = [
     { file: source, dir: rel.slice(0, -1), type: 'html' }

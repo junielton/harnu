@@ -690,6 +690,60 @@ describe('recording failure never fails a verb', () => {
   })
 })
 
+/* A snapshot is a second copy, so a link must not carry into the store what the operator never offered. */
+describe('a source that is a link is copied only from where agents may read', () => {
+  afterEach(() => fs.rm(join(h.userDataDir, 'projects.json'), { force: true }))
+
+  /** `open_file` on `.harnu/out/<name>`, a link to `target`. The verb answers as for any file. */
+  async function shownLink(name: string, target: string): Promise<ArtifactRecord[]> {
+    const link = join(h.repo, '.harnu', 'out', name)
+    mkdirSync(path.dirname(link), { recursive: true })
+    await fs.rm(link, { force: true })
+    await fs.symlink(target, link)
+    expect((await call(await anyone(), 'open_file', { path: link })).ok).toBe(true)
+    return records()
+  }
+
+  it('a link to a file outside every known folder is not recorded', async () => {
+    const outside = file(h.root, 'elsewhere/notes.md', 'theirs')
+    expect(await shownLink('notes.md', outside)).toEqual([])
+    expect(await fs.readdir(storeDir()).catch(() => [])).toEqual([])
+  })
+
+  it('nor one into a folder the operator blocked', async () => {
+    const theirs = file(h.repo, 'private/notes.md', 'theirs')
+    await fs.writeFile(
+      join(h.userDataDir, 'projects.json'),
+      JSON.stringify({
+        version: 1,
+        projects: [{ path: join(h.repo, 'private'), agentDenied: true, worktrees: [] }]
+      })
+    )
+    expect(await shownLink('notes.md', theirs)).toEqual([])
+  })
+
+  it('a link into a known folder is recorded with its copy', async () => {
+    const theirs = file(h.other, 'docs/api.md', '# API\n')
+    const [rec] = await shownLink('api.md', theirs)
+    expect(readFileSync(join(storeDir(), rec.snapshot!), 'utf8')).toBe('# API\n')
+  })
+
+  it('a secret is never copied, by its own name or through a link', async () => {
+    const env = file(h.repo, '.env', 'TOKEN=sample')
+    expect(await shownLink('config.md', env)).toEqual([])
+    const own = file(h.repo, '.harnu/out/deploy.key', 'sample')
+    await call(await anyone(), 'open_file', { path: own })
+    expect(await records()).toEqual([])
+  })
+
+  it('nor is a file of the store, through a link', async () => {
+    await call(await anyone(), 'open_file', { path: file(h.repo, '.harnu/out/report.md') })
+    const first = await only()
+    const all = await shownLink('again.md', join(storeDir(), first.snapshot!))
+    expect(all.map((r) => r.id)).toEqual([first.id])
+  })
+})
+
 describe('session attribution', () => {
   const doc = (): string => file(h.repo, '.harnu/out/report.md')
 

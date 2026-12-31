@@ -418,6 +418,88 @@ describe('canvas and page snapshots keep only their own files', () => {
   })
 })
 
+describe('what a snapshot never holds', () => {
+  const image = (id: string, src: string) => ({ id, shape: 'image', x: 0, y: 0, props: { src } })
+  const board = (...srcs: string[]): string =>
+    JSON.stringify({ version: 1, nodes: srcs.map((s, i) => image(`n${i}`, s)), edges: [] })
+
+  it('a secret file, or a file of the store, that a page names', async () => {
+    const first = await record(repo, { file: file(repo, '.harnu/out/first.md', 'x') })
+    for (const secret of [
+      '.env',
+      '.env.local',
+      '.npmrc',
+      'certs/tls.pem',
+      'deploy.key',
+      'id_rsa'
+    ]) {
+      file(repo, secret, 'sample')
+    }
+    file(repo, '.harnu/out/logo.png', 'logo')
+    symlinkSync(join(repo, '.env'), join(repo, '.harnu/out/env.png'))
+    const refs = [
+      '/.env',
+      '/.env.local',
+      '/.npmrc',
+      '/certs/tls.pem',
+      '/deploy.key',
+      '/id_rsa',
+      'env.png',
+      '/.harnu/artifacts/index.json',
+      `/.harnu/artifacts/${first.id}/meta.json`,
+      `/.harnu/artifacts/${first.id}/files/first.md`,
+      'logo.png'
+    ]
+    const rec = await record(repo, {
+      file: file(repo, '.harnu/out/p.html', refs.map((r) => `<a href="${r}">x</a>`).join(''))
+    })
+    expect(filesOf(rec.id)).toEqual(['.harnu/out/logo.png', '.harnu/out/p.html'])
+  })
+
+  it('a secret file that a board names', async () => {
+    file(repo, '.harnu/out/canvas/assets/server.key', 'sample')
+    file(repo, '.harnu/out/canvas/assets/flow.png', 'flow')
+    const rec = await record(repo, {
+      file: file(
+        repo,
+        '.harnu/out/canvas/k.harnucanvas.json',
+        board('assets/server.key', 'assets/flow.png')
+      )
+    })
+    expect(filesOf(rec.id)).toEqual(['assets/flow.png', 'k.harnucanvas.json'])
+  })
+
+  it('the files of an assets directory that is a link leaving the board’s checkout', async () => {
+    file(base, 'pictures/holiday.png', 'theirs')
+    mkdirSync(join(repo, '.harnu/out/canvas'), { recursive: true })
+    symlinkSync(join(base, 'pictures'), join(repo, '.harnu/out/canvas/assets'))
+    const rec = await record(repo, {
+      file: file(repo, '.harnu/out/canvas/l.harnucanvas.json', board('assets/holiday.png'))
+    })
+    expect(filesOf(rec.id)).toEqual(['l.harnucanvas.json'])
+  })
+
+  it('but keeps those of an assets directory linked inside the checkout', async () => {
+    file(repo, 'art/flow.png', 'flow')
+    mkdirSync(join(repo, '.harnu/out/canvas'), { recursive: true })
+    symlinkSync(join(repo, 'art'), join(repo, '.harnu/out/canvas/assets'))
+    const rec = await record(repo, {
+      file: file(repo, '.harnu/out/canvas/i.harnucanvas.json', board('assets/flow.png'))
+    })
+    expect(filesOf(rec.id)).toEqual(['assets/flow.png', 'i.harnucanvas.json'])
+  })
+
+  it('saved data that is a link out of its own directory', async () => {
+    const source = file(repo, '.harnu/out/panel.html', '<title>P</title>')
+    const theirs = file(base, 'theirs.json', '{"secret":1}')
+    const data = sidecarPath(repo, '.harnu/out/panel.html')
+    mkdirSync(dirname(data), { recursive: true })
+    symlinkSync(theirs, data)
+    const rec = await record(repo, { file: source })
+    expect(filesOf(rec.id)).toEqual(['.harnu/out/panel.html'])
+  })
+})
+
 describe('oversize source is recorded by reference', () => {
   it('keeps the record without a snapshot', async () => {
     const source = file(repo, '.harnu/data/huge.log', Buffer.alloc(10 * 1024 * 1024 + 1, 'a'))
