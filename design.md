@@ -7246,7 +7246,7 @@ module. Absolute to the viewport, so it neither pans nor zooms.
   the tone's text utility (`text-accent`, `text-green`, `text-warning`, `text-red`,
   `text-blue`, `text-purple`, `text-text-3`) instead of fill swatches.
 - **Line.** With **only arrows** selected, a "Line" group comes first: four 24px options,
-  Automatic (`route`), Straight (`slash`), Curve (`spline`) and Elbow (`corner-down-right`), 14px.
+  Automatic (`route`), Straight (`slash`), Curve (`spline`) and Elbow (`corner-down-right`), 16px.
   A choice applies to every selected arrow, in one undo step. **Automatic** is an action, not only
   a style: it removes `line`, `router` and the whole `props.path`, the label's place included, even
   when it already shows as current. It shows as current only when the arrow has none of `line` and
