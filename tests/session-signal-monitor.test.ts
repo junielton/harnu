@@ -465,6 +465,21 @@ describe('a session whose requests a model answers', () => {
     expect(h.changes.at(-1)).toMatchObject({ nativeId: 'n-2', modelAnswers: true })
   })
 
+  it('a read-only session that can write is marked apart from it, and each ends on its own', () => {
+    const h = harness()
+    h.route(started)
+    const says = (metadata: object): void =>
+      h.route({ ref, at: 1, type: 'session.metadata.updated', metadata } as AdapterEvent)
+    says({ readOnly: 'can-write', requestsAnsweredBy: 'model' })
+    expect(h.changes).toHaveLength(1)
+    expect(h.changes[0]).toMatchObject({ canWrite: true, modelAnswers: true })
+    says({ requestsAnsweredBy: 'operator' })
+    expect(h.changes[1]).toMatchObject({ canWrite: true })
+    expect(h.changes[1]).not.toHaveProperty('modelAnswers')
+    says({ readOnly: 'holds' })
+    expect(h.m.snapshot()).toEqual([])
+  })
+
   it('loses it when the process ends or the row is launched again', () => {
     const h = harness()
     h.route(started)

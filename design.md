@@ -10582,7 +10582,9 @@ outside the tested range gets one line under the client limits line, with its si
 
 **Session warning line (T545 stp-10).** One line per warning, right after the untested version line, with
 its size (`11px`, `margin-bottom: 6px`) in `--warning`: **A model answers this session's requests, not
-you.** (`sessionLimits.modelAnswers`), when the client says a model reviews what it asks. Full sentences,
+you.** (`sessionLimits.modelAnswers`), when the client says a model reviews what it asks; **Started read-only, but this conversation can write
+files.** (`sessionLimits.readOnlyCanWrite`), when a session started read-only is in a conversation whose
+sandbox is not. Full sentences,
 with a period, no icon (the row has it), no new token.
 
 ### Folder preview (hover card)

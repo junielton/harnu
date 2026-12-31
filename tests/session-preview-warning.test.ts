@@ -79,6 +79,18 @@ describe('a session whose requests a model answers', () => {
     const line = card.get('[data-test="session-warning"]')
     expect(line.text()).toBe(en.sessionLimits.modelAnswers)
     expect(line.classes()).toContain('text-warning')
+    sessions.applySessionSignal({
+      nativeId: 'reviewed',
+      noSignal: false,
+      unknown: false,
+      modelAnswers: true,
+      canWrite: true
+    })
+    await card.vm.$nextTick()
+    expect(card.findAll('[data-test="session-warning"]').map((l) => l.text())).toEqual([
+      en.sessionLimits.modelAnswers,
+      en.sessionLimits.readOnlyCanWrite
+    ])
     sessions.applySessionSignal({ nativeId: 'reviewed', noSignal: false, unknown: false })
     await card.vm.$nextTick()
     expect(card.find('[data-test="session-warning"]').exists()).toBe(false)

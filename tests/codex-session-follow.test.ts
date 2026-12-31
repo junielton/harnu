@@ -716,3 +716,85 @@ describe('the row says when a model answers (stp-10)', () => {
     await vi.waitFor(() => expect(boundTo().at(-1)).toBe('thr-1'))
   })
 })
+
+describe('a read-only session whose terminal opens another conversation (stp-10)', () => {
+  const READ_ONLY = {
+    approvalsReviewer: 'user',
+    approvalPolicy: 'on-request',
+    sandboxPolicy: { type: 'readOnly' }
+  }
+  /** What the config of the operator gives a conversation nobody sets. */
+  let sandbox: Record<string, Record<string, unknown> | undefined>
+  let takesIt: boolean
+  const started = async (posture: 'ask' | 'read-only' | 'bypass'): Promise<void> => {
+    await h.adapter.launch(launchReq('row-2', CWD, { posture }))
+    server = h.codex.started[1]
+    s = script(server)
+  }
+  beforeEach(() => {
+    sandbox = {}
+    takesIt = true
+    h.codex.on('thread/settings/update', (c) => {
+      if (!takesIt) return c.fail('unknown method', -32601)
+      sandbox[String(c.params.threadId)] = c.params.sandboxPolicy as Record<string, unknown>
+      c.reply({})
+    })
+    h.codex.on('thread/resume', (c) => {
+      const id = String(c.params.threadId)
+      const own = { type: id.startsWith('thr-') ? 'readOnly' : 'workspaceWrite' }
+      c.reply({
+        ...h.codex.threadAnswer(id),
+        approvalPolicy: 'on-request',
+        sandbox: sandbox[id] ?? own
+      })
+      script(c.server).opened(id)
+    })
+  })
+  const told = (): unknown[] =>
+    h.of('session.metadata.updated').map((e) => [e.ref.nativeId, e.metadata])
+
+  it('/new and /clear stay read-only, and no folder is named', async () => {
+    await started('read-only')
+    s.threadStarted('new-1')
+    await joined('new-1')
+    expect(sent('thread/settings/update')).toEqual([{ threadId: 'new-1', ...READ_ONLY }])
+    await tick()
+    expect(told()).toEqual([])
+  })
+
+  it.each(['ask', 'bypass'] as const)('%s gets the reviewer and nothing else', async (posture) => {
+    await started(posture)
+    s.threadStarted('new-1')
+    await joined('new-1')
+    await tick()
+    expect(sent('thread/settings/update')).toEqual([
+      { threadId: 'new-1', approvalsReviewer: 'user' }
+    ])
+    expect(told()).toEqual([])
+  })
+
+  it('a Codex that does not take it: the row says the conversation can write', async () => {
+    takesIt = false
+    await started('read-only')
+    s.threadStarted('new-1')
+    await vi.waitFor(() => expect(told()).toEqual([['new-1', { readOnly: 'can-write' }]]))
+  })
+
+  it('/resume changes nothing there, and the row says it until a read-only one is open', async () => {
+    await started('read-only')
+    known['old-1'] = {}
+    s.opened('old-1')
+    await vi.waitFor(() => expect(told()).toEqual([['old-1', { readOnly: 'can-write' }]]))
+    expect(sent('thread/settings/update')).toEqual([])
+    s.threadStarted('new-1')
+    await vi.waitFor(() => expect(told().at(-1)).toEqual(['new-1', { readOnly: 'holds' }]))
+  })
+
+  it('what the operator opens up in the terminal shows from the next turn', async () => {
+    await started('read-only')
+    const id = server.frames.find((f) => f.method === 'thread/name/set')!.params!.threadId as string
+    sandbox[id] = { type: 'dangerFullAccess' }
+    s.startTurn(id, 't1')
+    await vi.waitFor(() => expect(told()).toEqual([[id, { readOnly: 'can-write' }]]))
+  })
+})
