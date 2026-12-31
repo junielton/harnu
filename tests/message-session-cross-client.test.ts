@@ -474,34 +474,59 @@ describe('message_session to a Copilot CLI session', () => {
     }
   })
 
-  it('expiry of a message that was never tried does not get the reason of the one before it', async () => {
-    vi.useFakeTimers()
-    const r = recipient('idle')
-    h.pasteAnswer = 'busy'
-    const b = bridge()
-    setMessageDeliveryBridge(b)
-    const reasons = (): string[] =>
-      b.calls
-        .map((c) => c.payload as { title?: string; description: string })
-        .filter((p) => /expired/.test(p.title ?? ''))
-        .map((p) => p.description)
-    await handler({ sessionId: r.id, message: 'one' }, ctx(folders(r.native), b))
-    // No screen to read: the real guard holds the notice.
-    noticeGuard.arm(r.native, r.id)
-    expect(await noticeGuard.deliver(r.native, 'pty-1', 'a notice')).toBe('busy')
-    noticeGuard.disarm(r.native)
-    await vi.advanceTimersByTimeAsync(MESSAGE_QUEUE_MAX_WAIT_MS)
-    await vi.waitFor(() =>
-      expect(reasons()).toEqual([expect.stringMatching(/could not find an empty prompt/)])
-    )
+  describe('a reason of the prompt that Harnu cannot read', () => {
+    async function start() {
+      vi.useFakeTimers()
+      const r = recipient('idle')
+      h.pasteAnswer = 'busy'
+      const b = bridge()
+      setMessageDeliveryBridge(b)
+      return {
+        r,
+        send: (message: string) => handler({ sessionId: r.id, message }, ctx(folders(r.native), b)),
+        /** A try with no screen to read: the real guard holds the notice. */
+        async held() {
+          noticeGuard.arm(r.native, r.id)
+          expect(await noticeGuard.deliver(r.native, 'pty-1', 'a notice')).toBe('busy')
+          noticeGuard.disarm(r.native)
+        },
+        reasons: (): string[] =>
+          b.calls
+            .map((c) => c.payload as { title?: string; description: string })
+            .filter((p) => /expired/.test(p.title ?? ''))
+            .map((p) => p.description)
+      }
+    }
+    const UNREADABLE = expect.stringMatching(/could not find an empty prompt/) as string
 
-    h.states.set(r.id, 'working')
-    await handler({ sessionId: r.id, message: 'two' }, ctx(folders(r.native), b))
-    // Idle again only at the deadline, for example after the machine slept: no try came first.
-    h.states.set(r.id, 'idle')
-    await vi.advanceTimersByTimeAsync(MESSAGE_QUEUE_MAX_WAIT_MS)
-    await vi.waitFor(() => expect(reasons()).toHaveLength(2))
-    expect(reasons()[1]).toMatch(/found no moment to deliver it/)
+    it('is not given for a later message that was never tried', async () => {
+      const { r, send, held, reasons } = await start()
+      await send('one')
+      await held()
+      await vi.advanceTimersByTimeAsync(MESSAGE_QUEUE_MAX_WAIT_MS)
+      await vi.waitFor(() => expect(reasons()).toEqual([UNREADABLE]))
+
+      h.states.set(r.id, 'working')
+      await send('two')
+      // Idle again only at the deadline, for example after the machine slept: no try came first.
+      h.states.set(r.id, 'idle')
+      await vi.advanceTimersByTimeAsync(MESSAGE_QUEUE_MAX_WAIT_MS)
+      await vi.waitFor(() => expect(reasons()).toHaveLength(2))
+      expect(reasons()[1]).toMatch(/found no moment to deliver it/)
+    })
+
+    it.each([0, 1_000, 3_000])(
+      'is given for both messages that waited behind it, sent %i ms apart',
+      async (apart) => {
+        const { send, held, reasons } = await start()
+        await send('one')
+        await vi.advanceTimersByTimeAsync(apart)
+        await send('two')
+        await held()
+        await vi.advanceTimersByTimeAsync(MESSAGE_QUEUE_MAX_WAIT_MS)
+        await vi.waitFor(() => expect(reasons()).toEqual([UNREADABLE, UNREADABLE]))
+      }
+    )
   })
 
   it('MESSAGE_QUEUE_FULL stores nothing and is not charged against the daily cap', async () => {

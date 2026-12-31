@@ -69,10 +69,11 @@ export interface NoticeGuard {
   arm(sessionKey: string, address: string): void
   disarm(sessionKey: string): void
   deliver(sessionKey: string, ptyId: string, line: string): Promise<NoticeOutcome>
-  /** Why the last attempt for `address` wrote nothing, if it did not. Cleared by a write. */
-  lastHold(address: string): NoticeHoldReason | undefined
-  /** The message it held is over: what it says is not true of the next one, which may never be tried. */
-  forgetHold(address: string): void
+  /**
+   * Why the last attempt for `address` wrote nothing, if it did not. Cleared by a write. `since`: only
+   * an attempt from then on counts.
+   */
+  lastHold(address: string, since?: number): NoticeHoldReason | undefined
   /**
    * Whether the notice was typed at `sessionKey`'s prompt since it was last armed, so a caller that
    * lost the outcome (a timeout) knows something may be at the prompt.
@@ -135,7 +136,7 @@ export function isPointerMotion(data: string): boolean {
 
 export function createNoticeGuard(deps: NoticeGuardDeps): NoticeGuard {
   const armed = new Map<string, string>()
-  const holdOf = new Map<string, NoticeHoldReason>()
+  const holdOf = new Map<string, { why: NoticeHoldReason; at: number }>()
   const typedAt = new Set<string>()
 
   async function deliver(sessionKey: string, ptyId: string, line: string): Promise<NoticeOutcome> {
@@ -143,7 +144,7 @@ export function createNoticeGuard(deps: NoticeGuardDeps): NoticeGuard {
     if (address === undefined || deps.ptyIdFor(sessionKey) !== ptyId) return 'gone'
     const screen = deps.screenOf(ptyId)
     const hold = (why: NoticeHoldReason): NoticeOutcome => {
-      holdOf.set(address, why)
+      holdOf.set(address, { why, at: deps.now() })
       return 'busy'
     }
     if (!screen) return hold('unreadable')
@@ -243,8 +244,10 @@ export function createNoticeGuard(deps: NoticeGuardDeps): NoticeGuard {
     },
     disarm: (sessionKey) => void armed.delete(sessionKey),
     deliver,
-    lastHold: (address) => holdOf.get(address),
-    forgetHold: (address) => void holdOf.delete(address),
+    lastHold(address, since = 0) {
+      const hold = holdOf.get(address)
+      return hold && hold.at >= since ? hold.why : undefined
+    },
     typed: (sessionKey) => typedAt.has(sessionKey)
   }
 }
