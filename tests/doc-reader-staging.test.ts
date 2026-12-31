@@ -136,6 +136,30 @@ describe('staging the doc-reader', () => {
     expect(await m.stageSkillsForFolder('/repo/one', [], { observe: true })).toBeNull()
   })
 
+  it('is never staged for a bot, whose skills lie in a folder of their own with no token', async () => {
+    await setGlobal({ 'doc-reader': true, a: true })
+    const m = await load()
+    const plain = await m.stageSkillsForFolder('/repo/one')
+    const args = await m.injectBundledSkillArgs(['--x'], '/repo/one', true)
+    const dir = args[args.indexOf('--plugin-dir') + 1]
+    for (const staged of [
+      dir,
+      (await m.stageSkillsForTick('/repo/one', ['a'], 'act', true)).staged!.dir,
+      (await m.stageSkillsForTick('/repo/one', ['a'], 'observe', true)).staged!.dir
+    ]) {
+      expect(path.relative(h.userDataDir, staged)).toMatch(/^bot-skills\/[^/]+\/harnu$/)
+      expect(await exists(path.join(staged, 'skills', 'a', 'SKILL.md'))).toBe(true)
+      expect(await exists(hookFile(staged))).toBe(false)
+      expect(await exists(agentFile(staged))).toBe(false)
+    }
+    // The folder's other sessions keep theirs.
+    expect((await m.stageSkillsForFolder('/repo/one'))!.dir).toBe(plain!.dir)
+    expect(await fs.readFile(hookFile(plain!.dir), 'utf8')).toContain('tok')
+    // With nothing else on, a bot gets no plugin at all.
+    await setGlobal({ 'doc-reader': true })
+    expect(await m.injectBundledSkillArgs(['--x'], '/repo/one', true)).toEqual(['--x'])
+  })
+
   it('stages nothing for it while the Hook Bridge is down', async () => {
     await setGlobal({ 'doc-reader': true })
     const m = await load(null)

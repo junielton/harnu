@@ -14,7 +14,7 @@ import { homedir } from 'node:os'
 import * as path from 'node:path'
 import { fleetProjectsRoot, getFleetFolders, lastScanOk } from '../fleet-model'
 import type { CredentialPath } from '../mcp/credential-files'
-import type { PrivatePath } from './gate-core'
+import { BOT_SKILLS, type PrivatePath } from './gate-core'
 import { inOneOf, leadsTo, SANDBOX_TEMP } from './network'
 import { NOT_A_LINK, openPlain } from '../plain-file'
 import { generalHome, lookAt, nameOf, nearestReal } from './files'
@@ -180,14 +180,14 @@ const KNOWN_SERVERS = ['known_hosts', 'known_hosts2']
  */
 const PATTERN = /[*?[\]]/
 
-/** Claude Code's instructions and tools for a session, staged by Harnu: the only part a bot reads. */
-const SKILLS = 'skills'
-/** What Harnu writes in its data folder only once a bot's first session starts, or ends. */
+/** What may not be in Harnu's data folder yet when a bot's session starts. */
 const WRITTEN_LATER: readonly (readonly [string, CredentialPath['kind']])[] = [
   ['bot-sessions', 'folder'],
   ['bot-folders', 'file'],
   ['bot-gates', 'folder'],
-  ['scheduler-runs', 'folder']
+  ['scheduler-runs', 'folder'],
+  // The skills of every other session. With the doc-reader on, a file there holds the token of the Hook Bridge.
+  ['skills', 'folder']
 ]
 
 /** `name` in `dir` (a real path), and where it leads when it is a link: a rule is for a real path. */
@@ -339,7 +339,7 @@ async function sshFiles(
 
 /**
  * Claude Code's private files, the operator's keys of SSH, and everything in Harnu's data folder but the
- * skills. `configDir` is `CLAUDE_CONFIG_DIR`; the usual folder stays closed with it. What stays readable there is what holds
+ * skills of bots' sessions. `configDir` is `CLAUDE_CONFIG_DIR`; the usual folder stays closed with it. What stays readable there is what holds
  * instructions: `CLAUDE.md`, rules, skills, agents, commands and plugins. `needs` are real paths of the
  * folders the session works in, which no link in `~/.ssh` may close.
  */
@@ -359,13 +359,13 @@ export async function privateFiles(input: {
     await Promise.all([usual, ...(input.configDir ? [input.configDir] : [])].map(nearestReal))
   )
   const data = await nearestReal(input.userData)
-  const inData = (await entriesOf(data)).map((e) => e.name).filter((n) => n !== SKILLS)
+  const inData = (await entriesOf(data)).map((e) => e.name).filter((n) => n !== BOT_SKILLS)
   const lists = await Promise.all([
     filesIn(home, [CONFIG]),
     placesOf(home, KEYCHAINS, 'folder'),
     sshFiles(
       home,
-      [home, ...configs, path.join(data, SKILLS), ...SANDBOX_TEMP, ...(input.needs ?? [])],
+      [home, ...configs, path.join(data, BOT_SKILLS), ...SANDBOX_TEMP, ...(input.needs ?? [])],
       [...SANDBOX_TEMP, ...(input.mayWrite ?? [])]
     ),
     ...[...configs].flatMap((dir) => [

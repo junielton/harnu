@@ -96,7 +96,7 @@ describe('--from', () => {
       '--mcp-config',
       path.join(userData, 'scoped-mcp/x.json'),
       '--plugin-dir',
-      path.join(userData, 'skills/x/harnu'),
+      path.join(userData, 'bot-skills/x/harnu'),
       ...gate.flags,
       '--',
       'the prompt'
@@ -141,7 +141,7 @@ describe('--from', () => {
       '--mcp-config',
       '/f/user data/scoped-mcp/x.json',
       '--plugin-dir',
-      path.join(userData, 'skills/x/harnu'),
+      path.join(userData, 'bot-skills/x/harnu'),
       ...gate.flags
     ])
   })
