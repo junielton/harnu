@@ -5383,7 +5383,8 @@ none.
   opens it, a printable key typed anywhere in the panel goes to the search, `→` from a row (or from the end of
   the search) reaches its menu button and `←` returns; in the menu `↑` `↓` cycle and `Esc`, `Tab` or `←` close
   it onto the row. `Esc` closes the menu first, then the index, and returns the focus to the terminal. With the
-  focus in the terminal every key reaches the CLI. It opens on **Session** every time.
+  focus in the terminal every key reaches the CLI. A press on nothing, in the popover or its row menu, keeps
+  the focus inside. It opens on **Session** every time.
 
 #### Owner mark on a session tab
 

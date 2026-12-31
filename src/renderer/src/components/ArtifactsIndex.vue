@@ -672,6 +672,7 @@ const MENU_ITEM =
       :style="menu.style ?? { left: '0px', top: '0px', visibility: 'hidden' }"
       data-artifact-menu
       @keydown="onMenuKeydown"
+      @mousedown.prevent
       @contextmenu.prevent
     >
       <button

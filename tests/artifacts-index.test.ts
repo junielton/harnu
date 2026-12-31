@@ -6,12 +6,20 @@
  * xterm, the font metrics and the system calls are faked. Main's own half is in `artifacts-open.test.ts` and
  * `artifacts-remove.test.ts`; row geometry is measured in the running app.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi, beforeAll } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { mkRealTmp } from './helpers/tmp'
-import { bootShell, fakeApi, resetShell, settle, type ShellEnv } from './helpers/tab-shell-env'
+import {
+  bootShell,
+  fakeApi,
+  resetShell,
+  settle,
+  type ShellEnv,
+  loadShell,
+  SHELL_LOAD_TIMEOUT
+} from './helpers/tab-shell-env'
 import { installJsdomSvgShim } from './helpers/jsdom-svg'
 import { createArtifactStore } from '../src/main/artifacts/store'
 import { artifactFile } from '../src/main/artifacts/open'
@@ -123,6 +131,11 @@ function contrast(a: Triple, b: Triple): number {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
   return (hi! + 0.05) / (lo! + 0.05)
 }
+
+// The shell's first load can outlast a test's timeout (see `loadShell`).
+beforeAll(async () => {
+  await loadShell()
+}, SHELL_LOAD_TIMEOUT)
 
 describe('dot contrast in every theme', () => {
   it('reads all 13 themes', () => expect(THEMES).toHaveLength(13))
@@ -302,6 +315,8 @@ async function key(
 }
 /** A tab counts as on screen only once a frame was painted with it (two animation frames). */
 const painted = (): Promise<void> => settle(80)
+/** Wait for a result that takes several turns to arrive, within the test's own limit. */
+const soon = (check: () => void): Promise<void> => vi.waitFor(check, { timeout: 4_000 })
 /** An agent opens an artifact, owned by `owner`, in a group beside the terminals. */
 async function agentOpens(rec: ArtifactListItem, owner = rec.sessionId!): Promise<string> {
   const id = env.helpers.addMarkdownHelper(A, `${A}/${rec.source!.path}`, A, {
@@ -422,15 +437,19 @@ describe('dot lifecycle', () => {
     await boot([shown, away])
     await agentOpens(shown)
     await openIndex()
-    expect(state('shown.md')).toBe('open')
+    await soon(() => expect(state('shown.md')).toBe('open'))
 
-    for (const id of [shown.id, away.id]) {
-      records.find((r) => r.id === id)!.seenAt = null
-      await emit('recorded', id)
-      await painted()
-    }
-    expect(state('away.md')).toBe('new')
-    expect(state('shown.md')).toBe('open')
+    records.find((r) => r.id === shown.id)!.seenAt = null
+    await emit('recorded', shown.id)
+    // It is on screen, so it is seen a second time.
+    await soon(() => expect(api.artifactsSeen).toHaveBeenCalledTimes(2))
+
+    records.find((r) => r.id === away.id)!.seenAt = null
+    await emit('recorded', away.id)
+    await soon(() => {
+      expect(state('away.md')).toBe('new')
+      expect(state('shown.md')).toBe('open')
+    })
   })
 
   it('marks a tab with no record as new until it is on screen', async () => {
@@ -639,6 +658,40 @@ describe('keyboard and focus', () => {
     await key('Escape', more('first.md')!)
     expect(menu()).toBeNull()
     expect(panel()).not.toBeNull()
+  })
+
+  /** A press as a browser takes it: unless prevented, the focus goes to what can hold it, else to the page. */
+  async function press(target: Element): Promise<void> {
+    const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+    if (target.dispatchEvent(down)) {
+      const holder = target.closest<HTMLElement>('button, input, [tabindex]')
+      if (holder) holder.focus()
+      else (document.activeElement as HTMLElement | null)?.blur()
+    }
+    await settle()
+  }
+
+  it('keeps the focus inside on a press on nothing, in the popover and in its menu', async () => {
+    await boot(two())
+    await openIndex()
+    for (const spot of [panel()!, $('[data-artifact-head]', panel()!)]) {
+      await press(spot)
+      expect(panel()!.contains(document.activeElement)).toBe(true)
+    }
+
+    for (const spot of ['', '[role="separator"]']) {
+      await click(more('first.md')!)
+      const held = document.activeElement
+      expect(menu()!.contains(held)).toBe(true)
+
+      await press(spot ? $(spot, menu()!) : menu()!)
+
+      expect(document.activeElement).toBe(held)
+      // The keys still reach the menu: Esc closes it, and only it.
+      await key('Escape', document.activeElement!)
+      expect(menu()).toBeNull()
+      expect(panel()).not.toBeNull()
+    }
   })
 
   it('keeps Tab inside while it is open, so Esc still closes it', async () => {
