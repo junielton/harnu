@@ -106,6 +106,7 @@ describe('the takeover mounts the automation dialog', () => {
     await open()
     expect(body().find('[data-test="save"]').exists()).toBe(false)
     await body().get('#takeover-shell-actions [data-dsqa-part="new-button"]').trigger('click')
+    await body().get('#takeover-shell-actions [data-new="automation"]').trigger('click')
     await flushPromises()
     expect(dialogTitle()).toContain('New automation')
     expect(body().find('[data-test="save"]').exists()).toBe(true)

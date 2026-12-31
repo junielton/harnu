@@ -163,6 +163,11 @@ const CASES: { name: string; bundle: WorktreeBundle; refusal: RemovalRefusal | n
     bundle: b('review', { neverClean: true }),
     refusal: 'never-clean'
   },
+  {
+    name: 'a worktree a live worker holds',
+    bundle: b('review', { workerHold: true }),
+    refusal: 'in-use'
+  },
   { name: 'a kept worktree', bundle: b('review', { keep: true }), refusal: 'kept' },
   {
     name: 'a worktree an agent is working in',

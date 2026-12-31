@@ -70,6 +70,7 @@ describe('inUseReason — why an In use block is In use, in bucketOf order', () 
       'cleanup.gc.reason.inUse.mainCheckout'
     )
     expect(key({ neverClean: true })).toBe('cleanup.gc.reason.inUse.neverClean')
+    expect(key({ workerHold: true, session: 'working' })).toBe('cleanup.gc.reason.inUse.worker')
   })
 
   it('then a working or waiting session, then an open pull request', () => {
@@ -104,6 +105,7 @@ describe('inUseReason — why an In use block is In use, in bucketOf order', () 
     for (const suffix of [
       'mainCheckout',
       'neverClean',
+      'worker',
       'sessionWorking',
       'openPr',
       'unknownAge',

@@ -155,6 +155,15 @@ const displayRows = computed(() =>
   sessionRows.value.rows.map(({ session }) => ({ session, mission: missionOf(session) }))
 )
 
+/** The rows drawn, with the fold in its place: `null` is the fold. */
+const rowsWithFold = computed(() => {
+  const rows: ((typeof displayRows.value)[number] | null)[] = [...displayRows.value]
+  const { workersOpen, workerCount, hiddenWorkerCount, foldAt } = sessionRows.value
+  // Nothing left to show, no fold.
+  if ((workersOpen ? workerCount : hiddenWorkerCount) > 0) rows.splice(foldAt, 0, null)
+  return rows
+})
+
 function missionChipLabel(m: ChipModel): string {
   return t(m.needsYou ? 'mission.sidebarChipNeedsYou' : 'mission.sidebarChip', {
     headline: m.text
@@ -195,7 +204,7 @@ function agentRowsOf(s: Session): ReturnType<typeof agentRowPlan<SessionAgent>> 
 }
 
 function lastSession(s: Session): boolean {
-  return !terminalList.value.length && sessionRows.value.rows.at(-1)?.session === s
+  return !terminalList.value.length && rowsWithFold.value.at(-1)?.session.sessionId === s.sessionId
 }
 
 function hasExpandedTeammates(s: Session): boolean {
@@ -223,328 +232,378 @@ function onSelectTeammate(session: Session): void {
 
 <template>
   <div>
-    <template v-for="{ session: s, mission } in displayRows" :key="s.sessionId">
+    <template v-for="row in rowsWithFold" :key="row ? row.session.sessionId : 'workers-fold'">
       <button
-        data-session-row
+        v-if="!row"
+        type="button"
+        data-test="workers-fold"
         data-row-bar="session"
-        data-dsqa-part="session-row"
-        class="sidebar-row sidebar-row-cv group relative flex w-full cursor-pointer items-center text-left text-text-2 transition sidebar-tree-guide"
-        :data-guide-last="
-          (lastSession(s) &&
-            !hasExpandedTeammates(s) &&
-            !(agentsOf(s).length && sessions.isAgentsExpanded(s.sessionId))) ||
-          undefined
-        "
-        :data-session-id="s.sessionId"
-        :data-sidebar-row="`session:${s.sessionId}`"
-        :data-focused="sessionFocused(s.sessionId) ? 'true' : null"
-        :data-selected="sessions.selectedId === s.sessionId ? 'true' : null"
+        data-dsqa="sidebar-workers-fold"
+        class="agent-row relative flex w-full items-center text-left text-text-3 transition sidebar-tree-guide"
+        :data-guide-last="(!terminalList.length && rowsWithFold.at(-1) === null) || undefined"
+        :aria-expanded="sessionRows.workersOpen"
         :style="{
-          height: `${metrics.sessionRowHeight}px`,
-          width: '100%',
-          margin: '0',
+          height: `${metrics.childRowHeight}px`,
           paddingLeft: `${metrics.sessionIndent}px`,
           paddingRight: '12px',
           gap: `${metrics.gap}px`,
-          fontSize: '12.5px'
+          fontSize: '11.5px'
         }"
-        @click="sessions.select(s.sessionId)"
-        @mousedown.right.prevent
-        @contextmenu="(e) => onSessionContext(e, s.sessionId)"
-        @mouseenter="
-          (e) =>
-            hoverPreview.enter(
-              s.sessionId,
-              (e.currentTarget as HTMLElement).getBoundingClientRect()
-            )
-        "
-        @mouseleave="hoverPreview.leave()"
+        @click="sessions.toggleRevealWorkers(folder.path)"
       >
-        <SessionStatusDot :glyph="statusDot(s)" />
+        <ChevronRight
+          :size="11"
+          :stroke-width="1.8"
+          class="shrink-0 text-text-4 transition-transform"
+          :style="{
+            transform: sessionRows.workersOpen ? 'rotate(90deg)' : 'rotate(0deg)',
+            transitionDuration: 'var(--dur)',
+            transitionTimingFunction: 'var(--ease)'
+          }"
+          aria-hidden="true"
+        />
+        <span class="flex-1 truncate leading-[14px]">{{
+          sessionRows.workersOpen
+            ? $t('sidebar.workers.hide')
+            : $t(
+                'sidebar.workers.show',
+                { n: sessionRows.hiddenWorkerCount },
+                sessionRows.hiddenWorkerCount
+              )
+        }}</span>
+      </button>
+      <template v-for="{ session: s, mission } in [row]" v-else :key="s.sessionId">
+        <button
+          data-session-row
+          data-row-bar="session"
+          data-dsqa-part="session-row"
+          class="sidebar-row sidebar-row-cv group relative flex w-full cursor-pointer items-center text-left text-text-2 transition sidebar-tree-guide"
+          :data-guide-last="
+            (lastSession(s) &&
+              !hasExpandedTeammates(s) &&
+              !(agentsOf(s).length && sessions.isAgentsExpanded(s.sessionId))) ||
+            undefined
+          "
+          :data-session-id="s.sessionId"
+          :data-sidebar-row="`session:${s.sessionId}`"
+          :data-focused="sessionFocused(s.sessionId) ? 'true' : null"
+          :data-selected="sessions.selectedId === s.sessionId ? 'true' : null"
+          :style="{
+            height: `${metrics.sessionRowHeight}px`,
+            width: '100%',
+            margin: '0',
+            paddingLeft: `${metrics.sessionIndent}px`,
+            paddingRight: '12px',
+            gap: `${metrics.gap}px`,
+            fontSize: '12.5px'
+          }"
+          @click="sessions.select(s.sessionId)"
+          @mousedown.right.prevent
+          @contextmenu="(e) => onSessionContext(e, s.sessionId)"
+          @mouseenter="
+            (e) =>
+              hoverPreview.enter(
+                s.sessionId,
+                (e.currentTarget as HTMLElement).getBoundingClientRect()
+              )
+          "
+          @mouseleave="hoverPreview.leave()"
+        >
+          <SessionStatusDot :glyph="statusDot(s)" />
 
-        <span class="relative min-w-0 flex-1 self-stretch flex items-center">
-          <span
-            class="truncate"
-            :class="(isArchived(s) || !s.resumable || s.hibernated) && 'opacity-[.62]'"
-            >{{ labelFor(s) }}</span
-          >
-          <!-- A real space, so the title and the overlaid mission text never read as one word. -->
-          {{ ' ' }}
-          <SidebarMissionDetail
-            v-if="mission && !mission.owed && !hasTrailingChips(s)"
-            :chip="mission"
-            class="right-0"
-          />
-          <!-- Trailing chips overlay (design.md §6 "Trailing chips overlay
+          <span class="relative min-w-0 flex-1 self-stretch flex items-center">
+            <span
+              class="truncate"
+              :class="(isArchived(s) || !s.resumable || s.hibernated) && 'opacity-[.62]'"
+              >{{ labelFor(s) }}</span
+            >
+            <!-- A real space, so the title and the overlaid mission text never read as one word. -->
+            {{ ' ' }}
+            <SidebarMissionDetail
+              v-if="mission && !mission.owed && !hasTrailingChips(s)"
+              :chip="mission"
+              class="right-0"
+            />
+            <!-- Trailing chips overlay (design.md §6 "Trailing chips overlay
                the label"). Absolutely positioned so it reserves NO horizontal
                column — the label spans the full row and truncates beneath it.
                A short left-fading scrim masks the label tail so a chip reads
                cleanly over it. `pointer-events: none` on the cluster; only the
                interactive teammate toggle re-enables them. -->
-          <span
-            v-if="hasTrailingChips(s)"
-            class="sidebar-trailing"
-            :style="{ gap: `${metrics.gap}px` }"
-          >
             <span
-              class="sidebar-trailing-scrim transition-opacity"
-              :class="trailingScrimClass(s)"
-              aria-hidden="true"
-            />
-
-            <!-- StopFailure reason badge (stopfailure-badges spec §4.6) -->
-            <span
-              v-if="fBadge(s)"
-              class="relative shrink-0 truncate tabular-nums"
-              :class="fBadge(s)!.variant === 'red' ? 'text-red' : 'text-warning'"
-              style="font-size: 10px; max-width: 150px"
-              :title="fBadgeLabel(s)"
-              >{{ fBadgeLabel(s) }}</span
+              v-if="hasTrailingChips(s)"
+              class="sidebar-trailing"
+              :style="{ gap: `${metrics.gap}px` }"
             >
-
-            <span
-              v-if="agentsOf(s).length"
-              class="relative flex shrink-0 items-center text-text-4 transition-opacity"
-              :class="chipRevealClass(s, sessions.isAgentsExpanded(s.sessionId))"
-              style="font-size: 10.5px; gap: 2px; pointer-events: auto"
-              role="button"
-              tabindex="0"
-              :aria-label="$t('agent.toggle')"
-              :aria-expanded="sessions.isAgentsExpanded(s.sessionId)"
-              :title="$t('agent.count', { n: agentsOf(s).length })"
-              @click.stop="sessions.toggleAgents(s.sessionId)"
-              @keydown.enter.stop.prevent="sessions.toggleAgents(s.sessionId)"
-              @keydown.space.stop.prevent="sessions.toggleAgents(s.sessionId)"
-            >
-              <Bot :size="11" :stroke-width="1.6" />
-              <span class="tabular-nums">{{ agentsOf(s).length }}</span>
-            </span>
-
-            <!-- Teammate-group chip (T99): click to expand/collapse the nested
-                 teammate rows below this lead's row. Hover-only while collapsed;
-                 pinned visible while expanded — it is the collapse control (T118). -->
-            <span
-              v-if="teammatesOf(s.sessionId).length"
-              role="button"
-              tabindex="0"
-              class="relative flex shrink-0 cursor-pointer items-center transition"
-              style="gap: 2px; font-size: 10.5px; pointer-events: auto"
-              :class="[
-                isTeammatesExpanded(s.sessionId) ? 'text-accent' : 'text-text-4 hover:text-text-2',
-                chipRevealClass(s, isTeammatesExpanded(s.sessionId))
-              ]"
-              :aria-expanded="isTeammatesExpanded(s.sessionId)"
-              :title="
-                teammatesToggleLabel(
-                  isTeammatesExpanded(s.sessionId),
-                  teammatesOf(s.sessionId).length
-                )
-              "
-              :aria-label="
-                teammatesToggleLabel(
-                  isTeammatesExpanded(s.sessionId),
-                  teammatesOf(s.sessionId).length
-                )
-              "
-              @click.stop="toggleTeammatesExpanded(s.sessionId)"
-              @keydown.enter.stop.prevent="toggleTeammatesExpanded(s.sessionId)"
-              @keydown.space.stop.prevent="toggleTeammatesExpanded(s.sessionId)"
-            >
-              <Users :size="11" :stroke-width="1.6" />
-              <span class="tabular-nums">{{ teammatesOf(s.sessionId).length }}</span>
-            </span>
-
-            <SidebarMissionDetail v-if="mission" :chip="mission" beside class="right-full" />
-          </span>
-        </span>
-
-        <span
-          v-if="mission"
-          class="flex shrink-0 items-center gap-[3px] self-stretch text-[10.5px] text-warning tabular-nums"
-          :class="mission.owed ? 'relative' : 'absolute right-0'"
-          :title="missionChipLabel(mission)"
-          :aria-label="missionChipLabel(mission)"
-          data-dsqa="sidebar-mission-chip"
-          :data-tone="mission.tone"
-        >
-          <template v-if="mission.owed">
-            <TriangleAlert :size="11" :stroke-width="1.7" aria-hidden="true" />
-            <!-- Half a pixel down: puts the 10.5px digits on the title's baseline. -->
-            <span data-mission-count class="relative top-[0.5px]">{{ mission.owed }}</span>
-            <SidebarMissionDetail v-if="!hasTrailingChips(s)" :chip="mission" class="right-0" />
-          </template>
-        </span>
-        <span class="flex shrink-0 items-center gap-1">
-          <SidebarTrayCell v-if="tags.get('session', s.sessionId)" data-row-tag>
-            <TagChip :colour="tags.get('session', s.sessionId)!" />
-          </SidebarTrayCell>
-          <span
-            data-icon-slot
-            data-dsqa-part="session-trailing-icon"
-            class="flex h-3.5 w-3.5 shrink-0 items-center justify-center"
-          >
-            <Crown
-              v-if="sessions.isSessionOrchestratorOn(s.sessionId)"
-              :size="12"
-              :stroke-width="1.6"
-              class="text-warning opacity-85"
-              :aria-label="$t('sidebar.orchestratorBadge')"
-              :title="$t('sidebar.orchestratorBadge')"
-            />
-          </span>
-        </span>
-      </button>
-
-      <!-- Nested agents (issue #9) -->
-      <div
-        v-if="agentsOf(s).length"
-        class="sidebar-disclosure"
-        :data-open="sessions.isAgentsExpanded(s.sessionId)"
-        :inert="!sessions.isAgentsExpanded(s.sessionId)"
-      >
-        <div class="sidebar-disclosure-content">
-          <template
-            v-for="(agentRow, index) in agentRowsOf(s)"
-            :key="agentRow.kind === 'fold' ? 'fold' : agentRow.agent.agentId"
-          >
-            <button
-              v-if="agentRow.kind === 'fold'"
-              type="button"
-              data-row-bar="session"
-              class="agent-row relative flex w-full items-center text-left text-text-3 transition sidebar-tree-guide"
-              data-dsqa="sidebar-agents-done-fold"
-              :data-guide-last="
-                (lastSession(s) &&
-                  !hasExpandedTeammates(s) &&
-                  index === agentRowsOf(s).length - 1) ||
-                undefined
-              "
-              :aria-expanded="agentRow.expanded"
-              :style="{
-                height: `${metrics.childRowHeight}px`,
-                paddingLeft: `${metrics.childIndent}px`,
-                paddingRight: '12px',
-                gap: `${metrics.gap}px`,
-                fontSize: '11.5px'
-              }"
-              @click.stop="sessions.toggleAgentsDone(s.sessionId)"
-            >
-              <ChevronRight
-                :size="11"
-                :stroke-width="1.8"
-                class="shrink-0 text-text-4 transition-transform"
-                :style="{
-                  transform: agentRow.expanded ? 'rotate(90deg)' : 'rotate(0deg)',
-                  transitionDuration: 'var(--dur)',
-                  transitionTimingFunction: 'var(--ease)'
-                }"
+              <span
+                class="sidebar-trailing-scrim transition-opacity"
+                :class="trailingScrimClass(s)"
                 aria-hidden="true"
               />
-              <span class="flex-1 truncate leading-[14px]">{{
-                $t('agent.doneFold', { n: agentRow.count })
-              }}</span>
-            </button>
-            <div
-              v-else
-              data-row-bar="session"
-              class="agent-row relative flex w-full items-center text-left text-text-2 transition sidebar-tree-guide"
-              :data-guide-last="
-                (lastSession(s) &&
-                  !hasExpandedTeammates(s) &&
-                  index === agentRowsOf(s).length - 1) ||
-                undefined
-              "
-              :style="{
-                height: `${metrics.childRowHeight}px`,
-                paddingLeft: `${metrics.childIndent}px`,
-                paddingRight: '12px',
-                gap: `${metrics.gap}px`,
-                fontSize: '11.5px'
-              }"
-              :title="agentRow.agent.task || agentLabel(agentRow.agent)"
-            >
-              <CornerDownRight :size="11" :stroke-width="1.6" class="shrink-0 text-text-4" />
-              <Bot :size="12" :stroke-width="1.6" class="shrink-0 text-text-3" />
-              <!-- The title gives way first: it takes the spare room, and the type and skill keep
-                   their width until it is down to 48px. They shrink 1000 times faster than it, so
-                   it only goes below that when they have nothing left. -->
-              <!-- The three font sizes in this row share one baseline: the smaller ones sit lower. -->
-              <span class="shrink grow basis-12 truncate leading-[14px]">{{
-                agentLabel(agentRow.agent)
-              }}</span>
-              <span
-                v-if="agentTypeChip(agentRow.agent)"
-                class="relative top-[0.5px] shrink-[1000] truncate font-mono leading-[14px] text-text-4"
-                style="font-size: 10px; max-width: 72px; min-width: 0"
-                data-dsqa="sidebar-agent-type-chip"
-                :title="agentTypeChip(agentRow.agent)"
-                >{{ agentTypeChip(agentRow.agent) }}</span
-              >
-              <span
-                v-if="agentOrigin(agentRow.agent)"
-                class="relative top-[0.5px] shrink-[1000] truncate font-mono leading-[14px] text-text-4"
-                style="font-size: 10px; max-width: 120px; min-width: 0"
-                :title="agentOrigin(agentRow.agent)"
-                >{{ agentOrigin(agentRow.agent) }}</span
-              >
-              <span
-                v-if="agentRow.agent.status === 'running'"
-                class="flex shrink-0 items-center text-green"
-                style="gap: 5px"
-              >
-                <SessionStatusDot glyph="working" :slot-size="6" aria-hidden="true" />
-                <span class="relative top-[0.5px]" style="font-size: 10.5px">{{
-                  $t('agent.statusRunning')
-                }}</span>
-              </span>
-            </div>
-          </template>
-        </div>
-      </div>
 
-      <!-- Nested teammates (T99): collapsed by default, expand via the chip
-             above. Real, selectable sessions — see "Teammate group" (design.md). -->
-      <div
-        v-if="teammatesOf(s.sessionId).length && isTeammatesExpanded(s.sessionId)"
-        class="flex flex-col"
-      >
-        <button
-          v-for="(tm, index) in teammatesOf(s.sessionId)"
-          :key="tm.sessionId"
-          data-teammate-row
-          data-row-bar="session"
-          :data-session-id="tm.sessionId"
-          :data-sidebar-row="`session:${tm.sessionId}`"
-          :data-focused="sessionFocused(tm.sessionId) ? 'true' : undefined"
-          :data-selected="sessions.selectedId === tm.sessionId ? 'true' : null"
-          :data-guide-last="
-            (lastSession(s) && index === teammatesOf(s.sessionId).length - 1) || undefined
-          "
-          class="sidebar-row group relative flex w-full cursor-pointer items-center text-left text-text-2 transition sidebar-tree-guide"
-          :style="{
-            height: `${metrics.childRowHeight}px`,
-            paddingLeft: `${metrics.childIndent}px`,
-            paddingRight: '12px',
-            gap: `${metrics.gap}px`,
-            fontSize: '11.5px'
-          }"
-          @click="onSelectTeammate(tm)"
-          @mousedown.right.prevent
-          @contextmenu="(e) => onSessionContext(e, tm.sessionId)"
-        >
-          <CornerDownRight :size="11" :stroke-width="1.6" class="shrink-0 text-text-4" />
-          <SessionStatusDot :glyph="statusDot(tm)" :slot-size="13" />
-          <span class="flex-1 truncate leading-[14px]">{{ labelFor(tm) }}</span>
+              <!-- StopFailure reason badge (stopfailure-badges spec §4.6) -->
+              <span
+                v-if="fBadge(s)"
+                class="relative shrink-0 truncate tabular-nums"
+                :class="fBadge(s)!.variant === 'red' ? 'text-red' : 'text-warning'"
+                style="font-size: 10px; max-width: 150px"
+                :title="fBadgeLabel(s)"
+                >{{ fBadgeLabel(s) }}</span
+              >
+
+              <span
+                v-if="agentsOf(s).length"
+                class="relative flex shrink-0 items-center text-text-4 transition-opacity"
+                :class="chipRevealClass(s, sessions.isAgentsExpanded(s.sessionId))"
+                style="font-size: 10.5px; gap: 2px; pointer-events: auto"
+                role="button"
+                tabindex="0"
+                :aria-label="$t('agent.toggle')"
+                :aria-expanded="sessions.isAgentsExpanded(s.sessionId)"
+                :title="$t('agent.count', { n: agentsOf(s).length })"
+                @click.stop="sessions.toggleAgents(s.sessionId)"
+                @keydown.enter.stop.prevent="sessions.toggleAgents(s.sessionId)"
+                @keydown.space.stop.prevent="sessions.toggleAgents(s.sessionId)"
+              >
+                <Bot :size="11" :stroke-width="1.6" />
+                <span class="tabular-nums">{{ agentsOf(s).length }}</span>
+              </span>
+
+              <!-- Teammate-group chip (T99): click to expand/collapse the nested
+                 teammate rows below this lead's row. Hover-only while collapsed;
+                 pinned visible while expanded — it is the collapse control (T118). -->
+              <span
+                v-if="teammatesOf(s.sessionId).length"
+                role="button"
+                tabindex="0"
+                class="relative flex shrink-0 cursor-pointer items-center transition"
+                style="gap: 2px; font-size: 10.5px; pointer-events: auto"
+                :class="[
+                  isTeammatesExpanded(s.sessionId)
+                    ? 'text-accent'
+                    : 'text-text-4 hover:text-text-2',
+                  chipRevealClass(s, isTeammatesExpanded(s.sessionId))
+                ]"
+                :aria-expanded="isTeammatesExpanded(s.sessionId)"
+                :title="
+                  teammatesToggleLabel(
+                    isTeammatesExpanded(s.sessionId),
+                    teammatesOf(s.sessionId).length
+                  )
+                "
+                :aria-label="
+                  teammatesToggleLabel(
+                    isTeammatesExpanded(s.sessionId),
+                    teammatesOf(s.sessionId).length
+                  )
+                "
+                @click.stop="toggleTeammatesExpanded(s.sessionId)"
+                @keydown.enter.stop.prevent="toggleTeammatesExpanded(s.sessionId)"
+                @keydown.space.stop.prevent="toggleTeammatesExpanded(s.sessionId)"
+              >
+                <Users :size="11" :stroke-width="1.6" />
+                <span class="tabular-nums">{{ teammatesOf(s.sessionId).length }}</span>
+              </span>
+
+              <SidebarMissionDetail v-if="mission" :chip="mission" beside class="right-full" />
+            </span>
+          </span>
+
+          <span
+            v-if="mission"
+            class="flex shrink-0 items-center gap-[3px] self-stretch text-[10.5px] text-warning tabular-nums"
+            :class="mission.owed ? 'relative' : 'absolute right-0'"
+            :title="missionChipLabel(mission)"
+            :aria-label="missionChipLabel(mission)"
+            data-dsqa="sidebar-mission-chip"
+            :data-tone="mission.tone"
+          >
+            <template v-if="mission.owed">
+              <TriangleAlert :size="11" :stroke-width="1.7" aria-hidden="true" />
+              <!-- Half a pixel down: puts the 10.5px digits on the title's baseline. -->
+              <span data-mission-count class="relative top-[0.5px]">{{ mission.owed }}</span>
+              <SidebarMissionDetail v-if="!hasTrailingChips(s)" :chip="mission" class="right-0" />
+            </template>
+          </span>
           <span class="flex shrink-0 items-center gap-1">
-            <SidebarTrayCell v-if="tags.get('session', tm.sessionId)" data-row-tag>
-              <TagChip :colour="tags.get('session', tm.sessionId)!" />
+            <!-- design.md §6 "Worker rows (sidebar)". -->
+            <span
+              v-if="sessions.isWorkerSession(s.sessionId)"
+              data-worker-badge
+              class="h-4 shrink-0 rounded-full border border-border bg-surface px-1.5 text-[10px] leading-[14px] font-medium text-text-3"
+              >{{ $t('sidebar.workers.badge') }}</span
+            >
+            <SidebarTrayCell v-if="tags.get('session', s.sessionId)" data-row-tag>
+              <TagChip :colour="tags.get('session', s.sessionId)!" />
             </SidebarTrayCell>
-            <span class="tabular-nums text-text-4" style="font-size: 10.5px">{{
-              relativeTime(tm.modified)
-            }}</span>
+            <span
+              data-icon-slot
+              data-dsqa-part="session-trailing-icon"
+              class="flex h-3.5 w-3.5 shrink-0 items-center justify-center"
+            >
+              <Crown
+                v-if="sessions.isSessionOrchestratorOn(s.sessionId)"
+                :size="12"
+                :stroke-width="1.6"
+                class="text-warning opacity-85"
+                :aria-label="$t('sidebar.orchestratorBadge')"
+                :title="$t('sidebar.orchestratorBadge')"
+              />
+            </span>
           </span>
         </button>
-      </div>
+
+        <!-- Nested agents (issue #9) -->
+        <div
+          v-if="agentsOf(s).length"
+          class="sidebar-disclosure"
+          :data-open="sessions.isAgentsExpanded(s.sessionId)"
+          :inert="!sessions.isAgentsExpanded(s.sessionId)"
+        >
+          <div class="sidebar-disclosure-content">
+            <template
+              v-for="(agentRow, index) in agentRowsOf(s)"
+              :key="agentRow.kind === 'fold' ? 'fold' : agentRow.agent.agentId"
+            >
+              <button
+                v-if="agentRow.kind === 'fold'"
+                type="button"
+                data-row-bar="session"
+                class="agent-row relative flex w-full items-center text-left text-text-3 transition sidebar-tree-guide"
+                data-dsqa="sidebar-agents-done-fold"
+                :data-guide-last="
+                  (lastSession(s) &&
+                    !hasExpandedTeammates(s) &&
+                    index === agentRowsOf(s).length - 1) ||
+                  undefined
+                "
+                :aria-expanded="agentRow.expanded"
+                :style="{
+                  height: `${metrics.childRowHeight}px`,
+                  paddingLeft: `${metrics.childIndent}px`,
+                  paddingRight: '12px',
+                  gap: `${metrics.gap}px`,
+                  fontSize: '11.5px'
+                }"
+                @click.stop="sessions.toggleAgentsDone(s.sessionId)"
+              >
+                <ChevronRight
+                  :size="11"
+                  :stroke-width="1.8"
+                  class="shrink-0 text-text-4 transition-transform"
+                  :style="{
+                    transform: agentRow.expanded ? 'rotate(90deg)' : 'rotate(0deg)',
+                    transitionDuration: 'var(--dur)',
+                    transitionTimingFunction: 'var(--ease)'
+                  }"
+                  aria-hidden="true"
+                />
+                <span class="flex-1 truncate leading-[14px]">{{
+                  $t('agent.doneFold', { n: agentRow.count })
+                }}</span>
+              </button>
+              <div
+                v-else
+                data-row-bar="session"
+                class="agent-row relative flex w-full items-center text-left text-text-2 transition sidebar-tree-guide"
+                :data-guide-last="
+                  (lastSession(s) &&
+                    !hasExpandedTeammates(s) &&
+                    index === agentRowsOf(s).length - 1) ||
+                  undefined
+                "
+                :style="{
+                  height: `${metrics.childRowHeight}px`,
+                  paddingLeft: `${metrics.childIndent}px`,
+                  paddingRight: '12px',
+                  gap: `${metrics.gap}px`,
+                  fontSize: '11.5px'
+                }"
+                :title="agentRow.agent.task || agentLabel(agentRow.agent)"
+              >
+                <CornerDownRight :size="11" :stroke-width="1.6" class="shrink-0 text-text-4" />
+                <Bot :size="12" :stroke-width="1.6" class="shrink-0 text-text-3" />
+                <!-- The title gives way first: it takes the spare room, and the type and skill keep
+                   their width until it is down to 48px. They shrink 1000 times faster than it, so
+                   it only goes below that when they have nothing left. -->
+                <!-- The three font sizes in this row share one baseline: the smaller ones sit lower. -->
+                <span class="shrink grow basis-12 truncate leading-[14px]">{{
+                  agentLabel(agentRow.agent)
+                }}</span>
+                <span
+                  v-if="agentTypeChip(agentRow.agent)"
+                  class="relative top-[0.5px] shrink-[1000] truncate font-mono leading-[14px] text-text-4"
+                  style="font-size: 10px; max-width: 72px; min-width: 0"
+                  data-dsqa="sidebar-agent-type-chip"
+                  :title="agentTypeChip(agentRow.agent)"
+                  >{{ agentTypeChip(agentRow.agent) }}</span
+                >
+                <span
+                  v-if="agentOrigin(agentRow.agent)"
+                  class="relative top-[0.5px] shrink-[1000] truncate font-mono leading-[14px] text-text-4"
+                  style="font-size: 10px; max-width: 120px; min-width: 0"
+                  :title="agentOrigin(agentRow.agent)"
+                  >{{ agentOrigin(agentRow.agent) }}</span
+                >
+                <span
+                  v-if="agentRow.agent.status === 'running'"
+                  class="flex shrink-0 items-center text-green"
+                  style="gap: 5px"
+                >
+                  <SessionStatusDot glyph="working" :slot-size="6" aria-hidden="true" />
+                  <span class="relative top-[0.5px]" style="font-size: 10.5px">{{
+                    $t('agent.statusRunning')
+                  }}</span>
+                </span>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <!-- Nested teammates (T99): collapsed by default, expand via the chip
+             above. Real, selectable sessions — see "Teammate group" (design.md). -->
+        <div
+          v-if="teammatesOf(s.sessionId).length && isTeammatesExpanded(s.sessionId)"
+          class="flex flex-col"
+        >
+          <button
+            v-for="(tm, index) in teammatesOf(s.sessionId)"
+            :key="tm.sessionId"
+            data-teammate-row
+            data-row-bar="session"
+            :data-session-id="tm.sessionId"
+            :data-sidebar-row="`session:${tm.sessionId}`"
+            :data-focused="sessionFocused(tm.sessionId) ? 'true' : undefined"
+            :data-selected="sessions.selectedId === tm.sessionId ? 'true' : null"
+            :data-guide-last="
+              (lastSession(s) && index === teammatesOf(s.sessionId).length - 1) || undefined
+            "
+            class="sidebar-row group relative flex w-full cursor-pointer items-center text-left text-text-2 transition sidebar-tree-guide"
+            :style="{
+              height: `${metrics.childRowHeight}px`,
+              paddingLeft: `${metrics.childIndent}px`,
+              paddingRight: '12px',
+              gap: `${metrics.gap}px`,
+              fontSize: '11.5px'
+            }"
+            @click="onSelectTeammate(tm)"
+            @mousedown.right.prevent
+            @contextmenu="(e) => onSessionContext(e, tm.sessionId)"
+          >
+            <CornerDownRight :size="11" :stroke-width="1.6" class="shrink-0 text-text-4" />
+            <SessionStatusDot :glyph="statusDot(tm)" :slot-size="13" />
+            <span class="flex-1 truncate leading-[14px]">{{ labelFor(tm) }}</span>
+            <span class="flex shrink-0 items-center gap-1">
+              <SidebarTrayCell v-if="tags.get('session', tm.sessionId)" data-row-tag>
+                <TagChip :colour="tags.get('session', tm.sessionId)!" />
+              </SidebarTrayCell>
+              <span class="tabular-nums text-text-4" style="font-size: 10.5px">{{
+                relativeTime(tm.modified)
+              }}</span>
+            </span>
+          </button>
+        </div>
+      </template>
     </template>
 
     <!-- Terminals sub-group (plain shells bound to the folder cwd) -->

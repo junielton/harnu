@@ -260,17 +260,18 @@ A bot is a folder plus routines. It lives in one of two places (D-8): a **genera
 
 The first section, and the only one that interrupts. It exists only when it has at least one row.
 
-| Comes from                           | Row                                              | Buttons                                                             |
-| ------------------------------------ | ------------------------------------------------ | ------------------------------------------------------------------- |
-| Sign-in expired                      | "GitHub sign-in expired, so PR review is paused" | Open · **Copy command**                                             |
-| Automation paused by 3 failures      | "PR review failed 3 times in portal"             | Open · **Try again**                                                |
-| Worker asks a question               | The question itself                              | Open · **Answer** (opens its session with the cursor in the prompt) |
-| Worker needs an approval             | "Wants to run `npm publish`"                     | Open · **Review** (the Approval Inbox row)                          |
-| Worker hit its limit                 | "Used its 10 wakes, #412 is still open"          | Open · **Give it 5 more wakes**                                     |
-| Worker stopped                       | "Could not push to feature/login-form"           | Open · **Try again**                                                |
-| "I confirm" worker says it is done   | "Is it done? …"                                  | **Yes, end it** · Not yet                                           |
-| Bot proposals                        | "Ada suggests 2 changes to your routine"         | **Review**                                                          |
-| Old watchdogs, once after the update | "18 old delivery watchdogs are no longer needed" | Keep them · **Review**                                              |
+| Comes from                                  | Row                                              | Buttons                                                             |
+| ------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------- |
+| Sign-in expired                             | "GitHub sign-in expired, so PR review is paused" | Open · **Copy command**                                             |
+| Automation paused by 3 failures             | "PR review failed 3 times in portal"             | Open · **Try again**                                                |
+| Worker asks a question                      | The question itself                              | Open · **Answer** (opens its session with the cursor in the prompt) |
+| Worker needs an approval                    | "Wants to run `npm publish`"                     | Open · **Review** (the Approval Inbox row)                          |
+| Worker hit its limit                        | "Used its 10 wakes, #412 is still open"          | Open · **Give it 5 more wakes**                                     |
+| Worker stopped                              | "Could not push to feature/login-form"           | Open · **Try again**                                                |
+| Worker could not start or wake for 24 hours | "Every start and wake has failed for 24 hours"   | Open · **Try again**                                                |
+| "I confirm" worker says it is done          | "Is it done? …"                                  | **Yes, end it** · Not yet                                           |
+| Bot proposals                               | "Ada suggests 2 changes to your routine"         | **Review**                                                          |
+| Old watchdogs, once after the update        | "18 old delivery watchdogs are no longer needed" | Keep them · **Review**                                              |
 
 - Order: red first, then oldest first. At most 4 rows, then "Show {n} more".
 - One problem is one row, even when it stops 4 projects.
@@ -645,6 +646,11 @@ English is the source. Keys live under `automations.*` (and the footer pill's un
 | `automations.needs.transientMany`       | {name} has hit network or service errors for 24 hours in {n} projects                                                                                 | no    | 4     |
 | `automations.needs.usageLimit`          | Usage limit reached, so {name} waits until {time}                                                                                                     | no    | 4     |
 | `automations.needs.usageLimitMany`      | Usage limit reached, so {n} automations wait until {time}                                                                                             | no    | 4     |
+| `automations.needs.usageLimitWorker`    | Usage limit reached, so the worker “{name}” waits until {time}                                                                                        | no    | 6     |
+| `automations.needs.usageLimitWorkers`   | Usage limit reached, so {n} workers wait until {time}                                                                                                 | no    | 6     |
+| `automations.needs.usageLimitBoth`      | Usage limit reached, so {n} automations and workers wait until {time}                                                                                 | no    | 6     |
+| `automations.needs.workerTransient`     | Every start and wake has failed for 24 hours                                                                                                          | no    | 6     |
+| `automations.needs.sourceWorkers`       | In {n} projects · {ago}                                                                                                                               | no    | 6     |
 | `automations.needs.unmigrated`          | {n} old entries could not be moved to Automations                                                                                                     | no    | 4     |
 | `automations.needs.unmigratedWhy`       | Kept as they were; nothing runs from them                                                                                                             | no    | 4     |
 | `automations.needs.showFile`            | Show file                                                                                                                                             | no    | 4     |

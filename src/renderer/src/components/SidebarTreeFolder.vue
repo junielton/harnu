@@ -89,7 +89,10 @@ const listed = computed(() =>
     const count = sessions.sidebarSessionRows(folder).rows.length
     return {
       folder,
-      hasRows: count > 0 || sessions.terminalsForFolder(folder).length > 0,
+      hasRows:
+        count > 0 ||
+        sessions.sidebarSessionRows(folder).workerCount > 0 ||
+        sessions.terminalsForFolder(folder).length > 0,
       folded: sessions.isCheckoutFolded(folder.path),
       count,
       tabCount: tabs.tabCountOf(folder.path),

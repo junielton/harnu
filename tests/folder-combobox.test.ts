@@ -5,6 +5,7 @@ import FolderCombobox, {
   filterFolders,
   groupFoldersByRepo
 } from '../src/renderer/src/components/ui/FolderCombobox.vue'
+import { DEFAULT_ESC_IGNORE } from '../src/renderer/src/composables/useDialogStack'
 import type { Folder } from '../src/renderer/src/stores/sessions'
 
 function folder(over: Partial<Folder> = {}): Folder {
@@ -254,6 +255,14 @@ describe('FolderCombobox', () => {
     await w.vm.$nextTick()
     expect(document.querySelector('[data-folder-combobox-panel]')).toBeNull()
     expect(w.emitted('update:modelValue')).toBeUndefined()
+  })
+
+  it('keeps Escape from the dialog it is in while its panel is open', async () => {
+    const w = mountCombobox('/repo/harnu')
+    await w.get('[data-folder-combobox-trigger]').trigger('click')
+    expect(
+      document.querySelector('[data-folder-combobox-panel]')!.matches(DEFAULT_ESC_IGNORE)
+    ).toBe(true)
   })
 
   it('closes on an outside mousedown without changing the selection', async () => {

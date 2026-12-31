@@ -309,7 +309,7 @@ export function stepClosers(
 }
 
 /** A short stable name for a card whose id and slug are both unfit for a line. */
-function hashOf(text: string): string {
+export function hashOf(text: string): string {
   let h = 0x811c9dc5
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193)
   return (h >>> 0).toString(16).padStart(8, '0')
@@ -497,10 +497,10 @@ function sha7(v: unknown): string | undefined {
   return typeof v === 'string' && /^[0-9a-f]{40}$/.test(v) ? v.slice(0, 7) : undefined
 }
 
-type CheckRollup = 'failing' | 'passing' | 'pending' | 'unknown'
+export type CheckRollup = 'failing' | 'passing' | 'pending' | 'unknown'
 
 /** The worst state of a PR's `statusCheckRollup`, read as the PR stack reads each entry. */
-function rollupOf(p: ReaderPr): CheckRollup {
+export function rollupOf(p: ReaderPr): CheckRollup {
   const entries = Array.isArray(p.statusCheckRollup) ? p.statusCheckRollup : []
   let pending = false
   let passing = false

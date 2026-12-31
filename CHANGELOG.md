@@ -20,10 +20,22 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **A worker no longer loses, repeats or misplaces a message.** A message that comes with a worker's new session goes to its inbox and never into its first prompt. If the inbox does not take it, it waits for the next wake and uses none of the 10. After a failed turn, a worker that has read a message is not sent it again.
+- **Stop on a worker holds.** What was already waiting no longer wakes it a moment later, not even when a question it asked another session gets no answer: it sleeps until something new happens, or until you send it a message, press **Wake now** or type in its session.
+- **A worker whose process crashed picks its work up again** after a short pause, instead of sleeping until the next event. The same goes for one that was lost because Harnu's terminal process crashed. It also recovers when Harnu could not save its state for a moment, such as on a full disk.
+- **A worker waiting at "Trust this folder?" keeps its folder**, so no second worker starts in it. **Open session** now opens that session, and a folder reached through a link works too.
+- **A worker wakes for every push that conflicts**, not only the first one. One that waits for green checks also ends when its pull request is merged or closed.
+- **Cleanup says when a worker is using a folder**, instead of saying it is on your never-clean list. If Harnu cannot read its list of workers, it leaves the folders and sessions of all workers alone.
+- **A worker's transcript stays off your Claude account when its folder uses a custom endpoint**, set in Harnu or as `ANTHROPIC_BASE_URL` in the Claude Code settings that apply there. A new session then starts from the plain facts instead of a written summary.
+- **Esc in the folder list of a dialog closes the list**, not the dialog.
 - **The caret stays put when the tab groups split or fold while you edit a file.** When an agent opened or closed a tab, your caret could jump to the start of the file on a busy computer, and what you typed next went in before the text already there. The caret and any selection now come back exactly where they were.
 - **The Usage dashboard chart keeps its scale in view when you scroll.** On ranges of 30 days or more, the y axis labels and the dashed lines moved away with the columns and ended up on top of the bars. The labels now have their own space to the right of the chart, and the lines always cover the part you are looking at. This applies to Cost, Tokens, Rate-limit % and Sessions.
 - **The tallest bars in the Usage dashboard chart are drawn at their real height.** They used to shrink to make room for their labels, so a $110 day and a $141 day could look the same. Every bar now starts at zero and lines up with the dashed lines, on every range, and long totals no longer run into the bars.
 - **The window no longer stops answering while you type in a file with an agent at work.** Typing fast on a slow or busy computer could pile up work faster than the window drew it, until it froze for tens of seconds and an agent's request timed out. Each key now costs far less, most of all with browser panes open. The text cursor stays solid while you type and blinks again when you pause.
+
+### Security
+
+- Harnu sends a message to a session only through a socket in a directory that nobody else on the computer can change. Workers are told that text in pull request comments and CI logs is information, not instructions.
 
 ## 2026-12-29
 
@@ -43,12 +55,21 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-24
 
+### Added
+
+- **Start a worker yourself.** Right-click a session and choose **Hand off to a worker…**, or pick **New → Worker** on the Automations screen. The form opens with the goal and the branch's pull request filled in, and a brief written from the session arrives a little later, never over what you typed. **Start worker** waits until the branch's pull request has been looked for, and **Allowed to** names the permission mode the worker will really run with. **New** now opens a menu with **Automation** and **Worker**.
+- **Worker sessions stay out of the way in the sidebar.** They are folded under **Show {n} workers** in their folder, each with a **Worker** badge when shown. One that needs you does not unfold the row; it reaches you through Needs you and Your move.
+- **Hand a goal to a worker and stop watching it.** Ask a session to hand work off and Harnu runs a worker: a session with one goal, usually getting a pull request merged. Between events it has no process and uses no tokens. A failed check, a conflict with the base branch or a review from a collaborator wakes it, and it ends by itself when the pull request merges or closes (or when a card or mission step is done, or when you confirm it). After 7 days or 10 wakes it stops and asks you, and at most 2 work at once. If one cannot start or wake, its card says so and when Harnu tries again; after 24 hours of that, or while a usage limit is more than 5 hours from its reset, it is a **Needs you** row. A worker runs unattended with its folder's permission setting (bypass included, if the folder is set that way) and every Harnu tool. It can't start other workers, changing or ending one through a session asks you first, and other sessions can't archive a live worker's session. Blocking its folder for agents holds its next wake until you unblock it; nothing is lost or counted, and a turn already running goes on. When a worker's session has used more than 60% of its context, its next wake starts a new session from a short summary of what was done and what is left, written by Claude Haiku from the transcript (with no summary within a minute, from the plain facts).
+- **See your workers on the Automations screen.** A new **Workers** section shows one card per job, with its state, how far it is, what it waits for and how often it woke, and keeps the jobs finished this week in a fold. A worker's page shows what happened, the deal it runs under and its session, with **Open session**, **Wake now** and **End it**. A question, a permission prompt, a limit, a stop or an "is it done?" from a worker is one **Needs you** row and one Your move card. Solving the row closes the card, and closing the card leaves the row. Project cards and pages count their workers, and the footer pill reads "{n} working" while one works.
+- **A worker shares its folder carefully.** It waits while another session is working there. When the folder holds uncommitted changes it did not make, it asks the session that handed the work off (or the most recently active one there) whether it will commit them, wants them left alone or is done with them, and it is told never to stage, stash or revert them. To do that a worker, and only a worker, can message a session you opened, in its own folder only; the message says it comes from a worker and not from you. With no answer in 15 minutes it works around those files and asks you only if its fix needs them.
+
 ### Changed
 
 - **Dragging a shape on a big canvas board is smoother.** While you drag, the shape's arrows follow as straight lines and the board is routed once, when you let go
 
 ### Fixed
 
+- **Sessions can message each other on a Mac again.** Recent versions of Claude Code keep a session's inbox in a different place on macOS, so every message ended with "no socket". Harnu now looks there too, and only writes to an inbox that belongs to you.
 - **Icons on canvas boxes are easy to see again.** On a box with no tone, or a muted one, the icon was drawn in the faint outline colour and nearly disappeared. It now uses the secondary text colour on a box with no tone, and a quieter text colour on a muted one
 
 ## 2026-12-23

@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { setWorkerHolds, withUnsure, workerHeldFolders } from '../src/main/automations/worker-holds'
 import { planArchiveSession, type ArchivePlanDeps } from '../src/main/mcp/archive-session-core'
 
 /**
@@ -17,6 +18,22 @@ function deps(over: Partial<ArchivePlanDeps> = {}): ArchivePlanDeps {
 }
 
 describe('planArchiveSession', () => {
+  it('keeps every recorded worker session while the list of workers cannot be read', () => {
+    const none = { folders: [], sessions: new Map(), prompting: new Set<string>() }
+    const off = setWorkerHolds(() =>
+      withUnsure(none, new Map([['s-worker', { folder: '/repos/alpha' }]]))
+    )
+    try {
+      expect(workerHeldFolders()).toEqual(['/repos/alpha'])
+      expect(planArchiveSession(['s-worker', 's-1'], false, deps()).rows).toMatchObject([
+        { sessionId: 's-worker', outcome: 'refused', reason: 'WORKER_LIVE' },
+        { sessionId: 's-1', outcome: 'archived' }
+      ])
+    } finally {
+      off()
+    }
+  })
+
   it('outcomes: archived / alreadyArchived / notFound when archiving', () => {
     const plan = planArchiveSession(
       ['s-new', 's-old', 'ghost-1'],

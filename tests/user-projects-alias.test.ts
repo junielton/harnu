@@ -20,7 +20,8 @@ import {
   setUserProjectAlias,
   setUserProjectAliasFromBranch,
   setUserProjectInheritAgentControl,
-  addUserProject
+  addUserProject,
+  isPinnedFolder
 } from '../src/main/user-projects'
 import { realTmpdir } from './helpers/tmp'
 
@@ -125,5 +126,14 @@ describe('setUserProjectInheritAgentControl (T72 "Sempre" marker — load-bearin
     await setUserProjectInheritAgentControl(WT, true)
     const file = await setUserProjectInheritAgentControl(WT, true)
     expect(file.projects.find((p) => p.path === WT)!.inheritAgentControl).toBe(true)
+  })
+})
+
+describe('isPinnedFolder', () => {
+  it('knows a pinned folder, trailing slash included, and no other', async () => {
+    await addUserProject({ path: P, alias: 'Main app', addedAt: '2026-01-01', worktrees: [] })
+    expect(await isPinnedFolder(P)).toBe(true)
+    expect(await isPinnedFolder(`${P}/`)).toBe(true)
+    expect(await isPinnedFolder('/repos/other')).toBe(false)
   })
 })

@@ -78,6 +78,10 @@ const UNCOVERED: Record<string, [number, string]> = {
     2,
     `scheduler ticker over every worker, and a sign-in check that reads only the workers paused for sign-in (none paused: it stops at once) with one free check per service; ${FOLLOW_UP}`
   ],
+  'automations/jobs-ipc.ts': [
+    1,
+    `one beat every 30 s over the live workers only (none: its loops are empty), each a folder check, a liveness check and, during a turn, the size of its transcript, read again only when that size moved; ${FOLLOW_UP}`
+  ],
   'containers/containers-ipc.ts': [1, `docker scan (child processes); ${FOLLOW_UP}`],
   'gc/capacity-watcher.ts': [1, `docker network capacity (child processes); ${FOLLOW_UP}`],
   'reaper/reaper-ipc.ts': [

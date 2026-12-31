@@ -53,7 +53,14 @@ const KIND: Readonly<Record<string, CardKind>> = {
   // Delta 1: the operator removes the old entries; the card's action is Remove (its confirm first).
   unmigrated: 'do',
   // P5 S-5 (R-11): Run all, or Only the newest 5; either one clears it.
-  'many-events': 'decide'
+  'many-events': 'decide',
+  // Automations P6: one card per worker cause (PRD §5.4).
+  'worker-question': 'decide',
+  'worker-approval': 'go_no_go',
+  'worker-limit': 'go_no_go',
+  'worker-stopped': 'check',
+  'worker-confirm': 'go_no_go',
+  'worker-transient': 'check'
 }
 
 const SOLVES: ReadonlySet<NeedsAction> = new Set([
@@ -62,7 +69,12 @@ const SOLVES: ReadonlySet<NeedsAction> = new Set([
   'chooseFolder',
   'removeUnmigrated',
   'runAll',
-  'onlyNewest'
+  'onlyNewest',
+  'answer',
+  'reviewPrompt',
+  'extend',
+  'confirmNo',
+  'confirmYes'
 ])
 
 /** The row id a card stands for: its `needs` pointer, or the key before the `@since`. */
@@ -91,7 +103,10 @@ function pointer(row: NeedsRow): NeedsPointer {
     action,
     ...(also.length > 0 ? { also } : {}),
     ...(action === 'copyCommand' && row.command ? { command: row.command } : {}),
-    ...(action === 'chooseFolder' && row.folder ? { folder: row.folder } : {})
+    ...(action === 'chooseFolder' && row.folder ? { folder: row.folder } : {}),
+    ...((action === 'answer' || action === 'reviewPrompt') && row.worker?.sessionId
+      ? { sessionId: row.worker.sessionId }
+      : {})
   }
 }
 

@@ -36,8 +36,44 @@ import {
   type HintOn
 } from './github-confirm-core'
 import type { GithubState } from './github-cursor-file'
-import type { GithubReader, NotificationsRead, PrSnapshot, ReaderEvent } from './github-reader'
+import type {
+  GithubReader,
+  NotificationsRead,
+  PrSnapshot,
+  ReaderDemand,
+  ReaderEvent
+} from './github-reader'
 import type { Automation } from './types'
+
+/**
+ * One reader, several consumers (P6): `setDemand` replaces the whole demand, so each consumer gets its
+ * own view of the reader and the reader is asked for the union. A consumer's `stop` drops only its own
+ * part. A repo two consumers name is still read once.
+ */
+export function shareDemand<R extends Pick<GithubReader, 'setDemand' | 'stop'>>(
+  reader: R
+): (consumer: string) => R {
+  const parts = new Map<string, ReaderDemand>()
+  const union = (pick: (d: ReaderDemand) => string[]): string[] => [
+    ...new Set([...parts.values()].flatMap(pick))
+  ]
+  const push = (): void =>
+    reader.setDemand({
+      prRepos: union((d) => d.prRepos),
+      issueRepos: union((d) => d.issueRepos),
+      notificationRepos: union((d) => d.notificationRepos)
+    })
+  return (consumer) => ({
+    ...reader,
+    setDemand(demand: ReaderDemand) {
+      parts.set(consumer, demand)
+      push()
+    },
+    stop() {
+      if (parts.delete(consumer)) push()
+    }
+  })
+}
 
 export interface GithubSourceDeps {
   reader: Pick<

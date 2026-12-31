@@ -53,7 +53,19 @@ export interface CardDelivery {
 
 export interface NeedsPointer {
   rowId: string
-  action: 'copyCommand' | 'tryAgain' | 'chooseFolder' | 'removeUnmigrated' | 'runAll' | 'onlyNewest'
+  action:
+    | 'copyCommand'
+    | 'tryAgain'
+    | 'chooseFolder'
+    | 'removeUnmigrated'
+    | 'runAll'
+    | 'onlyNewest'
+    /** A worker's row (Automations P6): `answer` and `reviewPrompt` open its session. */
+    | 'answer'
+    | 'reviewPrompt'
+    | 'extend'
+    | 'confirmNo'
+    | 'confirmYes'
   /**
    * P5 S-5: the row's other answers, shown before `action` (the many-events row's Run all). Absent
    * when the row has one.
@@ -63,6 +75,8 @@ export interface NeedsPointer {
   command?: string
   /** Choose folder only: the folder that is missing. */
   folder?: string
+  /** A worker's question or approval only: the session it is answered in. */
+  sessionId?: string
 }
 
 export interface MissionPointer {

@@ -115,7 +115,7 @@ export function bundleRemovabilityAll(
   }
   if (b.neverClean || protection === 'never-clean') add('never-clean')
   if (b.keep || protection === 'kept') add('kept')
-  if (b.bucket === 'in-use') add('in-use')
+  if (b.workerHold || b.bucket === 'in-use') add('in-use')
   // A clean that stopped after the trash: the engine refuses a folder that is not there, and what
   // is left (prune, branch-delete) is finished by hand with the commands the panel shows.
   if (b.folderGone === true) add('folder-gone')

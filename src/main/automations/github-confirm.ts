@@ -29,6 +29,9 @@ import { READER_MAX_PAGES } from './github-reader-core'
 
 export type ConfirmDeps = Pick<GithubReader, 'rest' | 'teams'>
 
+/** What a page walk needs: one REST page at a time. */
+export type PageDeps = Pick<GithubReader, 'rest'>
+
 /** What a confirm read found: the request naming you (or none new), or the new replies. */
 export type ConfirmResult =
   { ok: false } | { ok: true; request: IssueEventEntry | null } | { ok: true; replies: Reply[] }
@@ -36,7 +39,7 @@ export type ConfirmResult =
 const withPage = (base: string, page: number): string => (page > 1 ? `${base}&page=${page}` : base)
 
 /** Every page of `base`, following `next` (at most {@link READER_MAX_PAGES}); `null` on a failure. */
-async function forward(deps: ConfirmDeps, base: string): Promise<string[] | null> {
+export async function readPages(deps: PageDeps, base: string): Promise<string[] | null> {
   const bodies: string[] = []
   let page = 1
   for (let i = 0; i < READER_MAX_PAGES; i++) {
@@ -55,7 +58,7 @@ async function forward(deps: ConfirmDeps, base: string): Promise<string[] | null
  * back while `goOn(page's body)` says so. Answers the bodies in page order, or `null` on a failure.
  */
 async function backward(
-  deps: ConfirmDeps,
+  deps: PageDeps,
   base: string,
   goOn: (body: string) => boolean | Promise<boolean>
 ): Promise<string[] | null> {
@@ -106,27 +109,51 @@ async function confirmRequest(deps: ConfirmDeps, hint: Hint, me: string): Promis
   return { ok: true, request: found !== null && found.at > since ? found : null }
 }
 
-async function confirmReplies(deps: ConfirmDeps, hint: Hint, me: string): Promise<ConfirmResult> {
-  const since = Date.parse(hint.since)
-  const window = `since=${encodeURIComponent(hint.since)}&per_page=100`
-  const inline = await forward(deps, `repos/${hint.repo}/pulls/${hint.number}/comments?${window}`)
-  if (inline === null) return { ok: false }
-  const issue = await forward(deps, `repos/${hint.repo}/issues/${hint.number}/comments?${window}`)
-  if (issue === null) return { ok: false }
+/** The bodies of a PR's three conversation lists. */
+export interface PrConversation {
+  inline: string[]
+  issue: string[]
+  reviews: string[]
+}
+
+/**
+ * Every page of a PR's conversation: both comment lists since `since` by `next`, and the reviews from
+ * their last page back while a page still starts after `after` (epoch-ms). `null` when any page fails,
+ * so nothing of a partial read is taken as seen.
+ */
+export async function prConversation(
+  deps: PageDeps,
+  repo: string,
+  number: number,
+  since: string,
+  after = Date.parse(since)
+): Promise<PrConversation | null> {
+  const window = `since=${encodeURIComponent(since)}&per_page=100`
+  const inline = await readPages(deps, `repos/${repo}/pulls/${number}/comments?${window}`)
+  if (inline === null) return null
+  const issue = await readPages(deps, `repos/${repo}/issues/${number}/comments?${window}`)
+  if (issue === null) return null
   const reviews = await backward(
     deps,
-    `repos/${hint.repo}/pulls/${hint.number}/reviews?per_page=100`,
+    `repos/${repo}/pulls/${number}/reviews?per_page=100`,
     (body) => {
       const first = parseReviews(body)[0]
-      return first !== undefined && (first.submittedAt === null || first.submittedAt > since)
+      return first !== undefined && (first.submittedAt === null || first.submittedAt > after)
     }
   )
-  if (reviews === null) return { ok: false }
+  if (reviews === null) return null
+  return { inline, issue, reviews }
+}
+
+async function confirmReplies(deps: ConfirmDeps, hint: Hint, me: string): Promise<ConfirmResult> {
+  const since = Date.parse(hint.since)
+  const read = await prConversation(deps, hint.repo, hint.number, hint.since)
+  if (read === null) return { ok: false }
   const replies = newReplies(
     {
-      inline: inline.flatMap((b) => parseComments(b)),
-      issue: issue.flatMap((b) => parseComments(b)),
-      reviews: reviews.flatMap((b) => parseReviews(b))
+      inline: read.inline.flatMap((b) => parseComments(b)),
+      issue: read.issue.flatMap((b) => parseComments(b)),
+      reviews: read.reviews.flatMap((b) => parseReviews(b))
     },
     me,
     since

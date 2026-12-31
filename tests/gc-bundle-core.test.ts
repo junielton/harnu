@@ -268,6 +268,13 @@ describe('bucketOf — rules 1 to 11', () => {
     })
   })
 
+  it('a folder a live worker holds is in use, and stays its own reason', () => {
+    expect(bucketOf(readyFacts({ workerHold: true }), NOW, GRACE_DAYS)).toEqual({
+      bucket: 'in-use',
+      reason: null
+    })
+  })
+
   it('1. a neverClean path is in use', () => {
     expect(bucketOf(readyFacts({ neverClean: true }), NOW, GRACE_DAYS)).toEqual({
       bucket: 'in-use',

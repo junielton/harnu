@@ -45,7 +45,14 @@ export function reasonKey(code: ReasonCode | null, ready = false): string {
 export function inUseReason(
   b: Pick<
     WorktreeBundle,
-    'isMainCheckout' | 'neverClean' | 'session' | 'fate' | 'lastSignOfLifeAt' | 'keep' | 'graceDays'
+    | 'isMainCheckout'
+    | 'neverClean'
+    | 'workerHold'
+    | 'session'
+    | 'fate'
+    | 'lastSignOfLifeAt'
+    | 'keep'
+    | 'graceDays'
   >,
   now: number
 ): { key: string; lastSignOfLifeAt: number | null } {
@@ -58,6 +65,7 @@ export function inUseReason(
   })
   if (b.isMainCheckout) return key('mainCheckout')
   if (b.neverClean) return key('neverClean')
+  if (b.workerHold) return key('worker')
   if (b.session === 'working' || b.session === 'needs-input') return key('sessionWorking')
   if (b.fate.fate === 'open') return key('openPr')
   const last = b.lastSignOfLifeAt
