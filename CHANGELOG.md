@@ -10,6 +10,16 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-31
+
+### Added
+
+- **You can see which session opened each thing an agent put on screen.** A doc, image, board, browser page or walk that a session opened shows an icon at the end of its bar: its colour and shape say whether it belongs to the session you have selected, to another one, or to one Harnu cannot name. Hover it for the name, click it to go to that session. A small seal at the top right of each terminal counts the artifacts that session owns, in every folder, and lists them; while another session's artifact is on screen, the seal and that session's tab say so. Tabs you opened yourself carry none of this.
+
+### Changed
+
+- **An answer you give in an artifact goes to the session that owns it, never to an unrelated one.** A lesson's result goes to the session its file names, else to the session that opened the lesson, else to the selected one, and a resting session is woken to take it. When the session is gone or cannot be resumed, the answer is held: a lesson keeps your grade and offers **Copy result**, and a page's button, a comment or a walk answer waits as it already does.
+
 ## 2026-12-30
 
 ### Changed
