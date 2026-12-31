@@ -76,13 +76,14 @@
     "row": "R10",
     "harnu": {
       "kind": "probe",
-      "text": "commit 87a802732: SessionEnd and compaction write the digest and the handoff at once, a turn that only ends does after 5 quiet minutes; before that a new session started by the operator in Harnu is told at once what the newest other open session of the operator was last asked (one line, at most 200 characters, masked). Harnu says less than ai-memory, which gives the last prompt, in these cases: a claude started outside Harnu gets the line without the text; a session just closed or parked, with no process running, is not quoted by this line; no text when the newest request is a short slash command, words typed to reject a tool call, a queued line not delivered or an image alone; only one other session is named, never an agent's (tests: handoff-freshness, digest-engine; not seen in a live app). Worse: right after a turn ends ai-memory gives the last prompt and in these cases Harnu does not. The gap is narrower for a session closed normally, whose handoff is written at once. That Harnu may do so (AC-17) is an amendment of the leader, not a decision of the operator: the row waits for the operator's answer"
+      "text": "commit 87a802732: SessionEnd and compaction write the digest and the handoff at once, a turn that only ends does after 5 quiet minutes; before that a new session started by the operator in Harnu is told at once what the newest other open session of the operator was last asked (one line, at most 200 characters, masked). Harnu says less than ai-memory, which gives the last prompt, in these cases: a claude started outside Harnu gets the line without the text; a session just closed or parked, with no process running, is not quoted by this line; no text when the newest request is a short slash command, words typed to reject a tool call, a queued line not delivered or an image alone; only one other session is named, never an agent's (tests: handoff-freshness, digest-engine; not seen in a live app). Harnu is behind here: right after a turn ends ai-memory gives the last prompt and in these cases Harnu does not. The gap is narrower for a session closed normally, whose handoff is written at once.. The operator accepted it on 2026-12-31: telling it would put the text of a request in front of any claude started in that project, scripts included"
     },
     "theirs": {
       "kind": "probe",
       "text": "ai-memory 3.8.1, commit 6e63c512: right after a turn ends and with no session end, the next start is given a recovery snapshot holding the last prompt (ai-memory-probes-2.log, block R10)"
     },
-    "verdict": "worse"
+    "verdict": "by-choice",
+    "decision": "docs/specs/2026-12-29-memory-parity-proof/spec.md#D-6"
   },
   {
     "row": "R12",
@@ -122,15 +123,16 @@
   },
   {
     "row": "R18",
-    "verdict": "worse",
+    "verdict": "by-choice",
     "harnu": {
       "kind": "read",
-      "text": "commit 87a802732: no embedding model: the search is by words, forms and the phrasings the agent sends (src/main/mcp/memory-also-core.ts). Waits for the operator's answer on search D-1: its condition (ai-memory ahead beyond the margin on reworded questions) was met in the first run"
+      "text": "commit 87a802732: no embedding model: the search is by words, forms and the phrasings the agent sends (src/main/mcp/memory-also-core.ts). Harnu is behind here: ai-memory has a local embedding model, and on reworded questions asked as written it was ahead beyond the margin. The operator accepted it for now on 2026-12-31"
     },
     "theirs": {
       "kind": "read",
       "text": "ai-memory 3.8.1, commit 6e63c512: a local model, all-MiniLM-L6-v2, is the default when no provider is set; crates/ai-memory-llm/src/local.rs:30, crates/ai-memory-cli/src/config.rs (embedder_config)"
-    }
+    },
+    "decision": "docs/specs/2026-12-29-memory-search-by-meaning/spec.md#D-1"
   },
   {
     "row": "R19",
@@ -308,5 +310,15 @@
     "row": "R22",
     "verdict": "by-choice",
     "decision": "docs/specs/2026-12-29-memory-safe-store/spec.md#D-5"
+  },
+  {
+    "row": "R14",
+    "verdict": "by-choice",
+    "decision": "docs/specs/2026-12-29-memory-search-by-meaning/spec.md#D-1"
+  },
+  {
+    "row": "N3",
+    "verdict": "by-choice",
+    "decision": "docs/specs/2026-12-29-memory-search-by-meaning/spec.md#D-1"
   }
 ]

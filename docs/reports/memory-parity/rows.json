@@ -62,7 +62,11 @@
     "row": "R10",
     "title": "freshness after turn end, `/clear`",
     "owner": [],
-    "evidence": "probe"
+    "evidence": "probe",
+    "acceptedBy": {
+      "decision": "docs/specs/2026-12-29-memory-parity-proof/spec.md#D-6",
+      "option": "(a)"
+    }
   },
   {
     "row": "R11",
@@ -89,7 +93,11 @@
     "title": "full-text search and ranking",
     "owner": ["B"],
     "evidence": "bench",
-    "keys": ["right.pages.plain", "right.pages.reworded"]
+    "keys": ["right.pages.plain", "right.pages.reworded"],
+    "acceptedBy": {
+      "decision": "docs/specs/2026-12-29-memory-search-by-meaning/spec.md#D-1",
+      "option": "(a)"
+    }
   },
   {
     "row": "R15",
@@ -284,7 +292,11 @@
     "title": "reworded question",
     "owner": ["B", "E"],
     "evidence": "bench",
-    "keys": ["right.reworded.en", "right.reworded.pt"]
+    "keys": ["right.reworded.en", "right.reworded.pt"],
+    "acceptedBy": {
+      "decision": "docs/specs/2026-12-29-memory-search-by-meaning/spec.md#D-1",
+      "option": "(a)"
+    }
   },
   {
     "row": "N4",

@@ -78,7 +78,7 @@ const decided = (options: Record<string, string>, status = 'approved'): string =
 const SPECS: Record<string, string> = {
   [APPROVED]: spec('approved'),
   [DRAFT]: spec('draft'),
-  [PARITY]: decided({ 'D-1': '(a)', 'D-3': '(a)' }),
+  [PARITY]: decided({ 'D-1': '(a)', 'D-3': '(a)', 'D-6': '(a)' }),
   [SEARCH]: decided({ 'D-1': '(a)' }),
   [EVERY]: decided({ 'D-1': 'the brief' }),
   [STORE]: decided({ 'D-4': '(a)', 'D-5': '(a)' })
@@ -477,6 +477,8 @@ describe('memory-bench-rows', () => {
         ])
       )
     ).toEqual({
+      R10: `${PARITY}#D-6 (a)`,
+      R14: `${SEARCH}#D-1 (a)`,
       R18: `${SEARCH}#D-1 (a)`,
       R19: `${PARITY}#D-3 (a)`,
       R21: `${STORE}#D-4 (a)`,
@@ -484,7 +486,8 @@ describe('memory-bench-rows', () => {
       R24: `${PARITY}#D-3 (a)`,
       R25: `${PARITY}#D-3 (a)`,
       R26: `${PARITY}#D-3 (a)`,
-      N1: `${EVERY}#D-1 the brief`
+      N1: `${EVERY}#D-1 the brief`,
+      N3: `${SEARCH}#D-1 (a)`
     })
     // every named decision is a row of a spec in this repository
     for (const { acceptedBy } of ROWS.filter((r) => r.acceptedBy)) {

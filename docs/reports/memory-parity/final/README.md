@@ -1,6 +1,6 @@
 # Parity comparison, evidence of the probe and read rows
 
-`verdicts.json` holds the 25 rows that are not measured by the runner, and the `by-choice` entry of R22. The Harnu side is judged at
+`verdicts.json` holds the 25 rows that are not measured by the runner, and the `by-choice` entries of R14, R22 and N3. The Harnu side is judged at
 commit `87a802732`, ai-memory at 3.8.1 (`6e63c512`).
 
 ## Harnu side
