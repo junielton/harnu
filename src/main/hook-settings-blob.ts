@@ -117,12 +117,17 @@ export const SYSTEM_PATH = 'PATH=/usr/bin:/bin:/run/current-system/sw/bin'
  * The same handler for a bot's session (ADR-0030). Claude Code sends `http` hooks through the proxy of the sandbox,
  * which blocks this computer (measured, 2.1.358), and runs `command` hooks outside the sandbox. So nothing here may
  * come from what a bot can write or set: no `PATH` of the session, no `.curlrc` (`-q`, which must be first), no proxy.
- * An observer waits one second at most and prints nothing. Without `Expect:` the whole body is sent at once, so it
- * arrives also when Harnu answers later than that.
+ *
+ * An observer is sent by a program that goes on alone, for as long as an `http` hook may take. The hook waits for
+ * it 0.2 s at most, so that one event reaches Harnu before the next and a Harnu that hangs holds up no session.
+ * Without `Expect:` the body is sent at once.
  */
 function throughCurl(url: string, answer: boolean): string {
-  const how = answer ? '-f --max-time 4' : '-o /dev/null --max-time 1'
-  return `${SYSTEM_PATH}; curl -q -s ${how} --noproxy '*' -H 'Expect:' --data-binary @- ${url} 2>/dev/null || true`
+  const send = (how: string): string =>
+    `curl -q -s ${how} --noproxy '*' -H 'Expect:' --data-binary @- ${url}`
+  if (answer) return `${SYSTEM_PATH}; ${send('-f --max-time 4')} 2>/dev/null || true`
+  const wait = 'for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 $! 2>/dev/null || break; sleep 0.02; done'
+  return `${SYSTEM_PATH}; exec 3<&0; ${send(`--max-time ${HOOK_TIMEOUT_S}`)} <&3 >/dev/null 2>&1 & ${wait}; true`
 }
 
 /**
