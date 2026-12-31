@@ -5134,6 +5134,8 @@
       "needWho": "Diga quem ele é.",
       "nameTaken": "Já existe um bot com este nome aqui.",
       "homeTaken": "Já existe uma pasta com este nome, e ela não está vazia.",
+      "waitsForWorker": "Esperando o worker “{worker}”",
+      "waitsForYou": "Esperando você responder ao worker “{worker}” em Precisa de você",
       "missed": "Não rodou",
       "nothingToday": "Nada planejado para hoje.",
       "suggested": "Mudanças sugeridas",

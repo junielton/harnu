@@ -9,8 +9,9 @@ import { useI18n } from 'vue-i18n'
 import { MessageCircle } from '@lucide/vue'
 import type { BotRow } from '../../../preload'
 import { clockTime, type Translate } from '../lib/automations-view'
-import { blockedText, dayTrack, nextAt, placeOf, usefulAge } from '../lib/bots-view'
+import { blockedText, dayTrack, nextAt, placeOf, usefulAge, waitsHeld } from '../lib/bots-view'
 import { folderHue, folderInitial } from '../lib/folder-hue'
+import { useAutomationsStore } from '../stores/automations'
 import Button from './ui/Button.vue'
 import FinishPath from './ui/FinishPath.vue'
 
@@ -30,15 +31,21 @@ const translate = t as Translate
 const blocked = computed(() => blockedText(props.row, translate))
 const line = computed(() => blocked.value || props.row.lastUseful?.line)
 const age = computed(() => (blocked.value ? '' : usefulAge(props.row, props.now, translate)))
+/** A routine of it waits for a worker's turn: said in place of the next time. */
+const waiting = computed(() =>
+  useAutomationsStore()
+    .items.filter((a) => a.ownerBot === props.row.bot.id)
+    .map((a) => waitsHeld(a, translate)?.text)
+    .find(Boolean)
+)
 const caption = computed(() => {
   const place = placeOf(props.row, props.nameOf)
-  const at = props.row.blocked ? undefined : nextAt(props.row)
-  return at === undefined
-    ? place
-    : t('automations.rule.row', {
-        when: place,
-        where: t('automations.bots.nextAt', { time: clockTime(at) })
-      })
+  if (props.row.blocked) return place
+  const at = nextAt(props.row)
+  const where =
+    waiting.value ??
+    (at === undefined ? undefined : t('automations.bots.nextAt', { time: clockTime(at) }))
+  return where === undefined ? place : t('automations.rule.row', { when: place, where })
 })
 const track = computed(() =>
   dayTrack(props.row.today, props.routineName, translate, !!props.row.blocked)

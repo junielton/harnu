@@ -20,6 +20,7 @@ import {
   ChevronDown,
   ChevronRight,
   CirclePause,
+  Clock,
   Cpu,
   Funnel,
   Radio,
@@ -31,6 +32,7 @@ import {
 } from '@lucide/vue'
 import type { AutomationRun, AutomationView } from '../../../preload'
 import { useAutomationsStore } from '../stores/automations'
+import { waitsHeld } from '../lib/bots-view'
 import {
   clockTime,
   dayLabel,
@@ -133,6 +135,13 @@ const running = computed(() =>
     .filter((p) => p.running)
     .map((p) => p.folder)
     .sort((x, y) => props.nameOf(x).localeCompare(props.nameOf(y)))
+)
+/** Automations P8: the projects where this routine of a bot waits for a worker's turn. */
+const waiting = computed(() =>
+  props.automation.projects.flatMap((p) => {
+    const held = waitsHeld(props.automation, tr, p.folder)
+    return held ? [{ folder: p.folder, ...held }] : []
+  })
 )
 const days = computed(() => runDays(runs.value))
 
@@ -324,6 +333,31 @@ const projects = computed(() =>
             data-action="stop"
             @click="store.stopRun(automation.id, folder)"
             >{{ $t('automations.detail.stop') }}</Button
+          >
+        </div>
+        <div
+          v-for="w in waiting"
+          :key="`waiting:${w.folder}`"
+          data-dsqa-part="waiting-row"
+          class="flex min-h-[34px] min-w-0 items-center gap-2.5 py-1"
+        >
+          <span class="flex w-10 flex-none items-center" aria-hidden="true">
+            <Clock :size="13" :stroke-width="1.7" class="text-text-3" />
+          </span>
+          <span
+            aria-hidden="true"
+            class="mini-avatar flex size-[18px] flex-none items-center justify-center rounded-[var(--radius-xs)] text-[10px] font-bold"
+            :class="`fh-${folderHue(w.folder)}`"
+            >{{ folderInitial(nameOf(w.folder)) }}</span
+          >
+          <span
+            class="w-[84px] flex-none truncate text-[11px] leading-4 text-text-3 @max-[760px]:hidden"
+            >{{ nameOf(w.folder) }}</span
+          >
+          <span
+            class="min-w-0 flex-1 text-[12.5px] leading-[18px] [overflow-wrap:anywhere]"
+            :class="w.warn ? 'text-warning' : 'text-text-3'"
+            >{{ w.text }}</span
           >
         </div>
         <template v-for="day in days" :key="day.date">
