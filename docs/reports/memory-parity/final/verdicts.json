@@ -3,7 +3,7 @@
     "row": "N1",
     "harnu": {
       "kind": "probe",
-      "text": "commit HEAD_TO_MEASURE: an agent-started session holds memory_read and memory_query over decisions and typed pages, and a brief of matching ones at start; no handoff, digest or prompts (tests: memory-reader-scope, pty-spawn-mcp-withholding, hook-settings-blob, handoff-brief)"
+      "text": "commit 87a802732: an agent-started session holds memory_read and memory_query over decisions and typed pages, and a brief of matching ones at start; no handoff, digest or prompts (tests: memory-reader-scope, pty-spawn-mcp-withholding, hook-settings-blob, handoff-brief)"
     },
     "theirs": {
       "kind": "read",
@@ -16,7 +16,7 @@
     "row": "N2",
     "harnu": {
       "kind": "probe",
-      "text": "commit HEAD_TO_MEASURE: two SessionStart hooks in the user settings give a claude typed outside Harnu the handoff while Harnu runs; not on Windows (tests: hook-installer \"global SessionStart hooks\", hook-bridge \"seam of the two SessionStart hooks\", handoff-global, handoff-unended)"
+      "text": "commit 87a802732: two SessionStart hooks in the user settings give a claude typed outside Harnu the handoff while Harnu runs; not on Windows (tests: hook-installer \"global SessionStart hooks\", hook-bridge \"seam of the two SessionStart hooks\", handoff-global, handoff-unended)"
     },
     "theirs": {
       "kind": "read",
@@ -28,7 +28,7 @@
     "row": "R01",
     "harnu": {
       "kind": "probe",
-      "text": "commit HEAD_TO_MEASURE: capture at SessionEnd and PreCompact, after an idle time and by a later catch-up; a short session leaves a brief page (tests: digest-engine, hook-installer)"
+      "text": "commit 87a802732: capture at SessionEnd and PreCompact, after an idle time and by a later catch-up; a short session leaves a brief page (tests: digest-engine, hook-installer)"
     },
     "theirs": {
       "kind": "probe",
@@ -40,7 +40,7 @@
     "row": "R03",
     "harnu": {
       "kind": "probe",
-      "text": "commit HEAD_TO_MEASURE: a compaction and a session end, which a /clear fires, each write the digest; the next start of a /clear is given the handoff (tests: digest-engine \"a PreCompact hook event reaches the engine\", session-digests-live, hook-bridge)"
+      "text": "commit 87a802732: a compaction and a session end, which a /clear fires, each write the digest; the next start of a /clear is given the handoff (tests: digest-engine \"a PreCompact hook event reaches the engine\", session-digests-live, hook-bridge)"
     },
     "theirs": {
       "kind": "probe",
@@ -52,7 +52,7 @@
     "row": "R06",
     "harnu": {
       "kind": "probe",
-      "text": "commit HEAD_TO_MEASURE: markdown files are the truth; a session reads the same with and without the index, which lives in a self-ignoring .index folder (tests: memory-links-store, mcp-memory-core)"
+      "text": "commit 87a802732: markdown files are the truth; a session reads the same with and without the index, which lives in a self-ignoring .index folder (tests: memory-links-store, mcp-memory-core)"
     },
     "theirs": {
       "kind": "probe",
@@ -64,7 +64,7 @@
     "row": "R09",
     "harnu": {
       "kind": "probe",
-      "text": "commit HEAD_TO_MEASURE: the start block is bounded at 8,000 characters and fenced, page text cannot close the fence, injection has a switch per folder, and a failed or slow answer leaves the start unchanged after one second (tests: handoff-boot-block, hook-bridge, handoff-injection, handoff-recap)"
+      "text": "commit 87a802732: the start block is bounded at 8,000 characters and fenced, page text cannot close the fence, injection has a switch per folder, and a failed or slow answer leaves the start unchanged after one second (tests: handoff-boot-block, hook-bridge, handoff-injection, handoff-recap)"
     },
     "theirs": {
       "kind": "probe",
@@ -76,19 +76,19 @@
     "row": "R10",
     "harnu": {
       "kind": "probe",
-      "text": "commit HEAD_TO_MEASURE: a turn that ends leaves the session idle; its digest and the handoff are written after 5 minutes of quiet (src/main/mcp/digest-engine.ts, LONG_IDLE_MS; SessionEnd and PreCompact write at once). Until then a new session is only told that a newer session exists, not what it holds (tests: digest-engine, memory-handoff \"a newer session is named in one line\")"
+      "text": "commit 87a802732: SessionEnd and compaction write the digest and the handoff at once, a turn that only ends does after 5 quiet minutes; before that a new session started by the operator in Harnu is told at once what the newest other open session of the operator was last asked (one line, at most 200 characters, masked). Harnu says less than ai-memory, which gives the last prompt, in these cases: a claude started outside Harnu gets the line without the text; a session with no process running (closed or parked) is not quoted by this line; no text when the newest request is a short slash command, words typed to reject a tool call, a queued line not delivered or an image alone; only one other session is named, never an agent's (tests: handoff-freshness, digest-engine; not seen in a live app)"
     },
     "theirs": {
       "kind": "probe",
       "text": "ai-memory 3.8.1, commit 6e63c512: right after a turn ends and with no session end, the next start is given a recovery snapshot holding the last prompt (ai-memory-probes-2.log, block R10)"
     },
-    "verdict": "worse"
+    "verdict": "equal"
   },
   {
     "row": "R12",
     "harnu": {
       "kind": "probe",
-      "text": "commit HEAD_TO_MEASURE: every worktree of a repository shares one memory; one handoff snapshot per branch (tests: memory-handoff, mcp-memory-core, memory-placement)"
+      "text": "commit 87a802732: every worktree of a repository shares one memory; one handoff snapshot per branch (tests: memory-handoff, mcp-memory-core, memory-placement)"
     },
     "theirs": {
       "kind": "probe",
@@ -100,7 +100,7 @@
     "row": "R16",
     "harnu": {
       "kind": "probe",
-      "text": "commit HEAD_TO_MEASURE: wiki links are parsed and resolved, neighbours one hop out and back, a hand edit is picked up, and the graph is read (tests: memory-links-core, memory-links-store)"
+      "text": "commit 87a802732: wiki links are parsed and resolved, neighbours one hop out and back, a hand edit is picked up, and the graph is read (tests: memory-links-core, memory-links-store)"
     },
     "theirs": {
       "kind": "probe",
@@ -113,7 +113,7 @@
     "verdict": "equal",
     "harnu": {
       "kind": "read",
-      "text": "commit 18415fb93: search merges by rank with a weight per page kind, maintained pages above session records; src/main/mcp/memory-rank-core.ts:36"
+      "text": "commit 87a802732: search merges by rank with a weight per page kind, maintained pages above session records; src/main/mcp/memory-rank-core.ts:36"
     },
     "theirs": {
       "kind": "read",
@@ -125,7 +125,7 @@
     "verdict": "worse",
     "harnu": {
       "kind": "read",
-      "text": "commit 18415fb93: no embedding model: the search is by words, forms and the phrasings the agent sends (src/main/mcp/memory-also-core.ts). Waits for the operator's answer on search D-1: its condition (ai-memory ahead beyond the margin on reworded questions) was met in the first run"
+      "text": "commit 87a802732: no embedding model: the search is by words, forms and the phrasings the agent sends (src/main/mcp/memory-also-core.ts). Waits for the operator's answer on search D-1: its condition (ai-memory ahead beyond the margin on reworded questions) was met in the first run"
     },
     "theirs": {
       "kind": "read",
@@ -138,7 +138,7 @@
     "decision": "docs/specs/2026-12-29-memory-parity-proof/spec.md#D-3",
     "harnu": {
       "kind": "read",
-      "text": "commit 18415fb93: consolidation is off until turned on per repository (src/main/user-projects.ts:1087), runs hourly and only on a quiet repository (src/main/memory-runner/runtime.ts:107, idle.ts:15), through the operator's own claude (memory-runner/policy.ts:56)"
+      "text": "commit 87a802732: consolidation is off until turned on per repository (src/main/user-projects.ts:1093), runs hourly and only on a quiet repository (src/main/memory-runner/runtime.ts:107, idle.ts:15), through the operator's own claude (memory-runner/policy.ts:56)"
     },
     "theirs": {
       "kind": "read",
@@ -149,7 +149,7 @@
     "row": "R20",
     "harnu": {
       "kind": "probe",
-      "text": "commit HEAD_TO_MEASURE: a log line per change, an approval switch (off by default) that parks everything, accept, edit, reject, and revert that restores the predecessor and deletes nothing (tests: memory-runner/proposals)"
+      "text": "commit 87a802732: a log line per change, an approval switch (off by default) that parks everything, accept, edit, reject, and revert that restores the predecessor and deletes nothing (tests: memory-runner/proposals)"
     },
     "theirs": {
       "kind": "probe",
@@ -161,7 +161,7 @@
     "row": "R23",
     "harnu": {
       "kind": "probe",
-      "text": "commit HEAD_TO_MEASURE: weekly rollup with no model moves digests into archive/ byte for byte, waits for a quiet repository, runs at most once a day; only with consolidation on (tests: memory-runner/rollup-store)"
+      "text": "commit 87a802732: weekly rollup with no model moves digests into archive/ byte for byte, waits for a quiet repository, runs at most once a day; only with consolidation on (tests: memory-runner/rollup-store)"
     },
     "theirs": {
       "kind": "probe",
@@ -175,7 +175,7 @@
     "decision": "docs/specs/2026-12-29-memory-parity-proof/spec.md#D-3",
     "harnu": {
       "kind": "read",
-      "text": "commit 18415fb93: a rule reaches every project after the operator accepts it; its title is given at start (src/main/mcp/memory-global-core.ts:1064, src/main/handoff-injection.ts:378)"
+      "text": "commit 87a802732: a rule reaches every project after the operator accepts it; its title is given at start (src/main/mcp/memory-global-core.ts:1064, src/main/handoff-injection.ts:424)"
     },
     "theirs": {
       "kind": "read",
@@ -188,7 +188,7 @@
     "decision": "docs/specs/2026-12-29-memory-parity-proof/spec.md#D-3",
     "harnu": {
       "kind": "read",
-      "text": "commit 18415fb93: capture and injection are Claude Code hooks only (src/main/hook-installer.ts:369)"
+      "text": "commit 87a802732: capture and injection are Claude Code hooks only (src/main/hook-installer.ts:369)"
     },
     "theirs": {
       "kind": "read",
@@ -201,7 +201,7 @@
     "decision": "docs/specs/2026-12-29-memory-parity-proof/spec.md#D-3",
     "harnu": {
       "kind": "read",
-      "text": "commit 18415fb93: local files in the repository, ignored by git (src/main/mcp/memory-store.ts:1388); no server"
+      "text": "commit 87a802732: local files in the repository, ignored by git (src/main/mcp/memory-store.ts:1388); no server"
     },
     "theirs": {
       "kind": "read",
@@ -213,7 +213,7 @@
     "verdict": "equal",
     "harnu": {
       "kind": "read",
-      "text": "commit 18415fb93: memory code makes no network call of its own; consolidation, which sends text to the operator's claude, is off until turned on (src/main/user-projects.ts:1087). The handoff goes to the provider the session already uses"
+      "text": "commit 87a802732: memory code makes no network call of its own; consolidation, which sends text to the operator's claude, is off until turned on (src/main/user-projects.ts:1093). The handoff goes to the provider the session already uses"
     },
     "theirs": {
       "kind": "read",
@@ -224,7 +224,7 @@
     "row": "R30",
     "harnu": {
       "kind": "probe",
-      "text": "commit HEAD_TO_MEASURE: plain files: a second write is seen by the next search, new and removed pages are picked up, a change by hand is kept in history (tests: memory-links-store, memory-page-cache, memory-history)"
+      "text": "commit 87a802732: plain files: a second write is seen by the next search, new and removed pages are picked up, a change by hand is kept in history (tests: memory-links-store, memory-page-cache, memory-history)"
     },
     "theirs": {
       "kind": "probe",
@@ -236,7 +236,7 @@
     "row": "R31",
     "harnu": {
       "kind": "probe",
-      "text": "commit HEAD_TO_MEASURE: every writer is kept in a local history, a removed or rewritten page is restored without losing the current one, and a backup file carries the history (tests: memory-history, memory-history-restore, memory-backup)"
+      "text": "commit 87a802732: every writer is kept in a local history, a removed or rewritten page is restored without losing the current one, and a backup file carries the history (tests: memory-history, memory-history-restore, memory-backup)"
     },
     "theirs": {
       "kind": "probe",
@@ -248,7 +248,7 @@
     "row": "R32",
     "harnu": {
       "kind": "probe",
-      "text": "commit HEAD_TO_MEASURE: two runs of the public set give the same numbers but timings, inside the sandbox (tests: memory-bench-harnu \"two runs are identical and stay in the sandbox\")"
+      "text": "commit 87a802732: two runs of the public set give the same numbers but timings, inside the sandbox (tests: memory-bench-harnu \"two runs are identical and stay in the sandbox\")"
     },
     "theirs": {
       "kind": "probe",
@@ -259,7 +259,7 @@
     "row": "R33",
     "harnu": {
       "kind": "probe",
-      "text": "commit HEAD_TO_MEASURE: injection fails open in one second, the hook outside Harnu gives up after a second, and the transcript stays the source a later catch-up reads (tests: hook-bridge, hook-installer)"
+      "text": "commit 87a802732: injection fails open in one second, the hook outside Harnu gives up after a second, and the transcript stays the source a later catch-up reads (tests: hook-bridge, hook-installer)"
     },
     "theirs": {
       "kind": "probe",
@@ -271,7 +271,7 @@
     "row": "R34",
     "harnu": {
       "kind": "probe",
-      "text": "commit HEAD_TO_MEASURE: quoted text is fenced as context, cannot close the fence (invisible characters included), control characters are stripped and secrets masked (tests: handoff-boot-block, handoff-recap, secret-patterns)"
+      "text": "commit 87a802732: quoted text is fenced as context, cannot close the fence (invisible characters included), control characters are stripped and secrets masked (tests: handoff-boot-block, handoff-recap, secret-patterns)"
     },
     "theirs": {
       "kind": "probe",
@@ -284,7 +284,7 @@
     "verdict": "better",
     "harnu": {
       "kind": "read",
-      "text": "commit 18415fb93: the app installs its own hooks (src/main/hook-installer.ts:369) and memory is on for a folder without a setup step (docs/user/project-memory.md, \"What happens by itself\"); not on Windows for claude started outside Harnu"
+      "text": "commit 87a802732: the app installs its own hooks (src/main/hook-installer.ts:369) and memory is on for a folder without a setup step (docs/user/project-memory.md, \"What happens by itself\"); not on Windows for claude started outside Harnu"
     },
     "theirs": {
       "kind": "read",
@@ -296,7 +296,7 @@
     "verdict": "better",
     "harnu": {
       "kind": "read",
-      "text": "commit 18415fb93: the handoff is built from the mission step, the card and the pull request (src/main/mcp/handoff-core.ts:60, :93)"
+      "text": "commit 87a802732: the handoff is built from the mission step, the card and the pull request (src/main/mcp/handoff-core.ts:60, :93)"
     },
     "theirs": {
       "kind": "read",
