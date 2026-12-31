@@ -566,13 +566,13 @@ describe('a warning when the row moves to another conversation', () => {
           type: 'session.metadata.updated',
           metadata
         }),
-      moves(id: string) {
-        native = id
+      moves(id: string, harnuSessionId = launched) {
+        if (harnuSessionId === launched) native = id
         route({
-          ref: { harnuSessionId: launched, nativeId: id },
+          ref: { harnuSessionId, nativeId: id },
           at: 1,
           type: 'identity.bound',
-          harnuSessionId: launched,
+          harnuSessionId,
           nativeId: id
         })
       },
@@ -642,6 +642,19 @@ describe('a warning when the row moves to another conversation', () => {
       expect(w.marked()).toEqual([])
     })
 
+    it('goes with a row that is listed one conversation behind its terminal', () => {
+      const w = world(launched)
+      w.says({ requestsAnsweredBy: 'model' })
+      w.moves('B')
+      w.moves('C')
+      w.listed('B')
+      w.says({ requestsAnsweredBy: 'operator' })
+      w.says({ requestsAnsweredBy: 'model' })
+      expect(w.marked()).toEqual(['B', 'C'])
+      w.listed('C')
+      expect(w.marked()).toEqual(['C'])
+    })
+
     it.each([{ readOnly: 'holds' }, { requestsSeen: 'none' }, { requestsSeen: 'not-all' }])(
       'and %o ends with the session',
       (metadata) => {
@@ -663,5 +676,28 @@ describe('a warning when the row moves to another conversation', () => {
     w.says({ requestsAnsweredBy: 'model' })
     w.says({ requestsAnsweredBy: 'operator' })
     expect(w.marked()).toEqual(['A'])
+  })
+
+  it('nor of one that was opened from it and has gone on to another', () => {
+    const w = world()
+    w.moves('F')
+    w.listed('F')
+    w.start('A', 'A')
+    w.moves('G', 'A')
+    w.says({ requestsAnsweredBy: 'model' }, 'A', 'G')
+    w.says({ requestsAnsweredBy: 'model' })
+    w.says({ requestsAnsweredBy: 'operator' })
+    expect(w.marked()).toEqual(['A', 'G'])
+  })
+
+  it('nor of one that came to it from another row', () => {
+    const w = world()
+    w.moves('F')
+    w.listed('F')
+    w.start('synthetic-2', 'A')
+    w.says({ requestsAnsweredBy: 'model' }, 'synthetic-2', 'A')
+    w.says({ requestsAnsweredBy: 'model' })
+    w.says({ requestsAnsweredBy: 'operator' })
+    expect(w.marked()).toEqual(['A', 'synthetic-2'])
   })
 })
