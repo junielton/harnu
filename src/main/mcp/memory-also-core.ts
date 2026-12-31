@@ -76,7 +76,8 @@ const fused = (ranks: number[]): number =>
  * at most {@link LEADS_MAX} and never every place of a `limit` above 1 while that would cut a
  * phrasing's best page; every other page follows by the best place any list gives it, so the first page of
  * each list stays near the top, and among equals by its ranks in all of them. The only page with
- * every word of the query takes the last place when nothing else gave it one. A row's fields are
+ * every word of the query takes the last place when nothing else gave it one, or the place after its
+ * successor when that is listed. A row's fields are
  * those of the first list that holds the page, its `missing` the words of the query.
  */
 export function mergeRanked(
@@ -145,18 +146,26 @@ export function mergeRanked(
   }
   let ordered = up([...first, ...sorted.filter((page) => !first.includes(page))]).slice(0, limit)
 
-  // The only page with all the words of the query has a place, with what replaced it before it,
-  // unless that place is a leading page's or the one left to a phrasing.
+  // The only page with all the words of the query has a place, never in a leading page's or in the
+  // one left to a phrasing. It goes right after what replaced it, which stays where it is: only a
+  // successor that the limit cut comes along, directly before it.
   const complete = own.hits.filter((hit) => !hit.missing?.length)
   const only = complete.length === 1 ? complete[0].page : undefined
   if (only !== undefined && limit > 1 && !ordered.includes(only)) {
     const next = successor(only)
     const block = next === undefined ? [only] : [next, only]
     block.forEach(hold)
-    const others = ordered.filter((page) => !block.includes(page))
-    const before = others.slice(0, limit - block.length)
-    if (others.slice(before.length).every((page) => !first.includes(page))) {
-      ordered = [...before, ...block]
+    const at = next === undefined ? -1 : ordered.indexOf(next)
+    let placed: string[]
+    if (at >= 0 && at < limit - 1) {
+      placed = [...ordered.slice(0, at + 1), only, ...ordered.slice(at + 1)]
+    } else {
+      const others = ordered.filter((page) => !block.includes(page))
+      const before = others.slice(0, limit - block.length)
+      placed = [...before, ...block, ...others.slice(before.length)]
+    }
+    if (placed.slice(limit).every((page) => !first.includes(page))) {
+      ordered = placed.slice(0, limit)
     }
   }
   const chosen = ordered.map((page) => held.get(page)!)
