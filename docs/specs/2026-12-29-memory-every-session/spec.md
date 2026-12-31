@@ -124,7 +124,7 @@ files and run in parallel with each other and with S-2. S-3, S-5 and S-6 put ses
 a session, so they use the capture spec's `maskCapture` and start after its S-1. Waits across specs
 are in `docs/plans/2026-12-29-memory-chapter-6.md`. No slice edits `CHANGELOG.md`,
 `docs/harnu-features.md` or `docs/user/`: a slice with something to say there also adds
-`docs/plans/memory-chapter-6-fragments/A-S-<n>.md`, and the chapter's docs slice writes them.
+a fragment file (`A-S-<n>.md`), and the chapter's docs slice writes them.
 
 **The seam S-1 builds (everyone else fills one stub):**
 
