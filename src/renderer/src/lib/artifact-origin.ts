@@ -77,23 +77,33 @@ export interface ArtifactTab {
   tab: Tab
 }
 
-/** The artifact tabs `sessionId` owns, in every folder, each folder's in strip order. */
-export function artifactTabsOf(
-  layouts: Record<string, TabLayout>,
-  sessionId: string
-): ArtifactTab[] {
+/**
+ * Every artifact tab, in every folder, each folder's in strip order: one an agent opened on a thing the recording
+ * rule covers, or one that carries a record's id, whatever its path.
+ */
+export function artifactTabs(layouts: Record<string, TabLayout>): ArtifactTab[] {
   const out: ArtifactTab[] = []
   for (const [folder, layout] of Object.entries(layouts)) {
     for (const group of groupsInOrder(layout)) {
       for (const id of group.tabOrder) {
         const tab = layout.tabs[id]
-        if (tab?.ownerSessionId !== sessionId || !agentOpened(tab)) continue
+        if (!tab || !agentOpened(tab)) continue
         const target = artifactTargetOf(tab)
-        if (target && isArtifactTarget(target)) out.push({ folder, layout, tab })
+        if (target && (tab.artifactId || isArtifactTarget(target))) {
+          out.push({ folder, layout, tab })
+        }
       }
     }
   }
   return out
+}
+
+/** The artifact tabs `sessionId` owns: what its seal counts and the index lists as Open. */
+export function artifactTabsOf(
+  layouts: Record<string, TabLayout>,
+  sessionId: string
+): ArtifactTab[] {
+  return artifactTabs(layouts).filter((a) => a.tab.ownerSessionId === sessionId)
 }
 
 /**
