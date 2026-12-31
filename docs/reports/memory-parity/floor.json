@@ -9,15 +9,15 @@
     "harnu's typed pages need evidence: each cites a page that does not exist",
     "page \"big\" is longer than harnu's memory_append takes: its body was put in by editing the page"
   ],
-  "commit": "e3203870cad4add75a3c1b1a22ea88a6e156fc2a",
+  "commit": "118c117fea27eb7cbd89eac7b77d13072b205bec",
   "set": "public",
   "pages": 500,
   "ms": {
     "included": "ms.p50: the median of one search call per search question, per track, after one discarded call, as the adapter timed the tool's own answer. Scoring is not in it.",
     "cpus": 2,
     "loadAverage": {
-      "start": [5.68, 9.32, 51.6],
-      "end": [5.6, 9.01, 50.37]
+      "start": [6.27, 6.43, 8.91],
+      "end": [6.05, 6.36, 8.82]
     }
   },
   "metrics": {
@@ -106,7 +106,7 @@
       "of": 3
     },
     "ms.p50": {
-      "value": 35.528
+      "value": 10.257
     },
     "unitChars.median": {
       "value": 899
@@ -199,7 +199,7 @@
       "of": 3
     },
     "agent.ms.p50": {
-      "value": 21.825
+      "value": 16.327
     },
     "agent.unitChars.median": {
       "value": 717.5
