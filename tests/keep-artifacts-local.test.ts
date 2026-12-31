@@ -345,6 +345,20 @@ describe('keep artifacts local', () => {
     const partial = await createWorktree(main, 'feat/partial')
     expect(await exists(settingsFile(partial.path))).toBe(false)
 
+    // A repo whose seed step links the file into each worktree is blocked through that link: no warning.
+    {
+      const main2 = await repo()
+      await writeSettings(main2, GUARDED)
+      await fs.writeFile(
+        path.join(main2, 'WORKTREE.md'),
+        '---\nseed:\n  link:\n    - .claude/settings.local.json\n---\n'
+      )
+      const linked = await createWorktree(main2, 'feat/linked')
+      expect((await fs.lstat(settingsFile(linked.path))).isSymbolicLink()).toBe(true)
+      expect(notBlocked(linked.warnings)).toEqual([])
+      expect((await read(main2)).on).toBe(true)
+    }
+
     // A new worktree that cannot be written is kept, with a warning.
     {
       // A tracked file that does not parse arrives with the checkout.

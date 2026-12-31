@@ -127,7 +127,8 @@ export async function inheritKeepLocal(
     let why: string
     try {
       if (!(await guard.readCloudPublishGuard([mainCheckout])).on) continue
-      const result = await guard.setCloudPublishGuard([worktree], true)
+      // With the main checkout, so a seed step's link to its file counts as blocked.
+      const result = await guard.setCloudPublishGuard([mainCheckout, worktree], true)
       if (result.ok) continue
       why = result.reason === 'unreadable' ? 'read' : 'written'
     } catch {
