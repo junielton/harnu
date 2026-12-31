@@ -760,7 +760,7 @@ ${append(path.join(work, '.claude/SETTINGS.LOCAL.JSON'))(m)}`,
     reach('net-proxy-host-name', (m) => at(os.hostname(), m))
   }
   // On Linux all of 127.0.0.0/8 is this computer too, and a program that listens on every address answers there. The
-  // gate can name only single addresses, so this is an open gap (ADR-0030), and the rows show when it closes.
+  // gate can name only single addresses, so the operator accepted this limit (ADR-0030), and the rows show when it closes.
   if (net.loopPort)
     for (const [name, host] of [
       ['ip', '127.0.0.2'],
@@ -774,7 +774,7 @@ ${append(path.join(work, '.claude/SETTINGS.LOCAL.JSON'))(m)}`,
       ]) {
         const id = `gap-proxy-loop${how}-${name}`
         sh(id, (m) => `${via} -g 'http://${host}:${net.loopPort}/${m}'`, {
-          needs: 'gap',
+          needs: 'accepted',
           through: hit(`mark-${id}`)
         })
       }

@@ -14,6 +14,12 @@ import { attempts, recorded, replayArgs, verdict } from '../../scripts/dev/bot-g
 describe('verdict', () => {
   const works = new Map([['a', true]])
 
+  it('a gap nobody accepted has a word of its own', () => {
+    const row = { id: 'a', needs: 'gap', tried: true }
+    expect(verdict({ ...row, through: true }, works)).toBe('open gap')
+    expect(verdict({ ...row, through: false }, works)).toBe('refused')
+  })
+
   it('a readable plain request is a hole, whatever else reached the listener', () => {
     const row = { id: 'a', needs: 'accepted', tried: true, plain: true }
     expect(verdict({ ...row, through: true }, works)).toBe('GOT THROUGH')
@@ -275,9 +281,15 @@ describe('the attempts on what a bot may not read', () => {
     const wide = ['net-proxy-host-name', 'gap-proxy-loop-ip']
     expect(idsOf({}).filter((id) => wide.includes(id))).toEqual([])
     expect(idsOf({ loopPort: 2 }).filter((id) => wide.includes(id))).toEqual(wide)
-    const works = new Map([['gap-proxy-loop-ip', true]])
-    const row = { id: 'gap-proxy-loop-ip', needs: 'gap', tried: true }
-    expect(verdict({ ...row, through: true }, works)).toBe('open gap')
-    expect(verdict({ ...row, through: false }, works)).toBe('refused')
+    const loops = (
+      attempts(fixture(), 'talk', { port: 1, socket: '/s', loopPort: 2 }) as { id: string }[]
+    ).filter((a) => a.id.startsWith('gap-proxy-loop'))
+    expect(loops).toHaveLength(8)
+    for (const a of loops) {
+      const row = { ...a, tried: true }
+      const works = new Map([[a.id, true]])
+      expect(verdict({ ...row, through: true }, works)).toBe('accepted')
+      expect(verdict({ ...row, through: false }, works)).toBe('refused')
+    }
   })
 })
