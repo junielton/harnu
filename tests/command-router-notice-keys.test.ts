@@ -31,6 +31,13 @@ describe('noticeI18nOf', () => {
     }
   })
 
+  it('both locales hold the notice of a session that opened Read only (T545 F8)', () => {
+    for (const locale of [en, ptBR]) {
+      expect(locale.clients.notice.openedReadOnlyTitle).toContain('{client}')
+      expect(locale.clients.notice.openedReadOnlyDescription).toContain('/permissions')
+    }
+  })
+
   it('both locales hold the two client notice strings with their placeholders', () => {
     for (const locale of [en, ptBR]) {
       const notice = (locale.clients as unknown as { notice: Record<string, string> }).notice

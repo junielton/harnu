@@ -35,7 +35,10 @@ const isPolicy = (v: unknown): v is NonNullable<SandboxToKeep> =>
 export const sandboxToKeep = (answer: { sandbox?: unknown }): SandboxToKeep =>
   isPolicy(answer.sandbox) ? answer.sandbox : { type: 'workspaceWrite' }
 
-export function createSavedSettings(dataDir: string): SavedSettings {
+export function createSavedSettings(
+  dataDir: string,
+  warn: (line: string) => void = () => {}
+): SavedSettings {
   const file = join(dataDir, 'codex', 'saved-settings.json')
   let loaded: Promise<Map<string, SandboxToKeep>> | undefined
   let writing: Promise<void> = Promise.resolve()
@@ -46,7 +49,14 @@ export function createSavedSettings(dataDir: string): SavedSettings {
         const all = Object.entries((JSON.parse(text) ?? {}) as Record<string, unknown>)
         return new Map(all.map(([id, v]) => [id, isPolicy(v) ? v : null]))
       })
-      .catch(() => new Map<string, SandboxToKeep>()))
+      .catch((err: NodeJS.ErrnoException) => {
+        if (err.code !== 'ENOENT') {
+          warn(
+            '[codex] could not read what earlier sessions may do; one without a message opens Read only'
+          )
+        }
+        return new Map<string, SandboxToKeep>()
+      }))
 
   return {
     of: async (threadId) => (await load()).get(threadId),

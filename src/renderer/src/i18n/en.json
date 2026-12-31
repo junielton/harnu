@@ -6462,7 +6462,9 @@
     "notice": {
       "unreadableHookTitle": "Harnu could not read a hook from {client} {version}",
       "unreadableHookTitleUnknown": "Harnu could not read a hook from {client}, version unknown",
-      "unreadableHookDescription": "Harnu was tested up to {tested}. Any tool call Harnu cannot read is asked in {client} itself."
+      "unreadableHookDescription": "Harnu was tested up to {tested}. Any tool call Harnu cannot read is asked in {client} itself.",
+      "openedReadOnlyTitle": "A {client} session opened Read only",
+      "openedReadOnlyDescription": "It has no message yet, and Harnu does not know what it was started with. Change it in its terminal with /permissions."
     }
   },
   "clientLaunch": {

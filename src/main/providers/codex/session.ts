@@ -21,6 +21,7 @@
 import type {
   AdapterEvent,
   AdapterLogger,
+  AdapterNotice,
   ApprovalAnswer,
   LaunchRequest,
   ServerPort,
@@ -73,6 +74,8 @@ export interface CodexSessionDeps {
   mayStart(question: TrustQuestion): Promise<void>
   /** What the threads Harnu opened may do, for when they are opened again. */
   saved: SavedSettings
+  /** Tell the operator in Activity. */
+  notice?(n: AdapterNotice): unknown
   /** Harnu's data folder, whose guard hook goes with the thread. Absent: the thread gets no hook. */
   guardDir?: string
   /** Harnu's version, for Codex's own log of its clients. */
@@ -216,6 +219,8 @@ function mustAskOperator(sentence: string, answer: unknown): void {
 interface Was {
   blank: boolean
   sandbox: SandboxToKeep | undefined
+  /** Nobody can say what it may do, so it is opened read-only. */
+  unknown?: true
 }
 
 interface ThreadAnswer {
@@ -977,7 +982,7 @@ export function openCodexSession(
       return { opened: asked, was: { blank, sandbox } }
     return {
       opened: { ...asked, posture: 'read-only' },
-      was: { blank, sandbox: sandboxToKeep({}) }
+      was: { blank, sandbox: sandboxToKeep({}), unknown: true }
     }
   }
 
@@ -1006,7 +1011,27 @@ export function openCodexSession(
     if (blank) await mayStart(canWrite(kept) ? 'ask' : 'read-only')
     if (blank || sandbox !== undefined) await deps.saved.add(id, sandbox ?? null)
     chosen = !!sandbox
+    if (was.unknown) void tellUnknown()
     return kept
+  }
+
+  /** Once for a conversation: from here on Harnu has a note of it. */
+  async function tellUnknown(): Promise<void> {
+    try {
+      await deps.notice?.({
+        folderPath: req.cwd,
+        sessionId: row,
+        kind: 'warning',
+        title: 'A Codex CLI session opened Read only',
+        description:
+          'It has no message yet, and Harnu does not know what it was started with. Change it in its terminal with /permissions.',
+        titleKey: 'clients.notice.openedReadOnlyTitle',
+        descriptionKey: 'clients.notice.openedReadOnlyDescription',
+        params: { client: 'Codex CLI' }
+      })
+    } catch (err) {
+      deps.log.warn(`[codex] could not tell of a read-only session: ${reason(err)}`)
+    }
   }
 
   /** A copy has its source's turns and name, so its terminal opens it as it is. */

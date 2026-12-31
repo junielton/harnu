@@ -6462,7 +6462,9 @@
     "notice": {
       "unreadableHookTitle": "O Harnu não conseguiu ler um hook do {client} {version}",
       "unreadableHookTitleUnknown": "O Harnu não conseguiu ler um hook do {client}, de versão desconhecida",
-      "unreadableHookDescription": "O Harnu foi testado até a {tested}. Qualquer tool call que o Harnu não consiga ler é perguntada no próprio {client}."
+      "unreadableHookDescription": "O Harnu foi testado até a {tested}. Qualquer tool call que o Harnu não consiga ler é perguntada no próprio {client}.",
+      "openedReadOnlyTitle": "Uma sessão do {client} abriu como Somente leitura",
+      "openedReadOnlyDescription": "Ela ainda não tem mensagens, e o Harnu não sabe com que opções foi iniciada. Mude isso no terminal dela com /permissions."
     }
   },
   "clientLaunch": {
