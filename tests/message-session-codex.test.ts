@@ -72,7 +72,10 @@ import {
 } from '../src/main/experimental-clients'
 import { clearHibernated, markHibernated } from '../src/main/hibernation'
 import { createConfirmCore } from '../src/main/mcp/confirm-core'
+import { MCP_TOOLS } from '../src/main/mcp/tool-catalog'
+import { dropPendingSpawn, registerPendingSpawn, SCOPED_VERBS } from '../src/main/mcp/scope'
 import { closeMcpServer, registerMcpServer } from '../src/main/mcp/server'
+import { noteRunSpawnedSession } from '../src/main/automations/tick-sessions'
 import {
   resetMessageDeliveryForTests,
   reportMessagesAtQuit,
@@ -511,6 +514,121 @@ describe.skipIf(process.platform === 'win32')('message_session to a Codex sessio
       expect(start.config['mcp_servers.harnu']).toMatchObject({ url })
       expect(JSON.stringify(start)).not.toContain(p.token)
       expect(start.developerInstructions ?? '').not.toMatch(/draft cards/)
+    })
+  })
+
+  describe('the key a session gets', () => {
+    const verbs = async (p: Session): Promise<string[]> =>
+      (await (await connect(p.token!)).listTools()).tools.map((t) => t.name).sort()
+    const STEP = [...SCOPED_VERBS.worker, 'message_read'].sort()
+    const OPERATOR = { spawnedBy: 'operator', agentControlled: false }
+    const forStep = (): void =>
+      registerPendingSpawn(repo, { role: 'worker', missionId: 'mnt-0a1b2c3d', stepId: 'stp-1' })
+    /** Every key of Harnu's that Codex's process was started with. */
+    const keys = (p: Session): string[] =>
+      Object.values(p.server.spec.process.env).filter((v) => v?.startsWith('ses_')) as string[]
+
+    it('read-only: none, also for a step', async () => {
+      forStep()
+      try {
+        const p = await open({ readOnly: true })
+        expect(keys(p)).toEqual([])
+      } finally {
+        dropPendingSpawn(repo)
+      }
+    })
+    it('a mission step: the verbs of the step and message_read, one key for both', async () => {
+      forStep()
+      const p = await open()
+      expect(keys(p)).toEqual([p.token])
+      expect(await verbs(p)).toEqual(STEP)
+      const start = p.server.frames.find((f) => f.method === 'thread/start')!
+      expect(JSON.stringify(start)).toContain('message_read')
+    })
+    it('a mission step, opened again by the operator: a new key, and the old one is dead', async () => {
+      forStep()
+      const p = await open()
+      p.exit()
+      const again = await open(
+        { sessionKey: p.id, ...OPERATOR },
+        { resumeNativeId: p.id, prompt: undefined }
+      )
+      expect(keys(again)).toEqual([again.token])
+      expect(again.token).not.toBe(p.token)
+      expect(await verbs(again)).toEqual(STEP)
+      await expect(connect(p.token!)).rejects.toThrow()
+    })
+    it('started by an agent: message_read only', async () => {
+      const p = await open()
+      expect(keys(p)).toEqual([p.token])
+      expect(await verbs(p)).toEqual(['message_read'])
+    })
+    it('agent-controlled, or one an automation’s run started: none', async () => {
+      expect(keys(await open({ spawnedBy: 'operator' }))).toEqual([])
+      const p = await open()
+      p.exit()
+      await noteRunSpawnedSession(p.address)
+      const again = await open(
+        { sessionKey: p.id, ...OPERATOR },
+        { resumeNativeId: p.id, prompt: undefined }
+      )
+      expect(keys(again)).toEqual([])
+    })
+    it('every other one: the ordinary key', async () => {
+      const p = await open(OPERATOR)
+      expect(keys(p)).toEqual([p.token])
+      expect(await verbs(p)).toEqual(MCP_TOOLS.map((t) => t.name).sort())
+    })
+
+    describe('for a mission step opens messages', () => {
+      it('sent to that session, and no other one’s', async () => {
+        forStep()
+        const p = await open()
+        // Another session of the same step, and one with no step: neither reads what the other got.
+        forStep()
+        const same = await open()
+        const other = await open()
+        const { json } = await message(p.address)
+        expect(json).toMatchObject({ ok: true, status: 'delivered' })
+        expect(lines(p)).toHaveLength(1)
+        expect(JSON.stringify(p.server.frames)).not.toMatch(/secret plan|rm -rf/)
+        const own = await call(await connect(p.token!), 'message_read', {
+          messageId: json.messageId
+        })
+        expect(own.json).toMatchObject({ ok: true, body: BODY })
+        for (const [from, to] of [
+          [same, p],
+          [other, p],
+          [p, same],
+          [p, other]
+        ]) {
+          const sent = (await message(to.address, { message: `for ${to.id}` })).json
+          const read = await call(await connect(from.token!), 'message_read', {
+            messageId: sent.messageId
+          })
+          expect(read.text).toMatch(/^NOT_THE_RECIPIENT/)
+          expect(read.text).not.toContain(to.id)
+        }
+      })
+
+      it('and after /new in its terminal still only that session’s', async () => {
+        forStep()
+        const p = await open()
+        const other = await open()
+        const mine = (await message(p.address)).json
+        const theirs = (await message(other.address)).json
+        p.s.threadStarted(uid())
+        await tick(20)
+        const c = await connect(p.token!)
+        expect(await verbs(p)).toEqual(STEP)
+        expect((await call(c, 'message_read', { messageId: mine.messageId })).json).toMatchObject({
+          body: BODY
+        })
+        expect((await call(c, 'message_read', { messageId: theirs.messageId })).text).toMatch(
+          /^NOT_THE_RECIPIENT/
+        )
+        expect((await message(p.address)).text).toMatch(/RECIPIENT_CANNOT_RECEIVE/)
+      })
     })
   })
 
