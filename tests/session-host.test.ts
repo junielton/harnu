@@ -1222,14 +1222,17 @@ describe('a card’s launch on another client, waited for (T545 F7)', () => {
     return { host, sessions, id: res.sessionId, refusal: sessions.cardLaunchRefusal(res.sessionId) }
   }
 
-  it('refused: answers why, and its dead row goes away', async () => {
+  it('refused: answers why, and its dead row goes away with its tab', async () => {
     const { host, sessions, id, refusal } = await dispatched()
+    const tabClosed = vi.fn()
+    sessions.registerPutAwayHandler(tabClosed)
     // The way an error of main reaches the window: the card's notice says main's own words only.
     env.api.ptyCreate.mockRejectedValue(
       new Error(`Error invoking remote method 'pty:create': Error: ${REFUSED}`)
     )
     await host.showInHost('A', id)
     expect(await refusal).toBe(REFUSED)
+    expect(tabClosed).toHaveBeenCalledWith(id)
     expect(sessions.findSessionById(id)).toBeNull()
   })
 
