@@ -186,7 +186,8 @@ the main checkout, shared by every worktree), so it outlives its source and its 
 `open_file` for a file under a data dir (`.harnu/`, not Harnu's own `memory/`, `walks/` and the
 like). A tracked source file you open for reading is not kept, so write a deliverable under
 `.harnu/out/`. Showing the same file again updates its record. There is nothing to call and no ACK
-field. **An `.html` / `.htm` file there opens RENDERED, not as text:** `open_file` puts it in an
+field. A secret-named file (`.env*`, `*.pem`, `*.key`, `id_*`…) or a link that leaves the known
+folders is never copied. **An `.html` / `.htm` file there opens RENDERED, not as text:** `open_file` puts it in an
 offline live panel and `result.paneId` is that browser pane, so the `browser_*` read verbs work on
 it. It never fails on the four-pane limit: past it the tab is paused until the operator looks.
 

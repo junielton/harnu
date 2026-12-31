@@ -94,7 +94,9 @@ What is recorded:
 - a browser panel it opens from a file or from HTML it wrote (never a web address);
 - a file it opens from a data folder (anything under `.harnu/`, except Harnu's own state such as `memory/` and `walks/`). A source file it only wants you to read is not copied.
 
-Showing the same file again updates its copy. A file over 10 MB is recorded without a copy. A page is copied with the files it uses, up to 200 files and 5 MB; past that only the page itself is kept.
+Showing the same file again updates its copy. A file a session opens is recorded only when the app can show it: a binary, a file over 2 MB or an HTML page over 8 MB is not recorded at all. A page is copied with the files it uses, up to 200 files and 5 MB; past that only the page itself is kept.
+
+Some things are never copied: secret files (`.env*`, `.npmrc`, `.netrc`, `*.pem`, `*.key`, anything named `id_*` and the like), whether shown or named by a page or a canvas, and a link that leads outside the folders Harnu knows or into a blocked one. The session still shows the file; it just leaves no copy.
 
 **An HTML artifact opens as a page.** An `.html` or `.htm` file from a data folder is shown rendered, in an offline browser pane, however it is opened: by a session, from Explorer, by Ctrl+click (Option on macOS) on its path, from a link in a document, a walk or a mission's evidence. When a session already has four browser panes open, the fifth page gets its tab and loads when you look at it. A tracked `.html` source file still opens as text. A link in a document to a page over 2 MB is refused, as that document's other links over 2 MB are.
 

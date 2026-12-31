@@ -14,7 +14,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
-- **Harnu keeps a copy of what an agent shows you.** A document, image, canvas or page a session shows from a data folder (`.harnu/…`), every canvas it draws and every walk it opens is recorded in one store per repository, shared by its worktrees, so it is still there after the source file or the worktree is gone. There is no list of them in the app yet.
+- **Harnu keeps a copy of what an agent shows you.** A document, image, canvas or page a session shows from a data folder (`.harnu/…`), every canvas it draws and every walk it opens is recorded in one store per repository, shared by its worktrees, so it is still there after the source file or the worktree is gone. Secret files (`.env*`, keys and the like) are never copied. There is no list of them in the app yet.
 - **You can see which session opened each thing an agent put on screen.** A doc, image, board, browser page or walk that a session opened shows an icon at the end of its bar: its colour and shape say whether it belongs to the session you have selected, to another one, or to one Harnu cannot name. Hover it for the name, click it to go to that session. A small seal at the top right of each terminal counts the artifacts that session owns, in every folder, and lists them; while another session's artifact is on screen, the seal and that session's tab say so. Tabs you opened yourself carry none of this.
 
 ### Changed
