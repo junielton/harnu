@@ -4168,10 +4168,10 @@
         },
         "memory": "inclui notas de memória",
         "digest": {
-          "done": "Com digest",
-          "partial": "{n} sem digest",
-          "off": "{n} sem digest · digests desligados",
-          "beforeOn": "{n} sem digest · rodou com digests desligados"
+          "done": "Com resumo",
+          "partial": "{n} sem resumo",
+          "off": "{n} sem resumo · resumos desligados",
+          "beforeOn": "{n} sem resumo · rodou com resumos desligados"
         },
         "confirm": {
           "title": "Mover {n} pasta de transcrições para a lixeira? | Mover {n} pastas de transcrições para a lixeira?",
@@ -4181,13 +4181,13 @@
           "memory": "{n} delas também guarda notas de memória do Claude para essa pasta. | {n} delas também guardam notas de memória do Claude para essa pasta.",
           "total": "{n} pasta · {size} | {n} pastas · {size}",
           "undigested": {
-            "summary": "{n} sessão desta seleção ainda não tem digest. Ir para a lixeira perde o que ela fez. | {n} sessões desta seleção ainda não têm digest. Ir para a lixeira perde o que elas fizeram.",
-            "retry": "Cancele para mantê-las: o Harnu tenta o digest de novo na próxima varredura.",
-            "row": "{n} sem digest · os digests ficam em {home}",
-            "off": "{n} sem digest · os digests de sessão estão desligados para esta pasta",
-            "beforeOn": "{n} sem digest · rodaram com os digests de sessão desligados para esta pasta",
-            "noHome": "Nenhum repositório foi encontrado para esta pasta, então não dá para escrever um digest.",
-            "ack": "Mover para a lixeira sem digest"
+            "summary": "{n} sessão desta seleção ainda não tem resumo. Ir para a lixeira perde o que ela fez. | {n} sessões desta seleção ainda não têm resumo. Ir para a lixeira perde o que elas fizeram.",
+            "retry": "Cancele para mantê-las: o Harnu tenta o resumo de novo na próxima varredura.",
+            "row": "{n} sem resumo · os resumos ficam em {home}",
+            "off": "{n} sem resumo · os resumos de sessão estão desligados para esta pasta",
+            "beforeOn": "{n} sem resumo · rodaram com os resumos de sessão desligados para esta pasta",
+            "noHome": "Nenhum repositório foi encontrado para esta pasta, então não dá para escrever um resumo.",
+            "ack": "Mover para a lixeira sem resumo"
           },
           "confirm": "Mover para a lixeira"
         }
@@ -4400,7 +4400,7 @@
         "needsConfirmation": "Precisa da sua confirmação antes. Selecione e escolha Remover.",
         "missingExpected": "A limpeza não conseguiu comparar com o que você viu. Revise e tente de novo.",
         "noLongerOrphan": "Este volume voltou a ser usado, então foi deixado como está.",
-        "needsUndigestedConfirmation": "Algumas sessões deste projeto ainda não têm digest, então ele foi deixado como está. Abra-o de novo e escolha Mover para a lixeira sem digest, ou espere a próxima varredura.",
+        "needsUndigestedConfirmation": "Algumas sessões deste projeto ainda não têm resumo, então ele foi deixado como está. Abra-o de novo e escolha Mover para a lixeira sem resumo, ou espere a próxima varredura.",
         "needsNotFoundConfirmation": "O Harnu não consegue confirmar que esta pasta realmente não existe mais, então ela foi deixada como está. Confira que não está em um disco desconectado, abra-a de novo e marque a confirmação.",
         "kept": "Você marcou como Manter, então foi deixado como está.",
         "neverClean": "Está na sua lista de nunca limpar, então foi deixado como está.",

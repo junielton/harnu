@@ -301,7 +301,7 @@ describe('"Folder not found": missing, but nothing proves it gone (delta-2 item 
 
 /**
  * Memory U1 S-6: Cleanup shows what was digested. A transcripts row says whether its sessions are in
- * the owning repo's memory; the confirm lists what is not and asks for "Trash without a digest" before
+ * the owning repo's memory; the confirm lists what is not and asks for "Trash without a summary" before
  * the Trash button works (S-5 refuses an undigested project without it, so this is the way forward).
  */
 describe('memory digests on orphaned transcripts (S-6)', () => {
@@ -341,7 +341,7 @@ describe('memory digests on orphaned transcripts (S-6)', () => {
       return wrapper
     }
 
-    it('shows Digested when every counted session is digested, after the memory chip', () => {
+    it('shows Summarized when every counted session has a summary, after the memory chip', () => {
       const w = mountIt([item('a', { hasMemory: true, ...digested(3, 3) })])
       const chip = w.get('[data-testid="orphan-digest"]')
       expect(chip.text()).toBe(t('cleanup.gc.orphans.digest.done'))
@@ -352,7 +352,7 @@ describe('memory digests on orphaned transcripts (S-6)', () => {
       )
     })
 
-    it('shows "N not digested" when some session has no digest', () => {
+    it('shows "N not summarized" when some session has no summary', () => {
       const w = mountIt([item('a', digested(1, 4))])
       const chip = w.get('[data-testid="orphan-digest"]')
       expect(chip.text()).toBe(t('cleanup.gc.orphans.digest.partial', { n: 3 }))
@@ -427,7 +427,7 @@ describe('memory digests on orphaned transcripts (S-6)', () => {
       expect(w.emitted('confirm')![0]).toEqual([{ notFoundAck: false, undigestedAck: false }])
     })
 
-    it('says how many sessions are not digested and where digests went', async () => {
+    it('says how many sessions have no summary and where summaries went', async () => {
       await open([item('a', digested(1, 3)), item('b', digested(0, 2, '/ws/org/other/www'))])
       const callout = q('[data-testid="orphan-dialog-undigested"]')!
       expect(callout.textContent).toContain(

@@ -65,7 +65,7 @@ export function transcriptExpectedFor(item: OrphanTranscriptItem): GcExpected {
  * The `gc:clean` payload for these items: every id confirmed on its own, each with the facts shown.
  * A not-found folder also carries the stronger confirm, but only when the operator ticked "I checked".
  * Undigested items (sessions with no digest in the owning repo's memory) go in `confirmedUndigested`
- * only when the operator ticked "Trash without a digest"; main refuses them otherwise.
+ * only when the operator ticked "Trash without a summary"; main refuses them otherwise.
  */
 export function transcriptCleanRequest(
   items: readonly OrphanTranscriptItem[],
