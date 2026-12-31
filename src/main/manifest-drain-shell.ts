@@ -34,7 +34,7 @@ import { probeGitMeta } from './git-probe'
 import { getFleetFolders } from './fleet-model'
 import { isHibernated } from './hibernation'
 import { liveSessionKeys, resolveSessionAlias } from './pty'
-import { getUserProjectWipLimit } from './user-projects'
+import { detachFromSidebar, getUserProjectWipLimit } from './user-projects'
 import { createDrainBinder, setBindNotifier, setBootWaiter } from './missions/dispatch'
 import { awaitSessionBoot } from './mcp/session-boot'
 
@@ -275,8 +275,16 @@ export function registerManifestDrain(
       }
     },
 
-    rollbackWorktree: async (repoRoot, path, createdBranch) =>
-      rollbackWorktree(repoRoot, path, createdBranch),
+    rollbackWorktree: async (repoRoot, path, createdBranch) => {
+      const done = await rollbackWorktree(repoRoot, path, createdBranch)
+      // The cut listed the folder, so its row goes too, as when the board takes back a worktree.
+      if (done.rolledBack) {
+        await detachFromSidebar(getWindow, path).catch((err) =>
+          console.warn(`[roadmap] the folder of ${path} stays listed:`, err)
+        )
+      }
+      return done
+    },
 
     // T545 D3: the flag can go off between the stamp and the drain; the card then fails, naming why.
     clientRefusal: (slug, provider, mission) => manifestClientRefusal(slug, provider, mission),
