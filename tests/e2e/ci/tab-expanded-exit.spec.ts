@@ -1,4 +1,4 @@
-import { test, expect, type ElectronApplication, type Page, type TestInfo } from '@playwright/test'
+import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { launchApp } from './fixtures/launch-app'
@@ -143,8 +143,9 @@ async function collapsedSidebar(): Promise<boolean> {
   })
 }
 
-async function shot(info: TestInfo, name: string): Promise<void> {
-  await page.screenshot({ path: info.outputPath(`${name}.png`) })
+/** Keep a picture of each state in the test's output folder. */
+async function shot(name: string): Promise<void> {
+  await page.screenshot({ path: test.info().outputPath(`${name}.png`) })
 }
 
 type Box = { x: number; y: number; width: number; height: number }
@@ -182,12 +183,12 @@ test.describe('expanded and maximized groups: the way out (BUG-334)', () => {
     if (home) removeHome(home)
   })
 
-  test('a split layout has no exit button', async ({}, info) => {
+  test('a split layout has no exit button', async () => {
     await expect(exitButtons()).toHaveCount(0)
-    await shot(info, 'normal')
+    await shot('normal')
   })
 
-  test('an expanded view shows both ways out, and the exit button returns to the split', async ({}, info) => {
+  test('an expanded view shows both ways out, and the exit button returns to the split', async () => {
     const split = active().locator('[data-tab-split]')
     const dots = active().locator('[aria-label="Views of this folder"]')
     const before = { split: await box(split), dots: await box(dots) }
@@ -198,7 +199,7 @@ test.describe('expanded and maximized groups: the way out (BUG-334)', () => {
     await expect(exitButtons()).toHaveCount(1)
     await expect(exit).toHaveAttribute('aria-label', 'Exit expanded view')
     await expect(wide().locator('[data-strip-show-sidebar]')).toBeVisible()
-    await shot(info, 'expanded')
+    await shot('expanded')
 
     // The strip is full (it overflows): the button is still wholly inside it.
     const list = wide().locator('[data-tab-list]')
@@ -247,7 +248,7 @@ test.describe('expanded and maximized groups: the way out (BUG-334)', () => {
     await expect(exitButtons()).toHaveCount(0)
   })
 
-  test('a maximized group says so and restores the split', async ({}, info) => {
+  test('a maximized group says so and restores the split', async () => {
     const split = sparse().locator('[data-tab-split]')
     const before = await box(split)
     await sparse().locator('[data-strip-drag]').dblclick()
@@ -256,7 +257,7 @@ test.describe('expanded and maximized groups: the way out (BUG-334)', () => {
     await expect(exit).toHaveAttribute('aria-label', 'Restore group')
     await expect(wide().locator('[data-strip-show-sidebar]')).toHaveCount(0)
     expect(centreY(await box(exit))).toBeCloseTo(centreY(await box(split)), 1)
-    await shot(info, 'maximized')
+    await shot('maximized')
 
     await exit.click()
     await expect(wide()).toHaveCount(0)
