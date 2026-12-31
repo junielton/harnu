@@ -2,7 +2,8 @@
 // Harnu's own adapter (harnu.mjs): `/new`, `/clear` and `/resume` in an Ask and a read-only session,
 // while the operator's config has a model answer (mock-llm.mjs, which allows all) in a sandbox that can
 // write. Then the same with a Codex that has no `thread/settings/update`, the copy a refused fork
-// leaves, a first prompt before Harnu's settings, and what the terminal opens while Harnu's connection is cut. Writes <RESULTS_DIR>/<date>-moves.json. Run it with SCENARIOS=moves.mjs ./run.sh.
+// leaves, a first prompt before Harnu's settings, and what the terminal opens while Harnu's
+// connection is cut, also when Codex then answers one question with an error. Writes <RESULTS_DIR>/<date>-moves.json. Run it with SCENARIOS=moves.mjs ./run.sh.
 import fs from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
@@ -22,8 +23,12 @@ const codex = {
   hasUpdate: true,
   forcesReviewerOnFork: false,
   cutsAtUpdate: undefined,
-  updateLateBy: 0
+  updateLateBy: 0,
+  /** Whether Codex answers this request with an error. */
+  fails: () => false
 }
+/** The turns Harnu itself starts: a message of another session. */
+const harnuTurns = []
 const updates = []
 const line = cables()
 function openSocket(sock) {
@@ -40,6 +45,8 @@ function openSocket(sock) {
       }),
     send(text) {
       const m = JSON.parse(text)
+      if (codex.fails(m)) return s.send(text.replace(m.method, 'thread/gone'))
+      if (m.method === 'turn/start') harnuTurns.push(m.params.threadId)
       if (m.method === 'thread/fork' && codex.forcesReviewerOnFork) forks.add(m.id)
       if (m.method === 'thread/settings/update') {
         updates.push(m.params)
@@ -480,6 +487,129 @@ async function gaps(posture) {
   await adapter.release({ harnuSessionId: row }, 'stop')
 }
 for (const posture of ['ask', 'read-only']) await run(`${posture} gaps`, () => gaps(posture))
+
+// One question to Codex after a gap gets an error.
+const send = (row, id) =>
+  adapter.deliverMessage(
+    { harnuSessionId: row, nativeId: id },
+    { kind: 'peer', title: 'A message', origin: 'eval · 0a1b2c3d', id: 'msg-0a1b2c3d' },
+    ''
+  )
+async function failedLookups() {
+  const row = 'lookup'
+  const old = await outside('lookup-old')
+  const { sock, nativeId: first } = await session(row, 'ask')
+  const f = (n) => `${row}-${n}.txt`
+  const fact = (what, got) => (facts[`a failed lookup: ${what}`] = got)
+
+  codex.fails = (m) => m.method === 'thread/turns/list' && m.params.threadId === old
+  const sentTo = await gap(row, sock, async () => {
+    await typed(row, `/resume ${old}`)
+    await typed(row, '/new')
+    await L.tuiSubmit(row, `ESC touch ${f(1)}`)
+    await until('the command', () => inProj(f(1)))
+    await L.sleep(1500)
+  })
+  const other = fact('the turns of another conversation', {
+    set: sentTo.map((u) => u.threadId),
+    row: now(row),
+    told: told(row),
+    next: await next(row, 'ESC', f(2))
+  })
+  check(
+    'the turns of an old conversation cannot be read: it and the one on screen get the settings, the row follows and the next turn asks',
+    other.set.includes(old) &&
+      other.set.includes(other.row) &&
+      other.row !== old &&
+      other.row !== first &&
+      last(row, 'requestsSeen') === 'not-all' &&
+      operatorAnswers(other.next),
+    other
+  )
+
+  const left = now(row)
+  codex.fails = (m) => m.method === 'thread/turns/list' && m.params.threadId !== left
+  const set = await gap(row, sock, async () => {
+    await typed(row, '/new')
+    await L.tuiSubmit(row, `ESC touch ${f(3)}`)
+    await until('the command', () => inProj(f(3)))
+    await L.sleep(1500)
+  })
+  const shown = fact('the turns of the one on screen', {
+    set,
+    row: now(row),
+    message: await send(row, left),
+    started: harnuTurns.length
+  })
+  codex.fails = () => false
+  shown.next = await next(row, 'ESC', f(4))
+  shown.after = now(row)
+  check(
+    'the turns of the one on screen cannot be read: it gets the settings, and no message goes to the one it left',
+    set.length === 1 &&
+      set[0].threadId !== left &&
+      shown.row === left &&
+      shown.message.outcome === 'queued' &&
+      shown.started === 0,
+    shown
+  )
+  check(
+    'and with its next turn the operator is asked and the row is there',
+    operatorAnswers(shown.next) && shown.after === set[0]?.threadId,
+    shown
+  )
+
+  const here = now(row)
+  codex.fails = (m) => m.method === 'thread/read'
+  const none = await gap(row, sock, () => typed(row, '/new'))
+  const unread = fact('what the one on screen is', {
+    set: none,
+    row: now(row),
+    message: await send(row, here),
+    started: harnuTurns.length
+  })
+  await L.sleep(1500)
+  codex.fails = () => false
+  const before = told(row).length
+  unread.first = await next(row, 'ESC', f(5))
+  await until('the warning to end', () => last(row, 'requestsAnsweredBy') === 'operator')
+  unread.told = told(row).slice(before)
+  unread.after = now(row)
+  unread.next = await next(row, 'ESC', f(6))
+  check(
+    'the one on screen cannot be read: no message goes to the one it left',
+    unread.row === here && unread.message.outcome === 'queued' && unread.started === 0,
+    unread
+  )
+  check(
+    'and when it works the row goes there, says that a model answers, and the next turn asks',
+    unread.first.ran &&
+      unread.after !== here &&
+      unread.told.some((m) => m.requestsAnsweredBy === 'model') &&
+      operatorAnswers(unread.next),
+    unread
+  )
+
+  codex.fails = (m) => m.method === 'thread/read'
+  await gap(row, sock, () => typed(row, '/new'))
+  codex.fails = () => false
+  const from = now(row)
+  const waits = await send(row, from)
+  await L.sleep(1500)
+  const healed = fact('a message has Harnu ask again', {
+    waits,
+    next: await next(row, 'ESC', f(7)),
+    moved: now(row) !== from
+  })
+  check(
+    'a waiting message has Harnu ask again: the operator is asked from the first turn there',
+    healed.waits.outcome === 'queued' && operatorAnswers(healed.next) && healed.moved,
+    healed
+  )
+  await L.tuiKill(row)
+  await adapter.release({ harnuSessionId: row }, 'stop')
+}
+await run('failed lookups', failedLookups)
 
 await stop()
 await L.cleanup()
