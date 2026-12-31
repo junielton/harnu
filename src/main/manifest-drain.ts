@@ -136,7 +136,10 @@ export interface DrainCreatedWorktree {
 }
 
 /** Outcome of {@link DrainPassDeps.spawnSession} — the reason survives a failure (BUG-62). */
-export type DrainSpawnResult = { ok: true; sessionId: string } | { ok: false; reason: string }
+export type DrainSpawnResult =
+  | { ok: true; sessionId: string }
+  /** `refused`: the window answered no, so the same try would end the same way. */
+  | { ok: false; reason: string; refused?: boolean }
 
 /** What a {@link DrainPassDeps.rollbackWorktree} attempt actually undid. */
 export interface DrainRollbackResult {
@@ -211,6 +214,11 @@ export interface DrainPassDeps {
     folder: string,
     slug: string
   ): Promise<{ ok: true; letGo: () => void } | { ok: false; reason: string }>
+  /**
+   * T545 F7: the approvals whose client refused the card, kept across passes. The notice asks for a new
+   * manifest, so no other board write tries the card again. Omitted: every pass tries every card.
+   */
+  refusedApprovals?: Set<string>
   emit(event: DrainEvent): void
 }
 
@@ -253,12 +261,14 @@ export async function runDrainPass(folder: string, deps: DrainPassDeps): Promise
     .filter((c) => c.status === 'in-progress' && !c.stale)
     .map((c) => ({ slug: c.slug, id: c.id ?? c.slug }))
   let wip = holders.length
+  const approvalKey = (c: DrainCardView): string => [folder, c.slug, c.approved].join('\n')
   const queue = sortManifestQueue(
     cards.filter(
       (c) =>
         c.status === 'ready' &&
         !!c.approved &&
         !c.session &&
+        !deps.refusedApprovals?.has(approvalKey(c)) &&
         (c.substrate ?? 'session') !== 'internal'
     )
   )
@@ -313,6 +323,7 @@ export async function runDrainPass(folder: string, deps: DrainPassDeps): Promise
     const refused = provider ? (deps.clientRefusal?.(slug, provider, target.mission) ?? null) : null
     if (refused) {
       if (plan.grantId !== null) deps.releaseGrant(plan.grantId)
+      deps.refusedApprovals?.add(approvalKey(target))
       failedCards.push({ slug, reason: refused })
       continue
     }
@@ -371,6 +382,7 @@ export async function runDrainPass(folder: string, deps: DrainPassDeps): Promise
             reason += ' (worktree rollback also failed — it may still be on disk)'
           }
         }
+        if (provider && spawnResult.refused) deps.refusedApprovals?.add(approvalKey(target))
         failedCards.push({ slug, reason })
         continue
       }

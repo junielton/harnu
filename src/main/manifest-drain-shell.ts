@@ -266,7 +266,7 @@ export function registerManifestDrain(
           ack && typeof ack.error === 'string' && ack.error
             ? ack.error
             : 'session.dispatchCard returned no sessionId'
-        return { ok: false, reason }
+        return { ok: false, reason, refused: true }
       } catch (err) {
         undoNote()
         // A `CommandBridgeError` (`NO_WINDOW`/`TIMEOUT`) or any other throw —
@@ -280,6 +280,8 @@ export function registerManifestDrain(
 
     // T545 D3: the flag can go off between the stamp and the drain; the card then fails, naming why.
     clientRefusal: (slug, provider, mission) => manifestClientRefusal(slug, provider, mission),
+
+    refusedApprovals: new Set<string>(),
 
     holdCard: async (folder, slug) => {
       const res = await holdCardForLaunch(folder, slug)
