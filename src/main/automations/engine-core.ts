@@ -60,6 +60,11 @@ export interface EngineState {
   events?: readonly AutomationEvent[]
   /** T90: the run ledger's answers. Without it no event is held or judged the run's own. */
   guard?: OwnRunGuard
+  /**
+   * P8: a worker has its turn in this folder. A bot's routine waits for the end of it, as a worker waits for
+   * the bot's. At boot no worker has one yet, so a run on boot does not ask.
+   */
+  workerIn?(folder: string): boolean
 }
 
 /**
@@ -782,6 +787,7 @@ export function plan(
   let free = MAX_CONCURRENT_TICKS - running.length
   for (const c of ordered) {
     const entry = looked.find((l) => l.project === c.project)!
+    const waits = c.a.ownerBot !== undefined && state.workerIn?.(c.project.folder) === true
     if (c.event) {
       const q = c.event
       const trigger = triggerOf(q)
@@ -801,6 +807,7 @@ export function plan(
         out.skip.push({ ...c.project, skipReason: 'condition', trigger })
       } else if (
         free > 0 &&
+        !waits &&
         !running.includes(runKey(c.project.automationId, c.project.folder, q.subject))
       ) {
         served()
@@ -817,7 +824,7 @@ export function plan(
       continue
     }
     const key = projectKey(c.project.automationId, c.project.folder)
-    if ((free > 0 || c.boot) && !running.includes(key)) {
+    if (((free > 0 && !waits) || c.boot) && !running.includes(key)) {
       const manual = entry.state.pending?.key === 'manual'
       if (c.waiting && !manual && !holds(c.a)) {
         out.skip.push({ ...c.project, skipReason: 'condition' })

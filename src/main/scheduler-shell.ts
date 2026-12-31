@@ -29,7 +29,9 @@ import { promises as fs } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { app } from 'electron'
 import { randomUUID } from 'node:crypto'
+import { sameFolder } from './automations/jobs-folder'
 import { noteTickSession } from './automations/tick-sessions'
+import { workerTurnFolders } from './automations/worker-holds'
 import {
   beginRun,
   endRun,
@@ -1359,7 +1361,8 @@ async function engineStep(
       busy: (automationId: string, folder: string) => runIsBusy(automationId, folder, now),
       own: (automationId: string, folder: string, probes: readonly OwnProbe[]) =>
         runIsOwn(automationId, folder, probes, now)
-    }
+    },
+    workerIn: (folder: string) => workerTurnFolders().some((f) => sameFolder(f, folder))
   }
   // A run ending or an event is no look at the clock: after a wake it must not hide the sleep.
   if (reason !== 'tick-end' && reason !== 'event') lookedAt = now

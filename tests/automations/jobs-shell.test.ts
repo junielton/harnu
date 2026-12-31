@@ -46,7 +46,11 @@ import { openJobsStore } from '../../src/main/automations/jobs-store'
 import { noteWorkerSpawn, takeWorkerSpawn } from '../../src/main/automations/tick-sessions'
 import { createWorkerStarter } from '../../src/main/automations/worker-start'
 import type { JobInput, WorkerJob } from '../../src/main/automations/jobs-types'
-import { setWorkerHolds, workerHeldFolders } from '../../src/main/automations/worker-holds'
+import {
+  setWorkerHolds,
+  workerHeldFolders,
+  workerTurnFolders
+} from '../../src/main/automations/worker-holds'
 import { buildBundles } from '../../src/main/gc/bundle-core'
 import { planArchiveSession } from '../../src/main/mcp/archive-session-core'
 import type { ReapItem } from '../../src/main/reaper/reaper-core'
@@ -715,7 +719,10 @@ describe('protects its folder and session', () => {
     const w = await world()
     const off = setWorkerHolds(() => w.engine.holds())
     const job = await started(w, { folder: WT })
+    // A bot's routine waits for the turn, not for the worker.
+    expect(workerTurnFolders()).toEqual([WT])
     await w.turn('ses-1')
+    expect(workerTurnFolders()).toEqual([])
 
     expect(workerHeldFolders()).toEqual([WT])
     expect(bundleFor(WT)).toMatchObject({

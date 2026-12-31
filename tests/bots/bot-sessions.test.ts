@@ -697,6 +697,28 @@ describe('the gate cannot be dropped', () => {
     expect(value(s.args, '--system-prompt')).toBe('Be brief.')
   })
 
+  it('a routine waits while a worker has its turn in the folder, and runs after it', async () => {
+    const rex = await bot({}, { mode: 'act' })
+    const { setWorkerHolds } = await import('../../src/main/automations/worker-holds')
+    let turns = [repo]
+    const off = setWorkerHolds(() => ({
+      folders: [repo],
+      sessions: new Map(),
+      prompting: new Set(),
+      turns
+    }))
+    try {
+      await beat()
+      await new Promise((done) => setTimeout(done, 200))
+      expect(h.runs).toEqual([])
+      expect((await routineOf()).perFolder[repo]).toMatchObject({ pending: { line: 'interval' } })
+      turns = []
+      expectGate(await routineRun(), 'make-changes', rex.home)
+    } finally {
+      off()
+    }
+  })
+
   it('a routine whose final command line lacks it starts nothing, and its row says so', async () => {
     const rex = await bot({}, { model: '--dangerously-skip-permissions' })
     await expectRowSays(rex.routine, 'gateLost', { bot: 'Rex' })
