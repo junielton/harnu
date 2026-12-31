@@ -6,13 +6,21 @@
  * renderer and the page's native view are recorded. AC-13 runs the whole route: the real index store, main's reopen,
  * the real command router and the real main area.
  */
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi, beforeAll } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import { mkdirSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { mkRealTmp } from './helpers/tmp'
-import { bootShell, fakeApi, resetShell, settle, type ShellEnv } from './helpers/tab-shell-env'
+import {
+  bootShell,
+  fakeApi,
+  resetShell,
+  settle,
+  type ShellEnv,
+  loadShell,
+  SHELL_LOAD_TIMEOUT
+} from './helpers/tab-shell-env'
 
 vi.mock('@xterm/xterm', async () => ({
   Terminal: (await import('./helpers/tab-shell-env')).FakeTerminal
@@ -199,6 +207,15 @@ function rig(): Rig {
   }
   return { deps, sent, created, registry }
 }
+
+// The shell's first load can outlast a test's timeout (see `loadShell`).
+beforeAll(async () => {
+  await loadShell()
+  await import('../src/renderer/src/lib/artifact-origin')
+  await import('../src/renderer/src/stores/artifacts')
+  await import('../src/renderer/src/stores/command-router')
+  await import('../src/renderer/src/stores/command-dispatch')
+}, SHELL_LOAD_TIMEOUT)
 
 beforeEach(() => {
   base = mkRealTmp('harnu-artifacts-open-')

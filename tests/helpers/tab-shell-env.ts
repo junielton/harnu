@@ -94,19 +94,12 @@ export function resetShell(api: Record<string, unknown> = fakeApi()): void {
 /** Folders and their session ids, as the sidebar would list them. */
 export type ShellFolders = Record<string, string[]>
 
-/**
- * Mount the main area over fresh stores. `extra` renders beside the layout (a component that lives once in
- * `App.vue`, such as the Mission dropdown). Modules are imported after `vi.resetModules()` so each test gets its own
- * store instances.
- */
-export async function bootShell(folders: ShellFolders, extra: unknown[] = []) {
+/** Everything `bootShell` mounts. One list, so `loadShell` cannot drift from it. */
+async function shellModules() {
   const { createPinia, setActivePinia } = await import('pinia')
-  const pinia = createPinia()
-  setActivePinia(pinia)
   const { mount } = await import('@vue/test-utils')
   const { defineComponent, h, computed } = await import('vue')
   const { i18n } = await import('../../src/renderer/src/i18n')
-  i18n.global.locale.value = 'en'
   const { useSessionsStore } = await import('../../src/renderer/src/stores/sessions')
   const { useTabsStore } = await import('../../src/renderer/src/stores/tabs')
   const { useUiStore } = await import('../../src/renderer/src/stores/ui')
@@ -118,6 +111,55 @@ export async function bootShell(folders: ShellFolders, extra: unknown[] = []) {
   const paneSync = await import('../../src/renderer/src/lib/pane-tab-sync')
   const viewTabs = await import('../../src/renderer/src/lib/view-tabs')
   const TabLayout = (await import('../../src/renderer/src/components/TabLayout.vue')).default
+  return {
+    ...{ createPinia, setActivePinia, mount, defineComponent, h, computed, i18n },
+    ...{ useSessionsStore, useTabsStore, useUiStore, useHelpersStore, useLayoutStore },
+    ...{ layoutLib, groupsLib, sync, paneSync, viewTabs, TabLayout }
+  }
+}
+
+/** The `beforeAll` limit for `loadShell`: the load it pays for has no business under a test's 5 s. */
+export const SHELL_LOAD_TIMEOUT = 60_000
+
+/**
+ * Load the shell once, before the tests of a file. The first load transforms the whole renderer graph: it costs many
+ * times a later boot, and on a loaded CI shard it outlasts a test's 5 s, whose boot then keeps importing into the
+ * next test. A file whose own boot imports more loads that in the same `beforeAll`.
+ */
+export async function loadShell(): Promise<void> {
+  resetShell()
+  await shellModules()
+}
+
+/**
+ * Mount the main area over fresh stores. `extra` renders beside the layout (a component that lives once in
+ * `App.vue`, such as the Mission dropdown). Modules are imported after `vi.resetModules()` so each test gets its own
+ * store instances.
+ */
+export async function bootShell(folders: ShellFolders, extra: unknown[] = []) {
+  const {
+    createPinia,
+    setActivePinia,
+    mount,
+    defineComponent,
+    h,
+    computed,
+    i18n,
+    useSessionsStore,
+    useTabsStore,
+    useUiStore,
+    useHelpersStore,
+    useLayoutStore,
+    layoutLib,
+    groupsLib,
+    sync,
+    paneSync,
+    viewTabs,
+    TabLayout
+  } = await shellModules()
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  i18n.global.locale.value = 'en'
   const sessions = useSessionsStore()
   for (const [folder, ids] of Object.entries(folders)) {
     sessions.folders.push({

@@ -5,14 +5,16 @@
  * The real `TabLayout`, `TerminalPane`, stores, tab sync and main's `tab-layouts.json` store run; only xterm, the
  * font metrics and the rest of `window.api` are faked.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi, beforeAll } from 'vitest'
 import {
   bootShell,
   fakeApi,
   FakeTerminal,
   resetShell,
   settle,
-  type ShellEnv
+  type ShellEnv,
+  loadShell,
+  SHELL_LOAD_TIMEOUT
 } from './helpers/tab-shell-env'
 
 vi.mock('@xterm/xterm', async () => ({
@@ -101,6 +103,13 @@ async function boot(saved: Record<string, Array<{ id: string }>> = {}): Promise<
   resetShell(api)
   env = await bootShell({ [A]: ['s1', 's2'], [B]: [] })
 }
+
+// The shell's first load can outlast a test's timeout (see `loadShell`).
+beforeAll(async () => {
+  await loadShell()
+  await import('../src/main/tab-layouts-store')
+  await import('../src/renderer/src/stores/browser')
+}, SHELL_LOAD_TIMEOUT)
 
 afterEach(() => env.wrapper.unmount())
 
