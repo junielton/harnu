@@ -106,8 +106,12 @@ const group = (found: Found): number =>
  * length, and how many words a passage holds no longer decides. Within a group, a decision that
  * holds comes before an ended one.
  */
-const pageGroup = (found: Found, exact: boolean, ended: boolean): number =>
-  exact ? -3 : (found.asWritten ? group(found) : Math.min(lacks(found), 1)) + (ended ? 0.5 : 0)
+const pageGroup = (found: Found, exact: boolean, ended: boolean): number => {
+  if (exact) return -3
+  // A passage that lacks nothing only by a form comes after every one that lacks nothing.
+  const late = found.formed ? (ended ? 0.8 : 0.7) : ended ? 0.5 : 0
+  return (found.asWritten ? group(found) : Math.min(lacks(found), 1)) + late
+}
 
 /** Whether the query is the page's title, or its path with or without `.md`. */
 function isExact(query: string | undefined, { page, title }: PageHits): boolean {
@@ -272,6 +276,10 @@ export interface Found {
   missing?: string[]
   /** How many words of the query the page's best passage lacks; 0 when not said. */
   lacks?: number
+  /** A word of the query stands on the page only as another form of it. */
+  byForm?: boolean
+  /** The best passage lacks no word only because another form of one counts. */
+  formed?: boolean
   /** The lines whose sections' links are followed; every matching line when not said. */
   linkLines?: number[]
 }

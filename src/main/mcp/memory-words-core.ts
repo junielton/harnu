@@ -15,6 +15,7 @@
 import { elideLine, type MemoryFile, type MemoryMatch } from './memory-core'
 import { substringMatcher, type Found, MEMORY_QUERY_PAGE_MATCHES } from './memory-rank-core'
 import { COMMON_WORDS } from './memory-common-words'
+import { formKeys, formStarts } from './word-forms-core'
 
 /** Pages read or weighed in one stretch before the caller may give its process back. */
 export const PAGES_PER_PAUSE = 64
@@ -33,6 +34,9 @@ const TWO_WORDS_FROM = 4
 
 /** A passage is at most this many lines in a row, under one heading. */
 const PASSAGE_LINES = 8
+
+/** What a form of a word counts beside the word itself, which counts 1. */
+const FORM_COUNTS = 0.8
 
 /** BM25. */
 const K1 = 1.2
@@ -151,6 +155,8 @@ interface QueryWords {
   shown: string[]
   /** For a word written in one run with capitals, its parts: a line with them in a row holds it. */
   parts: (string[] | undefined)[]
+  /** The word with its capitals, when it stands alone somewhere: no part of an identifier. */
+  alone: (string | undefined)[]
   /** Identifiers written whole (`electron-vite`, `keeppages`): they weigh, and are not counted. */
   wholes: string[]
 }
@@ -163,6 +169,7 @@ interface Word {
   key: string
   shown: string
   parts?: string[]
+  alone?: string
 }
 
 /** The words of one run of letters and digits: one, however capitals cut it. */
@@ -179,7 +186,9 @@ function runWords(run: string): Word[] {
   })
   // As the query wrote it, accents and all; a run the folding cut in two shows its folded pieces.
   const written = run.replaceAll('İ', 'i').toLowerCase()
-  return cut.map(({ key, parts }) => ({ key, shown: cut.length === 1 ? written : key, parts }))
+  return cut.map(({ key, parts }) =>
+    cut.length === 1 ? { key, shown: written, parts, alone: run } : { key, shown: key, parts }
+  )
 }
 
 /** `asking`: words that also do not count, unless no other word of the query does. */
@@ -192,10 +201,14 @@ export function queryWords(query: string, asking?: ReadonlySet<string>): QueryWo
     for (const word of runs) {
       // A lone letter inside an identifier (`e.g`) is no word of its own.
       if (runs.length > 1 && /^\p{L}$/u.test(word.key)) continue
+      if (runs.length > 1) delete word.alone
       const known = words.get(word.key)
       if (!known) words.set(word.key, word)
-      // `github GitHub`: the capitals of either spelling give the parts.
-      else known.parts ??= word.parts
+      else {
+        // `github GitHub`: the capitals of either spelling give the parts.
+        known.parts ??= word.parts
+        known.alone ??= word.alone
+      }
     }
   }
   const all = [...words.keys()]
@@ -209,6 +222,7 @@ export function queryWords(query: string, asking?: ReadonlySet<string>): QueryWo
     keys,
     shown: keys.map((key) => words.get(key)!.shown),
     parts: keys.map((key) => words.get(key)!.parts),
+    alone: keys.map((key) => words.get(key)!.alone),
     wholes: [...wholes].slice(0, QUERY_WORDS_MAX)
   }
 }
@@ -591,11 +605,13 @@ function valuesOf(
   /** Where the word's entry opens, for a caller that looked it up. */
   at = entryAt(kept, sought)
 ): number[] {
-  const { data } = kept
-  const values: number[] = []
-  if (at < 0) return values
+  return at < 0 ? [] : placesAt(kept, at + sought.length, [])
+}
+
+/** The places written from `at` to the next entry, added to `values`. */
+function placesAt({ data }: KeptPage, at: number, values: number[]): number[] {
   let value = 0
-  for (at += sought.length; at < data.length && data[at] !== WORD_OPENS;) {
+  while (at < data.length && data[at] !== WORD_OPENS) {
     let gap = 0
     let scale = 1
     for (; data[at] >= 128; at++, scale *= PLACE_BASE) gap += (data[at] - 128) * scale
@@ -603,6 +619,41 @@ function valuesOf(
     values.push(value)
   }
   return values
+}
+
+/**
+ * Every word of a kept page that starts as `sought` does (the opening mark and the start), with
+ * where its places are written.
+ */
+function wordsFrom(
+  kept: KeptPage,
+  sought: Buffer,
+  on: (word: string, places: number) => void
+): void {
+  const { data } = kept
+  const starts = (at: number): number => {
+    let same = 1
+    while (same < sought.length && data[at + same] === sought[same]) same++
+    return same
+  }
+  let low = wordsStart(kept)
+  // The first entry that does not sort before the start; a word shorter than it sorts after.
+  for (let high = data.length; low < high;) {
+    let at = (low + high) >> 1
+    while (data[at] !== WORD_OPENS) at--
+    const same = starts(at)
+    if (same === sought.length || sought[same] < data[at + same]) high = at
+    else {
+      for (low = at + same; low < high && data[low] !== WORD_OPENS;) low++
+    }
+  }
+  while (low < data.length && starts(low) === sought.length) {
+    // By hand: a word is short, and a search of the buffer costs more than a few steps.
+    let end = low + sought.length
+    while (data[end] !== WORD_CLOSES) end++
+    on(data.toString('utf8', low + 1, end), end + 1)
+    for (low = end + 1; low < data.length && data[low] !== WORD_OPENS;) low++
+  }
 }
 
 const linesIn = (kept: KeptPage): number => (kept.linesEnd - kept.otherEnd) / (2 * kept.wide)
@@ -758,6 +809,8 @@ function lineAmong(lineFirst: readonly number[], place: number): number {
 interface Lines {
   at: number[]
   mask: number[]
+  /** The words each line holds as themselves, when some line holds one only as a form. */
+  exact?: number[]
 }
 
 /** The most words one passage holds, of the `words` the page holds. `headings` is in line order. */
@@ -788,8 +841,9 @@ interface Counted {
   length: number
   /** Occurrences of each word, then of each identifier written whole. */
   count: number[]
-  /** Which words the page holds. */
+  /** Which words the page holds, and which of them as themselves. */
   held: number
+  heldExact: number
   /** The words each line holds, for the lines that hold one. */
   lines: Lines
   /** The lines where the query stands as written. */
@@ -817,6 +871,16 @@ function linesOf({ source }: Scan): (line: number) => string {
   return (line) => (split ??= source.split(/\r?\n/))[line - 1]
 }
 
+/** What one walk of a page finds of a word that takes forms: its places, and its forms'. */
+interface Walked {
+  open: -1
+  values: number[]
+  forms: number[]
+}
+
+/** A walk the page's signature rules out. Nothing is ever added to it. */
+const NOT_THERE: Walked = { open: -1, values: [], forms: [] }
+
 export interface PageFound extends Found {
   page: string
 }
@@ -827,7 +891,13 @@ export interface PageFound extends Found {
  */
 export type Looked = Map<
   string,
-  { /** Where the word's entry opens, or -1. */ open: number; values?: number[]; whole?: number }
+  {
+    /** Where the word's entry opens, or -1. */
+    open: number
+    values?: number[]
+    forms?: number[]
+    whole?: number
+  }
 >
 
 export interface WordSearch {
@@ -863,16 +933,63 @@ export function wordSearch(
    * Whether a page longer than the average is weighed whole, or by its best passage read as a page
    * of its own, whichever earns more: its length alone never costs it what one passage earns.
    */
-  { longByPassage = false }: { longByPassage?: boolean } = {}
+  {
+    longByPassage = false,
+    forms = false
+  }: {
+    longByPassage?: boolean
+    /** Whether a word is also held where another form of it stands. */
+    forms?: boolean
+  } = {}
 ): WordSearch {
-  const { keys, shown, parts, wholes } = queryWords(query, asking)
+  const { keys, shown, parts, alone, wholes } = queryWords(query, asking)
+  /** For each word of the query that takes forms, where they start and which words they are. */
+  const others = keys.map((key, at) => {
+    const word = forms ? alone[at] : undefined
+    const starts = word === undefined ? [] : formStarts(word)
+    if (!starts.length) return undefined
+    const own = formKeys(word!)
+    const known = new Map<string, boolean>()
+    return {
+      keys: own,
+      starts: starts.map((start) => {
+        const bytes = wordBytes(start)
+        const sought = Buffer.concat([Buffer.of(WORD_OPENS), bytes])
+        return { start, sought, pieces: piecesOf(bytes) }
+      }),
+      isForm: (other: string): boolean => {
+        let is = known.get(other)
+        if (is === undefined) {
+          is = other !== key && formKeys(other).some((each) => own.includes(each))
+          known.set(other, is)
+        }
+        return is
+      }
+    }
+  })
+  /** The word each word of the query is one with: the first of which it is a form. */
+  const sameAs = keys.map((key, at) => {
+    const own = others[at]?.keys ?? [key]
+    return keys.findIndex((other, i) =>
+      (others[i]?.keys ?? [other]).some((each) => own.includes(each))
+    )
+  })
+  /** How many words of the query `mask` holds, the forms of one counted once. */
+  const different = (mask: number): number => {
+    let seen = 0
+    for (let at = 0; at < keys.length; at++) if (mask & (1 << at)) seen |= 1 << sameAs[at]
+    return bits(seen)
+  }
   /** The words looked for: those of the query, then the other parts of its capitalized ones. */
   const sought = [...new Set([...keys, ...parts.flatMap((of) => of ?? [])])]
   const soughtAt = new Map(sought.map((word, i) => [word, i]))
   const bytes = sought.map(soughtAs)
   const pieces = sought.map((word) => piecesOf(wordBytes(word)))
   // A word of a live page is collected only when a sought word starts as it does.
-  const starts = new Set(sought.map((word) => word.charCodeAt(0)))
+  const starts = new Set([
+    ...sought.map((word) => word.charCodeAt(0)),
+    ...others.flatMap((of) => of?.starts.map(({ start }) => start.charCodeAt(0)) ?? [])
+  ])
   // The words written with capitals, which a line also holds by their parts in a row.
   const split = parts.flatMap((of, at) =>
     of
@@ -907,6 +1024,19 @@ export function wordSearch(
   let totalLength = 0
   /** The words each line holds, for the page or title at hand: all zero between two. */
   let masks = new Int32Array(256)
+  /** The same for the words a line holds by a form. */
+  let formMasks = new Int32Array(256)
+
+  /** The places of the other forms of a word, among words cut from a text. */
+  const formsAmong = (words: Map<string, number[]>, at: number): number[] => {
+    const of = others[at]!
+    const places: number[] = []
+    for (const [word, values] of words) {
+      if (!of.starts.some(({ start }) => word.startsWith(start)) || !of.isForm(word)) continue
+      for (const value of values) places.push(value)
+    }
+    return places
+  }
 
   /**
    * Parts in a row on one line. Once a line, however often they stand there, and not again when it
@@ -951,6 +1081,7 @@ export function wordSearch(
     const holds = (text: string): boolean => lower.includes(text)
     return (
       keys.some(holds) ||
+      others.some((of) => of?.starts.some(({ start }) => holds(start))) ||
       split.some(({ distinct }) => distinct.every((word) => holds(sought[word]))) ||
       wholes.some(holds)
     )
@@ -965,10 +1096,15 @@ export function wordSearch(
     lineAtPlace: (place: number) => number,
     lineCount: number,
     count: number[],
+    /** The places of the other forms of a word of the query. */
+    formsOf: (word: number) => number[],
     /** Whether the page holds a sought word, for a cost below that of its places. */
     has: (word: number) => boolean = (word) => values(word).length > 0
   ): Lines => {
-    if (lineCount > masks.length) masks = new Int32Array(lineCount)
+    if (lineCount > masks.length) {
+      masks = new Int32Array(lineCount)
+      formMasks = new Int32Array(lineCount)
+    }
     for (let at = 0; at < keys.length; at++) {
       for (const value of values(at)) {
         count[at]++
@@ -976,12 +1112,24 @@ export function wordSearch(
       }
     }
     for (const each of split) holdInARow(each, values, lineAtPlace, count, has)
-    const lines: Lines = { at: [], mask: [] }
+    let formed = false
+    for (let at = 0; at < keys.length; at++) {
+      if (!others[at]) continue
+      for (const value of formsOf(at)) {
+        formed = true
+        count[at] += FORM_COUNTS
+        formMasks[lineAtPlace(value >> 1)] |= 1 << at
+      }
+    }
+    const lines: Lines = { at: [], mask: [], ...(formed ? { exact: [] } : {}) }
     for (let i = 0; i < lineCount; i++) {
-      if (!masks[i]) continue
+      const mask = masks[i] | formMasks[i]
+      if (!mask) continue
       lines.at.push(i + 1)
-      lines.mask.push(masks[i])
+      lines.mask.push(mask)
+      lines.exact?.push(masks[i])
       masks[i] = 0
+      formMasks[i] = 0
     }
     return lines
   }
@@ -1050,6 +1198,7 @@ export function wordSearch(
     length,
     count: new Array<number>(df.length).fill(0),
     held: 0,
+    heldExact: 0,
     lines: { at: [], mask: [] },
     asWritten
   })
@@ -1069,7 +1218,8 @@ export function wordSearch(
         (word) => words.get(sought[word]) ?? [],
         (place) => lineAmong(lineFirst, place),
         lineFirst.length,
-        scan.count
+        scan.count,
+        (word) => formsAmong(words, word)
       )
       wholes.forEach((whole, at) => {
         scan.count[keys.length + at] = countWhole(lower, whole)
@@ -1101,7 +1251,34 @@ export function wordSearch(
       }
       return (opens[word] = known.open)
     }
+    /**
+     * The places of a word that takes forms, and of its forms: one walk finds both, as the word
+     * itself starts as its forms do.
+     */
+    const walked: (Walked | undefined)[] = []
+    const walk = (word: number): Walked => {
+      let known = walked[word]
+      if (known) return known
+      // Apart from the words: no word holds a `~`.
+      const name = `~${keys[word]}`
+      const of = others[word]!
+      known = seen?.get(name) as Walked | undefined
+      if (!known) {
+        for (const { sought, pieces } of of.starts) {
+          if (kept.textEnd >= SIGNED_FROM && pieces.some(lacks)) continue
+          const found: Walked = (known ??= { open: -1, values: [], forms: [] })
+          wordsFrom(kept, sought, (other, at) => {
+            if (other === keys[word]) placesAt(kept, at, found.values)
+            else if (of.isForm(other)) placesAt(kept, at, found.forms)
+          })
+        }
+        known ??= NOT_THERE
+        seen?.set(name, known)
+      }
+      return (walked[word] = known)
+    }
     const valuesAt = (word: number): number[] => {
+      if (others[word]) return walk(word).values
       const open = openOf(word)
       const known = seen?.get(sought[word])
       if (!known) return valuesOf(kept, bytes[word], open)
@@ -1116,6 +1293,7 @@ export function wordSearch(
       },
       linesIn(kept),
       scan.count,
+      (word) => walk(word).forms,
       (word) => openOf(word) >= 0
     )
     scan.asWritten = asWrittenIn(page, kept, scan.lines)
@@ -1126,6 +1304,7 @@ export function wordSearch(
   /** Every page weighs in the word statistics, and those with something of the query are kept. */
   const count = (scan: Scan): void => {
     for (const mask of scan.lines.mask) scan.held |= mask
+    for (const mask of scan.lines.exact ?? scan.lines.mask) scan.heldExact |= mask
     pages++
     totalLength += scan.length
     scan.count.forEach((count, at) => {
@@ -1149,7 +1328,7 @@ export function wordSearch(
    * a word counts once for each line of the passage that holds it.
    */
   const bestAlone = (scan: Scan, headings: readonly number[], atLeast: number): number => {
-    const { at, mask } = scan.lines
+    const { at, mask, exact } = scan.lines
     const text = linesOf(scan)
     const last = typeof scan.source === 'string' ? Infinity : linesIn(scan.source)
     const count = new Array<number>(keys.length)
@@ -1177,7 +1356,10 @@ export function wordSearch(
       const end = Math.min(first + PASSAGE_LINES, headings[next] ?? Infinity)
       count.fill(0)
       for (let j = i; j < at.length && at[j] < end; j++) {
-        for (let left = mask[j]; left; left &= left - 1) count[31 - Math.clz32(left & -left)]++
+        for (let left = mask[j]; left; left &= left - 1) {
+          const bit = left & -left
+          count[31 - Math.clz32(bit)] += !exact || exact[j] & bit ? 1 : FORM_COUNTS
+        }
       }
       // No length earns more than none, so most passages are not measured.
       if (earned(none) <= best) continue
@@ -1199,7 +1381,8 @@ export function wordSearch(
         (word) => words.get(sought[word]) ?? [],
         (place) => lineAmong(lineFirst, place),
         lineFirst.length,
-        inTitle
+        inTitle,
+        (word) => formsAmong(words, word)
       )
       wholes.forEach((whole, at) => {
         inTitle[keys.length + at] = countWhole(lower, whole)
@@ -1225,8 +1408,18 @@ export function wordSearch(
     const stands = new Set(scan.asWritten)
     const holds = heldOn(scan)
     const textAt = linesOf(scan)
+    const { at, exact } = scan.lines
+    const themselves = exact
+      ? (line: number): number => bits(maskOf({ at, mask: exact }, line))
+      : (): number => 0
     return [...lines]
-      .sort((a, b) => Number(stands.has(b)) - Number(stands.has(a)) || holds(b) - holds(a) || a - b)
+      .sort(
+        (a, b) =>
+          Number(stands.has(b)) - Number(stands.has(a)) ||
+          holds(b) - holds(a) ||
+          themselves(b) - themselves(a) ||
+          a - b
+      )
       .slice(0, MEMORY_QUERY_PAGE_MATCHES)
       .map((line) => ({ page: scan.page, line, text: elideLine(textAt(line).trim()) }))
   }
@@ -1271,9 +1464,9 @@ export function wordSearch(
   }
 
   const found: WordSearch['found'] = async (entryOf, pause) => {
-    const need = keys.length >= TWO_WORDS_FROM ? 2 : 1
+    const need = different(2 ** keys.length - 1) >= TWO_WORDS_FROM ? 2 : 1
     // A page with the query as written holds every word, however its words are cut.
-    const enough = scans.filter((scan) => scan.asWritten.length > 0 || bits(scan.held) >= need)
+    const enough = scans.filter((scan) => scan.asWritten.length > 0 || different(scan.held) >= need)
     const weighed = (scan: Scan): PageFound => {
       const asWritten = scan.asWritten.length > 0
       const missing = asWritten ? [] : missingIn(scan.held)
@@ -1292,6 +1485,18 @@ export function wordSearch(
       const { title, headings } = scan.outline ?? entryOf(scan.page, textOf(scan))
       const lacks = asWritten ? 0 : keys.length - bestPassage(scan.lines, headings, bits(scan.held))
 
+      /** A word is held on this page only as a form of it. */
+      const byForm = !asWritten && !!(scan.held & ~scan.heldExact)
+      // No passage lacks a word, but one does when only the words themselves count.
+      const { at, exact } = scan.lines
+      const formed =
+        !asWritten &&
+        !lacks &&
+        !!exact &&
+        // A word the page holds nowhere as itself is in no passage.
+        (bits(scan.heldExact) < keys.length ||
+          bestPassage({ at, mask: exact }, headings, keys.length) < keys.length)
+
       let weight = weigh(scan, title)
       if (longByPassage && scan.length > average()) {
         weight = bestAlone(scan, headings, weight)
@@ -1300,7 +1505,9 @@ export function wordSearch(
       return hitOf(scan, lines, weight, {
         ...(asWritten ? { asWritten: whole ? 'whole' : 'inside' } : {}),
         ...(missing.length ? { missing } : {}),
-        ...(lacks ? { lacks } : {})
+        ...(lacks ? { lacks } : {}),
+        ...(byForm ? { byForm } : {}),
+        ...(formed ? { formed } : {})
       })
     }
     const pages: PageFound[] = []
