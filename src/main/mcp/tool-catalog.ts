@@ -629,7 +629,7 @@ export const StartWorkerSchema = z.object({
   folder: z.string().min(1).describe('Absolute path of the folder it works in.'),
   goal: z.string().trim().min(1).max(200).describe('What it must reach, in one line.'),
   finish: WorkerFinishSchema.describe(
-    "What ends it: `{ kind: 'pr', repo: 'owner/name', number }` (merged or closed), `{ kind: 'checks', repo, branch, times }` (green that many times in a row), `{ kind: 'step', missionId, stepId }` (the step is done), `{ kind: 'card', slug }` (a card of that folder is done) or `{ kind: 'confirm' }` (the operator says so)."
+    "What ends it: `{ kind: 'pr', repo: 'owner/name', number }` (merged or closed), `{ kind: 'checks', repo, branch, times }` (green that many times in a row, or its PR merged or closed), `{ kind: 'step', missionId, stepId }` (the step is done), `{ kind: 'card', slug }` (a card of that folder is done) or `{ kind: 'confirm' }` (the operator says so)."
   ),
   brief: z
     .string()
