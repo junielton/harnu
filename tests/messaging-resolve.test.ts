@@ -20,7 +20,7 @@ describe.skipIf(process.platform === 'win32')('resolvePeerSocket', () => {
   beforeEach(async () => {
     // A short root: a socket path holds about 104 bytes.
     dir = mkdtempSync('/tmp/hv-peer-')
-    mkdirSync(join(dir, 'cc-socks'))
+    mkdirSync(join(dir, 'cc-socks'), { mode: 0o700 })
     vi.stubEnv('XDG_RUNTIME_DIR', dir)
     server = createServer()
     await new Promise<void>((done) => server.listen(socket(), done))
