@@ -7519,7 +7519,8 @@ camera.
 **States.** `loading` (`diagramPane.loading`, `--text-3` 12px, centred), `error` (the
 reader's machine-readable deny code mapped to one localized line, centred `--text-3` —
 never a raw code), and **empty** (`diagramPane.empty` + `diagramPane.emptyHint` centred over the grid when
-the document parses but holds no nodes; the grid still shows, so the pane reads as "an
+the board holds no nodes, saved or not: it goes with the first shape drawn, pasted or brought
+back by undo and returns when the last one goes; the grid still shows, so the pane reads as "an
 empty board" rather than "a broken pane", and the hint says the two things an empty board
 cannot show — that a drag draws a box, and that an image can be pasted onto it).
 

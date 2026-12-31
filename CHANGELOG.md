@@ -25,6 +25,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Fixed
 
 - Pasting or dropping a picture on a canvas whose file name has a space or other punctuation works. It used to say the image couldn't be added.
+- The same for a session: it can draw an image on a canvas whose file name has a space or an accent.
+- **This canvas is empty** follows what is on the board. It goes with the first shape you draw, paste or bring back with undo, and returns when the last one goes, saved or not.
+- On the canvas, **Esc** with the keyboard on an option of the Properties panel leaves it on the board, so **Ctrl** (or **⌘**) with **S** and the other keys keep working.
+- **Ctrl** (or **⌘**) with **S** saves the canvas while the icon picker or the head picker is open.
+- Duplicating or pasting while you are dragging on the canvas no longer breaks the drag into many undo steps.
+- The text field of a canvas arrow stays on its arrow when you scroll or zoom the board while writing.
 
 ## 2026-12-30
 
