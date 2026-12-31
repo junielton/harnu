@@ -182,16 +182,24 @@ describe('a board over the limit', () => {
       )
     ],
     [
-      'a thousand line breaks each',
-      board(grid(40, 1, { height: 90_000, label: 'a\n'.repeat(999) }))
+      'ninety line breaks each',
+      board(grid(240, 1, (i) => ({ y: i * 3000, height: 2000, label: 'a\n'.repeat(90) })))
     ],
     [
       'a hundred pictures',
       board(grid(100, 10, { shape: 'image', props: { src: 'assets/a.png' } }))
     ],
     [
-      'dots round a box of a million',
-      board(grid(100, 10, { width: 9e5, height: 9e5, props: { style: { stroke: 'dotted' } } }))
+      'dots round very large boxes',
+      board(
+        grid(450, 45, (i) => ({
+          x: (i % 45) * 21_000,
+          y: Math.floor(i / 45) * 21_000,
+          width: 20_000,
+          height: 20_000,
+          props: { style: { stroke: 'dotted' } }
+        }))
+      )
     ]
   ])('for a picture, which measures what the pane does not: %s', (_name, doc) => {
     expect(canvasWork(doc, 'pane')).toBeLessThan(CANVAS_WORK_LIMIT)
@@ -214,4 +222,130 @@ it('stops counting at the limit: the largest file is judged at once', () => {
   canvasWork(doc, 'picture')
   // Tens of milliseconds here; a slow computer gets twenty times that.
   expect(performance.now() - from).toBeLessThan(2000)
+})
+
+describe('what an ordinary board never has is not counted but refused', () => {
+  const one = (fields: Partial<CanvasNode>): CanvasDocument => board(grid(1, 1, fields))
+  const zero = '\u200b'
+  it.each<[string, CanvasDocument, CanvasDocument]>([
+    [
+      'a text of more than 2,000 characters',
+      one({ props: { subtitle: 'ab '.repeat(666) } }),
+      one({ props: { subtitle: 'ab '.repeat(667) } })
+    ],
+    [
+      'more than 200 characters in a text that take no room',
+      one({ label: `a${zero}`.repeat(200) }),
+      one({ label: `a${zero}`.repeat(201) })
+    ],
+    [
+      'the same in an arrow, with accents',
+      board(grid(2, 2), arrows(1, { label: `a${'\u0301'.repeat(200)}` })),
+      board(grid(2, 2), arrows(1, { label: `a${'\u0301'.repeat(201)}` }))
+    ],
+    [
+      'a text of more than a hundred lines',
+      board(grid(2, 2), arrows(1, { label: 'a\n'.repeat(99) })),
+      board(grid(2, 2), arrows(1, { label: 'a\n'.repeat(100) }))
+    ],
+    ['a shape wider than 20,000', one({ width: 20_000 }), one({ width: 20_001 })],
+    ['a shape taller than 20,000', one({ height: 20_000 }), one({ height: 20_001 })],
+    [
+      'more ids in its frames than a board can have nodes',
+      one({ shape: 'frame', props: { around: Array(2000).fill('') } }),
+      one({ shape: 'frame', props: { around: Array(2001).fill('') } })
+    ]
+  ])('%s', (_name, most, over) => {
+    for (const use of ['pane', 'picture'] as const) {
+      expect(canvasWork(most, use)).toBeLessThan(CANVAS_WORK_LIMIT)
+      expect(canvasWork(over, use)).toBeGreaterThan(CANVAS_WORK_LIMIT)
+    }
+  })
+
+  it('ordinary writing is not mistaken for it: joined emoji, accents, Thai, Hindi, Arabic', () => {
+    const label = '👩‍👩‍👧‍👦🏴󠁧󠁢󠁥󠁮󠁧󠁿 e\u0301\u0302 ที่นี่ผู้ใหญ่ हिन्दी में लिखा بِسْمِ اللَّهِ'
+    expect(canvasWork(one({ label }), 'picture')).toBeLessThan(CANVAS_WORK_LIMIT / 100)
+  })
+
+  it('many shapes on one spot get no picture; the pane draws them', () => {
+    const doc = board(grid(1200, 1, { x: 0, y: 0, label: 'a' }))
+    expect(canvasWork(doc, 'pane')).toBeLessThan(CANVAS_WORK_LIMIT)
+    expect(canvasWork(doc, 'picture')).toBeGreaterThan(CANVAS_WORK_LIMIT)
+  })
+
+  it('long names of frames across the whole way of an arrow, one under the other', () => {
+    const names = (label: string): CanvasDocument =>
+      board(
+        [
+          ...grid(2, 2, (i) => ({ x: i * 3000 })),
+          ...grid(12, 1, (i) => ({
+            id: `f${i}`,
+            shape: 'frame',
+            x: 400,
+            y: i < 6 ? -40 - i * 18 : 58 + (i - 6) * 18,
+            width: 2800,
+            height: 1,
+            label,
+            props: { around: [] }
+          })),
+          // A box in the straight way, and a frame that shuts the end of the names.
+          { ...grid(1, 1)[0], id: 'n2', x: 600, y: -20, height: 96 },
+          { ...grid(1, 1)[0], id: 'end', shape: 'frame', x: 3180, y: -40, width: 20, height: 110 }
+        ],
+        arrows(40, { source: 'n0', target: 'n1' })
+      )
+    expect(canvasWork(names('wide words here '.repeat(100)), 'pane')).toBeGreaterThan(
+      CANVAS_WORK_LIMIT
+    )
+    expect(canvasWork(names('Phase'), 'picture')).toBeLessThan(CANVAS_WORK_LIMIT)
+  })
+})
+
+describe('each part of the count', () => {
+  const across = (y: number): CanvasNode[] => grid(8, 4, (i) => ({ y: Math.floor(i / 4) * y }))
+  it.each<[string, CanvasDocument, 'pane' | 'picture']>([
+    [
+      'arrows between two rows, all in one band',
+      board(
+        across(300),
+        arrows(200, (i) => ({ source: `n${i % 4}`, target: `n${4 + (i % 4)}` }))
+      ),
+      'pane'
+    ],
+    [
+      'arrows along one row',
+      board(grid(2, 2), arrows(600, { source: 'n0', target: 'n1' })),
+      'pane'
+    ],
+    [
+      'long lines that cross',
+      board(
+        grid(80, 40, (i) => ({ x: (i % 40) * 30, y: Math.floor(i / 40) * 1500, width: 20 })),
+        arrows(40, (i) => ({ source: `n${i}`, target: `n${79 - i}` }))
+      ),
+      'picture'
+    ],
+    [
+      'the texts in the props',
+      board(
+        grid(800, 40, (i) => ({
+          shape: 'harnu/mockup-card',
+          label: '',
+          props: { title: 'a', body: unlike(i, 1900, ' ') }
+        }))
+      ),
+      'pane'
+    ]
+  ])('%s', (_name, doc, use) => {
+    expect(canvasWork(doc, use)).toBeGreaterThan(CANVAS_WORK_LIMIT)
+  })
+
+  it('a board that runs down is judged as the same board on its side', () => {
+    const nodes = grid(60, 6, { width: 100, height: 100, label: '' })
+    const edges = arrows(60, (i) => ({ source: `n${i}`, target: `n${(i * 7 + 3) % 60}` }))
+    const turned = nodes.map((n) => ({ ...n, x: n.y, y: n.x }))
+    const down = { ...board(turned, edges), meta: { layout: 'down' as const } }
+    expect(canvasWork(down, 'pane')).toBe(canvasWork(board(nodes, edges), 'pane'))
+    expect(canvasWork(down, 'pane')).not.toBe(canvasWork(board(turned, edges), 'pane'))
+  })
 })
