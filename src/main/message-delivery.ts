@@ -230,6 +230,10 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
     )
   }
 
+  /** What holds a new message: found by its own try, or shortly before by one of a message ahead of it. */
+  const holdFor = (item: Pending): NoticeHoldReason | undefined =>
+    deps.holdOf?.(item.recipient, item.sentAt - 2 * MESSAGE_RETRY_MS)
+
   function enqueue(item: Pending, state: SessionState | undefined, parked: boolean): SendOutcome {
     if (queue.enqueue(item.recipient, item) === 'full') {
       deps.store.drop(item.envelope.id)
@@ -240,9 +244,7 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
     if (!parked) retryLater(item.recipient)
     return {
       status: 'queued',
-      waitingFor: parked
-        ? 'parked'
-        : waitingForOf(state, deps.holdOf?.(item.recipient, item.sentAt)),
+      waitingFor: parked ? 'parked' : waitingForOf(state, holdFor(item)),
       expiresAt: item.expiresAt
     }
   }
@@ -370,10 +372,7 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
           arm()
           out = {
             status: 'queued',
-            waitingFor: waitingForOf(
-              deps.stateOf(req.recipient),
-              deps.holdOf?.(req.recipient, sentAt)
-            ),
+            waitingFor: waitingForOf(deps.stateOf(req.recipient), holdFor(item)),
             expiresAt: item.expiresAt
           }
         }

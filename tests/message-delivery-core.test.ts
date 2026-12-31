@@ -131,10 +131,10 @@ describe('createMessageDelivery', () => {
     expect(await h.send(1)).toMatchObject({ status: 'queued', waitingFor })
   })
 
-  it('waitingFor names no reason from before the message, and the one its own try found', async () => {
+  it('waitingFor names no reason from long before the message, and the one its own try found', async () => {
     const h = harness()
     h.setHold('not-empty')
-    await h.advance(1_000)
+    await h.advance(2 * MESSAGE_RETRY_MS + 1)
     h.answers.push({ outcome: 'queued' })
     expect(await h.send(1)).toMatchObject({ status: 'queued', waitingFor: 'prompt-busy' })
     await h.advance(MESSAGE_RETRY_MS)
@@ -148,10 +148,10 @@ describe('createMessageDelivery', () => {
     expect(await sent).toMatchObject({ status: 'queued', waitingFor: 'prompt-unreadable' })
   })
 
-  it('waitingFor names no reason from before the message, also when another queued during its try', async () => {
+  it('waitingFor names no reason from long before the message, also when another queued during its try', async () => {
     const h = harness()
     h.setHold('not-empty')
-    await h.advance(1_000)
+    await h.advance(2 * MESSAGE_RETRY_MS + 1)
     let answer = (_: DeliveryResult): void => {}
     h.answers.push(new Promise((resolve) => (answer = resolve)))
     const first = h.send(1)
@@ -159,6 +159,24 @@ describe('createMessageDelivery', () => {
     answer({ outcome: 'queued' })
     expect(await first).toMatchObject({ status: 'queued', waitingFor: 'prompt-busy' })
   })
+
+  it.each(['not-empty', 'unreadable'] as const)(
+    'waitingFor of a message behind a stuck one names what the last tries found: %s',
+    async (why) => {
+      const h = harness()
+      h.answers.push({ outcome: 'queued' })
+      const first = h.send(1)
+      h.setHold(why)
+      await first
+      // As long as a try is under way or late, the reason of the one before it counts.
+      await h.advance(MESSAGE_RETRY_MS - 1)
+      expect(await h.send(2)).toMatchObject({ status: 'queued', waitingFor: `prompt-${why}` })
+      h.setNow(2 * MESSAGE_RETRY_MS)
+      expect(await h.send(3)).toMatchObject({ status: 'queued', waitingFor: `prompt-${why}` })
+      h.setNow(2 * MESSAGE_RETRY_MS + 1)
+      expect(await h.send(4)).toMatchObject({ status: 'queued', waitingFor: 'prompt-busy' })
+    }
+  )
 
   it('a notice refused as busy while the session stays idle is retried on a timer', async () => {
     const h = harness()

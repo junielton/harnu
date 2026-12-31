@@ -101,6 +101,7 @@ import {
 import { resetAdapterRouterForTests } from '../src/main/adapter-router'
 import { resetAdaptersForTests } from '../src/main/adapter-registry'
 import {
+  MESSAGE_RETRY_MS,
   noticeGuard,
   reportMessagesAtQuit,
   resetMessageDeliveryForTests,
@@ -515,11 +516,17 @@ describe('message_session to a Copilot CLI session', () => {
       expect(reasons()[1]).toMatch(/found no moment to deliver it/)
     })
 
-    it('is not named to the sender of a later message, whose try never reached the prompt', async () => {
-      const { send, held } = await start()
+    it('is named to the sender of a message behind it, and not long after the last try', async () => {
+      const { r, send, held } = await start()
+      await send('one')
       await held()
       await vi.advanceTimersByTimeAsync(1_000)
-      expect(json(await send('one'))).toMatchObject({ waitingFor: 'prompt-busy' })
+      expect(json(await send('two'))).toMatchObject({ waitingFor: 'prompt-unreadable' })
+      // These tries never reach the prompt.
+      await vi.advanceTimersByTimeAsync(2 * MESSAGE_RETRY_MS)
+      expect(json(await send('three'))).toMatchObject({ waitingFor: 'prompt-busy' })
+      // A try can be under way: its folder check is real, and must not end in the next test.
+      await vi.waitFor(() => expect(waiting(r.id)).toBe(3))
     })
 
     it.each([0, 1_000, 3_000])(
