@@ -402,3 +402,12 @@ describe('copyCanvasAssets — one implementation, two callers', () => {
     })
   })
 })
+
+describe('a board whose name has characters a file name of an asset does not take', () => {
+  it('still takes a pasted picture, under a cleaned name', async () => {
+    const spaced = join(canvasDir, 'my board (2).harnucanvas.json')
+    const res = await attachCanvasAssets(spaced, [bytes()])
+    expect(res).toEqual({ ok: true, srcs: ['assets/my-board--2--1.png'] })
+    expect(await fs.readFile(join(assetsDir, 'my-board--2--1.png'))).toEqual(PNG)
+  })
+})

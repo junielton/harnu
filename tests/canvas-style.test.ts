@@ -94,7 +94,8 @@ describe('styleKeysFor', () => {
       'corners',
       'fontSize',
       'align',
-      'opacity'
+      'opacity',
+      'motion'
     ])
     expect(styleKeysFor('ellipse')).not.toContain('corners')
     expect(styleKeysFor('text')).toEqual(['tone', 'fontSize', 'align', 'opacity'])
@@ -276,7 +277,8 @@ describe('arrow styles — the pseudo-kind (T536 U5)', () => {
   it('sharedStyleOptions intersects the values, not only the keys (Review Focus 3)', () => {
     expect(sharedStyleOptions(['box', EDGE_STYLE_KIND])).toEqual({
       tone: ['default', 'green', 'amber', 'red', 'blue', 'purple', 'muted'],
-      stroke: ['solid', 'dashed', 'dotted']
+      stroke: ['solid', 'dashed', 'dotted'],
+      motion: ['none', 'flow']
     })
     expect(sharedStyleOptions(['text', EDGE_STYLE_KIND])).toEqual({ tone: TONES })
     expect(sharedStyleOptions(['harnu/mockup-card', EDGE_STYLE_KIND])).toEqual({})
@@ -296,7 +298,9 @@ describe('arrow styles — the pseudo-kind (T536 U5)', () => {
   })
 
   it('sharedStyleKeys is the keys of sharedStyleOptions', () => {
-    expect(sharedStyleKeys(['box', EDGE_STYLE_KIND])).toEqual(['tone', 'stroke'])
+    // Canvas shapes S-3: the border of a box moves too, so motion is shared with arrows.
+    expect(sharedStyleKeys(['box', EDGE_STYLE_KIND])).toEqual(['tone', 'stroke', 'motion'])
+    expect(sharedStyleKeys(['text', EDGE_STYLE_KIND])).toEqual(['tone'])
     expect(sharedStyleKeys([EDGE_STYLE_KIND])).toEqual([
       'tone',
       'stroke',

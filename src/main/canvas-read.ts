@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron'
 import { promises as fs } from 'node:fs'
-import { resolve } from 'node:path'
+import { createHash } from 'node:crypto'
+import { dirname, join, resolve } from 'node:path'
 import { checkMarkdownReadAllowed, markdownKnownRoots } from './markdown-read'
 import { dataDirReady } from './data-dir'
 import { isPathWithinRoot } from './settings'
@@ -40,6 +41,8 @@ export interface CanvasReadOk {
   path: string
   /** The validated, label-normalized document (§4.3, §4.5). */
   doc: CanvasDocument
+  /** {@link canvasAssetsId} of the board: what a copy made on it says about its images. */
+  assets: string
 }
 export interface CanvasReadErr {
   ok: false
@@ -125,7 +128,17 @@ export async function readCanvasFile(rawPath: string, base?: string): Promise<Ca
 
   const parsed = parseCanvasDocument(text)
   if (!parsed.ok) return { ok: false, code: parsed.code, error: parsed.error }
-  return { ok: true, path: resolved, doc: parsed.doc }
+  return { ok: true, path: resolved, doc: parsed.doc, assets: await canvasAssetsId(resolved) }
+}
+
+/**
+ * The `assets/` folder of a board as a clipboard names it: the SHA256 of its real path, never the
+ * path. Two boards of one folder answer alike, whether or not `assets/` exists yet.
+ */
+export async function canvasAssetsId(canvasPath: string): Promise<string> {
+  const folder = dirname(resolve(canvasPath))
+  const real = await fs.realpath(folder).catch(() => folder)
+  return createHash('sha256').update(join(real, 'assets')).digest('hex')
 }
 
 export function registerCanvasReadHandlers(): void {

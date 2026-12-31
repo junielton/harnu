@@ -28,7 +28,7 @@ import type { CanvasPalette } from './canvas-theme'
  * ## Arrows (T536 U5)
  *
  * An arrow takes the same style model on `edge.props.style`, with keys of its own for its
- * motion and its two heads, and its tone list has no `accent`: an arrow's default
+ * line and its two heads, and its tone list has no `accent`: an arrow's default
  * already IS the accent colour, so an `accent` value could only draw exactly like
  * `default`. To let the panel's selection maths treat nodes and arrows alike, an
  * arrow is the pseudo-kind {@link EDGE_STYLE_KIND}. It is not a document shape
@@ -90,11 +90,11 @@ export const FLOW_DASH = '10 14'
 export const FLOW_WIDTH = 2.5
 
 /** The keys only an arrow takes. */
-const ARROW_KEYS: readonly CanvasStyleKey[] = ['motion', 'line', 'startHead', 'endHead']
+const ARROW_KEYS: readonly CanvasStyleKey[] = ['line', 'startHead', 'endHead']
 
-/** The keys a node can take: every style key but the arrow's own. */
-const ALL_KEYS: readonly CanvasStyleKey[] = CANVAS_STYLE_KEYS.filter((k) => !ARROW_KEYS.includes(k))
-const NO_CORNERS: readonly CanvasStyleKey[] = ALL_KEYS.filter((k) => k !== 'corners')
+/** A box takes every key but an arrow's own; an ellipse and a diamond have no corners to round. */
+const BOX_KEYS: readonly CanvasStyleKey[] = CANVAS_STYLE_KEYS.filter((k) => !ARROW_KEYS.includes(k))
+const NO_CORNERS: readonly CanvasStyleKey[] = BOX_KEYS.filter((k) => k !== 'corners')
 
 /**
  * Which keys each shape takes, in {@link CANVAS_STYLE_KEYS} order. Mirrors the
@@ -103,7 +103,7 @@ const NO_CORNERS: readonly CanvasStyleKey[] = ALL_KEYS.filter((k) => k !== 'corn
  * (an unknown kind from a newer Harnu) takes no style.
  */
 export const PANE_STYLE_KEYS_BY_SHAPE: Readonly<Record<string, readonly CanvasStyleKey[]>> = {
-  box: ALL_KEYS,
+  box: BOX_KEYS,
   ellipse: NO_CORNERS,
   diamond: NO_CORNERS,
   text: ['tone', 'fontSize', 'align', 'opacity'],

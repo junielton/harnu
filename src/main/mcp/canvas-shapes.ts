@@ -39,8 +39,9 @@
 
 /**
  * The style keys of `props.style` (T536 U3, `design.md` §6 "Node styles"), in the
- * order the catalog lists them: seven for a node, plus `motion`, `line`, `startHead`
- * and `endHead`, which only an arrow takes. A key that is absent renders as its default, so a board drawn
+ * order the catalog lists them. `motion` is taken by the three drawn shapes and
+ * by arrows; `line`, `startHead` and `endHead` only by arrows. A key that is
+ * absent renders as its default, so a board drawn
  * before U3 looks exactly as it did.
  */
 export const CANVAS_STYLE_KEYS = [
@@ -94,10 +95,10 @@ export const CANVAS_STYLE_DEFAULTS: Readonly<Record<CanvasStyleKey, CanvasStyleV
 }
 
 /** The keys only an arrow takes. */
-const ARROW_STYLE_KEYS: readonly CanvasStyleKey[] = ['motion', 'line', 'startHead', 'endHead']
+const ARROW_STYLE_KEYS: readonly CanvasStyleKey[] = ['line', 'startHead', 'endHead']
 
-/** The keys a node can take: every style key but the arrow's own. */
-const NODE_STYLE_KEYS = CANVAS_STYLE_KEYS.filter((k) => !ARROW_STYLE_KEYS.includes(k))
+/** The keys a box takes: every style key but the arrow's own. */
+const BOX_STYLE_KEYS = CANVAS_STYLE_KEYS.filter((k) => !ARROW_STYLE_KEYS.includes(k))
 
 /**
  * T536 U5 — the style keys an ARROW takes: the node model applied to edges
@@ -214,7 +215,7 @@ export const CANVAS_BUILTIN_SHAPES: readonly CanvasShapeSpec[] = [
       'Rounded rectangle with a label. The default. props.subtitle is a second, smaller line; props.icon is one of `icons` (beside the text under 120px high, above it from 120px).',
     defaultSize: DEFAULT_FRAMED_SIZE,
     props: ['subtitle', 'icon'],
-    style: styleOf(...NODE_STYLE_KEYS),
+    style: styleOf(...BOX_STYLE_KEYS),
     icons: CANVAS_ICONS
   },
   {
@@ -222,14 +223,14 @@ export const CANVAS_BUILTIN_SHAPES: readonly CanvasShapeSpec[] = [
     description: 'Ellipse with a centred label — for states, start/end points.',
     defaultSize: { width: 132, height: 64 },
     props: [],
-    style: styleOf('tone', 'stroke', 'strokeWidth', 'fontSize', 'align', 'opacity')
+    style: styleOf('tone', 'stroke', 'strokeWidth', 'fontSize', 'align', 'opacity', 'motion')
   },
   {
     name: 'diamond',
     description: 'Diamond with a centred label — for decisions in a flow.',
     defaultSize: { width: 132, height: 80 },
     props: [],
-    style: styleOf('tone', 'stroke', 'strokeWidth', 'fontSize', 'align', 'opacity')
+    style: styleOf('tone', 'stroke', 'strokeWidth', 'fontSize', 'align', 'opacity', 'motion')
   },
   {
     name: 'text',

@@ -16,11 +16,23 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **Choose the line of a canvas arrow.** With arrows selected, the new **Line** group of the Properties panel offers **Automatic**, **Straight**, **Curve** and **Elbow**. The last three are fixed shapes that follow their two shapes as you move them and move no other arrow. **Automatic** gives the arrow back to Harnu, label place included, in one click.
 - A session can set `line` (`auto`, `straight`, `curve`, `elbow`) in an arrow's `style`.
+- **Copy, cut and paste on the canvas, also between boards.** **Ctrl** (or **⌘**) with **C**, **X** and **V** copies the selected shapes together with the arrows between them and pastes them under the pointer, on the same board or on a board of another folder, images included. The copies go on top, stay selected and are one undo step; pasting elsewhere gives the names of the shapes as text. A paste that would not fit, or that cannot be read, adds nothing and says why.
+
+### Changed
+
+- **Ctrl** (or **⌘**) with **D** now duplicates the arrows between the selected shapes too.
+
+### Fixed
+
+- Pasting or dropping a picture on a canvas whose file name has a space or other punctuation works. It used to say the image couldn't be added.
 
 ## 2026-12-30
 
 ### Added
 
+- **The border of a canvas shape can move.** Select boxes, ellipses or diamonds (with arrows too, if you like) and set **Motion** to **Flowing**: the outline turns into the moving dashes arrows have, going clockwise, to show what is in progress. At most eight things move on a board, arrows first. The animated SVG moves the same ones, everything stands still when your system asks for reduced motion, and a session can set it too.
+- **Scroll moves the canvas board.** The mouse wheel or two fingers on a touchpad move it, up, down and sideways (**Shift** with an ordinary wheel), also while you are dragging a shape, drawing an arrow or pulling a selection box. **Ctrl** (or **⌘**) with scroll still zooms.
+- **You can write a box's subtitle and choose its icon on the canvas.** Double-click the line under a box's name, or press **Tab** while renaming it, to write the subtitle. With one or more boxes selected, the Properties panel has a **Content** group with **Icon** (30 to choose from, or none) and **Subtitle**. A box that is too small for what you add grows to show it, and one undo takes it all back.
 - **Canvas arrows can be moved by hand.** A selected arrow shows a dot on each end; drag a dot onto another shape to move that end there. The shape lights up as you get close, the arrow keeps its label and style, and one undo puts it back. Letting go on empty board changes nothing.
 - A session can move an arrow's ends too, with `update_edge` taking `source` and `target`, instead of deleting the arrow and drawing another.
 - **Write on a canvas arrow.** Double-click the arrow or its label, or press **Enter** with one arrow selected, and type on the line itself. **Enter** or a click elsewhere keeps the text, **Esc** throws it away, and an empty text removes the label.
@@ -33,6 +45,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Changed
 
 - **Selecting and drawing canvas arrows.** A selected arrow no longer gets a box around it, a click anywhere within a few pixels of its line selects it, and the Arrow tool draws the real arrow while you drag, outlining the shape it will join.
+
+### Fixed
+
+- The percentage beside the canvas zoom buttons now follows a zoom made with **Ctrl** and scroll.
 
 ## 2026-12-28
 

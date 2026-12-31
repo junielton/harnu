@@ -11,6 +11,8 @@ import {
   edgeLabelSpec,
   FRAME_CELL_SHAPE,
   FRAME_SHAPE,
+  PLAIN_BOX_ATTRS,
+  PLAIN_BOX_MARKUP,
   toX6Cells,
   toX6Node,
   type ResolvedImages
@@ -167,16 +169,17 @@ export function registerCanvasHtmlShapes(): void {
 }
 
 /**
- * Register the two X6 shapes of canvas map S-2: the box with an icon or a subtitle, whose
- * markup each cell carries, and the frame (a `rect` outline to see, a wide invisible one to
- * hit, and its name). Neither inherits `rect`, whose class attributes would paint every
+ * Register the two X6 shapes of canvas map S-2: the box, whose registered parts are a plain
+ * box's and which carries its own markup with an icon or a subtitle, and the frame (a `rect`
+ * outline to see, a wide invisible one to hit, and its name). Neither inherits `rect`, whose
+ * class attributes would paint every
  * `<rect>` inside them white.
  *
  * A frame follows the nodes it names, so nothing by hand moves it: it is not draggable
  * (`interacting`), and a drag of a selection that holds it leaves it where it is.
  */
 export function registerCanvasLookShapes(): void {
-  Graph.registerNode(BOX_CELL_SHAPE, { markup: [{ tagName: 'rect', selector: 'body' }] }, true)
+  Graph.registerNode(BOX_CELL_SHAPE, { markup: PLAIN_BOX_MARKUP, attrs: PLAIN_BOX_ATTRS }, true)
   const frame = Graph.registerNode(
     FRAME_CELL_SHAPE,
     {
@@ -239,8 +242,8 @@ export function createCanvasGraph(opts: CreateCanvasGraphOptions): Graph {
     // right button in EVERY tool. A keyboard modifier would not do: shift is
     // add-to-selection and ctrl/meta are zoom and multi-select.
     panning: editable ? { enabled: true, eventTypes: ['rightMouseDown'] } : { enabled: true },
-    // Ctrl/Cmd-wheel only: a bare wheel belongs to whatever is scrolling around
-    // the pane, and stealing it makes the canvas fight the helper stack.
+    // The wheel zooms with Ctrl/Cmd only (a pinch sends the same); a bare wheel moves
+    // the board, in `useCanvasScroll.ts`.
     mousewheel: {
       enabled: true,
       modifiers: ['ctrl', 'meta'],
@@ -395,7 +398,8 @@ export function restyleCanvasNode(
   const draft = nodeDraftFromCell(node.toJSON() as Record<string, unknown>)
   // `origin` is only read into `data`, which this does not write: the cast
   // invents nothing that reaches the file.
-  const attrs = toX6Node(draft as CanvasNode, palette, images).attrs
+  const spec = toX6Node(draft as CanvasNode, palette, images)
+  const attrs = spec.attrs
   if (typeof attrs !== 'object' || attrs === null) return
   // `overwrite` replaces the WHOLE attrs object, including what the X6 shape class
   // itself contributes at construction (a rect's `refWidth`/`refHeight`, an
@@ -403,6 +407,14 @@ export function restyleCanvasNode(
   // collapses to 0×0 and its label jumps to the corner. So lay the derived attrs
   // over the class defaults, exactly as the constructor does on a fresh render.
   const defaults = (node.constructor as typeof Node).getDefaults().attrs ?? {}
+  // A box that gains or loses an icon or a subtitle also changes its parts. Its markup is
+  // derived from its data like the attrs, so undo of the data gives the other kind back.
+  if (node.shape === BOX_CELL_SHAPE) {
+    const markup = (spec.markup ?? PLAIN_BOX_MARKUP) as NonNullable<Node.Properties['markup']>
+    if (!ObjectExt.isEqual(node.markup, markup)) {
+      node.setMarkup(markup, { [CANVAS_DERIVED_CHANGE]: true })
+    }
+  }
   node.setAttrs(ObjectExt.merge({}, defaults, attrs) as Node.Properties['attrs'], {
     overwrite: true,
     dirty: true,

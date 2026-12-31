@@ -217,10 +217,12 @@ export interface BoxContent {
 
 export interface BoxLayout {
   anchor: 'start' | 'middle' | 'end'
-  /** `y` is the centre of the block of lines. */
-  name: { lines: string[]; x: number; y: number }
+  /** The room the name and the subtitle share. */
+  area: { x: number; y: number; width: number; height: number }
+  /** `y` is the centre of the block of lines; `cut` says it ends in an ellipsis. */
+  name: { lines: string[]; x: number; y: number; cut: boolean }
   /** `null` without a subtitle, or when the name needs the only line. */
-  sub: { text: string; x: number; y: number } | null
+  sub: { text: string; x: number; y: number; cut: boolean } | null
   /** The icon's top-left corner. */
   icon: { x: number; y: number } | null
   /** The name or the subtitle is cut or not drawn, so the tooltip carries both. */
@@ -265,8 +267,11 @@ export function boxLayout(box: BoxContent): BoxLayout {
   const start = top + (areaHeight - nameHeight - (sub ? subLine : 0)) / 2
   return {
     anchor: align === 'left' ? 'start' : align === 'right' ? 'end' : 'middle',
-    name: { lines: name.lines, x, y: start + nameHeight / 2 },
-    sub: sub ? { text: sub.lines[0], x, y: start + nameHeight + subLine / 2 } : null,
+    area: { x: left, y: top, width: areaWidth, height: areaHeight },
+    name: { lines: name.lines, x, y: start + nameHeight / 2, cut: name.truncated },
+    sub: sub
+      ? { text: sub.lines[0], x, y: start + nameHeight + subLine / 2, cut: sub.truncated }
+      : null,
     icon: !box.icon
       ? null
       : beside

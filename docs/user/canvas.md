@@ -45,7 +45,7 @@ Save that as `.harnu/out/canvas/board.harnucanvas.json` inside a worktree and op
 
 - **Boxes** are labelled rounded rectangles. **Ellipses** and **diamonds** are labelled too, and look like boxes with a different outline: use an ellipse for a state or a start/end point, and a diamond for a decision in a flow. **Text** nodes are bare labels with no frame, for annotations. **Image** nodes show a picture stored next to the canvas in `assets/`.
 - **Arrows** are routed for you, unless you [choose their line](#the-line-of-an-arrow): a soft curve between neighbouring shapes, a path with rounded corners when something is in the way. They go around other shapes and frame names, they keep unrelated arrows apart when there is room (on a crowded or hand-placed board two can still share a line), and their label sits in a rounded tag, in the arrow's colour, where it covers the least unless you [put it somewhere yourself](#writing-on-an-arrow-and-moving-its-text). Moving a shape routes them again: while you drag it, its arrows follow as straight lines, and the whole board is routed when you let go.
-- A box can carry an **icon** and a **subtitle**, a second line under its name. A subtitle needs a box of some height; on a short one only the name shows, and hovering shows both.
+- A box can carry an **icon** and a **subtitle**, a second line under its name. A subtitle needs a box of some height; on a short one only the name shows, and hovering shows both. A session sets them, and so can you: see [A box's subtitle and icon](#a-boxs-subtitle-and-icon).
 - The dotted grid behind everything is what makes panning legible — without it, dragging an empty area looks like nothing happening.
 
 ## Frames
@@ -91,7 +91,9 @@ In a very narrow pane the toolbar wraps onto extra rows underneath rather than r
 - **Hold Space and drag** to pan, from any tool. Letting go of Space puts you back on the tool you were using. The toolbar keeps showing that tool while you pan.
 - **Right-click and drag** to pan, in every tool.
 - Or pick the **Hand** tool and drag.
-- **Ctrl** (or **⌘**) **+ scroll** to zoom. A plain scroll is left alone deliberately, so the canvas never fights the pane you are scrolling.
+- **Scroll** to move the board: the mouse wheel, or two fingers on a touchpad, up, down and sideways. Hold **Shift** to move sideways with an ordinary wheel. It works in every tool, and also while you are dragging: the shape, arrow or selection box you are pulling stays under the pointer.
+- **Ctrl** (or **⌘**) **+ scroll**, or a pinch, to zoom at the pointer. The percentage beside the zoom buttons follows.
+- A scroll over the toolbar, the zoom buttons, the panel, a menu or a text field you are typing in leaves the board where it is.
 - The floating cluster in the top-left has **Fit to view**, **zoom out**, the current percentage, and **zoom in**.
 
 Fit leaves a 40 px margin all round, and keeps every shape below the toolbar and the hint under it. A board too large to fit even at the smallest zoom (20%) is centred at that zoom.
@@ -134,7 +136,8 @@ Everything else:
 | Add to a selection    | **Shift + drag** a rectangle, or **Shift** or **Ctrl/⌘ + click** a box or arrow to toggle it in or out.       |
 | Resize                | Select a shape and drag one of its handles.                                                                   |
 | Delete                | Select, then **Delete** or **Backspace** — or use the Eraser. Arrows attached to a deleted box go with it.    |
-| Duplicate             | Select, then **Ctrl/⌘ + D**.                                                                                  |
+| Duplicate             | Select, then **Ctrl/⌘ + D**. The arrows between the selected shapes are copied too.                           |
+| Copy, cut, paste      | **Ctrl/⌘ + C**, **X**, **V** — see [Copy, cut and paste](#copy-cut-and-paste).                                |
 | Add an image          | Paste a screenshot onto the board, or drag an image file onto it.                                             |
 | Undo / redo           | **Ctrl/⌘ + Z** and **Ctrl/⌘ + Shift + Z**, or the two arrows in the header.                                   |
 | Clear the selection   | **Esc**, or a plain click on empty board in Select.                                                           |
@@ -144,6 +147,35 @@ Everything else:
 A short drag counts as a click, not a box — you can click around without littering the canvas. Switching tools never touches your undo history.
 
 Undo history is **per pane and not saved**. Close the canvas or reload it and the history is gone; the file holds a drawing, not a timeline. The same goes for the tool: each pane starts on Select, and your choice is not written into the file.
+
+## Copy, cut and paste
+
+Select shapes and press **Ctrl/⌘ + C** (or **X** to cut), then **Ctrl/⌘ + V** on the same board or on another one, including a board of another folder. The keys work while the board has focus; in a text field they act on the text only.
+
+- **What comes along.** Every selected shape and every arrow between two of them, with labels, sizes, styles and hand-made arrow paths. An arrow with one end outside the selection is left out. Frames are not copied.
+- **Cut** removes what it copied and every arrow attached to it, also arrows to shapes that stay. Pasting brings back only the arrows between the pasted shapes; **undo** brings back all of them.
+- **Where it lands.** Under the pointer when it is over the board, otherwise in the middle of the view. Paste again in the same place and each copy steps a little down and to the right.
+- **The copies are yours.** They go on top, keep their order among themselves, stay selected, and one undo removes them all.
+- **Images** are copied into the `assets/` folder of the board you paste into. Between boards of one folder, the same file is used.
+- **Elsewhere.** Pasting into a text editor or a terminal gives the names of the shapes, one per line.
+- **The last copy wins.** Copy a picture or some text in another program and that is what **Ctrl/⌘ + V** pastes. An image of yours is pasted onto the board; text does nothing there.
+
+A paste that cannot be done adds nothing and says why: the board would pass its limit (2,000 shapes, 2,000 arrows, 2 MB), the paste would write more than 20 images, an image cannot be added (over 2 MB, or not what its type says), or the clipboard holds something Harnu cannot read. An image whose file is missing is left out of a copy, and Harnu says how many; **Ctrl/⌘ + D** still duplicates it.
+
+## A box's subtitle and icon
+
+**Subtitle.** In Select, Hand or Arrow, double-click the line under a box's name; double-clicking anywhere else on the box renames it. **Tab** while renaming moves to the subtitle, also on a box that has none yet, and **Shift+Tab** moves back. The **Subtitle** button in the Properties panel opens the same field, for one box at a time.
+
+- **Enter** or a click elsewhere keeps both the name and the subtitle. **Esc** drops what you typed in the open field and keeps what you wrote in the other one.
+- One **undo** takes back everything you wrote from opening the first field to closing the last.
+- To remove a subtitle, empty the field and press **Enter**.
+- A subtitle is one line. A line break you paste becomes a space.
+
+**Icon.** Select one or more boxes and press **Icon** in the Properties panel. Pick one of the 30 icons, or **No icon** to remove it. The choice applies to every selected box, in one undo step. The arrow keys move through the icons, **Enter** chooses and **Esc** closes.
+
+**A box grows when it has to.** Adding an icon or a subtitle to a box that is too small for it makes the box wider or taller, only as much as it needs, with its top left corner where it was. Nothing else on the board moves. A box never shrinks by itself.
+
+The **Content** group shows only when everything selected is a box: not an ellipse, a diamond, a text label or an arrow.
 
 ## Styling shapes and arrows
 
@@ -158,8 +190,13 @@ Select one or more shapes or arrows in **Select** and a small **Properties** pan
 | **Text size**    | Small, Medium, Large, Extra large (11 to 20 px)         | The size of the label.                                                          |
 | **Align**        | Left, Center, Right                                     | Where the label sits across the shape.                                          |
 | **Opacity**      | 25%, 50%, 75%, 100%                                     | How see-through the shape and its label are.                                    |
+| **Motion**       | None, Flowing (box, ellipse, diamond)                   | Flowing dashes move round the outline, to mark what is in progress.             |
 
-The first option of each group (Default, Solid, Regular, Round, Medium, Center, 100%) is how a shape looks before you style it.
+The first option of each group (Default, Solid, Regular, Round, Medium, Center, 100%, None) is how a shape looks before you style it.
+
+**A moving border.** **Flowing** draws the outline in the same dashes as a flowing arrow and moves them clockwise, at the same speed. A shape with a colour keeps it; one with no colour takes the arrows' accent colour while its border moves, so the movement can be seen. The thickness, and the shape, its text, its icon and its size, do not change. The dashes take the place of the **Stroke** pattern, which comes back when you choose **None**.
+
+**At most eight things move on a board**, so a full one stays calm: first the flowing arrows, in the order of the file, then the flowing shapes while there is room. Shapes and arrows you have not saved yet come after those already in the file. The others show the same dashes, standing still. They stand still too when your system asks for reduced motion.
 
 **A board drawn earlier can look different**, although its file is not touched until you save. Arrows are now routed for you (except one the file gives its own routing), their labels sit in rounded tags, a long label in a box, ellipse or diamond wraps or ends in “…”, and Left and Right alignment keep the label inside the shape's text area.
 
@@ -209,13 +246,13 @@ Select an arrow in **Select** (click on the line) and the same **Properties** pa
 | **Stroke** | Solid, Dashed, Dotted                                | The line pattern. The heads are always solid.                                           |
 | **Motion** | None, Flowing                                        | Flowing dashes mark the path in progress.                                               |
 
-Flowing replaces the line pattern. The dashes stand still when your system asks for reduced motion, and only the first eight flowing arrows in the file move.
+Flowing replaces the line pattern. The dashes stand still when your system asks for reduced motion, and at most eight things move on a board, arrows first (see [Styling shapes and arrows](#styling-shapes-and-arrows)).
 
 A few things worth knowing:
 
 - **There is no Accent choice for arrows**, because accent is already what an arrow looks like before you style it. Default is that accent line. When only arrows are selected, the colour buttons are drawn as short coloured lines rather than swatches, so Default (accent) and Muted look different.
 - **A selected arrow shows a dot on each end**, so you can see which arrow the panel is editing. Dashed and dotted arrows are still easy to click: the whole line counts, not only the painted dashes.
-- **Arrows together with shapes.** Select arrows alongside boxes, ellipses or diamonds and the panel offers only what everything selected accepts: Color (without Accent) and Stroke. A pick changes the arrows and the shapes in one go. If the selection also holds shapes, the **Layers** buttons show and act on the shapes only; an arrow on its own has no Layers, because arrows always draw under shapes. Add a card and only Layers is left, as before.
+- **Arrows together with shapes.** Select arrows alongside boxes, ellipses or diamonds and the panel offers only what everything selected accepts: Color (without Accent), Stroke and Motion. A pick changes the arrows and the shapes in one go. If the selection also holds shapes, the **Layers** buttons show and act on the shapes only; an arrow on its own has no Layers, because arrows always draw under shapes. Add a card and only Layers is left, as before.
 - **One change is one undo step**, however many arrows and shapes it touched. Picking Default or Solid puts the arrow back exactly as it was before you styled it, and the saved file carries nothing extra for it.
 - **Colours follow the theme.** An arrow's colour is stored as a name, so a green arrow is the right green in dark and light, and switching theme keeps your selection and any unsaved styling.
 - **A session can do the same.** `draw_canvas` accepts a `style` on an arrow, with the same colours and line patterns (see [Agent control](agent-control.md#drawing-on-a-canvas)). It merges into what is there, so asking it to change an arrow's label does not undo the dashes you gave it.
@@ -276,14 +313,14 @@ A few things worth knowing:
 
 ## Images
 
-Paste a screenshot (**Ctrl/⌘ + V**) or drag an image file onto the board and it becomes an image node. Both gestures do exactly the same thing.
+Paste a screenshot (**Ctrl/⌘ + V**) or drag an image file onto the board and it becomes an image node. Both gestures do exactly the same thing. Copying shapes that hold images is covered in [Copy, cut and paste](#copy-cut-and-paste).
 
 **The picture is not stored inside the canvas file.** Harnu copies the bytes into an `assets/` folder next to the canvas and the board keeps a short pointer — `assets/board-1.png`. That matters more than it sounds: the whole canvas file is rewritten every time you save, so a screenshot living inside it would be re-written, in full, on every save. A few real screenshots would make the file too big to open at all.
 
 A few consequences worth knowing:
 
 - **The image file is written the moment you paste**, before you save. It has to be — the picture only exists in the clipboard for that instant. The _node_ is still unsaved work like anything else, so if you never save, you are left with an unused file in a gitignored folder. Harnu does not delete it, on purpose: deleting a file you could still undo your way back to is worse than a few stale bytes.
-- **Names are Harnu's, not yours.** The copy is called `<canvas>-<n>.<ext>`, and a second paste never overwrites the first.
+- **Names are Harnu's, not yours.** The copy is called `<canvas>-<n>.<ext>` (spaces and punctuation in the board's name become dashes), and a second paste never overwrites the first.
 - **Six images per paste, 2 MB each.** Over either limit, the whole paste is refused rather than partly done — nothing is written.
 - **A dropped or pasted file that isn't an image is ignored.**
 - An image node whose file is missing shows a dashed placeholder with its name rather than a broken picture.
@@ -329,7 +366,7 @@ The **Export board** button in the pane's header (next to Reload) turns the boar
 
 - **Copy image** puts the picture on your clipboard.
 - **Save PNG…** opens your system's save dialog and proposes the board's name.
-- **Save animated SVG…** does the same and writes an SVG, a picture that stays sharp at any size and whose moving arrows keep moving.
+- **Save animated SVG…** does the same and writes an SVG, a picture that stays sharp at any size and whose moving arrows and borders keep moving.
 
 The picture is the whole board as you see it, **unsaved edits included**, in your current theme on a solid background. The toolbar, your selection, the connection dots and the grid are left out, and your zoom and scroll position do not matter. A PNG has 2 pixels per board unit; a very large board gets less, so that neither side passes 8192 pixels. An SVG is the board's own size and can be scaled freely. Exporting does not save the board and does not change its file.
 
@@ -337,7 +374,7 @@ A toast says when it worked, or why it did not. The button is greyed out while t
 
 ### The animated SVG
 
-The file needs nothing else: your pictures are inside it, and it runs no script and links to nothing. Each picture is drawn again for the file, so what a camera or an editor wrote inside it (where it was taken, a folder on your computer) is left behind; a GIF becomes a still picture, and the file can be larger than with the originals. The arrows that move on the board (only the first eight, as on the board) move in the file, and stand still for a reader who asked their system for reduced motion.
+The file needs nothing else: your pictures are inside it, and it runs no script and links to nothing. Each picture is drawn again for the file, so what a camera or an editor wrote inside it (where it was taken, a folder on your computer) is left behind; a GIF becomes a still picture, and the file can be larger than with the originals. The arrows and borders that move on the board (at most eight, the same ones) move in the file, and stand still for a reader who asked their system for reduced motion. The PNG shows their dashes standing still.
 
 - **Where it moves:** anywhere a browser shows it, as an image in a web page or opened by itself. An editor, a viewer or a chat that only draws SVG may show a still picture, or none.
 - **Text:** every label, subtitle, frame name and arrow label keeps the width it had on your screen, even on a computer with another font.
@@ -387,7 +424,7 @@ The pane refuses rather than guessing, and says which of these it is:
 ## What is not built yet
 
 - **There is one kind of card, and you cannot make new kinds yourself.** The card described above is the only component node Harnu ships; adding another is a code change, not a setting. That is the trade for the guarantee that no session can define how something on your board draws.
-- **Icons and subtitles are set by sessions only.** Renaming a box by hand keeps both.
+- **Only boxes take a subtitle and an icon**, and only the 30 icons in the list.
 - **You cannot draw a frame by hand**, and there is no button that lays the board out: only a session's drawing call does that.
 - **A very wide framed phase can read oddly.** A frame wider than a row folds onto a second line, and when two such phases run side by side an arrow from one to the other can point back.
 - **You cannot edit a card's fields in the pane.** Renaming sets its title; the subtitle, status and body come from the file — edit it directly, or ask the session that drew it.
@@ -395,6 +432,5 @@ The pane refuses rather than guessing, and says which of these it is:
 - **Arrows cannot float free.** An arrow always joins two shapes; there is no way to draw one that starts or ends on empty board.
 - **A small set of shapes.** Boxes, ellipses, diamonds and text labels; there are no other outlines (triangles, cylinders, and so on) yet.
 - **The Eraser hits diamonds and ellipses as rectangles.** A press or stroke in the empty corner just outside the outline still counts as the shape.
-- **Copy and paste between canvases** isn't there; **Ctrl/⌘ + D** duplicates within one board.
 - **Arrows have no width of their own.** You choose an arrow's line, its heads, its colour, its pattern and its motion; there is no Accent colour (it is already the default), and a head takes the colour of its line. Arrows cannot be restacked either, so they always draw under shapes.
 - **A node kind Harnu doesn't know** — a component from a _newer_ build than yours — renders as a dashed box, so an unfamiliar board still opens instead of failing. You can move and delete it, and saving keeps it the kind it was, so opening it in the newer build shows it properly again.
