@@ -89,10 +89,14 @@ const git = (cwd, ...args) => {
 
 // ---- The throwaway repository ---------------------------------------------------------------
 
-/** Folders nothing can be removed from until {@link removeAll}. */
+/** Folders nothing can be removed from until {@link unlock}. */
 const locked = []
-function removeAll(base) {
+/** Also at the end of a run that keeps its folder: a plain `rm -rf` must take that away. */
+function unlock() {
   for (const p of locked) if (fs.existsSync(p)) fs.chmodSync(p, 0o700)
+}
+function removeAll(base) {
+  unlock()
   fs.rmSync(base, { recursive: true, force: true })
 }
 
@@ -2844,6 +2848,7 @@ async function interactive() {
     }
     stopStandIn()
     dropTranscripts(base)
+    unlock()
     if (out) console.log(`kept for --from: ${out} and ${base}; delete both after`)
     if (out && fs.existsSync(noted)) fs.copyFileSync(noted, out)
     else if (!has('keep')) removeAll(base)
@@ -3025,6 +3030,7 @@ module.exports = new Proxy({ said, app: { isPackaged: false, on() {}, getPath: (
     stopBridge()
     fs.rmSync(tmp, { recursive: true, force: true })
     dropTranscripts(base)
+    unlock()
     if (!has('keep')) removeAll(base)
   }
   if (has('record')) {

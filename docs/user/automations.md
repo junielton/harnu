@@ -337,6 +337,7 @@ A bot cannot read your `~/.ssh/config`, so a short server name you made up there
 - An address your computer gets while a session is open, for example on another Wi-Fi, is not blocked until that bot's next session.
 - A bot could sign in to another computer, and from there back to your computer, if both accept a key from your agent.
 - With a network proxy set, a bot's commands can reach programs on your computer through a name that the proxy leads back to it.
+- `WebFetch`, the tool a bot reads web pages with, can open an encrypted (TLS) connection to a program on your computer. Plain HTTP does not get through. A local HTTPS service with a certificate that Claude Code trusts might be readable; that was not tested.
 
 On a Mac, to close the ways back over SSH, keep **Remote Login** off (System Settings → General → Sharing), or do not accept the agent's keys on your Mac: leave them out of `~/.ssh/authorized_keys`.
 
