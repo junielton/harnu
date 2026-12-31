@@ -445,7 +445,7 @@ describe('content is written, recorded and opened', () => {
   })
 
   it.each([
-    ['Ação rápida — résumé', 'ação-rápida-résumé.md'],
+    ['Naïve Façade — Résumé', 'naïve-façade-résumé.md'],
     ['!!! ???', 'artifact.md'],
     ['../../etc/passwd', 'etc-passwd.md'],
     ['.env', 'env.md'],
@@ -711,7 +711,7 @@ describe('path and content rules', () => {
 
   it('writes a long text exactly as sent, whatever the request was split into', async () => {
     // Over several network chunks, with two-byte characters at every place a chunk can end.
-    const content = 'Ação é já. '.repeat(30_000)
+    const content = 'naïve café. '.repeat(30_000)
 
     const res = await save(await anyone(), { kind: 'doc', title: 'Long', content, open: false })
 

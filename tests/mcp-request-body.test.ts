@@ -153,7 +153,7 @@ describe('the body is decoded once', () => {
     )
     h.cut = true
 
-    const title = 'Ação concluída — é já'
+    const title = 'Café résumé — naïve façade'
     await client.callTool({ name: 'notify', arguments: { folder: h.repo, title } })
     await client.close()
 
