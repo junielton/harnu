@@ -69,6 +69,8 @@ export interface PendingApprovalWire {
   access?: AskedAccess[] | 'unreadable'
   /** BUG-37: allowed, the call may run without the client's sandbox. Only on a row that has an Allow. */
   mayLeaveSandbox?: true
+  /** Allowed, it lasts for the rest of the turn. Only on a row that has an Allow. */
+  lastsTurn?: true
   /** The answers the row takes. Absent means both (every hook row Harnu can read). */
   answers?: Array<'allow' | 'deny'>
 }
@@ -89,6 +91,7 @@ export interface EventApprovalInput {
   reason?: string
   access?: AskedAccess[] | 'unreadable'
   mayLeaveSandbox?: true
+  lastsTurn?: true
 }
 
 interface ApprovalMeta {
@@ -178,6 +181,7 @@ export function parseEventApproval(
     ...(e.reason !== undefined ? { reason: e.reason } : {}),
     ...(e.access !== undefined ? { access: e.access } : {}),
     ...(e.mayLeaveSandbox && answers.includes('allow') ? { mayLeaveSandbox: true } : {}),
+    ...(e.lastsTurn && answers.includes('allow') ? { lastsTurn: true } : {}),
     answers
   }
 }

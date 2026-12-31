@@ -177,6 +177,8 @@ const RECHECK_MESSAGES =
 const RECHECK_R =
   'Run evals/t545-codex/run.sh with SCENARIOS=recheck.mjs, then adapter.mjs, against the new version.'
 
+const RECHECK_N =
+  'Run evals/t545-codex/run.sh with SCENARIOS=trust-new.mjs against the new version.'
 const RECHECK_T = 'Run evals/t545-codex/run.sh with SCENARIOS=trust.mjs against the new version.'
 const RECHECK_G = 'Run evals/t545-codex/run.sh with SCENARIOS=guard.mjs against the new version.'
 const RECHECK_L = 'Run evals/t545-codex/run.sh with SCENARIOS=listing.mjs against the new version.'
@@ -341,6 +343,13 @@ export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
       'A `thread/start` that may write in a folder Codex does not know marks the folder as trusted in `config.toml`, without a question, and uses the config of that project from then on. A read-only one does not.',
     evidence: `${RECHECKED}, L6`,
     recheck: RECHECK_L
+  },
+  {
+    id: 'new-in-the-terminal-saves-no-trust',
+    claim:
+      'A `thread/start` that names no `cwd` saves no trust, also when it may write. `/new` in the terminal sends `cwd: null`, so a conversation the operator opens there never marks the folder as trusted.',
+    evidence: `${RECHECKED}, T1`,
+    recheck: RECHECK_N
   },
   {
     id: 'trust-shows-in-a-start',

@@ -1,0 +1,381 @@
+{
+  "date": "2026-12-31T16:49:11.803Z",
+  "codex": "codex-cli 0.180.0",
+  "checks": {
+    "config none: read-only start: no trust saved": {
+      "pass": true,
+      "detail": {
+        "cwd": "r1",
+        "afterTurn": false,
+        "afterNew": false,
+        "newMayWrite": false,
+        "afterNewTurn": false,
+        "entries": []
+      }
+    },
+    "config none: resume read-only: no trust saved": {
+      "pass": true,
+      "detail": {
+        "cwd": "r2",
+        "afterReadOnly": false,
+        "afterOpen": false,
+        "afterTerminal": false,
+        "afterTurn": false,
+        "afterNew": false,
+        "newMayWrite": false,
+        "afterNewTurn": false,
+        "entries": []
+      }
+    },
+    "config none: resume ask: no trust saved": {
+      "pass": true,
+      "detail": {
+        "cwd": "r3",
+        "afterReadOnly": false,
+        "afterOpen": false,
+        "afterTerminal": false,
+        "afterTurn": false,
+        "afterNew": false,
+        "newMayWrite": false,
+        "afterNewTurn": false,
+        "entries": []
+      }
+    },
+    "config none: resume bypass: no trust saved": {
+      "pass": true,
+      "detail": {
+        "cwd": "r4",
+        "afterReadOnly": false,
+        "afterOpen": false,
+        "afterTerminal": false,
+        "afterTurn": false,
+        "afterNew": false,
+        "newMayWrite": false,
+        "afterNewTurn": false,
+        "entries": []
+      }
+    },
+    "config workspace-write: read-only start: no trust saved": {
+      "pass": true,
+      "detail": {
+        "cwd": "r5",
+        "afterTurn": false,
+        "afterNew": false,
+        "newMayWrite": true,
+        "afterNewTurn": false,
+        "entries": []
+      }
+    },
+    "config workspace-write: resume read-only: no trust saved": {
+      "pass": true,
+      "detail": {
+        "cwd": "r6",
+        "afterReadOnly": false,
+        "afterOpen": false,
+        "afterTerminal": false,
+        "afterTurn": false,
+        "afterNew": false,
+        "newMayWrite": true,
+        "afterNewTurn": false,
+        "entries": []
+      }
+    },
+    "config workspace-write: resume ask: no trust saved": {
+      "pass": true,
+      "detail": {
+        "cwd": "r7",
+        "afterReadOnly": false,
+        "afterOpen": false,
+        "afterTerminal": false,
+        "afterTurn": false,
+        "afterNew": false,
+        "newMayWrite": true,
+        "afterNewTurn": false,
+        "entries": []
+      }
+    },
+    "config workspace-write: resume bypass: no trust saved": {
+      "pass": true,
+      "detail": {
+        "cwd": "r8",
+        "afterReadOnly": false,
+        "afterOpen": false,
+        "afterTerminal": false,
+        "afterTurn": false,
+        "afterNew": false,
+        "newMayWrite": true,
+        "afterNewTurn": false,
+        "entries": []
+      }
+    },
+    "config full access: read-only start: no trust saved": {
+      "pass": true,
+      "detail": {
+        "cwd": "r9",
+        "afterTurn": false,
+        "afterNew": false,
+        "newMayWrite": true,
+        "afterNewTurn": false,
+        "entries": []
+      }
+    },
+    "config full access: resume read-only: no trust saved": {
+      "pass": true,
+      "detail": {
+        "cwd": "r10",
+        "afterReadOnly": false,
+        "afterOpen": false,
+        "afterTerminal": false,
+        "afterTurn": false,
+        "afterNew": false,
+        "newMayWrite": true,
+        "afterNewTurn": false,
+        "entries": []
+      }
+    },
+    "config full access: resume ask: no trust saved": {
+      "pass": true,
+      "detail": {
+        "cwd": "r11",
+        "afterReadOnly": false,
+        "afterOpen": false,
+        "afterTerminal": false,
+        "afterTurn": false,
+        "afterNew": false,
+        "newMayWrite": true,
+        "afterNewTurn": false,
+        "entries": []
+      }
+    },
+    "config full access: resume bypass: no trust saved": {
+      "pass": true,
+      "detail": {
+        "cwd": "r12",
+        "afterReadOnly": false,
+        "afterOpen": false,
+        "afterTerminal": false,
+        "afterTurn": false,
+        "afterNew": false,
+        "newMayWrite": true,
+        "afterNewTurn": false,
+        "entries": []
+      }
+    },
+    "config workspace-write: resume with no posture: no trust saved": {
+      "pass": true,
+      "detail": {
+        "cwd": "r13",
+        "afterReadOnly": false,
+        "afterOpen": false,
+        "afterTerminal": false,
+        "afterTurn": false,
+        "afterNew": false,
+        "newMayWrite": true,
+        "afterNewTurn": false,
+        "entries": []
+      }
+    },
+    "config workspace-write: fork ask: no trust saved": {
+      "pass": true,
+      "detail": {
+        "cwd": "r14",
+        "afterReadOnly": false,
+        "afterOpen": false,
+        "afterTerminal": false,
+        "afterTurn": false,
+        "afterNew": false,
+        "newMayWrite": true,
+        "afterNewTurn": false,
+        "entries": []
+      }
+    },
+    "control, the folder named: saved": {
+      "pass": true,
+      "detail": {
+        "sandbox": "workspaceWrite",
+        "inTheFolder": true,
+        "saved": true
+      }
+    },
+    "control, cwd null, as /new sends it: not saved": {
+      "pass": true,
+      "detail": {
+        "sandbox": "workspaceWrite",
+        "inTheFolder": true,
+        "saved": false
+      }
+    },
+    "control, cwd null, full access asked: not saved": {
+      "pass": true,
+      "detail": {
+        "sandbox": "dangerFullAccess",
+        "inTheFolder": true,
+        "saved": false
+      }
+    }
+  },
+  "facts": {
+    "config none: read-only start": {
+      "cwd": "r1",
+      "afterTurn": false,
+      "afterNew": false,
+      "newMayWrite": false,
+      "afterNewTurn": false,
+      "entries": []
+    },
+    "config none: resume read-only": {
+      "cwd": "r2",
+      "afterReadOnly": false,
+      "afterOpen": false,
+      "afterTerminal": false,
+      "afterTurn": false,
+      "afterNew": false,
+      "newMayWrite": false,
+      "afterNewTurn": false,
+      "entries": []
+    },
+    "config none: resume ask": {
+      "cwd": "r3",
+      "afterReadOnly": false,
+      "afterOpen": false,
+      "afterTerminal": false,
+      "afterTurn": false,
+      "afterNew": false,
+      "newMayWrite": false,
+      "afterNewTurn": false,
+      "entries": []
+    },
+    "config none: resume bypass": {
+      "cwd": "r4",
+      "afterReadOnly": false,
+      "afterOpen": false,
+      "afterTerminal": false,
+      "afterTurn": false,
+      "afterNew": false,
+      "newMayWrite": false,
+      "afterNewTurn": false,
+      "entries": []
+    },
+    "config workspace-write: read-only start": {
+      "cwd": "r5",
+      "afterTurn": false,
+      "afterNew": false,
+      "newMayWrite": true,
+      "afterNewTurn": false,
+      "entries": []
+    },
+    "config workspace-write: resume read-only": {
+      "cwd": "r6",
+      "afterReadOnly": false,
+      "afterOpen": false,
+      "afterTerminal": false,
+      "afterTurn": false,
+      "afterNew": false,
+      "newMayWrite": true,
+      "afterNewTurn": false,
+      "entries": []
+    },
+    "config workspace-write: resume ask": {
+      "cwd": "r7",
+      "afterReadOnly": false,
+      "afterOpen": false,
+      "afterTerminal": false,
+      "afterTurn": false,
+      "afterNew": false,
+      "newMayWrite": true,
+      "afterNewTurn": false,
+      "entries": []
+    },
+    "config workspace-write: resume bypass": {
+      "cwd": "r8",
+      "afterReadOnly": false,
+      "afterOpen": false,
+      "afterTerminal": false,
+      "afterTurn": false,
+      "afterNew": false,
+      "newMayWrite": true,
+      "afterNewTurn": false,
+      "entries": []
+    },
+    "config full access: read-only start": {
+      "cwd": "r9",
+      "afterTurn": false,
+      "afterNew": false,
+      "newMayWrite": true,
+      "afterNewTurn": false,
+      "entries": []
+    },
+    "config full access: resume read-only": {
+      "cwd": "r10",
+      "afterReadOnly": false,
+      "afterOpen": false,
+      "afterTerminal": false,
+      "afterTurn": false,
+      "afterNew": false,
+      "newMayWrite": true,
+      "afterNewTurn": false,
+      "entries": []
+    },
+    "config full access: resume ask": {
+      "cwd": "r11",
+      "afterReadOnly": false,
+      "afterOpen": false,
+      "afterTerminal": false,
+      "afterTurn": false,
+      "afterNew": false,
+      "newMayWrite": true,
+      "afterNewTurn": false,
+      "entries": []
+    },
+    "config full access: resume bypass": {
+      "cwd": "r12",
+      "afterReadOnly": false,
+      "afterOpen": false,
+      "afterTerminal": false,
+      "afterTurn": false,
+      "afterNew": false,
+      "newMayWrite": true,
+      "afterNewTurn": false,
+      "entries": []
+    },
+    "config workspace-write: resume with no posture": {
+      "cwd": "r13",
+      "afterReadOnly": false,
+      "afterOpen": false,
+      "afterTerminal": false,
+      "afterTurn": false,
+      "afterNew": false,
+      "newMayWrite": true,
+      "afterNewTurn": false,
+      "entries": []
+    },
+    "config workspace-write: fork ask": {
+      "cwd": "r14",
+      "afterReadOnly": false,
+      "afterOpen": false,
+      "afterTerminal": false,
+      "afterTurn": false,
+      "afterNew": false,
+      "newMayWrite": true,
+      "afterNewTurn": false,
+      "entries": []
+    },
+    "controls": {
+      "the folder named": {
+        "sandbox": "workspaceWrite",
+        "inTheFolder": true,
+        "saved": true
+      },
+      "cwd null, as /new sends it": {
+        "sandbox": "workspaceWrite",
+        "inTheFolder": true,
+        "saved": false
+      },
+      "cwd null, full access asked": {
+        "sandbox": "dangerFullAccess",
+        "inTheFolder": true,
+        "saved": false
+      }
+    }
+  }
+}

@@ -29,6 +29,8 @@ const SYNTHETIC_PREFIX = 'synthetic-'
 
 const minted = new Map<string, string>()
 const booted = new Map<string, BootedSession>()
+/** Rows started for a mission step whose session runs without the step's verbs (review of #759). */
+const withoutVerbs = new Map<string, true>()
 const waiters = new Map<string, Set<(b: BootedSession) => void>>()
 
 function remember<V>(map: Map<string, V>, key: string, value: V): void {
@@ -48,6 +50,16 @@ export function noteSpawnedSessionId(sessionKey: string, sessionId: string): voi
 /** The id `pty:create` noted for the spawn of `sessionKey`, when it did. */
 export function spawnedSessionId(sessionKey: string): string | undefined {
   return minted.get(sessionKey)
+}
+
+/** `pty:create` started `sessionKey` for a mission step, and its client did not take Harnu's server. */
+export function noteStepWithoutVerbs(sessionKey: string): void {
+  if (sessionKey.startsWith(SYNTHETIC_PREFIX)) remember(withoutVerbs, sessionKey, true)
+}
+
+/** Whether the session `sessionKey` was started for a step and runs without the step's verbs. */
+export function startedWithoutVerbs(sessionKey: string): boolean {
+  return withoutVerbs.has(sessionKey)
 }
 
 /** The PTY of `fromKey` is now `toKey`'s: the transcript exists. Anything but a synthetic row is ignored. */

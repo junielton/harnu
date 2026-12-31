@@ -195,7 +195,9 @@ export function buildDispatchActions(): CommandRouterActions {
           return { parked: true, sessionId: key }
         })
       }
-      const owner = sessionId !== null && sessions.findSessionById(sessionId) ? sessionId : null
+      // Main names the owner by its address (`codex:<id>`); its terminal and the selection go by its row.
+      const owner =
+        sessionId === null ? null : (sessions.findSessionById(sessionId)?.sessionId ?? null)
       const selected = sessions.selectedId
       const selectedHere =
         selected !== null &&
@@ -317,7 +319,7 @@ export function buildDispatchActions(): CommandRouterActions {
       enabled: speech.state.enabled,
       muted: speech.state.muted,
       windowFocused: sessions.windowFocused,
-      visibleIds: [...visibleSessions(hostViews.values())]
+      visibleIds: [...visibleSessions(hostViews.values())].map(sessions.addressOf)
     }),
     speakUtterance: ({ text, sessionId, focus }) => {
       // Fire-and-forget: `speak` resolves when the AUDIO finishes, which can be

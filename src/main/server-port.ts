@@ -261,6 +261,7 @@ export function createServerPort(deps: ServerPortDeps): ServerPort & ServerPortC
     child.on('exit', (code, signal) => onGone(server, code, signal))
     child.on('close', (code, signal) => onGone(server, code, signal))
     child.on('spawn', () => {
+      if (child.pid !== undefined) server.spec.onSpawned?.(child.pid)
       if (server.phase === 'starting') void pollUntilReady(server)
       // Stopped before its pid was known, so no signal has reached its group yet.
       else signalGroup(server, 'SIGKILL')

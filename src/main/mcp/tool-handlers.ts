@@ -22,7 +22,7 @@ import {
 import { adapterExists, adapterFor, knownProviders } from '../adapter-registry'
 import { canonicalIdOf, providerOf, qualifiedIdOf } from '../fleet-model-core'
 import { clientNameForSessionId, gatesForSessionId, LIVE_CLIENT_CHECK_DEPS } from '../session-gates'
-import { adapterBindings, sessionAddress } from '../adapter-router'
+import { adapterBindings, rowKeyOf, sessionAddress } from '../adapter-router'
 import * as path from 'node:path'
 import * as os from 'node:os'
 import { promises as fs, constants as fsConstants } from 'node:fs'
@@ -189,6 +189,7 @@ import {
   realBoardIo,
   asksForVerifier,
   reportBindFailure,
+  stepVerbsError,
   stampCardForStep,
   verifierRefusal
 } from '../missions/dispatch'
@@ -520,8 +521,8 @@ function toFleetInputs(
         // T119: parked by Harnu to reclaim memory. Sourced from the hibernation registry,
         // NOT from PTY liveness — a parked session has no PTY, and `taskStateRecord()`
         // below filters by `liveSessionKeys()`, so liveness would erase it exactly where
-        // an agent needs to read "parked, not dead" (spec §5.1).
-        ...(parkedSessionIds.has(s.sessionId) ? { hibernated: true } : {}),
+        // an agent needs to read "parked, not dead" (spec §5.1). The registry goes by row.
+        ...(parkedSessionIds.has(rowKeyOf(s.sessionId)) ? { hibernated: true } : {}),
         // S-1: only the transcript's head was read — identity is complete, derived fields are no evidence.
         ...(s.derivation === 'head' ? { derivation: 'head' as const } : {}),
         // T215: the resolved cross-session address, only when a socket actually
@@ -1103,7 +1104,12 @@ async function bindCreatedStepSession(
       },
       await realBoardIo(folder)
     )
-    if (done.ok) return dispatchAck(done)
+    if (done.ok) {
+      const verbsError = stepVerbsError(booted.syntheticId)
+      if (verbsError === undefined) return dispatchAck(done)
+      await reportStepBindFailure(folder, spawn, verbsError, bridge, sessionId, true)
+      return { ...dispatchAck(done), verbsError }
+    }
     reason = done.error
   } catch (err) {
     reason = err instanceof Error ? err.message : String(err)
@@ -1112,16 +1118,17 @@ async function bindCreatedStepSession(
   return { bindError: reason }
 }
 
-/** The report of a step session that could not be attached. */
+/** The report of a step session that could not be attached, or that was and has no verbs (`attached`). */
 async function reportStepBindFailure(
   folder: string,
   spawn: PendingSpawn,
   reason: string,
   bridge: CommandBridge,
-  sessionId: string
+  sessionId: string,
+  attached = false
 ): Promise<void> {
   await reportBindFailure(
-    { folder, missionId: spawn.missionId, stepId: spawn.stepId, reason, sessionId },
+    { folder, missionId: spawn.missionId, stepId: spawn.stepId, reason, sessionId, attached },
     (notice) => bridge.dispatch('notify.push', notice)
   )
 }

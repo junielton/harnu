@@ -58,6 +58,7 @@ import { readExperimentalClientsSetting } from './settings'
 import { observeRouted } from './detect/task-state-hub'
 import { resolveSessionAlias } from './pty'
 import { messagePromptPort } from './message-delivery'
+import { armedFolderOf } from './orchestrator-guard'
 
 /** One `identity.bound`, as the renderer reads it. */
 export interface IdentityBoundWire {
@@ -67,6 +68,13 @@ export interface IdentityBoundWire {
   address: string
   /** The client named the session itself, so the id names one that exists. False: Harnu chose the id. */
   idFromClient: boolean
+}
+
+/** A row's binding was dropped: its session was let go of. */
+export interface IdentityReleasedWire {
+  harnuSessionId: string
+  /** Its terminal had just made the conversation it was on, and nothing was said in it. */
+  blank?: true
 }
 
 let adapterNoticeSink: ((n: AdapterNotice) => unknown) | null = null
@@ -117,6 +125,18 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
     if (row === undefined || nativeId === undefined || resolveSessionAlias(row) === nativeId) return
     void refreshAdapterSessions(provider, { fresh: true })
   })
+  // T545 F5: the rows whose terminal is on a conversation it just made, until a turn starts there. One
+  // Harnu lost sight of can have had a turn.
+  const blank = new Set<string>()
+  addRouterSink(({ event }) => {
+    const row = event.ref.harnuSessionId
+    if (event.type === 'identity.bound') {
+      if (event.blank) blank.add(event.harnuSessionId)
+      else blank.delete(event.harnuSessionId)
+    } else if (event.type === 'state.changed' && event.state !== 'idle' && row !== undefined) {
+      blank.delete(row)
+    }
+  })
   // T545 C5: the event channel's liveness (M) and the adapter's `unknown`, per launched session.
   const signals = createSignalMonitor({
     deadlineMs: (provider) => noSignalDeadlineMs(firstEventMs(provider)),
@@ -149,12 +169,15 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
   addDropSink((_provider, rows) => signals.noteDropped(rows))
   ipcMain.handle('adapter:signals', (): SessionSignalWire[] => signalSnapshot().map(atItsRow))
   addReleaseSink((harnuSessionId) => {
+    const wasBlank = blank.delete(harnuSessionId)
     const win = getWindow()
     if (!win || win.isDestroyed()) return
-    win.webContents.send('adapter:identity-released', { harnuSessionId })
-    const row = resolveSessionAlias(harnuSessionId)
-    if (row !== harnuSessionId) {
-      win.webContents.send('adapter:identity-released', { harnuSessionId: row })
+    for (const row of new Set([harnuSessionId, resolveSessionAlias(harnuSessionId)])) {
+      const wire: IdentityReleasedWire = {
+        harnuSessionId: row,
+        ...(wasBlank ? { blank: true } : {})
+      }
+      win.webContents.send('adapter:identity-released', wire)
     }
   })
   ipcMain.handle('adapter:bindings', (): IdentityBoundWire[] =>
@@ -197,7 +220,9 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
               prompt: messagePromptPort,
               runFile: (file, args, opts) => runFile(file, args, opts),
               // T545 F3: a server-shaped adapter runs its server through the host.
-              servers: serverPort()
+              servers: serverPort(),
+              // T545 F6: an orchestrator session is never opened without its guard.
+              armedFolderOf
             },
             {
               // T545 E5: a client that lists only its own sessions reads them from the ledger.

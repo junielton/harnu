@@ -63,7 +63,7 @@ import {
   tickSessionsReady
 } from './automations/tick-sessions'
 import { linkRunSession } from './automations/run-ledger'
-import { noteSessionRekey, noteSpawnedSessionId } from './mcp/session-boot'
+import { noteSessionRekey, noteSpawnedSessionId, noteStepWithoutVerbs } from './mcp/session-boot'
 import type { SpawnOwner } from './companion/session-table'
 import { PtySessionIndex } from './pty-session-index'
 import {
@@ -2863,6 +2863,9 @@ async function createPtyUnguarded(
       if (agentStep && !opts.agent.resumeNativeId) {
         // The step is bound to this address, whatever row the renderer keys the session by.
         noteSpawnedSessionId(agentRow, address)
+        // Known only now: the client read the operator's own settings as it started. The session goes on,
+        // and whoever dispatched the step is told (review of #759).
+        if (!launch.mcp?.live()) noteStepWithoutVerbs(agentRow)
         await rememberScopedSession(address, agentStep, agentStep.folder)
       }
     }

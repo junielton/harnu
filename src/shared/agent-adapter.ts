@@ -136,7 +136,13 @@ export type AdapterEvent = { ref: SessionRef; at: number } & (
        */
       promptSubmitted?: true
     }
-  | { type: 'identity.bound'; harnuSessionId: HarnuSessionId; nativeId: string }
+  | {
+      type: 'identity.bound'
+      harnuSessionId: HarnuSessionId
+      nativeId: string
+      /** T545 F5: the terminal just made this session, and nothing was said in it yet. */
+      blank?: true
+    }
   | { type: 'state.changed'; state: SessionState }
   | {
       type: 'approval.requested'
@@ -165,6 +171,8 @@ export type AdapterEvent = { ref: SessionRef; at: number } & (
        * that kind of call.
        */
       mayLeaveSandbox?: true
+      /** An Allow lasts for the rest of the turn, not for this one call. The row says so. */
+      lastsTurn?: true
     }
   | { type: 'approval.resolved'; requestId: string; by: ApprovalResolvedBy }
   | { type: 'turn.completed'; usage?: UsageReading }
@@ -470,6 +478,11 @@ export interface AdapterContext {
   ownSessions?(): ReadonlyArray<AdapterOwnSession>
   /** T545 E7: what the client list says about this adapter changed. Absent: nobody listens. */
   clientChanged?(): void
+  /**
+   * T545 F6: where a session (`provider:nativeId`) was made an orchestrator, null when it is none. It
+   * rejects when Harnu cannot read who is one. Absent: the host has no orchestrators.
+   */
+  armedFolderOf?(address: string): Promise<string | null>
   /** T545 F3: where a server-shaped adapter runs its server. Absent: the host offers none. */
   servers?: ServerPort
 }
@@ -489,6 +502,8 @@ export interface ServerSpec {
    * nothing else of the operator's environment, which can hold a key or name a folder of theirs.
    */
   ownEnv?: boolean
+  /** Told the process id as soon as the program runs, before it is ready. It leads its own group. */
+  onSpawned?(pid: number): void
 }
 
 /** A holder's claim on a running server: where to connect. The protocol on the socket is the client's. */

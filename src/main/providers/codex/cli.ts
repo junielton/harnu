@@ -15,7 +15,7 @@ import { spawnEnvOnce } from '../../appimage-env'
 import { runFile } from '../../spawn-runner'
 import type { CodexProbeHome } from './paths'
 
-let cachedPath: string | null | undefined
+let cachedPath: string | null = null
 
 const COMMON_PATHS_POSIX = ['/opt/homebrew/bin/codex', '/usr/local/bin/codex', '/usr/bin/codex']
 
@@ -35,9 +35,9 @@ export async function findCodexPath(deps: CodexPathDeps): Promise<string | null>
   return hits[0] ?? COMMON_PATHS_POSIX.find(deps.exists) ?? null
 }
 
-/** The resolved `codex`, cached for the process (a failed lookup too, as Antigravity's). */
+/** The resolved `codex`, cached for the process once found: Harnu tells the operator to install it and try again. */
 export async function resolveCodexPath(): Promise<string | null> {
-  if (cachedPath !== undefined) return cachedPath
+  if (cachedPath) return cachedPath
   const isWin = process.platform === 'win32'
   cachedPath = await findCodexPath({
     platform: process.platform,

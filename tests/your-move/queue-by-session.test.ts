@@ -50,6 +50,7 @@ const sessionsFake = vi.hoisted(() => ({
   activateSession: vi.fn((_id: string) => true),
   markSessionSeen: vi.fn(),
   folderAliasOf: vi.fn((_id: string) => ''),
+  rowIdOf: (id: string) => id,
   get sessionIndex() {
     return this.index
   }

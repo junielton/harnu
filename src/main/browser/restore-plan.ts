@@ -6,7 +6,11 @@
  * validated and bounded here; a pane that cannot be made sense of is dropped, never loaded. What does NOT come back
  * is by construction: the lease, network capture, the `flagged` state and the pause timer live only in memory.
  */
-import { isBareSessionUuidOrSynthetic } from '../../shared/session-id'
+import {
+  canonicalSessionId,
+  isBareSessionUuidOrSynthetic,
+  isProviderSessionId
+} from '../../shared/session-id'
 import {
   COMMENT_MAX_CHARS,
   COMPONENT_MAX_CHARS,
@@ -163,7 +167,12 @@ export function sanitizeEmulation(raw: unknown): EmulationRecord {
 
 /** A session id is a UUID, or a `synthetic-` one; anything else in a hand-edited file is not an owner. */
 function ownerOf(raw: unknown): string | null {
-  return typeof raw === 'string' && isBareSessionUuidOrSynthetic(raw) ? raw : null
+  if (typeof raw !== 'string') return null
+  if (isBareSessionUuidOrSynthetic(raw)) return raw
+  // A session of another client owns its pane by its address (`codex:<id>`).
+  return raw.includes(':') && canonicalSessionId(raw) === raw && isProviderSessionId(raw)
+    ? raw
+    : null
 }
 
 /** Which folders a restored pane may come back in, for which kind of pane. */

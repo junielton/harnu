@@ -144,6 +144,8 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
   let synthetic = 0
   /** What the client answers a launch with, when it refuses it. */
   let refusal = ''
+  /** The client keeps Harnu's server out: the operator's own has its name, or nobody could say. */
+  let ownServer = false
   /** Set, a drained card's launch waits for it. */
   let gate: Promise<unknown> | null = null
   /** What the drain told the window. */
@@ -371,6 +373,7 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
         launch: async (req: LaunchRequest) => {
           if (refusal) throw new Error(refusal)
           asked.push(req)
+          if (ownServer) req.mcp?.leftOut?.()
           return base.launch(req)
         },
         resume: async (req: LaunchRequest & { nativeId: string }) => (
@@ -398,6 +401,7 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
     rows = []
     notices = []
     refusal = ''
+    ownServer = false
     gate = null
     drained.splice(0)
     gone.splice(0)
@@ -489,7 +493,72 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
     const id = await newMission()
     const { reply, row } = await createSession({ missionId: id, stepId: 'stp-1' })
     expect(reply.body.bindError).toBeUndefined()
+    expect(reply.body.verbsError).toBeUndefined()
     await expectWorker(id, row)
+  })
+
+  describe('its client left Harnu’s server out (review of #759, note 17)', () => {
+    const readLog = async (id: string): Promise<string> => {
+      const read = await readMissionRecord(repo, id)
+      if (!read.ok) throw new Error(read.error)
+      return read.log
+    }
+    /** It is the step's worker like any other, still runs, and the Log and one notice say what it lacks. */
+    async function expectTold(id: string, row: Row): Promise<void> {
+      await vi.waitFor(() => expect(notices).toHaveLength(1), { timeout: 10_000 })
+      expect(notices[0]).toMatchObject({ kind: 'warning', folderPath: repo })
+      expect(`${notices[0].title} ${notices[0].description}`).toMatch(/without Harnu.s verbs/)
+      const log = await readLog(id)
+      const surprise = log.slice(log.indexOf('· surprise'))
+      expect(surprise).toContain('NO_STEP_VERBS')
+      expect(surprise).not.toContain('could not attach')
+      expect(surprise).not.toContain(row.nativeId)
+      expect((await record(id)).sessions).toContainEqual(
+        expect.objectContaining({ id: `${P}:${row.nativeId}`, role: 'worked', to: null })
+      )
+      expect((await import('../src/main/pty')).liveSessionKeys().has(row.nativeId)).toBe(true)
+    }
+
+    it('create_session says so in its answer', async () => {
+      const id = await newMission()
+      ownServer = true
+      const { reply, row } = await createSession({ missionId: id, stepId: 'stp-1' })
+      expect(reply.isError, reply.text).toBe(false)
+      expect(reply.body).toMatchObject({ ok: true, worker: { stepId: 'stp-1' } })
+      expect(reply.body.bindError).toBeUndefined()
+      expect(reply.body.verbsError).toMatch(/^NO_STEP_VERBS: /)
+      // Nor the messages sent to it (T545 F10).
+      const { launchedWithMessageTool } = await import('../src/main/pty')
+      expect(launchedWithMessageTool(row.syntheticId)).toBe(false)
+      await expectTold(id, row)
+    })
+
+    it('a session with no step has nothing to miss', async () => {
+      ownServer = true
+      const { reply } = await createSession({})
+      expect(reply.body).toMatchObject({ ok: true })
+      expect(reply.body.verbsError).toBeUndefined()
+      expect(notices).toEqual([])
+    })
+
+    it('the board’s Dispatch, which answers before the session starts', async () => {
+      const id = await newMission()
+      const slug = await newCard('Add the CSV exporter')
+      await stampCardForStep(repo, { slug, missionId: id, stepId: 'stp-1' })
+      const plan = (await h.handlers.get('roadmap:planDispatch')!(
+        {},
+        { folder: repo, slug, labels: LABELS }
+      )) as { prompt: string }
+      ownServer = true
+      const row = await boot({ spawnedBy: 'agent' }, { prompt: plan.prompt })
+      await h.handlers.get('roadmap:bindSession')!(
+        {},
+        { folder: repo, slug, sessionId: row.syntheticId }
+      )
+      rekey(row)
+      await expectTold(id, row)
+      expect(String(notices[0].title)).toContain(slug)
+    })
   })
 
   it('a verifier settles the step it did not build', async () => {

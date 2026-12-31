@@ -73,6 +73,20 @@ describe('/new', () => {
     expect(sent('thread/resume')).toEqual([{ threadId: 'new-1', excludeTurns: true }])
   })
 
+  it('says that nothing was said in it yet, and never of one that may have turns (review of #759)', async () => {
+    s.threadStarted('new-1')
+    s.threadStarted('fork-1', { forkedFromId: 'thr-1' })
+    known['old-1'] = {}
+    s.opened('old-1')
+    await vi.waitFor(() => expect(boundTo()).toHaveLength(4))
+    expect(h.of('identity.bound').map((e) => [e.nativeId, e.blank])).toEqual([
+      ['thr-1', undefined],
+      ['new-1', true],
+      ['fork-1', undefined],
+      ['old-1', undefined]
+    ])
+  })
+
   it('shows the state of the new thread, and nothing of the one it left', async () => {
     s.startTurn('thr-1', 't1')
     s.threadStarted('new-1')

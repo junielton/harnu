@@ -13,6 +13,7 @@ const sessionsFake = vi.hoisted(() => ({
   markSessionSeen: vi.fn(),
   folderAliasOf: vi.fn((_id: string) => 'www'),
   // The id index the card reads (BUG-261): the same sessions, each in the folder 'www'.
+  rowIdOf: (id: string) => id,
   get sessionIndex() {
     return new Map(
       (this.allSessions as { sessionId: string }[]).map((s) => [

@@ -125,6 +125,21 @@ describe('the server port', () => {
     vi.useRealTimers()
   })
 
+  it('tells the pid as soon as the program runs, before it is ready, and only then', async () => {
+    const onSpawned = vi.fn()
+    const lease = port.acquire({ ...spec(), onSpawned }, 'h1')
+    await flush()
+    expect(onSpawned).not.toHaveBeenCalled()
+    children[0].emit('spawn')
+    expect(onSpawned.mock.calls).toEqual([[100]])
+    expect(port.servers()).toMatchObject([{ pid: 100 }])
+    paths.add(SOCK)
+    await vi.advanceTimersByTimeAsync(50)
+    await lease
+    await port.acquire({ ...spec(), onSpawned }, 'h2')
+    expect(onSpawned).toHaveBeenCalledTimes(1)
+  })
+
   /** Let the newest child run and listen, and the port notice. */
   async function listening(sock = SOCK): Promise<FakeChild> {
     await flush()

@@ -924,6 +924,30 @@ describe('what stays private', () => {
   })
 })
 
+describe('servers an earlier Harnu left running (review of #759)', () => {
+  it('each server of a session is written down as it starts, so a later start knows it', async () => {
+    await adapter.launch(req('row-1'))
+    expect(codex.started[0].spec.onSpawned).toEqual(expect.any(Function))
+  })
+
+  it('are looked for at the first start only: later this process has servers of its own', async () => {
+    const stopLeftServers = vi.fn(async () => {})
+    const own = createCodexAdapter({ prober: prober(), trust: trustsAll, stopLeftServers })
+    const context = {
+      emit: () => {},
+      dataDir: '/ud',
+      log: { info: () => {}, warn: () => {}, error: () => {} },
+      runFile: async () => ({ stdout: '', stderr: '' }),
+      servers: codex.servers
+    }
+    await own.start(context)
+    await own.dispose()
+    await own.start(context)
+    expect(stopLeftServers.mock.calls).toEqual([['/ud', context.log]])
+    await own.dispose()
+  })
+})
+
 describe('a server that dies', () => {
   it('is told once: disconnected, and a state nobody knows', async () => {
     await adapter.launch(req('row-1'))

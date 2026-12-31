@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   codexBinaryStamp,
   findCodexPath,
+  resolveCodexPath,
   runCodex,
   type CodexPathDeps
 } from '../src/main/providers/codex/cli'
@@ -20,8 +21,20 @@ vi.mock('node:fs/promises', async (original) => ({
   }
 }))
 
+/** Where Codex is installed, for the lookup itself. */
+const installed = vi.hoisted(() => ({ at: null as string | null }))
+vi.mock('node:fs', async (original) => ({
+  ...(await original<typeof import('node:fs')>()),
+  existsSync: (path: string) => path === installed.at
+}))
+
 vi.mock('../src/main/spawn-runner', () => ({
   runFile: async (bin: string, args: string[], opts: { env: Record<string, string> }) => {
+    if (args[0] === 'codex') {
+      events.push('look')
+      if (!installed.at) throw new Error('not found')
+      return { stdout: `${installed.at}\n`, stderr: '' }
+    }
     events.push(`run ${args.join(' ')}`)
     calls.push({ bin, args, env: opts.env })
     return { stdout: 'codex-cli 0.180.0\n', stderr: '' }
@@ -72,6 +85,14 @@ describe('finding codex', () => {
         deps({ platform: 'win32', which: async () => ['C:\\n\\codex.cmd'], files })
       )
     ).toBeNull()
+  })
+
+  it('looks again after a miss, so installing it is enough, and keeps what it found (review of #759)', async () => {
+    expect(await resolveCodexPath()).toBeNull()
+    installed.at = '/home/dev/.nvm/bin/codex'
+    expect(await resolveCodexPath()).toBe(installed.at)
+    expect(await resolveCodexPath()).toBe(installed.at)
+    expect(events).toEqual(['look', 'look'])
   })
 
   it('stamps a binary by path, size and mtime', async () => {

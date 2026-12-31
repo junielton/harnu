@@ -423,6 +423,15 @@ test('keyboard', async () => {
     await page.keyboard.press('Enter')
   }
 
+  /** Answered: the button is gone, and the focus is on a row or the head again. */
+  const focusMoved = (): Promise<void> =>
+    expect
+      .poll(async () => {
+        const k = await active()
+        return k === 'head' || (await keys()).includes(k)
+      })
+      .toBe(true)
+
   // Answering moves focus to the session's next card...
   await answerFocused()
   await expect.poll(active).toBe(second)
@@ -430,7 +439,7 @@ test('keyboard', async () => {
   // has not answered one of this session's cards: answer what is left of it first)...
   for (let i = 0; i < 5; i++) {
     await answerFocused()
-    await expect.poll(active).not.toBe('Already handled')
+    await focusMoved()
     if (!(await active()).startsWith('card-')) break
   }
   await expect.poll(active).toBe(order[1])
@@ -438,7 +447,7 @@ test('keyboard', async () => {
   const sessionsLeft = (await keys()).filter((k) => !k.startsWith('card-')).length
   for (let i = 0; i < sessionsLeft + 2 && (await active()) !== 'head'; i++) {
     await answerFocused()
-    await page.waitForTimeout(50)
+    await focusMoved()
   }
   await expect.poll(active).toBe('head')
   // Enter on rows and on card buttons, Esc, Left and Right: none reached the sidebar (delta 1 C).

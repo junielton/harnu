@@ -62,7 +62,7 @@ import type {
   ExistingWorkMatch
 } from '../main/worktree-core'
 import type { PendingApprovalWire, ApprovalResolvedBy } from '../main/approval-parse'
-import type { IdentityBoundWire } from '../main/adapter-router-ipc'
+import type { IdentityBoundWire, IdentityReleasedWire } from '../main/adapter-router-ipc'
 import type { SessionSignalWire } from '../main/session-signal'
 import type { NotifyPayload, PtyHostEvent, PtyHostNotice } from '../main/notifications'
 import type { SpeechSayRequest, SpeechSayResult } from '../main/speech'
@@ -572,7 +572,7 @@ export type { StagnationVerdict } from '../main/claude-reader'
 
 // Approval Inbox for Copilot and Antigravity gates (T545 stp-18). Pure module shapes.
 export type { PendingApprovalWire, ApprovalResolvedBy } from '../main/approval-parse'
-export type { IdentityBoundWire } from '../main/adapter-router-ipc'
+export type { IdentityBoundWire, IdentityReleasedWire } from '../main/adapter-router-ipc'
 export type { SessionSignalWire } from '../main/session-signal'
 
 export type { ClaudeRelease } from '../main/claude-changelog-parse'
@@ -2716,7 +2716,7 @@ const api = {
   onIdentityBound: (cb: (b: IdentityBoundWire) => void): (() => void) =>
     subscribe('adapter:identity-bound', cb),
   // Stream: main dropped a row's binding (it migrated, or its PTY exited).
-  onIdentityReleased: (cb: (p: { harnuSessionId: string }) => void): (() => void) =>
+  onIdentityReleased: (cb: (p: IdentityReleasedWire) => void): (() => void) =>
     subscribe('adapter:identity-released', cb),
   // Every binding main holds (re-hydrates the store's binder on renderer reload).
   identityBindings: (): Promise<IdentityBoundWire[]> => ipcRenderer.invoke('adapter:bindings'),

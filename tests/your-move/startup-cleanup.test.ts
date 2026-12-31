@@ -7,6 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import * as path from 'node:path'
 import type { CardView, YourMoveCard } from '../../src/main/your-move/core'
+import { openSessionArchive, setSessionArchive } from '../../src/main/session-archive-core'
 import { realTmpdir } from '../helpers/tmp'
 
 const h = vi.hoisted(() => ({
@@ -371,6 +372,34 @@ describe('startup cleanup wiring (BUG-300)', () => {
       expect((await byId()).get('silent-old')?.closedAt).toBeUndefined()
     } finally {
       closeYourMove()
+    }
+  })
+
+  it('archiving a row closes the card that names its session by address (review of #759)', async () => {
+    h.lookups['codex:n-1'] = { state: 'unknown' }
+    await writeFile(
+      path.join(dir, 'your-move.json'),
+      JSON.stringify({
+        version: 1,
+        cursors: {},
+        cards: [card({ id: 'c-codex', sessionId: 'codex:n-1', folder: dir })]
+      })
+    )
+    const archive = await openSessionArchive(path.join(dir, 'archive.json'))
+    setSessionArchive(archive)
+    const { registerYourMove, closeYourMove } = await import('../../src/main/your-move/ipc')
+    registerYourMove(() => null)
+    try {
+      const codexCard = async (): Promise<CardView | undefined> =>
+        ((await h.handlers.get('yourMove:list')?.({})) as CardView[]).find(
+          (c) => c.id === 'c-codex'
+        )
+      expect((await codexCard())?.closedAt).toBeUndefined()
+      await archive.transact(() => ({ archive: ['n-1'], result: null }))
+      await vi.waitFor(async () => expect((await codexCard())?.closedBy).toBe('archived'))
+    } finally {
+      closeYourMove()
+      setSessionArchive(null)
     }
   })
 })

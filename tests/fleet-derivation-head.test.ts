@@ -54,6 +54,7 @@ import {
   __flushCompletionForTests,
   __flushPromotionsForTests
 } from '../src/main/fleet-model'
+import { clearHibernated, markHibernated } from '../src/main/hibernation'
 import { handleToolCall } from '../src/main/mcp/server'
 import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
 import { buildFleetSnapshot } from '../src/main/mcp/fleet-snapshot'
@@ -317,6 +318,40 @@ describe('consumers ignore head-only derived fields (AC-8)', () => {
 })
 
 describe('T545 C3: get_fleet and get_session speak provider:nativeId', () => {
+  it('a session of another client that Harnu put to sleep reads as hibernated (its park goes by its row)', async () => {
+    const native = '019a0b1c-2222-7f40-8a5b-6c7d8e9f0a1b'
+    const row = {
+      sessionId: native,
+      provider: 'codex',
+      projectPath: GONE,
+      status: 'idle',
+      isSidechain: false,
+      modified: '2026-12-31T10:00:00.000Z'
+    }
+    h.scanOverride = () => [{ path: GONE, alias: 'gone', sessions: [row], expanded: false }]
+    const read = async (op: string, args: Record<string, unknown>): Promise<string> => {
+      const r = await handleToolCall(
+        WIRED_TOOLS.find((t) => t.op === op)!,
+        args
+      )
+      return (r.content[0] as { text: string }).text
+    }
+    const id = `codex:${native}`
+    markHibernated(native)
+    try {
+      const fleet = JSON.parse(await read('get_fleet', {})) as {
+        sessions: Array<Record<string, unknown>>
+      }
+      expect(fleet.sessions.find((s) => s.sessionId === id)).toMatchObject({ hibernated: true })
+      const one = JSON.parse(await read('get_session', { sessionId: id })) as {
+        session: Record<string, unknown>
+      }
+      expect(one.session).toMatchObject({ hibernated: true })
+    } finally {
+      clearHibernated(native)
+    }
+  })
+
   it('rows carry provider, qualifiedId and owner, and get_session reads claude:<uuid> as the bare id', async () => {
     await oldWorkingSession(SID)
     const rows = (await getFleetFolders()).flatMap((f) => f.sessions)

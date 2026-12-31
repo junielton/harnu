@@ -15,6 +15,8 @@ import { isAbsolute, resolve } from 'node:path'
 import { ipcMain } from 'electron'
 import { addTaskEventObserver } from './hook-bridge'
 import { markdownKnownRoots } from './markdown-read'
+import { rowKeyOf } from './adapter-router'
+import { canonicalIdOf } from './fleet-model-core'
 import { isPathAllowed } from './settings'
 import { readUserProjects } from './user-projects'
 import type { RecordResult } from './mission-record'
@@ -365,18 +367,24 @@ const refusedView = (code: string, message: string): MissionV4ViewReply => ({
  * started, the normal case for old records) is never refused: the dropdown draws the one written most recently
  * (the newest file, a v3 file included; the id breaks a tie), among the ones it leads, else among the
  * ones it is in. The reply names it (`missionId`) and the dropdown offers the others.
+ *
+ * A record names a session of another client by its address (`codex:<id>`). It is asked for by that, or by
+ * the id of the session's row: both are compared as the row (review of #759).
  */
 async function missionOfSession(
   root: string,
   sessionId: string
 ): Promise<{ ok: true; view: MissionRecordView } | { ok: 'none' }> {
   const { records } = await listMissionRecords(root)
+  const row = rowKeyOf(sessionId)
+  const isAsked = (id: string | null): boolean => id !== null && rowKeyOf(id) === row
   const mine = records.filter(
-    (v) => v.record.status === 'open' && openEntry(v.record, sessionId) !== undefined
+    (v) =>
+      v.record.status === 'open' && v.record.sessions.some((s) => s.to === null && isAsked(s.id))
   )
   if (mine.length === 0) return { ok: 'none' }
   if (mine.length === 1) return { ok: true, view: mine[0] }
-  const leading = mine.filter((v) => v4LeaderOf(v.record) === sessionId)
+  const leading = mine.filter((v) => isAsked(v4LeaderOf(v.record)))
   const pool = leading.length > 0 ? leading : mine
   if (pool.length === 1) return { ok: true, view: pool[0] }
   const written = await Promise.all(
@@ -914,7 +922,9 @@ function watchNotice(root: string, said: readonly SaidFinding[]): WatchNotice {
 
 /**
  * The live fleet rows of `ids`, built the way `get_session` builds them (the fleet model, the hook FSM
- * of the sessions with a live process, the parked and in-flight registries). Never throws: a source that cannot be read leaves its rows out (an unknown session is
+ * of the sessions with a live process, the parked and in-flight registries). `ids` are what the records
+ * hold (`codex:<id>` for another client), so each row is read by that id and answered under it; the parked
+ * registry goes by row. Never throws: a source that cannot be read leaves its rows out (an unknown session is
  * no evidence of a stall).
  */
 async function liveMissionSessions(ids: readonly string[]): Promise<MissionChildState[]> {
@@ -932,14 +942,14 @@ async function liveMissionSessions(ids: readonly string[]): Promise<MissionChild
     const parked = hibernation.hibernatedKeys()
     const sessions = (await reader.scanFolders())
       .flatMap((f) => f.sessions)
-      .filter((s) => wanted.has(s.sessionId))
+      .filter((s) => wanted.has(canonicalIdOf(s)))
       .map((s) => ({
-        sessionId: s.sessionId,
+        sessionId: canonicalIdOf(s),
         folderPath: s.projectPath,
         status: s.status,
         isSidechain: s.isSidechain,
         modified: s.modified,
-        ...(parked.has(s.sessionId) ? { hibernated: true } : {})
+        ...(parked.has(rowKeyOf(canonicalIdOf(s))) ? { hibernated: true } : {})
       }))
     const taskStates = hub.taskStatesOfLive(pty.liveSessionKeys())
     const inflightAgentSessions = inflight

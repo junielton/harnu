@@ -105,7 +105,9 @@ The row then stays on the conversation it had until you open another.
 
 **Approvals.** Answer Codex's requests in **Needs you** or in its terminal, whichever you like; see [Codex requests](approval-inbox.md#codex-requests-experimental).
 
-**When Codex quits**, its ended terminal stays on screen, and clicking the row only shows it again. To go on, right-click the row and choose **Restart session**: the conversation opens with its history, and your first prompt is not sent a second time. After you restart Harnu, a click on the row is enough. The footer shows how full the context is and, next to a coins icon, the tokens of the latest turn.
+**When Codex quits**, its ended terminal stays on screen, and clicking the row only shows it again. To go on, right-click the row and choose **Restart session**: the conversation opens with its history, and your first prompt is not sent a second time. If you had typed `/new` and quit before you said anything, the row opens the conversation you came from. After you restart Harnu, a click on the row is enough. The footer shows how full the context is and, next to a coins icon, the tokens of the latest turn.
+
+**If Harnu crashes or you force it to quit**, the server Codex ran in the background can stay behind and even finish its turn. Harnu stops it, with the commands it runs, the next time it starts with Codex on. It writes down each server it starts and stops only those, never a Codex of your own or any other program. A server it cannot be sure about goes on, and so does a command that detached itself from the server.
 
 What does not work yet:
 
@@ -125,7 +127,7 @@ Harnu holds a Codex session to the [Orchestrator](agent-control.md#promoting-a-s
 
 The hook runs only when Codex is about to patch files, and it only ever denies; what Codex asks you about, it still asks you. In a session that is not an orchestrator it does nothing. Your trust stays when Harnu or Codex restarts and when Harnu updates. It does not reach a Codex session that was already open: press `t` there too, or restart that session. Harnu never gives it for you and does not write to Codex's settings. To take it back, switch the hook off in the same screen with Space. The crown can stay on the row until the session's next turn.
 
-A promoted Codex session has the access a promoted Claude Code session has. A patch to a file outside `.harnu/` is denied before it runs, and Codex is told to delegate the work; Claude's own memory folders and `/tmp/claude-…` are open too. Its subagents are not held back. If Harnu does not answer, the patch is denied after at most 5 seconds; nothing else waits for Harnu.
+A promoted Codex session has the access a promoted Claude Code session has. A patch to a file outside `.harnu/` is denied before it runs, and Codex is told to delegate the work; Claude's own memory folders and `/tmp/claude-…` are open too. Its subagents are not held back. If Harnu does not answer, the patch is denied after at most 5 seconds; nothing else waits for Harnu. If Harnu could not write its hook to disk, every patch of a promoted session you open again can be denied: free some disk space or check the permissions of Harnu's data folder, then restart the session.
 
 **What the guard does not cover.** It keeps the session to its role; it is not a security boundary:
 

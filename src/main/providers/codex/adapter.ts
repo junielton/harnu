@@ -41,6 +41,7 @@ import { codexProbeHome } from './paths'
 import { createCodexProber, type CodexProbeDeps, type ManifestDefaults } from './probe'
 import { CODEX_PROVIDER_ID } from './provider-id'
 import type { CodexSocket } from './rpc-client'
+import { recordServers, stopLeftServers } from './left-servers'
 import { codexSocketDir, codexSocketPath, codexTerminalArgs } from './server-spec'
 import { openCodexSession } from './session'
 import { createCodexSessionRegistry } from './session-registry'
@@ -102,6 +103,8 @@ export interface CodexAdapterDeps {
   prepareGuardScript?: (dataDir: string) => Promise<void>
   /** Says whether a new session may start in its folder. */
   trust?: FolderTrust
+  /** Stops the servers a crashed Harnu left running. */
+  stopLeftServers?: typeof stopLeftServers
 }
 
 /** Whoever can connect to a session's socket drives that session, so only the operator can reach it. */
@@ -149,6 +152,8 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter & 
     deps.handoverMs !== undefined ? { handoverMs: deps.handoverMs } : {}
   )
   let ctx: AdapterContext | null = null
+  const stopLeft = deps.stopLeftServers ?? stopLeftServers
+  let swept = false
 
   async function binary(): Promise<string> {
     const bin = await probeDeps.resolveCommand()
@@ -192,15 +197,34 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter & 
     return bin
   }
 
-  /** Whether the hook's script is in place: a trusted hook whose script is missing denies every patch. */
-  async function guardScript(host: AdapterContext): Promise<boolean> {
+  /** Whether this conversation is an orchestrator's; also true when Harnu cannot read who is one. */
+  async function isArmed(host: AdapterContext, nativeId: string | undefined): Promise<boolean> {
+    if (nativeId === undefined || !host.armedFolderOf) return false
+    try {
+      return (await host.armedFolderOf(`${CODEX_PROVIDER_ID}:${nativeId}`)) !== null
+    } catch {
+      return true
+    }
+  }
+
+  /**
+   * Whether the session gets the hook. A trusted hook whose script is missing denies every patch, so a
+   * session goes without it when the script cannot be written, except an orchestrator's: that one must
+   * not patch unchecked.
+   */
+  async function guardScript(host: AdapterContext, resumeId?: string): Promise<boolean> {
     if (process.platform === 'win32') return false
     try {
       await prepareGuardScript(host.dataDir)
       return true
     } catch (err) {
-      host.log.warn(`[codex] a session starts without Harnu’s hook: ${String(err)}`)
-      return false
+      const armed = await isArmed(host, resumeId)
+      host.log.warn(
+        armed
+          ? `[codex] an orchestrator session starts with a hook that may deny every patch: ${String(err)}`
+          : `[codex] a session starts without Harnu’s hook: ${String(err)}`
+      )
+      return armed
     }
   }
 
@@ -221,7 +245,7 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter & 
       // A new path each time: a socket a crash left behind is never in the way.
       const socketPath = codexSocketPath(host.dataDir, randomUUID())
       await prepareSocketDir(codexSocketDir(host.dataDir))
-      const guarded = await guardScript(host)
+      const guarded = await guardScript(host, resumeId)
       terminal = { command: bin, socketPath }
       return openCodexSession(
         {
@@ -273,8 +297,12 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter & 
       return prober.probe(CODEX_MANIFEST_DEFAULTS)
     },
     async start(context): Promise<void> {
+      // Once: at a later start this process has servers of its own. Nothing waits for it.
+      if (!swept) void stopLeft(context.dataDir, context.log)
+      swept = true
       trust.clear(context.dataDir)
-      ctx = context
+      const { servers, log: line } = context
+      ctx = servers ? { ...context, servers: recordServers(servers, line) } : context
     },
     async dispose(): Promise<void> {
       ctx = null

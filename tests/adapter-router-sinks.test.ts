@@ -156,6 +156,40 @@ it("an adapter's state and tokens reach the row that runs the session", async ()
   expect(getTelemetryPayload().perSession.map((t) => t.sessionId)).not.toContain('claude-1')
 })
 
+it('a session that ends in a conversation nothing was said in says so to its row (review of #759)', async () => {
+  h.userData = mkdtempSync(join(realTmpdir(), 'router-blank-'))
+  h.rekeyed = { 'synthetic-9': 'real-9' }
+  resetAdapterRouterForTests() // the sinks of the test before
+  const start = vi.fn(async (_ctx: AdapterContext) => {})
+  unregister = registerFactoryForTests('fake-ctx', {
+    make: () => ({ id: 'fake-ctx', start, probe: async () => RETURNED_MANIFEST }) as never,
+    defaults: RETURNED_MANIFEST
+  })
+  const sent: Array<[string, Record<string, unknown>]> = []
+  const webContents = { send: (...a: [string, Record<string, unknown>]) => void sent.push(a) }
+  registerAdapterRouter(() => ({ isDestroyed: () => false, webContents }) as never)
+  await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(1))
+  const { emit } = start.mock.calls[0][0]
+  const row = 'synthetic-9'
+  /** The row's terminal goes on with `nativeId`, goes through `states`, and ends. */
+  const ends = (nativeId: string, blank: boolean, states: string[]): unknown[] => {
+    const ref = { harnuSessionId: row, nativeId }
+    const at = { ref, at: 1 }
+    emit({ ...at, type: 'identity.bound', ...ref, ...(blank ? { blank: true } : {}) })
+    for (const state of states) emit({ ...at, type: 'state.changed', state } as AdapterEvent)
+    sent.length = 0
+    emit({ ...at, type: 'session.ended', reason: 'exit' } as AdapterEvent)
+    return sent.flatMap(([name, wire]) => (name === 'adapter:identity-released' ? [wire] : []))
+  }
+  const both = (over: object): unknown[] =>
+    [row, 'real-9'].map((harnuSessionId) => ({ harnuSessionId, ...over }))
+  expect(ends('n-1', true, ['idle'])).toEqual(both({ blank: true }))
+  expect(ends('n-2', true, ['idle', 'working', 'idle'])).toEqual(both({}))
+  // Harnu lost it: a turn can have gone by unseen.
+  expect(ends('n-3', true, ['idle', 'unknown'])).toEqual(both({}))
+  expect(ends('n-4', false, ['idle'])).toEqual(both({}))
+})
+
 it('a session its client does not list yet is looked for when it starts or ends a turn (T545 F5)', async () => {
   h.userData = mkdtempSync(join(realTmpdir(), 'router-list-'))
   h.rekeyed = {}

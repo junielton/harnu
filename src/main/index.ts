@@ -131,7 +131,7 @@ import {
   requestFullRescan,
   getFleetFolders
 } from './fleet-model'
-import { armRow, armedRowIds, disarmRow, refreshRowGate } from './orchestrator-role'
+import { armRow, disarmRow, refreshRowGate } from './orchestrator-role'
 import { probeGitMetaBatch } from './git-probe'
 import { registerFolderOpsHandlers } from './folder-ops'
 import { registerExplorerHandlers } from './explorer-ipc'
@@ -237,7 +237,7 @@ import {
   setMessageDeliveryBridge
 } from './message-delivery'
 import { bypassQuitConfirm, guardQuit, registerQuitConfirm } from './quit-confirm'
-import { registerOrchestratorGuard } from './orchestrator-guard'
+import { listArmedSessionIds, registerOrchestratorGuard } from './orchestrator-guard'
 import { registerScreenDetect, closeScreenDetect } from './detect/screen-detect'
 import { registerExtensionsHandlers, closeExtensionsWatcher } from './extensions/extensions-loader'
 import {
@@ -1514,7 +1514,8 @@ app.whenReady().then(async () => {
     await disarmRow(sessionId, await getFleetFolders())
   })
   ipcMain.handle('orchestratorGuard:list', async () => {
-    return armedRowIds()
+    // By address: the window finds the row of each, which can change while the address does not.
+    return listArmedSessionIds()
   })
   // T545 F6: the session menu opens. A client that tells nobody when its gate changes is asked now.
   ipcMain.handle('orchestratorGuard:refresh', async (_e, sessionId: string) => {

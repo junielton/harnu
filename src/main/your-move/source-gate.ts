@@ -20,7 +20,8 @@ import {
   type CardLane,
   type StructuredDraft,
   type YourMoveCard,
-  type YourMoveMode
+  type YourMoveMode,
+  type YourMoveState
 } from './core'
 import type { YourMoveStore } from './store'
 import type { readFrom } from './transcript'
@@ -307,25 +308,36 @@ export function watchArchive(deps: {
     has(id: string): boolean
   } | null
   now(): number
+  /** The row a card's session is archived under: a card holds the session's address (`codex:<id>`). */
+  rowKeyOf(address: string): string
 }): () => void {
   if (!deps.archive) return () => undefined
   const archive = deps.archive
-  const close = (ids: string[]): void => {
-    if (ids.length === 0) return
+  /** The sessions with an open card whose row is archived, among `changed` when it is given. */
+  const archivedWithCard = (s: YourMoveState, changed?: ReadonlySet<string>): string[] => {
+    const ids = new Set<string>()
+    for (const c of s.cards) {
+      if (c.closedAt !== undefined) continue
+      const row = deps.rowKeyOf(c.sessionId)
+      if ((!changed || changed.has(row)) && archive.has(row)) ids.add(c.sessionId)
+    }
+    return [...ids]
+  }
+  // The cards are read inside the write, so one filed an instant ago is closed too.
+  const close = (changed?: ReadonlySet<string>): void => {
     deps.store
-      .transact((s) => ({ next: closeForSessions(s, ids, 'archived', deps.now()), result: null }))
+      .transact((s) => ({
+        next: closeForSessions(s, archivedWithCard(s, changed), 'archived', deps.now()),
+        result: null
+      }))
       .catch((e) => console.error(`[your-move] archive close failed: ${(e as Error).message}`))
   }
   // Sessions archived while the app was closed leave cards behind: close them now.
-  close([
-    ...new Set(
-      deps.store
-        .state()
-        .cards.filter((c) => c.closedAt === undefined && archive.has(c.sessionId))
-        .map((c) => c.sessionId)
-    )
-  ])
-  return archive.onChange((changed) => close(changed.filter((id) => archive.has(id))))
+  if (archivedWithCard(deps.store.state()).length > 0) close()
+  return archive.onChange((changed) => {
+    const archived = changed.filter((id) => archive.has(id))
+    if (archived.length > 0) close(new Set(archived))
+  })
 }
 
 /** Close the cards of a folder the moment it is removed (hiding it is not removing it). */

@@ -85,7 +85,8 @@ function rowOf(r: CodexServerRequest, items: ItemChanges = none): PendingApprova
       sessionCwd: CWD,
       ...(e.reason !== undefined ? { reason: e.reason } : {}),
       ...(e.access !== undefined ? { access: e.access } : {}),
-      ...(e.mayLeaveSandbox !== undefined ? { mayLeaveSandbox: e.mayLeaveSandbox } : {})
+      ...(e.mayLeaveSandbox !== undefined ? { mayLeaveSandbox: e.mayLeaveSandbox } : {}),
+      ...(e.lastsTurn !== undefined ? { lastsTurn: e.lastsTurn } : {})
     },
     { requestId: 'r', createdAtMs: 1 }
   )
@@ -353,6 +354,26 @@ describe('whether an allowed command may run without the sandbox', () => {
   })
 })
 
+describe('how long an Allow lasts', () => {
+  const NETWORK = { network: { enabled: true } }
+  const permissions = (asked: unknown): CodexServerRequest =>
+    ask('permissions', { permissions: asked, cwd: CWD })
+
+  it('a permission request says that it is for the whole turn', () => {
+    expect(rowOf(permissions(NETWORK)).lastsTurn).toBe(true)
+  })
+
+  it('one with no Allow does not', () => {
+    expect(rowOf(permissions({ camera: true }))).not.toHaveProperty('lastsTurn')
+  })
+
+  it('a command and a file change are allowed once', () => {
+    expect(rowOf(command())).not.toHaveProperty('lastsTurn')
+    expect(rowOf(wider(NETWORK))).not.toHaveProperty('lastsTurn')
+    expect(rowOf(ask('fileChange', {}), withChanges([ADD]))).not.toHaveProperty('lastsTurn')
+  })
+})
+
 describe('a file change', () => {
   const request = (over: Record<string, unknown> = {}): CodexServerRequest =>
     ask('fileChange', { reason: 'outside the sandbox', ...over })
@@ -543,6 +564,10 @@ describe('a permission request', () => {
     expect(rowOf(request({ permissions: { network: { enabled: true } } })).view).toBe('part')
   })
 
+  it('names each thing asked for on the row, before it is opened', () => {
+    expect(rowOf(request()).access).toEqual([{ kind: 'network' }, { kind: 'write', path: '/etc' }])
+  })
+
   it('needs opening also when it asks for one thing, in the session’s own folder', () => {
     const row = rowOf(request({ permissions: { network: { enabled: true } } }))
     expect(Object.keys(row.toolInput)).toEqual(['asks', 'cwd', 'network'])
@@ -591,10 +616,6 @@ describe('a permission request', () => {
     const row = rowOf(request({ permissions: { camera: true } }))
     expect(row.toolInput.camera).toBe('true')
     expect(row).toMatchObject({ access: 'unreadable', answers: ['deny'] })
-  })
-
-  it('one Harnu can read has no line of its own for the access: the call names it', () => {
-    expect(rowOf(request())).not.toHaveProperty('access')
   })
 
   it.each([[undefined], [null], [{}], [{ network: null }], ['all']])(

@@ -234,6 +234,10 @@ folder a message names was enough for the next start.
   home folder.
 - **A folder without git and without a `.codex` is never saved,** so it starts at once, unless `project_root_markers` (below)
   says otherwise. A read-only start, a resume and a fork save nothing.
+- **`/new` in the terminal saves nothing either** (added on 2026-12-31, `trust-new.mjs`, `2026-12-31-trust-new.json`). Codex
+  saves a folder only when `thread/start` names it, and the terminal sends `cwd: null`, read on the wire. Tried in folders
+  nobody trusts: a read-only start, and a session resumed or forked with each posture, with no sandbox, `workspace-write` and
+  full access in the operator's config. The same start with the folder named does save it.
 - **A `.codex` and a start go by different trust.** Codex loads the settings of a `.codex` by the entry of the folder it is in,
   then of the checkout, then of the repository. What a start saves goes by the start folder's own entry, then the
   repository's. So in `Q/a/c`, with only `Q/a` trusted, Codex loads `Q/a/.codex` and saves `Q` as trusted; the same below a
