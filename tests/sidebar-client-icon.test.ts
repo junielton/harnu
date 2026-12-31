@@ -129,4 +129,36 @@ describe('sidebar client icon', () => {
     expect(w.find('[data-session-warning]').exists()).toBe(false)
     w.unmount()
   })
+
+  it('a promoted row that warns shows the warning, which names the role and the client (stp-10)', async () => {
+    const one = session('dddd0000-0000-4000-8000-000000000004', 'copilot')
+    const folder = {
+      path: '/work/Demo',
+      alias: 'Demo',
+      gitBranch: '',
+      sessions: [one],
+      expanded: true
+    } as Folder
+    const store = useSessionsStore()
+    store.folders.push(folder)
+    store.orchestratorSessionIds = new Set([one.sessionId])
+    const signal = {
+      harnuSessionId: one.sessionId,
+      noSignal: false,
+      unknown: false,
+      toolGate: true
+    }
+    store.applySessionSignal({ ...signal, modelAnswers: true })
+    const w = mount(SidebarFolder, { props: { folder }, global: { plugins: [i18n] } })
+    const crown = `${en.sidebar.orchestratorBadge} · Copilot CLI · Experimental`
+    expect(w.get('[data-session-warning]').attributes('title')).toBe(
+      `${crown} · ${en.sessionLimits.modelAnswers}`
+    )
+    expect(w.find(`[title="${crown}"]`).exists()).toBe(false)
+    store.applySessionSignal(signal)
+    await nextTick()
+    expect(w.find('[data-session-warning]').exists()).toBe(false)
+    expect(w.find(`[title="${crown}"]`).exists()).toBe(true)
+    w.unmount()
+  })
 })

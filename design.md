@@ -2580,9 +2580,9 @@ the session behaves. A generic glyph, never a
 vendor logo. Claude Code rows are unchanged.
 
 **Session warning (T545 stp-10).** While a session runs with less control than Harnu gave it, the same
-slot shows `triangle-alert` 12px `--warning`, stroke 1.6, in place of the client icon. Its `title` and
+slot shows `triangle-alert` 12px `--warning`, stroke 1.6, in place of the client icon or the crown. Its `title` and
 `aria-label` are the client icon's text, then the sentences of the Session warning line (hover card, below): "Codex CLI · Experimental · A model answers this session's requests,
-not you." It never moves the title, never blinks and needs no click: the dot still says what the session
+not you." On a promoted session they follow the crown's text, so the role is still named. It never moves the title, never blinks and needs no click: the dot still says what the session
 does. It goes when the session is back to what Harnu gave it.
 
 Subagent and teammate disclosure moves to their **trailing count chips** (hover-only, as today),
