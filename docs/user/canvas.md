@@ -44,7 +44,7 @@ Save that as `.harnu/out/canvas/board.harnucanvas.json` inside a worktree and op
 ## Reading the board
 
 - **Boxes** are labelled rounded rectangles. **Ellipses** and **diamonds** are labelled too, and look like boxes with a different outline: use an ellipse for a state or a start/end point, and a diamond for a decision in a flow. **Text** nodes are bare labels with no frame, for annotations. **Image** nodes show a picture stored next to the canvas in `assets/`.
-- **Arrows** are routed for you: a soft curve between neighbouring shapes, a path with rounded corners when something is in the way. They go around other shapes and frame names, they keep unrelated arrows apart when there is room (on a crowded or hand-placed board two can still share a line), and their label sits in a rounded tag, in the arrow's colour, where it covers the least unless you [put it somewhere yourself](#writing-on-an-arrow-and-moving-its-text). Moving a shape routes them again: while you drag it, its arrows follow as straight lines, and the whole board is routed when you let go.
+- **Arrows** are routed for you, unless you [choose their line](#the-line-of-an-arrow): a soft curve between neighbouring shapes, a path with rounded corners when something is in the way. They go around other shapes and frame names, they keep unrelated arrows apart when there is room (on a crowded or hand-placed board two can still share a line), and their label sits in a rounded tag, in the arrow's colour, where it covers the least unless you [put it somewhere yourself](#writing-on-an-arrow-and-moving-its-text). Moving a shape routes them again: while you drag it, its arrows follow as straight lines, and the whole board is routed when you let go.
 - A box can carry an **icon** and a **subtitle**, a second line under its name. A subtitle needs a box of some height; on a short one only the name shows, and hovering shows both.
 - The dotted grid behind everything is what makes panning legible — without it, dragging an empty area looks like nothing happening.
 
@@ -203,6 +203,7 @@ Select an arrow in **Select** (click on the line) and the same **Properties** pa
 
 | Group      | Options                                              | What it changes                                                                         |
 | ---------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| **Line**   | Automatic, Straight, Curve, Elbow                    | How the arrow runs. See [The line of an arrow](#the-line-of-an-arrow).                  |
 | **Heads**  | None, Arrow, Outlined triangle, Circle, Diamond, Bar | What each end of the arrow looks like. See [Heads and direction](#heads-and-direction). |
 | **Color**  | Default, Green, Amber, Red, Blue, Purple, Muted      | The colour of the line. Its heads take the same colour.                                 |
 | **Stroke** | Solid, Dashed, Dotted                                | The line pattern. The heads are always solid.                                           |
@@ -223,9 +224,21 @@ Arrow styles are saved with the arrow when you press **Save**. **Arrow width and
 
 > **Older Harnu versions drop an arrow's extra data, and cover arrows with frames.** A board with styled arrows still opens in an older Harnu, and the arrows draw in the default accent colour. But Harnu 0.3.46 and earlier removes **all of an arrow's extra data** from the file whenever it writes the board, that is its colour and line style and any other extra data stored on the arrow. This happens both when someone presses **Save** in that version and when a session running in that version draws on the board. Shapes, shape styles, text, labels, routes and ids are kept. The first release that includes arrow styling keeps arrow styles. If a board is shared with people who have not updated, expect to restyle the arrows after one of them saves or draws on it. Frames are a separate matter: a Harnu from before frames draws one as a filled dashed box over the arrows inside it (the shapes stay on top), so those arrows stay hidden there until it is updated.
 
+### The line of an arrow
+
+With only arrows selected, **Line** is the first group of the panel. A choice applies to every selected arrow, in one undo step.
+
+- **Automatic** is Harnu's own path, which goes around shapes. It is how an arrow starts.
+- **Straight** runs on the line between the two shapes' centres, from outline to outline.
+- **Curve** and **Elbow** leave from the middle of one side and arrive at the middle of the side that faces it. The curve bends softly; the elbow runs level and upright with rounded turns.
+
+Straight, Curve and Elbow **avoid nothing**: they go through whatever is between the two shapes. They follow the shapes while you drag them, and choosing one never moves another arrow. The label sits in the middle of the line unless you [slid it](#writing-on-an-arrow-and-moving-its-text) somewhere else.
+
+Press **Automatic** to give the arrow back to Harnu. It is a full reset of the path: the chosen line, a routing the file had of its own, and the place you gave the label all go. No option is highlighted on an arrow whose file gave it a routing of its own, or when the selected arrows differ.
+
 ### Heads and direction
 
-With only arrows selected, **Heads** is the first group of the panel. Its two buttons, **Start of the arrow** and **End of the arrow**, show the head each end has now. Press one and pick from **None**, **Arrow**, **Outlined triangle**, **Circle**, **Diamond** and **Bar**. An arrow starts with no head at its start and **Arrow** at its end. With several arrows selected, a choice applies to all of them in one undo step, and a button is empty when they differ. By keyboard: **Enter** opens the list, the arrow keys move in it, **Enter** or **Space** picks and **Esc** closes it.
+With only arrows selected, **Heads** is the second group of the panel. Its two buttons, **Start of the arrow** and **End of the arrow**, show the head each end has now. Press one and pick from **None**, **Arrow**, **Outlined triangle**, **Circle**, **Diamond** and **Bar**. An arrow starts with no head at its start and **Arrow** at its end. With several arrows selected, a choice applies to all of them in one undo step, and a button is empty when they differ. By keyboard: **Enter** opens the list, the arrow keys move in it, **Enter** or **Space** picks and **Esc** closes it.
 
 To point one arrow the other way, select it alone and press **Reverse arrow** in the **Actions** group. It then leaves the shape it reached and reaches the one it left, each head stays with its end of the arrow, and a label you placed by hand stays on the same spot of a line that does not move. Arrows that Harnu routes are routed again, so one that now points against the flow of the board may take a way round. The button is greyed out when an arrow already goes the other way, and on an arrow that joins a shape to itself. One **Ctrl/⌘ + Z** turns it back.
 
@@ -383,5 +396,5 @@ The pane refuses rather than guessing, and says which of these it is:
 - **A small set of shapes.** Boxes, ellipses, diamonds and text labels; there are no other outlines (triangles, cylinders, and so on) yet.
 - **The Eraser hits diamonds and ellipses as rectangles.** A press or stroke in the empty corner just outside the outline still counts as the shape.
 - **Copy and paste between canvases** isn't there; **Ctrl/⌘ + D** duplicates within one board.
-- **Arrows take only a colour, a line pattern and motion.** There is no arrow width, no Accent colour (it is already the default) and no arrowhead choice; the arrowhead follows the line colour. Arrows cannot be restacked either, so they always draw under shapes.
+- **Arrows have no width of their own.** You choose an arrow's line, its heads, its colour, its pattern and its motion; there is no Accent colour (it is already the default), and a head takes the colour of its line. Arrows cannot be restacked either, so they always draw under shapes.
 - **A node kind Harnu doesn't know** — a component from a _newer_ build than yours — renders as a dashed box, so an unfamiliar board still opens instead of failing. You can move and delete it, and saving keeps it the kind it was, so opening it in the newer build shows it properly again.
