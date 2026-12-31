@@ -622,13 +622,13 @@ function placesAt({ data }: KeptPage, at: number, values: number[]): number[] {
 }
 
 /**
- * Every word of a kept page that starts as `sought` does (the opening mark and the start), with
- * where its places are written.
+ * Every word of a kept page that starts as `sought` does (the opening mark and the start): where
+ * its bytes stand, `from` to `to`, and a number made of them. Its places follow the mark at `to`.
  */
 function wordsFrom(
   kept: KeptPage,
   sought: Buffer,
-  on: (word: string, places: number) => void
+  on: (from: number, to: number, hash: number) => void
 ): void {
   const { data } = kept
   const starts = (at: number): number => {
@@ -649,9 +649,10 @@ function wordsFrom(
   }
   while (low < data.length && starts(low) === sought.length) {
     // By hand: a word is short, and a search of the buffer costs more than a few steps.
-    let end = low + sought.length
-    while (data[end] !== WORD_CLOSES) end++
-    on(data.toString('utf8', low + 1, end), end + 1)
+    let end = low + 1
+    let hash = 0
+    for (; data[end] !== WORD_CLOSES; end++) hash = (Math.imul(hash, 31) + data[end]) | 0
+    on(low + 1, end, hash)
     for (low = end + 1; low < data.length && data[low] !== WORD_OPENS;) low++
   }
 }
@@ -878,8 +879,12 @@ interface Walked {
   forms: number[]
 }
 
-/** A walk the page's signature rules out. Nothing is ever added to it. */
-const NOT_THERE: Walked = { open: -1, values: [], forms: [] }
+/** What a word met on a walk is to the word sought, when it is anything. */
+const ITSELF = 1
+const FORM = 2
+/** No place. Nothing is ever added to it, nor to a walk the page's signature rules out. */
+const NONE: number[] = []
+const NOT_THERE: Walked = { open: -1, values: NONE, forms: NONE }
 
 export interface PageFound extends Found {
   page: string
@@ -950,19 +955,37 @@ export function wordSearch(
     if (!starts.length) return undefined
     const own = formKeys(word!)
     const known = new Map<string, boolean>()
+    const isForm = (other: string): boolean => {
+      let is = known.get(other)
+      if (is === undefined) {
+        is = other !== key && formKeys(other).some((each) => own.includes(each))
+        known.set(other, is)
+      }
+      return is
+    }
+    /** The words met on kept pages: a walk makes no text of a word twice. */
+    const met = new Map<number, { bytes: Buffer; is: number }>()
     return {
       keys: own,
+      /** Where a walk is cached, apart from the words: no word holds a `~`. */
+      cached: `~${key}`,
       starts: starts.map((start) => {
         const bytes = wordBytes(start)
         const sought = Buffer.concat([Buffer.of(WORD_OPENS), bytes])
         return { start, sought, pieces: piecesOf(bytes) }
       }),
-      isForm: (other: string): boolean => {
-        let is = known.get(other)
-        if (is === undefined) {
-          is = other !== key && formKeys(other).some((each) => own.includes(each))
-          known.set(other, is)
+      isForm,
+      /** What the word whose bytes stand there is: the word itself, a form of it, or neither. */
+      kindOf: (data: Buffer, from: number, to: number, hash: number): number => {
+        const before = met.get(hash)
+        if (before && before.bytes.length === to - from) {
+          let i = 0
+          while (i < to - from && before.bytes[i] === data[from + i]) i++
+          if (i === to - from) return before.is
         }
+        const word = data.toString('utf8', from, to)
+        const is = word === key ? ITSELF : isForm(word) ? FORM : 0
+        if (!before) met.set(hash, { bytes: Buffer.from(data.subarray(from, to)), is })
         return is
       }
     }
@@ -1261,21 +1284,24 @@ export function wordSearch(
     const walk = (word: number): Walked => {
       let known = walked[word]
       if (known) return known
-      // Apart from the words: no word holds a `~`.
-      const name = `~${keys[word]}`
       const of = others[word]!
-      known = seen?.get(name) as Walked | undefined
+      known = seen?.get(of.cached) as Walked | undefined
       if (!known) {
+        // A list is made when a place is found: most walks of a page find one kind, or none.
+        let values = NONE
+        let forms = NONE
+        let ruledOut = true
         for (const { sought, pieces } of of.starts) {
           if (kept.textEnd >= SIGNED_FROM && pieces.some(lacks)) continue
-          const found: Walked = (known ??= { open: -1, values: [], forms: [] })
-          wordsFrom(kept, sought, (other, at) => {
-            if (other === keys[word]) placesAt(kept, at, found.values)
-            else if (of.isForm(other)) placesAt(kept, at, found.forms)
+          ruledOut = false
+          wordsFrom(kept, sought, (from, to, hash) => {
+            const kind = of.kindOf(kept.data, from, to, hash)
+            if (kind === ITSELF) placesAt(kept, to + 1, values === NONE ? (values = []) : values)
+            else if (kind === FORM) placesAt(kept, to + 1, forms === NONE ? (forms = []) : forms)
           })
         }
-        known ??= NOT_THERE
-        seen?.set(name, known)
+        known = ruledOut ? NOT_THERE : { open: -1, values, forms }
+        seen?.set(of.cached, known)
       }
       return (walked[word] = known)
     }
