@@ -88,7 +88,9 @@ const starts = (): number =>
     .filter((s) => !second(s))
     .flatMap((s) => s.methods())
     .filter((m) => m === 'thread/start').length
-const leftovers = (): string[] => readdirSync(join(ud, 'codex'))
+/** What is Harnu's to keep there: the list of `saved-settings.ts`. */
+const leftovers = (): string[] =>
+  readdirSync(join(ud, 'codex')).filter((f) => f !== 'saved-settings.json')
 /** Nothing runs and nothing is left. */
 const allGone = async (): Promise<void> => {
   await vi.waitFor(() => expect(codex.live()).toEqual([]))

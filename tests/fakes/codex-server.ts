@@ -68,6 +68,9 @@ export class FakeServer {
   /** Tell every client something, as Codex does. */
   notify(method: string, params: unknown): void {
     if (method === 'turn/started') this.turns.push((params as { turn: { id: string } }).turn.id)
+    if (method === 'thread/started') {
+      this.codex.begun.add((params as { thread: { id: string } }).thread.id)
+    }
     for (const s of [...this.sockets]) s.feed({ method, params })
   }
   /** Ask the clients something. */
@@ -97,6 +100,8 @@ export class FakeCodex {
   private readonly script = new Map<string, (call: FakeCall) => void>()
   private readonly stopped: () => Promise<void>
   private threads = 0
+  /** The threads that started here. Any other is one from before, and has a turn. */
+  readonly begun = new Set<string>()
   /** Set to refuse the next server. */
   refuseServer: Error | null = null
 
@@ -106,20 +111,31 @@ export class FakeCodex {
     this.on('config/read', (c) => c.reply({ config: {}, origins: {}, layers: [] }))
     const opened = (c: FakeCall, id: string): void =>
       c.reply({ ...this.threadAnswer(id), approvalsReviewer: reviewerOf(c.params) })
-    this.on('thread/start', (c) => opened(c, `thr-${++this.threads}`))
+    this.on('thread/start', (c) => {
+      const id = `thr-${++this.threads}`
+      this.begun.add(id)
+      opened(c, id)
+    })
     this.on('thread/resume', (c) => opened(c, String(c.params.threadId)))
     this.on('thread/fork', (c) => opened(c, `fork-${++this.threads}`))
     this.on('thread/name/set', (c) => c.reply({}))
     this.on('thread/settings/update', (c) => c.reply({}))
     this.on('thread/loaded/list', (c) => c.reply({ data: [], nextCursor: null }))
     this.on('turn/interrupt', (c) => c.reply({}))
-    this.on('thread/turns/list', (c) =>
-      c.reply({ data: c.server.turns.slice(-1).map((id) => ({ id })), nextCursor: null })
-    )
+    this.on('thread/turns/list', (c) => {
+      const earlier = this.begun.has(String(c.params.threadId)) ? [] : ['earlier']
+      const last = [...earlier, ...c.server.turns].slice(-1)
+      c.reply({ data: last.map((id) => ({ id })), nextCursor: null })
+    })
   }
 
   threadAnswer(id: string, status: unknown = { type: 'idle' }): Params {
-    return { thread: { id, status }, model: 'gpt-6-sol', approvalsReviewer: 'user' }
+    return {
+      thread: { id, status },
+      model: 'gpt-6-sol',
+      approvalPolicy: 'on-request',
+      approvalsReviewer: 'user'
+    }
   }
 
   on(method: string, fn: (call: FakeCall) => void): void {

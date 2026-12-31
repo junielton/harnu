@@ -134,7 +134,11 @@ describe('launch', () => {
       'initialize',
       'initialized',
       'thread/start',
-      'thread/name/set'
+      'thread/name/set',
+      // Over a connection of its own.
+      'initialize',
+      'initialized',
+      'thread/settings/update'
     ])
     expect(server.frames[0].params).toMatchObject({
       clientInfo: { name: 'harnu', title: 'Harnu', version: '9.9.9' }
@@ -516,8 +520,13 @@ describe('resume', () => {
   it('opens the thread and tells the row, with both ids', async () => {
     const result = await resume('row-1', 'thr-9', { posture: 'bypass' })
     const [server] = codex.started
-    expect(server.methods()).toEqual(['initialize', 'initialized', 'thread/resume'])
-    expect(server.frames[2].params).toEqual({
+    expect(server.methods()).toEqual([
+      'initialize',
+      'initialized',
+      'thread/turns/list',
+      'thread/resume'
+    ])
+    expect(server.frames[3].params).toEqual({
       threadId: 'thr-9',
       excludeTurns: true,
       cwd: CWD,
@@ -1258,8 +1267,13 @@ describe('fork (task 4.2)', () => {
     })
     const [server] = codex.started
     // It has the source's name and turns, so its terminal opens it as it is.
-    expect(server.methods()).toEqual(['initialize', 'initialized', 'thread/fork'])
-    expect(server.frames[2].params).toEqual({
+    expect(server.methods()).toEqual([
+      'initialize',
+      'initialized',
+      'thread/turns/list',
+      'thread/fork'
+    ])
+    expect(server.frames[3].params).toEqual({
       threadId: 'thr-9',
       excludeTurns: true,
       cwd: CWD,
@@ -1278,7 +1292,7 @@ describe('fork (task 4.2)', () => {
     await resume('row-1', 'thr-9')
     await fork('row-2', 'thr-9')
     expect(codex.live().map((s) => s.spec.key)).toEqual(['codex:row-1', 'codex:row-2'])
-    expect(codex.started[0].methods()).toEqual(['initialize', 'initialized', 'thread/resume'])
+    expect(codex.started[0].methods().at(-1)).toBe('thread/resume')
     expect(statesOf('row-1')).toEqual(['idle'])
   })
 

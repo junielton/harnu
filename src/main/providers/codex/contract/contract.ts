@@ -123,7 +123,7 @@ export const CODEX_DECLARED_CLIENT_REQUESTS: readonly DeclaredMethod[] = [
   { method: 'thread/unsubscribe', usedBy: f5('letting a thread go') },
   {
     method: 'thread/turns/list',
-    usedBy: `${f5('the last turn, and when it began, after a lost connection')}; T545 F10: whether a message arrived`
+    usedBy: `${f5('the last turn, and when it began, after a lost connection and before a thread is opened again')}; T545 F10: whether a message arrived`
   },
   { method: 'turn/start', usedBy: `${RPC} (T545 F10): a message into a session` },
   { method: 'turn/interrupt', usedBy: f5('stopping a turn') },
@@ -138,7 +138,7 @@ export const CODEX_DECLARED_EXPERIMENTAL_REQUESTS: readonly DeclaredMethod[] = [
   {
     method: 'thread/settings/update',
     usedBy:
-      'src/main/providers/codex/thread-settings.ts (T545 stp-10): a conversation of /new, /clear or /resume; without it the session goes on'
+      'src/main/providers/codex/thread-settings.ts: a conversation of /new, /clear or /resume, which goes on without it (T545 stp-10); and has Codex save what a new thread may do before its first turn, or that thread opens again read-only (T545 F8)'
   }
 ]
 
@@ -538,6 +538,20 @@ export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
     claim:
       'A `thread/resume` with no posture and no effort keeps those of the thread’s last turn, and a `thread/fork` keeps the posture but not the effort. A posture that is sent replaces a read-only one.',
     evidence: `${SETTINGS}, checks K`,
+    recheck: RECHECK_S
+  },
+  {
+    id: 'blank-thread-forgets',
+    claim:
+      'Codex saves what `thread/start` was given only from the first turn on. Before it, a `thread/resume` or a `thread/fork` has what `config.toml` says now. `thread/settings/update` (experimental) with the approval policy the thread has already saves all of it: sandbox, approval policy, model and effort. So does a `/permissions` in the terminal, a `thread/resume` and a `thread/fork` that name a posture.',
+    evidence: `${SETTINGS}, checks N`,
+    recheck: RECHECK_S
+  },
+  {
+    id: 'turns-of-a-closed-thread',
+    claim:
+      '`thread/turns/list` answers for a thread no server has open, with no turn before the first.',
+    evidence: `${SETTINGS}, checks N`,
     recheck: RECHECK_S
   },
   {

@@ -174,6 +174,8 @@ describe('Codex CLI contract', () => {
       'marker-loads',
       'remote-terminal-options',
       'thread-keeps-its-choices',
+      'blank-thread-forgets',
+      'turns-of-a-closed-thread',
       'config-write-is-not-exact',
       'config-read-user-layer'
     ])

@@ -297,6 +297,20 @@ describe('resolveAgentLaunch', () => {
       expect(d.calls[0].req.posture).toBeUndefined()
     })
 
+    it('a saved Read only the client no longer has starts nothing (T545 F8)', async () => {
+      const d = deps({
+        launchDefaults: async () => ({
+          catalog: CODEX_LAUNCH_CATALOG,
+          resolved: { posture: 'read-only' } as ClientLaunchConfig,
+          postures: []
+        })
+      })
+      await expect(
+        resolveAgentLaunch({ provider: 'copilot', cwd: '/w', harnuSessionId: 'h' }, d)
+      ).rejects.toThrow(/cannot start this version of Copilot CLI read-only, as you chose/)
+      expect(d.calls).toEqual([])
+    })
+
     it('drops saved effort and tool rules the manifest gates off (review finding 1)', async () => {
       const m = structuredClone(COPILOT_MANIFEST_DEFAULTS)
       m.launch.effort = false
@@ -339,6 +353,14 @@ describe('resolveAgentLaunch', () => {
         expect(d.calls[0].req).not.toHaveProperty('effort')
         expect(d.calls[0].req).not.toHaveProperty('posture')
         expect(d.calls[0].req.options).toEqual({ noAltScreen: true })
+      })
+
+      it('nor does what its row was started with, which the operator may have changed since', async () => {
+        const d = deps(CODEX({}))
+        const started = { model: 'm', effort: 'high', posture: 'bypass' } as const
+        await resolveAgentLaunch({ ...row, ...started, resumeNativeId: 'thr-1' }, d)
+        for (const key of ['model', 'effort', 'posture'])
+          expect(d.calls[0].req).not.toHaveProperty(key)
       })
 
       it('nor does it widen a copy', async () => {

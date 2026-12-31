@@ -46,6 +46,7 @@ import { CODEX_PROVIDER_ID } from './provider-id'
 import type { CodexSocket } from './rpc-client'
 import { recordServers, stopLeftServers } from './left-servers'
 import { codexSocketDir, codexSocketPath, codexTerminalArgs } from './server-spec'
+import { createSavedSettings, type SavedSettings } from './saved-settings'
 import { openCodexSession } from './session'
 import { createCodexSessionRegistry } from './session-registry'
 import { parseCodexVersion } from './version'
@@ -158,6 +159,7 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter & 
   let ctx: AdapterContext | null = null
   const stopLeft = deps.stopLeftServers ?? stopLeftServers
   let swept = false
+  let saved: SavedSettings | undefined
 
   async function binary(): Promise<string> {
     const bin = await probeDeps.resolveCommand()
@@ -258,6 +260,7 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter & 
           emit: (event) => host.emit(event),
           moveThread: (id) => claim.move(id),
           mayStart: (question) => trust.check(question),
+          saved: (saved ??= createSavedSettings(host.dataDir)),
           ...(guarded ? { guardDir: host.dataDir } : {}),
           clientVersion: app.getVersion(),
           ...(deps.openSocket ? { openSocket: deps.openSocket } : {}),
@@ -311,6 +314,7 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter & 
     },
     async dispose(): Promise<void> {
       ctx = null
+      saved = undefined
       await Promise.all([sessions.releaseAll(), borrowed.stop(), trust.stop()])
     },
     launch: (req) => open(req),

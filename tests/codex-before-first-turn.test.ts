@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import type { CodexAdapterDeps } from '../src/main/providers/codex/adapter'
 import type { AgentAdapter, LaunchRequest } from '../src/shared/agent-adapter'
 import { realTmpdir } from './helpers/tmp'
-import { fakeCodexAdapter, script, tick, trustsAll } from './helpers/codex-harness'
+import { codexId, fakeCodexAdapter, script, tick, trustsAll } from './helpers/codex-harness'
 import { FakeCodex, type FakeCall } from './fakes/codex-server'
 
 vi.mock('electron', () => ({ app: { getPath: () => '/ud', getVersion: () => '9.9.9' } }))
@@ -50,6 +50,7 @@ class Memory {
       c.reply({
         thread: { id, status: { type: 'idle' }, ...more },
         approvalPolicy: now.approvalPolicy,
+        approvalsReviewer: c.params.approvalsReviewer,
         sandbox: { type: TYPES[now.sandbox] }
       })
     }
@@ -61,7 +62,7 @@ class Memory {
     })
     codex.on('thread/fork', (c) => {
       const from = String(c.params.threadId)
-      const id = `copy-${++this.n}`
+      const id = codexId(Date.now())
       const kept = this.saved.get(from)
       if (kept) this.saved.set(id, kept)
       if (this.turns.has(from)) this.turns.add(id)
@@ -211,7 +212,7 @@ describe('when Harnu does not know what it was started with', () => {
   it('it is opened Read only', async () => {
     await reopen('thr-old')
     expect(memory.live.get('thr-old')).toEqual(READ_ONLY)
-    expect(asked).toEqual([])
+    expect(asked).toEqual([{ posture: 'read-only' }])
   })
 
   it('and what the operator chooses then stays', async () => {
@@ -254,7 +255,12 @@ describe('a conversation with a turn', () => {
     await quit()
     await reopen(id)
     const [sent] = codex.started[1].frames.filter((f) => f.method === 'thread/resume')
-    expect(sent.params).toEqual({ threadId: id, excludeTurns: true, cwd: CWD })
+    expect(sent.params).toEqual({
+      threadId: id,
+      excludeTurns: true,
+      cwd: CWD,
+      approvalsReviewer: 'user'
+    })
     expect(memory.live.get(id)).toEqual(ASK)
     expect(asked).toHaveLength(1) // at its start
   })
@@ -310,7 +316,8 @@ describe('the folder is judged by what the session really has', () => {
     await untrusted()
     const copy = adapter.fork!({ ...req('row-2'), fromNativeId: id })
     expect(await said(copy)).toMatch(/does not trust this folder/)
-    expect(memory.deleted).toEqual(['copy-2'])
+    expect(memory.deleted).toEqual([[...memory.live.keys()].at(-1)])
+    expect(memory.deleted).not.toEqual([id])
   })
 })
 
