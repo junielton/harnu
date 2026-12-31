@@ -10058,8 +10058,9 @@ exclusively existing tokens** — no new color, radius, or size.
     `branch` (mono `--text-2` chip).
   - **A bot inside** (`BotInsideWarning.vue`, the Cleanup dialog's callout: `--warning-soft` /
     `--warning-line`, `triangle-alert`): the same lines, saying that the notes are **deleted**, since this
-    Remove does not use the trash. The dialog asks when it opens (`worktree:bots`); a click on **Remove** before
-    the answer removes nothing when there is a warning to read. An answer that cannot be had shows the "could not read" line.
+    Remove does not use the trash. The dialog asks when it opens (`worktree:bots`) and again on each click on
+    **Remove**. When the new answer holds anything the dialog does not show yet (another bot, notes where only a routine
+    was named, a list that no longer reads), the click removes nothing: the lines change and a second click is needed. An answer that cannot be had shows the "could not read" line.
   - Toggle **`Also delete branch {branch}`** (`ToggleSwitch`, **default OFF**) — the
     canonical boolean control, never a homemade checkbox.
   - **Force** (`ToggleSwitch`, default OFF) + the blocking message stay
@@ -12723,7 +12724,8 @@ volume), size right.
   routines is set to run there, the callout says so before anything else, in `--warning` 600 weight, one
   line per case: _The bot {names} lives here. Its notes go to the OS trash with the folder, and the archive refs
   hold no file that git ignores. Use Remove bot in Automations first._ · _A routine of the bot {names} is set to
-  run here, and it cannot run without this folder. …_ · _Harnu could not read its list of bots. …_ The names
+  run here, and it cannot run without this folder. …_ · _Harnu could not read its list of bots. …_ Two bots
+  of one name are both named (_Ada, Ada_). The names
   come from the row's facts, not from its reason, so they show whatever the first reason is, and in the guided
   dialog as well. It is a warning, never a refusal: the confirm stays enabled.
   A merged, clean worktree that only a bot keeps in review does not count as holding work that no other branch
