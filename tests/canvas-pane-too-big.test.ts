@@ -35,6 +35,17 @@ vi.mock('../src/renderer/src/components/canvas/canvas-graph', async (original) =
     }
   }
 })
+const routings = vi.hoisted(() => ({ sizes: [] as number[] }))
+vi.mock('../src/renderer/src/components/canvas/canvas-route', async (original) => {
+  const real = await original<typeof import('../src/renderer/src/components/canvas/canvas-route')>()
+  return {
+    ...real,
+    routeArrows: (input: Parameters<typeof real.routeArrows>[0]) => {
+      routings.sizes.push(input.arrows.length)
+      return real.routeArrows(input)
+    }
+  }
+})
 import { drawBoardPicture } from '../src/renderer/src/lib/canvas-picture'
 import { useThemeStore } from '../src/renderer/src/stores/theme'
 
@@ -90,6 +101,8 @@ const rewrite = (doc: CanvasDocument): void => {
   changed({ path: CANVAS_PANE.filePath })
 }
 const notice = (w: VueWrapper) => w.find('[data-testid="diagram-too-big"]')
+const staleBanner = (w: VueWrapper): boolean =>
+  w.find('[data-testid="diagram-stale-banner"]').exists()
 const dirtyDot = (w: VueWrapper): boolean => w.find('[data-testid="diagram-dirty-dot"]').exists()
 /** Long enough for every rest that was started to be over. */
 const rested = (ms = 60): Promise<void> => new Promise((r) => setTimeout(r, ms))
@@ -210,10 +223,40 @@ describe('a file rewritten again and again', () => {
     rewrite(board('A2'))
     await waitFor('the read', () => answer !== undefined)
     await edit(w)
+    expect(staleBanner(w), 'before the read is over').toBe(true)
     answer!()
-    await waitFor('the banner', () => w.find('[data-testid="diagram-stale-banner"]').exists())
+    await rested()
+    expect(staleBanner(w)).toBe(true)
     expect(dirtyDot(w)).toBe(true)
     expect(renders.labels).toEqual(['A'])
+  })
+
+  it('says so at once when the operator edits a board whose newer version waits for the rest', async () => {
+    onDisk = board('A')
+    renders.takes = 300
+    const w = mountPane({ id: 'h-6' })
+    await waitFor('the board', () => nodeEl(w, 'b') !== null)
+    const reads = read.mock.calls.length
+    rewrite(board('A2'))
+    await edit(w)
+    expect(read.mock.calls.length, 'still resting').toBe(reads)
+    expect(staleBanner(w)).toBe(true)
+    // Saved over it, with the warning in sight: that is the file now, and there is nothing to warn of.
+    await w.find('[data-testid="diagram-save"]').trigger('click')
+    await waitFor('the save', () => !dirtyDot(w))
+    expect(staleBanner(w)).toBe(false)
+  })
+
+  it('routes a rewritten board once', async () => {
+    onDisk = board('A')
+    const w = mountPane({ id: 'h-7' })
+    await waitFor('the board', () => nodeEl(w, 'a') !== null)
+    await rested()
+    routings.sizes = []
+    rewrite(board('A2'))
+    await waitFor('the new version', () => renders.labels.at(-1) === 'A2')
+    await rested()
+    expect(routings.sizes.filter((arrows) => arrows > 0)).toEqual([1])
   })
 
   it('hears a write that lands while an earlier one is being read', async () => {
