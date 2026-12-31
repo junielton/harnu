@@ -16,8 +16,8 @@ import {
 import { readShelved } from '../src/main/gc/shelve-store'
 import { archiveRefs, git, makeFixture, refNames, type Fixture } from './gc-shelve-fixture'
 
-// The Scheduler gives the list of bots; here nobody has one.
-setBotSource(async () => ({ bots: [], automations: [] }))
+// The Scheduler gives the list of bots; here nobody has one, until a test says so.
+beforeEach(() => setBotSource(async () => ({ bots: [], automations: [] })))
 
 // Real git: the 5 s default is too short on a loaded machine.
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
@@ -110,6 +110,15 @@ describe('shelveWorktree against real git (AC-3)', () => {
     expect(out).toMatchObject({ ok: false, step: 'reprobe', reason: 'changed-since-decided' })
     expect(existsSync(path.join(fx.wt, 'tracked.txt'))).toBe(true)
     expect(refNames(fx.repo)).toEqual(refsBefore)
+  })
+
+  it('one a bot lives in is refused, folder and list of shelved untouched', async () => {
+    const d = await decide()
+    const ada = { id: 'b1', name: 'Ada', folder: fx.wt }
+    setBotSource(async () => ({ bots: [ada], automations: [] }))
+    expect(await shelveWorktree(d, deps())).toMatchObject({ ok: false, folderRemoved: false })
+    expect(existsSync(path.join(fx.wt, 'tracked.txt'))).toBe(true)
+    expect((await readShelved(storeFile)).entries).toEqual([])
   })
 
   it('a detached worktree is shelved by its HEAD and its archive restores it', async () => {
