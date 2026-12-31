@@ -594,7 +594,7 @@ describe("pty:create — a worker's session and what it starts hold in memory wh
     }
   })
 
-  it("with no record, a job's session resumed by the operator stays capped, as a run's child does", async () => {
+  it("with no record, a job's session resumed by the operator stays capped, as does a run's child", async () => {
     const records = await import('../src/main/session-records')
     const t = await import('../src/main/automations/tick-sessions')
     const job = '77777777-7777-4777-8777-777777777777'
@@ -606,10 +606,22 @@ describe("pty:create — a worker's session and what it starts hold in memory wh
       await records.sessionRecordsSettled()
       return argv
     }
-    for (const sid of [job, run]) await resume(sid)
-    expect(await records.sessionRecord(job)).toMatchObject({ origin: 'dispatched', capped: true })
-    // The store that names workers and runs is gone: the record alone holds them now.
+    for (const sid of [job, run]) {
+      await resume(sid)
+      expect(await records.sessionRecord(sid), sid).toMatchObject({
+        origin: 'dispatched',
+        capped: true
+      })
+    }
+    // The store that names workers and runs is gone: the record alone holds them now. Neither is
+    // the operator's, so neither gets the start text.
     t.resetTickSessionsForTests()
-    for (const sid of [run, job]) expect(await resume(sid), sid).not.toContain(MCP_CONFIG)
+    const pty = await import('../src/main/pty')
+    const roles: Array<string | undefined> = []
+    pty.setHookSettingsProvider((o) => (roles.push(o.role), null))
+    for (const sid of [run, job]) {
+      expect(await resume(sid), sid).not.toContain(MCP_CONFIG)
+      expect(roles.at(-1), sid).not.toBe('inject')
+    }
   })
 })
