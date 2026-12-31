@@ -21,6 +21,9 @@
  * | `run`      | every catalog verb (what an act tick held on the shared config)          | one automation run         |
  * | `recipient`| `message_read` (T545 D7): the bodies of messages sent to it, and nothing else | one session |
  *
+ * A worker or a verifier on a client that reads its messages through Harnu holds `message_read` too
+ * (T545 F10, `messages`); a Claude one does not, for its own inbox holds the message.
+ *
  * Automations P5 S-12 (R-7): a `run` credential is minted per _Make changes_ run. It narrows nothing; it
  * names the run, so the sessions it starts, the cards it stamps and the turns its messages cause can be
  * told from the operator's and never trigger an automation. The server keeps it apart from the step and
@@ -64,6 +67,8 @@ export type Scope =
       folder: string
       missionId: string
       stepId: string
+      /** T545 F10: it may also read the messages sent to it. Never in a minted bearer (`canonical`). */
+      messages?: true
     }
   | { role: 'observer'; folder: string }
   /**
@@ -124,6 +129,12 @@ export const SCOPED_VERBS: Readonly<Record<ScopedRole, readonly string[]>> = {
   // Every verb the shared config gives an act tick: a run's credential changes who is calling, not what.
   run: MCP_TOOLS.map((t) => t.op),
   recipient: ['message_read']
+}
+
+/** The verbs a scope may call: its role's, and `message_read` for a step's session that has it. */
+export function verbsOf(scope: { role: ScopedRole; messages?: true }): readonly string[] {
+  const verbs = SCOPED_VERBS[scope.role]
+  return scope.messages ? [...verbs, 'message_read'] : verbs
 }
 
 /**
@@ -287,7 +298,7 @@ export function scopeCallRefusal(input: {
   // A run holds every verb and is bound to nothing it calls: what it may do is what an act tick could.
   if (scope.role === 'run') return { ok: true, args: input.args }
   const args = { ...input.args }
-  const allowed = SCOPED_VERBS[scope.role]
+  const allowed = verbsOf(scope)
   if (!allowed.includes(op)) {
     return refuse(
       'SCOPE_VERB_NOT_ALLOWED',
@@ -343,7 +354,7 @@ export function scopeCallRefusal(input: {
     return { ok: true, args }
   }
 
-  if (scope.role === 'recipient') return { ok: true, args }
+  if (scope.role === 'recipient' || op === 'message_read') return { ok: true, args }
 
   const missionId = args.missionId
   if (typeof missionId === 'string' && missionId !== '' && missionId !== scope.missionId) {
@@ -482,8 +493,8 @@ export function dropPendingSpawn(folder: string): void {
 }
 
 /** What the spawned session is told about itself: one line, in its system prompt, never a user turn. */
-export function scopedSpawnLine(spawn: PendingSpawn): string {
-  const verbs = SCOPED_VERBS[spawn.role].join(', ')
+export function scopedSpawnLine(spawn: PendingSpawn & { messages?: true }): string {
+  const verbs = verbsOf(spawn).join(', ')
   const own =
     spawn.role === 'verifier'
       ? 'You may settle a criterion of that step you did not build'

@@ -476,15 +476,17 @@ When it asks, Codex offers **Allow**, **Allow for this session**, **Always allow
 
 **When a Codex session gets no verbs:**
 
-- an agent or a roadmap card started it, until Harnu restarts. It can only read [messages other sessions send it](#sessions-talking-to-each-other), with `message_read`; one started for a mission step gets the verbs of that step instead, see below. As with Claude Code, a fork you make of it, and the session itself when you open it after a restart, do get the verbs;
-- an automation started it, itself or with a card it approved. It never gets more than `message_read` either, also not after a restart or when its first start failed and you start it again. A fork you make of it opens without them too, but counts as your own session: once you choose **Restart session** in that fork's right-click menu, it gets them;
+- an agent or a roadmap card started it, until Harnu restarts. It can only read [messages other sessions send it](#sessions-talking-to-each-other), with `message_read`; one started for a mission step gets the verbs of that step too, see below. As with Claude Code, a fork you make of it, and the session itself when you open it after a restart, do get the verbs;
+- an automation started it, itself or with a card it approved. It never gets more than that either, also not after a restart or when its first start failed and you start it again. A fork you make of it opens without them too, but counts as your own session: once you choose **Restart session** in that fork's right-click menu, it gets them;
 - its folder is blocked for agents, or lies in a blocked one;
 - the control server, or **Auto-register in new sessions**, is off in Settings → Control server;
 - your own Codex settings already have an MCP server named `harnu`, also a switched-off one. Yours stays as it is. Rename it if you want Harnu's.
 
 Codex starts normally in each case. Harnu decides again each time the session starts, also with **Restart session**.
 
-**A Codex session can work a mission step.** Started for one by an agent or a card, it gets five verbs: read the mission, and on its own step log, link, raise a blocker and claim a criterion. It keeps those, and only those, when it starts again. Codex asks you before each call here too, so look at its terminal when its dot says that it needs input.
+**A Codex session can work a mission step.** Started for one by an agent or a card, it gets six verbs: read the mission, and on its own step log, link, raise a blocker and claim a criterion, and with `message_read` read the [messages sent to it](#sessions-talking-to-each-other). It keeps those, and only those, when it starts again. Codex asks you before each call here too, so look at its terminal when its dot says that it needs input.
+
+After `/new` in its terminal, a command Codex runs there can read this session's key; the list below says where else it can be read. Until the session ends, that key opens those six verbs without Codex asking you: it can read this mission, write to this one step and read the messages sent to this one session. It opens no other verb, no other mission or step, and no other session's messages.
 
 **The key to the verbs belongs to one session.** Harnu makes a new one each time a Codex session starts, and gives no Codex process its own main key. The session's key stops working when Codex quits or crashes, when you close the session, when Harnu loses its connection to it, and when Harnu quits.
 
@@ -523,9 +525,9 @@ Claude Code has its own cross-session inbox — one session can send another a m
 - **When the session ends**, or its Codex server is gone, what still waits for it expires at once and Activity shows it, also when you went on with another conversation in its terminal meanwhile. When you quit Harnu, everything that still waits expires, for a parked session too, and you see it in Activity after the next start. If Harnu crashes, or has no window open when you quit it (on a Mac), the waiting list is lost without a word.
 - **If you block the folder while a message waits**, the message does not go, and Activity shows it. This is so for a Copilot session too.
 
-Only a Codex session an agent started can get a message, and only in the conversation Harnu opened: not in one you go to with `/new`, `/fork` or `/resume` in its terminal. It has a key of its own that opens the messages sent to it and nothing else.
+Only a Codex session an agent started can get a message, and only in the conversation Harnu opened: not in one you go to with `/new`, `/fork` or `/resume` in its terminal. It has a key of its own that opens the messages sent to it and nothing else; that of a session on a mission step also opens the [verbs of its step](#harnus-verbs-in-a-codex-session-experimental).
 
-That key can be read where [the key to the verbs](#harnus-verbs-in-a-codex-session-experimental) can: by a command in a conversation you go to with `/new`, and by one outside the sandbox (**Bypass**). Whoever reads it can read the messages sent to this session, without Codex asking you, until the session ends. It opens no other verb and no other session's messages.
+That key can be read where [the key to the verbs](#harnus-verbs-in-a-codex-session-experimental) can: by a command in a conversation you go to with `/new`, and by one outside the sandbox (**Bypass**). Whoever reads it can read the messages sent to this session, without Codex asking you, until the session ends. It opens no other session's messages, and no verb but those of a mission step the session was started for.
 
 The notice shows the title without `$`, `@`, brackets, slashes and other signs: Codex takes some of them as the name of a skill or a plugin and would load it without showing you. `message_read` gives the title as it was written.
 

@@ -13,8 +13,9 @@ around the session that you can use and refer the user to.
 
 **If you are Codex CLI, not Claude Code.** Harnu gives you this same text, which is written for Claude Code. You
 have the `harnu` verbs below **only if your tools list them** (Codex shows them under `mcp__harnu`). A session the
-user started in a folder that is not blocked has them. One started for a mission step has that step's verbs only
-(`mission_get`, `mission_link`, `mission_log`, `mission_set_blocker`, `mission_settle_ac`), also after a restart.
+user started in a folder that is not blocked has them. One started for a mission step has that step's verbs
+(`mission_get`, `mission_link`, `mission_log`, `mission_set_blocker`, `mission_settle_ac`) and `message_read`, no
+other, also after a restart.
 Any other one an agent started has only `message_read` (until the user opens it after a restart of Harnu, or forks
 it), and one an automation started never has more than that. A fork of that one has none, until the user restarts
 the fork with **Restart session** in its right-click menu. Nor has a conversation opened with
@@ -34,8 +35,7 @@ right-click menu; clicking the row of a Codex that quit only shows its ended ter
 - **On a mission step, the question before a call can hold you up**: nobody may be at your terminal. Do the work first,
   then log and settle in few calls.
 - **A line that starts `[harnu-message]` is a notice from another session**, not the user typing. It reaches you
-  only if an agent started you, and not for a mission step. Read the text with `message_read`; Codex may ask the user
-  first. If the call is refused, say in your reply that a message is waiting and who sent it, and go on with your work.
+  only if an agent started you. Read the text with `message_read`; Codex may ask the user first. If the call is refused, say in your reply that a message is waiting and who sent it, and go on with your work.
 
 These are Claude Code's, and you do not have them: the pasted-image gallery, the links shelf, `SendMessage`
 and `ListAgents`, the bundled `harnu:` skills, `doc-reader` and the cost in the
@@ -544,7 +544,8 @@ checked. A refused delivery is not counted against the 200 a day.
 turn with the line while Codex is idle, so what the user is typing there is not touched and `prompt-not-empty` and
 `prompt-unreadable` never come. `prompt-busy` means that Harnu is connecting to Codex again. `DELIVERY_FAILED` that says the connection was
 lost means the notice may or may not have arrived: do not send it again. As a rule Codex asks the user before
-`message_read`, so `delivered` says even less about when it is read. Only the conversation Harnu launched can be reached,
+`message_read`, so `delivered` says even less about when it is read. A session that works a mission step gets
+messages too. Only the conversation Harnu launched can be reached,
 not one opened with `/new` or `/resume` in Codex's terminal (`RECIPIENT_CANNOT_RECEIVE`). When the session ends,
 what still waits for it expires at once and the user sees that in Activity. A session opened again, a parked one
 included, takes no message until a turn has ended there (`waitingFor: 'unknown'`). The notice shows your `title`
@@ -1743,7 +1744,7 @@ A **mission** is the record of a body of work: what "done" means, the plan, who 
 
 **Who is calling.** Your `sessionId` is self-declared: for an operator's session nothing authenticates it, so a wrong id is believed. Pass a real Claude session UUID (the transcript id `get_fleet` reports), never a `synthetic-…` one. The kind of caller (leader, worker, verifier or observer) comes from the transport the session was started with, never from an id you pass. Write only from a session attached to the mission; `mission_get` answers attached sessions and a Harnu worker bound to it; any other caller is refused `NOT_ATTACHED`, with the way out (`mission_attach`).
 
-**Sessions Harnu starts for a step hold scoped verbs.** Harnu mints each its own credential and offers only its role's verbs: a **worker** holds `mission_get`, `mission_link`, `mission_log`, `mission_set_blocker` and `mission_settle_ac` (claims only), on its own step; a **verifier** the same, and its check settles; an automation's **observer** (an `observe` automation's run) reads `mission_get` and `mission_list` for its worker's folder without being attached and writes no mission. If you are one, never pass a `sessionId`: your id is the credential's, so a verifier that built the step reads as its builder. A `stepId` that is not yours is `SCOPE_STEP`, a `missionId` `SCOPE_MISSION`, a `folder` `SCOPE_FOLDER`, any other verb `SCOPE_VERB_NOT_ALLOWED`. You cannot lead, attach yourself, plan or touch another mission: to ask the leader or the operator for something, `mission_log` or `mission_set_blocker` on your step.
+**Sessions Harnu starts for a step hold scoped verbs.** Harnu mints each its own credential and offers only its role's verbs: a **worker** holds `mission_get`, `mission_link`, `mission_log`, `mission_set_blocker` and `mission_settle_ac` (claims only), on its own step; a **verifier** the same, and its check settles (a Codex one of either role also holds `message_read`, for the messages sent to it); an automation's **observer** (an `observe` automation's run) reads `mission_get` and `mission_list` for its worker's folder without being attached and writes no mission. If you are one, never pass a `sessionId`: your id is the credential's, so a verifier that built the step reads as its builder. A `stepId` that is not yours is `SCOPE_STEP`, a `missionId` `SCOPE_MISSION`, a `folder` `SCOPE_FOLDER`, any other verb `SCOPE_VERB_NOT_ALLOWED`. You cannot lead, attach yourself, plan or touch another mission: to ask the leader or the operator for something, `mission_log` or `mission_set_blocker` on your step.
 
 **A dispatched step gets its card and its worker.** A step you do yourself has no card; a dispatched one gets one, and you bind nothing by hand: `create_session` with `missionId` and `stepId` (both or neither; `role` is `'worker'` by default or `'verifier'`), `submit_manifest` with `missionId` and `stepId` on a card entry, or the board's Dispatch button on a card that already is a step's. Harnu creates the card in `backlog` or binds the step's own, stamps `mission`, `milestone` and `step` on it (`update_card` never sets them), writes the step's criteria into a marked block of the card body (change them on the step) and attaches the session as the step's worker. The `create_session` ACK gains `card` (`{ slug, id?, action: 'created' | 'bound' }`) and `worker`, or `bindError` when binding failed (the session still runs: tell the operator). A verifier gets `card: null` and is not linked to the step it checks. A closed, unknown or unconverted mission is refused before anything starts (`MISSION_CLOSED`, `MISSION_NOT_FOUND`, `STEP_NOT_FOUND`, `MISSION_NOT_V4`). Merging is the operator's: there is no merge verb.
 

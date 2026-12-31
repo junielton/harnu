@@ -706,7 +706,8 @@ from the spike:
   with the notice on the session's own connection, only while the thread is idle, so nothing is pasted and no screen is
   read. The message's id goes with it (`clientUserMessageId`), so a send whose answer was lost is looked up in the thread
   and never repeated. A session an agent launched gets a server credential as F5's, narrowed to D7's `recipient`
-  role (`LaunchRequest.mcp`, not `messageTool`: Codex returns its id only after the launch). A client without
+  role (`LaunchRequest.mcp`, not `messageTool`: Codex returns its id only after the launch); one of a mission step
+  (F7) keeps its step's role and holds `message_read` beside it. One key has one scope, never two. A client without
   hooks tells no end of its own, so the queue takes it from the router: `session.ended` but for a park, and
   `provider.error` with `disconnected`. An end is the end for every conversation the row had (`/new`). Codex loads what
   `$name`, `[$name](path)` and `[@name](plugin://…)` in a user turn name, so the line keeps only letters, digits and

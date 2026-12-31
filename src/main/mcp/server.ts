@@ -137,15 +137,15 @@ import { listInflightSessions } from './inflight-session-registry'
 import { foldersForAutomationId, setObserverMcpConfigWriter } from '../scheduler-shell'
 import {
   mintScopedBearer,
-  SCOPED_VERBS,
   scopeCallRefusal,
   isRunScope,
   scopedAllowedTools,
   scopeKey,
+  verbsOf,
   verifyScopedBearer,
   type ClientScope,
-  type Scope,
-  type ScopedRole
+  type NarrowScope,
+  type Scope
 } from './scope'
 import { ensureScopedAttached, verifierRefusal } from '../missions/dispatch'
 import { inFlightFolderFor } from './agent-inflight-registry'
@@ -274,12 +274,12 @@ interface ClientCaller {
 const callerKey = (caller?: McpCaller): string =>
   !caller ? '' : caller.kind === 'client' ? `client:${caller.session.id}` : scopeKey(caller.scope)
 
-/** The role a caller is narrowed to, if it is. */
-const roleOf = (caller?: McpCaller): ScopedRole | undefined =>
+/** What a caller is narrowed to, if it is. */
+const narrowedTo = (caller?: McpCaller): ClientScope | NarrowScope | undefined =>
   caller?.kind === 'client'
-    ? caller.session.scope?.role
+    ? caller.session.scope
     : caller?.kind === 'scoped'
-      ? caller.scope.role
+      ? caller.scope
       : undefined
 
 /** T545 F5: the client session whose call is in flight, for every audit line written on its behalf. */
@@ -2010,15 +2010,15 @@ function ownIdOptional(def: McpToolDef): McpToolDef['inputSchema'] {
 function registerTools(server: McpServer, caller?: McpCaller): void {
   // Missions v4 S-25: a scoped session is offered the verbs of its role and no others, so the model
   // never sees (and never wastes a turn on) a verb the server would refuse.
-  const role = roleOf(caller)
-  const offered = role ? new Set(SCOPED_VERBS[role]) : undefined
+  const scope = narrowedTo(caller)
+  const offered = scope ? new Set(verbsOf(scope)) : undefined
   for (const def of WIRED_TOOLS) {
     if (offered && !offered.has(def.op)) continue
     server.registerTool(
       def.name,
       {
         description: def.description,
-        inputSchema: caller?.kind === 'client' && !role ? ownIdOptional(def) : def.inputSchema,
+        inputSchema: caller?.kind === 'client' && !scope ? ownIdOptional(def) : def.inputSchema,
         // T93: opt a core verb out of `claude`'s default MCP-tool deferral so the
         // session sees it on turn 1 (no ToolSearch round-trip). The rest stay
         // deferred — the client reads this `_meta` key off the tools/list entry.

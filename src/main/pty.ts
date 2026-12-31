@@ -48,6 +48,7 @@ import { forceDowngradePermission } from './mcp/agent-boot'
 import { orderMcpArgs } from './mcp/config-file'
 import {
   scopedSpawnLine,
+  verbsOf,
   takePendingSpawn,
   type ClientScope,
   type PendingSpawn,
@@ -814,8 +815,8 @@ export interface ClientMcp {
 
 /** A {@link ClientMcp} as the PTY host keeps it, for the row that holds it. */
 interface HeldMcp extends ClientMcp {
-  /** T545 F10: it opens the messages sent to the session, and nothing else. */
-  recipient: boolean
+  /** What the token is narrowed to. Absent: all an ordinary client may do. */
+  scope?: ClientScope
   /** The token still works. */
   live(): boolean
 }
@@ -827,6 +828,10 @@ let clientMcpProvider: ClientMcpProvider = async () => undefined
 export function setClientMcpProvider(fn: ClientMcpProvider): void {
   clientMcpProvider = fn
 }
+
+/** T545 F10: whether a key opens the messages sent to its session. */
+const opensMessages = (scope?: ClientScope): boolean =>
+  !!scope && verbsOf(scope).includes('message_read')
 
 /** The credentials in use, by the row whose process holds each one. */
 const clientMcps = new Set<{ provider: ProviderId; row: string; end(): void }>()
@@ -843,10 +848,11 @@ async function clientKeyFor(
   step?: StepScope
 ): Promise<ClientScope | 'all' | 'none'> {
   if (opts.readOnly) return 'none'
-  // T545 F7: the verbs of its step. `message_read` is not among them, so no message reaches the session:
-  // the operator has not said yes to it. A yes starts here.
-  if (step) return step
-  // T545 F10: one an agent starts reads the messages sent to it, if its client receives them.
+  // T545 F10: one an agent starts reads the messages sent to it, if its client receives them, and one of
+  // a mission step (F7) does so beside the verbs of its step.
+  if (step) {
+    return (await manifestReceivesMessages(agent.provider)) ? { ...step, messages: true } : step
+  }
   if (opts.spawnedBy === 'agent') {
     const receives = await manifestReceivesMessages(agent.provider)
     return receives ? { role: 'recipient', folder: opts.cwd ?? os.homedir() } : 'none'
@@ -868,7 +874,6 @@ async function clientMcpFor(
   const key = await clientKeyFor(opts, agent, row, step)
   if (key === 'none') return undefined
   const scope = key === 'all' ? undefined : key
-  const recipient = scope?.role === 'recipient'
   const given = await clientMcpProvider(opts.cwd ?? os.homedir(), scope).catch(() => undefined)
   if (!given) return undefined
   const held = {
@@ -881,7 +886,7 @@ async function clientMcpFor(
   }
   clientMcps.add(held)
   const mcp = { ...given.mcp, leftOut: () => held.end() }
-  return { ...given, mcp, recipient, live: () => clientMcps.has(held), end: () => held.end() }
+  return { ...given, mcp, scope, live: () => clientMcps.has(held), end: () => held.end() }
 }
 
 export function setScopedMcpArgsProvider(fn: (scope: Scope) => Promise<string[]>): void {
@@ -1048,7 +1053,8 @@ const sessionMessageTool = new Set<string>()
 export function launchedWithMessageTool(sessionKey: string): boolean {
   if (!sessionMessageTool.has(sessionKey)) return false
   const rec = ptys.get(sessionIndex.getPtyId(sessionKey) ?? '')
-  return !rec?.mcp?.recipient || (rec.mcp.live() && !rec.leftNativeIds?.size)
+  if (!rec?.mcp || !opensMessages(rec.mcp.scope)) return true
+  return rec.mcp.live() && !rec.leftNativeIds?.size
 }
 
 /**
@@ -2826,13 +2832,14 @@ async function createPtyUnguarded(
           launch.mcp?.runsAs(sessionAddress(opts.agent!.provider, opts.agent!.resumeNativeId))
         }
         if (!launch.mcp) return undefined
-        if (agentStep) return { ...launch.mcp.mcp, instructions: scopedSpawnLine(agentStep) }
+        const { mcp, scope } = launch.mcp
+        if (scope?.role === 'recipient') return mcp
+        if (scope) return { ...mcp, instructions: scopedSpawnLine(scope) }
         // It asks for draft cards, which only a session with Harnu's verbs can make.
-        const board =
-          !launch.mcp.recipient && harnuPreambleProvider()
-            ? autoOrganizeLine(await getUserProjectAutoOrganize(opts.cwd ?? ''))
-            : ''
-        return { ...launch.mcp.mcp, ...(board ? { instructions: board } : {}) }
+        const board = harnuPreambleProvider()
+          ? autoOrganizeLine(await getUserProjectAutoOrganize(opts.cwd ?? ''))
+          : ''
+        return { ...mcp, ...(board ? { instructions: board } : {}) }
       },
       // T545 D7: a session Harnu starts for an agent can read the messages sent to it, never the
       // operator's own (message_session refuses those anyway).
@@ -3018,7 +3025,8 @@ async function createPtyUnguarded(
     // Known live from this moment: the model finishes its row if only the head was read (C-5, AC-7).
     markSessionLive(opts.sessionKey)
     sessionSpawnOrigins.set(opts.sessionKey, rec.spawnedBy ?? 'operator')
-    if (messageToolLaunched || launch.mcp?.recipient) sessionMessageTool.add(opts.sessionKey)
+    if (messageToolLaunched || opensMessages(launch.mcp?.scope))
+      sessionMessageTool.add(opts.sessionKey)
     else sessionMessageTool.delete(opts.sessionKey)
     // Only a client whose notice is typed needs its screen read.
     if (messageToolLaunched) {

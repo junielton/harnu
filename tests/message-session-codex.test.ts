@@ -627,7 +627,10 @@ describe.skipIf(process.platform === 'win32')('message_session to a Codex sessio
         expect((await call(c, 'message_read', { messageId: theirs.messageId })).text).toMatch(
           /^NOT_THE_RECIPIENT/
         )
-        expect((await message(p.address)).text).toMatch(/RECIPIENT_CANNOT_RECEIVE/)
+        const later = await message(p.address, { title: 'Two' })
+        expect(later.isError).toBe(true)
+        expect(later.text).toMatch(/RECIPIENT_/)
+        expect(lines(p)).toHaveLength(1)
       })
     })
   })
