@@ -281,11 +281,18 @@ describe('Codex deliverMessage', () => {
       expect(sent()).toEqual([])
     })
 
-    it('Codex cannot say what is open: messages go on, they do not wait for ever', async () => {
+    it('Codex cannot say what is open: the message waits, each try asks again, and it goes once Codex can', async () => {
+      const list = h.codex.scripted('thread/loaded/list')
       h.codex.on('thread/loaded/list', (c) => c.fail('no'))
       server.dropConnections()
       await lookedAgain()
+      expect(await deliver()).toEqual({ outcome: 'queued' })
+      await lookedAgain(2)
+      h.codex.on('thread/loaded/list', list)
+      expect(await deliver()).toEqual({ outcome: 'queued' })
+      await lookedAgain(3)
       expect(await deliver()).toEqual({ outcome: 'delivered' })
+      expect(sent()).toHaveLength(1)
     })
 
     it('Harnu gives up: the session is told as lost, which ends what waits for it', async () => {

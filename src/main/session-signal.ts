@@ -177,7 +177,7 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
     // First the ids it left: the row may still be one of them, and what follows marks it again.
     for (const id of e.left) {
       const launched = byRow.get(id)
-      if (launched && (launched !== e || e.row === undefined)) continue
+      if (launched && launched !== e) continue
       if ((byNative.get(id) ?? e) !== e) continue
       send({ harnuSessionId: id, nativeId: id, noSignal: false, unknown: false })
     }
@@ -387,7 +387,7 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
     noteRowMoved(from, to) {
       const e = byNative.get(to)
       if (!e?.left.has(from)) return
-      if ((e.row ?? e.harnuSessionId) === from) e.row = to
+      e.row = to
       if (flagged(e)) emit(e)
     },
     noteDropped(rows) {

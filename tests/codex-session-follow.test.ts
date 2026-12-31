@@ -931,6 +931,16 @@ describe('a read-only session whose terminal opens another conversation (stp-10)
     )
   })
 
+  it('one opened again that nobody names a posture for warns when it goes to one that can write', async () => {
+    takesIt = false
+    const { posture: _p, ...req } = launchReq('row-2', CWD)
+    await h.adapter.resume!({ ...req, nativeId: 'thr-9' })
+    readOnlyAtStart = 1
+    server = h.codex.started[1]
+    script(server).threadStarted('new-1')
+    await vi.waitFor(() => expect(told()).toEqual([['new-1', { readOnly: 'can-write' }]]))
+  })
+
   it('one opened again as Ask is what its posture says, whatever Codex kept', async () => {
     await h.adapter.resume!({ ...launchReq('row-2', CWD, { posture: 'ask' }), nativeId: 'thr-9' })
     server = h.codex.started[1]

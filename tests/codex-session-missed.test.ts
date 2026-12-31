@@ -482,6 +482,278 @@ describe('what else the server has open', () => {
   })
 })
 
+describe('a turn that began while Harnu’s settings were under way', () => {
+  /** Updates wait until they are let go. */
+  const hold = (method: string): (() => void) => {
+    const answer = h.codex.scripted(method)
+    const held: FakeCall[] = []
+    h.codex.on(method, (c) => void held.push(c))
+    return () => {
+      h.codex.on(method, answer)
+      held.splice(0).forEach(answer)
+    }
+  }
+  const MAY = { requestsSeen: 'not-all' }
+
+  it('of one found in a gap: the row says a model may have answered', async () => {
+    await launch()
+    const id = codexId(Date.now() + 1000)
+    const take = hold('thread/settings/update')
+    await gap(() => void (open[id] = { reviewer: 'user' }))
+    expect(told()).toEqual([])
+    const join = hold('thread/resume')
+    open[id].status = ACTIVE
+    s.startTurn(id, 'n1')
+    await tick(10)
+    take()
+    await tick(10)
+    join()
+    await vi.waitFor(() => expect(told()).toEqual([[id, MAY]]))
+  })
+
+  it('of one that is heard, also when the turn asks something before Harnu looked', async () => {
+    await launch()
+    const take = hold('thread/settings/update')
+    open['new-1'] = { reviewer: 'user' }
+    s.threadStarted('new-1')
+    await vi.waitFor(() => expect(updates()).toHaveLength(1))
+    const join = hold('thread/resume')
+    open['new-1'].status = ACTIVE
+    s.startTurn('new-1', 'n1')
+    await tick(10)
+    take()
+    await tick(10)
+    s.status('new-1', 'active', ['waitingOnUserInput'])
+    join()
+    await vi.waitFor(() => expect(told()).toEqual([['new-1', MAY]]))
+  })
+})
+
+describe('one lookup that fails after a gap', () => {
+  /** Codex answers this method with an error for these threads, until they are taken out. */
+  const failing = (method: string, ...ids: string[]): Set<string> => {
+    const fails = new Set(ids)
+    const answer = h.codex.scripted(method)
+    h.codex.on(method, (c) => (fails.has(String(c.params.threadId)) ? c.fail('no') : answer(c)))
+    return fails
+  }
+  const [OLD, NEW] = [-60_000, 1000]
+  const idAt = (ms: number, n = 0): string => codexId(Date.now() + ms, n)
+  const deliver = (id: string): Promise<{ outcome: string }> =>
+    h.adapter.deliverMessage!(
+      { harnuSessionId: 'row-1', nativeId: id },
+      { kind: 'peer', title: 'Rebase done', origin: 'example-web · 3f2a91bc', id: 'msg-1a2b3c4d' },
+      ''
+    ) as Promise<{ outcome: string }>
+  const turns = (): unknown[] => sent('turn/start').map((p) => p.threadId)
+
+  it('the turns of an old conversation: the others get their settings, and the row follows', async () => {
+    await launch()
+    const [old, quiet, worked] = [idAt(OLD), idAt(NEW, 1), idAt(NEW, 2)]
+    failing('thread/turns/list', old)
+    await gap(() => {
+      open[old] = { turnAt: Date.now() + OLD }
+      open[quiet] = {}
+      open[worked] = { turnAt: Date.now() + NEW }
+    })
+    await vi.waitFor(() =>
+      expect(new Set(updates().map((u) => u.threadId))).toEqual(new Set([old, quiet, worked]))
+    )
+    expect(boundTo()).toEqual(['thr-1', worked])
+    expect(told()).toContainEqual([worked, { requestsSeen: 'not-all' }])
+  })
+
+  it('the turns of the one on screen: it is set, no message goes to the one it left, and the row goes to it with its next turn', async () => {
+    await launch()
+    const id = idAt(NEW)
+    failing('thread/turns/list', id)
+    await gap(() => void (open[id] = { turnAt: Date.now() + NEW }))
+    expect(updates().map((u) => u.threadId)).toEqual([id])
+    expect(told()).toEqual([['thr-1', { requestsSeen: 'not-all' }]])
+    expect((await deliver('thr-1')).outcome).toBe('queued')
+    expect(turns()).toEqual([])
+    open[id].status = ACTIVE
+    s.startTurn(id, 'n1')
+    await vi.waitFor(() => expect(boundTo()).toEqual(['thr-1', id]))
+  })
+
+  it('the turns of one that works: it does not take the row from one whose turn is known', async () => {
+    await launch()
+    const [left, shown] = [idAt(NEW, 1), idAt(NEW, 2)]
+    failing('thread/turns/list', left)
+    await gap(() => {
+      open[left] = { status: ACTIVE, turnAt: Date.now() }
+      open[shown] = { status: ACTIVE, turnAt: Date.now() }
+    })
+    expect(boundTo()).toEqual(['thr-1', shown])
+    await vi.waitFor(() => expect(updates().map((u) => u.threadId)).toContain(left))
+  })
+
+  it('the turns of the only one that works: the row goes there', async () => {
+    await launch()
+    const id = idAt(NEW)
+    failing('thread/turns/list', id)
+    await gap(() => void (open[id] = { status: ACTIVE, turnAt: Date.now() + NEW }))
+    expect(boundTo()).toEqual(['thr-1', id])
+    await vi.waitFor(() => expect(told()).toContainEqual([id, { requestsAnsweredBy: 'model' }]))
+  })
+
+  it('what the one on screen is: Harnu asks again when it starts to work, and says who answers', async () => {
+    await launch()
+    const id = idAt(NEW)
+    const fails = failing('thread/read', id)
+    await gap(() => void (open[id] = {}))
+    expect(boundTo()).toEqual(['thr-1'])
+    expect((await deliver('thr-1')).outcome).toBe('queued')
+    fails.clear()
+    Object.assign(open[id], { status: ACTIVE, turnAt: Date.now() + NEW })
+    s.startTurn(id, 'n1')
+    await vi.waitFor(() => expect(boundTo()).toEqual(['thr-1', id]))
+    await vi.waitFor(() => expect(told()).toContainEqual([id, { requestsAnsweredBy: 'model' }]))
+    await vi.waitFor(() => expect(updates().map((u) => u.threadId)).toEqual([id]))
+    expect(turns()).toEqual([])
+  })
+
+  it('it starts to work while Harnu is still looking: asked again at once', async () => {
+    await launch()
+    const id = idAt(NEW)
+    const answer = h.codex.scripted('thread/read')
+    let first = true
+    h.codex.on('thread/read', (c) => {
+      if (!first) return answer(c)
+      first = false
+      Object.assign(open[id], { status: ACTIVE, turnAt: Date.now() + NEW })
+      s.startTurn(id, 'n1')
+      c.fail('no')
+    })
+    await gap(() => void (open[id] = {}))
+    await vi.waitFor(() => expect(boundTo()).toEqual(['thr-1', id]))
+  })
+
+  it('a message that waits has Harnu ask again, and it goes once nothing is in doubt', async () => {
+    await launch()
+    const id = idAt(NEW)
+    failing('thread/read', id)
+    await gap(() => void (open[id] = {}))
+    expect((await deliver('thr-1')).outcome).toBe('queued')
+    await tick(10)
+    // Codex has let it go: it was no conversation on screen.
+    delete open[id]
+    expect((await deliver('thr-1')).outcome).toBe('queued')
+    await tick(10)
+    h.codex.on('turn/start', (c) => c.reply({ turn: { id: 'turn-m', status: 'inProgress' } }))
+    expect((await deliver('thr-1')).outcome).toBe('delivered')
+    expect(turns()).toEqual(['thr-1'])
+  })
+
+  it('a turn of the row’s own since then: one that worked before it does not get the row later', async () => {
+    const real = Date.now
+    let late = 0
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => real() + late)
+    try {
+      await launch()
+      const id = idAt(NEW)
+      const fails = failing('thread/turns/list', id)
+      await gap(() => void (open[id] = { turnAt: Date.now() + NEW }))
+      late = 60_000
+      s.startTurn('thr-1', 't1')
+      s.endTurn('thr-1', 't1')
+      fails.clear()
+      await deliver('thr-1')
+      await tick(10)
+      expect(boundTo()).toEqual(['thr-1'])
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  it('of two that worked, the earlier one does not take the row back once Codex can say it', async () => {
+    await launch()
+    const [first, last] = [idAt(NEW, 1), idAt(NEW, 2)]
+    const fails = failing('thread/read', first)
+    await gap(() => {
+      open[first] = { turnAt: Date.now() + NEW, reviewer: 'user' }
+      open[last] = { turnAt: Date.now() + 5 * NEW, reviewer: 'user' }
+    })
+    expect(boundTo()).toEqual(['thr-1', last])
+    fails.clear()
+    await deliver(last)
+    await vi.waitFor(() => expect(updates().map((u) => u.threadId)).toContain(first))
+    await tick(10)
+    expect(boundTo()).toEqual(['thr-1', last])
+  })
+
+  it('a message while the connection is down again does not have Harnu ask twice', async () => {
+    await launch()
+    const id = idAt(NEW)
+    failing('thread/read', id)
+    await gap(() => void (open[id] = {}))
+    const before = sent('thread/loaded/list').length
+    down = true
+    server.dropConnections()
+    expect((await deliver('thr-1')).outcome).toBe('queued')
+    down = false
+    await tick(30)
+    expect(sent('thread/loaded/list')).toHaveLength(before + 1)
+  })
+
+  it('one that never can be looked up is asked once for each time it starts to work', async () => {
+    await launch()
+    const id = idAt(NEW)
+    failing('thread/read', id)
+    await gap(() => void (open[id] = {}))
+    const looks = (): number => sent('thread/loaded/list').length
+    const before = looks()
+    s.startTurn(id, 'n1')
+    await tick(30)
+    expect(looks()).toBe(before + 1)
+    s.startTurn('thr-1', 't1')
+    await tick(10)
+    expect(looks()).toBe(before + 1)
+  })
+
+  it('a conversation that is heard ends the doubt', async () => {
+    await launch()
+    const id = idAt(NEW)
+    const fails = failing('thread/read', id)
+    await gap(() => void (open[id] = {}))
+    open['new-2'] = {}
+    s.threadStarted('new-2')
+    await vi.waitFor(() => expect(boundTo()).toEqual(['thr-1', 'new-2']))
+    fails.clear()
+    Object.assign(open[id], { status: ACTIVE, turnAt: Date.now() + NEW })
+    s.startTurn(id, 'n1')
+    await tick(10)
+    expect(boundTo()).toEqual(['thr-1', 'new-2'])
+  })
+
+  it('a connection lost during one lookup is no failed lookup: all is asked again', async () => {
+    await launch()
+    const id = idAt(NEW)
+    const answer = h.codex.scripted('thread/turns/list')
+    let drops = 1
+    h.codex.on('thread/turns/list', (c) => {
+      if (c.params.threadId === id && drops-- > 0) return server.dropConnections()
+      answer(c)
+    })
+    await gap(() => void (open[id] = { turnAt: Date.now() + NEW, reviewer: 'user' }))
+    await vi.waitFor(() => expect(boundTo()).toEqual(['thr-1', id]))
+    expect(told()).toEqual([])
+  })
+
+  it('the list itself: one that starts to work gets the row all the same', async () => {
+    await launch()
+    const id = idAt(NEW)
+    h.codex.on('thread/loaded/list', (c) => c.fail('no'))
+    await gap(() => void (open[id] = {}))
+    expect((await deliver('thr-1')).outcome).toBe('queued')
+    Object.assign(open[id], { status: ACTIVE, turnAt: Date.now() + NEW })
+    s.startTurn(id, 'n1')
+    await vi.waitFor(() => expect(boundTo()).toEqual(['thr-1', id]))
+    await vi.waitFor(() => expect(told()).toContainEqual([id, { requestsAnsweredBy: 'model' }]))
+  })
+})
+
 describe('when Harnu cannot see', () => {
   it('a connection lost again while it looks: it looks again, from the first loss', async () => {
     await launch()

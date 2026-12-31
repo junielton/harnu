@@ -272,6 +272,10 @@ export function openCodexSession(
   }
   /** When the connection was lost, until Harnu knows what it missed since. */
   let lostAt: number | undefined
+  /** Codex did not say all of what was missed: Harnu asks again when a thread or a message gives cause. */
+  let inDoubt = false
+  /** When the terminal was last seen on the row's thread, in ms. */
+  let seenAt = 0
   /** Threads opened in a gap, with Harnu's settings: the terminal may show one of them. */
   const waiting = new Map<string, { thread: MissedThread; given: Given }>()
   /** Threads heard to start work while Harnu looks for what it missed. */
@@ -300,6 +304,7 @@ export function openCodexSession(
     onLost() {
       // Before the session is told there is no terminal yet, so nothing is missed.
       if (fold) lostAt ??= now()
+      inDoubt = false
       askingElsewhere.clear()
       approvals.lost()
       follow.lost()
@@ -339,6 +344,8 @@ export function openCodexSession(
     },
     opened: (thread) => {
       waiting.clear()
+      if (inDoubt) lostAt = undefined
+      inDoubt = false
       moveTo(thread)
     }
   })
@@ -361,7 +368,10 @@ export function openCodexSession(
       if (isWarned()) void lookAtSettings()
     } else if (n.method === 'thread/status/changed') {
       statusesHeard++
-      if (!busy && isActive(p.status)) beganEarly = given?.state === 'sent'
+      if (!busy && isActive(p.status)) {
+        beganEarly = given?.state === 'sent'
+        seenAt = now()
+      }
       busy = isActive(p.status)
       if (busy) turnBegan()
       if (busy && joined === 'no') void join()
@@ -408,20 +418,34 @@ export function openCodexSession(
   function startsWork(id: unknown): void {
     if (typeof id !== 'string') return
     startedMeanwhile?.add(id)
+    if (!goesOnIn(id) && id !== threadId) lookAgain([id])
+  }
+
+  /** The row goes to a thread that was found in a gap. False when it is none of them. */
+  function goesOnIn(id: string): boolean {
     const missed = waiting.get(id)
-    if (!missed) return
+    if (!missed) return false
     // The others may be next. This one can go on telling of itself after the terminal has left it.
     waiting.delete(id)
     moveTo({ ...missed.thread, status: { type: 'active' } }, { given: missed.given })
+    return true
+  }
+
+  /** Codex counts in seconds. */
+  const inSeconds = (ms: number): number => Math.floor(ms / 1000) * 1000
+
+  /** `started`: threads that were heard to start work. */
+  function lookAgain(started: string[] = []): void {
+    if (inDoubt) void lookForMissed(started)
   }
 
   /**
    * The terminal shows another thread now. `gap`: Harnu found it after a lost connection, with the
-   * settings it sent already, if any.
+   * settings it sent already, if any, and when it was last seen to work.
    */
   function moveTo(
     { id, kind, status, used = false }: OpenedThread & Partial<MissedThread>,
-    gap?: { given?: Given }
+    gap?: { given?: Given; began?: number }
   ): void {
     if (silent || !fold || threadId === undefined || id === threadId) return
     if (!deps.moveThread(id)) {
@@ -435,6 +459,7 @@ export function openCodexSession(
     approvals.isRoot(threadId)
     approvals.isRoot(id)
     threadId = id
+    seenAt = gap?.began ?? now()
     const ref = { harnuSessionId: row, nativeId: id }
     const head = { ref, at: now() }
     const isNew = kind === 'new' && !used
@@ -459,7 +484,7 @@ export function openCodexSession(
     getsSettings = gap !== undefined || GETS_SETTINGS.has(kind)
     given = stillGiven(gap?.given)
     beganUnseen = gap !== undefined && !given
-    beganEarly = false
+    beganEarly = busy && given?.state === 'sent'
     // A turn keeps who reviewed it when it began: first Harnu looks at who that is.
     if (!busy && !beganUnseen) giveSettings()
     void join()
@@ -498,46 +523,69 @@ export function openCodexSession(
   /**
    * What the terminal opened while the connection was down. Every thread of the operator's gets Harnu's
    * settings; which one the terminal shows, Codex does not say. The one whose turn began last in the gap
-   * is taken for it, and otherwise the row stays until one of them starts to work.
+   * is taken for it, and otherwise the row stays until one of them starts to work. What Codex does not
+   * say of one keeps nothing from the others, and is asked again: {@link lookAgain}.
    */
-  async function lookForMissed(): Promise<void> {
+  async function lookForMissed(started: string[] = []): Promise<void> {
     const since = lostAt
     if (silent || !fold || since === undefined) return
     const of = fold
-    const active = (startedMeanwhile = new Set<string>())
+    const active = (startedMeanwhile = new Set(started))
+    inDoubt = false
+    let unsure = false
+    const unsaid = (err: unknown): void => {
+      if (wasDropped(err)) throw err
+      unsure = true
+      if (!silent) {
+        deps.log.warn(`[codex] could not see all its terminal opened meanwhile: ${reason(err)}`)
+      }
+    }
     try {
       const had = new Map(waiting)
-      const { threads, unsure } = await follow.missed(
-        await openThreads(),
-        since,
-        new Set(had.keys())
-      )
+      const open = await openThreads().catch((err: unknown) => {
+        unsaid(err)
+        return [...active]
+      })
+      const seen = await follow.missed(open, since, new Set(had.keys()))
+      unsure ||= seen.unsure
       const found = await Promise.all(
-        threads.map(async (thread) => {
+        seen.threads.map(async (thread) => {
           const { id } = thread
           const before = stillGiven(had.get(id)?.given)
-          const began = await beganSince(thread, since, active)
+          let timed = true
+          const began = await beganSince(thread, since, active).catch((err: unknown) => {
+            unsaid(err)
+            timed = false
+            return isActive(thread.status) || active.has(id) ? inSeconds(since) : undefined
+          })
           return {
             thread,
             began,
+            timed,
             given: before ?? (began === undefined ? sendSettings(id) : undefined)
           }
         })
       )
       if (silent) return
-      lostAt = undefined
+      // A move that was heard meanwhile says better where the terminal is.
+      const stays = fold === of
+      inDoubt = unsure && stays
+      if (!inDoubt) lostAt = undefined
       const missed = found.filter(({ thread: { id } }) =>
         had.has(id) ? waiting.has(id) : follow.claim(id)
       )
       const worked = missed
         .filter((f) => f.began !== undefined)
-        .sort((a, b) => (b.began as number) - (a.began as number))
-      // A move that was heard meanwhile says better where the terminal is.
-      const stays = fold === of
-      const last = stays ? worked.shift() : undefined
+        .sort(
+          // One whose turn is known to have begun in the gap comes before one of which Codex said nothing.
+          (a, b) => (b.began as number) - (a.began as number) || Number(b.timed) - Number(a.timed)
+        )
+      // The row's own thread can have worked since.
+      const isLater = (began = 0): boolean => began >= inSeconds(seenAt)
+      const last = stays && isLater(worked[0]?.began) ? worked.shift() : undefined
       if (last) {
         waiting.delete(last.thread.id)
-        moveTo(last.thread, { given: last.given })
+        moveTo(last.thread, { given: last.given, began: last.began })
       }
       const unasked = worked.filter((f) => !f.given)
       for (const f of unasked) f.given = sendSettings(f.thread.id)
@@ -550,16 +598,18 @@ export function openCodexSession(
           waiting.set(thread.id, { thread, given: sent })
         }
       }
-      for (const id of active) startsWork(id)
+      for (const id of active) goesOnIn(id)
     } catch (err) {
       // The next connection looks again, from the first loss on.
       if (silent || wasDropped(err)) return
-      lostAt = undefined
-      deps.log.warn(`[codex] could not see what its terminal opened meanwhile: ${reason(err)}`)
+      inDoubt = true
+      deps.log.warn(`[codex] the look for what its terminal opened failed: ${reason(err)}`)
       tellSeen('not-all')
     } finally {
       if (startedMeanwhile === active) startedMeanwhile = undefined
     }
+    const again = [...active].filter((id) => !started.includes(id) && id !== threadId)
+    if (again.length > 0) lookAgain(again)
   }
 
   /** Every thread the server has open. */
@@ -588,8 +638,7 @@ export function openCodexSession(
     const works = isActive(thread.status) || active.has(thread.id)
     if (!works && !thread.used) return undefined
     const at = (await lastTurn(thread.id))?.startedAt
-    // Codex counts in seconds.
-    if (typeof at === 'number' && at >= Math.floor(since / 1000)) return at * 1000
+    if (typeof at === 'number' && at * 1000 >= inSeconds(since)) return at * 1000
     return works ? now() : undefined
   }
 
@@ -729,7 +778,10 @@ export function openCodexSession(
       return 'not-now'
     }
     // The terminal may show another one, which it opened while the connection was down.
-    if (lostAt !== undefined || waiting.size > 0) return 'not-now'
+    if (lostAt !== undefined || waiting.size > 0) {
+      lookAgain()
+      return 'not-now'
+    }
     if (silent || id !== threadId || !fold?.isIdle()) return 'not-now'
     try {
       await client.request(

@@ -161,17 +161,23 @@ check(
   !(await exists(target('r3'))) && asked.read.ok,
   asked
 )
-// The operator has an automatic reviewer. The fake model cannot play one, so this says who was asked.
+// The operator has an automatic reviewer. The fake model plays it: it allows all and logs that it was asked.
+const reviews = async () =>
+  (await L.readJsonl(path.join(L.SPIKE_DIR, 'mock-llm.log'))).filter((e) => e.reviewer).length
 const toml = path.join(d.codexHome, 'config.toml')
 await fs.writeFile(toml, 'approvals_reviewer = "auto_review"\n' + (await fs.readFile(toml, 'utf8')))
 const at = spec.args.indexOf('--approvals-reviewer')
 const theirs = [...spec.args.slice(0, at), ...spec.args.slice(at + 2, -1)]
+const reviewsBefore = await reviews()
 const reviewed = await run(d, spec.command, [...theirs, `ESC touch ${target('v1')}`])
+const askedWithout = (await reviews()) - reviewsBefore
 const ours = await headless(`ESC touch ${target('v2')}`)
+const askedWith = (await reviews()) - reviewsBefore - askedWithout
+const ran = { without: await exists(target('v1')), with: await exists(target('v2')) }
 check(
-  'H4 an automatic reviewer of the operator is asked without --approvals-reviewer user, and not with it',
-  /Automatic approval review/.test(reviewed.err) && !/Automatic approval review/.test(ours.err),
-  { reviewed: reviewed.err.slice(-400), ours: ours.err.slice(-400) }
+  'H4 an automatic reviewer of the operator is asked, and its yes writes, without --approvals-reviewer user; with it nobody is asked and nothing is written',
+  askedWithout > 0 && askedWith === 0 && ran.without && !ran.with,
+  { askedWithout, askedWith, ran, reviewed: reviewed.err.slice(-400), ours: ours.err.slice(-400) }
 )
 
 // ---- H5. What a run leaves behind, in a home and a folder Codex does not know.

@@ -243,10 +243,14 @@ warning stays until the turn a model answers for has ended. It is missing where 
 
 **When Harnu loses its connection to Codex**, Codex goes on in its terminal, and a conversation you open there with `/new`,
 `/clear` or `/resume` follows Codex's own settings until Harnu is back, so a model may answer in it. Harnu connects again within seconds. It then has every
-conversation it missed ask you, from its next prompt on. If one had started to work meanwhile, the row says "For a moment, a model may have answered this
+conversation it missed ask you, from its next prompt on. If one had started to work meanwhile, the row says "A model may have answered this
 session's requests, not you." What ran in that time cannot be undone. The same line shows when your first prompt in a new
 conversation was faster than Harnu. If Codex says that a model reviews that turn, the row says "A model answers this session's
 requests, not you." until the turn ends, and this line after it.
+
+If Harnu is back but Codex cannot say what its terminal has open, the row says this line too, and it can go on: a model may
+answer in a conversation Harnu could not look at. Harnu asks Codex again when a conversation starts to work there, and each time it
+tries to deliver a waiting message. From the turn after that, the conversation asks you.
 
 If Harnu cannot connect again, the row says "Harnu lost its connection to this session and no longer sees its requests." The
 conversation on screen still asks in its terminal, and a model may answer in the next one you open there. Quit that Codex and open the

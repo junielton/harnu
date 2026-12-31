@@ -10586,9 +10586,9 @@ it), no new token:
 
 - **A model answers this session's requests, not you.** (`sessionLimits.modelAnswers`): the client says a
   model reviews what it asks.
-- **For a moment, a model may have answered this session's requests, not you.**
-  (`sessionLimits.modelMayHaveAnswered`): Harnu could not see who did, or a turn a model reviewed is over that
-  began before Harnu's setting was there. Not beside the first one.
+- **A model may have answered this session's requests, not you.** (`sessionLimits.modelMayHaveAnswered`):
+  Harnu could not see who did, or a turn a model reviewed is over that began before Harnu's setting was
+  there. It names no length of time, because it can go on. Not beside the first one.
 - **Harnu lost its connection to this session and no longer sees its requests.**
   (`sessionLimits.requestsUnseen`): Harnu gave up connecting again; the client's terminal may go on.
 - **Started read-only, but this conversation can write files.** (`sessionLimits.readOnlyCanWrite`): a
