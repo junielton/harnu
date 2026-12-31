@@ -1145,7 +1145,7 @@ function hooksOf(json: string | null): Record<string, unknown> | null {
 export const sandboxNow = (): Promise<SandboxCheck> =>
   checkSandbox().catch((): SandboxCheck => ({ ok: false, why: 'missing' }))
 
-/** Since when a bot's start has found no `curl`, and how to install it. */
+/** Since when a bot that runs commands has started without `curl`, and how to install it. */
 export interface NoCurl {
   since: number
   command?: string
@@ -1155,19 +1155,25 @@ let curlChanged: () => void = () => {}
 /** Told when {@link NoCurl} begins or ends. */
 export const onCurlChange = (cb: () => void): void => void (curlChanged = cb)
 
-/** Look for `curl`, without which Harnu hears nothing from a bot that runs commands. */
-async function curlNow(): Promise<NoCurl | null> {
+/** Whether there is `curl`. Without it Harnu hears nothing from a bot that runs commands: only one that `needs` it says so. */
+async function hasCurl(needs: boolean): Promise<boolean> {
   const check = await checkCurl().catch(() => ({ ok: true }) as const)
   const had = noCurl
-  noCurl = check.ok
-    ? null
-    : { since: had?.since ?? Date.now(), ...(check.command ? { command: check.command } : {}) }
+  if (check.ok) noCurl = null
+  else if (had || needs)
+    noCurl = {
+      since: had?.since ?? Date.now(),
+      ...(check.command ? { command: check.command } : {})
+    }
   if (!had !== !noCurl) curlChanged()
-  return noCurl
+  return check.ok
 }
 
 /** What the starts of bots found, looked at again while it was missing. */
-export const missingCurl = async (): Promise<NoCurl | null> => noCurl && curlNow()
+export async function missingCurl(): Promise<NoCurl | null> {
+  if (noCurl) await hasCurl(false)
+  return noCurl
+}
 
 /** Whether a session of this column can start with the sandbox as it is. */
 const needsSandbox = (column: BotColumn): boolean =>
@@ -1243,7 +1249,8 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
   }
 
   // Without a sandbox there is no proxy in the way, so Claude Code can send the hooks itself.
-  const byHttp = (await curlNow()) !== null && !hasShell(column)
+  const shell = hasShell(column)
+  const byHttp = !(await hasCurl(shell)) && !shell
   const hooks = byHttp ? (start.httpHooksJson ?? null) : start.hookSettingsJson
 
   // The rules are written for the real path: a rule for a name that is a link matches nothing.
