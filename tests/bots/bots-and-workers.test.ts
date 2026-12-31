@@ -5,6 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
+import { EventEmitter } from 'node:events'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import type { BotSaved, BotTalk } from '../../src/main/bots/ipc'
@@ -22,7 +23,8 @@ const h = vi.hoisted(() => ({
   userDataDir: '',
   ipc: new Map<string, IpcHandler>(),
   on: new Map<string, (event?: unknown, ...args: unknown[]) => void>(),
-  terminals: [] as Terminal[]
+  terminals: [] as Terminal[],
+  runs: [] as EventEmitter[]
 }))
 
 vi.mock('electron', () => ({
@@ -75,6 +77,20 @@ vi.mock('../../src/main/appimage-env', async (importOriginal) => ({
 vi.mock('../../src/main/bots/sandbox-probe', () => ({
   checkSandbox: async (): Promise<unknown> => ({ ok: true }),
   checkCurl: async (): Promise<unknown> => ({ ok: true })
+}))
+// A run of an automation: it says nothing and goes on until the test ends it.
+vi.mock('../../src/main/spawn-runner', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  spawnChild: (): unknown => {
+    const child = Object.assign(new EventEmitter(), {
+      pid: 1,
+      stdout: new EventEmitter(),
+      stderr: new EventEmitter(),
+      kill: (): boolean => true
+    })
+    h.runs.push(child)
+    return child
+  }
 }))
 // No GitHub: a worker here ends when the operator says so.
 vi.mock('../../src/main/automations/github-sources-wiring', () => ({
@@ -138,6 +154,7 @@ beforeEach(async () => {
   h.ipc.clear()
   h.on.clear()
   h.terminals = []
+  h.runs = []
   const window = {
     isDestroyed: () => false,
     webContents: { send: () => {}, isLoading: () => false }
@@ -349,6 +366,24 @@ describe("a worker does not reach into a bot's session", () => {
 })
 
 describe('a worker waits for a bot in its folder', () => {
+  it('from the moment a run starts, before its command line has said anything', async () => {
+    const saved = await call<{ id: string }>('automations:save', {
+      name: 'Look',
+      enabled: true,
+      triggers: [{ kind: 'times', days: [0, 1, 2, 3, 4, 5, 6], at: ['23:59'] }],
+      do: { kind: 'prompt', prompt: 'Look.' },
+      folders: [repo]
+    })
+    h.on.get('renderer:ready')!()
+    await call('automations:runNow', saved.id)
+    expect((await start()).ok).toBe(true)
+    await vi.waitFor(() => expect(h.runs).toHaveLength(1), 12_000)
+    await new Promise((done) => setTimeout(done, 5_000))
+    expect(h.terminals).toEqual([])
+    h.runs[0].emit('exit', 0)
+    await vi.waitFor(() => expect(prompts()).toContain('Get the search box merged'), 40_000)
+  }, 60_000)
+
   it('and the screen is told when a worker takes its turn', async () => {
     const { onAutomationsChange } = await import('../../src/main/scheduler-shell')
     const told = vi.fn()

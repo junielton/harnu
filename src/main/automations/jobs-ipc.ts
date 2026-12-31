@@ -39,7 +39,7 @@ import {
   resolveSessionAlias,
   waitForSessionReady
 } from '../pty'
-import { workerTurnsChanged } from '../scheduler-shell'
+import { runsUnderWay, workerTurnsChanged } from '../scheduler-shell'
 import { settingsNameEndpoint } from '../startup-mode'
 import { getTelemetryPayload } from '../telemetry-store'
 import { isPinnedFolder, readUserProjects } from '../user-projects'
@@ -432,10 +432,14 @@ export function registerWorkers(
       for (const s of liveSessionFolders()) {
         where.set(spawnedSessionId(s.sessionKey) ?? s.sessionKey, s.cwd)
       }
-      return [...getTaskStates()].flatMap(([sessionId, state]) => {
+      const states = getTaskStates()
+      const working = [...states].flatMap(([sessionId, state]) => {
         const folder = where.get(sessionId)
         return state === 'working' && folder ? [{ sessionId, folder }] : []
       })
+      // A run of an automation works from its start on, also before its first hook says so.
+      const starting = runsUnderWay().filter((r) => !r.sessionId || !states.has(r.sessionId))
+      return [...working, ...starting.map((r) => ({ sessionId: '', ...r }))]
     },
     folderExists: (folder) => existsSync(folder),
     folderBlocked: async (folder) => isBlockedBy(folder, await deniedFolders()),

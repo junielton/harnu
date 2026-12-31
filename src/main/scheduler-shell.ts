@@ -2229,6 +2229,17 @@ export function workerWaitedFor(a: StoredAutomation, folder: string): WorkerTurn
 /** A worker took its turn or gave it back, so what a routine waits for may be another. */
 export const workerTurnsChanged = (): void => emitChanged()
 
+/** Automations P8: each run that is starting or live: its folder, and its session once it has one. */
+export const runsUnderWay = (): { folder: string; sessionId?: string }[] => [
+  ...[...starting.keys()]
+    .filter((key) => !liveTicks.has(key))
+    .map((key) => ({ folder: key.split('\n')[1] })),
+  ...[...liveTicks.values()].map((l) => ({
+    folder: l.worker.folder,
+    ...(l.runSessionId ? { sessionId: l.runSessionId } : {})
+  }))
+]
+
 /** Automations P8: what started each run of `id` that is live or starting now. */
 export const liveStarts = (id: string): (StartedBy | undefined)[] => [
   ...[...starting].flatMap(([key, by]) => (key.startsWith(`${id}\n`) ? [by] : [])),
