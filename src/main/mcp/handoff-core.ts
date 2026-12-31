@@ -32,6 +32,7 @@ export interface HandoffLabels {
   base: string
   commitsAhead: string
   uncommitted: string
+  uncommittedOne: string
   last: string
   lastKnown: string
   ci: string
@@ -172,6 +173,9 @@ function age(at: string, now: string, labels: HandoffLabels): string {
   return `${Math.floor(hours / 24)} ${labels.daysAgo}`
 }
 
+const uncommittedFiles = (n: number, labels: HandoffLabels): string =>
+  `${n} ${n === 1 ? labels.uncommittedOne : labels.uncommitted}`
+
 function branchLine(b: HandoffBranch, input: HandoffInput): string {
   const { labels } = input
   const parts = [code(b.name)]
@@ -182,7 +186,7 @@ function branchLine(b: HandoffBranch, input: HandoffInput): string {
       `${labels.last} ${code(c.shortHash)} ${line(c.subject)} (${age(c.at, input.now, labels)})`
     )
   }
-  parts.push(`${b.uncommitted} ${labels.uncommitted}`)
+  parts.push(uncommittedFiles(b.uncommitted, labels))
   return parts.join(' · ')
 }
 
@@ -317,8 +321,7 @@ export function pickNext(sources: NextSources, labels: HandoffLabels): HandoffIn
   // The source keeps merged and closed PRs too, and their checks are nothing left to act on.
   if (pr && pr.state === 'open' && (pr.ci === 'red' || pr.ci === 'running'))
     return { source: 'pr', text: line(`PR #${pr.number} ${pr.title}: ${labels.ci} ${pr.ci}`) }
-  if (uncommitted > 0)
-    return { source: 'uncommitted', text: `${uncommitted} ${labels.uncommitted}` }
+  if (uncommitted > 0) return { source: 'uncommitted', text: uncommittedFiles(uncommitted, labels) }
   const question = lastSession?.questions[0]
   const said = question ?? firstSentence(line(lastSession?.conclusion ?? ''))
   if (!line(said)) return null

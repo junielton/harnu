@@ -39,6 +39,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **One changed file is now “1 uncommitted file”.** The **Where we left off** note no longer says “1 uncommitted files”, under **Branch** or **Next action**.
 - **Forget now keeps its word.** It also erases what Harnu’s own private copies quoted of the deleted sessions, the question says that summaries and **Where we left off** stay and can quote a reply, and the row shows **Forgotten.** for a few seconds before it goes.
 - **A new file no longer reads as an empty one.** Where a new session is told which files were touched, a file git does not track yet says **new, not committed**, and a binary file shows its name only, instead of `+0 −0`.
 - **An expanded or maximized tab group now says so, and has a button to leave.** A button beside the split button reads **Exit expanded view** or **Restore group** on hover, and one click goes back. While a group is expanded, `Cmd/Ctrl+B` and the show-sidebar button (now also on that strip) leave the expanded view and show the sidebar, instead of doing nothing you could see. A double click on the empty part of the strip leaves it too.

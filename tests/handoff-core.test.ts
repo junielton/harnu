@@ -254,6 +254,22 @@ describe('next action', () => {
     }
     expect(pickNext({ uncommitted: 0 }, labels)).toBeNull()
   })
+
+  it.each([
+    ['en', '1 uncommitted file', '2 uncommitted files'],
+    ['pt-BR', '1 arquivo sem commit', '2 arquivos sem commit']
+  ])('counts one file in the singular, %s', (locale, one, two) => {
+    const handoff = handoffLabelsFor(locale)
+    const branch = full().branch!
+    for (const [uncommitted, said] of [
+      [1, one],
+      [2, two]
+    ] as const) {
+      expect(pickNext({ uncommitted }, handoff.labels)?.text).toBe(said)
+      const page = deriveHandoff(full({ ...handoff, branch: { ...branch, uncommitted } }))
+      expect(page).toContain(` · ${said}\n`)
+    }
+  })
 })
 
 describe('labels', () => {

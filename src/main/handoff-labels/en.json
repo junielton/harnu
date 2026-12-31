@@ -14,6 +14,7 @@
   "base": "base",
   "commitsAhead": "commits ahead",
   "uncommitted": "uncommitted files",
+  "uncommittedOne": "uncommitted file",
   "last": "last",
   "lastKnown": "last known",
   "ci": "CI",

@@ -14,6 +14,7 @@
   "base": "base",
   "commitsAhead": "commits à frente",
   "uncommitted": "arquivos sem commit",
+  "uncommittedOne": "arquivo sem commit",
   "last": "último",
   "lastKnown": "última leitura",
   "ci": "CI",
