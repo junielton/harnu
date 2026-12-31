@@ -3,6 +3,7 @@
 // the `gc:clean` payload. No DOM, no Vue, no i18n — unit-tested in tests/gc-model.test.ts.
 
 import type { BotInside, Bucket, ReviewCode, WorktreeBundle } from '../../../main/gc/bundle-core'
+import { botsBeyond } from '../../../main/gc/gc-bot-facts'
 import { removability, removabilityAll, type RemovalRefusal } from './gc-removability'
 import { remoteDeleteOffered, type RemotePolicy } from './gc-remote-delete'
 import type { RemoteFacts } from '../../../main/gc/gc-remote-delete'
@@ -607,7 +608,8 @@ export function expectedFor(b: GcBlock): GcExpected {
     bytes: b.hasBytes ? b.bytes : null,
     path: b.bundle?.item.path ?? null,
     workStamp: b.bundle?.item.workStamp ?? null,
-    ...(b.bundle?.bots ? { bots: sorted(b.bundle.bots.map((x) => x.name)) } : {})
+    ...(b.bundle?.bots ? { bots: b.bundle.bots.map(({ id, notes }) => ({ id, notes })) } : {}),
+    ...(b.bundle?.botsUnread ? { botsUnread: true } : {})
   }
 }
 
@@ -705,7 +707,7 @@ function sameFacts(a: GcExpected, b: GcExpected): boolean {
   if (!sameList(a.stackIds, b.stackIds) || !sameList(a.ownedVolumes, b.ownedVolumes)) return false
   if (a.bucket === 'orphan-volume')
     return a.bytes === b.bytes && (a.project ?? null) === (b.project ?? null)
-  return sameList(a.bots ?? [], b.bots ?? []) && pathKey(a.path) === pathKey(b.path)
+  return !botsBeyond(a, b) && !botsBeyond(b, a) && pathKey(a.path) === pathKey(b.path)
 }
 
 /**

@@ -902,7 +902,7 @@ describe('Keep and never-clean are read from the current prefs, not the scan-tim
 })
 
 describe('a bot in the worktree', () => {
-  const bots = [{ name: 'Ada', notes: true }]
+  const bots = [{ id: 'b1', name: 'Ada', notes: true }]
   const rowOf = (over: Parameters<typeof wt>[3]): ReturnType<typeof dialogRows>[number] => {
     const b = wt('x', 'review', MIB, { bots, ...over })
     return dialogRows(buildGcModel(snap({ bundles: [b] })), [b.item.id])[0]!
@@ -933,5 +933,23 @@ describe('a bot in the worktree', () => {
     const captured = captureConfirm(m, [before.item.id], 'review')!
     expect(confirmChanged(m, captured)).toBe(false)
     expect(confirmChanged(now, captured)).toBe(true)
+  })
+
+  it.each([
+    ['another bot of the same name', { bots: [{ ...bots[0]!, id: 'b9' }] }],
+    ['the same bot, now with its notes here', { bots }, { bots: [{ ...bots[0]!, notes: false }] }],
+    ['a list that no longer reads', { bots, botsUnread: true as const }]
+  ])('is stale for %s', (_n, after, before = { bots }) => {
+    const b = wt('x', 'review', MIB, { reason: reason('locked'), ...before })
+    const at = (over: object): ReturnType<typeof buildGcModel> =>
+      buildGcModel(snap({ bundles: [{ ...b, ...over }] }))
+    const captured = captureConfirm(
+      at({ locked: undefined, reason: reason('dirty') }),
+      [b.item.id],
+      'review'
+    )!
+    const same = { reason: reason('dirty') }
+    expect(confirmChanged(at(same), captured)).toBe(false)
+    expect(confirmChanged(at({ ...same, ...after }), captured)).toBe(true)
   })
 })

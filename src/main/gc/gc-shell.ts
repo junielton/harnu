@@ -18,6 +18,7 @@ import {
 import { remoteDeleteRefusal, type RemoteFacts, type RemotePolicy } from './gc-remote-delete'
 import {
   AS_GIVEN,
+  botCode,
   canonicalPathKey,
   canonicalPathSpelling,
   containerFolderPaths,
@@ -27,6 +28,8 @@ import {
   type SessionPresence,
   type WorktreeBundle
 } from './bundle-core'
+import { botsBeyond } from './gc-bot-facts'
+import type { BotsNow } from './gc-bots'
 import { gitOperationOf } from './gc-operation'
 import { cleanItem, type CleanStepId, type ExecutorDeps } from '../reaper/executor-core'
 import { dehydrateItem, type DehydrateDeps } from '../reaper/dehydrate-core'
@@ -96,10 +99,15 @@ export interface GcShellDeps {
    */
   operationOf?(path: string): Promise<'rebase' | 'bisect' | 'am' | null>
   /**
-   * The code to refuse with when a bot needs the folder now, or null. Asked before the clean and again
-   * before the trash, since a bot can be made after the scan. The operator's confirmed path waives it.
+   * The bots that need the folder now (`gc-bots.ts`). Asked before the clean, at the recheck, and last
+   * with the folder about to go, since a bot can be made at any of those moments.
    */
-  botHold?(path: string): Promise<string | null>
+  botsAt?(path: string): Promise<BotsNow>
+  /**
+   * This run is one the operator confirmed, so the bots the bundle names may go with it, and nothing
+   * more than those. Only the forced ops set it.
+   */
+  botsConfirmed?: true
 }
 
 /**
@@ -386,6 +394,18 @@ export function createGcOps(deps: GcShellDeps): GcOps {
     })
 
   /**
+   * The code to refuse with for the bots that need the folder now, or null. After a confirm only what
+   * it did not name refuses: a bot made since, whatever its name, or a list that no longer reads.
+   */
+  const botRefusal = async (b: WorktreeBundle, path: string): Promise<string | null> => {
+    if (!deps.botsAt) return null
+    const { bots, unread } = await deps.botsAt(path)
+    const now = { bots, ...(unread ? { botsUnread: true as const } : {}) }
+    if (deps.botsConfirmed !== true) return botCode(now)
+    return botsBeyond(now, b) ? 'changed-since-confirm' : null
+  }
+
+  /**
    * The nested-worktree probe (delta 6, F1): a worktree git lists strictly inside the bundle
    * would be trashed with it, uncommitted work included (Claude Code's worktree command run
    * inside a linked worktree puts one at `.claude/worktrees/*`). One that cannot be resolved
@@ -543,7 +563,7 @@ export function createGcOps(deps: GcShellDeps): GcOps {
         return { ok: false, reason: 'operation-in-progress' }
       }
       try {
-        const bot = (await deps.botHold?.(path)) ?? null
+        const bot = await botRefusal(b, path)
         if (bot) return { ok: false, reason: bot }
         // Real paths before any comparison: a symlinked worktree may be the main checkout,
         // and one whose path cannot be read may be an alias of anything.
@@ -695,7 +715,7 @@ export function createGcOps(deps: GcShellDeps): GcOps {
         // Fail closed: a probe that cannot answer is not a green light either.
         if ((await deps.presenceOf(path)) !== 'none') return { ok: false, reason: 'session-open' }
         if ((await deps.headOf(path)) !== b.localTip) return { ok: false, reason: 'head-moved' }
-        const bot = (await deps.botHold?.(path)) ?? null
+        const bot = await botRefusal(b, path)
         if (bot) return { ok: false, reason: bot }
         // By now the exclusive stacks were removed and a shared one was refused at the
         // reprobe, so any stack still touching the worktree would run from a folder about to
@@ -738,6 +758,7 @@ export function createGcOps(deps: GcShellDeps): GcOps {
       const wants = opts?.deleteRemote === true
       const decision = wants ? await remoteDecision(b) : null
       const allowed = decision !== null && decision.refusal === null && decision.facts !== null
+      let bot: string | null = null
       const result = await cleanItem(
         b.item,
         {
@@ -748,7 +769,9 @@ export function createGcOps(deps: GcShellDeps): GcOps {
             ? { remote: decision!.facts!.remote!, remoteSha: decision!.facts!.remoteSha }
             : {})
         },
-        deps.executor
+        deps.botsAt
+          ? { ...deps.executor, heldBy: async (path) => (bot = await botRefusal(b, path)) }
+          : deps.executor
       )
       // What the folder held when it went to the OS trash, when the executor measured it.
       const trashed = result.trashedBytes === undefined ? {} : { trashedBytes: result.trashedBytes }
@@ -756,7 +779,8 @@ export function createGcOps(deps: GcShellDeps): GcOps {
         const failed = result.steps.find((s) => !s.ok)
         throw new GcStepError(
           failed ? STEP_OF[failed.id] : 'archive',
-          `${failed?.id ?? 'clean'}: ${failed?.error ?? 'failed'}`,
+          // A refusal is said by its code, which the screen has a sentence for.
+          bot ?? `${failed?.id ?? 'clean'}: ${failed?.error ?? 'failed'}`,
           trashed
         )
       }
@@ -866,6 +890,6 @@ export async function defaultGcShellDeps(
       parseWorktreeList(await executor.git(repoPath, ['worktree', 'list', '--porcelain'])),
     findForeignCheckouts,
     operationOf: gitOperationOf,
-    botHold: async (p) => (await import('./gc-bots')).botHold(p)
+    botsAt: async (p) => (await import('./gc-bots')).botsAt(p)
   }
 }

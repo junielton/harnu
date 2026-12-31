@@ -70,7 +70,11 @@ export function botsInside(
   const found = new Map<string, BotInside>()
   for (const c of claims) {
     if (!keys(c.folder).some((k) => k !== '' && roots.some((r) => isInside(k, r)))) continue
-    found.set(c.botId, { name: c.name, notes: c.notes || found.get(c.botId)?.notes === true })
+    found.set(c.botId, {
+      id: c.botId,
+      name: c.name,
+      notes: c.notes || found.get(c.botId)?.notes === true
+    })
   }
   return [...found.values()].sort((a, b) => a.name.localeCompare(b.name))
 }
@@ -108,8 +112,14 @@ export async function readBotClaims(): Promise<BotClaims> {
   return { claims: botClaims(facts), unread: facts.readOnly !== undefined }
 }
 
+/** What the list of bots says of one folder. */
+export interface BotsNow {
+  bots: BotInside[]
+  unread: boolean
+}
+
 /** What the list says of one folder right now, on the disk's own paths. */
-export async function botsAt(folder: string): Promise<{ bots: BotInside[]; unread: boolean }> {
+export async function botsAt(folder: string): Promise<BotsNow> {
   const { claims, unread } = await readBotClaims()
   if (claims.length === 0) return { bots: [], unread }
   const canonical = await resolveRealPaths([folder, ...claims.map((c) => c.folder)], (p) =>

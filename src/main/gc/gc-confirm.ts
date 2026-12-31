@@ -7,6 +7,7 @@
 // Pure: no I/O, so every comparison is unit-tested in tests/gc-confirm.test.ts.
 
 import { canonicalPathKey, type WorktreeBundle } from './bundle-core'
+import { botsBeyond } from './gc-bot-facts'
 import type { OrphanVolumeItem } from './gc-housekeeping-input'
 import type { GcExpected } from './gc-wire'
 
@@ -23,7 +24,8 @@ export function expectedOf(b: WorktreeBundle): GcExpected {
     bytes: b.item.diskBytes ?? null,
     path: b.item.path ?? null,
     workStamp: b.item.workStamp ?? null,
-    ...(b.bots ? { bots: sorted(b.bots.map((x) => x.name)) } : {})
+    ...(b.bots ? { bots: b.bots.map(({ id, notes }) => ({ id, notes })) } : {}),
+    ...(b.botsUnread ? { botsUnread: true } : {})
   }
 }
 
@@ -64,13 +66,7 @@ export function bundleChangedSince(b: WorktreeBundle, seen: GcExpected): ChangeK
   if ((b.localTip ?? null) !== seen.headSha) return 'head'
   if (addedTo(b.stackIds, seen.stackIds)) return 'stack'
   if (addedTo(b.ownedVolumes, seen.ownedVolumes)) return 'volume'
-  if (
-    addedTo(
-      (b.bots ?? []).map((x) => x.name),
-      seen.bots ?? []
-    )
-  )
-    return 'bot'
+  if (botsBeyond(b, seen)) return 'bot'
   return null
 }
 
