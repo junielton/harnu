@@ -137,6 +137,7 @@ describe('Codex CLI contract', () => {
       'instructions-beside-codex',
       'own-instructions-replaced',
       'start-trusts-the-folder',
+      'new-in-the-terminal-saves-no-trust',
       'trust-shows-in-a-start',
       'trust-shows-in-the-settings',
       'one-writer',
