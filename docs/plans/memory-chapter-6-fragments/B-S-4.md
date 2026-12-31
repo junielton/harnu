@@ -6,6 +6,8 @@
 
 - A memory search can carry up to five other ways of asking in the same call (`also`). The session writes them, with other words and in the other language, so a question finds a page that answers it in different words. Harnu searches each one over the same pages and merges the answers: up to three pages that hold the question itself still come first.
 
+- A memory search also finds other forms of your words in pages: a plural or another verb ending, in English and Portuguese. The word as you typed it still counts for more than another form of it.
+
 ### Changed
 
 - Memory search orders its pages better. A page named by what you typed comes first; below the pages with your words as written and those holding all of them, a rare word counts for more than a common one, and a long page is weighed for its length and also by its best passage, so length alone does not bury it. What kind of page it is, the pages that link to it and whether its decision still holds now only nudge the order. When a search finds both a replaced decision and the one that replaced it, the new one is listed right before the old.
@@ -20,6 +22,10 @@ In "Searching memory takes a plain question", change the call to `memory_query({
 
 On a question in plain words send `also` in the same call: up to 5 more searches (200 characters each) with other words than the question's, some in the other language. Each is ranked as `query` is, over one read; up to 3 pages fully matching `query` (or named by it) lead, the rest follow by the best place any search gives them, then by their places in all. A `limit` of 2 or 3 keeps its last place for a phrasing's best page, and the only page holding every word of `query` is given a place when the merge would cut it: the last one, or the one right after the page that replaced it. A page's `matches` take the best line of each search in turn, `missing` stays about `query`, and `prompts` ignores `also`. A sixth phrasing or one over 200 characters is `BAD_ARGS`; blanks and repeats are ignored.
 
+Add to the same section (this replaces B-S-4c's "Nothing"):
+
+A word also finds its other forms in pages (plural and verb endings, English and Portuguese), not in past prompts or commands. A form counts 0.8 of the word and is not listed in `missing`, but only the words as written make a page lack nothing. Identifiers, `camelCase`, words in capitals, with digits or of three letters or fewer match as written.
+
 Where the same section says how pages are ordered, replace it with: a page whose title or path is the query, then pages holding it as written, then pages lacking none of its words, then the rest; within a group rarer words weigh more, and a page longer than average is also weighed by its best passage. Among the rest, kind, links and "replaced or expired" move a page by at most 1.25 times; in the other groups they work as before. `score` has two scales (a word weight among the rest, a small fused rank elsewhere), so read the order, not the numbers. The page that replaced a decision comes up to stand directly before it, when both are hits.
 
 ## docs/user/project-memory.md
@@ -32,6 +38,10 @@ In "Searching memory", replace the two bullets "Pages first." and "Among pages t
 Add as a new paragraph in the same section, before "What counts as a word":
 
 **Other words in the same search.** A search finds words, not meanings. So a session that asks a question in plain words also sends up to five more searches in the same call: other words for the same thing, some in the other language. Harnu searches all of them over the same pages and merges the answers. Up to three pages that hold what was asked come first; then each search's best pages, near the top, and then the rest. An answer of only two or three pages still leaves one for the best page of another phrasing, and in an answer of the usual ten the only page holding every word you asked for is not left out.
+
+And another, after it:
+
+**Other forms of a word.** Searching pages for "scale" also finds "scales", and "migrar" also finds "migrou": plurals and verb endings, in English and Portuguese. A page holding your words as you wrote them comes before a page that only has other forms of them. Names from code, words in capitals or with numbers, and words of three letters or fewer are found only as written. Past prompts and commands are not searched by forms.
 
 ## docs/user/agent-control.md
 
@@ -50,7 +60,9 @@ Add under "Amendments · Deviations":
 - **`score` has two scales.** Among the rest it is that word weight times the factor (units, such as 3.2); elsewhere it is the fused rank score (hundredths). Scores compare within one group only.
 - **Long pages.** A page longer than the average is weighed as the better of the whole page and its best passage read as a page of its own. Past-prompt search is unchanged.
 - **Merge.** At most 3 full matches lead; every other page is ordered by the best place any search gives it, fused ranks settling equals. When the leads would fill a `limit` of 2 or 3, its last place goes to a phrasing's best page; at a limit of 1 the first page stands alone. When exactly one page holds every word of `query` and the merge cut it, it takes the last place, unless that place is a leading page's or a phrasing's. If the page was replaced and its successor is listed, it goes right after the successor, which does not move.
-- **A replaced decision and its successor.** When both are hits, the successor comes up to stand directly before the page it replaced; no other page moves, and only a successor's place can push a page past the limit. A chain comes whole, the one that holds first, passing over a replaced page that holds nothing of the query; a loop, or a page replaced by itself, moves nothing. A successor that is no hit is not brought in. A limit of 1 answers the successor. In a merged answer the step is taken once, on the merged order, and a pair counts as two of the 3 leading full matches, so a third full match then follows by its rank.
+- **Other forms of a word (Delta 7), pages only.** The query is expanded as each page is read; the pages are not, and nothing new is kept. A form counts 0.8 of the word. The words as written alone make a page lack nothing: a page that holds them all only through forms is weighed among the incomplete ones, where its forms count, so a form lifts a page inside its group and never into a better one. A word held only as a form is not `missing`, the forms of one word count once in the two-word rule, and the only page with every word as written is the one the merge keeps. On a part of the invented set scored once (36 reworded questions), 27 are answered in the first five against 24 without forms, and no count of plain questions fell on any part.
+- **What the forms cost and do not do.** Plural and verb endings only; no derived words and no other meaning. A false friend that is also a form stays possible. Past sessions and commands are unchanged: they match a word or, from 4 letters, the start of a longer one, and forms would need the same expansion in their line scanner and word index.
+  When both are hits, the successor comes up to stand directly before the page it replaced; no other page moves, and only a successor's place can push a page past the limit. A chain comes whole, the one that holds first, passing over a replaced page that holds nothing of the query; a loop, or a page replaced by itself, moves nothing. A successor that is no hit is not brought in. A limit of 1 answers the successor. In a merged answer the step is taken once, on the merged order, and a pair counts as two of the 3 leading full matches, so a third full match then follows by its rank.
 - **Where the successor does not come up.** A page named exactly by the query keeps what the recorded answers do: it stays first, and its successor is not brought up unless it is named by the query too. The same holds for a page with the query as written when its successor holds it less.
 - **Known limit: words in separate sections.** A page of average length holding 3 of a query's 4 words, each in its own section, stands behind one short page holding 2 on one line, and is out of the first ten behind ten such pages. With all 4 words spread this happens from twice the average length. The search before B-S-4 lost the same cases. With `also`, such a page keeps its place if it is the only one with every word; without `also` it is not guaranteed.
 - **Known limit: the long-page step.** On half of the invented tuning set, plain questions with phrasings find 15 of 18 in the first five. With the step at twice the average it was 16, but a page 1.5 times the average was then lost, so 15 is kept.
@@ -62,18 +74,16 @@ Measured with `scripts/memory-query-speed.mjs --check --rounds 3` on the final c
 
 | warm search, median                                | 3,600: measured / limit | 8,100: measured / limit |
 | -------------------------------------------------- | ----------------------- | ----------------------- |
-| five phrasings, every page holds every word        | 497 / 500 ms            | 1,114 / 1,500 ms        |
-| five phrasings, words spread as in writing         | 93 / 150 ms             | 598 / 600 ms            |
-| one query of up to five words (AC-4)               | 64 / 100 ms             | **160** / 150 ms        |
-| one query, longer or with identifiers (AC-4)       | 207 / 250 ms            | 462 / 500 ms            |
-| one query of a very common word (AC-4)             | 63 / 125 ms             | 156 / 200 ms            |
-| longest stall (limit 80 ms), one and five searches | 28 and 11 ms            | 55 and 29 ms            |
-| load                                               | 8.2 to 8.5              | 8.1                     |
+| five phrasings, every page holds every word        | 492 / 500 ms            | 1,113 / 1,500 ms        |
+| five phrasings, words spread as in writing         | 69 / 150 ms             | 537 / 600 ms            |
+| one query of up to five words (AC-4)               | 58 / 100 ms             | 135 / 150 ms            |
+| one query, longer or with identifiers (AC-4)       | 232 / 250 ms            | **508** / 500 ms        |
+| one query of a very common word (AC-4)             | 69 / 125 ms             | 148 / 200 ms            |
+| longest stall (limit 80 ms), one and five searches | 26 and 9 ms             | 52 and 18 ms            |
+| load                                               | 5.0 to 5.2              | 4.8 to 5.0              |
 
-One line is over: short queries at 8,100 pages, by 7%. The run just before (load 7, one commit earlier, same answers) had 140 ms there, and had two other lines over instead: longer queries 501 ms of 500, and five phrasings with words spread 633 of 600. So several lines at 8,100 sit within a few percent of their limits, and no single run had all of them under. They are to be taken again on a calm machine before shipping.
+One line is over: longer queries at 8,100 pages, by 2% (502 ms in the run before). Without the word forms the same script gave 428 ms there, so the forms cost it: every word of a long query is now followed through each page to its other forms. Several other lines sit within a few percent of their limits.
 
-Why it costs: each page is read once, but each of the six searches looks its words up in every page and builds and sorts its own list. A word index was not built: where every page holds a word of every search it saves nothing.
-
-**Memory (AC-5), limits set by the leader.** The limit of 100 MB at 3,600 pages is on what is kept, heap and buffers: +74 to +83 MB, holds. The process's real memory (RSS) after five-phrasing queries has a limit of its own, 150 MB at 3,600 pages: +84 to +139 MB in nine runs, median 122, holds (+120 and +111 in the last run). The first limit, 100 MB on RSS, was not met, before the speed work either (median 132). The 200 MB over all roots stays.
+**Memory (AC-5), limits set by the leader.** The limit of 100 MB at 3,600 pages is on what is kept, heap and buffers: +74 to +83 MB, holds. The process's real memory (RSS) after five-phrasing queries has a limit of its own, 150 MB at 3,600 pages: +138 MB on the worst set and +121 MB with words spread, holds. The first limit, 100 MB on RSS, was not met, before the speed work either (median 132). The 200 MB over all roots stays (152 MB).
 
 **The speed script.** `--check` holds these limits on both sets and no longer compares answers with the search before S-3 (`cc8d1f6b1`): the order rule changed them on purpose.
