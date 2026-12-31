@@ -5,7 +5,16 @@
  * through `pty:create`, a routine through the engine. Only the edges are replaced: the terminal and child
  * processes (their command lines are what is judged), the `claude` binary, and the sandbox check.
  */
-import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+  type MockInstance
+} from 'vitest'
 import { EventEmitter } from 'node:events'
 import { execFile, execFileSync } from 'node:child_process'
 import { mkdirSync, promises as fs, readFileSync, writeFileSync } from 'node:fs'
@@ -17,6 +26,11 @@ import type { AutomationsState } from '../../src/main/automations/store'
 import type { BotRefusal, BotRow, BotSaved } from '../../src/main/bots/ipc'
 import { LOOPBACK, type BotColumn } from '../../src/main/bots/gate-core'
 import type { SandboxCheck } from '../../src/main/bots/sandbox-probe'
+import {
+  buildHookSettingsBlob,
+  buildHookSettingsBlobJson,
+  type HookSettingsBlob
+} from '../../src/main/hook-settings-blob'
 import { endsWith, makePipe } from '../helpers/pipe'
 import { mkRealTmp } from '../helpers/tmp'
 
@@ -589,6 +603,37 @@ describe('the gate cannot be dropped', () => {
       }
     }
   })
+
+  it("Harnu's hooks are commands in every session of a bot, and as they were in any other", async () => {
+    const bridge = await import('../../src/main/hook-bridge')
+    const pty = await import('../../src/main/pty')
+    await bridge.registerHookBridge(() => null)
+    onTestFinished(() => bridge.closeHookBridge())
+    pty.setHookSettingsProvider((opts) => bridge.hookSettingsBlobJson(opts))
+    const { port, token } = bridge.getHookBridgeEndpoint()!
+    const rex = await bot({}, { mode: 'act' })
+    const { sessionId } = (await call('bots:talk', rex.id)) as { sessionId: string }
+    const talk = await terminal({ claudeSessionId: sessionId })
+    const lines = [await routineRun(120), talk, await resume(sessionId), await fork(sessionId)]
+    lines.push(await terminal(startOf(rex)))
+    h.sandbox = { ok: false, why: 'missing' }
+    lines.push(await resume(sessionId))
+    for (const [i, { args }] of lines.entries()) {
+      const { hooks } = JSON.parse(settingsText(args)) as HookSettingsBlob
+      const all = Object.values(hooks)
+        .flat()
+        .flatMap((g) => g.hooks)
+      expect(
+        all.filter((x) => x.type !== 'command'),
+        String(i)
+      ).toEqual([])
+      const own = buildHookSettingsBlob(port, token, { runTools: i === 0, bot: true }).hooks
+      for (const [event, groups] of Object.entries(own))
+        expect(hooks[event].slice(0, groups.length), `${i} ${event}`).toEqual(groups)
+    }
+    const plain = await terminal({ cwd: path.join(root, 'work', 'other') })
+    expect(value(plain.args, '--settings')).toBe(buildHookSettingsBlobJson(port, token))
+  }, 30_000)
 
   it('a routine has it with the Hook Bridge down, and its own launch options do not take it off', async () => {
     const rex = await bot({}, { mode: 'act', systemPrompt: 'Be brief.', model: 'opus' })
@@ -1864,7 +1909,7 @@ describe('no session of a bot can read what is private', () => {
       const open = (await fs.readdir(h.userDataDir)).filter(
         (n) => ![n, `${n}/any`].some((p) => closed(args, path.join(h.userDataDir, p)))
       )
-      expect(open.filter((n) => n !== 'skills')).toEqual([])
+      expect(open.filter((n) => n !== 'bot-skills')).toEqual([])
     }
   }, 30_000)
 

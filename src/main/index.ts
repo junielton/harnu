@@ -931,7 +931,7 @@ app.whenReady().then(async () => {
   // T616: drop the staged skill dirs of folders that are gone (and what piled up before this
   // existed). Never fails boot; the Cleanup cycle repeats it.
   void pruneStagedSkillsLive().catch(() => {})
-  setBundledSkillsArgsProvider((args, cwd) => injectBundledSkillArgs(args, cwd))
+  setBundledSkillsArgsProvider((args, cwd, bot) => injectBundledSkillArgs(args, cwd, bot))
   // T389: the companion mod — the second, unconditional `--plugin-dir` plus a spawn token. The
   // provider answers null (spawn exactly as before) unless the mode is on, the CLI version is
   // known and supported, and staging worked. A spawn token in Harnu's OWN env came from a parent

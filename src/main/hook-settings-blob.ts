@@ -85,6 +85,10 @@ function httpHandler(port: number, token: string, event: string, tag: string): H
   }
 }
 
+function summaryUrl(port: number, token: string): string {
+  return `http://127.0.0.1:${port}/mission/${token}/summary`
+}
+
 /**
  * The summary handler (Missions v4 S-16b, AC-41): a `command` hook on `SessionStart` with matcher
  * `compact`. After a compaction Claude Code runs it, `curl` posts the hook's body to the bridge's
@@ -97,10 +101,28 @@ function httpHandler(port: number, token: string, event: string, tag: string): H
 function summaryHandler(port: number, token: string): Handler {
   return {
     type: 'command',
-    command: `curl -s --max-time 4 -X POST --data-binary @- http://127.0.0.1:${port}/mission/${token}/summary || true`,
+    command: `curl -s --max-time 4 -X POST --data-binary @- ${summaryUrl(port, token)} || true`,
     timeout: HOOK_TIMEOUT_S,
     [HARNU_HOOK_MARKER]: 'v1'
   }
+}
+
+/**
+ * The programs a hook of a bot's session may be: the system's own folders, which no bot can write. The session's
+ * `PATH` may name a folder of the project.
+ */
+export const SYSTEM_PATH = 'PATH=/usr/bin:/bin:/run/current-system/sw/bin'
+
+/**
+ * The same handler for a bot's session (ADR-0030). Claude Code sends `http` hooks through the proxy of the sandbox,
+ * which blocks this computer (measured, 2.1.358), and runs `command` hooks outside the sandbox. So nothing here may
+ * come from what a bot can write or set: no `PATH` of the session, no `.curlrc` (`-q`, which must be first), no proxy.
+ * An observer waits one second at most and prints nothing. Without `Expect:` the whole body is sent at once, so it
+ * arrives also when Harnu answers later than that.
+ */
+function throughCurl(url: string, answer: boolean): string {
+  const how = answer ? '-f --max-time 4' : '-o /dev/null --max-time 1'
+  return `${SYSTEM_PATH}; curl -q -s ${how} --noproxy '*' -H 'Expect:' --data-binary @- ${url} 2>/dev/null || true`
 }
 
 /**
@@ -122,6 +144,8 @@ export interface HookSettingsBlobOptions {
    * a run started: operator sessions keep the narrow set, so their hook traffic does not change.
    */
   runTools?: boolean
+  /** For a bot's session: every hook is a command ({@link throughCurl}). Any other session keeps the `http` ones. */
+  bot?: boolean
 }
 
 export function buildHookSettingsBlob(
@@ -163,6 +187,17 @@ export function buildHookSettingsBlob(
     hooks.PostToolUseFailure = [
       { matcher: 'Bash', hooks: [httpHandler(port, token, 'PostToolUseFailure', RUN_TOOL_TAG)] }
     ]
+  }
+  if (opts.bot) {
+    for (const { hooks: handlers } of Object.values(hooks).flat())
+      handlers.forEach((h, i) => {
+        const { url, ...rest } = h
+        const command =
+          typeof url === 'string'
+            ? throughCurl(url, false)
+            : throughCurl(summaryUrl(port, token), true)
+        handlers[i] = { ...rest, type: 'command', command }
+      })
   }
   return { hooks, preferredNotifChannel: 'notifications_disabled' }
 }

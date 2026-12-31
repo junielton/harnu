@@ -871,6 +871,9 @@ export function setHookSettingsProvider(
   hookSettingsProvider = fn
 }
 
+/** `bot`: for a bot's session, whose skills are staged apart. */
+type BundledSkillsArgsProvider = (args: string[], cwd: string, bot?: boolean) => Promise<string[]>
+
 /**
  * Injected provider for T217's bundled-skill argv: given the argv built so far and
  * the session's cwd, stage that folder's ENABLED bundled skills and append
@@ -885,12 +888,10 @@ export function setHookSettingsProvider(
  * so there is no `agentControlled` reason to withhold it. NEVER applied to
  * `shell` kind.
  */
-let bundledSkillsArgsProvider: (args: string[], cwd: string) => Promise<string[]> = async (a) => a
+let bundledSkillsArgsProvider: BundledSkillsArgsProvider = async (a) => a
 
 /** Wire the bundled-skills argv provider (called once by the integrator). */
-export function setBundledSkillsArgsProvider(
-  fn: (args: string[], cwd: string) => Promise<string[]>
-): void {
+export function setBundledSkillsArgsProvider(fn: BundledSkillsArgsProvider): void {
   bundledSkillsArgsProvider = fn
 }
 
@@ -1996,7 +1997,7 @@ async function botCommandLine(
     ...start,
     folder: cwd,
     sessionId: kind === 'claude-resume' ? from! : sessionId,
-    hookSettingsJson: hookSettingsProvider(ofRun ? { runTools: true } : undefined)
+    hookSettingsJson: hookSettingsProvider({ runTools: ofRun, bot: true })
   })
   if (!ready.ok) return { refusal: ready }
   // Automations P8 S-10: macOS ends a terminal whose program does not run without a word.
@@ -2017,7 +2018,7 @@ async function botCommandLine(
         : await claude.fork({ ...req, fromNativeId: from!, nativeId: sessionId })
 
   const config = await getResolvedConfig(opts.cwd)
-  const skills = isSideloadBlocked() ? [] : await bundledSkillsArgsProvider([], cwd)
+  const skills = isSideloadBlocked() ? [] : await bundledSkillsArgsProvider([], cwd, true)
   const pluginDir = skills[skills.indexOf('--plugin-dir') + 1]
   const args = terminalArgv({
     base: spec.args,

@@ -68,6 +68,7 @@ import {
   setUserProjectDocReaderMinLines,
   setUserProjectSkill
 } from './user-projects'
+import { BOT_SKILLS } from './bots/gate-core'
 import { DOC_READER_FEATURE, docReaderHooksJson, docReaderStampPart } from './doc-reader/hook'
 import { DOC_READER_DEFAULT_MIN_LINES } from './doc-reader/gate-core'
 
@@ -111,9 +112,12 @@ function skillsResourceDir(): string {
     : path.join(app.getAppPath(), 'resources', 'skills')
 }
 
-/** `<userData>/skills/` — the root of every folder's staged tree. */
-function stagingRoot(): string {
-  return path.join(app.getPath('userData'), 'skills')
+/**
+ * `<userData>/skills/` — the root of every folder's staged tree. `bot`: of the trees for bots' sessions, which may
+ * read them and never the others, where the doc-reader's hook holds the token of the Hook Bridge (ADR-0030).
+ */
+function stagingRoot(bot = false): string {
+  return path.join(app.getPath('userData'), bot ? BOT_SKILLS : 'skills')
 }
 
 /**
@@ -124,7 +128,8 @@ function stagingRoot(): string {
 export function stagedPluginDir(
   folder: string,
   mentions: readonly string[] = [],
-  observe = false
+  observe = false,
+  bot = false
 ): string {
   // A worker's mentioned skills are keyed INTO the directory, not merged into the
   // folder's shared one (T305). Interactive sessions in the same folder stage the
@@ -138,7 +143,7 @@ export function stagedPluginDir(
     mentions.length === 0
       ? folder
       : `${folder}\u0000${[...mentions].sort().join(',')}${observe ? '\u0000observe' : ''}`
-  return path.join(stagingRoot(), folderStageKey(key), PLUGIN_NAME)
+  return path.join(stagingRoot(bot), folderStageKey(key), PLUGIN_NAME)
 }
 
 /**
@@ -191,13 +196,21 @@ export async function pruneStagedSkills(
   deps: StagedSkillsPruneDeps
 ): Promise<{ removed: number; failed: number; kept: number }> {
   const result = { removed: 0, failed: 0, kept: 0 }
+  for (const root of [stagingRoot(), stagingRoot(true)]) await pruneRoot(root, deps, result)
+  return result
+}
+
+async function pruneRoot(
+  root: string,
+  deps: StagedSkillsPruneDeps,
+  result: { removed: number; failed: number; kept: number }
+): Promise<void> {
   try {
-    const root = stagingRoot()
     let dirents: import('node:fs').Dirent[]
     try {
       dirents = await fs.readdir(root, { withFileTypes: true })
     } catch {
-      return result
+      return
     }
     const entries: StagedDirStat[] = []
     for (const d of dirents) {
@@ -214,7 +227,7 @@ export async function pruneStagedSkills(
       knownFolders,
       now: deps.now?.() ?? Date.now()
     })
-    result.kept = plan.keep.length
+    result.kept += plan.keep.length
     for (const name of plan.remove) {
       try {
         await fs.rm(path.join(root, name), { recursive: true, force: true })
@@ -233,7 +246,6 @@ export async function pruneStagedSkills(
   } catch (err) {
     console.warn('[bundled-skills] staged-skills prune skipped', err)
   }
-  return result
 }
 
 /**
@@ -737,10 +749,11 @@ export type StageMode = 'observe' | 'act'
 export async function stageSkillsForTick(
   folder: string,
   mentions: readonly string[],
-  mode: StageMode
+  mode: StageMode,
+  bot = false
 ): Promise<{ staged: StagedSkills | null; rejected: SkillRejection[] }> {
   const rejected: SkillRejection[] = []
-  const staged = await stageInternal(folder, mentions, mode === 'observe', rejected)
+  const staged = await stageInternal(folder, mentions, mode === 'observe', rejected, bot)
   return { staged, rejected }
 }
 
@@ -766,7 +779,9 @@ async function stageInternal(
   folder: string,
   mentions: readonly string[],
   observe: boolean,
-  rejected: SkillRejection[]
+  rejected: SkillRejection[],
+  /** For a bot's session: no doc-reader, and a tree of its own. */
+  bot = false
 ): Promise<StagedSkills | null> {
   try {
     const catalog = await readBundledCatalog()
@@ -781,10 +796,10 @@ async function stageInternal(
       prefs.enabled,
       folderFlags
     )) {
-      const stage = await stageFeature(name, folder, observe)
+      const stage = bot ? null : await stageFeature(name, folder, observe)
       if (stage) features.push({ name, stage })
     }
-    const dir = stagedPluginDir(folder, mentions, observe)
+    const dir = stagedPluginDir(folder, mentions, observe, bot)
 
     // src by staged directory name. Bundled first so a mention that resolves to a
     // personal or project skill of the same name REPLACES it — one directory name
@@ -895,13 +910,14 @@ async function stageInternal(
  * The spawn-time entry point (`pty.ts`): stage this folder's enabled skills and
  * emit `--plugin-dir <staged>` into the OPTION portion of `args`. Returns `args`
  * UNCHANGED when nothing is enabled or staging failed — no flag, no empty plugin
- * dir.
+ * dir. `bot`: for a bot's session.
  */
 export async function injectBundledSkillArgs(
   args: readonly string[],
-  folder: string
+  folder: string,
+  bot = false
 ): Promise<string[]> {
-  const staged = await stageSkillsForFolder(folder)
+  const staged = await stageInternal(folder, [], false, [], bot)
   if (!staged) return [...args]
   return insertPluginDirArg(args, staged.dir, staged.enabled)
 }
