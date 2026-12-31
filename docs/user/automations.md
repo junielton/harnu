@@ -130,6 +130,13 @@ With the GitHub Copilot CLI turned on in **Settings → Clients**, a session can
 
 **Antigravity CLI cannot run an automation.** Creating one on it, or moving one there, is refused with **HEADLESS_NOT_SUPPORTED**: "Antigravity CLI cannot run an automation: Harnu has no headless run for it." Nothing is saved.
 
+**Codex CLI cannot run an automation either**, and the Automations screen says so in a line at the bottom while Codex is on. There are two reasons:
+
+- **A read-only automation needs an exact list of tools.** Harnu lets one run with nobody watching only when the client can be started with a list of the read-only tools it may use, and nothing else. Codex has no such list. It has a sandbox, which holds back the commands Codex runs but does not say which tools it has. Creating one on Codex, or moving one there, is refused with **OBSERVE_NOT_SUPPORTED**.
+- **An automation that makes changes runs on Claude Code only**, whatever other client is on. On Codex it is refused with **ACT_NOT_SUPPORTED**.
+
+Nothing is saved, and installing or updating Codex does not change the answer. Leave the client out and the automation runs on Claude Code.
+
 What an automation on Copilot can and cannot do:
 
 - **Read only.** Copilot runs it under its own exact list of read-only tools: viewing, searching and listing files, skills, and fetching web pages only if you ticked **Read pages on the web**. It also gets the same Harnu read tools as a Claude automation. One that may make changes is refused on Copilot.

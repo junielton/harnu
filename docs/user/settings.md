@@ -244,6 +244,7 @@ project you trust, Harnu names the file and starts nothing that can write. **In 
 ([one exception](sessions.md#codex-cli-sessions-experimental)). The check takes less than a fifth of a second. It runs a second Codex for that moment, in a folder of Harnu's own, without your
 sign-in and without a request to a model. If you take the trust away in the few milliseconds between the check and the
 start, Harnu does not notice. The conversations are saved where Codex always saves them.
+Codex cannot run an [automation](automations.md#automations-on-another-client-experimental), and the Automations screen says why.
 
 ## Quitting
 
