@@ -299,6 +299,25 @@ describe('a file rewritten again and again', () => {
     expect(routings.sizes.filter((arrows) => arrows > 0)).toEqual([1])
   })
 
+  it('keeps the zoom buttons and the toolbar in place while a newer version is read', async () => {
+    onDisk = board('A')
+    const w = mountPane({ id: 'h-10' })
+    await waitFor('the board', () => nodeEl(w, 'a') !== null)
+    await rested()
+    let answer: (() => void) | undefined
+    read.mockImplementationOnce(async () => {
+      await new Promise<void>((r) => (answer = r))
+      return { ok: true, doc: board('A2'), path: CANVAS_PANE.filePath }
+    })
+    rewrite(board('A2'))
+    await waitFor('the read', () => answer !== undefined)
+    await settle()
+    expect(w.find('[data-testid="diagram-zoom"]').exists()).toBe(true)
+    expect(w.find('[data-testid="canvas-toolbar"]').exists()).toBe(true)
+    answer!()
+    await waitFor('the new version', () => renders.labels.at(-1) === 'A2')
+  })
+
   it('hears a write that lands while an earlier one is being read', async () => {
     onDisk = board('A')
     const w = mountPane({ id: 'h-5' })

@@ -230,6 +230,11 @@ function withoutTracking<T>(fn: () => T): T {
   }
 }
 
+/** Also while a newer version of it is read, so that nothing on the pane blinks. */
+const boardOnScreen = computed<boolean>(
+  () => state.value.status === 'ready' || (state.value.status === 'loading' && doc.value !== null)
+)
+
 const isEmpty = computed<boolean>(
   () => state.value.status === 'ready' && (doc.value?.nodes.length ?? 0) === 0
 )
@@ -2390,7 +2395,7 @@ useFocusRegion(props.pane.id, rootEl, {
       <!-- Floating control cluster: absolute to the VIEWPORT, so it neither
            pans nor scales — the anatomy PrStackCanvas established (design.md §6). -->
       <div
-        v-if="state.status === 'ready'"
+        v-if="boardOnScreen"
         ref="clusterEl"
         class="absolute left-3 top-3 inline-flex items-center gap-0.5 rounded border border-border bg-surface p-1 shadow-pop"
         @pointerdown.stop
@@ -2435,7 +2440,7 @@ useFocusRegion(props.pane.id, rootEl, {
            to ≈237px; below that its buttons wrap onto more rows instead of
            clipping (design.md §6 "Narrow panes"). -->
       <div
-        v-if="state.status === 'ready'"
+        v-if="boardOnScreen"
         ref="toolbarEl"
         class="absolute max-w-[calc(100%-var(--spacing)*3)]"
         :class="toolbarOwnRow ? 'left-3 top-14' : 'left-1/2 top-3 -translate-x-1/2'"
