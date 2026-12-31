@@ -165,6 +165,21 @@ describe('count and list', () => {
     expect(seal().getAttribute('aria-label')).toBe('3 artifacts open in this session')
   })
 
+  it("names a page row as its tab does, with the page's own title", async () => {
+    await boot({
+      [B]: [agentTab('p-1', 'browser', { payload: { name: '', url: 'http://localhost:1/notes' } })]
+    })
+    await select('s1')
+    // The title a loaded page reported: the strip names the tab with it.
+    const { useBrowserStore } = await import('../src/renderer/src/stores/browser')
+    useBrowserStore().states['p-1'] = {
+      url: 'http://localhost:1/notes',
+      title: 'Notes preview'
+    } as never
+    await openList()
+    expect(rows()).toEqual(['Notes preview page'])
+  })
+
   it('is absent when the session owns none', async () => {
     await boot()
     await select('s1')

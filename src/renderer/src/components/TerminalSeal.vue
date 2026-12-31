@@ -3,6 +3,8 @@
  * The terminal seal (design.md §6 "Terminal seal"): how many artifact tabs this session owns, over the top right
  * of its terminal. The selected session's seal also says when another session's artifact is on screen.
  */
+import { useBrowserStore } from '../stores/browser'
+import { headerTitle } from '../lib/browser-pane'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
 import { FileText, Globe, Image, Layers, ListChecks, Shapes } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
@@ -24,6 +26,7 @@ const props = defineProps<{ sessionId: string }>()
 const { t } = useI18n()
 const sessions = useSessionsStore()
 const tabs = useTabsStore()
+const browser = useBrowserStore()
 const screen = useArtifactScreen()
 const link = useSessionLink()
 
@@ -55,11 +58,20 @@ const words = computed(() => {
 })
 
 const rows = computed(() =>
-  owned.value.map((entry) => ({
-    ...entry,
-    name: paneTabText(entry.tab, entry.layout, (k, v) => t(k, v ?? {})).title,
-    kind: artifactKind(entry.tab)
-  }))
+  owned.value.map((entry) => {
+    // Named as its tab is in the strip: a browser tab by the page's own title.
+    const state = entry.tab.kind === 'browser' ? browser.states[entry.tab.id] : undefined
+    return {
+      ...entry,
+      name: paneTabText(
+        entry.tab,
+        entry.layout,
+        (k, v) => t(k, v ?? {}),
+        state ? headerTitle(state) : null
+      ).title,
+      kind: artifactKind(entry.tab)
+    }
+  })
 )
 
 const sealEl = ref<HTMLElement | null>(null)

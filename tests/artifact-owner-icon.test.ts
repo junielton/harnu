@@ -117,6 +117,18 @@ describe('state follows the selected session', () => {
     expect(icon().dataset.state).toBe('unknown')
   })
 
+  // A host pane may restyle its buttons (the walk pane sets `button { color: inherit }`), so the state's colour
+  // has to sit on an element such a rule cannot reach.
+  it('keeps the state colour on a box that is not a button', async () => {
+    await openReport({ by: 'agent', owner: 's1' })
+    await select('s1')
+    expect(box().tagName).not.toBe('BUTTON')
+    expect(box().className).toContain('text-artifact-own')
+    await select('s2')
+    expect(box().className).toContain('text-bg')
+    expect(box().className).not.toContain('text-artifact-own')
+  })
+
   it('draws nothing on a tab the operator opened', async () => {
     await select('s1')
     await openReport({ by: 'operator' })

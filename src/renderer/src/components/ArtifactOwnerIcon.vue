@@ -81,6 +81,7 @@ function go(): void {
       <span
         class="grid h-3.5 w-3.5 place-items-center outline-offset-1 outline-text"
         :class="[
+          CELL[state],
           agent ? 'rounded-full' : 'rounded-xs',
           state === 'other' ? 'bg-warning' : '',
           owner ? 'group-hover/owner:outline-1 group-hover/owner:outline-solid' : ''
