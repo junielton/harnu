@@ -883,7 +883,7 @@ describe('an orphaned project whose sessions have no digest (memory U1 S-5, D-6)
     expect(r.trashed).toEqual(['slug-a'])
   })
 
-  it('the request the Cleanup dialog builds for "Trash without a digest" reaches the trash (S-6)', async () => {
+  it('the request the Cleanup dialog builds for "Trash without a summary" reaches the trash (S-6)', async () => {
     const it1 = transcriptsItem({ done: 1, total: 2, home: '/nonexistent/s5/proj/www' })
     // Unticked: the renderer sends no confirmedUndigested, so main refuses.
     const unticked = transcriptsRig(() => it1)
