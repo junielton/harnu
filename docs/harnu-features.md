@@ -542,7 +542,7 @@ checked. A refused delivery is not counted against the 200 a day.
 
 **A recipient on Codex CLI.** The same notice, ACK, queue and `message_read`, but nothing is typed: Harnu starts a
 turn with the line while Codex is idle, so what the user is typing there is not touched and `prompt-not-empty` and
-`prompt-unreadable` never come. `prompt-busy` means that Harnu is connecting to Codex again. `DELIVERY_FAILED` that says the connection was
+`prompt-unreadable` never come. `prompt-busy` means that Harnu is connecting to Codex again, or that a request has just come from Codex. `DELIVERY_FAILED` that says the connection was
 lost means the notice may or may not have arrived: do not send it again. As a rule Codex asks the user before
 `message_read`, so `delivered` says even less about when it is read. A session that works a mission step gets
 messages too. Only the conversation Harnu launched can be reached,

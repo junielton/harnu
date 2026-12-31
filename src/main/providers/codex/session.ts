@@ -387,7 +387,7 @@ export function openCodexSession(
 
   async function say(id: string, text: string, messageId: string): Promise<Said> {
     // A state of before a lost connection, or of a thread half heard, may hide an open approval.
-    if (rejoining || joined !== 'yes') return 'not-now'
+    if (rejoining || joined !== 'yes' || approvals.pending()) return 'not-now'
     if (silent || id !== threadId || !fold?.isIdle()) return 'not-now'
     try {
       await client.request(
