@@ -231,9 +231,8 @@ function withoutTracking<T>(fn: () => T): T {
   }
 }
 
-const isEmpty = computed<boolean>(
-  () => state.value.status === 'ready' && (doc.value?.nodes.length ?? 0) === 0
-)
+/** What the board holds now, saved or not: the hint goes with the first shape. */
+const isEmpty = computed<boolean>(() => state.value.status === 'ready' && nodeCount.value === 0)
 
 /**
  * `canvas:read` deny code → i18n subkey under `diagramPane.error`. The reader
@@ -963,6 +962,8 @@ async function load(path: string, fit: boolean): Promise<void> {
   doc.value = res.doc
   assetsId = res.assets
   images.value = await resolveImages(res.doc, dirname(res.path))
+  // Until the draw, the file's own count: a board with shapes never reads as empty.
+  nodeCount.value = res.doc.nodes.length
   state.value = { status: 'ready' }
   // The host is `v-show`n rather than `v-if`d, so it already has layout — but
   // wait a tick anyway so a first mount measures a laid-out container.
