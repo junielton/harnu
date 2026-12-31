@@ -63,6 +63,7 @@ describe('the runner argv is closed and exact', () => {
   })
 
   it('routes a folder as a scout run, so the shipped default is haiku at low effort', async () => {
+    rmSync(path.join(userData.dir, 'routing-policy.json'), { force: true })
     expect(await closedCallRouting('/work/example-web')).toEqual({ model: 'haiku', effort: 'low' })
   })
 
