@@ -10749,8 +10749,8 @@ the order toggle have nothing to act on. What the dock inherits is the row anato
      **part** (below). When the access could not be read in full, one sentence takes their place: "Harnu can't
      read all of the access this asks for, so it offers no Allow. Answer it in Codex CLI's own terminal." Show
      full call and Deny stay, and no Allow comes after opening. It also takes the place of the unreadable
-     note, so a row never has both. A permission request names what it asks for in its call, so it has only
-     that sentence, never the lines;
+     note, so a row never has both. A permission request has the lines too: its call only names the kinds of
+     access, and its full call shows a path as the client sent it, not where it leads;
   5. **the sandbox line**, on a command whose Allow may run it without the client's sandbox (Codex, BUG-37;
      `--text-3` `11px` / `1.4`): "If you allow it, it may run without Codex CLI's sandbox." Codex does not say
      which command will, so the words say "may", the tone stays neutral, and the line changes nothing else:

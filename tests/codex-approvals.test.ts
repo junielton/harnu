@@ -564,6 +564,10 @@ describe('a permission request', () => {
     expect(rowOf(request({ permissions: { network: { enabled: true } } })).view).toBe('part')
   })
 
+  it('names each thing asked for on the row, before it is opened', () => {
+    expect(rowOf(request()).access).toEqual([{ kind: 'network' }, { kind: 'write', path: '/etc' }])
+  })
+
   it('needs opening also when it asks for one thing, in the session’s own folder', () => {
     const row = rowOf(request({ permissions: { network: { enabled: true } } }))
     expect(Object.keys(row.toolInput)).toEqual(['asks', 'cwd', 'network'])
@@ -612,10 +616,6 @@ describe('a permission request', () => {
     const row = rowOf(request({ permissions: { camera: true } }))
     expect(row.toolInput.camera).toBe('true')
     expect(row).toMatchObject({ access: 'unreadable', answers: ['deny'] })
-  })
-
-  it('one Harnu can read has no line of its own for the access: the call names it', () => {
-    expect(rowOf(request())).not.toHaveProperty('access')
   })
 
   it.each([[undefined], [null], [{}], [{ network: null }], ['all']])(

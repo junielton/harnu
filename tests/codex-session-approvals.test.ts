@@ -127,6 +127,38 @@ describe('a request', () => {
     }
   })
 
+  it('shows where a link in a request for more permissions leads, and grants what was asked', async () => {
+    const root = mkdtempSync(join(realTmpdir(), 'codex-links-'))
+    try {
+      for (const d of ['own', 'other']) mkdirSync(join(root, d))
+      const link = join(root, 'own', 'data')
+      symlinkSync(join(root, 'other'), link)
+      const permissions = {
+        network: { enabled: true },
+        fileSystem: { entries: [{ access: 'write', path: { type: 'path', path: link } }] }
+      }
+      server.ask(0, 'item/permissions/requestApproval', {
+        threadId: 'thr-1',
+        turnId: 't1',
+        itemId: 'call_1',
+        environmentId: 'local',
+        cwd: join(root, 'own'),
+        permissions
+      })
+      const id = await asked()
+      expect(rows()[0].access).toEqual([
+        { kind: 'network' },
+        { kind: 'write', path: join(root, 'other') }
+      ])
+      // The full call keeps the path as Codex gave it.
+      expect(rows()[0].input).toMatchObject({ fileSystem: expect.stringContaining(link) })
+      await answer(id, 'allow-once')
+      expect(s.answers()).toEqual([[0, { permissions, scope: 'turn' }]])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it.each([['.'], ['src']])(
     'a folder that is not absolute (%s) stays as Codex said it',
     async (cwd) => {

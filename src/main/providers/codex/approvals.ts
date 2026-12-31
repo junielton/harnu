@@ -216,15 +216,12 @@ export function approvalEvent(r: CodexServerRequest, items: ItemChanges): Approv
       }
     case FILE_CHANGE:
       return asked('apply_patch', fileChangeInput(p, items))
-    case PERMISSIONS: {
-      // Its call names what it asks for; only what Harnu cannot read needs saying.
-      const unreadable = askedAccess(p.permissions) === 'unreadable'
+    case PERMISSIONS:
       // The one request whose Allow is not for one call: `approvalAnswer` grants it with `scope: 'turn'`.
       return {
-        ...asked('request_permissions', permissionsInput(p), unreadable ? 'unreadable' : undefined),
+        ...asked('request_permissions', permissionsInput(p), askedAccess(p.permissions)),
         lastsTurn: true
       }
-    }
     default:
       return null
   }
