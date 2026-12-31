@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ArtifactOwnerIcon from './ArtifactOwnerIcon.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -641,6 +642,7 @@ const hasFoot = computed(
       >
         <Library :size="12" :stroke-width="1.5" />
       </button>
+      <ArtifactOwnerIcon :folder="worktreePath" :tab-id="pane.id" />
     </header>
 
     <!-- the source line: where this walk comes from -->

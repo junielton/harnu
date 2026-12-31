@@ -6299,5 +6299,14 @@
   },
   "pty": {
     "hostDown": "Os terminais estão indisponíveis no momento. Tente de novo em um minuto, ou reinicie o Harnu."
+  },
+  "artifactOwner": {
+    "own": "Esta sessão: {name}",
+    "other": "De {name}. Clique para ir até ela.",
+    "parked": "A dona está estacionada.",
+    "closed": "A aba da dona está fechada.",
+    "unknown": "Origem desconhecida",
+    "agentConnected": "Agente conectado.",
+    "cannotResume": "Esta sessão está fechada e não pode ser retomada"
   }
 }

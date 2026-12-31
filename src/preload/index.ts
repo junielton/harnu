@@ -2672,6 +2672,9 @@ const api = {
     subscribe('adapter:signal', cb),
   // Every session whose "no signal" or `unknown` is set now (re-hydrates on renderer reload).
   sessionSignals: (): Promise<SessionSignalWire[]> => ipcRenderer.invoke('adapter:signals'),
+  // What each provider can do, from its adapter's capability manifest.
+  adaptersGates: (): Promise<Record<string, { resume: boolean }>> =>
+    ipcRenderer.invoke('adapters:gates'),
 
   // ---- OS notifications (os-notifications spec §6) --------------------------
   // The store decides whether/what to notify (`session-notify.ts`) and fires

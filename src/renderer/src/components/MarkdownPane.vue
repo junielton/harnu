@@ -36,6 +36,7 @@ export function __resetMarkdownDraftCacheForTests(): void {
 </script>
 
 <script setup lang="ts">
+import ArtifactOwnerIcon from './ArtifactOwnerIcon.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useFocusRegion } from '../composables/useTerminalFocus'
 import { useI18n } from 'vue-i18n'
@@ -791,6 +792,7 @@ watch(
       >
         <RotateCcw :size="12" :stroke-width="1.5" />
       </button>
+      <ArtifactOwnerIcon :folder="worktreePath" :tab-id="pane.id" />
     </header>
 
     <!-- Edit mode, and the view mode of a non-prose file, fill the pane with the CodeMirror

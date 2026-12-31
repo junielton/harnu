@@ -6299,5 +6299,14 @@
   },
   "pty": {
     "hostDown": "Terminals are unavailable right now. Try again in a minute, or restart Harnu."
+  },
+  "artifactOwner": {
+    "own": "This session: {name}",
+    "other": "From {name}. Click to go to it.",
+    "parked": "Owner is parked.",
+    "closed": "Owner tab is closed.",
+    "unknown": "Origin unknown",
+    "agentConnected": "Agent connected.",
+    "cannotResume": "This session is closed and cannot be resumed"
   }
 }
