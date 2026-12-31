@@ -4,6 +4,7 @@
  * back with whatever `config.toml` says. The Codex here remembers as 0.180.0 does
  * (`evals/t545-codex/settings.mjs`, N): a turn saves the settings of the moment, and so does a change to
  * them (Harnu's or the terminal's `/permissions`), a `thread/resume` and a `thread/fork` that name one.
+ * A change is saved only once the conversation has a name or a turn; one of `/new` has neither at first.
  * A saved `workspace-write` is not used again, with or without a turn: the config's sandbox is.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -42,6 +43,7 @@ class Memory {
   readonly saved = new Map<string, Settings>()
   readonly live = new Map<string, Settings>()
   readonly turns = new Set<string>()
+  readonly names = new Set<string>()
   readonly deleted: string[] = []
   /** The sandboxes a change named. */
   readonly policies: unknown[] = []
@@ -75,6 +77,7 @@ class Memory {
       const kept = this.saved.get(from)
       if (kept) this.saved.set(id, kept)
       if (this.turns.has(from)) this.turns.add(id)
+      if (this.names.has(from)) this.names.add(id)
       open(c, id, openedAs(kept, this.config), { forkedFromId: from })
     })
     codex.on('thread/settings/update', (c) => {
@@ -84,7 +87,11 @@ class Memory {
       if (policy) this.policies.push(policy)
       const now = { ...this.live.get(id)!, ...named(c), ...(sandbox ? { sandbox } : {}) }
       this.live.set(id, now)
-      this.saved.set(id, now)
+      if (this.names.has(id) || this.turns.has(id)) this.saved.set(id, now)
+      c.reply({})
+    })
+    codex.on('thread/name/set', (c) => {
+      this.names.add(String(c.params.threadId))
       c.reply({})
     })
     codex.on('thread/turns/list', (c) =>
@@ -465,6 +472,37 @@ describe('/new in a session', () => {
     memory.config = FULL
     await reopen('new-1')
     expect(memory.live.get('new-1')).toEqual(ASK)
+  })
+
+  it('of one started with no choice: it keeps what the config said then', async () => {
+    memory.config = READ_ONLY
+    await start()
+    await startNew()
+    memory.config = FULL
+    await reopen('new-1')
+    expect(memory.live.get('new-1')).toEqual(READ_ONLY)
+  })
+
+  it('of a Read only session: Harnu knows what it is, so Activity says nothing', async () => {
+    await start({ posture: 'read-only' })
+    await startNew()
+    await reopen('new-1')
+    expect(memory.live.get('new-1')).toEqual(READ_ONLY)
+    expect(notices).toEqual([])
+  })
+
+  it('of a Read only session that Codex did not make read-only: opened again it is', async () => {
+    await start({ posture: 'read-only' })
+    const update = (c: FakeCall): void => {
+      if (c.params.sandboxPolicy) return c.fail('no such setting')
+      const id = String(c.params.threadId)
+      memory.saved.set(id, memory.live.get(id)!)
+      c.reply({})
+    }
+    codex.on('thread/settings/update', update)
+    await startNew()
+    await reopen('new-1')
+    expect(memory.live.get('new-1')).toEqual(READ_ONLY)
   })
 
   it('of one started with no choice and opened again: the config still says what it may do', async () => {
