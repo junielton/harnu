@@ -1185,3 +1185,110 @@ describe('a query that reads no past session', () => {
     expect(promptHeld()).toBe(0)
   })
 })
+
+describe("the chapter's switch and erase", () => {
+  const sub = async (name: string): Promise<string> => {
+    const dir = path.join(repo, name)
+    await fs.mkdir(dir, { recursive: true })
+    return dir
+  }
+
+  it('gives what is refused elsewhere no place among the commands of the session folder', async () => {
+    const inside = await sub('api')
+    const outside = path.join(tmp, 'portal')
+    await fs.mkdir(outside)
+    const newer = Array.from({ length: 70 }, (_, i) =>
+      ran(`echo out ${i}`, 'walrus', 2 + i, outside)
+    )
+    await session([...ran('echo walrus inside', 'walrus', 1, inside), ...newer.flat()])
+    await index.refresh(repo)
+    await index.settled()
+    const asking = newIndex({
+      refusal: async (source) => (source.elsewhere ? 'off' : digestRefusal(source))
+    })
+    const answer = await asking.search(repo, 'walrus', { build: false })
+    expect(commandsOf(answer)).toEqual(['echo walrus inside'])
+  })
+
+  it('neither answers nor calls out of date what the switch cannot tell', async () => {
+    const lost = await sub('lost')
+    await session([
+      ...ran('echo walrus here', 'walrus', 1),
+      ...ran('echo walrus lost', 'walrus', 2, lost)
+    ])
+    await index.refresh(repo)
+    await index.settled()
+    const asking = newIndex({
+      refusal: async (source) => (source.folder === lost ? 'unknown' : digestRefusal(source))
+    })
+    const answer = await asking.search(repo, 'walrus')
+    expect(commandsOf(answer)).toEqual(['echo walrus here'])
+    expect(answer.promptIndex).toBeUndefined()
+  })
+
+  /** A session whose transcript is gone, so its text is only here, and one that is still there. */
+  async function goneAndKept(): Promise<void> {
+    const gone = await session([
+      typed('Feed the gone-walrus.', 1),
+      said('The gone-walrus ate.', 1),
+      ...ran('echo gone-walrus', 'walrus', 1)
+    ])
+    await session([typed('Feed the here-walrus.', 2), ...ran('echo here-walrus', 'walrus', 2)])
+    await index.refresh(repo)
+    await fs.rm(gone.transcriptPath)
+    sessions = sessions.filter((s) => s !== gone)
+    await index.refresh(repo)
+    await index.settled()
+  }
+
+  it('holds nothing of past sessions once Forget has run', async () => {
+    await goneAndKept()
+    await warm('walrus')
+    await index.forget(repo)
+    expect(pastBytes()).toBe(0)
+    const answer = await search('walrus')
+    expect(textsOf(answer)).toEqual(['Feed the here-walrus.'])
+    expect(commandsOf(answer)).toEqual(['echo here-walrus'])
+  })
+
+  it('holds nothing of past sessions once capture off has erased them', async () => {
+    await goneAndKept()
+    await warm('walrus')
+    await setSessionDigests(repo, false)
+    await index.eraseRefused()
+    expect(pastBytes()).toBe(0)
+    expect(await search('walrus')).toEqual({})
+  })
+
+  it('neither answers nor holds what Forget erases while a query runs', async () => {
+    let calls = 0
+    let at_ = 0
+    let during: (() => Promise<unknown>) | null = null
+    let forgotten = 0
+    for (let moment = 1; moment <= 8; moment++) {
+      index = newIndex({
+        pause: async () => {
+          if (++calls !== at_) return new Promise((resolve) => setImmediate(resolve))
+          const work = during
+          during = null
+          await work?.()
+        }
+      })
+      await goneAndKept()
+      calls = 0
+      at_ = moment
+      during = async () => {
+        forgotten++
+        await index.forget(repo)
+      }
+      const answer = await search('walrus')
+      await pastBuilds()
+      if (!during) {
+        expect(JSON.stringify(answer)).not.toContain('gone-walrus')
+        expect(pastBytes() - pastLogBytes()).toBe(0)
+      }
+      sessions = []
+    }
+    expect(forgotten).toBeGreaterThan(3)
+  })
+})
