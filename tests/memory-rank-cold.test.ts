@@ -508,22 +508,72 @@ describe('S-11 — coldness costs the merge no page', () => {
     expect(got).toEqual([full[0], successor])
   })
 
-  // Accepted as it is: the cold page sinks in its phrasing's list, the fresh one opens that list,
-  // and the place kept for a phrasing goes to another page.
-  it('gives an old full match up to the best page of another phrasing when asked for two', async () => {
-    const named = concept('named')
-    const fresh = session(RECENT, 'a')
-    const aged = session('2030-01-01', 'b')
-    const other = session('2030-01-01', 'c')
+  /** Digests of these lines, one paragraph each; a name that ends in `*` is old. */
+  const digests = (pages: Record<string, string[]>): Record<string, string> =>
+    Object.fromEntries(
+      Object.entries(pages).map(([key, lines]) => [
+        `sessions/2031-01-01-${key.replace('*', '')}`,
+        digest(key.endsWith('*') ? '2030-01-01' : RECENT, ...lines)
+      ])
+    )
+  const short = (got: string[]): string[] => got.map((page) => page.slice(-3))
+  const phrasings = { also: ['violet anchor', 'quartz meadow'] }
+
+  it('keeps every old full match of the chapter at a limit of 3', async () => {
+    const dir = await memory(
+      digests({
+        p01: [WORDS],
+        p02: ['violet anchor'],
+        'p03*': [WORDS, 'violet anchor'],
+        'p04*': [WORDS]
+      })
+    )
+    const got = await listed(dir, WORDS, { ...phrasings, limit: 3 })
+    expect(short(got)).toEqual(['p01', 'p04', 'p03'])
+  })
+
+  it('keeps an old full match at the default limit, and puts it after the newer ones', async () => {
+    const dir = await memory(
+      digests({
+        p00: [WORDS],
+        'p01*': ['quartz'],
+        'p02*': ['violet anchor'],
+        p04: ['quartz meadow'],
+        p05: [WORDS],
+        'p06*': ['violet anchor'],
+        p07: ['violet anchor'],
+        'p08*': [WORDS],
+        p09: ['quartz'],
+        p10: [WORDS],
+        p11: [WORDS, 'quartz meadow']
+      })
+    )
+    const got = short(await listed(dir, WORDS, phrasings))
+    expect(got).toContain('p08')
+    const full = got.filter((page) => ['p00', 'p05', 'p08', 'p10', 'p11'].includes(page))
+    expect(full.at(-1)).toBe('p08')
+  })
+
+  it('moves a replaced pair as one, by the age of the successor', async () => {
+    const other = concept('a-other')
+    const replaced = concept('b-replaced')
+    const successor = concept('c-successor')
     const dir = await memory({
-      [named]: typed(1, { title: WORDS }, 'nothing else'),
-      [fresh]: digest(RECENT, WORDS, WORDS, WORDS, 'violet anchor'),
-      [aged]: digest('2030-01-01', WORDS, 'violet anchor', 'violet anchor', 'violet anchor'),
-      [other]: digest('2030-01-01', 'quartz')
+      [other]: typed(1, {}, WORDS),
+      [replaced]: typed(2, { supersededBy: entryId(3) }, WORDS),
+      [successor]: typed(3, { supersedes: entryId(2), expires: ENDED }, WORDS)
     })
-    const phrasings = { also: ['violet anchor', 'quartz meadow'] }
-    expect(await listed(dir, WORDS, { ...phrasings, limit: 2 })).toEqual([named, other])
-    expect(await listed(dir, WORDS, { ...phrasings, limit: 3 })).toEqual([named, fresh, other])
+    expect(await listed(dir, WORDS, { also: ['violet'] })).toEqual([other, successor, replaced])
+  })
+
+  it('puts the newer of two pages of one title first', async () => {
+    const old = concept('a-old')
+    const fresh = concept('b-new')
+    const dir = await memory({
+      [old]: typed(1, { title: WORDS, expires: ENDED }, 'nothing else'),
+      [fresh]: typed(2, { title: WORDS }, 'nothing else')
+    })
+    expect(await listed(dir, WORDS, { also: ['violet'] })).toEqual([fresh, old])
   })
 })
 
@@ -816,6 +866,30 @@ describe('S-11 — generated memories', () => {
     }
     expect(cold).toBeGreaterThan(100)
   }, 60_000)
+
+  /** The pages the chapter (26c0ced3c) answers with `also`, as sets: age takes none out. */
+  const CHAPTER = '7384159a9b9bf1903a5df40d4bd927094e2b0cb8365dda3cc1f5e196bbf26d04'
+
+  it('with `also`, answers the pages the chapter answers, at every limit', async () => {
+    const all = createHash('sha256')
+    let cold = 0
+    for (let round = 0; round < 25; round++) {
+      const { made } = mixed(9000 + round)
+      const dir = await memory(contentsOf(made))
+      const pick = random(9500 + round)
+      for (let q = 0; q < 6; q++) {
+        const query = queryOf(pick)
+        const also = [queryOf(pick), queryOf(pick)]
+        for (const limit of [1, 2, 3, 4, 5, 10]) {
+          const got = names(await queryMemory(dir, query, { limit, also, indexBudgetMs: 60_000 }))
+          cold += got.filter((page) => made[page].cold).length
+          all.update(JSON.stringify([...got].sort()))
+        }
+      }
+    }
+    expect(cold).toBeGreaterThan(500)
+    expect(all.digest('hex')).toBe(CHAPTER)
+  }, 120_000)
 
   /**
    * Recorded with the code before this change (bfd53c6af), over memories where nothing is cold:
