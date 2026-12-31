@@ -729,7 +729,7 @@ born enabled.
 `folderAlias`, `agentControllable`, `nextRunAt` (epoch ms; `0` = the next beat; absent =
 nothing scheduled — never compute it yourself), `running`, and when set `paused` (`why` may
 be `folder-gone`, or `no-sandbox`: a bot's routine, and this computer cannot protect the bot's rules
-while it runs commands; the operator's Needs you row says what to install), `pending` (a clock run waiting for a free slot), `queued` (event runs
+while it runs commands; the operator's Needs you row says why, and what to install when something is missing), `pending` (a clock run waiting for a free slot), `queued` (event runs
 waiting, one per PR or other subject) and `manyEvents: { since, held }` (the queue went over 20:
 only the 5 newest start, `held` wait on the operator). `lastRun.trigger` is the `Trigger:` line
 of the event that started the last run. `readOnly` is set when `automations.json` is from a
