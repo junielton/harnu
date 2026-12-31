@@ -30,3 +30,4 @@ has 2; c has 36 reworded and 20 plain.
 | `793685449`, other forms of words   | 21 / 1     | 17 / 15 | 24 / 0     | 1 / 2   | 27 / 0     | 18 / 19 |
 | `8ed7b794a`, words as typed first   | 21 / 1     | 17 / 15 | 24 / 0     | 1 / 2   | 27 / 0     | 18 / 19 |
 | `49560fcc3`, typed words as a floor | 21 / 1     | 17 / 15 | 24 / 0     | 1 / 2   | 27 / 0     | 18 / 19 |
+| `fd58b7359`, the floor taken out    | 21 / 1     | 17 / 15 | 24 / 0     | 1 / 2   | 27 / 0     | 18 / 19 |
