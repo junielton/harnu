@@ -17,6 +17,10 @@ import * as path from 'node:path'
 import { splitOptionArgs } from '../claude-args'
 import { SCOPED_MCP_DIR, credentialPaths, type CredentialPath } from '../mcp/credential-files'
 import { CLAUDE_HEADLESS_FLAG } from '../claude-headless'
+import { SYSTEM_PATH } from '../hook-settings-blob'
+
+/** In the data folder: the skills Harnu stages for bots' sessions, the only part of it a bot may read. */
+export const BOT_SKILLS = 'bot-skills'
 
 export type BotColumn = 'read-only' | 'make-changes' | 'talk' | 'talk-no-sandbox' | 'child'
 
@@ -55,7 +59,7 @@ export interface GateInput {
   /** Harnu verbs by bare name; `[]` for a child. */
   verbs: readonly string[]
   recordId: string
-  /** The Hook Bridge's `hooks` map, or null when it is down. */
+  /** The Hook Bridge's `hooks` map for a bot's session, each a command; null when it is down. */
   hooks: Record<string, unknown> | null
   network: NetworkFacts
 }
@@ -244,7 +248,9 @@ export function recordBase(userData: string, botId: string, recordId: string): s
 function withRecordHooks(input: GateInput): Record<string, unknown> {
   const base = recordBase(input.userData, input.bot.id, input.recordId)
   const append = (suffix: string): unknown => ({
-    hooks: [{ type: 'command', command: `{ cat; echo; } >> ${shQuote(base + suffix)}` }]
+    hooks: [
+      { type: 'command', command: `${SYSTEM_PATH}; { cat; echo; } >> ${shQuote(base + suffix)}` }
+    ]
   })
   const bridge = input.hooks ?? {}
   const listOf = (event: string): unknown[] => {
@@ -375,7 +381,7 @@ export function buildGate(input: GateInput): Gate {
     ],
     accepts: {
       mcpConfigDir: verbs.length > 0 ? path.join(input.userData, SCOPED_MCP_DIR) : null,
-      pluginRoot: path.join(input.userData, 'skills')
+      pluginRoot: path.join(input.userData, BOT_SKILLS)
     },
     network: shell ? input.network : null
   }

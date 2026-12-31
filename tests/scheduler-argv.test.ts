@@ -376,7 +376,7 @@ function botRun(
   const gate = botGate(column, over.allowNetwork === true)
   const argv = tickArgv(worker({ mode: column === 'make-changes' ? 'act' : 'observe', ...over }), {
     sessionId: '11111111-1111-4111-8111-111111111111',
-    pluginDir: '/data/skills/s1',
+    pluginDir: '/data/bot-skills/s1',
     mcpConfigPath: '/data/scoped-mcp/bot-1.json',
     // Neither may reach a bot: its hooks are in the gate, and it never loads the companion.
     hookSettingsJson: JSON.stringify({ hooks: {}, permissions: { allow: ['Bash'] } }),
@@ -422,7 +422,7 @@ describe('a bot run carries the gate', () => {
       expect(argv).not.toContain(bad)
     expect(argv.filter((a) => a === '--settings')).toHaveLength(1)
     expect(valueOf(argv, '--mcp-config')).toBe('/data/scoped-mcp/bot-1.json')
-    expect(valueOf(argv, '--plugin-dir')).toBe('/data/skills/s1')
+    expect(valueOf(argv, '--plugin-dir')).toBe('/data/bot-skills/s1')
   })
 
   it('a prompt that is a flag stays a prompt', () => {

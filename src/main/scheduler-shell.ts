@@ -975,9 +975,13 @@ async function spawnTick(worker: TickWorker, key: string, start: StartOf): Promi
   // BUG-169: an observe tick is staged in observe mode — bundled names resolve to the bundled
   // skill, and a skill that declares hooks is refused and reported on the run.
   const mentions = parseSkillMentions(worker.prompt)
-  const staging = await stageSkillsForTick(worker.folder, mentions, stageModeOf(worker.mode)).catch(
-    () => null
-  )
+  const isBot = worker.ownerBot !== undefined
+  const staging = await stageSkillsForTick(
+    worker.folder,
+    mentions,
+    stageModeOf(worker.mode),
+    isBot
+  ).catch(() => null)
   const { staged, rejected: skillRejected } = staging ?? { staged: null, rejected: [] }
   // stp-12 (PRD §10): the run starts anyway; the row says "Skill not found: /name". Not when
   // staging itself failed, which says nothing about the skills.
@@ -1002,7 +1006,6 @@ async function spawnTick(worker: TickWorker, key: string, start: StartOf): Promi
   // config too, since a Make changes run's credential names it.
   const sessionId = randomUUID()
   noteTickSession(sessionId)
-  const isBot = worker.ownerBot !== undefined
   let mcpConfigPath = isBot ? undefined : await tickMcpConfigFor(worker, sessionId)
 
   // BUG-111: a tick runs with `--setting-sources ''`, so the globally-installed
@@ -1010,7 +1013,7 @@ async function spawnTick(worker: TickWorker, key: string, start: StartOf): Promi
   // same provider — `null` when the bridge is down or injection is opted out,
   // in which case the tick simply spawns without them, as it always did.
   // T90 (A-1): with the run ledger's tool hooks, which only run sessions get.
-  const hookSettingsJson = hookSettingsBlobJson({ runTools: true })
+  const hookSettingsJson = hookSettingsBlobJson({ runTools: true, bot: isBot })
 
   // Automations P8 S-3: a bot's run is checked first, and all it may do comes with its gate.
   let ready: BotReady | undefined
