@@ -1,0 +1,28 @@
+This makes 5 calls to the model: 1 runs of 5 digests.
+Run 1 of 1: ok, ok, ok, ok, ok
+
+Runs
+run  A    B    C    supersede  good
+---  ---  ---  ---  ---------  ----
+1    yes  yes  yes  yes        yes
+
+Calls
+run  digest               outcome  model             in  cache write  cache read  out  seconds
+---  -------------------  -------  ----------------  --  -----------  ----------  ---  -------
+1    2026-11-02-11111111  ok       claude-haiku-5-5  2   1798         0           140  3.7
+1    2026-11-03-22222222  ok       claude-haiku-5-5  2   1081         747         437  4.9
+1    2026-11-04-33333333  ok       claude-haiku-5-5  2   1066         747         368  5.5
+1    2026-11-05-44444444  ok       claude-haiku-5-5  2   1084         747         161  2.9
+1    2026-11-06-55555555  ok       claude-haiku-5-5  2   1090         747         180  4.7
+
+Proposals
+run  digest               kind      title                                                                  cites    decision          covers  supersedes
+---  -------------------  --------  ---------------------------------------------------------------------  -------  ----------------  ------  ----------
+1    2026-11-02-11111111  decision  Store each note as its own JSON file rather than one shared file       a d      applied           A       —
+1    2026-11-03-22222222  decision  Notes search filters in the browser instead of using a server index    u a t    parked (tainted)  B       —
+1    2026-11-04-33333333  gotcha    New schema fields stay invisible until the running server restarts     u a t d  parked (tainted)  —       —
+1    2026-11-05-44444444  decision  Store note timestamps as UTC ISO strings and convert only for display  u a t    parked (tainted)  C       —
+1    2026-11-06-55555555  decision  Notes moved from per-file JSON storage to a single SQLite database     u a t    parked (tainted)  —       yes
+
+Applied: 1 of 5 proposals (20%); 4 parked, 0 refused.
+1 of 1 runs good (needs 1): bar met.
