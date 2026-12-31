@@ -92,7 +92,7 @@ The history is a git directory **outside** the memory folder, `~/.harnu/history/
 
 ## Slices
 
-Order of value: history and restore (S-1 to S-5), page window (S-6), expiry and checks (S-7 to S-11). S-1 and S-6 share no file and run in parallel. Waits across specs are in `docs/plans/2026-12-29-memory-chapter-6.md`. No slice edits `CHANGELOG.md`, `docs/harnu-features.md` or `docs/user/`: a slice with something to say there also adds `docs/plans/memory-chapter-6-fragments/D-S-<n>.md`, and the chapter's docs slice writes them.
+Order of value: history and restore (S-1 to S-5), page window (S-6), expiry and checks (S-7 to S-11). S-1 and S-6 share no file and run in parallel. Waits across specs are in `docs/plans/2026-12-29-memory-chapter-6.md`. No slice edits `CHANGELOG.md`, `docs/harnu-features.md` or `docs/user/`: a slice with something to say there also adds a fragment file (`D-S-<n>.md`), and the chapter's docs slice writes them.
 
 The first-use spec of this chapter (`docs/specs/2026-12-29-memory-first-use/spec.md`) owns the layout of the Memory pane. S-4, S-5 and S-10 own the behaviour of what they add, in new components; where that spec places them differently, its placement wins. The order is: first-use S-1 to S-4, then S-4, S-5 and S-10 here, then first-use S-5, which places them. Their strings and `design.md` rules come from first-use S-1; a string it could not know is added by the slice that needs it and said in its report. Both locale files are then always allowed to it.
 

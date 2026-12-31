@@ -100,7 +100,7 @@ Order: **S-1 first** (every other slice uses its mask). Then two lanes, **S-2 â†
 **S-3 â†’ S-4**, then **S-6**, **S-7** and **S-8**. Waits across specs are in
 `docs/plans/2026-12-29-memory-chapter-6.md`. No slice edits `CHANGELOG.md`, `docs/harnu-features.md`
 or `docs/user/`: a slice with something to say there also adds
-`docs/plans/memory-chapter-6-fragments/C-S-<n>.md`, and the chapter's docs slice writes them. Every
+a fragment file (`C-S-<n>.md`), and the chapter's docs slice writes them. Every
 string and `design.md` rule comes from the first-use spec's S-1; a string it could not know is added
 by the slice that needs it and said in its report. Both locale
 files are then always allowed to it.
