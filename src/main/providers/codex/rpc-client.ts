@@ -18,7 +18,8 @@ import { connect as netConnect } from 'node:net'
 import { WebSocket } from 'ws'
 import type { AdapterLogger } from '../../../shared/agent-adapter'
 
-export type CodexRpcErrorCode = 'TIMEOUT' | 'DISCONNECTED' | 'RPC_ERROR' | 'CLOSED'
+/** `NOT_SENT`: Codex never saw the request. After `TIMEOUT` and `DISCONNECTED` it may have. */
+export type CodexRpcErrorCode = 'TIMEOUT' | 'DISCONNECTED' | 'RPC_ERROR' | 'CLOSED' | 'NOT_SENT'
 
 export class CodexRpcError extends Error {
   constructor(
@@ -81,7 +82,12 @@ export interface CodexRpcClientOptions {
 export interface CodexRpcClient {
   /** Opens the socket and runs the handshake. Rejects with the socket's error or the handshake's. */
   connect(): Promise<void>
-  request<T = unknown>(method: string, params?: unknown, opts?: { timeoutMs?: number }): Promise<T>
+  request<T = unknown>(
+    method: string,
+    params?: unknown,
+    /** `onlyIfReady`: fail with `NOT_SENT` instead of waiting for a connection. */
+    opts?: { timeoutMs?: number; onlyIfReady?: boolean }
+  ): Promise<T>
   notify(method: string, params?: unknown): void
   /** Answer a server request (an approval), once and on the connection that asked. */
   respond(request: CodexRequestRef, result: unknown): CodexAnswerSent
@@ -436,8 +442,18 @@ export function createCodexRpcClient(opts: CodexRpcClientOptions): CodexRpcClien
         .finally(() => (connecting = null))
       return connecting
     },
-    request: <T>(method: string, params?: unknown, o?: { timeoutMs?: number }) =>
-      send(method, params, o?.timeoutMs ?? timeout, false) as Promise<T>,
+    request<T>(
+      method: string,
+      params?: unknown,
+      o?: { timeoutMs?: number; onlyIfReady?: boolean }
+    ): Promise<T> {
+      if (o?.onlyIfReady && state !== 'ready') {
+        return Promise.reject(
+          new CodexRpcError('NOT_SENT', `There is no connection to Codex for ${method}.`)
+        )
+      }
+      return send(method, params, o?.timeoutMs ?? timeout, false) as Promise<T>
+    },
     notify(method, params) {
       const frame = { method, ...(params === undefined ? {} : { params }) }
       if (state === 'ready') write(frame)
