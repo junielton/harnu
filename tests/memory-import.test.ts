@@ -72,6 +72,11 @@ import { createHandoffWriter } from '../src/main/memory-handoff'
 import { digestRefusal as refusalOf, sessionDigestsStamp } from '../src/main/session-digests'
 import { createPromptIndex } from '../src/main/mcp/prompt-index'
 import { digestMark } from '../src/main/mcp/handoff-core'
+import { mergeRollup } from '../src/main/memory-runner/core'
+import { historyDirFor, historyStatus, snapshotMemory } from '../src/main/mcp/memory-history-core'
+import { quitMemoryHistory } from '../src/main/memory-history'
+import { restoreMemory } from '../src/main/memory-history-restore'
+import { archiveDigest, updateRollupPage } from '../src/main/mcp/memory-store'
 
 const NOW = Date.parse('2026-12-23T12:00:00.000Z')
 /** Every git command line the code under test ran, and what a test does to one of them. */
@@ -2514,4 +2519,238 @@ describe('S-5: a new repository gets its past sessions', () => {
     const links = readFileSync(join(memoryDirFor(repo), '.index', 'links.json'), 'utf8')
     expect(links).toContain(pages()[0]!.slice(0, -3))
   })
+})
+
+describe('the history does not take Harnu’s own rewrites for a loss', () => {
+  const HOME_KEYS = ['HOME', 'USERPROFILE', 'XDG_CONFIG_HOME'] as const
+  let realEnv: Partial<Record<(typeof HOME_KEYS)[number], string>>
+
+  beforeEach(() => {
+    realEnv = Object.fromEntries(HOME_KEYS.map((k) => [k, process.env[k]]))
+    const home = join(tmp, 'home')
+    mkdirSync(home)
+    process.env.HOME = home
+    process.env.USERPROFILE = home
+    delete process.env.XDG_CONFIG_HOME
+    // Nothing below may reach the operator's own history.
+    expect(historyDirFor(memoryDirFor(repo)).startsWith(tmp)).toBe(true)
+  })
+
+  afterEach(async () => {
+    await quitMemoryHistory()
+    for (const key of HOME_KEYS) {
+      if (realEnv[key] === undefined) delete process.env[key]
+      else process.env[key] = realEnv[key]
+    }
+  })
+
+  const memory = (): string => memoryDirFor(repo)
+  const snap = async (): Promise<void> => void (await snapshotMemory(memory()))
+  const held = async (): Promise<string[]> =>
+    (await historyStatus(memory())).held.map((h) => h.path).sort()
+  const all = (): Record<string, string> =>
+    Object.fromEntries(pages().map((name) => [name, page(name)]))
+  const headers = (text: string): string[] => text.match(/^_Session .*$/gm) ?? []
+  const write = (name: string, text: string): void => writeFileSync(join(sessionsDir(), name), text)
+  /** A page with nothing under its headings and header lines. */
+  const gutted = (text: string): string =>
+    text
+      .split('\n')
+      .filter((line) => /^(# |## |_Session )/.test(line))
+      .join('\n') + '\n'
+
+  const fill = (): Promise<number> =>
+    importFirstOpen({
+      sessions: async () =>
+        importSessions(await scanFoldersUncached({ rootDir: projects, fullScrape: true })),
+      liveIds: async () => live,
+      setting: sessionDigestSetting,
+      importSession: (args) => engine.importSession(args),
+      indexImported,
+      now: () => NOW,
+      turn: async () => between(),
+      home: userData.dir,
+      leftOut: async () => false,
+      stopped: () => false,
+      notify: () => undefined
+    })
+  /** The person's "Import older sessions". */
+  const importOlder = (): Promise<ImportState> => run(importer({ home: userData.dir }))
+
+  function resume(id: string): void {
+    const at = new Date(NOW - 3_600_000).toISOString()
+    const base = { cwd: repo, sessionId: id, gitBranch: 'main', entrypoint: 'cli' }
+    const more = [
+      {
+        ...base,
+        uuid: `${id}-more-q`,
+        type: 'user',
+        timestamp: at,
+        message: { role: 'user', content: 'Go on' }
+      },
+      {
+        ...base,
+        uuid: `${id}-more-a`,
+        type: 'assistant',
+        timestamp: at,
+        message: { id: 'm-more', content: [{ type: 'text', text: 'Went on.' }] }
+      }
+    ]
+    appendFileSync(transcripts.get(id)!, more.map((l) => JSON.stringify(l)).join('\n') + '\n')
+    utimesSync(transcripts.get(id)!, (NOW - 3_600_000) / 1000, (NOW - 3_600_000) / 1000)
+  }
+
+  async function filledThenImported(n = 4): Promise<void> {
+    for (let i = 1; i <= n; i++) transcript(sid(i), { at: i % 2 ? MARCH : APRIL })
+    expect(await fill()).toBe(n)
+    await snap()
+    for (const name of pages()) expect(page(name)).toContain(' · local only · ')
+    expect(await importOlder()).toMatchObject({ phase: 'done' })
+    for (const name of pages()) expect(page(name)).not.toContain('local only')
+    await snap()
+  }
+
+  /** A page of two entries of one session, both kept local, then asked for by name. */
+  async function twoEntries(): Promise<{ name: string; whole: string }> {
+    transcript(sid(1), { at: new Date(NOW - 7_200_000).toISOString() })
+    expect(await fill()).toBe(1)
+    resume(sid(1))
+    await engine.digestNow(sid(1), 'ended')
+    const [name] = pages()
+    expect(headers(page(name!))).toHaveLength(2)
+    await snap()
+    await importOlder()
+    expect(page(name!)).not.toContain('local only')
+    await snap()
+    return { name: name!, whole: page(name!) }
+  }
+
+  it('holds nothing after an import, and a restore writes nothing', async () => {
+    await filledThenImported()
+    expect(await held()).toEqual([])
+    const before = all()
+    expect(await restoreMemory(memory())).toMatchObject({ ok: true, written: [] })
+    expect(all()).toEqual(before)
+  }, 60_000)
+
+  it('still sees a page gutted down to its header lines, and pages that went', async () => {
+    await filledThenImported()
+    const before = all()
+    const [first, ...others] = pages()
+    write(first!, gutted(page(first!)))
+    await snap()
+    expect(await held()).toEqual([`sessions/${first}`])
+    expect(await restoreMemory(memory())).toMatchObject({ ok: true })
+    // Once, and as the import left it: the mark it took off stays off.
+    expect(headers(page(first!))).toEqual(headers(before[first!]!))
+    expect(page(first!)).not.toContain('local only')
+    await snap()
+    expect(await held()).toEqual([])
+
+    for (const name of others) rmSync(join(sessionsDir(), name))
+    await snap()
+    expect(await held()).toEqual(others.map((n) => `sessions/${n}`))
+    expect(await restoreMemory(memory())).toMatchObject({ ok: true })
+    for (const name of others) expect(page(name)).toBe(before[name])
+  }, 60_000)
+
+  it('restores the entry that went and never the one that is there', async () => {
+    const { name, whole } = await twoEntries()
+    write(name, whole.slice(0, whole.indexOf('\n> provenance:')) + whole.match(/\n> prov.*\n/)![0])
+    await snap()
+    expect(await held()).toEqual([`sessions/${name}`])
+    expect(await restoreMemory(memory())).toMatchObject({ ok: true })
+    expect(headers(page(name))).toEqual(headers(whole))
+    expect(page(name)).not.toContain('local only')
+  }, 60_000)
+
+  it('lets go, at the next look, of what was held for the mark alone', async () => {
+    transcript(sid(1), { at: MARCH })
+    transcript(sid(2), { at: APRIL })
+    expect(await fill()).toBe(2)
+    await snap()
+    const git$dir = historyDirFor(memory())
+    const good = execFileSync('git', ['--git-dir', git$dir, 'rev-parse', 'HEAD']).toString().trim()
+    await importOlder()
+    await snap()
+    // As the version before this repair left its own record of them.
+    const file = join(git$dir, 'harnu-state.json')
+    const state = JSON.parse(readFileSync(file, 'utf8')) as { held: Record<string, unknown> }
+    for (const name of pages()) {
+      const oid = execFileSync('git', [
+        '--git-dir',
+        git$dir,
+        'rev-parse',
+        `${good}:sessions/${name}`
+      ])
+      state.held[`sessions/${name}`] = {
+        why: 'emptied',
+        commit: good,
+        oid: oid.toString().trim(),
+        bytes: 1
+      }
+    }
+    writeFileSync(file, JSON.stringify(state))
+    expect(await held()).toHaveLength(2)
+    await snapshotMemory(memory(), { ifChanged: true })
+    expect(await held()).toEqual([])
+  }, 60_000)
+
+  it('takes a short session’s summary written again for no loss', async () => {
+    const at = new Date(NOW - 3_600_000).toISOString()
+    transcript(sid(1), { turns: 1, typed: true, at })
+    await engine.digestNow(sid(1), 'ended')
+    const [name] = pages()
+    expect(page(name!)).toContain(' · brief · ')
+    await snap()
+    resume(sid(1))
+    await engine.digestNow(sid(1), 'ended')
+    expect(headers(page(name!))).toHaveLength(1)
+    await snap()
+    expect(await held()).toEqual([])
+
+    // Gutted afterwards, it is seen, and the summary it replaced does not come back.
+    const whole = page(name!)
+    write(name!, gutted(whole))
+    await snap()
+    expect(await held()).toEqual([`sessions/${name}`])
+    expect(await restoreMemory(memory())).toMatchObject({ ok: true })
+    expect(headers(page(name!))).toEqual(headers(whole))
+  }, 60_000)
+
+  it('takes a week’s page that gained lines for no loss, and one that lost them for one', async () => {
+    await filledThenImported(3)
+    const names = pages()
+    const fold = async (name: string): Promise<void> => {
+      const stem = name.slice(0, -3)
+      await updateRollupPage(memory(), '2026-W10', (existing) =>
+        mergeRollup(
+          existing,
+          '2026-W10',
+          [
+            {
+              file: `sessions/${name}`,
+              date: stem.slice(0, 10),
+              sessionShort: stem.slice(11),
+              title: 't'
+            }
+          ],
+          '2026-05-01'
+        )
+      )
+      mkdirSync(join(memory(), 'archive'), { recursive: true })
+      await archiveDigest(memory(), stem, stem)
+    }
+    await fold(names[0]!)
+    await snap()
+    await fold(names[1]!)
+    await fold(names[2]!)
+    await snap()
+    expect(await held()).toEqual([])
+
+    const week = 'rollup-2026-W10.md'
+    write(week, page(week).replace(/^- .*\n/m, ''))
+    await snap()
+    expect(await held()).toEqual([`sessions/${week}`])
+  }, 60_000)
 })
