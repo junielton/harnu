@@ -502,17 +502,24 @@ export const messagePromptPort: PromptPort = {
   paste: pasteAt
 }
 
-/** Why a message waited out its hour, from the last time Harnu tried to type its notice. */
+/** Its terminal went to another conversation: also one that came back gets no message (`messageToolGap`). */
+const wentElsewhere = (recipient: string): boolean =>
+  wasLeft(recipient) || messageToolGap(recipientSessionKey(recipient)) === 'moved'
+
+/** Why a message waited out its hour. */
 function expiredWhy(recipient: string): string {
-  if (wasLeft(recipient))
-    return 'It waited 60 minutes after the terminal of the session went to another conversation.'
-  switch (noticeGuard.lastHold(recipient)) {
+  if (wentElsewhere(recipient))
+    return 'The terminal of the session went to another conversation, for example with /new. Harnu delivers no message there after that, also when the terminal comes back. Restart session in its right-click menu gets it messages again.'
+  // The last try can be long ago, or of an earlier message: it says why only while the session is idle.
+  const triedNow =
+    getTaskState(recipient) === 'idle' && !isHibernated(recipientSessionKey(recipient))
+  switch (triedNow ? noticeGuard.lastHold(recipient) : undefined) {
     case 'unreadable':
       return "Harnu could not find an empty prompt on the session's screen: a picker or dialog stayed open, the pane was too narrow to show the whole prompt, or this Copilot version draws it in a way Harnu does not read."
     case 'not-empty':
       return 'The prompt kept holding text that was not sent.'
     default:
-      return 'It waited 60 minutes without the session being idle at its prompt.'
+      return 'It waited 60 minutes, and Harnu found no moment to deliver it: the session has to be awake, idle and free of open requests.'
   }
 }
 
@@ -534,7 +541,7 @@ function reportNotice(n: DeliveryNotice): void {
       title:
         n.why === 'refused'
           ? `Message to ${n.label} could not be delivered`
-          : `Message to ${n.label} expired before the session was idle`,
+          : `Message to ${n.label} expired and was not delivered`,
       description:
         n.why === 'refused'
           ? `Harnu could not deliver it: ${n.reason ?? 'the delivery was refused'}.`

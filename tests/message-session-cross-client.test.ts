@@ -100,6 +100,7 @@ import {
 import { resetAdapterRouterForTests } from '../src/main/adapter-router'
 import { resetAdaptersForTests } from '../src/main/adapter-registry'
 import {
+  noticeGuard,
   reportMessagesAtQuit,
   resetMessageDeliveryForTests,
   setMessageDeliveryBridge,
@@ -435,6 +436,36 @@ describe('message_session to a Copilot CLI session', () => {
     expect(activity).toHaveLength(1)
     expect(activity[0]!.payload).toMatchObject({ kind: 'warning', sessionId: r.id })
     expect(sharedMessageStore().read(ack.messageId as string, r.id)).toBe('not-found')
+  })
+
+  // The prompt's reason is of the last attempt, which can be an hour old, or of an earlier message.
+  it.each([
+    ['idle, its prompt full', 'idle', false, /prompt kept holding text/],
+    ['working', 'working', false, /awake, idle and free of open requests/],
+    ['asleep', 'idle', true, /awake, idle and free of open requests/]
+  ] as const)('expiry while the session is %s says why', async (_, state, asleep, why) => {
+    vi.useFakeTimers()
+    const hold = vi.spyOn(noticeGuard, 'lastHold').mockReturnValue('not-empty')
+    try {
+      const r = recipient(state)
+      h.pasteAnswer = 'busy'
+      const b = bridge()
+      await handler({ sessionId: r.id, message: 'hi' }, ctx(folders(r.native), b))
+      if (asleep) {
+        h.owned.delete(r.native)
+        h.parked.add(r.native)
+      }
+      setMessageDeliveryBridge(b)
+      const before = b.calls.length
+      await vi.advanceTimersByTimeAsync(MESSAGE_QUEUE_MAX_WAIT_MS)
+      // A try can be in flight at the deadline: its folder check is real.
+      await vi.waitFor(() => {
+        const told = b.calls.slice(before).filter((c) => c.command === 'notify.push')
+        expect(told).toMatchObject([{ payload: { description: expect.stringMatching(why) } }])
+      })
+    } finally {
+      hold.mockRestore()
+    }
   })
 
   it('MESSAGE_QUEUE_FULL stores nothing and is not charged against the daily cap', async () => {
