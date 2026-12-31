@@ -248,12 +248,13 @@
     "row": "R32",
     "harnu": {
       "kind": "probe",
-      "text": "commit 87a802732: two runs of the public set give the same numbers but timings, inside the sandbox (tests: memory-bench-harnu \"two runs are identical and stay in the sandbox\")"
+      "text": "commit 87a802732: a fresh clone at this commit (node_modules of the checkout linked in) ran `node scripts/memory-bench-parity.mjs --tool harnu --set public --pages 3600`; all 52 judged and units-only keys equal the committed baseline run, the 36 outside the reworded ones equal the judged run (harnu-p3600-fresh-clone.json)"
     },
     "theirs": {
       "kind": "probe",
-      "text": "ai-memory 3.8.1, commit 6e63c512: this side ran from the same kind of set through the same runner (seed set, 20 pages)"
-    }
+      "text": "ai-memory 3.8.1, commit 6e63c512: the same runner and set measured it (ai-memory-p3600-judged.json); it also publishes its own benchmark questions per release"
+    },
+    "verdict": "equal"
   },
   {
     "row": "R33",
