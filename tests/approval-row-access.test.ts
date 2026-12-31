@@ -119,6 +119,20 @@ describe('the access a call asks for', () => {
   })
 })
 
+describe('a permission that lasts for the turn', () => {
+  const asks = { view: 'part', toolName: 'request_permissions', toolInput: { asks: 'network' } }
+  const line = (w: VueWrapper) => w.find('[data-approval-turn]')
+
+  it('says so before it is opened, since its Allow looks like the one of a single command', () => {
+    const w = mountRow({ ...asks, lastsTurn: true })
+    expect(line(w).text()).toBe('If you allow it, codex has this access until the end of the turn.')
+  })
+
+  it('a call that is allowed once has no such line', () => {
+    expect(line(mountRow()).exists()).toBe(false)
+  })
+})
+
 describe('a command that may run without the sandbox', () => {
   const plain = { view: 'whole', toolInput: { command: 'ls', cwd: OWN } }
   const line = (w: VueWrapper) => w.find('[data-approval-sandbox]')

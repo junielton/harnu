@@ -2458,6 +2458,7 @@
       "unreadable": "O Harnu não consegue ler todo o acesso que isto pede, por isso não oferece Permitir. Responda no terminal do próprio {client}."
     },
     "mayLeaveSandbox": "Se você permitir, isto pode rodar sem o sandbox do {client}.",
+    "lastsTurn": "Se você permitir, o {client} tem este acesso até o fim do turno.",
     "allow": "Permitir",
     "deny": "Negar",
     "expired": "Esse pedido já expirou. O cliente perguntou no próprio prompt.",

@@ -165,6 +165,8 @@ export type AdapterEvent = { ref: SessionRef; at: number } & (
        * that kind of call.
        */
       mayLeaveSandbox?: true
+      /** An Allow lasts for the rest of the turn, not for this one call. The row says so. */
+      lastsTurn?: true
     }
   | { type: 'approval.resolved'; requestId: string; by: ApprovalResolvedBy }
   | { type: 'turn.completed'; usage?: UsageReading }

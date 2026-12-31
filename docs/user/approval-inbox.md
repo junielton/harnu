@@ -151,7 +151,7 @@ With the experimental Codex client on ([Settings → Experimental clients](setti
 a request of a Codex CLI session Harnu started shows in **Needs you** and in Codex's own terminal at the same
 time. Answer it in either place. It waits as long as you need: there is no time limit.
 
-- **Allow** lets this one request through. **Deny** refuses it, and Codex goes on without it. To allow a kind of
+- **Allow** lets this one request through; one for more permissions lasts until the end of the turn. **Deny** refuses it, and Codex goes on without it. To allow a kind of
   command for good, answer in Codex's terminal, which has that choice.
 - **Answered in the terminal, the row leaves.** A click that comes too late does nothing, and Harnu says so.
 - **The row names the folder the command runs in**, and Codex's reason for asking when it gives one.
@@ -160,13 +160,13 @@ As for the other clients, **Allow appears only once you can see the whole reques
 about it. A hidden character is written out here too, in the request, its folder and Codex's reason, and such a
 request needs **Show full call** first:
 
-| Request                                                                                             | What the row offers                                                                                                                                |
-| --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A command in the session's own folder                                                               | **Allow** and **Deny** at once.                                                                                                                    |
-| A command in another folder, or with anything more to it (such as text for a terminal that is open) | **Show full call** and **Deny**. Allow appears after you open it.                                                                                  |
-| A request for one network host                                                                      | **Deny** only, because Codex does not tell Harnu which command wants it. Its reason names the host. To let it through, answer in Codex's terminal. |
-| A change to files                                                                                   | The line names the files. **Show full call** opens every file with its whole change. If Harnu cannot show the changes, **Deny** only.              |
-| More permissions for the rest of the turn                                                           | The line names what is asked for, such as `network`. **Show full call** shows the details. Allow gives them for this turn only.                    |
+| Request                                                                                             | What the row offers                                                                                                                                         |
+| --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A command in the session's own folder                                                               | **Allow** and **Deny** at once.                                                                                                                             |
+| A command in another folder, or with anything more to it (such as text for a terminal that is open) | **Show full call** and **Deny**. Allow appears after you open it.                                                                                           |
+| A request for one network host                                                                      | **Deny** only, because Codex does not tell Harnu which command wants it. Its reason names the host. To let it through, answer in Codex's terminal.          |
+| A change to files                                                                                   | The line names the files. **Show full call** opens every file with its whole change. If Harnu cannot show the changes, **Deny** only.                       |
+| More permissions for the rest of the turn                                                           | The line names what is asked for, such as `network`. **Show full call** shows the details. Allow gives them until the end of the turn, and the row says so. |
 
 **"If you allow it, it may run without Codex CLI's sandbox."** Without the sandbox a command can write to any folder
 you can and use the network, also when the session is read-only. Codex asks about some commands because they want to

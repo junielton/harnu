@@ -248,7 +248,8 @@ export function registerProviderApprovals(getWindow: () => BrowserWindow | null)
         ...(event.sessionCwd !== undefined ? { sessionCwd: event.sessionCwd } : {}),
         ...(event.reason !== undefined ? { reason: event.reason } : {}),
         ...(event.access !== undefined ? { access: event.access } : {}),
-        ...(event.mayLeaveSandbox ? { mayLeaveSandbox: true } : {})
+        ...(event.mayLeaveSandbox ? { mayLeaveSandbox: true } : {}),
+        ...(event.lastsTurn ? { lastsTurn: true } : {})
       })
     }
   }

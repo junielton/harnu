@@ -10756,10 +10756,13 @@ the order toggle have nothing to act on. What the dock inherits is the row anato
      which command will, so the words say "may", the tone stays neutral, and the line changes nothing else:
      Allow comes when it came before. It is left out where Harnu knows the command stays in the sandbox (it
      asks for more access, item 4), on a row with no Allow, and on a file change or a permission request;
-  6. **the client's reason**, when it gives one (`--text-3` `11px` / `1.4`, wraps): "Codex CLI says: needs
+  6. **the turn line**, on a permission request that has an Allow (Codex; `--text-3` `11px` / `1.4`): "If you
+     allow it, Codex CLI has this access until the end of the turn." Its Allow looks like the one of a single
+     command, and is not. It shows open and closed;
+  7. **the client's reason**, when it gives one (`--text-3` `11px` / `1.4`, wraps): "Codex CLI says: needs
      the network". The words are the client's, so they are always named as its own and never stand for the call;
-  7. **the full call**, only once opened (below);
-  8. the **actions** (`gap: 6px`): **Allow** and **Deny** (a row that is partial reads Show full call,
+  8. **the full call**, only once opened (below);
+  9. the **actions** (`gap: 6px`): **Allow** and **Deny** (a row that is partial reads Show full call,
      **Deny**, **Allow**: see below), left-aligned with the text, wrapping if the column is too narrow. Each carries an `aria-label` naming the call and the folder. An event row
      shows only what its client offers: both, one of them, or neither; with neither, only the body acts.
 
