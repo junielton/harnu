@@ -203,16 +203,37 @@ type Api = Record<string, ReturnType<typeof vi.fn>>
 let env: ShellEnv
 let api: Api
 
-async function boot(sessions: string[] = ['s1', 's2']): Promise<void> {
+/** `savedTabOf` has a session tab saved in a folder not visited and no process, as after an app restart. */
+async function boot(sessions: string[] = ['s1', 's2'], savedTabOf?: string): Promise<void> {
   vi.resetModules()
   const { providerGates } = await import('../src/main/adapter-router-ipc')
+  const { createTabLayoutsStore } = await import('../src/main/tab-layouts-store')
+  const layouts = createTabLayoutsStore({ io: { read: () => null, write: () => {} } })
+  if (savedTabOf) layouts.set(ELSEWHERE, sessionTabLayout(savedTabOf))
   api = fakeApi({
+    ...(savedTabOf && {
+      tabLayoutsGet: vi.fn(async (folder: string) => layouts.get(folder)),
+      tabLayoutsOwned: vi.fn(async () => layouts.ownedLayouts())
+    }),
     adaptersGates: vi.fn(() => providerGates()),
     markdownRead: vi.fn(async (path: string) => ({ ok: true, path, content: '# x', kind: 'text' }))
   }) as Api
   resetShell(api)
   env = await bootShell({ [A]: sessions })
 }
+
+const ELSEWHERE = '/work/api-gateway'
+
+const sessionTabLayout = (session: string) => ({
+  version: 1,
+  root: { type: 'group', groupId: 'g-1' },
+  groups: {
+    'g-1': { id: 'g-1', tabOrder: ['t-1'], activeTabId: 't-1', recentTabIds: [] }
+  },
+  tabs: { 't-1': { id: 't-1', kind: 'session', target: session, openedBy: 'operator' } },
+  activeGroupId: 'g-1',
+  importedHelpers: true
+})
 
 async function select(id: string): Promise<void> {
   env.sessions.select(id)
@@ -352,6 +373,65 @@ describe('a session of another provider', () => {
     expect(Object.values(env.tabs.layoutOf(A).tabs).filter((t) => t.target === FAKE)).toHaveLength(
       0
     )
+  })
+
+  // As after an app restart: the owner still has its tab, so it reads "parked", but there is no process.
+  const WAYS: Array<[string, () => Promise<void>]> = [
+    ['the owner icon', async () => icon().click()],
+    [
+      "the seal's Go to row",
+      async () => {
+        terminal('s1').querySelector<HTMLElement>('[data-testid="terminal-seal"]')!.click()
+        await settle()
+        document.querySelector<HTMLElement>('[data-seal-goto]')!.click()
+      }
+    ]
+  ]
+
+  it.each(WAYS)(
+    'starts nothing from %s for a parked owner its provider cannot resume, and says so',
+    async (_way, go) => {
+      env.wrapper.unmount()
+      await boot(['s1', FAKE], FAKE)
+      await select('s1')
+      await openOnScreen('report.md', FAKE)
+      expect(icon().getAttribute('title')).toContain('Owner is parked.')
+
+      await go()
+      await settle(30)
+      expect(env.sessions.selectedId).toBe('s1')
+      expect(started(FAKE)).toBe(0)
+      expect(toasts()).toContain('This session is closed and cannot be resumed')
+    }
+  )
+
+  it('holds a reply for that same parked owner', async () => {
+    env.wrapper.unmount()
+    await boot(['s1', FAKE], FAKE)
+    await select('s1')
+    const { buildDispatchActions } = await import('../src/renderer/src/stores/command-dispatch')
+    const out = await buildDispatchActions().deliverUserTurn!({
+      sessionId: FAKE,
+      folder: A,
+      text: 'answer',
+      source: 'page-event'
+    })
+    expect(out).toEqual({ held: true })
+    expect(started(FAKE)).toBe(0)
+  })
+
+  it('still wakes a Claude owner in that state, whose provider can resume', async () => {
+    env.wrapper.unmount()
+    await boot(['s1', 's2', FAKE], 's2')
+    await select('s1')
+    await openOnScreen('report.md', 's2')
+    expect(icon().getAttribute('title')).toContain('Owner is parked.')
+
+    icon().click()
+    await settle(30)
+    expect(env.sessions.selectedId).toBe('s2')
+    expect(started('s2')).toBe(1)
+    expect(toasts()).toEqual([])
   })
 
   it('opens a closed Claude owner, whose provider can resume', async () => {

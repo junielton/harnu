@@ -14,7 +14,7 @@ Every doc, image, canvas, browser and walk that a session opened has one small i
 | Layers, on a filled square   | It belongs to another session                |
 | Question mark, grey          | An agent opened it, but Harnu cannot say who |
 
-Hover it to read the session's name and state. Click it (or press `Enter` on it) to go to that session: a resting session wakes, and a closed one is opened again. When a closed session cannot be resumed, Harnu says so and starts nothing.
+Hover it to read the session's name and state. Click it (or press `Enter` on it) to go to that session: a resting session wakes, and a closed one is opened again. When a session with nothing running, resting or closed, cannot be resumed, Harnu says so and starts nothing.
 
 In a browser pane this is also the icon that shows the agent is connected, and **Disconnect** stays beside it.
 

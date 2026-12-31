@@ -169,10 +169,13 @@ export function useSessionLink(): SessionLink {
     })
   }
 
-  /** Select the session. A closed one is opened again only when its provider can resume it. */
+  /**
+   * Select the session. One with no process, parked or closed, is opened again only when its provider can resume
+   * it: the rule a reply to it is held by.
+   */
   async function goTo(id: string): Promise<void> {
     const now = presence(id)
-    if (now !== 'lost' && (now !== 'closed' || (await canResume(id)))) sessions.select(id)
+    if (now !== 'lost' && (now === 'open' || (await canResume(id)))) sessions.select(id)
     else ui.pushToast({ kind: 'warning', title: t('artifactOwner.cannotResume') })
   }
 

@@ -5285,8 +5285,8 @@ A tab the **operator** opened draws nothing. The state follows the **selected** 
   inner box); a focusable `role="img"` span for unknown, whose click does nothing.
 - **Words** (the `title`, also the `aria-label`): "This session: ‹name›" / "From ‹name›. Click to go to it."
   plus "Owner is parked." or "Owner tab is closed."; "Origin unknown".
-- **Click or Enter** selects the owner. A parked one wakes; a closed one is opened again only when its
-  provider can resume it, else nothing starts and a toast says "This session is closed and cannot be resumed".
+- **Click or Enter** selects the owner. A parked or closed one, with nothing running, is woken or opened again only
+  when its provider can resume it, else nothing starts and a toast says "This session is closed and cannot be resumed".
 - **In the browser** the agent's own icon **is** this icon: while an agent is connected the glyph is `bot`
   in a round box (parked or closed owner: the `layers` square), the words end in "Agent connected." plus what
   it is doing, the live word stays in an `aria-live` node, and **Disconnect** stays an 18×18 `unplug` button
