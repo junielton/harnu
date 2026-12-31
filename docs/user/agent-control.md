@@ -480,7 +480,9 @@ When it asks, Codex offers **Allow**, **Allow for this session**, **Always allow
 - an automation started it, itself or with a card it approved. It never gets more than that either, also not after a restart or when its first start failed and you start it again. A fork you make of it opens without them too, but counts as your own session: once you choose **Restart session** in that fork's right-click menu, it gets them. A session it started for a mission step is the exception: it gets the verbs of that step too, each time it starts (see below);
 - its folder is blocked for agents, or lies in a blocked one;
 - the control server, or **Auto-register in new sessions**, is off in Settings → Control server;
-- your own Codex settings already have an MCP server named `harnu`, also a switched-off one. Yours stays as it is. Rename it if you want Harnu's. When this happens to a session started for a mission step, Harnu tells the agent that started it, in the mission's Log and in a notice: the session works on, but reports nothing through Harnu and cannot be sent a message.
+- your own Codex settings already have an MCP server named `harnu`, also a switched-off one. Yours stays as it is. Rename it if you want Harnu's.
+
+When one of the last three leaves a session started for a mission step without its verbs, Harnu says which one, and what to change, to the agent that started it, in the mission's Log and in a notice: the session works on, but reports nothing through Harnu and cannot be sent a message.
 
 Codex starts normally in each case. Harnu decides again each time the session starts, also with **Restart session**.
 

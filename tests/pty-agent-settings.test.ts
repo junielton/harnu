@@ -48,6 +48,8 @@ vi.mock('../src/main/appimage-env', async (importOriginal) => ({
 
 import type { LaunchRequest } from '../src/shared/agent-adapter'
 import { registerFactoryForTests } from '../src/main/adapter-registry'
+import { registerPendingSpawn } from '../src/main/mcp/scope'
+import { stepVerbsError } from '../src/main/missions/dispatch'
 import { resetAdapterRouterForTests, startAdapterRouter } from '../src/main/adapter-router'
 import {
   loadExperimentalClients,
@@ -140,7 +142,7 @@ describe.skipIf(process.platform === 'win32')('Harnu’s settings for another cl
     try {
       await run()
     } finally {
-      pty.setClientMcpProvider(async () => undefined)
+      pty.setClientMcpProvider(async () => 'server-off')
     }
   }
 
@@ -170,8 +172,12 @@ describe.skipIf(process.platform === 'win32')('Harnu’s settings for another cl
       const { mcp, instructions } = await open()
       expect(mcp).toBeUndefined()
       expect(instructions).toBe(DOC)
+      // One started for a mission step says so, with a reason Harnu is sure of.
+      registerPendingSpawn(dir, { role: 'worker', missionId: 'mnt-0a1b2c3d', stepId: 'stp-1' })
+      const { harnuSessionId } = await open({ spawnedBy: 'agent', agentControlled: true })
+      expect(stepVerbsError(harnuSessionId)).toMatch(/Harnu could not give them to its client/)
     } finally {
-      pty.setClientMcpProvider(async () => undefined)
+      pty.setClientMcpProvider(async () => 'server-off')
     }
   })
 

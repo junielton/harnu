@@ -49,7 +49,8 @@ import { noteRunSpawn } from '../automations/tick-sessions'
 import {
   awaitSessionBoot,
   spawnedSessionId,
-  startedWithoutVerbs,
+  whyWithoutVerbs,
+  type NoVerbsWhy,
   type BootedSession
 } from '../mcp/session-boot'
 import { findStepCard, planStepCard, type CardFile } from './cards'
@@ -477,14 +478,36 @@ export async function reportBindFailure(
   }
 }
 
+/** Per cause: what is so, and what the operator does before restarting the session. */
+const NO_VERBS: Record<NoVerbsWhy, { is: string; first?: string }> = {
+  'switch-off': {
+    is: '"Auto-register in new sessions" is off in Settings → Control server',
+    first: 'turns it on'
+  },
+  'server-off': {
+    is: "Harnu's control server was not running when the session started",
+    first: 'turns it on in Settings → Control server'
+  },
+  'folder-blocked': {
+    is: 'its folder is blocked for agents',
+    first: "unblocks it in the folder's right-click menu"
+  },
+  'left-out': {
+    is: "the operator's own settings of its client already have an MCP server named harnu, or could not be read",
+    first: 'renames that server or corrects the settings'
+  },
+  unknown: { is: 'Harnu could not give them to its client, or lost its connection to it' }
+}
+
 /**
  * What the leader is told of a step's session that runs without the step's verbs, or `undefined` when it
- * has them. A client leaves Harnu's server out as it starts: only it reads the operator's own settings
- * (review of #759). The session is alive and keeps its step, so nothing is stopped.
+ * has them (review of #759). The session is alive and keeps its step, so nothing is stopped.
  */
 export function stepVerbsError(syntheticId: string): string | undefined {
-  if (!startedWithoutVerbs(syntheticId)) return undefined
-  return "NO_STEP_VERBS: the session works on the step but has none of Harnu's verbs, so it cannot read the step, log, raise a blocker, claim a criterion or read a message: message_session refuses it. Most often the operator's own settings of its client already have an MCP server named harnu, or could not be read. Follow it by its commits and its pull request, and do not start a second one. To give it the verbs, the operator renames that server and restarts the session."
+  const why = whyWithoutVerbs(syntheticId)
+  if (why === undefined) return undefined
+  const { is, first } = NO_VERBS[why]
+  return `NO_STEP_VERBS: the session works on the step but has none of Harnu's verbs, so it cannot read the step, log, raise a blocker, claim a criterion or read a message: message_session refuses it. The reason: ${is}. Follow it by its commits and its pull request, and do not start a second one. To give it the verbs, the operator ${first ? `${first} and ` : ''}restarts the session.`
 }
 
 // ---- A verifier is not a card's session ----------------------------------------------------------------
