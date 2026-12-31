@@ -350,6 +350,18 @@ export function useCanvasRename(options: CanvasRenameOptions): CanvasRename {
     writingOn = null
   }
 
+  /** Where an arrow's text is on the pane: on its line, or at the middle without a place. */
+  function textPoint(g: Graph, edge: Edge): { left: number; top: number } | null {
+    const view = g.findViewByCell(edge)
+    if (!view?.isEdgeView() || !bodyEl.value) return null
+    const { props } = edge.getData() as { props?: unknown }
+    const at = view.getPointAtRatio(labelDistance(edge) ?? readCanvasPath(props).labelAt ?? 0.5)
+    if (!at) return null
+    const client = g.localToClient(at.x, at.y)
+    const host = bodyEl.value.getBoundingClientRect()
+    return { left: client.x - host.left, top: client.y - host.top }
+  }
+
   function startArrowText(edgeId: string): void {
     const g = graph.value
     const box = bodyEl.value
@@ -359,11 +371,8 @@ export function useCanvasRename(options: CanvasRenameOptions): CanvasRename {
     const view = g.findViewByCell(edge)
     if (!view?.isEdgeView()) return
     const data = edge.getData() as { label?: unknown; props?: unknown }
-    const along = labelDistance(edge) ?? readCanvasPath(data.props).labelAt ?? 0.5
-    const at = view.getPointAtRatio(along)
+    const at = textPoint(g, edge)
     if (!at) return
-    const client = g.localToClient(at.x, at.y)
-    const host = box.getBoundingClientRect()
     writingOn = view.container
     writingOn.setAttribute(WRITING, '')
     const value = typeof data.label === 'string' ? data.label : ''
@@ -372,8 +381,7 @@ export function useCanvasRename(options: CanvasRenameOptions): CanvasRename {
       value,
       from: value,
       field: 'name',
-      left: client.x - host.left,
-      top: client.y - host.top,
+      ...at,
       width: PILL_HEIGHT,
       height: PILL_HEIGHT,
       align: 'center',
@@ -582,8 +590,16 @@ export function useCanvasRename(options: CanvasRenameOptions): CanvasRename {
 
   function reposition(): void {
     const r = rename.value
-    const node = r && nodeOf(r.id)
-    if (r && node && bodyEl.value) Object.assign(r, place(node, r.field))
+    if (!r || !bodyEl.value) return
+    const g = graph.value
+    if (r.arrow && g) {
+      const edge = g.getCellById(r.id)
+      const at = edge?.isEdge() ? textPoint(g, edge) : null
+      if (at) Object.assign(r, at, { arrow: { ...r.arrow, zoom: g.zoom() } })
+      return
+    }
+    const node = nodeOf(r.id)
+    if (node) Object.assign(r, place(node, r.field))
   }
 
   function dropRename(): void {
