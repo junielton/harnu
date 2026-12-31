@@ -2,11 +2,21 @@
  * Artifacts S-4: Remove, in main (docs/specs/2026-12-30-artifacts/spec.md, AC-72). The renderer's half (the confirm
  * with unsaved edits, the tab that closes, the focus) is in `artifacts-index.test.ts`.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { mkRealTmp } from './helpers/tmp'
+
+// Recording asks which folders Harnu knows: no sidebar and no transcripts here.
+vi.mock('../src/main/user-projects', async (orig) => ({
+  ...(await orig<typeof import('../src/main/user-projects')>()),
+  readUserProjects: async () => ({ projects: [] })
+}))
+vi.mock('../src/main/claude-reader', async (orig) => ({
+  ...(await orig<typeof import('../src/main/claude-reader')>()),
+  scanFolders: async () => []
+}))
 import {
   createArtifactStore,
   onArtifactsChanged,
