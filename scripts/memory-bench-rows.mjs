@@ -16,7 +16,10 @@
 // never count toward the 48 and 20.
 // Owners in rows.json are the chapter's specs: A every-session, B search, C capture,
 // D safe-store, E parity proof, F first use.
+// The sizes of one side come from one commit. ai-memory's may come from two commits of this
+// repository when both measured the same: see `measuredAlike`. The output then names both.
 
+import { execFileSync } from 'node:child_process'
 import { readFileSync, realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -56,7 +59,38 @@ const COMMIT_OR_VERSION =
 
 // ---------------------------------------------------------------- results
 
-function indexResults(files, tool) {
+const BENCH = 'tests/fixtures/memory-bench'
+/** The scripts that decide what ai-memory is asked and how its answers are counted. */
+const ASKS_AND_COUNTS = ['aimemory', 'parity', 'core', 'corpus', 'filler', 'score'].map(
+  (name) => `scripts/memory-bench-${name}.mjs`
+)
+
+/**
+ * Why two ai-memory results from different commits of this repository did not measure the same,
+ * or null when they did: the same pinned image and model files, the same set, the same notes (the
+ * adapter writes its options and how the history came in there) and no change at all to the
+ * scripts that ask and count. `git(args)` gives a git command's output and throws when it fails.
+ */
+export function measuredAlike(one, other, git) {
+  const [a, b] = [one.commit, other.commit]
+  const differs = (file) =>
+    git(['rev-parse', `${a}:${file}`]) !== git(['rev-parse', `${b}:${file}`])
+  try {
+    if (differs(`${BENCH}/ai-memory-pins.json`)) return 'the pinned image or model files differ'
+    const sets = one.set.split('+').map((name) => `${BENCH}/parity/${name}`)
+    if (sets.some(differs)) return 'the set differs'
+    if (JSON.stringify(one.notes) !== JSON.stringify(other.notes)) {
+      return 'the options or notes of the two results differ'
+    }
+    const changed = git(['diff', '--name-only', a, b, '--', ...ASKS_AND_COUNTS]).trim()
+    return changed ? `changed between them: ${changed.split('\n').join(', ')}` : null
+  } catch {
+    return 'git cannot read what one of the two commits measured'
+  }
+}
+
+/** `alike` accepts a second commit (ai-memory only); what it accepted is added to `accepted`. */
+function indexResults(files, tool, alike, accepted) {
   const byPages = new Map()
   for (const r of files) {
     if (r?.schema !== 1) throw new Error(`a ${tool} result has a schema other than 1`)
@@ -69,8 +103,16 @@ function indexResults(files, tool) {
     }
     if (!Number.isInteger(r.pages) || r.pages < 1) throw new Error(`a ${tool} result has no pages`)
     if (byPages.has(r.pages)) throw new Error(`two ${tool} results with ${r.pages} pages`)
-    for (const field of ['set', 'commit', 'version']) {
+    for (const field of ['set', 'version']) {
       if (r[field] !== files[0][field]) throw new Error(`${tool} results differ in ${field}`)
+    }
+    if (r.commit !== files[0].commit) {
+      const why = alike ? alike(files[0], r) : ''
+      if (why !== null) throw new Error(`${tool} results differ in commit${why && `: ${why}`}`)
+      accepted.push(
+        `${tool} results of two commits, ${files[0].commit} and ${r.commit}: the same image, ` +
+          'model files, set and notes, and no change to what is asked or counted'
+      )
     }
     byPages.set(r.pages, r.metrics)
   }
@@ -279,7 +321,7 @@ const evidenceText = (given) => (given ? `${given.kind}: ${given.text ?? ''}` : 
  * @param {{ rows: object[], results: { harnu: object[], theirs: object[] }, verdicts: object[],
  *   readSpec: (path: string) => string | null }} input  parsed JSON, nothing read from disk here
  */
-export function judge({ rows, results, verdicts, readSpec }) {
+export function judge({ rows, results, verdicts, readSpec, alike }) {
   const ids = rows.map((r) => r.row)
   if (ids.length !== ROW_IDS.length || ROW_IDS.some((id) => !ids.includes(id))) {
     throw new Error('rows.json must hold the 41 rows R01 to R36, R19b and N1 to N4')
@@ -290,9 +332,10 @@ export function judge({ rows, results, verdicts, readSpec }) {
     if (byRow.has(entry.row)) throw new Error(`verdicts name row ${entry.row} twice`)
     byRow.set(entry.row, entry)
   }
+  const accepted = []
   const indexed = {
     harnu: indexResults(results.harnu, 'harnu'),
-    theirs: indexResults(results.theirs, 'ai-memory')
+    theirs: indexResults(results.theirs, 'ai-memory', alike, accepted)
   }
   const [ourSet, theirSet] = [results.harnu[0]?.set, results.theirs[0]?.set]
   if (results.harnu.length && results.theirs.length && ourSet !== theirSet) {
@@ -317,10 +360,10 @@ export function judge({ rows, results, verdicts, readSpec }) {
   // `not compared` is counted only when a row has it: it is neither for Harnu nor against it.
   for (const r of out) counts[r.verdict] = (counts[r.verdict] ?? 0) + 1
   const ok = counts.worse === 0 && counts.unknown === 0
-  return { judged, rows: out, counts, ok }
+  return { judged, accepted, rows: out, counts, ok }
 }
 
-export function render({ judged, rows, counts, ok }) {
+export function render({ judged, accepted = [], rows, counts, ok }) {
   const cell = (text) => text.replace(/\s+/g, ' ').replaceAll('|', '\\|')
   const line = (cells) => `| ${cells.map(cell).join(' | ')} |`
   const listed = (verdict) =>
@@ -337,6 +380,7 @@ export function render({ judged, rows, counts, ok }) {
   const shown = (r) => (r.measured === 'worse' ? `${r.verdict} (measured worse)` : r.verdict)
   return [
     ...header,
+    ...accepted,
     '',
     line(['row', 'title', 'verdict', 'Harnu', 'ai-memory', 'note']),
     line(Array(6).fill('---')),
@@ -367,6 +411,10 @@ function main(argv) {
     rows: json(resolve(ROOT, 'docs/reports/memory-parity/rows.json')),
     results: { harnu: files.harnu.map(json), theirs: files.theirs.map(json) },
     verdicts: files.verdicts.flatMap(json),
+    alike: (one, other) =>
+      measuredAlike(one, other, (args) =>
+        execFileSync('git', ['-C', ROOT, ...args], { encoding: 'utf8', stdio: 'pipe' })
+      ),
     readSpec: (path) => {
       try {
         return readFileSync(resolve(ROOT, path), 'utf8')

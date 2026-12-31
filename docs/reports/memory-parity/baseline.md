@@ -21,35 +21,39 @@ At 3,600 pages. A `right.*` key is `worse` when Harnu is under ai-memory's numbe
 max(2, 5 % of the subset); a `cases.*` or `boot.*` key when it is under at all. ai-memory's numbers are
 its first judged run (`ai-memory-p3600-run1.json`); Harnu's are `harnu-p3600-head.json`.
 
-| Key                             |  of | Harnu | ai-memory | Verdict   |
-| ------------------------------- | --: | ----: | --------: | --------- |
-| `right.pages.plain`             |  48 |    48 |        47 | equal     |
-| `right.pages.reworded`          |  56 |     0 |         5 | **worse** |
-| `right.sessions.plain`          |  20 |     9 |         0 | better    |
-| `right.sessions.reworded`       |  20 |     0 |         0 | equal     |
-| `right.reworded.en`             |  34 |     0 |         5 | **worse** |
-| `right.reworded.pt`             |  42 |     0 |         0 | equal     |
-| `cases.short`                   |   4 |     4 |         0 | better    |
-| `cases.toolOutput`              |   4 |     0 |         0 | equal     |
-| `cases.history`                 |   4 |     3 |         0 | better    |
-| `cases.excluded`                |   4 |     4 |         4 | equal     |
-| `cases.expired`                 |   3 |     0 |         3 | **worse** |
-| `agent.right.pages.plain`       |  48 |    48 |        48 | equal     |
-| `agent.right.pages.reworded`    |  56 |    32 |        34 | equal     |
-| `agent.right.sessions.plain`    |  20 |    10 |         0 | better    |
-| `agent.right.sessions.reworded` |  20 |     3 |         0 | better    |
-| `agent.right.reworded.en`       |  34 |    15 |        16 | equal     |
-| `agent.right.reworded.pt`       |  42 |    20 |        18 | equal     |
-| `agent.cases.short`             |   4 |     4 |         0 | better    |
-| `agent.cases.toolOutput`        |   4 |     0 |         0 | equal     |
-| `agent.cases.history`           |   4 |     3 |         1 | better    |
-| `agent.cases.excluded`          |   4 |     4 |         4 | equal     |
-| `agent.cases.expired`           |   3 |     0 |         3 | **worse** |
-| `boot.clean`                    |   4 |     4 |         0 | better    |
-| `boot.crash`                    |   3 |     3 |         0 | better    |
-| `boot.compact`                  |   3 |     3 |         0 | better    |
-| `cases.conflicts`               |   3 |     3 |         3 | equal     |
-| `cases.missingFile`             |   3 |     3 |         3 | equal     |
+| Key                             |  of | Harnu | ai-memory | Verdict   | Harnu, units only | ai-memory, units only |
+| ------------------------------- | --: | ----: | --------: | --------- | ----------------: | --------------------: |
+| `right.pages.plain`             |  48 |    48 |        47 | equal     |                48 |                    47 |
+| `right.pages.reworded`          |  56 |     0 |         5 | **worse** |             **0** |                     5 |
+| `right.sessions.plain`          |  20 |     9 |         0 | better    |                 7 |                     0 |
+| `right.sessions.reworded`       |  20 |     0 |         0 | equal     |                 0 |                     0 |
+| `right.reworded.en`             |  34 |     0 |         5 | **worse** |             **0** |                     5 |
+| `right.reworded.pt`             |  42 |     0 |         0 | equal     |                 0 |                     0 |
+| `cases.short`                   |   4 |     4 |         0 | better    |                 4 |                     0 |
+| `cases.toolOutput`              |   4 |     0 |         0 | equal     |                 0 |                     0 |
+| `cases.history`                 |   4 |     3 |         0 | better    |                 3 |                     0 |
+| `cases.excluded`                |   4 |     4 |         4 | equal     |                 — |                     — |
+| `cases.expired`                 |   3 |     0 |         3 | **worse** |             **0** |                     3 |
+| `agent.right.pages.plain`       |  48 |    48 |        48 | equal     |                48 |                    48 |
+| `agent.right.pages.reworded`    |  56 |    32 |        34 | equal     |                32 |                    34 |
+| `agent.right.sessions.plain`    |  20 |    10 |         0 | better    |                 7 |                     0 |
+| `agent.right.sessions.reworded` |  20 |     3 |         0 | better    |                 3 |                     0 |
+| `agent.right.reworded.en`       |  34 |    15 |        16 | equal     |                15 |                    16 |
+| `agent.right.reworded.pt`       |  42 |    20 |        18 | equal     |                20 |                    18 |
+| `agent.cases.short`             |   4 |     4 |         0 | better    |                 4 |                     0 |
+| `agent.cases.toolOutput`        |   4 |     0 |         0 | equal     |                 0 |                     0 |
+| `agent.cases.history`           |   4 |     3 |         1 | better    |                 3 |                     1 |
+| `agent.cases.excluded`          |   4 |     4 |         4 | equal     |                 — |                     — |
+| `agent.cases.expired`           |   3 |     0 |         3 | **worse** |             **0** |                     3 |
+| `boot.clean`                    |   4 |     4 |         0 | better    |                 — |                     — |
+| `boot.crash`                    |   3 |     3 |         0 | better    |                 — |                     — |
+| `boot.compact`                  |   3 |     3 |         0 | better    |                 — |                     — |
+| `cases.conflicts`               |   3 |     3 |         3 | equal     |                 — |                     — |
+| `cases.missingFile`             |   3 |     3 |         3 | equal     |                 — |                     — |
+
+`units only` is the same count with the quotes of an answer left out: an answer counts when a whole page
+or digest among the first five results holds it. It is not judged. A Harnu number in bold there is under
+ai-memory's by more than the margin of its key.
 
 The rows as they stand (`scripts/memory-bench-rows.mjs`, bench rows only: the probe and reading rows have
 no evidence typed yet):
@@ -143,6 +147,7 @@ The runs for speed, and Harnu's:
 | `ai-memory-p3600-speed.json` | `4436ab078`     | `P --pages 3600 --out R/ai-memory-p3600-speed.json`                                          |
 | `ai-memory-p8100.json`       | `705fd084f`     | `P --pages 8100 --out R/ai-memory-p8100.json`                                                |
 | `harnu-p3600-head.json`      | `82f9a710e`     | `node R/cost-parts.mjs --tool harnu --set public --pages 3600 --out R/harnu-p3600-head.json` |
+| `harnu-consolidation.txt`    | `4ef9ca596`     | `npm run memory:eval -- --fixture tests/fixtures/memory-runner/planted --runs 1`             |
 
 ## ai-memory's numbers
 
@@ -352,15 +357,17 @@ the by-hand way only: the automatic way never got as far as the played sessions.
 One timed search per question after one discarded call, on 2 CPUs. A row is `worse` when Harnu takes more
 than 1.25 times ai-memory's time **and** more than 100 ms longer.
 
-| key, ms        | Harnu, 3,600 | ai-memory, 3,600 | Harnu, 8,100 | ai-memory, 8,100 |
-| -------------- | -----------: | ---------------: | -----------: | ---------------: |
-| `ms.p50`       |           49 |               34 | not measured |               41 |
-| `agent.ms.p50` |           86 |              337 | not measured |              349 |
+| key, ms        | Harnu, 3,600 | ai-memory, 3,600 | Harnu, 8,100 | ai-memory, 8,100 (upper bound) |
+| -------------- | -----------: | ---------------: | -----------: | -----------------------------: |
+| `ms.p50`       |           49 |               34 | not measured |                             41 |
+| `agent.ms.p50` |           86 |              337 | not measured |                            349 |
 
 - **Load:** Harnu at 3,600: 6.0 at the start, 4.5 at the end. ai-memory at 3,600 (the speed run): 5.2 at
   the start, 6.3 at the end, up to 8.8 while it searched. ai-memory's first judged run, busy, read 39 and 341.
-- **ai-memory at 8,100:** load 6.1 at the start and 5.4 when its searches ended. It ran partly while the
-  computer stalled; load can only have made ai-memory slower.
+- **ai-memory at 8,100, not to be judged from:** 41 and 349 ms. The run was still going when the computer
+  stalled, and its times fall under the window declared void (09:45 to 10:45 on 2026-12-31, load over
+  1,000). Read them as an upper bound for ai-memory: **no verdict may rest on them** until they are
+  measured again.
 - **Harnu at 8,100:** not measured here. The search slice's own figure is 143 ms (p90 197) for a whole
   sentence over 8,100 pages: **a different corpus and probe, not a comparison row.**
 
@@ -377,3 +384,8 @@ Harnu's `ms.p50` at 3,600 was 314 ms as written and 272 ms as an agent asks (loa
 (500 pages, load 6.3) now reads 10.3 and 16.3 ms; it read 35.5 and 21.8 before. ai-memory's side has no
 such handicap: its server is restarted after the pages are stored and searched after its store stops
 changing; its times have the cost of a no-op call taken off, which Harnu's, called in process, do not.
+
+The rows tool takes ai-memory's two sizes from two commits only when both measured the same
+(`ai-memory-p3600-speed.json` with `ai-memory-p8100.json`); between the first judged run and the 8,100 run
+the adapter and the runner changed, so that pair is refused.
+The tool reads both commits from git: in a clone that lacks one of them it refuses.
