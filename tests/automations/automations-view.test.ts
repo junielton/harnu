@@ -16,6 +16,7 @@ import AutomationsView from '../../src/renderer/src/components/AutomationsView.v
 import DayBars from '../../src/renderer/src/components/ui/DayBars.vue'
 import { i18n } from '../../src/renderer/src/i18n'
 import { GROUPING_KEY, useAutomationsStore } from '../../src/renderer/src/stores/automations'
+import { useBotsStore } from '../../src/renderer/src/stores/bots'
 import { useWorkersStore } from '../../src/renderer/src/stores/workers'
 import {
   groupAutomations,
@@ -195,9 +196,12 @@ describe('sections', () => {
     expect(strip.text()).toContain('Automations are read-only.')
     expect(strip.text()).toContain('automations.json was written by a newer Harnu.')
     await actions().get('[data-dsqa-part=new-button]').trigger('click')
-    const automation = actions().get('[data-new=automation]')
-    expect(automation.attributes('disabled')).toBeDefined()
-    expect(automation.attributes('title')).toBe('Automations are read-only.')
+    await flushPromises()
+    for (const kind of ['automation', 'bot']) {
+      const item = document.querySelector<HTMLButtonElement>(`[data-menu-item=${kind}]`)!
+      expect(item.disabled).toBe(true)
+      expect(item.title).toBe('Automations are read-only.')
+    }
     // Grouping changes the view, not an automation: it stays usable.
     expect(w.get('[data-group=subject]').attributes('disabled')).toBeUndefined()
   })
@@ -399,23 +403,35 @@ describe('grouping', () => {
 
 describe('New menu', () => {
   const trigger = () => actions().get('[data-dsqa-part=new-button]')
-  const menu = () => actions().find('[role=menu]')
+  // The menu is drawn at the end of the page, over everything.
+  const menu = () => document.querySelector('[data-dsqa-part=new-menu]')
+  const items = () => [
+    ...document.querySelectorAll<HTMLButtonElement>('[data-dsqa-part=new-menu] [role=menuitem]')
+  ]
 
-  it('offers Automation and Worker, and each opens its dialog', async () => {
+  it('offers Automation, Worker and Bot, and each opens its dialog', async () => {
     const w = await open({ items: [auto({ id: 'a' })], needs: [] })
-    expect(menu().exists()).toBe(false)
+    expect(menu()).toBeNull()
     await trigger().trigger('click')
-    const items = actions().findAll('[role=menuitem]')
-    expect(items.map((i) => i.text())).toEqual([
+    expect(items().map((i) => i.textContent)).toEqual([
       'AutomationA rule that runs again and again',
-      'WorkerOne job that ends when its goal is met'
+      'WorkerOne job that ends when its goal is met',
+      'BotA helper with a memory and routines'
     ])
-    await items[0].trigger('click')
+    items()[0].click()
+    await flushPromises()
     expect(useAutomationsStore().dialog).toEqual({ kind: 'new' })
-    expect(menu().exists()).toBe(false)
+    expect(menu()).toBeNull()
     await trigger().trigger('click')
-    await actions().findAll('[role=menuitem]')[1].trigger('click')
+    items()[1].click()
+    await flushPromises()
     expect(useWorkersStore().dialog).toMatchObject({ kind: 'new' })
+    useWorkersStore().closeDialog()
+    useAutomationsStore().closeDialog()
+    await trigger().trigger('click')
+    items()[2].click()
+    await flushPromises()
+    expect(useBotsStore().dialog).not.toBeNull()
     expect(w.exists()).toBe(true)
   })
 
@@ -426,15 +442,13 @@ describe('New menu', () => {
     document.body.dispatchEvent(esc)
     await flushPromises()
     expect(esc.defaultPrevented).toBe(true)
-    expect(menu().exists()).toBe(false)
+    expect(menu()).toBeNull()
   })
 
   it('a read-only automations file still offers a worker', async () => {
     await open({ items: [auto({ id: 'a' })], needs: [], readOnly: 'newer Harnu' })
     await trigger().trigger('click')
-    const [automation, worker] = actions().findAll('[role=menuitem]')
-    expect(automation.attributes('disabled')).toBeDefined()
-    expect(worker.attributes('disabled')).toBeUndefined()
+    expect(items().map((i) => i.disabled)).toEqual([true, false, true])
   })
 
   it('the empty Workers line ends in New worker', async () => {

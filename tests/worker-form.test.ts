@@ -239,12 +239,17 @@ describe('hand-off prefill', () => {
 
   it('New leaves the focus on its button, so the dialog can give it back', async () => {
     const menu = mount(AutomationsNewMenu, {
-      props: { open: true },
+      props: { label: 'New' },
+      attrs: { 'data-dsqa-part': 'new-button' },
       global: { plugins: [i18n] },
       attachTo: document.body
     })
-    menu.get<HTMLElement>('[data-new=worker]').element.focus()
-    await menu.get('[data-new=worker]').trigger('click')
+    await menu.get('[data-dsqa-part=new-button]').trigger('click')
+    await flushPromises()
+    const worker = document.querySelector<HTMLElement>('[data-menu-item=worker]')!
+    worker.focus()
+    worker.click()
+    expect(menu.emitted('pick')).toEqual([['worker']])
     expect(document.activeElement).toBe(menu.get('[data-dsqa-part=new-button]').element)
     menu.unmount()
   })
