@@ -325,6 +325,32 @@ describe('what an ordinary board never has is not counted but refused', () => {
   })
 })
 
+describe('a file cannot switch the count off', () => {
+  it.each(['constructor', '__proto__', 'toString', 'hasOwnProperty'])(
+    'with a shape named %s, which every object has',
+    (shape) => {
+      const nodes = grid(400, 20)
+      const odd: CanvasNode = { id: 'odd', shape, x: 0, y: 5000, origin: 'agent' }
+      const edges = arrows(800, (i) => ({
+        source: `n${(i * 7) % 400}`,
+        target: `n${(i * 13 + 5) % 400}`
+      }))
+      for (const use of ['pane', 'picture'] as const) {
+        expect(canvasWork(board([...nodes, odd], edges), use)).toBeGreaterThan(CANVAS_WORK_LIMIT)
+        const plain = { ...odd, shape: 'nope' }
+        expect(canvasWork(board([odd]), use), 'as any unknown shape').toBe(
+          canvasWork(board([plain]), use)
+        )
+      }
+    }
+  )
+
+  it('a count that is not a number is too much', () => {
+    for (const use of ['pane', 'picture'] as const)
+      expect(canvasWork(board(grid(1, 1, { width: NaN })), use)).toBe(Infinity)
+  })
+})
+
 describe('each part of the count', () => {
   const across = (y: number): CanvasNode[] => grid(8, 4, (i) => ({ y: Math.floor(i / 4) * y }))
   it.each<[string, CanvasDocument, 'pane' | 'picture']>([
