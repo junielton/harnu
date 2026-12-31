@@ -2348,10 +2348,10 @@ async function createPtyUnguarded(
     if (recordId && (!opts.readOnly || (kind === 'claude-fork' && stored !== 'yours'))) {
       recorded = true
       // What THIS caller says, not what was stored: a resume keeps its record as it is.
-      // A worker's own session is never yours, whoever brings it back.
+      // A session of a worker or of a run is never yours, whoever brings it back.
       const asked: SessionOrigin = opts.agentControlled
         ? 'spawned'
-        : opts.spawnedBy === 'agent' || workerJob
+        : opts.spawnedBy === 'agent' || workerJob || runWithheld
           ? 'dispatched'
           : 'yours'
       const holdsLess = capped || reader
