@@ -7003,7 +7003,7 @@ Which shapes take which keys: `box` all seven; `ellipse` and `diamond` all but `
 `harnu/mockup-card` none; an unknown kind none (it keeps the dashed fallback and ignores
 any style).
 
-**Arrow styles (T536 U5).** An arrow carries an optional `style` of five keys, written to the
+**Arrow styles (T536 U5).** An arrow carries an optional `style` of six keys, written to the
 file as the spelling in the first column, in the edge's `props.style` (never a new
 top-level edge key). A key that is absent renders as its default, so a board drawn before U5
 gains no style (its arrows are still routed and labelled as in "Arrow routing" and "Arrow
@@ -7014,6 +7014,7 @@ pills" below). Width stays 1.5px, except for `motion: flow` (2.5px, "Board look"
 | `tone`      | `default` `green` `amber` `red` `blue` `purple` `muted` | `default` | line and arrowhead colour, table below             |
 | `stroke`    | `solid` `dashed` `dotted`                               | `solid`   | `strokeDasharray`: none / `6 4` / `2 3` (as nodes) |
 | `motion`    | `none` `flow`                                           | `none`    | `flow`: moving dashes, see "Motion" below          |
+| `line`      | `auto` `straight` `curve` `elbow`                       | `auto`    | how the arrow runs, see "Arrow lines" below        |
 | `startHead` | `none` `arrow` `triangle` `circle` `diamond` `bar`      | `none`    | the head at the start, see "Arrow heads" below     |
 | `endHead`   | the same six                                            | `arrow`   | the head at the end                                |
 
@@ -7051,6 +7052,32 @@ a session gets, the PNG and the SVG all read.
 A head touches the outline of its shape with its tip, or its far edge, and the line runs under it
 to the outline. An outline is as wide as the arrow's line. A head moves no arrow: routing does not
 look at it.
+
+**Arrow lines.** An arrow with no `line` is Harnu's to route ("Arrow routing"). The other three
+are chosen by hand or by a session, are drawn in **board** units, and avoid nothing. The maths is
+one pure function, `canvas/canvas-line.ts`, and every one is drawn by one connector of Harnu's, so
+the board, the picture a session gets, its `problems`, the PNG and the SVG read the same path.
+
+| `line`     | Path                                                                                       |
+| ---------- | ------------------------------------------------------------------------------------------ |
+| `auto`     | Harnu's router, or the library's when the arrow has a `router`                             |
+| `straight` | on the line between the two centres, from outline to outline                               |
+| `curve`    | one cubic between the middles of the facing sides; each control point lies straight out of |
+|            | its side, half the distance between the two ends along that direction, at least 24 away    |
+| `elbow`    | level and upright runs between the middles of the facing sides, turning halfway, corners   |
+|            | rounded at 12, or at half the shorter run when that is less                                |
+
+- **Facing sides.** Left and right when the gap between the two shapes' rectangles is at least as
+  wide in x as in y, top and bottom otherwise; the gap is negative where they overlap. Each shape's
+  side follows from its centre; with the centres level on that axis, the first shape takes its right
+  or bottom side and the second its left or top. With both centres in one place, `straight` runs
+  between the middles of those sides.
+- A line other than `auto` wins over `router`. It follows its shapes **while they are dragged**.
+- An arrow from a shape to itself is always drawn as `auto`, whatever its keys.
+- **No other arrow moves.** Harnu's router still counts the arrow as the automatic one it was and
+  leaves its own answer for it unused, so choosing a line changes no other arrow's path.
+- **Label.** At its stored place, or at the middle of its line when none is stored; the other pills
+  keep clear of it there.
 
 **Editing arrows by hand.** Every size, distance and dot below is in **screen pixels** and does
 not change with the zoom. It all works in Select, except where the Arrow tool is named.
@@ -7188,7 +7215,8 @@ is one of seven spots along the arrow (0.5, 0.35, 0.65, 0.25, 0.75, 0.15, 0.85 o
 chosen in this order: clear of nodes, then of frame names, then of other pills, then of the line of
 another arrow from the same node, then of frame edges and other arrows. A stored place
 (`props.path.labelAt`) wins over the seven spots, after every routing pass, and the other pills
-keep clear of it as of any other pill; no other arrow's line moves.
+keep clear of it as of any other pill; no other arrow's line moves. An arrow with a chosen `line`
+takes no spot: see "Arrow lines".
 
 **Motion.** `flow` draws the line 2.5px wide in dashes `10 14` that move one period from start to
 end every 1.1s; it wins over `stroke`. Under `prefers-reduced-motion` the dashes stand still.
@@ -7217,7 +7245,13 @@ module. Absolute to the viewport, so it neither pans nor zooms.
   the percentage. With **only arrows** selected, the Color options are 16px line glyphs in
   the tone's text utility (`text-accent`, `text-green`, `text-warning`, `text-red`,
   `text-blue`, `text-purple`, `text-text-3`) instead of fill swatches.
-- **Heads.** With **only arrows** selected, a "Heads" group comes first: two 24px buttons, "Start
+- **Line.** With **only arrows** selected, a "Line" group comes first: four 24px options,
+  Automatic (`route`), Straight (`slash`), Curve (`spline`) and Elbow (`corner-down-right`), 14px.
+  A choice applies to every selected arrow, in one undo step. **Automatic** is an action, not only
+  a style: it removes `line`, `router` and the whole `props.path`, the label's place included, even
+  when it already shows as current. It shows as current only when the arrow has none of `line` and
+  `router`; an arrow drawn by its `router` shows no current line.
+- **Heads.** With **only arrows** selected, a "Heads" group comes next: two 24px buttons, "Start
   of the arrow" and "End of the arrow", each with a 16px drawing of its current head on a short
   line, pointing left for the start and right for the end. A button whose arrows disagree is empty.
   A press opens a popover (below) with the six heads in two rows of three 24px options, named None,
@@ -7232,7 +7266,7 @@ module. Absolute to the viewport, so it neither pans nor zooms.
 - **Visibility.** Only while the tool is Select (the chosen tool, so holding `Space` does
   not hide it) and the selection holds **at least one node or arrow**. The style groups
   show only the keys **and values** every selected element accepts: an arrow alone shows
-  Heads, Color (seven tones), Stroke and Motion; a box plus an arrow shows Color without `accent`, and
+  Line, Heads, Color (seven tones), Stroke and Motion; a box plus an arrow shows Color without `accent`, and
   Stroke; a box plus an arrow plus a mockup card shows no style group. The Layers group
   shows for any selection holding a node, every kind included, so a box plus a mockup
   card, or `Ctrl+A`, shows the Layers group alone; it acts on the selected nodes only, and
