@@ -152,6 +152,22 @@ afterEach(async () => {
   await fs.rm(home, { recursive: true, force: true })
 })
 
+/**
+ * The waits a start arms, with the date stopped: each is then exactly the time left until its
+ * deadline, however slow the machine is.
+ */
+async function waitsOf<T>(run: () => Promise<T>): Promise<{ result: T; waits: number[] }> {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const timers = vi.spyOn(globalThis, 'setTimeout')
+  try {
+    const result = await run()
+    return { result, waits: timers.mock.calls.map(([, ms]) => ms!) }
+  } finally {
+    timers.mockRestore()
+    vi.useRealTimers()
+  }
+}
+
 describe('the global root', () => {
   it('the global root is its own root, apart from the home folder memory', async () => {
     expect(root).toBe(path.join(home, '.harnu', 'global'))
@@ -771,10 +787,10 @@ describe('the verbs', () => {
       (): Promise<string> => Promise.reject(new Error('no')),
       (): Promise<string> => new Promise<string>(() => {})
     ]) {
-      const from = Date.now()
-      const late = (await start(repo.checkout, { globalBlock }))!
-      expect(Date.now() - from).toBeLessThan(1_000)
-      expect(late.context).toBe(alone.context)
+      const { result, waits } = await waitsOf(() => start(repo.checkout, { globalBlock }))
+      // What never answers is left at the start's own deadline, the last wait of all.
+      expect(Math.max(...waits)).toBe(750)
+      expect(result!.context).toBe(alone.context)
     }
   })
 

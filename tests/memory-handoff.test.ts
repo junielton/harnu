@@ -1247,6 +1247,22 @@ function givenPage(body: string): void {
   )
 }
 
+/**
+ * The waits a start arms, with the date stopped: each is then exactly the time left until its
+ * deadline, however slow the machine is.
+ */
+async function waitsOf<T>(run: () => Promise<T>): Promise<{ result: T; waits: number[] }> {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const timers = vi.spyOn(globalThis, 'setTimeout')
+  try {
+    const result = await run()
+    return { result, waits: timers.mock.calls.map(([, ms]) => ms!) }
+  } finally {
+    timers.mockRestore()
+    vi.useRealTimers()
+  }
+}
+
 const boot = async (
   source: string,
   over: Parameters<typeof createSessionStartInjection>[0] = {},
@@ -1657,34 +1673,36 @@ describe('what a starting session is given', () => {
     rmSync(join(userData.dir, 'handoff-snapshots'), { recursive: true, force: true })
     void writer({ prs: () => new Promise(() => {}) })(repo, SID)
     await vi.waitFor(() => expect(pendingHandoffWrite(memoryDir)).toBeDefined())
-    const began = Date.now()
-    expect(await boot('clear')).toContain('OLD-PAGE')
-    expect(Date.now() - began).toBeLessThan(1_000)
+    const { result, waits } = await waitsOf(() => boot('clear'))
+    expect(result).toContain('OLD-PAGE')
+    // The global titles until 750 ms, the write until 600 ms, the session list 150 ms.
+    expect(waits).toEqual([750, 600, 150])
   })
 
   // Every wait ends a fixed time after the request was asked: a slow step before it never adds to
   // it, and a page that is ready is not lost to the sum.
   it('the waits end at a time after the request, not one after another', async () => {
-    const stuck = async (slow: number): Promise<number> => {
+    const stuck = async (slow: number): Promise<number[]> => {
       givenPage('OLD-PAGE')
       void writer({ prs: () => new Promise(() => {}) })(repo, SID)
       await vi.waitFor(() => expect(pendingHandoffWrite(memoryDir)).toBeDefined())
-      const began = Date.now()
-      const context = await boot('clear', {
-        locate: async () => {
-          await new Promise((resolve) => setTimeout(resolve, slow))
-          return { memoryDir }
-        },
-        sessions: () => new Promise(() => {})
-      })
-      expect(context).toContain('OLD-PAGE')
-      return Date.now() - began
+      const { result, waits } = await waitsOf(() =>
+        boot('clear', {
+          locate: async () => {
+            vi.setSystemTime(Date.now() + slow)
+            return { memoryDir }
+          },
+          sessions: () => new Promise(() => {})
+        })
+      )
+      expect(result).toContain('OLD-PAGE')
+      return waits
     }
 
-    // The write is waited for until 600 ms and the session list for 150 ms more.
-    expect(await stuck(300)).toBeLessThan(950)
+    // Beside the global titles' 750 ms: the write is waited for until 600 ms, then the list.
+    expect(await stuck(300)).toEqual([750, 300, 150])
     rmSync(join(userData.dir, 'handoff-snapshots'), { recursive: true, force: true })
-    // Past 750 ms the session list is not waited for at all.
-    expect(await stuck(1_000)).toBeLessThan(1_100)
+    // Past 750 ms neither is waited for at all.
+    expect(await stuck(1_000)).toEqual([750, 0, 0])
   })
 })

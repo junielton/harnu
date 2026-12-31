@@ -6,7 +6,6 @@
  */
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { execFile, execFileSync } from 'node:child_process'
-import { createHook } from 'node:async_hooks'
 import { createHash } from 'node:crypto'
 import { constants as fsConstants, promises as fs, rmSync, symlinkSync } from 'node:fs'
 import * as os from 'node:os'
@@ -37,6 +36,7 @@ import { globalRoot, proposeGlobalPage, acceptProposal } from '../src/main/mcp/m
 import { createCardFile, deleteCardFile, writeCardFields } from '../src/main/roadmap-ipc'
 import {
   acceptRemoval,
+  BATCH,
   historyDirFor,
   historyStatus,
   snapshotMemory
@@ -732,67 +732,90 @@ describe('AC-6', () => {
 
 // ---- AC-7 ---------------------------------------------------------------------------------------
 
-/** The longest stretch of CPU the main thread spent in one go while `run` was under way. */
-async function longestStretch(run: () => Promise<unknown>): Promise<number> {
-  const cpu = (): number => {
-    const { user, system } = process.threadCpuUsage()
-    return (user + system) / 1000
+/** Runs `run` while counting the turns of the event loop: `turn()` says which one is going. */
+async function countingTurns<T>(run: (turn: () => number) => Promise<T>): Promise<T> {
+  let turns = 0
+  let on = true
+  const tick = (): void => {
+    turns += 1
+    if (on) setImmediate(tick)
   }
-  const open: number[] = []
-  let longest = 0
-  const hook = createHook({
-    before: () => void open.push(cpu()),
-    after: () => {
-      const from = open.pop()
-      if (from !== undefined) longest = Math.max(longest, cpu() - from)
-    }
-  })
-  hook.enable()
+  setImmediate(tick)
   try {
-    await run()
+    return await run(() => turns)
   } finally {
-    hook.disable()
+    on = false
   }
-  return longest
 }
 
+/** Calls `note` with each path under `dir` that `name` of `fs` is asked for. */
+function watchPaths(name: 'lstat' | 'realpath', dir: string, note: (at: string) => void): void {
+  const real = (fs[name] as (...args: unknown[]) => Promise<never>).bind(fs)
+  vi.spyOn(fs, name).mockImplementation((...args: unknown[]) => {
+    const at = String(args[0])
+    if (at.startsWith(`${dir}${path.sep}`)) note(at)
+    return real(...args)
+  })
+}
+
+// How long the stretches take is measured in `tests/perf/memory-history-snapshot.perf.ts`.
 describe('AC-7', () => {
-  it('no stretch on the main process', async () => {
+  it('asks the disk about one batch of paths at most between two turns of the loop', async () => {
     const { dir } = await newRepo()
     await ensureScaffold(dir, NOW)
-    const card = '---\nstatus: backlog\n---\nAn invented card.\n'
-    await fs.mkdir(path.join(dir, 'roadmap'), { recursive: true })
-    for (let at = 0; at < 2500; at += 100) {
-      await Promise.all(
-        Array.from({ length: 100 }, (_, i) =>
-          Promise.all([
-            put(
-              dir,
-              `sessions/2026-11-02-${(at + i).toString(16).padStart(8, '0')}.md`,
-              'digest\n'
-            ),
-            at + i < 1300 ? put(dir, `roadmap/T${at + i}-card.md`, card) : undefined
-          ])
-        )
-      )
-    }
+    for (let i = 0; i < 3 * BATCH + 1; i++) await put(dir, `sessions/s-${i}.md`, `digest ${i}\n`)
+    for (let i = 0; i < 2 * BATCH; i++) await put(dir, `roadmap/T${i}-card.md`, `card ${i}\n`)
 
-    // The first snapshot of the whole memory, then two that find something to do: the shortest of
-    // the longest stretches is the engine's own, the rest is the test runner's and the collector's.
-    const worst: number[] = []
-    for (let n = 0; n < 3; n++) {
-      if (n > 0) await put(dir, `roadmap/T${n}-card.md`, `${card}${n}\n`)
-      worst.push(await longestStretch(() => snapshotMemory(dir)))
-    }
-    expect(tracked(dir)).toHaveLength(3802)
-    expect(Math.min(...worst)).toBeLessThan(5)
-    expect(worst[0]).toBeLessThan(15)
+    const asked = { lstat: new Map<number, number>(), realpath: new Map<number, number>() }
+    await countingTurns(async (turn) => {
+      for (const name of ['lstat', 'realpath'] as const) {
+        watchPaths(name, dir, () => asked[name].set(turn(), (asked[name].get(turn()) ?? 0) + 1))
+      }
+      await snapshotMemory(dir)
+    })
 
-    // An append returns before git is asked for anything.
+    for (const [name, perTurn] of Object.entries(asked)) {
+      const all = [...perTurn.values()]
+      const total = all.reduce((sum, n) => sum + n, 0)
+      expect(total, name).toBeGreaterThanOrEqual(5 * BATCH)
+      expect(Math.max(...all), name).toBeLessThanOrEqual(BATCH)
+    }
+  })
+
+  it('gives the loop back between the passes over every path', async () => {
+    const { dir } = await newRepo()
+    await fill(dir, 6)
+    await put(dir, 'roadmap/T1-card.md', 'a card\n')
+    await snapshotMemory(dir)
+    await put(dir, 'roadmap/T1-card.md', 'a changed card\n')
+
+    // From the last file read to the first write of the state there are three passes, none of
+    // which reads or writes anything: only the engine can give the loop back there.
+    let lastRead = -1
+    let firstWrite = -1
+    await countingTurns(async (turn) => {
+      watchPaths('realpath', dir, () => (lastRead = turn()))
+      const write = fs.writeFile.bind(fs)
+      vi.spyOn(fs, 'writeFile').mockImplementation((...args) => {
+        if (firstWrite < 0 && String(args[0]).includes('harnu-state.json')) firstWrite = turn()
+        return write(...args)
+      })
+      expect(await snapshotMemory(dir)).toBe('committed')
+    })
+
+    expect(lastRead).toBeGreaterThanOrEqual(0)
+    expect(firstWrite - lastRead).toBeGreaterThanOrEqual(3)
+  })
+
+  it('an append returns before git is asked for anything', async () => {
+    const { dir } = await newRepo()
+    await ensureScaffold(dir, NOW)
+    await snapshotMemory(dir)
     fakeTimers()
     await registerMemoryHistory()
     const before = commits(dir)
-    const started = performance.now()
+    vi.mocked(runFile).mockClear()
+
     await appendMemoryEntry({
       memoryDir: dir,
       page: 'decisions',
@@ -800,11 +823,13 @@ describe('AC-7', () => {
       author: 'agent',
       now: NOW
     })
-    expect(performance.now() - started).toBeLessThan(5_000)
+
+    expect(runFile).not.toHaveBeenCalled()
     expect(commits(dir)).toBe(before)
     await pass(2000)
+    expect(runFile).toHaveBeenCalled()
     expect(commits(dir)).toBe(before + 1)
-  }, 120_000)
+  })
 })
 
 // ---- What an ordinary folder can hold (check of 3cf33e6df) --------------------------------------
