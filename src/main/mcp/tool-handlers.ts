@@ -263,7 +263,7 @@ import {
   type JobScope
 } from './scope'
 import { readCardImage } from './card-image'
-import { childRefusal, expectStart, refusalError } from '../bots/bot-sessions'
+import { childRefusal, expectStart, maybeOfBot, refusalError } from '../bots/bot-sessions'
 import { staysIn } from '../bots/files'
 import { pokeManifestDrain } from '../manifest-drain'
 import {
@@ -3147,7 +3147,11 @@ const messageSessionHandler: Handler = async (args, ctx) => {
   const waits = recipient !== undefined && messageWaits(recipient)
   // A worker's replaced session is history: what is for the worker goes to the one it runs in.
   const target = recipient ? (currentSession(recipient)?.id ?? sessionId) : sessionId
-  const beside = live ? inFolderOf(live.folder, target, ctx.folder) : false
+  // Never a bot's: no other session's text reaches a Talk but the operator's (ADR-0030).
+  const beside =
+    live !== undefined &&
+    inFolderOf(live.folder, target, ctx.folder) &&
+    !(await maybeOfBot(target, live.folder))
 
   // 1. Known at all? The scan lists sessions with a transcript on disk; a
   //    live born-synthetic has none, so both in-flight registries are consulted

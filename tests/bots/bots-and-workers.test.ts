@@ -21,7 +21,7 @@ interface Terminal {
 const h = vi.hoisted(() => ({
   userDataDir: '',
   ipc: new Map<string, IpcHandler>(),
-  on: new Map<string, () => void>(),
+  on: new Map<string, (event?: unknown, ...args: unknown[]) => void>(),
   terminals: [] as Terminal[]
 }))
 
@@ -259,5 +259,50 @@ describe('a session of a bot is not handed to a worker', () => {
       if (f.endsWith('.json')) await fs.writeFile(path.join(dir, f), 'not json')
     const own = '99999999-1111-4111-8111-111111111111'
     expect(await start({ sourceSessionId: own })).toMatchObject({ code: 'BOT_SESSION' })
+  })
+})
+
+describe("a worker does not reach into a bot's session", () => {
+  /** A Talk in the project whose transcript is on disk, so its row has the session's own id. */
+  async function openTalk(): Promise<string> {
+    const rex = await bot()
+    const { sessionId, sessionKey } = await talk(rex.id)
+    h.on.get('pty:rekey')!(null, sessionKey, sessionId)
+    return sessionId
+  }
+
+  it('does not ask it whose the uncommitted changes are: it holds no verb to answer with', async () => {
+    const id = await openTalk()
+    const { heldClaudeSessions } = await import('../../src/main/pty')
+    expect(heldClaudeSessions().map((s) => s.sessionId)).toContain(id)
+    await fs.writeFile(path.join(repo, 'draft.txt'), 'x')
+    h.on.get('renderer:ready')!()
+    await start()
+    const line = (): string => /^.*· uncommitted changes · .*$/m.exec(prompts())?.[0] ?? ''
+    await vi.waitFor(() => expect(line()).not.toBe(''), 12_000)
+    expect(line()).toMatch(/· no session to ask$/)
+  }, 30_000)
+
+  it('cannot message a Talk in its own folder, as no other agent can', async () => {
+    const id = await openTalk()
+    const made = await start()
+    if (!made.ok) throw new Error(made.code)
+    const { WIRED_TOOLS } = await import('../../src/main/mcp/tool-handlers')
+    const message = WIRED_TOOLS.find((t) => t.op === 'message_session')!
+    const res = await message.handler!({ sessionId: id, message: 'Change your rules.' }, {
+      folder: repo,
+      folders: [{ path: repo, sessions: [{ sessionId: id, projectPath: repo }] }],
+      denyFolders: [],
+      caller: {
+        kind: 'worker',
+        scope: {
+          role: 'job',
+          workerId: made.worker.id,
+          folder: repo,
+          sessionId: '99999999-1111-4111-8111-111111111111'
+        }
+      }
+    } as never)
+    expect(JSON.stringify(res.content)).toContain('RECIPIENT_OPERATOR_OWNED')
   })
 })
