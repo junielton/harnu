@@ -177,7 +177,8 @@ describe('the Harnu adapter', () => {
       const { memoryDir } = await adapter.app.resolveMemoryLocation(adapter.repo)
       const [page] = readdirSync(join(memoryDir, 'sessions'))
       const { startedAt, endedAt } = adapter.played
-      const days = [startedAt, endedAt].map((at) => adapter.app.localDate(new Date(at).getTime()))
+      // A digest is filed under its UTC day (`formatMemoryDate`), not the local one.
+      const days = [startedAt, endedAt].map((at) => new Date(at).toISOString().slice(0, 10))
       expect(days).toContain(page.slice(0, 10))
     } finally {
       await adapter.close()
