@@ -13,11 +13,14 @@ import { nearestOnLine } from '../src/renderer/src/components/canvas/canvas-arro
 import { installJsdomSvgShim } from './helpers/jsdom-svg'
 import {
   down,
+  focusPane,
+  key,
   mountPaneReady,
   move,
   nodeEl,
   saveAndRead,
   settle,
+  svgOf,
   unmountPanes,
   up
 } from './helpers/canvas-pane-harness'
@@ -514,4 +517,104 @@ describe('no other arrow moves', () => {
     },
     60_000
   )
+})
+
+describe('the line in the panel', () => {
+  const places = [shape('a', 0, 0), shape('b', 320, 240)]
+  /** On the drawn line, halfway, whatever its line. */
+  const ON_LINE: [number, number] = [220, 150]
+
+  async function selectArrow(edge: CanvasEdge, at = ON_LINE): Promise<VueWrapper> {
+    const w = await mountBoard(board(places, [edge]))
+    down(svgOf(w), at)
+    up(at)
+    await settle()
+    return w
+  }
+
+  const option = (w: VueWrapper, line: string) => w.find(`[data-testid="canvas-prop-line-${line}"]`)
+  const current = (w: VueWrapper): string[] =>
+    ['auto', 'straight', 'curve', 'elbow'].filter(
+      (line) => option(w, line).attributes('aria-checked') === 'true'
+    )
+
+  async function choose(w: VueWrapper, line: string): Promise<void> {
+    await option(w, line).trigger('click')
+    await settle()
+  }
+
+  async function undo(w: VueWrapper): Promise<void> {
+    focusPane(w)
+    key('z', { ctrlKey: true })
+    await settle()
+  }
+
+  it('is the first group, and draws the line that is picked, in one undo step', async () => {
+    const w = await selectArrow(arrow('e', 'a', 'b'))
+    const harnu = drawn(w, 'e')
+    expect(w.findAll('[data-testid^="canvas-prop-group-"]')[0].attributes('data-testid')).toBe(
+      'canvas-prop-group-line'
+    )
+    expect(current(w)).toEqual(['auto'])
+
+    await choose(w, 'elbow')
+    expect(current(w)).toEqual(['elbow'])
+    expect(commands(drawn(w, 'e'))[0]).toEqual(['M', 120, 30])
+    expect(drawn(w, 'e')).not.toBe(harnu)
+
+    await undo(w)
+    expect(drawn(w, 'e')).toBe(harnu)
+    expect(current(w)).toEqual(['auto'])
+  })
+
+  it.each([
+    ['a line', { props: { style: { line: 'straight' } } }, ['straight'], ON_LINE],
+    // The library's router leaves along the top of the two shapes.
+    ['only a router', { router: 'manhattan' }, [], [200, 30]],
+    ['a stored label place', { label: 'x', props: { path: { labelAt: 0.2 } } }, ['auto'], ON_LINE]
+  ] as const)(
+    'Automatic gives back the arrow Harnu would draw, from one with %s',
+    async (_what, extra, shownBefore, at) => {
+      const label = 'label' in extra ? { label: extra.label } : {}
+      const plain = await mountBoard(board(places, [arrow('e', 'a', 'b', label)]))
+      const harnu = drawn(plain, 'e')
+      const harnuLabel = 'label' in extra ? labelAtOf(plain, 'e') : null
+      unmountPanes()
+
+      const w = await selectArrow(arrow('e', 'a', 'b', extra), [at[0], at[1]])
+      const before = drawn(w, 'e')
+      expect(current(w)).toEqual(shownBefore)
+
+      await choose(w, 'auto')
+      expect(drawn(w, 'e')).toBe(harnu)
+      if (harnuLabel) expect(labelAtOf(w, 'e')).toEqual(harnuLabel)
+      expect(current(w)).toEqual(['auto'])
+      const saved = (await saveAndRead(w)).edges[0]
+      expect(saved).not.toHaveProperty('router')
+      expect(saved).not.toHaveProperty('props')
+
+      // And back again: an arrow of its own router is drawn by it once more.
+      await undo(w)
+      expect(drawn(w, 'e')).toBe(before)
+    }
+  )
+
+  it('leaves the other props of the arrow as they were', async () => {
+    const w = await selectArrow(
+      arrow('e', 'a', 'b', {
+        props: { weight: 2, path: { labelAt: 0.2 }, style: { line: 'curve', tone: 'red' } }
+      })
+    )
+    await choose(w, 'auto')
+    const saved = (await saveAndRead(w)).edges[0]
+    expect(saved.props).toEqual({ weight: 2, style: { tone: 'red' } })
+  })
+
+  it('a Save keeps a line, and keeps no router the file never had', async () => {
+    const w = await selectArrow(arrow('e', 'a', 'b'))
+    await choose(w, 'curve')
+    const saved = (await saveAndRead(w)).edges[0]
+    expect(saved.props).toEqual({ style: { line: 'curve' } })
+    expect(saved).not.toHaveProperty('router')
+  })
 })
