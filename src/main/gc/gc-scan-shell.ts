@@ -50,6 +50,7 @@ import {
 import { collectForeignCheckouts } from './gc-foreign'
 import { lockedItemIds } from './gc-locked'
 import { operationsOf } from './gc-operation'
+import { botsByItem, readBotClaims } from './gc-bots'
 import { sessionsFromFleet } from './gc-sessions'
 import {
   attributeBySlug,
@@ -324,14 +325,15 @@ export async function gatherGc(
   const repoPaths = snap?.repos.map((r) => r.repoPath) ?? []
   const itemPaths = items.flatMap((i) => (i.path ? [i.path] : []))
 
-  const [{ containers, df, available, blind }, sets, fleet, known, journal, lockedPaths] =
+  const [{ containers, df, available, blind }, sets, fleet, known, journal, lockedPaths, bots] =
     await Promise.all([
       dockerPicture(),
       computeFolderSets(),
       getFleetFolders(),
       everyKnownFolder(repoPaths, itemPaths),
       readContainersJournal(journalFile(app.getPath('userData'))),
-      listLockedWorktreePaths(repoPaths)
+      listLockedWorktreePaths(repoPaths),
+      readBotClaims()
     ])
 
   // Sessions on real paths: the folders of every running session and every item are read
@@ -413,7 +415,8 @@ export async function gatherGc(
       ...stackPaths.values(),
       ...prefs.neverClean,
       ...guards.knownFolders,
-      ...lockedPaths
+      ...lockedPaths,
+      ...bots.claims.map((c) => c.folder)
     ],
     (p) => fs.realpath(p)
   )
@@ -453,7 +456,10 @@ export async function gatherGc(
     // Git's own lock: such a worktree cannot be unregistered, so it is review, not ready.
     locked: lockedItemIds(items, lockedPaths, canonical, process.platform),
     // A rebase, bisect or git am keeps its state in the folder, on a branch worktree as well.
-    operations: await operationsOf(items)
+    operations: await operationsOf(items),
+    // A worktree a bot needs is the operator's to remove, never Harnu's.
+    bots: botsByItem(items, bots.claims, canonical, process.platform),
+    botsUnread: bots.unread
   }
   // A Keep mark holds only while the fate it was made under still holds: judge the fates
   // first, then rebuild with the marks that are still valid.

@@ -3386,7 +3386,10 @@
           "unknownAge": "Harnu has no sign of when it was last used.",
           "withinGrace": "Last activity {ago}, inside the grace period.",
           "kept": "You marked it Keep."
-        }
+        },
+        "botHome": "A bot lives here, and its notes would go with the folder.",
+        "botRoutine": "A routine of a bot is set to run here.",
+        "botsUnread": "Harnu could not read its list of bots, so it cannot tell whether one lives here."
       },
       "step": {
         "stopStack": "Stop the stack",
@@ -3940,7 +3943,10 @@
         "stackUsedElsewhere": "Another folder with a session uses that stack, so Harnu did not stop it and left the worktree alone.",
         "rollbackFailed": "What the action had changed (a lock, a stopped stack) could not be put back: check it.",
         "prepLeftStack": "The worktree was removed after Harnu stopped its shared stack, so the stack was left stopped because its folder is gone.",
-        "operationInProgress": "A rebase, bisect or git am is in progress in this worktree, so it was left alone. Finish or abort it, then Scan now."
+        "operationInProgress": "A rebase, bisect or git am is in progress in this worktree, so it was left alone. Finish or abort it, then Scan now.",
+        "botHome": "A bot lives in this worktree, so it was left alone. Scan now shows it in Needs review.",
+        "botRoutine": "A routine of a bot is set to run in this worktree, so it was left alone. Scan now shows it in Needs review.",
+        "botsUnread": "Harnu could not read its list of bots, so it was left alone."
       },
       "opinion": {
         "safe": "Safe",
@@ -4229,6 +4235,12 @@
         "lockFailed": "Harnu unlocked {path} during a clean that didn't finish and could not lock it again:",
         "lockMismatch": "Harnu unlocked {path} during a clean that didn't finish, and the check just now says this is not clearly the same worktree:",
         "lockAnyway": "Lock this worktree anyway"
+      },
+      "bots": {
+        "home": "The bot {names} lives here. Its notes go to the OS trash with the folder, and the archive refs hold no file that git ignores. Use Remove bot in Automations first. | The bots {names} live here. Their notes go to the OS trash with the folder, and the archive refs hold no file that git ignores. Use Remove bot in Automations first.",
+        "homeForGood": "The bot {names} lives here. Its instructions and notes are deleted with the folder, without the OS trash. Use Remove bot in Automations first. | The bots {names} live here. Their instructions and notes are deleted with the folder, without the OS trash. Use Remove bot in Automations first.",
+        "routine": "A routine of the bot {names} is set to run here, and it cannot run without this folder. Change the routine or use Remove bot in Automations first. | Routines of the bots {names} are set to run here, and they cannot run without this folder. Change the routines or use Remove bot in Automations first.",
+        "unread": "Harnu could not read its list of bots. If one lives here, its notes go with the folder."
       }
     }
   },

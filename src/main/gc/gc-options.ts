@@ -32,6 +32,8 @@ function parseExpected(raw: unknown): GcExpected | null {
   if (!(e.proof === undefined || e.proof === 'proven' || e.proof === 'not-found')) return null
   const networkIds = e.networkIds === undefined ? undefined : strings(e.networkIds)
   if (networkIds === null) return null
+  const bots = e.bots === undefined ? undefined : strings(e.bots)
+  if (bots === null) return null
   const project = e.project === undefined || typeof e.project === 'string' || e.project === null
   if (!project) return null
   if (!(e.workStamp === undefined || e.workStamp === null || typeof e.workStamp === 'string')) {
@@ -48,6 +50,7 @@ function parseExpected(raw: unknown): GcExpected | null {
     ...(e.workStamp !== undefined ? { workStamp: e.workStamp as string | null } : {}),
     ...(e.project !== undefined ? { project: e.project as string | null } : {}),
     ...(networkIds ? { networkIds } : {}),
+    ...(bots ? { bots } : {}),
     ...(e.proof !== undefined ? { proof: e.proof } : {})
   }
 }

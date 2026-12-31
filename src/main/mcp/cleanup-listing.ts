@@ -255,7 +255,13 @@ const REVIEW_SENTENCES: Record<string, string> = {
     'Harnu could not check this worktree for other checkouts, so it cannot tell whether removing it would take one along.',
   locked: 'This worktree is locked in git; release it there first.',
   'operation-in-progress':
-    'A rebase, bisect or git am is in progress in this worktree; finish or abort it first.'
+    'A rebase, bisect or git am is in progress in this worktree; finish or abort it first.',
+  'bot-home':
+    'A bot of the operator lives in this worktree and its notes would go with it, so only the operator removes it.',
+  'bot-routine':
+    'A routine of a bot is set to run in this worktree, so only the operator removes it.',
+  'bots-unread':
+    'Harnu could not read its list of bots, so it cannot tell whether one lives in this worktree.'
 }
 
 const GENERIC_REVIEW_SENTENCE = 'This worktree needs your review.'

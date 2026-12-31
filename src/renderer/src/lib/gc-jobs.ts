@@ -64,6 +64,10 @@ export const REFUSAL_CODES = [
   'stack-binds-folder',
   'prep-not-applicable',
   'operation-in-progress',
+  // a bot that came after the scan (gc-bots.ts)
+  'bot-home',
+  'bot-routine',
+  'bots-unread',
   // mid-run
   'changed-mid-run'
 ] as const
