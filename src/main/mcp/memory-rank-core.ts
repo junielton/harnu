@@ -179,12 +179,14 @@ export function digestDay(page: string, text: string | Buffer): string | undefin
  * below a cold one come up to stand before it, as a successor does: no page of another group gets
  * ahead of the cold one, and in one list a limit cuts it only for a page of its own group. A cold
  * page a link added (from {@link LINKED}) is no match, and goes down behind the fresh ones added as
- * it was. Pages that lack a word do not move: {@link restFactor} has weighed their age.
+ * it was. Pages that lack a word do not move: {@link restFactor} has weighed their age. A page that
+ * `stays` comes up past no cold one.
  */
 function coldLast<T>(
   items: readonly T[],
   groupOf: (item: T) => number,
-  cold: (item: T) => boolean
+  cold: (item: T) => boolean,
+  stays: (item: T) => boolean
 ): readonly T[] {
   // Asked once each: a memory can hold thousands of cold pages.
   const late = items.map(cold)
@@ -199,7 +201,7 @@ function coldLast<T>(
   const moves = (at: number): boolean => {
     const to = anchor.get(groups[at])
     if (to === undefined) return false
-    return groups[at] >= LINKED ? late[at] && at < to : !late[at] && at > to
+    return groups[at] >= LINKED ? late[at] && at < to : !late[at] && at > to && !stays(items[at])
   }
   const moved = new Map<number, T[]>()
   items.forEach((item, at) => {
@@ -550,7 +552,16 @@ export function rankList(input: RankInput): RankedList {
   // An ended decision is half a step down its group, and still of it.
   const standingOf = ({ via, group }: Placed): number =>
     via === 'hit' ? Math.floor(group) : group === 0 ? LINKED : WORDLESS
-  const placed = coldLast(all, standingOf, (row) => !!input.cold?.(row.page))
+  // A replaced page whose successor matches less would bring it up past a cold one.
+  const drags = (row: Placed): boolean => {
+    const seen = new Set([row.page])
+    for (let next = successor(row.page); next && !seen.has(next); next = successor(next)) {
+      seen.add(next)
+      if (standingOf(all.find((other) => other.page === next)!) > standingOf(row)) return true
+    }
+    return false
+  }
+  const placed = coldLast(all, standingOf, (row) => !!input.cold?.(row.page), drags)
   // After the cold ones sank: a replaced page follows its successor wherever that went.
   const ordered = afterSuccessors(placed, (row) => row.page, successor)
 
