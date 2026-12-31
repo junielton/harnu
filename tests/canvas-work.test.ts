@@ -234,14 +234,14 @@ describe('what an ordinary board never has is not counted but refused', () => {
       one({ props: { subtitle: 'ab '.repeat(667) } })
     ],
     [
-      'more than 200 characters in a text that take no room',
-      one({ label: `a${zero}`.repeat(200) }),
-      one({ label: `a${zero}`.repeat(201) })
+      'a text of 1,000 characters, more than half of which take no room',
+      one({ label: `a${zero}`.repeat(500) }),
+      one({ label: `a${zero}`.repeat(500) + zero })
     ],
     [
       'the same in an arrow, with accents',
-      board(grid(2, 2), arrows(1, { label: `a${'\u0301'.repeat(200)}` })),
-      board(grid(2, 2), arrows(1, { label: `a${'\u0301'.repeat(201)}` }))
+      board(grid(2, 2), arrows(1, { label: 'a\u0301'.repeat(500) })),
+      board(grid(2, 2), arrows(1, { label: 'a\u0301'.repeat(500) + '\u0301' }))
     ],
     [
       'a text of more than a hundred lines',
@@ -260,6 +260,30 @@ describe('what an ordinary board never has is not counted but refused', () => {
       expect(canvasWork(most, use)).toBeLessThan(CANVAS_WORK_LIMIT)
       expect(canvasWork(over, use)).toBeGreaterThan(CANVAS_WORK_LIMIT)
     }
+  })
+
+  it.each([
+    ['Thai', 'กรุณาตรวจสอบข้อมูลให้ถูกต้องก่อนส่งแบบฟอร์มนี้ เพราะเมื่อส่งแล้วจะแก้ไขไม่ได้'],
+    [
+      'Hindi',
+      'कृपया यह फ़ॉर्म भेजने से पहले सभी जानकारी की जाँच करें, क्योंकि बाद में इसे बदला नहीं जा सकता।'
+    ],
+    [
+      'Burmese',
+      'ဤပုံစံကို မပို့မီ အချက်အလက်များကို မှန်ကန်ကြောင်း စစ်ဆေးပါ။ ပို့ပြီးနောက် ပြင်ဆင်၍ မရပါ။'
+    ],
+    [
+      'Arabic with its vowels',
+      'يُولَدُ جَمِيعُ النَّاسِ أَحْرَارًا مُتَسَاوِينَ فِي الْكَرَامَةِ وَالْحُقُوقِ.'
+    ],
+    [
+      'Vietnamese, each accent on its own',
+      'Vui lòng kiểm tra lại mọi thông tin trước khi gửi.'.normalize('NFD')
+    ]
+  ])('%s fills a text of 2,000 characters like any other writing', (_name, sentence) => {
+    const label = `${sentence} `.repeat(100).slice(0, 2000)
+    for (const use of ['pane', 'picture'] as const)
+      expect(canvasWork(one({ label }), use)).toBeLessThan(CANVAS_WORK_LIMIT)
   })
 
   it('ordinary writing is not mistaken for it: joined emoji, accents, Thai, Hindi, Arabic', () => {

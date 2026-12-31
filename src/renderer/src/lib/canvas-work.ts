@@ -25,7 +25,10 @@ const FARTHEST = 1_000_000
 const LONGEST_TEXT = 2000
 /** The lines of one text. Ordinary: 1, a few by hand. */
 const MOST_LINES = 100
-/** Characters of one text that take no room. Ordinary: 0, in Arabic with every vowel up to half. */
+/**
+ * Characters of one text that take no room, when they are also more than half of it. Ordinary: vowel
+ * signs and tone marks, a quarter of a Thai or Burmese text and up to 42% in other scripts.
+ */
 const MOST_WITHOUT_ROOM = 200
 /** The width or height of a shape. Ordinary: 1,436, a frame round 60 steps. */
 const LONGEST_SIDE = 20_000
@@ -70,7 +73,8 @@ function charsIn(value: unknown): number {
 const oddText = (text: unknown): boolean =>
   typeof text === 'string' &&
   (text.length > LONGEST_TEXT ||
-    (text.match(/[\p{Mn}\p{Me}\p{Cf}]/gu) ?? []).length > MOST_WITHOUT_ROOM ||
+    (text.match(/[\p{Mn}\p{Me}\p{Cf}]/gu) ?? []).length >
+      Math.max(MOST_WITHOUT_ROOM, text.length / 2) ||
     text.split(/\r\n|\r|\n/).length > MOST_LINES)
 
 /** Whether `doc` holds something no ordinary board has. */
