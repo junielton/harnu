@@ -394,11 +394,10 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | Worker card, finished row, state pill (P6 S-7)      | `WorkerCard.vue` + `WorkerStatePill.vue`                                         |
 | Worker progress path (P6 S-7)                       | `src/renderer/src/components/WorkerPath.vue`                                     |
 | Worker detail (P6 S-7)                              | `src/renderer/src/components/WorkerDetail.vue`                                   |
-| Automations New menu (P6 S-8)                       | `src/renderer/src/components/AutomationsNewMenu.vue`                             |
 | Worker dialog — New worker, hand off (P6 S-8)       | `src/renderer/src/components/WorkerDialog.vue` + `lib/worker-form.ts`            |
 | Automation dialog + trigger list (P4 S-7)           | `AutomationDialog.vue` + `TriggerPicker.vue` + `lib/automation-form.ts`          |
 | Automation dialog — Only if (P5 S-6)                | `AutomationConditions.vue` + `lib/automation-form.ts`                            |
-| Automations New menu (P8 S-6)                       | `src/renderer/src/components/AutomationsNewMenu.vue`                             |
+| Automations New menu (P6 S-8, P8 S-6)               | `src/renderer/src/components/AutomationsNewMenu.vue`                             |
 | Bot card and form (P8 S-6)                          | `BotCard.vue` + `BotDialog.vue` + `stores/bots.ts` + `lib/bots-view.ts`          |
 | Bot detail (P8 S-7)                                 | `src/renderer/src/components/BotDetail.vue` + `lib/bot-changes.ts`               |
 | Path of points, a bot's day track (P8 S-6)          | `src/renderer/src/components/ui/FinishPath.vue`                                  |

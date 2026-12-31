@@ -14,10 +14,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Changed
 
+- **Workers and bots keep apart.** **Hand off to a worker…** on a bot's session now says why it cannot be done: a worker runs without the bot's rules. A card that a bot moves wakes no worker, and a worker neither messages a bot nor asks it about files left uncommitted. In one folder they take turns: a bot's routine that comes due while a worker works there waits and then runs, and a worker waits for the bot.
 - **`doc-reader` no longer works in a bot's sessions.** It needs a file that would have let a bot speak to Harnu as if it were Harnu's own hook, and its answers could have told a bot that a file it may not open is there. A bot reads large docs whole. Your other bundled skills work for bots as before.
 
 ### Fixed
 
+- **A worker starts while a session of a bot is still starting.** Harnu could not tell which was which and refused the worker, which then tried again later.
 - **An expanded or maximized tab group now says so, and has a button to leave.** A button beside the split button reads **Exit expanded view** or **Restore group** on hover, and one click goes back. While a group is expanded, `Cmd/Ctrl+B` and the show-sidebar button (now also on that strip) leave the expanded view and show the sidebar, instead of doing nothing you could see. A double click on the empty part of the strip leaves it too.
 - **Harnu no longer crashes a few moments after opening on a Mac with many past sessions.** Harnu kept one open file for every session transcript in `~/.claude/projects`. Past about 10,000 transcripts macOS refused to start any new process for it, so terminals, git and helper processes failed, the sidebar showed "Watcher: too many files", and the app quit. Harnu now watches the whole folder with a single open file, however many transcripts there are.
 - **Harnu shows what a bot is doing.** In a Talk, in a routine that makes changes and in a session a bot starts, Harnu got no news: the dot did not follow the work, nothing came up in "Needs you", and no notice said it had finished. The terminal showed "hook failed · HTTP 403" again and again. Now all of that works, also after you resume or fork the session and while Claude Code compacts a long conversation. A bot's commands reach no more than before. On Linux this needs `curl`; when it is missing, "Needs you" on the Automations screen says so and shows the command that installs it.

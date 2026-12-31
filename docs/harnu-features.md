@@ -551,7 +551,7 @@ sidebar under "Show {n} workers".
 - `wakes`: `{ kind: 'pr', on: 'check-red' | 'conflict' | 'review' }` (needs a `pr` or `checks`
   finish), `{ kind: 'times', days, at }`, `{ kind: 'mission', on: 'step-done' }`,
   `{ kind: 'card', on: 'moved', to? }`. Left out: all three `pr` wakes for a `pr` or `checks`
-  finish, the mission one for a `step` finish, none otherwise. Only a collaborator's review or
+  finish, the mission one for a `step` finish, none otherwise. A card that a bot moved wakes nobody. Only a collaborator's review or
   comment wakes it, and nothing under the operator's GitHub login does.
 - `limits: { days?, wakes? }`: 7 days or 10 wakes by default (at most 30 and 50), then it asks the
   operator. Put in `brief` (4,000 characters) what it will not find alone, and pass your own
@@ -560,7 +560,8 @@ sidebar under "Show {n} workers".
 - ACK `{ ok, workerId, state, waiting? }`; `waiting` is `window` (no Harnu window open), `slot`
   (2 workers are awake), `folder` (another session is working there) or `usage-limit`.
 - `WORKER_LIMIT` (5 live per starting session, 20 in all), `WORKER_EXISTS` with the `workerId`
-  that already has that PR, `WORKER_CANNOT_START_WORKER`, `RUN_CANNOT_START_WORKER` (an
+  that already has that PR, `BOT_SESSION` (the `sessionId` you passed is a bot's, or may be; the worker
+  would not have the bot's rules: nothing is started, do not retry without it), `WORKER_CANNOT_START_WORKER`, `RUN_CANNOT_START_WORKER` (an
   automation's run). `WORKERS_NOT_READY` just after Harnu starts: retry shortly.
 - `list_workers` shows them (`kind: 'worker'`: `id`, `folderAlias`, `goal`, `state`, `finish`,
   `wakes`, `waiting`, `agentControllable`). `waiting: 'blocked'`: the operator blocked its folder,

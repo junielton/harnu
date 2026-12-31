@@ -80,7 +80,7 @@ A [worker](agent-control.md#handing-work-to-a-worker) is one job: a session that
 
 **Starting one.** Two ways, both opening the **New worker** form:
 
-- Right-click a session and choose **Hand off to a worker…**. The form is already filled in: the goal ("Take #412 to merge" when the branch has a pull request, else the session's title), the project, how it ends and, a little later, a brief written from the session by Claude Haiku. You can press **Start worker** without waiting for the brief; Harnu then writes one when the worker first starts. Whatever you type is never replaced. The session you hand off stays open. The entry is missing on a terminal, on a session with nothing on disk yet, on a worker's own session and in a folder where agents are blocked.
+- Right-click a session and choose **Hand off to a worker…**. The form is already filled in: the goal ("Take #412 to merge" when the branch has a pull request, else the session's title), the project, how it ends and, a little later, a brief written from the session by Claude Haiku. You can press **Start worker** without waiting for the brief; Harnu then writes one when the worker first starts. Whatever you type is never replaced. The session you hand off stays open. The entry is missing on a terminal, on a session with nothing on disk yet, on a worker's own session and in a folder where agents are blocked. **A bot's session cannot be handed off**: a worker runs without the bot's rules, so the form says so and **Start worker** stays off. For a separate job, use **New → Worker**.
 - **New → Worker** in this screen's header, or **New worker** on the empty Workers line.
 
 The form asks for:
@@ -398,7 +398,7 @@ Every run is a real model call, not a cheap poll. An automation every 5 minutes 
 
 - **Harnu has to be open.** Quit it, or let the computer sleep, and nothing runs until it is open again; there is no cloud fallback. What happens to a missed time is the **If missed** setting. Automations you had before this version run once; intervals created since wait for their next time.
 - **Your own hooks do not run inside a run**, and Harnu's only observe it (see above).
-- **At most two runs at once.** A third that comes due waits and starts when one ends. Only one run per automation waits: if its next time comes while it is still waiting, that one is recorded as `skipped`. An automation never overlaps itself. Those with **Run on boot** are the exception: they all start with the app, a few seconds apart.
+- **At most two runs at once.** A third that comes due waits and starts when one ends. Only one run per automation waits: if its next time comes while it is still waiting, that one is recorded as `skipped`. An automation never overlaps itself. A bot's routine also waits while a worker works in the same folder, unless you press **Run now**. Those with **Run on boot** are the exception: they all start with the app, a few seconds apart.
 
 **Skill not found.** When a prompt names a skill (`/name`) that Harnu could not find in a project at its last run, the run still starts, and the automation's row says **Skill not found: /name** in amber instead of when and where it runs. Fix the name in the prompt, or add the skill, and the mark goes away: at once if you remove the name from the prompt, at the next run otherwise. A skill that was found but refused (for example, one that declares hooks in a read-only automation) is not listed here; the run's history says why it was left out.
 
