@@ -7,7 +7,9 @@ import { describe, expect, it } from 'vitest'
 import { artifactTabs, artifactTabsOf } from '../src/renderer/src/lib/artifact-origin'
 import {
   filterRows,
+  indexPlacement,
   indexRows,
+  menuPlacement,
   projectGroups,
   sessionGroups,
   type IndexRow,
@@ -307,5 +309,78 @@ describe('kind filters and sites', () => {
       liveName: () => null
     })
     expect(closed.some((g) => g.owner === 's2')).toBe(false)
+  })
+})
+
+describe('a tab the operator opened on an artifact', () => {
+  const report = record('art-00000001', { seenAt: new Date(NOW).toISOString() })
+  const at = { folder: A, tabId: 'op-1' }
+
+  it('keeps the row out of Open, which holds what the seal counts, and still leads to the tab', () => {
+    const [row] = indexRows([report], [], new Map([[report.id, at]]))
+    expect(row).toMatchObject({ tab: null, shownIn: at, dot: 'open' })
+    expect(sessionGroups([row!], 's1').map((g) => g.type)).toEqual(['earlier'])
+  })
+})
+
+describe('where the popover stands', () => {
+  /** A terminal `height` px high at the top left of the window, with the seal 12 px in and 6 px down. */
+  const beside = (height: number, width = 900) =>
+    indexPlacement({
+      seal: { right: width - 12, bottom: 100 + 6 + 26 },
+      terminalBottom: 100 + height,
+      viewportWidth: 1200
+    })
+
+  it('hangs 4 px below the seal, right edge on the seal’s', () => {
+    expect(beside(600)).toEqual({ left: 888 - 356, top: 136, maxHeight: 384 })
+  })
+
+  it('leaves the bottom 56 px of a terminal at least 300 px high free', () => {
+    for (const height of [300, 340, 420, 476]) {
+      const { top, maxHeight } = beside(height)
+      expect(top + maxHeight, `${height}`).toBeLessThanOrEqual(100 + height - 56)
+    }
+    expect(beside(300).maxHeight).toBe(208)
+  })
+
+  it('never goes under 200 px, and keeps its width in a narrow terminal', () => {
+    expect(beside(200).maxHeight).toBe(200)
+    expect(beside(600, 300).left).toBe(8)
+    expect(
+      indexPlacement({
+        seal: { right: 1500, bottom: 130 },
+        terminalBottom: 700,
+        viewportWidth: 1200
+      }).left
+    ).toBe(1200 - 8 - 356)
+  })
+})
+
+describe('where a row menu stands', () => {
+  const size = { width: 200, height: 96 }
+  const viewport = { width: 1200, height: 800 }
+  const button = (top: number) => ({ top, bottom: top + 16, right: 900 })
+
+  it('goes below its button, right-aligned to it, or at the pointer', () => {
+    expect(menuPlacement({ anchor: button(100), point: null, size, viewport })).toEqual({
+      left: 700,
+      top: 118,
+      up: false
+    })
+    expect(
+      menuPlacement({ anchor: button(100), point: { x: 300, y: 140 }, size, viewport })
+    ).toEqual({ left: 300, top: 140, up: false })
+  })
+
+  it('flips up when it does not fit below, and keeps 8 px from every edge', () => {
+    expect(menuPlacement({ anchor: button(760), point: null, size, viewport })).toEqual({
+      left: 700,
+      top: 760 - 2 - 96,
+      up: true
+    })
+    expect(
+      menuPlacement({ anchor: button(100), point: { x: 1190, y: 4 }, size, viewport })
+    ).toEqual({ left: 1200 - 8 - 200, top: 8, up: false })
   })
 })
