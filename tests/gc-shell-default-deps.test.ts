@@ -51,8 +51,8 @@ import {
 import type { WorktreeBundle } from '../src/main/gc/bundle-core'
 import type { ReapItem } from '../src/main/reaper/reaper-core'
 
-// The Scheduler gives the list of bots; here nobody has one.
-setBotSource(async () => ({ bots: [], automations: [] }))
+// The Scheduler gives the list of bots; here nobody has one, until a test says so.
+beforeEach(() => setBotSource(async () => ({ bots: [], automations: [] })))
 
 const REPO = '/ws/org/proj/www'
 const WT = '/ws/org/proj/worktrees/PROJ-0000-slug'
@@ -163,6 +163,15 @@ describe('defaultGcShellDeps.listStacks', () => {
 })
 
 describe('reprobe over the default deps', () => {
+  it('asks the list of bots', async () => {
+    h.inspectAll.mockResolvedValue([])
+    const ops = createGcOps(await defaultGcShellDeps(() => null))
+    expect(await ops.reprobe(harvestable())).toEqual({ ok: true })
+    const ada = { id: 'b1', name: 'Ada', folder: WT }
+    setBotSource(async () => ({ bots: [ada], automations: [] }))
+    expect(await ops.reprobe(harvestable())).toEqual({ ok: false, reason: 'bot-home' })
+  })
+
   it('reports probe-failed when the docker listing fails, instead of reading it as no stacks', async () => {
     h.inspectAll.mockRejectedValue(timeoutError())
     const ops = createGcOps(await defaultGcShellDeps(() => null))
