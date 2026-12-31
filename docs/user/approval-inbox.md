@@ -170,9 +170,9 @@ request needs **Show full call** first:
 
 **"If you allow it, it may run without Codex CLI's sandbox."** Without the sandbox a command can write to any folder
 you can and use the network, also when the session is read-only. Codex asks about some commands because they want to
-leave the sandbox, and about others only because a rule in your Codex settings says so. It does not tell Harnu which
-of the two a request is, so the line is on both. A command that asks for more access, below, keeps the sandbox with
-that access added, so its row does not have the line.
+leave the sandbox. It asks about others because a rule in your Codex settings says so, or because it calls them
+dangerous, such as `rm -rf`; those can stay in it. It does not tell Harnu why it asks, so the line is on all of them.
+A command that asks for more access, below, keeps the sandbox with that access added, so its row does not have the line.
 
 **A command can ask for more access than the session has**, when you turned on Codex's `exec_permission_approvals`
 feature (it is off by default, and Codex calls it under development). Allow gives the command that access too, so the
