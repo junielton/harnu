@@ -133,6 +133,11 @@ afterEach(() => {
   i18n.global.locale.value = 'en'
 })
 
+it('a bot with no routine is something that exists: the header says all is quiet', async () => {
+  await open([bot()], [])
+  expect(body().text()).toContain('All quiet')
+})
+
 describe('the card', () => {
   it('sits between Needs you and Automations, and says what the bot did and does next', async () => {
     const w = await open([bot()])
