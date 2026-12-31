@@ -565,15 +565,15 @@ describe('who answers the requests of a conversation the terminal opens (stp-10)
     ])
   })
 
-  it('one that was there before keeps what it was saved with, and so does a copy', async () => {
+  it('one that was there before is told too; a copy keeps what its source has', async () => {
     known['old-1'] = {}
     s.opened('old-1')
     await joined('old-1')
+    expect(updates()).toEqual([{ threadId: 'old-1', approvalsReviewer: 'user' }])
     s.threadStarted('fork-1', { forkedFromId: 'old-1' })
     await joined('fork-1')
     await tick(20)
-    expect(updates()).toEqual([])
-    expect(sent('initialize')).toHaveLength(1)
+    expect(updates()).toHaveLength(1)
   })
 
   it.each([
@@ -590,16 +590,16 @@ describe('who answers the requests of a conversation the terminal opens (stp-10)
     await vi.waitFor(() => expect(server.sockets.size).toBe(1))
   })
 
-  it('a turn that starts meanwhile joins it once, after the update', async () => {
+  it('a turn that starts meanwhile is joined at once, and once', async () => {
     const held: FakeCall[] = []
     h.codex.on('thread/settings/update', (c) => void held.push(c))
     s.threadStarted('new-1')
     await vi.waitFor(() => expect(held).toHaveLength(1))
-    s.status('new-1', 'active')
     await tick(10)
     expect(joins()).toEqual([])
-    held[0].reply({})
+    s.status('new-1', 'active')
     await joined('new-1')
+    held[0].reply({})
     await tick(10)
     expect(joins()).toEqual(['new-1'])
   })
@@ -649,12 +649,86 @@ describe('the row says when a model answers (stp-10)', () => {
     expect(sent('thread/settings/update')).toEqual([])
   })
 
-  it('/resume into a conversation a model answers says so at once', async () => {
+  it('/resume into a conversation a model answers says so when Codex does not take Harnu’s setting', async () => {
     says.approvalsReviewer = 'auto_review'
+    h.codex.on('thread/settings/update', (c) => c.fail('unknown method', -32601))
     known['old-1'] = {}
     s.opened('old-1')
     await joined('old-1')
     await vi.waitFor(() => expect(told()).toEqual([['old-1', 'model']]))
+  })
+
+  describe('the first prompt of a conversation, before Codex took Harnu’s setting', () => {
+    let held: FakeCall[]
+    const seen = (): unknown[] =>
+      h.of('session.metadata.updated').map((e) => [e.ref.nativeId, e.metadata])
+    beforeEach(async () => {
+      held = []
+      h.codex.on('thread/settings/update', (c) => void held.push(c))
+      s.threadStarted('new-1')
+      await vi.waitFor(() => expect(held).toHaveLength(1))
+    })
+
+    it('a model reviews that turn: the row says so from its start to its end', async () => {
+      says.approvalsReviewer = 'auto_review'
+      s.startTurn('new-1', 'n1')
+      await vi.waitFor(() => expect(told()).toEqual([['new-1', 'model']]))
+      // From here Codex names the operator, and the turn that runs still has the model.
+      says.approvalsReviewer = 'user'
+      held[0].reply({})
+      await tick(20)
+      expect(told()).toHaveLength(1)
+      s.endTurn('new-1', 'n1')
+      await vi.waitFor(() => expect(told().at(-1)).toEqual(['new-1', 'operator']))
+    })
+
+    it('Codex names the operator already: which of the two came first is not known', async () => {
+      s.startTurn('new-1', 'n1')
+      await vi.waitFor(() => expect(seen()).toEqual([['new-1', { requestsSeen: 'not-all' }]]))
+    })
+
+    it('a Codex that refused it and has the operator answer anyway is not in doubt', async () => {
+      held[0].fail('nope')
+      await joined('new-1')
+      s.startTurn('new-1', 'n1')
+      await joined('new-1', 2)
+      await tick()
+      expect(seen()).toEqual([])
+    })
+  })
+
+  it('a late word about the conversation the row has left changes nothing', async () => {
+    const held: FakeCall[] = []
+    const answer = h.codex.scripted('thread/resume')
+    h.codex.on('thread/resume', (c) =>
+      c.params.threadId === 'thr-1' ? void held.push(c) : answer(c)
+    )
+    s.startTurn('thr-1', 't1')
+    await vi.waitFor(() => expect(held).toHaveLength(1))
+    s.threadStarted('new-1')
+    await joined('new-1')
+    await tick()
+    held[0].reply({ ...h.codex.threadAnswer('thr-1'), approvalsReviewer: 'auto_review' })
+    await tick(10)
+    expect(told()).toEqual([])
+  })
+
+  it('a lost connection inside a turn a model reviews does not end the warning', async () => {
+    says.approvalsReviewer = 'auto_review'
+    s.startTurn('thr-1', 't1')
+    await vi.waitFor(() => expect(told()).toEqual([['thr-1', 'model']]))
+    // “Ask for approval” counts from the next turn.
+    says = {
+      ...says,
+      approvalsReviewer: 'user',
+      thread: { id: 'thr-1', status: { type: 'active' } }
+    }
+    server.dropConnections()
+    await joined('thr-1', 2)
+    await tick(10)
+    expect(told()).toHaveLength(1)
+    s.endTurn('thr-1', 't1')
+    await vi.waitFor(() => expect(told().at(-1)).toEqual(['thr-1', 'operator']))
   })
 
   it('so does one of /new, when Codex did not take Harnu’s setting', async () => {
@@ -728,6 +802,7 @@ describe('a read-only session whose terminal opens another conversation (stp-10)
   let takesIt: boolean
   const started = async (posture: 'ask' | 'read-only' | 'bypass'): Promise<void> => {
     await h.adapter.launch(launchReq('row-2', CWD, { posture }))
+    readOnlyAtStart = posture === 'read-only' ? 1 : 0
     server = h.codex.started[1]
     s = script(server)
   }
@@ -750,8 +825,20 @@ describe('a read-only session whose terminal opens another conversation (stp-10)
       script(c.server).opened(id)
     })
   })
+  /** After what a read-only session says of itself at its start. */
   const told = (): unknown[] =>
-    h.of('session.metadata.updated').map((e) => [e.ref.nativeId, e.metadata])
+    h
+      .of('session.metadata.updated')
+      .map((e) => [e.ref.nativeId, e.metadata])
+      .slice(readOnlyAtStart)
+  let readOnlyAtStart: number
+
+  it('says at its start that it is one, for what the app tells about read-only', async () => {
+    await started('read-only')
+    const said = h.of('session.metadata.updated')
+    expect(said.map((e) => e.metadata)).toEqual([{ readOnly: 'holds' }])
+    expect(said[0].ref).toEqual({ harnuSessionId: 'row-2', nativeId: boundTo().at(-1) })
+  })
 
   it('/new and /clear stay read-only, and no folder is named', async () => {
     await started('read-only')
@@ -780,12 +867,23 @@ describe('a read-only session whose terminal opens another conversation (stp-10)
     await vi.waitFor(() => expect(told()).toEqual([['new-1', { readOnly: 'can-write' }]]))
   })
 
-  it('/resume changes nothing there, and the row says it until a read-only one is open', async () => {
+  it('/resume into one that can write makes it read-only', async () => {
+    await started('read-only')
+    known['old-1'] = {}
+    s.opened('old-1')
+    await joined('old-1')
+    expect(sent('thread/settings/update')).toEqual([{ threadId: 'old-1', ...READ_ONLY }])
+    await tick()
+    expect(told()).toEqual([])
+  })
+
+  it('the row says it of one that stays able to write, until a read-only one is open', async () => {
+    takesIt = false
     await started('read-only')
     known['old-1'] = {}
     s.opened('old-1')
     await vi.waitFor(() => expect(told()).toEqual([['old-1', { readOnly: 'can-write' }]]))
-    expect(sent('thread/settings/update')).toEqual([])
+    takesIt = true
     s.threadStarted('new-1')
     await vi.waitFor(() => expect(told().at(-1)).toEqual(['new-1', { readOnly: 'holds' }]))
   })

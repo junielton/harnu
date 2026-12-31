@@ -10,7 +10,7 @@ import { createTelemetryStore } from '../src/main/telemetry-store'
 import { createCodexAdapter } from '../src/main/providers/codex/adapter'
 import type { CodexProbeDeps } from '../src/main/providers/codex/probe'
 import type { AdapterEvent, AgentAdapter, LaunchRequest } from '../src/shared/agent-adapter'
-import { trustsAll } from './helpers/codex-harness'
+import { codexId, trustsAll } from './helpers/codex-harness'
 import { FakeCodex, type FakeCall, type FakeServer } from './fakes/codex-server'
 
 vi.mock('electron', () => ({ app: { getPath: () => '/ud', getVersion: () => '9.9.9' } }))
@@ -315,27 +315,48 @@ describe('launch', () => {
       const fork = (): Promise<string> =>
         failure(adapter.fork!({ ...req('row-1'), fromNativeId: 'thr-1' }))
 
+      /** An id made while Codex forks: later than the request. */
+      const fresh = (): string => codexId(Date.now() + 1000)
+
       it('is removed from Codex, and nothing else is', async () => {
-        copy('fork-9')
+        const id = fresh()
+        copy(id)
         codex.on('thread/delete', (c) => c.reply({}))
         expect(await fork()).toMatch(refused)
-        expect(deleted()).toEqual([{ threadId: 'fork-9' }])
+        expect(deleted()).toEqual([{ threadId: id }])
       })
 
       it('stays when Codex does not say it is a copy of this session', async () => {
         for (const from of ['thr-7', null, '']) {
-          copy('fork-9', from)
+          copy(fresh(), from)
           expect(await fork()).toMatch(refused)
         }
         expect(deleted()).toEqual([])
       })
 
+      it('an earlier copy of the same session that Codex names by mistake stays', async () => {
+        codex.on('thread/delete', (c) => c.reply({}))
+        // Made a moment before the request, and one whose id does not say when.
+        for (const id of [codexId(Date.now() - 1), 'fork-9']) {
+          copy(id)
+          const said = await fork()
+          expect(said).toMatch(refused)
+          expect(said).toMatch(/may stay in Codex’s conversations/)
+        }
+        expect(deleted()).toEqual([])
+      })
+
       it('that Codex does not remove is named, and the reason stays', async () => {
-        copy('fork-9')
+        copy(fresh())
         codex.on('thread/delete', (c) => c.fail('no'))
         const said = await fork()
         expect(said).toMatch(refused)
-        expect(said).toMatch(/The copy stays in Codex’s conversations/)
+        expect(said).toMatch(/may stay in Codex’s conversations/)
+      })
+
+      it('that Codex does not name at all: the message says that it may be there', async () => {
+        codex.on('thread/fork', (c) => c.reply({ thread: {}, approvalsReviewer: 'user' }))
+        expect(await fork()).toMatch(/no id.*A copy may stay in Codex’s conversations/)
       })
 
       it('a refused start and a refused resume remove nothing', async () => {
