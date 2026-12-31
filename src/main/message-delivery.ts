@@ -89,6 +89,7 @@ interface Pending {
   label: string
   chars: number
   hash: string
+  sentAt: number
   expiresAt: number
 }
 
@@ -124,6 +125,7 @@ export interface DeliveryNotice {
   label: string
   chars: number
   hash: string
+  sentAt: number
   /** Why an expired message never reached the prompt. */
   why?: 'timeout' | 'session-ended' | 'quit' | 'refused'
   /** For `refused`: the adapter's reason. */
@@ -141,8 +143,8 @@ export interface MessageDeliveryDeps {
     folder: string
   ): Promise<DeliveryResult>
   stateOf(recipient: string): SessionState | undefined
-  /** Why the last attempt wrote nothing at an idle prompt, when the guard said. */
-  holdOf?(recipient: string): NoticeHoldReason | undefined
+  /** Why the last attempt since then wrote nothing at an idle prompt, when the guard said. */
+  holdOf?(recipient: string, since: number): NoticeHoldReason | undefined
   /** A queued message reached the prompt, or expired: one audit row, and Activity for an expiry. */
   report(notice: DeliveryNotice): void
   setTimer(fn: () => void, ms: number): unknown
@@ -204,7 +206,8 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
       folder: item.folder,
       label: item.label,
       chars: item.chars,
-      hash: item.hash
+      hash: item.hash,
+      sentAt: item.sentAt
     }
   }
 
@@ -227,6 +230,10 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
     )
   }
 
+  /** What holds a new message: found by its own try, or shortly before by one of a message ahead of it. */
+  const holdFor = (item: Pending): NoticeHoldReason | undefined =>
+    deps.holdOf?.(item.recipient, item.sentAt - 2 * MESSAGE_RETRY_MS)
+
   function enqueue(item: Pending, state: SessionState | undefined, parked: boolean): SendOutcome {
     if (queue.enqueue(item.recipient, item) === 'full') {
       deps.store.drop(item.envelope.id)
@@ -237,7 +244,7 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
     if (!parked) retryLater(item.recipient)
     return {
       status: 'queued',
-      waitingFor: parked ? 'parked' : waitingForOf(state, deps.holdOf?.(item.recipient)),
+      waitingFor: parked ? 'parked' : waitingForOf(state, holdFor(item)),
       expiresAt: item.expiresAt
     }
   }
@@ -319,11 +326,12 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
     async send(req): Promise<SendOutcome> {
       if (quitting) return { status: 'refused', reason: 'Harnu is quitting' }
       if (!queue.hasRoom(req.recipient)) return { status: 'refused', reason: 'MESSAGE_QUEUE_FULL' }
+      const sentAt = deps.now()
       deps.store.put({
         envelope: req.envelope,
         recipient: req.recipient,
         body: req.body,
-        sentAt: deps.now()
+        sentAt
       })
       const item: Pending = {
         envelope: req.envelope,
@@ -333,6 +341,7 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
         label: req.label,
         chars: req.body.length,
         hash: bodyHashPrefix(req.body),
+        sentAt,
         expiresAt: queue.deadline()
       }
       const state = deps.stateOf(req.recipient)
@@ -363,7 +372,7 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
           arm()
           out = {
             status: 'queued',
-            waitingFor: waitingForOf(deps.stateOf(req.recipient), deps.holdOf?.(req.recipient)),
+            waitingFor: waitingForOf(deps.stateOf(req.recipient), holdFor(item)),
             expiresAt: item.expiresAt
           }
         }
@@ -503,17 +512,17 @@ export const messagePromptPort: PromptPort = {
 }
 
 /** Why a message waited out its hour, and what gets the session messages again where that takes a step. */
-function expiredWhy(recipient: string): string {
+function expiredWhy(recipient: string, sentAt: number): string {
   // Only the first conversation gets messages. After a bare /new its row still has the ended terminal,
   // and a restart opens it; after a prompt there, a restart opens the new one.
   if (wasLeft(recipient))
     return 'The terminal of the session went to another conversation, for example with /new, and Harnu delivers no message there. To get messages again, quit it and open the first conversation from its own row. If that row still shows the ended terminal, choose Restart session in its right-click menu.'
   if (messageToolGap(recipientSessionKey(recipient)) === 'moved')
     return "The terminal of the session went to another conversation and came back, and the session may have lost Harnu's message tool meanwhile. To get messages again, quit it and choose Restart session in the row's right-click menu."
-  // The last try can be long ago: it says why only while the session is idle.
+  // The last try can be long ago, or older than this message: then it does not say why.
   const triedNow =
     getTaskState(recipient) === 'idle' && !isHibernated(recipientSessionKey(recipient))
-  switch (triedNow ? noticeGuard.lastHold(recipient) : undefined) {
+  switch (triedNow ? noticeGuard.lastHold(recipient, sentAt) : undefined) {
     case 'unreadable':
       return "Harnu could not find an empty prompt on the session's screen: a picker or dialog stayed open, the pane was too narrow to show the whole prompt, or this Copilot version draws it in a way Harnu does not read."
     case 'not-empty':
@@ -534,10 +543,7 @@ function reportNotice(n: DeliveryNotice): void {
       `${n.why ? ` (${n.why})` : ''}, ${n.chars} chars, sha256:${n.hash}`,
     result: n.outcome === 'delivered' ? 'ok' : 'expired'
   })
-  if (n.outcome !== 'expired') return
-  const why = n.why === 'timeout' ? expiredWhy(n.recipient) : ''
-  noticeGuard.forgetHold(n.recipient)
-  if (!bridge) return
+  if (n.outcome !== 'expired' || !bridge) return
   void bridge
     .dispatch('notify.push', {
       folderPath: n.folder,
@@ -552,7 +558,7 @@ function reportNotice(n: DeliveryNotice): void {
             ? 'The session ended before the message reached its prompt.'
             : n.why === 'quit'
               ? 'Harnu quit before the message reached its prompt.'
-              : why,
+              : expiredWhy(n.recipient, n.sentAt),
       kind: 'warning',
       sessionId: n.recipient
     })
@@ -618,7 +624,7 @@ export function sharedMessageDelivery(): MessageDelivery {
       return adapter.deliverMessage(ref, envelope, body)
     },
     stateOf: (recipient) => getTaskState(recipient),
-    holdOf: (recipient) => noticeGuard.lastHold(recipient),
+    holdOf: (recipient, since) => noticeGuard.lastHold(recipient, since),
     report: reportNotice,
     setTimer: (fn, ms) => setTimeout(fn, ms),
     clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>)
