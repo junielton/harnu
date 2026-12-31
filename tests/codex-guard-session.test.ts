@@ -195,6 +195,16 @@ describe('whether a session can be held to the guard', () => {
     expect(await h.adapter.toolGate!({ nativeId: 'new-1' })).toMatchObject({ on: false })
   })
 
+  it('is asked for the thread the terminal opened, without waiting for a turn', async () => {
+    await start()
+    trust['thr-1'] = { trustStatus: 'trusted' }
+    trust['fork-1'] = { trustStatus: 'trusted' }
+    await h.adapter.launch(launchReq('row-1', CWD))
+    await vi.waitFor(() => expect(gates()).toHaveLength(1))
+    script(h.codex.started[0]).threadStarted('fork-1', { forkedFromId: 'thr-1' })
+    await vi.waitFor(() => expect(gates().at(-1)).toEqual(['fork-1', 'per-call']))
+  })
+
   it('goes when the server is lost', async () => {
     await start()
     trust['thr-1'] = { trustStatus: 'trusted' }

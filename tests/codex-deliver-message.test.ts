@@ -193,6 +193,33 @@ describe('Codex deliverMessage', () => {
     expect(sent()).toEqual([])
   })
 
+  it('a conversation Harnu does not hear all of yet: queued until it does', async () => {
+    const answer = h.codex.scripted('thread/resume')
+    const held: FakeCall[] = []
+    h.codex.on('thread/resume', (c) => void held.push(c))
+    say.threadStarted('thr-new')
+    await vi.waitFor(() => expect(held).toHaveLength(1))
+    expect(await deliver('thr-new')).toEqual({ outcome: 'queued' })
+    expect(sent()).toEqual([])
+    held.forEach(answer)
+    await vi.waitFor(async () => expect(await deliver('thr-new')).toEqual({ outcome: 'delivered' }))
+  })
+
+  it('back, and the terminal goes on before Codex told of the last one: the next one gets it', async () => {
+    const answer = h.codex.scripted('thread/resume')
+    const held: FakeCall[] = []
+    h.codex.on('thread/resume', (c) =>
+      c.params.threadId === 'thr-1' ? void held.push(c) : answer(c)
+    )
+    server.dropConnections()
+    await vi.waitFor(() => expect(held).toHaveLength(1))
+    say.threadStarted('thr-new')
+    await tick()
+    held[0].fail('gone')
+    await vi.waitFor(async () => expect(await deliver('thr-new')).toEqual({ outcome: 'delivered' }))
+    expect(sent()).toHaveLength(1)
+  })
+
   describe('the connection is lost before Codex answers', () => {
     const lose = (c: FakeCall): void => c.server.dropConnections()
 

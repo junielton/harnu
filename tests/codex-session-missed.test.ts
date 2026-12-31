@@ -310,6 +310,41 @@ describe('more than one gap, more than one conversation', () => {
     expect(boundTo()).toEqual(['thr-1', a, b])
   })
 
+  it('of two that worked with a model, the one the row does not go to asks the operator too', async () => {
+    await launch()
+    const [a, b] = [1, 2].map((n) => codexId(Date.now() + 1000 + n, n))
+    await gap(() => {
+      open[a] = { turnAt: Date.now() + 2000 }
+      open[b] = { turnAt: Date.now() + 5000 }
+    })
+    expect(boundTo()).toEqual(['thr-1', b])
+    await vi.waitFor(() =>
+      expect(
+        updates()
+          .map((u) => u.threadId)
+          .sort()
+      ).toEqual([a, b].sort())
+    )
+  })
+
+  it('a turn between two gaps is not one of the second', async () => {
+    const real = Date.now
+    let late = 0
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => real() + late)
+    try {
+      await launch()
+      await gap(() => undefined)
+      const between = real() + 30_000
+      late = 60_000
+      const id = codexId(real() - 60_000)
+      await gap(() => void (open[id] = { turnAt: between }))
+      await vi.waitFor(() => expect(updates()).toHaveLength(1))
+      expect(boundTo()).toEqual(['thr-1'])
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
   it('a list in pages is read to its end', async () => {
     await launch()
     const id = codexId(Date.now() + 1000)

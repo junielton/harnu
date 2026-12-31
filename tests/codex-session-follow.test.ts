@@ -682,6 +682,35 @@ describe('the row says when a model answers (stp-10)', () => {
       expect(told()).toHaveLength(1)
       s.endTurn('new-1', 'n1')
       await vi.waitFor(() => expect(told().at(-1)).toEqual(['new-1', 'operator']))
+      // What ran in that turn cannot be undone, so the row goes on to say that a model may have answered.
+      const said = seen().map((e) => (e as [string, object])[1])
+      expect(Object.assign({}, ...said)).toEqual({
+        requestsAnsweredBy: 'operator',
+        requestsSeen: 'not-all'
+      })
+    })
+
+    it('Codex takes the setting between that turn’s start and its answer: a model may review it', async () => {
+      says = { ...says, thread: WORKS }
+      const answer = h.codex.scripted('thread/resume')
+      const asked: FakeCall[] = []
+      h.codex.on('thread/resume', (c) => void asked.push(c))
+      s.startTurn('new-1', 'n1')
+      await vi.waitFor(() => expect(asked).toHaveLength(1))
+      held[0].reply({})
+      await tick(10)
+      asked.forEach(answer)
+      await vi.waitFor(() => expect(seen()).toEqual([['new-1', { requestsSeen: 'not-all' }]]))
+    })
+
+    it('a prompt after Codex took it is not in doubt', async () => {
+      held[0].reply({})
+      await joined('new-1')
+      says = { ...says, thread: WORKS }
+      s.startTurn('new-1', 'n1')
+      await joined('new-1', 2)
+      await tick()
+      expect(seen()).toEqual([])
     })
 
     it('Codex names the operator already: which of the two came first is not known', async () => {
@@ -697,6 +726,24 @@ describe('the row says when a model answers (stp-10)', () => {
       await joined('new-1', 2)
       await tick()
       expect(seen()).toEqual([])
+    })
+  })
+
+  it('a conversation that works as it opens, with a model: the row says so, and after it that one may have answered', async () => {
+    says.approvalsReviewer = 'auto_review'
+    const status = { type: 'active', activeFlags: [] }
+    says.thread = { id: 'new-1', status }
+    h.codex.on('thread/settings/update', (c) => {
+      says.approvalsReviewer = 'user'
+      c.reply({})
+    })
+    s.threadStarted('new-1', { status })
+    await vi.waitFor(() => expect(sent('thread/settings/update')).toHaveLength(1))
+    await vi.waitFor(() => expect(told()).toContainEqual(['new-1', 'model']))
+    s.endTurn('new-1', 'n1')
+    await vi.waitFor(() => expect(told().at(-1)).toEqual(['new-1', 'operator']))
+    expect(h.of('session.metadata.updated').map((e) => e.metadata)).toContainEqual({
+      requestsSeen: 'not-all'
     })
   })
 

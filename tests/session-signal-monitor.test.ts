@@ -525,17 +525,17 @@ describe('a session whose requests a model answers', () => {
 // T545 stp-10: the row of a terminal that went on with another conversation, as the renderer reads it.
 describe('a warning when the row moves to another conversation', () => {
   /** The renderer's flags per id, with the addressing of adapter-router-ipc.ts. */
-  function world() {
+  function world(launched = 'synthetic-1') {
     const flags = new Map<string, SessionSignalWire>()
-    let row = 'synthetic-1'
+    let row = launched
     const m = createSignalMonitor({
       deadlineMs: () => 1e6,
       setTimer: () => 0,
       clearTimer: () => {},
       onChange(w) {
-        const at = w.harnuSessionId === 'synthetic-1' ? row : w.harnuSessionId
-        const { harnuSessionId: _h, nativeId: _n, ...rest } = w
-        for (const id of [at, w.nativeId]) {
+        const alias = w.harnuSessionId === launched ? row : w.harnuSessionId
+        const { harnuSessionId, nativeId: _n, ...rest } = w
+        for (const id of [alias === w.nativeId ? harnuSessionId : alias, w.nativeId]) {
           if (id === undefined) continue
           if (Object.values(rest).some(Boolean)) flags.set(id, w)
           else flags.delete(id)
@@ -553,12 +553,13 @@ describe('a warning when the row moves to another conversation', () => {
         cwd: '/w'
       })
     let native = 'A'
-    start('synthetic-1', native)
+    start(launched, native)
     row = 'A'
     return {
-      marked: () => [...flags.keys()].sort(),
+      /** No row has the id of a launch once its conversation is listed. */
+      marked: () => [...flags.keys()].filter((id) => id !== 'synthetic-1').sort(),
       start,
-      says: (metadata: object, harnuSessionId = 'synthetic-1', nativeId = native) =>
+      says: (metadata: object, harnuSessionId = launched, nativeId = native) =>
         route({
           ref: { harnuSessionId, nativeId },
           at: 1,
@@ -568,10 +569,10 @@ describe('a warning when the row moves to another conversation', () => {
       moves(id: string) {
         native = id
         route({
-          ref: { harnuSessionId: 'synthetic-1', nativeId: id },
+          ref: { harnuSessionId: launched, nativeId: id },
           at: 1,
           type: 'identity.bound',
-          harnuSessionId: 'synthetic-1',
+          harnuSessionId: launched,
           nativeId: id
         })
       },
@@ -583,42 +584,74 @@ describe('a warning when the row moves to another conversation', () => {
       },
       ends: () =>
         route({
-          ref: { harnuSessionId: 'synthetic-1', nativeId: native },
+          ref: { harnuSessionId: launched, nativeId: native },
           at: 1,
           type: 'session.ended'
         })
     }
   }
 
-  it('goes with it as soon as the new row is there', () => {
-    const w = world()
-    w.says({ requestsAnsweredBy: 'model' })
-    w.moves('F')
-    // Until F is listed, the row of A is the terminal's.
-    expect(w.marked()).toEqual(['A', 'F'])
-    w.listed('F')
-    expect(w.marked()).toEqual(['F'])
-    w.says({ requestsAnsweredBy: 'operator' })
-    expect(w.marked()).toEqual([])
-  })
+  describe.each([
+    ['started here', 'synthetic-1'],
+    ['opened from the list', 'A']
+  ])('of a session %s', (_name, launched) => {
+    it('goes with it as soon as the new row is there', () => {
+      const w = world(launched)
+      w.says({ requestsAnsweredBy: 'model' })
+      w.moves('F')
+      // Until F is listed, the row of A is the terminal's.
+      expect(w.marked()).toEqual(['A', 'F'])
+      w.listed('F')
+      expect(w.marked()).toEqual(['F'])
+      w.says({ requestsAnsweredBy: 'operator' })
+      expect(w.marked()).toEqual([])
+    })
 
-  it('is not left on the one before when only the new one has it', () => {
-    const w = world()
-    w.moves('B')
-    w.says({ requestsAnsweredBy: 'model', readOnly: 'can-write' })
-    w.listed('B')
-    expect(w.marked()).toEqual(['B'])
-  })
+    it('is not left on the one before when only the new one has it', () => {
+      const w = world(launched)
+      w.moves('B')
+      w.says({ requestsAnsweredBy: 'model', readOnly: 'can-write' })
+      w.listed('B')
+      expect(w.marked()).toEqual(['B'])
+    })
 
-  it('leaves nothing on any of several, also when the session ends', () => {
-    const w = world()
-    w.says({ requestsAnsweredBy: 'model' })
-    w.moves('B')
-    w.moves('C')
-    w.listed('C')
-    expect(w.marked()).toEqual(['C'])
-    w.ends()
-    expect(w.marked()).toEqual([])
+    it('leaves nothing on any of several, also when the session ends', () => {
+      const w = world(launched)
+      w.says({ requestsAnsweredBy: 'model' })
+      w.moves('B')
+      w.moves('C')
+      w.listed('C')
+      expect(w.marked()).toEqual(['C'])
+      w.ends()
+      expect(w.marked()).toEqual([])
+    })
+
+    it('goes on with a row that moves again, before and after the next one is listed', () => {
+      const w = world(launched)
+      w.says({ requestsAnsweredBy: 'model' })
+      w.moves('B')
+      w.listed('B')
+      w.moves('C')
+      expect(w.marked()).toEqual(['B', 'C'])
+      w.listed('C')
+      expect(w.marked()).toEqual(['C'])
+      w.moves('A')
+      w.listed('A')
+      expect(w.marked()).toEqual(['A'])
+      w.says({ requestsAnsweredBy: 'operator' })
+      expect(w.marked()).toEqual([])
+    })
+
+    it.each([{ readOnly: 'holds' }, { requestsSeen: 'none' }, { requestsSeen: 'not-all' }])(
+      'and %o ends with the session',
+      (metadata) => {
+        const w = world(launched)
+        w.says(metadata)
+        expect(w.marked()).toEqual(['A'])
+        w.ends()
+        expect(w.marked()).toEqual([])
+      }
+    )
   })
 
   it('never clears the mark of a session that runs the old one again', () => {

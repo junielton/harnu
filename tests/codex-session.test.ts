@@ -336,8 +336,9 @@ describe('launch', () => {
 
       it('an earlier copy of the same session that Codex names by mistake stays', async () => {
         codex.on('thread/delete', (c) => c.reply({}))
-        // Made a moment before the request, and one whose id does not say when.
-        for (const id of [codexId(Date.now() - 1), 'fork-9']) {
+        // Made a moment before the request, and ones whose id does not say when.
+        const random = 'ffffffff-ffff-4fff-8fff-ffffffffffff'
+        for (const id of [codexId(Date.now() - 1), 'fork-9', random]) {
           copy(id)
           const said = await fork()
           expect(said).toMatch(refused)
