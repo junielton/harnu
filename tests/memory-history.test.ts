@@ -7,7 +7,14 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { execFile, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { constants as fsConstants, promises as fs, rmSync, symlinkSync } from 'node:fs'
+import {
+  constants as fsConstants,
+  lstatSync,
+  promises as fs,
+  realpathSync,
+  rmSync,
+  symlinkSync
+} from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { promisify } from 'node:util'
@@ -748,39 +755,56 @@ async function countingTurns<T>(run: (turn: () => number) => Promise<T>): Promis
   }
 }
 
-/** Calls `note` with each path under `dir` that `name` of `fs` is asked for. */
-function watchPaths(name: 'lstat' | 'realpath', dir: string, note: (at: string) => void): void {
+/**
+ * Calls `note` with each path under `dir` that `name` of `fs` is asked for. With `atOnce` the
+ * answer is there already, as when all of a batch come in within one poll phase.
+ */
+function watchPaths(
+  name: 'lstat' | 'realpath',
+  dir: string,
+  note: (at: string) => void,
+  atOnce = false
+): void {
   const real = (fs[name] as (...args: unknown[]) => Promise<never>).bind(fs)
+  const now = (name === 'lstat' ? lstatSync : realpathSync) as unknown as (at: string) => never
   vi.spyOn(fs, name).mockImplementation((...args: unknown[]) => {
     const at = String(args[0])
     if (at.startsWith(`${dir}${path.sep}`)) note(at)
-    return real(...args)
+    if (!atOnce) return real(...args)
+    return new Promise<never>((resolve) => resolve(now(at)))
   })
 }
 
 // How long the stretches take is measured in `tests/perf/memory-history-snapshot.perf.ts`.
 describe('AC-7', () => {
-  it('no stretch on the main process: one batch of paths at most between two turns of the loop', async () => {
-    const { dir } = await newRepo()
-    await ensureScaffold(dir, NOW)
-    for (let i = 0; i < 3 * BATCH + 1; i++) await put(dir, `sessions/s-${i}.md`, `digest ${i}\n`)
-    for (let i = 0; i < 2 * BATCH; i++) await put(dir, `roadmap/T${i}-card.md`, `card ${i}\n`)
+  it.each([
+    ['as the disk answers', false],
+    ['when a whole batch is answered at once', true]
+  ])(
+    'no stretch on the main process: one batch of paths at most between two turns, %s',
+    async (_, atOnce) => {
+      const { dir } = await newRepo()
+      await ensureScaffold(dir, NOW)
+      for (let i = 0; i < 3 * BATCH + 1; i++) await put(dir, `sessions/s-${i}.md`, `digest ${i}\n`)
+      for (let i = 0; i < 2 * BATCH; i++) await put(dir, `roadmap/T${i}-card.md`, `card ${i}\n`)
 
-    const asked = { lstat: new Map<number, number>(), realpath: new Map<number, number>() }
-    await countingTurns(async (turn) => {
-      for (const name of ['lstat', 'realpath'] as const) {
-        watchPaths(name, dir, () => asked[name].set(turn(), (asked[name].get(turn()) ?? 0) + 1))
+      const asked = { lstat: new Map<number, number>(), realpath: new Map<number, number>() }
+      await countingTurns(async (turn) => {
+        for (const name of ['lstat', 'realpath'] as const) {
+          const count = (): unknown => asked[name].set(turn(), (asked[name].get(turn()) ?? 0) + 1)
+          watchPaths(name, dir, count, atOnce)
+        }
+        await snapshotMemory(dir)
+      })
+
+      for (const [name, perTurn] of Object.entries(asked)) {
+        const all = [...perTurn.values()]
+        const total = all.reduce((sum, n) => sum + n, 0)
+        expect(total, name).toBeGreaterThanOrEqual(5 * BATCH)
+        expect(Math.max(...all), name).toBeLessThanOrEqual(BATCH)
       }
-      await snapshotMemory(dir)
-    })
-
-    for (const [name, perTurn] of Object.entries(asked)) {
-      const all = [...perTurn.values()]
-      const total = all.reduce((sum, n) => sum + n, 0)
-      expect(total, name).toBeGreaterThanOrEqual(5 * BATCH)
-      expect(Math.max(...all), name).toBeLessThanOrEqual(BATCH)
     }
-  })
+  )
 
   it('gives the loop back between the passes over every path', async () => {
     const { dir } = await newRepo()

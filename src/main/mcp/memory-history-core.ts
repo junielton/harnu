@@ -514,6 +514,8 @@ async function walk(
     }
     for (let at = 0; at < names.length; at += BATCH) {
       await Promise.all(names.slice(at, at + BATCH).map(look))
+      // Answers that come in within one poll phase would start the next batch in the same turn.
+      await breathe()
     }
     for (const [at, file] of folders) await enter(at, file)
   }
@@ -611,6 +613,7 @@ async function hashFiles(
         leftOut.push({ path: file, why: 'unreadable' })
       })
     )
+    await breathe()
   }
 
   // A link is kept as its text: one object for each text.
