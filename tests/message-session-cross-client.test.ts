@@ -441,8 +441,13 @@ describe('message_session to a Copilot CLI session', () => {
   // The prompt's reason is of the last attempt, which can be an hour old, or of an earlier message.
   it.each([
     ['idle, its prompt full', 'idle', false, /prompt kept holding text/],
-    ['working', 'working', false, /awake, idle and free of open requests/],
-    ['asleep', 'idle', true, /awake, idle and free of open requests/]
+    [
+      'working',
+      'working',
+      false,
+      /awake, idle and free of open requests, and .* which conversation/
+    ],
+    ['asleep', 'idle', true, /awake, idle and free of open requests, and .* which conversation/]
   ] as const)('expiry while the session is %s says why', async (_, state, asleep, why) => {
     vi.useFakeTimers()
     const hold = vi.spyOn(noticeGuard, 'lastHold').mockReturnValue('not-empty')

@@ -489,8 +489,8 @@ const NO_VERBS: Record<NoVerbsWhy, { is: string; first?: string }> = {
     first: 'turns it on in Settings → Control server'
   },
   'folder-blocked': {
-    is: 'its folder is blocked for agents',
-    first: "unblocks it in the folder's right-click menu"
+    is: 'its folder, or one above it, is blocked for agents',
+    first: 'unblocks it in the right-click menu of the folder that is blocked'
   },
   'left-out': {
     is: "the operator's own settings of its client already have an MCP server named harnu, or could not be read",

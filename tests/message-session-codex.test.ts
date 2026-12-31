@@ -473,35 +473,40 @@ describe.skipIf(process.platform === 'win32')('message_session to a Codex sessio
       )
 
       it.each([
-        ['stays there', false],
-        ['comes back and is idle there', true]
-      ])('its hour ends, and the terminal %s: the real reason is told', async (_, back) => {
-        vi.useFakeTimers({
-          toFake: ['setTimeout', 'clearTimeout', 'Date'],
-          shouldAdvanceTime: true
-        })
-        try {
-          const p = await open()
-          p.s.startTurn(p.id, 't1')
-          expect((await message(p.address)).json).toMatchObject({ waitingFor: 'working' })
-          h.notices.length = 0
-          if (back) {
-            await thereAndBack(p)
-            p.s.startTurn(p.id, 't2')
-            p.s.endTurn(p.id, 't2')
-          } else p.s.threadStarted(uid())
-          await tick(20)
-          await vi.advanceTimersByTimeAsync(61 * 60_000)
-          // A try can be in flight at the deadline: its folder check is real.
-          await vi.waitFor(() => expect(h.notices).toHaveLength(1))
-          expect(h.notices[0].title).toMatch(/expired and was not delivered/)
-          expect(h.notices[0].description).toMatch(/another conversation/)
-          expect(h.notices[0].description).toMatch(/Restart session/)
-          expect(lines(p)).toEqual([])
-        } finally {
-          vi.useRealTimers()
+        // Restart session would open the new conversation, which gets no messages.
+        ['stays there', false, /open the first conversation from its own row/, /Restart session/],
+        ['comes back and is idle there', true, /Restart session/, /its own row/]
+      ])(
+        'its hour ends, and the terminal %s: the real reason is told',
+        async (_, back, then, not) => {
+          vi.useFakeTimers({
+            toFake: ['setTimeout', 'clearTimeout', 'Date'],
+            shouldAdvanceTime: true
+          })
+          try {
+            const p = await open()
+            p.s.startTurn(p.id, 't1')
+            expect((await message(p.address)).json).toMatchObject({ waitingFor: 'working' })
+            h.notices.length = 0
+            if (back) {
+              await thereAndBack(p)
+              p.s.startTurn(p.id, 't2')
+              p.s.endTurn(p.id, 't2')
+            } else p.s.threadStarted(uid())
+            await tick(20)
+            await vi.advanceTimersByTimeAsync(61 * 60_000)
+            // A try can be in flight at the deadline: its folder check is real.
+            await vi.waitFor(() => expect(h.notices).toHaveLength(1))
+            expect(h.notices[0].title).toMatch(/expired and was not delivered/)
+            expect(h.notices[0].description).toMatch(/another conversation/)
+            expect(h.notices[0].description).toMatch(then)
+            expect(h.notices[0].description).not.toMatch(not)
+            expect(lines(p)).toEqual([])
+          } finally {
+            vi.useRealTimers()
+          }
         }
-      })
+      )
     })
   })
 

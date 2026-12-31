@@ -78,6 +78,7 @@ import { registerFactoryForTests } from '../src/main/adapter-registry'
 import {
   adapterBindings,
   resetAdapterRouterForTests,
+  routeAdapterEvent,
   startAdapterRouter
 } from '../src/main/adapter-router'
 import {
@@ -152,6 +153,8 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
   let refusal = ''
   /** The client keeps Harnu's server out: the operator's own has its name, or nobody could say. */
   let ownServer = false
+  /** Harnu loses its connection to the client while it starts. */
+  let lost = false
   /** Set, a drained card's launch waits for it. */
   let gate: Promise<unknown> | null = null
   /** What the drain told the window. */
@@ -384,7 +387,13 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
           if (refusal) throw new Error(refusal)
           asked.push(req)
           if (ownServer) req.mcp?.leftOut?.()
-          return base.launch(req)
+          const launched = await base.launch(req)
+          if (lost) {
+            const ref = { harnuSessionId: req.harnuSessionId, nativeId: launched.nativeId }
+            const gone = { type: 'provider.error', kind: 'disconnected' } as const
+            routeAdapterEvent(P, { ...gone, ref, at: Date.now() })
+          }
+          return launched
         },
         resume: async (req: LaunchRequest & { nativeId: string }) => (
           asked.push(req),
@@ -412,6 +421,7 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
     notices = []
     refusal = ''
     ownServer = false
+    lost = false
     gate = null
     drained.splice(0)
     gone.splice(0)
@@ -549,6 +559,7 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
       const reason = String(notices[0].description)
       expect(reason).toMatch(/^NO_STEP_VERBS: /)
       expect(reason).toMatch(why)
+      expect(reason).toMatch(/To give it the verbs, the operator (.+ and )?restarts the session\.$/)
       expect(CAUSES.filter(([, , text]) => text.test(reason))).toHaveLength(1)
       if (verbsError !== undefined) expect(verbsError).toBe(reason)
       await vi.waitFor(async () => expect(await readLog(id)).toContain(reason))
@@ -581,11 +592,20 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
         },
         /control server was not running/
       ],
-      ['its folder is blocked', { cause: block(true), undo: block(false) }, /blocked for agents/],
+      [
+        'its folder is blocked',
+        { cause: block(true), undo: block(false) },
+        /its folder, or one above it, is blocked for agents/
+      ],
       [
         'its client left the server out',
         { cause: async () => void (ownServer = true), undo: async () => {} },
         /MCP server named harnu/
+      ],
+      [
+        'the connection to its client was lost as it started',
+        { cause: async () => void (lost = true), undo: async () => {} },
+        /lost its connection to it/
       ]
     ]
     describe.each(CAUSES)('%s', (_, { cause, undo }, why) => {

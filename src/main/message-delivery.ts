@@ -502,14 +502,13 @@ export const messagePromptPort: PromptPort = {
   paste: pasteAt
 }
 
-/** Its terminal went to another conversation: also one that came back gets no message (`messageToolGap`). */
-const wentElsewhere = (recipient: string): boolean =>
-  wasLeft(recipient) || messageToolGap(recipientSessionKey(recipient)) === 'moved'
-
-/** Why a message waited out its hour. */
+/** Why a message waited out its hour, and what gets the session messages again where that takes a step. */
 function expiredWhy(recipient: string): string {
-  if (wentElsewhere(recipient))
-    return 'The terminal of the session went to another conversation, for example with /new. Harnu delivers no message there after that, also when the terminal comes back. Restart session in its right-click menu gets it messages again.'
+  // A restart opens the conversation its terminal shows, and only the first one gets messages.
+  if (wasLeft(recipient))
+    return 'The terminal of the session went to another conversation, for example with /new, and Harnu delivers no message there. To get messages again, quit it and open the first conversation from its own row.'
+  if (messageToolGap(recipientSessionKey(recipient)) === 'moved')
+    return "The terminal of the session went to another conversation and came back, and the session may have lost Harnu's message tool meanwhile. To get messages again, quit it and choose Restart session in the row's right-click menu."
   // The last try can be long ago, or of an earlier message: it says why only while the session is idle.
   const triedNow =
     getTaskState(recipient) === 'idle' && !isHibernated(recipientSessionKey(recipient))
@@ -519,7 +518,7 @@ function expiredWhy(recipient: string): string {
     case 'not-empty':
       return 'The prompt kept holding text that was not sent.'
     default:
-      return 'It waited 60 minutes, and Harnu found no moment to deliver it: the session has to be awake, idle and free of open requests.'
+      return 'It waited 60 minutes, and Harnu found no moment to deliver it: the session has to be awake, idle and free of open requests, and Harnu has to know which conversation its terminal shows.'
   }
 }
 
