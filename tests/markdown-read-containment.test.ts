@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import * as path from 'node:path'
-import { mkdtempSync, writeFileSync, symlinkSync, rmSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, symlinkSync, rmSync, promises as fs } from 'node:fs'
 
 /**
  * Containment hardening for the T74 markdown reader (AC5/AC6), broadened by
@@ -21,13 +21,18 @@ vi.mock('electron', () => ({
   ipcMain: { handle: (): void => {}, on: (): void => {} }
 }))
 
+vi.mock('../src/main/user-projects', () => ({ readUserProjects: async () => ({ projects: [] }) }))
+vi.mock('../src/main/claude-reader', () => ({ scanFolders: async () => [] }))
+
 import {
   checkMarkdownReadAllowed,
   isExactPathSymlink,
   isProseExt,
   PROSE_EXTENSIONS,
-  MAX_MARKDOWN_BYTES
+  MAX_MARKDOWN_BYTES,
+  readMarkdownFile
 } from '../src/main/markdown-read'
+import { endsWith, makePipe } from './helpers/pipe'
 import { realTmpdir } from './helpers/tmp'
 
 describe('markdown read — prose-rendering extensions (Cluster G: no longer an admission gate)', () => {
@@ -158,5 +163,29 @@ describe('markdown read — path containment', () => {
         rmSync(tmp, { recursive: true, force: true })
       }
     })
+  })
+})
+
+describe.skipIf(process.platform === 'win32')('markdown read — a file a bot can swap', () => {
+  it('that becomes a named pipe during the look holds up no read', async () => {
+    const dir = mkdtempSync(path.join(realTmpdir(), 'harnu-md-pipe-'))
+    try {
+      const image = path.join(dir, 'a.png')
+      writeFileSync(image, 'png')
+      const stat = fs.stat.bind(fs)
+      const spy = vi.spyOn(fs, 'stat').mockImplementation((async (p: string) => {
+        const is = await stat(p)
+        if (p === image && is.isFile()) await makePipe(image)
+        return is
+      }) as never)
+      const read = (): ReturnType<typeof readMarkdownFile> =>
+        readMarkdownFile(image, undefined, image)
+      expect(await endsWith(read(), [image])).toMatchObject({ ok: true, kind: 'image' })
+      spy.mockRestore()
+      await makePipe(image)
+      expect(await endsWith(read(), [image])).toMatchObject({ ok: false, code: 'not-found' })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { isPathAllowed } from './settings'
 import { findBotFile, linkedInHome, readHomeFile, type BotFile } from './bots/files'
 import { keybindingsFilePath } from './keybindings'
+import { openPlain } from './plain-file'
 import { readUserProjects } from './user-projects'
 import { scanFolders } from './claude-reader'
 import {
@@ -242,19 +243,20 @@ export async function readMarkdownFile(
     if (typeof got === 'string') return deny(got)
     buf = got
   } else {
-    let size: number
+    // Judged by what was opened: a bot can swap the file for a named pipe after a look, and a plain
+    // read of one waits for ever.
+    const handle = await openPlain(resolved).catch((e: NodeJS.ErrnoException) =>
+      e.code === 'EACCES' || e.code === 'EPERM' ? 'read-failed' : null
+    )
+    if (handle === null) return deny('not-found')
+    if (typeof handle === 'string') return deny('read-failed')
     try {
-      const stat = await fs.stat(resolved)
-      if (!stat.isFile()) return deny('not-found')
-      size = stat.size
-    } catch {
-      return deny('not-found')
-    }
-    if (size > MAX_MARKDOWN_BYTES) return deny('too-large')
-    try {
-      buf = await fs.readFile(resolved)
+      if ((await handle.stat()).size > MAX_MARKDOWN_BYTES) return deny('too-large')
+      buf = await handle.readFile()
     } catch {
       return deny('read-failed')
+    } finally {
+      await handle.close()
     }
   }
   const kind = classifyFileKind(resolved, buf.subarray(0, Math.min(buf.length, BINARY_SNIFF_BYTES)))
