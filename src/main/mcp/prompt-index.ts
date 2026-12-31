@@ -946,12 +946,25 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     return run
   }
 
-  const forget = (checkout: string): Promise<number | null> => inLine(() => erase(checkout))
+  /** Raised by each erase: what a search made of the files before it is not kept. */
+  let erasures = 0
+
+  /** After an erase: no copy of what was held of past sessions stays in memory. */
+  async function letGo(): Promise<void> {
+    erasures++
+    for (const checkout of readAt.keys()) {
+      promptWords(checkout).done()
+      await commands.release(checkout, true)
+    }
+  }
+
+  const forget = (checkout: string): Promise<number | null> =>
+    inLine(() => erase(checkout).finally(letGo))
 
   /** A build of every repository is what erases what the switch refuses. */
   const eraseRefused = (): Promise<void> =>
     inLine(async () => {
-      const whole = !closed && (await build(EVERY))
+      const whole = !closed && (await build(EVERY).finally(letGo))
       if (!whole) throw new Error('not everything could be erased')
     })
 
@@ -1123,6 +1136,7 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     const { build: mayBuild = true, denied, also = [] } = opts
     if (!digestTargetAllowed(checkout, homedir())) return {}
     const started = performance.now()
+    const erasedBefore = erasures
     // The switch first: unreadable, nothing is answered.
     await refusal(checkout, checkout, null)
     const kept = join(deps.dir(), keptName(checkout))
@@ -1170,6 +1184,8 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     const building = pending.has(checkout) || pending.has(EVERY)
     const unread = (old && failing) || ran.incomplete || failedPrompts
     const prompts = await stillKept(checkout, identity, quoted)
+    // An erase ran meanwhile: what this search made may still hold what was erased.
+    if (erasures !== erasedBefore) promptWords(checkout).done()
     const incomplete = building ? 'building' : unread ? 'unavailable' : null
     return {
       ...(prompts.length ? { prompts } : {}),

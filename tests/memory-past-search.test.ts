@@ -1221,6 +1221,9 @@ describe("the chapter's switch and erase", () => {
     const asking = newIndex({
       refusal: async (source) => (source.folder === lost ? 'unknown' : digestRefusal(source))
     })
+    // Its own build first: an index that never looked calls everything out of date.
+    await asking.refresh(repo)
+    await asking.settled()
     const answer = await asking.search(repo, 'walrus')
     expect(commandsOf(answer)).toEqual(['echo walrus here'])
     expect(answer.promptIndex).toBeUndefined()
