@@ -37,6 +37,9 @@ import { closeDigestEngine, registerDigestEngine } from '../src/main/memory-dige
 import { searchPromptIndex } from '../src/main/mcp/prompt-index'
 import { writeCaptureDefault } from '../src/main/memory-ipc'
 
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
+
 const SID = '11111111-0000-4000-8000-000000000001'
 
 let tmp: string

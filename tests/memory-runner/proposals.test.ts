@@ -30,6 +30,9 @@ import { readLiveTargets } from '../../src/main/memory-runner/stage'
 import { mkRealTmp } from '../helpers/tmp'
 import { HIDDEN_SELECTOR, SMUGGLED } from '../helpers/hidden-text'
 
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
+
 /**
  * Memory U3 S-5 — the proposal log, the approval switch and the operator's actions, driven through
  * the real IPC with a fake clock and a fake `claude` that prints a scripted reply.

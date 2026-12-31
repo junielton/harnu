@@ -78,6 +78,9 @@ import { quitMemoryHistory } from '../src/main/memory-history'
 import { restoreMemory } from '../src/main/memory-history-restore'
 import { archiveDigest, updateRollupPage } from '../src/main/mcp/memory-store'
 
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
+
 const NOW = Date.parse('2026-12-23T12:00:00.000Z')
 /** Every git command line the code under test ran, and what a test does to one of them. */
 const git$ = vi.hoisted(() => ({

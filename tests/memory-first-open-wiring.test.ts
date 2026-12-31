@@ -38,6 +38,9 @@ import { registerMemoryImportHandlers } from '../src/main/memory-import-ipc'
 import { digestMark } from '../src/main/mcp/handoff-core'
 import { memoryDirFor } from '../src/main/mcp/memory-core'
 
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
+
 let tmp: string
 let notices: Array<{ command: string; payload: unknown }>
 

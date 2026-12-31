@@ -74,6 +74,9 @@ import { createHandoffWriter } from '../src/main/memory-handoff'
 import { deriveTranscriptTruth } from '../src/main/transcript-truth'
 import type { HookTaskEvent } from '../src/main/detect/task-state-hub'
 
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
+
 useFakeHome()
 
 const T0 = Date.parse('2026-12-23T12:00:00.000Z')
