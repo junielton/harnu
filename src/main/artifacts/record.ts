@@ -33,11 +33,35 @@ export interface ArtifactAsk {
 export interface ArtifactShow {
   /** Sent with the open. Absent: this is not recorded. */
   artifactId?: string
-  /** Start the recording. Returns at once and never throws. */
-  record(): void
+  /** Write the record. Never throws; resolves to the id it was written under, or `null`. */
+  record(): Promise<string | null>
 }
 
-export const NOT_RECORDED: ArtifactShow = { record: () => {} }
+export const NOT_RECORDED: ArtifactShow = { record: async () => null }
+
+/**
+ * For a verb whose service calls `record()` itself: the hook it takes, and the field its answer adds once the
+ * record is there.
+ */
+export function trackedArtifact<A extends unknown[]>(
+  prepare: (...args: A) => Promise<ArtifactShow>
+): {
+  prepare: (...args: A) => Promise<ArtifactShow>
+  answer: () => Promise<{ artifactId?: string }>
+} {
+  let written: Promise<string | null> = Promise.resolve(null)
+  return {
+    async prepare(...args: A) {
+      const show = await prepare(...args)
+      return { ...show, record: () => (written = show.record()) }
+    },
+    answer: async () => answerOf(await written)
+  }
+}
+
+/** What an answer says of the record: nothing when there is none. */
+export const answerOf = (artifactId: string | null): { artifactId?: string } =>
+  artifactId ? { artifactId } : {}
 
 const pending = new Set<Promise<unknown>>()
 
@@ -77,9 +101,14 @@ export async function prepareArtifact(
             target,
             id: artifactId
           })
-          .catch((err: unknown) => failed(ask, err))
+          .then((written) => written?.id ?? null)
+          .catch((err: unknown) => {
+            failed(ask, err)
+            return null
+          })
           .finally(() => pending.delete(run))
         pending.add(run)
+        return run
       }
     }
   } catch (err) {
@@ -109,6 +138,11 @@ async function isShown(file: string): Promise<boolean> {
   if (!st?.isFile()) return false
   if (artifactKindOfFile(file) === 'page') return st.size <= MAX_PAGE_HTML_BYTES
   if (st.size > MAX_MARKDOWN_BYTES) return false
+  return viewerCanRead(file)
+}
+
+/** An image, or a text file: the viewer pane shows it, whatever its size. */
+export async function viewerCanRead(file: string): Promise<boolean> {
   if (imageMimeType(file) !== null) return true
   const handle = await fs.open(file, 'r')
   try {

@@ -91,6 +91,7 @@ import {
   forgetCall,
   wasRecentlyFailed
 } from './idempotency-registry'
+import { createArtifactStore } from '../artifacts/store'
 import {
   MCP_SERVER_NAME,
   buildHarnuMcpConfig,
@@ -795,6 +796,11 @@ async function buildConfirmDisclosure(
         `No files are created or changed. The pane opens in the background — it will not steal focus.`
       return { prompt, permissionMode: 'default', nonDefaultFlags: [], commands: [] }
     }
+    case 'save_artifact': {
+      const title = strField(args, 'title') ?? '(untitled)'
+      const prompt = `Save the artifact "${title}" (${strField(args, 'kind') ?? 'doc'}) in ${folder}`
+      return { prompt, permissionMode: 'default', nonDefaultFlags: [], commands: [] }
+    }
     case 'submit_manifest': {
       // T104 §2.1: the verb IS the gate request — this disclosure is the ONLY
       // surface, so it must be built from disk (never the agent's text) and it
@@ -1046,6 +1052,23 @@ function namesClosedPage(result: CallToolResult | undefined): boolean {
   }
 }
 
+/** A remembered answer whose artifact was removed since: it would hand out an id that names nothing. */
+async function namesRemovedArtifact(
+  folder: string,
+  result: CallToolResult | undefined
+): Promise<boolean> {
+  const first = result?.content[0]
+  if (first?.type !== 'text') return false
+  try {
+    const { artifactId } = asRecord(JSON.parse(first.text))
+    if (typeof artifactId !== 'string') return false
+    const records = await createArtifactStore(folder).read()
+    return !records.some((record) => record.id === artifactId)
+  } catch {
+    return false
+  }
+}
+
 /**
  * T120: the ONE call site that runs a tool's actuation — `def.handler`, wired
  * onto every entry of {@link WIRED_TOOLS} by `tool-handlers.ts`. Replaces the
@@ -1112,6 +1135,17 @@ export async function actuate(
     if (existing && def.op === 'browser_open' && namesClosedPage(existing.result)) {
       forgetCall(callId)
       existing = beginCall(callId)
+    }
+    // Nor is an answer that names an artifact removed since: the call acts again.
+    if (existing?.status === 'applied') {
+      if (await namesRemovedArtifact(ctx.folder, existing.result)) {
+        // An identical call may have acted while the store was read: only the stale answer is dropped.
+        const current = beginCall(callId)
+        if (current?.result === existing.result) {
+          forgetCall(callId)
+          existing = beginCall(callId)
+        } else existing = current
+      }
     }
     if (existing) {
       // Only 'in-flight' and 'applied' land here now — 'failed' never blocks.
@@ -1734,7 +1768,8 @@ async function parkMutationConfirm(
     }
     return actuate(def, args, {
       folder,
-      folders: [],
+      // The tab a saved artifact opens in is routed by the known folders, so this verb is actuated with them.
+      folders: def.op === 'save_artifact' ? await scanFolders() : [],
       denyFolders: [],
       bridge: deps?.bridge,
       opts: runOptsFor(outcome)

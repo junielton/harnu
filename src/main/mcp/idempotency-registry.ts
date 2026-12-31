@@ -83,7 +83,13 @@ export function deriveCallId(
  * The verbs that show something (Artifacts S-1): the session that calls is part of the call, so two
  * sessions making the same one each act, and the second owns what is shown.
  */
-const SHOWS = new Set<McpOp | string>(['open_file', 'browser_open', 'draw_canvas', 'walk_open'])
+const SHOWS = new Set<McpOp | string>([
+  'open_file',
+  'save_artifact',
+  'browser_open',
+  'draw_canvas',
+  'walk_open'
+])
 
 /**
  * The call id `server.ts`'s `actuate` registers for this call, or `undefined` when the call

@@ -68,7 +68,30 @@ export interface RecordInput {
   target: ArtifactSource
   /** The id `reserveId` gave before the artifact was opened. */
   id?: string
+  /** A title the caller chose. It stays until another one is given. */
+  title?: string
 }
+
+/** Text Harnu writes into the store itself: an artifact with no source file. */
+export interface ContentInput {
+  /** The folder the call was made in. */
+  worktree: string
+  sessionId: string | null
+  sessionName: string | null
+  kind: 'doc' | 'page'
+  title: string
+  content: string
+  /** The file name of a new artifact. An update keeps the name it has. */
+  fileName: string
+  /** The artifact to update; absent makes a new one. */
+  artifactId?: string
+}
+
+export type ContentResult =
+  | { ok: true; record: ArtifactRecord }
+  /** No artifact made from content has that id, or it has the other kind. Nothing was written. */
+  | { ok: false; error: 'NOT_FOUND' }
+  | { ok: false; error: 'KIND'; kind: ArtifactRecord['kind'] }
 
 export interface ArtifactStore {
   dir: string
@@ -76,6 +99,8 @@ export interface ArtifactStore {
   reserveId(target: ArtifactSource): Promise<string>
   /** Create or update the record. `null`: a store file no record owns. */
   record(input: RecordInput): Promise<ArtifactRecord | null>
+  /** Write text into `art-<id>/files/` and record it. */
+  saveContent(input: ContentInput): Promise<ContentResult>
   /** Every record, newest first. */
   read(): Promise<ArtifactRecord[]>
   /** For each ask: its id when a record has it, else the id of its source's record, else `null`. */
@@ -337,10 +362,10 @@ const realOf = (path: string): Promise<string> => fs.realpath(path).catch(() => 
 
 /**
  * The checkout a source is really in: going down its path, the innermost one that no link has left. A
- * checkout reached through a linked path is its own; a link from inside a checkout to somewhere else does not
- * make that place the source's.
+ * checkout reached through a linked path is its own; a link from inside a checkout, or from inside a folder
+ * of `roots`, to somewhere else does not make that place the source's.
  */
-async function ownCheckout(source: string): Promise<string | null> {
+async function ownCheckout(source: string, roots: () => Promise<string[]>): Promise<string | null> {
   const full = resolve(source)
   let at = parse(full).root
   let own: string | null = null
@@ -348,7 +373,15 @@ async function ownCheckout(source: string): Promise<string | null> {
     at = join(at, part)
     const st = await fs.lstat(at).catch(() => null)
     if (!st) break
-    if (st.isSymbolicLink() && own !== null && !isInsideFolder(own, await realOf(at))) break
+    if (st.isSymbolicLink()) {
+      const target = await realOf(at)
+      if (own !== null && !isInsideFolder(own, target)) break
+      // The same from a folder with no git: the link sits in a known folder and leads out of all of them.
+      const all = await roots()
+      const within = (p: string): boolean =>
+        all.some((root) => root === p || isInsideFolder(root, p))
+      if (!within(target) && within(await realOf(dirname(at)))) break
+    }
     if (await fs.stat(join(at, '.git')).catch(() => null)) own = await realOf(at)
   }
   return own
@@ -367,7 +400,6 @@ export interface CopyRule {
  * Harnu knows (the asking one included).
  */
 export async function copyRule(source: string, asking: string): Promise<CopyRule> {
-  const own = await ownCheckout(source)
   const { projects } = await readUserProjects()
   const denied = await Promise.all(
     projects.filter((p) => p.agentDenied === true).map((p) => realOf(p.path))
@@ -375,6 +407,7 @@ export async function copyRule(source: string, asking: string): Promise<CopyRule
   let known: Promise<string[]> | null = null
   const roots = (): Promise<string[]> =>
     (known ??= markdownKnownRoots().then((all) => Promise.all([asking, ...all].map(realOf))))
+  const own = await ownCheckout(source, roots)
 
   return {
     own,
@@ -770,7 +803,8 @@ export function createArtifactStore(
         ...known,
         id,
         ...content,
-        title: known?.titleSet ? known.title : content.title,
+        title: input.title ?? (known?.titleSet ? known.title : content.title),
+        ...(input.title === undefined ? {} : { titleSet: true }),
         via: input.via,
         ...(walk ? { walk } : {}),
         worktree: { path: worktree, branch },
@@ -788,6 +822,57 @@ export function createArtifactStore(
       emit({ id, reason: 'recorded', record: next })
       tell(contentListeners, { dir: at.dir, record: next })
       return next
+    })
+  }
+
+  async function saveContent(input: ContentInput): Promise<ContentResult> {
+    const worktree = (await checkoutOf(input.worktree)) ?? resolve(input.worktree)
+    const branch = await branchOf(worktree)
+    return queued(own, async () => {
+      const records = await load(own)
+      const known =
+        input.artifactId === undefined ? undefined : records.find((r) => r.id === input.artifactId)
+      if (input.artifactId !== undefined) {
+        // Only an artifact written here has no source and a copy: every other one belongs to its file.
+        if (!known || known.source || !known.snapshot) return { ok: false, error: 'NOT_FOUND' }
+        if (known.kind !== input.kind) return { ok: false, error: 'KIND', kind: known.kind }
+      }
+      const id = known?.id ?? (await mint(own, records))
+      const name = known ? basename(known.snapshot!) : input.fileName
+      const files = await ownDir(await recordDir(own, id), ['files'])
+      const path = join(files, name)
+      if ((await fs.lstat(path).catch(() => null))?.isDirectory()) {
+        await rawRm(path, { recursive: true, force: true })
+      }
+      await forgetPicture(own, id)
+      // Written beside and renamed over: a link in the file's place is replaced, never written through.
+      await atomicWriteFile(path, input.content, 0o600)
+
+      const stamp = new Date(now()).toISOString()
+      const sessionId = input.sessionId && (renamed.get(input.sessionId) ?? input.sessionId)
+      const next: ArtifactRecord = {
+        id,
+        kind: input.kind,
+        title: input.title,
+        titleSet: true,
+        via: 'save_artifact',
+        source: null,
+        snapshot: [id, 'files', name].join('/'),
+        worktree: { path: worktree, branch },
+        sessionId,
+        sessionName: input.sessionName,
+        createdAt: known?.createdAt ?? stamp,
+        updatedAt: stamp,
+        rev: (known?.rev ?? 0) + 1,
+        seenAt: null,
+        bytes: Buffer.byteLength(input.content),
+        sourceMtime: null,
+        partial: false
+      }
+      await writeRecord(own, next, [next, ...records.filter((r) => r.id !== id)])
+      emit({ id, reason: 'recorded', record: next })
+      tell(contentListeners, { dir: own, record: next })
+      return { ok: true, record: next }
     })
   }
 
@@ -873,7 +958,7 @@ export function createArtifactStore(
       return { ok: true }
     })
 
-  return { dir: own, reserveId, record, read, match, seen, refresh, remove }
+  return { dir: own, reserveId, record, saveContent, read, match, seen, refresh, remove }
 }
 
 /* ---- A row id got its real id ------------------------------------------------------------------ */

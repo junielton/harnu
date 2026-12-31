@@ -7,7 +7,8 @@ import type { ArtifactKind } from './artifact-rule'
 export type { ArtifactKind }
 
 /** The verb that recorded it. */
-export type ArtifactVia = 'open_file' | 'draw_canvas' | 'browser_open' | 'walk_open'
+export type ArtifactVia =
+  'open_file' | 'draw_canvas' | 'browser_open' | 'walk_open' | 'save_artifact'
 
 export interface ArtifactRecord {
   id: string
