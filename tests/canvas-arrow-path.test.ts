@@ -12,6 +12,7 @@ import { MAX_ARROW_LABEL_CHARS, mergeCanvasPath, readCanvasPath } from '../src/m
 import { nearestOnLine } from '../src/renderer/src/components/canvas/canvas-arrow'
 import { installJsdomSvgShim } from './helpers/jsdom-svg'
 import {
+  bodyOf,
   down,
   focusPane,
   key,
@@ -20,6 +21,7 @@ import {
   nodeEl,
   saveAndRead,
   settle,
+  settleUntil,
   svgOf,
   unmountPanes,
   up
@@ -272,6 +274,11 @@ function labelAtOf(w: VueWrapper, id: string): [number, number] {
   return [Math.round(n[n.length - 2]), Math.round(n[n.length - 1])]
 }
 
+/** X6 repaints a label a job after its line: wait for the place, then let the test assert it. */
+async function labelSettles(w: VueWrapper, id: string, at: readonly number[]): Promise<void> {
+  await settleUntil(() => String(labelAtOf(w, id)) === String(at))
+}
+
 /** The first shape is at (0, 0), so its centre is (60, 30); the second moves. */
 const PLACES: Record<string, [number, number]> = {
   'side by side': [320, 0],
@@ -421,6 +428,32 @@ describe('line types', () => {
     expect(commands(drawn(w, 'e'))).toEqual(commands(PATHS.diagonal.curve))
   })
 
+  it('draws an end being moved as it will be after the release', async () => {
+    const places = [shape('a', 0, 0), shape('b', 320, 0), shape('c', 320, 240)]
+    const w = await mountBoard(board(places, [bare('e', { line: 'curve' })]))
+    // jsdom lays nothing out: an end is only taken by a shape when the pointer is in the pane.
+    bodyOf(w).getBoundingClientRect = () => new DOMRect(0, 0, 1000, 800)
+    down(svgOf(w), [220, 30])
+    up([220, 30])
+    await settle()
+
+    // The end dot on `b`, carried over blank board and then onto `c`.
+    down(svgOf(w), [320, 30])
+    move([520, 150])
+    await settle()
+    expect(commands(drawn(w, 'e')).map(([name]) => name)).toEqual(['M', 'L'])
+    move([380, 270])
+    await settle()
+    expect(commands(drawn(w, 'e'))).toEqual(commands(PATHS.diagonal.curve))
+    up([380, 270])
+    await settle()
+    expect(commands(drawn(w, 'e'))).toEqual(commands(PATHS.diagonal.curve))
+    expect((await saveAndRead(w)).edges[0]).toMatchObject({
+      target: 'c',
+      props: { style: { line: 'curve' } }
+    })
+  })
+
   it('puts a label at the middle of its line, or at its stored place', async () => {
     const w = await mountBoard(
       board(
@@ -435,6 +468,7 @@ describe('line types', () => {
       )
     )
 
+    await labelSettles(w, 'stored', [160, 105])
     // Halfway down the elbow's upright run.
     expect(labelAtOf(w, 'middle')).toEqual([220, 150])
     // A quarter of the way from (100, 60) to the drawn end, just short of (340, 240).
@@ -456,10 +490,12 @@ describe('line types', () => {
     })
     // The middle of each line as drawn, the 1.5 under its head left out.
     const alone = await mountBoard(board(places, [level]))
+    await labelSettles(alone, 'level', [219, 30])
     expect(labelAtOf(alone, 'level')).toEqual([219, 30])
     unmountPanes()
 
     const w = await mountBoard(board(places, [level, upright]))
+    await labelSettles(w, 'upright', [220, 29])
     expect(labelAtOf(w, 'upright')).toEqual([220, 29])
     expect(labelAtOf(w, 'level')).not.toEqual([219, 30])
   })
@@ -587,7 +623,10 @@ describe('the line in the panel', () => {
 
       await choose(w, 'auto')
       expect(drawn(w, 'e')).toBe(harnu)
-      if (harnuLabel) expect(labelAtOf(w, 'e')).toEqual(harnuLabel)
+      if (harnuLabel) {
+        await labelSettles(w, 'e', harnuLabel)
+        expect(labelAtOf(w, 'e')).toEqual(harnuLabel)
+      }
       expect(current(w)).toEqual(['auto'])
       const saved = (await saveAndRead(w)).edges[0]
       expect(saved).not.toHaveProperty('router')
