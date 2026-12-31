@@ -5357,7 +5357,8 @@ none.
   - **Name** 12/18 `--text`; with a session name beside it, at most the button's width less 80px, so the
     session's name (11px `--text-2`, 48 to 96px, at the right) is cut first.
   - **Archive mark:** `archive` 12px `--text-2`, "Worktree removed. Opens the kept copy".
-  - **Slot:** the age (11px `--text-2`: `2m`, `3h`, `8d`; "live" for a site) right-aligned; on hover, highlight
+  - **Slot:** the age (11px `--text-2`: `2m`, `3h`, `8d`; a row with no record takes it from the tab's `openedAt`, and shows none when that is unknown)
+    right-aligned; on hover, highlight
     or focus it gives its place to one 16×16 `ellipsis-vertical` button, "More actions". Nothing moves. A row
     with no record shows its age always and has no button.
 - **Words:** the open button's tooltip is "Show the tab: ‹name›" or "Reopen in a tab: ‹name›", plus the state

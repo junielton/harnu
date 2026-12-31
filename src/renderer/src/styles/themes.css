@@ -41,6 +41,9 @@
    * accent and "origin unknown" the muted text; a theme that falls under 3:1 overrides below. */
   --color-artifact-own: var(--color-accent);
   --color-artifact-unknown: var(--color-text-3);
+  /* the Artifacts index's dot (design.md §6 "Artifacts index"): not seen yet, and open and seen. */
+  --color-artifact-new: var(--color-accent);
+  --color-artifact-open: var(--color-green);
   --color-red-line: rgba(209, 113, 124, 0.3);
   --color-warning-soft: rgba(192, 138, 62, 0.1);
   --color-warning-line: rgba(192, 138, 62, 0.3);
@@ -260,6 +263,7 @@
   --term-ansi-bright-magenta: #a855f7;
   --term-ansi-bright-cyan: #06b6d4;
   --term-ansi-bright-white: #18181b;
+  --color-artifact-open: color-mix(in oklab, var(--color-green), var(--color-text) 5%);
 }
 
 :root[data-theme='tokyo-night'] {
@@ -568,6 +572,8 @@
 
   /* 3:1 on the pane bar and the seal (design.md §9). */
   --color-artifact-own: color-mix(in oklab, var(--color-accent), var(--color-text) 35%);
+  --color-artifact-new: color-mix(in oklab, var(--color-accent), var(--color-text) 35%);
+  --color-artifact-open: color-mix(in oklab, var(--color-green), var(--color-text) 25%);
 }
 
 :root[data-theme='one-dark'] {
@@ -946,6 +952,7 @@
 
   /* 3:1 on the pane bar and the seal (design.md §9). */
   --color-artifact-own: color-mix(in oklab, var(--color-accent), var(--color-text) 10%);
+  --color-artifact-new: color-mix(in oklab, var(--color-accent), var(--color-text) 10%);
 }
 
 :root[data-theme='nord'] {
