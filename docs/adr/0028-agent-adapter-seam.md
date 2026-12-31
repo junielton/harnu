@@ -698,8 +698,9 @@ from the spike:
 - **2026-12-30, T545 F5 (Codex folder trust):** a new Codex session that could write starts only where the operator
   trusts the folder. Codex has no request that tells, so the adapter asks a second Codex, for a moment, in a home of
   Harnu's own that holds only the operator's list and, outside git, their `project_root_markers`
-  ([study](../studies/T545-F5-codex-0.180-recheck.md), T1). It adds
-  133 ms at the median (159 ms where the project has a `.codex`); the 5 s of §5 stand. `ServerSpec.ownEnv` gives such a server none of the operator's
+  ([study](../studies/T545-F5-codex-0.180-recheck.md), T1). It is first asked about a folder nobody trusts, a repository
+  of its own, so nothing above Harnu's data folder counts for the answer. It adds
+  131 ms at the median (134 ms where the project has a `.codex`); the 5 s of §5 stand. `ServerSpec.ownEnv` gives such a server none of the operator's
   environment but what finds programs.
 
 ### 11. IPC: rename once, no alias layer

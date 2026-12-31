@@ -212,7 +212,7 @@ with a server played by the check. **All pass.** The real server's side is in `t
 ## T1: whether a folder is trusted, and what a start leaves behind
 
 Added on 2026-12-30. `SCENARIOS=trust.mjs ./run.sh`, results in `2026-12-30-trust.json`: Harnu's own adapter in a home that
-trusts nothing. **183 of 183 pass.** The proof is the operator's `config.toml`: no start added an entry, and trusting exactly the
+trusts nothing. **214 of 214 pass.** The proof is the operator's `config.toml`: no start added an entry, and trusting exactly the
 folder a message names was enough for the next start.
 
 - **What Harnu does.** Before a new thread that could write it starts a second Codex, in a home of its own whose config holds
@@ -220,6 +220,12 @@ folder a message names was enough for the next start.
   `on-request` in a trusted folder, `workspaceWrite` and `untrusted` in one marked untrusted, and `readOnly` in an unknown one.
   No document says so. Harnu therefore asks about a folder nobody trusts first, and starts nothing that writes when an answer is
   not one of these.
+- **That folder must be a repository of its own.** Codex takes a `.git` folder for a repository only with a `HEAD` in it, else it
+  goes on up. With an empty `.git` the answer was about whatever lies above Harnu's data folder: a home folder under git, a
+  worktree, a marker. Then every session that writes was refused. So the folder has a `HEAD`, and the question goes without
+  the operator's markers. The second Codex also runs in it: started below a trusted repository whose settings turn plugins
+  on, it asked the network for them. Checked against a real Codex (`trust-above.mjs`): eleven kinds of home folder, each
+  trusted, marked untrusted or neither, also with a data folder that is a link or a repository itself.
 - **Which folder has to be trusted is Codex's answer too:** the repository for a worktree, wherever it is, and the folder itself
   without git. **One answer does not cover every worktree** where git keeps the repository in a folder not named `.git`: a bare
   repository such as `store.bare`, one made with `--separate-git-dir`, a submodule. There Codex names the worktree itself, and a
@@ -238,16 +244,18 @@ folder a message names was enough for the next start.
   **start folder**, also when the folder with the marker is trusted or marked untrusted. Its trust is not handed down. With
   no marker nothing is saved, and with an empty list only a folder that has a `.codex` itself. Plain `codex` below a marker
   asks about the folder **with the marker**, or nothing at all once that is trusted, so there only an entry in `config.toml`
-  helps. Inside git the setting changes nothing about what is saved. `config/read` shows the setting of a trusted project
+  helps. In a repository the setting changes nothing about what is saved. A `.git` folder without a `HEAD`, as a failed clone
+  leaves it, is no repository: there the markers count. `config/read` shows the setting of a trusted project
   too, but Codex ignores it for this: Harnu takes the highest layer that is not a project's. A value of the wrong type makes
-  `config/read` and every start fail.
+  `config/read` and every start fail. So does a trusted project's own `config.toml` that Codex cannot read, and only for
+  folders in that project; Codex names the file only when it is no TOML.
 - **Codex's own home is no project's `.codex`** to the operator's Codex, but it is to the second one. Without a marker or git
   Codex saves nothing in the folder that holds it; with one it does.
 - **What the second Codex needs besides the list.** With an empty config it fetched plugins, read the login shell's
   profile and opened a connection to its model. Five settings turn that off: with them no request left the machine,
   without them it asked `api.github.com`, `api.openai.com`, `chatgpt.com` and `github.com`.
-- **Cost,** ten starts each: 211 to 274 ms with the check, 76 to 135 ms without, 133 ms more at the median. In a
-  repository with a `.codex` of its own, 159 ms more (213 to 268 ms).
+- **Cost,** ten starts each: 209 to 278 ms with the check, 75 to 137 ms without, 131 ms more at the median. In a
+  repository with a `.codex` of its own, 134 ms more (264 to 280 ms).
 - **What is left:** the few milliseconds between the answer and the start. A computer whose `/etc/codex` settings set a sandbox
   gives other answers; there Harnu starts no session that writes, and says so.
 
