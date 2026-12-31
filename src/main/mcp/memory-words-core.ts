@@ -1080,7 +1080,9 @@ export function wordSearch(
   const mayHold = (lower: string): boolean => {
     const holds = (text: string): boolean => lower.includes(text)
     return (
-      keys.some(holds) ||
+      // A word that takes forms starts as one of them does: its starts are asked for in its place,
+      // as a page read once is searched whole for each text asked.
+      keys.some((key, at) => !others[at] && holds(key)) ||
       others.some((of) => of?.starts.some(({ start }) => holds(start))) ||
       split.some(({ distinct }) => distinct.every((word) => holds(sought[word]))) ||
       wholes.some(holds)
