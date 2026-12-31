@@ -2,10 +2,10 @@
  * Harnu's hooks in a bot's session (ADR-0030). The sandbox's proxy refuses an `http` hook, because this computer
  * is blocked there, so they are commands, which Claude Code runs outside the sandbox. Each is run here as it is.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { spawn } from 'node:child_process'
 import { promises as fs } from 'node:fs'
-import { createServer, type Server } from 'node:net'
+import { createServer, type Server, type Socket } from 'node:net'
 import * as path from 'node:path'
 import { buildHookSettingsBlob } from '../../src/main/hook-settings-blob'
 import { startHookServer, type BridgeEvent } from '../../src/main/hook-bridge'
@@ -53,7 +53,7 @@ const body = (event: string, more = {}): string =>
 async function traps(): Promise<{ env: NodeJS.ProcessEnv; sprung: () => Promise<string[]> }> {
   const bin = path.join(root, 'bin')
   await fs.mkdir(bin)
-  for (const n of ['curl', 'cat', 'sh', 'env', 'echo', 'true']) {
+  for (const n of ['curl', 'cat', 'sh', 'env', 'echo', 'true', 'sleep']) {
     await fs.writeFile(path.join(bin, n), `#!/bin/sh\n: > '${root}/sprung-${n}'\n`, { mode: 0o755 })
     await fs.copyFile(path.join(bin, n), path.join(root, n))
   }
@@ -137,20 +137,38 @@ describe("the hooks of a bot's session", () => {
       }
   })
 
-  it('wait a second at most for a Harnu that does not answer, and what they sent still arrives', async () => {
+  it('do not wait for a Harnu that does not answer, which still gets it all, in order', async () => {
+    const sockets: Socket[] = []
     const held: string[] = []
-    const server: Server = createServer((c) => {
+    const server: Server = createServer({ pauseOnConnect: true }, (c) => {
+      const at = sockets.push(c) - 1
+      held.push('')
       c.on('error', () => {})
-      c.on('data', (d) => held.push(String(d)))
+      c.on('data', (d) => {
+        held[at] += String(d)
+        if (held[at].endsWith('}')) c.end('HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n')
+      })
     })
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
     close = () => server.close()
     const { port } = server.address() as { port: number }
-    const { handler } = hooksOf(port, 'tok').find((h) => h.event === 'Stop')!
-    const text = 'x'.repeat(50_000)
-    const r = await run(handler.command, body('Stop', { last_assistant_message: text }))
-    expect(r).toMatchObject({ code: 0, out: '', err: '' })
-    expect(r.ms).toBeLessThan(3000)
-    expect(held.join('')).toContain(text)
+    // More than the system holds for a program that does not read.
+    const text = 'x'.repeat(3_000_000)
+    for (const event of ['Stop', 'SessionEnd']) {
+      const { handler } = hooksOf(port, 'tok').find((h) => h.event === event)!
+      const r = await run(handler.command, body(event, { last_assistant_message: text }))
+      expect(r).toMatchObject({ code: 0, out: '', err: '' })
+      expect(r.ms).toBeLessThan(800)
+    }
+    await new Promise((r) => setTimeout(r, 1200))
+    for (const c of sockets) c.resume()
+    await vi.waitFor(
+      () => expect(held.filter((h) => h.includes(`${text}"}`))).toHaveLength(2),
+      5000
+    )
+    expect(held.map((h) => /"hook_event_name":"(\w+)"/.exec(h)?.[1])).toEqual([
+      'Stop',
+      'SessionEnd'
+    ])
   })
 })
