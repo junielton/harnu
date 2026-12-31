@@ -1858,7 +1858,8 @@ export async function queryMemory(
       query: search === main ? query : undefined,
       ended,
       successorOf,
-      cold
+      // With `also` the lists know no age: the merge orders the chosen pages by it (S-11).
+      cold: phrasings.also.length ? undefined : cold
     }
   }
 
@@ -1873,7 +1874,8 @@ export async function queryMemory(
       const input = await rankInput(search, QUERY_LIMIT_MAX)
       lists.push(rankList({ ...input, successorOf: undefined }))
     }
-    ranked = mergeRanked(lists, opts.limit ?? QUERY_LIMIT_DEFAULT, main.missingOf, successorOf)
+    const limit = opts.limit ?? QUERY_LIMIT_DEFAULT
+    ranked = mergeRanked(lists, limit, main.missingOf, successorOf, cold)
   }
   return {
     graph: !graph ? 'off' : index || linkless ? 'on' : 'unavailable',
