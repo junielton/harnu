@@ -1529,8 +1529,7 @@ export function wordSearch(
         ...(asWritten ? { asWritten: whole ? 'whole' : 'inside' } : {}),
         ...(missing.length ? { missing } : {}),
         ...(lacks ? { lacks } : {}),
-        ...(byForm ? { byForm } : {}),
-        ...(forms ? { typed: different(scan.heldExact) } : {})
+        ...(byForm ? { byForm } : {})
       })
     }
     const pages: PageFound[] = []
