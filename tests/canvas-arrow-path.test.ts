@@ -276,7 +276,7 @@ const PLACES: Record<string, [number, number]> = {
   diagonal: [320, 240],
   'diagonal, steeper': [200, 300],
   'up and to the left': [-320, -240],
-  overlapping: [80, 20],
+  overlapping: [80, 10],
   'in one place': [0, 0]
 }
 
@@ -303,10 +303,10 @@ const PATHS: Record<string, Record<'curve' | 'elbow', string>> = {
     elbow:
       'M 0 30 L -88 30 C -96 30 -100 26 -100 18 L -100 -198 C -100 -206 -104 -210 -112 -210 L -200 -210'
   },
-  // Runs of 20: the corners round at half of that, and the control points sit 24 out.
+  // The upright run is 10: the corners round at half of it. The control points stand 24 out.
   overlapping: {
-    curve: 'M 120 30 C 144 30 56 50 80 50',
-    elbow: 'M 120 30 L 110 30 C 103.3 30 100 33.3 100 40 L 100 40 C 100 46.7 96.7 50 90 50 L 80 50'
+    curve: 'M 120 30 C 144 30 56 40 80 40',
+    elbow: 'M 120 30 L 105 30 C 101.7 30 100 31.7 100 35 L 100 35 C 100 38.3 98.3 40 95 40 L 80 40'
   },
   'in one place': {
     curve: 'M 60 60 C 60 90 60 -30 60 0',
@@ -325,8 +325,8 @@ const STRAIGHT: Record<string, Record<Outline, string>> = {
   },
   'diagonal, steeper': {
     box: 'M 80 60 L 240 300',
-    ellipse: 'M 76.6 54.8 L 243.4 305.2',
-    diamond: 'M 72 48 L 248 312'
+    ellipse: 'M 79 58.5 L 241 301.5',
+    diamond: 'M 75 52.5 L 245 307.5'
   },
   'up and to the left': {
     box: 'M 20 0 L -220 -180',
@@ -334,9 +334,9 @@ const STRAIGHT: Record<string, Record<Outline, string>> = {
     diamond: 'M 36 12 L -236 -192'
   },
   overlapping: {
-    box: 'M 120 45 L 80 35',
-    ellipse: 'M 116.9 44.2 L 83.1 35.8',
-    diamond: 'M 102.4 40.6 L 97.6 39.4'
+    box: 'M 120 37.5 L 80 32.5',
+    ellipse: 'M 118.2 37.3 L 81.8 32.7',
+    diamond: 'M 108 36 L 92 34'
   },
   'in one place': same('M 60 60 L 60 0')
 }
@@ -451,12 +451,67 @@ describe('line types', () => {
       router: 'normal',
       props: { style: { line: 'straight' } }
     })
+    // The middle of each line as drawn, the 1.5 under its head left out.
     const alone = await mountBoard(board(places, [level]))
-    expect(labelAtOf(alone, 'level')).toEqual([220, 30])
+    expect(labelAtOf(alone, 'level')).toEqual([219, 30])
     unmountPanes()
 
     const w = await mountBoard(board(places, [level, upright]))
-    expect(labelAtOf(w, 'upright')).toEqual([220, 30])
-    expect(labelAtOf(w, 'level')).not.toEqual([220, 30])
+    expect(labelAtOf(w, 'upright')).toEqual([220, 29])
+    expect(labelAtOf(w, 'level')).not.toEqual([219, 30])
   })
+})
+
+describe('no other arrow moves', () => {
+  // Three rows of three, close enough for the router to share its lanes out.
+  const crowd = Array.from({ length: 9 }, (_, i) =>
+    shape(`n${i}`, (i % 3) * 260, Math.floor(i / 3) * 170)
+  )
+  const PAIRS = [
+    [0, 1], [1, 2], [3, 4], [4, 5], [6, 7], [7, 8], [0, 3], [3, 6], [1, 4], [4, 7],
+    [2, 5], [5, 8], [0, 4], [4, 8], [0, 8], [2, 6], [6, 2], [8, 0], [3, 2], [7, 3]
+  ] // prettier-ignore
+  const arrows = (chosen: string, style: Record<string, string>): CanvasEdge[] =>
+    PAIRS.map(([from, to], i) =>
+      arrow(`e${i}`, `n${from}`, `n${to}`, {
+        ...(i % 3 === 0 ? { label: `label ${i}` } : {}),
+        ...(`e${i}` === chosen ? { props: { style } } : {})
+      })
+    )
+
+  /** The path data of every arrow of the board. */
+  async function paths(edges: CanvasEdge[]): Promise<Record<string, string>> {
+    const w = await mountBoard(board(crowd, edges))
+    const out = Object.fromEntries(edges.map((e) => [e.id, drawn(w, e.id)]))
+    unmountPanes()
+    return out
+  }
+
+  const others = (all: Record<string, string>, chosen: string): Record<string, string> =>
+    Object.fromEntries(Object.entries(all).filter(([id]) => id !== chosen))
+
+  const HEADS = ['none', 'arrow', 'triangle', 'circle', 'diamond', 'bar']
+  // A long diagonal through the middle, and a labelled arrow down one side.
+  it.each(['e14', 'e6'])(
+    'when %s is given each line and each head',
+    async (chosen) => {
+      const before = await paths(arrows(chosen, {}))
+      // The board is crowded enough to tell: without that arrow, others are routed elsewhere.
+      const without = await paths(arrows('', {}).filter((e) => e.id !== chosen))
+      expect(without).not.toEqual(others(before, chosen))
+
+      for (const line of ['straight', 'curve', 'elbow']) {
+        const after = await paths(arrows(chosen, { line }))
+        expect(after[chosen], line).not.toBe(before[chosen])
+        expect(others(after, chosen), line).toEqual(others(before, chosen))
+      }
+      for (const end of ['startHead', 'endHead']) {
+        for (const head of HEADS) {
+          const after = await paths(arrows(chosen, { [end]: head }))
+          expect(others(after, chosen), `${end} ${head}`).toEqual(others(before, chosen))
+        }
+      }
+    },
+    60_000
+  )
 })
