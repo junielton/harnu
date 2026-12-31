@@ -1763,7 +1763,7 @@ only its answer enters your context. To quote or edit exact text, `Read` that se
 `limit` of at most the threshold; `offset` alone or a bigger `limit` counts as a whole read. Your
 subagents' reads always pass, and so do pipes and redirects (`cat big.md | grep x`). The gate runs
 in Harnu's Hook Bridge, so with Harnu down every read goes ahead. Never staged into an `observe`
-tick. If the user keeps pasting large specs into context, offer it.
+tick or a bot's session. If the user keeps pasting large specs into context, offer it.
 
 **Nothing is on by default** except `walk` (see Guided walks) and `canvas` (see `draw_canvas`); an off skill is never staged. If the user wants what one does
 ("orchestrate this delivery", "verify the ACs", "run a coordination tick") and you see no
