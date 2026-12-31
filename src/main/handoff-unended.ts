@@ -76,6 +76,8 @@ interface Prompt {
   queued?: boolean
   /** A command the CLI answered itself, so the model was asked nothing. */
   local?: boolean
+  /** Words typed where they are not read: a tool call rejected with them. Told to `heard` only. */
+  unread?: boolean
 }
 
 interface Tail {
@@ -100,6 +102,7 @@ interface Block {
   }
   tool_use_id?: string
   is_error?: boolean
+  content?: unknown
 }
 
 interface Row {
@@ -156,6 +159,14 @@ function noticeOf(row: Row): { call: string; end: string } | undefined {
   const call = /<tool-use-id>([^<]+)<\/tool-use-id>/.exec(head)?.[1]
   const end = ENDS[/<status>([^<]+)<\/status>/.exec(head)?.[1] ?? '']
   return call && end ? { call, end } : undefined
+}
+
+/** Is this the result of a tool call the person rejected, saying why? */
+function saidNo(result: Block): boolean {
+  if (!result.is_error) return false
+  const { content } = result
+  const text = Array.isArray(content) ? (content as Block[])[0]?.text : content
+  return typeof text === 'string' && text.startsWith('The user') && /the user said:/i.test(text)
 }
 
 /** Is this what the CLI printed for a command it ran itself? */
@@ -327,6 +338,7 @@ export async function readTail(
         for (const b of blocks)
           if (b.type === 'tool_result' && b.tool_use_id) {
             failed.set(b.tool_use_id, b.is_error === true)
+            if (saidNo(b)) enough ||= !!heard?.({ text: '', answered: true, unread: true })
             if (row.toolUseResult?.backgroundTaskId) background.add(b.tool_use_id)
           }
       } else if (row.type === 'assistant') {
@@ -616,14 +628,10 @@ function asLine(text: string): string {
 
 /** What the CLI writes where a pasted image was. A bracket ends the search, so it stays linear. */
 const IMAGE_MARK = /\[Image(?: #\d+|: [^\][]*)\]/g
-const BARE_COMMAND = /^\/[\w:.-]+$/
 
-/** Not a command the CLI ran itself, a bare one, a `!` line or its output, or images alone. */
+/** Not a command the CLI ran itself, a `!` line or its output, or images alone. */
 const isRequest = ({ text, local }: Prompt): boolean =>
-  !local &&
-  !BARE_COMMAND.test(text) &&
-  !text.startsWith('<bash-') &&
-  !!text.replace(IMAGE_MARK, '').trim()
+  !local && !text.startsWith('<bash-') && !!text.replace(IMAGE_MARK, '').trim()
 
 /**
  * What an open session of the operator's own was last asked, quoted for one line. Empty when it must
@@ -643,11 +651,12 @@ export async function lastAsked(cwd: string, id: string, until: number): Promise
     until,
     async (last) => last.entrypoint === 'cli' && (await mayTell(last.cwd, last.at)),
     (p) => {
-      if (!said && isRequest(p)) said = p
+      if (!said && (p.unread || isRequest(p))) said = p
       return !!said
     }
   )
-  // The newest request or none. One only the queue holds may not have been typed, and a command with
-  // few words may be a setting or a request: never an older one in its place.
-  return tail && said && !said.queued && asksSomething(said.text) ? asLine(said.text) : ''
+  // The newest request or none, never an older one in its place: not for words that are not read,
+  // a queued line that may not have been typed, or a command with too few words to say what it asks.
+  if (!tail || !said || said.unread || said.queued) return ''
+  return asksSomething(said.text) ? asLine(said.text) : ''
 }
