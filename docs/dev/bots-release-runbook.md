@@ -62,7 +62,7 @@ You need a private GitHub repository that you can throw away.
    You should see: the branch on GitHub. If the push fails, note the message and see [Pushing over SSH](../user/automations.md#pushing-over-ssh).
 8. While it works and after it, look at the session's dot in the sidebar and at the terminal.
    You should see: the dot is green while the bot works, and grey after it. The terminal has no line about a failed hook.
-   The bar at the bottom of the window can say "Not reporting — restart session". That is known: a bot's session does not report its cost and context. Do not press it.
+   You should also see, in the bar at the bottom of the window: the model, how full the context is, and the cost. "Not reporting — restart session" does not come up.
 9. Right-click the session in the sidebar and choose **Hand off to a worker…**.
    You should see: "This session belongs to a bot", and **Start worker** cannot be pressed. Press **Cancel**.
 
@@ -86,7 +86,7 @@ Use the app and the bot from part B, or from part D on Linux.
    You should see: the worker with **Working**.
    If it waits for you instead, press **Open session** and answer it.
 5. Wait until the routine's time has passed, and look at the routine.
-   You should see: no new run while the worker says **Working**. The routine says "Waiting for the worker" and the worker's goal. **Not tried:** this text came after the test.
+   You should see: no new run while the worker says **Working**. Up to half a minute after its time, the routine says "Waiting for the worker" and the worker's goal.
    If the worker was done before that time, do steps 3 to 5 again.
 6. Wait until the worker's turn ends.
    You should see: the routine's new run, less than a minute later.
