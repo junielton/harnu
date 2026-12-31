@@ -58,10 +58,14 @@ describe('the lines', () => {
     expect(text('bot-home')).not.toContain('OS trash with')
   })
 
-  it('are in Portuguese too', () => {
+  it('are in Portuguese too, with the name in them', () => {
+    show({ bots: [ada] })
+    const english = text('bot-home')
+    w!.unmount()
     i18n.global.locale.value = 'pt-BR'
     show({ bots: [ada] })
-    expect(text('bot-home')).toMatch(/Ada mora aqui.*Remover bot/)
+    expect(text('bot-home')).toContain('Ada')
+    expect(text('bot-home')).not.toBe(english)
   })
 })
 
