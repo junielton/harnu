@@ -877,7 +877,9 @@ reportOnly, thresholdDays }, nextCycleAt }`. Read `bucket`, `reasonCode` and `re
   recreate it yourself. If the restore fails, the call returns `SHELVED_RESTORE_FAILED` with the reason (for
   example `repo-busy`: retry in a moment): nothing is started in another folder. Tell the operator that **Cleanup →
   Shelved → Restore** does the same by hand. Automation runs never restore. A folder already standing at the
-  path is moved aside to `<path>.leftover-<time>`, not deleted. The archive refs of a shelved worktree cannot be
+  path is moved aside to `<path>.leftover-<time>`, not deleted, unless a bot lives in it or has a routine there: then it
+  stays, and is used as it is when it is a working checkout; else the call fails with reason `bot` (`bots-unread`: retry),
+  and only the operator may move that folder. The archive refs of a shelved worktree cannot be
   deleted by hand until it is restored. `GC_NOT_READY` right after start: retry. On the `observe` automation allowlist.
 - `release_worktree({ folder })` or `release_worktree({ id })` — exactly one — says "this
   worktree's PR merged and I am done with it" (an `id` from `list_cleanup` also reaches a
