@@ -9,13 +9,12 @@
  * file that does not parse is left as it is, and nothing is written through a link unless it leads
  * to the settings file of another checkout of the same list.
  */
-import { execFile } from 'node:child_process'
 import { lstat, mkdir, readFile, realpath, stat } from 'node:fs/promises'
 import * as path from 'node:path'
-import { promisify } from 'node:util'
 import type { CloudPublishGuardResult, CloudPublishGuardState } from '../../../shared/agent-adapter'
 import { withSettingsLock } from '../../claude-settings'
 import { appendExcludeRules } from '../../data-dir'
+import { runFile } from '../../spawn-runner'
 import { atomicWriteFile } from '../../mcp/atomic-write'
 
 const SETTINGS_DIR = '.claude'
@@ -25,8 +24,6 @@ const DENY = ['Artifact', 'mcp__claude-artifacts']
 const NEW_FILE_MODE = 0o644
 /** The settings file as git spells it, from the root of a checkout. */
 const SETTINGS_PATHSPEC = `${SETTINGS_DIR}/${SETTINGS_NAME}`
-
-const runFile = promisify(execFile)
 
 type Settings = Record<string, unknown>
 
