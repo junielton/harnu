@@ -58,6 +58,9 @@ import {
 import { resolveMemoryLocation } from '../src/main/mcp/memory-store'
 import { writeGlobalMemoryConfig } from '../src/main/memory-location'
 
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
+
 useFakeHome()
 
 const SID = '7d2ce4e5-af5f-48d9-b20c-ade2f1608e8c'

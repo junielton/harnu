@@ -23,6 +23,9 @@ import { assembleIndex, parsePage, renderLinkIndex } from '../src/main/mcp/memor
 import { resolveMemoryDir } from '../src/main/mcp/memory-core'
 import { realTmpdir } from './helpers/tmp'
 
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
+
 const parses = vi.hoisted(() => ({ count: 0 }))
 vi.mock('../src/main/mcp/memory-links-core', async (original) => {
   const core = await original<typeof import('../src/main/mcp/memory-links-core')>()

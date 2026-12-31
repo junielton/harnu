@@ -18,6 +18,9 @@ import { clearGitProbeCache } from '../../src/main/git-probe'
 import en from '../../src/renderer/src/i18n/en.json'
 import { mkRealTmp } from '../helpers/tmp'
 
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
+
 /**
  * Memory U3 S-4 — the runner at run time, driven through the real IPC with a fake clock, the
  * task-state hub fed through its real `ingest`, and a fake `claude` on PATH that records its

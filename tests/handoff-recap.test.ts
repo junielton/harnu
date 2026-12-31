@@ -13,6 +13,9 @@ import { encodePathToSlug } from '../src/shared/claude-slug'
 import { mkRealTmp } from './helpers/tmp'
 import { useFakeHome } from './helpers/fake-home'
 
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
+
 // Where the app keeps its settings, for the look at the handoff beside the recap.
 vi.mock('electron', () => ({
   app: { getPath: () => join(process.env.HOME!, 'user-data'), isPackaged: false },

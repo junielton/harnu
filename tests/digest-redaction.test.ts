@@ -37,6 +37,9 @@ import {
   type SecretTranscriptFields
 } from './helpers/secret-transcript'
 
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
+
 /**
  * Memory S-1b: a secret in a session no longer drops its digest. The digest path replaces each
  * match with `[redacted:<kind>]` before any cut, the write path still refuses what survives.

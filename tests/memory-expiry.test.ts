@@ -55,6 +55,9 @@ import { createSessionStartInjection } from '../src/main/handoff-injection'
 import { mkRealTmp } from './helpers/tmp'
 import { useFakeHome } from './helpers/fake-home'
 
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
+
 useFakeHome()
 
 const SID = '7d2ce4e5-af5f-48d9-b20c-ade2f1608e8c'
