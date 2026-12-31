@@ -19,6 +19,7 @@ import { homedir } from 'node:os'
 import * as path from 'node:path'
 import { atomicWriteFile } from '../mcp/atomic-write'
 import { botVerbs, type BotScope, type Scope } from '../mcp/scope'
+import { spawnedSessionId } from '../mcp/session-boot'
 import { NOT_A_LINK, readPlain } from '../plain-file'
 import { runFile } from '../spawn-runner'
 import type { StoredAutomation } from '../automations/store'
@@ -1722,6 +1723,15 @@ export async function isBotChild(botId: string, sessionId: string): Promise<bool
   if (bound.get(sessionId)?.botId === botId) return true
   const owner = await ownerOf(sessionId)
   return owner?.botId === botId && owner.record.kind === 'child'
+}
+
+/**
+ * Whether the session in `cwd` is a bot's, by its id or by its row's, or may be one because a record cannot be
+ * read. A worker is not held by a bot's rules, so nothing of such a session goes on to one.
+ */
+export async function maybeOfBot(sessionId: string, cwd: string): Promise<boolean> {
+  if (bound.has(sessionId)) return true
+  return (await resumeOwner(spawnedSessionId(sessionId) ?? sessionId, cwd)) !== null
 }
 
 export function resetBotSessionsForTests(): void {

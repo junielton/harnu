@@ -15783,6 +15783,11 @@ worker.", with **Open its worker** (text button); Start is refused. The same not
 stays open, when the engine refuses a Start for that reason. A started worker closes the dialog
 and opens its detail in the takeover.
 
+**A bot's session** (a Talk, a routine's or one a bot started) is not handed over: a worker runs without the
+bot's rules. The menu row stays, so that the dialog can say why: a red line above the footer
+(`automations.worker.form.botSession`, `role="alert"`), and **Start worker** is disabled. Another project makes it
+an ordinary new worker, and the line goes.
+
 ### Old watchdogs review dialog (WatchdogReviewDialog.vue)
 
 Automations phase 2, S-5. Harnu's mission observer now raises stalled and parked steps itself, so

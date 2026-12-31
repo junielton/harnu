@@ -5784,6 +5784,7 @@
         "needGoal": "Give it a goal.",
         "needProject": "Pick a project.",
         "blocked": "Agents are blocked in this project.",
+        "botSession": "This session belongs to a bot. A worker runs without the bot's rules, so it cannot take the session over. For a job of its own, use New → Worker.",
         "needTarget": "Pick what ends it.",
         "needLimits": "Days and wakes must be whole numbers above 0.",
         "exists": "PR #{n} already has a worker.",
