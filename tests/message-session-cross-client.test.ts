@@ -515,6 +515,13 @@ describe('message_session to a Copilot CLI session', () => {
       expect(reasons()[1]).toMatch(/found no moment to deliver it/)
     })
 
+    it('is not named to the sender of a later message, whose try never reached the prompt', async () => {
+      const { send, held } = await start()
+      await held()
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(json(await send('one'))).toMatchObject({ waitingFor: 'prompt-busy' })
+    })
+
     it.each([0, 1_000, 3_000])(
       'is given for both messages that waited behind it, sent %i ms apart',
       async (apart) => {

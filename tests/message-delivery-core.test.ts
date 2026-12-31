@@ -23,6 +23,7 @@ function harness() {
   let now = 0
   let state: SessionState | undefined = 'idle'
   let hold: NoticeHoldReason | undefined
+  let heldAt = 0
   const timers: Array<{ at: number; fn: () => void; live: boolean }> = []
   const delivered: string[] = []
   const notices: DeliveryNotice[] = []
@@ -38,7 +39,7 @@ function harness() {
       return a
     },
     stateOf: () => state,
-    holdOf: () => hold,
+    holdOf: (_recipient, since = 0) => (heldAt >= since ? hold : undefined),
     report: (n) => void notices.push(n),
     setTimer: (fn, ms) => {
       const t = { at: now + ms, fn, live: true }
@@ -83,7 +84,10 @@ function harness() {
     advance,
     flush,
     setState: (s: SessionState | undefined) => (state = s),
-    setHold: (h: NoticeHoldReason | undefined) => (hold = h),
+    setHold(h: NoticeHoldReason | undefined): void {
+      hold = h
+      heldAt = now
+    },
     setNow: (v: number) => (now = v)
   }
 }
@@ -125,6 +129,35 @@ describe('createMessageDelivery', () => {
     h.setHold(hold)
     h.answers.push({ outcome: 'queued' })
     expect(await h.send(1)).toMatchObject({ status: 'queued', waitingFor })
+  })
+
+  it('waitingFor names no reason from before the message, and the one its own try found', async () => {
+    const h = harness()
+    h.setHold('not-empty')
+    await h.advance(1_000)
+    h.answers.push({ outcome: 'queued' })
+    expect(await h.send(1)).toMatchObject({ status: 'queued', waitingFor: 'prompt-busy' })
+    await h.advance(MESSAGE_RETRY_MS)
+
+    let answer = (_: DeliveryResult): void => {}
+    h.answers.push(new Promise((resolve) => (answer = resolve)))
+    const sent = h.send(2)
+    await h.advance(1_000)
+    h.setHold('unreadable')
+    answer({ outcome: 'queued' })
+    expect(await sent).toMatchObject({ status: 'queued', waitingFor: 'prompt-unreadable' })
+  })
+
+  it('waitingFor names no reason from before the message, also when another queued during its try', async () => {
+    const h = harness()
+    h.setHold('not-empty')
+    await h.advance(1_000)
+    let answer = (_: DeliveryResult): void => {}
+    h.answers.push(new Promise((resolve) => (answer = resolve)))
+    const first = h.send(1)
+    expect(await h.send(2)).toMatchObject({ status: 'queued', waitingFor: 'prompt-busy' })
+    answer({ outcome: 'queued' })
+    expect(await first).toMatchObject({ status: 'queued', waitingFor: 'prompt-busy' })
   })
 
   it('a notice refused as busy while the session stays idle is retried on a timer', async () => {

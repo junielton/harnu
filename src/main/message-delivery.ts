@@ -143,8 +143,8 @@ export interface MessageDeliveryDeps {
     folder: string
   ): Promise<DeliveryResult>
   stateOf(recipient: string): SessionState | undefined
-  /** Why the last attempt wrote nothing at an idle prompt, when the guard said. */
-  holdOf?(recipient: string): NoticeHoldReason | undefined
+  /** Why the last attempt since then wrote nothing at an idle prompt, when the guard said. */
+  holdOf?(recipient: string, since: number): NoticeHoldReason | undefined
   /** A queued message reached the prompt, or expired: one audit row, and Activity for an expiry. */
   report(notice: DeliveryNotice): void
   setTimer(fn: () => void, ms: number): unknown
@@ -240,7 +240,9 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
     if (!parked) retryLater(item.recipient)
     return {
       status: 'queued',
-      waitingFor: parked ? 'parked' : waitingForOf(state, deps.holdOf?.(item.recipient)),
+      waitingFor: parked
+        ? 'parked'
+        : waitingForOf(state, deps.holdOf?.(item.recipient, item.sentAt)),
       expiresAt: item.expiresAt
     }
   }
@@ -368,7 +370,10 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
           arm()
           out = {
             status: 'queued',
-            waitingFor: waitingForOf(deps.stateOf(req.recipient), deps.holdOf?.(req.recipient)),
+            waitingFor: waitingForOf(
+              deps.stateOf(req.recipient),
+              deps.holdOf?.(req.recipient, sentAt)
+            ),
             expiresAt: item.expiresAt
           }
         }
@@ -620,7 +625,7 @@ export function sharedMessageDelivery(): MessageDelivery {
       return adapter.deliverMessage(ref, envelope, body)
     },
     stateOf: (recipient) => getTaskState(recipient),
-    holdOf: (recipient) => noticeGuard.lastHold(recipient),
+    holdOf: (recipient, since) => noticeGuard.lastHold(recipient, since),
     report: reportNotice,
     setTimer: (fn, ms) => setTimeout(fn, ms),
     clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>)
