@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { appendFileSync, promises as fs } from 'node:fs'
+import { appendFileSync, promises as fs, readdirSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import {
   __testables,
+  defaultWatchBackend,
   deltaTruth,
   startClaudeWatcher,
   type WatcherHandle
@@ -73,6 +74,17 @@ describe('deltaTruth (live turn-state / ctx% / away from a delta)', () => {
     expect(t).toEqual({})
     expect('transcriptState' in t).toBe(false)
     expect('ctxPct' in t).toBe(false)
+  })
+})
+
+describe('defaultWatchBackend', () => {
+  it('uses the recursive watch on macOS, where chokidar holds a descriptor per file', () => {
+    expect(defaultWatchBackend('darwin')).toBe('recursive')
+  })
+
+  it('keeps chokidar on Linux and Windows', () => {
+    expect(defaultWatchBackend('linux')).toBe('chokidar')
+    expect(defaultWatchBackend('win32')).toBe('chokidar')
   })
 })
 
@@ -332,6 +344,33 @@ describe('startClaudeWatcher — cross-slug moves + post-ready dirs (e2e chokida
       payload: { slug: 'new-worktree-slug', sessionId: 'sess-1' }
     })
   }, 10000)
+
+  // One descriptor per transcript took the app down on macOS: past descriptor 10240 the process can no
+  // longer start a child (`posix_spawn` answers EBADF), and a long-lived machine has more files than that.
+  it.skipIf(process.platform === 'win32')(
+    'holds a fixed number of descriptors however many transcripts exist',
+    async () => {
+      const slugDir = join(root, 'busy-slug')
+      await fs.mkdir(slugDir)
+      await Promise.all(
+        Array.from({ length: 400 }, (_, i) =>
+          fs.writeFile(join(slugDir, `sess-${i}.jsonl`), JSON.stringify({ n: i }) + '\n', 'utf8')
+        )
+      )
+      const before = readdirSync('/dev/fd').length
+      let ready = false
+      handle = await startClaudeWatcher(() => fakeWindow(), {
+        rootDir: root,
+        skipSeed: true,
+        onReady: () => {
+          ready = true
+        }
+      })
+      await waitFor(() => ready)
+      expect(readdirSync('/dev/fd').length - before).toBeLessThan(20)
+    },
+    10000
+  )
 
   it('AC-2: a slug dir created after ready schedules a model refresh via onSlugChanged', async () => {
     let ready = false

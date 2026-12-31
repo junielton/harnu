@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-31
+
+### Fixed
+
+- **Harnu no longer crashes a few moments after opening on a Mac with many past sessions.** Harnu kept one open file for every session transcript in `~/.claude/projects`. Past about 10,000 transcripts macOS refused to start any new process for it, so terminals, git and helper processes failed, the sidebar showed "Watcher: too many files", and the app quit. Harnu now watches the whole folder with a single open file, however many transcripts there are.
+
 ## 2026-12-30
 
 ### Fixed
