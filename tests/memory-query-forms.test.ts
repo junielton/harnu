@@ -119,6 +119,24 @@ describe('the exact word wins over a form', () => {
     expect(names(answer)).toEqual([id('exact'), id('form')])
   })
 
+  it('never lifts a page into a better group: forms alone leave it among the incomplete', async () => {
+    const answer = await ask(
+      {
+        [id('form')]: note('Note', 'Scales by the harbor.'),
+        [id('apart')]: note(
+          'Note',
+          '## One',
+          'A scale, a scale, a scale.',
+          '## Two',
+          'A harbor, a harbor, a harbor.'
+        )
+      },
+      'scale harbor'
+    )
+    expect(names(answer)).toEqual([id('apart'), id('form')])
+    expect(row(answer, id('form')).missing).toBeUndefined()
+  })
+
   it('quotes the line with the exact word before a line with a form', async () => {
     const answer = await ask(
       { [id('one')]: note('Note', 'The scales are new.', 'The scale is old.') },
