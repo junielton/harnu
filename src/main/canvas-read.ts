@@ -137,3 +137,7 @@ export function registerCanvasReadHandlers(): void {
     }
   )
 }
+
+export async function canvasAssetsId(_canvasPath: string): Promise<string> {
+  return ''
+}
