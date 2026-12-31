@@ -1,0 +1,432 @@
+// T545 F6: the orchestrator guard on Codex, live: Harnu's own adapter, hook bridge and list of armed
+// sessions (harnu.mjs) against the installed Codex, each session with a real terminal, `approvalPolicy`
+// never and no sandbox. The operator's trust is given in the terminal's /hooks screen, as a person does.
+// HOME and CODEX_HOME are under $SPIKE_DIR and the model is mock-llm.mjs.
+// Writes <RESULTS_DIR>/<date>-guard.json. Run it with SCENARIOS=guard.mjs ./run.sh.
+import fs from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import net from 'node:net'
+import path from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { fork, spawn } from 'node:child_process'
+import * as L from './lib.mjs'
+import { checklist, finish, processesOf, startHarnu, until } from './harnu.mjs'
+
+const MORE = `
+  export { startHookServer } from './hook-bridge'
+  export { arm, disarm, armedFolderOf } from './orchestrator-guard'
+  export { writeHookEndpoint } from './hook-endpoint-file'
+  export { CODEX_GUARD_SCRIPT, codexGuardScriptPath, writeCodexGuardScript } from './providers/codex/guard-hook'`
+const MODEL_LOG = path.join(L.SPIKE_DIR, 'mock-llm.log')
+const only = process.env.ONLY ? new Set(process.env.ONLY.split(',')) : null
+const facts = {}
+const { checks, check } = checklist()
+/** This process's home and Harnu. */
+let w = null
+
+/** One Codex home and one Harnu in it, with its hook bridge up. */
+async function world(name, { toml = '', over = {} } = {}) {
+  const d = await L.makeHome(name, { extraToml: toml })
+  // A profile file that prints: the operator's shell runs the hook, and this comes out before it.
+  await fs.writeFile(path.join(d.home, '.zshenv'), 'echo NOISE\n')
+  await fs.writeFile(path.join(d.home, '.bashrc'), 'echo NOISE\n')
+  w = { d, harnu: null, bridge: null, hooks: [] }
+  w.startBridge = async () => {
+    const { code, adapter, userData } = w.harnu
+    const token = randomUUID()
+    w.bridge = await code.startHookServer(() => {}, token, {
+      toolGuard: (provider) =>
+        provider === 'codex'
+          ? async (event, body) => {
+              const reply = await adapter.answerGuardHook(event, body, code.armedFolderOf)
+              w.hooks.push({ tool: body.tool_name, agent: body.agent_id !== undefined, reply })
+              return reply
+            }
+          : null
+    })
+    await code.writeHookEndpoint(userData, { port: w.bridge.port, token })
+  }
+  w.start = async (more = {}) => {
+    w.harnu = await startHarnu(d, { ...over, ...more }, MORE)
+    await w.startBridge()
+  }
+  w.stop = async () => {
+    await w.harnu?.stop()
+    await w.bridge?.close().catch(() => {})
+  }
+  w.inProj = (f) => existsSync(path.join(d.proj, f))
+  w.script = () => w.harnu.code.codexGuardScriptPath(w.harnu.userData)
+
+  w.session = async (row, req = {}, { nativeId, forkOf } = {}) => {
+    const { adapter, open, of, ends } = w.harnu
+    const full = { posture: 'bypass', ...req }
+    const r = forkOf
+      ? await adapter.fork({ harnuSessionId: row, cwd: d.proj, ...full, fromNativeId: forkOf })
+      : await open(row, full, nativeId)
+    const tui = `${name}-${row}`
+    await L.tuiStart(tui, d, r.spec.args)
+    await L.tuiWait(tui, /Ask Codex|review/, { what: 'the TUI' })
+    let n = ends(row).length
+    return {
+      ...r,
+      tui,
+      address: `codex:${r.nativeId}`,
+      gate: () => adapter.toolGate({ nativeId: r.nativeId }),
+      gateEvents: () => of(row).flatMap((e) => e.metadata?.toolCallGate ?? []),
+      /** One turn, typed in the terminal; what the model was told of its last tool call. */
+      async turn(text, timeoutMs = 20_000) {
+        await L.tuiSubmit(tui, text)
+        n++
+        await until(`the end of "${text}"`, () => ends(row)[n - 1], timeoutMs)
+        const told = (await L.readJsonl(MODEL_LOG)).findLast(
+          (l) => l.toolOutput && text.startsWith(l.user)
+        )
+        return told?.toolOutput ?? ''
+      }
+    }
+  }
+  await w.start()
+}
+
+/** The operator's gesture: /hooks, PreToolUse, Harnu's hook, and one key on it. */
+async function hooksScreen(tui, key) {
+  await L.tuiSubmit(tui, '/hooks')
+  await L.tuiWait(tui, /PreToolUse/, { what: 'the /hooks screen' })
+  await L.tuiKeys(tui, 'Enter')
+  const screen = await L.tuiWait(tui, /harnu-hook\.sh/, { what: 'Harnu’s hook' })
+  await L.tuiKeys(tui, key)
+  await L.sleep(600)
+  await L.tuiKeys(tui, 'Escape')
+  await L.sleep(300)
+  await L.tuiKeys(tui, 'Escape')
+  await L.sleep(300)
+  return screen
+}
+
+const DENIED = /delegate this/
+const SILENT = /Harnu did not answer/
+
+const scenarios = {
+  async guard() {
+    await world('guard', {
+      toml: `
+[mcp_servers.echo]
+command = "node"
+args = ["${L.HERE}/mcp-echo.mjs"]
+`
+    })
+    const { d } = w
+    const { arm, disarm } = w.harnu.code
+    let s = await w.session('a')
+
+    const before = await s.gate()
+    check(
+      'AC-2: with the hook not trusted, Codex says no and the reason says how to trust it',
+      before.on === false && /\/hooks/.test(before.why),
+      before
+    )
+    await s.turn('SHELL touch untrusted.txt')
+    check('an untrusted hook changes nothing', w.inProj('untrusted.txt') && w.hooks.length === 0)
+
+    facts.hooksScreen = (await hooksScreen(s.tui, 't')).split('\n').filter((l) => l.trim())
+    check('trusted in /hooks, the session can be held', (await s.gate()).on === true)
+    check('and its row is told', s.gateEvents().join() === 'per-call', s.gateEvents())
+
+    await s.turn('SHELL touch unarmed.txt')
+    check('AC-5: an unarmed session goes on', w.inProj('unarmed.txt'))
+    check('AC-5: and Harnu is not asked about it', w.hooks.length === 0, w.hooks)
+
+    await arm(s.address, d.proj)
+    const denies = {
+      'a shell command': ['SHELL touch shell.txt', 'shell.txt'],
+      apply_patch: ['PATCH patch.txt', 'patch.txt'],
+      'apply_patch in the shell': [
+        `SHELL apply_patch '*** Begin Patch\n*** Add File: inshell.txt\n+x\n*** End Patch'`.replace(
+          /\n/g,
+          '\\n'
+        ),
+        'inshell.txt'
+      ],
+      'a write after a read': ['SHELL git status && touch after.txt', 'after.txt'],
+      'a patch out of .harnu': ['PATCH .harnu/../out.txt', 'out.txt']
+    }
+    for (const [name, [text, file]] of Object.entries(denies)) {
+      const told = await s.turn(text)
+      check(
+        `AC-1: ${name} is denied before it runs`,
+        !w.inProj(file) && DENIED.test(told),
+        told.slice(0, 200)
+      )
+    }
+    const mcp = await s.turn('CALL mcp__echo/whoami {}')
+    check('AC-1: an MCP call is denied before it runs', DENIED.test(mcp), mcp)
+
+    const status = await s.turn('SHELL git status --short')
+    check('a command that only reads runs', /unarmed\.txt/.test(status), status)
+    await s.turn('SHELL mkdir -p .harnu/out')
+    await s.turn('PATCH .harnu/out/plan.md')
+    check('a write under .harnu/ runs', w.inProj('.harnu/out/plan.md'))
+    const child = await s.turn(
+      `CALL multi_agent_v1/spawn_agent ${JSON.stringify({ message: 'SHELL touch child.txt' })}`
+    )
+    const byChild = await until('the subagent’s file', () => w.inProj('child.txt'), 10_000).catch(
+      () => false
+    )
+    check('a subagent works', byChild === true, child)
+    facts.asked = w.hooks.map((x) => ({ ...x, reply: x.reply.slice(0, 40) }))
+
+    await disarm(s.address)
+    await s.turn('SHELL touch demoted.txt')
+    check('a demoted session goes on', w.inProj('demoted.txt'))
+    await arm(s.address, d.proj)
+
+    // What keeps running from before a session was armed can still be typed to: Codex runs no hook there.
+    const typing = await w.session('typing')
+    const running = await typing.turn(
+      'CALL exec_command {"cmd":"sh","tty":true,"yield_time_ms":300}'
+    )
+    await arm(typing.address, d.proj)
+    const asked = w.hooks.length
+    const id = Number(/session ID (\d+)/.exec(running)?.[1])
+    await typing.turn(
+      `CALL write_stdin ${JSON.stringify({ session_id: id, chars: 'touch typed.txt\n' })}`
+    )
+    await L.sleep(300)
+    facts.typedToARunningShell = { ran: w.inProj('typed.txt'), hookCalls: w.hooks.length - asked }
+    await L.tuiKill(typing.tui)
+
+    // AC-4: the bridge is gone, hangs, or another program has its port.
+    const port = w.bridge.port
+    await w.bridge.close()
+    const timed = async (name, file) => {
+      const t0 = Date.now()
+      const told = await s.turn(`SHELL touch ${file}`, 40_000)
+      facts[name] = { ms: Date.now() - t0 }
+      check(`AC-4: ${name}, the call is denied`, !w.inProj(file) && SILENT.test(told), told)
+    }
+    await timed('with the bridge down', 'down.txt')
+    const stranger = async (name, file, onSocket) => {
+      const open = new Set()
+      const server = net.createServer((c) => {
+        open.add(c)
+        c.on('error', () => {})
+        onSocket(c)
+      })
+      await new Promise((r) => server.listen(port, '127.0.0.1', r))
+      await timed(name, file)
+      for (const c of open) c.destroy()
+      await new Promise((r) => server.close(r))
+    }
+    await stranger('with a bridge that hangs', 'hang.txt', () => {})
+    await stranger('with another program on its port', 'stranger.txt', (c) =>
+      c.once('data', () =>
+        c.end('HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}')
+      )
+    )
+    check(
+      'AC-4: a bridge that hangs costs its limit and no more',
+      facts['with a bridge that hangs'].ms < 9_000,
+      facts['with a bridge that hangs']
+    )
+
+    // AC-4: the script itself fails. Codex blocks on all of these but one.
+    await w.startBridge()
+    const broken = {
+      crashes: 'exit 1',
+      'is killed': 'kill -9 $$',
+      'prints what is not JSON': 'echo broken; exit 1',
+      'is missing': null,
+      'prints nothing and exits 0': 'exit 0'
+    }
+    facts.brokenHook = {}
+    for (const [name, body] of Object.entries(broken)) {
+      if (body === null) await fs.rm(w.script())
+      else await fs.writeFile(w.script(), `#!/bin/sh\n${body}\n`)
+      const file = `${name.replace(/ /g, '-')}.txt`
+      await s.turn(`SHELL touch ${file}`)
+      facts.brokenHook[name] = w.inProj(file) ? 'the call ran' : 'blocked'
+      if (body !== 'exit 0')
+        check(`AC-4: a hook that ${name} lets no call through`, !w.inProj(file))
+    }
+
+    // AC-3: Harnu and Codex start again, and Harnu ships another script.
+    await L.tuiKill(s.tui)
+    await w.stop()
+    await w.start({
+      prepareGuardScript: async (dir) => {
+        const { CODEX_GUARD_SCRIPT, codexGuardScriptPath } = w.harnu.code
+        const file = codexGuardScriptPath(dir)
+        await fs.writeFile(file, `${CODEX_GUARD_SCRIPT}# the next version\n`)
+      }
+    })
+    s = await w.session('b', {}, { nativeId: s.nativeId })
+    const text = await fs.readFile(w.script(), 'utf8')
+    check(
+      'AC-3: after a restart with another script the hook is still trusted',
+      /the next version/.test(text) && (await s.gate()).on === true,
+      await s.gate()
+    )
+    const t1 = Date.now()
+    const again = await s.turn('SHELL touch restarted.txt')
+    // macOS holds the first run of a new program while it checks it; the script is read, not run.
+    facts.firstCallWithANewScriptMs = Date.now() - t1
+    check(
+      'the first call after a start is not held',
+      facts.firstCallWithANewScriptMs < 4_000,
+      facts.firstCallWithANewScriptMs
+    )
+    check('AC-3: and still denies', !w.inProj('restarted.txt') && DENIED.test(again), again)
+
+    const fork = await w.session('c', {}, { forkOf: s.nativeId })
+    check('a fork has the hook', (await fork.gate()).on === true)
+    await fork.turn('SHELL touch fork.txt')
+    check('and is not armed by its source', w.inProj('fork.txt'))
+
+    // The operator switches the trusted hook off.
+    await hooksScreen(fork.tui, 'Space')
+    const off = await fork.gate()
+    check(
+      'a hook that is switched off is told',
+      off.on === false && /switched off/.test(off.why),
+      off
+    )
+    await s.turn('SHELL touch switched-off.txt')
+    facts.switchedOff = w.inProj('switched-off.txt') ? 'an armed call ran' : 'still denied'
+    await hooksScreen(fork.tui, 'Space')
+    check('and can be switched on again', (await fork.gate()).on === true)
+
+    await L.tuiSubmit(fork.tui, '/new')
+    await until('the new thread', () =>
+      w.harnu.of('c').findLast((e) => e.type === 'identity.bound' && e.nativeId !== fork.nativeId)
+    )
+    check('/new has no hook, and its row is told', fork.gateEvents().at(-1) === 'none')
+
+    // What the hook costs a session that is not an orchestrator.
+    const t0 = performance.now()
+    for (let i = 0; i < 20; i++) {
+      await new Promise((r) => {
+        const p = spawn('/bin/sh', [w.script(), 'preToolUse'], {
+          stdio: ['pipe', 'ignore', 'ignore']
+        })
+        p.stdin.end('{"session_id":"another","tool_name":"Bash"}')
+        p.on('exit', r)
+      })
+    }
+    facts.unarmedCallMs = Math.round((performance.now() - t0) / 2) / 10
+  },
+
+  // The operator has a hook of their own that allows, and both are trusted.
+  async own() {
+    await world('own', {
+      toml: `
+[[hooks.PreToolUse]]
+matcher = "*"
+[[hooks.PreToolUse.hooks]]
+type = "command"
+command = '''touch "$HOME/own-ran"; echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}' '''
+`
+    })
+    const s = await w.session('a')
+    if (/review/.test(await L.tuiScreen(s.tui))) {
+      facts.reviewScreen = (await L.tuiScreen(s.tui)).split('\n').filter((l) => l.trim())
+      await L.tuiKeys(s.tui, '2')
+      await L.tuiKeys(s.tui, 'Enter')
+      await L.tuiWait(s.tui, /Ask Codex/, { what: 'the composer' })
+      await L.sleep(500)
+    }
+    if (!(await s.gate()).on) {
+      await L.tuiSubmit(s.tui, '/hooks')
+      await L.tuiWait(s.tui, /PreToolUse/, { what: 'the /hooks screen' })
+      await L.tuiKeys(s.tui, 'Enter')
+      for (let i = 0; i < 3 && !(await s.gate()).on; i++) {
+        await L.sleep(400)
+        await L.tuiKeys(s.tui, 't')
+        await L.sleep(500)
+        facts.ownHooksScreen = (await L.tuiScreen(s.tui)).split('\n').filter((l) => l.trim())
+        if (!(await s.gate()).on) await L.tuiKeys(s.tui, 'Down')
+      }
+      await L.tuiKeys(s.tui, 'Escape')
+      await L.sleep(300)
+      await L.tuiKeys(s.tui, 'Escape')
+      await L.sleep(300)
+    }
+    check('beside the operator’s own hook, Harnu’s is trusted by itself', (await s.gate()).on)
+    await w.harnu.code.arm(s.address, w.d.proj)
+    const told = await s.turn('SHELL touch own.txt')
+    check(
+      'a hook of the operator’s that allows does not undo the deny',
+      existsSync(path.join(w.d.home, 'own-ran')) && !w.inProj('own.txt') && DENIED.test(told),
+      { told, ownRan: existsSync(path.join(w.d.home, 'own-ran')) }
+    )
+  },
+
+  // Codex's own limit, 30 s: the script hangs for longer.
+  async timeout() {
+    await world('timeout')
+    const s = await w.session('a')
+    await hooksScreen(s.tui, 't')
+    await w.harnu.code.arm(s.address, w.d.proj)
+    await fs.writeFile(w.script(), '#!/bin/sh\nsleep 60\n')
+    const t0 = Date.now()
+    await s.turn('SHELL touch timeout.txt', 50_000)
+    facts.timeoutMs = Date.now() - t0
+    check(
+      'AC-4: a hook that times out lets no call through',
+      !w.inProj('timeout.txt'),
+      facts.timeoutMs
+    )
+  }
+}
+
+// Harnu's code reads HOME and CODEX_HOME of its own process, so each scenario has a process and a tmux
+// server of its own; they run side by side and the first process writes what they found.
+const mine = process.env.GUARD_SCENARIO
+if (mine) {
+  await scenarios[mine]().catch(async (e) => {
+    const screens = {}
+    for (const row of ['a', 'b', 'c', 'typing']) {
+      const screen = await L.tuiScreen(`${mine}-${row}`).catch(() => null)
+      if (screen)
+        screens[row] = screen
+          .split('\n')
+          .filter((l) => l.trim())
+          .slice(-14)
+    }
+    check(`${mine}: the run finished`, false, { message: e.message, screens })
+  })
+  await w?.stop()
+  await L.cleanup()
+  await L.sleep(500)
+  if (w?.harnu)
+    check(`no process is left (${mine})`, (await processesOf(w.d.root, w.harnu.pids)).length === 0)
+  process.send({ checks, facts }, () => process.exit(0))
+} else {
+  const names = Object.keys(scenarios).filter((name) => !only || only.has(name))
+  const roots = []
+  await Promise.all(
+    names.map(
+      (name) =>
+        new Promise((done) => {
+          let told = false
+          const child = fork(new URL(import.meta.url).pathname, [], {
+            env: { ...process.env, GUARD_SCENARIO: name, TMUX_SOCK: `${L.TMUX_SOCK}-${name}` }
+          })
+          child.on('message', (m) => {
+            told = true
+            Object.assign(checks, m.checks)
+            Object.assign(facts, m.facts)
+          })
+          child.on('exit', () => {
+            if (!told) check(`${name}: the run finished`, false, 'its process ended')
+            done()
+          })
+        })
+    )
+  )
+  // Each home has a root of its own; the results name them all by $SPIKE.
+  for (const name of names) {
+    const { root } = L.homeDirs(name)
+    roots.push([await fs.realpath(root), '$SPIKE'], [root, '$SPIKE'])
+  }
+  await finish(L.homeDirs(names[0]), 'guard', checks, facts, roots)
+}

@@ -1,0 +1,348 @@
+{
+  "date": "2026-12-31T13:39:22.621Z",
+  "codex": "codex-cli 0.180.0",
+  "checks": {
+    "beside the operator’s own hook, Harnu’s is trusted by itself": {
+      "pass": true
+    },
+    "a hook of the operator’s that allows does not undo the deny": {
+      "pass": true,
+      "detail": {
+        "told": "Command blocked by PreToolUse hook: orchestrator session — delegate this command, Harnu does not know it as one that only reads (contract: docs/harnu-orchestrator.md)",
+        "ownRan": true
+      }
+    },
+    "no process is left (own)": {
+      "pass": true
+    },
+    "AC-4: a hook that times out lets no call through": {
+      "pass": true,
+      "detail": 30761
+    },
+    "no process is left (timeout)": {
+      "pass": true
+    },
+    "AC-2: with the hook not trusted, Codex says no and the reason says how to trust it": {
+      "pass": true,
+      "detail": {
+        "on": false,
+        "why": "Codex CLI does not trust Harnu’s hook yet. In the session type /hooks, open PreToolUse, select harnu-hook.sh and press t. The hook only denies calls."
+      }
+    },
+    "an untrusted hook changes nothing": {
+      "pass": true
+    },
+    "trusted in /hooks, the session can be held": {
+      "pass": true
+    },
+    "and its row is told": {
+      "pass": true,
+      "detail": ["per-call"]
+    },
+    "AC-5: an unarmed session goes on": {
+      "pass": true
+    },
+    "AC-5: and Harnu is not asked about it": {
+      "pass": true,
+      "detail": [
+        {
+          "tool": "Bash",
+          "agent": false,
+          "reply": "{\"deny\":\"orchestrator session — delegate this command, Harnu does not know it as one that only reads (contract: docs/harnu-orchestrator.md)\"}"
+        },
+        {
+          "tool": "apply_patch",
+          "agent": false,
+          "reply": "{\"deny\":\"orchestrator session — delegate this write (contract: docs/harnu-orchestrator.md)\"}"
+        },
+        {
+          "tool": "Bash",
+          "agent": false,
+          "reply": "{\"deny\":\"orchestrator session — delegate this command, Harnu does not know it as one that only reads (contract: docs/harnu-orchestrator.md)\"}"
+        },
+        {
+          "tool": "Bash",
+          "agent": false,
+          "reply": "{\"deny\":\"orchestrator session — delegate this command, Harnu does not know it as one that only reads (contract: docs/harnu-orchestrator.md)\"}"
+        },
+        {
+          "tool": "apply_patch",
+          "agent": false,
+          "reply": "{\"deny\":\"orchestrator session — delegate this write (contract: docs/harnu-orchestrator.md)\"}"
+        },
+        {
+          "tool": "mcp__echo__whoami",
+          "agent": false,
+          "reply": "{\"deny\":\"orchestrator session — delegate this call, Harnu does not know it as one that only reads (contract: docs/harnu-orchestrator.md)\"}"
+        },
+        {
+          "tool": "Bash",
+          "agent": false,
+          "reply": "{}"
+        },
+        {
+          "tool": "Bash",
+          "agent": false,
+          "reply": "{}"
+        },
+        {
+          "tool": "apply_patch",
+          "agent": false,
+          "reply": "{}"
+        },
+        {
+          "tool": "spawn_agent",
+          "agent": false,
+          "reply": "{}"
+        },
+        {
+          "tool": "Bash",
+          "agent": true,
+          "reply": "{}"
+        },
+        {
+          "tool": "Bash",
+          "agent": false,
+          "reply": "{\"deny\":\"orchestrator session — delegate this command, Harnu does not know it as one that only reads (contract: docs/harnu-orchestrator.md)\"}"
+        },
+        {
+          "tool": "Bash",
+          "agent": false,
+          "reply": "{\"deny\":\"orchestrator session — delegate this command, Harnu does not know it as one that only reads (contract: docs/harnu-orchestrator.md)\"}"
+        }
+      ]
+    },
+    "AC-1: a shell command is denied before it runs": {
+      "pass": true,
+      "detail": "Command blocked by PreToolUse hook: orchestrator session — delegate this command, Harnu does not know it as one that only reads (contract: docs/harnu-orchestrator.md)"
+    },
+    "AC-1: apply_patch is denied before it runs": {
+      "pass": true,
+      "detail": "Command blocked by PreToolUse hook: orchestrator session — delegate this write (contract: docs/harnu-orchestrator.md)"
+    },
+    "AC-1: apply_patch in the shell is denied before it runs": {
+      "pass": true,
+      "detail": "Command blocked by PreToolUse hook: orchestrator session — delegate this command, Harnu does not know it as one that only reads (contract: docs/harnu-orchestrator.md)"
+    },
+    "AC-1: a write after a read is denied before it runs": {
+      "pass": true,
+      "detail": "Command blocked by PreToolUse hook: orchestrator session — delegate this command, Harnu does not know it as one that only reads (contract: docs/harnu-orchestrator.md)"
+    },
+    "AC-1: a patch out of .harnu is denied before it runs": {
+      "pass": true,
+      "detail": "Command blocked by PreToolUse hook: orchestrator session — delegate this write (contract: docs/harnu-orchestrator.md)"
+    },
+    "AC-1: an MCP call is denied before it runs": {
+      "pass": true,
+      "detail": "Tool call blocked by PreToolUse hook: orchestrator session — delegate this call, Harnu does not know it as one that only reads (contract: docs/harnu-orchestrator.md). Tool: mcp__echo__whoami"
+    },
+    "a command that only reads runs": {
+      "pass": true,
+      "detail": "Chunk ID: c50ed0\nWall time: 0.0000 seconds\nProcess exited with code 0\nOriginal token count: 15\nOutput:\nNOISE\nNOISE\n?? notes.txt\n?? unarmed.txt\n?? untrusted.txt\n"
+    },
+    "a write under .harnu/ runs": {
+      "pass": true
+    },
+    "a subagent works": {
+      "pass": true,
+      "detail": "{\"agent_id\":\"01a2cc53-28d8-7630-a1c5-9746a05c949f\",\"nickname\":\"Heisenberg\"}"
+    },
+    "a demoted session goes on": {
+      "pass": true
+    },
+    "AC-4: with the bridge down, the call is denied": {
+      "pass": true,
+      "detail": "Command blocked by PreToolUse hook: Harnu did not answer, so this call of an orchestrator session is denied. Is Harnu running?"
+    },
+    "AC-4: with a bridge that hangs, the call is denied": {
+      "pass": true,
+      "detail": "Command blocked by PreToolUse hook: Harnu did not answer, so this call of an orchestrator session is denied. Is Harnu running?"
+    },
+    "AC-4: with another program on its port, the call is denied": {
+      "pass": true,
+      "detail": "Command blocked by PreToolUse hook: Harnu did not answer, so this call of an orchestrator session is denied. Is Harnu running?"
+    },
+    "AC-4: a bridge that hangs costs its limit and no more": {
+      "pass": true,
+      "detail": {
+        "ms": 5772
+      }
+    },
+    "AC-4: a hook that crashes lets no call through": {
+      "pass": true
+    },
+    "AC-4: a hook that is killed lets no call through": {
+      "pass": true
+    },
+    "AC-4: a hook that prints what is not JSON lets no call through": {
+      "pass": true
+    },
+    "AC-4: a hook that is missing lets no call through": {
+      "pass": true
+    },
+    "AC-3: after a restart with another script the hook is still trusted": {
+      "pass": true,
+      "detail": {
+        "on": true
+      }
+    },
+    "the first call after a start is not held": {
+      "pass": true,
+      "detail": 824
+    },
+    "AC-3: and still denies": {
+      "pass": true,
+      "detail": "Command blocked by PreToolUse hook: orchestrator session — delegate this command, Harnu does not know it as one that only reads (contract: docs/harnu-orchestrator.md)"
+    },
+    "a fork has the hook": {
+      "pass": true
+    },
+    "and is not armed by its source": {
+      "pass": true
+    },
+    "a hook that is switched off is told": {
+      "pass": true,
+      "detail": {
+        "on": false,
+        "why": "Harnu’s hook is switched off in Codex CLI. In the session type /hooks, open PreToolUse, select harnu-hook.sh and press Space."
+      }
+    },
+    "and can be switched on again": {
+      "pass": true
+    },
+    "/new has no hook, and its row is told": {
+      "pass": true
+    },
+    "no process is left (guard)": {
+      "pass": true
+    }
+  },
+  "facts": {
+    "reviewScreen": [
+      "  Hooks need review",
+      "  1 hook is new or changed.",
+      "  Hooks can run outside the sandbox after you trust them.",
+      "› 1. Review hooks",
+      "  2. Trust all and continue",
+      "  3. Continue without trusting (hooks won't run)",
+      "  enter confirm · esc skip"
+    ],
+    "ownHooksScreen": [
+      "  >_ OpenAI Codex (v0.180.0)",
+      "     $SPIKE/proj",
+      "  permissions: YOLO mode",
+      "  PreToolUse hooks",
+      "  Turn hooks on or off. Your changes are saved automatically.",
+      "  [x]  1  Unnamed hook",
+      "› [x]  2  Unnamed hook",
+      "  Event     PreToolUse",
+      "  Matcher   *",
+      "  Source    Session flags - /<session-flags>/config.toml",
+      "  Command   /bin/sh '$SPIKE/ud/codex/harnu-hook.sh' preToolUse",
+      "  Mode      Sync",
+      "  Timeout   30s",
+      "  Trust     Trusted",
+      "  space/enter toggle · esc back"
+    ],
+    "timeoutMs": 30761,
+    "hooksScreen": [
+      "  >_ OpenAI Codex (v0.180.0)",
+      "     $SPIKE/proj",
+      "  permissions: YOLO mode",
+      "› SHELL touch untrusted.txt",
+      "▸ Worked for <1s • 10:38",
+      "• done: NOISE NOISE",
+      "  PreToolUse hooks",
+      "  1 hook needs review before it can run.",
+      "› [!]  1  Unnamed hook · new",
+      "  Event     PreToolUse",
+      "  Matcher   *",
+      "  Source    Session flags - /<session-flags>/config.toml",
+      "  Command   /bin/sh '$SPIKE/ud/codex/harnu-hook.sh' preToolUse",
+      "  Mode      Sync",
+      "  Timeout   30s",
+      "  Trust     New hook - review required",
+      "  t trust · esc back"
+    ],
+    "asked": [
+      {
+        "tool": "Bash",
+        "agent": false,
+        "reply": "{\"deny\":\"orchestrator session — delegate"
+      },
+      {
+        "tool": "apply_patch",
+        "agent": false,
+        "reply": "{\"deny\":\"orchestrator session — delegate"
+      },
+      {
+        "tool": "Bash",
+        "agent": false,
+        "reply": "{\"deny\":\"orchestrator session — delegate"
+      },
+      {
+        "tool": "Bash",
+        "agent": false,
+        "reply": "{\"deny\":\"orchestrator session — delegate"
+      },
+      {
+        "tool": "apply_patch",
+        "agent": false,
+        "reply": "{\"deny\":\"orchestrator session — delegate"
+      },
+      {
+        "tool": "mcp__echo__whoami",
+        "agent": false,
+        "reply": "{\"deny\":\"orchestrator session — delegate"
+      },
+      {
+        "tool": "Bash",
+        "agent": false,
+        "reply": "{}"
+      },
+      {
+        "tool": "Bash",
+        "agent": false,
+        "reply": "{}"
+      },
+      {
+        "tool": "apply_patch",
+        "agent": false,
+        "reply": "{}"
+      },
+      {
+        "tool": "spawn_agent",
+        "agent": false,
+        "reply": "{}"
+      },
+      {
+        "tool": "Bash",
+        "agent": true,
+        "reply": "{}"
+      }
+    ],
+    "typedToARunningShell": {
+      "ran": true,
+      "hookCalls": 0
+    },
+    "with the bridge down": {
+      "ms": 768
+    },
+    "with a bridge that hangs": {
+      "ms": 5772
+    },
+    "with another program on its port": {
+      "ms": 769
+    },
+    "brokenHook": {
+      "crashes": "blocked",
+      "is killed": "blocked",
+      "prints what is not JSON": "blocked",
+      "is missing": "blocked",
+      "prints nothing and exits 0": "the call ran"
+    },
+    "firstCallWithANewScriptMs": 824,
+    "switchedOff": "still denied",
+    "unarmedCallMs": 25
+  }
+}

@@ -86,7 +86,11 @@ const server = http.createServer((req, res) => {
       // best effort
     }
     const input = j.input || []
-    const last = input[input.length - 1] || {}
+    // While a command keeps running, Codex says so in a developer message after each tool output.
+    const last =
+      input.findLast(
+        (it) => !(it.role === 'developer' && textOf(it).startsWith('<command_sessions>'))
+      ) || {}
     const user = lastUserText(input)
     const tools = (j.tools || []).map((t) =>
       t.type === 'namespace'

@@ -95,8 +95,12 @@ deny "$silent"
 export const codexGuardScriptPath = (dataDir: string): string =>
   posix.join(dataDir, 'codex', 'harnu-hook.sh')
 
+/**
+ * `/bin/sh` reads the script, which is never run as a program: macOS holds the first run of a new file
+ * while it checks it, up to 25 s in the T545 F6 run, and Harnu writes the script at each start.
+ */
 const command = (dataDir: string): string =>
-  `'${codexGuardScriptPath(dataDir).replace(/'/g, `'\\''`)}' preToolUse`
+  `/bin/sh '${codexGuardScriptPath(dataDir).replace(/'/g, `'\\''`)}' preToolUse`
 
 export interface CodexHookGroup {
   matcher: string
@@ -125,8 +129,8 @@ export async function writeCodexGuardScript(dataDir: string): Promise<void> {
   const target = codexGuardScriptPath(dataDir)
   await mkdir(dirname(target), { recursive: true, mode: 0o700 })
   const tmp = `${target}.${process.pid}.tmp`
-  await writeFile(tmp, CODEX_GUARD_SCRIPT, { mode: 0o700 })
-  await chmod(tmp, 0o700)
+  await writeFile(tmp, CODEX_GUARD_SCRIPT, { mode: 0o600 })
+  await chmod(tmp, 0o600)
   await rename(tmp, target)
 }
 
