@@ -111,6 +111,7 @@ const probe = (over: Partial<ShelveProbe> = {}): ShelveProbe => ({
 const ctx = (over: { drifted?: string[]; paused?: string[] } = {}) => ({
   prefs: prefs(),
   driftedCwds: over.drifted ?? [],
+  shelvedIds: new Set<string>(),
   pausedStackIds: over.paused ?? [],
   now: NOW
 })
@@ -129,6 +130,7 @@ function cycleRig(
   const deps: ShelveCycleDeps = {
     prefs: () => p,
     driftedCwds: () => [],
+    shelvedIds: async () => new Set(),
     pausedStackIds: () => [],
     probe: async () => probed,
     shelve: async (d): Promise<ShelveOutcome> => {
@@ -251,7 +253,8 @@ describe('shelve on an unmerged close (S-4)', () => {
       input({
         bundles: [recent({ session: 'open-idle', keep: true })],
         openSessions: () => [idleOpener()],
-        shelveBlocked: (b) => shelveCandidate(b, { prefs: prefs(), driftedCwds: [] }) !== null
+        shelveBlocked: (b) =>
+          shelveCandidate(b, { prefs: prefs(), driftedCwds: [], shelvedIds: new Set() }) !== null
       })
     )
     expect(kept.archives).toEqual([])

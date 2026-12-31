@@ -65,6 +65,7 @@ function harness(over: Partial<ShelveExecDeps> = {}, probes: ShelveProbe[] = [])
       calls.push('inUse')
       return false
     },
+    isShelved: async () => false,
     canUnregister: async () => {
       calls.push('canUnregister')
       return true
@@ -165,6 +166,33 @@ describe('shelveWorktree — changed since decided (AC-4)', () => {
     expect(out).toMatchObject({ ok: false, step: 'reprobe', reason: 'changed-since-decided' })
     expect(h.calls).not.toContain('removeFolder')
     expect(h.calls).not.toContain('remember')
+  })
+
+  it('an entry with its id that came on the Shelved list meanwhile refuses it, and stays as it is', async () => {
+    const asked: string[] = []
+    const h = harness({
+      isShelved: async (id) => {
+        asked.push(id)
+        return asked.length === 2
+      }
+    })
+    const out = await shelveWorktree(decision(), h.deps)
+    expect(out).toMatchObject({ ok: false, reason: 'already-shelved', folderRemoved: false })
+    expect(asked).toEqual([decision().id, decision().id])
+    expect(h.calls).toContain('verify')
+    expect(h.calls).not.toContain('remember')
+    expect(h.calls).not.toContain('removeFolder')
+  })
+
+  it('a Shelved list that cannot be read refuses it before anything is preserved', async () => {
+    const h = harness({
+      isShelved: async () => {
+        throw new Error('EACCES')
+      }
+    })
+    const out = await shelveWorktree(decision(), h.deps)
+    expect(out).toMatchObject({ ok: false, reason: 'already-shelved', folderRemoved: false })
+    expect(h.calls.some((c) => c.startsWith('preserve'))).toBe(false)
   })
 
   it('a session that opened in the folder meanwhile refuses it', async () => {

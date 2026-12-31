@@ -727,8 +727,12 @@ async function applyBindings(
       releasedFrom: prefs.releasedFrom,
       openSessions: reader,
       shelveBlocked: (b) =>
-        shelveCandidate(b, { prefs, driftedCwds: ctx.driftedCwds, canonical: ctx.canonical }) !==
-        null,
+        shelveCandidate(b, {
+          prefs,
+          driftedCwds: ctx.driftedCwds,
+          shelvedIds: ctx.shelved ? new Set(ctx.shelved.map((e) => e.id)) : null,
+          canonical: ctx.canonical
+        }) !== null,
       shelvedPaths: new Set((ctx.shelved ?? []).map((e) => e.worktreePath))
     }
     let outcome = applyPrBindings(input)
