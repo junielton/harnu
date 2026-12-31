@@ -596,6 +596,38 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
       expect(await hold(slug)).toMatchObject({ ok: true })
     })
 
+    it('a card its client refused waits for a new manifest: other board writes do not try it again', async () => {
+      const slug = await newCard('Add the CSV exporter')
+      const ends = (): typeof drained => drained.filter((e) => !e.active)
+      refusal = 'Codex would save this folder as trusted'
+      await stamp(slug)
+      pokeManifestDrain(repo)
+      await passed()
+      refusal = ''
+      pokeManifestDrain(repo)
+      await new Promise((r) => setTimeout(r, 1500))
+      expect(ends()).toHaveLength(1)
+      expect(rows).toHaveLength(0)
+      expect((await stamp(slug)).isError).toBe(false)
+      await vi.waitFor(async () => expect((await card(slug)).session).toBeTruthy(), {
+        timeout: 15_000
+      })
+    })
+
+    it('a launch the window never answered is tried again', async () => {
+      const slug = await newCard('Add the CSV exporter')
+      gate = Promise.reject(new Error('renderer-reload'))
+      gate.catch(() => {})
+      await stamp(slug)
+      pokeManifestDrain(repo)
+      expect((await passed()).failedCards).toEqual([{ slug, reason: 'renderer-reload' }])
+      gate = null
+      pokeManifestDrain(repo)
+      await vi.waitFor(async () => expect((await card(slug)).session).toBeTruthy(), {
+        timeout: 15_000
+      })
+    })
+
     it.each(['destroyed', 'render-process-gone', 'renderer:ready'])(
       'a window that goes (%s) lets its cards go, and no other window’s',
       async (how) => {
