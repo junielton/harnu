@@ -398,6 +398,17 @@ describe('S-11 — a cold match never moves below a page of another group', () =
     expect(names(await queryMemory(dir, WORDS, { limit: 2 }))).toEqual([freshFull, coldFull])
   })
 
+  it('keeps a cold page with the words above a fresh one that only has other forms of them', async () => {
+    const coldExact = session('2030-01-02', 'e')
+    const freshForms = session(RECENT, 'f')
+    const dir = await memory({
+      [coldExact]: digest('2030-01-02', 'A lantern by the harbor was lit.'),
+      [freshForms]: digest(RECENT, 'Harbors and lanterns, harbors and lanterns.')
+    })
+    expect(await listed(dir, WORDS)).toEqual([coldExact, freshForms])
+    expect(await listed(dir, WORDS, { also: ['lit'] })).toEqual([coldExact, freshForms])
+  })
+
   it('moves a cold linked page down, and no match with it', async () => {
     const seed = concept('a-seed')
     const linkedOld = concept('b-linked-old')
@@ -608,7 +619,9 @@ function random(seed: number): (n: number) => number {
   }
 }
 
-const VOCABULARY = ['harbor', 'lantern', 'quartz', 'meadow', 'violet', 'anchor', 'harbors']
+// `harborside` holds `harbor` and is no other form of it: a page search finds the forms of a word,
+// which the model of the order and the answers recorded below know nothing of.
+const VOCABULARY = ['harbor', 'lantern', 'quartz', 'meadow', 'violet', 'anchor', 'harborside']
 
 interface Made {
   content: string
@@ -889,7 +902,7 @@ describe('S-11 — generated memories', () => {
   }, 60_000)
 
   /** The pages the chapter (26c0ced3c) answers with `also`, as sets: age takes none out. */
-  const CHAPTER = '7384159a9b9bf1903a5df40d4bd927094e2b0cb8365dda3cc1f5e196bbf26d04'
+  const CHAPTER = '34f4200a57437824d1a2028801675799eb181085087ac6f0bbada061cab69865'
 
   it('with `also`, answers the pages the chapter answers, at every limit', async () => {
     const all = createHash('sha256')
@@ -916,7 +929,7 @@ describe('S-11 — generated memories', () => {
    * Recorded with the code before this change (bfd53c6af), over memories where nothing is cold:
    * with no cold page the answer is byte for byte the same.
    */
-  const BEFORE = '3863c141cf42b3f2bbf7b8e275aeabe55e146926a129573fd4f2ea63a4738616'
+  const BEFORE = '418caea09e188b3b625ba7f2223592eac5979de1b3b82bf3efca524f3cc55a75'
 
   it('answers byte for byte as before where no page is cold', async () => {
     const all = createHash('sha256')
