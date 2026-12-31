@@ -84,17 +84,33 @@ The fill and the dot stay until you see the tab — it is the one its group show
 
 Limits stay the same: four files and four canvases per folder, and four terminals and four browsers a session opened. Past four files or canvases, the oldest one that has nothing unsaved and is not on screen makes room; when every one is unsaved or on screen, the new one opens anyway.
 
+## Saving something as an artifact
+
+A session can keep a finished piece of work with one call, `save_artifact`, so a report, a plan, a drafted message, a diagram or a page does not have to be printed in the terminal. It stays on your machine; nothing is sent to a cloud service.
+
+It works in two ways:
+
+- **From text.** The session hands over Markdown (a doc) or HTML (a page), up to 1 MiB. Harnu writes the file into the repository's artifact store, so nothing lands in your source tree. The session can update the same artifact later.
+- **From a file.** The session names a file inside your known folders and Harnu keeps a copy of it: a document, a page, a canvas or an image. Saving the same file again updates that artifact. A file over 10 MiB is listed but not copied: the artifact points at your file, and is lost with it.
+
+The saved artifact opens in a tab beside your work (a page rendered, offline), unless the session asks not to open it, and it is listed in the [index](artifacts.md) under the session that saved it. The session gets back `artifactId`, `kind`, `path`, `rev` (how many times it was saved), `created` and `opened`.
+
+It runs without asking you, like opening a file. With **Ask before agent actions** on, you are asked `Save the artifact "<title>" (<kind>) in <folder>` first. A blocked folder refuses it. It refuses a secret file, a path outside your known folders and anything a link brings from outside your projects.
+
+**`artifactId` in other answers.** `open_file`, `draw_canvas`, `walk_open` and `browser_open` also answer with `artifactId` when what they showed was recorded as an artifact. When nothing was recorded, the field is simply not there.
+
 ## What Harnu keeps of what a session shows
 
-Harnu copies what a session shows you into one store per repository, `.harnu/artifacts/` in the main checkout. Every worktree of the repository shares it and git ignores it, so a report is still there after you delete the file it came from or remove the worktree. **There is no list of these copies in the app yet**; for now they are on disk.
+Harnu copies what a session shows you into one store per repository, `.harnu/artifacts/` in the main checkout. Every worktree of the repository shares it and git ignores it, so a report is still there after you delete the file it came from or remove the worktree. The [artifacts index](artifacts.md), behind the seal on a terminal, lists them.
 
 What is recorded:
 
+- everything a session saves with `save_artifact` (see above);
 - every canvas a session draws and every guided walk it opens;
 - a browser panel it opens from a file or from HTML it wrote (never a web address);
 - a file it opens from a data folder (anything under `.harnu/`, except Harnu's own state such as `memory/` and `walks/`). A source file it only wants you to read is not copied.
 
-Showing the same file again updates its copy. A file a session opens is recorded only when the app can show it: a binary, a file over 2 MB or an HTML page over 8 MB is not recorded at all. A page is copied with the files it uses, up to 200 files and 5 MB; past that only the page itself is kept.
+Showing the same file again updates its copy. A file a session opens is recorded only when the app can show it: a binary, a file over 2 MB or an HTML page over 8 MB is not recorded at all. `save_artifact` has no such limit: it records a larger file too, and copies it only up to 10 MiB. A page is copied with the files it uses, up to 200 files and 5 MB; past that only the page itself is kept.
 
 Some things are never copied: secret files (`.env*`, `.npmrc`, `.netrc`, `*.pem`, `*.key`, anything named `id_*` and the like), whether shown or named by a page or a canvas; anything inside a folder you blocked; and anything a link brings from outside the project and the folders Harnu knows. The session still shows the file; it just leaves no copy.
 

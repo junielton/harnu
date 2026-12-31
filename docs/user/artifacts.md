@@ -67,6 +67,14 @@ An empty document, or a picture that cannot be read, says there is no preview. I
 
 A page gets its picture when a tab has loaded it. Until then, and for an external site, the preview says there is none; open the row to see it. A preview never marks anything as seen.
 
+## Where artifacts are kept
+
+Each repository has one store, `.harnu/artifacts/` in its main checkout. All its worktrees share it, git ignores it, and it stays on your machine. Every artifact has its own folder there with a small record (title, kind, the session it belongs to, how many times it was saved) and, when Harnu keeps a copy, the files.
+
+An artifact gets there when a session saves it with `save_artifact`, draws a canvas, opens a walk or a page panel, or opens a file from a data folder (`.harnu/…`). The copy survives your deleting the original file or removing the worktree. **Remove** in the index moves that artifact's folder to the system trash; your own file stays. Deleting the repository, or its `.harnu/` folder, deletes the store with it.
+
+See [what a session can keep](agent-control.md#saving-something-as-an-artifact) for the limits and what is never copied.
+
 ## Where your answer goes
 
 An answer you give in an artifact (a lesson's result, a page's button, a comment, a walk answer) goes to the session that owns it, waking it if it is resting. A lesson that names a session at the top of its file goes to that one.
