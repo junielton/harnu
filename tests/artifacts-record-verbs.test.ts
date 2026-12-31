@@ -747,6 +747,17 @@ describe('a source that is a link is copied only from where agents may read', ()
     expect(readFileSync(join(storeDir(), rec.snapshot!), 'utf8')).toBe('# API\n')
   })
 
+  it('a board drawn through a directory link to another checkout is not recorded', async () => {
+    const theirs = join(h.root, 'their-checkout')
+    mkdirSync(join(theirs, '.git'), { recursive: true })
+    const canvas = join(h.repo, '.harnu', 'out', 'canvas')
+    mkdirSync(path.dirname(canvas), { recursive: true })
+    await fs.symlink(theirs, canvas)
+    expect((await call(await anyone(), 'draw_canvas', board())).ok).toBe(true)
+    expect(await records()).toEqual([])
+    expect(h.asked.map((a) => a.payload.artifactId).filter(Boolean)).toEqual([])
+  })
+
   it('a secret is never copied, by its own name or through a link', async () => {
     const env = file(h.repo, '.env', 'TOKEN=sample')
     expect(await shownLink('config.md', env)).toEqual([])

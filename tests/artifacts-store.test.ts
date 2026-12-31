@@ -40,10 +40,15 @@ vi.mock('../src/main/mcp/atomic-write', async (orig) => {
 })
 
 // The sidebar, as the known roots read it: no scanned folder, only what a test pins.
-const sidebar = vi.hoisted(() => ({ paths: [] as string[] }))
+const sidebar = vi.hoisted(() => ({ paths: [] as string[], denied: [] as string[] }))
 vi.mock('../src/main/user-projects', async (orig) => ({
   ...(await orig<typeof import('../src/main/user-projects')>()),
-  readUserProjects: async () => ({ projects: sidebar.paths.map((path) => ({ path })) })
+  readUserProjects: async () => ({
+    projects: [
+      ...sidebar.paths.map((path) => ({ path })),
+      ...sidebar.denied.map((path) => ({ path, agentDenied: true }))
+    ]
+  })
 }))
 vi.mock('../src/main/claude-reader', async (orig) => ({
   ...(await orig<typeof import('../src/main/claude-reader')>()),
@@ -497,6 +502,192 @@ describe('what a snapshot never holds', () => {
     symlinkSync(theirs, data)
     const rec = await record(repo, { file: source })
     expect(filesOf(rec.id)).toEqual(['.harnu/out/panel.html'])
+  })
+})
+
+/* One rule for every file a snapshot takes, whichever way it is reached, judged on where it really is. */
+describe('the copy rule, on every path that records', () => {
+  afterEach(() => {
+    sidebar.paths = []
+    sidebar.denied = []
+  })
+
+  /** What `record` answers, `null` when it recorded nothing. */
+  const attempt = (folder: string, source: string): Promise<ArtifactRecord | null> =>
+    createArtifactStore(folder, { now }).record({
+      worktree: folder,
+      via: 'draw_canvas',
+      sessionId: ONE,
+      sessionName: null,
+      target: { file: source }
+    })
+
+  const link = (target: string, at: string): void => {
+    mkdirSync(dirname(at), { recursive: true })
+    symlinkSync(target, at)
+  }
+
+  it('takes nothing of a blocked folder of its own checkout', async () => {
+    const theirs = file(repo, 'private/n.md', 'theirs')
+    link(theirs, join(repo, '.harnu/out/l.md'))
+    sidebar.denied = [join(repo, 'private')]
+    const rec = await record(repo, {
+      file: file(repo, '.harnu/out/p.html', '<a href="l.md">x</a>')
+    })
+    expect(filesOf(rec.id)).toEqual(['.harnu/out/p.html'])
+    expect(await attempt(repo, join(repo, '.harnu/out/l.md'))).toBeNull()
+    expect(await attempt(repo, theirs)).toBeNull()
+  })
+
+  it('takes no saved data through a directory link to outside', async () => {
+    const source = file(repo, '.harnu/out/panel.html', '<title>P</title>')
+    const data = sidecarPath(repo, '.harnu/out/panel.html')
+    const outside = dirname(file(base, `outside/${relative(dirname(data), data)}`, '{"secret":1}'))
+    link(outside, dirname(data))
+    const rec = await record(repo, { file: source })
+    expect(filesOf(rec.id)).toEqual(['.harnu/out/panel.html'])
+  })
+
+  it('records nothing through a directory link to another checkout Harnu does not know', async () => {
+    const other = join(base, 'elsewhere')
+    initRepo(other)
+    file(other, 'n.md', 'theirs')
+    link(other, join(repo, '.harnu/out/d'))
+    const source = join(repo, '.harnu/out/d/n.md')
+    expect(await attempt(repo, source)).toBeNull()
+    expect(existsSync(storeDir()) ? readdirSync(storeDir()) : []).toEqual([])
+
+    // The same link into a folder Harnu knows is recorded.
+    sidebar.paths = [other]
+    expect((await attempt(repo, source))?.snapshot).toMatch(/files\/n\.md$/)
+  })
+
+  it('records a checkout reached through a linked path', async () => {
+    const alias = join(base, 'alias')
+    symlinkSync(repo, alias)
+    file(repo, '.harnu/out/logo.png', 'logo')
+    file(repo, '.harnu/out/p.html', '<img src="logo.png">')
+    const rec = await attempt(alias, join(alias, '.harnu/out/p.html'))
+    expect(filesOf(rec!.id)).toEqual(['.harnu/out/logo.png', '.harnu/out/p.html'])
+  })
+})
+
+describe('a linked path from inside another checkout', () => {
+  /* A home kept under git, say: the link leaves it, so only the asking folder vouches for the project. */
+  it('is still recorded from the folder that asks', async () => {
+    const home = join(base, 'home')
+    initRepo(home)
+    const alias = join(home, 'project')
+    symlinkSync(repo, alias)
+    file(repo, '.harnu/out/logo.png', 'logo')
+    file(repo, '.harnu/out/p.html', '<img src="logo.png">')
+    const rec = await record(alias, { file: join(alias, '.harnu/out/p.html') })
+    expect(filesOf(rec.id)).toEqual(['.harnu/out/logo.png', '.harnu/out/p.html'])
+  })
+})
+
+describe('a record’s own directory replaced by a link', () => {
+  /** `art-<id>` becomes a link to a folder of the operator's that holds a look-alike record. */
+  async function replaced(sessionId: string): Promise<{ source: string; theirs: string }> {
+    const source = file(repo, '.harnu/notes/a.md', '# A\n')
+    const rec = await record(repo, { file: source }, { sessionId })
+    const own = join(storeDir(), rec.id)
+    const theirs = join(base, 'operator')
+    await rename(own, theirs)
+    file(theirs, 'files/keep.txt', 'keep')
+    file(theirs, 'files/a.md', 'mine')
+    symlinkSync(theirs, own)
+    return { source, theirs }
+  }
+
+  for (const when of ['in the same run', 'after a restart']) {
+    it(`is never written through, ${when}`, async () => {
+      const { source, theirs } = await replaced(ONE)
+      const before = tree(theirs)
+      if (when === 'after a restart') resetArtifactStores()
+      writeFileSync(source, '# B\n')
+      await record(repo, { file: source }).catch(() => undefined)
+      expect(tree(theirs)).toEqual(before)
+    })
+  }
+
+  it('refuses to record while the record is still known', async () => {
+    const { source } = await replaced(ONE)
+    await expect(record(repo, { file: source })).rejects.toThrow()
+  })
+
+  it('nor written through when its session gets its real id', async () => {
+    const { theirs } = await replaced(ROW)
+    const before = tree(theirs)
+    await rekeyArtifactSession(ROW, TWO)
+    expect(tree(theirs)).toEqual(before)
+  })
+})
+
+describe('a reference too long to be a path', () => {
+  const long = 'a/'.repeat(2_000_000)
+
+  it('is skipped, and the page or board is recorded with the rest', async () => {
+    file(repo, '.harnu/out/logo.png', 'logo')
+    const page = await record(repo, {
+      file: file(
+        repo,
+        '.harnu/out/p.html',
+        `<a href="${long}x">x</a><img src="logo.png?v=${'q'.repeat(20000)}">`
+      )
+    })
+    expect(filesOf(page.id)).toEqual(['.harnu/out/logo.png', '.harnu/out/p.html'])
+
+    file(repo, '.harnu/out/s.css', `.a{background:url(${long}y)} .b{background:url(logo.png)}`)
+    const styled = await record(repo, {
+      file: file(repo, '.harnu/out/q.html', '<link rel="stylesheet" href="s.css">')
+    })
+    expect(filesOf(styled.id)).toEqual([
+      '.harnu/out/logo.png',
+      '.harnu/out/q.html',
+      '.harnu/out/s.css'
+    ])
+
+    file(repo, '.harnu/out/canvas/assets/flow.png', 'flow')
+    const nodes = [`assets/${long}x`, 'assets/flow.png'].map((src, i) => ({
+      id: `n${i}`,
+      shape: 'image',
+      x: 0,
+      y: 0,
+      props: { src }
+    }))
+    const rec = await record(repo, {
+      file: file(
+        repo,
+        '.harnu/out/canvas/big.harnucanvas.json',
+        JSON.stringify({ version: 1, nodes, edges: [] })
+      )
+    })
+    expect(filesOf(rec.id)).toEqual(['assets/flow.png', 'big.harnucanvas.json'])
+  })
+})
+
+/* The entry is what names the others: put in place first, a crash would leave it naming files not there. */
+describe('the entry of a copy is replaced last', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it('so a crash never leaves a new entry without the files it names', async () => {
+    const source = file(repo, '.harnu/notes/p.html', 'v0')
+    const rec = await record(repo, { file: source })
+    const copy = join(storeDir(), rec.snapshot!)
+    file(repo, '.harnu/notes/new.png', 'png')
+    writeFileSync(source, '<img src="new.png">v1')
+
+    const real = fsPromises.rename.bind(fsPromises)
+    let renamed = 0
+    vi.spyOn(fsPromises, 'rename').mockImplementation(async (from, to) => {
+      if (String(to).includes(`${rec.id}/files/`) && ++renamed === 2) throw new Error('crash')
+      return real(from, to)
+    })
+    await expect(record(repo, { file: source })).rejects.toThrow('crash')
+
+    expect(readFileSync(copy, 'utf8')).toBe('v0')
+    expect(existsSync(join(dirname(copy), 'new.png'))).toBe(true)
   })
 })
 

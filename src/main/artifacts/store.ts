@@ -8,7 +8,8 @@
  */
 import { randomBytes } from 'node:crypto'
 import { promises as fs } from 'node:fs'
-import { basename, dirname, join, relative, resolve, sep } from 'node:path'
+import { homedir } from 'node:os'
+import { basename, dirname, join, relative, resolve, sep, parse } from 'node:path'
 import { artifactKindOfFile } from '../../shared/artifact-rule'
 import {
   ARTIFACT_ID_RE,
@@ -21,6 +22,9 @@ import { canvasStem } from '../canvas-core'
 import { dataDirAt, mkdirDataDir, repoRoot } from '../data-dir'
 import { isDeniedPagePath, isInsideFolder } from '../browser/page-url'
 import { secretFileReason } from '../browser/upload-plan'
+import { markdownKnownRoots } from '../markdown-read'
+import { isFolderDenied } from '../mcp/permission-core'
+import { readUserProjects } from '../user-projects'
 import { sidecarPath } from '../browser/page-state'
 import { readGitIdentity } from '../git-probe'
 import { atomicWriteFile } from '../mcp/atomic-write'
@@ -197,14 +201,22 @@ async function load(dir: string): Promise<ArtifactRecord[]> {
 
 /* ---- Writing ---------------------------------------------------------------------------------- */
 
+/** `art-<id>/`, made if missing. A link or a file in its place is never written through. */
+async function recordDir(dir: string, id: string): Promise<string> {
+  const path = join(dir, id)
+  const st = await fs.lstat(path).catch(() => null)
+  if (st && !st.isDirectory()) throw new Error(`${id} is not a directory: nothing is written there`)
+  await mkdirDataDir(path)
+  return path
+}
+
 async function writeRecord(
   dir: string,
   record: ArtifactRecord,
   records: ArtifactRecord[]
 ): Promise<void> {
-  await mkdirDataDir(join(dir, record.id))
   await atomicWriteFile(
-    join(dir, record.id, 'meta.json'),
+    join(await recordDir(dir, record.id), 'meta.json'),
     JSON.stringify(record, null, 2) + '\n',
     0o600
   )
@@ -238,38 +250,97 @@ const fileSize = async (file: string): Promise<number | null> => {
   }
 }
 
+/* ---- What a snapshot may take ------------------------------------------------------------------ */
+
 /** Whether `path` goes through a store: `.harnu/artifacts`, at any depth. */
-export function isStorePath(path: string): boolean {
+function isStorePath(path: string): boolean {
   const parts = path.toLowerCase().split(sep)
   return parts.some((part, i) => part === '.harnu' && parts[i + 1] === 'artifacts')
 }
 
+const realOf = (path: string): Promise<string> => fs.realpath(path).catch(() => resolve(path))
+
 /**
- * The real path of `file`, and its size, when a snapshot may take it: a regular file inside `realRoot`, no
- * secret by either name, and no file of a store (looked for below `checkout`).
+ * The checkout a source is really in: going down its path, the innermost one that no link has left. A
+ * checkout reached through a linked path is its own; a link from inside a checkout to somewhere else does not
+ * make that place the source's.
  */
+async function ownCheckout(source: string): Promise<string | null> {
+  const full = resolve(source)
+  let at = parse(full).root
+  let own: string | null = null
+  for (const part of full.slice(at.length).split(sep)) {
+    at = join(at, part)
+    const st = await fs.lstat(at).catch(() => null)
+    if (!st) break
+    if (st.isSymbolicLink() && own !== null && !isInsideFolder(own, await realOf(at))) break
+    if (await fs.stat(join(at, '.git')).catch(() => null)) own = await realOf(at)
+  }
+  return own
+}
+
+interface CopyRule {
+  /** The source's own checkout, or `null`. */
+  own: string | null
+  /** The real path of `file` when a snapshot may take it, else `null`. */
+  may(file: string): Promise<string | null>
+}
+
+/**
+ * The one rule for every file a snapshot takes, judged on where it really is: no secret by either name, no
+ * file of a store, never in a folder the operator blocked, and inside the source's own checkout or a folder
+ * Harnu knows (the asking one included).
+ */
+async function copyRule(source: string, asking: string): Promise<CopyRule> {
+  const own = await ownCheckout(source)
+  const { projects } = await readUserProjects()
+  const denied = await Promise.all(
+    projects.filter((p) => p.agentDenied === true).map((p) => realOf(p.path))
+  )
+  let known: Promise<string[]> | null = null
+  const roots = (): Promise<string[]> =>
+    (known ??= markdownKnownRoots().then((all) => Promise.all([asking, ...all].map(realOf))))
+
+  return {
+    own,
+    async may(file) {
+      const real = await fs.realpath(file).catch(() => null)
+      if (real === null || isStorePath(real)) return null
+      if (secretFileReason(basename(file)) || secretFileReason(basename(real))) return null
+      if (isFolderDenied(real, denied, homedir())) return null
+      if (own !== null && isInsideFolder(own, real)) return real
+      return (await roots()).some((root) => isInsideFolder(root, real)) ? real : null
+    }
+  }
+}
+
+/** Whether showing `file` leaves a record: the rule for the entry. A file of a store is not copied again. */
+export async function mayRecord(folder: string, file: string): Promise<boolean> {
+  if (storeFileOwner(file)) return true
+  return (await (await copyRule(file, folder)).may(file)) !== null
+}
+
+/** A file of `realRoot` the rule allows, with its real path and size. */
 async function inside(
+  rule: CopyRule,
   realRoot: string,
-  file: string,
-  checkout: string = realRoot
+  file: string
 ): Promise<{ real: string; size: number } | null> {
-  const real = await fs.realpath(file).catch(() => null)
+  const real = await rule.may(file)
   if (real === null || !isInsideFolder(realRoot, real)) return null
   if (isDeniedPagePath(relative(realRoot, real).split(sep))) return null
-  if (secretFileReason(basename(file)) || secretFileReason(basename(real))) return null
-  if (isStorePath(relative(checkout, real))) return null
   const size = await fileSize(real)
   return size === null ? null : { real, size }
 }
 
-async function canvasCopies(source: string): Promise<Copy[]> {
+async function canvasCopies(rule: CopyRule, source: string): Promise<Copy[]> {
   const copies: Copy[] = [{ from: source, to: [basename(source)] }]
   const assets = await fs.realpath(join(dirname(source), 'assets')).catch(() => null)
-  const checkout = await fs.realpath((await checkoutOf(dirname(source))) ?? dirname(source))
+  const checkout = rule.own ?? (await realOf(dirname(source)))
   // An `assets` that is a link out of the board's checkout: the board goes alone.
   if (assets === null || !isInsideFolder(checkout, assets)) return copies
   for (const src of boardAssets((await readText(source)) ?? '')) {
-    const found = await inside(assets, join(dirname(source), src), checkout)
+    const found = await inside(rule, assets, join(dirname(source), src))
     if (found) copies.push({ from: found.real, to: src.split('/') })
   }
   return copies
@@ -277,6 +348,7 @@ async function canvasCopies(source: string): Promise<Copy[]> {
 
 /** The entry and the files its HTML and stylesheets name, at the same places under the page root. */
 async function pageCopies(
+  rule: CopyRule,
   root: string,
   source: string,
   size: number,
@@ -286,7 +358,7 @@ async function pageCopies(
   const entry: Copy = { from: source, to: rel }
   // The saved data is Harnu's own file: a link that leads out of its directory is not it.
   const dataDir = await fs.realpath(dirname(dataFile)).catch(() => null)
-  const data = dataDir === null ? null : await inside(dataDir, dataFile)
+  const data = dataDir === null ? null : await inside(rule, dataDir, dataFile)
   const sidecar: Copy[] =
     data === null
       ? []
@@ -308,7 +380,7 @@ async function pageCopies(
       if (!to || seen.has(to.join('/'))) continue
       seen.add(to.join('/'))
       if (++looked > MAX_PAGE_REFS) return alone
-      const found = await inside(realRoot, join(root, ...to))
+      const found = await inside(rule, realRoot, join(root, ...to))
       if (!found) continue
       copies.push({ from: found.real, to })
       bytes += found.size
@@ -564,17 +636,18 @@ export function createArtifactStore(
           }
         } else {
           const kind = artifactKindOfFile(file)
-          const artifactDir = join(at.dir, id)
-          await mkdirDataDir(artifactDir)
+          const rule = await copyRule(file, input.worktree)
+          if (!(await rule.may(file))) return null
+          const artifactDir = await recordDir(at.dir, id)
           let snapshot: string | null = null
           let partial = false
           if (st.size <= MAX_SNAPSHOT_BYTES) {
             let copies: Copy[] = [{ from: file, to: [basename(file)] }]
-            if (kind === 'canvas') copies = await canvasCopies(file)
+            if (kind === 'canvas') copies = await canvasCopies(rule, file)
             if (kind === 'page') {
               const root = at.source!.worktree
               const dataFile = input.target.dataFile ?? sidecarPath(root, at.source!.path)
-              ;({ copies, partial } = await pageCopies(root, file, st.size, dataFile))
+              ;({ copies, partial } = await pageCopies(rule, root, file, st.size, dataFile))
             }
             await writeSnapshot(artifactDir, copies)
             snapshot = [id, 'files', ...copies[0]!.to].join('/')
@@ -647,8 +720,14 @@ export async function rekeyArtifactSession(fromId: string, toId: string): Promis
         let records = await load(dir)
         for (const record of records.filter((r) => r.sessionId === fromId)) {
           const next = { ...record, sessionId: toId }
-          records = records.map((r) => (r.id === record.id ? next : r))
-          await writeRecord(dir, next, records)
+          const moved = records.map((r) => (r.id === record.id ? next : r))
+          try {
+            await writeRecord(dir, next, moved)
+          } catch (err) {
+            console.warn(`[artifacts] could not move ${next.id} to the new session id:`, err)
+            continue
+          }
+          records = moved
           emit({ id: next.id, reason: 'rekeyed', record: next })
         }
       })

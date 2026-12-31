@@ -5,8 +5,7 @@
  * goes to the audit log.
  */
 import { promises as fs } from 'node:fs'
-import { homedir } from 'node:os'
-import { basename, dirname, join, relative, resolve, sep } from 'node:path'
+import { dirname, resolve, sep } from 'node:path'
 import { artifactKindOfFile, isArtifactTarget } from '../../shared/artifact-rule'
 import type { ArtifactVia } from '../../shared/artifacts'
 import { canonicalSessionId } from '../../shared/session-id'
@@ -18,12 +17,8 @@ import {
   looksBinary
 } from '../markdown-core'
 import { MAX_PAGE_HTML_BYTES, isInsideFolder } from '../browser/page-url'
-import { secretFileReason } from '../browser/upload-plan'
-import { markdownKnownRoots } from '../markdown-read'
 import { appendAudit } from '../mcp/audit-log'
-import { isFolderDenied } from '../mcp/permission-core'
-import { readUserProjects } from '../user-projects'
-import { checkoutOf, createArtifactStore, isStorePath, type ArtifactSource } from './store'
+import { createArtifactStore, mayRecord, type ArtifactSource } from './store'
 
 export interface ArtifactAsk {
   /** The folder the call was made in. */
@@ -62,33 +57,12 @@ function failed(ask: ArtifactAsk, err: unknown): void {
   })
 }
 
-const realOf = (path: string): Promise<string> => fs.realpath(path).catch(() => resolve(path))
-
-/**
- * May `file` be copied? A secret never is. A link that takes the file elsewhere is followed only into a folder
- * Harnu knows and the operator has not blocked, and never to a secret or into a store.
- */
-async function mayCopy(file: string): Promise<boolean> {
-  if (secretFileReason(basename(file))) return false
-  const checkout = (await checkoutOf(dirname(file))) ?? dirname(file)
-  const real = await fs.realpath(file)
-  if (real === join(await realOf(checkout), relative(checkout, resolve(file)))) return true
-  if (secretFileReason(basename(real)) || isStorePath(real)) return false
-  const [roots, projects] = await Promise.all([markdownKnownRoots(), readUserProjects()])
-  const known = await Promise.all(roots.map(realOf))
-  if (!known.some((root) => isInsideFolder(root, real))) return false
-  const denied = await Promise.all(
-    projects.projects.filter((p) => p.agentDenied === true).map((p) => realOf(p.path))
-  )
-  return !isFolderDenied(dirname(real), denied, homedir())
-}
-
 export async function prepareArtifact(
   ask: ArtifactAsk,
   target: ArtifactSource
 ): Promise<ArtifactShow> {
   try {
-    if ('file' in target && !(await mayCopy(target.file))) return NOT_RECORDED
+    if ('file' in target && !(await mayRecord(ask.folder, target.file))) return NOT_RECORDED
     const store = createArtifactStore(ask.folder)
     const artifactId = await store.reserveId(target)
     return {

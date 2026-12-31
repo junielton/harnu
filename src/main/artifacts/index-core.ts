@@ -230,13 +230,17 @@ export function fileRefs(text: string, type: 'html' | 'css'): string[] {
   return attrRefs(markup).map(unescapeHtml).concat(css(markup))
 }
 
+/** Past this a reference is no path: three times the longest one, for one written percent-encoded. */
+const MAX_REF_LENGTH = 12 * 1024
+
 /**
  * Where `ref`, written in a file of `fromDir` (segments from the page root), points: segments from the
  * root, or `null` when it is no file of the root (another origin, an anchor, above the root, denied).
  */
 export function resolveRef(fromDir: readonly string[], ref: string): string[] | null {
   const bare = ref.trim().split(/[?#]/)[0]!
-  if (!bare || /^([a-z][a-z0-9+.-]*:|\/\/)/i.test(bare) || bare.endsWith('/')) return null
+  if (!bare || bare.length > MAX_REF_LENGTH) return null
+  if (/^([a-z][a-z0-9+.-]*:|\/\/)/i.test(bare) || bare.endsWith('/')) return null
   const out = bare.startsWith('/') ? [] : [...fromDir]
   for (const part of bare.split('/')) {
     let seg = part
@@ -266,7 +270,7 @@ export function boardAssets(body: string): string[] {
   const out = new Set<string>()
   for (const node of x.nodes) {
     const src = isObj(node) && isObj(node.props) ? node.props.src : undefined
-    if (!isStr(src)) continue
+    if (!isStr(src) || src.length > MAX_REF_LENGTH) continue
     const parts = src.split(/[\\/]+/)
     if (parts[0] === 'assets' && parts.length > 1 && !parts.includes('..')) out.add(parts.join('/'))
   }

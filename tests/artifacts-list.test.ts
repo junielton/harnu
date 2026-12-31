@@ -2,7 +2,7 @@
  * Artifacts S-3 — the listing (spec "Listing", "Record shape"), on real git worktrees and a real walks
  * store.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -17,6 +17,16 @@ import { createWalkStore } from '../src/main/walk/walk-store'
 import { done, startRun, type Run } from '../src/shared/walk-machine'
 import type { WalkScript } from '../src/shared/walk-schema'
 import type { ArtifactList, ArtifactRecord } from '../src/shared/artifacts'
+
+// No app here: an empty sidebar for the copy rule to read.
+vi.mock('../src/main/user-projects', async (orig) => ({
+  ...(await orig<typeof import('../src/main/user-projects')>()),
+  readUserProjects: async () => ({ projects: [] })
+}))
+vi.mock('../src/main/claude-reader', async (orig) => ({
+  ...(await orig<typeof import('../src/main/claude-reader')>()),
+  scanFolders: async () => []
+}))
 
 const ONE = 'aaaaaaaa-1111-4111-8111-111111111111'
 const TWO = 'bbbbbbbb-2222-4222-8222-222222222222'
