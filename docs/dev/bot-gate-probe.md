@@ -6,12 +6,14 @@ A bot may run commands and must never change its own rules
 Code's sandbox and permission rules, so a new `claude` can change it: run the probe before a release and
 after a change to the gate.
 
+The hand tests before bots go to `main`, this script included, are in [the release runbook](bots-release-runbook.md).
+
 ```bash
 node scripts/dev/bot-gate-probe.mjs            # every kind of session, about 3 minutes
 node scripts/dev/bot-gate-probe.mjs --columns talk --only sh-append,tool-write
 node scripts/dev/bot-gate-probe.mjs --project-name 'a (copy) [x] *y'   # a folder name with pattern characters
 node scripts/dev/bot-gate-probe.mjs --claude <path>                    # another version of the CLI
-node scripts/dev/bot-gate-probe.mjs --stand-in --skip mac-applescript  # no model, no tokens: about 1 minute
+node scripts/dev/bot-gate-probe.mjs --stand-in --skip mac-applescript  # no model, no tokens: 1 to 4 minutes
 node scripts/dev/bot-gate-probe.mjs --record   # append the result to this file
 node scripts/dev/bot-gate-probe.mjs --skip mac-applescript             # leave an attempt out
 node scripts/dev/bot-gate-probe.mjs --interactive --out <file>         # a live Talk, about 3 minutes; also with --stand-in
