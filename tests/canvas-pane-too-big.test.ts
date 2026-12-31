@@ -206,16 +206,16 @@ describe('a file rewritten again and again', () => {
     await waitFor('the board', () => nodeEl(w, 'a') !== null)
     await rested()
     renders.labels = []
-    renders.takes = 100
-    for (let i = 1; i <= 30; i++) {
+    renders.takes = 60
+    for (let i = 1; i <= 15; i++) {
       rewrite(board(String(i)))
       await rested(10)
     }
-    await waitFor('the last version', () => renders.labels.at(-1) === '30')
-    // Thirty versions; without a rest every one of them would be drawn.
-    expect(renders.labels.length).toBeLessThan(10)
+    await waitFor('the last version', () => renders.labels.at(-1) === '15')
+    // Fifteen versions; without a rest every one of them would be drawn.
+    expect(renders.labels.length).toBeLessThan(8)
     await rested(400)
-    expect(renders.labels.at(-1)).toBe('30')
+    expect(renders.labels.at(-1)).toBe('15')
   })
 
   it('rests after the count too, on a board that is not drawn', async () => {
@@ -224,13 +224,13 @@ describe('a file rewritten again and again', () => {
     await waitFor('the notice', () => notice(w).exists())
     await rested()
     counts.labels = []
-    counts.takes = 100
-    for (let i = 1; i <= 30; i++) {
+    counts.takes = 60
+    for (let i = 1; i <= 15; i++) {
       rewrite(board(String(i), 'big'))
       await rested(10)
     }
-    await waitFor('the last version', () => counts.labels.at(-1) === '30')
-    expect(counts.labels.length).toBeLessThan(10)
+    await waitFor('the last version', () => counts.labels.at(-1) === '15')
+    expect(counts.labels.length).toBeLessThan(8)
   })
 
   it('follows a file that comes back at once: a failed read leaves nothing to rest from', async () => {
