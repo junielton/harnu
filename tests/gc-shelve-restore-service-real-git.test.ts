@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
+import { setBotSource } from '../src/main/gc/gc-bots'
 import { probeShelve } from '../src/main/gc/shelve-probe-shell'
 import {
   defaultShelveExecDeps,
@@ -17,6 +18,9 @@ import {
 } from '../src/main/gc/shelve-restore-shell'
 import { readShelved } from '../src/main/gc/shelve-store'
 import { archiveRefs, digestTree, git, makeFixture, type Fixture } from './gc-shelve-fixture'
+
+// The Scheduler gives the list of bots; here nobody has one.
+setBotSource(async () => ({ bots: [], automations: [] }))
 
 // Real git: the 5 s default is too short on a loaded machine.
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })

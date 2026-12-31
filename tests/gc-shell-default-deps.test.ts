@@ -41,6 +41,7 @@ vi.mock('../src/main/reaper/reaper-ipc', () => ({
   buildHydrationDeps: () => ({ dehydrate: {} })
 }))
 
+import { setBotSource } from '../src/main/gc/gc-bots'
 import {
   createGcOps,
   defaultGcShellDeps,
@@ -49,6 +50,9 @@ import {
 } from '../src/main/gc/gc-shell'
 import type { WorktreeBundle } from '../src/main/gc/bundle-core'
 import type { ReapItem } from '../src/main/reaper/reaper-core'
+
+// The Scheduler gives the list of bots; here nobody has one.
+setBotSource(async () => ({ bots: [], automations: [] }))
 
 const REPO = '/ws/org/proj/www'
 const WT = '/ws/org/proj/worktrees/PROJ-0000-slug'

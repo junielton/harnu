@@ -66,6 +66,8 @@ export interface ShelveExecDeps {
   probe(d: ShelveDecision): Promise<ShelveProbe>
   /** A session is, or may be, working in the folder right now. A throw counts as yes. */
   inUse(worktreePath: string): Promise<boolean>
+  /** A bot needs the folder right now (`gc-bots.ts`). A throw counts as yes. */
+  botHold?(worktreePath: string): Promise<unknown>
   /** The worktree's own registration can be removed on its own (not locked, not ambiguous). */
   canUnregister(repoPath: string, worktreePath: string): Promise<boolean>
   manifest(repoPath: string): Promise<{ dependencyDirs: string[]; delegates: boolean }>
@@ -116,6 +118,8 @@ export async function shelveWorktree(
     }
     const busy = await deps.inUse(d.worktreePath).catch(() => true)
     if (busy) return fail('in-use', 'in-use', 'a session is, or may be, working in this folder')
+    const bot = (await deps.botHold?.(d.worktreePath).catch(() => true)) ?? null
+    if (bot) return fail('in-use', 'bot', 'a bot lives, or may live, in this folder')
     return null
   }
 
@@ -230,6 +234,7 @@ export function defaultShelveExecDeps(
   return {
     probe: (d) => probeShelve({ item: { repoPath: d.repoPath, path: d.worktreePath } }),
     inUse: async (p) => (await import('../reaper/scanner-shell')).isFolderInUse(p),
+    botHold: async (p) => (await import('./gc-bots')).botHold(p),
     canUnregister: (repo, p) => canUnregister(repo, p, gitOut),
     manifest: (repo) => readShelveManifest(repo),
     preserve: preserveWorktree,

@@ -75,10 +75,14 @@ vi.mock('../src/main/gc/gc-shell', async () => {
   }
 })
 
+import { setBotSource } from '../src/main/gc/gc-bots'
 import { gatherGc } from '../src/main/gc/gc-scan-shell'
 import { defaultGcPrefs, type GcPrefs } from '../src/main/gc/gc-prefs'
 import type { BranchFacts, ReapItem } from '../src/main/reaper/reaper-core'
 import { realTmpdir } from './helpers/tmp'
+
+// The Scheduler gives the list of bots; here nobody has one.
+setBotSource(async () => ({ bots: [], automations: [] }))
 
 // Each test runs real gathers (fs stats, realpaths); coverage instrumentation can slow them.
 vi.setConfig({ testTimeout: 30_000 })

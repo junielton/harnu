@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { X, Trash2 } from '@lucide/vue'
+import { X, Trash2, TriangleAlert } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import { useUiStore } from '../stores/ui'
 import { useFocusTrap } from '../composables/useFocusTrap'
 import ToggleSwitch from './ui/ToggleSwitch.vue'
 import Button from './ui/Button.vue'
+import BotInsideWarning from './BotInsideWarning.vue'
+import type { BotInside } from '../../../main/gc/bundle-core'
 
 /**
  * "Remove worktree" confirm dialog — a destructive `Dialog` variant
@@ -70,6 +72,16 @@ const blockedReason = ref<string | null>(null)
 /** In-flight guard so a double-click can't fire two removes. */
 const removing = ref(false)
 
+/** The bots that need this folder (`worktree:bots`), or null while main is asked. */
+const bots = ref<{ bots: BotInside[]; unread: boolean } | null>(null)
+const warned = computed(() => !!bots.value && (bots.value.bots.length > 0 || bots.value.unread))
+let asked: Promise<void> = Promise.resolve()
+async function askBots(path: string): Promise<void> {
+  bots.value = null
+  const found = await window.api.worktreeBots(path).catch(() => ({ bots: [], unread: true }))
+  if (target.value?.path === path) bots.value = found
+}
+
 function resetState(): void {
   deleteBranch.value = false
   force.value = false
@@ -83,6 +95,14 @@ async function remove(): Promise<void> {
   const tgt = ui.removeWorktreeTarget
   if (!tgt || removing.value) return
   removing.value = true
+  if (!bots.value) {
+    // Clicked before the answer: a bot it names is read first, and needs a second click.
+    await asked
+    if (warned.value || target.value?.path !== tgt.path) {
+      removing.value = false
+      return
+    }
+  }
   try {
     // repoPath === worktreePath: git resolves the shared common-dir from the
     // worktree itself, so `git -C <worktree> worktree remove <worktree>` removes
@@ -149,6 +169,7 @@ function onKeydown(e: KeyboardEvent): void {
 watch(isOpen, (open) => {
   if (open) {
     resetState()
+    if (target.value) asked = askBots(target.value.path)
     window.addEventListener('keydown', onKeydown, true)
   } else {
     window.removeEventListener('keydown', onKeydown, true)
@@ -223,6 +244,24 @@ onBeforeUnmount(() => {
             </template>
           </i18n-t>
 
+          <div
+            v-if="bots && warned"
+            class="mt-3 flex items-start gap-2.5 rounded-sm border border-warning-line bg-warning-soft px-3 py-2.5"
+          >
+            <TriangleAlert
+              :size="14"
+              :stroke-width="1.6"
+              class="mt-0.5 shrink-0 text-warning"
+              aria-hidden="true"
+            />
+            <BotInsideWarning
+              class="min-w-0 text-ui"
+              :bots="bots.bots"
+              :unread="bots.unread"
+              for-good
+            />
+          </div>
+
           <!-- Also delete branch (default OFF) -->
           <label
             class="flex cursor-pointer items-center justify-between"
@@ -277,6 +316,7 @@ onBeforeUnmount(() => {
             size="sm"
             ref="confirmButton"
             :disabled="removing"
+            data-testid="remove-worktree-confirm"
             @click="remove()"
           >
             <Trash2 :size="13" :stroke-width="1.8" />

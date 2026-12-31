@@ -95,6 +95,11 @@ export interface GcShellDeps {
    * what it saw (`bundle.operation`), and this looks again right before the clean.
    */
   operationOf?(path: string): Promise<'rebase' | 'bisect' | 'am' | null>
+  /**
+   * The code to refuse with when a bot needs the folder now, or null. Asked before the clean and again
+   * before the trash, since a bot can be made after the scan. The operator's confirmed path waives it.
+   */
+  botHold?(path: string): Promise<string | null>
 }
 
 /**
@@ -538,6 +543,8 @@ export function createGcOps(deps: GcShellDeps): GcOps {
         return { ok: false, reason: 'operation-in-progress' }
       }
       try {
+        const bot = (await deps.botHold?.(path)) ?? null
+        if (bot) return { ok: false, reason: bot }
         // Real paths before any comparison: a symlinked worktree may be the main checkout,
         // and one whose path cannot be read may be an alias of anything.
         const own = await realPaths([path, item.repoPath])
@@ -688,6 +695,8 @@ export function createGcOps(deps: GcShellDeps): GcOps {
         // Fail closed: a probe that cannot answer is not a green light either.
         if ((await deps.presenceOf(path)) !== 'none') return { ok: false, reason: 'session-open' }
         if ((await deps.headOf(path)) !== b.localTip) return { ok: false, reason: 'head-moved' }
+        const bot = (await deps.botHold?.(path)) ?? null
+        if (bot) return { ok: false, reason: bot }
         // By now the exclusive stacks were removed and a shared one was refused at the
         // reprobe, so any stack still touching the worktree would run from a folder about to
         // be trashed, whatever its id: a `compose up` during drop-deps brings the same project
@@ -856,6 +865,7 @@ export async function defaultGcShellDeps(
     listWorktrees: async (repoPath) =>
       parseWorktreeList(await executor.git(repoPath, ['worktree', 'list', '--porcelain'])),
     findForeignCheckouts,
-    operationOf: gitOperationOf
+    operationOf: gitOperationOf,
+    botHold: async (p) => (await import('./gc-bots')).botHold(p)
   }
 }
