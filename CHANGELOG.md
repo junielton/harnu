@@ -23,6 +23,27 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-30
 
+### Added
+
+- **Project memory** is two clicks away: in the dots (`…`) menu of a tab strip and in the folder's right-click menu. One notice at the first start says that Harnu keeps a memory of each project.
+- A repository whose memory has no session summary yet gets its 25 newest past sessions by itself, once, with no model call. They stay on your computer until you import them yourself. A short session where you asked something and got an answer now leaves a brief summary too.
+- The handoff reaches more places: a `claude` you run in your own terminal (not on Windows yet), a session right after a compaction, and the session that follows one that died mid-work. A session an agent started gets a short brief of the rules and decisions that match its work, and can read this repository's decisions.
+- A memory search finds what past commands printed, and can carry up to five other ways of asking in the same call, in other words and in the other language.
+- A decision can say when it ends or what it disagrees with. Harnu flags decisions that have expired, name code that is gone or may clash, shows them in the **review** tab, and tells your sessions.
+- Every project memory has a history on your computer. The Memory pane's **History** button restores a page or a whole memory, saves it to a backup file, restores from one and clears old versions.
+- List paths in `.harnu/capture-ignore` and project memory leaves them out.
+- **Settings → Memory** has **Capture sessions by default**: turn it off and only the folders you chose are captured, and what was kept from the others is erased.
+- The Memory pane says from how many sessions deleted text is still searchable, and **Forget** erases it.
+
+### Changed
+
+- The Memory pane has five tabs: **now**, **decisions**, **sessions**, **graph** and **review**. **review** holds everything that waits for your yes, and **Needs you** shows it too. Consolidation can be turned on and off there.
+- The app says **session summaries** where it said "session digests". "Import older sessions" sits at the foot of the pane until you close it, and places where summaries are off have a **Turn on** button.
+- Searching a large memory is much faster after the first time, and pages are ordered better: what you typed by name comes first, rare words count for more, and a long page is not buried for its length. A decision that replaced another is listed right before it, unless you searched the old page's exact title.
+- A search also finds what you typed after Claude Code removed the session's transcript, and keeps longer prompts. Turning session summaries off for a folder erases what was kept from it.
+- Agents read a long memory page in pieces, so a large `decisions` page no longer fills a session's context.
+- A folder that is not a git repository now covers its subfolders for the summary switch.
+
 ### Fixed
 
 - **A worker no longer loses, repeats or misplaces a message.** A message that comes with a worker's new session goes to its inbox and never into its first prompt. If the inbox does not take it, it waits for the next wake and uses none of the 10. After a failed turn, a worker that has read a message is not sent it again.
@@ -33,6 +54,11 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **Cleanup says when a worker is using a folder**, instead of saying it is on your never-clean list. If Harnu cannot read its list of workers, it leaves the folders and sessions of all workers alone.
 - **A worker's transcript stays off your Claude account when its folder uses a custom endpoint**, set in Harnu or as `ANTHROPIC_BASE_URL` in the Claude Code settings that apply there. A new session then starts from the plain facts instead of a written summary.
 - **Esc in the folder list of a dialog closes the list**, not the dialog.
+- The memory stays inside its project; a tracked link is not followed. Harnu says which link and what to do.
+- A session an agent started stays one after a restart: resuming or copying it no longer gives it your permission-bypass flags, your handoff or more Harnu tools. Activity says so if Harnu loses the record of which sessions agents started.
+- Project memory hides secrets the same way everywhere, recognizes many more shapes, including a password typed inside a command, and hides fewer harmless lines. It goes by shape and cannot know every one.
+- A memory page is written whole or not at all, so a full disk or a crash no longer leaves an empty or half page.
+- **Import older sessions** shows the number it will really write, and the consolidation switch works from a linked worktree. Memory rows in **Needs you** open while the Automations screen is up, and opening Project memory with no session selected always shows the pane.
 - **The caret stays put when the tab groups split or fold while you edit a file.** When an agent opened or closed a tab, your caret could jump to the start of the file on a busy computer, and what you typed next went in before the text already there. The caret and any selection now come back exactly where they were.
 - **The Usage dashboard chart keeps its scale in view when you scroll.** On ranges of 30 days or more, the y axis labels and the dashed lines moved away with the columns and ended up on top of the bars. The labels now have their own space to the right of the chart, and the lines always cover the part you are looking at. This applies to Cost, Tokens, Rate-limit % and Sessions.
 - **The tallest bars in the Usage dashboard chart are drawn at their real height.** They used to shrink to make room for their labels, so a $110 day and a $141 day could look the same. Every bar now starts at zero and lines up with the dashed lines, on every range, and long totals no longer run into the bars.
