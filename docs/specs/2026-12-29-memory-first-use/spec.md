@@ -132,7 +132,7 @@ Order is by what a user feels: find it, first day, one place to answer, then the
 S-2 and S-3 share no file and run in parallel. Waits across specs are in
 `docs/plans/2026-12-29-memory-chapter-6.md`. Only S-6 edits `CHANGELOG.md`, `docs/harnu-features.md`
 and `docs/user/`: another slice with something to say there adds
-`docs/plans/memory-chapter-6-fragments/F-S-<n>.md`.
+a fragment file (`F-S-<n>.md`).
 
 ### S-1 · Words and design for every state
 
@@ -213,13 +213,13 @@ writes no restore, backup or check logic.
 
 - depends-on: S-4, S-5
 - substrate: worktree
-- files-may-touch: `CHANGELOG.md`, `docs/harnu-features.md`, `docs/user/project-memory.md`, `docs/user/agent-control.md`, `docs/user/sessions.md`, `docs/user/approval-inbox.md`, `docs/plans/memory-chapter-6-fragments/`, `tests/memory-user-page.test.ts`
+- files-may-touch: `CHANGELOG.md`, `docs/harnu-features.md`, `docs/user/project-memory.md`, `docs/user/agent-control.md`, `docs/user/sessions.md`, `docs/user/approval-inbox.md`, `tests/memory-user-page.test.ts`
 - produces: —
 - consumes: memory-review-tab
 - acs: AC-20, AC-21
 
-It runs after every other slice of the chapter but the final comparison. From the fragments in
-`docs/plans/memory-chapter-6-fragments/`, each checked against the built code, it writes the
+It runs after every other slice of the chapter but the final comparison. From the slices' fragment
+files, each checked against the built code, it writes the
 `CHANGELOG.md` entries, the awareness doc (its version marker rises once) and the user guide, then
 removes the fragments. At the top of `docs/user/project-memory.md` it adds a "Start here" section:
 what happens by itself, what Harnu may ask (import, turn on consolidation, a yes in "review") and how
