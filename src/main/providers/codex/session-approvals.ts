@@ -8,8 +8,8 @@
  * A subagent asks under a thread id of its own, but its row belongs to the session that started it: a row
  * stands only for a session Harnu runs.
  */
-import { realpath } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join } from 'node:path'
+import { lstat, realpath } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import type {
   AdapterEvent,
   ApprovalAnswer,
@@ -17,6 +17,7 @@ import type {
   AskedAccess,
   SessionRef
 } from '../../../shared/agent-adapter'
+import { IN_ROOTS } from './access'
 import { approvalAnswer, approvalEvent, createItemChanges } from './approvals'
 import type {
   CodexAnswerSent,
@@ -55,6 +56,8 @@ export interface SessionApprovalsDeps {
   cwd: string
   /** The thread that started this one, or null. Rejects when Codex does not say. */
   parentOf(threadId: string): Promise<string | null>
+  /** The workspace roots of the turn that runs in that thread, as Codex says them. */
+  rootsOf(threadId: unknown): Promise<unknown>
   respond(request: CodexRequestRef, result: unknown): CodexAnswerSent
   emit(events: AdapterEvent[]): void
   /** Whether a row of the session is open. */
@@ -81,10 +84,46 @@ async function leadsTo(path: string): Promise<string> {
   return realpath(path).catch(() => (parent === path ? path : up()))
 }
 
-const resolvedAccess = (access: AskedAccess[]): Promise<AskedAccess[]> =>
-  Promise.all(
-    access.map(async (a) => (a.kind === 'network' ? a : { ...a, path: await leadsTo(a.path) }))
+/** As {@link leadsTo}, or null when it is not certain, as at a link to something that is not there. */
+async function surelyLeadsTo(path: string): Promise<string | null> {
+  try {
+    return await realpath(path)
+  } catch (err) {
+    const isThere = await lstat(path).then(
+      () => true,
+      () => false
+    )
+    if (isThere || (err as NodeJS.ErrnoException).code !== 'ENOENT') return null
+    const parent = await surelyLeadsTo(dirname(path))
+    return parent && join(parent, basename(path))
+  }
+}
+
+/** Where a folder named by the workspace is, in each root; null when that is not certain. */
+async function inRoots(subpath: string, roots: unknown): Promise<string[] | null> {
+  // Codex reads `..` by the text and the disk by its links: after a link they are not the same.
+  if (subpath.split(/[\\/]/).includes('..')) return null
+  if (!Array.isArray(roots) || roots.length === 0) return null
+  if (!roots.every((r): r is string => typeof r === 'string' && isAbsolute(r))) return null
+  const paths = await Promise.all(roots.map((root) => surelyLeadsTo(resolve(root, subpath))))
+  return paths.every((p) => p !== null) ? [...new Set(paths)] : null
+}
+
+/** The row must not say less than Codex gives: with one folder in doubt none of it is named. */
+async function resolvedAccess(
+  access: AskedAccess[],
+  rootsNow: () => Promise<unknown>
+): Promise<AskedAccess[] | 'unreadable'> {
+  const shown = await Promise.all(
+    access.map(async (a) => {
+      if (a.kind === 'network') return [a]
+      if (!a.path.startsWith(IN_ROOTS)) return [{ ...a, path: await leadsTo(a.path) }]
+      const paths = await inRoots(a.path.slice(IN_ROOTS.length), await rootsNow())
+      return paths && paths.map((path) => ({ ...a, path }))
+    })
   )
+  return shown.every((s) => s !== null) ? shown.flat() : 'unreadable'
+}
 
 interface Open {
   request: CodexServerRequest
@@ -179,7 +218,9 @@ export function createSessionApprovals(deps: SessionApprovalsDeps): SessionAppro
       const input = event.input === null ? null : { ...obj(event.input) }
       if (typeof input?.cwd === 'string') input.cwd = await resolved(input.cwd)
       const { access: asks } = event
-      const access = Array.isArray(asks) ? await resolvedAccess(asks) : asks
+      const access = Array.isArray(asks)
+        ? await resolvedAccess(asks, () => deps.rootsOf(threadId))
+        : asks
       const folder = await sessionCwd
       // Settled, lost or left meanwhile.
       if (open.get(id) !== mine) return

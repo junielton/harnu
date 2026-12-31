@@ -227,6 +227,7 @@ interface ThreadAnswer {
   thread?: { id?: unknown; status?: unknown; parentThreadId?: unknown; forkedFromId?: unknown }
   approvalPolicy?: unknown
   sandbox?: unknown
+  runtimeWorkspaceRoots?: unknown
 }
 
 interface TurnsAnswer {
@@ -247,6 +248,8 @@ export function openCodexSession(
 
   /** The thread its terminal shows. */
   let threadId: string | undefined
+  /** The workspace roots of its last turn, once Codex has answered. */
+  let roots: Promise<unknown> | undefined
   /** Set once the session is told; until then what Codex says is held. */
   let fold: ThreadFold | undefined
   let held: Array<() => void> = []
@@ -350,6 +353,8 @@ export function openCodexSession(
       const parent = thread?.parentThreadId
       return typeof parent === 'string' ? parent : null
     },
+    // A subagent keeps the ones it was started with, which nobody tells.
+    rootsOf: async (id) => (id === threadId ? roots : undefined),
     respond: (request, result) => client.respond(request, result),
     emit: tell,
     asking: (on) => fold && tell(fold.asking(on)),
@@ -480,6 +485,7 @@ export function openCodexSession(
     approvals.isRoot(threadId)
     approvals.isRoot(id)
     threadId = id
+    roots = undefined
     seenAt = gap?.began ?? now()
     const ref = { harnuSessionId: row, nativeId: id }
     const head = { ref, at: now() }
@@ -789,13 +795,16 @@ export function openCodexSession(
   /** Harnu's own `thread/resume` of a thread of this session. The settings stay the thread's own. */
   async function resumeThread(id: string): Promise<ThreadAnswer> {
     follow.joining(id)
+    const asked = client.request<ThreadAnswer>('thread/resume', {
+      threadId: id,
+      excludeTurns: true
+    })
+    roots = asked.then(
+      (answer) => answer?.runtimeWorkspaceRoots,
+      () => undefined
+    )
     try {
-      return (
-        (await client.request<ThreadAnswer>('thread/resume', {
-          threadId: id,
-          excludeTurns: true
-        })) ?? {}
-      )
+      return (await asked) ?? {}
     } catch (err) {
       follow.notJoined(id)
       throw err

@@ -180,7 +180,8 @@ row names each part of it on a line of its own:
 
 - "Also asks for network access"
 - "Also asks to write to /work/out", or "Also asks to read …". `/` is the whole disk,
-  and a name that starts with a colon, such as `:tmpdir`, is Codex's own name for a folder.
+  and a name that starts with a colon, such as `:tmpdir`, is Codex's own name for a folder. `:workspace_roots` is every
+  folder the session works in.
 - "Blocks reading …": a path the command is kept from.
 
 A line break, a tab, two spaces in a row or a space at the end of such a path is written out, so `/work/a\u{20}` is a
@@ -189,11 +190,14 @@ folder whose name ends in a space. The folder line and the names of changed file
 A request for more permissions has the same lines.
 
 Harnu follows the links in these paths when the row appears and shows where they lead. It shows the path as Codex
-gave it when a link leads to something that does not exist yet and after a name that starts with a colon. The full
-call always shows it as Codex gave it.
+gave it when a link leads to something that does not exist yet. The full call always shows it as Codex gave it.
 
-**If Harnu cannot read all of the access**, because Codex names a permission or a folder Harnu does not know, or because
-Codex left out what it asks for, the row says so and has no Allow, also after you open it. Answer it in Codex's own
+Codex can also name a folder inside every folder the session works in. The row then shows where that is in each of
+them, with links followed. When that is not certain, there is no Allow, as below: the path goes up with `..`, a link
+leads to something that does not exist, Codex does not say which folders the session works in, or a subagent asks.
+
+**If Harnu cannot read all of the access**, because Codex names a permission or a folder Harnu does not know or
+cannot place, or because Codex left out what it asks for, the row says so and has no Allow, also after you open it. Answer it in Codex's own
 terminal, or click Deny. The same goes for a request for more permissions.
 
 - **In the first seconds after Harnu starts** a request can show as "Needs your input" only. Its buttons come once Harnu

@@ -76,7 +76,16 @@ const scenarios = {
   },
   // BUG-37. `[features] exec_permission_approvals` lets a command ask for more access. Its Allow gives it.
   async access() {
-    const extraToml = '\n[features]\nexec_permission_approvals = true\n'
+    const second = path.join(L.homeDirs('access').root, 'second')
+    await fs.mkdir(second, { recursive: true })
+    const extraToml = `
+[features]
+exec_permission_approvals = true
+request_permissions_tool = true
+
+[sandbox_workspace_write]
+writable_roots = ["${second}"]
+`
     wideHome = await L.makeHome('access', { extraToml })
     wide = await startHarnu(wideHome)
     const { spec } = await wide.open('access', {})
@@ -161,6 +170,68 @@ const scenarios = {
       odd.row
     )
     await odd.answer('deny')
+
+    // A folder named by the workspace: Codex gives it in every root, and a full path as it is.
+    await fs.mkdir(path.join(wideHome.proj, 'docs'))
+    await fs.symlink(OUTSIDE, path.join(wideHome.proj, 'out'))
+    const inRoots = (subpath) =>
+      ask(`echo x > '${file}'`, {
+        file_system: {
+          entries: [
+            {
+              access: 'write',
+              path: { type: 'special', value: { kind: 'project_roots', subpath } }
+            }
+          ]
+        }
+      })
+    const real = { proj: await fs.realpath(wideHome.proj), second: await fs.realpath(second) }
+    const outside = await fs.realpath(OUTSIDE)
+    for (const [what, subpath, paths] of [
+      ['a folder', 'docs', [path.join(real.proj, 'docs'), path.join(real.second, 'docs')]],
+      ['a link that leads outside', 'out', [outside, path.join(real.second, 'out')]]
+    ]) {
+      const r = await inRoots(subpath)
+      check(
+        `${what} named by the workspace shows where it is in each root`,
+        JSON.stringify(r.row.access) ===
+          JSON.stringify(paths.map((p) => ({ kind: 'write', path: p }))),
+        r.row
+      )
+      await r.answer('deny')
+    }
+    const up = await inRoots('docs/../../second')
+    check(
+      'one that goes up offers no Allow',
+      up.row.access === 'unreadable' && up.row.answers.join() === 'deny',
+      up.row
+    )
+    await up.answer('deny')
+    // More permissions for the turn: there a full path does give that folder.
+    const full = { kind: 'project_roots', subpath: OUTSIDE }
+    const more = {
+      reason: 'more',
+      permissions: {
+        file_system: { entries: [{ access: 'write', path: { type: 'special', value: full } }] }
+      }
+    }
+    turns++
+    await L.tuiSubmit(
+      'access',
+      `CALL request_permissions ${JSON.stringify(more)} >>> SHELL echo x > '${file}'`
+    )
+    const q = await until('the request for more', () => asked()[turns - 1])
+    const row = wide.rowOf(q)
+    facts.access['more, a full path'] = { input: q.input, row }
+    check(
+      'a full path in its place shows as that folder',
+      JSON.stringify(row.access) === JSON.stringify([{ kind: 'write', path: outside }]),
+      row
+    )
+    await wide.adapter.answerApproval(q.ref, q.requestId, 'allow-once')
+    await until('the end of the turn', () => wide.ends('access')[turns - 1])
+    check('and Allow does let the turn write there', existsSync(file))
+    await fs.rm(file, { force: true })
 
     turns++
     await L.tuiSubmit('access', 'ESC touch plain.txt')
