@@ -305,17 +305,24 @@ describe('a paste into a board', () => {
       'one arrow too many'
     )
 
-    // A board a few hundred bytes under its size on disk.
+    // A board under its size on disk by less than what the paste would add.
     const heavy = board(
-      Array.from({ length: 1100 }, (_, i) => node(`h-${i}`, { label: 'x'.repeat(1700) }))
+      Array.from({ length: 1300 }, (_, i) => node(`h-${i}`, { label: 'x'.repeat(1700) }))
     )
     while (Buffer.byteLength(serializeCanvasDocument(heavy)) > MAX_CANVAS_BYTES - 500) {
       heavy.nodes.pop()
     }
+    // It was cut to fit, so it is close to the limit and not past it.
+    expect(heavy.nodes.length).toBeLessThan(1300)
+    expect(Buffer.byteLength(serializeCanvasDocument(heavy))).toBeLessThan(MAX_CANVAS_BYTES)
     await refused(
       paste(
         entry({
-          nodes: [image('n-1', 'assets/a.png'), node('n-2', { label: 'y'.repeat(2000) })],
+          nodes: [
+            image('n-1', 'assets/a.png'),
+            node('n-2', { label: 'y'.repeat(2000) }),
+            node('n-3', { label: 'y'.repeat(2000) })
+          ],
           images: one
         }),
         heavy

@@ -158,6 +158,7 @@ import type { NoteEntry, NotesErrorCode } from '../main/notes-core'
 import type { CanvasAttachInput, CanvasAttachResult } from '../main/canvas-assets'
 import type { CanvasExportCopyResult, CanvasExportSaveResult } from '../main/canvas-export-ipc'
 import type { CanvasReadResult } from '../main/canvas-read'
+import type { CanvasPasteRequest, CanvasPasteResult } from '../main/canvas-paste'
 import type { CanvasWriteResult } from '../main/canvas-write'
 import type { WorktreeMdProbeResult, WorktreeMdCreateResult } from '../main/worktree-md-ipc'
 import type { MemoryReadResult } from '../main/memory-ipc'
@@ -358,6 +359,7 @@ export type { NoteEntry, NotesErrorCode } from '../main/notes-core'
 // may import directly — it has no fs and no electron.
 export type { CanvasAttachInput, CanvasAttachResult } from '../main/canvas-assets'
 export type { CanvasReadResult } from '../main/canvas-read'
+export type { CanvasPasteRequest, CanvasPasteResult } from '../main/canvas-paste'
 export type { CanvasWriteResult } from '../main/canvas-write'
 export type {
   CanvasDocument,
@@ -2068,6 +2070,10 @@ const api = {
   // is generated in main, never sent from here.
   canvasAttachAssets: (path: string, images: CanvasAttachInput[]): Promise<CanvasAttachResult> =>
     ipcRenderer.invoke('canvas:attachAssets', { path, images }),
+  // Canvas shapes S-4: the copies a paste or a duplicate adds. Main checks what the clipboard
+  // holds, keeps the board within its limits and writes the images it does not have.
+  canvasPaste: (request: CanvasPasteRequest): Promise<CanvasPasteResult> =>
+    ipcRenderer.invoke('canvas:paste', request),
   // Canvas export S-1: the window draws the PNG (base64); main puts it on the clipboard, or writes
   // it to the path its own save dialog returned. The renderer names no path to write.
   canvasExportCopy: (data: string): Promise<CanvasExportCopyResult> =>
