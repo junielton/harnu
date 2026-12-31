@@ -7243,6 +7243,15 @@ export const useSessionsStore = defineStore('sessions', () => {
     if (c && c.key === key) bindByClaim(c, sid)
   }
 
+  /** Main let go of a row's binding: it moved, or its process ended. */
+  function applyIdentityReleased(p: { harnuSessionId: string; blank?: true }): void {
+    forgetIdentity(p.harnuSessionId)
+    // T545 F5: its terminal ended in a conversation nothing was said in. A listed row opens its own
+    // again; one that was never listed has no other.
+    const row = p.blank === true ? findSessionById(p.harnuSessionId) : null
+    if (row && row.synthetic !== true) endFollow(row, false)
+  }
+
   function reconcileSessionAdded(slug: string, sessionId: string): void {
     // T389 P1W3: a claim names which row this transcript belongs to; honour it before any guess.
     const claim = claimFor(sessionId)
@@ -7861,7 +7870,7 @@ export const useSessionsStore = defineStore('sessions', () => {
         .catch(() => {})
     }
     if (typeof window.api.onIdentityReleased === 'function') {
-      cleanupFns.push(window.api.onIdentityReleased((p) => forgetIdentity(p.harnuSessionId)))
+      cleanupFns.push(window.api.onIdentityReleased(applyIdentityReleased))
     }
     if (typeof window.api.identityBindings === 'function') {
       void window.api

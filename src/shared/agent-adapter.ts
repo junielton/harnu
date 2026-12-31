@@ -136,7 +136,13 @@ export type AdapterEvent = { ref: SessionRef; at: number } & (
        */
       promptSubmitted?: true
     }
-  | { type: 'identity.bound'; harnuSessionId: HarnuSessionId; nativeId: string }
+  | {
+      type: 'identity.bound'
+      harnuSessionId: HarnuSessionId
+      nativeId: string
+      /** T545 F5: the terminal just made this session, and nothing was said in it yet. */
+      blank?: true
+    }
   | { type: 'state.changed'; state: SessionState }
   | {
       type: 'approval.requested'

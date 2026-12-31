@@ -2909,6 +2909,26 @@ describe('useSessionsStore identity claims (T389 P1W3)', () => {
       expect(rowsOf(store).sort()).toEqual(['T1', 'T2'])
     })
 
+    it('one that ended before anything was said in it gives the row its own back (review of #759)', async () => {
+      const { store, migrated } = await open('T1')
+      boundTo('T1', 'T2', true)
+      cb.onIdentityReleased!({ harnuSessionId: 'T1', blank: true })
+      const row = store.findSessionById('T1')!
+      expect(row).toMatchObject({ boundNativeId: undefined, idFromClient: undefined })
+      expect(resolveSpawnSpec(row, 'T1')).toMatchObject({
+        agent: { resumeNativeId: 'T1' }
+      })
+      expect(migrated).toEqual([])
+    })
+
+    it('a new row whose only conversation is blank keeps it: there is no other to open', async () => {
+      const { store } = await open('T1')
+      const row = store.createNewSession(ALPHA, undefined, undefined, { provider: 'codex' })!
+      boundTo(row, 'T3', true)
+      cb.onIdentityReleased!({ harnuSessionId: row, blank: true })
+      expect(store.findSessionById(row)).toMatchObject({ boundNativeId: 'T3', idFromClient: true })
+    })
+
     it('back on the conversation of its own row, it follows nothing any more', async () => {
       const { store, migrated } = await open('T1')
       boundTo('T1', 'T2', true)

@@ -301,7 +301,13 @@ export function openCodexSession(
     const head = { ref, at: now() }
     fold = createThreadFold({ ref, threadId: id, now, usedBefore: kind !== 'new' })
     tell([
-      { ...head, type: 'identity.bound', harnuSessionId: row, nativeId: id },
+      {
+        ...head,
+        type: 'identity.bound',
+        harnuSessionId: row,
+        nativeId: id,
+        ...(kind === 'new' ? { blank: true as const } : {})
+      },
       ...fold.status(status),
       ...(kind === 'new' ? [noTokensYet(head)] : [])
     ])

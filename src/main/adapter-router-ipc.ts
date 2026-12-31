@@ -69,6 +69,13 @@ export interface IdentityBoundWire {
   idFromClient: boolean
 }
 
+/** A row's binding was dropped: its session was let go of. */
+export interface IdentityReleasedWire {
+  harnuSessionId: string
+  /** Its terminal had just made the conversation it was on, and nothing was said in it. */
+  blank?: true
+}
+
 let adapterNoticeSink: ((n: AdapterNotice) => unknown) | null = null
 
 /** T545 E6: where an adapter's notice is shown; main sets it once the command bridge exists. */
@@ -117,6 +124,18 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
     if (row === undefined || nativeId === undefined || resolveSessionAlias(row) === nativeId) return
     void refreshAdapterSessions(provider, { fresh: true })
   })
+  // T545 F5: the rows whose terminal is on a conversation it just made, until a turn starts there. One
+  // Harnu lost sight of can have had a turn.
+  const blank = new Set<string>()
+  addRouterSink(({ event }) => {
+    const row = event.ref.harnuSessionId
+    if (event.type === 'identity.bound') {
+      if (event.blank) blank.add(event.harnuSessionId)
+      else blank.delete(event.harnuSessionId)
+    } else if (event.type === 'state.changed' && event.state !== 'idle' && row !== undefined) {
+      blank.delete(row)
+    }
+  })
   // T545 C5: the event channel's liveness (M) and the adapter's `unknown`, per launched session.
   const signals = createSignalMonitor({
     deadlineMs: (provider) => noSignalDeadlineMs(firstEventMs(provider)),
@@ -149,12 +168,15 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
   addDropSink((_provider, rows) => signals.noteDropped(rows))
   ipcMain.handle('adapter:signals', (): SessionSignalWire[] => signalSnapshot().map(atItsRow))
   addReleaseSink((harnuSessionId) => {
+    const wasBlank = blank.delete(harnuSessionId)
     const win = getWindow()
     if (!win || win.isDestroyed()) return
-    win.webContents.send('adapter:identity-released', { harnuSessionId })
-    const row = resolveSessionAlias(harnuSessionId)
-    if (row !== harnuSessionId) {
-      win.webContents.send('adapter:identity-released', { harnuSessionId: row })
+    for (const row of new Set([harnuSessionId, resolveSessionAlias(harnuSessionId)])) {
+      const wire: IdentityReleasedWire = {
+        harnuSessionId: row,
+        ...(wasBlank ? { blank: true } : {})
+      }
+      win.webContents.send('adapter:identity-released', wire)
     }
   })
   ipcMain.handle('adapter:bindings', (): IdentityBoundWire[] =>
