@@ -1,4 +1,4 @@
-<!-- harnu-features v213 (2026-12-31) -->
+<!-- harnu-features v214 (2026-12-31) -->
 
 # You are running inside Harnu
 
@@ -152,7 +152,9 @@ reaches Needs you: Antigravity asks in its own prompt.
 On such a client `ok: true` means the session's first hook bound it to `<provider>:<id>`, not only that a
 process started. The ACK carries `provider`, and `result.qualifiedId` is `copilot:<id>`: address the session by
 that. Its `effectiveModel`/`effectiveEffort` echo only the `bootOverride` you passed (null otherwise): the
-client runs its own defaults, never the folder's Claude boot config. In a folder Copilot has not trusted
+client runs its own defaults, never the folder's Claude boot config. A Codex session you start takes the options
+the user saved for Codex (**Startup options…** in the folder menu, or Settings → Startup), except a saved
+**Bypass**; your `model` and `effort` win over the saved ones, and what nobody set comes from the user's Codex settings. In a folder Copilot has not trusted
 yet, Copilot first asks the operator in its pane to trust the folder, and the `prePrompt` waits until they
 answer: tell them. A Copilot session gets no environment doc and no `mcp__harnu__*` verbs, so it cannot report back
 through them; read its result from the repo (a commit, a PR) or its row. An Antigravity session Harnu starts has
