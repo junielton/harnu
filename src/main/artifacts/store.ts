@@ -304,21 +304,64 @@ async function pageCopies(
   return { copies, partial: false }
 }
 
-/** Put `copies` in `art-<id>/files/`, replacing what it held. */
-async function writeSnapshot(artifactDir: string, copies: readonly Copy[]): Promise<void> {
-  const files = join(artifactDir, 'files')
-  const next = join(artifactDir, 'files.next')
-  const old = join(artifactDir, 'files.old')
-  await rawRm(next, { recursive: true, force: true })
-  await rawRm(old, { recursive: true, force: true })
-  for (const copy of copies) {
-    const to = join(next, ...copy.to)
-    await mkdirDataDir(dirname(to))
-    await fs.copyFile(copy.from, to)
+/**
+ * The directory `base/…segments`, each level a real one: a link or a file in the way is removed (itself,
+ * never what it points to), so nothing is written through it.
+ */
+async function ownDir(base: string, segments: readonly string[]): Promise<string> {
+  let dir = base
+  for (const segment of segments) {
+    dir = join(dir, segment)
+    const st = await fs.lstat(dir).catch(() => null)
+    if (st?.isDirectory()) continue
+    if (st) await rawRm(dir, { force: true })
+    await fs.mkdir(dir)
   }
-  await fs.rename(files, old).catch(() => undefined)
-  await fs.rename(next, files)
-  await rawRm(old, { recursive: true, force: true })
+  return dir
+}
+
+/** Remove from `dir` every file not in `keep` (lower-cased paths) and every directory that leaves empty. */
+async function prune(
+  dir: string,
+  under: readonly string[],
+  keep: ReadonlySet<string>
+): Promise<void> {
+  for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name)
+    const at = [...under, entry.name]
+    if (entry.isDirectory()) {
+      await prune(path, at, keep)
+      await fs.rmdir(path).catch(() => undefined) // not empty: it stays
+    } else if (!keep.has(at.join('/').toLowerCase())) await rawRm(path, { force: true })
+  }
+}
+
+/**
+ * Put `copies` in `art-<id>/files/`. Everything is copied aside first, then each file is renamed over the old
+ * one, the entry last: the entry is there at every moment, so a crash can mix old and new files but never
+ * leaves a record without its copy.
+ */
+async function writeSnapshot(artifactDir: string, copies: readonly Copy[]): Promise<void> {
+  const next = join(artifactDir, 'files.next')
+  await rawRm(next, { recursive: true, force: true })
+  await mkdirDataDir(next)
+  for (const [i, copy] of copies.entries()) await fs.copyFile(copy.from, join(next, String(i)))
+  for (let i = copies.length - 1; i >= 0; i--) {
+    const { to } = copies[i]!
+    const dir = await ownDir(artifactDir, ['files', ...to.slice(0, -1)])
+    const path = join(dir, to.at(-1)!)
+    // A folder where this file goes held the files of an older copy.
+    if ((await fs.lstat(path).catch(() => null))?.isDirectory()) {
+      await rawRm(path, { recursive: true, force: true })
+    }
+    await fs.rename(join(next, String(i)), path)
+  }
+  await prune(
+    join(artifactDir, 'files'),
+    [],
+    new Set(copies.map((c) => c.to.join('/').toLowerCase()))
+  )
+  await rawRm(next, { recursive: true, force: true })
 }
 
 /* ---- Where a file belongs ---------------------------------------------------------------------- */

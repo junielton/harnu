@@ -14,7 +14,8 @@ import {
   statSync,
   symlinkSync,
   unlinkSync,
-  writeFileSync
+  writeFileSync,
+  promises as fsPromises
 } from 'node:fs'
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises'
 import { dirname, join, relative } from 'node:path'
@@ -775,6 +776,78 @@ describe('record cases and restart repair', () => {
     const listed = (await listArtifacts({ folder: repo, scope: 'project' })).artifacts
     expect(listed).toHaveLength(1)
     expect(listed[0]).toMatchObject({ id: first.id, rev: 2, title: 'Two' })
+  })
+})
+
+describe('a crash while a record’s copy is being replaced', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it('leaves the record listed with a copy after a restart, wherever it stops', async () => {
+    file(repo, '.harnu/notes/a.png', 'png')
+    const source = file(repo, '.harnu/notes/p.html', '<img src="a.png">v0')
+    const rec = await record(repo, { file: source })
+    const copy = join(storeDir(), rec.snapshot!)
+    const realRename = fsPromises.rename.bind(fsPromises)
+
+    let step = 0
+    for (let crashed = true; crashed;) {
+      step++
+      writeFileSync(source, `<img src="a.png">v${step}`)
+      let renames = 0
+      // From the `step`th rename on, nothing more happens: the process is gone.
+      const spy = vi.spyOn(fsPromises, 'rename').mockImplementation(async (from, to) => {
+        if (++renames >= step) throw new Error('killed')
+        return realRename(from, to)
+      })
+      crashed = await record(repo, { file: source }).then(
+        () => false,
+        () => true
+      )
+      spy.mockRestore()
+
+      unlinkSync(source)
+      resetArtifactStores()
+      expect(await ids(repo), `stopped at rename ${step}`).toEqual([rec.id])
+      expect(existsSync(copy), `stopped at rename ${step}`).toBe(true)
+    }
+    expect(step).toBeGreaterThan(2)
+    expect(readFileSync(copy, 'utf8')).toBe(`<img src="a.png">v${step}`)
+    expect(filesOf(rec.id)).toEqual(['.harnu/notes/a.png', '.harnu/notes/p.html'])
+  })
+
+  /* The copy is replaced in place, so it must never write or delete through a link left in the store. */
+  it('never writes through a link where its files directory was', async () => {
+    const source = file(repo, '.harnu/notes/a.md', 'one')
+    const rec = await record(repo, { file: source })
+    const theirs = join(base, 'operator')
+    file(theirs, 'keep.txt', 'KEEP')
+    file(theirs, 'a.md', 'THEIRS')
+    rmSync(join(storeDir(), rec.id, 'files'), { recursive: true })
+    symlinkSync(theirs, join(storeDir(), rec.id, 'files'))
+
+    writeFileSync(source, 'two')
+    await record(repo, { file: source })
+
+    expect(tree(theirs)).toEqual({ 'keep.txt': 'KEEP', 'a.md': 'THEIRS' })
+    expect(readFileSync(join(storeDir(), rec.snapshot!), 'utf8')).toBe('two')
+  })
+
+  it('nor through a link inside it', async () => {
+    file(repo, '.harnu/notes/img/a.png', 'png')
+    const source = file(repo, '.harnu/notes/p.html', '<img src="img/a.png">')
+    const rec = await record(repo, { file: source })
+    const theirs = join(base, 'operator')
+    file(theirs, 'keep.txt', 'KEEP')
+    file(theirs, 'a.png', 'THEIRS')
+    const files = join(storeDir(), rec.id, 'files')
+    rmSync(join(files, '.harnu/notes/img'), { recursive: true })
+    symlinkSync(theirs, join(files, '.harnu/notes/img'))
+    symlinkSync(join(theirs, 'keep.txt'), join(files, '.harnu/notes/stale.txt'))
+
+    await record(repo, { file: source })
+
+    expect(tree(theirs)).toEqual({ 'keep.txt': 'KEEP', 'a.png': 'THEIRS' })
+    expect(filesOf(rec.id)).toEqual(['.harnu/notes/img/a.png', '.harnu/notes/p.html'])
   })
 })
 
