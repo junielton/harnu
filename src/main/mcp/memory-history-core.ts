@@ -142,7 +142,8 @@ const AHEAD_MS = 5_000
 /** A file changed this recently could change again and keep its times: it is read again. */
 const UNSETTLED_MS = 2_000
 export const MAX_FILE_BYTES = 20 * 1024 * 1024
-const BATCH = 64
+/** How many paths are asked of the disk at once: what bounds the work between two turns of the loop. */
+export const BATCH = 64
 /** `hash-object` syncs each object by itself: several at once share the wait for the disk. */
 const HASHERS = 4
 /** How many memories are snapshotted at once. */
