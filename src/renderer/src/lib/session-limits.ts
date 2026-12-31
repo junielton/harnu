@@ -55,6 +55,15 @@ export function sessionLimits(
   return out
 }
 
+/** T545 stp-10: a key of `sessionLimits`, one full sentence each. */
+export type SessionWarning = 'modelAnswers'
+
+/** The lines that warn about a session, in plain words. */
+export const warningLines = (
+  warnings: readonly SessionWarning[],
+  t: (key: string) => string
+): string[] => warnings.map((w) => t(`sessionLimits.${w}`))
+
 /**
  * The tested maximum to name when an experimental client's installed version is outside the range
  * Harnu was tested against (T545 E6); null otherwise. Never the default client: its row and hover

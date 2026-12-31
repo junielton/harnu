@@ -16,6 +16,9 @@
  * - **The tool-call gate** (T545 F6) is an adapter saying Harnu is asked before each tool call of a
  *   session, or no longer. Like the one above it is no signal, but it can come and go.
  *
+ * - **A model answers** (T545 stp-10) is the client saying who answers the session's requests. Unlike
+ *   the environment doc it can change back while the session runs.
+ *
  * The monitor is fed every routed event (a router sink) plus a bare sign of life for an event the
  * hub saw but did not route (a hook the arbiter recorded only). It keeps the router itself free of
  * timers (performance contract P1): one timer per launch in flight, cleared on the first event, the
@@ -54,6 +57,8 @@ export interface SessionSignalWire {
   approvalsInClient?: true
   /** T545 F6: Harnu is asked before each tool call of this session, so the guard can hold it. */
   toolGate?: true
+  /** T545 stp-10: a model answers the session's requests, not the operator. */
+  modelAnswers?: true
 }
 
 export interface SignalMonitorDeps {
@@ -105,6 +110,7 @@ interface Entry {
   noDoc?: boolean
   approvalsInClient?: boolean
   toolGate?: boolean
+  modelAnswers?: boolean
 }
 
 const wireOf = (e: Entry): SessionSignalWire => ({
@@ -114,11 +120,17 @@ const wireOf = (e: Entry): SessionSignalWire => ({
   unknown: e.unknown,
   ...(e.noDoc ? { noDoc: true as const } : {}),
   ...(e.approvalsInClient ? { approvalsInClient: true as const } : {}),
-  ...(e.toolGate ? { toolGate: true as const } : {})
+  ...(e.toolGate ? { toolGate: true as const } : {}),
+  ...(e.modelAnswers ? { modelAnswers: true as const } : {})
 })
 
 const flagged = (e: Entry): boolean =>
-  e.noSignal || e.unknown || e.noDoc === true || e.approvalsInClient === true || e.toolGate === true
+  e.noSignal ||
+  e.unknown ||
+  e.noDoc === true ||
+  e.approvalsInClient === true ||
+  e.toolGate === true ||
+  e.modelAnswers === true
 
 export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
   /** Row id → entry. Insertion-ordered for the cap. */
@@ -148,6 +160,7 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
       e.noDoc = false
       e.approvalsInClient = false
       e.toolGate = false
+      e.modelAnswers = false
       emit(e)
     }
   }
@@ -264,6 +277,16 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
               if (row && ((noDoc && !row.noDoc) || (inClient && !row.approvalsInClient))) {
                 if (noDoc) row.noDoc = true
                 if (inClient) row.approvalsInClient = true
+                emit(row)
+              }
+              return
+            }
+            const { requestsAnsweredBy } = event.metadata
+            if (requestsAnsweredBy !== undefined) {
+              const row = find(ref)
+              const modelAnswers = requestsAnsweredBy === 'model'
+              if (row && modelAnswers !== (row.modelAnswers === true)) {
+                row.modelAnswers = modelAnswers
                 emit(row)
               }
               return

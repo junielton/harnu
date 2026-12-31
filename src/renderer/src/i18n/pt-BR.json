@@ -6359,7 +6359,8 @@
     "noEnvironmentDoc": "sem documento de ambiente",
     "noMcpVerbs": "sem verbos do Harnu",
     "untested": "{client} {version}, testado até {max}",
-    "docMissed": "Iniciada sem o documento de ambiente do Harnu"
+    "docMissed": "Iniciada sem o documento de ambiente do Harnu",
+    "modelAnswers": "Um modelo responde aos pedidos desta sessão, não você."
   },
   "clients": {
     "runWith": "Executar com",

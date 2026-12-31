@@ -100,6 +100,7 @@ import { sortFolders, sortTopLevelByLabel, type FolderSortMode } from '../compon
 import { isSidebarDensity, type SidebarDensity } from '../components/sidebar-density'
 import { buildSessionRows, teamHex } from '../components/teammate-grouping'
 import { dotFor, signalOf, type SessionSignal } from '../components/session-dot'
+import type { SessionWarning } from '../lib/session-limits'
 import { isForkSyntheticLike, sessionTitle } from '../lib/session-label'
 import { injectionLedger } from './injection-ledger'
 import { createNavHistory } from '../lib/nav-history'
@@ -2274,6 +2275,7 @@ export const useSessionsStore = defineStore('sessions', () => {
         noDoc: boolean
         approvalsInClient: boolean
         toolGate: boolean
+        modelAnswers: boolean
       }
     >
   >(new Map())
@@ -2286,13 +2288,15 @@ export const useSessionsStore = defineStore('sessions', () => {
     noDoc?: unknown
     approvalsInClient?: unknown
     toolGate?: unknown
+    modelAnswers?: unknown
   }): void {
     const flags = {
       noSignal: w.noSignal === true,
       unknown: w.unknown === true,
       noDoc: w.noDoc === true,
       approvalsInClient: w.approvalsInClient === true,
-      toolGate: w.toolGate === true
+      toolGate: w.toolGate === true,
+      modelAnswers: w.modelAnswers === true
     }
     const set = Object.values(flags).some(Boolean)
     for (const id of [w.harnuSessionId, w.nativeId]) {
@@ -2318,6 +2322,11 @@ export const useSessionsStore = defineStore('sessions', () => {
   /** T545 E8: whether a session started without Harnu's environment doc. */
   function missedEnvironmentDoc(sessionId: string): boolean {
     return signalFlags.value.get(sessionId)?.noDoc === true
+  }
+
+  /** T545 stp-10: what a session does with less control than Harnu gave it (design.md "Session warning"). */
+  function sessionWarnings(sessionId: string): SessionWarning[] {
+    return signalFlags.value.get(sessionId)?.modelAnswers ? ['modelAnswers'] : []
   }
 
   /** The adapter layer's signal for a session (no signal, unknown), if it has one. */
@@ -8164,6 +8173,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     activityOf,
     sessionSignal,
     missedEnvironmentDoc,
+    sessionWarnings,
     gatesOf,
     applySessionSignal,
     forgottenSessions,

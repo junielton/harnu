@@ -217,6 +217,8 @@ export function openCodexSession(
   let gated = false
   /** Done, or failed, before Harnu joins the thread the terminal opened. Never rejects. */
   let settingsSent: Promise<void> = Promise.resolve()
+  /** Who the row was last told answers its requests. A session that opens has the operator do it. */
+  let answeredBy: 'operator' | 'model' = 'operator'
   let acquired: Promise<unknown> = Promise.resolve()
 
   /** Now, or once the session is told. */
@@ -278,16 +280,17 @@ export function openCodexSession(
     follow.note(n)
     const p = obj(n.params)
     if (p.threadId !== threadId) return
-    if (n.method === 'thread/status/changed') {
+    if (n.method === 'turn/started') {
+      if (joined === 'yes') void lookAtSettings()
+    } else if (n.method === 'thread/status/changed') {
       statusesHeard++
       if (joined === 'no' && obj(p.status).type === 'active') void join()
     } else if (n.method === 'thread/name/updated') {
       if (p.threadName !== givenName) givenName = undefined
     } else if (n.method === 'item/started' && obj(p.item).type === 'userMessage') {
       nameByPrompt(obj(p.item).content)
-    } else if (n.method === 'turn/started' || n.method === 'turn/completed') {
-      void toolGate()
     }
+    if (n.method === 'turn/started' || n.method === 'turn/completed') void toolGate()
   }
 
   function tellGate(on: boolean): void {
@@ -359,6 +362,32 @@ export function openCodexSession(
     }
   }
 
+  /**
+   * The operator can hand their requests to a model in the terminal ("Approve for me"), and Codex tells
+   * no other client. Its answer to a `thread/resume` says it, so Harnu asks when a turn starts. It only
+   * looks: what the operator chose there stays.
+   */
+  async function lookAtSettings(): Promise<void> {
+    const of = fold
+    try {
+      const answer = await resumeThread(threadId as string)
+      if (fold === of) tellSettings(answer)
+    } catch (err) {
+      if (!silent) deps.log.warn(`[codex] could not ask who answers a thread: ${reason(err)}`)
+    }
+  }
+
+  /** Tell the row who answers, when that changed. An answer that does not say it is no promise. */
+  function tellSettings(answer: ThreadAnswer): void {
+    const by = whoAnswers(answer) === 'operator' ? 'operator' : 'model'
+    if (by === answeredBy) return
+    answeredBy = by
+    const ref = { harnuSessionId: row, nativeId: threadId as string }
+    tell([
+      { ref, at: now(), type: 'session.metadata.updated', metadata: { requestsAnsweredBy: by } }
+    ])
+  }
+
   /** Hear all of the thread. What fails here is tried again when the thread starts to work. */
   async function join(): Promise<void> {
     const of = fold
@@ -370,9 +399,11 @@ export function openCodexSession(
       await nameNew(id)
       if (fold !== of || silent) return
       const before = statusesHeard
-      const { thread } = await resumeThread(id)
+      const answer = await resumeThread(id)
       if (fold !== of || silent) return
       joined = 'yes'
+      tellSettings(answer)
+      const { thread } = answer
       // What was heard since is newer than the answer.
       if (statusesHeard === before) tell(of!.status(thread?.status))
       const last = await lastTurn(id)
@@ -482,12 +513,13 @@ export function openCodexSession(
     rejoining = true
     try {
       if (joined !== 'yes') await nameNew(id)
-      const { thread } = await resumeThread(id)
+      const answer = await resumeThread(id)
       droppedRejoins = 0
       rejoining = false
       if (fold !== of || silent) return
       joined = 'yes'
-      tell(of.rejoined(thread?.status))
+      tell(of.rejoined(answer.thread?.status))
+      tellSettings(answer)
       void checkLastTurn(of, id)
     } catch (err) {
       if (silent) return

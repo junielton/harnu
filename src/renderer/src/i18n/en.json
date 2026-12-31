@@ -6359,7 +6359,8 @@
     "noEnvironmentDoc": "no environment doc",
     "noMcpVerbs": "no Harnu verbs",
     "untested": "{client} {version}, tested up to {max}",
-    "docMissed": "Started without Harnu's environment doc"
+    "docMissed": "Started without Harnu's environment doc",
+    "modelAnswers": "A model answers this session's requests, not you."
   },
   "clients": {
     "runWith": "Run with",

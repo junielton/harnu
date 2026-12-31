@@ -14,6 +14,7 @@ import { useClientsStore } from '../stores/clients'
 import {
   previewShowsUsage,
   sessionLimits,
+  warningLines,
   transcriptReadable,
   untestedVersionLine
 } from '../lib/session-limits'
@@ -107,6 +108,11 @@ const docMissed = computed(
 // T545 E6: the version this row's client was tested up to, when the installed one is outside it.
 const untestedLine = computed(() =>
   untestedVersionLine(clients.infoFor(session.value?.provider), t)
+)
+
+// T545 stp-10: what this session does with less control than Harnu gave it.
+const warnings = computed(() =>
+  warningLines(sessions.sessionWarnings(session.value?.sessionId ?? ''), t)
 )
 
 // Stagnation tally (T175/T176): the evidence behind a `stuck` verdict — calls
@@ -302,6 +308,17 @@ const anchorStyle = computed<Record<string, string>>(() => {
         style="font-size: 11px; margin-bottom: 6px"
       >
         {{ untestedLine }}
+      </div>
+
+      <!-- T545 stp-10, design.md "Session warning line". -->
+      <div
+        v-for="line in warnings"
+        :key="line"
+        data-test="session-warning"
+        class="text-warning"
+        style="font-size: 11px; margin-bottom: 6px"
+      >
+        {{ line }}
       </div>
 
       <!-- Stagnation tally (T175/T176): the evidence behind a `stuck` verdict —

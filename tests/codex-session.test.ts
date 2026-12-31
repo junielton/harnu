@@ -1115,19 +1115,22 @@ describe('interrupt', () => {
   it('stops the turn that runs, and sends nothing when none does', async () => {
     await adapter.launch(req('row-1'))
     const [server] = codex.started
-    const sent = server.frames.length
+    // Harnu asks who answers the thread's requests when a turn starts (stp-10): the one other frame.
+    const frames = (): typeof server.frames =>
+      server.frames.filter((f) => f.method !== 'thread/resume')
+    const sent = frames().length
     await adapter.interrupt!(ref)
-    expect(server.frames).toHaveLength(sent)
+    expect(frames()).toHaveLength(sent)
 
     server.notify('turn/started', { threadId: 'thr-1', turn: { id: 'turn-7' } })
     await adapter.interrupt!({ nativeId: 'thr-1' })
-    expect(server.frames.slice(sent)).toMatchObject([
+    expect(frames().slice(sent)).toMatchObject([
       { method: 'turn/interrupt', params: { threadId: 'thr-1', turnId: 'turn-7' } }
     ])
 
     server.notify('turn/completed', { threadId: 'thr-1', turn: { id: 'turn-7' } })
     await adapter.interrupt!(ref)
-    expect(server.frames).toHaveLength(sent + 1)
+    expect(frames()).toHaveLength(sent + 1)
   })
 
   it('an unknown session has nothing to stop', async () => {
