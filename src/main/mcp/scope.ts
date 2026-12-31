@@ -44,7 +44,7 @@ import { isBareSessionUuid } from '../../shared/session-id'
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import * as path from 'node:path'
 import { mcpToolName } from './config-file'
-import { OBSERVE_ALLOW_VERBS, OBSERVE_MCP_ALLOW } from '../scheduler-core'
+import { OBSERVE_MCP_ALLOW } from '../scheduler-core'
 import type { BotColumn } from '../bots/gate-core'
 import { MCP_TOOLS } from './tool-catalog'
 
@@ -138,9 +138,28 @@ export const SCOPED_VERBS: Readonly<Record<ScopedRole, readonly string[]>> = {
   job: MCP_TOOLS.map((t) => t.op)
 }
 
-/** The read-only list: an observe tick's, without the two that write into a page, plus two that tell. */
+/** The read-only list. Named one by one: a verb an observe tick gets later is not a bot's until it is named here. */
 const BOT_READ_VERBS: readonly string[] = [
-  ...OBSERVE_ALLOW_VERBS.filter((v) => v !== 'browser_set_data' && v !== 'browser_patch'),
+  'memory_read',
+  'memory_query',
+  'get_fleet',
+  'get_session',
+  'list_worktrees',
+  'list_containers',
+  'list_cleanup',
+  'github_budget',
+  'mission_get',
+  'mission_list',
+  'list_terminals',
+  'read_terminal',
+  'browser_list',
+  'browser_snapshot',
+  'browser_screenshot',
+  'browser_console',
+  'browser_wait_for',
+  'create_card',
+  'update_card',
+  'notify',
   'open_file',
   'your_move'
 ]
