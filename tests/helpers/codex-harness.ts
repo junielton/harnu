@@ -54,6 +54,8 @@ export function fakeCodexAdapter(codex: FakeCodex, over: CodexAdapterDeps = {}):
     requestTimeoutMs: 200,
     handoverMs: 20,
     prepareSocketDir: async () => {},
+    // The guard hook has its own tests; without its script a thread is opened with no hook.
+    prepareGuardScript: () => Promise.reject(new Error('no guard hook in this test')),
     trust: trustsAll,
     ...over
   })

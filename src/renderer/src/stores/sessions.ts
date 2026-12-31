@@ -1,7 +1,11 @@
 import type { ProviderId } from '../../../shared/agent-adapter'
 import type { ClientLaunchConfig } from '../../../shared/client-settings'
 import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
-import { withApprovalsInClient, type CapabilityGates } from '../../../shared/capability-gates'
+import {
+  withApprovalsInClient,
+  withToolCallGate,
+  type CapabilityGates
+} from '../../../shared/capability-gates'
 import { useClientsStore } from './clients'
 import { isPickableClient } from '../lib/client-choice'
 import { defineStore } from 'pinia'
@@ -2154,9 +2158,21 @@ export const useSessionsStore = defineStore('sessions', () => {
     reloadSession(sessionId)
   }
 
-  /** Whether this session is currently promoted to Orchestrator (T98). */
+  /**
+   * Whether this session is currently promoted to Orchestrator (T98). Never while the guard cannot hold
+   * it (T545 F6): a badge on a session whose writes go through would be wrong.
+   */
   function isSessionOrchestratorOn(sessionId: string): boolean {
-    return orchestratorSessionIds.value.has(sessionId)
+    if (!orchestratorSessionIds.value.has(sessionId)) return false
+    const row = findSessionById(sessionId)
+    return !row || gatesOf(row).orchestratorGuard.on
+  }
+
+  /** T545 F6: the session's menu opens. Ask a client whose gate is one session's own; it signals back. */
+  function refreshOrchestratorGate(sessionId: string): void {
+    const row = findSessionById(sessionId)
+    if (!row || useClientsStore().gatesForSession(row).orchestratorGuard.on) return
+    void window.api.orchestratorRefreshGate(sessionId).catch(() => {})
   }
 
   /**
@@ -2227,7 +2243,16 @@ export const useSessionsStore = defineStore('sessions', () => {
    * place, like `registryStates`, so one session's flip wakes only what reads it.
    */
   const signalFlags = ref<
-    Map<string, { noSignal: boolean; unknown: boolean; noDoc: boolean; approvalsInClient: boolean }>
+    Map<
+      string,
+      {
+        noSignal: boolean
+        unknown: boolean
+        noDoc: boolean
+        approvalsInClient: boolean
+        toolGate: boolean
+      }
+    >
   >(new Map())
 
   function applySessionSignal(w: {
@@ -2237,14 +2262,16 @@ export const useSessionsStore = defineStore('sessions', () => {
     unknown?: unknown
     noDoc?: unknown
     approvalsInClient?: unknown
+    toolGate?: unknown
   }): void {
     const flags = {
       noSignal: w.noSignal === true,
       unknown: w.unknown === true,
       noDoc: w.noDoc === true,
-      approvalsInClient: w.approvalsInClient === true
+      approvalsInClient: w.approvalsInClient === true,
+      toolGate: w.toolGate === true
     }
-    const set = flags.noSignal || flags.unknown || flags.noDoc || flags.approvalsInClient
+    const set = Object.values(flags).some(Boolean)
     for (const id of [w.harnuSessionId, w.nativeId]) {
       if (typeof id !== 'string' || id.length === 0) continue
       if (set) signalFlags.value.set(id, flags)
@@ -2255,13 +2282,14 @@ export const useSessionsStore = defineStore('sessions', () => {
   /**
    * The gates of a row's client (T545 D2): what its dot, menu and footer may show. The clients store
    * decides; a row with no provider is the default client's. A session started with no way for
-   * Harnu to answer it keeps its approvals in the client, whatever the client claims now (T545 E10).
+   * Harnu to answer it keeps its approvals in the client, whatever the client claims now (T545 E10),
+   * and one whose client asks Harnu before each tool call can be an orchestrator (T545 F6).
    */
   function gatesOf(s: Pick<Session, 'provider'> & { sessionId?: string }): CapabilityGates {
     const gates = useClientsStore().gatesForSession(s)
-    return signalFlags.value.get(s.sessionId ?? '')?.approvalsInClient
-      ? withApprovalsInClient(gates)
-      : gates
+    const flags = signalFlags.value.get(s.sessionId ?? '')
+    if (flags?.approvalsInClient) return withApprovalsInClient(gates)
+    return flags?.toolGate ? withToolCallGate(gates) : gates
   }
 
   /** T545 E8: whether a session started without Harnu's environment doc. */
@@ -8095,6 +8123,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     isSessionRemoteControlOn,
     setSessionRemoteControl,
     isSessionOrchestratorOn,
+    refreshOrchestratorGate,
     toggleOrchestrator,
     registerLiveSession,
     unregisterLiveSession,

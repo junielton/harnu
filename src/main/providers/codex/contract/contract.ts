@@ -114,7 +114,11 @@ export const CODEX_DECLARED_CLIENT_REQUESTS: readonly DeclaredMethod[] = [
   { method: 'thread/unsubscribe', usedBy: f5('letting a thread go') },
   { method: 'thread/turns/list', usedBy: f5('the last turn, after a lost connection') },
   { method: 'turn/start', usedBy: `${RPC} (T545 F10): a message into a session` },
-  { method: 'turn/interrupt', usedBy: f5('stopping a turn') }
+  { method: 'turn/interrupt', usedBy: f5('stopping a turn') },
+  {
+    method: 'hooks/list',
+    usedBy: `${RPC} (T545 F6): whether the operator trusts the guard’s hook, for one thread`
+  }
 ]
 
 const approvals = (method: string): DeclaredMethod => ({
@@ -162,11 +166,13 @@ const STUDY =
   'docs/studies/T545-F1-codex-app-server-spike.md (T545-F1, on 0.174.0), again in ' +
   'docs/studies/T545-F5-codex-0.180-recheck.md (T545-F5, on 0.180.0)'
 const RECHECKED = 'docs/studies/T545-F5-codex-0.180-recheck.md (T545-F5, on 0.180.0)'
+const GUARDED = 'docs/studies/T545-F6-codex-guard.md (T545-F6, on 0.180.0)'
 const RECHECK = 'Run evals/t545-codex/run.sh against the new version.'
 const RECHECK_R =
   'Run evals/t545-codex/run.sh with SCENARIOS=recheck.mjs, then adapter.mjs, against the new version.'
 
 const RECHECK_T = 'Run evals/t545-codex/run.sh with SCENARIOS=trust.mjs against the new version.'
+const RECHECK_G = 'Run evals/t545-codex/run.sh with SCENARIOS=guard.mjs against the new version.'
 const RECHECK_L = 'Run evals/t545-codex/run.sh with SCENARIOS=listing.mjs against the new version.'
 const HEADLESS = 'evals/t545-codex/results/0.180.0/ (T545-F9, on 0.180.0): the headless run'
 const RECHECK_H = 'Run evals/t545-codex/run.sh with SCENARIOS=headless.mjs against the new version.'
@@ -364,5 +370,47 @@ export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
       'In `codex exec --sandbox read-only` a command that an `allow` rule names runs outside the sandbox. With `--ignore-rules` and `--approvals-reviewer user` it does not, and a request to leave the sandbox fails.',
     evidence: `${HEADLESS}, H4`,
     recheck: RECHECK_H
+  },
+  {
+    id: 'hook-trust-by-place-and-entry',
+    claim:
+      'A `hooks.PreToolUse` in the `config` of `thread/start`, `thread/resume` or `thread/fork` is a hook of source `sessionFlags`, trusted under its place in the list and a hash of the entry (matcher, command string, timeout), so across servers and restarts, and whatever the script it names has in it. `hooks/list` with a `threadId` gives its `trustStatus` and `enabled`. A thread of the terminal’s `/new` does not have it.',
+    evidence: `${GUARDED}, "Trust"`,
+    recheck: RECHECK_G
+  },
+  {
+    id: 'hook-matcher-takes-patches',
+    claim:
+      'With the matcher `apply_patch`, a `PreToolUse` hook runs for the patch tool and for no shell command or MCP tool. A shell command that is a patch in a form Codex knows (`apply_patch` or `applypatch` with a here-document, also after `cd <folder> &&`) is an `apply_patch` call too, with that folder as its `cwd`. Another form runs as a shell command alone.',
+    evidence: `${GUARDED}, "Each kind of call"`,
+    recheck: RECHECK_G
+  },
+  {
+    id: 'patch-headers',
+    claim:
+      'In a patch only a line feed ends a line. A header is `*** Add File: `, `*** Delete File: `, `*** Update File: ` or `*** Move to: ` with white space around the line trimmed, but only after it while a file is updated, where a line that starts with a space is context. The rest of the header is the path, a space before it included.',
+    evidence: `${GUARDED}, "What a patch names"`,
+    recheck: `${RECHECK_G} Read \`apply-patch/src/streaming_parser.rs\` of that version too.`
+  },
+  {
+    id: 'hook-exit-2-denies',
+    claim:
+      'A trusted `PreToolUse` hook that exits 2 stops the call before it runs, with its stderr as the reason, whatever the shell printed before it, under `never` and `danger-full-access`, and beside a hook of the operator’s that allows. A subagent’s call comes with the parent’s `session_id` and an `agent_id`, written before `tool_input`; another call has no `agent_id`.',
+    evidence: `${GUARDED}, "Each kind of call"`,
+    recheck: RECHECK_G
+  },
+  {
+    id: 'hook-failure-blocks',
+    claim:
+      'With `onFailure: "block"`, a hook that exits with another code, is killed, is missing or passes its `timeout` stops the call. One that exits 0 and prints nothing lets it through.',
+    evidence: `${GUARDED}, "When the hook fails"`,
+    recheck: RECHECK_G
+  },
+  {
+    id: 'no-hook-for-typed-input',
+    claim:
+      '`write_stdin`, which types into a command that still runs, runs no `PreToolUse` hook, and neither does a command the operator runs with `!`.',
+    evidence: `${GUARDED}, "What Codex does not ask about"`,
+    recheck: RECHECK_G
   }
 ]

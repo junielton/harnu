@@ -1,5 +1,5 @@
-// T545 F5: Harnu's own code for the live checks (adapter.mjs, approvals.mjs, mcp.mjs, trust.mjs): its Codex adapter, its
-// server port and its token store, bundled from `src/main/`, over a connection the check can cut.
+// T545 F5: Harnu's own code for the live checks (adapter.mjs, approvals.mjs, guard.mjs, mcp.mjs,
+// trust.mjs): its Codex adapter, its server port and its token store, bundled from `src/main/`, over a connection the check can cut.
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
@@ -15,7 +15,7 @@ const pexec = promisify(execFile)
 const SRC = path.join(L.HERE, '../../src/main')
 
 /** Harnu's code as one file, with `electron` replaced by the two calls the adapter makes. */
-async function bundle(root, userData) {
+async function bundle(root, userData, more) {
   const outfile = path.join(root, 'harnu.mjs')
   await build({
     stdin: {
@@ -24,7 +24,8 @@ async function bundle(root, userData) {
         export { createServerPort, realServerPortDeps } from './server-port'
         export { createTelemetryStore } from './telemetry-store'
         export { parseEventApproval } from './approval-parse'
-        export * as bearers from './mcp/session-bearers'`,
+        export * as bearers from './mcp/session-bearers'
+        ${more}`,
       resolveDir: SRC,
       loader: 'ts'
     },
@@ -33,6 +34,8 @@ async function bundle(root, userData) {
     platform: 'node',
     format: 'esm',
     logLevel: 'error',
+    loader: { '.md': 'text' },
+    mainFields: ['module', 'main'],
     banner: {
       js: `import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);`
     },
@@ -126,14 +129,17 @@ export function checklist() {
   }
 }
 
-/** Harnu's adapter, started in `d` as the app starts it, and what it says about each row. */
-export async function startHarnu(d, over = {}) {
+/**
+ * Harnu's adapter, started in `d` as the app starts it, and what it says about each row. `more` is
+ * further exports of `src/main/` for the bundle, given back as `code`.
+ */
+export async function startHarnu(d, over = {}, more = '') {
   const userData = path.join(d.root, 'ud')
   const env = L.codexEnv(d)
   for (const k of Object.keys(process.env)) if (!(k in env)) delete process.env[k]
   Object.assign(process.env, env)
   await fs.mkdir(userData, { recursive: true })
-  const h = await bundle(d.root, userData)
+  const h = await bundle(d.root, userData, more)
   const port = h.createServerPort(h.realServerPortDeps())
   const store = h.createTelemetryStore({
     now: Date.now,
@@ -171,6 +177,7 @@ export async function startHarnu(d, over = {}) {
   return {
     adapter,
     bearers: h.bearers,
+    code: h,
     port,
     line,
     events,

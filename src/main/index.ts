@@ -131,7 +131,7 @@ import {
   requestFullRescan,
   getFleetFolders
 } from './fleet-model'
-import { gatesForFleetRow } from './session-gates'
+import { armRow, armedRowIds, disarmRow, refreshRowGate } from './orchestrator-role'
 import { probeGitMetaBatch } from './git-probe'
 import { registerFolderOpsHandlers } from './folder-ops'
 import { registerExplorerHandlers } from './explorer-ipc'
@@ -236,12 +236,7 @@ import {
   setMessageDeliveryBridge
 } from './message-delivery'
 import { bypassQuitConfirm, guardQuit, registerQuitConfirm } from './quit-confirm'
-import {
-  registerOrchestratorGuard,
-  arm as armOrchestrator,
-  disarm as disarmOrchestrator,
-  listArmedSessionIds
-} from './orchestrator-guard'
+import { registerOrchestratorGuard } from './orchestrator-guard'
 import { registerScreenDetect, closeScreenDetect } from './detect/screen-detect'
 import { registerExtensionsHandlers, closeExtensionsWatcher } from './extensions/extensions-loader'
 import {
@@ -1505,13 +1500,8 @@ app.whenReady().then(async () => {
   ipcMain.handle(
     'orchestratorGuard:arm',
     async (_e, { sessionId, folder }: { sessionId: string; folder: string }) => {
-      // T545 D2: the menu hides the toggle for a client Harnu cannot hold to the guard; refuse here too.
-      if (!gatesForFleetRow(sessionId, await getFleetFolders()).orchestratorGuard.on) {
-        throw new Error(
-          'CLIENT_LACKS_CAPABILITY: Harnu cannot hold this client to the orchestrator guard yet'
-        )
-      }
-      await armOrchestrator(sessionId, folder)
+      // T545 D2: the menu hides the toggle for a session Harnu cannot hold to the guard; refuse here too.
+      await armRow(sessionId, folder, await getFleetFolders())
     }
   )
   // T344 AC-4: an explicit renderer-driven disarm is always the operator's own
@@ -1520,10 +1510,14 @@ app.whenReady().then(async () => {
   // the way a `'sessionEnd'` hook leaves it (see `orchestrator-guard.ts`'s
   // `shouldDisarmEntry`).
   ipcMain.handle('orchestratorGuard:disarm', async (_e, sessionId: string) => {
-    await disarmOrchestrator(sessionId, 'demote')
+    await disarmRow(sessionId, await getFleetFolders())
   })
   ipcMain.handle('orchestratorGuard:list', async () => {
-    return listArmedSessionIds()
+    return armedRowIds()
+  })
+  // T545 F6: the session menu opens. A client that tells nobody when its gate changes is asked now.
+  ipcMain.handle('orchestratorGuard:refresh', async (_e, sessionId: string) => {
+    await refreshRowGate(sessionId, await getFleetFolders())
   })
 
   // BUG-54 (D8): the last-shutdown record (sessions still `working` at the

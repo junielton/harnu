@@ -141,11 +141,17 @@ describe('Codex CLI contract', () => {
       'trust-shows-in-the-settings',
       'one-writer',
       'exec-event-stream',
-      'exec-rules-and-reviewer'
+      'exec-rules-and-reviewer',
+      'hook-trust-by-place-and-entry',
+      'hook-matcher-takes-patches',
+      'patch-headers',
+      'hook-exit-2-denies',
+      'hook-failure-blocks',
+      'no-hook-for-typed-input'
     ])
     // Every one was seen on the tested version, not only on the spike's.
     for (const pin of CODEX_BEHAVIOUR_PINS) {
-      expect(pin.evidence).toMatch(/(T545-F[59]|BUG-37), on 0\.180\.0/)
+      expect(pin.evidence).toMatch(/(T545-F[569]|BUG-37), on 0\.180\.0/)
     }
   })
 

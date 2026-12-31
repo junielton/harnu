@@ -60,7 +60,7 @@ The **+** at the end of the chips opens the client menu. It lists the clients yo
 
 `Cmd/Ctrl+N` starts a session on the folder's default client, which you set in the folder's **Startup options…** (the **Default client** row, shown while two or more clients are on).
 
-A session on another client has a small robot icon at the right end of its row, with the tooltip "Copilot CLI · Experimental".
+A session on another client has a small robot icon at the right end of its row, with the tooltip "Copilot CLI · Experimental". When you promote it to orchestrator, the crown takes that place.
 
 ## Sessions of another client
 
@@ -68,7 +68,7 @@ With an experimental client on (today the GitHub Copilot CLI, see [Settings → 
 
 Copilot cannot do everything Claude Code does, so Harnu hides what would not work on its rows instead of showing something wrong:
 
-- The right-click menu has no **Fork**, no **Promote to orchestrator** and no **Remote control**. **Open to side**, **Delete**, the transcript copies and the context digest are hidden too when Harnu cannot read that client's transcript, as with Copilot. **Restart** stays on a running Copilot session, since Copilot can resume its own sessions. **Copy resume command** copies the client's own command (`copilot --resume …`).
+- The right-click menu has no **Fork**, no **Promote to orchestrator** and no **Remote control** (a Codex session has the first, and [the second once you trust Harnu's hook](#a-codex-session-as-orchestrator)). **Open to side**, **Delete**, the transcript copies and the context digest are hidden too when Harnu cannot read that client's transcript, as with Copilot. **Restart** stays on a running Copilot session, since Copilot can resume its own sessions. **Copy resume command** copies the client's own command (`copilot --resume …`).
 - The task dot reads **unknown** (a dashed ring) until the session reports something live, because Harnu cannot read Copilot's history to tell whether it finished or is waiting. It never shows a guessed "idle". A Copilot session you never sent a prompt to has nothing to resume: selecting it shows **Nothing to resume yet**, not a cloud session.
 - The footer shows no cost and no context for the row, and no "no data yet" note, since Copilot sends none.
 - No subagents are listed under the row.
@@ -110,11 +110,37 @@ The row then stays on the conversation it had until you open another.
 What does not work yet:
 
 - A session an agent or an automation started, and a conversation you open with `/new`, `/clear`, `/fork` or `/resume` in Codex's terminal, has no [Harnu verbs](agent-control.md#harnus-verbs-in-a-codex-session-experimental). No Codex session can work a mission step or get a message from another session.
-- Harnu does not check Codex's tool calls the way it does for an [Orchestrator](agent-control.md) session.
 - An automation cannot run on Codex. A roadmap card can, when an agent names Codex as [its client](roadmap-board.md#a-cards-client), but not one that is a mission step.
 - Harnu never parks a Codex session to save memory. Closing its tab leaves it running, too: it ends when you quit Codex in its terminal, close the session in the System Monitor, or quit Harnu. A session closed in the System Monitor leaves the sidebar until you rescan.
 - The New session dialog has no options for Codex (a model, or a posture such as Read only). A session runs with what your own Codex settings say about approvals and the sandbox.
 - The rows show no cost, no subagents and no transcript copy.
+
+#### A Codex session as orchestrator
+
+Harnu holds a Codex session to the [Orchestrator](agent-control.md#promoting-a-session-to-orchestrator) role through a hook that Codex runs only after you trusted it, once:
+
+1. In a Codex session you started in Harnu, type `/hooks` and open **PreToolUse**.
+2. Select the hook whose command has `harnu-hook.sh`. Codex shows its whole command.
+3. Press `t`. Then right-click the session's row: **Promote to orchestrator** is there, once the session has had its first turn.
+
+The hook runs only when Codex is about to patch files, and it only ever denies; what Codex asks you about, it still asks you. In a session that is not an orchestrator it does nothing. Your trust stays when Harnu or Codex restarts and when Harnu updates. It does not reach a Codex session that was already open: press `t` there too, or restart that session. Harnu never gives it for you and does not write to Codex's settings. To take it back, switch the hook off in the same screen with Space. The crown can stay on the row until the session's next turn.
+
+A promoted Codex session has the access a promoted Claude Code session has. A patch to a file outside `.harnu/` is denied before it runs, and Codex is told to delegate the work; Claude's own memory folders and `/tmp/claude-…` are open too. Its subagents are not held back. If Harnu does not answer, the patch is denied after at most 5 seconds; nothing else waits for Harnu.
+
+**What the guard does not cover.** It keeps the session to its role; it is not a security boundary:
+
+- **Shell commands.** A command that writes a file runs, as in a promoted Claude Code session. So do the tools of your MCP servers. A patch that Codex runs from a shell is denied when Codex itself recognizes it as one; written another way it is a shell command like any other.
+- **Text typed into a command that is already running.** Codex asks nobody about it.
+
+Codex's own sandbox and questions still apply to all of these.
+
+Good to know:
+
+- Promoting restarts the session, as for Claude Code: the conversation goes on, and commands it left running end. When an agent arms the guard on a session it started, nothing restarts.
+- A conversation opened with `/new` in the terminal does not have the hook. Its row shows no crown and no **Promote to orchestrator** until you quit Codex and open the row again.
+- The guard works at once. The orchestrator instructions reach an existing conversation when Codex next compacts it.
+- A promoted Codex session stays promoted, also after it ends, until you turn it off in the same menu.
+- With two copies of Harnu that keep separate data folders, Codex keeps the trust of only one of them.
 
 ## The terminal pane
 
@@ -321,7 +347,7 @@ From the keyboard, `Shift+F10` opens the same menu for the row under the sidebar
 
 ### Promoting a session to Orchestrator
 
-Any session can be promoted to **Orchestrator** from this menu. Promoting arms a guard that blocks the session from editing files directly outside its own memory/scratch area, and gives it a coordinator-focused system prompt — the idea being it plans and delegates work to other sessions or subagents instead of touching your code itself. A promoted session is marked with a badge on its row and a badge in the footer. You always have to promote it manually from this menu to get the coordinator system prompt — but the guard half can also be armed live, mid-conversation, by a session Harnu spawned for agent work (on itself or on another such session); a session you opened by hand can't arm it on itself.
+Any Claude Code session can be promoted to **Orchestrator** from this menu, and a [Codex session once you trust Harnu's hook](#a-codex-session-as-orchestrator). Promoting arms a guard that blocks the session from editing files directly outside its own memory/scratch area, and gives it a coordinator-focused system prompt — the idea being it plans and delegates work to other sessions or subagents instead of touching your code itself. A promoted session is marked with a badge on its row and a badge in the footer. You always have to promote it manually from this menu to get the coordinator system prompt — but the guard half can also be armed live, mid-conversation, by a session Harnu spawned for agent work (on itself or on another such session); a session you opened by hand can't arm it on itself.
 
 ## Side panes as tabs
 

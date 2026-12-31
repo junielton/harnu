@@ -142,6 +142,14 @@ const eyebrowStyle =
                 : t(`clients.pane.hookFile.${c.hookFile.state}`, { path: c.hookFile.path })
             }}
           </SettingHint>
+          <!-- T545 F6: Harnu never trusts its own hook; the operator does, in the client. -->
+          <SettingHint
+            v-if="c.enabled && c.hookNeedsTrust"
+            data-test="hook-trust"
+            style="width: 100%; margin-top: -8px; overflow-wrap: anywhere"
+          >
+            {{ t('clients.pane.trustHook', { client: c.displayName }) }}
+          </SettingHint>
         </div>
       </div>
       <SettingHint

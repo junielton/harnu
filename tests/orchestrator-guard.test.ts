@@ -145,6 +145,31 @@ describe('arm / disarm / isArmed (lifecycle, spec §3)', () => {
     expect(await isArmed('never-armed')).toBe(false)
   })
 
+  it('sessions armed and disarmed at the same moment do not undo each other', async () => {
+    const folder = mkdtempSync(join(realTmpdir(), 'capy-guard-folder-'))
+    await arm('old', folder)
+    const ids = Array.from({ length: 8 }, (_, i) => `sess-${i}`)
+    await Promise.all([...ids.map((id) => arm(id, folder)), disarm('old'), disarm('sess-0')])
+    expect((await listArmedSessionIds()).sort()).toEqual(ids.slice(1))
+  })
+
+  it('a session armed while the boot sweep asks about the others stays armed', async () => {
+    const folder = mkdtempSync(join(realTmpdir(), 'capy-guard-folder-'))
+    await arm('gone', folder)
+    await arm('kept', folder)
+    const sweep = sweepOnBoot(
+      () =>
+        ({
+          sessionExists: async (ref: { nativeId: string }) => {
+            await arm('new', folder)
+            return ref.nativeId !== 'gone'
+          }
+        }) as any
+    )
+    await sweep
+    expect((await listArmedSessionIds()).sort()).toEqual(['kept', 'new'])
+  })
+
   it('arming two different sessions in the same folder keeps both entries', async () => {
     await arm('sess-1', folder)
     await arm('sess-2', folder)

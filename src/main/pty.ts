@@ -2757,7 +2757,11 @@ async function createPtyUnguarded(
         const doc = harnuPreambleProvider(clientDoc)
         if (clientDoc !== undefined) return doc
         const mode = await resolveModeContract(opts.mode)
-        return [doc, mode].filter(Boolean).join('\n\n')
+        // T545 F6: the contract of an armed session, as Claude's launches have it above.
+        const { provider, resumeNativeId } = opts.agent!
+        const armed =
+          resumeNativeId !== undefined && (await isArmed(sessionAddress(provider, resumeNativeId)))
+        return [doc, armed ? HARNU_ORCHESTRATOR_DOC : '', mode].filter(Boolean).join('\n\n')
       },
       mcp: async () => {
         launch.mcp = await clientMcpFor(opts, opts.agent!, agentRow)

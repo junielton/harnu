@@ -26,6 +26,8 @@ const h = vi.hoisted(() => ({
   /** What the login-shell PATH capture returns; null is a failed capture. */
   loginPath: null as string | null,
   failLaunch: false,
+  /** The armed sessions, by address. */
+  armed: new Set<string>(),
   /** T545 E1: launch the way a client that returns its own id does (no native id at launch). */
   returnedId: false,
   sent: [] as Array<{ channel: string; payload: unknown }>,
@@ -112,7 +114,7 @@ vi.mock('../src/main/user-projects', async (importOriginal) => ({
 }))
 vi.mock('../src/main/orchestrator-guard', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  isArmed: async (): Promise<boolean> => false,
+  isArmed: async (id: string): Promise<boolean> => h.armed.has(id),
   arm: async (): Promise<void> => {},
   shouldArmAtSpawn: (): boolean => false
 }))
@@ -426,6 +428,42 @@ describe('an experimental agent client in the PTY host', () => {
     expect(pty.operatorWritesTo(id)).toBe(2)
     note('\x1b[<35;40;12M')
     expect(pty.operatorWritesTo(id)).toBe(2)
+  })
+
+  it('an armed session of another client is resumed with the orchestrator contract (T545 F6)', async () => {
+    const { HARNU_ORCHESTRATOR_DOC } = await import('../src/main/harnu-orchestrator')
+    const told = async (): Promise<string> => {
+      await create({
+        agent: { provider: 'copilot', resumeNativeId: 'armed-1' },
+        sessionKey: `armed-${h.launches.length}`
+      })
+      return (h.launches.at(-1)!.instructions as () => Promise<string>)()
+    }
+    expect(await told()).not.toContain(HARNU_ORCHESTRATOR_DOC)
+    h.armed.add('copilot:armed-1')
+    expect(await told()).toContain(HARNU_ORCHESTRATOR_DOC)
+    h.armed.clear()
+  })
+
+  it('an agent may arm the session it started, by its address, and not the operator’s (T545 F6)', async () => {
+    const { resolveAgentTarget } = await import('../src/main/mcp/target-scope')
+    const row = { sessionId: NATIVE, provider: 'copilot', projectPath: cwd }
+    const folders = [{ path: cwd, alias: 'w', sessions: [row] }] as never
+    const target = (): string => resolveAgentTarget(`copilot:${NATIVE}`, folders)
+    for (const earlier of h.spawned) earlier.exit({ exitCode: 0 }) // they share this native id
+    for (const [spawnedBy, answer] of [
+      ['agent', 'ok'],
+      ['operator', 'operator_owned']
+    ]) {
+      await create({
+        agent: { provider: 'copilot' },
+        sessionKey: `synthetic-f6-${spawnedBy}`,
+        spawnedBy
+      })
+      expect(target()).toBe(answer)
+      h.spawned.at(-1)!.exit({ exitCode: 0 })
+      expect(target()).toBe('not_harnu_spawned')
+    }
   })
 
   it('a row key becomes the harnu session id, owns the session, and dedupes a second open', async () => {

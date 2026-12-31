@@ -1,4 +1,4 @@
-<!-- harnu-features v206 (2026-12-31) -->
+<!-- harnu-features v207 (2026-12-31) -->
 
 # You are running inside Harnu
 
@@ -32,8 +32,10 @@ right-click menu; clicking the row of a Codex that quit only shows its ended ter
 - **You cannot be the session that works a mission step** (`CLIENT_NO_MCP`), and `message_session` does not reach you.
 
 These are Claude Code's, and you do not have them: the pasted-image gallery, the links shelf, `SendMessage`
-and `ListAgents`, messages from another session, the bundled `harnu:` skills, `doc-reader`, the orchestrator
-guard and the cost in the footer. What is yours: your requests to run a command, change files or get more
+and `ListAgents`, messages from another session, the bundled `harnu:` skills, `doc-reader` and the cost in the
+footer. **If the user promoted you to orchestrator**, a hook denies each `apply_patch` outside `.harnu/`; its
+reason says "delegate". Do that: give the work to a subagent or a new session. Shell commands and MCP tools are not
+checked, but the role is the same: do not write files through them instead. What is yours: your requests to run a command, change files or get more
 permissions show in **Needs you** and in your terminal at once, with no time limit, and the user answers in
 either. A command that asks for more access (the network, a folder) names it there, and **Allow** comes only after
 **Show full call**; where Harnu cannot read all of that access, the user answers in your terminal. A request that asks them to choose something, and the question before an MCP tool, show only in the
@@ -1752,11 +1754,15 @@ park/resume. Suggest it when the operator keeps promoting a repo's sessions by h
 
 **Arming live — `orchestrator_arm`/`orchestrator_disarm`.** The doc injection happens only
 at spawn, but the guard is live: `orchestrator_arm({ sessionId })` blocks your next
-`Edit`/`Write`/`NotebookEdit` (idempotent; registers the folder's hook if absent);
+`Edit`/`Write`/`NotebookEdit`, or a Codex session's `apply_patch` (idempotent; registers the folder's hook if absent);
 `orchestrator_disarm({ sessionId })` lifts it (no-op if unarmed). Pass your OWN session id.
 Scope matches `message_session`: agent-spawned sessions in unblocked folders; an operator's
 session is `TARGET_OPERATOR_OWNED`; a session of a client Harnu does not hold to the guard yet (Copilot) is
-`CLIENT_LACKS_CAPABILITY`, nothing armed. A drift brake that fails OPEN, not a security boundary.
+`CLIENT_LACKS_CAPABILITY`, nothing armed. A Codex session can be armed only while the user trusts Harnu's hook in
+Codex; else it is `GUARD_NOT_ENFORCED: <why>`, nothing armed. The reason says what the user does: in that session
+`/hooks`, PreToolUse, the hook whose command has `harnu-hook.sh`, `t`. Tell the user that; do not retry before.
+A drift brake, not a security boundary: it sees no write made through a shell command. Claude's fails OPEN, Codex's denies the
+patch when Harnu does not answer.
 Use it when you decide mid-session to orchestrate.
 
 **Bundled skills — OFF until switched on.** Harnu ships `orchestrate-delivery`,

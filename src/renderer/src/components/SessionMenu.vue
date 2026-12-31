@@ -176,8 +176,16 @@ function isRemoteControlOn(sessionId: string): boolean {
  */
 function onToggleOrchestrator(sessionId: string): void {
   const next = !sessions.isSessionOrchestratorOn(sessionId)
-  void sessions.toggleOrchestrator(sessionId, next)
-  ui.pushToast({ kind: 'success', title: t('sessionMenu.restarted') })
+  sessions.toggleOrchestrator(sessionId, next).then(
+    () => ui.pushToast({ kind: 'success', title: t('sessionMenu.restarted') }),
+    // T545 F6: the client stopped asking Harnu about this session's calls since the menu opened.
+    () =>
+      ui.pushToast({
+        kind: 'danger',
+        title: t('orchestrator.refused'),
+        description: t('orchestrator.refusedBody')
+      })
+  )
 }
 
 function isOrchestratorOn(sessionId: string): boolean {
@@ -562,6 +570,14 @@ function closeAfterAction(): void {
 }
 
 const keyboardInMenu = (): boolean => !!rootRef.value?.contains(document.activeElement)
+
+// T545 F6: Codex tells nobody when the operator trusts Harnu's hook, so what the menu offers is asked now.
+watch(
+  () => (menuState.value.open ? menuState.value.sessionId : null),
+  (id) => {
+    if (id) sessions.refreshOrchestratorGate(id)
+  }
+)
 
 watch(
   () => menuState.value.open,

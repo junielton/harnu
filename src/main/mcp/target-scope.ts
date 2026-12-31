@@ -1,11 +1,13 @@
 /**
  * The one implementation of "a session Harnu spawned for an agent" (ADR-0013): shared by the
  * `orchestrator_arm` / `orchestrator_disarm` handlers and the companion command gate (T389 P2W1),
- * so the two cannot drift apart. Extracted unchanged from `tool-handlers.ts`.
+ * so the two cannot drift apart. Extracted unchanged from `tool-handlers.ts`; since T545 F6 it finds
+ * another client's row as `message_session` does.
  */
 
 import type { FolderEntry } from '../folder-model'
 import { canonicalIdOf } from '../fleet-model-core'
+import { recipientSessionKey } from '../message-delivery'
 import { sessionOwnedByHarnu, spawnOriginForSession } from '../pty'
 import { isMessageableOwner } from '../messaging-socket'
 import { inFlightFolderFor } from './agent-inflight-registry'
@@ -29,7 +31,17 @@ export function resolveAgentTarget(
     listInflightSessions().some((e) => e.syntheticId === sessionId) ||
     inFlightFolderFor(sessionId) !== undefined
   if (!onDisk && !inflight) return 'not_found'
-  if (!sessionOwnedByHarnu(sessionId)) return 'not_harnu_spawned'
-  if (!isMessageableOwner(spawnOriginForSession(sessionId))) return 'operator_owned'
+  const key = recipientSessionKey(sessionId)
+  if (!sessionOwnedByHarnu(key)) return 'not_harnu_spawned'
+  if (!isMessageableOwner(spawnOriginForSession(key))) return 'operator_owned'
   return 'ok'
+}
+
+/**
+ * The address of a session a caller names. One still starting is named by its launch id, which does
+ * not say its client and so reads as the default client's; the in-flight entry does (review of #528).
+ */
+export function addressOfTarget(sessionId: string): string {
+  const provider = listInflightSessions().find((e) => e.syntheticId === sessionId)?.provider
+  return provider ? `${provider}:${sessionId.replace(/^synthetic-/, '')}` : sessionId
 }

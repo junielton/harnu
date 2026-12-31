@@ -103,7 +103,15 @@ export interface SessionMetadata {
   environmentDoc?: 'missed'
   /** T545 E10: the session started with no way for Harnu to answer it: the client asks, for its life. */
   approvals?: 'client'
+  /**
+   * T545 F6: whether Harnu is asked before each tool call of this session. Sent by a client where that
+   * is a session's own fact, not the client's (Codex: only while the operator trusts Harnu's hook).
+   */
+  toolCallGate?: 'per-call' | 'none'
 }
+
+/** T545 F6: whether a session can be held to the orchestrator guard; `why` says what to do about it. */
+export type ToolGateReading = { on: true } | { on: false; why: string }
 
 /** ADR-0028 §8: a subagent is a child of one row, never a row of its own. */
 export interface SubagentReading {
@@ -583,6 +591,11 @@ export interface AgentAdapter {
   }): Promise<{ sessions: SessionSummary[]; cursor: string }>
   sessionExists?(ref: SessionRef): Promise<boolean | 'unknown'>
   /**
+   * T545 F6: whether Harnu is asked before each tool call of this session, read from the client now.
+   * For a client whose manifest cannot say it for every session. Never rejects.
+   */
+  toolGate?(ref: SessionRef): Promise<ToolGateReading>
+  /**
    * Deliver a message (T545 D7, spec §5.15). `body` is for a structured inbox only (Claude frames it
    * into its socket, as before D7); an adapter that writes to a terminal builds its own one-line
    * notice from `envelope` and never writes `body` anywhere.
@@ -675,6 +688,11 @@ export interface ClientStatics {
   settings: ClientSettings | null
   /** Platforms (`process.platform` names) Harnu has the client's code for but has never run it on (T545 E10). */
   unverifiedPlatforms?: readonly string[]
+  /**
+   * T545 F6: the client runs Harnu's guard hook only once the operator trusted it there, so whether a
+   * session can be an orchestrator is that session's to say. Settings → Clients tells how to trust it.
+   */
+  hookNeedsTrust?: true
 }
 
 /**

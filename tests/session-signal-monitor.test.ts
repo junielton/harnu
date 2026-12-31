@@ -385,3 +385,44 @@ describe('a row relaunched under its native id before the old process ended', ()
     expect(shown(h.changes).size).toBe(0)
   })
 })
+
+describe('the tool-call gate of one session (T545 F6)', () => {
+  const gate = (toolCallGate: 'per-call' | 'none', nativeId = 'n-1'): AdapterEvent =>
+    ({
+      ref: { harnuSessionId: 'synthetic-1', nativeId },
+      at: 1,
+      type: 'session.metadata.updated',
+      metadata: { toolCallGate }
+    }) as AdapterEvent
+
+  it('is told when it comes and when it goes, and is no sign of life', () => {
+    const h = harness()
+    h.route(started)
+    h.route(bound)
+    h.route(gate('per-call'))
+    h.route(gate('per-call'))
+    expect(h.changes).toEqual([
+      {
+        harnuSessionId: 'synthetic-1',
+        nativeId: 'n-1',
+        noSignal: false,
+        unknown: false,
+        toolGate: true
+      }
+    ])
+    expect(h.m.snapshot()).toHaveLength(1)
+    expect(h.timers.size).toBe(1)
+    h.route(gate('none'))
+    expect(h.changes.at(-1)).not.toHaveProperty('toolGate')
+    expect(h.m.snapshot()).toEqual([])
+  })
+
+  it('ends with the session', () => {
+    const h = harness()
+    h.route(started)
+    h.route(gate('per-call'))
+    h.route({ ref, at: 2, type: 'session.ended', reason: 'exit' } as unknown as AdapterEvent)
+    expect(h.changes.at(-1)).not.toHaveProperty('toolGate')
+    expect(h.m.snapshot()).toEqual([])
+  })
+})

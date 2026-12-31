@@ -167,8 +167,9 @@ import {
   MESSAGE_MAX_CHARS,
   messageAuditSummary
 } from '../messaging-socket'
-import { arm, disarm, listArmedSessionIds } from '../orchestrator-guard'
-import { resolveAgentTarget } from './target-scope'
+import { arm, disarm } from '../orchestrator-guard'
+import { armRefusal, enforcedArmedIds } from '../orchestrator-role'
+import { addressOfTarget, resolveAgentTarget } from './target-scope'
 import { dataDirReady, mkdirDataDir, repoRoot } from '../data-dir'
 import { listMissionRecords, readMissionRecord } from '../missions/record-store'
 import { createWalkProbe } from '../walk/walk-links'
@@ -718,7 +719,7 @@ const listWorktreesHandler: Handler = async (args, ctx) => {
 }
 
 const getSessionHandler: Handler = async (args, ctx) => {
-  const armedSessionIds = new Set(await listArmedSessionIds())
+  const armedSessionIds = await enforcedArmedIds()
   const parkedSessionIds = hibernatedKeys()
   const { folderInputs, sessionInputs } = toFleetInputs(
     ctx.folders,
@@ -792,7 +793,7 @@ function sessionTerminals(
 }
 
 const getFleetHandler: Handler = async (args, ctx) => {
-  const armedSessionIds = new Set(await listArmedSessionIds())
+  const armedSessionIds = await enforcedArmedIds()
   const parkedSessionIds = hibernatedKeys()
   const { folderInputs, sessionInputs } = toFleetInputs(
     ctx.folders,
@@ -3115,10 +3116,7 @@ const messageSessionHandler: Handler = async (args, ctx) => {
 
   // 2b. T545 D2: a client that cannot receive a message is refused before any ownership work or wake.
   //     D7 (D-5): the refusal says why, after the client's name.
-  //     A session still starting is named by its launch id, which says nothing about its client: the
-  //     in-flight entry does (review of #528).
-  const starting = listInflightSessions().find((e) => e.syntheticId === sessionId)?.provider
-  const clientId = starting ? `${starting}:${sessionId.replace(/^synthetic-/, '')}` : sessionId
+  const clientId = addressOfTarget(sessionId)
   const cannot = cannotReceiveWhy(clientId)
   if (cannot) {
     return steerError(
@@ -4051,9 +4049,9 @@ const orchestratorArmHandler: Handler = async (args, ctx) => {
   const target = resolveAgentTarget(sessionId, ctx.folders)
   if (target === 'not_found') return steerError('SESSION_NOT_FOUND', ctx.folder)
   // T545 D2: the guard is offered only where Harnu enforces it (capability-gates.ts); nothing is armed otherwise.
-  if (!gatesForSessionId(sessionId).orchestratorGuard.on) {
-    return steerError(`CLIENT_LACKS_CAPABILITY: ${clientNameForSessionId(sessionId)}`, ctx.folder)
-  }
+  // T545 F6: where that is a session's own fact, its client is asked now and says why not.
+  const refusal = await armRefusal(addressOfTarget(sessionId))
+  if (refusal !== null) return steerError(refusal, ctx.folder)
   switch (target) {
     case 'not_harnu_spawned':
       return steerError('TARGET_NOT_HARNU_SPAWNED', ctx.folder)

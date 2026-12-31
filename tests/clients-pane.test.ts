@@ -203,6 +203,21 @@ describe('ClientsPane', () => {
     expect(w.find('[data-test="hook-file"]').exists()).toBe(false)
   })
 
+  it('says how to trust Harnu’s hook under a client that asks for it, while it is on (T545 F6)', async () => {
+    const asks = { ...COPILOT_OFF, displayName: 'Codex CLI', enabled: true, hookNeedsTrust: true }
+    list = [CLAUDE, asks as ClientInfo]
+    let w = await open()
+    const line = row(w, 'copilot').get('[data-test="hook-trust"]').text()
+    expect(line).toContain('Codex CLI')
+    for (const step of ['/hooks', 'PreToolUse', 'harnu-hook.sh']) expect(line).toContain(step)
+    expect(row(w, 'claude').find('[data-test="hook-trust"]').exists()).toBe(false)
+    w.unmount()
+    list = [CLAUDE, { ...asks, enabled: false } as ClientInfo]
+    setActivePinia(createPinia())
+    w = await open()
+    expect(w.find('[data-test="hook-trust"]').exists()).toBe(false)
+  })
+
   it('lists the Unmanaged CLIs only while that setting is on', async () => {
     let w = await open()
     expect(w.find('[data-test="unmanaged-clients"]').exists()).toBe(false)

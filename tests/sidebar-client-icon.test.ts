@@ -4,11 +4,12 @@
  * trailing slot, titled "{client} · Experimental"; a Claude Code row is unchanged.
  */
 import { describe, it, expect, beforeEach } from 'vitest'
+import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import { i18n } from '@renderer/i18n'
 import SidebarFolder from '../src/renderer/src/components/SidebarFolder.vue'
-import type { Folder, Session } from '../src/renderer/src/stores/sessions'
+import { useSessionsStore, type Folder, type Session } from '../src/renderer/src/stores/sessions'
 import { useClientsStore } from '../src/renderer/src/stores/clients'
 import type { ClientInfo } from '../src/shared/agent-adapter'
 import { COPILOT_MANIFEST_DEFAULTS } from '../src/main/providers/copilot/adapter'
@@ -66,6 +67,37 @@ describe('sidebar client icon', () => {
     const icon = row(copilot.sessionId).get('[data-client-icon]')
     expect(icon.attributes('title')).toBe('Copilot CLI · Experimental')
     expect(icon.attributes('aria-label')).toBe('Copilot CLI · Experimental')
+    w.unmount()
+  })
+
+  it('a promoted row shows the crown in its place, which names the client too (T545 F6)', async () => {
+    const one = session('cccc0000-0000-4000-8000-000000000003', 'copilot')
+    const folder = {
+      path: '/work/Demo',
+      alias: 'Demo',
+      gitBranch: '',
+      sessions: [one],
+      expanded: true
+    } as Folder
+    const store = useSessionsStore()
+    store.folders.push(folder)
+    store.orchestratorSessionIds = new Set([one.sessionId])
+    const w = mount(SidebarFolder, { props: { folder }, global: { plugins: [i18n] } })
+    const row = w.get(`[data-session-row][data-session-id="${one.sessionId}"]`)
+    const crown = `[title="${i18n.global.t('sidebar.orchestratorBadge')} · Copilot CLI · Experimental"]`
+    // Armed, but nothing holds the session to it: no crown.
+    expect(row.find('[data-client-icon]').exists()).toBe(true)
+    expect(row.find(crown).exists()).toBe(false)
+    store.applySessionSignal({
+      harnuSessionId: 'synthetic-1',
+      nativeId: one.sessionId,
+      noSignal: false,
+      unknown: false,
+      toolGate: true
+    })
+    await nextTick()
+    expect(row.find('[data-client-icon]').exists()).toBe(false)
+    expect(row.get(crown).attributes('aria-label')).toContain('Copilot CLI')
     w.unmount()
   })
 })

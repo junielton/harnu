@@ -219,6 +219,12 @@ and `toolCallGate` reads `none` for them; Settings → Clients says "Trust Harnu
 
 Only `PreToolUse` is installed, and only for the guard. Approvals do not use `PermissionRequest` (§5.3).
 
+**As built (F6, 0.180.0):** the entry goes in each thread's `config`, not on the command line; its command is
+`/bin/sh '<userData>/codex/harnu-hook.sh' preToolUse`; the script denies by exit code 2. The matcher is `apply_patch`: a
+promoted Codex session gets the access a promoted Claude session has, whose guard sees only the edit tools (the
+operator's decision, 2026-12-31). Shell commands and MCP tools are not judged, so the hook does not run for them. Both
+unverified points above hold, but for `write_stdin`, which runs no hook. See `docs/studies/T545-F6-codex-guard.md`.
+
 **Also unverified, and blocking `toolCallGate: per-call`:** that `PreToolUse` fires for every call (shell,
 `apply_patch`, MCP) under `approval_policy = never` and `danger-full-access`, and what Codex does when the hook
 times out or exits non-zero. Copilot let a timed-out hook's call run (D1 Global Constraints); Codex's default hook

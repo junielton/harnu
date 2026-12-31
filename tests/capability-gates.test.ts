@@ -14,10 +14,12 @@ import type { CapabilityManifest } from '../src/shared/agent-adapter'
 import {
   DEFAULT_CLIENT_BEFORE_LOAD,
   capabilityGates,
+  withToolCallGate,
   type CapabilityGates,
   type Gate
 } from '../src/shared/capability-gates'
 import { CLAUDE_MANIFEST_DEFAULTS } from '../src/main/providers/claude/adapter'
+import { CODEX_MANIFEST_DEFAULTS } from '../src/main/providers/codex/adapter'
 import { BARE_MANIFEST, createFakeAdapter } from './helpers/fake-adapter'
 
 const CLAUDE: CapabilityManifest = { ...CLAUDE_MANIFEST_DEFAULTS, cliVersion: '2.1.292' }
@@ -204,6 +206,14 @@ describe('one case per row: the flag off gives the right-hand column, and nothin
       m.toolCallGate = 'per-call'
     })
     expect(other.orchestratorGuard).toEqual({ on: false, whenOff: 'refused' })
+  })
+
+  it('Codex offers the guard only for a session whose hook is trusted (T545 F6)', () => {
+    // On in the manifest it would be on for every session, trusted or not, and arming would not ask.
+    expect(CODEX_MANIFEST_DEFAULTS.toolCallGate).toBe('none')
+    const gates = capabilityGates({ ...CODEX_MANIFEST_DEFAULTS, cliVersion: '0.180.0' })
+    expect(gates.orchestratorGuard).toEqual({ on: false, whenOff: 'refused' })
+    expect(withToolCallGate(gates).orchestratorGuard).toEqual({ on: true })
   })
 
   it('usage panels and history: hidden with no usage; live keeps the panels and hides history', async () => {

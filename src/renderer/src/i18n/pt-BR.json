@@ -2683,7 +2683,9 @@
   },
   "orchestrator": {
     "disclosure": "Esta sessão vira a coordenadora do repo — ela planeja, delega e revisa. Um guard estrutural bloqueia edições diretas no código do produto ou commit/push direto; esse trabalho é delegado a executores.",
-    "disclosureShort": "Planeja e delega; nunca edita código"
+    "disclosureShort": "Planeja e delega; nunca edita código",
+    "refused": "Esta sessão não pode ser orquestradora agora",
+    "refusedBody": "O cliente dela não executa o hook do Harnu, então nada a manteria no papel. Configurações → Clientes mostra como confiar no hook."
   },
   "toast": {
     "dismiss": "Dispensar",
@@ -6422,6 +6424,7 @@
       "versionUntested": "Instalado · {version}, testado até {max}",
       "unverifiedHere": "Ainda não verificado neste sistema. Pode não funcionar aqui.",
       "use": "Usar {client}",
+      "trustHook": "Para tornar uma sessão do {client} a orquestradora, confie no hook do Harnu uma vez: em uma sessão iniciada pelo Harnu, digite /hooks, abra PreToolUse, selecione o hook cujo comando tem harnu-hook.sh e pressione t. O hook só nega chamadas, e sua confiança continua após reinícios e atualizações.",
       "unmanaged": "CLIs não gerenciadas",
       "unmanagedHint": "O Harnu reconhece estas em um terminal, mas não as executa nem gerencia.",
       "saveFailed": "Não foi possível salvar. Confira se o settings.json do Harnu é um JSON válido."
@@ -6431,6 +6434,7 @@
       "feature": "Recurso",
       "on": "Disponível",
       "off": {
+        "until-trusted": "Quando o hook dele for confiável",
         "hidden": "Oculto",
         "unknown": "Desconhecido",
         "refused": "Recusado",

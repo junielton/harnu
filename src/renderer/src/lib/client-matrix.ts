@@ -11,8 +11,8 @@ import { CLIENT_FEATURES, type ClientFeature } from './client-choice'
 export interface MatrixCell {
   provider: ProviderId
   on: boolean
-  /** Why the feature is off for this client; absent when it is on. */
-  whenOff?: WhenOff
+  /** Why the feature is off for this client; absent when it is on. `until-trusted`: a session of it can have it. */
+  whenOff?: WhenOff | 'until-trusted'
 }
 
 export interface MatrixRow {
@@ -23,14 +23,17 @@ export interface MatrixRow {
 export function matrixRows(infos: readonly ClientInfo[]): MatrixRow[] {
   const gates = infos.map((info) => ({
     provider: info.provider,
+    untilTrusted: info.hookNeedsTrust === true,
     gates: info.manifest ? capabilityGates(info.manifest) : null
   }))
   return CLIENT_FEATURES.map((key) => ({
     key,
-    cells: gates.map(({ provider, gates: g }): MatrixCell => {
+    cells: gates.map(({ provider, gates: g, untilTrusted }): MatrixCell => {
       if (!g) return { provider, on: false, whenOff: 'unknown' }
       const gate = g[key] as Gate
-      return gate.on ? { provider, on: true } : { provider, on: false, whenOff: gate.whenOff }
+      if (gate.on) return { provider, on: true }
+      const trust = untilTrusted && key === 'orchestratorGuard'
+      return { provider, on: false, whenOff: trust ? 'until-trusted' : gate.whenOff }
     })
   }))
 }
