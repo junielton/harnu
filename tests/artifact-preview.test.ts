@@ -21,7 +21,15 @@ import {
 } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { mkRealTmp } from './helpers/tmp'
-import { bootShell, fakeApi, resetShell, settle, type ShellEnv } from './helpers/tab-shell-env'
+import {
+  SHELL_LOAD_TIMEOUT,
+  bootShell,
+  fakeApi,
+  loadShell,
+  resetShell,
+  settle,
+  type ShellEnv
+} from './helpers/tab-shell-env'
 import { installJsdomSvgShim } from './helpers/jsdom-svg'
 
 vi.mock('@xterm/xterm', async () => ({
@@ -300,11 +308,7 @@ afterEach(() => {
 
 /* ---- The popover ----------------------------------------------------------------------------- */
 
-// The first load of the shell transforms the whole renderer, which can outlast one test's time limit.
-beforeAll(async () => {
-  await import('../src/renderer/src/components/TabLayout.vue')
-  await import('../src/renderer/src/lib/tab-sync')
-}, 60_000)
+beforeAll(loadShell, SHELL_LOAD_TIMEOUT)
 
 type Api = Record<string, ReturnType<typeof vi.fn>>
 let env: ShellEnv
