@@ -155,7 +155,8 @@ A fifth round, on 2026-12-26 with 2.1.358 on macOS, with a throwaway SSH agent, 
   bubblewrap: Claude Code's helper makes one for the command's pid and mount namespaces. Ubuntu's AppArmor rule for
   bubblewrap (`bwrap-userns-restrict`) refuses it, and every command of a bot then fails (measured on Ubuntu 26.04 with
   2.1.358, on 2026-12-28). The check asks for exactly that, so such a computer is told, not left with failing runs.
-  Native Windows has no bots in this phase.
+  The operator decided on 2026-12-30 that the user page keeps saying how to turn that rule off, with the warning that
+  other programs are affected and how to undo it. Native Windows has no bots in this phase.
 - A bot cannot run `git worktree add` or install git hooks itself; it asks Harnu for a worktree, and only a session
   that starts in that worktree can commit there.
 - `WebFetch` runs outside the sandbox and can open a TLS connection to a port on this computer. The operator accepted
@@ -266,7 +267,7 @@ A fifth round, on 2026-12-26 with 2.1.358 on macOS, with a throwaway SSH agent, 
     the environment, in `env` of Claude Code's own `.claude.json`, or in the settings of an administrator. A push over SSH fails then. Removing the variables was not chosen, because where a proxy is required Claude Code itself would have no network.
   - **Addresses that cannot be read stop no start** (the operator's decision, 2026-12-30). The session starts with loopback and the addresses that are known blocked, and without the SSH agent. A command can then
     reach a program here by an address Harnu does not know.
-  - **Open on Linux, not accepted yet:** all of `127.0.0.0/8` is this computer there, and only `127.0.0.1` is named. Through Claude Code's proxy a command reaches a program that listens on every address, by
+  - **Open on Linux, which the operator accepted as a documented limit on 2026-12-30:** all of `127.0.0.0/8` is this computer there, and only `127.0.0.1` is named. Through Claude Code's proxy a command reaches a program that listens on every address, by
     `127.0.0.2` or any other of them (measured with 2.1.358 on Ubuntu 26.04 on 2026-12-28, and on Linux again on 2026-12-30); one that listens on `127.0.0.1` only is not reached. No setting tried closes the range
     alone: the sandbox judges a name by the range its address is in, but an address written out only by exact entries (sandbox-runtime 0.0.84). In `deniedDomains`, `127.0.0.0/8` and `127.*` close nothing of it, and
     in the newer `sandbox.network.deny`, `127.*` closes every site. `127.0.0.1`, `localhost`, `127.1`, the mapped forms of `127.0.0.1` and names that lead to loopback are refused. The SSH agent is closed on Linux, so
