@@ -220,7 +220,11 @@ organization manages still choose the model, Harnu does not open the session and
 A conversation you open with `/new`, `/clear` or `/resume` in Codex's terminal asks you as well, and so does one you open with
 `/fork` from a conversation that did.
 
-**Codex saves that with the conversation**, also with one you made outside Harnu and opened here with `/resume`. A script that goes
+**One case does not ask you: a `/resume` with `goals` turned off in your Codex settings** (it is on unless you turned it off).
+Codex then does not tell Harnu about the `/resume`. In a conversation made outside Harnu, a model can answer if that conversation or
+your Codex settings have it do so. Harnu shows neither a request nor a warning. Open such a conversation from Harnu's sidebar instead.
+
+**Codex saves who answers with the conversation**, also with one you made outside Harnu and opened here with `/resume`. A script that goes
 on with it (`codex exec resume`) has nobody to ask: Codex refuses the command, and the script still ends with exit code 0. To
 have the model answer there again, choose "Approve for me" in that conversation, or add
 `-c 'approvals_reviewer="auto_review"'` to the script's command: `codex exec -c 'approvals_reviewer="auto_review"' resume <id> "…"`.
@@ -228,7 +232,7 @@ have the model answer there again, choose "Approve for me" in that conversation,
 What you choose in that terminal counts, and Harnu does not set it back:
 
 - **Approve for me** in `/permissions` has the model answer in that conversation, with no row in Needs you. You get the
-  requests back with **Ask for approval** in the same list, with `/new`, `/clear` or `/resume`, or when you open the session again in Harnu.
+  requests back with **Ask for approval** in the same list, with `/new` or `/clear`, with `/resume` (not with `goals` turned off), or when you open the session again in Harnu.
 - **Full Access** in `/permissions` has Codex ask nobody. Commands run without a question and without a row.
 
 **When a model answers, the session's row says so**: a warning triangle at its right end, and the line "A model answers
@@ -241,7 +245,8 @@ warning stays until the turn a model answers for has ended. It is missing where 
 `/clear` or `/resume` follows Codex's own settings until Harnu is back, so a model may answer in it. Harnu connects again within seconds. It then has every
 conversation it missed ask you, from its next prompt on. If one had started to work meanwhile, the row says "For a moment, a model may have answered this
 session's requests, not you." What ran in that time cannot be undone. The same line shows when your first prompt in a new
-conversation was faster than Harnu.
+conversation was faster than Harnu. If Codex says that a model reviews that turn, the row says "A model answers this session's
+requests, not you." until the turn ends, and this line after it.
 
 If Harnu cannot connect again, the row says "Harnu lost its connection to this session and no longer sees its requests." The
 conversation on screen still asks in its terminal, and a model may answer in the next one you open there. Quit that Codex and open the
@@ -272,7 +277,8 @@ For a file change, "don't ask again for these files" saves no rule: it holds in 
 Read-only is a limit with exceptions: commands you saved "don't ask again" for, and those a trusted hook allows, run outside it,
 without a warning.
 
-A conversation you open with `/new`, `/clear` or `/resume` in the terminal of a read-only session is read-only as well. Codex saves that
+A conversation you open with `/new`, `/clear` or `/resume` in the terminal of a read-only session is read-only as well,
+except after a `/resume` with `goals` turned off: that conversation keeps the sandbox it had, with no warning. Codex saves read-only
 with the conversation: one you made elsewhere stays read-only when you open it outside Harnu, until you change it there in
 `/permissions`. `/permissions` can change it in the session too. When a session started read-only is in a conversation that can write, its
 row shows the warning triangle and "Started read-only, but this conversation can write files."

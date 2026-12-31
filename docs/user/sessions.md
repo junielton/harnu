@@ -92,7 +92,7 @@ Turn Codex CLI on in [Settings → Clients](settings.md#clients) and restart Har
 
 **The row follows Codex's terminal.** When you open another conversation there, with `/new`, `/clear`, `/fork` or `/resume`, the row becomes that conversation: the dot, the footer and the approvals are those of what is on screen, and after Codex quits, **Restart session** in the row's right-click menu returns to it. The conversation you left gets a row of its own once Codex lists it. While that Codex still runs, clicking the row it left says that the session is already open: go back to it with `/resume` in the same terminal, or quit that Codex first. Harnu names a conversation you open with `/new` (after the folder, then after its first prompt), so that it can open it again. Two cases it misses, and the row then stays on the conversation it had until you open another:
 
-- a `/resume` while Codex's `goals` feature is switched off in your Codex settings;
+- a `/resume` while Codex's `goals` feature is switched off in your Codex settings. In a conversation made outside Harnu, [a model can then answer in your place](approval-inbox.md#who-answers), and Harnu shows neither a request nor a warning;
 - a `/resume` back to a conversation the row had shown before, in the few seconds in which Harnu reconnects to Codex. Any other conversation you open in those seconds gets the row when Codex starts to work in it.
 
 **Fork session**, in the row's right-click menu, makes a copy of the conversation in a new row and opens it. If the session you came from stays on screen, click the new row: the copy is made when it opens. The original stays as it was. The copy has the same name as the original until you rename it.
