@@ -17,14 +17,14 @@ const NOT_ASCII = /[^\p{ASCII}]/u
 const WHOLE = new Set(
   (
     'news this thus goods means series species thanks always across during evening morning ' +
-    'nothing ceiling hundred sacred wicked naked mais pais estado'
+    'nothing ceiling hundred sacred wicked naked mais pais estado caos'
   ).split(' ')
 )
 
 /** `form base`, for the forms the rules below miss or get wrong. */
 const IRREGULAR = new Map<string, string>()
-for (const [base, ...forms] of // English
-(
+/** English first, then Portuguese. */
+const IRREGULAR_FORMS =
   'run ran,build built,send sent,make made,write wrote written,keep kept,break broke broken,' +
   'choose chose chosen,take took taken,begin began begun,find found,hold held,give gave given,' +
   'think thought,buy bought,bring brought,catch caught,sell sold,tell told,spend spent,say said,' +
@@ -33,14 +33,12 @@ for (const [base, ...forms] of // English
   'die dying,lie lying,tie tying,agree agreed,free freed,paste pasted pasting,taste tasted tasting,' +
   'waste wasted wasting,child children,person people,woman women,criterion criteria,' +
   'index indices,analysis analyses,' +
-  // Portuguese
   'fazer feito feita feitos feitas fez,dizer disse dito,ver visto vendo,ler lido lendo,' +
   'sair saiu saida saidas saindo saido,abrir aberto aberta abertos abertas,' +
   'escrever escrito escrita escritos,cobrir coberto coberta,pagar pago paga pagos,' +
   'ganhar ganho,gastar gasto,aceitar aceito,entregar entregue'
-)
-  .split(',')
-  .map((group) => group.split(' ')))
+
+for (const [base, ...forms] of IRREGULAR_FORMS.split(',').map((group) => group.split(' ')))
   for (const form of forms) IRREGULAR.set(form, base)
 
 /** Portuguese adjectives whose -a form is the same word. Nouns in -o and -a are mostly two words. */
