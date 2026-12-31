@@ -307,6 +307,9 @@ A sixth round, on 2026-12-31 with 2.1.358 on macOS, on Harnu's own hooks:
   - **The skills of bots' sessions are staged in a folder of their own**, `bot-skills/`, the one part of Harnu's data folder a bot reads. `skills/`, of all other sessions, is closed: with `doc-reader` on, a file there holds the token.
   - **`doc-reader` does not work in a bot's sessions** (the owner's decision, 2026-12-31), for two reasons. Its hook would have put that token where the bot reads. And Harnu itself, outside the sandbox, opens the file a bot names to count its lines, so the answer could tell a bot that a
     file closed to it is there and is long.
+  - **So is Harnu's status line** (2026-12-31). An ordinary session finds it in the operator's settings, which a bot's session does not load, so the footer had no cost and context and offered a restart that could not help. The gate's settings now name one:
+    `cat`, `date` and `printf` from the system's own folders, into Harnu's data folder, which is closed to bots for reading and writing. A status line that the project's settings name is not run (measured, 2.1.358, with one that does run in an ordinary session). It is left out when the operator has
+    session telemetry off. The file is made once the whole text is there: made earlier, Harnu could read it empty.
   - **A compaction does not end a turn.** The start of a session now reaches Harnu from bots too, also the one Claude Code reports after a compaction, in the middle of a turn. Harnu keeps the state then. By hand, with `/compact`, an idle session stays idle.
 - **What a bot can still read** (2026-12-25): every other file of the operator, documents and keys such as the ones in `~/.netrc`
   included, but not `~/.ssh` since 2026-12-26; what holds instructions in Claude Code's folder (`CLAUDE.md`, rules, skills, agents, commands, plugins) and the

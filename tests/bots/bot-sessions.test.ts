@@ -651,6 +651,30 @@ describe('the gate cannot be dropped', () => {
     expect(value(plain.args, '--settings')).toBe(buildHookSettingsBlobJson(port, token))
   }, 30_000)
 
+  it('every session of a bot reports its cost and context, unless session telemetry is off', async () => {
+    const rex = await bot({}, { mode: 'act' })
+    const { sessionId } = (await call('bots:talk', rex.id)) as { sessionId: string }
+    const talk = await terminal({ claudeSessionId: sessionId })
+    const lines = [talk, await resume(sessionId), await fork(sessionId)]
+    lines.push(await child(rex, uuid(1)), await resume(uuid(1)))
+    h.sandbox = { ok: false, why: 'missing' }
+    lines.push(await resume(sessionId))
+    const inbox = path.join(h.userDataDir, 'statusline', 'inbox')
+    await fs.mkdir(inbox, { recursive: true })
+    for (const [i, { args }] of lines.entries()) {
+      const { statusLine } = JSON.parse(settingsText(args)) as { statusLine: { command: string } }
+      execFileSync('/bin/sh', ['-c', statusLine.command], { input: `{"n":${i}}` })
+    }
+    expect(await fs.readdir(inbox)).toHaveLength(lines.length)
+
+    await fs.writeFile(path.join(h.userDataDir, 'statusline-prefs.json'), '{"enabled":false}')
+    const off = await resume(sessionId)
+    expect(JSON.parse(settingsText(off.args))).not.toHaveProperty('statusLine')
+    // An ordinary session has the operator's own settings, and Harnu's status line in them.
+    const plain = await terminal({ cwd: path.join(root, 'work', 'other') })
+    expect(plain.args.join(' ')).not.toContain('statusLine')
+  }, 30_000)
+
   it('its skills come from the folder staged for bots, and those of any other session do not', async () => {
     const pty = await import('../../src/main/pty')
     const { injectBundledSkillArgs } = await import('../../src/main/bundled-skills')

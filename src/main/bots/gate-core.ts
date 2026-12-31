@@ -61,6 +61,8 @@ export interface GateInput {
   recordId: string
   /** The Hook Bridge's `hooks` map for a bot's session, each a command; null when it is down. */
   hooks: Record<string, unknown> | null
+  /** Where Harnu's status line leaves what it is given; null when the operator has session telemetry off. */
+  statusInbox: string | null
   network: NetworkFacts
 }
 
@@ -265,6 +267,17 @@ function withRecordHooks(input: GateInput): Record<string, unknown> {
 }
 
 /**
+ * Harnu's status line (`statusline.ts`), which an ordinary session finds in the operator's settings and a bot's
+ * does not load. Claude Code runs it outside the sandbox, as it does the hooks, so it too takes nothing from the
+ * session, and it writes in the data folder, which is closed to bots. It prints nothing. The file is made once all
+ * of the text is there: Harnu reads a file as soon as it appears, and takes it away.
+ */
+const statusLine = (inbox: string): unknown => ({
+  type: 'command',
+  command: `${SYSTEM_PATH}; said=$(cat); printf %s "$said" > ${shQuote(`${inbox}/`)}"$(date +%s%N)-$$.json"`
+})
+
+/**
  * What Claude Code signs in with, when it is in the environment: taken away from every command. Not by
  * `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`, which on Linux also opens `~/.ssh` and `~/.aws` to commands, and takes
  * away what a project needs (`NPM_TOKEN`, a database's address).
@@ -363,6 +376,7 @@ export function buildGate(input: GateInput): Gate {
         }
       : {}),
     hooks: withRecordHooks(input),
+    ...(input.statusInbox !== null ? { statusLine: statusLine(input.statusInbox) } : {}),
     ...(input.hooks ? { preferredNotifChannel: 'notifications_disabled' } : {})
   }
 
