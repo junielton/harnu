@@ -204,9 +204,13 @@ beforeEach(() => {
   stubApi()
 })
 
-afterEach(() => {
+afterEach(async () => {
   wrapper?.unmount()
   wrapper = null
+  // Folding the sidebar in the mounted app starts a layout motion that a timer ends. Let it end while `window`
+  // still exists: on a slow runner that timer fired after the environment was gone.
+  const layout = useLayoutStore()
+  await vi.waitUntil(() => !layout.layoutMotion, { timeout: 5000 })
   document.body.innerHTML = ''
 })
 
