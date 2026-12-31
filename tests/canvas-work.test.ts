@@ -168,6 +168,20 @@ describe('a board over the limit', () => {
       )
     ],
     [
+      'tall boxes one over the other, which every line goes round',
+      board(
+        grid(80, 1, { height: 4000 }),
+        arrows(50, (i) => ({ source: `n${i}`, target: `n${i + 2}` }))
+      )
+    ],
+    [
+      'arrows past a few of very long rows, which can go round them all',
+      board(
+        grid(600, 120, (i) => ({ x: (i % 120) * 2000 })),
+        arrows(5, (i) => ({ source: `n${i}`, target: `n${i + 480}` }))
+      )
+    ],
+    [
       'a thousand line breaks each',
       board(grid(40, 1, { height: 90_000, label: 'a\n'.repeat(999) }))
     ],

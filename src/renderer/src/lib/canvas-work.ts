@@ -214,6 +214,8 @@ export function canvasWork(doc: CanvasDocument, use: 'pane' | 'picture'): number
     const row = rowOf.get(node.id)!
     rows.set(row, [...(rows.get(row) ?? []), node])
   }
+  const across =
+    Math.max(...nodes.map((b) => b.x + b.width), 0) - Math.min(...nodes.map((b) => b.x), 0)
   const placed: { area: RouteBox; from: Box; to: Box; routed: boolean; samples: number }[] = []
   for (const edge of doc.edges) {
     const [from, to] = [byId.get(edge.source)!, byId.get(edge.target)!]
@@ -229,9 +231,12 @@ export function canvasWork(doc: CanvasDocument, use: 'pane' | 'picture'): number
     }
     const area = grown(span, 30, 80)
     const [[ax, ay], [bx, by]] = [middle(from), middle(to)]
-    // A picture looks at a line every three units.
-    const samples = (Math.abs(ax - bx) + Math.abs(ay - by) + 60) / 3
     const routed = edge.router === undefined && from !== to && !from.frame && !to.frame
+    // A picture looks at a line every three units. Between two boxes that touch, a line goes round
+    // them, and some that pass a row on their way go round the whole board.
+    const passes = routed && Math.abs(rowOf.get(from.id)! - rowOf.get(to.id)!) > 1
+    const round = (touch(from, to) ? from.width + from.height : 0) + (passes ? across / 5 : 0)
+    const samples = (Math.abs(ax - bx) + Math.abs(ay - by) + 60 + round) / 3
     const others = boxes.filter((b) => !b.around.includes(from.id) && !b.around.includes(to.id))
     let most = OWN_ROUTER_STEPS
     if (routed) {
@@ -258,11 +263,11 @@ export function canvasWork(doc: CanvasDocument, use: 'pane' | 'picture'): number
         width: to.x - from.x - from.width,
         height: Math.abs(ay - by)
       }
-      const across =
+      const straight =
         between.width >= 0 &&
         (a === b || between.width <= 260) &&
         !nodes.some((n) => n !== from && n !== to && touch(n, between))
-      most = lane || across ? 0 : SEARCH_STEPS
+      most = lane || straight ? 0 : SEARCH_STEPS
     }
     if (most > 0) {
       const steps = from === to ? most : searchSteps(from, to, others, most)
