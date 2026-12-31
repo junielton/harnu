@@ -24,8 +24,9 @@ measure, and it does not show what a light page among thousands does.
 Right with `also`, then alone. a and b have 36 reworded questions each; a has 18 plain ones and b
 has 2; c has 36 reworded and 20 plain.
 
-| search                            | a reworded | a plain | b reworded | b plain | c reworded | c plain |
-| --------------------------------- | ---------- | ------- | ---------- | ------- | ---------- | ------- |
-| `af0c1b11a`, without other forms  | 20 / 0     | 17 / 15 | 16 / 0     | 1 / 2   | 24 / 0     | 17 / 18 |
-| `c49003a6a`, other forms of words | 21 / 1     | 17 / 15 | 24 / 0     | 1 / 2   | 27 / 0     | 18 / 19 |
-| `27b14de1b`, words as typed first | 21 / 1     | 17 / 15 | 24 / 0     | 1 / 2   | 27 / 0     | 18 / 19 |
+| search                              | a reworded | a plain | b reworded | b plain | c reworded | c plain |
+| ----------------------------------- | ---------- | ------- | ---------- | ------- | ---------- | ------- |
+| `af0c1b11a`, without other forms    | 20 / 0     | 17 / 15 | 16 / 0     | 1 / 2   | 24 / 0     | 17 / 18 |
+| `793685449`, other forms of words   | 21 / 1     | 17 / 15 | 24 / 0     | 1 / 2   | 27 / 0     | 18 / 19 |
+| `8ed7b794a`, words as typed first   | 21 / 1     | 17 / 15 | 24 / 0     | 1 / 2   | 27 / 0     | 18 / 19 |
+| `49560fcc3`, typed words as a floor | 21 / 1     | 17 / 15 | 24 / 0     | 1 / 2   | 27 / 0     | 18 / 19 |
