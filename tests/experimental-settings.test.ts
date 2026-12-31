@@ -151,6 +151,13 @@ describe('with experiments', () => {
     ])
   })
 
+  it('shows no result line for an empty set of numbers', async () => {
+    const w = await open('experimental')
+    push!({ enabled: {}, results: { 'fixture-marks': {} } })
+    await flushPromises()
+    expect(w.find('[data-test="experiment-result"]').exists()).toBe(false)
+  })
+
   it('search finds the tab', async () => {
     const w = await open()
     await search(w, 'experimental')

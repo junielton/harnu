@@ -13,6 +13,9 @@ defineProps<{ highlightedAnchor: string | null }>()
 const experiments = useExperimentsStore()
 
 const anchor = (e: ExperimentDef): string => `set-experiment-${e.id}`
+
+const hasNumbers = (e: ExperimentDef): boolean =>
+  Object.keys(experiments.results[e.id] ?? {}).length > 0
 </script>
 
 <template>
@@ -32,7 +35,7 @@ const anchor = (e: ExperimentDef): string => `set-experiment-${e.id}`
         </div>
         <SettingHint>{{ $t(e.hintKey) }}</SettingHint>
         <div
-          v-if="e.resultKey && experiments.results[e.id]"
+          v-if="e.resultKey && hasNumbers(e)"
           data-test="experiment-result"
           class="text-text-3 tabular-nums"
           style="font-size: 11px; line-height: 1.5; margin-top: 3px"
