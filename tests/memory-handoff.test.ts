@@ -38,6 +38,8 @@ vi.mock('../src/main/claude-reader', async (importOriginal) => {
 
 import {
   createHandoffWriter,
+  forgetSnapshotQuotes,
+  readLocalSnapshot,
   pendingHandoffWrite,
   readBranchSnapshot,
   type HandoffDeps
@@ -703,6 +705,52 @@ describe('the last session', () => {
     writeFileSync(target, page)
     utimesSync(target, new Date(at), new Date(at))
   }
+
+  describe('Forget on a page too long to keep Last session', () => {
+    const present = '7d2ce4e5'
+    const snapshot = (): string => {
+      const root = join(userData.dir, 'handoff-snapshots')
+      const [key] = readdirSync(root)
+      const [page] = readdirSync(join(root, key!))
+      return readFileSync(join(root, key!, page!), 'utf8')
+    }
+    const longPage = async (): Promise<string> => {
+      mkdirSync(memoryDir, { recursive: true })
+      const long = Array.from({ length: 120 }, (_, n) => `note ${n} ${'x'.repeat(55)}`)
+      writeFileSync(
+        join(memoryDir, 'hot.md'),
+        `---\nkind: handoff\nschema: 1\n---\n\n${NOTES_BEGIN}\n${long.join('\n')}\n${NOTES_END}\n`
+      )
+      digest(`2026-12-23-${present}`, [
+        { branch: 'main', message: 'The box is kept.', question: 'Keep the walrus for later?' }
+      ])
+      await writer()(repo, SID)
+      expect(hot()).not.toContain('## Last session')
+      expect(rows(hot(), 'Next action')).toEqual(['- "Keep the walrus for later?"'])
+      return snapshot()
+    }
+
+    it('leaves the page of a session that is still there, byte for byte', async () => {
+      const before = await longPage()
+      await forgetSnapshotQuotes(memoryDir, (id8) => id8 === present)
+      expect(snapshot()).toBe(before)
+    })
+
+    it('takes the words of a session that is gone', async () => {
+      await longPage()
+      await forgetSnapshotQuotes(memoryDir, () => false)
+      expect(snapshot()).not.toContain('walrus')
+      expect(rows(snapshot(), 'Next action')).toEqual(['- —'])
+    })
+
+    it('names whose words it quotes in the snapshot alone', async () => {
+      await longPage()
+      expect(snapshot()).toContain(`<!-- harnu:quotes ${present} -->`)
+      expect(hot()).not.toContain('harnu:quotes')
+      expect(readBranchSnapshot(memoryDir, branchKeyOf('main'))).toBe(hot())
+      expect(await readLocalSnapshot(memoryDir, 'main')).not.toContain('harnu:quotes')
+    })
+  })
 
   it('gives no place among the digests it scans to a weekly rollup page', async () => {
     git('checkout', '-q', '-b', 'feat/quiet')
