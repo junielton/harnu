@@ -12,6 +12,7 @@ import { registerWriter, unregisterWriter } from '../src/renderer/src/lib/termin
 import { encodePathToSlug } from '../src/renderer/src/lib/folder-slug'
 import { AGENT_BOOT_TIMEOUT_MS } from '../src/renderer/src/stores/synthetic-reaper'
 import { shouldMarkExited } from '../src/renderer/src/components/TerminalPane.vue'
+import { useColourTagsStore } from '../src/renderer/src/stores/colour-tags'
 import { injectionLedger } from '../src/renderer/src/stores/injection-ledger'
 import type { AgentSession } from '../src/renderer/src/stores/agent-create-core'
 
@@ -2840,6 +2841,32 @@ describe('useSessionsStore identity claims (T389 P1W3)', () => {
       expect(rowsOf(store)).toEqual(['T1'])
       expect(rowsOf(store, BETA)).toEqual(['T3'])
       expect(store.selectedId).toBe('T3')
+    })
+
+    it.each(['listed already', 'listed later'])(
+      'the row it left keeps its colour tag: one %s (review of #759)',
+      async (when) => {
+        const { store } = await open('T1', ...(when === 'listed already' ? ['T2'] : []))
+        const tags = useColourTagsStore()
+        tags.set('session', 'T1', '#ff0000')
+        boundTo('T1', 'T2', true)
+        await lists(['T1', 'T2'])
+        expect(store.selectedId).toBe('T2')
+        expect([tags.get('session', 'T1'), tags.get('session', 'T2')]).toEqual([
+          '#ff0000',
+          undefined
+        ])
+      }
+    )
+
+    it('a new row takes its colour tag along: there is no other row for it', async () => {
+      const { store } = await open('T1')
+      const tags = useColourTagsStore()
+      const row = store.createNewSession(ALPHA, undefined, undefined, { provider: 'codex' })!
+      tags.set('session', row, '#ff0000')
+      boundTo(row, 'T3', true)
+      await lists(['T1', 'T3'])
+      expect(tags.get('session', 'T3')).toBe('#ff0000')
     })
 
     it('one that ended before its client listed it is not shown twice', async () => {

@@ -2067,8 +2067,9 @@ export const useSessionsStore = defineStore('sessions', () => {
    * Notify every pane that a session's id changed (synthetic → real). The PTY
    * does NOT restart — each pane just re-keys its `liveTerminals` map. A handler
    * throwing must never break the model, hence the per-handler try/catch.
+   * `rowStays`: the row `fromId` is still a session of its own, so its colour tag stays with it.
    */
-  function fireMigrate(fromId: string, toId: string, via: MigrateVia): void {
+  function fireMigrate(fromId: string, toId: string, via: MigrateVia, rowStays = false): void {
     if (fromId === toId) return
     // T545 C4: the row's `identity.bound` is spent once it moved, whichever binder moved it.
     forgetIdentity(fromId)
@@ -2085,7 +2086,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     // trail left behind under the stale synthetic id would be unreachable to
     // anyone querying by the real uuid.
     injectionLedger.rekey(fromId, toId)
-    useColourTagsStore().migrateSession(fromId, toId)
+    if (!rowStays) useColourTagsStore().migrateSession(fromId, toId)
     for (const fn of migrateHandlers) {
       try {
         fn(fromId, toId)
@@ -6388,7 +6389,7 @@ export const useSessionsStore = defineStore('sessions', () => {
   function moveClientRow(from: string, to: string): void {
     markUrgencyAnswered(from)
     if (selectedId.value === from) selectedId.value = to
-    fireMigrate(from, to, 'identity-bound')
+    fireMigrate(from, to, 'identity-bound', true)
   }
 
   /**
