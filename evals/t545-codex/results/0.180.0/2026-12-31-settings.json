@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-31T19:15:31.794Z",
+  "date": "2026-12-31T21:21:24.158Z",
   "codex": "codex-cli 0.180.0",
   "checks": {
     "O a session with no option runs a turn": {
@@ -257,8 +257,6 @@
       "pass": true,
       "detail": {
         "args": ["--sandbox", "danger-full-access"],
-        "alternateScreen": true,
-        "turn": null,
         "ended": "1",
         "says": "Error: Permission overrides are not supported when resuming a remote task."
       }
@@ -267,7 +265,7 @@
       "pass": true,
       "detail": {
         "args": ["--ask-for-approval", "never"],
-        "alternateScreen": true,
+        "alternateScreen": false,
         "turn": null,
         "ended": "1",
         "says": "Error: Permission overrides are not supported when resuming a remote task."
@@ -277,8 +275,6 @@
       "pass": true,
       "detail": {
         "args": ["--approve-for-me"],
-        "alternateScreen": false,
-        "turn": null,
         "ended": "1",
         "says": "Error: Permission overrides are not supported when resuming a remote task."
       }
@@ -287,8 +283,6 @@
       "pass": true,
       "detail": {
         "args": ["--dangerously-bypass-approvals-and-sandbox"],
-        "alternateScreen": true,
-        "turn": null,
         "ended": "1",
         "says": "Error: Permission overrides are not supported when resuming a remote task."
       }
@@ -297,8 +291,6 @@
       "pass": true,
       "detail": {
         "args": ["-c", "sandbox_mode=\"danger-full-access\""],
-        "alternateScreen": true,
-        "turn": null,
         "ended": "1",
         "says": "Error: Permission overrides are not supported when resuming a remote task."
       }
@@ -484,6 +476,53 @@
         "effort": null
       }
     },
+    "N /new in a Read only session opened again stays Read only: its posture is in Harnu’s note": {
+      "pass": true,
+      "detail": {
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": null,
+        "wrote": false
+      }
+    },
+    "N /new in a Read only session opened again stays Read only: it has a turn by now": {
+      "pass": true,
+      "detail": {
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": null,
+        "wrote": false
+      }
+    },
+    "N /new in a Read only session opened again stays Read only: a copy": {
+      "pass": true,
+      "detail": {
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": null,
+        "wrote": false
+      }
+    },
+    "N /new in a Read only session opened again stays Read only: Harnu knows nothing of it": {
+      "pass": true,
+      "detail": {
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": null,
+        "wrote": false
+      }
+    },
+    "N and in one that can write, /new does write: the check can tell": {
+      "pass": true
+    },
     "N a Read only session in an untrusted folder opens again Read only": {
       "pass": true,
       "detail": {
@@ -510,6 +549,17 @@
         "sandbox": "read-only",
         "model": "spike-mock",
         "effort": null
+      }
+    },
+    "N a saved or named Bypass does not widen it, nor its /new": {
+      "pass": true,
+      "detail": {
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": null,
+        "wrote": false
       }
     },
     "P default_permissions wins over sandbox_mode": {
@@ -891,8 +941,8 @@
           ]
         }
       },
-      "model": {
-        "args": ["--model", "flag-model"],
+      "enable": {
+        "args": ["--enable", "goals"],
         "alternateScreen": true,
         "turn": {
           "cwd": "$HOME_O/proj",
@@ -915,8 +965,8 @@
           ]
         }
       },
-      "enable": {
-        "args": ["--enable", "goals"],
+      "model": {
+        "args": ["--model", "flag-model"],
         "alternateScreen": true,
         "turn": {
           "cwd": "$HOME_O/proj",
@@ -944,6 +994,11 @@
         "ended": "1",
         "says": "Error: --add-dir is not supported with --remote. Configure additional workspace roots on the server."
       },
+      "sandbox": {
+        "args": ["--sandbox", "danger-full-access"],
+        "ended": "1",
+        "says": "Error: Permission overrides are not supported when resuming a remote task."
+      },
       "hook-trust": {
         "args": ["--dangerously-bypass-hook-trust"],
         "alternateScreen": true,
@@ -968,36 +1023,18 @@
           ]
         }
       },
-      "approval": {
-        "args": ["--ask-for-approval", "never"],
-        "alternateScreen": true,
-        "turn": null,
-        "ended": "1",
-        "says": "Error: Permission overrides are not supported when resuming a remote task."
-      },
-      "sandbox": {
-        "args": ["--sandbox", "danger-full-access"],
-        "alternateScreen": true,
-        "turn": null,
-        "ended": "1",
-        "says": "Error: Permission overrides are not supported when resuming a remote task."
-      },
-      "no-daemon": {
-        "args": ["--no-daemon"],
-        "ended": "1",
-        "says": "ERROR: --no-daemon cannot be used with --remote."
-      },
       "bypass": {
         "args": ["--dangerously-bypass-approvals-and-sandbox"],
-        "alternateScreen": true,
-        "turn": null,
+        "ended": "1",
+        "says": "Error: Permission overrides are not supported when resuming a remote task."
+      },
+      "config-sandbox": {
+        "args": ["-c", "sandbox_mode=\"danger-full-access\""],
         "ended": "1",
         "says": "Error: Permission overrides are not supported when resuming a remote task."
       },
       "approve-for-me": {
         "args": ["--approve-for-me"],
-        "alternateScreen": false,
-        "turn": null,
         "ended": "1",
         "says": "Error: Permission overrides are not supported when resuming a remote task."
       },
@@ -1011,12 +1048,17 @@
         "ended": "1",
         "says": "Error: `--worktree` supports new interactive sessions, `codex fork`, `codex exec`, and `codex exec fork`"
       },
-      "config-sandbox": {
-        "args": ["-c", "sandbox_mode=\"danger-full-access\""],
-        "alternateScreen": true,
+      "approval": {
+        "args": ["--ask-for-approval", "never"],
+        "alternateScreen": false,
         "turn": null,
         "ended": "1",
         "says": "Error: Permission overrides are not supported when resuming a remote task."
+      },
+      "no-daemon": {
+        "args": ["--no-daemon"],
+        "ended": "1",
+        "says": "ERROR: --no-daemon cannot be used with --remote."
       }
     },
     "writer": {
@@ -1255,6 +1297,40 @@
         "effort": null
       },
       "bare": ["dangerFullAccess", "on-request"]
+    },
+    "newAfterReopen": {
+      "its posture is in Harnu’s note": {
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": null,
+        "wrote": false
+      },
+      "it has a turn by now": {
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": null,
+        "wrote": false
+      },
+      "a copy": {
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": null,
+        "wrote": false
+      },
+      "Harnu knows nothing of it": {
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": null,
+        "wrote": false
+      }
     },
     "permissions": {
       ":danger-full-access": {

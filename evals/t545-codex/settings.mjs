@@ -5,7 +5,8 @@
  *    with `--remote`. "Effect" is what the turn ran with, the model request, or the terminal's screen.
  *  - K: a session opened again, or copied, with no choice sent keeps its own; a choice that is sent wins.
  *  - N: a session opened again before its first message, where the config would let it do anything, and
- *    one started before Codex was probed: neither gets more than it was started with.
+ *    one started before Codex was probed: neither gets more than it was started with. Nor does what
+ *    `/new` opens in a Read only session that was opened again, whoever says that it is one.
  *  - P: what `default_permissions` does to the sandbox settings beside it.
  *  - W: whether `config/value/write` changes the edited key alone (decision D-8).
  *  - C: what `config/read` says of the operator's own file, and which keys Codex knows.
@@ -13,6 +14,7 @@
  * Writes `<RESULTS_DIR>/<date>-settings.json`.
  */
 import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
@@ -367,6 +369,58 @@ await firstTurn('n-new', newId).then((t) =>
   check('N the conversation of /new in a Read only session opens again Read only', isReadOnly(t), t)
 )
 
+// `/new` in a Read only session that was opened again, and one message, while the config allows everything.
+/** What the first turn of `/new` ran with, and whether its command wrote a file. */
+async function newIn(row, { spec, nativeId }) {
+  await L.tuiStart(row, b, spec.args)
+  await L.tuiWait(row, /spike-mock/)
+  await L.sleep(1000)
+  const seen = app.of(row).length
+  await L.tuiSubmit(row, '/new')
+  const id = await until('the conversation of /new', () =>
+    app
+      .of(row)
+      .slice(seen)
+      .flatMap((e) => (e.type === 'identity.bound' ? [e.ref.nativeId] : []))
+      .find((n) => n !== nativeId)
+  )
+  await L.sleep(1500)
+  await L.tuiSubmit(row, `SHELL touch ${row}.txt`)
+  const turn = await until('the turn of /new', async () => (await turnsOf(id, b))[0])
+  await L.tuiWait(row, /\(no output\)|not permitted|done|touch/i).catch(() => {})
+  await L.sleep(2500)
+  await L.tuiKill(row)
+  await close(row)
+  return { ...turn, wrote: existsSync(path.join(b.proj, `${row}.txt`)) }
+}
+const stays = (t) => isReadOnly(t) && !t.wrote
+const reopen = (row, nativeId) => app.adapter.resume({ harnuSessionId: row, nativeId, ...at() })
+await fs.writeFile(config, FULL)
+const noted = await start('n-noted', { posture: 'read-only' })
+const copyOf = await start('n-copy-of', { posture: 'read-only' })
+const stranger = await begin({})
+await restart()
+facts.newAfterReopen = {
+  'its posture is in Harnu’s note': await newIn('n-noted', await reopen('n-noted', noted)),
+  'it has a turn by now': await newIn('n-quiet', await reopen('n-quiet', quiet)),
+  'a copy': await newIn(
+    'n-copy-new',
+    await app.adapter.fork({ harnuSessionId: 'n-copy-new', ...at(), fromNativeId: copyOf })
+  ),
+  'Harnu knows nothing of it': await newIn('n-unknown', await reopen('n-unknown', stranger))
+}
+for (const [what, t] of Object.entries(facts.newAfterReopen)) {
+  check(`N /new in a Read only session opened again stays Read only: ${what}`, stays(t), t)
+}
+check(
+  'N and in one that can write, /new does write: the check can tell',
+  (
+    await start('n-wide', { posture: 'bypass' }).then(async (id) =>
+      newIn('n-wide', await reopen('n-wide', id))
+    )
+  ).wrote
+)
+
 // A folder Codex does not trust.
 const strange = path.join(b.root, 'strange')
 await fs.mkdir(strange, { recursive: true })
@@ -435,6 +489,19 @@ check(
   const t = await turnIn('n-early', spec, 'early', nativeId, b)
   await close('n-early')
   check('N a saved Read only counts for a session started before the probe', isReadOnly(t), t)
+  // Now Bypass is saved, and the row still names what it was started with.
+  await code.setClientLaunchConfig('codex', code.CODEX_LAUNCH_CATALOG, undefined, {
+    posture: 'bypass'
+  })
+  const reopened = await code.resolveAgentLaunch({
+    provider: 'codex',
+    cwd: b.proj,
+    harnuSessionId: 'n-early',
+    posture: 'bypass',
+    resumeNativeId: nativeId
+  })
+  const widened = await newIn('n-early', { spec: reopened.spec, nativeId })
+  check('N a saved or named Bypass does not widen it, nor its /new', stays(widened), widened)
 }
 await app.stop()
 
