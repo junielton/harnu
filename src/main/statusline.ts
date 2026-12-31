@@ -113,6 +113,10 @@ async function readEnabled(): Promise<boolean> {
     return true
   }
 }
+/** Where a status line leaves what it is given, or null when the operator has session telemetry off. */
+export const statusLineInbox = async (): Promise<string | null> =>
+  (await readEnabled()) ? inboxDir() : null
+
 async function writeEnabled(enabled: boolean): Promise<void> {
   await mkdir(app.getPath('userData'), { recursive: true })
   await writeFile(prefsPath(), JSON.stringify({ enabled }, null, 2) + '\n', 'utf8')

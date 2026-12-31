@@ -363,6 +363,7 @@ const botGate = (column: BotColumn, webSwitch = false): Gate =>
     verbs: botVerbs(column),
     recordId: 'r1',
     hooks: null,
+    statusInbox: null,
     network: { ownAddresses: ['127.0.0.1'], allAddresses: true, agentSocket: null, proxy: false }
   })
 interface BotSettings {
