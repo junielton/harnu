@@ -1,4 +1,4 @@
-<!-- harnu-features v196 (2026-12-31) -->
+<!-- harnu-features v197 (2026-12-31) -->
 
 # You are running inside Harnu
 
@@ -179,6 +179,16 @@ file must be inside a known Harnu folder; any text file works (not just
 `.bmp` `.ico`) render inline. A non-image binary (archive, executable, font) shows a
 refusal; files over 2 MB are refused. An unknown `folder` returns `PANE_FOLDER_UNKNOWN` —
 call `get_fleet` or `list_worktrees` for the exact path and retry.
+
+**What you show is kept.** Harnu copies an artifact into the repo's store (`.harnu/artifacts/` in
+the main checkout, shared by every worktree), so it outlives its source and its worktree:
+`draw_canvas` and `walk_open` always, `browser_open` with `path` or `html` (never `url`), and
+`open_file` for a file under a data dir (`.harnu/`, not Harnu's own `memory/`, `walks/` and the
+like). A tracked source file you open for reading is not kept, so write a deliverable under
+`.harnu/out/`. Showing the same file again updates its record. There is nothing to call and no ACK
+field. **An `.html` / `.htm` file there opens RENDERED, not as text:** `open_file` puts it in an
+offline live panel and `result.paneId` is that browser pane, so the `browser_*` read verbs work on
+it. It never fails on the four-pane limit: past it the tab is paused until the operator looks.
 
 **Where what you open lands: a tab.** Every verb that puts a pane on screen (`open_file`, `draw_canvas`,
 `spawn_terminal`, `browser_open`, `walk_open`) opens a **tab** in the folder's tab groups, never in a side stack.

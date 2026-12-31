@@ -14,10 +14,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
+- **Harnu keeps a copy of what an agent shows you.** A document, image, canvas or page a session shows from a data folder (`.harnu/…`), every canvas it draws and every walk it opens is recorded in one store per repository, shared by its worktrees, so it is still there after the source file or the worktree is gone. There is no list of them in the app yet.
 - **You can see which session opened each thing an agent put on screen.** A doc, image, board, browser page or walk that a session opened shows an icon at the end of its bar: its colour and shape say whether it belongs to the session you have selected, to another one, or to one Harnu cannot name. Hover it for the name, click it to go to that session. A small seal at the top right of each terminal counts the artifacts that session owns, in every folder, and lists them; while another session's artifact is on screen, the seal and that session's tab say so. Tabs you opened yourself carry none of this.
 
 ### Changed
 
+- **An HTML artifact opens as a page, not as code.** An `.html` or `.htm` file under a data folder is shown rendered, in an offline browser pane, whether a session opens it or you open it from Explorer, a path, a link in a document, a walk or a mission's evidence. A tracked `.html` source file still shows its text.
 - **An answer you give in an artifact goes to the session that owns it, never to an unrelated one.** A lesson's result goes to the session its file names, else to the session that opened the lesson, else to the selected one, and a resting session is woken to take it. When the session is gone or cannot be resumed, the answer is held: a lesson keeps your grade and offers **Copy result**, and a page's button, a comment or a walk answer waits as it already does.
 
 ## 2026-12-30
