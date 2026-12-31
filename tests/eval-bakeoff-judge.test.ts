@@ -21,10 +21,6 @@ const FAKE = resolve(__dirname, 'fixtures/eval-bakeoff/fake-claude.mjs')
 const LISTING_FAKE = resolve(__dirname, 'fixtures/eval-bakeoff/s3/listing-claude.mjs')
 const PROBLEM_DIR = resolve(__dirname, 'fixtures/eval-bakeoff/s3/problem')
 const SCORE_SHEET = resolve(__dirname, '../scripts/eval/bakeoff/prompts/score-sheet.md')
-const S10_SCORE_SHEET = resolve(
-  __dirname,
-  '../docs/specs/2026-11-harnu-spec/bakeoff/judges/score-sheet.md'
-)
 const PROBLEM = { id: 'fixture-problem', dir: PROBLEM_DIR }
 const ROUND_ID = 'round-20261109-1900'
 const SLOW_TEST_MS = 120_000
@@ -537,15 +533,6 @@ it('scores count every atom id, covered 1, partial 0.5, anything else 0', async 
     acExecutable: 3,
     builderGuesses: 1
   })
-})
-
-it('the score sheet is the S-10 sheet with its one edit', () => {
-  const source = readFileSync(S10_SCORE_SHEET, 'utf8')
-  const from = 'For every atom in `atoms.md` (R-1 to R-8, O-1 to O-16), say'
-  expect(source).toContain(from)
-  expect(readFileSync(SCORE_SHEET, 'utf8')).toBe(
-    source.replace(from, 'For every id in `atoms.md`, say')
-  )
 })
 
 it('a front matter behind a byte-order mark is still stripped', async () => {

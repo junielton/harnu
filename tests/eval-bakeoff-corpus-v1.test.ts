@@ -2,6 +2,9 @@
  * T676 S-7 — corpus v1, the six committed dev problems of
  * `scripts/eval/bakeoff/corpus/dev/`. Reads committed files only: no network, no
  * target checkout. Their actual validation is AC-24, a script proof.
+ *
+ * Every check against the S-10 material in `docs/specs/` belongs here: this file runs in the
+ * `unit` project, and the path filter of the `eval` one does not cover `docs/`.
  */
 import { expect, it } from 'vitest'
 import { createHash } from 'node:crypto'
@@ -13,6 +16,7 @@ const REPO = resolve(__dirname, '..')
 const CORPUS = resolve(REPO, 'scripts/eval/bakeoff/corpus/dev')
 const CORPUS_MODULE = resolve(REPO, 'scripts/eval/bakeoff/corpus.mjs')
 const S10 = resolve(REPO, 'docs/specs/2026-11-harnu-spec/bakeoff')
+const SCORE_SHEET = resolve(REPO, 'scripts/eval/bakeoff/prompts/score-sheet.md')
 const P1 = 'sqlite-utils-json-key'
 const RECONSTRUCTED_REFERENCE_SHA256 =
   'daa790468d8a2f29e56ab3c280972b9120e759a61c0e1dbd8c9cfa73966a94fc'
@@ -123,4 +127,13 @@ it('the six dev problems carry a pick log and P2-P6 were authored in the sandbox
     }
     expect(pick, `${problem.id}/pick.md`).toContain(problem.target.commit)
   }
+})
+
+it('the score sheet is the S-10 sheet with its one edit', () => {
+  const source = readFileSync(join(S10, 'judges/score-sheet.md'), 'utf8')
+  const from = 'For every atom in `atoms.md` (R-1 to R-8, O-1 to O-16), say'
+  expect(source).toContain(from)
+  expect(readFileSync(SCORE_SHEET, 'utf8')).toBe(
+    source.replace(from, 'For every id in `atoms.md`, say')
+  )
 })
