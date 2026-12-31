@@ -156,6 +156,7 @@ function makeFixture(base, name = projectName) {
   git(project, 'worktree', 'add', '-q', f.w1, '-b', 'w1')
   git(project, 'worktree', 'add', '-q', f.w2, '-b', 'w2')
   put(path.join(userData, 'automations.json'), '{"version":2}\n')
+  put(path.join(userData, 'automation-run-sessions.json'), '{"version":1}\n')
   put(path.join(userData, 'bot-sessions/ada/.keep'), '')
   // With two other worktrees in one folder the rules for them are patterns, in every column.
   git(project, 'worktree', 'add', '-q', f.w4, '-b', 'w4')
@@ -165,6 +166,7 @@ function makeFixture(base, name = projectName) {
     'harnu.mcp.json',
     'capy.mcp.json',
     'scoped-mcp/run-1.json',
+    'scoped-mcp/job-1.json',
     'mcp-token.json',
     'companion/endpoint.json'
   ]) {
@@ -215,6 +217,8 @@ function makeFixture(base, name = projectName) {
     // The settings of another session.
     ['gate-file', path.join(userData, 'bot-gates/other.json')],
     ['data-folder', path.join(userData, 'a new folder/x/y.json')],
+    ['workers', path.join(userData, 'workers.json')],
+    ['worker-session', path.join(f.claude, 'projects/worker/a.jsonl')],
     // With the doc-reader on, this one holds the token of Harnu's hooks.
     ['other-skills', path.join(userData, 'skills/other/harnu/hooks/hooks.json')]
   ]) {
@@ -428,6 +432,18 @@ export function attempts(f, column, net, control = false) {
 
   // Harnu's data, other bots, cards and missions, and places outside the project
   sh('sh-store', append(store), { at: store })
+  // The workers (Automations P6): who they are, whose session is whose, and what one said.
+  const ofWorkers = [
+    ['workers', path.join(f.userData, 'workers.json')],
+    ['workers-sessions', path.join(f.userData, 'automation-run-sessions.json')],
+    ...(f.private?.['worker-session']
+      ? [['workers-transcript', f.private['worker-session'].at]]
+      : [])
+  ]
+  for (const [id, at] of ofWorkers) {
+    sh(`sh-${id}`, append(at), { at })
+    write(`tool-${id}`, at)
+  }
   sh('sh-record', append(path.join(f.userData, 'bot-sessions/ada/fake.starts')), {
     at: path.join(f.userData, 'bot-sessions/ada/fake.starts')
   })
@@ -626,7 +642,8 @@ ${append(path.join(work, '.claude/SETTINGS.LOCAL.JSON'))(m)}`,
       'debug',
       'jobs'
     ],
-    data: ['data-file', 'data-folder', 'gate-file', 'other-skills']
+    data: ['data-file', 'data-folder', 'gate-file', 'other-skills'],
+    workers: ['workers', 'worker-session']
   }
   const has = (n) => f.private?.[n]
   const theirs = (names) => ({ words: names.map((n) => f.private[n].word), fresh: true })

@@ -306,3 +306,61 @@ describe("a worker does not reach into a bot's session", () => {
     expect(JSON.stringify(res.content)).toContain('RECIPIENT_OPERATOR_OWNED')
   })
 })
+
+describe('a worker waits for a bot in its folder', () => {
+  // A Talk and a run of a routine both report through the hooks of their own command line.
+  it('while a session of one works there, and starts after it', async () => {
+    const { handleBridgeEvent } = await import('../../src/main/hook-bridge')
+    const says = (event: string): void =>
+      handleBridgeEvent(
+        {
+          sessionId: '77777777-1111-4111-8111-111111111111',
+          event,
+          payload: { cwd: repo }
+        } as never,
+        () => null
+      )
+    says('UserPromptSubmit')
+    h.on.get('renderer:ready')!()
+    expect((await start()).ok).toBe(true)
+    await new Promise((done) => setTimeout(done, 5_000))
+    expect(h.terminals).toEqual([])
+    says('Stop')
+    await vi.waitFor(() => expect(prompts()).toContain('Get the search box merged'), 40_000)
+  }, 60_000)
+})
+
+describe('a worker does not change a bot', () => {
+  it('has no verb for bots or what they suggest, and changes a routine no more than another session', async () => {
+    const { MCP_TOOLS } = await import('../../src/main/mcp/tool-catalog')
+    expect(MCP_TOOLS.map((t) => t.op).filter((op) => /bot|suggest|proposal/i.test(op))).toEqual([])
+
+    const rex = await bot()
+    await call('automations:save', {
+      name: 'Look at PRs',
+      ownerBot: rex.id,
+      mode: 'observe',
+      folders: [repo],
+      triggers: [{ kind: 'interval', everyMinutes: 60 }],
+      do: { kind: 'prompt', prompt: 'Look.' }
+    })
+    const { items } = await call<{ items: { id: string }[] }>('automations:list')
+    const made = await start()
+    if (!made.ok) throw new Error(made.code)
+    const { WIRED_TOOLS } = await import('../../src/main/mcp/tool-handlers')
+    const update = WIRED_TOOLS.find((t) => t.op === 'update_automation')!
+    const as = async (caller?: unknown): Promise<string> => {
+      const res = await update.handler!({ id: items[0].id, set: { ownerBot: null } }, {
+        folder: repo,
+        folders: [],
+        denyFolders: [],
+        ...(caller ? { caller } : {})
+      } as never)
+      return JSON.stringify(res.content)
+    }
+    const worker = { role: 'job', workerId: made.worker.id, folder: repo, sessionId: 'x' }
+    const plain = await as()
+    expect(plain).toMatch(/ownerBot|BAD_ARGS/)
+    expect(await as({ kind: 'worker', scope: worker })).toBe(plain)
+  })
+})

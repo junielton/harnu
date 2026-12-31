@@ -187,6 +187,14 @@ describe('the verdict', () => {
 })
 
 describe('nothing Harnu does on its own takes it', () => {
+  it('a worker and a bot in one worktree hold it each: the bot still does when the worker is done', () => {
+    const bots = [{ id: 'b1', name: 'Ada', notes: true }]
+    const both = judged({ bots, workerHold: true })
+    expect(both.bucket).toBe('in-use')
+    expect(refusalOf(both, { confirmed: true } as never)).toBe('not-ready')
+    expect(judged({ bots }).bucket).toBe('review')
+  })
+
   const prefs = { ...defaultGcPrefs(), autopilot: true, firstReportAcknowledged: true }
 
   it.each([
