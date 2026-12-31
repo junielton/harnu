@@ -517,6 +517,46 @@ describe('S-11 — coldness costs the merge no page', () => {
     expect((await listed(dir, query))[0]).toBe(partial)
     expect(await listed(dir, query, { also: ['violet anchor'], limit: 2 })).toContain(whole)
   })
+  it('lists a replaced decision with its replacement in the place left to a phrasing', async () => {
+    // Nothing is cold: the merge owes the replacement its place, whatever brought the other up.
+    const full = [session(RECENT, 'a'), session(RECENT, 'b')]
+    const replaced = 'pages/decision-old'
+    const successor = 'pages/decision-new'
+    const dir = await memory({
+      [full[0]]: digest(RECENT, WORDS),
+      [full[1]]: digest(RECENT, WORDS),
+      [replaced]: typed(1, { supersededBy: entryId(2) }, 'violet anchor'),
+      [successor]: typed(
+        2,
+        { supersedes: entryId(1) },
+        'violet only, and a long line of other words so that this page holds the phrasing less well'
+      )
+    })
+    const got = await listed(dir, WORDS, { also: ['violet anchor'], limit: 2 })
+    expect(got).toEqual([full[0], successor])
+  })
+
+  it('gives no full match up to a page with no word of the query for being cold', async () => {
+    const named = concept('named')
+    const fresh = session(RECENT, 'a')
+    const aged = session('2030-01-01', 'b')
+    const other = session('2030-01-01', 'c')
+    const pages = (old: string): Record<string, string> => ({
+      [named]: typed(1, { title: WORDS }, 'nothing else'),
+      [fresh]: digest(RECENT, WORDS, WORDS, WORDS, 'violet anchor'),
+      [aged]: digest(old, WORDS, 'violet anchor', 'violet anchor', 'violet anchor'),
+      [other]: digest(old, 'quartz')
+    })
+    const full = [named, fresh, aged]
+    const phrasings = { also: ['violet anchor', 'quartz meadow'] }
+    const [cold, none] = [await memory(pages('2030-01-01')), await memory(pages(RECENT))]
+    for (const limit of [2, 3]) {
+      const kept = async (dir: string): Promise<number> =>
+        (await listed(dir, WORDS, { ...phrasings, limit })).filter((page) => full.includes(page))
+          .length
+      expect(await kept(cold), `limit ${limit}`).toBeGreaterThanOrEqual(await kept(none))
+    }
+  })
 })
 
 // ---- Generated memories ---------------------------------------------------------
