@@ -154,10 +154,11 @@ const REPLY_CHARS_PER_PAUSE = 1 << 15
  */
 const COMMAND_BUDGET_MS = 1_200
 /**
- * Past that: the last piece of the log and the answer. Then the commands are given up. Together
- * under the time `memory_query` gives past sessions, so a slow command log never costs the prompts.
+ * Past that: the last piece of the log and the answer. Then the commands are given up, counted from
+ * the start of the search: 300 ms under what `memory_query` gives past sessions, for what is still
+ * to be done with the prompts, so that waiting for the command log never costs them.
  */
-const COMMAND_GRACE_MS = 700
+const COMMAND_GRACE_MS = 500
 /** A file of one repository: its index, a temporary copy, one set aside, or its lock. */
 const OWN_FILE = /^\.?([0-9a-f]{24})\./
 const LOCK_FILE = /\.lock(\.reclaim)?$/
@@ -1000,8 +1001,8 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     const deadline = started + (deps.commandBudgetMs ?? COMMAND_BUDGET_MS)
     let timer: NodeJS.Timeout | undefined
     const late = new Promise<CommandSearch>((resolve) => {
-      const left = Math.max(0, deadline - performance.now())
-      timer = setTimeout(() => resolve(none), left + COMMAND_GRACE_MS)
+      const left = Math.max(0, deadline + COMMAND_GRACE_MS - performance.now())
+      timer = setTimeout(() => resolve(none), left)
       timer.unref()
     })
     const answer = commands.search(checkout, query, denied, deadline, also).catch((err) => {
