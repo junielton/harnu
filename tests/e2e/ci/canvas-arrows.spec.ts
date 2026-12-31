@@ -1639,7 +1639,6 @@ test.describe('canvas arrows by hand (S-2)', () => {
       )
       await automatic.click()
       await expect(automatic).toHaveAttribute('aria-checked', 'true')
-      await page.keyboard.press('Escape')
     }
 
     await expect.poll(drawnPaths).toEqual(harnu)
@@ -1657,6 +1656,7 @@ test.describe('canvas arrows by hand (S-2)', () => {
     // A straight arrow crosses a curve at the middle of both, where their texts sit, and an
     // elbow runs through a shape: what a picture and `problems` can only get from the path drawn.
     const tone = { 'e-straight': 'amber', 'e-curve': 'red', 'e-elbow': 'blue', 'e-auto': 'green' }
+    const colour = { amber: '--color-warning', red: '--color-red', blue: '--color-blue' }
     const arrow = (id: keyof typeof tone, source: string, target: string, line?: string) => ({
       id,
       source,
@@ -1674,22 +1674,25 @@ test.describe('canvas arrows by hand (S-2)', () => {
         node('n-d', 'box', 360, 0, 140, 60),
         node('n-e', 'box', 0, 360, 140, 60),
         node('n-f', 'box', 360, 440, 140, 60),
-        node('n-x', 'box', 175, 420, 50, 40),
+        node('n-x', 'box', 170, 370, 50, 40),
         node('n-g', 'box', 600, 0, 140, 60),
         node('n-h', 'box', 600, 240, 140, 60)
       ],
       edges: [
-        arrow('e-straight', 'n-a', 'n-b', 'straight'),
         arrow('e-curve', 'n-c', 'n-d', 'curve'),
+        // After the curve in the file, so its text is the one on top where the two meet.
+        arrow('e-straight', 'n-a', 'n-b', 'straight'),
         arrow('e-elbow', 'n-e', 'n-f', 'elbow'),
         arrow('e-auto', 'n-g', 'n-h')
       ]
     }
     const ids = Object.keys(tone)
+    // Each call differs: a call repeated word for word is answered with the first answer again.
+    let asked = 0
     const problemsNow = async (): Promise<{ kind: string; ids: string[] }[]> => {
       const answer = await mcp.call('draw_canvas', {
         folder,
-        ops: [{ op: 'update_node', id: 'n-x', label: 'n-x' }]
+        ops: [{ op: 'update_node', id: 'n-x', zIndex: ++asked }]
       })
       expect(answer.ok).toBe(true)
       await settled()
@@ -1709,8 +1712,11 @@ test.describe('canvas arrows by hand (S-2)', () => {
     await showBoard(board)
     await drag(centre(await pillBox('e-straight')), await lineAt('e-straight', 0.2))
     await expectLabelOnLine('e-straight', 0.2)
-    await saveAndRead()
+    const file = await saveAndRead()
+    const stored = file.edges.find((e) => e.id === 'e-straight')!.props!.path as { labelAt: number }
+    expect(stored.labelAt).toBeCloseTo(0.2, 1)
     await reopen()
+    await expectLabelOnLine('e-straight', 0.2)
     const moved = await problemsNow()
     expect(moved).toContainEqual({ kind: 'arrow-crosses-node', ids: ['e-elbow', 'n-x'] })
     expect(moved).toContainEqual(crossed('e-straight', 'e-curve'))
@@ -1750,12 +1756,20 @@ test.describe('canvas arrows by hand (S-2)', () => {
       host.innerHTML = svg.slice(svg.indexOf('<svg'))
       document.body.appendChild(host)
     }, svg)
-    for (const { id, d, text } of onPane) {
-      const inSvg = page.locator(`#line-svg g.x6-edge[data-cell-id="${id}"]`)
-      expect(await inSvg.locator('path[marker-end]').getAttribute('d'), `SVG, ${id}`).toBe(d)
-      expect(await inSvg.locator('.x6-edge-label').getAttribute('transform'), `SVG, ${id}`).toBe(
-        text
+    // The file keeps no cell ids: its arrow lines are the pane's lines, its texts in their places.
+    const inSvg = await page.evaluate(() => ({
+      lines: [...document.querySelectorAll('#line-svg path[marker-end]')].map((el) =>
+        el.getAttribute('d')
+      ),
+      places: [...document.querySelectorAll('#line-svg g[transform]')].map((el) =>
+        el.getAttribute('transform')
       )
+    }))
+    expect(inSvg.lines.sort(), 'the SVG draws the lines of the pane').toEqual(
+      onPane.map((arrow) => arrow.d).sort()
+    )
+    for (const { id, text } of onPane) {
+      expect(inSvg.places, `SVG: the text of ${id}`).toContain(text)
     }
     await page.evaluate(() => document.getElementById('line-svg')!.remove())
 
@@ -1764,21 +1778,22 @@ test.describe('canvas arrows by hand (S-2)', () => {
       .split(' ')
       .map(Number)
     const inks = await Promise.all(
-      ids.map(async (id) => rgb(await token(`--color-${tone[id as keyof typeof tone]}`)))
+      ids.map(async (id) => {
+        const name = tone[id as keyof typeof tone]
+        return rgb(await token(colour[name as keyof typeof colour] ?? `--color-${name}`))
+      })
     )
+    // A text's tag and a shape are painted over a line.
+    const above = [...onPane.map((arrow) => arrow.rect), ...(board.nodes as unknown as Box[])]
     const hidden = (p: Point): boolean =>
-      onPane.some(
-        ({ rect }) =>
-          p.x > rect.x - 2 &&
-          p.x < rect.x + rect.width + 2 &&
-          p.y > rect.y - 2 &&
-          p.y < rect.y + rect.height + 2
+      above.some(
+        (b) => p.x > b.x - 2 && p.x < b.x + b.width + 2 && p.y > b.y - 2 && p.y < b.y + b.height + 2
       )
     for (const kind of ['session', 'png'] as const) {
       const picture = await pictureOf(kind)
       for (const [i, { id, along, rect }] of onPane.entries()) {
         const clear = along.filter((p) => !hidden(p))
-        expect(clear.length, `${id}: points of its line clear of every text`).toBeGreaterThan(20)
+        expect(clear.length, `${id}: points of its line with nothing over them`).toBeGreaterThan(20)
         // Where another arrow runs over this one, its own colour is not there.
         const found = await inkAt(picture, frame, clear, inks[i])
         expect(found / clear.length, `${kind}: ${id} runs where the pane drew it`).toBeGreaterThan(
