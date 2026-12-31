@@ -66,11 +66,14 @@ const { adapter, port, pids, of, ends, open, stop } = await startHarnu(d, { open
 const inProj = (f) => existsSync(path.join(d.proj, f))
 const asked = (row) => of(row).filter((e) => e.type === 'approval.requested')
 const bound = (row) => of(row).filter((e) => e.type === 'identity.bound')
-/** Without the one thing a read-only session says at its start. */
+/** What its row says, without the one thing a read-only session says at its start. */
 const told = (row) =>
   of(row)
     .flatMap((e) => (e.type === 'session.metadata.updated' ? [e.metadata] : []))
-    .filter((m, i) => !(i === 0 && m.readOnly === 'holds'))
+    .filter((m, i) => !(i === 0 && m.readOnly === 'holds') && !m.terminalLeft)
+/** How often the app was told that the terminal left the conversation of the row. */
+const lefts = (row) =>
+  of(row).filter((e) => e.type === 'session.metadata.updated' && e.metadata.terminalLeft).length
 
 async function session(row, posture) {
   const r = await open(row, { posture })
@@ -612,6 +615,55 @@ async function failedLookups() {
   await adapter.release({ harnuSessionId: row }, 'stop')
 }
 await run('failed lookups', failedLookups)
+
+// A `/new` in a gap that no prompt ever goes to: the first conversation gets no messages until it is opened again.
+async function unusedNew() {
+  const row = 'unused'
+  const { sock, nativeId: first } = await session(row, 'ask')
+  await next(row, 'ESC', 'unused-1.txt')
+  harnuTurns.length = 0
+  const before = { left: lefts(row), message: (await send(row, first)).outcome }
+  await until('the turn of the message', () => ends(row).length > 1)
+  await gap(row, sock, () => typed(row, '/new'))
+  const there = { left: lefts(row), row: now(row), message: (await send(row, first)).outcome }
+  await typed(row, `/resume ${first}`)
+  const works = await next(row, 'ESC', 'unused-2.txt')
+  await L.sleep(1000)
+  const back = { works, row: now(row), message: (await send(row, first)).outcome }
+  check(
+    'an unused /new in a gap: the row stays, and the app is told that the terminal left it',
+    before.left === 0 && there.left === 1 && there.row === first,
+    { before, there }
+  )
+  check(
+    'no message goes to the first conversation, also after /resume back and a turn there',
+    before.message === 'delivered' &&
+      there.message === 'queued' &&
+      back.message === 'queued' &&
+      operatorAnswers(back.works) &&
+      back.row === first &&
+      harnuTurns.length === 1,
+    { before, there, back, harnuTurns }
+  )
+
+  await L.tuiKill(row)
+  await adapter.release({ harnuSessionId: row }, 'stop')
+  const again = 'unused-again'
+  const { spec } = await open(again, { posture: 'ask' }, first)
+  await L.tuiStart(again, d, spec.args)
+  await L.tuiWait(again, /Ask Codex/, { what: 'the TUI' })
+  await L.sleep(1500)
+  const opened = { left: lefts(again), ...(await send(again, first)) }
+  facts['an unused /new in a gap'] = { before, there, back, opened }
+  check(
+    'and once it is opened again messages go there',
+    opened.left === 0 && opened.outcome === 'delivered' && harnuTurns.length === 2,
+    { opened, harnuTurns }
+  )
+  await L.tuiKill(again)
+  await adapter.release({ harnuSessionId: again }, 'stop')
+}
+await run('an unused /new', unusedNew)
 
 await stop()
 await L.cleanup()
