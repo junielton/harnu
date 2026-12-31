@@ -131,15 +131,23 @@ function folded(word: string): string {
   return key === undefined || more !== undefined ? lower : key
 }
 
+/** Whether a word as written can have no other form: a sign, a digit, or capitals that name. */
+const namesItself = (word: string): boolean =>
+  !PLAIN.test(word) ||
+  CAMEL.test(word) ||
+  (word === word.toUpperCase() && word !== word.toLowerCase() && word.length > 1)
+
+/** Whether a folded word is too short to have forms, or only looks inflected. */
+const onlyItself = (own: string): boolean => own.length <= 3 || WHOLE.has(own)
+
 /**
  * The keys of one word, the word itself first. `word` is as written or as the search folds it; a
  * word in capitals, in `camelCase`, or holding a digit or a sign has only itself, as written.
  */
 export function formKeys(word: string): string[] {
-  if (!PLAIN.test(word) || CAMEL.test(word)) return [word]
-  if (word === word.toUpperCase() && word !== word.toLowerCase() && word.length > 1) return [word]
+  if (namesItself(word)) return [word]
   const own = folded(word)
-  if (own.length <= 3 || WHOLE.has(own)) return [own]
+  if (onlyItself(own)) return [own]
   const keys = [own]
   const add = (base: string): void => {
     if (!keys.includes(base)) keys.push(base)
@@ -153,4 +161,33 @@ export function formKeys(word: string): string[] {
   english(own, add)
   portuguese(own, add)
   return keys
+}
+
+/**
+ * How the inflections of a base start: what is left of it before what they change. The shorter a
+ * start, the more words a search reads for nothing, so each ending gives up no more than it must.
+ */
+function startOf(base: string): string {
+  // `usar` and `usou`, `acao` and `acoes`, `util` and `uteis`: two letters change.
+  if (/(?:ar|er|ir|ao|il)$/.test(base)) return base.slice(0, -2)
+  // `use` and `using`, `copy` and `copies`, `canal` and `canais`, `homem` and `homens`.
+  return /[aeoylm]$/.test(base) ? base.slice(0, -1) : base
+}
+
+/**
+ * How the forms of `word` start, folded: every word that shares a key with it begins with one of
+ * these, none of which begins another. None for a word that is exact only. `word` is as written,
+ * as for {@link formKeys}: a search looks for its forms where these start, and nowhere else.
+ */
+export function formStarts(word: string): string[] {
+  if (namesItself(word) || onlyItself(folded(word))) return []
+  const starts = new Set<string>()
+  for (const key of formKeys(word)) {
+    for (const [form, base] of IRREGULAR) if (base === key) starts.add(form)
+    starts.add(startOf(key))
+    // `ficar` and `fiquei`.
+    if (key.endsWith('car')) starts.add(key.slice(0, -3) + 'qu')
+  }
+  const all = [...starts]
+  return all.filter((start) => !all.some((other) => other !== start && start.startsWith(other)))
 }
