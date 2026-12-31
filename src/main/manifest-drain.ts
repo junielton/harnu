@@ -1,4 +1,5 @@
 import { sortManifestQueue, nextManifestDrainTarget } from './roadmap-core'
+import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
 
 /**
  * T113 — background manifest drain: the main-process drain DRIVER.
@@ -33,6 +34,19 @@ export interface DrainCardView {
   session?: string
   /** `internal` never spawns (T102); `worktree` cuts one before spawning. */
   substrate?: string
+  /** T545 D3: the mission the card is a step of, so the client check sees a step card as one. */
+  mission?: string
+  /** T545 D3: the client the card runs on; absent (or the default) takes the routing table. */
+  provider?: string
+  /** T545 D3 (D-5): another client's launch model and effort, from the entry that stamped the card. */
+  clientModel?: string
+  clientEffort?: string
+}
+
+/** What another client launches with; a key left out is the client's own default (D-5). */
+export interface DrainClientLaunch {
+  model?: string
+  effort?: string
 }
 
 /** Routing resolved kind → per-repo table → hardcoded default (T97). */
@@ -146,8 +160,13 @@ export interface DrainPassDeps {
   spawnSession(
     folder: string,
     prompt: string,
-    routing: DrainRouting,
-    adopted?: DrainAdoptedFolder
+    /** `null` for another client: it launches with its own model and effort (T545 D3). */
+    routing: DrainRouting | null,
+    adopted?: DrainAdoptedFolder,
+    /** T545 D3: the client, only when it is not the default one. */
+    provider?: string,
+    /** D-5: that client's model and effort, when the card carries any. */
+    client?: DrainClientLaunch
   ): Promise<DrainSpawnResult>
   /**
    * Roll back a worktree {@link createWorktree} cut when the spawn after it
@@ -178,6 +197,11 @@ export interface DrainPassDeps {
   resolveBranch(spawnFolder: string): Promise<string | undefined>
   /** Refund a grant unit `plan` reserved, when the dispatch didn't launch. */
   releaseGrant(grantId: string): void
+  /**
+   * T545 D3: why a card may not launch on `provider` now (the flag can change after the stamp), as one
+   * line, or null. Omitted: every client launches.
+   */
+  clientRefusal?(slug: string, provider: string | undefined, mission?: string): string | null
   emit(event: DrainEvent): void
 }
 
@@ -193,7 +217,16 @@ export interface DrainPassResult {
 }
 
 /** The `dispatched-with` audit line (mirror of `routing-policy#formatDispatchedWith`). */
-function formatDispatchedWith(r: DrainRouting): string {
+function formatDispatchedWith(
+  r: DrainRouting | null,
+  provider?: string,
+  client?: DrainClientLaunch
+): string {
+  // T545 D3: another client launched with the card's model and effort (D-5), else its own defaults.
+  if (r === null) {
+    if (!client?.model && !client?.effort) return `dispatched-with: ${provider ?? '?'} · default`
+    return `dispatched-with: ${provider ?? '?'} · ${client.model ?? 'default'}·${client.effort ?? 'default'}`
+  }
   return `dispatched-with: ${r.model}·${r.effort}`
 }
 
@@ -260,6 +293,17 @@ export async function runDrainPass(folder: string, deps: DrainPassDeps): Promise
       confirmCards.push({ slug, reason: plan.reason })
       continue
     }
+    // T545 D3: the default client is unstamped; any other is checked again here, before anything is cut.
+    const provider =
+      target.provider !== undefined && target.provider !== DEFAULT_SESSION_PROVIDER
+        ? target.provider
+        : undefined
+    const refused = provider ? (deps.clientRefusal?.(slug, provider, target.mission) ?? null) : null
+    if (refused) {
+      if (plan.grantId !== null) deps.releaseGrant(plan.grantId)
+      failedCards.push({ slug, reason: refused })
+      continue
+    }
 
     let spawnFolder = folder
     let createdWorktree: DrainCreatedWorktree | null = null
@@ -273,13 +317,24 @@ export async function runDrainPass(folder: string, deps: DrainPassDeps): Promise
       spawnFolder = wt.path
     }
 
-    const routing = await deps.resolveRouting(folder, target.kind)
-    const spawnResult = await deps.spawnSession(
-      spawnFolder,
-      plan.prompt,
-      routing,
-      createdWorktree?.adopted
-    )
+    const routing = provider ? null : await deps.resolveRouting(folder, target.kind)
+    const client: DrainClientLaunch | undefined =
+      provider && (target.clientModel || target.clientEffort)
+        ? {
+            ...(target.clientModel ? { model: target.clientModel } : {}),
+            ...(target.clientEffort ? { effort: target.clientEffort } : {})
+          }
+        : undefined
+    const spawnResult = provider
+      ? await deps.spawnSession(
+          spawnFolder,
+          plan.prompt,
+          routing,
+          createdWorktree?.adopted,
+          provider,
+          client
+        )
+      : await deps.spawnSession(spawnFolder, plan.prompt, routing, createdWorktree?.adopted)
     if (!spawnResult.ok) {
       if (plan.grantId !== null) deps.releaseGrant(plan.grantId)
       // BUG-62: a worktree created for a spawn that then fails is an orphan
@@ -305,7 +360,7 @@ export async function runDrainPass(folder: string, deps: DrainPassDeps): Promise
       folder,
       slug,
       sessionId,
-      formatDispatchedWith(routing),
+      formatDispatchedWith(routing, provider, client),
       target.substrate ?? 'session',
       executedIn
     )

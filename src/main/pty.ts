@@ -1,10 +1,14 @@
 import { DEFAULT_SESSION_PROVIDER, isBareSessionUuid } from '../shared/session-id'
 import { randomUUID } from 'crypto'
+import type { Posture, ProviderId } from '../shared/agent-adapter'
+import { resolveAgentLaunch } from './agent-launch'
 import { app, ipcMain, BrowserWindow } from 'electron'
 import os from 'os'
 import { existsSync, readdirSync, rmSync } from 'fs'
 import { mkdir, writeFile } from 'fs/promises'
 import { dirname, join } from 'path'
+import { Worker } from 'node:worker_threads'
+import { createSessionScreens, type ScreenWorker, type SessionScreen } from './session-screens'
 import { resolveClaudePath } from './claude-cli'
 import {
   applyCompanionArgv,
@@ -61,7 +65,7 @@ import {
   setCompanionSpawnKindResolver
 } from './companion/host'
 import { pruneTaskState } from './hook-bridge'
-import { getTaskState } from './detect/task-state-hub'
+import { getTaskState, moveTaskState } from './detect/task-state-hub'
 import type { TaskState } from './hook-state'
 import { RingBuffer } from './pty-ring-buffer'
 import {
@@ -132,11 +136,13 @@ import { operatorTyping } from '../shared/operator-input'
 import { getPolicy } from './monitor/policy-store'
 import {
   AGENT_TERMINAL_SIZE,
+  isTerminalReply,
   TOMBSTONE_MS,
   tailSnapshot,
   terminalRegistry,
   type TerminalOrigin
 } from './terminal-registry'
+import { isPointerMotion } from './message-notice-guard'
 import { terminalLeases } from './terminal-lease'
 import {
   ScreenModel,
@@ -148,7 +154,9 @@ import {
 } from './terminal-screen'
 import type { SpawnKind } from '../shared/spawn-kind'
 import { adapterFor } from './adapter-registry'
-import { releaseAdapterBinding, routeAdapterEvent } from './adapter-router'
+import { addRouterSink, releaseAdapterBinding, routeAdapterEvent } from './adapter-router'
+import { noteAgentInput } from './session-signal'
+import { setRunningProcessSource, type RunningProcess } from './running-processes'
 
 /**
  * Resolve a requested cwd to a directory that actually exists on disk.
@@ -384,6 +392,16 @@ export function onPtyGone(fn: () => void): () => void {
   }
 }
 
+function announcePtyGone(): void {
+  for (const fn of ptyGoneListeners) {
+    try {
+      fn()
+    } catch (err) {
+      console.error('[pty] gone listener threw', err)
+    }
+  }
+}
+
 export interface CreateOpts {
   cwd?: string
   cols: number
@@ -505,6 +523,24 @@ export interface CreateOpts {
    */
   spawnedBy?: SpawnOrigin
   /**
+   * T545 D1: launch an agent client other than Claude Code (an experimental one the flag turned
+   * on), through its adapter. Only with `kind: 'shell'` (the default), so the PTY is never parked
+   * (D-3). With a `sessionKey` (T545 D2: a sidebar row of that client) it is deduped and indexed
+   * under that key, which is also its `harnuSessionId`.
+   */
+  agent?: {
+    provider: ProviderId
+    /** Resume this native session instead of starting a new one. */
+    resumeNativeId?: string
+    model?: string
+    effort?: string
+    posture?: Posture
+    /** T545 D3: a new session's first prompt (ignored on a resume). */
+    prompt?: string
+    /** T545 D5: a one-shot override of the client's launch options; checked against its catalog. */
+    options?: unknown
+  }
+  /**
    * T474: register this PTY as an agent-addressable terminal. Only honored when
    * `kind === 'shell'`; the PTY still gets NO `sessionKey`, so hibernation, `pty:list`
    * and `livePtyDescriptors()` never see it. `terminalId` is the helper pane id.
@@ -522,6 +558,13 @@ export interface CreateOpts {
      */
     disconnected?: boolean
   }
+}
+
+/** The identity of an agent client's PTY (T545 D1, E1). */
+export interface AgentPtyIdentity {
+  provider: ProviderId
+  harnuSessionId: string
+  nativeId: string | null
 }
 
 interface PtyRec {
@@ -576,6 +619,12 @@ interface PtyRec {
   stageFolder: string
   /** Epoch ms of the last `\x03` the operator wrote: a Ctrl+C that ends a session is not a death. */
   lastCtrlCAt?: number
+  /**
+   * T545 D1: an agent client launched through its adapter; its exit routes `session.ended` here.
+   * T545 E1: `nativeId` is null for a new session of a client that returns its own id, until its
+   * first hook binds the row (`identity.bound`).
+   */
+  agent?: AgentPtyIdentity
   /**
    * T257: the `--session-id` a `claude-new` spawn was handed, which is the sid its mod binding
    * reports. Lets the review selection find the PTY of a companion that has no binding yet.
@@ -714,6 +763,17 @@ export function setMcpArgsProvider(fn: () => string[]): void {
 let scopedMcpArgsProvider: (scope: Scope) => Promise<string[]> = async () => []
 
 /** Wire the scoped-credential argv provider (called once by the MCP server's registration). */
+/**
+ * T545 D7: writes the `recipient` config that lets a client session read its own messages, for the
+ * session's address; resolves undefined while the control server is off. Wired by the MCP server.
+ */
+let recipientConfigWriter: ((scope: Scope) => Promise<string | undefined>) | null = null
+
+/** Wire the recipient-config writer (called once by the MCP server's registration). */
+export function setRecipientConfigWriter(fn: (scope: Scope) => Promise<string | undefined>): void {
+  recipientConfigWriter = fn
+}
+
 export function setScopedMcpArgsProvider(fn: (scope: Scope) => Promise<string[]>): void {
   scopedMcpArgsProvider = fn
 }
@@ -726,7 +786,7 @@ export function setScopedMcpArgsProvider(fn: (scope: Scope) => Promise<string[]>
  * argv-build step can read it without an await. Applied to every `claude-*` kind
  * (new/resume/fork, agent AND non-agent branches); NEVER to `shell`.
  */
-let harnuPreambleProvider: () => string = () => ''
+let harnuPreambleProvider: (clientDoc?: string) => string = () => ''
 
 /**
  * Prompt files written for a pty's oversized `--*-system-prompt` values (see
@@ -777,7 +837,7 @@ export function sweepSpilledPromptFiles(): void {
 }
 
 /** Wire the Harnu self-awareness preamble provider (called once by the integrator). */
-export function setHarnuPreambleProvider(fn: () => string): void {
+export function setHarnuPreambleProvider(fn: (clientDoc?: string) => string): void {
   harnuPreambleProvider = fn
 }
 
@@ -861,6 +921,116 @@ const sessionIndex = new PtySessionIndex()
  * key is never cleared, so a park→wake round trip preserves it.
  */
 const sessionSpawnOrigins = new Map<string, SpawnOrigin>()
+
+/**
+ * T545 D7 (plan D-4): the session keys whose process was launched with Harnu's message tool (a
+ * `recipient` credential), so a client that reads a message body only through Harnu can be told one.
+ * Stamped at spawn beside the spawn origin, carried across a rekey like it, and overwritten on the next
+ * spawn of the key. A Claude session never needs it: its inbox holds the message itself.
+ */
+const sessionMessageTool = new Set<string>()
+
+/** Whether the live or last process of `sessionKey` was launched with Harnu's message tool. */
+export function launchedWithMessageTool(sessionKey: string): boolean {
+  return sessionMessageTool.has(sessionKey)
+}
+
+/**
+ * T545 D7 (re-review of #563): the screen model of a session launched with Harnu's message tool, keyed
+ * by ptyId. Opened at spawn, so it sees every byte the client prints (the alternate-screen switch
+ * included). It never answers the terminal's queries: the PTY host's own model does. A message notice is
+ * pasted only when this screen shows the client's composer empty. The parse runs in a worker thread
+ * (`session-screens.ts`, performance contract P1); main only posts bytes.
+ */
+const sessionScreens = new Map<string, SessionScreen>()
+const sessionScreenHost = createSessionScreens(() => {
+  // Built by electron-vite as its own main entry, next to this bundle. `unref`: it never keeps the
+  // app alive at quit.
+  const w = new Worker(join(__dirname, 'session-screen-worker.js'))
+  w.unref()
+  return w as unknown as ScreenWorker
+})
+
+/** T545 D7: the screen model of a live session terminal, if it was launched with the message tool. */
+export function sessionScreenFor(ptyId: string): SessionScreen | undefined {
+  return ptys.has(ptyId) ? sessionScreens.get(ptyId) : undefined
+}
+
+/**
+ * T545 D7 (third review of #563): operator writes to a session that has a screen model, counted as they
+ * reach the PTY. A key not drawn yet is invisible on the screen; the notice guard compares this count
+ * before each Enter and Ctrl+U so it never sends or erases one. Terminal replies are not keys.
+ */
+const sessionOperatorWrites = new Map<string, number>()
+
+/** T545 D7: how many operator writes reached that session PTY so far. */
+export function operatorWritesTo(ptyId: string): number {
+  return sessionOperatorWrites.get(ptyId) ?? 0
+}
+
+function dropSessionScreen(ptyId: string): void {
+  sessionScreens.get(ptyId)?.dispose()
+  sessionScreens.delete(ptyId)
+  sessionOperatorWrites.delete(ptyId)
+}
+
+/**
+ * What a write from the window means to an agent client's session, whichever route it came by: the
+ * IPC handler, or the host's note for one that went on the data port.
+ */
+function noteSessionWrite(rec: PtyRec, id: string, data: string): void {
+  // T545 D7: a key the notice guard must not send or erase. Not counted: the emulator's replies to
+  // the client's queries, and pointer motion reports (clicks and the wheel still count). A modified F3
+  // (`ESC[1;5R`) has the shape of a cursor-position reply, so it is not counted either: one key, and
+  // never text that could ride along with Enter.
+  if (sessionScreens.has(id) && !isTerminalReply(data) && !isPointerMotion(data))
+    sessionOperatorWrites.set(id, operatorWritesTo(id) + 1)
+  // T545 E5 (plan D-4 (b)): for a client whose "no signal" clock starts at the first prompt, the
+  // first Enter starts it. Only that client's PTYs are looked at; nothing of the input is kept.
+  noteAgentInput(rec.agent, data)
+}
+
+/** T545 D7: the live terminal bound to a session key, or null. */
+export function livePtyIdForSession(sessionKey: string): string | null {
+  return sessionIndex.getPtyId(sessionKey) ?? null
+}
+
+/** T545 E1: the identity of the live agent PTY launched for Harnu's row `harnuSessionId`, or null. */
+export function agentPtyIdentity(harnuSessionId: string): AgentPtyIdentity | null {
+  for (const rec of ptys.values()) {
+    if (rec.agent?.harnuSessionId === harnuSessionId) return { ...rec.agent }
+  }
+  return null
+}
+
+/**
+ * T545 E1: a client that returns its own id is bound after its PTY exists, when its first hook posts
+ * the id. The record learns it here. A row's binding is exact (ADR-0028 §2): the event names the row
+ * Harnu launched, never a guess by folder or time.
+ */
+addRouterSink(({ provider, event }) => {
+  if (event.type !== 'identity.bound') return
+  for (const rec of ptys.values()) {
+    const a = rec.agent
+    if (a && a.provider === provider && a.harnuSessionId === event.harnuSessionId) {
+      a.nativeId = event.nativeId
+    }
+  }
+})
+
+/**
+ * T545 D7: write bytes Harnu itself chose into a live terminal (a message notice, through the guard in
+ * `message-notice-guard.ts`). Not the operator's keystrokes: nothing here stamps their typing signal.
+ * `unlessTyped`: the PTY host drops it when the window has just written something main has not heard of.
+ */
+export function writeHarnuBytes(ptyId: string, data: string, unlessTyped = false): void {
+  const rec = ptys.get(ptyId)
+  if (!rec) return
+  if (unlessTyped) rec.pty.writeUnlessTyped(data)
+  else rec.pty.write(data)
+  // T545 E5: an Enter Harnu wrote can be a client's first prompt (its "no signal" clock).
+  noteAgentInput(rec.agent, data)
+}
 
 /**
  * session key -> epoch ms the operator last selected it (T119). The renderer is the only
@@ -964,6 +1134,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       clearParking(ptyId)
     }
     ptys.delete(ptyId)
+    dropSessionScreen(ptyId)
     rec.endedKey = sessionKey
     sessionIndex.removeByPtyId(ptyId)
     pruneTaskState(sessionKey)
@@ -1045,6 +1216,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       data,
       Date.now()
     )
+    noteSessionWrite(rec, id, data)
     // The echo of an operator key skips the coalesce: the host opens its window before the write.
     rec.pty.write(data, operator === true)
   })
@@ -1062,6 +1234,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         note.data,
         note.at
       )
+      noteSessionWrite(rec, note.id, note.data)
     } else {
       applyResizeNote({ registry: terminalRegistry, rec }, note.id, note.cols, note.rows)
     }
@@ -1103,6 +1276,10 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     setTerminalLooks(looks as TerminalLooks)
   })
 
+  ipcMain.on('pty:cancelCreate', (_e, sessionKey: string) => {
+    for (const launch of preparingLaunches) if (launch.key === sessionKey) launch.cancelled = true
+  })
+
   // Renderer-driven backpressure (T-3.6 wires the watermark math).
   ipcMain.on('pty:flow:pause', (_e, id: string) => {
     const rec = ptys.get(id)
@@ -1127,6 +1304,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // binding — after that call `fromKey` no longer resolves to anything.
     const ptyId = sessionIndex.getPtyId(fromKey)
     sessionIndex.rekey(fromKey, toKey)
+    moveTaskState(fromKey, toKey)
     markSessionLive(toKey) // a synthetic session just got its real transcript id
     // Carry the focus stamp across the synth→real migration, or the freshly-migrated
     // session would look like it had never been focused and become an instant victim.
@@ -1145,6 +1323,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       sessionSpawnOrigins.delete(fromKey)
       sessionSpawnOrigins.set(toKey, origin)
     }
+    // T545 D7: the message-tool stamp follows the same key.
+    if (sessionMessageTool.delete(fromKey)) sessionMessageTool.add(toKey)
     // BUG-65: the index moved, but every enumeration path (fleetSnapshot, pty:list,
     // livePtyDescriptors) reads `rec.sessionKey`/`rec.kind` off the PTY record itself,
     // not the index. Without this, those paths go on reporting the stale synthetic key
@@ -1275,6 +1455,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
  * the caller has read the working ones. Never rejects.
  */
 export async function quitPtys(): Promise<void> {
+  cancelPreparingLaunches()
   const ended = [...ptys.keys()]
   try {
     await cleanupPtys()
@@ -1284,16 +1465,19 @@ export async function quitPtys(): Promise<void> {
       if (key) pruneTaskState(key)
     }
     ptys.clear()
+    sessionScreenHost.close()
   }
 }
 
 export function killAllPtys(): void {
+  cancelPreparingLaunches()
   killAll()
   for (const id of ptys.keys()) {
     const key = sessionIndex.getSessionKey(id)
     if (key) pruneTaskState(key)
   }
   ptys.clear()
+  sessionScreenHost.close()
 }
 
 /**
@@ -1517,6 +1701,7 @@ function destroyPty(id: string): string | undefined {
     // already dead
   }
   ptys.delete(id)
+  dropSessionScreen(id)
   const destroyedKey = sessionIndex.getSessionKey(id)
   if (destroyedKey) pruneTaskState(destroyedKey)
   // T545 C4: `onExit` runs after the index entry below is gone; it routes `session.ended` by this.
@@ -1698,6 +1883,7 @@ export function discardTerminalPty(ptyId: string): void {
   dropScreenModel(terminalId)
   if (!rec) return
   ptys.delete(ptyId)
+  dropSessionScreen(ptyId)
   try {
     rec.pty.kill()
   } catch {
@@ -1811,30 +1997,111 @@ function reportSpawnFailure(key: string, err: unknown): void {
 const pendingCreates = new Map<string, Promise<string>>()
 
 async function launchPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<string> {
-  const launch: LaunchGuard = {}
+  const launch: LaunchGuard = {
+    ...(opts.sessionKey ? { key: opts.sessionKey } : {}),
+    ...(opts.cwd ? { folder: opts.cwd } : {}),
+    terminal: (opts.kind ?? 'shell') === 'shell' && !opts.agent,
+    ...(opts.terminal ? { terminalId: opts.terminal.terminalId } : {})
+  }
+  preparingLaunches.add(launch)
+  let started = false
   try {
-    return await createPtyUnguarded(opts, deps, launch)
+    const ptyId = await createPtyUnguarded(opts, deps, launch)
+    started = true
+    return ptyId
   } catch (err) {
     if (launch.announcedKey !== undefined) {
-      routeAdapterEvent(DEFAULT_SESSION_PROVIDER, {
+      routeAdapterEvent(launch.announcedProvider ?? DEFAULT_SESSION_PROVIDER, {
         ref: { harnuSessionId: launch.announcedKey },
         at: Date.now(),
         type: 'session.ended',
         reason: 'failed'
       })
+      if (launch.announcedProvider) {
+        releaseAgentSession(launch.announcedProvider, launch.announcedKey, 'stop')
+      }
     }
     throw err
   } finally {
+    preparingLaunches.delete(launch)
     if (launch.launchingKey !== undefined) releaseLaunchingKey(launch.launchingKey)
+    // BUG-13: a launch that never got a process no longer holds its folder, and no exit will say so.
+    if (!started) announcePtyGone()
+  }
+}
+
+/**
+ * T545 E8: the process of an agent client's row ended, so its adapter releases what it held for it
+ * (`AgentAdapter.release`): Antigravity holds a session's environment doc until its first prompt, and
+ * a closed session must not keep it. Never throws: the exit path goes on.
+ */
+function releaseAgentSession(
+  provider: ProviderId,
+  harnuSessionId: string,
+  why: 'stop' | 'park'
+): void {
+  const failed = (err: unknown): void => console.error('[pty] adapter release failed', err)
+  try {
+    void adapterFor(provider).release({ harnuSessionId }, why).catch(failed)
+  } catch (err) {
+    failed(err)
   }
 }
 
 /** The row a launch announced `session.started` for, while no PTY routes its end yet. */
 interface LaunchGuard {
   announcedKey?: string
+  /** The provider that announced it, when not Claude (T545 D1). */
+  announcedProvider?: ProviderId
   /** The row this launch holds in `launchingKeys` until it settles, wired or failed. */
   launchingKey?: string
+  /** The row it was asked for, when it names one. */
+  key?: string
+  /** BUG-13: the folder it was asked to start in: held while the launch is prepared. */
+  folder?: string
+  /** A plain shell, not a session. */
+  terminal?: boolean
+  terminalId?: string
+  /** That row was closed, or Harnu is quitting: spawn nothing. */
+  cancelled?: boolean
 }
+
+/** Every launch not yet settled, so a close or a quit can stop one before it spawns. */
+const preparingLaunches = new Set<LaunchGuard>()
+
+/** Harnu is quitting: a launch still being prepared would spawn after the cleanup. */
+function cancelPreparingLaunches(): void {
+  for (const launch of preparingLaunches) launch.cancelled = true
+}
+
+/** How many launches are being prepared now; 0 once each has spawned or failed (tests). */
+export function preparingLaunchCount(): number {
+  return preparingLaunches.size
+}
+
+/** BUG-13: what Harnu runs, or is starting: every PTY, then every launch still being prepared. */
+function runningProcesses(): RunningProcess[] {
+  const out: RunningProcess[] = []
+  for (const [id, rec] of ptys) {
+    const terminalId = terminalRegistry.getByPtyId(id)?.terminalId
+    out.push({
+      kind: rec.kind === 'shell' && !rec.agent ? 'terminal' : 'session',
+      id: terminalId ?? rec.sessionKey ?? rec.agent?.harnuSessionId ?? id,
+      folders: [rec.stageFolder, rec.cwd].filter((f) => f !== '')
+    })
+  }
+  for (const launch of preparingLaunches) {
+    if (launch.cancelled || !launch.folder) continue
+    const kind = launch.terminal ? 'terminal' : 'session'
+    const name = launch.terminalId ?? launch.key
+    // Wired but not settled yet: the PTY above already names it. A launch with no name of its own
+    // is never taken for another one: each holds its own folder.
+    if (name !== undefined && out.some((p) => p.id === name)) continue
+    out.push({ kind, id: name ?? `a starting ${kind}`, folders: [launch.folder] })
+  }
+  return out
+}
+setRunningProcessSource(runningProcesses)
 
 /**
  * PR #479 review: the rows a launch has announced (and bound) while its PTY is not in the session
@@ -1862,6 +2129,9 @@ async function createPtyUnguarded(
   launch: LaunchGuard
 ): Promise<string> {
   const { getWindow, runPolicy } = deps
+  if (opts.agent && (opts.kind ?? 'shell') !== 'shell') {
+    throw new Error('An agent client launch takes no Claude kind')
+  }
   // Dedup (I1): if this logical session already has a live PTY, reuse it
   // instead of spawning a duplicate `claude --resume`. This guard lives in
   // the main process, so it survives a renderer reload — the case that
@@ -1904,6 +2174,9 @@ async function createPtyUnguarded(
   // T389: the companion mod's plan for THIS spawn (null → exactly as before), and the plugin
   // dirs Harnu itself put on the argv (what the sideload retry may take off again).
   let companionPlan: CompanionSpawnPlan | null = null
+  let agentRoute: PtyRec['agent'] | undefined
+  /** T545 D7: the client was launched with Harnu's message tool (set where the launch adds it). */
+  let messageToolLaunched = false
   let injectedDirs: string[] = []
   if (kind === 'claude-new' || kind === 'claude-resume' || kind === 'claude-fork') {
     const claudePath = await resolveClaudePath()
@@ -2184,6 +2457,49 @@ async function createPtyUnguarded(
       out = await spillOversizedPromptArgs(out, (flag, text) => spillPromptFile(id, flag, text))
       return out
     })
+  } else if (opts.agent) {
+    // T545 D1: the client's adapter builds the argv; its `env` is merged over the sanitized base
+    // like a custom endpoint's, below.
+    // T545 D2: a sidebar row opens under its own key (the client's native id), so the dedupe above, the
+    // session index and `get_fleet`'s owner read it like any row; a keyless launch keeps a fresh id.
+    agentRoute = {
+      provider: opts.agent.provider,
+      harnuSessionId: opts.sessionKey ?? `synthetic-${id}`,
+      nativeId: null
+    }
+    const agentLaunch = await resolveAgentLaunch({
+      // T545 E8: Harnu's environment doc, read only for a client that takes it.
+      instructions: (clientDoc) => harnuPreambleProvider(clientDoc),
+      provider: opts.agent.provider,
+      cwd: opts.cwd ?? os.homedir(),
+      harnuSessionId: agentRoute.harnuSessionId,
+      ...(opts.agent.resumeNativeId ? { resumeNativeId: opts.agent.resumeNativeId } : {}),
+      ...(opts.agent.model ? { model: opts.agent.model } : {}),
+      ...(opts.agent.effort ? { effort: opts.agent.effort } : {}),
+      ...(opts.agent.posture ? { posture: opts.agent.posture } : {}),
+      ...(opts.agent.prompt ? { prompt: opts.agent.prompt } : {}),
+      ...(opts.agent.options !== undefined ? { options: opts.agent.options } : {}),
+      // T545 D7: a session Harnu starts for an agent can read the messages sent to it, never the
+      // operator's own (message_session refuses those anyway).
+      ...(opts.spawnedBy === 'agent' && !opts.readOnly && recipientConfigWriter
+        ? {
+            messageTool: (address: string) =>
+              recipientConfigWriter!({
+                role: 'recipient',
+                sessionId: address,
+                folder: opts.cwd ?? os.homedir()
+              })
+          }
+        : {})
+    })
+    messageToolLaunched = agentLaunch.messageTool
+    agentRoute.nativeId = agentLaunch.nativeId
+    // The adapter announced `session.started`: a failure from here on routes the end.
+    announceLaunch(launch, agentRoute.harnuSessionId)
+    launch.announcedProvider = agentRoute.provider
+    command = agentLaunch.spec.command
+    args = agentLaunch.spec.args
+    providerEnv = agentLaunch.spec.env
   } else {
     command = opts.cmd ?? defaultShell()
     args = opts.args ?? []
@@ -2235,6 +2551,13 @@ async function createPtyUnguarded(
     runCwd = os.homedir()
   }
 
+  // Closed (or quitting) while this launch was being prepared: an adapter can take seconds. A
+  // close after this waits for the host's answer to the spawn, below.
+  if (launch.cancelled) {
+    removeSpilledPromptFiles(id)
+    throw new Error('The session was closed before it started')
+  }
+
   // T389: the spawn token. It never survives from the parent env, and is minted only when
   // `claude` really runs (the missing-directory notice replaces the command, so it gets none).
   const companionOwner: SpawnOwner = { kind: 'pty', ptyId: id }
@@ -2260,6 +2583,14 @@ async function createPtyUnguarded(
   const background = opts.terminal?.origin === 'agent'
   const pty = spawn(runCommand, runArgs, { ...spawnOpts, ptyId: id, background })
   await pty.whenSpawned
+  // Closed while the host was starting it: its exit runs nothing, since it was never wired.
+  if (launch.cancelled) {
+    pty.kill()
+    release(id)
+    releaseCompanionSpawn(companionOwner, 'spawn-aborted')
+    removeSpilledPromptFiles(id)
+    throw new Error('The session was closed before it started')
+  }
 
   const spawnedAt = Date.now()
   const rec: PtyRec = {
@@ -2278,6 +2609,7 @@ async function createPtyUnguarded(
     cwd: runCwd,
     stageFolder: opts.cwd ?? '',
     applied: { cols: opts.cols, rows: opts.rows },
+    ...(agentRoute ? { agent: agentRoute } : {}),
     ...(kind === 'claude-new' && opts.claudeSessionId
       ? { claudeSessionId: opts.claudeSessionId }
       : {})
@@ -2320,6 +2652,16 @@ async function createPtyUnguarded(
     // Known live from this moment: the model finishes its row if only the head was read (C-5, AC-7).
     markSessionLive(opts.sessionKey)
     sessionSpawnOrigins.set(opts.sessionKey, rec.spawnedBy ?? 'operator')
+    if (messageToolLaunched) {
+      sessionMessageTool.add(opts.sessionKey)
+      sessionScreens.set(
+        id,
+        sessionScreenHost.open(id, rec.cols, rec.rows, (over) => {
+          rec.modelPaused = over
+          applyFlow(rec)
+        })
+      )
+    } else sessionMessageTool.delete(opts.sessionKey)
     // Announce session readiness on a single channel (payload carries the
     // sessionKey) so the renderer can blanket-subscribe (`onSessionReady`)
     // and gate agent-prompt injection without knowing keys ahead of time.
@@ -2398,13 +2740,8 @@ async function createPtyUnguarded(
     ptys.delete(id)
     // T24: the PTY has left the live set; tell whoever waits for that (a worktree retried once its
     // session's PTY ends). A listener never blocks or breaks an exit.
-    for (const fn of ptyGoneListeners) {
-      try {
-        fn()
-      } catch (err) {
-        console.error('[pty] gone listener threw', err)
-      }
-    }
+    announcePtyGone()
+    dropSessionScreen(id)
     // Prune the dead session's hook state (T13/BUG-1) before dropping the index
     // entry — resolve the key while the reverse lookup still holds it.
     const exitedKey = sessionIndex.getSessionKey(id)
@@ -2438,7 +2775,30 @@ async function createPtyUnguarded(
       (reopenedPty !== undefined && reopenedPty !== id && ptys.has(reopenedPty)) ||
       (rec.endedKey !== undefined && launchingKeys.has(rec.endedKey))
     const endedKey = exitedKey ?? (reopened ? undefined : rec.endedKey)
-    if (endedKey && (kind === 'claude-new' || kind === 'claude-resume' || kind === 'claude-fork')) {
+    // A restart can put a new process under this row before the old one ends: what the adapter,
+    // the router and the signal monitor hold under the row is then the new launch's. A row that
+    // has since moved to its real id is another name, and what is left under it still ends here.
+    const replaced = reopened && rec.agent?.harnuSessionId === rec.endedKey
+    if (rec.agent) {
+      if (!replaced) {
+        releaseAgentSession(
+          rec.agent.provider,
+          rec.agent.harnuSessionId,
+          reason === 'park' ? 'park' : 'stop'
+        )
+        routeAdapterEvent(rec.agent.provider, {
+          ref: { harnuSessionId: rec.agent.harnuSessionId },
+          at: Date.now(),
+          type: 'session.ended',
+          reason,
+          ...(exitCode !== undefined ? { exitCode } : {}),
+          ...(evt.signal !== undefined && evt.signal !== 0 ? { signal: String(evt.signal) } : {})
+        })
+      }
+    } else if (
+      endedKey &&
+      (kind === 'claude-new' || kind === 'claude-resume' || kind === 'claude-fork')
+    ) {
       routeAdapterEvent(DEFAULT_SESSION_PROVIDER, {
         ref: { harnuSessionId: endedKey },
         at: Date.now(),
@@ -2515,12 +2875,14 @@ async function createPtyUnguarded(
       // The model sees every byte the PTY produced, in the copy the host sends.
       // Looked up per chunk because an operator terminal's model can appear mid-life (T481).
       if (terminalRec) ownModel()?.write(data)
+      sessionScreens.get(id)?.write(data)
       if (!isRetry && companionInjected) firstTail = (firstTail + data).slice(-2048)
     })
 
     proc.onResized((cols, rows) => {
       rec.applied = { cols, rows }
       ownModel()?.resize(cols, rows)
+      sessionScreens.get(id)?.resize(cols, rows)
     })
 
     proc.onExit((evt) => {

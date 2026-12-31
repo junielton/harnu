@@ -1,3 +1,9 @@
+import type { ProviderId } from '../../../shared/agent-adapter'
+import type { ClientLaunchConfig } from '../../../shared/client-settings'
+import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
+import { withApprovalsInClient, type CapabilityGates } from '../../../shared/capability-gates'
+import { useClientsStore } from './clients'
+import { isPickableClient } from '../lib/client-choice'
 import { defineStore } from 'pinia'
 import { computed, nextTick, ref, shallowReactive, shallowRef, toRaw, watch } from 'vue'
 import type {
@@ -13,10 +19,13 @@ import type {
   FleetChangedEvent,
   TrackedRepoWire,
   TrackedWorktreeWire,
-  WorktreesChangedEvent
+  WorktreesChangedEvent,
+  PendingApprovalWire
 } from '../../../preload'
 import {
   classifyFolder,
+  isRunningFolder,
+  isRunningSession,
   groupByRepo,
   groupByParentDir,
   isFolderGroup,
@@ -37,6 +46,7 @@ import { useGcStore } from './gc'
 import { persistedRef, persistedSet } from './persisted'
 import { useColourTagsStore } from './colour-tags'
 import { useMcpConfirmQueue } from './session-mcp-confirms'
+import { useApprovalQueue } from './session-approvals'
 import { useLiveRegistry } from './session-live-registry'
 import { useSessionAutoname } from './session-autoname'
 import { useSidebarCursor } from './session-cursor'
@@ -225,6 +235,12 @@ export interface AttentionEntry {
 export interface Session {
   /** UUID; also the filename of the JSONL transcript. */
   sessionId: string
+  /**
+   * The client this row runs (T545 D2): the fleet model stamps it on every disk row; absent on a row
+   * the renderer made itself, which is the default client's. Read the row's gates from
+   * `useClientsStore().gatesForSession`, never by comparing it to a client id.
+   */
+  provider?: ProviderId
   /** Absolute path to the JSONL on disk. May not exist (dead session). */
   fullPath: string
   /** JS milliseconds. From `fs.stat` on the JSONL. */
@@ -340,6 +356,8 @@ export interface Session {
    * JSONL for the same folder — see U-1.6 reconciliation in `init()`.
    */
   synthetic?: boolean
+  /** BUG-13: a launch being prepared, or the last one, which failed (`beginLaunch`). */
+  launch?: 'pending' | 'failed'
   /**
    * For synthetic sessions created via `createForkedSession`: the
    * `sessionId` of the source session this fork branches from. Read by
@@ -357,6 +375,11 @@ export interface Session {
    * and renderer-only — never persisted, cleared on synth→real migration.
    */
   bootOverride?: ClaudeBootConfig
+  /**
+   * T545 D5: another client's one-shot launch options from the New session dialog, checked against
+   * its catalog in main. Transient and renderer-only, like `bootOverride`.
+   */
+  clientOptions?: ClientLaunchConfig
   /**
    * T123: the mode the session was born in (`Modes ▸ Learning`). Set once, on
    * the plain synthetic created via `createNewSession`'s third parameter — but
@@ -513,6 +536,8 @@ export interface Folder extends Omit<FolderEntry, 'sessions'> {
    * it always lists (with or without sessions). Set by `mergeFolders`.
    */
   gitListed?: boolean
+  /** BUG-13: left a list while on screen, kept while something runs (`holdRunningFolders`). */
+  held?: boolean
 }
 
 /** Result of {@link dispatchCardSession} (BUG-40 §3.2) — a named reason on failure. */
@@ -1217,6 +1242,52 @@ export const useSessionsStore = defineStore('sessions', () => {
     const id = selectedId.value
     if (!id) return false
     return injectPathIntoSession(id, absPath)
+  }
+
+  // ---- Approval Inbox (T545 stp-18): Copilot and Antigravity gates ----
+  // Tool calls a client's hook holds for the operator, for a few seconds. Keyed by `requestId`; owned
+  // by `useApprovalQueue`, which reads the folder alias and session name by injection.
+  const {
+    pendingApprovals,
+    pendingApprovalList,
+    pendingApprovalCount,
+    addPendingApproval: queueAddApproval,
+    removePendingApproval: queueRemoveApproval,
+    resolveApproval: queueResolveApproval
+  } = useApprovalQueue({
+    folderAliasOf,
+    findSessionById,
+    allSessions: () => allSessions.value
+  })
+
+  // Every way a held request comes or goes also marks the session's urgency episode, so the Fleet
+  // arrival can tell a new request from the one it already announced (tabs shell S-4).
+  function addPendingApproval(wire: PendingApprovalWire): void {
+    if (pendingApprovals.value.has(wire.requestId)) return queueAddApproval(wire)
+    const before = isFleetUrgent(wire.sessionId)
+    queueAddApproval(wire)
+    markUrgencyEntered(wire.sessionId, wire.createdAtMs, before)
+  }
+  /**
+   * A request that just arrived (never one re-read after a reload). The hook that holds a call reports
+   * no `needs-input`, so nothing else would tell the operator before the short window closes: it is the
+   * same edge, under the same preferences (review of #528).
+   */
+  function announceApproval(wire: PendingApprovalWire): void {
+    const known = pendingApprovals.value.has(wire.requestId)
+    addPendingApproval(wire)
+    const s = findSessionById(wire.sessionId)
+    if (!known && s && s.taskState !== 'needs-input') maybeNotify(s, 'working', 'needs-input')
+  }
+  function removePendingApproval(requestId: string): void {
+    const held = pendingApprovals.value.get(requestId)
+    queueRemoveApproval(requestId)
+    if (held) markUrgencyAnswered(held.sessionId)
+  }
+  function resolveApproval(requestId: string, decision: 'allow' | 'deny'): Promise<void> {
+    const held = pendingApprovals.value.get(requestId)
+    if (held) markUrgencyAnswered(held.sessionId)
+    return queueResolveApproval(requestId, decision)
   }
 
   // ---- Parked MCP confirms (T44 S4c) ----
@@ -2099,21 +2170,47 @@ export const useSessionsStore = defineStore('sessions', () => {
    * its native id), so a synthetic row and the row it migrates into read the same flag. Mutated in
    * place, like `registryStates`, so one session's flip wakes only what reads it.
    */
-  const signalFlags = ref<Map<string, { noSignal: boolean; unknown: boolean }>>(new Map())
+  const signalFlags = ref<
+    Map<string, { noSignal: boolean; unknown: boolean; noDoc: boolean; approvalsInClient: boolean }>
+  >(new Map())
 
   function applySessionSignal(w: {
     harnuSessionId?: unknown
     nativeId?: unknown
     noSignal?: unknown
     unknown?: unknown
+    noDoc?: unknown
+    approvalsInClient?: unknown
   }): void {
-    const flags = { noSignal: w.noSignal === true, unknown: w.unknown === true }
-    const set = flags.noSignal || flags.unknown
+    const flags = {
+      noSignal: w.noSignal === true,
+      unknown: w.unknown === true,
+      noDoc: w.noDoc === true,
+      approvalsInClient: w.approvalsInClient === true
+    }
+    const set = flags.noSignal || flags.unknown || flags.noDoc || flags.approvalsInClient
     for (const id of [w.harnuSessionId, w.nativeId]) {
       if (typeof id !== 'string' || id.length === 0) continue
       if (set) signalFlags.value.set(id, flags)
       else signalFlags.value.delete(id)
     }
+  }
+
+  /**
+   * The gates of a row's client (T545 D2): what its dot, menu and footer may show. The clients store
+   * decides; a row with no provider is the default client's. A session started with no way for
+   * Harnu to answer it keeps its approvals in the client, whatever the client claims now (T545 E10).
+   */
+  function gatesOf(s: Pick<Session, 'provider'> & { sessionId?: string }): CapabilityGates {
+    const gates = useClientsStore().gatesForSession(s)
+    return signalFlags.value.get(s.sessionId ?? '')?.approvalsInClient
+      ? withApprovalsInClient(gates)
+      : gates
+  }
+
+  /** T545 E8: whether a session started without Harnu's environment doc. */
+  function missedEnvironmentDoc(sessionId: string): boolean {
+    return signalFlags.value.get(sessionId)?.noDoc === true
   }
 
   /** The adapter layer's signal for a session (no signal, unknown), if it has one. */
@@ -2319,10 +2416,10 @@ export const useSessionsStore = defineStore('sessions', () => {
     })
   )
 
-  /** "Needs you" total: parked MCP confirms and open questions, the rows
+  /** "Needs you" total: parked MCP confirms, held client approvals and open questions, the rows
    *  of the dock's Needs you section (BUG-2: Needs you owns every session that waits on you). */
   const inboxCount = computed<number>(
-    () => parkedConfirmCount.value + needsYouQuestionList.value.length
+    () => parkedConfirmCount.value + pendingApprovalCount.value + needsYouQuestionList.value.length
   )
 
   /**
@@ -2496,8 +2593,15 @@ export const useSessionsStore = defineStore('sessions', () => {
       nowMs: Date.now(),
       activeWindowMs: activeWindowMs.value,
       hiddenPaths: manuallyHiddenPaths.value,
-      livePtySessionIds: livePtySessionIds.value
+      livePtySessionIds: livePtySessionIds.value,
+      terminalFolders: terminalFolders.value
     }
+  }
+
+  /** BUG-13: folders with a running pane terminal. The helpers store, which owns the panes, reports them. */
+  const terminalFolders = shallowRef<Set<string>>(new Set())
+  function setTerminalFolders(paths: string[]): void {
+    terminalFolders.value = new Set(paths)
   }
 
   /**
@@ -2705,7 +2809,8 @@ export const useSessionsStore = defineStore('sessions', () => {
         session.status,
         activityOf(session, closureNow.value),
         session.transcriptState,
-        sessionSignal(session.sessionId)
+        sessionSignal(session.sessionId),
+        gatesOf(session)
       )
       if (dot === 'needs-input') mask |= STATE_NEEDS_INPUT
       else if (dot === 'failed') mask |= STATE_FAILED
@@ -3047,7 +3152,38 @@ export const useSessionsStore = defineStore('sessions', () => {
    * flags, re-flag, inject new placeholders, then reconcile in place.
    */
   function applyWorktreeListings(): void {
-    commitFolders(applyGitListings(stripGitListings(folders.value, lastBasePaths), gitListings()))
+    const next = applyGitListings(stripGitListings(folders.value, lastBasePaths), gitListings())
+    commitFolders(holdRunningFolders(next))
+  }
+
+  /**
+   * BUG-13: a folder that `next` no longer lists stays in the model while something runs in it or
+   * under it. `held` also keeps it on screen, set only for one that was there: nothing comes into the
+   * list this way. Both commits that can drop a folder pass through here.
+   */
+  function holdRunningFolders(next: Folder[], absorbed: ReadonlySet<string> = new Set()): Folder[] {
+    const ctx = buildClassifyCtx()
+    const byPath = new Map(next.map((f) => [f.path, f]))
+    const shown = new Set(next.flatMap((f) => f.sessions.map((s) => s.sessionId)))
+    const out = [...next]
+    for (const f of folders.value) {
+      if (!isRunningFolder(f, ctx)) continue
+      const onScreen = classifyFolder(f, ctx) !== 'stale'
+      const kept = byPath.get(f.path)
+      if (kept) {
+        const leaving = f.held || f.gitListed || kept.diskExists === false
+        if (onScreen && leaving && !kept.gitListed) kept.held = true
+        continue
+      }
+      const sessions = f.sessions.filter(
+        (s) =>
+          !shown.has(s.sessionId) &&
+          !absorbed.has(s.sessionId) &&
+          isRunningSession(s, ctx.livePtySessionIds)
+      )
+      out.push({ ...f, pinned: false, gitListed: false, held: onScreen, sessions })
+    }
+    return out
   }
 
   /**
@@ -3164,6 +3300,32 @@ export const useSessionsStore = defineStore('sessions', () => {
       console.warn('[sessions] worktreesTrack failed:', err)
     })
   }
+
+  // BUG-13: what was kept only for its process goes when the process ends. A held folder first.
+  watch(
+    () => {
+      const running = {
+        livePtySessionIds: livePtySessionIds.value,
+        terminalFolders: terminalFolders.value
+      }
+      return folders.value.some((f) => f.held && !isRunningFolder(f, running))
+    },
+    (released) => {
+      if (released) void reloadModelDebounced()
+    }
+  )
+
+  // Then a row whose transcript was deleted while its process ran.
+  const rowsWithoutTranscript = new Set<string>()
+  watch(livePtySessionIds, (live) => {
+    for (const id of rowsWithoutTranscript) {
+      if (live.has(id)) continue
+      rowsWithoutTranscript.delete(id)
+      void reloadModelDebounced().then(() => {
+        if (selectedId.value === id && !findSessionById(id)) selectedId.value = null
+      })
+    }
+  })
 
   // Debounced 500 ms from the FIRST change (never slid by later ones), so a
   // steady stream of session updates cannot starve the send; the timer reads
@@ -3398,12 +3560,14 @@ export const useSessionsStore = defineStore('sessions', () => {
 
   /**
    * BUG-2 (spec `2026-12-04-needs-you-owns-input` S-1): the sessions that wait on the operator with a
-   * question, for Needs you. Oldest first, using the time the session entered needs-input.
+   * question, for Needs you. Oldest first, using the time the session entered needs-input. A session
+   * with a held approval shows that row instead, so one session is never both.
    */
   const needsYouQuestionList = computed<NeedsYouQuestion[]>(() => {
+    const held = new Set(pendingApprovalList.value.map((a) => a.sessionId))
     const out: NeedsYouQuestion[] = []
     for (const e of fleetEntries.value) {
-      if (e.state !== 'needs-input') continue
+      if (e.state !== 'needs-input' || held.has(e.sessionId)) continue
       const s = sessionById(e.sessionId)
       out.push({
         sessionId: e.sessionId,
@@ -3995,15 +4159,27 @@ export const useSessionsStore = defineStore('sessions', () => {
   function createNewSession(
     folderPath: string,
     bootOverride?: ClaudeBootConfig,
-    mode?: string
+    mode?: string,
+    opts?: { provider?: ProviderId; options?: ClientLaunchConfig }
   ): string | null {
     const folder = findFolderByPath(folderPath)
     if (!folder) return null
+    // T545 D3: the client this session runs on. The default client stays unstamped, so its rows are
+    // exactly what they were.
+    const provider =
+      opts?.provider !== undefined && opts.provider !== DEFAULT_SESSION_PROVIDER
+        ? opts.provider
+        : undefined
 
     // Dedupe: surface the existing LIVE synthetic instead of spawning a second.
-    // A dead one (completed/failed) is skipped — see doc comment above.
+    // A dead one (completed/failed) is skipped — see doc comment above. A synthetic of another
+    // client is never the answer to this one's ask (T545 D3).
     const existing = folder.sessions.find(
-      (s) => s.synthetic === true && s.taskState !== 'completed' && s.taskState !== 'failed'
+      (s) =>
+        s.synthetic === true &&
+        s.taskState !== 'completed' &&
+        s.taskState !== 'failed' &&
+        s.provider === provider
     )
     if (existing) {
       showNewRow(folder)
@@ -4046,7 +4222,11 @@ export const useSessionsStore = defineStore('sessions', () => {
       // the user actually set something, so the common case stays a bare synthetic.
       ...(bootOverride && Object.keys(bootOverride).length ? { bootOverride } : {}),
       // T123: the mode this session was born in, if any (`Modes ▸ Learning`).
-      ...(mode ? { mode } : {})
+      ...(mode ? { mode } : {}),
+      ...(provider ? { provider } : {}),
+      ...(provider && opts?.options && Object.keys(opts.options).length
+        ? { clientOptions: opts.options }
+        : {})
     }
     // Insert at the top so it appears immediately above the real sessions.
     folder.sessions.unshift(synthetic)
@@ -4095,10 +4275,16 @@ export const useSessionsStore = defineStore('sessions', () => {
     folderPath: string,
     prePrompt: string,
     bootOverride?: ClaudeBootConfig,
-    opts?: { select?: boolean }
+    opts?: { select?: boolean; provider?: ProviderId }
   ): DispatchCardSessionResult {
     const folder = findFolderByPath(folderPath)
     if (!folder) return { ok: false, reason: `FOLDER_NOT_FOUND: ${folderPath}` }
+    // T545 D3: the card's client. Its first prompt goes on its command line whole (main refused one
+    // too long), and its row is paired by identity.bound, never by a transcript landing.
+    const provider =
+      opts?.provider !== undefined && opts.provider !== DEFAULT_SESSION_PROVIDER
+        ? opts.provider
+        : undefined
 
     const sessionId = `synthetic-${crypto.randomUUID()}`
     const now = new Date().toISOString()
@@ -4123,12 +4309,16 @@ export const useSessionsStore = defineStore('sessions', () => {
       // does not set — using that marker instead would have left every
       // manifest-dispatched session unreachable.
       spawnedBy: 'agent',
-      ...(bootOverride && Object.keys(bootOverride).length ? { bootOverride } : {})
+      ...(bootOverride && Object.keys(bootOverride).length ? { bootOverride } : {}),
+      ...(provider ? { provider } : {})
     }
     folder.sessions.unshift(synthetic)
     bornSyntheticIds.add(sessionId)
     const trimmedPrompt = prePrompt.trim()
-    if (trimmedPrompt.length > 0 && trimmedPrompt.length <= AGENT_PREPROMPT_ARGV_MAX_CHARS) {
+    if (
+      trimmedPrompt.length > 0 &&
+      (provider || trimmedPrompt.length <= AGENT_PREPROMPT_ARGV_MAX_CHARS)
+    ) {
       synthetic.bootOverride = { ...synthetic.bootOverride, prePrompt: trimmedPrompt }
     } else if (trimmedPrompt.length > 0) {
       pendingAgentPrompts.set(sessionId, prePrompt)
@@ -4190,10 +4380,17 @@ export const useSessionsStore = defineStore('sessions', () => {
   function insertAgentSession(
     agent: AgentSession,
     prePrompt?: string,
-    bootOverride?: { model?: string; effort?: string }
+    bootOverride?: { model?: string; effort?: string },
+    opts?: { provider?: ProviderId }
   ): void {
     const folder = findFolderByPath(agent.folderPath)
     if (!folder) return
+    // T545 D3: another client's session. It becomes its row by identity.bound (never by a transcript
+    // landing), and its first prompt goes on its command line (main refused one too long for that).
+    const provider =
+      opts?.provider !== undefined && opts.provider !== DEFAULT_SESSION_PROVIDER
+        ? opts.provider
+        : undefined
 
     const now = new Date().toISOString()
     const synthetic: Session = {
@@ -4219,7 +4416,8 @@ export const useSessionsStore = defineStore('sessions', () => {
       // `message_session`'s recipient scope from its first turn.
       spawnedBy: 'agent',
       // T33-A′: the allowlisted capacity knobs (model/effort) the spawn applies.
-      ...(bootOverride && Object.keys(bootOverride).length ? { bootOverride } : {})
+      ...(bootOverride && Object.keys(bootOverride).length ? { bootOverride } : {}),
+      ...(provider ? { provider } : {})
     }
     folder.sessions.unshift(synthetic)
     showNewRow(folder)
@@ -4229,12 +4427,16 @@ export const useSessionsStore = defineStore('sessions', () => {
     // BUG-59: the window itself is armed later, at boot (`armAgentCorrelationForBoot`)
     // — not here at enqueue, which under a serial fan-out routinely expired
     // before the queued boot even started.
-    agentCorrelationMeta.set(agent.syntheticId, {
-      correlationId: agent.correlationId,
-      folderPath: agent.folderPath
-    })
+    // T545 D3: another client writes no transcript Harnu watches, so no correlation is armed for it: a
+    // Claude transcript landing in the same folder must never be taken for it.
+    if (!provider) {
+      agentCorrelationMeta.set(agent.syntheticId, {
+        correlationId: agent.correlationId,
+        folderPath: agent.folderPath
+      })
+    }
     const trimmedPrompt = prePrompt?.trim()
-    if (trimmedPrompt && trimmedPrompt.length <= AGENT_PREPROMPT_ARGV_MAX_CHARS) {
+    if (trimmedPrompt && (provider || trimmedPrompt.length <= AGENT_PREPROMPT_ARGV_MAX_CHARS)) {
       synthetic.bootOverride = { ...synthetic.bootOverride, prePrompt: trimmedPrompt }
     } else if (trimmedPrompt) {
       pendingAgentPrompts.set(agent.syntheticId, prePrompt as string)
@@ -4415,14 +4617,35 @@ export const useSessionsStore = defineStore('sessions', () => {
    * Returns the resolved session id (or null) so the caller can chain.
    */
   function newSessionInCurrentContext(): string | null {
-    const active = activeFolderPath.value
-    if (active) return createNewSession(active)
-
-    const first = folders.value[0]
-    if (first) return createNewSession(first.path)
-
+    const path = currentContextFolder()
+    if (path) return createNewSession(path)
     console.warn('[session.new] no folder selected — add a folder first')
     return null
+  }
+
+  /** The folder ⌘N starts in: the active folder, else the first one. */
+  function currentContextFolder(): string | null {
+    return activeFolderPath.value ?? folders.value[0]?.path ?? null
+  }
+
+  /**
+   * ⌘N (T545 D4, D-8): {@link newSessionInCurrentContext} on the folder's default client (the Startup
+   * dialog's `client`), while that client is enabled and installed. With only the default client
+   * enabled it reads nothing, so ⌘N stays as it was.
+   */
+  async function newSessionWithFolderDefault(): Promise<string | null> {
+    const path = currentContextFolder()
+    const clients = useClientsStore()
+    if (!path || clients.enabledClients.length < 2) return newSessionInCurrentContext()
+    let client: unknown
+    try {
+      client = (await window.api.claudeConfigGetFolder(path)).client
+    } catch {
+      client = undefined
+    }
+    const chosen = clients.enabledClients.find((c) => c.provider === client && isPickableClient(c))
+    if (!chosen || chosen.provider === DEFAULT_SESSION_PROVIDER) return createNewSession(path)
+    return createNewSession(path, undefined, undefined, { provider: chosen.provider })
   }
 
   /**
@@ -5443,6 +5666,18 @@ export const useSessionsStore = defineStore('sessions', () => {
   })
 
   /**
+   * BUG-13: marks a row as starting. The returned call ends that; a failed launch counts as ended.
+   * It holds the row, not the id, which a new session can change while main is being asked.
+   */
+  function beginLaunch(sessionId: string): (failed: boolean) => void {
+    const row = findSessionById(sessionId)
+    if (row) row.launch = 'pending'
+    return (failed) => {
+      if (row) row.launch = failed ? 'failed' : undefined
+    }
+  }
+
+  /**
    * Process-liveness overlay for task-state (session-state spec §3.3). Called on
    * a session's NATURAL pty exit only. Clean exit → `completed`, otherwise →
    * `failed`. Routes through `applyTaskState` so the exit also notifies.
@@ -5572,7 +5807,8 @@ export const useSessionsStore = defineStore('sessions', () => {
     'agentControlled', // MCP agent-created session (withhold mcp-config + downgrade)
     'mode', // T123: Modes ▸ Learning teaching contract, read on every claude-resume spawn
     'spawnedBy', // T215: who caused this session to exist — gates message_session's recipient scope
-    'resumeAnyway' // BUG-198 G4: the operator's "Resume anyway" override of a cloud-stub classification
+    'resumeAnyway', // BUG-198 G4: the operator's "Resume anyway" override of a cloud-stub classification
+    'launch' // BUG-13: a launch being prepared must outlive a rescan
   ])
 
   function reconcileSessions(curArr: Session[], nextArr: Session[], keepOrder = false): void {
@@ -5937,10 +6173,35 @@ export const useSessionsStore = defineStore('sessions', () => {
     let synth: Session | null = null
     for (const s of folder.sessions) {
       if (s.synthetic !== true || s.isShellTerminal) continue
+      // T545 D3: another client's row is paired only by its identity.bound, never by recency.
+      if (s.provider !== undefined) continue
       if (claimedAway(s.sessionId, realId)) continue
       if (!synth || s.created > synth.created) synth = s
     }
     return synth
+  }
+
+  /**
+   * T545 D3: a new session of another client becomes its client's row when the fleet lists it. Such a
+   * row has no transcript Harnu watches, so no `session:added` ever names it: its `identity.bound`
+   * (recorded by {@link applyIdentityBound}) is matched against each reload's snapshot instead. Only
+   * a synthetic stamped with a non-default provider takes this path; Claude's rows keep theirs.
+   */
+  function resolveBoundClientSynthetics(merged: Folder[]): Set<string> {
+    const absorbed = new Set<string>()
+    for (const f of folders.value) {
+      for (const synth of [...f.sessions]) {
+        if (synth.synthetic !== true || synth.provider === undefined) continue
+        const sid = claimOfKey(synth.sessionId)?.sid
+        if (sid === undefined || sid === synth.sessionId) continue
+        const target = merged.find((m) => m.path === f.path)
+        const realRow = target?.sessions.find((s) => s.sessionId === sid && s.synthetic !== true)
+        if (!target || !realRow) continue
+        absorbed.add(synth.sessionId)
+        absorbSyntheticIntoRealRow(synth, realRow, target.path, 'identity-bound')
+      }
+    }
+    return absorbed
   }
 
   /**
@@ -6341,14 +6602,19 @@ export const useSessionsStore = defineStore('sessions', () => {
     // A7: a real row this reload brought in for a pending `session:added`
     // absorbs its synthetic HERE, before commit — one row, never both.
     const absorbedSynthIds = resolvePendingCollapses(merged, coverage)
+    for (const id of resolveBoundClientSynthetics(merged)) absorbedSynthIds.add(id)
     // A8: in-place migrated rows the model has not confirmed yet survive until
     // it confirms them or looks at their folder's slug and omits them.
     keepRowsAwaitingConfirm(merged, coverage)
+    const onDisk = new Set(merged.flatMap((m) => m.sessions.map((s) => s.sessionId)))
     // The re-injection reads the live rows HERE, synchronously with the commit (S-2 AC-15): nothing
     // created or removed while the disk was read can be missed or resurrected.
     for (const f of folders.value) {
       for (const session of f.sessions) {
-        if (session.synthetic !== true && !session.isShellTerminal) continue
+        // BUG-13: a row whose process runs stays even when the disk no longer has its transcript.
+        const running =
+          !onDisk.has(session.sessionId) && isRunningSession(session, livePtySessionIds.value)
+        if (session.synthetic !== true && !session.isShellTerminal && !running) continue
         if (absorbedSynthIds.has(session.sessionId)) continue
         const target = merged.find((m) => m.path === f.path)
         if (target && !target.sessions.some((x) => x.sessionId === session.sessionId)) {
@@ -6360,7 +6626,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     // After a streamed boot the rows on screen keep their places; the complete list only adds and drops.
     const keepOrder = foldersStreamed
     foldersStreamed = false
-    commitFolders(merged, keepOrder)
+    commitFolders(holdRunningFolders(merged, absorbedSynthIds), keepOrder)
   }
 
   function scheduleIdle(sessionId: string): void {
@@ -6579,6 +6845,8 @@ export const useSessionsStore = defineStore('sessions', () => {
       // A folder terminal has no JSONL — never the on-disk twin of a Claude
       // synthetic (lesson 003 guard).
       if (s.isShellTerminal) continue
+      // T545 D3: another client's row is paired only by its identity.bound, never by recency.
+      if (s.provider !== undefined) continue
       // T389 P1W3: a row the host already placed (an acting claim for another transcript) is
       // never the newest-synthetic guess for this one. With no acting claim this is a no-op.
       if (claimedAway(s.sessionId, realId)) continue
@@ -6816,7 +7084,8 @@ export const useSessionsStore = defineStore('sessions', () => {
    */
   function collapseResolvedSynthetics(): void {
     for (const folder of folders.value) {
-      const synths = folder.sessions.filter((s) => s.synthetic === true)
+      // T545 D3: another client's row is paired only by its identity.bound, never by time.
+      const synths = folder.sessions.filter((s) => s.synthetic === true && s.provider === undefined)
       if (synths.length === 0) continue
       const claimed = new Set<string>()
 
@@ -6837,6 +7106,8 @@ export const useSessionsStore = defineStore('sessions', () => {
           // claimed as its real session and spliced into its slot, corrupting
           // both rows (re-introduces the lesson-003 duplication class).
           if (s.isShellTerminal) continue
+          // ...nor is another client's row: a Claude placeholder never becomes a Copilot session.
+          if (s.provider !== undefined && s.provider !== DEFAULT_SESSION_PROVIDER) continue
           if (claimed.has(s.sessionId)) continue
           if (owned !== null && s.sessionId !== owned) continue
           // ...and a transcript that some other row's acting claim names is nobody else's twin.
@@ -6901,7 +7172,11 @@ export const useSessionsStore = defineStore('sessions', () => {
   function onFolderRemoved(payload: FolderRemovedPayload): void {
     adoptedGitByPath.delete(payload.path)
     const idx = folders.value.findIndex((f) => f.path === payload.path)
-    if (idx !== -1) folders.value.splice(idx, 1)
+    // BUG-13: main refuses while a process it knows runs; a queued start is a row it has not seen.
+    const holds = folders.value[idx]?.sessions.some((s) =>
+      isRunningSession(s, livePtySessionIds.value)
+    )
+    if (idx !== -1 && !holds) folders.value.splice(idx, 1)
     if (selectedId.value) {
       const stillExists = allSessions.value.some((s) => s.sessionId === selectedId.value)
       if (!stillExists) selectedId.value = null
@@ -7066,7 +7341,9 @@ export const useSessionsStore = defineStore('sessions', () => {
       window.api.onProjectRemoved(({ slug }) =>
         whenLoaded(() => {
           const folder = findFolderBySlugOrPath(slug)
-          if (folder) {
+          // BUG-13: transcripts deleted under a running session or terminal take no row away.
+          if (folder && isRunningFolder(folder, buildClassifyCtx())) void reloadModelDebounced()
+          else if (folder) {
             const idx = folders.value.indexOf(folder)
             if (idx !== -1) folders.value.splice(idx, 1)
           }
@@ -7085,6 +7362,12 @@ export const useSessionsStore = defineStore('sessions', () => {
           // not stay pending or awaiting confirmation forever.
           pendingCollapse.delete(sessionId)
           awaitingConfirm.delete(sessionId)
+          // BUG-13: the row is the only way to a running process. It goes when that ends.
+          const row = findSessionById(sessionId)
+          if (row && isRunningSession(row, livePtySessionIds.value)) {
+            rowsWithoutTranscript.add(sessionId)
+            return
+          }
           const folder = findFolderBySlugOrPath(slug)
           if (!folder) return
           const idx = folder.sessions.findIndex((s) => s.sessionId === sessionId)
@@ -7232,6 +7515,17 @@ export const useSessionsStore = defineStore('sessions', () => {
     }
 
     cleanupFns.push(watchPtyHostNotices())
+
+    // Approval Inbox (T545 stp-18): a client's held tool call streams in; an answered, timed-out or
+    // cancelled one streams its removal. Re-hydrate so a renderer reload keeps the live ones.
+    cleanupFns.push(window.api.onApprovalPending(announceApproval))
+    cleanupFns.push(
+      window.api.onApprovalResolved(({ requestId }) => removePendingApproval(requestId))
+    )
+    void window.api
+      .approvalsList()
+      .then((list) => list.forEach(addPendingApproval))
+      .catch(() => {})
 
     // Click-to-focus: a clicked OS notification asks us to select its session.
     cleanupFns.push(
@@ -7540,6 +7834,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     applyQueryAsFilter,
     onFolderAdopted,
     onFolderRemoved,
+    setTerminalFolders,
     applyTaskState,
     applyScreenState,
     unmanagedClientOf,
@@ -7587,12 +7882,14 @@ export const useSessionsStore = defineStore('sessions', () => {
     folderHeaderLabelOf,
     activateSession,
     newSessionInCurrentContext,
+    newSessionWithFolderDefault,
     registerCloseHandler,
     registerPutAwayHandler,
     registerMigrateHandler,
     takeOperatorPick,
     registerReloadHandler,
     markSessionExited,
+    beginLaunch,
     toggleFolder,
     toggleGroup,
     groupInVisible,
@@ -7632,6 +7929,8 @@ export const useSessionsStore = defineStore('sessions', () => {
     nowTick: closureNow,
     activityOf,
     sessionSignal,
+    missedEnvironmentDoc,
+    gatesOf,
     applySessionSignal,
     forgottenSessions,
     lastViewedAt,
@@ -7662,6 +7961,13 @@ export const useSessionsStore = defineStore('sessions', () => {
     toggleOrchestrator,
     registerLiveSession,
     unregisterLiveSession,
+    pendingApprovals,
+    pendingApprovalList,
+    pendingApprovalCount,
+    addPendingApproval,
+    announceApproval,
+    removePendingApproval,
+    resolveApproval,
     parkedConfirms,
     parkedConfirmList,
     parkedConfirmCount,

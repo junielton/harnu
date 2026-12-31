@@ -621,6 +621,8 @@ async function createLiveHelper(
   publishTerminalLooks(term)
 
   let ptyId: string
+  // BUG-13: the pane counts as running again while this launch is prepared.
+  helpers.setPaneProcess(props.pane.id, true)
   try {
     ptyId = agentTerminal
       ? agentTerminal.ptyId
@@ -644,6 +646,7 @@ async function createLiveHelper(
           ...(props.pane.type === 'shell' ? { terminal: { terminalId: props.pane.id } } : {})
         })
   } catch (e) {
+    helpers.setPaneProcess(props.pane.id, false)
     ui.pushToast({
       kind: 'danger',
       title: i18n('helperPane.spawnFailed'),

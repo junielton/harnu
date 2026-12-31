@@ -22,6 +22,9 @@ import SidebarTrayCell from './SidebarTrayCell.vue'
 import TagChip from './TagChip.vue'
 import { useColourTagsStore } from '../stores/colour-tags'
 import { terminalView } from '../lib/unmanaged-clients'
+import { agentsShown } from '../lib/session-limits'
+import { clientIconTitle } from '../lib/client-choice'
+import { useClientsStore } from '../stores/clients'
 import {
   Bot,
   ChevronRight,
@@ -43,6 +46,12 @@ const props = defineProps<{
 
 const sessions = useSessionsStore()
 const tags = useColourTagsStore()
+const clients = useClientsStore()
+
+/** T545 D4: the tooltip of a row's client icon, or null for a Claude Code row (no icon). */
+function clientIcon(s: Session): string | null {
+  return clientIconTitle(s.provider, clients.infoFor(s.provider), t)
+}
 const settings = useSettingsStore()
 const hoverPreview = useHoverPreview()
 const contextMenu = useContextMenu()
@@ -162,7 +171,8 @@ function missionChipLabel(m: ChipModel): string {
 }
 
 function agentsOf(s: Session): SessionAgent[] {
-  return s.agents ?? []
+  // T545 D2: a client with no subagents shows no children.
+  return agentsShown(s.agents ?? [], sessions.gatesOf(s))
 }
 
 // Trailing-chips overlay (design.md §6 "Trailing chips overlay the label"). The
@@ -383,8 +393,17 @@ function onSelectTeammate(session: Session): void {
             data-dsqa-part="session-trailing-icon"
             class="flex h-3.5 w-3.5 shrink-0 items-center justify-center"
           >
+            <Bot
+              v-if="clientIcon(s)"
+              data-client-icon
+              :size="12"
+              :stroke-width="1.6"
+              :class="sessions.selectedId === s.sessionId ? 'text-text-2' : 'text-text-4'"
+              :aria-label="clientIcon(s)!"
+              :title="clientIcon(s)!"
+            />
             <Crown
-              v-if="sessions.isSessionOrchestratorOn(s.sessionId)"
+              v-else-if="sessions.isSessionOrchestratorOn(s.sessionId)"
               :size="12"
               :stroke-width="1.6"
               class="text-warning opacity-85"

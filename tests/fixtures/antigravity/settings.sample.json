@@ -1,0 +1,10 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/settings.json",
+  "agentMode": "",
+  "colorScheme": "my-scheme",
+  "permissions": {
+    "allow": ["command(ls)"]
+  },
+  "trustedWorkspaces": ["/w"],
+  "someFutureKey": 1
+}

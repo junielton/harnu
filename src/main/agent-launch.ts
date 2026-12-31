@@ -1,0 +1,322 @@
+/**
+ * The PTY host's door to an agent client other than Claude Code (T545 D1). Provider-neutral: it
+ * reaches the adapter through the registry, never a provider directory (ADR-0028 §1).
+ *
+ * It refuses a client the experimental-clients flag leaves off before any adapter is asked, mints
+ * the session id Harnu launches the client under (ADR-0028 §2) — or, for a client that returns its
+ * own id (T545 E1, `mintsSessionId: false`), mints nothing: that row binds when its first hook posts
+ * the id — and warns when the repository
+ * switches every hook off. Copilot then runs no hook of Harnu's, so no approval can reach the
+ * Inbox. The PTY host spawns the returned spec; nothing here spawns (P11).
+ */
+import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import type {
+  CapabilityManifest,
+  LaunchRequest,
+  Posture,
+  ProcessSpec,
+  ProviderId
+} from '../shared/agent-adapter'
+import {
+  adapterExists,
+  adapterFor,
+  clientInfos,
+  declaresInstructionInjection,
+  launchCatalogFor,
+  mintsSessionIdFor,
+  probeManifest
+} from './adapter-registry'
+import { isClientEnabled } from './experimental-clients'
+import { resolveClientLaunchConfig } from './claude-config'
+import { tokenizeArgs } from './claude-args'
+import {
+  catalogRows,
+  dropGatedOff,
+  resolveLaunchPosture,
+  type ClientLaunchConfig,
+  type LaunchCatalog
+} from '../shared/client-settings'
+import { capabilityGates, type CapabilityGates } from '../shared/capability-gates'
+
+export type AgentLaunchErrorCode = 'CLIENT_DISABLED' | 'UNKNOWN_PROVIDER' | 'NO_RESUME'
+
+export class AgentLaunchError extends Error {
+  constructor(
+    readonly code: AgentLaunchErrorCode,
+    message: string
+  ) {
+    super(message)
+    this.name = 'AgentLaunchError'
+  }
+}
+
+export interface AgentLaunchOptions {
+  provider: ProviderId
+  cwd: string
+  harnuSessionId: string
+  /** Resume this native session instead of starting a new one. */
+  resumeNativeId?: string
+  model?: string
+  effort?: string
+  posture?: Posture
+  /**
+   * T545 D3: a new session's first prompt. On a resume it reaches the adapter too (T545 E3), which
+   * decides: Copilot ignores it, Antigravity refuses it (`RESUME_PROMPT_UNSUPPORTED`).
+   */
+  prompt?: string
+  /** T545 D5: a one-shot override of the client's launch options (the New session dialog). */
+  options?: unknown
+  /**
+   * T545 D7: write the config that lets this session read its own messages, for the session's address
+   * (`provider:nativeId`), and return its path; undefined when it cannot (the control server is off).
+   * Passed only for a session Harnu starts for an agent.
+   */
+  messageTool?: (address: string) => Promise<string | undefined>
+  /**
+   * T545 E8: Harnu's environment doc for a new session, built from the client's own text when it
+   * brings one (`AgentAdapter.environmentDoc`). Read and forwarded only when the client's manifest
+   * says `instructionInjection: 'append'`, so no other client's launch asks for it.
+   */
+  instructions?: (clientDoc?: string) => string
+}
+
+/** A client's saved launch defaults for one launch (T545 D5, D-2). */
+export interface LaunchDefaults {
+  catalog: LaunchCatalog
+  /** Global ⊕ folder ⊕ the one-shot override, checked against the catalog. */
+  resolved: ClientLaunchConfig
+  /** The postures the client's manifest lists now. */
+  postures: readonly Posture[]
+  /** The client's gates now: a saved value whose field is gated off is not launched. */
+  gates?: CapabilityGates
+}
+
+export interface AgentLaunch {
+  spec: ProcessSpec
+  /**
+   * The native id the session runs under. Null for a new session of a client that returns its own
+   * id (T545 E1): the row is bound when its first hook posts the id (`identity.bound`).
+   */
+  nativeId: string | null
+  /** The repository's settings switch every hook off, Harnu's included. */
+  hooksDisabledByRepo: boolean
+  /** T545 D7: the session was launched with Harnu's message tool. */
+  messageTool: boolean
+}
+
+export interface AgentLaunchDeps {
+  hasAdapter: (provider: ProviderId) => boolean
+  isClientEnabled: (provider: ProviderId) => boolean
+  adapterFor: typeof adapterFor
+  repoDisablesHooks: (cwd: string) => Promise<boolean>
+  warn: (message: string) => void
+  /** T545 E1: whether Harnu mints the client's session id (absent: it does). */
+  mintsSessionId?: (provider: ProviderId) => boolean
+  /** T545 D7: whether the client's manifest (probed) says it can receive a message. */
+  receivesMessages?: (provider: ProviderId) => boolean | Promise<boolean>
+  /** T545 E8: whether the client's manifest (probed) says it takes appended instructions. */
+  injectsInstructions?: (provider: ProviderId) => boolean | Promise<boolean>
+  /** T545 E8: whether the client can take instructions at all, whatever it takes now. */
+  declaresInjection?: (provider: ProviderId) => boolean
+  /** The client's saved launch defaults; absent or null = none. */
+  launchDefaults?: (
+    provider: ProviderId,
+    cwd: string,
+    oneShot: unknown
+  ) => Promise<LaunchDefaults | null>
+}
+
+async function savedLaunchDefaults(
+  provider: ProviderId,
+  cwd: string,
+  oneShot: unknown
+): Promise<LaunchDefaults | null> {
+  const catalog = launchCatalogFor(provider)
+  if (!catalog) return null
+  const manifest = clientInfos().find((c) => c.provider === provider)?.manifest
+  return {
+    catalog,
+    resolved: await resolveClientLaunchConfig(provider, catalog, cwd, oneShot),
+    postures: manifest?.launch.postures ?? [],
+    ...(manifest ? { gates: capabilityGates(manifest) } : {})
+  }
+}
+
+/**
+ * The client's probed manifest. Before the boot-time warm probe has run there is none yet, so this
+ * probes once (cached per CLI version): otherwise a session started in Harnu's first seconds would
+ * launch without what the manifest grants, and stay that way for its whole life.
+ */
+async function manifestFor(provider: ProviderId): Promise<CapabilityManifest | null> {
+  const kept = clientInfos().find((c) => c.provider === provider)?.manifest
+  return kept ?? (await probeManifest(provider).catch(() => null))
+}
+
+/** T545 D7: the probed manifest's `receivesMessages`. */
+export async function manifestReceivesMessages(provider: ProviderId): Promise<boolean> {
+  return (await manifestFor(provider))?.receivesMessages === true
+}
+
+/**
+ * T545 E8: whether the client takes Harnu's environment doc now. Asked of a fresh probe, never the
+ * kept manifest: what Antigravity takes follows its hook group, which the operator can switch between
+ * two launches. A client that declares no injection is not probed.
+ */
+export async function manifestInjectsInstructions(provider: ProviderId): Promise<boolean> {
+  if (!declaresInstructionInjection(provider)) return false
+  const manifest = await probeManifest(provider).catch(() => null)
+  return manifest?.instructionInjection === 'append'
+}
+
+const DEFAULT_DEPS: AgentLaunchDeps = {
+  hasAdapter: adapterExists,
+  isClientEnabled,
+  adapterFor,
+  repoDisablesHooks,
+  warn: (m) => console.warn(m),
+  mintsSessionId: mintsSessionIdFor,
+  receivesMessages: manifestReceivesMessages,
+  injectsInstructions: manifestInjectsInstructions,
+  declaresInjection: declaresInstructionInjection,
+  launchDefaults: savedLaunchDefaults
+}
+
+/** The value of the catalog row standing for a normalized field, when it is text. */
+function normalizedText(d: LaunchDefaults, field: 'model' | 'effort'): string | undefined {
+  const row = catalogRows(d.catalog).find((r) => r.normalized === field)
+  const v = row ? d.resolved[row.key] : undefined
+  return typeof v === 'string' && v ? v : undefined
+}
+
+/** Model, effort, posture, options and extra arguments from the saved defaults (explicit wins). */
+function launchFields(
+  opts: AgentLaunchOptions,
+  d: LaunchDefaults | null
+): Pick<LaunchRequest, 'model' | 'effort' | 'posture' | 'options' | 'extraArgs'> {
+  // What the form hides is never launched either (review finding 1).
+  if (d?.gates) d = { ...d, resolved: dropGatedOff(d.catalog, d.resolved, d.gates) }
+  const rows = d ? catalogRows(d.catalog) : []
+  const postureRow = rows.find((r) => r.normalized === 'posture')
+  const extraRow = rows.find((r) => r.type === 'extra')
+  const model = opts.model || (d && normalizedText(d, 'model'))
+  const effort = opts.effort || (d && normalizedText(d, 'effort'))
+  const posture =
+    opts.posture ??
+    (d && postureRow
+      ? resolveLaunchPosture(d.catalog, d.resolved[postureRow.key], d.postures)
+      : undefined)
+  const extra = d && extraRow ? d.resolved[extraRow.key] : undefined
+  const extraArgs = typeof extra === 'string' ? tokenizeArgs(extra) : []
+  const options = d ? { ...d.resolved } : {}
+  return {
+    ...(model ? { model } : {}),
+    ...(effort ? { effort } : {}),
+    ...(posture ? { posture } : {}),
+    ...(Object.keys(options).length ? { options } : {}),
+    ...(extraArgs.length ? { extraArgs } : {})
+  }
+}
+
+/** The repository settings files that can carry `disableAllHooks` (`copilot help config`). */
+const HOOK_SWITCH_FILES = [
+  '.github/copilot/settings.json',
+  '.github/copilot/settings.local.json',
+  '.claude/settings.json'
+]
+
+/** Whether a settings file in `cwd` sets `disableAllHooks: true`. Async and tolerant. */
+export async function repoDisablesHooks(cwd: string): Promise<boolean> {
+  for (const rel of HOOK_SWITCH_FILES) {
+    try {
+      const doc = JSON.parse(await readFile(join(cwd, rel), 'utf8')) as unknown
+      if (
+        doc &&
+        typeof doc === 'object' &&
+        (doc as { disableAllHooks?: unknown }).disableAllHooks === true
+      ) {
+        return true
+      }
+    } catch {
+      // Missing or unreadable: it switches nothing off.
+    }
+  }
+  return false
+}
+
+export async function resolveAgentLaunch(
+  opts: AgentLaunchOptions,
+  deps: AgentLaunchDeps = DEFAULT_DEPS
+): Promise<AgentLaunch> {
+  if (!deps.hasAdapter(opts.provider)) {
+    throw new AgentLaunchError('UNKNOWN_PROVIDER', `Harnu has no adapter for "${opts.provider}"`)
+  }
+  if (!deps.isClientEnabled(opts.provider)) {
+    throw new AgentLaunchError(
+      'CLIENT_DISABLED',
+      `The experimental client "${opts.provider}" is off. Turn it on with experimentalClients in Harnu's settings.json.`
+    )
+  }
+  const adapter = deps.adapterFor(opts.provider)
+  const defaults = deps.launchDefaults
+    ? await deps.launchDefaults(opts.provider, opts.cwd, opts.options)
+    : null
+  if (opts.resumeNativeId && !adapter.resume) {
+    throw new AgentLaunchError('NO_RESUME', `${adapter.displayName} cannot resume a session`)
+  }
+  // T545 E8: a resume gets no doc; the client that takes one already holds it in the conversation.
+  const offer = opts.resumeNativeId ? undefined : opts.instructions
+  const takes = offer !== undefined && (await deps.injectsInstructions?.(opts.provider)) === true
+  const instructions = takes ? (offer?.(adapter.environmentDoc) ?? '') : ''
+  // A client that could take the doc but cannot now (its hook group is off) is told, so the session
+  // says what it misses. With the setting off there is no doc to miss.
+  const withheld =
+    !takes &&
+    deps.declaresInjection?.(opts.provider) === true &&
+    (offer?.(adapter.environmentDoc) ?? '') !== ''
+  const req = {
+    harnuSessionId: opts.harnuSessionId,
+    cwd: opts.cwd,
+    ...launchFields(opts, defaults),
+    ...(instructions ? { instructions } : {}),
+    ...(withheld ? { instructionsWithheld: true as const } : {})
+  }
+  const mints = deps.mintsSessionId?.(opts.provider) ?? true
+  // T545 E1: a client that returns its own id starts a new session under none; the row binds later.
+  const nativeId = opts.resumeNativeId ?? (mints ? randomUUID() : null)
+  // T545 D7: the credential names the session, so it is written once the native id is known. A new
+  // session of a returned-id client has no address yet, so it starts without the tool.
+  const configPath =
+    nativeId !== null && opts.messageTool && (await deps.receivesMessages?.(opts.provider))
+      ? await opts.messageTool(`${opts.provider}:${nativeId}`)
+      : undefined
+  const withTool = configPath ? { ...req, messageTool: { configPath } } : req
+  // Read before the adapter is called: it says what the row is as it launches it, and the PTY host
+  // takes the launch as the row's only when this returns. No file read may sit between the two.
+  const hooksDisabledByRepo = await deps.repoDisablesHooks(opts.cwd)
+  let spec: ProcessSpec
+  if (opts.resumeNativeId && adapter.resume) {
+    spec = (
+      await adapter.resume({
+        ...withTool,
+        nativeId: opts.resumeNativeId,
+        ...(opts.prompt ? { prompt: opts.prompt } : {})
+      })
+    ).spec
+  } else {
+    spec = (
+      await adapter.launch({
+        ...withTool,
+        ...(nativeId !== null ? { nativeId } : {}),
+        ...(opts.prompt ? { prompt: opts.prompt } : {})
+      })
+    ).spec
+  }
+  if (hooksDisabledByRepo) {
+    deps.warn(
+      `[agent-launch] ${opts.cwd} sets disableAllHooks: ${adapter.displayName} runs no Harnu hook there, so its tool calls never reach the Approval Inbox.`
+    )
+  }
+  return { spec, nativeId, hooksDisabledByRepo, messageTool: configPath !== undefined }
+}

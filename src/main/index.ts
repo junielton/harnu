@@ -70,6 +70,7 @@ import {
   dropOperatorScreenModels,
   livePtyDescriptors,
   waitForSessionReady,
+  launchedWithMessageTool,
   onSpawnFailures,
   clearRendererPauses
 } from './pty'
@@ -111,7 +112,11 @@ import {
 } from './bundled-skills'
 import { registerModsAuditHandlers } from './mods-audit'
 import { registerAppLocaleHandlers } from './app-locale'
-import { registerAdapterRouter } from './adapter-router-ipc'
+import { rowKeyOf } from './adapter-router'
+import { registerAdapterRouter, setAdapterNoticeSink } from './adapter-router-ipc'
+import { addressOfRow } from './detect/task-state-hub'
+import { refreshAllAdapterSessions } from './adapter-sessions'
+import { registerClientsIpc } from './clients-ipc'
 import { registerDialogHandlers } from './dialog'
 import { scanFolders } from './claude-reader'
 import {
@@ -122,8 +127,10 @@ import {
   lastScanOk,
   setPinnedPathsProvider,
   onFleetChanged,
-  requestFullRescan
+  requestFullRescan,
+  getFleetFolders
 } from './fleet-model'
+import { gatesForFleetRow } from './session-gates'
 import { probeGitMetaBatch } from './git-probe'
 import { registerFolderOpsHandlers } from './folder-ops'
 import { registerExplorerHandlers } from './explorer-ipc'
@@ -200,6 +207,7 @@ import { registerClaudeSettingsHandlers } from './claude-settings-ipc'
 import { registerUsageHandlers, closeUsagePoller } from './usage'
 import {
   registerHookBridge,
+  setOwnAnswerPredicate,
   setPrCreateHandler,
   setRunToolHandler,
   closeHookBridge,
@@ -221,6 +229,11 @@ import {
   type SessionRegistryWatcherHandle
 } from './session-registry-watch'
 import { registerDigestEngine, closeDigestEngine, setDigestNoticeBridge } from './memory-digest'
+import {
+  recipientSessionKey,
+  registerMessageNoticeIpc,
+  setMessageDeliveryBridge
+} from './message-delivery'
 import { bypassQuitConfirm, guardQuit, registerQuitConfirm } from './quit-confirm'
 import {
   registerOrchestratorGuard,
@@ -431,7 +444,8 @@ async function restoreTerminalLedgerToRenderer(win: BrowserWindow | null): Promi
   if (!win || win.isDestroyed()) return
   for (const entry of getRestorableTerminalEntries({})) {
     win.webContents.send('claude:hook', {
-      sessionId: entry.sessionId,
+      // The ledger stores a session's address; the sidebar knows its row (review of #528).
+      sessionId: rowKeyOf(entry.sessionId),
       taskState: entry.state,
       event: 'LedgerRestore',
       ts: entry.at,
@@ -868,7 +882,7 @@ app.whenReady().then(async () => {
   // wire the preamble provider so every `claude-*` spawn prepends the environment
   // doc to --append-system-prompt when the feature is on (default ON).
   registerHarnuFeaturesHandlers()
-  setHarnuPreambleProvider(() => harnuPreamble())
+  setHarnuPreambleProvider((clientDoc) => harnuPreamble(clientDoc))
   // "Claude config" Settings tab: read/patch the global ~/.claude/settings.json
   // through the hardened atomic + locked write layer (issue #16).
   registerClaudeSettingsHandlers()
@@ -883,6 +897,13 @@ app.whenReady().then(async () => {
   // T545 C4: the adapter router — starts the adapters' event sources and streams each launched
   // session's `identity.bound` to the renderer. Before the first spawn, so no binding is missed.
   registerAdapterRouter(() => mainWindow)
+  // T545 D2: each client's manifest, for the renderer's gates.
+  registerClientsIpc(() => mainWindow)
+  // T545 D7: a Copilot session's own `message_read` is answered by Harnu only when the session was
+  // launched with the recipient credential (review of #563).
+  setOwnAnswerPredicate((provider, nativeId) =>
+    launchedWithMessageTool(recipientSessionKey(`${provider}:${nativeId}`))
+  )
   void registerHookBridge(() => mainWindow)
     .then(async () => {
       // Missions v4 S-16b: the summary a `SessionStart` (compact) hook in every spawned session fetches
@@ -983,6 +1004,10 @@ app.whenReady().then(async () => {
   setMissionWatchNotifier((notice) => cmdBridge.bridge.dispatch('notify.push', notice))
   // The digest engine (registered above) posts its "Memory digest failed" notice over this bridge.
   setDigestNoticeBridge(cmdBridge.bridge)
+  // T545 D7: a message notice for another client's session is pasted over this bridge.
+  setMessageDeliveryBridge(cmdBridge.bridge)
+  // T545 D7 (review of #563): a message notice reaches a terminal only through main's idle check.
+  registerMessageNoticeIpc((channel, fn) => ipcMain.handle(channel, fn))
   // T474: terminal lifecycle IPC. After the bridge, so its `renderer:ready` listener runs once
   // the bridge's own has opened the dispatch gate.
   registerTerminalIpc(cmdBridge.bridge, isRendererUrl)
@@ -1023,6 +1048,8 @@ app.whenReady().then(async () => {
   // T5: a dispatched card moves to Review when a PR opens for its branch; each move is one
   // Activity line, so the operator sees why a card moved without them.
   setReviewMoveNotifier((n) => cmdBridge.bridge.dispatch('notify.push', n))
+  // T545 E6: an agent client's adapter says when it can no longer read its client's hooks.
+  setAdapterNoticeSink((n) => cmdBridge.bridge.dispatch('notify.push', n))
   // Clean a worktree when its PR merges or closes: each release, archive and early shelve is one
   // Activity line, so the operator sees what Cleanup did and why.
   setGcActivitySink((n) => cmdBridge.bridge.dispatch('notify.push', n))
@@ -1250,7 +1277,8 @@ app.whenReady().then(async () => {
   // SW-1) and returns the refreshed folders, so the sidebar and MCP
   // `get_fleet` read the same fresh state.
   ipcMain.handle('claude:rescan', async (e) => {
-    const folders = await hideRemovedFolders(await requestFullRescan())
+    const [scanned] = await Promise.all([requestFullRescan(), refreshAllAdapterSessions()])
+    const folders = await hideRemovedFolders(scanned)
     // The same closing signal as a load: a retry after a failed scan learns here whether it read the root.
     if (!e.sender.isDestroyed()) e.sender.send('folders:done', { ok: lastScanOk() })
     return folders
@@ -1476,6 +1504,12 @@ app.whenReady().then(async () => {
   ipcMain.handle(
     'orchestratorGuard:arm',
     async (_e, { sessionId, folder }: { sessionId: string; folder: string }) => {
+      // T545 D2: the menu hides the toggle for a client Harnu cannot hold to the guard; refuse here too.
+      if (!gatesForFleetRow(sessionId, await getFleetFolders()).orchestratorGuard.on) {
+        throw new Error(
+          'CLIENT_LACKS_CAPABILITY: Harnu cannot hold this client to the orchestrator guard yet'
+        )
+      }
       await armOrchestrator(sessionId, folder)
     }
   )
@@ -1536,7 +1570,9 @@ app.whenReady().then(async () => {
 const shutdownTransaction = createShutdown({
   closeAdmission: closeSpawnAdmission,
   workingSessions: () =>
-    [...getTaskStates()].filter(([, state]) => state === 'working').map(([sessionId]) => sessionId),
+    [...getTaskStates()]
+      .filter(([, state]) => state === 'working')
+      .map(([rowKey]) => addressOfRow(rowKey)),
   cleanupHost: () => quitPtys(),
   steps: [
     // BUG-54 (D7): record the sessions that were still `working` at this instant as the new `lastShutdown` set. The

@@ -121,6 +121,9 @@ const ALLOWED_LOWER_PREFIXES = [
   'argv',
   // `basis`: a Tailwind flex-basis utility (`basis-12`, the sidebar agent row's title), not a tracker key.
   'basis',
+  // `sha`: a hash algorithm name (`sha-256`), quoted from the vendor changelog in the Antigravity
+  // fixture, not a tracker key.
+  'sha',
   // `size`: a Tailwind width-and-height utility (`size-11`, the 44 px title avatar of the Automations
   // detail screens), not a tracker key.
   'size',

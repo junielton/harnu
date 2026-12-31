@@ -6,7 +6,7 @@ Settings is organized into tabs. Most are covered in depth on their own pages �
 - **Keyboard Shortcuts** — covered below.
 - **Appearance** — pick a theme. Harnu ships 13 themes: nine dark (including Tokyo Night, Dracula, Catppuccin Mocha, One Dark, GitHub Dark, Gruvbox Dark, Nord) and four light (Light, Catppuccin Latte, GitHub Light, Gruvbox Light), plus a Monospace theme. Your choice is remembered across restarts. A theme installed via an [extension](extensions.md) shows up in the same grid, marked with a small puzzle-piece badge. See [Floating panels](#floating-panels) for how the window is laid out.
 - **Startup** — your global [Claude Boot](claude-boot.md) defaults (model, effort, flags) applied to every session unless a folder or session overrides them.
-- **Claude config** — a focused editor for your global `~/.claude/settings.json`: the handful of settings Harnu understands (model, cleanup period, permission defaults, and a few others) get real form controls with Set/Default indicators; anything else already in the file is still shown, just read-only, so an unfamiliar or newer setting is never silently dropped or overwritten.
+- **Claude config** — a focused editor for your global `~/.claude/settings.json`: the handful of settings Harnu understands (model, cleanup period, permission defaults, and a few others) get real form controls with Set/Default indicators; anything else already in the file is still shown, just read-only, so an unfamiliar or newer setting is never silently dropped or overwritten. With an experimental client on as well, the tab is called **Client config** and opens with an **Options for** row: pick **Copilot CLI** to edit `~/.copilot/settings.json` (or the one under `$COPILOT_HOME`). Its controls cover model, reasoning effort, default permission mode, the Co-authored-by trailer, memory, auto update, theme, banner, Markdown rendering, beep and notifications. Harnu changes only the value you edited: comments, spacing and every key it doesn't know stay exactly as they were, and `hooks` is shown read-only. If the installed Copilot is newer than the version Harnu was tested with, the pane says so and stays read-only. Until Harnu has checked Copilot's version it also stays read-only, says it is checking, and unlocks by itself once the check answers. Pick **Antigravity CLI** to edit `~/.gemini/antigravity-cli/settings.json`. Its controls cover eleven keys: model, agent mode, tool permission, files outside the workspace, terminal sandbox, notifications, show thinking, verbosity, color scheme, editor mode and history size. Harnu changes only the value you edited and keeps everything else in the file; `permissions` and `trustedWorkspaces` are shown read-only and never written. It too stays read-only while the installed Antigravity is newer than the version Harnu was tested with. For either client, the page is also read-only while Harnu cannot find the client or read its version, and says which. A save keeps the file's permissions (a new file is readable by you only, and the `.backup` is never more open than the file), and a settings file that is a symlink stays one: Harnu writes to the file it points at, and refuses a link whose target is missing. Resetting a key keeps the comments around it. If the key is written twice in the file, Harnu asks you to remove one by hand, and it writes nothing whenever an edit would not come out exactly as asked. A list too long to sit beside its label, such as the color scheme, moves under it. While a page has unsaved changes, the **Options for** row won't switch clients: save or discard first.
 - **Endpoints** — the registry of custom Claude-compatible endpoints, covered in [Claude Boot](claude-boot.md#custom-endpoints).
 - **Remote notifications** — push channels for session events (needs input, finished, failed): either an [ntfy](https://ntfy.sh) topic to your phone, or a generic webhook (which also happens to work directly with Slack/Discord incoming webhooks). You can pause notifications for a set period, and there's a "send test" button per channel so you're not guessing whether it's wired up correctly. This is separate from the OS notifications Harnu also shows locally.
 - **MCP** — the agent [control server](agent-control.md), which is **on by default**. This is where the three ways to rein it in live: the server's master kill switch, the global **Ask before agent actions** toggle (off by default — agents act without confirmations), and the per-folder list where you can block agents in a specific folder. It also shows the audit log of everything agents have done.
@@ -119,6 +119,110 @@ The **General** tab has a SIDEBAR section that controls how the folder/session l
 - **Deeper indent** — checkouts and the sessions under them sit 4 px further in, and the tree guide and the selected-session bar move with them. Works in both densities.
 - **Group worktrees under main** — `main` stays on top, and every other checkout, the idle worktrees row and the Shelved section fold under one **Worktrees · N** row (N counts the other checkouts, the idle worktrees and the shelved ones). It starts folded; click it to open it, and Harnu remembers that per repository. See [Worktrees group](folders-and-worktrees.md#worktrees-group).
 - **Show state on the Worktrees row** — greyed out until the first switch is on. The Worktrees row then takes the coloured bar of the worst session inside it: failed, then needs input, then working, and none when everything is idle, so a folded group still tells you when something needs you.
+
+## Clients
+
+**Settings → Clients** lists the agent CLIs Harnu can run sessions with. Each row shows the client's name, the installed CLI version or **Not installed** (with the install command to copy), and an **Experimental** badge where it applies. Claude Code is always on. An experimental client, today the GitHub Copilot CLI and Antigravity CLI, has a switch: turning it on or off saves your choice, and a line under the list says **Applies after you restart Harnu.** until you do. The switch shows what you saved; the running app keeps what it started with, so an agent that asks for a client you just turned on is told it is off until you restart Harnu. If Harnu's own `settings.json` isn't valid JSON or can't be read, Harnu leaves it untouched and says it couldn't save. A client you install while Harnu is open shows its version the next time you open this tab.
+
+While "Show other agent CLIs as Unmanaged" is on, a second list names the CLIs Harnu recognizes in a terminal but does not run (Codex, Aider).
+
+Below them, **What each client can do** is a table with one row per Harnu feature and one column per client. A check means the feature works with that client. Otherwise the cell says what Harnu does instead: **Hidden**, **Refused**, **Not delivered**, **Not registered**, or **Unknown** while Harnu has not read the client's capabilities yet. Every cell comes from what the installed client reports, the same data the rest of the app reads, so the table never disagrees with what you see elsewhere. The **Approval Inbox** row reads **In the client** for Claude Code, whose permission prompts Harnu never answers, and a check for Copilot CLI and Antigravity CLI, whose tool calls wait for you in Needs you.
+
+## Experimental clients
+
+Harnu is learning to run agent CLIs other than Claude Code. The first is GitHub Copilot CLI, and it
+is **off by default and not finished**. Turning it on lets Harnu read the installed Copilot CLI's
+version and capabilities, lets agents name a Copilot session as `copilot:<id>`, and lets Harnu start
+or resume a Copilot session in a terminal. Harnu follows whether a session it starts is working,
+waiting on you or idle, and holds each of its tool calls for your Allow or Deny in Needs you for a few
+seconds, after which Copilot asks in its own terminal (see
+[Copilot CLI sessions](approval-inbox.md#copilot-cli-sessions-experimental)). You can start
+one from the New session dialog's client picker (see [Choosing a client](sessions.md#choosing-a-client)),
+and your Copilot sessions show in the sidebar.
+
+When Harnu starts Copilot, it picks the session's id itself, keeps Copilot on the version you
+installed (no auto-update), and never reuses an id Copilot already has. If the repository's
+`.github/copilot/settings.json`, `.github/copilot/settings.local.json` or `.claude/settings.json`
+sets `disableAllHooks: true`, Harnu logs a warning: Copilot then runs none of Harnu's hooks in that
+folder, so Harnu cannot follow its sessions there.
+
+**On Windows** the Copilot client is not checked yet. Harnu finds Copilot CLI there, including an
+npm install, and runs its approval hook through Windows PowerShell, but nobody has run a Copilot
+session on a Windows machine with it so far. If you try it, the
+[Windows check](../dev/windows-check-T545-copilot.md) lists what to look at.
+
+Harnu's hooks come in a small Copilot plugin that Harnu writes to its own user-data folder and passes
+to the sessions it starts. The plugin finds Harnu through a file only your user can read, which
+Harnu removes when it quits.
+
+Turn it on in [Settings → Clients](#clients) and restart Harnu. The switch writes this key to
+Harnu's own `settings.json` (in Harnu's user-data folder, not `~/.claude/settings.json`), which you
+can also add by hand:
+
+```json
+{ "experimentalClients": ["copilot"] }
+```
+
+Or start Harnu with `HARNU_EXPERIMENTAL_CLIENTS=copilot` in its environment. Harnu reads the flag
+once at startup. A value it does not understand is ignored and leaves the client off. Remove the key
+and restart to turn it off again. Harnu never writes to Copilot's own folder (`~/.copilot`).
+
+**Antigravity CLI** (`antigravity`) is the second experimental client, and it is further from
+finished. It has its own row and switch in [Settings → Clients](#clients) (or set
+`"experimentalClients": ["antigravity"]` or `HARNU_EXPERIMENTAL_CLIENTS=antigravity`, then restart).
+While it is on you can pick it in the New session dialog and the **+** client menu, set its
+[launch options](claude-boot.md#launch-options-for-another-client) and edit its settings file. While
+it is off, Harnu only checks the installed version with `agy --version`. If `agy` is not installed,
+the row says **Not installed** and gives the command to copy:
+
+- macOS and Linux: `curl -fsSL https://antigravity.google/cli/install.sh | bash`
+- Windows (PowerShell): `irm https://antigravity.google/cli/install.ps1 | iex`
+
+**Antigravity CLI has not been checked on Windows yet.** Harnu has the Windows code, but nobody has
+run it on a Windows machine, so it may not work there; on Windows, the client's row says so. There,
+Harnu also cannot make the file that holds the secret behind its proof (`hook-proof-key`, in Harnu's
+data folder) readable by you alone: it gets that folder's Windows permissions, which by default let
+your account, administrators and the system read it, and so can any program that runs as you.
+
+Unlike Copilot, it **does write to Antigravity's own folder**. While it is on, Harnu keeps one group
+named `harnu` in `~/.gemini/config/hooks.json`, so Harnu can follow the sessions it starts and hold
+their tool calls for your Allow or Deny in Needs you (see
+[Antigravity CLI sessions](approval-inbox.md#antigravity-cli-sessions-experimental)). Harnu changes
+nothing else in that file. It removes the group when you turn the client off, or at the next start
+after you remove the key by hand, but only if Harnu wrote it there.
+
+**On Windows, Harnu also runs the hook once** before it takes over approvals, because a PowerShell
+policy (or no PowerShell) can stop the script while the group looks fine, and Antigravity then
+ignores the hook and follows its own rules. The run gets 5 seconds, and a new session waits for it if
+it is still going. It proves that Windows PowerShell runs Harnu's script and gets a reply out of it.
+It does not go through Antigravity or `cmd.exe`, and it does not reach Harnu, so it is no proof that
+an approval will arrive. Harnu runs it again after a failure at your next Antigravity session or
+restart, or a few minutes later.
+
+A line under the Antigravity switch names that file and says how the group is:
+
+- **In place**: "Harnu keeps one hook group, harnu, in …".
+- **Switched off**: you set the group to `"enabled": false`. Harnu leaves it that way.
+- **Missing** or **edited**: Harnu writes it again at its next start.
+- **Too old**: your `agy` is older than 1.5.30, so Harnu writes no group. Update it.
+- **Unreadable**: the file is not readable JSON, so Harnu leaves it alone. Fix it, then restart.
+- **On Windows only**: the line can instead say that Harnu is checking the hook, that the hook did not
+  run, or why Harnu will not write its group (a `%` or `"` in the path of its script, or no usable path
+  to Windows PowerShell). Approvals stay in Antigravity in each case.
+
+In every state but the first, approvals stay in Antigravity's own terminal, and a new session gets no
+[environment doc](sessions.md#sessions-of-another-client).
+
+**A session keeps what it started with.** One started without Harnu's hook (the group off, or the
+check failed) keeps its approvals in Antigravity, and its hover keeps saying so, even after this line
+is normal again. To get the hook, close and resume a session that was resumed. A new session that
+started without it never tells Harnu which conversation it is, so there is nothing to resume: close
+it and start another one.
+
+Antigravity updates itself. When the installed version is one Harnu has not tested, Settings → Clients
+and the session's hover say "tested up to …" with the last
+tested version, and Antigravity's settings are read-only in Harnu. The `harnu` group stays in place and
+its hooks keep working. Sessions Harnu starts run standalone, never inside Antigravity's shared server.
 
 ## Quitting
 

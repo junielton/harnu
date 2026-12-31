@@ -1,0 +1,46 @@
+{
+  "label": "baseline-main",
+  "ref": "08ad7b35",
+  "sha": "08ad7b35c4446a4c8c8850c6690367ef2aa6da9a",
+  "dirty": false,
+  "node": "v24.21.0",
+  "os": "macOS 26.7.3 (arm64)",
+  "cpu": "Apple M5 Pro",
+  "cores": 18,
+  "memoryGb": 64,
+  "env": {},
+  "overlaid": ["tests/perf/support/run-cases.ts", "tests/perf/scale.perf.ts"],
+  "deps": "npm ci --ignore-scripts",
+  "runs": [
+    {
+      "n": 1,
+      "started": "2026-12-12T01:28:01.693Z",
+      "loadavg": [28.04, 12.02, 8.03],
+      "exitCode": 1
+    },
+    {
+      "n": 2,
+      "started": "2026-12-12T01:30:09.051Z",
+      "loadavg": [29.45, 16.84, 10.44],
+      "exitCode": 1
+    },
+    {
+      "n": 3,
+      "started": "2026-12-12T01:31:58.837Z",
+      "loadavg": [22.57, 18.18, 11.75],
+      "exitCode": 1
+    },
+    {
+      "n": 4,
+      "started": "2026-12-12T01:33:57.984Z",
+      "loadavg": [18.02, 19.38, 13.16],
+      "exitCode": 1
+    },
+    {
+      "n": 5,
+      "started": "2026-12-12T01:35:05.884Z",
+      "loadavg": [9.21, 16.57, 12.56],
+      "exitCode": 1
+    }
+  ]
+}

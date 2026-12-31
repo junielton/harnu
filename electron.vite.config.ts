@@ -26,6 +26,8 @@ export default defineConfig({
           // The usage scan, started by usage-cost.ts as a worker thread so transcripts are never parsed
           // on the main thread.
           'usage-scan-worker': resolve('src/main/usage-scan-worker.ts'),
+          // T545 D7: the screen models of message-tool sessions, parsed off the main thread (P1).
+          'session-screen-worker': resolve('src/main/session-screen-worker.ts'),
           // The PTY host process (the default; HARNU_PTY_HOST=0 keeps the core in main), forked by src/main/index.ts.
           'pty-host': resolve('src/main/pty-host/entry.ts'),
           'screen-worker': resolve('src/main/pty-host/screen-worker.ts')

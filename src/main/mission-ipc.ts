@@ -40,7 +40,6 @@ import {
 } from './missions/watch'
 import { createWorktreeProber } from './missions/watch-probe'
 import { deriveStepState, type StepInput } from './missions/state'
-import type { TaskState } from './hook-state'
 import type { MissionChildState } from './mcp/fleet-snapshot'
 import { repoRoot } from './data-dir'
 import { openEntry, leaderOf as v4LeaderOf, type Actor } from './missions/guard'
@@ -942,9 +941,7 @@ async function liveMissionSessions(ids: readonly string[]): Promise<MissionChild
         modified: s.modified,
         ...(parked.has(s.sessionId) ? { hibernated: true } : {})
       }))
-    const live = pty.liveSessionKeys()
-    const taskStates: Record<string, TaskState> = {}
-    for (const [id, state] of hub.getTaskStates()) if (live.has(id)) taskStates[id] = state
+    const taskStates = hub.taskStatesOfLive(pty.liveSessionKeys())
     const inflightAgentSessions = inflight
       .listInflightSessions()
       .filter((e) => wanted.has(e.syntheticId))

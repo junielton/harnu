@@ -1,5 +1,6 @@
 import type { TaskState, TranscriptState } from '../../../preload'
 import type { Session, SessionStatus } from '../stores/sessions'
+import type { CapabilityGates } from '../../../shared/capability-gates'
 import { isNeedsInput, type FleetActivity } from '../stores/fleet-state'
 
 /**
@@ -51,6 +52,8 @@ export interface RowGlyphSource {
   nowTick: number
   /** The adapter layer's signal for a session, if any (T545 C5). */
   sessionSignal?(sessionId: string): SessionSignal | undefined
+  /** The gates of the session's client (T545 D2). Absent: today's rule. */
+  gatesOf?(s: Session): CapabilityGates
 }
 
 /**
@@ -59,7 +62,10 @@ export interface RowGlyphSource {
  * nothing, whatever task state it had when it was parked. Then archive, then {@link dotFor}.
  */
 export function rowGlyph(s: Session, store: RowGlyphSource): RowGlyph {
-  if (!s.resumable) return 'cloud'
+  const gates = store.gatesOf?.(s)
+  // T545 D2: the cloud is Claude's "no local transcript". Another client's `resumable` comes from its
+  // own listing (a Copilot session with no prompt yet), so its row falls through to the dot.
+  if (!s.resumable && (gates === undefined || gates.taskStateAfterRestart.on)) return 'cloud'
   if (s.hibernated) return 'parked'
   // Archive is an explicit user state that overrides the activity/hook heuristic.
   if (store.isArchived(s.sessionId)) return 'archived'
@@ -68,7 +74,8 @@ export function rowGlyph(s: Session, store: RowGlyphSource): RowGlyph {
     s.status,
     store.activityOf(s, store.nowTick),
     s.transcriptState,
-    store.sessionSignal?.(s.sessionId)
+    store.sessionSignal?.(s.sessionId),
+    gates
   )
 }
 
@@ -105,13 +112,16 @@ export function dotFor(
   status: SessionStatus,
   activity: FleetActivity,
   transcriptState?: TranscriptState,
-  signal?: SessionSignal
+  signal?: SessionSignal,
+  gates?: CapabilityGates
 ): Dot {
   if (isNeedsInput({ taskState, transcriptState })) return 'needs-input'
   if (taskState === 'failed') return 'failed'
   if (signal) return signal
   if (taskState === 'completed') return 'completed'
   if (status === 'archived') return 'archived'
+  // T545 D2: with no transcript to read and no live state yet, the activity axis is a guess.
+  if (gates && !gates.taskStateAfterRestart.on && taskState === undefined) return 'unknown'
   if (activity === 'stuck') return 'stuck'
   if (activity === 'working') return 'working'
   return 'idle'

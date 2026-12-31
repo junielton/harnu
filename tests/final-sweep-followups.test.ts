@@ -78,7 +78,7 @@ describe('AC-3i — the self-awareness preamble is real content', () => {
 
   it('is handed to the spawn path at boot (index.ts wires harnuPreamble into the provider)', () => {
     const index = readFileSync(resolve(__dirname, '../src/main/index.ts'), 'utf8')
-    expect(index).toContain('setHarnuPreambleProvider(() => harnuPreamble())')
+    expect(index).toContain('setHarnuPreambleProvider((clientDoc) => harnuPreamble(clientDoc))')
   })
 })
 

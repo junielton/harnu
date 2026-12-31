@@ -1,0 +1,262 @@
+[
+  {
+    "id": "main/hibernation-mission-owners",
+    "thread": "main",
+    "runs": 5,
+    "small": {
+      "factor": 0.25,
+      "fsCalls": 2,
+      "reads": 0,
+      "busyRunMs": 0,
+      "cpuMs": 0.09500000000116415,
+      "costMs": 0.07266700000036508,
+      "wallMs": 0.07266700000036508,
+      "completed": true
+    },
+    "reference": {
+      "factor": 1,
+      "fsCalls": 2,
+      "reads": 0,
+      "busyRunMs": 0,
+      "cpuMs": 0.10200000000259024,
+      "costMs": 0.08533400000305846,
+      "wallMs": 0.08533400000305846,
+      "completed": true
+    },
+    "violations": []
+  },
+  {
+    "id": "main/main-checkout-root",
+    "thread": "main",
+    "runs": 5,
+    "small": {
+      "factor": 0.25,
+      "fsCalls": 0,
+      "reads": 0,
+      "busyRunMs": 0,
+      "cpuMs": 0.04200000000128057,
+      "costMs": 0.031459000005270354,
+      "wallMs": 0.031459000005270354,
+      "completed": true
+    },
+    "reference": {
+      "factor": 1,
+      "fsCalls": 0,
+      "reads": 0,
+      "busyRunMs": 0,
+      "cpuMs": 0.08600000000296859,
+      "costMs": 0.08287499999278225,
+      "wallMs": 0.08287499999278225,
+      "completed": true
+    },
+    "violations": []
+  },
+  {
+    "id": "main/your-move-gate-tick",
+    "thread": "main",
+    "runs": 5,
+    "small": {
+      "factor": 0.25,
+      "fsCalls": 251,
+      "reads": 0,
+      "busyRunMs": 0,
+      "cpuMs": 10.570999999999913,
+      "costMs": 10.570999999999913,
+      "wallMs": 3.487374999996973,
+      "completed": true
+    },
+    "reference": {
+      "factor": 1,
+      "fsCalls": 1001,
+      "reads": 0,
+      "busyRunMs": 2.27900000000227,
+      "cpuMs": 44.6190000000006,
+      "costMs": 44.6190000000006,
+      "wallMs": 14.919332999998005,
+      "completed": true
+    },
+    "violations": []
+  },
+  {
+    "id": "main/your-move-mid-turn-sweep",
+    "thread": "main",
+    "runs": 5,
+    "small": {
+      "factor": 0.25,
+      "fsCalls": 251,
+      "reads": 0,
+      "busyRunMs": 0,
+      "cpuMs": 11.122999999999593,
+      "costMs": 11.122999999999593,
+      "wallMs": 3.31845799999428,
+      "completed": true
+    },
+    "reference": {
+      "factor": 1,
+      "fsCalls": 1001,
+      "reads": 0,
+      "busyRunMs": 1.0539999999996326,
+      "cpuMs": 47.32499999999891,
+      "costMs": 47.32499999999891,
+      "wallMs": 14.20400000000518,
+      "completed": true
+    },
+    "violations": []
+  },
+  {
+    "id": "renderer/nest-by-lineage",
+    "thread": "renderer",
+    "runs": 5,
+    "small": {
+      "factor": 0.25,
+      "fsCalls": 0,
+      "reads": 593,
+      "busyRunMs": 0,
+      "cpuMs": 0.07400000000052387,
+      "costMs": 0.0698329999941052,
+      "wallMs": 0.0698329999941052,
+      "completed": true
+    },
+    "reference": {
+      "factor": 1,
+      "fsCalls": 0,
+      "reads": 2363,
+      "busyRunMs": 0,
+      "cpuMs": 0.21499999999650754,
+      "costMs": 0.21195799999986775,
+      "wallMs": 0.21195799999986775,
+      "completed": true
+    },
+    "violations": []
+  },
+  {
+    "id": "renderer/palette-closed",
+    "thread": "renderer",
+    "runs": 5,
+    "small": {
+      "factor": 0.25,
+      "fsCalls": 0,
+      "reads": 11,
+      "busyRunMs": 0,
+      "cpuMs": 0.19100000000003092,
+      "costMs": 0.19100000000003092,
+      "wallMs": 0.18670799999995324,
+      "completed": true
+    },
+    "reference": {
+      "factor": 1,
+      "fsCalls": 0,
+      "reads": 11,
+      "busyRunMs": 0,
+      "cpuMs": 0.5100000000002183,
+      "costMs": 0.5100000000002183,
+      "wallMs": 0.5048329999999623,
+      "completed": true
+    },
+    "violations": []
+  },
+  {
+    "id": "renderer/partition-shelved",
+    "thread": "renderer",
+    "runs": 5,
+    "small": {
+      "factor": 0.25,
+      "fsCalls": 0,
+      "reads": 281,
+      "busyRunMs": 0,
+      "cpuMs": 0.14500000000043656,
+      "costMs": 0.13916700000117999,
+      "wallMs": 0.13916700000117999,
+      "completed": true
+    },
+    "reference": {
+      "factor": 1,
+      "fsCalls": 0,
+      "reads": 1121,
+      "busyRunMs": 0,
+      "cpuMs": 1.1790000000000873,
+      "costMs": 1.1736669999954756,
+      "wallMs": 1.1736669999954756,
+      "completed": true
+    },
+    "violations": []
+  },
+  {
+    "id": "renderer/store-attention",
+    "thread": "renderer",
+    "runs": 5,
+    "small": {
+      "factor": 0.25,
+      "fsCalls": 0,
+      "reads": 1,
+      "busyRunMs": 0,
+      "cpuMs": 0.0970000000015716,
+      "costMs": 0.09279200000310084,
+      "wallMs": 0.09279200000310084,
+      "completed": true
+    },
+    "reference": {
+      "factor": 1,
+      "fsCalls": 0,
+      "reads": 1,
+      "busyRunMs": 0,
+      "cpuMs": 0.1300000000046566,
+      "costMs": 0.12812500000291038,
+      "wallMs": 0.12812500000291038,
+      "completed": true
+    },
+    "violations": []
+  },
+  {
+    "id": "renderer/store-supervision-load",
+    "thread": "renderer",
+    "runs": 5,
+    "small": {
+      "factor": 0.25,
+      "fsCalls": 0,
+      "reads": 4,
+      "busyRunMs": 0,
+      "cpuMs": 0.1959999999962747,
+      "costMs": 0.19220800000766758,
+      "wallMs": 0.19220800000766758,
+      "completed": true
+    },
+    "reference": {
+      "factor": 1,
+      "fsCalls": 0,
+      "reads": 4,
+      "busyRunMs": 0,
+      "cpuMs": 0.5409999999974389,
+      "costMs": 0.5362920000043232,
+      "wallMs": 0.5362920000043232,
+      "completed": true
+    },
+    "violations": []
+  },
+  {
+    "id": "renderer/zones-and-repo-groups",
+    "thread": "renderer",
+    "runs": 5,
+    "small": {
+      "factor": 0.25,
+      "fsCalls": 0,
+      "reads": 564,
+      "busyRunMs": 0,
+      "cpuMs": 0.12099999999918509,
+      "costMs": 0.11791700000321725,
+      "wallMs": 0.11791700000321725,
+      "completed": true
+    },
+    "reference": {
+      "factor": 1,
+      "fsCalls": 0,
+      "reads": 2864,
+      "busyRunMs": 0,
+      "cpuMs": 0.342000000000553,
+      "costMs": 0.3367080000025453,
+      "wallMs": 0.3367080000025453,
+      "completed": true
+    },
+    "violations": []
+  }
+]

@@ -269,7 +269,7 @@ describe('the manifest', () => {
       toolRestriction: 'allowlist',
       toolRestrictionExact: true,
       toolCallGate: 'per-call',
-      answersApprovals: true,
+      answersApprovals: false,
       externalSessions: 'all',
       receivesMessages: true,
       subagents: 'children',
@@ -294,22 +294,30 @@ describe('the manifest', () => {
     expect(typeof adapter.parseHeadlessOutput).toBe('function')
   })
 
-  it('leaves the approval, tool-policy and message commands unrouted on purpose', () => {
-    // The manifest declares these capabilities because Claude has them, but Harnu still reaches
-    // them through its existing paths (the hook bridge, launch flags, the peer socket). Adding one
-    // here means routing it: update the file header of `providers/claude/adapter.ts` with it.
-    expect(CLAUDE_MANIFEST_DEFAULTS.answersApprovals).toBe(true)
+  it('leaves the approval and tool-policy commands unrouted on purpose', () => {
+    // Harnu never answers Claude's permission prompts (T545 stp-18), so the manifest says so; the
+    // tool gate stays per call for the orchestrator guard. Adding a command here means routing it:
+    // update the file header of `providers/claude/adapter.ts` with it.
+    expect(CLAUDE_MANIFEST_DEFAULTS.answersApprovals).toBe(false)
     expect(CLAUDE_MANIFEST_DEFAULTS.toolCallGate).toBe('per-call')
-    expect(CLAUDE_MANIFEST_DEFAULTS.receivesMessages).toBe(true)
     expect(adapter.answerApproval).toBeUndefined()
     expect(adapter.applyToolPolicy).toBeUndefined()
-    expect(adapter.deliverMessage).toBeUndefined()
+  })
+
+  it('delivers a message through the peer socket (T545 D7)', () => {
+    expect(CLAUDE_MANIFEST_DEFAULTS.receivesMessages).toBe(true)
+    expect(typeof adapter.deliverMessage).toBe('function')
   })
 })
 
 describe('the fake adapter', () => {
   it('has an optional command exactly when its manifest says so', () => {
-    const full = createFakeAdapter({ ...CLAUDE_MANIFEST_DEFAULTS, cliVersion: '1' })
+    // Every capability on, `answersApprovals` included (Claude's own manifest has it off, stp-18).
+    const full = createFakeAdapter({
+      ...CLAUDE_MANIFEST_DEFAULTS,
+      answersApprovals: true,
+      cliVersion: '1'
+    })
     const bare = createFakeAdapter(BARE_MANIFEST)
     for (const cmd of [
       'resume',

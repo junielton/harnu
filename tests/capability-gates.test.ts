@@ -11,7 +11,12 @@ import { describe, it, expect, vi } from 'vitest'
 vi.mock('electron', () => ({ app: { getPath: () => '' } }))
 
 import type { CapabilityManifest } from '../src/shared/agent-adapter'
-import { capabilityGates, type CapabilityGates, type Gate } from '../src/shared/capability-gates'
+import {
+  DEFAULT_CLIENT_BEFORE_LOAD,
+  capabilityGates,
+  type CapabilityGates,
+  type Gate
+} from '../src/shared/capability-gates'
 import { CLAUDE_MANIFEST_DEFAULTS } from '../src/main/providers/claude/adapter'
 import { BARE_MANIFEST, createFakeAdapter } from './helpers/fake-adapter'
 
@@ -37,12 +42,15 @@ function othersUnchanged(gates: CapabilityGates, ...keys: Array<keyof Capability
   }
 }
 
-describe("Claude's manifest turns every feature on", () => {
-  it('every gate is on, with the declared deadline, models and postures', () => {
+describe("Claude's manifest turns every feature on but Inbox approvals", () => {
+  it('every gate is on but the Approval Inbox, with the declared deadline, models and postures', () => {
     const g = capabilityGates(CLAUDE)
     for (const [k, v] of Object.entries(g)) {
+      if (k === 'approvalInbox') continue
       if (v && typeof v === 'object' && 'on' in v) expect(v, k).toEqual({ on: true })
     }
+    // T545 stp-18: Harnu never answers Claude's permission prompts; they are asked in Claude's UI.
+    expect(g.approvalInbox).toEqual({ on: false, whenOff: 'approvals-in-client' })
     expect(g.noSignalDeadlineMs).toBe(30_000)
     expect(g.modelChoices).toBe('free-text')
     expect(g.postures).toEqual(['ask', 'accept-edits', 'auto', 'read-only', 'plan', 'bypass'])
@@ -55,6 +63,8 @@ const ROWS: Array<{
   off: (m: CapabilityManifest) => void
   gate: GateKey
   whenOff: Exclude<Gate, { on: true }>['whenOff']
+  /** Gates keyed on the same field, which move with it. */
+  alsoMoves?: GateKey[]
 }> = [
   {
     row: 'Fork menu item, fork from a card',
@@ -102,7 +112,9 @@ const ROWS: Array<{
     row: 'act Scheduler worker (provider is not Claude)',
     off: (m) => (m.provider = 'fake'),
     gate: 'actWorker',
-    whenOff: 'refused'
+    whenOff: 'refused',
+    // The guard is enforced only for the default client too (T545 D2).
+    alsoMoves: ['orchestratorGuard']
   },
   {
     row: '"Active elsewhere" zone',
@@ -146,6 +158,13 @@ const ROWS: Array<{
     gate: 'effortField',
     whenOff: 'hidden'
   },
+  {
+    row: 'Tool allow and deny fields in the launch form',
+    off: (m) => (m.toolRestriction = 'none'),
+    gate: 'toolFields',
+    whenOff: 'hidden',
+    alsoMoves: ['observeWorker']
+  },
   ...(
     [
       ['companion-mod', 'companionMod'],
@@ -166,7 +185,7 @@ describe('one case per row: the flag off gives the right-hand column, and nothin
     it(r.row, async () => {
       const g = await gatesWith(r.off)
       expect(g[r.gate]).toEqual({ on: false, whenOff: r.whenOff })
-      othersUnchanged(g, r.gate)
+      othersUnchanged(g, r.gate, ...(r.alsoMoves ?? []))
     })
   }
 
@@ -177,6 +196,14 @@ describe('one case per row: the flag off gives the right-hand column, and nothin
     expect((await gatesWith((m) => (m.toolCallGate = 'rules'))).orchestratorGuard).toEqual({
       on: true
     })
+  })
+
+  it('the guard is offered only where Harnu enforces it: a per-call client without the guard hook reads refused', async () => {
+    const other = await gatesWith((m) => {
+      m.provider = 'copilot'
+      m.toolCallGate = 'per-call'
+    })
+    expect(other.orchestratorGuard).toEqual({ on: false, whenOff: 'refused' })
   })
 
   it('usage panels and history: hidden with no usage; live keeps the panels and hides history', async () => {
@@ -227,5 +254,16 @@ describe('a provider with every flag off', () => {
     expect(off.length).toBeGreaterThan(0)
     for (const [k, v] of off) expect((v as Gate).on, k).toBe(false)
     expect(g.taskStateAfterRestart).toEqual({ on: false, whenOff: 'unknown' })
+  })
+})
+
+describe('DEFAULT_CLIENT_BEFORE_LOAD', () => {
+  it("matches Claude's real manifest on every field but the version ones, so the pre-load gates never drift", () => {
+    const pick = (m: Omit<CapabilityManifest, 'cliVersion'>): Record<string, unknown> => {
+      const { testedRange: _r, withinTestedRange: _w, ...rest } = m as Record<string, unknown>
+      delete rest.cliVersion
+      return rest
+    }
+    expect(pick(DEFAULT_CLIENT_BEFORE_LOAD)).toEqual(pick(CLAUDE_MANIFEST_DEFAULTS))
   })
 })

@@ -11,7 +11,7 @@
  * so a write or a kill meant for a process that has exited never reaches its replacement.
  */
 
-export const PTY_HOST_PROTOCOL_VERSION = 6
+export const PTY_HOST_PROTOCOL_VERSION = 7
 
 export interface PtySpawnOptions {
   name?: string
@@ -134,8 +134,12 @@ export type MainToHost =
       options: PtySpawnOptions
       background?: boolean
     } & Target)
-  /** `operator`: a key the operator typed, which opens the echo fast path. */
-  | ({ type: 'write'; data: string; operator: boolean } & Target)
+  /**
+   * `operator`: a key the operator typed, which opens the echo fast path. `ifPortWrites`: dropped
+   * unless the window has written exactly this many times to the process on its port, so main never
+   * writes over a key whose note is still on its way (T545 D7).
+   */
+  | ({ type: 'write'; data: string; operator: boolean; ifPortWrites?: number } & Target)
   | ({ type: 'resize'; cols: number; rows: number } & Target)
   /** `escalate`: SIGKILL too, for a process that does not end on the hang-up. */
   | ({ type: 'kill'; escalate?: boolean } & Target)
@@ -274,8 +278,11 @@ export type HostToMain =
    * every chunk after it is on the port too. `live`: each PTY the host holds and the offset sent.
    */
   | { type: 'linkActive'; link: number; live: LiveEntry[] }
-  /** A write a window sent on its port, posted before the PTY gets it. `at` is the host's clock. */
-  | ({ type: 'wrote'; data: string; operator: boolean; at: number } & Target)
+  /**
+   * A write a window sent on its port, posted before the PTY gets it. `at` is the host's clock,
+   * `count` how many such writes the process has had, this one included.
+   */
+  | ({ type: 'wrote'; data: string; operator: boolean; at: number; count: number } & Target)
   /** A resize a window sent on its port, posted before it is applied. */
   | ({ type: 'resizeRequested'; cols: number; rows: number } & Target)
 

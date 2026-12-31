@@ -18,7 +18,13 @@ import { performance } from 'node:perf_hooks'
 import { createBusyRunTracker, STALL_THRESHOLD_MS } from '../../../src/main/monitor/stall-core'
 import { startLoopProbe } from '../../../src/main/monitor/loop-probe'
 import { startFsCounter } from './fs-counter'
-import { buildScaleFixture, scaled, REFERENCE_SCALE, type ScaleFixture } from './scale-fixture'
+import {
+  buildScaleFixture,
+  scaled,
+  REFERENCE_SCALE,
+  type FixtureOptions,
+  type ScaleFixture
+} from './scale-fixture'
 
 export interface Measurement {
   busyRunMs: number
@@ -54,6 +60,8 @@ export interface PerfCase {
   thread: 'main' | 'renderer'
   /** What it is, in a line: shown in the failure message. */
   describes: string
+  /** What the fixture must hold beyond the Claude fleet (T545 D8: `{ copilot: true }`). */
+  fixture?: FixtureOptions
   /**
    * An O(1) contract, stated as a number: the most fleet-field reads the counting pass may make, at
    * EITHER fixture size. The growth check below only catches a job that is worse than linear, so a case
@@ -167,7 +175,7 @@ const QUICK_REPEATS = 25
 
 async function runSize(c: PerfCase, factor: number, deadlineMs: number): Promise<SizeResult> {
   const spec = factor === 1 ? REFERENCE_SCALE : scaled(REFERENCE_SCALE, factor)
-  const fixture = await buildScaleFixture(spec)
+  const fixture = await buildScaleFixture(spec, c.fixture)
   const expiredRef = { value: false }
   const ctx: JobContext = {
     fixture,

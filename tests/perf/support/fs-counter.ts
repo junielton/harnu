@@ -5,10 +5,14 @@
  * the quadratic it is, with no noise.
  *
  * It patches the methods on the `fs` and `fs.promises` objects (what source modules call through at
- * run time) and restores them on `stop()`.
+ * run time) and restores them on `stop()`. A module that takes a named import
+ * (`import { readdir } from 'node:fs/promises'`) holds a binding of its own, which a patch of the
+ * object does not reach: `syncBuiltinESMExports` copies the patched methods onto those bindings, and
+ * back on `stop()` (T545 D8: the Copilot session store reads that way, and was counted as 0 calls).
  */
 
 import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 
 const PROMISE_METHODS = [
   'access',
@@ -51,9 +55,11 @@ export function startFsCounter(): { stop(): number } {
   }
   patch(fs.promises as unknown as Record<string, unknown>, PROMISE_METHODS)
   patch(fs as unknown as Record<string, unknown>, SYNC_METHODS)
+  syncBuiltinESMExports()
   return {
     stop() {
       for (const r of restore.reverse()) r()
+      syncBuiltinESMExports()
       return count
     }
   }
