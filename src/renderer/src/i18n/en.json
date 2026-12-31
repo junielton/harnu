@@ -3729,6 +3729,8 @@
           "moveAsideFailed": "A folder is in the way at that path and could not be moved aside. Move or rename it yourself, then try again.",
           "pathExists": "A folder already exists at that path. Move it aside, then try again.",
           "linkedFolder": "A folder above that path is a link that a bot can have made. Put the folder back, then try again.",
+          "bot": "A bot lives in the folder at that path, or has a routine set to run there, so Harnu leaves it where it is. To restore the shelved one, move that folder yourself, then try again.",
+          "botsUnread": "Harnu could not read its list of bots, so it cannot tell whether one lives in the folder at that path, and leaves it where it is. Try again in a moment.",
           "other": "Restoring failed: {message}. Nothing was lost and the archive is untouched. Try again, or copy the command to start a fresh worktree on the branch."
         },
         "toast": {
