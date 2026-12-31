@@ -2450,6 +2450,14 @@
     "noFolder": "{client} não disse em que pasta isso roda.",
     "reason": "{client} diz: {reason}",
     "unreadable": "O Harnu não consegue ler esta chamada, por isso não oferece Permitir.",
+    "access": {
+      "network": "Também pede acesso à rede",
+      "read": "Também pede para ler {path}",
+      "write": "Também pede para gravar em {path}",
+      "deny": "Bloqueia a leitura de {path}",
+      "unreadable": "O Harnu não consegue ler todo o acesso que isto pede, por isso não oferece Permitir. Responda no terminal do próprio {client}."
+    },
+    "mayLeaveSandbox": "Se você permitir, isto pode rodar sem o sandbox do {client}.",
     "allow": "Permitir",
     "deny": "Negar",
     "expired": "Esse pedido já expirou. O cliente perguntou no próprio prompt.",

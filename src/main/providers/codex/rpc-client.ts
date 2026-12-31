@@ -110,13 +110,18 @@ export const CODEX_DELTA_METHODS: ReadonlySet<string> = new Set([
   'thread/sample/textDelta'
 ])
 
-/** What every connection of Harnu's says first. The stable protocol only. */
+/**
+ * What every connection of Harnu's says first. Without `experimentalApi` Codex drops
+ * `additionalPermissions` from the request it sends, so a row could not say what its Allow gives (BUG-37).
+ * Harnu calls no experimental method; what else the mode changes is in the contract's pin
+ * `experimental-adds-only`.
+ */
 export const codexHandshake =
   (version: string) =>
   async (c: CodexRpcClient): Promise<void> => {
     await c.request('initialize', {
       clientInfo: { name: 'harnu', title: 'Harnu', version },
-      capabilities: { experimentalApi: false }
+      capabilities: { experimentalApi: true }
     })
     c.notify('initialized')
   }

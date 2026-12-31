@@ -10735,10 +10735,24 @@ the order toggle have nothing to act on. What the dock inherits is the row anato
      names none "Codex CLI did not say which folder this runs in.", also `--warning`. This is the one place
      that names it, open or closed: the full call does not repeat it. A call that has no folder of its own
      (a file change) has no such line;
-  4. **the client's reason**, when it gives one (`--text-3` `11px` / `1.4`, wraps): "Codex CLI says: needs
+  4. **the access it asks for** beyond its session's, only when it asks for some (Codex, BUG-37): one line
+     each, `--warning` `11px` / `1.4`, `overflow-wrap: anywhere`, 1px apart, never clamped: "Also asks for
+     network access", "Also asks to read /etc", "Also asks to write to /work/out", "Blocks reading /work/*.key".
+     A path shows where its links lead, as far as Harnu could follow them when the row came. The lines are the same open or closed, and such a call is always
+     **part** (below). When the access could not be read in full, one sentence takes their place: "Harnu can't
+     read all of the access this asks for, so it offers no Allow. Answer it in Codex CLI's own terminal." Show
+     full call and Deny stay, and no Allow comes after opening. It also takes the place of the unreadable
+     note, so a row never has both. A permission request names what it asks for in its call, so it has only
+     that sentence, never the lines;
+  5. **the sandbox line**, on a command whose Allow may run it without the client's sandbox (Codex, BUG-37;
+     `--text-3` `11px` / `1.4`): "If you allow it, it may run without Codex CLI's sandbox." Codex does not say
+     which command will, so the words say "may", the tone stays neutral, and the line changes nothing else:
+     Allow comes when it came before. It is left out where Harnu knows the command stays in the sandbox (it
+     asks for more access, item 4), on a row with no Allow, and on a file change or a permission request;
+  6. **the client's reason**, when it gives one (`--text-3` `11px` / `1.4`, wraps): "Codex CLI says: needs
      the network". The words are the client's, so they are always named as its own and never stand for the call;
-  5. **the full call**, only once opened (below);
-  6. the **actions** (`gap: 6px`): **Allow** and **Deny** (a row that is partial reads Show full call,
+  7. **the full call**, only once opened (below);
+  8. the **actions** (`gap: 6px`): **Allow** and **Deny** (a row that is partial reads Show full call,
      **Deny**, **Allow**: see below), left-aligned with the text, wrapping if the column is too narrow. Each carries an `aria-label` naming the call and the folder. An event row
      shows only what its client offers: both, one of them, or neither; with neither, only the body acts.
 
@@ -10750,7 +10764,7 @@ the order toggle have nothing to act on. What the dock inherits is the row anato
     A client that names its session's folder has the call's own folder on the folder line, so that argument
     counts as shown when the two are the same (links resolved) and absolute, and only then.
   - **part** — some argument is not on the line (a second argument, a hidden empty one, another folder than
-    the session's), the call has a character the row writes out (below), or it is a Codex file change or
+    the session's), the call has a character the row writes out (below), it asks for more access, or it is a Codex file change or
     permission request, whose line only names what is inside, whatever the arguments are. The actions are
     **Show full call** and **Deny**; no Allow exists, so none can be focused or reached by keyboard.
     Opening lists **every** argument (but the folder, which has its line), by name, with its whole value, inside the row (between the
@@ -10790,10 +10804,15 @@ the order toggle have nothing to act on. What the dock inherits is the row anato
   the session's name, each argument's name and value, the `aria-label`s) these characters are written as an
   escape in the text's own style, `sh ./\u{202E}txt.cod`: control and format characters, line and paragraph
   separators, fillers and joiners, every space but the plain one, the object replacement character, and
-  private-use and unassigned characters (so a font's own icons, too). Newlines and tabs stay as they are, and
-  so does what people write: accents, right-to-left letters, and an emoji with the joiners that belong to it.
+  private-use and unassigned characters (so a font's own icons, too). Newlines and tabs stay as they are, but
+  for the three places below, and so does what people write: accents, right-to-left letters, and an emoji with
+  the joiners that belong to it.
   A call that has such a character anywhere (its reason included, the session's name not) is **part**: Show
   full call comes first. One place decides both (`src/shared/visible-text.ts`), for every client.
+  **A path within a line** (the folder line, the access lines, and the name of an argument in the full call,
+  which for a file change is the file) also has its newlines, tabs, repeated spaces and a space at either end
+  written out: `/work/a\u{A}b`, `/work/a\u{20}`. Drawn as they are, a newline in a path could pass for one more
+  access line, and a space at the end is not seen at all. This alone does not make a call part.
   **What this does not do:** it goes by the kind of character, not by what a font draws, so a letter the font
   has no picture for can still look blank; look-alike letters are not marked; and text around right-to-left
   letters can be drawn in another order than it runs.

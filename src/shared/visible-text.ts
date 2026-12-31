@@ -22,6 +22,19 @@ export function visibleText(text: string): string {
   )
 }
 
+const LOST_IN_A_LINE = /[\n\t]|(?<=^| ) | (?= |$)/g
+
+/**
+ * A path or a name drawn within a line, which draws a newline or a tab as a space, two spaces as one, and
+ * none at an end: each of those is an escape too, so no path reads as another.
+ */
+export function visiblePath(path: string): string {
+  return visibleText(path).replace(
+    LOST_IN_A_LINE,
+    (c) => `\\u{${c.charCodeAt(0).toString(16).toUpperCase()}}`
+  )
+}
+
 export const hasHiddenChars = (text: string): boolean => visibleText(text) !== text
 
 /** Lines a unified diff adds of its own, always with a bare newline: they say nothing about the file. */

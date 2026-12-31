@@ -123,6 +123,14 @@ describe('the row', () => {
     expect(w.html()).not.toMatch(/[\u202e\u200b]/)
   })
 
+  it('shows a newline and a space that the name of a file would lose', async () => {
+    const input = { files: 'add /a ', 'add /a ': 'x', 'add /b\nc': 'y' }
+    const w = mountRow(event({ tool: 'apply_patch', input }))
+    await w.get('[data-approval-toggle]').trigger('click', { detail: 1 })
+    const names = w.findAll('[data-approval-full] dt').map((n) => n.element.textContent)
+    expect(names).toEqual(['files', 'add /a\\u{20}', 'add /b\\u{A}c'])
+  })
+
   it('shows one in the tool’s name', () => {
     const w = mountRow(event({ tool: `sh${RLO}ell` }))
     expect(w.get('[data-approval-command]').text()).toBe('sh\\u{202E}ell(command=ls)')

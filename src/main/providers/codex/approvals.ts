@@ -9,6 +9,7 @@
  * terminal asks.
  */
 import type { AdapterEvent, ApprovalAnswer } from '../../../shared/agent-adapter'
+import { askedAccess } from './access'
 import type { CodexNotification, CodexServerRequest } from './rpc-client'
 
 type Obj = Record<string, unknown>
@@ -108,8 +109,36 @@ function commandInput(p: Obj): Obj | null {
   const more = rest(p, [...NAMES, ...NOT_APPLIED, 'reason', 'command', 'cwd'])
   if (more.kind === 'command') delete more.kind
   if (more.environmentId === 'local') delete more.environmentId
+  if ('additionalPermissions' in more) {
+    more.additionalPermissions = JSON.stringify(more.additionalPermissions, null, 2)
+  }
   return { command: p.command, cwd: text(p.cwd), ...more }
 }
+
+/**
+ * Codex asks for more than the command and does not say what: it proposes a rule and offers no decision
+ * that applies it, which it does only for a command with `additionalPermissions`. A client of the stable
+ * protocol is never sent those (0.180.0). A network request has decisions of its own.
+ */
+function leftOut(p: Obj): boolean {
+  const { proposedExecpolicyAmendment: rule, availableDecisions: decisions } = p
+  if (!rule || !Array.isArray(decisions) || p.networkApprovalContext) return false
+  return !decisions.some((d) => obj(d)?.acceptWithExecpolicyAmendment)
+}
+
+/** The access a command asks for beyond its session's (BUG-37). Undefined when it asks for none. */
+function commandAccess(p: Obj): ApprovalAsked['access'] {
+  if (p.additionalPermissions != null) return askedAccess(p.additionalPermissions)
+  return leftOut(p) ? 'unreadable' : undefined
+}
+
+/**
+ * Whether Allow may run it without Codex's sandbox. The request has no field for it (0.180.0): a command
+ * that asked to leave the sandbox looks like one a rule asks about, which stays in it. Only a command that
+ * asks for more access is sure to stay. Input for a terminal is not: the terminal may be outside already.
+ */
+const mayLeaveSandbox = (p: Obj): boolean =>
+  p.additionalPermissions == null || (p.kind ?? 'command') !== 'command'
 
 /** The arguments of a row, in order. A name that is taken gets a number: none hides another. */
 function named(entries: Array<[string, unknown]>): Obj {
@@ -165,22 +194,37 @@ const PERMISSIONS = 'item/permissions/requestApproval'
 export function approvalEvent(r: CodexServerRequest, items: ItemChanges): ApprovalAsked | null {
   const p = obj(r.params)
   if (!p) return null
-  const asked = (tool: string, input: Obj | null): ApprovalAsked => ({
+  const asked = (
+    tool: string,
+    input: Obj | null,
+    access?: ApprovalAsked['access']
+  ): ApprovalAsked => ({
     type: 'approval.requested',
     // Codex uses an id again after it restarts; the token is this one asking, for the client's life.
     requestId: String(r.token),
     tool,
     input,
     ...(text(p.reason).trim() ? { reason: text(p.reason) } : {}),
+    ...(access !== undefined ? { access } : {}),
     options: ['allow-once', 'deny']
   })
   switch (r.method) {
     case COMMAND:
-      return asked('shell', commandInput(p))
+      return {
+        ...asked('shell', commandInput(p), commandAccess(p)),
+        ...(mayLeaveSandbox(p) ? { mayLeaveSandbox: true } : {})
+      }
     case FILE_CHANGE:
       return asked('apply_patch', fileChangeInput(p, items))
-    case PERMISSIONS:
-      return asked('request_permissions', permissionsInput(p))
+    case PERMISSIONS: {
+      // Its call names what it asks for; only what Harnu cannot read needs saying.
+      const unreadable = askedAccess(p.permissions) === 'unreadable'
+      return asked(
+        'request_permissions',
+        permissionsInput(p),
+        unreadable ? 'unreadable' : undefined
+      )
+    }
     default:
       return null
   }

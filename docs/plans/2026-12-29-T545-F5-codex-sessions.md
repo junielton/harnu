@@ -65,7 +65,9 @@ Found while planning. The outline assumes each of these, so each has a task belo
   S3), so an error would settle a prompt that belongs to the operator in the terminal.
 - **No test or check touches `~/.codex`.** Every Codex process, `codex --version` included, runs with `HOME` and
   `CODEX_HOME` under a scratch folder. Unit tests start no Codex at all.
-- **The stable protocol only.** No `experimentalApi`, no method outside the declared usage
+- **No experimental method.** Amended 2026-12-31 (BUG-37): Harnu connects with `experimentalApi: true`, because
+  without it Codex drops `additionalPermissions` from an approval request and a row cannot say what its Allow gives.
+  What else that mode changes is in `docs/studies/T545-BUG37-codex-experimental-mode.md`. No method outside the declared usage
   (`src/main/providers/codex/contract/contract.ts`). A new method is declared there first.
 - **Provider-neutral.** No file outside `src/main/providers/` compares a provider id to a literal
   (`tests/agent-adapter-seam.test.ts`), and no adapter imports `child_process`.

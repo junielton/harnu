@@ -15,7 +15,7 @@ import { useCompanionStore } from '../stores/companion'
 import { useSessionsStore } from '../stores/sessions'
 import { useClientsStore } from '../stores/clients'
 import { fileText, isOwnFolder, toolSummary } from '../../../main/approval-parse'
-import { fromCrlf, visibleText } from '../../../shared/visible-text'
+import { fromCrlf, visiblePath, visibleText } from '../../../shared/visible-text'
 import type { PendingApprovalWire } from '../../../preload'
 
 type EnrichedApproval = PendingApprovalWire & { folderAlias: string; sessionSummary: string }
@@ -82,9 +82,21 @@ const folderLine = computed(() => {
   if (sessionCwd === undefined || !Object.hasOwn(toolInput ?? {}, 'cwd')) return null
   if (!cwd) return { own: false, text: t('approvalInbox.noFolder', { client: clientName.value }) }
   const own = isOwnFolder(cwd, sessionCwd)
-  const text = t(`approvalInbox.${own ? 'folder' : 'otherFolder'}`, { folder: visibleText(cwd) })
+  const text = t(`approvalInbox.${own ? 'folder' : 'otherFolder'}`, { folder: visiblePath(cwd) })
   return { own, text }
 })
+
+/** The access the call asks for beyond its session's (BUG-37), one line each. */
+const accessLines = computed(() => {
+  const { access } = props.approval
+  if (!Array.isArray(access)) return []
+  return access.map((a) =>
+    a.kind === 'network'
+      ? t('approvalInbox.access.network')
+      : t(`approvalInbox.access.${a.kind}`, { path: visiblePath(a.path) })
+  )
+})
+const accessUnreadable = computed(() => props.approval.access === 'unreadable')
 
 /**
  * Every argument, but the folder when {@link folderLine} names it. Name and value as they are drawn; `crlf`
@@ -97,7 +109,7 @@ const args = computed(() =>
       const kind = fileText(props.approval.toolName, name)
       const plain = kind && fromCrlf(value, kind === 'diff')
       return {
-        name: visibleText(name),
+        name: visiblePath(name),
         value: visibleText(plain ?? value),
         crlf: typeof plain === 'string'
       }
@@ -205,6 +217,32 @@ function openSession(): void {
         {{ folderLine.text }}
       </p>
       <p
+        v-if="accessUnreadable"
+        data-approval-access
+        class="text-warning"
+        style="font-size: 11px; line-height: 1.4"
+      >
+        {{ $t('approvalInbox.access.unreadable', { client: clientName }) }}
+      </p>
+      <ul
+        v-else-if="accessLines.length > 0"
+        data-approval-access
+        class="flex flex-col text-warning"
+        style="gap: 1px; font-size: 11px; line-height: 1.4"
+      >
+        <li v-for="(line, i) in accessLines" :key="i" class="[overflow-wrap:anywhere]">
+          {{ line }}
+        </li>
+      </ul>
+      <p
+        v-if="approval.mayLeaveSandbox"
+        data-approval-sandbox
+        class="text-text-3"
+        style="font-size: 11px; line-height: 1.4"
+      >
+        {{ $t('approvalInbox.mayLeaveSandbox', { client: clientName }) }}
+      </p>
+      <p
         v-if="approval.reason"
         data-approval-reason
         class="text-text-3 [overflow-wrap:anywhere]"
@@ -215,7 +253,7 @@ function openSession(): void {
         }}
       </p>
       <p
-        v-if="unreadable"
+        v-if="unreadable && !accessUnreadable"
         data-approval-unreadable
         class="text-text-3"
         style="font-size: 11px; line-height: 1.4"

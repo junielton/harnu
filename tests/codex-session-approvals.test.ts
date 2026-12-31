@@ -94,6 +94,39 @@ describe('a request', () => {
     }
   })
 
+  it('shows where a link in the access a command asks for leads', async () => {
+    const root = mkdtempSync(join(realTmpdir(), 'codex-links-'))
+    try {
+      mkdirSync(join(root, 'other'))
+      symlinkSync(join(root, 'other'), join(root, 'link'))
+      const [there, notYet] = [join(root, 'link'), join(root, 'link', 'new', 'a')]
+      const entries = [there, notYet].map((path) => ({
+        access: 'write',
+        path: { type: 'path', path }
+      }))
+      entries.push({
+        access: 'write',
+        path: { type: 'special', value: { kind: 'tmpdir' } }
+      } as never)
+      const fileSystem = { read: null, write: null, entries }
+      s.askCommand(0, 'thr-1', {
+        additionalPermissions: { network: { enabled: true }, fileSystem }
+      })
+      await asked()
+      expect(rows()[0].access).toEqual([
+        { kind: 'network' },
+        { kind: 'write', path: join(root, 'other') },
+        { kind: 'write', path: join(root, 'other', 'new', 'a') },
+        { kind: 'write', path: ':tmpdir' }
+      ])
+      expect(rows()[0].input).toMatchObject({
+        additionalPermissions: expect.stringContaining(there)
+      })
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it.each([['.'], ['src']])(
     'a folder that is not absolute (%s) stays as Codex said it',
     async (cwd) => {

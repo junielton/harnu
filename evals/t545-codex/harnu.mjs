@@ -23,6 +23,7 @@ async function bundle(root, userData) {
         export { createCodexAdapter } from './providers/codex/adapter'
         export { createServerPort, realServerPortDeps } from './server-port'
         export { createTelemetryStore } from './telemetry-store'
+        export { parseEventApproval } from './approval-parse'
         export * as bearers from './mcp/session-bearers'`,
       resolveDir: SRC,
       loader: 'ts'
@@ -179,6 +180,18 @@ export async function startHarnu(d, over = {}) {
     of,
     states: (row) => of(row).flatMap((e) => (e.type === 'state.changed' ? [e.state] : [])),
     ends: (row) => of(row).filter((e) => e.type === 'turn.completed'),
+    /** What the Inbox row of a request is drawn from, by the function the Inbox uses. */
+    rowOf: ({ ref, requestId, ...e }) =>
+      h.parseEventApproval(
+        {
+          ...e,
+          provider: 'codex',
+          address: `codex:${ref.nativeId}`,
+          ref,
+          adapterRequestId: requestId
+        },
+        { requestId, createdAtMs: e.at }
+      ),
     footer: (row) => store.getTelemetryPayload().perSession.find((t) => t.sessionId === row),
     async open(row, req, nativeId) {
       const t0 = Date.now()

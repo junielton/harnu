@@ -1,0 +1,628 @@
+{
+  "date": "2026-12-31T14:58:55.515Z",
+  "codex": "codex-cli 0.180.0",
+  "checks": {
+    "Deny is told as denied": {
+      "pass": true
+    },
+    "a plain command has Allow at once": {
+      "pass": true,
+      "detail": {
+        "requestId": "1",
+        "sessionId": "codex:01a2cc9b-edbd-7900-823d-7a675f4a8c70",
+        "provider": "codex",
+        "cwd": "$SPIKE/proj",
+        "toolName": "shell",
+        "toolInput": {
+          "command": "/bin/zsh -lc 'touch allow.txt'",
+          "cwd": "$SPIKE/proj"
+        },
+        "summary": "shell(/bin/zsh -lc 'touch allow.txt')",
+        "view": "whole",
+        "createdAtMs": 1798729101970,
+        "deadlineMs": null,
+        "sessionCwd": "$SPIKE/proj",
+        "reason": "spike needs this",
+        "mayLeaveSandbox": true,
+        "answers": ["allow", "deny"]
+      }
+    },
+    "a cut connection drops the row": {
+      "pass": true
+    },
+    "a click after it allows nothing": {
+      "pass": true,
+      "detail": "expired"
+    },
+    "a file change shows its file and its text": {
+      "pass": true,
+      "detail": {
+        "files": "add $OUTSIDE/change.txt",
+        "add $OUTSIDE/change.txt": "spike 8\n"
+      }
+    },
+    "Allow writes the file": {
+      "pass": true
+    },
+    "a subagent’s request is its parent session’s": {
+      "pass": true,
+      "detail": {
+        "harnuSessionId": "subagent",
+        "nativeId": "01a2cc9b-ed5f-78c0-a51c-5dd91f04da74"
+      }
+    },
+    "its dot says needs input": {
+      "pass": true,
+      "detail": ["idle", "working", "idle", "needs-input"]
+    },
+    "Allow answers it": {
+      "pass": true
+    },
+    "once connected again the request opens a row of its own": {
+      "pass": true
+    },
+    "which Allow answers": {
+      "pass": true
+    },
+    "and the subagent’s command runs": {
+      "pass": true
+    },
+    "a server that dies drops the row": {
+      "pass": true
+    },
+    "and a click then allows nothing": {
+      "pass": true
+    },
+    "and the command runs": {
+      "pass": true
+    },
+    "Deny does not run the command": {
+      "pass": true
+    },
+    "a cut connection drops it too": {
+      "pass": true
+    },
+    "nothing runs before the click": {
+      "pass": true
+    },
+    "Allow is told as allowed": {
+      "pass": true
+    },
+    "Allow runs the command": {
+      "pass": true
+    },
+    "a second click answers nothing": {
+      "pass": true,
+      "detail": "expired"
+    },
+    "the dot: idle, working, needs input, working, idle": {
+      "pass": true,
+      "detail": ["idle", "working", "needs-input", "working", "idle"]
+    },
+    "/new binds the row to the new thread, once": {
+      "pass": true
+    },
+    "an answer in the terminal clears the row": {
+      "pass": true
+    },
+    "a click after it is told as settled": {
+      "pass": true
+    },
+    "and changes nothing": {
+      "pass": true
+    },
+    "a request of the left thread opens no row": {
+      "pass": true,
+      "detail": []
+    },
+    "the row is idle on the new thread": {
+      "pass": true,
+      "detail": ["idle", "working", "idle", "working", "idle"]
+    },
+    "closed at once and opened again, the row runs the new thread": {
+      "pass": true
+    },
+    "a request of the new thread is the row’s": {
+      "pass": true,
+      "detail": {
+        "harnuSessionId": "follow",
+        "nativeId": "01a2cc9b-f7f4-7db3-9871-bd083631e908"
+      }
+    },
+    "and the dot follows it": {
+      "pass": true
+    },
+    "Allow answers the new thread’s request": {
+      "pass": true
+    },
+    "and the first prompt is not sent again": {
+      "pass": true,
+      "detail": "\n  >_ OpenAI Codex (v0.180.0)\n     $SPIKE/proj\n\n\n› hello again\n\n\n• ok\n\n  Worked for <1s • 11:58\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n› Ask Codex to do anything\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n  spike-mock default · $SPIKE/proj · proj\n  ← for agents · ? for shortcuts\n"
+    },
+    "its command runs, the left one does not": {
+      "pass": true
+    },
+    "the footer counts the new thread’s turn": {
+      "pass": true
+    },
+    "and closing the session leaves its command not run": {
+      "pass": true
+    },
+    "/resume binds the row to the thread it opens": {
+      "pass": true,
+      "detail": {
+        "bound": [
+          "01a2cc9b-ed5f-79c3-8d7c-187eab78542d",
+          "01a2cc9b-f7f4-7db3-9871-bd083631e908",
+          "01a2cc9b-ed5f-79c3-8d7c-187eab78542d"
+        ],
+        "first": "01a2cc9b-ed5f-79c3-8d7c-187eab78542d"
+      }
+    },
+    "whose waiting request opens a row": {
+      "pass": true,
+      "detail": {
+        "harnuSessionId": "follow",
+        "nativeId": "01a2cc9b-ed5f-79c3-8d7c-187eab78542d"
+      }
+    },
+    "that Deny answers": {
+      "pass": true
+    },
+    "and nothing runs": {
+      "pass": true
+    },
+    "a command that asks for the network says so in its row": {
+      "pass": true,
+      "detail": {
+        "requestId": "1",
+        "sessionId": "codex:01a2cc9c-20f0-7020-bc94-7ac3fb89acd3",
+        "provider": "codex",
+        "cwd": "$ACCESS/proj",
+        "toolName": "shell",
+        "toolInput": {
+          "command": "/bin/zsh -lc 'curl -s -m 3 http://127.0.0.1:62555/ > net.txt'",
+          "cwd": "$ACCESS/proj",
+          "additionalPermissions": "{\n  \"network\": {\n    \"enabled\": true\n  },\n  \"fileSystem\": null\n}"
+        },
+        "summary": "shell(/bin/zsh -lc 'curl -s -m 3 http://127.0.0.1:625…)",
+        "view": "part",
+        "createdAtMs": 1798729115126,
+        "deadlineMs": null,
+        "sessionCwd": "$ACCESS/proj",
+        "reason": "fetch notes",
+        "access": [
+          {
+            "kind": "network"
+          }
+        ],
+        "answers": ["allow", "deny"]
+      }
+    },
+    "and its Allow waits for the full call, which shows it": {
+      "pass": true,
+      "detail": {
+        "requestId": "1",
+        "sessionId": "codex:01a2cc9c-20f0-7020-bc94-7ac3fb89acd3",
+        "provider": "codex",
+        "cwd": "$ACCESS/proj",
+        "toolName": "shell",
+        "toolInput": {
+          "command": "/bin/zsh -lc 'curl -s -m 3 http://127.0.0.1:62555/ > net.txt'",
+          "cwd": "$ACCESS/proj",
+          "additionalPermissions": "{\n  \"network\": {\n    \"enabled\": true\n  },\n  \"fileSystem\": null\n}"
+        },
+        "summary": "shell(/bin/zsh -lc 'curl -s -m 3 http://127.0.0.1:625…)",
+        "view": "part",
+        "createdAtMs": 1798729115126,
+        "deadlineMs": null,
+        "sessionCwd": "$ACCESS/proj",
+        "reason": "fetch notes",
+        "access": [
+          {
+            "kind": "network"
+          }
+        ],
+        "answers": ["allow", "deny"]
+      }
+    },
+    "nothing reaches the network before the click": {
+      "pass": true
+    },
+    "Allow gives the command the network": {
+      "pass": true,
+      "detail": 1
+    },
+    "the same command asks again: Allow was for once": {
+      "pass": true
+    },
+    "Deny gives it nothing": {
+      "pass": true,
+      "detail": 1
+    },
+    "a command that asks for a folder to write names the folder": {
+      "pass": true,
+      "detail": {
+        "requestId": "3",
+        "sessionId": "codex:01a2cc9c-20f0-7020-bc94-7ac3fb89acd3",
+        "provider": "codex",
+        "cwd": "$ACCESS/proj",
+        "toolName": "shell",
+        "toolInput": {
+          "command": "/bin/zsh -lc \"echo x > '$OUTSIDE/access.txt'\"",
+          "cwd": "$ACCESS/proj",
+          "additionalPermissions": "{\n  \"network\": null,\n  \"fileSystem\": {\n    \"read\": null,\n    \"write\": [\n      \"$OUTSIDE\"\n    ],\n    \"entries\": [\n      {\n        \"path\": {\n          \"type\": \"path\",\n          \"path\": \"$OUTSIDE\"\n        },\n        \"access\": \"write\"\n      }\n    ]\n  }\n}"
+        },
+        "summary": "shell(/bin/zsh -lc \"echo x > '$OUTSIDE…)",
+        "view": "part",
+        "createdAtMs": 1798729118598,
+        "deadlineMs": null,
+        "sessionCwd": "$ACCESS/proj",
+        "reason": "fetch notes",
+        "access": [
+          {
+            "kind": "write",
+            "path": "$OUTSIDE"
+          }
+        ],
+        "answers": ["allow", "deny"]
+      }
+    },
+    "Allow lets it write there": {
+      "pass": true
+    },
+    "access Harnu cannot read offers no Allow": {
+      "pass": true,
+      "detail": {
+        "requestId": "4",
+        "sessionId": "codex:01a2cc9c-20f0-7020-bc94-7ac3fb89acd3",
+        "provider": "codex",
+        "cwd": "$ACCESS/proj",
+        "toolName": "shell",
+        "toolInput": {
+          "command": "/bin/zsh -lc \"echo x > '$OUTSIDE/access.txt'\"",
+          "cwd": "$ACCESS/proj",
+          "additionalPermissions": "{\n  \"network\": null,\n  \"fileSystem\": {\n    \"read\": null,\n    \"write\": null,\n    \"entries\": [\n      {\n        \"path\": {\n          \"type\": \"special\",\n          \"value\": {\n            \"kind\": \"unknown\",\n            \"path\": \":not_yet\",\n            \"subpath\": null\n          }\n        },\n        \"access\": \"write\"\n      }\n    ]\n  }\n}"
+        },
+        "summary": "shell(/bin/zsh -lc \"echo x > '$OUTSIDE…)",
+        "view": "part",
+        "createdAtMs": 1798729120337,
+        "deadlineMs": null,
+        "sessionCwd": "$ACCESS/proj",
+        "reason": "fetch notes",
+        "access": "unreadable",
+        "answers": ["deny"]
+      }
+    },
+    "a command that asks for nothing more is as with the feature off": {
+      "pass": true,
+      "detail": {
+        "requestId": "5",
+        "sessionId": "codex:01a2cc9c-20f0-7020-bc94-7ac3fb89acd3",
+        "provider": "codex",
+        "cwd": "$ACCESS/proj",
+        "toolName": "shell",
+        "toolInput": {
+          "command": "/bin/zsh -lc 'touch plain.txt'",
+          "cwd": "$ACCESS/proj"
+        },
+        "summary": "shell(/bin/zsh -lc 'touch plain.txt')",
+        "view": "whole",
+        "createdAtMs": 1798729122075,
+        "deadlineMs": null,
+        "sessionCwd": "$ACCESS/proj",
+        "reason": "spike needs this",
+        "mayLeaveSandbox": true,
+        "answers": ["allow", "deny"]
+      }
+    },
+    "a command that asks to leave the sandbox leaves it, and its row says it may": {
+      "pass": true,
+      "detail": {
+        "says": [true],
+        "left": true
+      }
+    },
+    "one that a rule asks about stays in it; Codex does not say so, and the row says it may leave": {
+      "pass": true,
+      "detail": {
+        "says": [true],
+        "left": false
+      }
+    },
+    "one that a rule asks about and that asks to leave it leaves it, with the same reason on its row": {
+      "pass": true,
+      "detail": {
+        "says": [true],
+        "left": true
+      }
+    },
+    "so the row cannot tell the two apart": {
+      "pass": true,
+      "detail": {
+        "escalated": {
+          "rows": [
+            {
+              "says": true,
+              "answers": ["allow", "deny"],
+              "reason": "spike needs this"
+            }
+          ],
+          "left": true
+        },
+        "rule": {
+          "rows": [
+            {
+              "says": true,
+              "answers": ["allow", "deny"],
+              "reason": "`/bin/zsh -lc \"cp notes.txt '$OUTSIDE/rule.txt'\"` requires approval by policy"
+            }
+          ],
+          "left": false
+        },
+        "rule and escalated": {
+          "rows": [
+            {
+              "says": true,
+              "answers": ["allow", "deny"],
+              "reason": "`/bin/zsh -lc \"cp notes.txt '$OUTSIDE/both.txt'\"` requires approval by policy"
+            }
+          ],
+          "left": true
+        },
+        "more access": {
+          "rows": [
+            {
+              "says": false,
+              "answers": ["allow", "deny"],
+              "reason": "fetch notes"
+            }
+          ],
+          "left": false
+        },
+        "read-only": {
+          "rows": [
+            {
+              "says": true,
+              "answers": ["allow", "deny"],
+              "reason": "spike needs this"
+            }
+          ],
+          "left": true
+        },
+        "asked twice": {
+          "rows": [
+            {
+              "says": true,
+              "answers": ["allow", "deny"],
+              "reason": "`/bin/zsh -lc \"cp notes.txt '$OUTSIDE/twice.txt'\"` requires approval by policy"
+            },
+            {
+              "says": true,
+              "answers": ["allow", "deny"],
+              "reason": "command failed; retry without sandbox?"
+            }
+          ],
+          "left": true
+        }
+      }
+    },
+    "one that asks for more access stays in it, and its row does not say it may leave": {
+      "pass": true,
+      "detail": {
+        "says": [false],
+        "left": false
+      }
+    },
+    "in a read-only session a command leaves it too": {
+      "pass": true,
+      "detail": {
+        "says": [true],
+        "left": true
+      }
+    },
+    "with a granular policy one that a rule asks about leaves it when Codex asks a second time": {
+      "pass": true,
+      "detail": {
+        "says": [true, true],
+        "left": true
+      }
+    },
+    "no process is left": {
+      "pass": true,
+      "detail": []
+    }
+  },
+  "facts": {
+    "request": {
+      "t": 1798729101970,
+      "ref": {
+        "harnuSessionId": "allow",
+        "nativeId": "01a2cc9b-edbd-7900-823d-7a675f4a8c70"
+      },
+      "at": 1798729101970,
+      "type": "approval.requested",
+      "requestId": "1",
+      "tool": "shell",
+      "input": {
+        "command": "/bin/zsh -lc 'touch allow.txt'",
+        "cwd": "$SPIKE/proj"
+      },
+      "reason": "spike needs this",
+      "options": ["allow-once", "deny"],
+      "mayLeaveSandbox": true,
+      "sessionCwd": "$SPIKE/proj"
+    },
+    "change": {
+      "files": "add $OUTSIDE/change.txt",
+      "add $OUTSIDE/change.txt": "spike 8\n"
+    },
+    "subagentRequestSentAgain": false,
+    "newThreadFooter": {
+      "sessionId": "follow",
+      "cwd": null,
+      "modelId": "",
+      "modelName": "",
+      "costUsd": null,
+      "linesAdded": null,
+      "linesRemoved": null,
+      "durationMs": null,
+      "contextPercent": 0,
+      "contextWindowSize": 258400,
+      "turnTokens": 2112,
+      "exceeds200k": false,
+      "effortLevel": null,
+      "thinkingEnabled": false,
+      "outputStyle": null,
+      "pr": null,
+      "rateLimits": {
+        "fiveHour": null,
+        "sevenDay": null
+      },
+      "updatedAtMs": 1798729106576
+    },
+    "resumeScreen": [
+      "• ok",
+      "  Worked for <1s • 11:58",
+      "› SLOW 1500 ; ESC touch left.txt",
+      "    ▸ 2 tool calls · Running touch left.txt",
+      "  Would you like to run the following command?",
+      "  Environment: local",
+      "  Reason: spike needs this",
+      "  $ touch left.txt",
+      "› 1. Yes, proceed (y)",
+      "  2. Yes, and don't ask again for commands that start with `touch left.txt` (p)",
+      "  3. No, and tell Codex what to do differently (esc)",
+      "  Press enter to confirm or esc to cancel"
+    ],
+    "access": {
+      "curl -s -m 3 http://127.0.0.1:62555/ > net.txt": {
+        "terminal": "network",
+        "input": {
+          "command": "/bin/zsh -lc 'curl -s -m 3 http://127.0.0.1:62555/ > net.txt'",
+          "cwd": "$ACCESS/proj",
+          "additionalPermissions": "{\n  \"network\": {\n    \"enabled\": true\n  },\n  \"fileSystem\": null\n}"
+        },
+        "row": {
+          "requestId": "2",
+          "sessionId": "codex:01a2cc9c-20f0-7020-bc94-7ac3fb89acd3",
+          "provider": "codex",
+          "cwd": "$ACCESS/proj",
+          "toolName": "shell",
+          "toolInput": {
+            "command": "/bin/zsh -lc 'curl -s -m 3 http://127.0.0.1:62555/ > net.txt'",
+            "cwd": "$ACCESS/proj",
+            "additionalPermissions": "{\n  \"network\": {\n    \"enabled\": true\n  },\n  \"fileSystem\": null\n}"
+          },
+          "summary": "shell(/bin/zsh -lc 'curl -s -m 3 http://127.0.0.1:625…)",
+          "view": "part",
+          "createdAtMs": 1798729116857,
+          "deadlineMs": null,
+          "sessionCwd": "$ACCESS/proj",
+          "reason": "fetch notes",
+          "access": [
+            {
+              "kind": "network"
+            }
+          ],
+          "answers": ["allow", "deny"]
+        }
+      },
+      "echo x > '$OUTSIDE/access.txt'": {
+        "terminal": "write `:not_yet`",
+        "input": {
+          "command": "/bin/zsh -lc \"echo x > '$OUTSIDE/access.txt'\"",
+          "cwd": "$ACCESS/proj",
+          "additionalPermissions": "{\n  \"network\": null,\n  \"fileSystem\": {\n    \"read\": null,\n    \"write\": null,\n    \"entries\": [\n      {\n        \"path\": {\n          \"type\": \"special\",\n          \"value\": {\n            \"kind\": \"unknown\",\n            \"path\": \":not_yet\",\n            \"subpath\": null\n          }\n        },\n        \"access\": \"write\"\n      }\n    ]\n  }\n}"
+        },
+        "row": {
+          "requestId": "4",
+          "sessionId": "codex:01a2cc9c-20f0-7020-bc94-7ac3fb89acd3",
+          "provider": "codex",
+          "cwd": "$ACCESS/proj",
+          "toolName": "shell",
+          "toolInput": {
+            "command": "/bin/zsh -lc \"echo x > '$OUTSIDE/access.txt'\"",
+            "cwd": "$ACCESS/proj",
+            "additionalPermissions": "{\n  \"network\": null,\n  \"fileSystem\": {\n    \"read\": null,\n    \"write\": null,\n    \"entries\": [\n      {\n        \"path\": {\n          \"type\": \"special\",\n          \"value\": {\n            \"kind\": \"unknown\",\n            \"path\": \":not_yet\",\n            \"subpath\": null\n          }\n        },\n        \"access\": \"write\"\n      }\n    ]\n  }\n}"
+          },
+          "summary": "shell(/bin/zsh -lc \"echo x > '$OUTSIDE…)",
+          "view": "part",
+          "createdAtMs": 1798729120337,
+          "deadlineMs": null,
+          "sessionCwd": "$ACCESS/proj",
+          "reason": "fetch notes",
+          "access": "unreadable",
+          "answers": ["deny"]
+        }
+      }
+    },
+    "sandbox": {
+      "escalated": {
+        "rows": [
+          {
+            "says": true,
+            "answers": ["allow", "deny"],
+            "reason": "spike needs this"
+          }
+        ],
+        "left": true
+      },
+      "rule": {
+        "rows": [
+          {
+            "says": true,
+            "answers": ["allow", "deny"],
+            "reason": "`/bin/zsh -lc \"cp notes.txt '$OUTSIDE/rule.txt'\"` requires approval by policy"
+          }
+        ],
+        "left": false
+      },
+      "rule and escalated": {
+        "rows": [
+          {
+            "says": true,
+            "answers": ["allow", "deny"],
+            "reason": "`/bin/zsh -lc \"cp notes.txt '$OUTSIDE/both.txt'\"` requires approval by policy"
+          }
+        ],
+        "left": true
+      },
+      "more access": {
+        "rows": [
+          {
+            "says": false,
+            "answers": ["allow", "deny"],
+            "reason": "fetch notes"
+          }
+        ],
+        "left": false
+      },
+      "read-only": {
+        "rows": [
+          {
+            "says": true,
+            "answers": ["allow", "deny"],
+            "reason": "spike needs this"
+          }
+        ],
+        "left": true
+      },
+      "asked twice": {
+        "rows": [
+          {
+            "says": true,
+            "answers": ["allow", "deny"],
+            "reason": "`/bin/zsh -lc \"cp notes.txt '$OUTSIDE/twice.txt'\"` requires approval by policy"
+          },
+          {
+            "says": true,
+            "answers": ["allow", "deny"],
+            "reason": "command failed; retry without sandbox?"
+          }
+        ],
+        "left": true
+      }
+    }
+  }
+}

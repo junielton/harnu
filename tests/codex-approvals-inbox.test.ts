@@ -206,6 +206,43 @@ describe('the operator’s click', () => {
     expect((await shown(1))[0]).toMatchObject({ view: 'part', cwd: join(dir, 'other') })
   })
 
+  it('on a plain command: the row says it may run without the sandbox, with Allow at once', async () => {
+    const p = await open()
+    p.s.askCommand(3, p.thread, own())
+    expect((await shown(1))[0]).toMatchObject({
+      view: 'whole',
+      answers: ['allow', 'deny'],
+      mayLeaveSandbox: true
+    })
+  })
+
+  // BUG-37: Allow gave the command network access that the row did not name.
+  it('on a command that asks for more access: the row names it, and Allow is once', async () => {
+    const p = await open()
+    const fileSystem = { read: null, write: [join(dir, 'other')] }
+    const additionalPermissions = { network: { enabled: true }, fileSystem }
+    p.s.askCommand(3, p.thread, { ...own(), additionalPermissions })
+    const [row] = await shown(1)
+    expect(row).toMatchObject({
+      view: 'part',
+      access: [{ kind: 'network' }, { kind: 'write', path: join(dir, 'other') }]
+    })
+    expect(row).not.toHaveProperty('mayLeaveSandbox')
+    expect(await click(row.requestId, 'allow')).toMatchObject({ ok: true })
+    expect(p.s.answers()).toEqual([[3, { decision: 'accept' }]])
+  })
+
+  it('cannot allow access Harnu cannot read, also when the click comes anyway', async () => {
+    const p = await open()
+    p.s.askCommand(3, p.thread, { ...own(), additionalPermissions: { camera: true } })
+    const [row] = await shown(1)
+    expect(row).toMatchObject({ access: 'unreadable', answers: ['deny'] })
+    expect(await click(row.requestId, 'allow')).toMatchObject({ ok: false })
+    expect(p.s.answers()).toEqual([])
+    expect(await click(row.requestId, 'deny')).toMatchObject({ ok: true })
+    expect(p.s.answers()).toEqual([[3, { decision: 'decline' }]])
+  })
+
   it('cannot allow a file change nobody can see', async () => {
     const p = await open()
     p.server.ask(3, 'item/fileChange/requestApproval', {

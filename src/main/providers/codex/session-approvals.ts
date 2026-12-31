@@ -9,11 +9,12 @@
  * stands only for a session Harnu runs.
  */
 import { realpath } from 'node:fs/promises'
-import { isAbsolute } from 'node:path'
+import { basename, dirname, isAbsolute, join } from 'node:path'
 import type {
   AdapterEvent,
   ApprovalAnswer,
   ApprovalResolvedBy,
+  AskedAccess,
   SessionRef
 } from '../../../shared/agent-adapter'
 import { approvalAnswer, approvalEvent, createItemChanges } from './approvals'
@@ -69,6 +70,19 @@ const obj = (v: unknown): Obj =>
  */
 const resolved = async (path: string): Promise<string> =>
   isAbsolute(path) ? realpath(path).catch(() => path) : path
+
+/** Where a path leads that may not be there yet: the part that is there has its links resolved. */
+async function leadsTo(path: string): Promise<string> {
+  if (!isAbsolute(path)) return path
+  const parent = dirname(path)
+  const up = async (): Promise<string> => join(await leadsTo(parent), basename(path))
+  return realpath(path).catch(() => (parent === path ? path : up()))
+}
+
+const resolvedAccess = (access: AskedAccess[]): Promise<AskedAccess[]> =>
+  Promise.all(
+    access.map(async (a) => (a.kind === 'network' ? a : { ...a, path: await leadsTo(a.path) }))
+  )
 
 interface Open {
   request: CodexServerRequest
@@ -162,6 +176,8 @@ export function createSessionApprovals(deps: SessionApprovalsDeps): SessionAppro
       const own = await sessionThread(threadId)
       const input = event.input === null ? null : { ...obj(event.input) }
       if (typeof input?.cwd === 'string') input.cwd = await resolved(input.cwd)
+      const { access: asks } = event
+      const access = Array.isArray(asks) ? await resolvedAccess(asks) : asks
       const folder = await sessionCwd
       // Settled, lost or left meanwhile.
       if (open.get(id) !== mine) return
@@ -170,7 +186,8 @@ export function createSessionApprovals(deps: SessionApprovalsDeps): SessionAppro
         return
       }
       mine.ref = deps.own().ref
-      deps.emit([{ ref: mine.ref, at: deps.now(), ...event, input, sessionCwd: folder }])
+      const more = access !== undefined ? { access } : {}
+      deps.emit([{ ref: mine.ref, at: deps.now(), ...event, input, sessionCwd: folder, ...more }])
       tellAsking()
     },
 

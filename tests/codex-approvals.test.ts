@@ -36,9 +36,26 @@ const command = (over: Record<string, unknown> = {}): CodexServerRequest =>
     cwd: CWD,
     commandActions: [{ type: 'unknown', command: 'touch t1.txt' }],
     proposedExecpolicyAmendment: ['touch', 't1.txt'],
-    availableDecisions: ['accept', 'cancel'],
+    availableDecisions: [
+      'accept',
+      { acceptWithExecpolicyAmendment: { execpolicy_amendment: ['touch', 't1.txt'] } },
+      'cancel'
+    ],
     ...over
   })
+
+/** A command that asks for more access, as the experimental protocol sends it (evals/t545-codex/modes.mjs). */
+const wider = (additionalPermissions: unknown, over: Record<string, unknown> = {}) =>
+  command({ additionalPermissions, availableDecisions: ['accept', 'cancel'], ...over })
+const files = (entries: unknown, more: object = {}): object => ({
+  network: null,
+  fileSystem: { read: null, write: null, entries, ...more }
+})
+const at = (path: string): object => ({ type: 'path', path })
+const special = (kind: string, more: object = {}): object => ({
+  type: 'special',
+  value: { kind, ...more }
+})
 
 const none = createItemChanges()
 const withChanges = (changes: unknown): ItemChanges => {
@@ -66,7 +83,9 @@ function rowOf(r: CodexServerRequest, items: ItemChanges = none): PendingApprova
       input: e.input,
       options: e.options,
       sessionCwd: CWD,
-      ...(e.reason !== undefined ? { reason: e.reason } : {})
+      ...(e.reason !== undefined ? { reason: e.reason } : {}),
+      ...(e.access !== undefined ? { access: e.access } : {}),
+      ...(e.mayLeaveSandbox !== undefined ? { mayLeaveSandbox: e.mayLeaveSandbox } : {})
     },
     { requestId: 'r', createdAtMs: 1 }
   )
@@ -80,6 +99,7 @@ describe('a command', () => {
       tool: 'shell',
       input: { command: "/bin/zsh -lc 'touch t1.txt'", cwd: CWD },
       reason: 'spike needs this',
+      mayLeaveSandbox: true,
       options: ['allow-once', 'deny']
     })
     expect(rowOf(command())).toMatchObject({ view: 'whole', answers: ['allow', 'deny'] })
@@ -87,12 +107,6 @@ describe('a command', () => {
 
   it.each([
     ['input for a terminal that is open', { kind: 'writeStdin' }, 'kind', 'writeStdin'],
-    [
-      'a network request',
-      { networkApprovalContext: { host: 'example.com', protocol: 'https' } },
-      'networkApprovalContext',
-      '{"host":"example.com","protocol":"https"}'
-    ],
     ['another environment', { environmentId: 'remote-1' }, 'environmentId', 'remote-1'],
     ['a second asking of one command', { approvalId: 'a-1' }, 'approvalId', 'a-1'],
     ['a key Harnu does not know', { runAsRoot: true }, 'runAsRoot', 'true']
@@ -121,6 +135,222 @@ describe('a command', () => {
       })
     }
   )
+})
+
+describe('a command that asks for more access', () => {
+  const NETWORK = { network: { enabled: true }, fileSystem: null }
+  const FOLDER = files([{ access: 'write', path: at('/out') }], { write: ['/out'] })
+
+  it.each([
+    ['the network', NETWORK, [{ kind: 'network' }]],
+    ['a folder to write', FOLDER, [{ kind: 'write', path: '/out' }]],
+    [
+      'the older form, without entries',
+      { fileSystem: { read: ['/a'], write: ['/b'] } },
+      [
+        { kind: 'read', path: '/a' },
+        { kind: 'write', path: '/b' }
+      ]
+    ],
+    [
+      'the whole disk, and one kind of file kept from it',
+      files(
+        [
+          { access: 'write', path: special('root') },
+          { access: 'deny', path: { type: 'glob_pattern', pattern: '/a/**/*.key' } }
+        ],
+        { globScanMaxDepth: 3 }
+      ),
+      [
+        { kind: 'write', path: '/' },
+        { kind: 'deny', path: '/a/**/*.key' }
+      ]
+    ],
+    [
+      'folders Codex names',
+      files([
+        { access: 'read', path: special('minimal') },
+        { access: 'write', path: special('project_roots', { subpath: 'docs' }) },
+        { access: 'write', path: special('project_roots', { subpath: null }) },
+        { access: 'write', path: special('tmpdir') },
+        { access: 'write', path: special('slash_tmp') }
+      ]),
+      [
+        { kind: 'read', path: ':minimal' },
+        { kind: 'write', path: ':workspace_roots/docs' },
+        { kind: 'write', path: ':workspace_roots' },
+        { kind: 'write', path: ':tmpdir' },
+        { kind: 'write', path: '/tmp' }
+      ]
+    ]
+  ])('names %s, and Allow waits for the full call', (_, permissions, access) => {
+    const row = rowOf(wider(permissions))
+    expect(row).toMatchObject({ access, view: 'part', answers: ['allow', 'deny'] })
+    expect(JSON.parse(row.toolInput.additionalPermissions)).toEqual(permissions)
+    expect(toolSummary(row.toolName, row.toolInput)).toBe("shell(/bin/zsh -lc 'touch t1.txt')")
+  })
+
+  it.each([
+    ['it is not an object', 'all'],
+    ['it asks for nothing', {}],
+    ['all of it is null', { network: null, fileSystem: null }],
+    ['the network is only refused', { network: { enabled: false } }],
+    ['it has a permission Harnu does not know', { ...NETWORK, camera: true }],
+    ['the network is not an object', { network: true }],
+    ['the network has a key Harnu does not know', { network: { enabled: true, hosts: ['x'] } }],
+    ['the network is neither on nor off', { network: { enabled: 'yes' } }],
+    ['the files are not an object', { ...NETWORK, fileSystem: '/' }],
+    ['the files have a key Harnu does not know', files([], { write: ['/out'], follow: true })],
+    ['the entries are not a list', files({ access: 'write', path: at('/out') })],
+    ['an entry is not an object', files(['/out'])],
+    ['an entry has a key Harnu does not know', files([{ access: 'read', path: at('/a'), x: 1 }])],
+    ['an entry has another access', files([{ access: 'execute', path: at('/out') }])],
+    ['an entry has another kind of path', files([{ access: 'read', path: { type: 'host' } }])],
+    [
+      'a path has a key Harnu does not know',
+      files([{ access: 'read', path: { ...at('/a'), x: 1 } }])
+    ],
+    ['a path is empty', files([{ access: 'write', path: at('') }])],
+    ['a path is not absolute', files([{ access: 'write', path: at('out') }])],
+    [
+      'one entry of several cannot be read',
+      files([
+        { access: 'write', path: at('/out') },
+        { access: 'write', path: special('home') }
+      ])
+    ],
+    [
+      'one folder of several in the older form cannot be read',
+      { ...NETWORK, fileSystem: { read: null, write: ['/out', 'etc'] } }
+    ],
+    ['a glob has no text', files([{ access: 'deny', path: { type: 'glob_pattern' } }])],
+    [
+      'Codex does not know the folder either',
+      files([{ access: 'write', path: special('unknown', { path: ':new' }) }])
+    ],
+    ['a special folder is new', files([{ access: 'write', path: special('home') }])],
+    [
+      'a special folder has a key Harnu does not know',
+      files([{ access: 'write', path: special('root', { x: 1 }) }])
+    ],
+    [
+      'the older form names a folder the entries do not',
+      files([{ access: 'write', path: at('/out') }], { write: ['/out', '/etc'] })
+    ],
+    [
+      'the older form names it for another access',
+      files([{ access: 'read', path: at('/out') }], { write: ['/out'] })
+    ],
+    ['the older form is not a list', { fileSystem: { read: null, write: '/out' } }],
+    [
+      'the depth is not a number',
+      files([{ access: 'read', path: at('/a') }], { globScanMaxDepth: 'x' })
+    ]
+  ])('offers no Allow when %s', (_, permissions) => {
+    const row = rowOf(wider(permissions))
+    expect(row).toMatchObject({ access: 'unreadable', view: 'part', answers: ['deny'] })
+  })
+
+  it('offers no Allow when Codex left out what more it asks', () => {
+    // The stable protocol, 0.180.0: the rule is proposed, and no decision applies it.
+    expect(rowOf(command({ availableDecisions: ['accept', 'cancel'] }))).toMatchObject({
+      access: 'unreadable',
+      view: 'part',
+      answers: ['deny']
+    })
+  })
+
+  it.each([
+    ['a plain one', {}],
+    [
+      'one with no rule to propose',
+      { proposedExecpolicyAmendment: null, availableDecisions: ['accept', 'cancel'] }
+    ],
+    ['one whose decisions Codex does not say', { availableDecisions: null }],
+    ['one that says it asks for nothing more', { additionalPermissions: null }]
+  ])('%s is as before', (_, over) => {
+    const row = rowOf(command(over))
+    expect(row).not.toHaveProperty('access')
+    expect(row).toMatchObject({ view: 'whole', answers: ['allow', 'deny'] })
+  })
+
+  it('another decision with a rule in it does not stand for the one that applies the proposed rule', () => {
+    const host = { network_policy_amendment: { host: 'example.com', action: 'allow' } }
+    const availableDecisions = ['accept', { applyNetworkPolicyAmendment: host }, 'cancel']
+    expect(rowOf(command({ availableDecisions }))).toMatchObject({
+      access: 'unreadable',
+      answers: ['deny']
+    })
+  })
+})
+
+/**
+ * Codex asks about one network host without the command that wants it (0.180.0,
+ * `app-server/src/bespoke_event_handling.rs`), so there is nothing Allow could stand beside.
+ */
+describe('a request for one network host', () => {
+  const amendment = { host: 'example.com', action: 'allow' }
+  const host = command({
+    reason: 'Network access to example.com requires approval',
+    networkApprovalContext: { host: 'example.com', protocol: 'https' },
+    command: null,
+    cwd: null,
+    commandActions: null,
+    proposedExecpolicyAmendment: null,
+    proposedNetworkPolicyAmendments: [amendment],
+    availableDecisions: [
+      'accept',
+      'acceptForSession',
+      { applyNetworkPolicyAmendment: { network_policy_amendment: amendment } },
+      'cancel'
+    ]
+  })
+
+  it('has Deny only, with Codex’s reason, and says nothing of the sandbox', () => {
+    const row = rowOf(host)
+    expect(row).toMatchObject({
+      view: 'unreadable',
+      answers: ['deny'],
+      reason: 'Network access to example.com requires approval'
+    })
+    expect(row).not.toHaveProperty('access')
+    expect(row).not.toHaveProperty('mayLeaveSandbox')
+  })
+})
+
+/** Codex's request has no field for it (0.180.0): evals/t545-codex/approvals.mjs, `sandbox`. */
+describe('whether an allowed command may run without the sandbox', () => {
+  const NETWORK = { network: { enabled: true } }
+
+  it.each([
+    ['a plain command, which may have asked for it', {}],
+    ['one that a rule asks about', { proposedExecpolicyAmendment: null, reason: 'by policy' }],
+    ['a second asking, after the sandbox stopped it', { approvalId: 'sandbox-retry:1' }],
+    ['input for a terminal, which may run outside it', { kind: 'writeStdin' }],
+    [
+      'input for a terminal that was given more access',
+      { kind: 'writeStdin', additionalPermissions: NETWORK }
+    ]
+  ])('%s: the row says so', (_, over) => {
+    expect(rowOf(command(over)).mayLeaveSandbox).toBe(true)
+  })
+
+  it('leaves Allow where it was', () => {
+    expect(rowOf(command())).toMatchObject({ view: 'whole', answers: ['allow', 'deny'] })
+  })
+
+  it.each([
+    ['a command that asks for more access stays in it', wider(NETWORK)],
+    ['one whose access Harnu cannot read has no Allow', wider({ camera: true })],
+    ['one without a command has no Allow', command({ command: null })],
+    ['a permission request runs nothing', ask('permissions', { permissions: NETWORK, cwd: CWD })]
+  ])('%s: the row does not say it', (_, request) => {
+    expect(rowOf(request)).not.toHaveProperty('mayLeaveSandbox')
+  })
+
+  it('a file change does not say it either', () => {
+    expect(rowOf(ask('fileChange', {}), withChanges([ADD]))).not.toHaveProperty('mayLeaveSandbox')
+  })
 })
 
 describe('a file change', () => {
@@ -320,13 +550,14 @@ describe('a permission request', () => {
   })
 
   it.each([
-    ['network', { network: { enabled: true } }],
-    ['network, fileSystem', PERMISSIONS],
-    ['0', { 0: true }],
-    ['0, network', { network: { enabled: true }, 0: true }],
-    ['asks', { asks: '' }],
-    ['cwd', { cwd: '' }]
-  ])('its line says what is asked (%s), and it needs opening', (line, permissions) => {
+    ['network', { network: { enabled: true } }, ['allow', 'deny']],
+    ['network, fileSystem', PERMISSIONS, ['allow', 'deny']],
+    // BUG-37: a permission Harnu does not know is never one it can allow.
+    ['0', { 0: true }, ['deny']],
+    ['0, network', { network: { enabled: true }, 0: true }, ['deny']],
+    ['asks', { asks: '' }, ['deny']],
+    ['cwd', { cwd: '' }, ['deny']]
+  ])('its line says what is asked (%s), and it needs opening', (line, permissions, answers) => {
     for (const over of [
       {},
       { cwd: '' },
@@ -336,7 +567,7 @@ describe('a permission request', () => {
     ]) {
       const row = rowOf(request({ permissions, ...over }))
       expect(toolSummary(row.toolName, row.toolInput)).toBe(`request_permissions(${line})`)
-      expect(row).toMatchObject({ view: 'part', answers: ['allow', 'deny'] })
+      expect(row).toMatchObject({ view: 'part', answers })
     }
   })
 
@@ -356,14 +587,23 @@ describe('a permission request', () => {
     expect(JSON.parse(toolInput.network)).toEqual(PERMISSIONS.network)
   })
 
-  it('shows a permission Harnu does not know', () => {
-    expect(rowOf(request({ permissions: { camera: true } })).toolInput.camera).toBe('true')
+  it('shows a permission Harnu does not know, and offers no Allow for it', () => {
+    const row = rowOf(request({ permissions: { camera: true } }))
+    expect(row.toolInput.camera).toBe('true')
+    expect(row).toMatchObject({ access: 'unreadable', answers: ['deny'] })
+  })
+
+  it('one Harnu can read has no line of its own for the access: the call names it', () => {
+    expect(rowOf(request())).not.toHaveProperty('access')
   })
 
   it.each([[undefined], [null], [{}], [{ network: null }], ['all']])(
     'offers no Allow when it says nothing (%j)',
     (permissions) => {
-      expect(rowOf(request({ permissions })).answers).toEqual(['deny'])
+      expect(rowOf(request({ permissions }))).toMatchObject({
+        access: 'unreadable',
+        answers: ['deny']
+      })
     }
   )
 })

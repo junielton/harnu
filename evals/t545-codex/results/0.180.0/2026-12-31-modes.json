@@ -1,0 +1,702 @@
+{
+  "date": "2026-12-31T13:00:11.316Z",
+  "codex": "codex-cli 0.180.0",
+  "checks": {
+    "a command that asks for nothing more is the same in both modes": {
+      "pass": true
+    },
+    "its decisions name the rule Codex proposes": {
+      "pass": true,
+      "detail": {
+        "kind": "command",
+        "threadId": "01a2cc2f-b80a-7371-93fa-0fb41850673a",
+        "turnId": "01a2cc2f-b90e-7450-967d-481670bc6e70",
+        "itemId": "call_1",
+        "startedAtMs": 1798722009444,
+        "environmentId": "local",
+        "reason": "spike needs this",
+        "command": "/bin/zsh -lc 'touch plain.txt'",
+        "cwd": "$SPIKE/proj",
+        "commandActions": [
+          {
+            "type": "unknown",
+            "command": "touch plain.txt"
+          }
+        ],
+        "proposedExecpolicyAmendment": ["touch", "plain.txt"],
+        "availableDecisions": [
+          "accept",
+          {
+            "acceptWithExecpolicyAmendment": {
+              "execpolicy_amendment": ["touch", "plain.txt"]
+            }
+          },
+          "cancel"
+        ]
+      }
+    },
+    "network: only the experimental mode says what more is asked": {
+      "pass": true,
+      "detail": {
+        "onlyStable": [],
+        "onlyExperimental": [
+          ".additionalPermissions",
+          ".additionalPermissions.fileSystem",
+          ".additionalPermissions.network",
+          ".additionalPermissions.network.enabled"
+        ],
+        "experimental": {
+          "kind": "command",
+          "threadId": "01a2cc2f-b80a-7371-93fa-0fb41850673a",
+          "turnId": "01a2cc2f-b98f-7f12-ac46-cc13fda6e38b",
+          "itemId": "call_3",
+          "startedAtMs": 1798722009529,
+          "environmentId": "local",
+          "reason": "fetch notes",
+          "command": "/bin/zsh -lc 'touch wider.txt'",
+          "cwd": "$SPIKE/proj",
+          "commandActions": [
+            {
+              "type": "unknown",
+              "command": "touch wider.txt"
+            }
+          ],
+          "additionalPermissions": {
+            "network": {
+              "enabled": true
+            },
+            "fileSystem": null
+          },
+          "proposedExecpolicyAmendment": ["touch", "wider.txt"],
+          "availableDecisions": ["accept", "cancel"]
+        }
+      }
+    },
+    "network: the stable one has the proposed rule, and no decision that applies it": {
+      "pass": true,
+      "detail": {
+        "kind": "command",
+        "threadId": "01a2cc2f-b80a-7371-93fa-0fb41850673a",
+        "turnId": "01a2cc2f-b98f-7f12-ac46-cc13fda6e38b",
+        "itemId": "call_3",
+        "startedAtMs": 1798722009529,
+        "environmentId": "local",
+        "reason": "fetch notes",
+        "command": "/bin/zsh -lc 'touch wider.txt'",
+        "cwd": "$SPIKE/proj",
+        "commandActions": [
+          {
+            "type": "unknown",
+            "command": "touch wider.txt"
+          }
+        ],
+        "proposedExecpolicyAmendment": ["touch", "wider.txt"],
+        "availableDecisions": ["accept", "cancel"]
+      }
+    },
+    "folder: only the experimental mode says what more is asked": {
+      "pass": true,
+      "detail": {
+        "onlyStable": [],
+        "onlyExperimental": [
+          ".additionalPermissions",
+          ".additionalPermissions.fileSystem",
+          ".additionalPermissions.fileSystem.entries",
+          ".additionalPermissions.fileSystem.entries[].access",
+          ".additionalPermissions.fileSystem.entries[].path",
+          ".additionalPermissions.fileSystem.entries[].path.path",
+          ".additionalPermissions.fileSystem.entries[].path.type",
+          ".additionalPermissions.fileSystem.read",
+          ".additionalPermissions.fileSystem.write",
+          ".additionalPermissions.network"
+        ],
+        "experimental": {
+          "kind": "command",
+          "threadId": "01a2cc2f-b80a-7371-93fa-0fb41850673a",
+          "turnId": "01a2cc2f-b9db-7253-a240-8ed51f70078a",
+          "itemId": "call_5",
+          "startedAtMs": 1798722009632,
+          "environmentId": "local",
+          "reason": "fetch notes",
+          "command": "/bin/zsh -lc 'touch wider.txt'",
+          "cwd": "$SPIKE/proj",
+          "commandActions": [
+            {
+              "type": "unknown",
+              "command": "touch wider.txt"
+            }
+          ],
+          "additionalPermissions": {
+            "network": null,
+            "fileSystem": {
+              "read": null,
+              "write": ["$OUTSIDE"],
+              "entries": [
+                {
+                  "path": {
+                    "type": "path",
+                    "path": "$OUTSIDE"
+                  },
+                  "access": "write"
+                }
+              ]
+            }
+          },
+          "proposedExecpolicyAmendment": ["touch", "wider.txt"],
+          "availableDecisions": ["accept", "cancel"]
+        }
+      }
+    },
+    "folder: the stable one has the proposed rule, and no decision that applies it": {
+      "pass": true,
+      "detail": {
+        "kind": "command",
+        "threadId": "01a2cc2f-b80a-7371-93fa-0fb41850673a",
+        "turnId": "01a2cc2f-b9db-7253-a240-8ed51f70078a",
+        "itemId": "call_5",
+        "startedAtMs": 1798722009632,
+        "environmentId": "local",
+        "reason": "fetch notes",
+        "command": "/bin/zsh -lc 'touch wider.txt'",
+        "cwd": "$SPIKE/proj",
+        "commandActions": [
+          {
+            "type": "unknown",
+            "command": "touch wider.txt"
+          }
+        ],
+        "proposedExecpolicyAmendment": ["touch", "wider.txt"],
+        "availableDecisions": ["accept", "cancel"]
+      }
+    },
+    "everything: only the experimental mode says what more is asked": {
+      "pass": true,
+      "detail": {
+        "onlyStable": [],
+        "onlyExperimental": [
+          ".additionalPermissions",
+          ".additionalPermissions.fileSystem",
+          ".additionalPermissions.fileSystem.entries",
+          ".additionalPermissions.fileSystem.entries[].access",
+          ".additionalPermissions.fileSystem.entries[].path",
+          ".additionalPermissions.fileSystem.entries[].path.type",
+          ".additionalPermissions.fileSystem.entries[].path.value",
+          ".additionalPermissions.fileSystem.entries[].path.value.kind",
+          ".additionalPermissions.fileSystem.read",
+          ".additionalPermissions.fileSystem.write",
+          ".additionalPermissions.network"
+        ],
+        "experimental": {
+          "kind": "command",
+          "threadId": "01a2cc2f-b80a-7371-93fa-0fb41850673a",
+          "turnId": "01a2cc2f-ba41-70d3-946d-49882e36ecdf",
+          "itemId": "call_7",
+          "startedAtMs": 1798722009693,
+          "environmentId": "local",
+          "reason": "fetch notes",
+          "command": "/bin/zsh -lc 'touch wider.txt'",
+          "cwd": "$SPIKE/proj",
+          "commandActions": [
+            {
+              "type": "unknown",
+              "command": "touch wider.txt"
+            }
+          ],
+          "additionalPermissions": {
+            "network": null,
+            "fileSystem": {
+              "read": null,
+              "write": null,
+              "entries": [
+                {
+                  "path": {
+                    "type": "special",
+                    "value": {
+                      "kind": "root"
+                    }
+                  },
+                  "access": "write"
+                }
+              ]
+            }
+          },
+          "proposedExecpolicyAmendment": ["touch", "wider.txt"],
+          "availableDecisions": ["accept", "cancel"]
+        }
+      }
+    },
+    "everything: the stable one has the proposed rule, and no decision that applies it": {
+      "pass": true,
+      "detail": {
+        "kind": "command",
+        "threadId": "01a2cc2f-b80a-7371-93fa-0fb41850673a",
+        "turnId": "01a2cc2f-ba41-70d3-946d-49882e36ecdf",
+        "itemId": "call_7",
+        "startedAtMs": 1798722009693,
+        "environmentId": "local",
+        "reason": "fetch notes",
+        "command": "/bin/zsh -lc 'touch wider.txt'",
+        "cwd": "$SPIKE/proj",
+        "commandActions": [
+          {
+            "type": "unknown",
+            "command": "touch wider.txt"
+          }
+        ],
+        "proposedExecpolicyAmendment": ["touch", "wider.txt"],
+        "availableDecisions": ["accept", "cancel"]
+      }
+    },
+    "denied: only the experimental mode says what more is asked": {
+      "pass": true,
+      "detail": {
+        "onlyStable": [],
+        "onlyExperimental": [
+          ".additionalPermissions",
+          ".additionalPermissions.fileSystem",
+          ".additionalPermissions.fileSystem.entries",
+          ".additionalPermissions.fileSystem.entries[].access",
+          ".additionalPermissions.fileSystem.entries[].path",
+          ".additionalPermissions.fileSystem.entries[].path.pattern",
+          ".additionalPermissions.fileSystem.entries[].path.type",
+          ".additionalPermissions.fileSystem.read",
+          ".additionalPermissions.fileSystem.write",
+          ".additionalPermissions.network",
+          ".additionalPermissions.network.enabled"
+        ],
+        "experimental": {
+          "kind": "command",
+          "threadId": "01a2cc2f-b80a-7371-93fa-0fb41850673a",
+          "turnId": "01a2cc2f-ba70-7da0-a7f0-7ad73298b576",
+          "itemId": "call_9",
+          "startedAtMs": 1798722009751,
+          "environmentId": "local",
+          "reason": "fetch notes",
+          "command": "/bin/zsh -lc 'touch wider.txt'",
+          "cwd": "$SPIKE/proj",
+          "commandActions": [
+            {
+              "type": "unknown",
+              "command": "touch wider.txt"
+            }
+          ],
+          "additionalPermissions": {
+            "network": {
+              "enabled": true
+            },
+            "fileSystem": {
+              "read": null,
+              "write": null,
+              "entries": [
+                {
+                  "path": {
+                    "type": "glob_pattern",
+                    "pattern": "$SPIKE/proj/**/*.key"
+                  },
+                  "access": "deny"
+                }
+              ]
+            }
+          },
+          "proposedExecpolicyAmendment": ["touch", "wider.txt"],
+          "availableDecisions": ["accept", "cancel"]
+        }
+      }
+    },
+    "denied: the stable one has the proposed rule, and no decision that applies it": {
+      "pass": true,
+      "detail": {
+        "kind": "command",
+        "threadId": "01a2cc2f-b80a-7371-93fa-0fb41850673a",
+        "turnId": "01a2cc2f-ba70-7da0-a7f0-7ad73298b576",
+        "itemId": "call_9",
+        "startedAtMs": 1798722009751,
+        "environmentId": "local",
+        "reason": "fetch notes",
+        "command": "/bin/zsh -lc 'touch wider.txt'",
+        "cwd": "$SPIKE/proj",
+        "commandActions": [
+          {
+            "type": "unknown",
+            "command": "touch wider.txt"
+          }
+        ],
+        "proposedExecpolicyAmendment": ["touch", "wider.txt"],
+        "availableDecisions": ["accept", "cancel"]
+      }
+    },
+    "a permission request is the same in both modes": {
+      "pass": true
+    },
+    "a file change is the same in both modes": {
+      "pass": true
+    },
+    "config/read answers the same in both modes": {
+      "pass": true,
+      "detail": {
+        "onlyStable": [],
+        "onlyExperimental": []
+      }
+    },
+    "thread/read answers the same in both modes": {
+      "pass": true,
+      "detail": {
+        "onlyStable": [],
+        "onlyExperimental": []
+      }
+    },
+    "thread/turns/list answers the same in both modes": {
+      "pass": true,
+      "detail": {
+        "onlyStable": [],
+        "onlyExperimental": []
+      }
+    },
+    "thread/resume answers the same in both modes": {
+      "pass": true,
+      "detail": {
+        "onlyStable": [],
+        "onlyExperimental": []
+      }
+    },
+    "thread/list answers the same in both modes": {
+      "pass": true,
+      "detail": {
+        "onlyStable": [],
+        "onlyExperimental": []
+      }
+    },
+    "thread/start answers the same in both modes": {
+      "pass": true,
+      "detail": {
+        "onlyStable": [],
+        "onlyExperimental": []
+      }
+    },
+    "thread/fork answers the same in both modes": {
+      "pass": true,
+      "detail": {
+        "onlyStable": [],
+        "onlyExperimental": []
+      }
+    },
+    "thread/name/set answers the same in both modes": {
+      "pass": true,
+      "detail": {
+        "onlyStable": [],
+        "onlyExperimental": []
+      }
+    }
+  },
+  "facts": {
+    "answers": {
+      "config/read": {
+        "onlyStable": [],
+        "onlyExperimental": []
+      },
+      "thread/read": {
+        "onlyStable": [],
+        "onlyExperimental": []
+      },
+      "thread/turns/list": {
+        "onlyStable": [],
+        "onlyExperimental": []
+      },
+      "thread/resume": {
+        "onlyStable": [],
+        "onlyExperimental": []
+      },
+      "thread/list": {
+        "onlyStable": [],
+        "onlyExperimental": []
+      },
+      "thread/start": {
+        "onlyStable": [],
+        "onlyExperimental": []
+      },
+      "thread/fork": {
+        "onlyStable": [],
+        "onlyExperimental": []
+      },
+      "thread/name/set": {
+        "onlyStable": [],
+        "onlyExperimental": []
+      }
+    },
+    "requests": {
+      "plain": {
+        "onlyStable": [],
+        "onlyExperimental": [],
+        "experimental": {
+          "kind": "command",
+          "threadId": "01a2cc2f-b80a-7371-93fa-0fb41850673a",
+          "turnId": "01a2cc2f-b90e-7450-967d-481670bc6e70",
+          "itemId": "call_1",
+          "startedAtMs": 1798722009444,
+          "environmentId": "local",
+          "reason": "spike needs this",
+          "command": "/bin/zsh -lc 'touch plain.txt'",
+          "cwd": "$SPIKE/proj",
+          "commandActions": [
+            {
+              "type": "unknown",
+              "command": "touch plain.txt"
+            }
+          ],
+          "proposedExecpolicyAmendment": ["touch", "plain.txt"],
+          "availableDecisions": [
+            "accept",
+            {
+              "acceptWithExecpolicyAmendment": {
+                "execpolicy_amendment": ["touch", "plain.txt"]
+              }
+            },
+            "cancel"
+          ]
+        }
+      },
+      "network": {
+        "onlyStable": [],
+        "onlyExperimental": [
+          ".additionalPermissions",
+          ".additionalPermissions.fileSystem",
+          ".additionalPermissions.network",
+          ".additionalPermissions.network.enabled"
+        ],
+        "experimental": {
+          "kind": "command",
+          "threadId": "01a2cc2f-b80a-7371-93fa-0fb41850673a",
+          "turnId": "01a2cc2f-b98f-7f12-ac46-cc13fda6e38b",
+          "itemId": "call_3",
+          "startedAtMs": 1798722009529,
+          "environmentId": "local",
+          "reason": "fetch notes",
+          "command": "/bin/zsh -lc 'touch wider.txt'",
+          "cwd": "$SPIKE/proj",
+          "commandActions": [
+            {
+              "type": "unknown",
+              "command": "touch wider.txt"
+            }
+          ],
+          "additionalPermissions": {
+            "network": {
+              "enabled": true
+            },
+            "fileSystem": null
+          },
+          "proposedExecpolicyAmendment": ["touch", "wider.txt"],
+          "availableDecisions": ["accept", "cancel"]
+        }
+      },
+      "folder": {
+        "onlyStable": [],
+        "onlyExperimental": [
+          ".additionalPermissions",
+          ".additionalPermissions.fileSystem",
+          ".additionalPermissions.fileSystem.entries",
+          ".additionalPermissions.fileSystem.entries[].access",
+          ".additionalPermissions.fileSystem.entries[].path",
+          ".additionalPermissions.fileSystem.entries[].path.path",
+          ".additionalPermissions.fileSystem.entries[].path.type",
+          ".additionalPermissions.fileSystem.read",
+          ".additionalPermissions.fileSystem.write",
+          ".additionalPermissions.network"
+        ],
+        "experimental": {
+          "kind": "command",
+          "threadId": "01a2cc2f-b80a-7371-93fa-0fb41850673a",
+          "turnId": "01a2cc2f-b9db-7253-a240-8ed51f70078a",
+          "itemId": "call_5",
+          "startedAtMs": 1798722009632,
+          "environmentId": "local",
+          "reason": "fetch notes",
+          "command": "/bin/zsh -lc 'touch wider.txt'",
+          "cwd": "$SPIKE/proj",
+          "commandActions": [
+            {
+              "type": "unknown",
+              "command": "touch wider.txt"
+            }
+          ],
+          "additionalPermissions": {
+            "network": null,
+            "fileSystem": {
+              "read": null,
+              "write": ["$OUTSIDE"],
+              "entries": [
+                {
+                  "path": {
+                    "type": "path",
+                    "path": "$OUTSIDE"
+                  },
+                  "access": "write"
+                }
+              ]
+            }
+          },
+          "proposedExecpolicyAmendment": ["touch", "wider.txt"],
+          "availableDecisions": ["accept", "cancel"]
+        }
+      },
+      "everything": {
+        "onlyStable": [],
+        "onlyExperimental": [
+          ".additionalPermissions",
+          ".additionalPermissions.fileSystem",
+          ".additionalPermissions.fileSystem.entries",
+          ".additionalPermissions.fileSystem.entries[].access",
+          ".additionalPermissions.fileSystem.entries[].path",
+          ".additionalPermissions.fileSystem.entries[].path.type",
+          ".additionalPermissions.fileSystem.entries[].path.value",
+          ".additionalPermissions.fileSystem.entries[].path.value.kind",
+          ".additionalPermissions.fileSystem.read",
+          ".additionalPermissions.fileSystem.write",
+          ".additionalPermissions.network"
+        ],
+        "experimental": {
+          "kind": "command",
+          "threadId": "01a2cc2f-b80a-7371-93fa-0fb41850673a",
+          "turnId": "01a2cc2f-ba41-70d3-946d-49882e36ecdf",
+          "itemId": "call_7",
+          "startedAtMs": 1798722009693,
+          "environmentId": "local",
+          "reason": "fetch notes",
+          "command": "/bin/zsh -lc 'touch wider.txt'",
+          "cwd": "$SPIKE/proj",
+          "commandActions": [
+            {
+              "type": "unknown",
+              "command": "touch wider.txt"
+            }
+          ],
+          "additionalPermissions": {
+            "network": null,
+            "fileSystem": {
+              "read": null,
+              "write": null,
+              "entries": [
+                {
+                  "path": {
+                    "type": "special",
+                    "value": {
+                      "kind": "root"
+                    }
+                  },
+                  "access": "write"
+                }
+              ]
+            }
+          },
+          "proposedExecpolicyAmendment": ["touch", "wider.txt"],
+          "availableDecisions": ["accept", "cancel"]
+        }
+      },
+      "denied": {
+        "onlyStable": [],
+        "onlyExperimental": [
+          ".additionalPermissions",
+          ".additionalPermissions.fileSystem",
+          ".additionalPermissions.fileSystem.entries",
+          ".additionalPermissions.fileSystem.entries[].access",
+          ".additionalPermissions.fileSystem.entries[].path",
+          ".additionalPermissions.fileSystem.entries[].path.pattern",
+          ".additionalPermissions.fileSystem.entries[].path.type",
+          ".additionalPermissions.fileSystem.read",
+          ".additionalPermissions.fileSystem.write",
+          ".additionalPermissions.network",
+          ".additionalPermissions.network.enabled"
+        ],
+        "experimental": {
+          "kind": "command",
+          "threadId": "01a2cc2f-b80a-7371-93fa-0fb41850673a",
+          "turnId": "01a2cc2f-ba70-7da0-a7f0-7ad73298b576",
+          "itemId": "call_9",
+          "startedAtMs": 1798722009751,
+          "environmentId": "local",
+          "reason": "fetch notes",
+          "command": "/bin/zsh -lc 'touch wider.txt'",
+          "cwd": "$SPIKE/proj",
+          "commandActions": [
+            {
+              "type": "unknown",
+              "command": "touch wider.txt"
+            }
+          ],
+          "additionalPermissions": {
+            "network": {
+              "enabled": true
+            },
+            "fileSystem": {
+              "read": null,
+              "write": null,
+              "entries": [
+                {
+                  "path": {
+                    "type": "glob_pattern",
+                    "pattern": "$SPIKE/proj/**/*.key"
+                  },
+                  "access": "deny"
+                }
+              ]
+            }
+          },
+          "proposedExecpolicyAmendment": ["touch", "wider.txt"],
+          "availableDecisions": ["accept", "cancel"]
+        }
+      },
+      "permissions": {
+        "onlyStable": [],
+        "onlyExperimental": [],
+        "experimental": {
+          "threadId": "01a2cc2f-b80a-7371-93fa-0fb41850673a",
+          "turnId": "01a2cc2f-bab4-7893-8653-1bb6e7c4f17d",
+          "itemId": "call_11",
+          "environmentId": "local",
+          "startedAtMs": 1798722009885,
+          "cwd": "$SPIKE/proj",
+          "reason": "more",
+          "permissions": {
+            "network": {
+              "enabled": true
+            },
+            "fileSystem": null
+          }
+        }
+      },
+      "change": {
+        "onlyStable": [],
+        "onlyExperimental": [],
+        "experimental": {
+          "threadId": "01a2cc2f-b80a-7371-93fa-0fb41850673a",
+          "turnId": "01a2cc2f-bb38-7f13-a120-12c7b1b3e6ec",
+          "itemId": "call_13",
+          "startedAtMs": 1798722009935,
+          "reason": null,
+          "grantRoot": null
+        }
+      }
+    },
+    "notifications": {
+      "both": [
+        "account/rateLimits/updated",
+        "deprecationNotice",
+        "item/completed",
+        "item/started",
+        "remoteControl/status/changed",
+        "serverRequest/resolved",
+        "thread/goal/cleared",
+        "thread/name/updated",
+        "thread/started",
+        "thread/status/changed",
+        "thread/tokenUsage/updated",
+        "turn/completed",
+        "turn/started",
+        "warning"
+      ],
+      "onlyStable": [],
+      "onlyExperimental": ["thread/readState/changed"]
+    },
+    "notificationFields": {}
+  }
+}
