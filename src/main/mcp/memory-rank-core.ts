@@ -553,24 +553,17 @@ export function rankList(input: RankInput): RankedList {
   }
   all.sort((a, b) => a.group - b.group || b.key - a.key || byText(a.page, b.page))
   const successor = replacing(claim, (page) => found.has(page), input.successorOf)
-  // Made only for a memory with a cold page.
+  // An ended decision is half a step down its group, and still of it.
+  const standingOf = ({ via, group }: Placed): number =>
+    via === 'hit' ? Math.floor(group) : group === 0 ? LINKED : WORDLESS
+  // A table of them is made only for a merge, which asks by the page's name.
   let standings: Map<string, number> | undefined
   const standing = (page: string): number => {
-    standings ??= new Map(
-      all.map(({ page, via, group }) => [
-        page,
-        // An ended decision is half a step down its group, and still of it.
-        via === 'hit' ? Math.floor(group) : group === 0 ? LINKED : WORDLESS
-      ])
-    )
+    standings ??= new Map(all.map((row) => [row.page, standingOf(row)]))
     return standings.get(page) ?? WORDLESS
   }
   const cold = (page: string): boolean => !!input.cold?.(page)
-  const placed = coldLast(
-    all,
-    (row) => standing(row.page),
-    (row) => cold(row.page)
-  )
+  const placed = coldLast(all, standingOf, (row) => cold(row.page))
   // After the cold ones sank: a replaced page follows its successor wherever that went.
   const ordered = afterSuccessors(placed, (row) => row.page, successor)
 
