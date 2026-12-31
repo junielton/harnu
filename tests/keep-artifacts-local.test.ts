@@ -1,0 +1,451 @@
+/**
+ * "Keep artifacts local" (spec docs/specs/2026-12-30-artifacts, S-7: AC-43 to AC-46 and AC-70).
+ *
+ * Everything runs on the real path: the IPC handlers main registers, the real Claude adapter behind
+ * the registry, real files in temporary folders, real git repos and the real `createWorktree`.
+ * Nothing here touches the settings of this machine or of this repo.
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { promises as fs, readdirSync, readFileSync, statSync } from 'node:fs'
+import * as path from 'node:path'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+
+const h = vi.hoisted(() => ({
+  userDataDir: '',
+  handlers: new Map<string, (event: unknown, args: unknown) => unknown>()
+}))
+
+vi.mock('electron', () => ({
+  app: { getPath: (): string => h.userDataDir },
+  ipcMain: {
+    handle: (channel: string, fn: (event: unknown, args: unknown) => unknown): void => {
+      h.handlers.set(channel, fn)
+    }
+  }
+}))
+
+import { adapterFor, resetAdaptersForTests } from '../src/main/adapter-registry'
+import { keepLocalState, registerArtifactIpc, setKeepLocal } from '../src/main/artifacts/ipc'
+import { createWorktree } from '../src/main/worktree-ipc'
+import type { KeepLocalResult, KeepLocalState } from '../src/shared/agent-adapter'
+import { BARE_MANIFEST, createFakeAdapter } from './helpers/fake-adapter'
+import { mkRealTmpAsync } from './helpers/tmp'
+
+const run = promisify(execFile)
+
+const APP_URL = 'app://index.html'
+const DENY = ['Artifact', 'mcp__claude-artifacts']
+const GUARDED = { enableArtifact: false, permissions: { deny: DENY } }
+
+const temps: string[] = []
+const locked: string[] = []
+let stop: (() => void) | null = null
+
+beforeEach(async () => {
+  h.userDataDir = await tmp('keeplocal-data-')
+  h.handlers.clear()
+  resetAdaptersForTests()
+  stop = registerArtifactIpc({
+    dispatch: async () => undefined,
+    openPage: async () => ({ ok: false, error: 'unused' }) as never,
+    knownFolder: async () => true,
+    trash: async () => undefined,
+    send: () => undefined,
+    isTrusted: (url) => url === APP_URL
+  })
+})
+
+afterEach(async () => {
+  stop?.()
+  for (const dir of locked.splice(0)) await fs.chmod(dir, 0o755).catch(() => undefined)
+  for (const dir of temps.splice(0)) await fs.rm(dir, { recursive: true, force: true })
+})
+
+async function tmp(prefix = 'keeplocal-'): Promise<string> {
+  const dir = await mkRealTmpAsync(prefix)
+  temps.push(dir)
+  return dir
+}
+
+const git = (cwd: string, ...args: string[]): Promise<unknown> => run('git', ['-C', cwd, ...args])
+
+async function repo(): Promise<string> {
+  const main = path.join(await tmp(), 'example-web')
+  await fs.mkdir(main, { recursive: true })
+  await run('git', ['init', '-q', '-b', 'main', main])
+  await git(main, 'config', 'user.email', 'dev@example.com')
+  await git(main, 'config', 'user.name', 'Dev')
+  await fs.writeFile(path.join(main, 'README.md'), '# example\n')
+  await git(main, 'add', '-A')
+  await git(main, 'commit', '-qm', 'init')
+  return main
+}
+
+/** A worktree made outside Harnu: plain git, no Harnu code. */
+async function plainWorktree(main: string, name: string): Promise<string> {
+  const dir = path.join(path.dirname(main), name)
+  await git(main, 'worktree', 'add', '-q', '-b', name, dir)
+  return dir
+}
+
+const settingsFile = (dir: string): string => path.join(dir, '.claude', 'settings.local.json')
+
+async function writeSettings(dir: string, content: unknown): Promise<string> {
+  await fs.mkdir(path.join(dir, '.claude'), { recursive: true })
+  const raw = typeof content === 'string' ? content : `${JSON.stringify(content, null, 2)}\n`
+  await fs.writeFile(settingsFile(dir), raw)
+  return raw
+}
+
+const raw = (dir: string): Promise<string> => fs.readFile(settingsFile(dir), 'utf8')
+const settings = async (dir: string): Promise<Record<string, unknown>> => JSON.parse(await raw(dir))
+const exists = (p: string): Promise<boolean> =>
+  fs.lstat(p).then(
+    () => true,
+    () => false
+  )
+
+/** This option's warnings only: a repo with no remote also warns about its base branch. */
+const notBlocked = (warnings: string[]): string[] =>
+  warnings.filter((w) => w.startsWith('Keep artifacts local'))
+
+async function lock(dir: string): Promise<void> {
+  locked.push(dir)
+  await fs.chmod(dir, 0o555)
+}
+
+const invoke = <T>(channel: string, args: unknown, url = APP_URL): Promise<T> =>
+  Promise.resolve(h.handlers.get(channel)!({ senderFrame: { url } }, args)) as Promise<T>
+
+const read = (folder: string): Promise<KeepLocalState> =>
+  invoke('artifacts:keepLocalRead', { folder })
+const toggle = (folder: string, on: boolean): Promise<KeepLocalResult> =>
+  invoke('artifacts:keepLocalSet', { folder, on })
+
+describe('keep artifacts local', () => {
+  it('on writes the keys and keeps unknown keys', async () => {
+    const folder = await tmp()
+    await writeSettings(folder, {
+      zeta: 1,
+      permissions: { allow: ['Bash(ls:*)'], deny: ['Read(./private/**)'], custom: true },
+      alpha: { b: 2, a: 1 }
+    })
+
+    expect(await toggle(folder, true)).toEqual({ ok: true })
+
+    const next = await settings(folder)
+    expect(next).toEqual({
+      zeta: 1,
+      permissions: {
+        allow: ['Bash(ls:*)'],
+        deny: ['Read(./private/**)', 'Artifact', 'mcp__claude-artifacts'],
+        custom: true
+      },
+      alpha: { b: 2, a: 1 },
+      enableArtifact: false
+    })
+    expect(Object.keys(next)).toEqual(['zeta', 'permissions', 'alpha', 'enableArtifact'])
+    expect(Object.keys(next.permissions as object)).toEqual(['allow', 'deny', 'custom'])
+    expect(Object.keys(next.alpha as object)).toEqual(['b', 'a'])
+
+    // A second time adds nothing and does not even rewrite the file.
+    const once = await raw(folder)
+    const before = (await fs.stat(settingsFile(folder))).ino
+    expect(await toggle(folder, true)).toEqual({ ok: true })
+    expect(await raw(folder)).toBe(once)
+    expect((await fs.stat(settingsFile(folder))).ino).toBe(before)
+
+    // With no file yet, it is created with the three values and nothing else.
+    const bare = await tmp()
+    expect(await toggle(bare, true)).toEqual({ ok: true })
+    expect(await settings(bare)).toEqual(GUARDED)
+  })
+
+  it('off removes only what was added', async () => {
+    const folder = await tmp()
+    const original = {
+      model: 'opus',
+      permissions: {
+        allow: ['Artifact'],
+        deny: ['mcp__claude-artifacts__publish_version', 'Artifact(x)', 'Bash(rm:*)']
+      },
+      hooks: {}
+    }
+    await writeSettings(folder, original)
+    await toggle(folder, true)
+    expect((await read(folder)).on).toBe(true)
+
+    expect(await toggle(folder, false)).toEqual({ ok: true })
+    expect(await raw(folder)).toBe(`${JSON.stringify(original, null, 2)}\n`)
+    expect((await read(folder)).on).toBe(false)
+
+    // `enableArtifact: true` is not a value the toggle owns.
+    const other = await tmp()
+    await writeSettings(other, { enableArtifact: true, permissions: { deny: ['Artifact'] } })
+    await toggle(other, false)
+    expect(await settings(other)).toEqual({ enableArtifact: true, permissions: { deny: [] } })
+
+    // Nothing to remove: no file appears.
+    const bare = await tmp()
+    expect(await toggle(bare, false)).toEqual({ ok: true })
+    expect(await exists(path.join(bare, '.claude'))).toBe(false)
+
+    // "On" only while all three are present.
+    for (const partial of [
+      { permissions: { deny: DENY } },
+      { enableArtifact: true, permissions: { deny: DENY } },
+      { enableArtifact: false, permissions: { deny: ['Artifact'] } },
+      { enableArtifact: false, permissions: { deny: ['mcp__claude-artifacts'] } },
+      { enableArtifact: false }
+    ]) {
+      await writeSettings(folder, partial)
+      expect((await read(folder)).on, JSON.stringify(partial)).toBe(false)
+    }
+    await writeSettings(folder, GUARDED)
+    expect((await read(folder)).on).toBe(true)
+  })
+
+  it('corrupt file is never overwritten', async () => {
+    const main = await repo()
+    const first = await plainWorktree(main, 'wt-a')
+    const second = await plainWorktree(main, 'wt-b')
+
+    for (const corrupt of [
+      '{ not json',
+      '[]',
+      '{ "permissions": { "deny": "Artifact" } }',
+      '{ "permissions": [] }'
+    ]) {
+      const good = await writeSettings(main, { keep: 'me' })
+      await writeSettings(first, corrupt)
+      for (const on of [true, false]) {
+        expect(await toggle(main, on), corrupt).toEqual({
+          ok: false,
+          reason: 'unreadable',
+          paths: [settingsFile(first)]
+        })
+      }
+      expect(await raw(main), corrupt).toBe(good)
+      expect(await raw(first), corrupt).toBe(corrupt)
+      expect(await exists(settingsFile(second)), corrupt).toBe(false)
+      expect((await read(main)).on).toBe(false)
+    }
+
+    // Each write is atomic: the file is replaced, never truncated in place.
+    await fs.rm(path.join(first, '.claude'), { recursive: true })
+    const old = await writeSettings(main, { keep: 'me' })
+    const witness = path.join(main, '.claude', 'witness.json')
+    await fs.link(settingsFile(main), witness)
+    expect(await toggle(main, true)).toEqual({ ok: true })
+    expect(await fs.readFile(witness, 'utf8')).toBe(old)
+    expect(await settings(main)).toMatchObject({ keep: 'me', enableArtifact: false })
+    expect((await fs.readdir(path.join(main, '.claude'))).sort()).toEqual([
+      'settings.local.json',
+      'witness.json'
+    ])
+
+    // A write that fails midway leaves the others done and names the checkouts left out.
+    {
+      const main2 = await repo()
+      const first2 = await plainWorktree(main2, 'wt-a')
+      const second2 = await plainWorktree(main2, 'wt-b')
+      await fs.mkdir(path.join(first2, '.claude'))
+      await lock(path.join(first2, '.claude'))
+
+      expect(await toggle(main2, true)).toEqual({
+        ok: false,
+        reason: 'write-failed',
+        paths: [first2]
+      })
+      expect(await settings(main2)).toEqual(GUARDED)
+      expect(await settings(second2)).toEqual(GUARDED)
+      expect((await read(main2)).on).toBe(false)
+    }
+  })
+
+  it('never reads or writes through a link that leaves its place', async () => {
+    const outside = await tmp('keeplocal-outside-')
+    const target = path.join(outside, 'target.json')
+    await fs.writeFile(target, '{ "mine": true }\n')
+
+    // The settings file, the `.claude` directory, and a link to nowhere.
+    const byFile = await tmp()
+    await fs.mkdir(path.join(byFile, '.claude'))
+    await fs.symlink(target, settingsFile(byFile))
+    const byDir = await tmp()
+    await fs.writeFile(path.join(outside, 'settings.local.json'), '{}\n')
+    await fs.symlink(outside, path.join(byDir, '.claude'))
+    const dangling = await tmp()
+    await fs.mkdir(path.join(dangling, '.claude'))
+    await fs.symlink(path.join(outside, 'missing.json'), settingsFile(dangling))
+    // A link inside the project that names another file of it.
+    const inside = await tmp()
+    await fs.mkdir(path.join(inside, '.claude'))
+    await fs.writeFile(path.join(inside, 'package.json'), '{ "name": "example-web" }\n')
+    await fs.symlink('../package.json', settingsFile(inside))
+
+    for (const folder of [byFile, byDir, dangling, inside]) {
+      expect(await toggle(folder, true)).toEqual({
+        ok: false,
+        reason: 'unreadable',
+        paths: [settingsFile(folder)]
+      })
+    }
+    expect(await fs.readFile(target, 'utf8')).toBe('{ "mine": true }\n')
+    expect(await fs.readFile(path.join(outside, 'settings.local.json'), 'utf8')).toBe('{}\n')
+    expect(await exists(path.join(outside, 'missing.json'))).toBe(false)
+    expect(await fs.readFile(path.join(inside, 'package.json'), 'utf8')).toBe(
+      '{ "name": "example-web" }\n'
+    )
+
+    // A worktree whose file links to the main checkout's is the same file: written once, link kept.
+    const main = await repo()
+    const linked = await plainWorktree(main, 'wt-a')
+    await writeSettings(main, {})
+    await fs.mkdir(path.join(linked, '.claude'))
+    await fs.symlink(settingsFile(main), settingsFile(linked))
+    expect(await toggle(main, true)).toEqual({ ok: true })
+    expect((await fs.lstat(settingsFile(linked))).isSymbolicLink()).toBe(true)
+    expect(await settings(main)).toEqual(GUARDED)
+    expect((await read(linked)).on).toBe(true)
+  })
+
+  it('repo scope covers existing and new worktrees', async () => {
+    const main = await repo()
+    const existing = await plainWorktree(main, 'wt-a')
+    const gone = await plainWorktree(main, 'wt-gone')
+    await fs.rm(gone, { recursive: true })
+
+    // Turned on from a worktree: the main checkout and every existing worktree get it.
+    expect(await toggle(existing, true)).toEqual({ ok: true })
+    expect(await settings(main)).toEqual(GUARDED)
+    expect(await settings(existing)).toEqual(GUARDED)
+    expect(await exists(gone)).toBe(false)
+    expect((await read(main)).on).toBe(true)
+
+    // A worktree Harnu creates is born with it.
+    const born = await createWorktree(main, 'feat/born')
+    expect(await settings(born.path)).toEqual(GUARDED)
+    expect(notBlocked(born.warnings)).toEqual([])
+    expect((await read(born.path)).on).toBe(true)
+
+    // One made outside Harnu is not, so the item reads off until turned on again.
+    const outsider = await plainWorktree(main, 'wt-outside')
+    expect((await read(main)).on).toBe(false)
+    expect(await toggle(main, true)).toEqual({ ok: true })
+    expect(await settings(outsider)).toEqual(GUARDED)
+    expect((await read(main)).on).toBe(true)
+
+    // The main checkout is the source of truth: with it off, or with two of the three, nothing is copied.
+    await toggle(main, false)
+    const plain = await createWorktree(main, 'feat/plain')
+    expect(await exists(settingsFile(plain.path))).toBe(false)
+    await writeSettings(main, { enableArtifact: false, permissions: { deny: ['Artifact'] } })
+    const partial = await createWorktree(main, 'feat/partial')
+    expect(await exists(settingsFile(partial.path))).toBe(false)
+
+    // A new worktree that cannot be written is kept, with a warning.
+    {
+      // A tracked file that does not parse arrives with the checkout.
+      const main2 = await repo()
+      await writeSettings(main2, '{ broken')
+      await git(main2, 'add', '-f', '.claude/settings.local.json')
+      await git(main2, 'commit', '-qm', 'broken settings')
+      await writeSettings(main2, GUARDED)
+
+      const broken = await createWorktree(main2, 'feat/broken')
+      expect(await raw(broken.path)).toBe('{ broken')
+      expect(notBlocked(broken.warnings)).toEqual([
+        expect.stringContaining('publishing is not blocked in')
+      ])
+      expect(notBlocked(broken.warnings)[0]).toContain(broken.path)
+      expect((await read(main2)).on).toBe(false)
+
+      // A write that fails: the repo's own setup step leaves `.claude` read-only.
+      const other = await repo()
+      await writeSettings(other, GUARDED)
+      await fs.writeFile(
+        path.join(other, 'WORKTREE.md'),
+        '---\nsetup:\n  - mkdir -p .claude && chmod 555 .claude\n---\n'
+      )
+      const sealed = await createWorktree(other, 'feat/sealed')
+      locked.push(path.join(sealed.path, '.claude'))
+      expect(await exists(sealed.path)).toBe(true)
+      expect(await exists(settingsFile(sealed.path))).toBe(false)
+      expect(notBlocked(sealed.warnings)).toEqual([
+        expect.stringContaining('publishing is not blocked in')
+      ])
+      expect((await read(other)).on).toBe(false)
+    }
+  })
+
+  it('provided by the adapter', async () => {
+    const folder = await tmp()
+    expect(await read(folder)).toEqual({ available: true, on: false, clients: ['Claude Code'] })
+
+    // Only an adapter with both methods counts, and its name is the one shown.
+    const none = createFakeAdapter(BARE_MANIFEST)
+    const both = createFakeAdapter(BARE_MANIFEST, { cloudPublishGuard: true })
+    expect(await keepLocalState(folder, [none])).toEqual({
+      available: false,
+      on: false,
+      clients: []
+    })
+    expect(await keepLocalState(folder, [none, both])).toEqual({
+      available: true,
+      on: false,
+      clients: ['Fake agent']
+    })
+    expect(await setKeepLocal(folder, true, [none, both])).toEqual({ ok: true })
+    expect(both.calls.map((c) => c.command)).toContain('setCloudPublishGuard')
+    for (const method of ['readCloudPublishGuard', 'setCloudPublishGuard'] as const) {
+      const half = createFakeAdapter(BARE_MANIFEST, { cloudPublishGuard: true })
+      delete half[method]
+      expect((await keepLocalState(folder, [half])).available, method).toBe(false)
+    }
+
+    // The registry is what the IPC asks: without the methods there is no option and nothing is written.
+    const claude = adapterFor()
+    claude.readCloudPublishGuard = undefined
+    claude.setCloudPublishGuard = undefined
+    expect(await read(folder)).toEqual({ available: false, on: false, clients: [] })
+    expect((await toggle(folder, true)).ok).toBe(false)
+    expect(await exists(path.join(folder, '.claude'))).toBe(false)
+
+    // The values belong to one CLI: only its adapter spells them.
+    const src = path.resolve(__dirname, '../src')
+    const providers = path.join(src, 'main/providers') + path.sep
+    const walk = (dir: string): string[] =>
+      readdirSync(dir).flatMap((name) => {
+        const p = path.join(dir, name)
+        return statSync(p).isDirectory() ? walk(p) : [p]
+      })
+    for (const literal of ['enableArtifact', 'mcp__claude-artifacts']) {
+      const holders = walk(src).filter((f) => readFileSync(f, 'utf8').includes(literal))
+      expect(
+        holders.some((f) => f.startsWith(providers)),
+        literal
+      ).toBe(true)
+      expect(
+        holders.filter((f) => !f.startsWith(providers)),
+        literal
+      ).toEqual([])
+    }
+  })
+
+  it('writes only for the app and only into a folder that exists', async () => {
+    const folder = await tmp()
+    expect(
+      await invoke('artifacts:keepLocalSet', { folder, on: true }, 'https://example.com')
+    ).toEqual({ ok: false, error: 'NOT_THE_APP' })
+    for (const args of [{}, { folder }, { folder, on: 'yes' }, { folder: 7, on: true }]) {
+      expect((await invoke<KeepLocalResult>('artifacts:keepLocalSet', args)).ok).toBe(false)
+    }
+    expect(await exists(path.join(folder, '.claude'))).toBe(false)
+
+    const missing = path.join(folder, 'nope')
+    expect((await toggle(missing, true)).ok).toBe(false)
+    expect(await exists(missing)).toBe(false)
+  })
+})

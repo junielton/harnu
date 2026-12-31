@@ -54,6 +54,7 @@ import { runFile } from '../../spawn-runner'
 import { providerProbeStore } from '../probe-store'
 import { CLAUDE_TESTED_RANGE } from './contract/contract'
 import { createClaudeProber, type ProbeStore } from './probe'
+import { readCloudPublishGuard, setCloudPublishGuard } from './cloud-publish-guard'
 import type { HookSource } from '../../hook-source'
 import { createClaudeHookFold } from './hook-events'
 import { claudeProjectsRoot } from './paths'
@@ -388,6 +389,9 @@ export function createClaudeAdapter(
       })
       return { command: await command(), args, cwd: req.cwd, env: {}, secretEnv: [] }
     },
-    parseHeadlessOutput: parseClaudeHeadlessOutput
+    parseHeadlessOutput: parseClaudeHeadlessOutput,
+
+    readCloudPublishGuard,
+    setCloudPublishGuard
   }
 }
