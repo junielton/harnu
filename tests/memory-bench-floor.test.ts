@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { main } from '../scripts/memory-bench-parity.mjs'
+import * as harnu from '../scripts/memory-bench-harnu.mjs'
 import { mkRealTmp } from './helpers/tmp'
 
 /**
@@ -12,7 +13,7 @@ import { mkRealTmp } from './helpers/tmp'
  *     --out docs/reports/memory-parity/floor.json
  */
 const FLOOR = resolve(__dirname, '../docs/reports/memory-parity/floor.json')
-/** How many answers a `right.*` key may fall under its floor. */
+/** How many answers a `right.*` key may fall under its floor. `cases.*` and `boot.*` may not. */
 const SLACK = 2
 
 type Metric = { value: number | string[]; of?: number } | 'unsupported'
@@ -25,8 +26,10 @@ function under(floor: Result, run: Result): string[] {
   }
   const found: string[] = []
   // Both tracks. `units.*` is not judged.
-  const keys = Object.keys(floor.metrics).filter((key) => /^(agent\.)?right\./.test(key))
-  if (keys.length === 0) found.push('the floor holds no right.* key')
+  const keys = Object.keys(floor.metrics).filter((key) =>
+    /^(agent\.)?(right|cases)\.|^boot\./.test(key)
+  )
+  if (!keys.some((key) => key.includes('right.'))) found.push('the floor holds no right.* key')
   for (const key of keys) {
     const least = floor.metrics[key]
     if (least === 'unsupported') continue
@@ -35,7 +38,10 @@ function under(floor: Result, run: Result): string[] {
       found.push(`${key}: the floor has a number and the run has none`)
     } else if (got.of !== least.of) {
       found.push(`${key}: counts ${got.of} questions, the floor ${least.of}`)
-    } else if ((got.value as number) < (least.value as number) - SLACK) {
+    } else if (
+      (got.value as number) <
+      (least.value as number) - (key.includes('right.') ? SLACK : 0)
+    ) {
       found.push(`${key}: ${got.value}, under the floor of ${least.value}`)
     }
   }
@@ -61,7 +67,14 @@ describe('the memory parity floor', () => {
       const out = join(box, 'result.json')
       const argv = ['--tool', 'harnu', '--set', 'public', '--pages', '500', '--out', out]
       // Its own lock: a benchmark run a person has going is not this test's business.
-      await main(argv, { lockFile: join(box, 'lock'), log: () => {}, print: () => {} })
+      // Counts only: an answer the app gave in part is asked for again, so a slow machine takes
+      // longer and is never red. The test's time limit is the only one.
+      const load = async (): Promise<object> => ({
+        ...harnu,
+        create: (context: Parameters<typeof harnu.create>[0]) =>
+          harnu.create(context, { patient: true })
+      })
+      await main(argv, { load, lockFile: join(box, 'lock'), log: () => {}, print: () => {} })
       expect(under(floor, JSON.parse(readFileSync(out, 'utf8')) as Result)).toEqual([])
     } finally {
       rmSync(box, { recursive: true, force: true })
@@ -90,7 +103,6 @@ describe('the memory parity floor', () => {
     const held = run({
       'right.pages.reworded': { value: 28, of: 56 },
       'units.right.pages.reworded': { value: 0, of: 56 },
-      'cases.short': { value: 0, of: 4 },
       'secrets.leaked': { value: [], of: 16 }
     })
     expect(under(floor, held)).toEqual([])
@@ -98,11 +110,13 @@ describe('the memory parity floor', () => {
     const fallen = run({
       'right.pages.reworded': { value: 27, of: 56 },
       'agent.right.pages.reworded': 'unsupported',
+      'cases.short': { value: 3, of: 4 },
       'secrets.leaked': { value: ['jwt', 'npm-token'], of: 16 }
     })
     expect(under(floor, fallen)).toEqual([
       'right.pages.reworded: 27, under the floor of 30',
       'agent.right.pages.reworded: the floor has a number and the run has none',
+      'cases.short: 3, under the floor of 4',
       'secrets.leaked: npm-token is readable now'
     ])
 

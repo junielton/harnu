@@ -32,6 +32,9 @@ three sums matched the pins.
 
 ### Commands
 
+The commits below are hashes as measured: the branch was rebased afterwards, so they are not in its
+history (branch `card/ch6-e-s7-part1` holds them).
+
 All from the repository root. `P` is
 `npm run memory:parity -- --tool ai-memory --set public --history by-hand`, run under `nice -n 19`, and `R`
 is `docs/reports/memory-parity/baseline`.
