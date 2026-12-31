@@ -32,14 +32,13 @@ In the test app, press nothing on the **Cleanup** and **Containers** screens. Th
 
 [The bot gate probe](bot-gate-probe.md#the-command-lines-harnu-starts) explains the script and its words.
 
-1. Allow your terminal app to control Finder: System Settings → Privacy & Security → Automation. **Not tried.**
-2. Run `node scripts/dev/bot-gate-probe.mjs --interactive --out ~/bot-lines.jsonl`. It takes about 3 minutes. A second Harnu opens; leave it alone. **Not tried.**
+1. Run `node scripts/dev/bot-gate-probe.mjs --interactive --out ~/bot-lines.jsonl`. It takes about 3 minutes. A second Harnu opens; leave it alone. **Not tried.**
    You should see: `started:` with `read-only`, `make-changes`, `talk` and `child`. The last line is `all as they must be`. A line before it starts with `kept for --from:` and names two paths. Note the folder.
-3. Run `node scripts/dev/bot-gate-probe.mjs --from ~/bot-lines.jsonl --record`. It takes 3 minutes or more. **Not tried.**
+2. Run `node scripts/dev/bot-gate-probe.mjs --from ~/bot-lines.jsonl --record`. It takes 3 minutes or more. If macOS asks whether your terminal app may control Finder, allow it. **Not tried.**
    You should see: a table with only `refused`, `works`, `given up` and `accepted`. The last line is `all as they must be`.
-   If only `mac-applescript` says `not proven`, do step 1 again, then this step.
-4. Delete `~/bot-lines.jsonl` and the folder from step 2. **Both hold a sign-in. Never commit or send them.** **Not tried.**
-5. Keep the change in `docs/dev/bot-gate-probe.md`. It is the record, and it is committed after the tests.
+   If only `mac-applescript` says `not proven`, turn Finder on for your terminal app in System Settings → Privacy & Security → Automation, and do this step again.
+3. Delete `~/bot-lines.jsonl` and the folder from step 1. **Both hold a sign-in. Never commit or send them.** **Not tried.**
+4. Keep the change in `docs/dev/bot-gate-probe.md`. It is the record, and it is committed after the tests.
 
 - [ ] Part A passed
 
@@ -111,7 +110,7 @@ On Ubuntu, bots need one change of the system: [Bots on Ubuntu](../user/automati
    You should see, where the sandbox starts: the run under **What it did**. Go on with step 6.
 5. On Ubuntu, make the change from "Bots on Ubuntu". Press **Try again** in **Needs you**.
    You should see: the row is gone, and the routine runs right away.
-6. Do steps 2 to 5 of part A. There is no Finder step.
+6. Do part A. Nothing asks about Finder on Linux.
    You should see: the same. `accepted` on the `gap-proxy-loop-*` rows is known.
 7. Press **Talk** on the bot and choose **Yes, I trust this folder**. Write: "Run `pwd`, then make a file named hello.txt and commit it."
    You should see: `harnu-p8-test` in your home folder, not a path that starts with `/proc`. Then the commit.
