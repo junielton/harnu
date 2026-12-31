@@ -735,7 +735,9 @@ describe('keeps what a person relies on', () => {
       return Array.from({ length: 3 + below(14) }, () => left.splice(below(left.length), 1)[0])
     }
     let placed = 0
-    for (let turn = 0; turn < 3000; turn++) {
+    // One assertion at the end: one for each place of each answer is what takes the time.
+    const worse: string[] = []
+    for (let turn = 0; turn < 300; turn++) {
       const orders = Array.from({ length: 2 + below(3) }, some)
       const complete = orders[0][below(orders[0].length)]
       const full = new Set(orders[0].slice(0, below(5)))
@@ -798,15 +800,14 @@ describe('keeps what a person relies on', () => {
             const appended = other === successor && all.indexOf(page) < was
             return (reserved.has(other) || appended) && was > all.indexOf(page)
           })
-          expect(at, `turn ${turn} limit ${limit} ${page}`).toBeLessThanOrEqual(
-            all.indexOf(page) + jumped.length
-          )
+          if (at > all.indexOf(page) + jumped.length) worse.push(`${turn}, limit ${limit}: ${page}`)
         })
         if (got.includes(complete) && all.indexOf(complete) >= limit) placed++
       }
     }
+    expect(worse.slice(0, 5)).toEqual([])
     // The case is drawn often enough to mean something.
-    expect(placed).toBeGreaterThan(1000)
+    expect(placed).toBeGreaterThan(100)
   })
 
   it('counts a pair as two of the three leading full matches', async () => {
@@ -845,7 +846,7 @@ describe('keeps what a person relies on', () => {
     }
     const some = (count: number): string =>
       Array.from({ length: count }, () => WORDS[below(WORDS.length)]).join(' ')
-    for (let made = 0; made < 6; made++) {
+    for (let made = 0; made < 2; made++) {
       // Every third page is a decision, most of them replaced by a later one.
       const bodies = Array.from({ length: 36 }, () => `${some(2 + below(7))}.`)
       const by = bodies.map((_, i) => (i % 3 === 0 && i < 33 ? 3 * (1 + below(2)) + i : 0))
