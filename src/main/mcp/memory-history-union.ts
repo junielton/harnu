@@ -3,6 +3,8 @@
  * with a `> provenance:` stamp. Pure: bytes in, bytes out.
  */
 
+import { rollupLinks } from '../memory-runner/core'
+import { readBriefPage } from './digest-core'
 import { splitFrontmatter } from './memory-core'
 import { parseEntries } from './memory-entries'
 
@@ -162,8 +164,52 @@ const paragraphs = (text: string): string[] =>
 const metaOf = (entry: string): ReturnType<typeof parseEntries>[number]['meta'] | undefined =>
   parseEntries(Buffer.from(entry, 'latin1').toString('utf8'))[0]?.meta
 
-/** An entry is its id, and without one its words. */
-const keyOf = (entry: string): string => metaOf(entry)?.id ?? words(entry)
+/**
+ * A page without the mark Harnu itself takes off a header line: `local only`, when a person asks
+ * for the session (the import). Reads a page as text or as {@link bytewise}.
+ */
+const unmarked = (text: string): string =>
+  text.replace(/^(_Session `[0-9a-f]+`.*?) \u00c2?\u00b7 local only(?= \u00c2?\u00b7 )/gm, '$1')
+
+const DIGEST_HEADER = /^_Session `([0-9a-f]+)`.* · auto-digest · evidence: /m
+
+/**
+ * The brief entry of `before` that Harnu wrote again in `after` (`replaceBriefEntry`, which only
+ * takes one it finds as it wrote it): the session's summary is there, with other words.
+ */
+function writtenAgain(before: string, after: string): string | null {
+  const brief = readBriefPage(before)
+  if (brief.full || brief.before === null) return null
+  const old = partsOf(before).entries.at(-1) ?? ''
+  const session = DIGEST_HEADER.exec(old)?.[1]
+  // With something under its `Evidence`: header lines alone are not a summary.
+  const there = partsOf(after).entries.some(
+    (e) => DIGEST_HEADER.exec(e)?.[1] === session && /^## Evidence\n\n(?!#)./m.test(e)
+  )
+  return session && there ? old : null
+}
+
+/**
+ * Whether an entry of `before` is gone from `after`, the two versions of `page` with `\n` breaks.
+ * Harnu's own rewrites are no loss: a mark taken off, a brief entry written again, a week's page
+ * that gained lines. A page that was only reformatted has lost nothing either.
+ */
+export function goneFrom(page: string, before: string, after: string): (entry: string) => boolean {
+  const now = unmarked(after)
+  const again = writtenAgain(before, after)
+  const listed = new Set(page.startsWith('sessions/rollup-') ? rollupLinks(after) : [])
+  let folded: string | undefined
+  return (entry) => {
+    const rows = page.startsWith('sessions/rollup-') ? rollupLinks(entry) : []
+    if (rows.length > 0) return !rows.every((row) => listed.has(row))
+    if (entry === again) return false
+    const own = unmarked(entry)
+    return !now.includes(own) && !(folded ??= words(now)).includes(words(own))
+  }
+}
+
+/** An entry is its id, and without one its words, whatever Harnu's marks on it say. */
+const keyOf = (entry: string): string => metaOf(entry)?.id ?? words(unmarked(entry))
 
 /** `entry` with the mark that it was replaced by `by`, on its own `> entry:` line. */
 const marked = (entry: string, id: string, by: string): string =>
