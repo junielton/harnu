@@ -688,6 +688,11 @@ export interface ClientStatics {
   settings: ClientSettings | null
   /** Platforms (`process.platform` names) Harnu has the client's code for but has never run it on (T545 E10). */
   unverifiedPlatforms?: readonly string[]
+  /**
+   * T545 F6: the client runs Harnu's guard hook only once the operator trusted it there, so whether a
+   * session can be an orchestrator is that session's to say. Settings → Clients tells how to trust it.
+   */
+  hookNeedsTrust?: true
 }
 
 /**

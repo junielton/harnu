@@ -51,7 +51,8 @@ export const CODEX_CLIENT_STATICS: ClientStatics = {
   displayName: 'Codex CLI',
   installCommand: 'npm install -g @openai/codex',
   resumeCommand: 'codex resume {id}',
-  settings: null
+  settings: null,
+  ...(process.platform === 'win32' ? {} : { hookNeedsTrust: true as const })
 }
 
 /** The postures Codex is offered with; `thread-params.ts` says what each one sends. */

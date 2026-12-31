@@ -76,7 +76,8 @@ const ACT_WORKER_PROVIDERS: readonly ProviderId[] = [DEFAULT_SESSION_PROVIDER]
  * Claude `PreToolUse` hook command: another client's tool calls reach the hook bridge, whose resolvers
  * are Sentinel and the Approval Inbox, and nothing there reads `armed.json`. Until a bridge resolver
  * enforces the guard, a client's `toolCallGate` alone would show an Orchestrator badge on a session whose
- * edits still go through, so the guard is offered only where it holds.
+ * edits still go through, so the guard is offered only where it holds. A client that can say so of one
+ * session (Codex, T545 F6) is not in this list: see {@link withToolCallGate}.
  */
 const GUARD_ENFORCED_PROVIDERS: readonly ProviderId[] = [DEFAULT_SESSION_PROVIDER]
 
@@ -128,6 +129,14 @@ export function withApprovalsInClient(gates: CapabilityGates): CapabilityGates {
     approvalInbox: gate(false, 'approvals-in-client'),
     orchestratorGuard: gate(false, 'refused')
   }
+}
+
+/**
+ * The gates of one session whose client asks Harnu before each of its tool calls (T545 F6), which the
+ * client's manifest cannot say for every session: the guard can hold this one.
+ */
+export function withToolCallGate(gates: CapabilityGates): CapabilityGates {
+  return { ...gates, orchestratorGuard: ON }
 }
 
 /**

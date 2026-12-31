@@ -102,7 +102,7 @@ describe('Promote to orchestrator', () => {
     promote()!.click()
     await flushPromises()
     const toasts = useUiStore().toasts
-    expect(toasts.map((t) => [t.kind, t.title])).toEqual([['error', en.orchestrator.refused]])
+    expect(toasts.map((t) => [t.kind, t.title])).toEqual([['danger', en.orchestrator.refused]])
     expect(toasts[0].description).toBe(en.orchestrator.refusedBody)
     expect(useSessionsStore().isSessionOrchestratorOn('cdx')).toBe(false)
   })

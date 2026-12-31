@@ -9347,6 +9347,10 @@ content, the card was widened to `min(92vw, 940px)`.
     why instead, in `--warning`, and never promises a rewrite: Harnu is still checking that its hook
     runs; the check failed; or Harnu will not write its entry (a `%` or `"` in the script's path, or
     no usable path to Windows PowerShell). Each ends by saying approvals stay in the client.
+  - **A hook the operator trusts** (T545 F6, Codex): a client that runs Harnu's hook only once the
+    operator trusted it shows, while it is on, one `SettingHint` line in the same place that says how:
+    where to type `/hooks`, what to select and which key trusts it. Always `--text-3`: Harnu does not
+    know the trust of a session that does not run. No new token, no action.
   - **Unmanaged CLIs**: while "Show other agent CLIs as Unmanaged" is on, a second list names the CLIs
     the terminal-only tier recognizes, each with the Unmanaged badge, no action.
   - **What each client can do** (`ClientMatrix.vue`): a table with the GitHub API pane's table style
@@ -9356,7 +9360,8 @@ content, the card was widened to `min(92vw, 940px)`.
     agent verbs, Sessions started elsewhere), one column per client. An "on" cell is a lucide `check`
     12px in `--green` (with an `aria-label` "Available"); an "off" cell is the feature's fallback in
     `--text-3` ("Hidden", "Unknown", "Refused", "In the client", "Not delivered", "Not registered",
-    "Own sessions only", "Never parked", "No children"). Every cell is read from the client's
+    "Own sessions only", "Never parked", "No children", and "Once its hook is trusted" for the
+    Orchestrator guard of a client whose sessions Harnu can hold only then, T545 F6). Every cell is read from the client's
     manifest, never written by hand, so the table cannot disagree with what the app does.
 - **General:** the remaining settings (Interface — UI language + scale —,
   Terminal, Editor, Integrations — Session state hooks/statusLine/OS notifications/Sound —,

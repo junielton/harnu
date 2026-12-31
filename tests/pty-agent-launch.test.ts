@@ -26,6 +26,8 @@ const h = vi.hoisted(() => ({
   /** What the login-shell PATH capture returns; null is a failed capture. */
   loginPath: null as string | null,
   failLaunch: false,
+  /** The armed sessions, by address. */
+  armed: new Set<string>(),
   /** T545 E1: launch the way a client that returns its own id does (no native id at launch). */
   returnedId: false,
   sent: [] as Array<{ channel: string; payload: unknown }>,
@@ -112,7 +114,7 @@ vi.mock('../src/main/user-projects', async (importOriginal) => ({
 }))
 vi.mock('../src/main/orchestrator-guard', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  isArmed: async (): Promise<boolean> => false,
+  isArmed: async (id: string): Promise<boolean> => h.armed.has(id),
   arm: async (): Promise<void> => {},
   shouldArmAtSpawn: (): boolean => false
 }))
@@ -429,7 +431,6 @@ describe('an experimental agent client in the PTY host', () => {
   })
 
   it('an armed session of another client is resumed with the orchestrator contract (T545 F6)', async () => {
-    const { arm, disarm } = await import('../src/main/orchestrator-guard')
     const { HARNU_ORCHESTRATOR_DOC } = await import('../src/main/harnu-orchestrator')
     const told = async (): Promise<string> => {
       await create({
@@ -439,9 +440,9 @@ describe('an experimental agent client in the PTY host', () => {
       return (h.launches.at(-1)!.instructions as () => Promise<string>)()
     }
     expect(await told()).not.toContain(HARNU_ORCHESTRATOR_DOC)
-    await arm('copilot:armed-1', '/w')
+    h.armed.add('copilot:armed-1')
     expect(await told()).toContain(HARNU_ORCHESTRATOR_DOC)
-    await disarm('copilot:armed-1')
+    h.armed.clear()
   })
 
   it('a row key becomes the harnu session id, owns the session, and dedupes a second open', async () => {
