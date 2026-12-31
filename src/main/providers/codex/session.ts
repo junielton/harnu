@@ -264,7 +264,7 @@ export function openCodexSession(
   /** When the connection was lost, until Harnu knows what it missed since. */
   let lostAt: number | undefined
   /** Threads opened in a gap, with Harnu's settings: the terminal may show one of them. */
-  let waiting = new Map<string, { thread: MissedThread; given: Given }>()
+  const waiting = new Map<string, { thread: MissedThread; given: Given }>()
   /** Threads heard to start work while Harnu looks for what it missed. */
   let startedMeanwhile: Set<string> | undefined
   let acquired: Promise<unknown> = Promise.resolve()
