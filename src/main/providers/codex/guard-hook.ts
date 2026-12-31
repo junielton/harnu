@@ -140,6 +140,20 @@ interface ListedHook {
   trustStatus?: unknown
 }
 
+const TRUST_IT =
+  'In the session type /hooks, open PreToolUse, select harnu-hook.sh and press t. The hook only denies calls.'
+
+/** Why a session cannot be held to the guard, and what the operator can do about it. */
+export const GUARD_OFF: Record<Exclude<GuardTrust, 'trusted'> | 'unknown' | 'closed', string> = {
+  untrusted: `Codex CLI does not trust Harnu’s hook yet. ${TRUST_IT}`,
+  modified: `Codex CLI trusted another version of Harnu’s hook. ${TRUST_IT}`,
+  disabled:
+    'Harnu’s hook is switched off in Codex CLI. In the session type /hooks, open PreToolUse, select harnu-hook.sh and press Space.',
+  absent: 'This session runs without Harnu’s hook. Restart the session, then try again.',
+  unknown: 'Codex CLI did not say whether it trusts Harnu’s hook. Try again in a moment.',
+  closed: 'Codex CLI is not running this session. Open the session, then try again.'
+}
+
 /** What the answer to `hooks/list` for one thread says of Harnu's hook. */
 export function readGuardTrust(answer: unknown, dataDir: string): GuardTrust {
   const data = (answer as { data?: Array<{ hooks?: ListedHook[] }> } | null)?.data ?? []

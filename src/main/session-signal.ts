@@ -13,6 +13,8 @@
  * - **No environment doc** (T545 E8) is an adapter saying a session started without Harnu's
  *   environment doc (`session.metadata.updated`). It is not a signal and never counts as heard; it
  *   holds until the session ends or its row is launched again.
+ * - **The tool-call gate** (T545 F6) is an adapter saying Harnu is asked before each tool call of a
+ *   session, or no longer. Like the one above it is no signal, but it can come and go.
  *
  * The monitor is fed every routed event (a router sink) plus a bare sign of life for an event the
  * hub saw but did not route (a hook the arbiter recorded only). It keeps the router itself free of
@@ -50,6 +52,8 @@ export interface SessionSignalWire {
   noDoc?: true
   /** T545 E10: the session's approvals are answered in the client for as long as it lives. */
   approvalsInClient?: true
+  /** T545 F6: Harnu is asked before each tool call of this session, so the guard can hold it. */
+  toolGate?: true
 }
 
 export interface SignalMonitorDeps {
@@ -100,6 +104,7 @@ interface Entry {
   unknown: boolean
   noDoc?: boolean
   approvalsInClient?: boolean
+  toolGate?: boolean
 }
 
 const wireOf = (e: Entry): SessionSignalWire => ({
@@ -108,11 +113,12 @@ const wireOf = (e: Entry): SessionSignalWire => ({
   noSignal: e.noSignal,
   unknown: e.unknown,
   ...(e.noDoc ? { noDoc: true as const } : {}),
-  ...(e.approvalsInClient ? { approvalsInClient: true as const } : {})
+  ...(e.approvalsInClient ? { approvalsInClient: true as const } : {}),
+  ...(e.toolGate ? { toolGate: true as const } : {})
 })
 
 const flagged = (e: Entry): boolean =>
-  e.noSignal || e.unknown || e.noDoc === true || e.approvalsInClient === true
+  e.noSignal || e.unknown || e.noDoc === true || e.approvalsInClient === true || e.toolGate === true
 
 export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
   /** Row id → entry. Insertion-ordered for the cap. */
@@ -141,6 +147,7 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
       e.unknown = false
       e.noDoc = false
       e.approvalsInClient = false
+      e.toolGate = false
       emit(e)
     }
   }
@@ -241,6 +248,15 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
         default: {
           // T545 E8, E10: Harnu's own facts about the launch, not a word from the client.
           if (event.type === 'session.metadata.updated') {
+            const gate = event.metadata.toolCallGate
+            if (gate !== undefined) {
+              const row = find(ref)
+              if (row && (row.toolGate === true) !== (gate === 'per-call')) {
+                row.toolGate = gate === 'per-call'
+                emit(row)
+              }
+              return
+            }
             const noDoc = event.metadata.environmentDoc === 'missed'
             const inClient = event.metadata.approvals === 'client'
             if (noDoc || inClient) {

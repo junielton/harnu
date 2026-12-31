@@ -124,6 +124,20 @@ export function shapeDenial(
           ]
         }
   }
+  // T545 F6: the client can be held to the guard, but this session is not now. The detail says why.
+  const notEnforced = /^GUARD_NOT_ENFORCED: ([\s\S]*)$/.exec(result)
+  if (notEnforced) {
+    return {
+      error: 'GUARD_NOT_ENFORCED',
+      message: `Harnu cannot hold this session to the orchestrator guard now${at}. ${notEnforced[1]} Nothing was armed.`,
+      nextActions: [
+        {
+          do: 'Tell the operator what the message says to do, then call orchestrator_arm again.',
+          why: 'Only the operator can trust a hook in their client; Harnu never does it for them.'
+        }
+      ]
+    }
+  }
   // T574: the plan-level pane cap names the panes to reuse.
   const paneLimit = /^PANE_LIMIT: ([A-Za-z0-9_,-]*)$/.exec(result)
   if (paneLimit) {

@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage } from 'node:http'
 import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
 import {
   isHookSource,
+  isToolGuardSource,
   type HookDecision,
   type HookSource,
   type NormalizedHook
@@ -191,6 +192,13 @@ export function startHookServer(
      * Never consulted for Claude Code's `/hook`, which answers no decision.
      */
     askOperator?: (provider: string, n: NormalizedHook) => Promise<HookDecision | null>
+    /**
+     * T545 F6: who answers the guard hook of a provider that has one, on the same route. Null: it has
+     * none. A null answer is an unknown event (404); a rejection is a 500, on which the hook denies.
+     */
+    toolGuard?: (
+      provider: string
+    ) => ((event: string, body: Record<string, unknown>) => Promise<string | null>) | null
   } = {}
 ): Promise<StartedServer> {
   /**
@@ -246,6 +254,34 @@ export function startHookServer(
     })
   }
 
+  /** T545 F6: one POST of a guard hook. It opens no row and tells no state. */
+  function handleGuardHook(
+    req: IncomingMessage,
+    respond: (code: number, body?: string) => void,
+    event: string,
+    answer: (event: string, body: Record<string, unknown>) => Promise<string | null>
+  ): void {
+    const chunks: Buffer[] = []
+    let size = 0
+    req.on('data', (c: Buffer) => {
+      chunks.push(c)
+      size += c.length
+      if (size > 1 << 20) req.destroy()
+    })
+    req.on('error', () => respond(400))
+    req.on('end', async () => {
+      try {
+        const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+        if (!body || typeof body !== 'object' || Array.isArray(body)) return respond(500)
+        const reply = await answer(event, body as Record<string, unknown>)
+        return reply === null ? respond(404) : respond(200, reply)
+      } catch (err) {
+        console.error('[hook-bridge] a guard hook failed (the call is denied):', err)
+        return respond(500)
+      }
+    })
+  }
+
   return new Promise((resolve, reject) => {
     const server = createServer((req, res) => {
       const respond = (code: number, body = '{}'): void => {
@@ -275,19 +311,20 @@ export function startHookServer(
       if (!constantTimeEqual((isAgent ? parts[2] : parts[1]) ?? '', token)) return respond(403)
 
       if (isAgent) {
+        const guard = parts.length === 4 ? opts.toolGuard?.(parts[1]) : null
         const hooks = parts.length === 4 ? opts.agentHooks?.(parts[1]) : null
-        if (!hooks?.normalizeHook || !hooks.serializeDecision) return respond(404)
+        if (!guard && (!hooks?.normalizeHook || !hooks.serializeDecision)) return respond(404)
         // T545 E4: answer the script's nonce, only now that the token checked out, so a hook script can
         // tell this bridge's answer from a stranger's on a reused port (agent-reply-proof.ts). A keyed
         // client (T545 E8) gets a hash made with the proof key, never the nonce itself.
         const header = req.headers[AGENT_REPLY_NONCE_HEADER]
         const nonce =
           typeof header === 'string' && AGENT_REPLY_NONCE_RE.test(header) ? header : null
-        const key = hooks.keyedReplyProof ? (opts.proofKey?.() ?? null) : null
+        const key = hooks?.keyedReplyProof ? (opts.proofKey?.() ?? null) : null
         const proof =
           nonce === null
             ? null
-            : !hooks.keyedReplyProof
+            : !hooks?.keyedReplyProof
               ? nonce
               : key === null
                 ? null
@@ -299,6 +336,8 @@ export function startHookServer(
           })
           res.end(body)
         }
+        if (guard) return handleGuardHook(req, proven, parts[3], guard)
+        if (!hooks?.normalizeHook || !hooks.serializeDecision) return respond(404)
         handleAgentHook(req, proven, parts[1], parts[3], {
           normalizeHook: hooks.normalizeHook,
           serializeDecision: hooks.serializeDecision,
@@ -664,6 +703,30 @@ function agentHooksFor(provider: string): AgentHooks | null {
 }
 
 /**
+ * T545 F6: where an armed session was armed. Set by `orchestrator-guard.ts`, which imports this file;
+ * until then a guard hook gets an error, and denies.
+ */
+let armedFolderLookup: ((address: string) => Promise<string | null>) | null = null
+
+export function setArmedFolderLookup(fn: (address: string) => Promise<string | null>): void {
+  armedFolderLookup = fn
+}
+
+/** T545 F6: who answers a provider's guard hook: its adapter, while its client is on. */
+function toolGuardFor(
+  provider: string
+): ((event: string, body: Record<string, unknown>) => Promise<string | null>) | null {
+  if (provider === DEFAULT_SESSION_PROVIDER || !knownProviders().includes(provider)) return null
+  const adapter = adapterFor(provider)
+  if (!isToolGuardSource(adapter)) return null
+  return (event, body) =>
+    adapter.answerGuardHook(event, body, (address) => {
+      if (!armedFolderLookup) throw new Error('the orchestrator guard is not ready')
+      return armedFolderLookup(address)
+    })
+}
+
+/**
  * T545 D7: whether a provider session was launched with the recipient credential, so its adapter's
  * own allow for `message_read` may be used. Wired from `index.ts` (the PTY host owns the stamp, and
  * it imports this module); unwired = never.
@@ -684,7 +747,8 @@ export async function registerHookBridge(getWindow: () => BrowserWindow | null):
     agentHooks: agentHooksFor,
     proofKey: currentHookProofKey,
     ownAnswerAllowed: (provider, nativeId) => ownAnswerPredicate?.(provider, nativeId) === true,
-    askOperator
+    askOperator,
+    toolGuard: toolGuardFor
   })
   serverClose = started.close
   currentPort = started.port

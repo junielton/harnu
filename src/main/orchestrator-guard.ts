@@ -39,11 +39,11 @@ import { app } from 'electron'
 import { promises as fs } from 'node:fs'
 import { homedir } from 'node:os'
 import * as path from 'node:path'
-import { addTaskEventObserver, type HookTaskEvent } from './hook-bridge'
+import { addTaskEventObserver, setArmedFolderLookup, type HookTaskEvent } from './hook-bridge'
 import { hasHookEntry, mergeHookEntry, removeHookEntry } from './mcp/settings-local'
 import { adapterFor } from './adapter-registry'
 import type { AgentAdapter, ProviderId } from '../shared/agent-adapter'
-import { parseSessionId } from '../shared/session-id'
+import { DEFAULT_SESSION_PROVIDER, parseSessionId } from '../shared/session-id'
 import type { SpawnKind } from '../shared/spawn-kind'
 
 /** The hook event + matcher the guard registers under (spec §1.3). */
@@ -132,10 +132,40 @@ async function readArmed(): Promise<ArmedMap> {
   }
 }
 
+let writes = 0
+
+/** By rename: a hook reads the file while a tool call waits, and must never find half of it. */
 async function writeArmed(map: ArmedMap): Promise<void> {
   await fs.mkdir(guardDir(), { recursive: true })
-  await fs.writeFile(armedPath(), JSON.stringify(map, null, 2) + '\n', 'utf8')
+  const tmp = `${armedPath()}.${process.pid}.${++writes}.tmp`
+  await fs.writeFile(tmp, JSON.stringify(map, null, 2) + '\n', 'utf8')
+  await fs.rename(tmp, armedPath())
 }
+
+/**
+ * T545 F6: the folder `address` (`provider:nativeId`) was armed in, or null when it is not armed.
+ * Unlike the other readers it throws when the file is there and cannot be read: the hook that asks
+ * must deny then, not take the session for an ordinary one.
+ */
+export async function armedFolderOf(address: string): Promise<string | null> {
+  let raw: string
+  try {
+    raw = await fs.readFile(armedPath(), 'utf8')
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw err
+  }
+  const map: unknown = JSON.parse(raw)
+  if (!map || typeof map !== 'object' || Array.isArray(map)) throw new Error('armed.json: no map')
+  if (!Object.hasOwn(map, address)) return null
+  const folder = (map as Record<string, Partial<ArmedEntry> | null>)[address]?.folder
+  if (typeof folder !== 'string') throw new Error('armed.json: an entry has no folder')
+  return folder
+}
+
+/** Whether Claude's hook guards this session. Another client's id names its provider (T545 F6). */
+const guardedByClaudeHook = (sessionId: string): boolean =>
+  (parseSessionId(sessionId)?.provider ?? DEFAULT_SESSION_PROVIDER) === DEFAULT_SESSION_PROVIDER
 
 /**
  * Arm a session (spec §3): record `{ folder, armedAt, source }` in `armed.json`
@@ -143,7 +173,9 @@ async function writeArmed(map: ArmedMap): Promise<void> {
  * hook entry (idempotent — a present entry is left untouched). Called by
  * T98's promote (default `source: 'manual'`) with the REAL session id
  * (synthetic→real already resolved by the caller), and by T344's
- * folder-default arm-at-spawn (`source: 'default'`, `pty.ts`).
+ * folder-default arm-at-spawn (`source: 'default'`, `pty.ts`). A session of
+ * another client is armed under its address (`provider:nativeId`) and has a hook
+ * of its own, so nothing is written for Claude (T545 F6).
  */
 export async function arm(
   sessionId: string,
@@ -153,7 +185,7 @@ export async function arm(
   const map = await readArmed()
   map[sessionId] = { folder, armedAt: Date.now(), source }
   await writeArmed(map)
-  await ensureGuardHookRegistration(folder)
+  if (guardedByClaudeHook(sessionId)) await ensureGuardHookRegistration(folder)
 }
 
 /**
@@ -517,12 +549,17 @@ export function shouldArmAtSpawn(input: {
 export async function registerOrchestratorGuard(
   opts: { adapterFor?: AdapterLookup } = {}
 ): Promise<{ close: () => void }> {
+  setArmedFolderLookup(armedFolderOf)
   await installOrchestratorGuard()
   await sweepOnBoot(opts.adapterFor)
   // The rename moved userData, so a folder's registered `node "<old userData>/…/
   // guard.mjs"` now points at nothing. Rewrite it for every folder that still has
   // an armed session (the migrated armed.json names them) — NOT a repo-wide scan.
-  const folders = new Set(Object.values(await readArmed()).map((e) => e.folder))
+  const folders = new Set(
+    Object.entries(await readArmed()).flatMap(([id, e]) =>
+      guardedByClaudeHook(id) ? e.folder : []
+    )
+  )
   await Promise.all([...folders].map((f) => refreshGuardHookRegistration(f)))
   const unsubscribe = addTaskEventObserver((ev: HookTaskEvent) => {
     // T344 AC-4: pass 'sessionEnd' explicitly (not the 'demote' default) so

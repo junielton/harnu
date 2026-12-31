@@ -23,7 +23,8 @@ import type {
   ApprovalAnswer,
   LaunchRequest,
   ServerPort,
-  SessionRef
+  SessionRef,
+  ToolGateReading
 } from '../../../shared/agent-adapter'
 import { CODEX_PROVIDER_ID } from './provider-id'
 import {
@@ -35,6 +36,7 @@ import {
   type CodexSocket
 } from './rpc-client'
 import type { TrustQuestion } from './folder-trust'
+import { codexGuardEntry, GUARD_OFF, readGuardTrust } from './guard-hook'
 import type { CodexAsk } from './listing'
 import { codexServerKey, codexServerSpec } from './server-spec'
 import { createSessionApprovals } from './session-approvals'
@@ -59,6 +61,8 @@ export interface CodexSessionDeps {
   moveThread(threadId: string): boolean
   /** Rejects when a new thread here would make Codex trust the folder, with what to do about it. */
   mayStart(question: TrustQuestion): Promise<void>
+  /** Harnu's data folder, whose guard hook goes with the thread. Absent: the thread gets no hook. */
+  guardDir?: string
   /** Harnu's version, for Codex's own log of its clients. */
   clientVersion: string
   now?: () => number
@@ -89,6 +93,8 @@ export interface CodexSession {
     requestId: string,
     answer: ApprovalAnswer
   ): 'allowed' | 'denied' | 'expired' | 'already-settled'
+  /** Whether Codex runs Harnu's guard hook before each call of this thread. Asks Codex; never rejects. */
+  toolGate(): Promise<ToolGateReading>
   /**
    * Close the connection and let go of the server, also while the session starts (`ready` then
    * rejects). Resolves when the server is gone. A session that fails to start closes itself.
@@ -161,6 +167,8 @@ export function openCodexSession(
   /** The name Harnu gave a thread of `/new`, until its first prompt or the operator gives a better one. */
   let givenName: string | undefined
   let statusesHeard = 0
+  /** What was last told of the guard hook. */
+  let gated = false
   let acquired: Promise<unknown> = Promise.resolve()
 
   /** Now, or once the session is told. */
@@ -229,7 +237,34 @@ export function openCodexSession(
       if (p.threadName !== givenName) givenName = undefined
     } else if (n.method === 'item/started' && obj(p.item).type === 'userMessage') {
       nameByPrompt(obj(p.item).content)
+    } else if (n.method === 'turn/started' || n.method === 'turn/completed') {
+      void toolGate()
     }
+  }
+
+  function tellGate(on: boolean): void {
+    if (on === gated || threadId === undefined) return
+    gated = on
+    const ref = { harnuSessionId: row, nativeId: threadId }
+    const metadata = { toolCallGate: on ? ('per-call' as const) : ('none' as const) }
+    tell([{ ref, at: now(), type: 'session.metadata.updated', metadata }])
+  }
+
+  /**
+   * Codex tells nobody when the operator trusts a hook or switches it off, so this is asked: when the
+   * session starts, around each turn, and whenever Harnu is about to rely on it.
+   */
+  async function toolGate(): Promise<ToolGateReading> {
+    const of = fold
+    if (!of || silent) return { on: false, why: GUARD_OFF.closed }
+    if (deps.guardDir === undefined) return { on: false, why: GUARD_OFF.absent }
+    const trust = await client.request('hooks/list', { threadId }).then(
+      (answer) => readGuardTrust(answer, deps.guardDir as string),
+      () => 'unknown' as const
+    )
+    if (fold !== of || silent) return { on: false, why: GUARD_OFF.closed }
+    tellGate(trust === 'trusted')
+    return trust === 'trusted' ? { on: true } : { on: false, why: GUARD_OFF[trust] }
   }
 
   /** The terminal shows another thread now. */
@@ -240,6 +275,8 @@ export function openCodexSession(
       return
     }
     approvals.drop()
+    // The hook is in the config of the thread Harnu opened, not of this one.
+    tellGate(false)
     approvals.isRoot(threadId)
     approvals.isRoot(id)
     threadId = id
@@ -255,6 +292,7 @@ export function openCodexSession(
     droppedRejoins = 0
     givenName = kind === 'new' ? threadName({ ...req, prompt: undefined }) : undefined
     void join()
+    void toolGate()
   }
 
   /** Hear all of the thread. What fails here is tried again when the thread starts to work. */
@@ -332,6 +370,7 @@ export function openCodexSession(
   function lost(): void {
     if (silent || !fold || threadId === undefined) return
     approvals.lost()
+    tellGate(false)
     const head = { ref: { harnuSessionId: row, nativeId: threadId }, at: now() }
     tell([
       { ...head, type: 'provider.error', kind: 'disconnected' },
@@ -440,7 +479,10 @@ export function openCodexSession(
   }
 
   async function openThread(): Promise<ThreadAnswer> {
-    const opened = await keepingOwn()
+    const opened = {
+      ...(await keepingOwn()),
+      ...(deps.guardDir !== undefined ? { guard: codexGuardEntry(deps.guardDir) } : {})
+    }
     // Only a new thread saves trust. Last before the start, so little can change in between.
     if (forkId === undefined && resumeId === undefined) {
       await deps.mayStart({
@@ -515,6 +557,7 @@ export function openCodexSession(
     ])
     fold = threadFold
     for (const run of held.splice(0)) run()
+    void toolGate()
     return id
   }
 
@@ -536,6 +579,7 @@ export function openCodexSession(
       if (silent || turnId === undefined) return
       await client.request('turn/interrupt', { threadId, turnId })
     },
+    toolGate,
     answer: (requestId, answer) => (silent ? 'expired' : approvals.answer(requestId, answer)),
     close
   }

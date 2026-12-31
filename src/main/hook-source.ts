@@ -117,3 +117,23 @@ export function isHookSource(x: unknown): x is HookSource {
     typeof (x as Partial<HookSource> | null)?.forgetHook === 'function'
   )
 }
+
+/**
+ * T545 F6: an adapter whose hook only asks whether an orchestrator session may make a tool call. It is
+ * no {@link HookSource}: it tells no state and nobody is asked.
+ */
+export interface ToolGuardSource {
+  /**
+   * The reply to one POST, or null for an event the adapter does not read. `armedFolderOf` says where a
+   * session (`provider:nativeId`) was armed, null when it is not. A rejection is answered with an error,
+   * on which the hook denies.
+   */
+  answerGuardHook(
+    event: string,
+    body: Record<string, unknown>,
+    armedFolderOf: (address: string) => Promise<string | null>
+  ): Promise<string | null>
+}
+
+export const isToolGuardSource = (x: unknown): x is ToolGuardSource =>
+  typeof (x as Partial<ToolGuardSource> | null)?.answerGuardHook === 'function'

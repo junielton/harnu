@@ -24,6 +24,7 @@ import type {
 } from '../../../shared/agent-adapter'
 import { CliNotInstalledError } from '../../cli-not-installed'
 import { adapterOwner, withOwner } from '../../monitor/stall-owner'
+import type { ToolGuardSource } from '../../hook-source'
 import { providerProbeStore } from '../probe-store'
 import { createBorrowedServer, createServerLoan, type LoanDeps } from './borrowed-server'
 import { codexBinaryStamp, resolveCodexPath, runCodex } from './cli'
@@ -31,6 +32,8 @@ import { CODEX_TESTED_RANGE } from './contract/contract'
 import { createFolderTrust, type FolderTrust } from './folder-trust'
 import { codexHeadlessArgs, validateCodexModel } from './headless-args'
 import { parseCodexHeadlessOutput } from './headless-output'
+import { guardReply, guardVerdict } from './guard'
+import { GUARD_OFF, writeCodexGuardScript } from './guard-hook'
 import { createCodexListing } from './listing'
 import { codexProbeHome } from './paths'
 import { createCodexProber, type CodexProbeDeps, type ManifestDefaults } from './probe'
@@ -66,7 +69,9 @@ export const CODEX_MANIFEST_DEFAULTS: ManifestDefaults = {
   usage: 'live',
   toolRestriction: 'sandbox',
   toolRestrictionExact: false,
-  toolCallGate: 'none', // 'per-call' after F6
+  // Harnu's hook guards a session only while the operator trusts it, so it is that session's to say
+  // (`toolGate`). It answers no approval either, which 'per-call' would claim.
+  toolCallGate: 'none',
   instructionInjection: 'append', // developerInstructions, after the operator's own
   mcpRegistration: 'launch', // for a session the operator starts, by a token of its own
   headless: true, // the seam only: no automation may use it (D-9), and nothing else does yet
@@ -90,6 +95,8 @@ export interface CodexAdapterDeps {
   handoverMs?: number
   /** Makes the sockets' folder, for the operator alone. */
   prepareSocketDir?: (dir: string) => Promise<void>
+  /** Writes the guard hook's script into Harnu's data folder. */
+  prepareGuardScript?: (dataDir: string) => Promise<void>
   /** Says whether a new session may start in its folder. */
   trust?: FolderTrust
 }
@@ -119,11 +126,12 @@ function defaultProbeDeps(log: (line: string) => void): CodexProbeDeps {
   }
 }
 
-export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter {
+export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter & ToolGuardSource {
   const log = deps.log ?? ((line: string): void => console.log(line))
   const probeDeps = deps.prober ?? defaultProbeDeps(log)
   const prober = createCodexProber(probeDeps)
   const prepareSocketDir = deps.prepareSocketDir ?? privateDir
+  const prepareGuardScript = deps.prepareGuardScript ?? writeCodexGuardScript
   const sessions = createCodexSessionRegistry(
     deps.handoverMs !== undefined ? { handoverMs: deps.handoverMs } : {}
   )
@@ -171,6 +179,18 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter {
     return bin
   }
 
+  /** Whether the hook's script is in place: a trusted hook whose script is missing denies every call. */
+  async function guardScript(host: AdapterContext): Promise<boolean> {
+    if (process.platform === 'win32') return false
+    try {
+      await prepareGuardScript(host.dataDir)
+      return true
+    } catch (err) {
+      host.log.warn(`[codex] a session starts without Harnu’s hook: ${String(err)}`)
+      return false
+    }
+  }
+
   async function open(
     req: LaunchRequest,
     { resumeId, forkId }: { resumeId?: string; forkId?: string } = {}
@@ -188,6 +208,7 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter {
       // A new path each time: a socket a crash left behind is never in the way.
       const socketPath = codexSocketPath(host.dataDir, randomUUID())
       await prepareSocketDir(codexSocketDir(host.dataDir))
+      const guarded = await guardScript(host)
       terminal = { command: bin, socketPath }
       return openCodexSession(
         {
@@ -196,6 +217,7 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter {
           emit: (event) => host.emit(event),
           moveThread: (id) => claim.move(id),
           mayStart: (question) => trust.check(question),
+          ...(guarded ? { guardDir: host.dataDir } : {}),
           clientVersion: app.getVersion(),
           ...(deps.openSocket ? { openSocket: deps.openSocket } : {}),
           ...(deps.requestTimeoutMs !== undefined
@@ -253,6 +275,12 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter {
     },
     async answerApproval(ref, requestId, answer) {
       return sessions.find(ref)?.answer(requestId, answer) ?? 'expired'
+    },
+    async toolGate(ref) {
+      return (await sessions.find(ref)?.toolGate()) ?? { on: false, why: GUARD_OFF.closed }
+    },
+    async answerGuardHook(event, body, armedFolderOf) {
+      return event === 'preToolUse' ? guardReply(await guardVerdict(body, armedFolderOf)) : null
     },
     async release(ref) {
       try {

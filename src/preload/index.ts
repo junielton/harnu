@@ -3324,6 +3324,9 @@ const api = {
   orchestratorDisarm: (sessionId: string): Promise<void> =>
     ipcRenderer.invoke('orchestratorGuard:disarm', sessionId),
   orchestratorListArmed: (): Promise<string[]> => ipcRenderer.invoke('orchestratorGuard:list'),
+  /** T545 F6: ask the session's client whether the guard can hold it; the answer is a session signal. */
+  orchestratorRefreshGate: (sessionId: string): Promise<void> =>
+    ipcRenderer.invoke('orchestratorGuard:refresh', sessionId),
 
   // BUG-54 (D8): the terminal ledger's last-shutdown record. `errored`/`done`
   // states themselves need no new channel — they restore over the existing

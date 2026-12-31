@@ -167,7 +167,8 @@ import {
   MESSAGE_MAX_CHARS,
   messageAuditSummary
 } from '../messaging-socket'
-import { arm, disarm, listArmedSessionIds } from '../orchestrator-guard'
+import { arm, disarm } from '../orchestrator-guard'
+import { armRefusal, enforcedArmedIds } from '../orchestrator-role'
 import { resolveAgentTarget } from './target-scope'
 import { dataDirReady, mkdirDataDir, repoRoot } from '../data-dir'
 import { listMissionRecords, readMissionRecord } from '../missions/record-store'
@@ -718,7 +719,7 @@ const listWorktreesHandler: Handler = async (args, ctx) => {
 }
 
 const getSessionHandler: Handler = async (args, ctx) => {
-  const armedSessionIds = new Set(await listArmedSessionIds())
+  const armedSessionIds = await enforcedArmedIds()
   const parkedSessionIds = hibernatedKeys()
   const { folderInputs, sessionInputs } = toFleetInputs(
     ctx.folders,
@@ -792,7 +793,7 @@ function sessionTerminals(
 }
 
 const getFleetHandler: Handler = async (args, ctx) => {
-  const armedSessionIds = new Set(await listArmedSessionIds())
+  const armedSessionIds = await enforcedArmedIds()
   const parkedSessionIds = hibernatedKeys()
   const { folderInputs, sessionInputs } = toFleetInputs(
     ctx.folders,
@@ -4051,9 +4052,9 @@ const orchestratorArmHandler: Handler = async (args, ctx) => {
   const target = resolveAgentTarget(sessionId, ctx.folders)
   if (target === 'not_found') return steerError('SESSION_NOT_FOUND', ctx.folder)
   // T545 D2: the guard is offered only where Harnu enforces it (capability-gates.ts); nothing is armed otherwise.
-  if (!gatesForSessionId(sessionId).orchestratorGuard.on) {
-    return steerError(`CLIENT_LACKS_CAPABILITY: ${clientNameForSessionId(sessionId)}`, ctx.folder)
-  }
+  // T545 F6: where that is a session's own fact, its client is asked now and says why not.
+  const refusal = await armRefusal(sessionId)
+  if (refusal !== null) return steerError(refusal, ctx.folder)
   switch (target) {
     case 'not_harnu_spawned':
       return steerError('TARGET_NOT_HARNU_SPAWNED', ctx.folder)

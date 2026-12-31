@@ -6,6 +6,7 @@
  */
 import { basename } from 'node:path'
 import type { LaunchRequest, Posture } from '../../../shared/agent-adapter'
+import type { CodexHookGroup } from './guard-hook'
 import { MCP_TOKEN_ENV } from './server-spec'
 
 interface CodexPosture {
@@ -78,8 +79,11 @@ export function nameIsFree(answer: unknown, name: string): boolean {
   })
 }
 
-/** What a thread is opened with: `registerMcp` is false when the operator's own server has the name. */
-export type ThreadRequest = LaunchRequest & { registerMcp?: boolean }
+/**
+ * What a thread is opened with: `registerMcp` is false when the operator's own server has the name, and
+ * `guard` is Harnu's hook (T545 F6), which runs beside the operator's own.
+ */
+export type ThreadRequest = LaunchRequest & { registerMcp?: boolean; guard?: CodexHookGroup[] }
 
 /** Keys of `config.toml` for this thread alone; each one leaves its neighbours in the table alone. */
 function threadConfig(req: ThreadRequest): Record<string, unknown> {
@@ -95,7 +99,8 @@ function threadConfig(req: ThreadRequest): Record<string, unknown> {
         }
       : {}),
     // The commands Codex runs inherit the server's environment, and the token is in it either way.
-    ...(req.mcp ? { [`shell_environment_policy.set.${MCP_TOKEN_ENV}`]: '' } : {})
+    ...(req.mcp ? { [`shell_environment_policy.set.${MCP_TOKEN_ENV}`]: '' } : {}),
+    ...(req.guard ? { 'hooks.PreToolUse': req.guard } : {})
   }
 }
 
