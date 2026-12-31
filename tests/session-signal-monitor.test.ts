@@ -426,3 +426,242 @@ describe('the tool-call gate of one session (T545 F6)', () => {
     expect(h.m.snapshot()).toEqual([])
   })
 })
+
+// T545 stp-10: the client itself says who answers the session's requests, and it can change back.
+describe('a session whose requests a model answers', () => {
+  const answers = (requestsAnsweredBy: 'model' | 'operator'): AdapterEvent =>
+    ({
+      ref,
+      at: 1,
+      type: 'session.metadata.updated',
+      metadata: { requestsAnsweredBy }
+    }) as AdapterEvent
+
+  it('is marked until the operator answers them again, and survives a reload', () => {
+    const h = harness()
+    h.route(started)
+    h.route(answers('model'))
+    h.route(answers('model'))
+    const marked = {
+      harnuSessionId: 'synthetic-1',
+      nativeId: 'n-1',
+      noSignal: false,
+      unknown: false,
+      modelAnswers: true
+    }
+    expect(h.changes).toEqual([marked])
+    expect(h.m.snapshot()).toEqual([marked])
+    h.route(answers('operator'))
+    expect(h.changes).toHaveLength(2)
+    expect(h.changes[1]).not.toHaveProperty('modelAnswers')
+    expect(h.m.snapshot()).toEqual([])
+  })
+
+  it('keeps the mark when the row moves to another conversation, until that one is known', () => {
+    const h = harness()
+    h.route(started)
+    h.route(answers('model'))
+    h.route({ ...bound, nativeId: 'n-2' } as AdapterEvent)
+    expect(h.changes.at(-1)).toMatchObject({ nativeId: 'n-2', modelAnswers: true })
+  })
+
+  it('a read-only session that can write is marked apart from it, and each ends on its own', () => {
+    const h = harness()
+    h.route(started)
+    const says = (metadata: object): void =>
+      h.route({ ref, at: 1, type: 'session.metadata.updated', metadata } as AdapterEvent)
+    says({ readOnly: 'can-write', requestsAnsweredBy: 'model' })
+    expect(h.changes).toHaveLength(1)
+    expect(h.changes[0]).toMatchObject({ canWrite: true, modelAnswers: true })
+    says({ requestsAnsweredBy: 'operator' })
+    expect(h.changes[1]).toMatchObject({ canWrite: true })
+    expect(h.changes[1]).not.toHaveProperty('modelAnswers')
+    says({ readOnly: 'holds' })
+    // That it is a read-only one stays known: the app tells what that means.
+    expect(h.m.snapshot()).toEqual([
+      {
+        harnuSessionId: 'synthetic-1',
+        nativeId: 'n-1',
+        noSignal: false,
+        unknown: false,
+        readOnly: true
+      }
+    ])
+  })
+
+  it('what Harnu could not see of the requests is told, and taken back', () => {
+    const h = harness()
+    h.route(started)
+    const says = (requestsSeen: 'all' | 'not-all' | 'none'): void =>
+      h.route({
+        ref,
+        at: 1,
+        type: 'session.metadata.updated',
+        metadata: { requestsSeen }
+      } as AdapterEvent)
+    says('all')
+    expect(h.changes).toEqual([])
+    says('not-all')
+    expect(h.changes.at(-1)).toMatchObject({ modelMayHaveAnswered: true })
+    says('none')
+    expect(h.changes.at(-1)).toMatchObject({ requestsUnseen: true })
+    expect(h.changes.at(-1)).not.toHaveProperty('modelMayHaveAnswered')
+    says('all')
+    expect(h.m.snapshot()).toEqual([])
+  })
+
+  it('loses it when the process ends or the row is launched again', () => {
+    const h = harness()
+    h.route(started)
+    h.route(answers('model'))
+    h.route(started)
+    expect(h.m.snapshot()).toEqual([])
+    h.route(answers('model'))
+    h.m.forget('synthetic-1')
+    expect(h.changes.at(-1)).not.toHaveProperty('modelAnswers')
+  })
+})
+
+// T545 stp-10: the row of a terminal that went on with another conversation, as the renderer reads it.
+describe('a warning when the row moves to another conversation', () => {
+  /** The renderer's flags per id, with the addressing of adapter-router-ipc.ts. */
+  function world(launched = 'synthetic-1') {
+    const flags = new Map<string, SessionSignalWire>()
+    let row = launched
+    const m = createSignalMonitor({
+      deadlineMs: () => 1e6,
+      setTimer: () => 0,
+      clearTimer: () => {},
+      onChange(w) {
+        const alias = w.harnuSessionId === launched ? row : w.harnuSessionId
+        const { harnuSessionId, nativeId: _n, ...rest } = w
+        for (const id of [alias === w.nativeId ? harnuSessionId : alias, w.nativeId]) {
+          if (id === undefined) continue
+          if (Object.values(rest).some(Boolean)) flags.set(id, w)
+          else flags.delete(id)
+        }
+      }
+    })
+    const route = (event: object): void =>
+      m.observe({ provider: 'codex', event } as Parameters<typeof m.observe>[0])
+    const start = (harnuSessionId: string, nativeId: string): void =>
+      route({
+        ref: { harnuSessionId, nativeId },
+        at: 1,
+        type: 'session.started',
+        provider: 'codex',
+        cwd: '/w'
+      })
+    let native = 'A'
+    start(launched, native)
+    row = 'A'
+    return {
+      /** No row has the id of a launch once its conversation is listed. */
+      marked: () => [...flags.keys()].filter((id) => id !== 'synthetic-1').sort(),
+      start,
+      says: (metadata: object, harnuSessionId = launched, nativeId = native) =>
+        route({
+          ref: { harnuSessionId, nativeId },
+          at: 1,
+          type: 'session.metadata.updated',
+          metadata
+        }),
+      moves(id: string) {
+        native = id
+        route({
+          ref: { harnuSessionId: launched, nativeId: id },
+          at: 1,
+          type: 'identity.bound',
+          harnuSessionId: launched,
+          nativeId: id
+        })
+      },
+      /** The conversation is listed: its row is the terminal's now, as `pty:rekey` says. */
+      listed(id: string) {
+        const from = row
+        row = id
+        m.noteRowMoved(from, id)
+      },
+      ends: () =>
+        route({
+          ref: { harnuSessionId: launched, nativeId: native },
+          at: 1,
+          type: 'session.ended'
+        })
+    }
+  }
+
+  describe.each([
+    ['started here', 'synthetic-1'],
+    ['opened from the list', 'A']
+  ])('of a session %s', (_name, launched) => {
+    it('goes with it as soon as the new row is there', () => {
+      const w = world(launched)
+      w.says({ requestsAnsweredBy: 'model' })
+      w.moves('F')
+      // Until F is listed, the row of A is the terminal's.
+      expect(w.marked()).toEqual(['A', 'F'])
+      w.listed('F')
+      expect(w.marked()).toEqual(['F'])
+      w.says({ requestsAnsweredBy: 'operator' })
+      expect(w.marked()).toEqual([])
+    })
+
+    it('is not left on the one before when only the new one has it', () => {
+      const w = world(launched)
+      w.moves('B')
+      w.says({ requestsAnsweredBy: 'model', readOnly: 'can-write' })
+      w.listed('B')
+      expect(w.marked()).toEqual(['B'])
+    })
+
+    it('leaves nothing on any of several, also when the session ends', () => {
+      const w = world(launched)
+      w.says({ requestsAnsweredBy: 'model' })
+      w.moves('B')
+      w.moves('C')
+      w.listed('C')
+      expect(w.marked()).toEqual(['C'])
+      w.ends()
+      expect(w.marked()).toEqual([])
+    })
+
+    it('goes on with a row that moves again, before and after the next one is listed', () => {
+      const w = world(launched)
+      w.says({ requestsAnsweredBy: 'model' })
+      w.moves('B')
+      w.listed('B')
+      w.moves('C')
+      expect(w.marked()).toEqual(['B', 'C'])
+      w.listed('C')
+      expect(w.marked()).toEqual(['C'])
+      w.moves('A')
+      w.listed('A')
+      expect(w.marked()).toEqual(['A'])
+      w.says({ requestsAnsweredBy: 'operator' })
+      expect(w.marked()).toEqual([])
+    })
+
+    it.each([{ readOnly: 'holds' }, { requestsSeen: 'none' }, { requestsSeen: 'not-all' }])(
+      'and %o ends with the session',
+      (metadata) => {
+        const w = world(launched)
+        w.says(metadata)
+        expect(w.marked()).toEqual(['A'])
+        w.ends()
+        expect(w.marked()).toEqual([])
+      }
+    )
+  })
+
+  it('never clears the mark of a session that runs the old one again', () => {
+    const w = world()
+    w.moves('F')
+    w.listed('F')
+    w.start('A', 'A')
+    w.says({ requestsAnsweredBy: 'model' }, 'A', 'A')
+    w.says({ requestsAnsweredBy: 'model' })
+    w.says({ requestsAnsweredBy: 'operator' })
+    expect(w.marked()).toEqual(['A'])
+  })
+})

@@ -101,26 +101,39 @@ export const CODEX_DECLARED_CLIENT_REQUESTS: readonly DeclaredMethod[] = [
     method: 'config/read',
     usedBy: f5('the operator’s own instructions, which Harnu’s follow, and the folders they trust')
   },
-  { method: 'thread/start', usedBy: f5('a new session') },
+  { method: 'thread/start', usedBy: f5('a new session, whose requests go to the operator') },
   {
     method: 'thread/name/set',
     usedBy: f5('a Harnu-started thread is resumable in the TUI only once it has a name')
   },
   { method: 'thread/resume', usedBy: f5('resume'), gates: ['resume'] },
   { method: 'thread/fork', usedBy: f5('a copy of a session'), gates: ['fork'] },
+  { method: 'thread/delete', usedBy: f5('the copy a refused fork leaves') },
   { method: 'thread/read', usedBy: f5('one thread') },
   { method: 'thread/list', usedBy: f5('the session listing') },
-  { method: 'thread/loaded/list', usedBy: f5('the threads the server holds') },
+  {
+    method: 'thread/loaded/list',
+    usedBy: f5('what the terminal opened while the connection was down')
+  },
   { method: 'thread/unsubscribe', usedBy: f5('letting a thread go') },
   {
     method: 'thread/turns/list',
-    usedBy: `${f5('the last turn, after a lost connection')}; T545 F10: whether a message arrived`
+    usedBy: `${f5('the last turn, and when it began, after a lost connection')}; T545 F10: whether a message arrived`
   },
   { method: 'turn/start', usedBy: `${RPC} (T545 F10): a message into a session` },
   { method: 'turn/interrupt', usedBy: f5('stopping a turn') },
   {
     method: 'hooks/list',
     usedBy: `${RPC} (T545 F6): whether the operator trusts the guard’s hook, for one thread`
+  }
+]
+
+/** Not in the stable schema, so no drift check sees them go: a pin of their own says what to run. */
+export const CODEX_DECLARED_EXPERIMENTAL_REQUESTS: readonly DeclaredMethod[] = [
+  {
+    method: 'thread/settings/update',
+    usedBy:
+      'src/main/providers/codex/thread-settings.ts (T545 stp-10): a conversation of /new, /clear or /resume; without it the session goes on'
   }
 ]
 
@@ -256,9 +269,66 @@ export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
     recheck: RECHECK_R
   },
   {
+    id: 'operator-is-asked',
+    claim:
+      '`approvalsReviewer: "user"` on `thread/start`, `thread/resume` and `thread/fork` sends the thread’s requests to the clients, whatever `approvals_reviewer` the operator’s or a trusted project’s config has, and the answer says who reviews. Left out, Codex may have a model answer them, by its own default too.',
+    evidence: `${RECHECKED}, R10`,
+    recheck: 'Run evals/t545-codex/run.sh with SCENARIOS=reviewer.mjs against the new version.'
+  },
+  {
+    id: 'reviewer-set-later',
+    claim:
+      '`thread/settings/update` (experimental) with `approvalsReviewer: "user"`, from a second connection, holds for the next turns of an open thread, `/new` and `/clear` included, and is saved with the conversation. The answer to a later `thread/resume` says who reviews then.',
+    evidence: `${RECHECKED}, R10`,
+    recheck:
+      'Run evals/t545-codex/run.sh with SCENARIOS=reviewer.mjs, then moves.mjs, against the new version.'
+  },
+  {
+    id: 'turn-keeps-reviewer',
+    claim:
+      'A turn keeps the reviewer it began with: an update during it counts from the next one, while the answer to `thread/resume` names the new one at once.',
+    evidence: `${RECHECKED}, R10`,
+    recheck: 'Run evals/t545-codex/run.sh with SCENARIOS=moves.mjs against the new version.'
+  },
+  {
+    id: 'open-threads-listed',
+    claim:
+      '`thread/loaded/list` names every thread the server has open, those of `/new`, `/clear` and `/resume` included, also to a connection that heard of none. `thread/read` tells the operator’s from a subagent’s (`parentThreadId`) and from Codex’s own (`ephemeral`), and says from which one a copy was made (`forkedFromId`). Nothing says which one the terminal shows.',
+    evidence: `${RECHECKED}, R10`,
+    recheck: 'Run evals/t545-codex/run.sh with SCENARIOS=moves.mjs against the new version.'
+  },
+  {
+    id: 'status-told-to-all',
+    claim:
+      '`thread/status/changed` reaches a connection that has not joined the thread, so a conversation it missed shows itself when it starts to work.',
+    evidence: `${RECHECKED}, R10`,
+    recheck: 'Run evals/t545-codex/run.sh with SCENARIOS=moves.mjs against the new version.'
+  },
+  {
+    id: 'id-tells-when',
+    claim:
+      'A thread id is a UUIDv7: it begins with the moment the thread was made, in ms. A copy gets an id of its own.',
+    evidence: `${RECHECKED}, R10`,
+    recheck: 'Run evals/t545-codex/run.sh with SCENARIOS=moves.mjs against the new version.'
+  },
+  {
+    id: 'read-only-set-later',
+    claim:
+      'The same update with `approvalPolicy: "on-request"` and `sandboxPolicy: { type: "readOnly" }` makes an open thread read-only for its next turns, and saves no folder as trusted when it names none. The answer to a later `thread/resume` has the sandbox of the moment in `sandbox.type`.',
+    evidence: `${RECHECKED}, R10`,
+    recheck: 'Run evals/t545-codex/run.sh with SCENARIOS=moves.mjs against the new version.'
+  },
+  {
+    id: 'delete-one-thread',
+    claim:
+      '`thread/delete` of a fork removes that conversation and leaves its source and every other one.',
+    evidence: `${RECHECKED}, R10`,
+    recheck: 'Run evals/t545-codex/run.sh with SCENARIOS=moves.mjs against the new version.'
+  },
+  {
     id: 'quiet-until-resumed',
     claim:
-      'A new connection hears of a thread, a pending request included, only after `thread/resume`.',
+      'A new connection hears of a thread, a pending request included, only after `thread/resume`; its status alone is told to all (`status-told-to-all`).',
     evidence: `${RECHECKED}, R6`,
     recheck: RECHECK_R
   },

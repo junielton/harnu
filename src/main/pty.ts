@@ -179,7 +179,7 @@ import {
   reviewApprovals,
   setSessionHolds
 } from './provider-approvals'
-import { forgetSessionSignal, noteAgentInput } from './session-signal'
+import { forgetSessionSignal, moveSessionSignal, noteAgentInput } from './session-signal'
 import { setRunningProcessSource, type RunningProcess } from './running-processes'
 
 /**
@@ -1449,6 +1449,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const ptyId = sessionIndex.getPtyId(fromKey)
     sessionIndex.rekey(fromKey, toKey)
     moveTaskState(fromKey, toKey)
+    moveSessionSignal(fromKey, toKey)
     markSessionLive(toKey) // a synthetic session just got its real transcript id
     // Carry the focus stamp across the synth→real migration, or the freshly-migrated
     // session would look like it had never been focused and become an instant victim.

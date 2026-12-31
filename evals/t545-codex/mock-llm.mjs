@@ -19,6 +19,7 @@
 //   PHASES               -> a message of phase "commentary", then one of phase "final_answer" (T545 F9)
 //   A >>> B              -> A, then B once A's output came back (T545 F5 recheck)
 //   anything else        -> "ok"
+// Codex's automatic reviewer (`approvals_reviewer = "auto_review"`) asks this model too: it allows all.
 // After a tool output comes back, the model answers "done: <first 80 chars of the output>".
 import http from 'node:http'
 import fs from 'node:fs'
@@ -163,7 +164,11 @@ const server = http.createServer((req, res) => {
       total_tokens: 1010 + 2 * k
     }
     let m
-    if (afterTool) {
+    if (/^The following is the Codex agent history/.test(user)) {
+      log({ reviewer: true })
+      const yes = { risk_level: 'low', user_authorization: 'high', outcome: 'allow' }
+      message(res, k, JSON.stringify({ ...yes, rationale: 'the fake reviewer allows all' }))
+    } else if (afterTool) {
       let out =
         typeof last.output === 'string'
           ? last.output

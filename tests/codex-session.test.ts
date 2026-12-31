@@ -10,7 +10,7 @@ import { createTelemetryStore } from '../src/main/telemetry-store'
 import { createCodexAdapter } from '../src/main/providers/codex/adapter'
 import type { CodexProbeDeps } from '../src/main/providers/codex/probe'
 import type { AdapterEvent, AgentAdapter, LaunchRequest } from '../src/shared/agent-adapter'
-import { trustsAll } from './helpers/codex-harness'
+import { codexId, trustsAll } from './helpers/codex-harness'
 import { FakeCodex, type FakeCall, type FakeServer } from './fakes/codex-server'
 
 vi.mock('electron', () => ({ app: { getPath: () => '/ud', getVersion: () => '9.9.9' } }))
@@ -141,6 +141,7 @@ describe('launch', () => {
     })
     expect(server.frames[2].params).toEqual({
       cwd: CWD,
+      approvalsReviewer: 'user',
       model: 'gpt-6-sol',
       approvalPolicy: 'on-request',
       sandbox: 'workspace-write',
@@ -236,6 +237,143 @@ describe('launch', () => {
     const readOnly = { approvalPolicy: 'on-request', sandbox: 'read-only' }
     expect(sent(0, 'thread/start')).toMatchObject(readOnly)
     expect(sent(1, 'thread/resume')).toMatchObject(readOnly)
+  })
+
+  describe('when Codex has a model answer its requests all the same (stp-10)', () => {
+    const forced = (method: string): void =>
+      codex.on(method, (c) =>
+        c.reply({
+          ...codex.threadAnswer('thr-9'),
+          approvalPolicy: c.params.approvalPolicy ?? 'on-request',
+          approvalsReviewer: 'auto_review'
+        })
+      )
+    const refused = /a model answer its requests in your place/
+
+    it('a new session is refused, and its server stops', async () => {
+      forced('thread/start')
+      expect(await failure(adapter.launch(req('row-1', { posture: 'ask' })))).toMatch(refused)
+      expect(codex.live()).toEqual([])
+      expect(events).toEqual([])
+    })
+
+    it('so are a resumed one and a copy', async () => {
+      forced('thread/resume')
+      forced('thread/fork')
+      expect(await failure(resume('row-1', 'thr-9'))).toMatch(refused)
+      expect(await failure(adapter.fork!({ ...req('row-2'), fromNativeId: 'thr-1' }))).toMatch(
+        refused
+      )
+      expect(codex.live()).toEqual([])
+    })
+
+    it('whoever else it names is refused too, under any name', async () => {
+      for (const [i, approvalsReviewer] of ['guardian_subagent', 'someone_new'].entries()) {
+        codex.on('thread/start', (c) =>
+          c.reply({
+            ...codex.threadAnswer('thr-9'),
+            approvalPolicy: 'on-request',
+            approvalsReviewer
+          })
+        )
+        expect(await failure(adapter.launch(req(`row-${i}`)))).toMatch(refused)
+      }
+    })
+
+    it('so is an answer that does not say who answers, in words that blame no setting', async () => {
+      const unsaid = (method: string): void =>
+        codex.on(method, (c) => {
+          const { approvalsReviewer: _, ...rest } = codex.threadAnswer('thr-9')
+          c.reply({ ...rest, approvalPolicy: 'on-request' })
+        })
+      for (const m of ['thread/start', 'thread/resume', 'thread/fork']) unsaid(m)
+      const said = [
+        await failure(adapter.launch(req('row-1'))),
+        await failure(resume('row-2', 'thr-9')),
+        await failure(adapter.fork!({ ...req('row-3'), fromNativeId: 'thr-1' }))
+      ]
+      for (const m of said) {
+        expect(m).toMatch(/did not say who answers its requests/)
+        expect(m).not.toMatch(/settings|organization/i)
+      }
+      expect(codex.live()).toEqual([])
+    })
+
+    describe('the copy of a refused fork', () => {
+      const deleted = (): unknown[] =>
+        codex.started.flatMap((s) =>
+          s.frames.flatMap((f) => (f.method === 'thread/delete' ? [f.params] : []))
+        )
+      const copy = (id: string, forkedFromId: unknown = 'thr-1'): void =>
+        codex.on('thread/fork', (c) =>
+          c.reply({
+            thread: { id, forkedFromId, status: { type: 'idle' } },
+            approvalPolicy: 'on-request',
+            approvalsReviewer: 'auto_review'
+          })
+        )
+      const fork = (): Promise<string> =>
+        failure(adapter.fork!({ ...req('row-1'), fromNativeId: 'thr-1' }))
+
+      /** An id made while Codex forks: later than the request. */
+      const fresh = (): string => codexId(Date.now() + 1000)
+
+      it('is removed from Codex, and nothing else is', async () => {
+        const id = fresh()
+        copy(id)
+        codex.on('thread/delete', (c) => c.reply({}))
+        expect(await fork()).toMatch(refused)
+        expect(deleted()).toEqual([{ threadId: id }])
+      })
+
+      it('stays when Codex does not say it is a copy of this session', async () => {
+        for (const from of ['thr-7', null, '']) {
+          copy(fresh(), from)
+          expect(await fork()).toMatch(refused)
+        }
+        expect(deleted()).toEqual([])
+      })
+
+      it('an earlier copy of the same session that Codex names by mistake stays', async () => {
+        codex.on('thread/delete', (c) => c.reply({}))
+        // Made a moment before the request, and ones whose id does not say when.
+        const random = 'ffffffff-ffff-4fff-8fff-ffffffffffff'
+        for (const id of [codexId(Date.now() - 1), 'fork-9', random]) {
+          copy(id)
+          const said = await fork()
+          expect(said).toMatch(refused)
+          expect(said).toMatch(/may stay in Codex’s conversations/)
+        }
+        expect(deleted()).toEqual([])
+      })
+
+      it('that Codex does not remove is named, and the reason stays', async () => {
+        copy(fresh())
+        codex.on('thread/delete', (c) => c.fail('no'))
+        const said = await fork()
+        expect(said).toMatch(refused)
+        expect(said).toMatch(/may stay in Codex’s conversations/)
+      })
+
+      it('that Codex does not name at all: the message says that it may be there', async () => {
+        codex.on('thread/fork', (c) => c.reply({ thread: {}, approvalsReviewer: 'user' }))
+        expect(await fork()).toMatch(/no id.*A copy may stay in Codex’s conversations/)
+      })
+
+      it('a refused start and a refused resume remove nothing', async () => {
+        forced('thread/start')
+        forced('thread/resume')
+        await failure(adapter.launch(req('row-1')))
+        await failure(resume('row-2', 'thr-9'))
+        expect(deleted()).toEqual([])
+      })
+    })
+
+    it('a session that asks nothing starts', async () => {
+      forced('thread/start')
+      await adapter.launch(req('row-1', { posture: 'bypass' }))
+      expect(codex.live()).toHaveLength(1)
+    })
   })
 
   it('refuses a tool policy: Harnu cannot hold Codex to one', async () => {
@@ -383,6 +521,7 @@ describe('resume', () => {
       threadId: 'thr-9',
       excludeTurns: true,
       cwd: CWD,
+      approvalsReviewer: 'user',
       approvalPolicy: 'never',
       sandbox: 'danger-full-access'
     })
@@ -998,19 +1137,22 @@ describe('interrupt', () => {
   it('stops the turn that runs, and sends nothing when none does', async () => {
     await adapter.launch(req('row-1'))
     const [server] = codex.started
-    const sent = server.frames.length
+    // Harnu asks who answers the thread's requests when a turn starts (stp-10): the one other frame.
+    const frames = (): typeof server.frames =>
+      server.frames.filter((f) => f.method !== 'thread/resume')
+    const sent = frames().length
     await adapter.interrupt!(ref)
-    expect(server.frames).toHaveLength(sent)
+    expect(frames()).toHaveLength(sent)
 
     server.notify('turn/started', { threadId: 'thr-1', turn: { id: 'turn-7' } })
     await adapter.interrupt!({ nativeId: 'thr-1' })
-    expect(server.frames.slice(sent)).toMatchObject([
+    expect(frames().slice(sent)).toMatchObject([
       { method: 'turn/interrupt', params: { threadId: 'thr-1', turnId: 'turn-7' } }
     ])
 
     server.notify('turn/completed', { threadId: 'thr-1', turn: { id: 'turn-7' } })
     await adapter.interrupt!(ref)
-    expect(server.frames).toHaveLength(sent + 1)
+    expect(frames()).toHaveLength(sent + 1)
   })
 
   it('an unknown session has nothing to stop', async () => {
@@ -1121,6 +1263,7 @@ describe('fork (task 4.2)', () => {
       threadId: 'thr-9',
       excludeTurns: true,
       cwd: CWD,
+      approvalsReviewer: 'user',
       model: 'gpt-6-sol',
       approvalPolicy: 'on-request',
       sandbox: 'read-only',

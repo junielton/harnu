@@ -152,7 +152,7 @@ a request of a Codex CLI session Harnu started shows in **Needs you** and in Cod
 time. Answer it in either place. It waits as long as you need: there is no time limit.
 
 - **Allow** lets this one request through; one for more permissions lasts until the end of the turn. **Deny** refuses it, and Codex goes on without it. To allow a kind of
-  command for good, answer in Codex's terminal, which has that choice.
+  command for good, answer in Codex's terminal, which has that choice; see [below](#dont-ask-again-in-codexs-terminal).
 - **Answered in the terminal, the row leaves.** A click that comes too late does nothing, and Harnu says so.
 - **The row names the folder the command runs in**, and Codex's reason for asking when it gives one.
 
@@ -209,6 +209,84 @@ terminal, or click Deny. The same goes for a request for more permissions.
 
 If you click in Needs you and answer in the terminal at the very same instant, Codex takes the first answer and does
 not tell Harnu which one that was.
+
+### Who answers
+
+Codex can have a model answer its requests in your place ("Approve for me", or `approvals_reviewer = "auto_review"` in
+its settings). With an OpenAI account it does so by itself when nothing in the settings says otherwise. **In a session Harnu
+starts, resumes or forks, you answer**, whatever your Codex settings or those of a project you trust say. If settings your
+organization manages still choose the model, Harnu does not open the session and says why.
+
+A conversation you open with `/new`, `/clear` or `/resume` in Codex's terminal asks you as well, and so does one you open with
+`/fork` from a conversation that did.
+
+**One case does not ask you: a `/resume` with `goals` turned off in your Codex settings** (it is on unless you turned it off).
+Codex then does not tell Harnu about the `/resume`. In a conversation made outside Harnu, a model can answer if that conversation or
+your Codex settings have it do so. Harnu shows neither a request nor a warning. Open such a conversation from Harnu's sidebar instead.
+
+**Codex saves who answers with the conversation**, also with one you made outside Harnu and opened here with `/resume`. A script that goes
+on with it (`codex exec resume`) has nobody to ask: Codex refuses the command, and the script still ends with exit code 0. To
+have the model answer there again, choose "Approve for me" in that conversation, or add
+`-c 'approvals_reviewer="auto_review"'` to the script's command: `codex exec -c 'approvals_reviewer="auto_review"' resume <id> "…"`.
+
+What you choose in that terminal counts, and Harnu does not set it back:
+
+- **Approve for me** in `/permissions` has the model answer in that conversation, with no row in Needs you. You get the
+  requests back with **Ask for approval** in the same list, with `/new` or `/clear`, with `/resume` (not with `goals` turned off), or when you open the session again in Harnu.
+- **Full Access** in `/permissions` has Codex ask nobody. Commands run without a question and without a row.
+
+**When a model answers, the session's row says so**: a warning triangle at its right end, and the line "A model answers
+this session's requests, not you." when you point at the row. Harnu looks when a conversation opens and each time Codex starts to
+work, so a choice you just made in `/permissions` shows from the next prompt. A change counts from the next prompt too: the
+warning stays until the turn a model answers for has ended. It is missing where the row
+[does not follow Codex's terminal](sessions.md#codex-cli-sessions-experimental).
+
+**When Harnu loses its connection to Codex**, Codex goes on in its terminal, and a conversation you open there with `/new`,
+`/clear` or `/resume` follows Codex's own settings until Harnu is back, so a model may answer in it. Harnu connects again within seconds. It then has every
+conversation it missed ask you, from its next prompt on. If one had started to work meanwhile, the row says "For a moment, a model may have answered this
+session's requests, not you." What ran in that time cannot be undone. The same line shows when your first prompt in a new
+conversation was faster than Harnu. If Codex says that a model reviews that turn, the row says "A model answers this session's
+requests, not you." until the turn ends, and this line after it.
+
+If Harnu cannot connect again, the row says "Harnu lost its connection to this session and no longer sees its requests." The
+conversation on screen still asks in its terminal, and a model may answer in the next one you open there. Quit that Codex and open the
+session again to go on with Harnu.
+
+Two things of your own can still answer for you, and Harnu shows neither:
+
+- **A hook of yours for `PermissionRequest`**, once you have trusted it in Codex. It can allow a command with no row in
+  Needs you, in a read-only session too.
+- **An app connected to your ChatGPT account** can have a reviewer of its own in your Codex settings
+  (`approvals_reviewer` under `[apps]`). Harnu does not change that one.
+
+### "Don't ask again" in Codex's terminal
+
+For a command, "Yes, and don't ask again" saves a rule in Codex's `rules` folder. **It applies to every later Codex session, in Harnu and
+outside it, not only to the one you answered in.** A command that matches runs outside the sandbox, with no question and no
+row in Needs you. A project you trust can bring such rules too, in its `.codex/rules`.
+
+**A read-only session obeys these rules as well**: a saved answer lets that command run outside the read-only limits, so it can
+change files. The session's hover card says so. To take an answer
+back, delete its line from `~/.codex/rules/default.rules`. Rules that forbid a command, or have Codex ask first, apply in
+every session too.
+
+For a file change, "don't ask again for these files" saves no rule: it holds in that session, and a later one asks again.
+
+### What a read-only session keeps
+
+Read-only is a limit with exceptions: commands you saved "don't ask again" for, and those a trusted hook allows, run outside it,
+without a warning.
+
+A conversation you open with `/new`, `/clear` or `/resume` in the terminal of a read-only session is read-only as well,
+except after a `/resume` with `goals` turned off: that conversation keeps the sandbox it had, with no warning. Codex saves read-only
+with the conversation: one you made elsewhere stays read-only when you open it outside Harnu, until you change it there in
+`/permissions`. `/permissions` can change it in the session too. When a session started read-only is in a conversation that can write, its
+row shows the warning triangle and "Started read-only, but this conversation can write files."
+
+This is also so for a past conversation that Codex kept as read-only, when you open it from the sidebar or fork it.
+
+In any other session, `/new` and `/clear` start with the sandbox and the approvals of your own Codex settings, and `/resume` keeps
+those the conversation was saved with, as in a terminal outside Harnu.
 
 ## Where this fits together
 

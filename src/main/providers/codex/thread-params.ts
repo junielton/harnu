@@ -1,8 +1,9 @@
 /**
- * What Harnu asks of Codex when it starts or resumes a thread (T545 F5). Only what the operator
- * chose is sent: a field left out keeps the value of Codex's own `config.toml`. Harnu's instructions
- * leave Codex's base text alone (`baseInstructions`), but `developerInstructions` takes the place of
- * the operator's own `developer_instructions`, so those go in it too: {@link besideOwn}.
+ * What Harnu asks of Codex when it starts or resumes a thread (T545 F5). Who answers its requests is
+ * always sent, {@link ASKED}. Of the rest, only what the operator chose: a field left out keeps the
+ * value of Codex's own `config.toml`. Harnu's instructions leave Codex's base text alone
+ * (`baseInstructions`), but `developerInstructions` takes the place of the operator's own
+ * `developer_instructions`, so those go in it too: {@link besideOwn}.
  */
 import { basename } from 'node:path'
 import type { LaunchRequest, Posture } from '../../../shared/agent-adapter'
@@ -23,6 +24,37 @@ const POSTURES: Partial<Record<Posture, CodexPosture>> = {
   'read-only': { approvalPolicy: 'on-request', sandbox: 'read-only' },
   bypass: { approvalPolicy: 'never', sandbox: 'danger-full-access' }
 }
+
+/**
+ * Codex's requests go to the operator, never to a model that answers in their place. Left out, Codex
+ * takes `approvals_reviewer` of the operator's or a trusted project's config, what the conversation
+ * was saved with, or, for an OpenAI account that asks in a writable sandbox, a model.
+ */
+export const ASKED = { approvalsReviewer: 'user' } as const
+
+/**
+ * Who answers a thread's requests, as an answer of Codex says it. `unsaid` when it does not. A thread
+ * that never asks has nobody answer in the operator's place.
+ */
+export function whoAnswers(answer: unknown): 'operator' | 'model' | 'unsaid' {
+  const { approvalPolicy, approvalsReviewer } = (answer ?? {}) as Record<string, unknown>
+  if (approvalPolicy === 'never' || approvalsReviewer === ASKED.approvalsReviewer) return 'operator'
+  return typeof approvalsReviewer === 'string' ? 'model' : 'unsaid'
+}
+
+/**
+ * What a conversation started in the terminal gets of its session. A read-only session stays read-only.
+ * The others keep the sandbox of Codex's config, as in any terminal. It names no folder: Codex saves one
+ * as trusted when a thread that can write starts in it.
+ */
+export const settingsOfNew = (posture: Posture | undefined): Record<string, unknown> =>
+  posture === 'read-only'
+    ? { ...ASKED, approvalPolicy: 'on-request', sandboxPolicy: { type: 'readOnly' } }
+    : ASKED
+
+/** Whether a thread can write, as an answer of Codex says it. One that does not say it is no promise. */
+export const canWrite = (answer: unknown): boolean =>
+  ((answer ?? {}) as { sandbox?: { type?: unknown } | null }).sandbox?.type !== 'readOnly'
 
 function postureParams(posture: Posture): CodexPosture {
   const params = Object.hasOwn(POSTURES, posture) ? POSTURES[posture] : undefined
@@ -108,6 +140,7 @@ export function threadStartParams(req: ThreadRequest): Record<string, unknown> {
   const config = threadConfig(req)
   return {
     cwd: req.cwd,
+    ...ASKED,
     ...(req.posture ? postureParams(req.posture) : {}),
     ...(req.model ? { model: req.model } : {}),
     ...(Object.keys(config).length ? { config } : {}),

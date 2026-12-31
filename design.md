@@ -2579,6 +2579,12 @@ the crown instead of the icon, titled with the crown's own text and then "{clien
 the session behaves. A generic glyph, never a
 vendor logo. Claude Code rows are unchanged.
 
+**Session warning (T545 stp-10).** While a session runs with less control than Harnu gave it, the same
+slot shows `triangle-alert` 12px `--warning`, stroke 1.6, in place of the client icon or the crown. Its `title` and
+`aria-label` are the client icon's text, then the sentences of the Session warning line (hover card, below): "Codex CLI · Experimental · A model answers this session's requests,
+not you." On a promoted session they follow the crown's text, so the role is still named. It never moves the title, never blinks and needs no click: the dot still says what the session
+does. It goes when the session is back to what Harnu gave it.
+
 Subagent and teammate disclosure moves to their **trailing count chips** (hover-only, as today),
 which sit left of the mission chip together with the StopFailure badge; the old leading 12px toggle
 slot is gone. Agent rows, teammate rows and terminal rows keep their anatomy and indent one step
@@ -10573,6 +10579,25 @@ icon, no warning colour, no new token.
 outside the tested range gets one line under the client limits line, with its size and colour
 (`--text-3`, `11px`, `margin-bottom: 6px`), reading **{client} {version}, tested up to {max}**
 (`sessionLimits.untested`). Never for Claude Code. No icon, no warning colour, no new token.
+
+**Session warning line (T545 stp-10).** One line per warning, right after the untested version line, with
+its size (`11px`, `margin-bottom: 6px`) in `--warning`. Full sentences, with a period, no icon (the row has
+it), no new token:
+
+- **A model answers this session's requests, not you.** (`sessionLimits.modelAnswers`): the client says a
+  model reviews what it asks.
+- **For a moment, a model may have answered this session's requests, not you.**
+  (`sessionLimits.modelMayHaveAnswered`): Harnu could not see who did, or a turn a model reviewed is over that
+  began before Harnu's setting was there. Not beside the first one.
+- **Harnu lost its connection to this session and no longer sees its requests.**
+  (`sessionLimits.requestsUnseen`): Harnu gave up connecting again; the client's terminal may go on.
+- **Started read-only, but this conversation can write files.** (`sessionLimits.readOnlyCanWrite`): a
+  session started read-only is in a conversation whose sandbox is not.
+
+**Read-only line (T545 stp-10).** After the warnings, same size, in `--text-3`: a fact, so the row shows no
+triangle for it. **Read-only, but a saved "don't ask again" answer still lets its command run outside that
+limit.** (`sessionLimits.readOnlyRules`), for a session that says it was started read-only. Not beside
+"can write files", which says more. A form that offers read-only for such a client shows the same sentence.
 
 ### Folder preview (hover card)
 

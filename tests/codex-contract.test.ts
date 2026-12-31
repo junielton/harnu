@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import {
   CODEX_BEHAVIOUR_PINS,
   CODEX_DECLARED_CLIENT_REQUESTS,
+  CODEX_DECLARED_EXPERIMENTAL_REQUESTS,
   CODEX_DECLARED_FLAGS,
   CODEX_DECLARED_NOTIFICATIONS,
   CODEX_DECLARED_SERVER_REQUESTS
@@ -112,6 +113,17 @@ describe('Codex CLI contract', () => {
     )
   })
 
+  it.each(['ThreadStartParams', 'ThreadResumeParams', 'ThreadForkParams'])(
+    '%s of the stable protocol takes the operator as the reviewer (stp-10)',
+    (name) => {
+      const { definitions } = JSON.parse(text('schema/ClientRequest.json')) as {
+        definitions: Record<string, { properties?: object; enum?: string[]; oneOf?: object[] }>
+      }
+      expect(definitions[name].properties).toHaveProperty('approvalsReviewer')
+      expect(JSON.stringify(definitions.ApprovalsReviewer)).toContain('"user"')
+    }
+  )
+
   it('the pins carry their evidence', () => {
     expect(CODEX_BEHAVIOUR_PINS.map((p) => p.id)).toEqual([
       'experimental-adds-only',
@@ -124,6 +136,14 @@ describe('Codex CLI contract', () => {
       'effort-in-config',
       'prompt-after-dashes',
       'posture-survives-attach',
+      'operator-is-asked',
+      'reviewer-set-later',
+      'turn-keeps-reviewer',
+      'open-threads-listed',
+      'status-told-to-all',
+      'id-tells-when',
+      'read-only-set-later',
+      'delete-one-thread',
       'quiet-until-resumed',
       'total-after-resume',
       'running-turn-listed',
@@ -186,6 +206,7 @@ describe('Codex CLI contract', () => {
     const named = [...code.matchAll(/'((?:config|thread|turn|item|serverRequest)\/[A-Za-z/]+)'/g)]
     const declared = [
       ...CODEX_DECLARED_CLIENT_REQUESTS,
+      ...CODEX_DECLARED_EXPERIMENTAL_REQUESTS,
       ...CODEX_DECLARED_SERVER_REQUESTS,
       ...CODEX_DECLARED_NOTIFICATIONS
     ].map((m) => m.method)

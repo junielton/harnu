@@ -95,6 +95,70 @@ thread from a subagent's.
 - A `thread/resume` of a thread with a request that waits sends the request again, under the same id, also on a connection
   that is still subscribed. An answer to it works.
 
+## R10: who answers Codex's requests
+
+Added for mission `mnt-507c6272`, step `stp-10`, on 2026-12-31. `reviewer.mjs`, results in `2026-12-31-reviewer.json`: 39 of
+39 checks pass; `moves.mjs`, results in `2026-12-31-moves.json`: 52 of 52. The reviewer is the fake model, which allows everything.
+
+| Case                                                                                | Who answers                                                         |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `approvals_reviewer = "auto_review"` in the operator's config, nothing sent         | The model; the command runs, no request reaches a client            |
+| The same line only in the `.codex/config.toml` of a trusted project, nothing sent   | The model, as above                                                 |
+| Nothing in the config, the `openai` provider, `on-request` and `workspace-write`    | The model: Codex's own default. With `read-only` it is the operator |
+| `approvalsReviewer: "user"` on start, resume or fork: ask, read-only and no posture | The operator, in both configs, also for a subagent's command        |
+| `/fork` in the terminal                                                             | As before the fork                                                  |
+| "Approve for me", then "Ask for approval", in the terminal's `/permissions`         | The model, then the operator. Codex also saves the choice           |
+| `/new`, `/clear` in the terminal, nothing sent                                      | What Codex's own config says; Harnu's choice does not go along      |
+| The same, then `thread/settings/update` with `approvalsReviewer: "user"`            | The operator                                                        |
+| `turn/start` with `approvalsReviewer`                                               | That reviewer from then on. Harnu sends no turn with that field     |
+
+- The answer to `thread/start`, `thread/resume` and `thread/fork` names the reviewer. Harnu refuses a session whose answer
+  names another than the operator, unless its approval policy is `never`. Managed settings can force one
+  (`allowed_approvals_reviewers`); that comes from Codex's source and was not run.
+- `approvals_reviewer` under `[apps]` is a choice of its own for the apps of a ChatGPT account. It needs a login, so it was not run.
+- `/new` was run with `auto_review` in the config. The `turn/start` row was seen in a probe that is not kept as a result file.
+
+**A conversation that is already open.** Codex ignores the settings in a `thread/resume` of a loaded thread.
+`thread/settings/update` changes them for the next turns, and saves them with the conversation. It is experimental: the
+connection must have said `experimentalApi`, so Harnu sends it over a short connection of its own. With `sandboxPolicy`
+`{ "type": "readOnly" }` and `on-request`, a conversation of `/new` or `/clear` in a read-only session writes nothing, where
+without it the config's sandbox counts; no folder is named and none is saved as trusted. It took 1 to 2 ms, so a prompt sent
+right after `/new` wrote nothing in two tries of each kind; with the update held back 1.5 s, it wrote.
+
+Codex tells no other client of a change in `/permissions`. The answer to a repeated `thread/resume` names the reviewer and
+the sandbox of the moment, so Harnu asks again when a turn starts.
+
+**A turn keeps the reviewer it began with.** After an update in the middle of a turn, `thread/resume` names the operator at
+once, and the next command of that same turn still went to the model. So the row warns until the turn ends.
+
+**`/resume` into a conversation made outside Harnu** gets the same update, and the operator is asked there (the operator's
+decision of 2026-12-31). Codex saves it with the conversation: opened again with nothing named, it says `user`, and
+`readOnly` when a read-only session had it open. `codex exec resume <id>` on it then has a command that needs an answer
+refused at once, and exits 0. With `-c approvals_reviewer="auto_review"` the model answers again.
+
+**What a client misses while its connection is down.** Nobody tells it later. `thread/loaded/list` (stable) names every thread
+the private server has open. `thread/read` tells what each one is:
+
+| Opened by                 | `parentThreadId` | `ephemeral` | `threadSource`                           |
+| ------------------------- | ---------------- | ----------- | ---------------------------------------- |
+| `/new`, `/clear`, `/fork` | none             | `false`     | `user`; a copy has `forkedFromId` too    |
+| `/resume`                 | none             | `false`     | as it was saved; none for one of Harnu's |
+| a subagent                | its parent       | `false`     | `subagent`                               |
+| Codex, for a title        | none             | `true`      | `thread_title`                           |
+| `/side`                   | none             | `true`      | `tui_side_chat`                          |
+
+- Nothing says which one the terminal shows. A turn does: only the terminal starts one there. `thread/turns/list` has its
+  `startedAt` in seconds, and `thread/status/changed` reaches a connection that has not joined the thread.
+- `createdAt` of a thread without a turn is the moment of the question. Its id is a UUIDv7, which has the real one.
+- `moves.mjs` cuts Harnu's connection before, during and after `/new`, with three conversations in one gap, a turn that
+  runs, a turn that is over, a subagent and a `/resume`, in ask and in read-only.
+
+**A refused fork.** The copy exists before Harnu can read who reviews it. `thread/delete` (stable) removes it and no other
+conversation. Harnu removes only what Codex names as a copy of that session with an id made after the request.
+
+**"Don't ask again".** The answer writes an `allow` rule to `rules/default.rules`. A later session runs that command outside
+the sandbox with no request, in `ask` and in `read-only`.
+
 ## What changes in the plan
 
 1. **The first prompt goes after `--`** (2.3), so a prompt that starts with a dash is not read as a flag.

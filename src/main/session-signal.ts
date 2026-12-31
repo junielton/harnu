@@ -16,6 +16,13 @@
  * - **The tool-call gate** (T545 F6) is an adapter saying Harnu is asked before each tool call of a
  *   session, or no longer. Like the one above it is no signal, but it can come and go.
  *
+ * - **A model answers** (T545 stp-10) is the client saying who answers the session's requests. Unlike
+ *   the environment doc it can change back while the session runs. So can what Harnu saw of them, and
+ *   whether a session started read-only can write.
+ *
+ * A row's terminal can go on with another conversation. What was shown goes with it: the ids it left are
+ * cleared, unless another session runs one of them again.
+ *
  * The monitor is fed every routed event (a router sink) plus a bare sign of life for an event the
  * hub saw but did not route (a hook the arbiter recorded only). It keeps the router itself free of
  * timers (performance contract P1): one timer per launch in flight, cleared on the first event, the
@@ -54,6 +61,16 @@ export interface SessionSignalWire {
   approvalsInClient?: true
   /** T545 F6: Harnu is asked before each tool call of this session, so the guard can hold it. */
   toolGate?: true
+  /** T545 stp-10: a model answers the session's requests, not the operator. */
+  modelAnswers?: true
+  /** T545 stp-10: started read-only. A fact, not a warning. */
+  readOnly?: true
+  /** T545 stp-10: started read-only, in a conversation that can write. */
+  canWrite?: true
+  /** T545 stp-10: for a moment a model may have answered, and nobody can say. */
+  modelMayHaveAnswered?: true
+  /** T545 stp-10: Harnu no longer sees what the session asks. */
+  requestsUnseen?: true
 }
 
 export interface SignalMonitorDeps {
@@ -81,6 +98,8 @@ export interface SignalMonitor {
   noteSubmit(harnuSessionId: string): void
   /** BUG-24: the row's process ended and no `session.ended` says so: drop its own entry. */
   forget(harnuSessionId: string): void
+  /** T545 stp-10: the row `from` is `to` now (`pty:rekey`): what it showed goes with it. */
+  noteRowMoved(from: string, to: string): void
   /**
    * T545 E1: the router dropped an early event while these rows awaited their identity (ADR-0028
    * §2): it may have been theirs, so each shows "no signal" now. Their next event clears it.
@@ -105,32 +124,64 @@ interface Entry {
   noDoc?: boolean
   approvalsInClient?: boolean
   toolGate?: boolean
+  modelAnswers?: boolean
+  readOnly?: boolean
+  canWrite?: boolean
+  requestsSeen?: 'all' | 'not-all' | 'none'
+  /** Native ids its terminal had before. A row can still show one of them. */
+  left: Set<string>
+  /** The id its row has now, once the row left the one it was launched under (a conversation it opened). */
+  row?: string
 }
 
 const wireOf = (e: Entry): SessionSignalWire => ({
-  harnuSessionId: e.harnuSessionId,
+  harnuSessionId: e.row ?? e.harnuSessionId,
   ...(e.nativeId !== undefined ? { nativeId: e.nativeId } : {}),
   noSignal: e.noSignal,
   unknown: e.unknown,
   ...(e.noDoc ? { noDoc: true as const } : {}),
   ...(e.approvalsInClient ? { approvalsInClient: true as const } : {}),
-  ...(e.toolGate ? { toolGate: true as const } : {})
+  ...(e.toolGate ? { toolGate: true as const } : {}),
+  ...(e.modelAnswers ? { modelAnswers: true as const } : {}),
+  ...(e.readOnly ? { readOnly: true as const } : {}),
+  ...(e.canWrite ? { canWrite: true as const } : {}),
+  ...(e.requestsSeen === 'not-all' ? { modelMayHaveAnswered: true as const } : {}),
+  ...(e.requestsSeen === 'none' ? { requestsUnseen: true as const } : {})
 })
 
 const flagged = (e: Entry): boolean =>
-  e.noSignal || e.unknown || e.noDoc === true || e.approvalsInClient === true || e.toolGate === true
+  e.noSignal ||
+  e.unknown ||
+  e.noDoc === true ||
+  e.approvalsInClient === true ||
+  e.toolGate === true ||
+  e.modelAnswers === true ||
+  e.readOnly === true ||
+  e.canWrite === true ||
+  (e.requestsSeen ?? 'all') !== 'all'
 
 export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
   /** Row id → entry. Insertion-ordered for the cap. */
   const byRow = new Map<string, Entry>()
   const byNative = new Map<string, Entry>()
 
-  const emit = (e: Entry): void => {
+  const send = (wire: SessionSignalWire): void => {
     try {
-      deps.onChange(wireOf(e))
+      deps.onChange(wire)
     } catch (err) {
       console.error('[session-signal] a change sink threw', err)
     }
+  }
+
+  const emit = (e: Entry): void => {
+    // First the ids it left: the row may still be one of them, and what follows marks it again.
+    for (const id of e.left) {
+      const launched = byRow.get(id)
+      if (launched && (launched !== e || e.row === undefined)) continue
+      if ((byNative.get(id) ?? e) !== e) continue
+      send({ harnuSessionId: id, nativeId: id, noSignal: false, unknown: false })
+    }
+    send(wireOf(e))
   }
 
   function stopClock(e: Entry): void {
@@ -148,6 +199,10 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
       e.noDoc = false
       e.approvalsInClient = false
       e.toolGate = false
+      e.modelAnswers = false
+      e.readOnly = false
+      e.canWrite = false
+      e.requestsSeen = 'all'
       emit(e)
     }
   }
@@ -220,7 +275,8 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
             ...(ref.nativeId !== undefined ? { nativeId: ref.nativeId } : {}),
             heard: false,
             noSignal: false,
-            unknown: false
+            unknown: false,
+            left: new Set()
           }
           const fromPrompt = deps.countsFrom?.(provider) === 'first-prompt'
           if (!fromPrompt) arm(e, provider, null)
@@ -234,8 +290,11 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
           // Harnu's launch path, not the event channel: it binds, it does not count as heard.
           const e = byRow.get(event.harnuSessionId as HarnuSessionId)
           if (!e) return
-          if (e.nativeId !== undefined && byNative.get(e.nativeId) === e)
-            byNative.delete(e.nativeId)
+          if (e.nativeId !== undefined && e.nativeId !== event.nativeId) {
+            if (byNative.get(e.nativeId) === e) byNative.delete(e.nativeId)
+            e.left.add(e.nativeId)
+          }
+          e.left.delete(event.nativeId)
           const leftFlags = own(e, event.nativeId)
           if (leftFlags || flagged(e)) emit(e)
           return
@@ -268,6 +327,20 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
               }
               return
             }
+            const { requestsAnsweredBy, readOnly, requestsSeen } = event.metadata
+            if (requestsAnsweredBy ?? readOnly ?? requestsSeen) {
+              const row = find(ref)
+              if (!row) return
+              const before = JSON.stringify(wireOf(row))
+              if (requestsAnsweredBy) row.modelAnswers = requestsAnsweredBy === 'model'
+              if (readOnly) {
+                row.readOnly = true
+                row.canWrite = readOnly === 'can-write'
+              }
+              if (requestsSeen) row.requestsSeen = requestsSeen
+              if (JSON.stringify(wireOf(row)) !== before) emit(row)
+              return
+            }
           }
           let e = find(ref)
           if (!e) {
@@ -280,7 +353,8 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
               ...(ref.nativeId !== undefined ? { nativeId: ref.nativeId } : {}),
               heard: true,
               noSignal: false,
-              unknown: false
+              unknown: false,
+              left: new Set()
             }
             track(e)
           }
@@ -309,6 +383,12 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
     forget(harnuSessionId) {
       const e = byRow.get(harnuSessionId)
       if (e) drop(e)
+    },
+    noteRowMoved(from, to) {
+      const e = byNative.get(to)
+      if (!e?.left.has(from)) return
+      if ((e.row ?? e.harnuSessionId) === from) e.row = to
+      if (flagged(e)) emit(e)
     },
     noteDropped(rows) {
       for (const row of rows) {
@@ -382,6 +462,11 @@ export function noteAgentInput(
 /** BUG-24: a row's process ended without a `session.ended`: stop watching that row alone. */
 export function forgetSessionSignal(harnuSessionId: string): void {
   monitor?.forget(harnuSessionId)
+}
+
+/** T545 stp-10: a row was re-keyed (`pty:rekey`): what it showed goes with it. */
+export function moveSessionSignal(from: string, to: string): void {
+  monitor?.noteRowMoved(from, to)
 }
 
 export function signalSnapshot(): SessionSignalWire[] {

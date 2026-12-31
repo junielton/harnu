@@ -6359,7 +6359,12 @@
     "noEnvironmentDoc": "sem documento de ambiente",
     "noMcpVerbs": "sem verbos do Harnu",
     "untested": "{client} {version}, testado até {max}",
-    "docMissed": "Iniciada sem o documento de ambiente do Harnu"
+    "docMissed": "Iniciada sem o documento de ambiente do Harnu",
+    "modelAnswers": "Um modelo responde aos pedidos desta sessão, não você.",
+    "modelMayHaveAnswered": "Por um momento, um modelo pode ter respondido aos pedidos desta sessão, não você.",
+    "requestsUnseen": "O Harnu perdeu a conexão com esta sessão e não vê mais os pedidos dela.",
+    "readOnlyCanWrite": "Iniciada como somente leitura, mas esta conversa pode gravar arquivos.",
+    "readOnlyRules": "Somente leitura, mas uma resposta \"não perguntar de novo\" salva ainda deixa o comando dela rodar fora desse limite."
   },
   "clients": {
     "runWith": "Executar com",

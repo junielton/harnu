@@ -8,7 +8,14 @@ import type { MessageEnvelope } from '../src/shared/message-envelope'
 import { originAlias } from '../src/shared/message-envelope'
 import { codexMessageLine } from '../src/main/providers/codex/message-line'
 import type { FakeCall, FakeServer } from './fakes/codex-server'
-import { codexHarness, launchReq, script, tick, type CodexHarness } from './helpers/codex-harness'
+import {
+  codexHarness,
+  codexId,
+  launchReq,
+  script,
+  tick,
+  type CodexHarness
+} from './helpers/codex-harness'
 
 vi.mock('electron', () => ({ app: { getPath: () => '/ud', getVersion: () => '9.9.9' } }))
 
@@ -191,6 +198,159 @@ describe('Codex deliverMessage', () => {
     await tick()
     expect(await deliver()).toEqual({ outcome: 'queued' })
     expect(sent()).toEqual([])
+  })
+
+  it('a conversation Harnu does not hear all of yet: queued until it does', async () => {
+    const answer = h.codex.scripted('thread/resume')
+    const held: FakeCall[] = []
+    h.codex.on('thread/resume', (c) => void held.push(c))
+    say.threadStarted('thr-new')
+    await vi.waitFor(() => expect(held).toHaveLength(1))
+    expect(await deliver('thr-new')).toEqual({ outcome: 'queued' })
+    expect(sent()).toEqual([])
+    held.forEach(answer)
+    await vi.waitFor(async () => expect(await deliver('thr-new')).toEqual({ outcome: 'delivered' }))
+  })
+
+  it('back, and the terminal goes on before Codex told of the last one: the next one gets it', async () => {
+    const answer = h.codex.scripted('thread/resume')
+    const held: FakeCall[] = []
+    h.codex.on('thread/resume', (c) =>
+      c.params.threadId === 'thr-1' ? void held.push(c) : answer(c)
+    )
+    server.dropConnections()
+    await vi.waitFor(() => expect(held).toHaveLength(1))
+    say.threadStarted('thr-new')
+    await tick()
+    held[0].fail('gone')
+    await vi.waitFor(async () => expect(await deliver('thr-new')).toEqual({ outcome: 'delivered' }))
+    expect(sent()).toHaveLength(1)
+  })
+
+  describe('what the terminal did while the connection was down', () => {
+    interface Open {
+      parentThreadId?: string
+      status: { type: string; activeFlags?: string[] }
+    }
+    const IDLE = { type: 'idle' }
+    const ASKS = { type: 'active', activeFlags: ['waitingOnApproval'] }
+    /** What the server has open beside the session's conversation. */
+    let open: Record<string, Open>
+    beforeEach(() => {
+      open = {}
+      h.codex.on('thread/loaded/list', (c) =>
+        c.reply({ data: ['thr-1', ...Object.keys(open)], nextCursor: null })
+      )
+      h.codex.on('thread/read', (c) => {
+        const id = String(c.params.threadId)
+        const thread = { id, parentThreadId: null, threadSource: 'user', ephemeral: false }
+        c.reply({ thread: { ...thread, preview: '', ...open[id] } })
+      })
+    })
+    const lookedAgain = async (n = 1): Promise<void> => {
+      await vi.waitFor(() =>
+        expect(server.methods().filter((m) => m === 'thread/loaded/list')).toHaveLength(n)
+      )
+      await tick(10)
+    }
+
+    it('Harnu has not looked yet: queued, and it goes once nothing was missed', async () => {
+      const list = h.codex.scripted('thread/loaded/list')
+      const held: FakeCall[] = []
+      h.codex.on('thread/loaded/list', (c) => void held.push(c))
+      server.dropConnections()
+      await vi.waitFor(() => expect(held).toHaveLength(1))
+      await tick(10)
+      expect(h.states().at(-1)).toBe('idle')
+      expect(await deliver()).toEqual({ outcome: 'queued' })
+      held.forEach(list)
+      await tick(10)
+      expect(await deliver()).toEqual({ outcome: 'delivered' })
+      expect(sent()).toHaveLength(1)
+    })
+
+    it('it opened another conversation: nothing goes into the one it left', async () => {
+      const id = codexId(Date.now() + 1000)
+      open[id] = { status: IDLE }
+      server.dropConnections()
+      await lookedAgain()
+      expect(await deliver()).toEqual({ outcome: 'queued' })
+      say.startTurn(id, 'n1')
+      await tick(10)
+      expect(await deliver()).toEqual({ outcome: 'queued' })
+      expect(sent()).toEqual([])
+    })
+
+    it('Codex cannot say what is open: messages go on, they do not wait for ever', async () => {
+      h.codex.on('thread/loaded/list', (c) => c.fail('no'))
+      server.dropConnections()
+      await lookedAgain()
+      expect(await deliver()).toEqual({ outcome: 'delivered' })
+    })
+
+    it('Harnu gives up: the session is told as lost, which ends what waits for it', async () => {
+      await h.adapter.dispose()
+      await start({ reconnectDelaysMs: [] })
+      server.dropConnections()
+      expect(await deliver()).toEqual({ outcome: 'queued' })
+      await vi.waitFor(() =>
+        expect(h.of('provider.error').map((e) => e.kind)).toEqual(['disconnected'])
+      )
+      expect(sent()).toEqual([])
+    })
+
+    it('a subagent’s request is open, and Codex does not send it again: queued until it is answered', async () => {
+      open['thr-sub'] = { parentThreadId: 'thr-1', status: ASKS }
+      say.askCommand(7, 'thr-sub')
+      await tick()
+      server.dropConnections()
+      await lookedAgain()
+      expect(await deliver()).toEqual({ outcome: 'queued' })
+      expect(sent()).toEqual([])
+      say.status('thr-sub', 'active')
+      await tick()
+      expect(await deliver()).toEqual({ outcome: 'delivered' })
+    })
+
+    it('a request of the conversation the terminal left holds nothing back in the next one', async () => {
+      say.status('thr-sub', 'active', ['waitingOnApproval'])
+      say.threadStarted('thr-new')
+      await vi.waitFor(async () =>
+        expect(await deliver('thr-new')).toEqual({ outcome: 'delivered' })
+      )
+    })
+
+    it('the connection was lost and back before the session was there: messages go', async () => {
+      await h.adapter.dispose()
+      h = await codexHarness()
+      h.codex.on('turn/start', (c) => c.reply({ turn: { id: 'turn-m', status: 'inProgress' } }))
+      // Harnu goes on without the config, and the next request waits for the connection.
+      h.codex.on('config/read', (c) => c.server.dropConnections())
+      await h.adapter.launch(launchReq('row-1', CWD, { instructions: 'Harnu runs this.' }))
+      server = h.codex.started[0]
+      await vi.waitFor(async () => expect(await deliver()).toEqual({ outcome: 'delivered' }))
+    })
+
+    it('it was answered meanwhile: the message goes', async () => {
+      open['thr-sub'] = { parentThreadId: 'thr-1', status: ASKS }
+      say.askCommand(7, 'thr-sub')
+      await tick()
+      open['thr-sub'].status = IDLE
+      server.dropConnections()
+      await lookedAgain()
+      expect(await deliver()).toEqual({ outcome: 'delivered' })
+    })
+
+    it('a second loss forgets a request whose subagent is gone', async () => {
+      open['thr-sub'] = { parentThreadId: 'thr-1', status: ASKS }
+      server.dropConnections()
+      await lookedAgain()
+      expect(await deliver()).toEqual({ outcome: 'queued' })
+      delete open['thr-sub']
+      server.dropConnections()
+      await lookedAgain(2)
+      expect(await deliver()).toEqual({ outcome: 'delivered' })
+    })
   })
 
   describe('the connection is lost before Codex answers', () => {

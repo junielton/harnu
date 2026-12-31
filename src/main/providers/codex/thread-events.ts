@@ -88,6 +88,9 @@ function stateOf(status: Obj): SessionState | null {
   }
 }
 
+/** Whether a thread with this status waits for the operator. */
+export const needsOperator = (status: unknown): boolean => stateOf(obj(status)) === 'needs-input'
+
 /** The thread's whole count so far. Codex's `inputTokens` includes the cached ones. */
 function sessionUsage(total: Obj): UsageReading {
   const fields = {

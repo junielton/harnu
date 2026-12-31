@@ -249,6 +249,56 @@ try {
   await until('the body', inHome)
   check('the operator’s answer lets it read', calls[0].arguments?.messageId === first.id, calls)
 
+  // ------------------------------------------------------------ what a gap hides
+  const { sock } = s
+  const gap = async (act) => {
+    line.cut(sock)
+    await L.sleep(300)
+    await act()
+    line.mend(sock)
+    await until('the connection', () => line.connected(sock))
+    await L.sleep(2000)
+  }
+  await idle()
+  await L.tuiSubmit(
+    's',
+    `CALL multi_agent_v1/spawn_agent ${JSON.stringify({ message: 'ESC touch kid.txt' })}`
+  )
+  await until('the subagent’s request', () => states('row').at(-1) === 'needs-input')
+  await L.sleep(1500)
+  await gap(() => L.sleep(300))
+  facts.subagent = { state: states('row').at(-1), sent: await send(id) }
+  check(
+    'a subagent’s request from before a gap is open: it waits, and the request is not answered',
+    facts.subagent.sent.outcome === 'queued' && !(await there('kid.txt')),
+    facts.subagent
+  )
+  await L.tuiKeys('s', 'Escape')
+  await L.sleep(3000)
+  const answered = await send(id, facts.subagent.sent.id)
+  await L.sleep(2500)
+  check(
+    'once the operator answered it there, the message goes, once',
+    answered.outcome === 'delivered' && (await turnsWith(answered.id)) === 1,
+    {
+      ...answered,
+      turns: await turnsWith(answered.id),
+      screen: (await L.tuiScreen('s'))
+        .split('\n')
+        .filter((l) => l.trim())
+        .slice(-14)
+    }
+  )
+  await idle()
+  await gap(() => L.tuiSubmit('s', '/new'))
+  const left = await send(id)
+  await L.sleep(1500)
+  check(
+    '/new in a gap: nothing goes into the conversation the terminal left',
+    left.outcome === 'queued' && (await turnsWith(left.id)) === 0,
+    { ...left, turns: await turnsWith(left.id) }
+  )
+
   // ------------------------------------------------------------ the end
   await L.tuiKill('s')
   await adapter.release({ harnuSessionId: 'row' }, 'stop')

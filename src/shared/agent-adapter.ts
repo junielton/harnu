@@ -108,6 +108,15 @@ export interface SessionMetadata {
    * is a session's own fact, not the client's (Codex: only while the operator trusts Harnu's hook).
    */
   toolCallGate?: 'per-call' | 'none'
+  /** T545 stp-10: who the client has answer the session's requests now. It can change while it runs. */
+  requestsAnsweredBy?: 'operator' | 'model'
+  /** T545 stp-10: whether a session started read-only still is. It can change while it runs. */
+  readOnly?: 'holds' | 'can-write'
+  /**
+   * T545 stp-10: whether Harnu could see everything the session asked. `not-all`: for a moment a model
+   * may have answered. `none`: Harnu lost the client for good, and its terminal goes on.
+   */
+  requestsSeen?: 'all' | 'not-all' | 'none'
 }
 
 /** T545 F6: whether a session can be held to the orchestrator guard; `why` says what to do about it. */

@@ -6359,7 +6359,12 @@
     "noEnvironmentDoc": "no environment doc",
     "noMcpVerbs": "no Harnu verbs",
     "untested": "{client} {version}, tested up to {max}",
-    "docMissed": "Started without Harnu's environment doc"
+    "docMissed": "Started without Harnu's environment doc",
+    "modelAnswers": "A model answers this session's requests, not you.",
+    "modelMayHaveAnswered": "For a moment, a model may have answered this session's requests, not you.",
+    "requestsUnseen": "Harnu lost its connection to this session and no longer sees its requests.",
+    "readOnlyCanWrite": "Started read-only, but this conversation can write files.",
+    "readOnlyRules": "Read-only, but a saved \"don't ask again\" answer still lets its command run outside that limit."
   },
   "clients": {
     "runWith": "Run with",
