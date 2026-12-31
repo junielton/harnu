@@ -111,6 +111,7 @@ export class FakeCodex {
     this.on('thread/fork', (c) => opened(c, `fork-${++this.threads}`))
     this.on('thread/name/set', (c) => c.reply({}))
     this.on('thread/settings/update', (c) => c.reply({}))
+    this.on('thread/loaded/list', (c) => c.reply({ data: [], nextCursor: null }))
     this.on('turn/interrupt', (c) => c.reply({}))
     this.on('thread/turns/list', (c) =>
       c.reply({ data: c.server.turns.slice(-1).map((id) => ({ id })), nextCursor: null })

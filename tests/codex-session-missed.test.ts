@@ -1,0 +1,342 @@
+/**
+ * T545 stp-10: the terminal opens another conversation while Harnu's connection to Codex is down. Nobody
+ * tells it later, so Harnu asks what the server has open. The shapes are the ones recorded on 0.180.0
+ * (`docs/studies/T545-F5-codex-0.180-recheck.md`, R10).
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AdapterEvent, Posture } from '../src/shared/agent-adapter'
+import type { FakeCall, FakeServer } from './fakes/codex-server'
+import {
+  codexHarness,
+  codexId,
+  launchReq,
+  script,
+  tick,
+  type CodexHarness
+} from './helpers/codex-harness'
+
+vi.mock('electron', () => ({ app: { getPath: () => '/ud', getVersion: () => '9.9.9' } }))
+
+const CWD = '/work/example-web'
+const ACTIVE = { type: 'active', activeFlags: [] }
+const IDLE = { type: 'idle' }
+
+interface Thread {
+  status?: unknown
+  /** When its last turn began, in ms. Absent: it has none. */
+  turnAt?: number
+  over?: Record<string, unknown>
+  reviewer?: string
+  sandbox?: string
+}
+
+let h: CodexHarness
+let server: FakeServer
+let s: ReturnType<typeof script>
+/** What the server has open, beside the session's first conversation. */
+let open: Record<string, Thread>
+/** While true a connection is refused. */
+let down: boolean
+
+beforeEach(async () => {
+  open = {}
+  down = false
+  h = await codexHarness({
+    reconnectDelaysMs: Array(500).fill(1),
+    openSocket: (path) => {
+      const socket = h.codex.openSocket(down ? '/nowhere' : path)
+      return socket
+    }
+  })
+  h.codex.on('thread/loaded/list', (c) =>
+    c.reply({ data: ['thr-1', ...Object.keys(open)].sort(), nextCursor: null })
+  )
+  h.codex.on('thread/read', (c) => {
+    const id = String(c.params.threadId)
+    const t = open[id]
+    if (!t) return c.fail('thread not found')
+    c.reply({
+      thread: {
+        id,
+        parentThreadId: null,
+        forkedFromId: null,
+        ephemeral: false,
+        threadSource: 'user',
+        preview: t.turnAt === undefined ? '' : 'a prompt',
+        status: t.status ?? IDLE,
+        ...t.over
+      }
+    })
+  })
+  h.codex.on('thread/turns/list', (c) => {
+    const at = open[String(c.params.threadId)]?.turnAt
+    const data = at === undefined ? [] : [{ id: 'turn-x', startedAt: Math.floor(at / 1000) }]
+    c.reply({ data, nextCursor: null })
+  })
+  h.codex.on('thread/resume', (c) => {
+    const id = String(c.params.threadId)
+    const t = open[id]
+    c.reply({
+      ...h.codex.threadAnswer(id, t?.status ?? IDLE),
+      approvalPolicy: 'on-request',
+      approvalsReviewer: t ? (t.reviewer ?? 'auto_review') : 'user',
+      sandbox: { type: t ? (t.sandbox ?? 'workspaceWrite') : 'readOnly' }
+    })
+    script(c.server).opened(id)
+  })
+  h.codex.on('thread/settings/update', (c) => {
+    const t = open[String(c.params.threadId)]
+    if (t) {
+      t.reviewer = String(c.params.approvalsReviewer)
+      if (c.params.sandboxPolicy) t.sandbox = 'readOnly'
+    }
+    c.reply({})
+  })
+})
+afterEach(() => h.adapter.dispose())
+
+async function launch(posture: Posture = 'ask'): Promise<void> {
+  await h.adapter.launch(launchReq('row-1', CWD, { posture }))
+  server = h.codex.started[0]
+  s = script(server)
+}
+
+/** The connection goes, `act` happens in the terminal, and it comes back. */
+async function gap(act: () => void): Promise<void> {
+  const before = sent('thread/loaded/list').length
+  down = true
+  server.dropConnections()
+  act()
+  await tick(10)
+  down = false
+  await vi.waitFor(() => expect(sent('thread/loaded/list').length).toBeGreaterThan(before))
+  await tick(15)
+}
+
+const sent = (method: string): Array<Record<string, unknown>> =>
+  server.frames.flatMap((f) => (f.method === method ? [f.params ?? {}] : []))
+const updates = (): Array<Record<string, unknown>> => sent('thread/settings/update')
+const boundTo = (): string[] => h.of('identity.bound').map((e) => e.nativeId)
+const told = (): unknown[] =>
+  h
+    .of('session.metadata.updated')
+    .filter((e) => !('readOnly' in e.metadata && e.metadata.readOnly === 'holds'))
+    .map((e) => [e.ref.nativeId, e.metadata])
+const asks = (threadId: string): AdapterEvent[] => {
+  s.askCommand(9, threadId)
+  return h.of('approval.requested')
+}
+
+describe('a conversation of /new that Harnu did not hear of', () => {
+  it('asks the operator, and the row goes to it when it starts to work', async () => {
+    await launch()
+    const id = codexId(Date.now() + 1000)
+    await gap(() => void (open[id] = {}))
+    expect(updates()).toEqual([{ threadId: id, approvalsReviewer: 'user' }])
+    // Nobody can say yet that the terminal still shows it.
+    expect(boundTo()).toEqual(['thr-1'])
+
+    open[id] = { ...open[id], status: ACTIVE, turnAt: Date.now() }
+    s.startTurn(id, 'n1')
+    await vi.waitFor(() => expect(boundTo()).toEqual(['thr-1', id]))
+    await vi.waitFor(() => expect(sent('thread/resume').at(-1)?.threadId).toBe(id))
+    asks(id)
+    await vi.waitFor(() =>
+      expect(h.of('approval.requested').map((e) => e.ref.nativeId)).toEqual([id])
+    )
+    expect(updates()).toHaveLength(1)
+    expect(told()).toEqual([])
+  })
+
+  it('that works already: the row goes at once, and says a model answers until that turn ends', async () => {
+    await launch()
+    const id = codexId(Date.now() + 1000)
+    await gap(() => void (open[id] = { status: ACTIVE, turnAt: Date.now() + 1000 }))
+    await vi.waitFor(() => expect(updates()).toHaveLength(1))
+    expect(boundTo()).toEqual(['thr-1', id])
+    expect(h.states().at(-1)).toBe('working')
+    // Codex names the operator from now on, but the turn that runs keeps the one it began with.
+    await tick(20)
+    expect(told()).toEqual([
+      [id, { requestsAnsweredBy: 'model' }],
+      [id, { requestsSeen: 'not-all' }]
+    ])
+    open[id].status = IDLE
+    s.endTurn(id, 'turn-x')
+    await vi.waitFor(() => expect(told().at(-1)).toEqual([id, { requestsAnsweredBy: 'operator' }]))
+  })
+
+  it('whose turn is over: the row goes to it and says that a model may have answered', async () => {
+    await launch()
+    const id = codexId(Date.now() + 1000)
+    await gap(() => void (open[id] = { turnAt: Date.now() + 1000 }))
+    expect(boundTo()).toEqual(['thr-1', id])
+    await vi.waitFor(() => expect(updates()).toHaveLength(1))
+    await vi.waitFor(() =>
+      expect(told()).toEqual([
+        [id, { requestsAnsweredBy: 'model' }],
+        [id, { requestsSeen: 'not-all' }],
+        [id, { requestsAnsweredBy: 'operator' }]
+      ])
+    )
+    // The next conversation Harnu hears of is not in doubt.
+    s.threadStarted('new-2')
+    open['new-2'] = {}
+    await vi.waitFor(() => expect(told().at(-1)).toEqual(['new-2', { requestsSeen: 'all' }]))
+  })
+
+  it('nothing is said when Codex’s own settings have the operator answer', async () => {
+    await launch()
+    const id = codexId(Date.now() + 1000)
+    await gap(() => void (open[id] = { turnAt: Date.now() + 1000, reviewer: 'user' }))
+    expect(boundTo()).toEqual(['thr-1', id])
+    expect(told()).toEqual([])
+  })
+
+  it('in a read-only session gets its sandbox too', async () => {
+    await launch('read-only')
+    const id = codexId(Date.now() + 1000)
+    await gap(() => void (open[id] = {}))
+    expect(updates()).toEqual([
+      {
+        threadId: id,
+        approvalsReviewer: 'user',
+        approvalPolicy: 'on-request',
+        sandboxPolicy: { type: 'readOnly' }
+      }
+    ])
+  })
+
+  it('several in one gap are all set, and the row goes to the one that works', async () => {
+    await launch()
+    const ids = [1, 2, 3].map((n) => codexId(Date.now() + 1000 + n, n))
+    await gap(() => ids.forEach((id) => (open[id] = {})))
+    expect(updates().map((u) => u.threadId)).toEqual(ids)
+    expect(boundTo()).toEqual(['thr-1'])
+    open[ids[1]].status = ACTIVE
+    s.status(ids[1], 'active')
+    await vi.waitFor(() => expect(boundTo()).toEqual(['thr-1', ids[1]]))
+  })
+
+  it('of two that worked, the row goes to the last one', async () => {
+    await launch()
+    const [a, b] = [1, 2].map((n) => codexId(Date.now() + 1000 + n, n))
+    await gap(() => {
+      open[a] = { turnAt: Date.now() + 5000, reviewer: 'user' }
+      open[b] = { turnAt: Date.now() + 2000, reviewer: 'user' }
+    })
+    expect(boundTo()).toEqual(['thr-1', a])
+    // Nobody looked at who answered in the other one.
+    expect(told()).toEqual([[a, { requestsSeen: 'not-all' }]])
+  })
+
+  it('that starts to work while Harnu is still looking is not lost', async () => {
+    await launch()
+    const id = codexId(Date.now() + 1000)
+    const read = h.codex.scripted('thread/read')
+    h.codex.on('thread/read', (c) => {
+      read(c)
+      s.status(id, 'active')
+    })
+    await gap(() => void (open[id] = {}))
+    await vi.waitFor(() => expect(boundTo()).toEqual(['thr-1', id]))
+  })
+})
+
+describe('what else the server has open', () => {
+  it('one opened with /resume in the gap is set as well', async () => {
+    await launch()
+    const id = codexId(Date.now() - 60_000)
+    await gap(() => void (open[id] = { turnAt: Date.now() - 60_000 }))
+    expect(updates()).toEqual([{ threadId: id, approvalsReviewer: 'user' }])
+    expect(boundTo()).toEqual(['thr-1'])
+    expect(told()).toEqual([])
+  })
+
+  it('a subagent, a title and /side are not the operator’s: nothing is set', async () => {
+    await launch()
+    const at = Date.now() + 1000
+    await gap(() => {
+      open[codexId(at, 1)] = { status: ACTIVE, turnAt: at, over: { parentThreadId: 'thr-1' } }
+      open[codexId(at, 2)] = { over: { ephemeral: true, threadSource: 'thread_title' } }
+      open[codexId(at, 3)] = { over: { ephemeral: true, threadSource: 'tui_side_chat' } }
+      open[codexId(at, 4)] = { status: ACTIVE, turnAt: at, over: { threadSource: 'something' } }
+    })
+    s.status(codexId(at, 4), 'active')
+    await tick(10)
+    expect(updates()).toEqual([])
+    expect(boundTo()).toEqual(['thr-1'])
+    expect(told()).toEqual([])
+  })
+
+  it('one the terminal had open before is left as the operator set it', async () => {
+    await launch()
+    open['new-1'] = {}
+    s.threadStarted('new-1')
+    await vi.waitFor(() => expect(updates()).toHaveLength(1))
+    open['new-2'] = {}
+    s.threadStarted('new-2')
+    await vi.waitFor(() => expect(updates()).toHaveLength(2))
+    await gap(() => undefined)
+    expect(updates()).toHaveLength(2)
+    expect(told()).toEqual([])
+  })
+
+  it('a move that is heard after the gap wins', async () => {
+    await launch()
+    const id = codexId(Date.now() + 1000)
+    const held: FakeCall[] = []
+    const read = h.codex.scripted('thread/read')
+    h.codex.on('thread/read', (c) => void held.push(c))
+    await gap(() => void (open[id] = { turnAt: Date.now() + 1000, reviewer: 'user' }))
+    open['new-2'] = {}
+    s.threadStarted('new-2')
+    held.forEach(read)
+    await tick(20)
+    expect(boundTo()).toEqual(['thr-1', 'new-2'])
+  })
+})
+
+describe('when Harnu cannot see', () => {
+  it('a connection lost again while it looks: it looks again, from the first loss', async () => {
+    await launch()
+    const at = Date.now() + 1000
+    const id = codexId(at)
+    const list = h.codex.scripted('thread/loaded/list')
+    let drops = 1
+    h.codex.on('thread/loaded/list', (c) => {
+      if (drops-- > 0) return server.dropConnections()
+      list(c)
+    })
+    await gap(() => void (open[id] = { turnAt: at }))
+    await vi.waitFor(() => expect(updates()).toHaveLength(1))
+    expect(boundTo()).toEqual(['thr-1', id])
+  })
+
+  it('a Codex that does not say what it has open: the row says a model may have answered', async () => {
+    await launch()
+    h.codex.on('thread/loaded/list', (c) => c.fail('unknown method', -32601))
+    await gap(() => undefined)
+    await vi.waitFor(() => expect(told()).toEqual([['thr-1', { requestsSeen: 'not-all' }]]))
+    s.startTurn('thr-1', 't1')
+    expect(h.states().at(-1)).toBe('working')
+  })
+
+  it('when it gives up, the row says that Harnu sees no request any more', async () => {
+    await h.adapter.dispose()
+    h = await codexHarness()
+    await launch()
+    h.codex.on('thread/resume', (c) => c.fail('gone'))
+    server.dropConnections()
+    await vi.waitFor(() => expect(told()).toEqual([['thr-1', { requestsSeen: 'none' }]]))
+    expect(h.states().at(-1)).toBe('unknown')
+  })
+
+  it('a server that is gone asks nothing, so nothing is said of its requests', async () => {
+    await launch()
+    h.codex.crash(server)
+    await tick(20)
+    expect(h.states().at(-1)).toBe('unknown')
+    expect(told()).toEqual([])
+  })
+})

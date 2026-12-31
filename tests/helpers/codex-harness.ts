@@ -96,6 +96,12 @@ export async function codexHarness(
   }
 }
 
+/** An id as Codex makes them, UUIDv7: its first 48 bits are the moment, in ms. `n` tells two apart. */
+export const codexId = (ms: number, n = 1): string => {
+  const t = ms.toString(16).padStart(12, '0')
+  return `${t.slice(0, 8)}-${t.slice(8)}-7000-8000-${n.toString(16).padStart(12, '0')}`
+}
+
 export const launchReq = (
   row: string,
   cwd: string,
