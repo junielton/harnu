@@ -238,6 +238,61 @@ describe('createShelveRestorer.ensure', () => {
   })
 })
 
+describe('what a returned worktree gets (artifacts S-7)', () => {
+  const inherit = vi.fn(async (): Promise<string | null> => null)
+
+  beforeEach(() => inherit.mockClear())
+
+  it('runs once the folder is back and the entry is forgotten', async () => {
+    const h = harness({ inherit })
+    inherit.mockImplementationOnce(async () => {
+      h.calls.push('inherit')
+      return null
+    })
+    await createShelveRestorer(h.deps).ensure('/t/feat-x')
+    expect(h.calls.slice(-3)).toEqual(['restore', 'forget', 'inherit'])
+    expect(inherit).toHaveBeenCalledWith(entry.repoPath, entry.worktreePath)
+  })
+
+  it('never fails the restore, and reports what it could not do', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    inherit.mockRejectedValueOnce(new Error('boom'))
+    const thrown = await createShelveRestorer(harness({ inherit }).deps).ensure('/t/feat-x')
+    expect(thrown.status).toBe('restored')
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('[gc]'), entry.id, 'boom')
+
+    inherit.mockResolvedValueOnce('publishing is not blocked')
+    const warned = await createShelveRestorer(harness({ inherit }).deps).ensure('/t/feat-x')
+    expect(warned.status).toBe('restored')
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('[gc]'),
+      entry.id,
+      'publishing is not blocked'
+    )
+    warn.mockRestore()
+  })
+
+  // Writing into a folder whose entry stays would make the next call see it as changed and move it.
+  it('waits until the entry is gone', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const h = harness({ inherit })
+    h.forget.mockRejectedValueOnce(new Error('disk full'))
+    const r = createShelveRestorer(h.deps)
+    await r.ensure('/t/feat-x')
+    expect(inherit).not.toHaveBeenCalled()
+    h.exists.value = true
+    expect((await r.ensure('/t/feat-x')).status).toBe('present')
+    expect(inherit).toHaveBeenCalledTimes(1)
+    warn.mockRestore()
+  })
+
+  it('does not run when nothing came back', async () => {
+    const h = harness({ inherit, readRecord: async () => null })
+    expect((await createShelveRestorer(h.deps).ensure('/t/feat-x')).status).toBe('failed')
+    expect(inherit).not.toHaveBeenCalled()
+  })
+})
+
 describe('createShelveRestorer.restoreById', () => {
   it('restores the entry with that id and answers not-shelved for an unknown one', async () => {
     const h = harness()
