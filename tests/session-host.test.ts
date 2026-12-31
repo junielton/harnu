@@ -1227,7 +1227,7 @@ describe('a card’s launch on another client, waited for (T545 F7)', () => {
     env.api.ptyCreate.mockRejectedValue(new Error(REFUSED))
     await host.showInHost('A', id)
     expect(await refusal).toBe(REFUSED)
-    expect(sessions.findSessionById(id)).toBeUndefined()
+    expect(sessions.findSessionById(id)).toBeNull()
   })
 
   it('started: answers null, and the row stays', async () => {

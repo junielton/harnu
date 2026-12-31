@@ -55,7 +55,7 @@ function setup(cards: unknown[], created: { createdBranch: string | null } | nul
       grantId: 'grant-1',
       grantBudgetRemaining: 2
     })),
-    roadmapResolveRouting: vi.fn(async () => ({ model: 'sonnet', effort: 'high' })),
+    routingPolicyResolve: vi.fn(async () => ({ model: 'sonnet', effort: 'high' })),
     roadmapBindSession: vi.fn(async () => ({ ok: true })),
     worktreeCreate: vi.fn(async () => ({
       path: WT,

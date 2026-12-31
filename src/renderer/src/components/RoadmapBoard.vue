@@ -767,6 +767,8 @@ async function spawnAndBind(
   if (target.kind === 'skip-internal') return null
 
   let spawnFolder = folder
+  /** Take back the worktree cut for a session that never started. */
+  let undoWorktree = async (): Promise<void> => {}
   if (target.kind === 'worktree') {
     try {
       const created = await window.api.worktreeCreate({
@@ -785,6 +787,16 @@ async function spawnAndBind(
       // landed in the model via the 250ms `onFolderAdopted` debounce, guaranteeing
       // a miss that orphaned the freshly-seeded worktree on every retry.
       sessions.registerFolderImmediate(created.adopted)
+      undoWorktree = async () => {
+        await window.api
+          .worktreeRemove({
+            repoPath: target.repoPath,
+            worktreePath: created.path,
+            force: true,
+            deleteBranch: created.createdBranch !== null
+          })
+          .catch((err) => console.error('[roadmap] could not remove the worktree of a card:', err))
+      }
     } catch (err) {
       // BUG-40 §3.2: surface the real cause instead of a bare `catch {}`.
       ui.pushToast({
@@ -811,6 +823,11 @@ async function spawnAndBind(
     return null
   }
   const sessionId = dispatch.sessionId
+  // T545 F7: another client can still refuse the launch. The terminal says why; the card stays put.
+  if (launch.provider && (await sessions.cardLaunchRefusal(sessionId)) !== null) {
+    await undoWorktree()
+    return null
+  }
   if (!bind) return sessionId
   const teammateOf = target.kind === 'same-folder' ? target.teammateOf : undefined
   const note = teammateOf ? `${launch.note}\nteammate-of: ${teammateOf}` : launch.note
@@ -822,7 +839,7 @@ async function spawnAndBind(
     target.kind === 'worktree'
       ? target.branch
       : (sessions.findFolderByPath(spawnFolder)?.gitBranch ?? undefined) || undefined
-  await roadmap.bindSession(card.slug, sessionId, note, target.substrate, executedIn)
+  await roadmap.bindSession(card.slug, sessionId, note, target.substrate, executedIn, folder)
   return sessionId
 }
 

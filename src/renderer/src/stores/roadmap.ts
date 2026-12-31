@@ -653,10 +653,12 @@ export const useRoadmapStore = defineStore('roadmap', () => {
     sessionId: string,
     dispatchedWith?: string,
     substrate?: string,
-    executedIn?: string
+    executedIn?: string,
+    /** The board the card is on, for a caller that waited: the open board can be another one by then. */
+    folder = folderPath.value ?? ''
   ): ReturnType<typeof window.api.roadmapBindSession> {
     return window.api.roadmapBindSession({
-      folder: folderPath.value ?? '',
+      folder,
       slug,
       sessionId,
       ...(dispatchedWith ? { dispatchedWith } : {}),

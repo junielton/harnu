@@ -3416,6 +3416,8 @@ const api = {
      */
     adopted: FolderAdoptedWire
     warnings: string[]
+    /** The branch this call made, or null when it made none. */
+    createdBranch: string | null
     /** BUG-40 §3.5 / BUG-50 absorbed: non-blocking slug-collision warning. */
     existingWork?: ExistingWorkMatch[]
   }> => ipcRenderer.invoke('worktree:create', args),

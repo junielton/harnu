@@ -621,9 +621,9 @@ async function buildLiveTerminal(
     })
   } catch (e) {
     // A closed launch is refused by main: that is what the close asked for.
-    launched(!pending.closed)
+    const message = spawnFailureText(e)
+    launched(!pending.closed, message)
     if (!pending.closed) {
-      const message = spawnFailureText(e)
       useUiStore().pushToast({
         kind: 'danger',
         title: i18n.global.t('terminalPane.spawnFailed'),
