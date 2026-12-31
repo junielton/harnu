@@ -181,10 +181,10 @@ describe('what takes no form', () => {
   })
 
   it('leaves past prompts to the exact word', async () => {
-    const session = { prompts: [{ at: '2026-12-01T10:00:00Z', text: 'weigh the scales' }] }
-    const found = await searchPrompts([session as IndexedSession], 'scale', async () => {})
+    const session = { prompts: [{ at: '2026-12-01T10:00:00Z', text: 'o time migrou' }] }
+    const found = await searchPrompts([session as IndexedSession], 'migrar', async () => {})
     expect(found).toEqual([])
-    const exact = await searchPrompts([session as IndexedSession], 'scales', async () => {})
+    const exact = await searchPrompts([session as IndexedSession], 'migrou', async () => {})
     expect(exact).toHaveLength(1)
   })
 })
@@ -201,7 +201,7 @@ describe('the words of the query', () => {
         [id('two')]: note('Note', 'The harbor lantern.'),
         [id('one')]: note('Note', 'One scale, two scales.')
       },
-      'scale scales harbor lantern'
+      'scale scales harbor lantern meadow'
     )
     expect(names(answer)).toEqual([id('two')])
   })
@@ -242,6 +242,6 @@ describe('where the forms of a word start', () => {
       }
     }
     expect(folded.length).toBeGreaterThan(1500)
-    expect(lost).toEqual([])
+    expect(lost.join(', ')).toBe('')
   })
 })
