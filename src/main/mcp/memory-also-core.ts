@@ -151,7 +151,10 @@ export function mergeRanked(
   // The only page with all the words of the query has a place, never in a leading page's or in the
   // one left to a phrasing. It goes right after what replaced it, which stays where it is: only a
   // successor that the limit cut comes along, directly before it.
-  const complete = own.hits.filter((hit) => !hit.missing?.length)
+  // A page that holds them as themselves stays the only one beside pages that hold forms of them.
+  const all = own.hits.filter((hit) => !hit.missing?.length)
+  const themselves = all.filter((hit) => !hit.byForm)
+  const complete = themselves.length ? themselves : all
   const only = complete.length === 1 ? complete[0].page : undefined
   if (only !== undefined && limit > 1 && !ordered.includes(only)) {
     const next = successor(only)
