@@ -1529,11 +1529,14 @@ export function wordSearch(
         ...(asWritten ? { asWritten: whole ? 'whole' : 'inside' } : {}),
         ...(missing.length ? { missing } : {}),
         ...(lacks ? { lacks } : {}),
-        ...(byForm ? { byForm } : {})
+        ...(byForm ? { byForm } : {}),
+        ...(forms ? { typed: different(scan.heldExact) } : {})
       })
     }
     const pages: PageFound[] = []
-    for (const scan of enough.length ? enough : scans) {
+    // Forms may add to the pages that reach the two words, never be the reason one is left out.
+    const cut = scans.some((s) => s.asWritten.length > 0 || different(s.heldExact) >= need)
+    for (const scan of cut ? enough : scans) {
       if (pages.length && pages.length % PAGES_PER_PAUSE === 0) await pause()
       pages.push(weighed(scan))
     }
