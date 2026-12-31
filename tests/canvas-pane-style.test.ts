@@ -377,8 +377,8 @@ describe('DiagramPane properties panel — when it shows', () => {
     await select(w, 'e-1')
     expect(selectedIds(w)).toEqual(['e-1'])
     expect(panel(w)).toBe(true)
-    // The two heads share one group, which comes first.
-    expect(groups(w)).toEqual(['heads', 'tone', 'stroke', 'motion'])
+    // The line comes first, then the group the two heads share.
+    expect(groups(w)).toEqual(['line', 'heads', 'tone', 'stroke', 'motion'])
     expect(layers(w)).toBe(false)
   })
 

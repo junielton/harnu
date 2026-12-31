@@ -394,9 +394,10 @@ function edgeFromCell(cell: Record<string, unknown>, base?: CanvasEdge): CanvasE
   // `toX6Edge` mirrors the document's label, router and props into `data`, so an
   // arrow absent from `base` (restored by undo after a Save) keeps them. The base
   // only fills in what a cell's data lacks.
-  // No fallback for the label: the data is complete, and a label removed by hand stays so.
+  // No fallback for the label or the router: the data is complete, and one removed by hand
+  // stays so.
   const label = typeof data.label === 'string' ? data.label : undefined
-  const router = typeof data.router === 'string' ? data.router : base?.router
+  const router = typeof data.router === 'string' ? data.router : undefined
   // No base fallback for props either: every edge cell is rendered by `toX6Edge` or minted
   // by `operatorEdgeSpec`, so its data is complete, and a reset-to-default (U5)
   // must be able to remove them.

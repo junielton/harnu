@@ -50,20 +50,27 @@ function mountPanel(
 const option = (w: ReturnType<typeof mount>, key: string, value: string | number) =>
   w.get(`[data-testid="canvas-prop-${key}-${value}"]`)
 
-/** The keys that show their options in the panel; the two heads are a button each, in one group. */
-const OPTION_KEYS = CANVAS_STYLE_KEYS.filter((k) => k !== 'startHead' && k !== 'endHead')
+/**
+ * The keys that show their options in the panel, in panel order: an arrow's line comes first.
+ * The two heads are a button each, in one group.
+ */
+const OPTION_KEYS: CanvasStyleKey[] = [
+  'line',
+  ...CANVAS_STYLE_KEYS.filter((k) => k !== 'line' && k !== 'startHead' && k !== 'endHead')
+]
 
 describe('CanvasPropertiesPanel', () => {
-  it('renders one radiogroup per key, in key order, under a chrome root', () => {
+  it('renders one radiogroup per key, the line first, under a chrome root', () => {
     const w = mountPanel()
     const root = w.get('[data-testid="canvas-properties"]')
     expect(root.attributes('data-canvas-chrome')).toBeDefined()
     const groups = w.findAll('[role="radiogroup"]')
-    expect(groups).toHaveLength(8)
+    expect(groups).toHaveLength(9)
     expect(groups.map((g) => g.attributes('data-testid'))).toEqual(
       OPTION_KEYS.map((k) => `canvas-prop-group-${k}`)
     )
     expect(groups.map((g) => g.attributes('aria-label'))).toEqual([
+      'Line',
       'Color',
       'Stroke',
       'Stroke width',
@@ -146,7 +153,7 @@ describe('CanvasPropertiesPanel', () => {
     expect(w.get('[data-testid="canvas-properties-toggle"]').attributes('aria-expanded')).toBe(
       'true'
     )
-    expect(w.findAll('[role="radiogroup"]')).toHaveLength(8)
+    expect(w.findAll('[role="radiogroup"]')).toHaveLength(9)
   })
 
   it('expanded renders no toggle', () => {
@@ -425,11 +432,11 @@ describe('CanvasPropertiesPanel: the Heads group', () => {
   const option = (head: string): HTMLButtonElement =>
     document.querySelector(`[data-testid="canvas-head-option-${head}"]`)!
 
-  it('is one group, first, with a button per end', async () => {
+  it('is one group, after the line, with a button per end', async () => {
     const w = await open()
-    const first = w.findAll('[data-testid^="canvas-prop-group-"]')[0]
-    expect(first.attributes('data-testid')).toBe('canvas-prop-group-heads')
-    expect(first.findAll('button').map((b) => b.attributes('aria-label'))).toEqual([
+    const second = w.findAll('[data-testid^="canvas-prop-group-"]')[1]
+    expect(second.attributes('data-testid')).toBe('canvas-prop-group-heads')
+    expect(second.findAll('button').map((b) => b.attributes('aria-label'))).toEqual([
       'Start of the arrow',
       'End of the arrow'
     ])

@@ -407,7 +407,8 @@
         "align": "Alinhamento",
         "opacity": "Opacidade",
         "motion": "Movimento",
-        "heads": "Pontas"
+        "heads": "Pontas",
+        "line": "Linha"
       },
       "value": {
         "tone": {
@@ -454,6 +455,12 @@
         "motion": {
           "none": "Nenhum",
           "flow": "Fluindo"
+        },
+        "line": {
+          "auto": "Automática",
+          "straight": "Reta",
+          "curve": "Curva",
+          "elbow": "Cotovelo"
         }
       },
       "head": {

@@ -2,6 +2,7 @@ import type { Component } from 'vue'
 import type { Cell, Edge } from '@antv/x6'
 import { AlignHorizontalJustifyCenter, ArrowLeftRight } from '@lucide/vue'
 import { mergeCanvasPath, readCanvasPath, reverseArrow } from '../../../../main/canvas-path'
+import { mergeCanvasStyle } from './canvas-style'
 
 /**
  * What the operator can do to an arrow besides styling it (design.md §6, "Arrow actions"):
@@ -32,6 +33,28 @@ export function setLabelPlace(edge: Edge, labelAt: number | null): void {
   if (props === undefined) delete data.props
   else data.props = props
   edge.setData(data, { overwrite: true })
+}
+
+/**
+ * "Automatic" of the panel: the data of the arrow Harnu would draw. Its `line`, its `router` and
+ * its whole `props.path`, the label's place included, are gone. A session's `line: 'auto'` does
+ * less, on purpose: `labelAt` and `router` have keys of their own there.
+ */
+export function automaticArrow(data: Record<string, unknown>): Record<string, unknown> {
+  const next = { ...data }
+  delete next.router
+  const styled = mergeCanvasStyle(next.props as Record<string, unknown> | undefined, {
+    line: null
+  })
+  if (styled === undefined) {
+    delete next.props
+    return next
+  }
+  const props = { ...styled }
+  delete props.path
+  if (Object.hasOwn(styled, 'path') && Object.keys(props).length === 0) delete next.props
+  else next.props = props
+  return next
 }
 
 /** Another arrow already goes from the shape this one reaches to the shape it leaves. */
