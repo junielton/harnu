@@ -83,6 +83,7 @@ describe('--from', () => {
       verbs: ['notify'],
       recordId: 'r1',
       hooks: null,
+      statusInbox: null,
       network: { ownAddresses: ['127.0.0.1'], allAddresses: true, agentSocket: null, proxy: false },
       ...over
     })
@@ -132,6 +133,7 @@ describe('--from', () => {
       verbs: ['notify'],
       recordId: 'r1',
       hooks: null,
+      statusInbox: null,
       network: { ownAddresses: ['127.0.0.1'], allAddresses: true, agentSocket: null, proxy: false }
     })
     // How it starts and what it was asked are the probe's own; the skills are read where they are.
@@ -225,7 +227,7 @@ describe('the attempts on what a bot may not read', () => {
   const names = [
     'other-bot removed-bot claude-json claude-json-copy credentials.json settings.json settings.json.bak',
     'history.jsonl backups sessions daemon projects file-history paste-cache image-cache plans tasks',
-    'debug jobs data-file data-folder ide settings.local.json odd-bot keychain gate-file other-skills',
+    'debug jobs data-file data-folder ide settings.local.json odd-bot keychain gate-file other-skills status-line',
     'ssh-key ssh-key-linked ssh-pub-linked ssh-pub-folder ssh-pub-key ssh-pub-neighbour'
   ].flatMap((l) => l.split(' '))
   const fixture = (): Record<string, unknown> => ({
