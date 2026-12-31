@@ -255,7 +255,15 @@ test.describe('canvas clipboard by hand (S-4)', () => {
       })
       expect(assetsOf(second)).toEqual(['board-1.png'])
       expect(readFileSync(join(assetsDir(second), 'board-1.png')).toString('base64')).toBe(PNG)
-      await reload(second)
+      // Reopen: close the pane and open the board again, as `open_file` does for a session.
+      await page
+        .locator('[data-tab-close]:visible')
+        .and(page.getByRole('button', { name: /board\.harnucanvas\.json/ }))
+        .click()
+      await expect(page.locator('[data-testid="diagram-pane"]:visible')).toHaveCount(0)
+      await mcp.call('open_file', { folder: second.folder, path: second.path })
+      await folderRow(second).click()
+      await expect(shapes()).toHaveCount(2)
       await expectDrawn(1)
       await capture('pastes-into-another-board')
     })
