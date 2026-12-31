@@ -259,7 +259,7 @@ export const useTabsStore = defineStore('tabs', () => {
 
   /** Ask main, once, for the saved layouts of folders not read yet. */
   function loadSaved(): Promise<void> {
-    savedRead ??= Promise.resolve(window.api.tabLayoutsOwned?.())
+    savedRead ??= Promise.resolve(window.api?.tabLayoutsOwned?.())
       .then((all) => {
         for (const { folder, layout } of all ?? []) {
           savedLayouts.value[folder] = repairLayout(layout)

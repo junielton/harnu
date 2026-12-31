@@ -11,10 +11,12 @@ let read: Promise<ProviderGates> | null = null
 
 /** Whether a closed session of this id's provider can be opened again. An unknown provider cannot. */
 export async function canResume(sessionId: string): Promise<boolean> {
-  read ??= window.api.adaptersGates().catch(() => {
-    read = null
-    return {}
-  })
+  read ??= Promise.resolve(window.api?.adaptersGates?.())
+    .then((gates) => gates ?? {})
+    .catch(() => {
+      read = null
+      return {}
+    })
   const gates = await read
   const provider = parseSessionId(sessionId)?.provider
   return !!provider && gates?.[provider]?.resume === true
