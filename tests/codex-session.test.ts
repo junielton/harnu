@@ -267,6 +267,86 @@ describe('launch', () => {
       expect(codex.live()).toEqual([])
     })
 
+    it('whoever else it names is refused too, under any name', async () => {
+      for (const [i, approvalsReviewer] of ['guardian_subagent', 'someone_new'].entries()) {
+        codex.on('thread/start', (c) =>
+          c.reply({
+            ...codex.threadAnswer('thr-9'),
+            approvalPolicy: 'on-request',
+            approvalsReviewer
+          })
+        )
+        expect(await failure(adapter.launch(req(`row-${i}`)))).toMatch(refused)
+      }
+    })
+
+    it('so is an answer that does not say who answers, in words that blame no setting', async () => {
+      const unsaid = (method: string): void =>
+        codex.on(method, (c) => {
+          const { approvalsReviewer: _, ...rest } = codex.threadAnswer('thr-9')
+          c.reply({ ...rest, approvalPolicy: 'on-request' })
+        })
+      for (const m of ['thread/start', 'thread/resume', 'thread/fork']) unsaid(m)
+      const said = [
+        await failure(adapter.launch(req('row-1'))),
+        await failure(resume('row-2', 'thr-9')),
+        await failure(adapter.fork!({ ...req('row-3'), fromNativeId: 'thr-1' }))
+      ]
+      for (const m of said) {
+        expect(m).toMatch(/did not say who answers its requests/)
+        expect(m).not.toMatch(/settings|organization/i)
+      }
+      expect(codex.live()).toEqual([])
+    })
+
+    describe('the copy of a refused fork', () => {
+      const deleted = (): unknown[] =>
+        codex.started.flatMap((s) =>
+          s.frames.flatMap((f) => (f.method === 'thread/delete' ? [f.params] : []))
+        )
+      const copy = (id: string, forkedFromId: unknown = 'thr-1'): void =>
+        codex.on('thread/fork', (c) =>
+          c.reply({
+            thread: { id, forkedFromId, status: { type: 'idle' } },
+            approvalPolicy: 'on-request',
+            approvalsReviewer: 'auto_review'
+          })
+        )
+      const fork = (): Promise<string> =>
+        failure(adapter.fork!({ ...req('row-1'), fromNativeId: 'thr-1' }))
+
+      it('is removed from Codex, and nothing else is', async () => {
+        copy('fork-9')
+        codex.on('thread/delete', (c) => c.reply({}))
+        expect(await fork()).toMatch(refused)
+        expect(deleted()).toEqual([{ threadId: 'fork-9' }])
+      })
+
+      it('stays when Codex does not say it is a copy of this session', async () => {
+        for (const from of ['thr-7', null, undefined]) {
+          copy('fork-9', from)
+          expect(await fork()).toMatch(refused)
+        }
+        expect(deleted()).toEqual([])
+      })
+
+      it('that Codex does not remove is named, and the reason stays', async () => {
+        copy('fork-9')
+        codex.on('thread/delete', (c) => c.fail('no'))
+        const said = await fork()
+        expect(said).toMatch(refused)
+        expect(said).toMatch(/The copy stays in Codex’s conversations/)
+      })
+
+      it('a refused start and a refused resume remove nothing', async () => {
+        forced('thread/start')
+        forced('thread/resume')
+        await failure(adapter.launch(req('row-1')))
+        await failure(resume('row-2', 'thr-9'))
+        expect(deleted()).toEqual([])
+      })
+    })
+
     it('a session that asks nothing starts', async () => {
       forced('thread/start')
       await adapter.launch(req('row-1', { posture: 'bypass' }))
