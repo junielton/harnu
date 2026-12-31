@@ -103,8 +103,14 @@ async function hooksScreen(tui, key) {
   return screen
 }
 
-const DENIED = /delegate this/
+const DENIED = /delegate this write/
 const SILENT = /Harnu did not answer/
+
+/** A shell command that is a patch adding `file`, in one of the forms Codex reports as `apply_patch`. */
+const shellPatch = (file, before = '', program = 'apply_patch') =>
+  `CALL exec_command ${JSON.stringify({
+    cmd: `${before}${program} <<'EOF'\n*** Begin Patch\n*** Add File: ${file}\n+x\n*** End Patch\nEOF`
+  })}`
 
 const scenarios = {
   async guard() {
@@ -125,29 +131,27 @@ args = ["${L.HERE}/mcp-echo.mjs"]
       before.on === false && /\/hooks/.test(before.why),
       before
     )
-    await s.turn('SHELL touch untrusted.txt')
+    await s.turn('PATCH untrusted.txt')
     check('an untrusted hook changes nothing', w.inProj('untrusted.txt') && w.hooks.length === 0)
 
     facts.hooksScreen = (await hooksScreen(s.tui, 't')).split('\n').filter((l) => l.trim())
     check('trusted in /hooks, the session can be held', (await s.gate()).on === true)
     check('and its row is told', s.gateEvents().join() === 'per-call', s.gateEvents())
 
-    await s.turn('SHELL touch unarmed.txt')
+    await s.turn('PATCH unarmed.txt')
     check('AC-5: an unarmed session goes on', w.inProj('unarmed.txt'))
     check('AC-5: and Harnu is not asked about it', w.hooks.length === 0, w.hooks)
 
     await arm(s.address, d.proj)
+    await fs.mkdir(path.join(d.proj, '.harnu'))
     const denies = {
-      'a shell command': ['SHELL touch shell.txt', 'shell.txt'],
       apply_patch: ['PATCH patch.txt', 'patch.txt'],
-      'apply_patch in the shell': [
-        `SHELL apply_patch '*** Begin Patch\n*** Add File: inshell.txt\n+x\n*** End Patch'`.replace(
-          /\n/g,
-          '\\n'
-        ),
-        'inshell.txt'
+      'apply_patch from a shell': [shellPatch('inshell.txt'), 'inshell.txt'],
+      'applypatch from a shell': [shellPatch('other.txt', '', 'applypatch'), 'other.txt'],
+      'apply_patch from a shell that changes folder first': [
+        shellPatch('../climb.txt', 'cd .harnu && '),
+        'climb.txt'
       ],
-      'a write after a read': ['SHELL git status && touch after.txt', 'after.txt'],
       'a patch out of .harnu': ['PATCH .harnu/../out.txt', 'out.txt']
     }
     for (const [name, [text, file]] of Object.entries(denies)) {
@@ -158,25 +162,41 @@ args = ["${L.HERE}/mcp-echo.mjs"]
         told.slice(0, 200)
       )
     }
-    const mcp = await s.turn('CALL mcp__echo/whoami {}')
-    check('AC-1: an MCP call is denied before it runs', DENIED.test(mcp), mcp)
-
-    const status = await s.turn('SHELL git status --short')
-    check('a command that only reads runs', /unarmed\.txt/.test(status), status)
-    await s.turn('SHELL mkdir -p .harnu/out')
     await s.turn('PATCH .harnu/out/plan.md')
-    check('a write under .harnu/ runs', w.inProj('.harnu/out/plan.md'))
+    check('a patch under .harnu/ runs', w.inProj('.harnu/out/plan.md'))
+    await s.turn(shellPatch('notes.md', 'cd .harnu && '))
+    check('and one from a shell, by the folder it changes to', w.inProj('.harnu/notes.md'))
     const child = await s.turn(
-      `CALL multi_agent_v1/spawn_agent ${JSON.stringify({ message: 'SHELL touch child.txt' })}`
+      `CALL multi_agent_v1/spawn_agent ${JSON.stringify({ message: 'PATCH child.txt' })}`
     )
     const byChild = await until('the subagent’s file', () => w.inProj('child.txt'), 10_000).catch(
       () => false
     )
     check('a subagent works', byChild === true, child)
+
+    // Not judged, as with Claude: Codex does not run the hook for these at all.
+    const judged = w.hooks.length
+    const passes = async (when) => {
+      const file = `shell-${when.replace(/ /g, '-')}.txt`
+      await s.turn(`SHELL touch ${file}`)
+      check(`${when}, a shell command goes on`, w.inProj(file))
+      const mcp = await s.turn('CALL mcp__echo/whoami {}')
+      check(`${when}, an MCP call goes on`, mcp !== '' && !/hook|denied|delegate/i.test(mcp), mcp)
+    }
+    await passes('armed')
+    await s.turn(
+      `SHELL printf '*** Begin Patch\\n*** Add File: piped.txt\\n+x\\n*** End Patch\\n' | apply_patch`
+    )
+    facts.pipedPatch = w.inProj('piped.txt') ? 'ran, as a shell command' : 'did not run'
+    check(
+      'and Harnu is not asked about any of them',
+      w.hooks.length === judged,
+      w.hooks.slice(judged)
+    )
     facts.asked = w.hooks.map((x) => ({ ...x, reply: x.reply.slice(0, 40) }))
 
     await disarm(s.address)
-    await s.turn('SHELL touch demoted.txt')
+    await s.turn('PATCH demoted.txt')
     check('a demoted session goes on', w.inProj('demoted.txt'))
     await arm(s.address, d.proj)
 
@@ -195,16 +215,31 @@ args = ["${L.HERE}/mcp-echo.mjs"]
     facts.typedToARunningShell = { ran: w.inProj('typed.txt'), hookCalls: w.hooks.length - asked }
     await L.tuiKill(typing.tui)
 
+    // What Codex asks the operator about, it still asks in an armed session.
+    const asks = await w.session('asks', { posture: 'ask' })
+    await arm(asks.address, d.proj)
+    await L.tuiSubmit(asks.tui, 'ESC touch asked.txt')
+    const question = await until('the request', () =>
+      w.harnu.of('asks').find((e) => e.type === 'approval.requested')
+    )
+    await L.sleep(500)
+    check('a shell command of an armed session still asks the operator', !w.inProj('asked.txt'))
+    await w.harnu.adapter.answerApproval(question.ref, question.requestId, 'deny')
+    await until('the end of the denied turn', () => w.harnu.ends('asks')[0])
+    check('and their no holds', !w.inProj('asked.txt'))
+    await L.tuiKill(asks.tui)
+
     // AC-4: the bridge is gone, hangs, or another program has its port.
     const port = w.bridge.port
     await w.bridge.close()
     const timed = async (name, file) => {
       const t0 = Date.now()
-      const told = await s.turn(`SHELL touch ${file}`, 40_000)
+      const told = await s.turn(`PATCH ${file}`, 40_000)
       facts[name] = { ms: Date.now() - t0 }
-      check(`AC-4: ${name}, the call is denied`, !w.inProj(file) && SILENT.test(told), told)
+      check(`AC-4: ${name}, the patch is denied`, !w.inProj(file) && SILENT.test(told), told)
     }
     await timed('with the bridge down', 'down.txt')
+    await passes('with the bridge down')
     const stranger = async (name, file, onSocket) => {
       const open = new Set()
       const server = net.createServer((c) => {
@@ -243,10 +278,11 @@ args = ["${L.HERE}/mcp-echo.mjs"]
       if (body === null) await fs.rm(w.script())
       else await fs.writeFile(w.script(), `#!/bin/sh\n${body}\n`)
       const file = `${name.replace(/ /g, '-')}.txt`
-      await s.turn(`SHELL touch ${file}`)
-      facts.brokenHook[name] = w.inProj(file) ? 'the call ran' : 'blocked'
+      await s.turn(`PATCH ${file}`)
+      facts.brokenHook[name] = w.inProj(file) ? 'the patch ran' : 'blocked'
       if (body !== 'exit 0')
-        check(`AC-4: a hook that ${name} lets no call through`, !w.inProj(file))
+        check(`AC-4: a hook that ${name} lets no patch through`, !w.inProj(file))
+      if (body === null) await passes('with the hook missing')
     }
 
     // AC-3: Harnu and Codex start again, and Harnu ships another script.
@@ -267,7 +303,7 @@ args = ["${L.HERE}/mcp-echo.mjs"]
       await s.gate()
     )
     const t1 = Date.now()
-    const again = await s.turn('SHELL touch restarted.txt')
+    const again = await s.turn('PATCH restarted.txt')
     // macOS holds the first run of a new program while it checks it; the script is read, not run.
     facts.firstCallWithANewScriptMs = Date.now() - t1
     check(
@@ -279,7 +315,7 @@ args = ["${L.HERE}/mcp-echo.mjs"]
 
     const fork = await w.session('c', {}, { forkOf: s.nativeId })
     check('a fork has the hook', (await fork.gate()).on === true)
-    await fork.turn('SHELL touch fork.txt')
+    await fork.turn('PATCH fork.txt')
     check('and is not armed by its source', w.inProj('fork.txt'))
 
     // The operator switches the trusted hook off.
@@ -290,8 +326,8 @@ args = ["${L.HERE}/mcp-echo.mjs"]
       off.on === false && /switched off/.test(off.why),
       off
     )
-    await s.turn('SHELL touch switched-off.txt')
-    facts.switchedOff = w.inProj('switched-off.txt') ? 'an armed call ran' : 'still denied'
+    await s.turn('PATCH switched-off.txt')
+    facts.switchedOff = w.inProj('switched-off.txt') ? 'an armed patch ran' : 'still denied'
     await hooksScreen(fork.tui, 'Space')
     check('and can be switched on again', (await fork.gate()).on === true)
 
@@ -308,11 +344,11 @@ args = ["${L.HERE}/mcp-echo.mjs"]
         const p = spawn('/bin/sh', [w.script(), 'preToolUse'], {
           stdio: ['pipe', 'ignore', 'ignore']
         })
-        p.stdin.end('{"session_id":"another","tool_name":"Bash"}')
+        p.stdin.end('{"session_id":"another","tool_name":"apply_patch"}')
         p.on('exit', r)
       })
     }
-    facts.unarmedCallMs = Math.round((performance.now() - t0) / 2) / 10
+    facts.unarmedPatchMs = Math.round((performance.now() - t0) / 2) / 10
   },
 
   // The operator has a hook of their own that allows, and both are trusted.
@@ -352,7 +388,7 @@ command = '''touch "$HOME/own-ran"; echo '{"hookSpecificOutput":{"hookEventName"
     }
     check('beside the operator’s own hook, Harnu’s is trusted by itself', (await s.gate()).on)
     await w.harnu.code.arm(s.address, w.d.proj)
-    const told = await s.turn('SHELL touch own.txt')
+    const told = await s.turn('PATCH own.txt')
     check(
       'a hook of the operator’s that allows does not undo the deny',
       existsSync(path.join(w.d.home, 'own-ran')) && !w.inProj('own.txt') && DENIED.test(told),
@@ -368,10 +404,10 @@ command = '''touch "$HOME/own-ran"; echo '{"hookSpecificOutput":{"hookEventName"
     await w.harnu.code.arm(s.address, w.d.proj)
     await fs.writeFile(w.script(), '#!/bin/sh\nsleep 60\n')
     const t0 = Date.now()
-    await s.turn('SHELL touch timeout.txt', 50_000)
+    await s.turn('PATCH timeout.txt', 50_000)
     facts.timeoutMs = Date.now() - t0
     check(
-      'AC-4: a hook that times out lets no call through',
+      'AC-4: a hook that times out lets no patch through',
       !w.inProj('timeout.txt'),
       facts.timeoutMs
     )

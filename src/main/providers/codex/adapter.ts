@@ -180,7 +180,7 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter & 
     return bin
   }
 
-  /** Whether the hook's script is in place: a trusted hook whose script is missing denies every call. */
+  /** Whether the hook's script is in place: a trusted hook whose script is missing denies every patch. */
   async function guardScript(host: AdapterContext): Promise<boolean> {
     if (process.platform === 'win32') return false
     try {

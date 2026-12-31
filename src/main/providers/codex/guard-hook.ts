@@ -11,6 +11,10 @@
  * runs it, and when a profile file prints something first, Codex cannot read a printed deny and lets
  * the call run. `onFailure = "block"` turns a crash, a timeout and a missing script into a deny. The
  * script prints nothing in any case, so it can never allow what Codex would ask about.
+ *
+ * The matcher is `apply_patch`, Codex's edit tool: Codex runs the hook for no other call, so a stopped
+ * Harnu or a broken script holds back no shell command and no MCP tool. A patch run from a shell in a
+ * form Codex knows is an `apply_patch` call to it as well.
  */
 import { chmod, mkdir, rename, writeFile } from 'node:fs/promises'
 import { dirname, posix } from 'node:path'
@@ -27,10 +31,10 @@ export const GUARD_CURL_MAX_TIME_S = 5
 
 export const CODEX_GUARD_SCRIPT = `#!/bin/sh
 # Harnu's Codex hook (T545 F6). Harnu writes this file and rewrites it; do not edit it.
-# Codex runs it before each tool call of a session Harnu started, with the call as JSON on stdin.
+# Codex runs it before each patch of a session Harnu started, with the call as JSON on stdin.
 # It holds an orchestrator session to its contract. It exits 0 and says nothing when Harnu has no
-# objection, and exits 2 with the reason on stderr to deny. It never allows a call by itself, and
-# when Harnu does not answer, the call of an orchestrator session is denied.
+# objection, and exits 2 with the reason on stderr to deny. It never allows a patch by itself, and
+# when Harnu does not answer, the patch of an orchestrator session is denied.
 set -u
 LC_ALL=C
 PATH="/usr/bin:/bin:\${PATH:-}"
@@ -38,7 +42,7 @@ deny() {
   printf '%s\\n' "$1" >&2
   exit 2
 }
-silent='Harnu did not answer, so this call of an orchestrator session is denied. Is Harnu running?'
+silent='Harnu did not answer, so this patch of an orchestrator session is denied. Is Harnu running?'
 data="\${0%/*}/.."
 call="$(cat)"
 
@@ -111,7 +115,7 @@ export interface CodexHookGroup {
 export function codexGuardEntry(dataDir: string): CodexHookGroup[] {
   return [
     {
-      matcher: '*',
+      matcher: 'apply_patch',
       hooks: [
         {
           type: 'command',

@@ -379,9 +379,16 @@ export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
     recheck: RECHECK_G
   },
   {
+    id: 'hook-matcher-takes-patches',
+    claim:
+      'With the matcher `apply_patch`, a `PreToolUse` hook runs for the patch tool and for no shell command or MCP tool. A shell command that is a patch in a form Codex knows (`apply_patch` or `applypatch` with a here-document, also after `cd <folder> &&`) is an `apply_patch` call too, with that folder as its `cwd`. Another form runs as a shell command alone.',
+    evidence: `${GUARDED}, "Each kind of call"`,
+    recheck: RECHECK_G
+  },
+  {
     id: 'hook-exit-2-denies',
     claim:
-      'A trusted `PreToolUse` hook that exits 2 stops the call before it runs, with its stderr as the reason, whatever the shell printed before it, under `never` and `danger-full-access`, and beside a hook of the operator’s that allows. It runs for shell commands, `apply_patch`, MCP tools and `spawn_agent`, and for a subagent’s calls with the parent’s `session_id` and an `agent_id`.',
+      'A trusted `PreToolUse` hook that exits 2 stops the call before it runs, with its stderr as the reason, whatever the shell printed before it, under `never` and `danger-full-access`, and beside a hook of the operator’s that allows. A subagent’s call comes with the parent’s `session_id` and an `agent_id`.',
     evidence: `${GUARDED}, "Each kind of call"`,
     recheck: RECHECK_G
   },
