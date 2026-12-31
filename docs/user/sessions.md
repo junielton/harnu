@@ -103,7 +103,7 @@ The row then stays on the conversation it had until you open another.
 
 **Codex can use Harnu's verbs**, such as opening a file beside your work or reading project memory. As a rule it asks you in its terminal first; with full access and no approvals (**Bypass**) it does not. See [Harnu's verbs in a Codex session](agent-control.md#harnus-verbs-in-a-codex-session-experimental) for that, for when a session has none, and for what a command can see.
 
-**Approvals.** Answer Codex's requests in **Needs you** or in its terminal, whichever you like; see [Codex requests](approval-inbox.md#codex-requests-experimental).
+**Approvals.** Answer Codex's requests in **Needs you** or in its terminal, whichever you like; see [Codex requests](approval-inbox.md#codex-requests-experimental). They come to you, not to the model Codex can have answer them. A command you once answered with "don't ask again" in Codex's terminal is not asked about anymore, [in a read-only session either](approval-inbox.md#dont-ask-again-in-codexs-terminal).
 
 **When Codex quits**, its ended terminal stays on screen, and clicking the row only shows it again. To go on, right-click the row and choose **Restart session**: the conversation opens with its history, and your first prompt is not sent a second time. If you had typed `/new` and quit before you said anything, the row opens the conversation you came from. After you restart Harnu, a click on the row is enough. The footer shows how full the context is and, next to a coins icon, the tokens of the latest turn.
 
@@ -114,7 +114,7 @@ What does not work yet:
 - A session an agent or an automation started, and a conversation you open with `/new`, `/clear`, `/fork` or `/resume` in Codex's terminal, has no [Harnu verbs](agent-control.md#harnus-verbs-in-a-codex-session-experimental); one an agent or an automation started can only read the [messages other sessions send it](agent-control.md#sessions-talking-to-each-other). One started for a mission step can also use the verbs of that step.
 - An automation cannot run on Codex. A roadmap card can, when an agent names Codex as [its client](roadmap-board.md#a-cards-client), also one that is a mission step.
 - Harnu never parks a Codex session to save memory. Closing its tab leaves it running, too: it ends when you quit Codex in its terminal, close the session in the System Monitor, or quit Harnu. A session closed in the System Monitor leaves the sidebar until you rescan.
-- The New session dialog has no options for Codex (a model, or a posture such as Read only). A session runs with what your own Codex settings say about approvals and the sandbox.
+- The New session dialog has no options for Codex (a model, or a posture such as Read only). A session runs with what your own Codex settings say about approvals and the sandbox, except that you answer its requests, not a model.
 - The rows show no cost, no subagents and no transcript copy.
 
 #### A Codex session as orchestrator

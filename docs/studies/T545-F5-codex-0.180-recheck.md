@@ -95,6 +95,31 @@ thread from a subagent's.
 - A `thread/resume` of a thread with a request that waits sends the request again, under the same id, also on a connection
   that is still subscribed. An answer to it works.
 
+## R10: who answers Codex's requests
+
+Added for mission `mnt-507c6272`, step `stp-10`, on 2026-12-31. `reviewer.mjs`, results in `2026-12-31-reviewer.json`: 36 of
+36 checks pass. The reviewer is the fake model, which allows everything.
+
+| Case                                                                                | Who answers                                                         |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `approvals_reviewer = "auto_review"` in the operator's config, nothing sent         | The model; the command runs, no request reaches a client            |
+| The same line only in the `.codex/config.toml` of a trusted project, nothing sent   | The model, as above                                                 |
+| Nothing in the config, the `openai` provider, `on-request` and `workspace-write`    | The model: Codex's own default. With `read-only` it is the operator |
+| `approvalsReviewer: "user"` on start, resume or fork: ask, read-only and no posture | The operator, in both configs, also for a subagent's command        |
+| `/fork` in the terminal                                                             | As before the fork                                                  |
+| "Approve for me", then "Ask for approval", in the terminal's `/permissions`         | The model, then the operator. Codex also saves the choice           |
+| `/new`, `/clear` in the terminal                                                    | What Codex's own config says; Harnu's choice does not go along      |
+| `turn/start` with `approvalsReviewer`                                               | That reviewer from then on. Harnu sends no turn with that field     |
+
+- The answer to `thread/start`, `thread/resume` and `thread/fork` names the reviewer. Harnu refuses a session whose answer
+  names another than the operator, unless its approval policy is `never`. Managed settings can force one
+  (`allowed_approvals_reviewers`); that comes from Codex's source and was not run.
+- `approvals_reviewer` under `[apps]` is a choice of its own for the apps of a ChatGPT account. It needs a login, so it was not run.
+- `/new` was run with `auto_review` in the config. The `turn/start` row was seen in a probe that is not kept as a result file.
+
+**"Don't ask again".** The answer writes an `allow` rule to `rules/default.rules`. A later session runs that command outside
+the sandbox with no request, in `ask` and in `read-only`.
+
 ## What changes in the plan
 
 1. **The first prompt goes after `--`** (2.3), so a prompt that starts with a dash is not read as a flag.

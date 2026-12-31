@@ -101,7 +101,7 @@ export const CODEX_DECLARED_CLIENT_REQUESTS: readonly DeclaredMethod[] = [
     method: 'config/read',
     usedBy: f5('the operator’s own instructions, which Harnu’s follow, and the folders they trust')
   },
-  { method: 'thread/start', usedBy: f5('a new session') },
+  { method: 'thread/start', usedBy: f5('a new session, whose requests go to the operator') },
   {
     method: 'thread/name/set',
     usedBy: f5('a Harnu-started thread is resumable in the TUI only once it has a name')
@@ -254,6 +254,13 @@ export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
     claim: 'The `approvalPolicy` and `sandbox` Harnu sets hold after the terminal attaches.',
     evidence: `${RECHECKED}, R4`,
     recheck: RECHECK_R
+  },
+  {
+    id: 'operator-is-asked',
+    claim:
+      '`approvalsReviewer: "user"` on `thread/start`, `thread/resume` and `thread/fork` sends the thread’s requests to the clients, whatever `approvals_reviewer` the operator’s or a trusted project’s config has, and the answer says who reviews. Left out, Codex may have a model answer them, by its own default too.',
+    evidence: `${RECHECKED}, R10`,
+    recheck: 'Run evals/t545-codex/run.sh with SCENARIOS=reviewer.mjs against the new version.'
   },
   {
     id: 'quiet-until-resumed',

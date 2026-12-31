@@ -1,6 +1,7 @@
 /**
- * What Harnu asks of Codex when it starts or resumes a thread (T545 F5). Only what the operator
- * chose is sent: a field left out keeps the value of Codex's own `config.toml`. Harnu's instructions
+ * What Harnu asks of Codex when it starts or resumes a thread (T545 F5). Who answers its requests is
+ * always sent, {@link ASKED}. Of the rest, only what the operator chose: a field left out keeps the
+ * value of Codex's own `config.toml`. Harnu's instructions
  * leave Codex's base text alone (`baseInstructions`), but `developerInstructions` takes the place of
  * the operator's own `developer_instructions`, so those go in it too: {@link besideOwn}.
  */
@@ -22,6 +23,19 @@ const POSTURES: Partial<Record<Posture, CodexPosture>> = {
   ask: { approvalPolicy: 'on-request', sandbox: 'workspace-write' },
   'read-only': { approvalPolicy: 'on-request', sandbox: 'read-only' },
   bypass: { approvalPolicy: 'never', sandbox: 'danger-full-access' }
+}
+
+/**
+ * Codex's requests go to the operator, never to a model that answers in their place. Left out, Codex
+ * takes `approvals_reviewer` of the operator's or a trusted project's config, what the conversation
+ * was saved with, or, for an OpenAI account that asks in a writable sandbox, a model.
+ */
+const ASKED = { approvalsReviewer: 'user' } as const
+
+/** Whether a thread's answer has someone other than the operator answer its requests. */
+export const asksAnother = (answer: unknown): boolean => {
+  const { approvalPolicy, approvalsReviewer } = (answer ?? {}) as Record<string, unknown>
+  return approvalPolicy !== 'never' && approvalsReviewer !== ASKED.approvalsReviewer
 }
 
 function postureParams(posture: Posture): CodexPosture {
@@ -108,6 +122,7 @@ export function threadStartParams(req: ThreadRequest): Record<string, unknown> {
   const config = threadConfig(req)
   return {
     cwd: req.cwd,
+    ...ASKED,
     ...(req.posture ? postureParams(req.posture) : {}),
     ...(req.model ? { model: req.model } : {}),
     ...(Object.keys(config).length ? { config } : {}),

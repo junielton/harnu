@@ -242,9 +242,13 @@ describe('launch', () => {
   describe('when Codex has a model answer its requests all the same (stp-10)', () => {
     const forced = (method: string): void =>
       codex.on(method, (c) =>
-        c.reply({ ...codex.threadAnswer('thr-9'), approvalsReviewer: 'auto_review' })
+        c.reply({
+          ...codex.threadAnswer('thr-9'),
+          approvalPolicy: c.params.approvalPolicy ?? 'on-request',
+          approvalsReviewer: 'auto_review'
+        })
       )
-    const refused = /has a model answer.*in your place/
+    const refused = /a model answer its requests in your place/
 
     it('a new session is refused, and its server stops', async () => {
       forced('thread/start')
@@ -415,6 +419,7 @@ describe('resume', () => {
       threadId: 'thr-9',
       excludeTurns: true,
       cwd: CWD,
+      approvalsReviewer: 'user',
       approvalPolicy: 'never',
       sandbox: 'danger-full-access'
     })

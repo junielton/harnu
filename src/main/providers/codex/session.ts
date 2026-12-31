@@ -43,6 +43,7 @@ import { createSessionApprovals } from './session-approvals'
 import { createThreadFold, type ThreadFold } from './thread-events'
 import { createThreadFollow, type OpenedThread } from './thread-follow'
 import {
+  asksAnother,
   besideOwn,
   configReadParams,
   nameIsFree,
@@ -150,6 +151,14 @@ async function step<T>(sentence: string, run: () => Promise<T>): Promise<T> {
   } catch (err) {
     throw new Error(`${sentence} (${reason(err)})`, { cause: err })
   }
+}
+
+/** The company's managed settings can choose the reviewer over what Harnu sends. */
+function mustAskOperator(sentence: string, answer: unknown): void {
+  if (!asksAnother(answer)) return
+  throw new Error(
+    `${sentence} Its settings have a model answer its requests in your place, and Harnu’s choice did not change that. Settings your organization manages can do this.`
+  )
 }
 
 interface ThreadAnswer {
@@ -531,6 +540,7 @@ export function openCodexSession(
     const id = answer?.thread?.id
     if (typeof id !== 'string' || !id) throw new Error(`${sentence} (its answer has no id)`)
     if (id === fromNativeId) throw new Error(`${sentence} (it answered with its source)`)
+    mustAskOperator(sentence, answer)
     threadId = id
     return answer
   }
@@ -557,6 +567,7 @@ export function openCodexSession(
       )
       const id = answer?.thread?.id
       if (typeof id !== 'string' || !id) throw new Error(`${sentence} (its answer has no id)`)
+      mustAskOperator(sentence, answer)
       threadId = id
       // A thread Harnu starts opens in the terminal only once it has a name (F1 S1).
       await step('Codex CLI could not name the new session, so its terminal cannot open it.', () =>
@@ -576,6 +587,7 @@ export function openCodexSession(
     if (answer?.thread?.id !== resumeId) {
       throw new Error(`${sentence} (it answered with another session)`)
     }
+    mustAskOperator(sentence, answer)
     threadId = resumeId
     return answer
   }

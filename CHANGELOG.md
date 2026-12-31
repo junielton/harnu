@@ -47,6 +47,8 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - Quitting Harnu no longer drops a message that waits for a Copilot session without a word. Activity shows it after the next start.
 - A message that waits for a Copilot session no longer goes out after you block its folder. Activity tells you.
 - A folder you blocked for agents now also refuses messages to the Copilot sessions in it, and an agent can no longer look up such a session by its id. Until now the block missed sessions of any client other than Claude Code there.
+- **Experimental: you answer a Codex session's requests, not a model.** Codex can have a model answer them in your place, and with an OpenAI account it does so by itself unless its settings say otherwise. Such a command ran without a row in Needs you. Now every Codex session Harnu starts, resumes or forks asks you, whatever your Codex settings or a trusted project's say. If settings your organization manages still choose the model, Harnu does not open the session and says why. A conversation you open with `/new` in Codex's terminal still follows Codex's own settings.
+- The guide says what "don't ask again" in Codex's terminal does: it applies to every later Codex session, read-only ones included.
 
 ## 2026-12-30
 

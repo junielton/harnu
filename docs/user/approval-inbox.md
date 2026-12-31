@@ -152,7 +152,7 @@ a request of a Codex CLI session Harnu started shows in **Needs you** and in Cod
 time. Answer it in either place. It waits as long as you need: there is no time limit.
 
 - **Allow** lets this one request through; one for more permissions lasts until the end of the turn. **Deny** refuses it, and Codex goes on without it. To allow a kind of
-  command for good, answer in Codex's terminal, which has that choice.
+  command for good, answer in Codex's terminal, which has that choice; see [below](#dont-ask-again-in-codexs-terminal).
 - **Answered in the terminal, the row leaves.** A click that comes too late does nothing, and Harnu says so.
 - **The row names the folder the command runs in**, and Codex's reason for asking when it gives one.
 
@@ -209,6 +209,32 @@ terminal, or click Deny. The same goes for a request for more permissions.
 
 If you click in Needs you and answer in the terminal at the very same instant, Codex takes the first answer and does
 not tell Harnu which one that was.
+
+### Who answers
+
+Codex can have a model answer its requests in your place ("Approve for me", or `approvals_reviewer = "auto_review"` in
+its settings). With an OpenAI account it does so by itself when nothing in the settings says otherwise. **In a session Harnu
+starts, resumes or forks, you answer**, whatever your Codex settings or those of a project you trust say. If settings your
+organization manages still choose the model, Harnu does not open the session and says why.
+
+What you change in Codex's own terminal counts there:
+
+- **Approve for me** in `/permissions` has the model answer from then on, with no row in Needs you. **Ask for approval** in
+  the same list gives the requests back to you, and so does opening the session again in Harnu.
+- **A conversation you open with `/new` or `/clear`** starts with Codex's own settings, not with Harnu's. If those have the
+  model answer, it answers there too. One you open with `/fork` keeps asking you.
+- **An app connected to your ChatGPT account** can have a reviewer of its own in your Codex settings
+  (`approvals_reviewer` under `[apps]`). Harnu does not change that one.
+
+### "Don't ask again" in Codex's terminal
+
+"Yes, and don't ask again" saves a rule in Codex's `rules` folder. **It applies to every later Codex session, in Harnu and
+outside it, not only to the one you answered in.** A command that matches runs outside the sandbox, with no question and no
+row in Needs you. A project you trust can bring such rules too, in its `.codex/rules`.
+
+**A read-only session obeys these rules as well**, so a command that matches one can change files there. To take an answer
+back, delete its line from `~/.codex/rules/default.rules`. Rules that forbid a command, or have Codex ask first, apply in
+every session too.
 
 ## Where this fits together
 
