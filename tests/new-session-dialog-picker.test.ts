@@ -15,7 +15,11 @@ import { useSessionsStore } from '../src/renderer/src/stores/sessions'
 import { useClientsStore } from '../src/renderer/src/stores/clients'
 import { LAST_CLIENT_KEY } from '../src/renderer/src/lib/client-choice'
 import type { ClientInfo } from '../src/shared/agent-adapter'
-import { claudeClientInfoForTests, copilotClientInfoForTests } from './helpers/client-infos'
+import {
+  claudeClientInfoForTests,
+  codexClientInfoForTests,
+  copilotClientInfoForTests
+} from './helpers/client-infos'
 
 const FOLDER = '/work/example-web'
 const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
@@ -24,6 +28,7 @@ const CLAUDE: ClientInfo = claudeClientInfoForTests()
 const COPILOT: ClientInfo = copilotClientInfoForTests()
 
 let folderConfig: Record<string, unknown> = {}
+let saved: Record<string, unknown> = {}
 function stubApi(infos: ClientInfo[]): void {
   ;(globalThis as unknown as { window: Window }).window.api = {
     clientsList: vi.fn().mockResolvedValue(infos),
@@ -33,7 +38,7 @@ function stubApi(infos: ClientInfo[]): void {
     claudeConfigGetFolder: vi.fn().mockImplementation(async () => folderConfig),
     claudeConfigGetGlobal: vi.fn().mockResolvedValue({}),
     claudeConfigListEndpoints: vi.fn().mockResolvedValue([]),
-    clientBootGetResolved: vi.fn().mockResolvedValue({ addDirs: ['/saved'] })
+    clientBootGetResolved: vi.fn().mockImplementation(async () => saved)
   } as unknown as Window['api']
 }
 
@@ -62,6 +67,7 @@ beforeEach(() => {
   setActivePinia(createPinia())
   localStorage.clear()
   folderConfig = {}
+  saved = { addDirs: ['/saved'] }
 })
 afterEach(() => {
   for (const w of wrappers) w.unmount()
@@ -99,6 +105,36 @@ describe('NewSessionDialog: Run with', () => {
     const w = await open([CLAUDE, COPILOT])
     expect(chip(w, 'Copilot CLI')!.attributes('title')).toMatch(/^Not available: .*Fork/)
     expect(chip(w, 'Claude Code')!.attributes('title')).toBeUndefined()
+  })
+
+  describe('a saved Bypass of Codex is seen before the session starts (T545 F8)', () => {
+    const CODEX = codexClientInfoForTests()
+    const risk = (w: VueWrapper) => w.findAll('[data-test="launch-risk"]')
+    const chosen = async (infos = [CLAUDE, CODEX], name = 'Codex CLI') => {
+      const w = await open(infos)
+      await chip(w, name)!.trigger('click')
+      await flushPromises()
+      return w
+    }
+
+    it('without opening Advanced, and once when it is open', async () => {
+      saved = { posture: 'bypass' }
+      const w = await chosen()
+      expect(w.find('[data-test="client-launch"]').exists()).toBe(false)
+      expect(risk(w).map((r) => r.text())).toEqual([
+        'Bypass: Codex CLI runs every command without asking and without a sandbox.'
+      ])
+      await w.get('[data-test="new-session-advanced"]').trigger('click')
+      expect(risk(w)).toHaveLength(1)
+    })
+
+    it('not for another posture, nor for the other clients', async () => {
+      saved = { posture: 'read-only' }
+      expect(risk(await chosen())).toEqual([])
+      saved = { posture: 'bypass' }
+      expect(risk(await chosen([CLAUDE, COPILOT], 'Copilot CLI'))).toEqual([])
+      expect(risk(await open([CLAUDE, CODEX]))).toEqual([])
+    })
   })
 
   it('choosing Copilot shows its own launch form, no Claude-only row, and starts it on Copilot', async () => {

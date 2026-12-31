@@ -4,6 +4,7 @@
  * back with whatever `config.toml` says. The Codex here remembers as 0.180.0 does
  * (`evals/t545-codex/settings.mjs`, N): a turn saves the settings of the moment, and so does a change to
  * them (Harnu's or the terminal's `/permissions`), a `thread/resume` and a `thread/fork` that name one.
+ * A saved `workspace-write` is not used again, with or without a turn: the config's sandbox is.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
@@ -29,6 +30,12 @@ const TYPES: Record<string, string> = {
   'danger-full-access': 'dangerFullAccess'
 }
 
+/** What Codex opens a thread with that it saved so. */
+const openedAs = (saved: Settings | undefined, config: Settings): Settings => ({
+  ...(saved ?? config),
+  ...(saved?.sandbox === 'workspace-write' ? { sandbox: config.sandbox } : {})
+})
+
 /** What Codex has of its conversations, on disk and in each server. */
 class Memory {
   config = FULL
@@ -36,6 +43,8 @@ class Memory {
   readonly live = new Map<string, Settings>()
   readonly turns = new Set<string>()
   readonly deleted: string[] = []
+  /** The sandboxes a change named. */
+  readonly policies: unknown[] = []
   private n = 0
   constructor(readonly codex: FakeCodex) {
     const named = ({ params: p }: FakeCall): Partial<Settings> => ({
@@ -51,14 +60,14 @@ class Memory {
         thread: { id, status: { type: 'idle' }, ...more },
         approvalPolicy: now.approvalPolicy,
         approvalsReviewer: c.params.approvalsReviewer,
-        sandbox: { type: TYPES[now.sandbox] }
+        sandbox: { type: TYPES[now.sandbox], ...(now.sandbox === 'workspace-write' ? EXTRA : {}) }
       })
     }
     codex.on('thread/start', (c) => open(c, `thr-${++this.n}`, this.config))
     codex.on('thread/resume', (c) => {
       const id = String(c.params.threadId)
       const here = c.server.frames.some((f) => f.method === 'thread/start')
-      open(c, id, (here && this.live.get(id)) || this.saved.get(id) || this.config)
+      open(c, id, (here && this.live.get(id)) || openedAs(this.saved.get(id), this.config))
     })
     codex.on('thread/fork', (c) => {
       const from = String(c.params.threadId)
@@ -66,11 +75,16 @@ class Memory {
       const kept = this.saved.get(from)
       if (kept) this.saved.set(id, kept)
       if (this.turns.has(from)) this.turns.add(id)
-      open(c, id, kept ?? this.config, { forkedFromId: from })
+      open(c, id, openedAs(kept, this.config), { forkedFromId: from })
     })
     codex.on('thread/settings/update', (c) => {
       const id = String(c.params.threadId)
-      this.saved.set(id, { ...this.live.get(id)!, ...named(c) })
+      const policy = c.params.sandboxPolicy as { type: string } | undefined
+      const sandbox = Object.keys(TYPES).find((k) => TYPES[k] === policy?.type)
+      if (policy) this.policies.push(policy)
+      const now = { ...this.live.get(id)!, ...named(c), ...(sandbox ? { sandbox } : {}) }
+      this.live.set(id, now)
+      this.saved.set(id, now)
       c.reply({})
     })
     codex.on('thread/turns/list', (c) =>
@@ -92,6 +106,8 @@ class Memory {
   }
 }
 
+/** What the operator's config adds to `workspace-write`. */
+const EXTRA = { writableRoots: ['/work/shared'], networkAccess: true }
 const CWD = '/work/example-web'
 let ud: string
 let codex: FakeCodex
@@ -170,16 +186,19 @@ describe('a session opened again before its first message', () => {
   })
 
   it.each([
-    ['ask', ASK],
-    ['bypass', FULL]
-  ] as const)('one started with %s keeps that, also after a restart', async (posture, has) => {
-    memory.config = READ_ONLY
-    const id = await start({ posture })
-    await adapter.dispose()
-    await harnu()
-    await reopen(id)
-    expect(memory.live.get(id)).toEqual(has)
-  })
+    ['ask', ASK, FULL],
+    ['bypass', FULL, READ_ONLY]
+  ] as const)(
+    'one started with %s keeps that, also after a restart',
+    async (posture, has, config) => {
+      memory.config = config
+      const id = await start({ posture })
+      await adapter.dispose()
+      await harnu()
+      await reopen(id)
+      expect(memory.live.get(id)).toEqual(has)
+    }
+  )
 
   it('one started with no choice keeps what Codex’s config said then', async () => {
     memory.config = READ_ONLY
@@ -267,12 +286,58 @@ describe('a conversation with a turn', () => {
 
   it('so does one Harnu never saw, and its copy', async () => {
     memory.turns.add('thr-old')
-    memory.saved.set('thr-old', ASK)
+    memory.saved.set('thr-old', READ_ONLY)
     await reopen('thr-old')
     const { nativeId } = await adapter.fork!({ ...req('row-2'), fromNativeId: 'thr-old' })
-    expect(memory.live.get('thr-old')).toEqual(ASK)
-    expect(memory.live.get(nativeId!)).toEqual(ASK)
+    expect(memory.live.get('thr-old')).toEqual(READ_ONLY)
+    expect(memory.live.get(nativeId!)).toEqual(READ_ONLY)
     expect(asked).toEqual([])
+  })
+})
+
+describe('an Ask session where the config allows everything', () => {
+  it('keeps its sandbox, as it was, however often it is opened', async () => {
+    const id = await start({ posture: 'ask' })
+    memory.turn(id)
+    for (let i = 0; i < 2; i++) {
+      await quit()
+      await adapter.dispose()
+      await harnu()
+      await reopen(id)
+      expect(memory.live.get(id)).toEqual(ASK)
+      expect(memory.policies.at(-1)).toEqual({ type: 'workspaceWrite', ...EXTRA })
+    }
+  })
+
+  it('so does its copy', async () => {
+    const id = await start({ posture: 'ask' })
+    memory.turn(id)
+    const copy = (await adapter.fork!({ ...req('row-2'), fromNativeId: id })).nativeId!
+    expect(memory.live.get(copy)).toEqual(ASK)
+    await quit('row-2')
+    await reopen(copy, 'row-2')
+    expect(memory.live.get(copy)).toEqual(ASK)
+  })
+
+  it.each([
+    ['Full access', FULL],
+    ['Read only', READ_ONLY]
+  ])('unless the operator chose %s in the terminal', async (_, to) => {
+    const id = await start({ posture: 'ask' })
+    memory.permissions(id, to)
+    memory.turn(id)
+    await quit()
+    await reopen(id)
+    expect(memory.live.get(id)).toEqual(to)
+  })
+
+  it('is not opened when Codex will not take the sandbox back', async () => {
+    const id = await start({ posture: 'ask' })
+    codex.on('thread/settings/update', (c) => c.fail('unknown method'))
+    await quit()
+    expect(await said(reopen(id))).toBe(
+      'Codex CLI would open this session with full access, which it did not have, so Harnu did not open it. (unknown method)'
+    )
   })
 })
 

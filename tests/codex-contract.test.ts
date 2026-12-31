@@ -175,6 +175,8 @@ describe('Codex CLI contract', () => {
       'remote-terminal-options',
       'thread-keeps-its-choices',
       'blank-thread-forgets',
+      'workspace-write-forgotten',
+      'profile-wins-over-sandbox',
       'turns-of-a-closed-thread',
       'config-write-is-not-exact',
       'config-read-user-layer'

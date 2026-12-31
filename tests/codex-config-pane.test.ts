@@ -85,6 +85,26 @@ describe('Codex in the Config tab', () => {
     for (const c of controls) expect(c.attributes('disabled'), c.html()).toBeDefined()
   })
 
+  it('a permission profile is shown, and the sandbox it wins over is not', async () => {
+    const settings = { ...read.settings, sandbox_mode: 'workspace-write' }
+    const with_ = { ...settings, default_permissions: ':danger-full-access' }
+    const checked = (w: VueWrapper): string[] =>
+      w.findAll('[role="radio"][aria-checked="true"]').map((r) => r.text())
+    const w = await pane({ settings: with_ })
+    expect(checked(w)).toContain(':danger-full-access')
+    expect(checked(w)).not.toContain('workspace-write')
+    const notes = w.findAll('[data-test="overridden"]')
+    expect(notes).toHaveLength(3)
+    expect(notes[0].text()).toBe('Not used: Permission profile is set, and counts instead.')
+    expect(w.findAll('input').map((i) => (i.element as HTMLInputElement).value)).not.toContain(
+      '/a, /b'
+    )
+    w.unmount()
+    const without = await pane({ settings })
+    expect(checked(without)).toContain('workspace-write')
+    expect(without.find('[data-test="overridden"]').exists()).toBe(false)
+  })
+
   it('a file Codex cannot load is named as Codex’s, not as settings.json', async () => {
     const w = await pane({ corrupt: true, settings: {} })
     expect(w.text()).not.toContain('settings.json')
@@ -98,6 +118,46 @@ describe('Codex in the Config tab', () => {
         const text = key.split('.').reduce<unknown>((o, k) => (o as never)?.[k], messages)
         expect(text, key).toEqual(expect.any(String))
       }
+  })
+})
+
+describe('a saved Bypass is seen', () => {
+  const RISK = 'Bypass: Codex CLI runs every command without asking and without a sandbox.'
+  async function form(props: object, provider = 'codex') {
+    await pane()
+    wrapper.unmount()
+    wrapper = mount(ClientLaunchForm, {
+      props: { provider, modelValue: {}, scope: 'folder', ...props },
+      global: { plugins: [i18n] }
+    })
+    await flushPromises()
+    return wrapper
+  }
+  const risk = (w: VueWrapper) => w.find('[data-test="launch-risk"]')
+  const pill = (w: VueWrapper) => w.findAll('[role="radio"]').find((r) => r.text() === 'Bypass')!
+
+  it('chosen here', async () => {
+    const w = await form({ modelValue: { posture: 'bypass' } })
+    expect(risk(w).text()).toBe(RISK)
+    expect(risk(w).classes()).toContain('text-warning')
+  })
+
+  it('inherited: its choice is red too, and still not the one chosen here', async () => {
+    const w = await form({ inherited: { posture: 'bypass' } })
+    expect(risk(w).text()).toBe(RISK)
+    expect(pill(w).classes()).toContain('text-red')
+    expect(pill(w).classes()).not.toContain('bg-red-soft')
+    expect(pill(w).attributes('aria-checked')).toBe('false')
+  })
+
+  it('not when another is chosen here, or none is saved', async () => {
+    expect(
+      risk(
+        await form({ modelValue: { posture: 'read-only' }, inherited: { posture: 'bypass' } })
+      ).exists()
+    ).toBe(false)
+    wrapper.unmount()
+    expect(risk(await form({})).exists()).toBe(false)
   })
 })
 

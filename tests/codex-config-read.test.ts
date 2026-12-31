@@ -118,12 +118,23 @@ describe('the descriptor', () => {
     expect(d.known.filter((k) => k.group === 'permissions').map((k) => k.path)).toEqual([
       'approval_policy',
       'approvals_reviewer',
+      'default_permissions',
       'sandbox_mode',
       'sandbox_workspace_write.network_access',
       'sandbox_workspace_write.writable_roots',
       'web_search'
     ])
   })
+})
+
+it('every choice is one Codex takes', () => {
+  const values = (path: string) =>
+    codexConfigDescriptor({}, '/home/user')
+      .known.find((k) => k.path === path)!
+      .options!.map((o) => o.value)
+  // 0.180.0 loads no file with `untrusted` in it.
+  expect(values('approval_policy')).toEqual(['on-request', 'never'])
+  expect(values('default_permissions')).toEqual([':read-only', ':workspace', ':danger-full-access'])
 })
 
 describe('who is asked', () => {
