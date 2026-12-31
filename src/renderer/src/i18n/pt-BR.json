@@ -154,6 +154,7 @@
     }
   },
   "tabs": {
+    "ownerMark": "Dona do artefato na tela",
     "list": "Abas deste grupo",
     "close": "Fechar aba",
     "closeNamed": "Fechar {name}",
@@ -294,8 +295,9 @@
       "openPlaceholder": "Sua resposta…",
       "openHint": "Corrigida pela sessão que te ensina, não pelo Harnu.",
       "explain": "Por quê",
-      "delivered": "Resultados enviados para a sessão.",
-      "noSession": "Nenhuma sessão viva — os resultados não foram entregues.",
+      "sent": "Resultado da lição enviado para {session}",
+      "noSession": "O resultado não foi entregue.",
+      "copy": "Copiar resultado",
       "unanswered": "Responda pelo menos uma questão antes."
     },
     "error": {

@@ -1,10 +1,42 @@
+// @vitest-environment jsdom
 /**
  * Artifacts S-2 ("Show the owner"): the rules behind the owner icon, the terminal seal and the owner's mark on
  * a session tab (docs/specs/2026-12-30-artifacts/spec.md).
  */
-import { describe, it, expect } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { bootShell, fakeApi, resetShell, settle, type ShellEnv } from './helpers/tab-shell-env'
+
+vi.mock('@xterm/xterm', async () => ({
+  Terminal: (await import('./helpers/tab-shell-env')).FakeTerminal
+}))
+vi.mock('@xterm/addon-web-links', () => ({ WebLinksAddon: class {} }))
+vi.mock('@xterm/addon-image', () => ({ ImageAddon: class {} }))
+vi.mock('../src/renderer/src/lib/terminalMetrics', () => ({
+  ensureTerminalFontLoaded: async () => {},
+  measureCells: () => ({ cols: 80, rows: 24 }),
+  measureXtermCells: () => ({ cols: 80, rows: 24 })
+}))
+vi.mock('../src/renderer/src/lib/terminal-gpu-renderer', () => ({
+  acquireGpuRenderer: () => {},
+  releaseGpuRenderer: () => {}
+}))
+vi.mock('../src/renderer/src/lib/terminal-file-links', () => ({
+  registerFileLinkProvider: () => () => {}
+}))
+vi.mock('../src/renderer/src/lib/terminalKeymap', () => ({ installTerminalKeymap: () => {} }))
+// A second provider beside Claude, so the gates main hands the window come from its own capability manifest.
+vi.mock('../src/main/adapter-registry', async () => {
+  const { createFakeAdapter, BARE_MANIFEST } = await import('./helpers/fake-adapter')
+  return {
+    knownProviders: () => ['claude', 'fake'],
+    adapterFor: (provider: string) =>
+      createFakeAdapter(
+        provider === 'fake' ? BARE_MANIFEST : { ...BARE_MANIFEST, provider, resume: true }
+      )
+  }
+})
 
 /* ---- AC-66: the colours against what they sit on, measured from the tokens themselves ------------- */
 
@@ -159,5 +191,193 @@ describe('contrast in every theme', () => {
         ? accent
         : colour(theme, `color-mix(in oklab, var(--color-accent), var(--color-text) ${n - 5}%)`).rgb
     expect(worst(theme, less)).toBeLessThan(3)
+  })
+})
+
+/* ---- The mark on the owner's tab, and a session of another provider -------------------------------- */
+
+const A = '/work/acme'
+const FAKE = 'fake:s9'
+
+type Api = Record<string, ReturnType<typeof vi.fn>>
+let env: ShellEnv
+let api: Api
+
+async function boot(sessions: string[] = ['s1', 's2']): Promise<void> {
+  vi.resetModules()
+  const { providerGates } = await import('../src/main/adapter-router-ipc')
+  api = fakeApi({
+    adaptersGates: vi.fn(() => providerGates()),
+    markdownRead: vi.fn(async (path: string) => ({ ok: true, path, content: '# x', kind: 'text' }))
+  }) as Api
+  resetShell(api)
+  env = await bootShell({ [A]: sessions })
+}
+
+async function select(id: string): Promise<void> {
+  env.sessions.select(id)
+  await settle()
+}
+
+/** A file tab on screen, opened by an agent for `owner` (or by the operator with none). */
+async function openOnScreen(name: string, owner?: string): Promise<string> {
+  const id = env.helpers.addMarkdownHelper(
+    A,
+    `${A}/.harnu/out/${name}`,
+    A,
+    owner ? { origin: 'agent', ownerSessionId: owner } : undefined
+  )
+  await settle()
+  env.sync.focusTabOf(A, id)
+  await settle()
+  return id
+}
+
+const tabOf = (session: string): HTMLElement =>
+  document.querySelector<HTMLElement>(`[data-tab][data-session-id="${session}"]`)!
+const marked = (): string[] =>
+  [...document.querySelectorAll<HTMLElement>('[data-tab][data-session-id]')]
+    .filter((t) => t.querySelector('[data-tab-owner-mark]'))
+    .map((t) => t.dataset.sessionId!)
+
+describe("mark on the owner's tab", () => {
+  beforeEach(() => boot())
+  afterEach(() => env.wrapper.unmount())
+
+  it("marks the owner's tab while another session is selected, in a cell every session tab keeps", async () => {
+    await select('s1')
+    await select('s2')
+    const boxes = (tab: HTMLElement): string[] => [...tab.children].map((c) => c.className)
+    const calm = boxes(tabOf('s1'))
+    for (const id of ['s1', 's2']) {
+      const cell = tabOf(id).querySelector<HTMLElement>('[data-tab-owner-cell]')!
+      expect(cell.className).toContain('size-4')
+      expect(cell.nextElementSibling!.hasAttribute('data-tab-close')).toBe(true)
+    }
+    expect(marked()).toEqual([])
+
+    await openOnScreen('report.md', 's1')
+    expect(marked()).toEqual(['s1'])
+    const mark = tabOf('s1').querySelector<HTMLElement>('[data-tab-owner-mark]')!
+    expect(mark.className).toContain('bg-warning')
+    expect(mark.getAttribute('title')).toBe('Owns the artifact on screen')
+    expect(mark.getAttribute('aria-label')).toBe('Owns the artifact on screen')
+    expect(mark.getAttribute('role')).toBe('img')
+    expect(tabOf('s1').querySelector('[data-tab-new-dot]')).toBeNull()
+    // Reserved: the mark adds no box to the tab.
+    expect(boxes(tabOf('s1'))).toEqual(calm)
+  })
+
+  it('goes when the owner is selected', async () => {
+    await select('s1')
+    await select('s2')
+    await openOnScreen('report.md', 's1')
+    expect(marked()).toEqual(['s1'])
+    await select('s1')
+    expect(marked()).toEqual([])
+    await select('s2')
+    expect(marked()).toEqual(['s1'])
+  })
+
+  it('goes when the artifact leaves the screen', async () => {
+    await select('s1')
+    await select('s2')
+    await openOnScreen('report.md', 's1')
+    expect(marked()).toEqual(['s1'])
+    // Another tab of the same group comes forward.
+    const mine = await openOnScreen('mine.md')
+    const layout = env.tabs.layoutOf(A)
+    const group = Object.values(layout.groups).find((g) => g.tabOrder.includes(mine))!
+    expect(group.tabOrder.length).toBe(2)
+    expect(marked()).toEqual([])
+  })
+
+  it('marks each owner with several artifacts on screen', async () => {
+    await boot(['s1', 's2', 's3'])
+    await select('s1')
+    await select('s2')
+    await select('s3')
+    const one = await openOnScreen('one.md', 's1')
+    await openOnScreen('two.md', 's2')
+    const layout = env.tabs.layoutOf(A)
+    const holder = Object.values(layout.groups).find((g) => g.tabOrder.includes(one))!
+    env.tabs.update(A, (l) => env.layoutLib.splitGroup(l, holder.id, 'column', { tabId: one }))
+    await settle()
+    expect(marked().sort()).toEqual(['s1', 's2'])
+  })
+})
+
+describe('a session of another provider', () => {
+  beforeEach(() => boot(['s1', FAKE]))
+  afterEach(() => env.wrapper.unmount())
+
+  const icon = (): HTMLElement =>
+    document.querySelector<HTMLElement>('[data-testid="artifact-owner"]')!
+  const terminal = (id: string): HTMLElement =>
+    document.querySelector<HTMLElement>(`[data-terminal-session="${id}"]`)!
+  const toasts = (): string[] => env.ui.toasts.map((t) => t.title)
+  const started = (id: string): number =>
+    api.ptyCreate!.mock.calls.filter(([a]) => a.sessionKey === id).length
+
+  it('shows the owner icon, the tab mark and the seal as for Claude', async () => {
+    await select(FAKE)
+    await select('s1')
+    await openOnScreen('report.md', FAKE)
+    expect(icon().dataset.state).toBe('other')
+    expect(icon().getAttribute('title')).toBe('From Session fake:s9. Click to go to it.')
+    expect(marked()).toEqual([FAKE])
+    expect(
+      terminal('s1').querySelector('[data-testid="terminal-seal"]')!.getAttribute('title')
+    ).toContain("Viewing Session fake:s9's artifact.")
+
+    icon().click()
+    await settle()
+    expect(env.sessions.selectedId).toBe(FAKE)
+    expect(icon().dataset.state).toBe('mine')
+    expect(
+      terminal(FAKE).querySelector('[data-testid="terminal-seal-count"]')!.textContent!.trim()
+    ).toBe('1')
+  })
+
+  it('starts nothing for a closed owner its provider cannot resume, and says so', async () => {
+    await select('s1')
+    await openOnScreen('report.md', FAKE)
+    expect(icon().getAttribute('title')).toContain('Owner tab is closed.')
+
+    icon().click()
+    await settle()
+    expect(env.sessions.selectedId).toBe('s1')
+    expect(started(FAKE)).toBe(0)
+    expect(toasts()).toContain('This session is closed and cannot be resumed')
+    expect(Object.values(env.tabs.layoutOf(A).tabs).filter((t) => t.target === FAKE)).toHaveLength(
+      0
+    )
+  })
+
+  it('opens a closed Claude owner, whose provider can resume', async () => {
+    await select('s1')
+    await openOnScreen('report.md', 's1')
+    env.wrapper.unmount()
+    await boot(['s1', FAKE])
+    await select(FAKE)
+    await openOnScreen('report.md', 's1')
+    icon().click()
+    await settle()
+    expect(env.sessions.selectedId).toBe('s1')
+    expect(started('s1')).toBe(1)
+  })
+
+  it('holds a reply for a closed owner its provider cannot resume', async () => {
+    await select('s1')
+    const { buildDispatchActions } = await import('../src/renderer/src/stores/command-dispatch')
+    const out = await buildDispatchActions().deliverUserTurn!({
+      sessionId: FAKE,
+      folder: A,
+      text: 'answer',
+      source: 'page-event'
+    })
+    expect(out).toEqual({ held: true })
+    expect(started(FAKE)).toBe(0)
+    expect(api.ptyWrite?.mock.calls.length ?? 0).toBe(0)
   })
 })

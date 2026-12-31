@@ -166,7 +166,8 @@ export interface CommandRouterActions {
   ): string
   /**
    * T569 U2 `session.userTurn`: deliver `text` to a session as a user turn through the paste+quiescence-submit
-   * path (`pasteAndSubmit`). Destination: `sessionId` when it exists, else the folder's selected session.
+   * path (`pasteAndSubmit`). Destination: `sessionId`, or the folder's selected session when none is named. A named
+   * session Harnu no longer lists, or cannot resume, holds the turn.
    * Answers `delivered`, `parked` (no live PTY: main wakes it and asks again) or `held` (no destination).
    */
   deliverUserTurn?(turn: {
@@ -174,7 +175,7 @@ export interface CommandRouterActions {
     folder: string
     text: string
     /** `walk` (S-2): a `[harnu-walk]` turn from a guided walk. */
-    source: 'page-event' | 'overlay' | 'walk'
+    source: 'page-event' | 'overlay' | 'walk' | 'lesson'
   }): UserTurnResult | Promise<UserTurnResult>
   /**
    * T171 `close_file`: close the non-PTY, file/folder-backed pane (markdown /
@@ -546,7 +547,9 @@ function handleSessionUserTurn(
   if (!isRecord(payload)) return BAD_ARGS
   if (!isNonEmptyString(payload.folder) || !isNonEmptyString(payload.text)) return BAD_ARGS
   const source =
-    payload.source === 'overlay' ? 'overlay' : payload.source === 'walk' ? 'walk' : 'page-event'
+    payload.source === 'overlay' || payload.source === 'walk' || payload.source === 'lesson'
+      ? payload.source
+      : 'page-event'
   const out = actions.deliverUserTurn({
     sessionId: isNonEmptyString(payload.sessionId) ? payload.sessionId : null,
     folder: payload.folder,

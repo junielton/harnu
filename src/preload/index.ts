@@ -2675,6 +2675,13 @@ const api = {
     subscribe('adapter:signal', cb),
   // Every session whose "no signal" or `unknown` is set now (re-hydrates on renderer reload).
   sessionSignals: (): Promise<SessionSignalWire[]> => ipcRenderer.invoke('adapter:signals'),
+  // A lesson's result as a user turn in the named session: woken if parked, held if nobody can take it.
+  lessonDeliver: (turn: {
+    sessionId: string
+    folder: string
+    text: string
+  }): Promise<{ status: 'delivered' | 'held' | 'failed' }> =>
+    ipcRenderer.invoke('lesson:deliver', turn),
   // What each provider can do, from its adapter's capability manifest.
   adaptersGates: (): Promise<Record<string, { resume: boolean }>> =>
     ipcRenderer.invoke('adapters:gates'),

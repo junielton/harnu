@@ -17,5 +17,5 @@ export async function canResume(sessionId: string): Promise<boolean> {
   })
   const gates = await read
   const provider = parseSessionId(sessionId)?.provider
-  return !!provider && gates[provider]?.resume === true
+  return !!provider && gates?.[provider]?.resume === true
 }

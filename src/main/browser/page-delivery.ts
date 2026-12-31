@@ -22,8 +22,11 @@ export interface UserTurnPayload {
   sessionId: string | null
   folder: string
   text: string
-  /** `walk`: a `[harnu-walk]` turn from a guided walk (spec S-2); its undeliverable turns wait in the run's outbox, not here. */
-  source: 'page-event' | 'overlay' | 'walk'
+  /**
+   * `walk`: a `[harnu-walk]` turn from a guided walk (spec S-2); its undeliverable turns wait in the run's outbox, not
+   * here. `lesson`: a lesson's result from the file viewer (`artifacts/lesson-deliver.ts`).
+   */
+  source: 'page-event' | 'overlay' | 'walk' | 'lesson'
 }
 
 export interface DeliveryDeps {

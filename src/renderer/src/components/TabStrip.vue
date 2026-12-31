@@ -9,6 +9,7 @@
  * tab's title it renames the session. The corner strip shows a hidden sidebar back and, on macOS, clears the window
  * buttons; the empty part of a top strip drags the window there.
  */
+import { useArtifactScreen } from '../lib/artifact-origin'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -29,7 +30,8 @@ import {
   Plus,
   Ellipsis,
   PanelLeftOpen,
-  type LucideIcon
+  type LucideIcon,
+  Layers
 } from '@lucide/vue'
 import AgentConnectionChip from './AgentConnectionChip.vue'
 import MissionPill from './MissionPill.vue'
@@ -145,6 +147,7 @@ const missions = useMissionsStore()
 const ui = useUiStore()
 const layoutStore = useLayoutStore()
 const stripMenus = useStripMenus()
+const artifactScreen = useArtifactScreen()
 
 /** The close button's tooltip, with the shortcut that does the same: a pane's own close, or a session tab's. */
 function closeTitle(tab: TabView): string {
@@ -886,6 +889,23 @@ const showSidebarTitle = computed(() =>
               :exited="tab.chip.exited"
               @mousedown.stop
             />
+            <!-- Artifacts S-2: whose artifact is on screen. The cell is on every session tab, so the mark moves nothing. -->
+            <span
+              v-if="tab.kind === 'session'"
+              class="grid size-4 shrink-0 place-items-center"
+              data-tab-owner-cell
+            >
+              <span
+                v-if="tab.sessionId && artifactScreen.foreign.includes(tab.sessionId)"
+                class="grid size-3.5 place-items-center rounded-xs bg-warning text-bg"
+                role="img"
+                :title="$t('tabs.ownerMark')"
+                :aria-label="$t('tabs.ownerMark')"
+                data-tab-owner-mark
+              >
+                <Layers :size="10" :stroke-width="2.2" aria-hidden="true" />
+              </span>
+            </span>
             <button
               type="button"
               class="grid size-4 shrink-0 place-items-center rounded-xs text-text-3 opacity-0 transition-opacity duration-(--dur-fast) ease-(--ease) group-hover/tab:opacity-100 hover:bg-border-2 hover:text-text focus-visible:opacity-100"

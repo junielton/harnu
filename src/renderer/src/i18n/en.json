@@ -154,6 +154,7 @@
     }
   },
   "tabs": {
+    "ownerMark": "Owns the artifact on screen",
     "list": "Tabs of this group",
     "close": "Close tab",
     "closeNamed": "Close {name}",
@@ -294,8 +295,9 @@
       "openPlaceholder": "Your answer…",
       "openHint": "Graded by your teacher session, not by Harnu.",
       "explain": "Why",
-      "delivered": "Results sent to the session.",
-      "noSession": "No live session — results weren't delivered.",
+      "sent": "Lesson result sent to {session}",
+      "noSession": "The result was not delivered.",
+      "copy": "Copy result",
       "unanswered": "Answer at least one question first."
     },
     "error": {
