@@ -5,6 +5,7 @@ import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { i18n } from '@renderer/i18n'
 import RoadmapBoard from '../src/renderer/src/components/RoadmapBoard.vue'
 import { useSessionsStore } from '../src/renderer/src/stores/sessions'
+import { useUiStore } from '../src/renderer/src/stores/ui'
 import { stubTakeoverShellTargets } from './helpers/takeover-shell-stub'
 
 /**
@@ -57,6 +58,8 @@ function setup(cards: unknown[], created: { createdBranch: string | null } | nul
     })),
     routingPolicyResolve: vi.fn(async () => ({ model: 'sonnet', effort: 'high' })),
     roadmapBindSession: vi.fn(async () => ({ ok: true })),
+    roadmapHoldCard: vi.fn(async () => ({ ok: true, hold: 'hold-1' })),
+    roadmapLetGoCard: vi.fn(async () => ({ ok: true })),
     worktreeCreate: vi.fn(async () => ({
       path: WT,
       branch: 'card/fix',
@@ -74,6 +77,16 @@ function setup(cards: unknown[], created: { createdBranch: string | null } | nul
   localStorage.clear()
   stubTakeoverShellTargets()
 }
+
+let pushed: Array<{ title: string; description?: string }> = []
+function setupToasts(): void {
+  pushed = []
+  vi.spyOn(useUiStore(), 'pushToast').mockImplementation((toast) => {
+    pushed.push(toast as (typeof pushed)[number])
+    return ''
+  })
+}
+const toasts = (): string[] => pushed.map((t) => t.title)
 
 beforeEach(() => setup([card()]))
 afterEach(() => {
@@ -143,6 +156,57 @@ describe('the board waits for another client’s launch (T545 F7)', () => {
     setup([card({ provider: undefined })])
     const { w } = await dispatchFromBoard()
     expect(api.roadmapBindSession).toHaveBeenCalledTimes(1)
+    expect(api.roadmapHoldCard).not.toHaveBeenCalled()
+    w.unmount()
+  })
+
+  it('holds the card until it is bound, and until a refused launch is cleaned up', async () => {
+    for (const refused of [false, true]) {
+      setup([card({ substrate: 'worktree' })], { createdBranch: 'card/fix' })
+      const { w, row } = await dispatchFromBoard()
+      expect(api.roadmapHoldCard).toHaveBeenCalledWith({ folder: REPO, slug: 'fix' })
+      expect(api.roadmapHoldCard!.mock.invocationCallOrder[0]).toBeLessThan(
+        api.worktreeCreate!.mock.invocationCallOrder[0]!
+      )
+      expect(api.roadmapLetGoCard).not.toHaveBeenCalled()
+      useSessionsStore().beginLaunch(row())(refused, WHY)
+      await flushPromises()
+      expect(api.roadmapLetGoCard).toHaveBeenCalledWith({ hold: 'hold-1' })
+      const last = refused ? api.worktreeRemove! : api.roadmapBindSession!
+      expect(last.mock.invocationCallOrder[0]).toBeLessThan(
+        api.roadmapLetGoCard!.mock.invocationCallOrder[0]!
+      )
+      w.unmount()
+    }
+  })
+
+  it('lets the card go when its worktree could not be made', async () => {
+    setup([card({ substrate: 'worktree' })])
+    api.worktreeCreate!.mockRejectedValue(new Error('no space'))
+    const { w } = await dispatchFromBoard()
+    expect(api.roadmapLetGoCard).toHaveBeenCalledWith({ hold: 'hold-1' })
+    w.unmount()
+  })
+
+  it.each([
+    ['card-starting', 'This card is already starting a session.'],
+    ['card-bound', 'This card already has a session.']
+  ])('a card somebody else dispatched (%s) starts nothing and says so', async (code, title) => {
+    api.roadmapHoldCard!.mockResolvedValue({ ok: false, code })
+    setupToasts()
+    const sessions = useSessionsStore()
+    const { w } = await dispatchFromBoard()
+    expect(sessions.folders.flatMap((f) => f.sessions)).toEqual([])
+    expect(api.roadmapReleaseDispatch).toHaveBeenCalledTimes(1)
+    expect(toasts()).toEqual([title])
+    w.unmount()
+  })
+
+  it('a plan refused for that reason says so', async () => {
+    api.roadmapPlanDispatch!.mockResolvedValue({ ok: false, code: 'card-starting' })
+    setupToasts()
+    const { w } = await dispatchFromBoard()
+    expect(toasts()).toEqual(['This card is already starting a session.'])
     w.unmount()
   })
 })

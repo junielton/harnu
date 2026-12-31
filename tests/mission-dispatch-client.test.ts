@@ -142,6 +142,11 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
   let synthetic = 0
   /** What the client answers a launch with, when it refuses it. */
   let refusal = ''
+  /** Set, a drained card's launch waits for it. */
+  let gate: Promise<unknown> | null = null
+  /** What the drain told the window. */
+  const drained: Array<{ active: boolean; failedCards: Array<{ slug: string; reason: string }> }> =
+    []
   const asked: LaunchRequest[] = []
   const clients: Client[] = []
 
@@ -207,6 +212,9 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
         return {}
       }
       if (command === 'session.dispatchCard') {
+        await gate
+        // The renderer's answer when the client refuses.
+        if (refusal) return { error: refusal }
         const row = await boot({ spawnedBy: 'agent' }, { prompt: payload.prompt })
         return { sessionId: row.syntheticId }
       }
@@ -334,7 +342,13 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
     main = await connect(file.mcpServers.harnu)
     clients.splice(0)
     registerRoadmapHandlers(() => null)
-    registerManifestDrain(bridge as never, () => null)
+    const send = (channel: string, event: unknown): void => {
+      if (channel === 'roadmap:drainEvent') drained.push(event as (typeof drained)[number])
+    }
+    registerManifestDrain(
+      bridge as never,
+      () => ({ isDestroyed: () => false, webContents: { send } }) as never
+    )
     await loadExperimentalClients(async () => [P], {})
     port = createServerPort({ ...realServerPortDeps(), log: quiet, killGraceMs: 200 })
     const base = createServerShapedAdapter({ dir })
@@ -371,6 +385,8 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
     rows = []
     notices = []
     refusal = ''
+    gate = null
+    drained.splice(0)
   })
   afterEach(async () => {
     for (const p of h.spawned.splice(0)) p.exit({ exitCode: 0 })
@@ -482,6 +498,131 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
     const m = await record(id)
     expect(m.steps[0].links.some((l) => l.kind === 'session')).toBe(false)
     expect(m.sessions.find((s) => s.id === `${P}:${row.nativeId}`)).toMatchObject({ to: null })
+  })
+
+  describe('one card starts one session', () => {
+    /** The window that holds a card, and what it hears of itself. */
+    function newWindow(id: number): {
+      event: { sender: unknown }
+      emit: (name: string) => void
+    } {
+      const on = new Map<string, () => void>()
+      const listen = (name: string, fn: () => void): void => void on.set(name, fn)
+      return {
+        event: { sender: { id, on: listen, once: listen } },
+        emit: (name) => on.get(name)?.()
+      }
+    }
+    const ipc = async (channel: string, args: unknown, event: unknown = {}): Promise<unknown> =>
+      h.handlers.get(channel)!(event, args)
+    const hold = (slug: string, event: unknown = newWindow(1).event): Promise<unknown> =>
+      ipc('roadmap:holdCard', { folder: repo, slug }, event)
+    const letGo = (held: unknown): Promise<unknown> =>
+      ipc('roadmap:letGoCard', { hold: (held as { hold: string }).hold })
+    const plan = (slug: string): Promise<unknown> =>
+      ipc('roadmap:planDispatch', { folder: repo, slug, labels: LABELS })
+    const starting = { ok: false, code: 'card-starting' }
+    const stamp = async (slug: string): Promise<Reply> => {
+      await ok(main, 'move_card', { folder: repo, slug, to: 'ready' })
+      return handler('submit_manifest', { cards: [{ slug }] })
+    }
+    /** The end of a drain pass. */
+    const passed = (): Promise<(typeof drained)[number]> =>
+      vi.waitFor(
+        () => {
+          const end = drained.find((e) => !e.active)
+          if (!end) throw new Error('the drain has not ended')
+          return end
+        },
+        { timeout: 15_000 }
+      )
+
+    it('while the board starts it, the board and a manifest are refused, and nothing is stamped', async () => {
+      const slug = await newCard('Add the CSV exporter')
+      const held = await hold(slug)
+      expect(held).toMatchObject({ ok: true })
+      expect(await plan(slug)).toEqual(starting)
+      expect(await hold(slug, newWindow(2).event)).toEqual(starting)
+      const r = await stamp(slug)
+      expect(r.isError).toBe(true)
+      expect(r.text).toBe(
+        `CARD_STARTING: card "${slug}" is starting a session now. Read the card again in a moment, then decide. (nothing in this manifest was stamped.)`
+      )
+      expect((await card(slug)).approved).toBeUndefined()
+      await letGo(held)
+      expect(await hold(slug)).toMatchObject({ ok: true })
+    })
+
+    it('while the board starts it, the drain starts nothing and says why', async () => {
+      const slug = await newCard('Add the CSV exporter')
+      const other = await newCard('Add the PDF exporter')
+      expect((await stamp(slug)).isError).toBe(false)
+      expect((await stamp(other)).isError).toBe(false)
+      expect(await hold(slug)).toMatchObject({ ok: true })
+      pokeManifestDrain(repo)
+      expect((await passed()).failedCards).toEqual([
+        { slug, reason: `CARD_STARTING: card "${slug}" is starting a session now` }
+      ])
+      // The other card of the manifest goes on.
+      expect(rows).toHaveLength(1)
+      expect((await card(other)).session).toBeTruthy()
+    })
+
+    it('while the drain starts it, the board is refused; once it is bound, too', async () => {
+      const slug = await newCard('Add the CSV exporter')
+      let open = (): void => {}
+      gate = new Promise<void>((resolve) => (open = resolve))
+      await stamp(slug)
+      pokeManifestDrain(repo)
+      await vi.waitFor(async () => expect(await plan(slug)).toEqual(starting), { timeout: 15_000 })
+      expect(await hold(slug)).toEqual(starting)
+      open()
+      await vi.waitFor(async () => expect((await card(slug)).session).toBeTruthy(), {
+        timeout: 15_000
+      })
+      await passed()
+      expect(await hold(slug)).toEqual({ ok: false, code: 'card-bound' })
+      expect(rows).toHaveLength(1)
+    })
+
+    it('a refused launch in the drain lets the card go', async () => {
+      const slug = await newCard('Add the CSV exporter')
+      refusal = 'Codex would save this folder as trusted'
+      await stamp(slug)
+      pokeManifestDrain(repo)
+      expect((await passed()).failedCards).toEqual([{ slug, reason: refusal }])
+      expect((await card(slug)).status).toBe('ready')
+      expect(await hold(slug)).toMatchObject({ ok: true })
+    })
+
+    it.each(['destroyed', 'render-process-gone', 'renderer:ready'])(
+      'a window that goes (%s) lets its cards go, and no other window’s',
+      async (how) => {
+        const slug = await newCard('Add the CSV exporter')
+        const other = await newCard('Add the PDF exporter')
+        const w = newWindow(31)
+        const old = await hold(slug, w.event)
+        expect(await hold(other, newWindow(32).event)).toMatchObject({ ok: true })
+        if (how === 'renderer:ready') h.listeners.get(how)!(w.event)
+        else w.emit(how)
+        const held = await hold(slug)
+        expect(held).toMatchObject({ ok: true })
+        expect(await hold(other)).toEqual(starting)
+        // The old holder's late answer does not take the new one's hold.
+        await letGo(old)
+        expect(await hold(slug)).toEqual(starting)
+      }
+    )
+
+    it('one card, whichever worktree or folder of the repo names it', async () => {
+      const slug = await newCard('Add the CSV exporter')
+      await fs.mkdir(path.join(repo, 'src'))
+      expect(await hold(slug)).toMatchObject({ ok: true })
+      expect(await ipc('roadmap:holdCard', { folder: path.join(repo, 'src'), slug })).toEqual(
+        starting
+      )
+      expect(await hold('no-such-card')).toEqual({ ok: false, code: 'not-found' })
+    })
   })
 
   it('submit_manifest with a step', async () => {
