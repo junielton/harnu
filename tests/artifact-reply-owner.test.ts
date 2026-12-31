@@ -54,12 +54,15 @@ let content = lesson()
 let ptys: Map<string, string>
 let copied: string[]
 let router: (command: string, payload: unknown) => unknown
+/** The exit listeners of every PTY the test started. */
+let exitListeners: Set<(event: { exitCode: number }) => void>
 
 beforeEach(async () => {
   vi.resetModules()
   handlers.clear()
   ptys = new Map()
   copied = []
+  exitListeners = new Set()
   content = lesson()
   let n = 0
   api = fakeApi({
@@ -72,7 +75,11 @@ beforeEach(async () => {
     adaptersGates: vi.fn(async () => ({ claude: { resume: true }, fake: { resume: false } })),
     lessonDeliver: vi.fn(async (args: unknown) =>
       handlers.get('lesson:deliver')!({ senderFrame: { url: APP } }, args)
-    )
+    ),
+    onPtyExit: vi.fn((_id: string, listener: (event: { exitCode: number }) => void) => {
+      exitListeners.add(listener)
+      return () => void exitListeners.delete(listener)
+    })
   }) as Api
   resetShell(api)
   Object.defineProperty(navigator, 'clipboard', {
@@ -105,7 +112,12 @@ beforeEach(async () => {
   )
 })
 
-afterEach(() => env.wrapper.unmount())
+// A pasted answer leaves its Enter, and one retry, on real timers that outlive the test and write through whatever
+// `window.api` is installed by then: the next test's. Ending the PTYs cancels them, as it does in the app.
+afterEach(() => {
+  for (const exit of [...exitListeners]) exit({ exitCode: 0 })
+  env.wrapper.unmount()
+})
 
 async function select(id: string): Promise<void> {
   env.sessions.select(id)
@@ -262,7 +274,7 @@ describe('a lost owner holds the turn', () => {
         })
         expect(out).toEqual({ held: true })
       }
-      expect(api.ptyWrite?.mock.calls.length ?? 0).toBe(0)
+      expect(api.ptyWrite?.mock.calls ?? []).toEqual([])
       expect(toasts().some((t) => t.title.startsWith('A page panel sent an event'))).toBe(
         source === 'page-event'
       )
