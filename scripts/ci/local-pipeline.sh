@@ -193,7 +193,7 @@ else
 fi
 
 # eval.yml runs the bake-off tests only when something they read changed; so does this. The list
-# mirrors its `paths`.
+# mirrors its `paths`; tests/eval-paths.test.ts keeps the two equal.
 EVAL_PATHS='^(scripts/eval/|tests/eval-bakeoff-[^/]*\.test\.ts$|tests/fixtures/eval-bakeoff/|tests/helpers/tmp\.ts$|tests/setup/|vitest\.config\.mts$|package(-lock)?\.json$|\.nvmrc$|\.github/workflows/eval\.yml$)'
 CHANGED="$(git diff --name-only "$(git merge-base "$BASE" HEAD)")"
 if grep -qE "$EVAL_PATHS" <<<"$CHANGED"; then
