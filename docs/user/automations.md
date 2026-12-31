@@ -360,6 +360,10 @@ Because of this, a bot cannot look up its own earlier sessions. What it should r
 
 ### Limits to know about
 
+- **A bot that runs commands can change files that git ignores, and no review shows them.** This is about files in the project it works in. Two kinds matter most: commit hooks that a tool such as Husky keeps in `.husky/_`, and packages in `node_modules`. They run without the bot's protection when you, or a session that is not the bot's, commit, start or test the project in that folder. Harnu does not block this, because a bot could then not install packages. To lower the risk:
+  - **Give the bot a worktree of its own.** Make the worktree first, then choose it under **Lives in** when you make the bot. The bot's commands cannot write in your main checkout or in your other worktrees then. A bot that lives in the main checkout can write in the worktrees inside it.
+  - **Review the bot's work from another worktree, and commit, start and test it there.** Install the packages there yourself.
+  - **This is not a wall.** A bot can ask Harnu to start a session in any worktree of the project, your main checkout too, and that session can change such files there. To rule that out, review and run the work in a separate clone, outside the project's folder.
 - **A repository inside a project where a bot has worked shows no branch, status or diff in Harnu.** That is a clone, a bare repository or a submodule inside the project, not the project's own repository or its worktrees. It stays that way after you delete the bot. Git in your own terminal is not affected.
 - **In a project where a bot has worked, Harnu shows plain changes.** It does not start a diff program that your git config names (`diff.external`, `textconv`). Cleanup also does not delete a branch on a remote that is a folder inside such a project.
 - **A bot that works in a submodule, or in a project whose git folder you keep elsewhere (`git init --separate-git-dir`), cannot commit.** It can edit files and read the history. For the project that holds the submodule, Harnu does not show changes inside its submodules that are not committed, and Cleanup cannot save its uncommitted work.

@@ -159,7 +159,13 @@ A sixth round, on 2026-12-31 with 2.1.358 on macOS, on Harnu's own hooks:
 ## Consequences
 
 - Code a bot writes is not contained once something outside its sandbox runs it: the operator, an ordinary
-  session, or a tracked git hook. That is the risk of any coding agent, and review is what covers it.
+  session, or a git hook that lies in the project. That is the risk of any coding agent. For files git tracks, review is what covers it.
+- **Review does not cover files that git ignores, which the operator accepted as a documented limit on 2026-12-30.** A bot that runs commands can change them in the folder it works in, and no diff shows
+  it: the commit hooks a tool such as Husky keeps in `.husky/_`, and packages in `node_modules`. They run outside the sandbox when the operator or an ordinary session commits, starts or tests in that folder. Measured on
+  2026-12-31 with 2.1.358 on macOS: commands wrote both, and `Write` got into `node_modules` too. Closing these places would stop bots from installing packages.
+  - **A worktree of its own keeps the bot's commands out of the others.** A session in a linked worktree could write neither place in the main checkout or in another worktree (measured, child column). One in the main checkout could, in
+    a worktree that lies inside it.
+  - **It is no wall:** with `create_session`, or with a card, a bot may start a session in any worktree of its repository, the main checkout included (`repoTest`), and that session can write there. A separate clone outside the project is another repository, which neither reaches.
 - **Harnu's own git, and the git that `gh` starts, runs no program that a bot planted** (`git-guard.ts`; measured on 2026-12-30 with 2.1.358 and git 2.54 on macOS only). The rule: Harnu looks for the repository as git does, at each level for `.git` and then for a bare repository in the folder itself. Where a bot can write the folder asked about, or
   anything between it and the repository, git is told which repository's config to read, or that there is none, so one that a bot puts there after the look does not count either. It never takes a bare repository it finds by itself there. Where the repository itself could be a bot's, git does not run. A diff and a history stay out of submodules
   and start no program for showing changes, and nothing is pushed to a repository on this computer that a bot can write. The same holds for the project above a folder a bot works in. **What is left:** a filter, merge driver, SSH command or credential helper that the operator's own config names runs as before, so a bot can change it when that program lies
