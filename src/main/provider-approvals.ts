@@ -141,10 +141,11 @@ export async function askOperator(
   return answer ? { permissionDecision: answer, by: 'approval-inbox' } : null
 }
 
-/** The request as the renderer reads it: named by the row its sidebar shows, not by the address. */
+/** The request as the renderer reads it: named by the row its sidebar shows, and by the address. */
 const forRow = (wire: PendingApprovalWire): PendingApprovalWire => ({
   ...wire,
-  sessionId: rowKeyOf(wire.sessionId)
+  sessionId: rowKeyOf(wire.sessionId),
+  address: wire.sessionId
 })
 
 type ApprovalRequested = Extract<AdapterEvent, { type: 'approval.requested' }>

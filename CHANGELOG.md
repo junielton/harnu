@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-31
+
+### Fixed
+
+- Experimental Codex, Copilot and Antigravity sessions: a request that waits in **Needs you** keeps its folder and session name when a new session appears in the list, and after `/new` in Codex. The session no longer shows there a second time as "Needs your input".
+
 ## 2026-12-30
 
 ### Added

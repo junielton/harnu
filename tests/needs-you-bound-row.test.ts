@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /**
- * T545 F5: a client's request names the client's own session, while its row still has the id Harnu
- * started it under. Needs you shows one row for it, named and openable as any other.
+ * T545 F5: a client's request names the row it came to and the client's own session, while the row still
+ * has the id Harnu started it under. Needs you shows one row for it, named and openable as any other.
+ * What main sends across the change of id: `approval-row-rekey.test.ts`.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
@@ -18,7 +19,8 @@ const THREAD = '0f8fad5b-d9cb-469f-a165-000000000001'
 
 const wire: PendingApprovalWire = {
   requestId: 'r1',
-  sessionId: `codex:${THREAD}`,
+  sessionId: ROW,
+  address: `codex:${THREAD}`,
   provider: 'codex',
   cwd: FOLDER,
   sessionCwd: FOLDER,
@@ -89,8 +91,21 @@ describe('an approval of a row its client has not listed yet', () => {
     expect(store.selectedId).toBe(ROW)
   })
 
+  it('names the row still when it is known under another id by now', async () => {
+    store.addPendingApproval({ ...wire, sessionId: 'synthetic-gone' })
+    await flushPromises()
+    expect(w.get('[data-needs-you-row]').attributes('data-needs-you-row')).toBe(ROW)
+    expect(w.findAll('[data-needs-you-question]')).toHaveLength(0)
+  })
+
+  it('names the row when the page has not heard yet which session it runs', async () => {
+    store.addPendingApproval({ ...wire, address: 'codex:not-heard-of' })
+    await flushPromises()
+    expect(w.get('[data-needs-you-row]').attributes('data-needs-you-row')).toBe(ROW)
+  })
+
   it('of a session with no row here still shows', async () => {
-    store.addPendingApproval({ ...wire, sessionId: 'codex:other' })
+    store.addPendingApproval({ ...wire, sessionId: 'other', address: 'codex:other' })
     await flushPromises()
     expect(w.findAll('[data-approval-command]')).toHaveLength(1)
     expect(w.findAll('[data-needs-you-question]')).toHaveLength(1)

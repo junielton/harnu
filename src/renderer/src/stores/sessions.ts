@@ -1267,7 +1267,7 @@ export const useSessionsStore = defineStore('sessions', () => {
   } = useApprovalQueue({
     folderAliasOf,
     findSessionById,
-    rowIdOf,
+    rowOfRequest,
     allSessions: () => allSessions.value
   })
 
@@ -1290,11 +1290,17 @@ export const useSessionsStore = defineStore('sessions', () => {
     return row?.sessionId ?? address
   }
 
+  /** The row a request belongs to now. One whose session has no row here keeps the row it came with. */
+  function rowOfRequest(wire: PendingApprovalWire): string {
+    const row = rowIdOf(wire.address ?? wire.sessionId)
+    return findSessionById(row) ? row : wire.sessionId
+  }
+
   // Every way a held request comes or goes also marks the session's urgency episode, so the Fleet
   // arrival can tell a new request from the one it already announced (tabs shell S-4).
   function addPendingApproval(wire: PendingApprovalWire): void {
     if (pendingApprovals.value.has(wire.requestId)) return queueAddApproval(wire)
-    const row = rowIdOf(wire.sessionId)
+    const row = rowOfRequest(wire)
     const before = isFleetUrgent(row)
     queueAddApproval(wire)
     markUrgencyEntered(row, wire.createdAtMs, before)
@@ -1307,17 +1313,17 @@ export const useSessionsStore = defineStore('sessions', () => {
   function announceApproval(wire: PendingApprovalWire): void {
     const known = pendingApprovals.value.has(wire.requestId)
     addPendingApproval(wire)
-    const s = findSessionById(wire.sessionId)
+    const s = findSessionById(rowOfRequest(wire))
     if (!known && s && s.taskState !== 'needs-input') maybeNotify(s, 'working', 'needs-input')
   }
   function removePendingApproval(requestId: string): void {
     const held = pendingApprovals.value.get(requestId)
     queueRemoveApproval(requestId)
-    if (held) markUrgencyAnswered(rowIdOf(held.sessionId))
+    if (held) markUrgencyAnswered(rowOfRequest(held))
   }
   function resolveApproval(requestId: string, decision: 'allow' | 'deny'): Promise<void> {
     const held = pendingApprovals.value.get(requestId)
-    if (held) markUrgencyAnswered(rowIdOf(held.sessionId))
+    if (held) markUrgencyAnswered(rowOfRequest(held))
     return queueResolveApproval(requestId, decision)
   }
 

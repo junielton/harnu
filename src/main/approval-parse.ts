@@ -28,8 +28,13 @@ export type CallView = 'whole' | 'part' | 'unreadable'
 /** The wire shape of a pending approval (main → renderer). */
 export interface PendingApprovalWire {
   requestId: string
-  /** The session's address (`copilot:<uuid>`, `antigravity:<uuid>`), the key the sidebar rows use. */
+  /** The session's address (`copilot:<uuid>`) in main. The renderer gets the row's id at sending. */
   sessionId: string
+  /**
+   * T545 F5: the session's address, on what the renderer gets: a row takes another id when its client
+   * lists it, while its request stays open.
+   */
+  address?: string
   /** The client that asked (`copilot`, `antigravity`). */
   provider: string
   /** The folder the call runs in (the hook's `cwd`), '' when absent. */

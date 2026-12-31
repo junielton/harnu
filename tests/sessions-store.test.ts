@@ -2885,10 +2885,12 @@ describe('useSessionsStore identity claims (T389 P1W3)', () => {
       expect(store.findSessionById(fork)).toMatchObject({ provider: 'codex', forkSourceId: 'T1' })
     })
 
-    const asks = (sessionId: string) =>
+    /** As main sends it: the row it knows, and the session's address. */
+    const asks = (row: string, nativeId: string) =>
       cb.onApprovalPending!({
         requestId: 'r1',
-        sessionId,
+        sessionId: row,
+        address: `codex:${nativeId}`,
         provider: 'codex',
         cwd: ALPHA,
         sessionCwd: ALPHA,
@@ -2902,7 +2904,7 @@ describe('useSessionsStore identity claims (T389 P1W3)', () => {
 
     it('a request of a listed conversation is at its row', async () => {
       const { store } = await open('T1')
-      asks('codex:T1')
+      asks('T1', 'T1')
       expect(store.pendingApprovalList[0]).toMatchObject({ sessionId: 'T1' })
     })
 
@@ -2921,7 +2923,7 @@ describe('useSessionsStore identity claims (T389 P1W3)', () => {
         cb.onIdentityReleased!({ harnuSessionId: ended })
         const onlyTheEnded = made === 'first' ? 'T4' : 'T3'
         boundTo(runs, onlyTheEnded, true)
-        asks(`codex:${onlyTheEnded}`)
+        asks(runs, onlyTheEnded)
         expect(store.pendingApprovalList[0]).toMatchObject({ sessionId: runs })
       }
     )
