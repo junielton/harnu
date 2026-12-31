@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { judge, render } from '../scripts/memory-bench-rows.mjs'
+import { judge, measuredAlike, render } from '../scripts/memory-bench-rows.mjs'
 import { realTmpdir } from './helpers/tmp'
 
 const ROOT = resolve(__dirname, '..')
@@ -795,5 +795,66 @@ describe('memory-bench-rows', () => {
       for (const r of kept) expect(table.find((t) => t.id === r.row)!.verdict).toBe(r.verdict)
       expect(out.counts).toEqual({ worse: 1, equal: 2, better: 2, 'by-choice': 5, unknown: 31 })
     })
+  })
+})
+
+describe('two sizes of ai-memory from two commits', () => {
+  const run = (commit: string, pages: number, tool = 'ai-memory') => ({
+    schema: 1,
+    tool,
+    version: '1.0.0',
+    commit,
+    set: 'public',
+    pages,
+    notes: ['history by hand'],
+    metrics: {}
+  })
+  /** A git where `differs` names the paths whose object is not the same in the two commits. */
+  const git = (differs: string[] = [], changed = '') => {
+    return (args: string[]): string => {
+      if (args[0] === 'diff') return changed
+      const [commit, path] = args[1].split(':')
+      return differs.some((part) => path.includes(part)) ? `${commit} ${path}` : path
+    }
+  }
+  const judged = (theirs: object[], harnu: object[] = [], fake = git()) =>
+    judge({
+      rows: ROWS,
+      results: { harnu, theirs },
+      verdicts: [],
+      readSpec: () => null,
+      alike: (one: object, other: object) => measuredAlike(one, other, fake)
+    })
+  const two = [run('aaaaaaa1', 3600), run('bbbbbbb2', 8100)]
+
+  it('takes them when both measured the same, and names both commits', () => {
+    expect(render(judged(two))).toContain('of two commits, aaaaaaa1 and bbbbbbb2')
+  })
+
+  it('refuses them when the image or model pins differ', () => {
+    expect(() => judged(two, [], git(['pins']))).toThrow(/commit: the pinned image or model/)
+  })
+
+  it('refuses them when the set differs', () => {
+    expect(() => judged(two, [], git(['parity/public']))).toThrow(/commit: the set differs/)
+  })
+
+  it('refuses them when the adapter changed between them', () => {
+    const changed = git([], 'scripts/memory-bench-aimemory.mjs\n')
+    expect(() => judged(two, [], changed)).toThrow(/changed between them: .*aimemory/)
+  })
+
+  it('refuses them when their notes differ, or git cannot read a commit', () => {
+    const other = { ...run('bbbbbbb2', 8100), notes: ['with an option'] }
+    expect(() => judged([two[0], other])).toThrow(/notes of the two results differ/)
+    const blind = (): string => {
+      throw new Error('unknown revision')
+    }
+    expect(() => judged(two, [], blind)).toThrow(/git cannot read/)
+  })
+
+  it('refuses two commits on the Harnu side', () => {
+    const ours = [run('aaaaaaa1', 3600, 'harnu'), run('bbbbbbb2', 8100, 'harnu')]
+    expect(() => judged([], ours)).toThrow(/^harnu results differ in commit$/)
   })
 })
