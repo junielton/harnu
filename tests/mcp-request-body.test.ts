@@ -41,6 +41,7 @@ vi.mock('../src/main/claude-reader', async (importOriginal) => ({
 }))
 
 import { closeMcpServer, registerMcpServer } from '../src/main/mcp/server'
+import { BODY_MAX } from '../src/main/mcp/http-guard'
 import { createConfirmCore } from '../src/main/mcp/confirm-core'
 
 let url: URL
@@ -80,6 +81,7 @@ beforeAll(async () => {
       send: () => true,
       setTimer: (fn, ms) => setTimeout(fn, ms),
       clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
+      now: () => Date.now(),
       newId: () => randomUUID()
     })
   })
@@ -180,10 +182,21 @@ describe('the cap holds whatever the request says about itself', () => {
 
   it('a body with no declared length is answered 413 as soon as it passes the cap', async () => {
     const { req, answer } = open({ 'transfer-encoding': 'chunked' })
-    const sent = pour(req, OVER)
+    const ended = new Promise<string>((resolve) => req.on('close', () => resolve('ended')))
+    // One byte over, and nothing more: the server has nothing unread, so its answer cannot be lost to a reset.
+    req.write(Buffer.alloc(BODY_MAX + 1, 0x20))
 
     // The request is never finished: the answer cannot have waited for its end.
     expect(await within(answer)).toBe(413)
+    expect(await Promise.race([ended, delay(2000, 'open')])).toBe('ended')
+  })
+
+  it('a client that goes on sending past the cap is cut off', async () => {
+    const { req, answer } = open({ 'transfer-encoding': 'chunked' })
+    const sent = pour(req, OVER)
+
+    // The reset that stops the client may overtake the 413 on its way.
+    expect([413, 'closed']).toContain(await within(answer))
     await sent
     req.destroy()
   })
