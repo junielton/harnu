@@ -247,7 +247,7 @@ What a bot may and may not do is in [Agent control](agent-control.md#what-a-bots
 Install these with your system's package manager, for example `sudo apt-get install bubblewrap socat curl`:
 
 - **`bubblewrap` and `socat`**, the parts of the sandbox. Without them a routine that makes changes is paused, and a Talk opens read only.
-- **`curl`**, in `/usr/bin` or `/bin` (on NixOS, installed for the whole system). It tells Harnu what a bot that runs commands is doing. Without it the bot still works and its rules hold, but its dot does not change, its questions do not come up in **Needs you**, and no notice says it has finished. **Needs you** on the Automations screen says so when a bot starts, with the command that installs it. After you install it, press **Try again**; sessions that are already open and run commands show their state too. A bot that only reads does not need it.
+- **`curl`**, in `/usr/bin` or `/bin` (on NixOS, installed for the whole system). It tells Harnu what a bot that runs commands is doing. Without it the bot still works and its rules hold, but its dot does not change, its questions do not come up in **Needs you**, and no notice says it has finished. **Needs you** on the Automations screen says so when such a bot starts, with the command that installs it. After you install it, press **Try again**; sessions that are already open and run commands show their state too. A bot that only reads does not need it.
 
 macOS has all it needs. On Ubuntu there can be one more step:
 
