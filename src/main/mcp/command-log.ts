@@ -960,7 +960,8 @@ export function createCommandLog(deps: CommandLogDeps): {
     deadline: number,
     denied: ((folder: string) => boolean) | undefined
   ): Promise<{ lists: Ranked<Place>[][]; read: number; whole: boolean; stale: boolean }> {
-    const ranked = ranking<Place>(words.length, queries, RANKED_MAX)
+    // Read and looked up from the log's end back, so that what a search has no time for is old.
+    const ranked = ranking<Place>(words.length, queries, RANKED_MAX, true)
     /** The folders records name, by number; 0 is none. */
     const names = ['']
     const numbers = new Map<string, number>()
@@ -975,67 +976,71 @@ export function createCommandLog(deps: CommandLogDeps): {
     const read2: number[] = []
     const readTimes: number[] = []
     const scan = lineScanner(words)
+    const width = Math.max(1, Math.ceil(words.length / 32))
+    /** The bits of the one match being added, which the ranking copies. */
+    const one = new Uint32Array(width)
     let buffer = Buffer.allocUnsafe(READ_BYTES)
-    let read = 0
     let whole = true
     const late = (): boolean => {
       if (!deps.closed() && performance.now() < deadline) return false
       whole = false
       return true
     }
-    /** Reads the lines from `from`, the start of one, up to `to` or the end of the log. */
-    const readFrom = async (from: number, to: number): Promise<void> => {
-      let carried = 0
-      read = from
-      while (read < to && !late()) {
-        const room = Math.min(buffer.length - carried, to - read)
-        const { bytesRead } = await log.read(buffer, carried, room, read)
+    /**
+     * Reads the whole lines from `from`, the start of one, to `to`, the ones at the end first. A line
+     * still being written at the end of the log is left out.
+     */
+    const readBack = async (from: number, to: number): Promise<void> => {
+      let end = to
+      while (end > from && !late()) {
+        const start = Math.max(from, end - buffer.length)
+        const { bytesRead } = await log.read(buffer, 0, end - start, start)
         if (!bytesRead) break
-        const at = read - carried
-        read += bytesRead
-        const have = carried + bytesRead
-        const end = buffer.lastIndexOf(10, have - 1) + 1
-        if (!end) {
+        const chunk = buffer.subarray(0, bytesRead)
+        // A chunk that does not start at `from` starts inside a line, which the next one reads.
+        let first = start > from ? chunk.indexOf(10) + 1 : 0
+        if (start > from && (!first || first === bytesRead)) {
           // A line longer than the buffer.
-          if (have === buffer.length) {
-            const wider = Buffer.allocUnsafe(buffer.length * 2)
-            buffer.copy(wider)
-            buffer = wider
-          }
-          carried = have
+          buffer = Buffer.allocUnsafe(buffer.length * 2)
           continue
         }
+        end = start + first
         // The first line of the file is its head.
-        const head = at ? 0 : 1
-        const before = readTimes.length - head
-        for (let line = 0, start = 0; start < end; line++) {
-          const stop = buffer.indexOf(10, start)
-          if (line >= head) {
-            const text = buffer.subarray(start, stop)
-            const [folder, cwd] = foldersOf(text)
-            read1.push(numberOf(folder))
-            read2.push(numberOf(cwd))
-            readTimes.push(timeAt(text, 0))
-          }
-          start = stop + 1
+        if (!end) first = chunk.indexOf(10) + 1
+        // Moved to the buffer's start: folding goes four bytes at a time from an aligned one.
+        const lines = buffer.subarray(0, buffer.copy(buffer, 0, first, chunk.lastIndexOf(10) + 1))
+        const before = readTimes.length
+        for (let at = 0; at < lines.length;) {
+          const stop = lines.indexOf(10, at)
+          const text = lines.subarray(at, stop)
+          const [folder, cwd] = foldersOf(text)
+          read1.push(numberOf(folder))
+          read2.push(numberOf(cwd))
+          readTimes.push(timeAt(text, 0))
+          at = stop + 1
         }
+        // The matches of this chunk, added from its end once all are found.
+        const found: Place[] = []
+        const bits: number[] = []
         scan(
-          buffer.subarray(0, end),
-          (line, start, stop, mask) => {
+          lines,
+          (line, at, stop, mask) => {
             const i = before + line
-            const time = readTimes[i]
-            ranked.add(mask, time, {
-              offset: at + start,
-              length: stop - start,
-              time,
+            for (let slot = 0; slot < width; slot++) bits.push(mask[slot])
+            found.push({
+              offset: start + first + at,
+              length: stop - at,
+              time: readTimes[i],
               folder: read1[i],
               cwd: read2[i]
             })
           },
           commandAndOutput
         )
-        buffer.copy(buffer, 0, end, have)
-        carried = have - end
+        for (let i = found.length - 1; i >= 0; i--) {
+          for (let slot = 0; slot < width; slot++) one[slot] = bits[i * width + slot]
+          ranked.add(one, found[i].time, found[i])
+        }
         await deps.pause()
       }
     }
@@ -1043,18 +1048,20 @@ export function createCommandLog(deps: CommandLogDeps): {
     // What the pieces in memory hold is looked up there; what they do not is read.
     const needles = words.map((word) => Buffer.from(word))
     const covered = canLookUp(needles) ? await logWords.covered(file, log) : null
+    const { size } = await log.stat()
     /** The pieces that were looked at, with the numbers here of the folders they name. */
     const looked: { piece: LogPiece; here: number[] }[] = []
+    // The lines appended since the pieces were made, or all of the log with none.
+    await readBack(covered?.to ?? 0, size)
     if (covered) {
-      await readFrom(0, covered.from)
       const here = covered.dirs.map((dir) => numberOf(dir || undefined))
-      const width = Math.max(1, Math.ceil(words.length / 32))
-      for (const held of covered.pieces) {
+      for (let number = covered.pieces.length - 1; number >= 0; number--) {
         if (late()) break
+        const held = covered.pieces[number]
         const { at, piece, times, starts, folders, cwds } = held
         const masks = new Uint32Array(piece.lines * width)
         lookUp(piece, needles, masks, width)
-        for (let line = 0; line < piece.lines; line++) {
+        for (let line = piece.lines - 1; line >= 0; line--) {
           let any = 0
           for (let slot = 0; slot < width; slot++) any |= masks[line * width + slot]
           if (!any) continue
@@ -1067,13 +1074,12 @@ export function createCommandLog(deps: CommandLogDeps): {
           })
         }
         looked.push({ piece: held, here })
-        read = covered.to
         await deps.pause()
       }
+      await readBack(0, covered.from)
     }
-    if (whole) await readFrom(covered?.to ?? 0, Infinity)
     // The next search looks up what this one had to read, or what room there is for again.
-    if (!covered || read > covered.to || logWords.wantsMore(file)) void logWords.build(file)
+    if (!covered || size > covered.to || logWords.wantsMore(file)) void logWords.build(file)
 
     /** Every line looked at: its folders and its time. */
     const each = (line: (folder: number, cwd: number, time: number) => void): void => {
@@ -1106,7 +1112,7 @@ export function createCommandLog(deps: CommandLogDeps): {
       stale ||= said === 'refused'
       return !said && !blocked[folder] && !blocked[cwd]
     })
-    return { lists, read, whole, stale }
+    return { lists, read: size, whole, stale }
   }
 
   /** What the switch says of one folder of this query's records. */

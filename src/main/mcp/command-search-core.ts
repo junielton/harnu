@@ -334,12 +334,14 @@ export interface Ranking<T> {
 
 /**
  * `words` is how many there are, and each query is the numbers of its words among them. `most` cuts
- * each list: a caller that filters or groups what is listed gives none.
+ * each list: a caller that filters or groups what is listed gives none. `latestFirst` says the
+ * records are added from the latest to the earliest, so that of two equals the one added first wins.
  */
 export function ranking<T>(
   words: number,
   queries: readonly (readonly number[])[],
-  most = Infinity
+  most = Infinity,
+  latestFirst = false
 ): Ranking<T> {
   const width = Math.max(1, Math.ceil(words / 32))
   const df = new Array<number>(words).fill(0)
@@ -366,9 +368,12 @@ export function ranking<T>(
       i: number
     }
     /** Negative when `a` comes first; of two equal in score and time, the later record does. */
-    const order = (a: Scored, b: Scored): number => b.score - a.score || b.at - a.at || b.i - a.i
+    const order = (a: Scored, b: Scored): number =>
+      b.score - a.score || b.at - a.at || (latestFirst ? a.i - b.i : b.i - a.i)
     const best: Scored[] = []
-    for (let i = records.length - 1; i >= 0; i--) {
+    // From the latest: most records then fall past the cut at its last place.
+    for (let n = 0; n < records.length; n++) {
+      const i = latestFirst ? n : records.length - 1 - n
       if (hidden.has(i)) continue
       let held = 0
       let score = 0
