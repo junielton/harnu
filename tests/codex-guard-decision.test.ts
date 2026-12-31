@@ -94,6 +94,29 @@ describe('apply_patch', () => {
       'a header right after an update',
       ['*** Update File: .harnu/a.md', '@@', '-a', '+b', '*** Delete File: b.md  ']
     ],
+    [
+      'a header with space before it, once an added file ended the update',
+      [
+        '*** Update File: .harnu/a.md',
+        '@@',
+        '-a',
+        '+b',
+        '*** Add File: .harnu/c.md',
+        '+x',
+        ' *** Delete File: b.txt'
+      ]
+    ],
+    [
+      'a header with space before it, once a deleted file ended the update',
+      [
+        '*** Update File: .harnu/a.md',
+        '@@',
+        '-a',
+        '+b',
+        '*** Delete File: .harnu/c.md',
+        ' *** Delete File: b.txt'
+      ]
+    ],
     ['a patch with no file in it', ['+x']]
   ])('is denied for %s', async (_name, lines) => {
     expect(await verdict('apply_patch', patch(...lines))).toBe(WRITE)
