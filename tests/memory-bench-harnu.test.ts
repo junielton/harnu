@@ -141,7 +141,11 @@ describe('the Harnu adapter', () => {
             persist: true,
             globalRoot: app.globalRoot(),
             prompts: () =>
-              app.searchPromptIndex(checkout, question.text, { build: true, denied: () => false }),
+              app.searchPromptIndex(checkout, question.text, {
+                build: true,
+                denied: () => false,
+                also
+              }),
             ...(also ? { also } : {})
           })
           expect(got.units).toEqual(
