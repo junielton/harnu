@@ -59,6 +59,29 @@ describe('a switch', () => {
     ])
   })
 
+  it('runs every listener on its own, and still writes, when one throws', async () => {
+    const store = await boot()
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const heard: string[] = []
+    store.onExperimentChange(() => {
+      throw new Error('change listener broke')
+    })
+    store.onExperimentChange((id) => heard.push(id))
+    store.onExperimentsState(() => {
+      throw new Error('state listener broke')
+    })
+    store.onExperimentsState(() => heard.push('state'))
+
+    await store.setExperimentOn('fixture-a', true)
+    expect(heard).toEqual(['state', 'fixture-a'])
+    expect((await boot()).isExperimentOn('fixture-a' as never)).toBe(true)
+    expect(log.mock.calls.map(([line]) => line)).toEqual([
+      '[experiments] a listener failed: state listener broke',
+      '[experiments] a listener failed: change listener broke'
+    ])
+    log.mockRestore()
+  })
+
   it('tells nothing when the value does not change, or after unsubscribing', async () => {
     const store = await boot()
     const heard = vi.fn()

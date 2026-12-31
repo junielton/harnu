@@ -88,10 +88,21 @@ export function onExperimentsState(listener: StateListener): () => void {
   return () => void stateListeners.delete(listener)
 }
 
+/** Each listener runs on its own: one that throws must not silence the ones after it. */
+function tell<A extends unknown[]>(listeners: Set<(...args: A) => void>, ...args: A): void {
+  for (const listener of listeners) {
+    try {
+      listener(...args)
+    } catch (e) {
+      console.error(`[experiments] a listener failed: ${(e as Error)?.message ?? e}`)
+    }
+  }
+}
+
 /** Apply now, tell the listeners, then persist. */
 function commit(next: ExperimentsState): Promise<void> {
   state = next
-  for (const listener of stateListeners) listener(state)
+  tell(stateListeners, state)
   const file = filePath
   if (file === null) return Promise.resolve()
   const write = writes.then(async () => {
@@ -111,7 +122,7 @@ export async function setExperimentOn(id: string, on: boolean): Promise<Experime
   if (typeof on !== 'boolean') throw new Error('An experiment switch is true or false')
   if ((state.enabled[id] === true) === on) return state
   const written = commit({ ...state, enabled: { ...state.enabled, [id]: on } })
-  for (const listener of changeListeners) listener(id as ExperimentId, on)
+  tell(changeListeners, id as ExperimentId, on)
   await written
   return state
 }
