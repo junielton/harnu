@@ -5,7 +5,7 @@
  * called and nothing reaches the network: every target is inline.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import {
   cpSync,
   existsSync,
@@ -209,7 +209,10 @@ const HIDDEN_CHILD = {
   collect: '<error message="collection failure">boom</error>'
 }
 
-/** What `runHiddenCommand` returns for one planned run of the fixture's hidden suite. */
+/**
+ * What `runHiddenCommand` returns for one planned run of the fixture's hidden suite, without
+ * starting it. The first test below holds this against the real `emit-junit.mjs`.
+ */
 async function hiddenRun(run: HiddenRun): Promise<Json> {
   const { parseJunit } = await import('../scripts/eval/bakeoff/junit.mjs')
   const cases = Object.entries(run.cases ?? {})
@@ -248,6 +251,44 @@ async function pristineCode(run: HiddenRun, compileErrorPattern = 'undefined: ')
 
 const SPEC = { 'docs/spec.md': '# The spec\n', 'docs/z plan.md': '# A plan\n' }
 const ALL_PASS: HiddenRun = { cases: { a: 'pass', b: 'pass', c: 'pass' } }
+
+it('hiddenRun answers what the real hidden suite does', async () => {
+  const { parseJunit } = await import('../scripts/eval/bakeoff/junit.mjs')
+  const runs: Record<string, HiddenRun> = {
+    pass: { cases: { a: 'pass', b: 'pass' } },
+    fail: { cases: { a: 'pass', b: 'fail' } },
+    skip: { cases: { a: 'pass', b: 'skip' } },
+    error: { cases: { a: 'pass', b: 'error' } },
+    collect: { cases: { a: 'pass', b: 'collect' } },
+    corrupt: { cases: { a: 'pass' }, xml: 'corrupt' },
+    missing: { cases: { a: 'fail' }, xml: 'missing' },
+    exit: { cases: { a: 'pass' }, exit: 7 },
+    stdout: { cases: { a: 'pass' }, stdout: 'undefined: thing\n' }
+  }
+  const cwd = join(tmp, 'hidden-suite')
+  mkdirSync(cwd)
+  for (const [name, run] of Object.entries(runs)) {
+    writeFileSync(planPath(name), JSON.stringify({ pristine: [run] }))
+    const report = join(tmp, `${name}.xml`)
+    const real = spawnSync(
+      process.execPath,
+      [join(S4_PROBLEM, 'hidden/emit-junit.mjs'), planPath(name)],
+      { cwd, encoding: 'utf8', env: { ...process.env, BAKEOFF_JUNIT: report } }
+    )
+    const raw = existsSync(report) ? read(report) : null
+    expect(
+      {
+        exitCode: real.status,
+        stdout: real.stdout,
+        stderr: real.stderr,
+        // hiddenRun leaves out the prolog and the last newline, which carry no result.
+        xml: raw && raw.replace(/^<\?xml version="1\.0"\?>\n/, '').replace(/\n$/, ''),
+        junit: raw === null ? null : parseJunit(raw)
+      },
+      name
+    ).toEqual(await hiddenRun(run))
+  }
+})
 
 describe('runBuild (AC-10)', () => {
   it(
