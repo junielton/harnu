@@ -3,12 +3,11 @@ import { promises as fs } from 'node:fs'
 import { basename, resolve } from 'node:path'
 import { markdownKnownRoots } from './markdown-read'
 import { canvasAssetsId, checkCanvasPathAllowed } from './canvas-read'
-import { CANVAS_ASSET_MAX_BYTES, imageExtForMime } from './canvas-assets'
+import { CANVAS_ASSET_MAX_BYTES, canvasAssetStem, imageExtForMime } from './canvas-assets'
 import {
   MAX_CANVAS_BYTES,
   MAX_CANVAS_EDGES,
   MAX_CANVAS_NODES,
-  canvasStem,
   serializeCanvasDocument,
   validateCanvasDocument,
   type CanvasDocument,
@@ -34,8 +33,17 @@ export const CANVAS_CLIPBOARD_VERSION = 1
 /** A pasted picture keeps its own limit of 6 (`canvas-ops.ts`); a paste of shapes writes more. */
 export const MAX_PASTE_IMAGES = 20
 
+/**
+ * How far from the middle of a board, and how large, a shape from a clipboard or a duplicate may
+ * be. A finite number is enough for a board file; far past this, moving it overflows and the
+ * drawing breaks. It says nothing about which board files open.
+ */
+export const MAX_COPY_EXTENT = 1_000_000
+
 /** What a shape without a size takes up, to find the middle of a copy. */
 const UNSIZED = { width: 132, height: 52 }
+/** Save writes a size on every shape, its kind's default when it has none: none is wider. */
+const WIDEST_DEFAULT = { width: 999, height: 999 }
 
 export interface CanvasPoint {
   x: number
@@ -104,6 +112,40 @@ function checkRoom(board: CanvasDocument, nodes: number, edges: number): void {
   if (board.edges.length + edges > MAX_CANVAS_EDGES) throw new Refusal('full')
 }
 
+// ── Places and sizes ────────────────────────────────────────────────────────
+
+/** Every number of the shapes that says where something is or how large it is. */
+function* places({ nodes, edges }: Shapes): Generator<unknown> {
+  for (const node of nodes) yield* [node.x, node.y, node.width, node.height]
+  for (const edge of edges) {
+    const path = edge.props?.path
+    if (!isObject(path)) continue
+    if (Array.isArray(path.bends)) {
+      for (const bend of path.bends) if (isObject(bend)) yield* [bend.x, bend.y]
+    }
+    if (Array.isArray(path.runs)) {
+      for (const run of path.runs) if (isObject(run)) yield run.at
+    }
+  }
+}
+
+function checkExtent(shapes: Shapes): void {
+  for (const value of places(shapes)) {
+    // What is not a number is carried as it is; a number has to be one a board can draw.
+    if (typeof value === 'number' && !(Math.abs(value) <= MAX_COPY_EXTENT)) {
+      throw new Refusal('broken')
+    }
+  }
+}
+
+/** The moved copies, held to the rules of a board file before anything is written. */
+function checkCopies(copies: Shapes): void {
+  if (!validateCanvasDocument({ capycanvas: 1, meta: {}, ...copies }).ok) {
+    throw new Refusal('broken')
+  }
+  checkExtent(copies)
+}
+
 // ── The clipboard entry ─────────────────────────────────────────────────────
 
 interface Entry extends Shapes {
@@ -129,6 +171,8 @@ function readEntry(text: string, board: CanvasDocument): Entry {
   const checked = validateCanvasDocument({ capycanvas: 1, meta: {}, nodes, edges })
   if (!checked.ok) throw new Refusal('broken')
   if (checked.doc.nodes.some((n) => n.shape === 'frame')) throw new Refusal('broken')
+  // Before anything moves them: centring would bring an absurd place back into view.
+  checkExtent(checked.doc)
   return {
     nodes: checked.doc.nodes,
     edges: checked.doc.edges,
@@ -237,7 +281,7 @@ async function* freeNames(
   ext: string,
   from: { index: number }
 ): AsyncGenerator<string> {
-  const stem = canvasStem(basename(path)).replace(/[^A-Za-z0-9._-]/g, '-')
+  const stem = canvasAssetStem(basename(path))
   for (let tries = 0; tries < 1000; tries++) {
     const name = buildCardAssetFilename(stem, from.index++, ext)
     if (!(await isFile(resolve(canvasAssetsDir(path), name)))) yield name
@@ -392,7 +436,7 @@ function moveTo(nodes: readonly CanvasNode[], at: CanvasPoint): CanvasPoint {
 function checkSize(board: CanvasDocument, copies: Shapes): void {
   // A board with a stacking order of its own is saved with a `zIndex` on every shape.
   const ranked = board.nodes.some((n) => n.zIndex !== undefined)
-  const nodes = [...board.nodes, ...copies.nodes]
+  const nodes = [...board.nodes, ...copies.nodes.map((n) => ({ ...WIDEST_DEFAULT, ...n }))]
   const text = serializeCanvasDocument({
     ...board,
     nodes: ranked ? nodes.map((n, i) => ({ ...n, zIndex: i + 1 })) : nodes,
@@ -418,6 +462,7 @@ async function paste(request: Extract<CanvasPasteRequest, { kind: 'paste' }>): P
   const entry = readEntry(request.entry, board)
   const images = await newImages(entry, path)
   const copies = makeCopies(entry, taken, moveTo(entry.nodes, at))
+  checkCopies(copies)
   const sourcesFor = (names: readonly string[]): Map<string, string> =>
     new Map(images.map((image, i) => [image.src, `assets/${names[i]}`]))
   checkSize(board, withSources(copies, sourcesFor(await plannedNames(path, images))))
@@ -430,6 +475,7 @@ export async function pasteIntoCanvas(request: CanvasPasteRequest): Promise<Canv
     if (request.kind === 'duplicate') {
       checkRoom(request.board, request.nodes.length, request.edges.length)
       const copies = makeCopies(request, request.taken, request.by)
+      checkCopies(copies)
       checkSize(request.board, copies)
       return { ok: true, ...copies }
     }

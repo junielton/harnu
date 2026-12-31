@@ -580,6 +580,89 @@ test.describe('canvas clipboard by hand (S-4)', () => {
     }
     await setLocale('en')
   })
+
+  test('a place no board can draw leaves the board working', async () => {
+    writeAsset(first, 'pic.png')
+    await showBoard(first, [node('n-a', 'box', 0, 0, 132, 52, 'Alpha')], [])
+    const before = readFileSync(first.path, 'utf8')
+    const assets = assetsOf(first)
+
+    await putEntry(
+      JSON.stringify({
+        version: 1,
+        copyId: randomUUID(),
+        assets: 'elsewhere',
+        nodes: [
+          node('n-1', 'box', 1e308, 0, 1e308, 52, 'Far'),
+          node('n-2', 'image', 0, 0, 48, 48, '', { props: { src: 'assets/in.png' } })
+        ],
+        edges: [],
+        images: { 'assets/in.png': `data:image/png;base64,${PNG}` }
+      })
+    )
+    await focusPane()
+    await page.keyboard.press('Control+v')
+    await expect(toast("These shapes can't be pasted.")).toBeVisible()
+    await expect(shapes()).toHaveCount(1)
+    expect(readFileSync(first.path, 'utf8')).toBe(before)
+    expect(assetsOf(first)).toEqual(assets)
+    await capture('refuses-a-far-place')
+    await dismissToasts()
+
+    // Drawing, undo and Save go on as before.
+    const draw = async (from: Point, to: Point): Promise<void> => {
+      await focusPane()
+      await page.keyboard.press('r')
+      await rubberband(from, to)
+      await expect(pane().getByTestId('diagram-rename-input')).toBeFocused()
+      await page.keyboard.press('Enter')
+    }
+    await draw({ x: 200, y: 0 }, { x: 340, y: 60 })
+    await expect(shapes()).toHaveCount(2)
+    await page.keyboard.press('Control+z')
+    await expect(shapes()).toHaveCount(1)
+    await draw({ x: 200, y: 100 }, { x: 340, y: 160 })
+    await expect(shapes()).toHaveCount(2)
+    const doc = await saveAndRead(first)
+    expect(doc.nodes.map((n) => [n.id === 'n-a', n.y])).toEqual([
+      [true, 0],
+      [false, 100]
+    ])
+  })
+
+  test('pastes a picture on a board with a space in its name', async () => {
+    const spaced: Board = {
+      folder: first.folder,
+      path: join(dirname(first.path), 'my board.harnucanvas.json')
+    }
+    rmSync(assetsDir(spaced), { recursive: true, force: true })
+    // One board pane on screen: close the other board's tab, then open this one as a session does.
+    await showBoard(first, [], [])
+    await page
+      .locator('[data-tab-close]:visible')
+      .and(page.getByRole('button', { name: /board\.harnucanvas\.json/ }))
+      .click()
+    await expect(page.locator('[data-testid="diagram-pane"]:visible')).toHaveCount(0)
+    writeFileSync(spaced.path, JSON.stringify({ capycanvas: 1, meta: {}, nodes: [], edges: [] }))
+    await mcp.call('open_file', { folder: spaced.folder, path: spaced.path })
+    await folderRow(first).click()
+    await expect(pane()).toBeVisible()
+    await settled()
+
+    await app.evaluate(async ({ clipboard, ClipboardItem }, data) => {
+      const blob = new Blob([Buffer.from(data, 'base64')], { type: 'image/png' })
+      await clipboard.write([new ClipboardItem({ 'image/png': blob })])
+    }, PNG)
+    await focusPane()
+    await pointAtMiddle()
+    await page.keyboard.press('Control+v')
+    await page.waitForTimeout(1500)
+    await capture('pastes-a-picture-on-a-spaced-board')
+    await expect(shapes()).toHaveCount(1)
+    const doc = await saveAndRead(spaced)
+    expect(doc.nodes[0].props).toEqual({ src: 'assets/my-board-1.png' })
+    expect(assetsOf(spaced)).toEqual(['my-board-1.png'])
+  })
 })
 
 // ── Helpers ───────────────────────────────────────────────────────────────────

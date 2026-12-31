@@ -603,6 +603,10 @@ const clipboard = useCanvasClipboard({
   toCell,
   toEdgeCell: (edge) => toX6Edge(edge, palette),
   selectOnly,
+  holdUnsaved: () => {
+    const unsaved = dirty.value
+    return () => void (dirty.value = unsaved)
+  },
   onRefused: (reason) => ui.pushToast({ kind: 'danger', title: t(PASTE_REFUSED[reason]) }),
   onLeftOut: (n) =>
     ui.pushToast({ kind: 'warning', title: t('diagramPane.clipboard.leftOut', { n }) })
@@ -898,7 +902,8 @@ function currentDraft(
   arrows.cancel()
   const g = graph.value
   const cells = g ? ((g.toJSON() as { cells?: unknown[] }).cells ?? []) : []
-  return buildCanvasDocumentFromCells(cells, base, nowIso ?? base.meta.updatedAt ?? '', stack)
+  const at = nowIso ?? base.meta.updatedAt ?? ''
+  return buildCanvasDocumentFromCells(cells, base, at, stack, clipboard.copies)
 }
 
 async function load(path: string, fit: boolean): Promise<void> {

@@ -389,6 +389,71 @@ describe('a paste into a board', () => {
     expect(Object.prototype).not.toHaveProperty('polluted')
   })
 
+  it('refuses a place or a size no board can hold, before it writes', async () => {
+    const before = await onDisk()
+    const images = { 'assets/a.png': url(PNG) }
+    const picture = image('n-1', 'assets/a.png')
+
+    // Both are finite numbers, so the validator of a board file takes them.
+    for (const huge of [1e308, 1e39]) {
+      for (const key of ['x', 'y', 'width', 'height'] as const) {
+        const what = `${key} ${huge}`
+        const alone = entry({ nodes: [{ ...picture, [key]: huge }], images })
+        await refused(paste(alone), 'broken', before, `${what}, one shape`)
+        const beside = entry({ nodes: [picture, node('n-2', { [key]: huge })], images })
+        await refused(paste(beside), 'broken', before, `${what}, beside another`)
+      }
+    }
+    for (const key of ['x', 'y'] as const) {
+      const far = entry({ nodes: [picture, node('n-2', { [key]: -1e308 })], images })
+      await refused(paste(far), 'broken', before, `${key} -1e308`)
+    }
+    // Where it is pasted can be the absurd one.
+    const fine = entry({ nodes: [picture], images })
+    await refused(paste(fine, board(), { x: 1e308, y: 0 }), 'broken', before, 'at 1e308')
+
+    const paths: [string, unknown][] = [
+      ['a bend', { bends: [{ x: 1e308, y: 0 }] }],
+      ['a bend the other way', { bends: [{ x: 0, y: -1e39 }] }],
+      ['a flat run', { runs: [{ axis: 'h', at: 1e308 }] }],
+      ['an upright run', { runs: [{ axis: 'v', at: -1e39 }] }]
+    ]
+    for (const [what, path] of paths) {
+      const bent = entry({
+        nodes: [picture, node('n-2')],
+        edges: [edge('e-1', 'n-1', 'n-2', { props: { path } })],
+        images
+      })
+      await refused(paste(bent), 'broken', before, what)
+    }
+  })
+
+  it('duplicates no further than a board can draw', async () => {
+    const before = await onDisk()
+    const duplicate = (
+      nodes: CanvasNode[],
+      edges: CanvasEdge[] = [],
+      by = { x: 16, y: 16 }
+    ): ReturnType<typeof pasteIntoCanvas> =>
+      pasteIntoCanvas({
+        kind: 'duplicate',
+        board: board(nodes, edges),
+        taken: nodes.map((n) => n.id),
+        nodes,
+        edges,
+        by
+      })
+    await refused(duplicate([node('n-1', { x: 1e308 })]), 'broken', before, 'x')
+    await refused(duplicate([node('n-1', { width: 1e39 })]), 'broken', before, 'width')
+    await refused(duplicate([node('n-1')], [], { x: 1e308, y: 0 }), 'broken', before, 'the move')
+    const bent = edge('e-1', 'n-1', 'n-2', { props: { path: { bends: [{ x: 1e39, y: 0 }] } } })
+    await refused(duplicate([node('n-1'), node('n-2')], [bent]), 'broken', before, 'a bend')
+    // Far out, but still a place a board can draw.
+    expect(await duplicate([node('n-1', { x: 900_000, y: -900_000 })])).toMatchObject({
+      ok: true
+    })
+  })
+
   it('a path moves along', async () => {
     const path = {
       bends: [

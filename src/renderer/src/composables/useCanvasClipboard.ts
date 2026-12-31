@@ -39,6 +39,8 @@ export interface CanvasClipboardOptions {
   toCell: (node: CanvasNode) => X6CellSpec
   toEdgeCell: (edge: CanvasEdge) => X6CellSpec
   selectOnly: (g: Graph, ids: readonly string[]) => void
+  /** Note whether there is unsaved work; the returned call puts that back. */
+  holdUnsaved: () => () => void
   onRefused: (reason: CanvasPasteRefusal) => void
   onLeftOut: (count: number) => void
 }
@@ -60,6 +62,21 @@ interface Run {
   count: number
 }
 
+/**
+ * One undo step around `change`, closed also when it throws. X6 does not close a batch of its own
+ * that something threw inside, so one stop can leave the history's open: stop until it is closed.
+ */
+function asOneStep(g: Graph, name: string, change: () => void): void {
+  g.startBatch(name)
+  try {
+    change()
+  } finally {
+    const history = g.getPlugin('history') as unknown as { batchCommands?: unknown } | undefined
+    do g.stopBatch(name)
+    while (history?.batchCommands)
+  }
+}
+
 const isTextField = (el: EventTarget | null): boolean =>
   el instanceof HTMLElement && (el.matches('input, textarea, select') || el.isContentEditable)
 
@@ -67,12 +84,15 @@ export function useCanvasClipboard(options: CanvasClipboardOptions): {
   duplicate: () => void
   /** Settles when every paste and duplicate asked for is on the board. */
   pending: () => Promise<void>
+  /** The added copies as they were made: a Save writes no key they do not have. */
+  copies: ReadonlyMap<string, CanvasNode>
 } {
   const { graph, rootEl, hostEl, images } = options
 
   let pointer: Point | null = null
   let run: Run | null = null
   let queue: Promise<void> = Promise.resolve()
+  const copies = new Map<string, CanvasNode>()
 
   /** One at a time, so the next one sees what the last one added. */
   function enqueue(job: () => Promise<void>): void {
@@ -129,11 +149,10 @@ export function useCanvasClipboard(options: CanvasClipboardOptions): {
     const g = graph.value
     if (!taken || !g) return
     // Their arrows go with them, those to shapes that stay included; one undo step.
-    g.removeCells(
-      taken.nodes
-        .map((n) => g.getCellById(n.id))
-        .filter((cell) => cell !== null && cell !== undefined)
-    )
+    const cells = taken.nodes
+      .map((n) => g.getCellById(n.id))
+      .filter((cell) => cell !== null && cell !== undefined)
+    asOneStep(g, 'harnu-cut', () => g.removeCells(cells))
   }
 
   // ── Paste and duplicate ───────────────────────────────────────────────────
@@ -146,6 +165,26 @@ export function useCanvasClipboard(options: CanvasClipboardOptions): {
     }
     const box = host.getBoundingClientRect()
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  }
+
+  /** Add the copies as one undo step: all of them, or none and the board as it was. */
+  function addCells(g: Graph, nodes: X6CellSpec[], edges: X6CellSpec[]): void {
+    const steps = g.getUndoStackSize()
+    const restore = options.holdUnsaved()
+    try {
+      asOneStep(g, 'harnu-paste', () => {
+        for (const node of nodes) g.addNode(node)
+        for (const edge of edges) g.addEdge(edge)
+      })
+    } catch (err) {
+      // What the history saw it takes back itself; what threw before it saw it goes unrecorded.
+      if (g.getUndoStackSize() > steps) g.undoAndCancel()
+      g.disableHistory()
+      for (const cell of [...edges, ...nodes]) g.removeCell(cell.id as string)
+      g.enableHistory()
+      restore()
+      throw err
+    }
   }
 
   /** Ask for the copies and add what comes back, as one undo step, selected and on top. */
@@ -174,10 +213,15 @@ export function useCanvasClipboard(options: CanvasClipboardOptions): {
         .filter((n) => !isCanvasFrame(n))
         .map((n) => n.getZIndex() ?? 1)
     )
-    g.startBatch('harnu-paste')
-    result.nodes.forEach((node, i) => g.addNode(options.toCell({ ...node, zIndex: top + i + 1 })))
-    for (const edge of result.edges) g.addEdge(options.toEdgeCell(edge))
-    g.stopBatch('harnu-paste')
+    for (const node of result.nodes) {
+      if (node.label === undefined) copies.set(node.id, node)
+      else copies.delete(node.id)
+    }
+    addCells(
+      g,
+      result.nodes.map((node, i) => options.toCell({ ...node, zIndex: top + i + 1 })),
+      result.edges.map(options.toEdgeCell)
+    )
     options.selectOnly(
       g,
       [...result.nodes, ...result.edges].map((cell) => cell.id)
@@ -261,5 +305,5 @@ export function useCanvasClipboard(options: CanvasClipboardOptions): {
     window.removeEventListener('pointerout', onPointerOut, true)
   })
 
-  return { duplicate, pending: () => queue }
+  return { duplicate, pending: () => queue, copies }
 }

@@ -448,7 +448,10 @@ export function buildCanvasDocumentFromCells(
   rawCells: readonly unknown[],
   base: CanvasDocument,
   nowIso: string,
-  stack: CanvasStackMode = 'save'
+  stack: CanvasStackMode = 'save',
+  /** What the copies on the board were made from, by their own ids: the file of an element it
+   *  does not hold yet. */
+  copies: ReadonlyMap<string, CanvasNode> = new Map()
 ): CanvasDocumentDraft {
   const cells = rawCells.filter(isPlainObject)
   const nodeCells = new Map<string, Record<string, unknown>>()
@@ -472,7 +475,7 @@ export function buildCanvasDocumentFromCells(
   }
   for (const [id, cell] of nodeCells) {
     if (seenNodes.has(id)) continue
-    nodes.push(nodeDraftFromCell(cell, baseNodes.get(id)))
+    nodes.push(nodeDraftFromCell(cell, baseNodes.get(id) ?? copies.get(id)))
   }
 
   const edges: CanvasEdgeDraft[] = []
