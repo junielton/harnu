@@ -89,6 +89,7 @@ describe('checkClient', () => {
     displayName: (p) => (p === 'copilot' ? 'Copilot CLI' : 'Claude Code'),
     gates: (p) => (p === 'copilot' ? COPILOT : CLAUDE),
     known: () => ['claude', 'copilot'],
+    registersMcp: (p) => p === 'claude',
     ...over
   })
   const refusal = (r: ReturnType<typeof checkClient>): Record<string, unknown> => {
@@ -130,12 +131,12 @@ describe('checkClient', () => {
   })
 
   // T545 F5: a step's session is one an agent starts, and Harnu gives such a session no verbs there.
-  it('CLIENT_NO_MCP refuses one too on a client whose sessions get verbs only from the operator', () => {
-    expect(CLAUDE.mcpVerbs.on).toBe(true)
-    const out = refusal(
-      checkClient('copilot', { missionId: 'mnt-0a1b2c3d' }, deps({ gates: () => CLAUDE }))
-    )
-    expect(out.error).toBe('CLIENT_NO_MCP')
+  it('T545 F7: a mission step starts on a client that takes Harnu’s server when it starts', () => {
+    const takes = deps({ registersMcp: () => true })
+    expect(checkClient('copilot', { missionId: 'mnt-0a1b2c3d' }, takes)).toEqual({
+      ok: true,
+      provider: 'copilot'
+    })
   })
 
   it('PROMPT_TOO_LARGE refuses a first prompt another client could only get pasted after boot', () => {
@@ -171,6 +172,14 @@ describe('checkClient', () => {
           why: 'Harnu learns the session id from the hook its first prompt fires.'
         }
       ])
+    })
+
+    it('T545 F7: a client that names its session as it starts needs none', () => {
+      const atLaunch = deps({ mintsSessionId: () => false, namedAtLaunch: () => true })
+      expect(checkClient('copilot', { hasFirstPrompt: false }, atLaunch)).toEqual({
+        ok: true,
+        provider: 'copilot'
+      })
     })
 
     it('a first prompt passes; so does a caller that always sends one (a card dispatch)', () => {
@@ -308,6 +317,13 @@ describe('the create_session handler', () => {
     } finally {
       unregister()
     }
+  })
+
+  it('T545 F7: Codex starts with no first prompt: its handshake names the session', async () => {
+    h.enabled = ['codex']
+    h.gates.set('codex', COPILOT)
+    await createSession({ provider: 'codex' }, ctx())
+    expect(sent()).toMatchObject({ folder: h.folder, provider: 'codex' })
   })
 
   it('T545 F7: Codex, off, is refused CLIENT_DISABLED and starts nothing', async () => {
