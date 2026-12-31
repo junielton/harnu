@@ -2557,7 +2557,7 @@ describe('the history does not take Harnu’s own rewrites for a loss', () => {
     text
       .split('\n')
       .filter((line) => /^(# |## |_Session )/.test(line))
-      .join('\n') + '\n'
+      .join('\n\n') + '\n'
 
   const fill = (): Promise<number> =>
     importFirstOpen({
@@ -2610,7 +2610,7 @@ describe('the history does not take Harnu’s own rewrites for a loss', () => {
     await snap()
   }
 
-  /** A page of two entries of one session, both kept local, then asked for by name. */
+  /** A page of two entries of one session, both kept local. */
   async function twoEntries(): Promise<{ name: string; whole: string }> {
     transcript(sid(1), { at: new Date(NOW - 7_200_000).toISOString() })
     expect(await fill()).toBe(1)
@@ -2618,9 +2618,6 @@ describe('the history does not take Harnu’s own rewrites for a loss', () => {
     await engine.digestNow(sid(1), 'ended')
     const [name] = pages()
     expect(headers(page(name!))).toHaveLength(2)
-    await snap()
-    await importOlder()
-    expect(page(name!)).not.toContain('local only')
     await snap()
     return { name: name!, whole: page(name!) }
   }
@@ -2638,30 +2635,39 @@ describe('the history does not take Harnu’s own rewrites for a loss', () => {
     const before = all()
     const [first, ...others] = pages()
     write(first!, gutted(page(first!)))
+    for (const name of others) rmSync(join(sessionsDir(), name))
     await snap()
-    expect(await held()).toEqual([`sessions/${first}`])
+    expect(await held()).toEqual(
+      pages()
+        .concat(others)
+        .sort()
+        .map((n) => `sessions/${n}`)
+    )
     expect(await restoreMemory(memory())).toMatchObject({ ok: true })
     // Once, and as the import left it: the mark it took off stays off.
     expect(headers(page(first!))).toEqual(headers(before[first!]!))
     expect(page(first!)).not.toContain('local only')
+    for (const name of others) expect(page(name)).toBe(before[name])
     await snap()
     expect(await held()).toEqual([])
-
-    for (const name of others) rmSync(join(sessionsDir(), name))
-    await snap()
-    expect(await held()).toEqual(others.map((n) => `sessions/${n}`))
-    expect(await restoreMemory(memory())).toMatchObject({ ok: true })
-    for (const name of others) expect(page(name)).toBe(before[name])
   }, 60_000)
 
-  it('restores the entry that went and never the one that is there', async () => {
-    const { name, whole } = await twoEntries()
-    write(name, whole.slice(0, whole.indexOf('\n> provenance:')) + whole.match(/\n> prov.*\n/)![0])
+  it('restores the entry that went and never one that is there with other marks', async () => {
+    const { name, whole: marked } = await twoEntries()
+    write(name, gutted(marked))
+    await snap()
+    expect(await held()).toEqual([`sessions/${name}`])
+    // The first entry is written back, without its mark, before the restore.
+    const first = marked.slice(0, marked.indexOf('\n', marked.indexOf('\n> provenance:') + 1) + 1)
+    write(name, first.replace(' · local only', ''))
     await snap()
     expect(await held()).toEqual([`sessions/${name}`])
     expect(await restoreMemory(memory())).toMatchObject({ ok: true })
-    expect(headers(page(name))).toEqual(headers(whole))
-    expect(page(name)).not.toContain('local only')
+    // The one that is there is not written twice; the one that went comes back as it was.
+    expect(headers(page(name))).toEqual([
+      headers(marked)[0]!.replace(' · local only', ''),
+      headers(marked)[1]
+    ])
   }, 60_000)
 
   it('lets go, at the next look, of what was held for the mark alone', async () => {
