@@ -309,7 +309,9 @@ Themes apply live: switch theme with a canvas open and it recolours in place. No
 
 ## A board too big to draw at once
 
-Drawing a very big board would hold up all of Harnu. So before anything is drawn, Harnu counts the work in the file: the shapes, the arrows, how far the arrows go and how much text there is. If it is too much, the pane says how many shapes and arrows the board has and shows a **Draw anyway** button. Nothing is drawn until you press it, and Harnu may then stop answering for a while: seconds for a few hundred shapes with hundreds of arrows, much longer for the largest files.
+Drawing a very big board would hold up all of Harnu. So before anything is drawn, Harnu counts the work in the file: the shapes, the arrows, how far the arrows go and how much text there is. It also looks for things a usual board never has: a text of more than 2,000 characters or 100 lines, a shape more than 20,000 wide or tall, or an SVG image that repeats its own parts thousands of times. If it is too much, the pane says how many shapes and arrows the board has and shows a **Draw anyway** button. Nothing is drawn until you press it, and Harnu may then stop answering for a while: seconds for a few hundred shapes with hundreds of arrows, much longer for the largest files.
+
+The count is an estimate. A board that is built in an odd way can pass it and still hold up Harnu for a while when it opens.
 
 - Your choice holds for that pane as long as it is open, also when the file changes. After a restart Harnu asks again.
 - If a file changes into a board that is too big while you have it open, the message takes the place of the board. With unsaved edits your board stays, and you get the strip above.
