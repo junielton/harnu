@@ -112,6 +112,7 @@ async function dispatchFromBoard(): Promise<{ w: VueWrapper; row: () => string }
 
 describe('the board waits for another client’s launch (T545 F7)', () => {
   it('refused: the card is not bound, its row goes and the grant unit comes back', async () => {
+    setupToasts()
     const { w, row } = await dispatchFromBoard()
     expect(api.roadmapBindSession).not.toHaveBeenCalled()
     useSessionsStore().beginLaunch(row())(true, WHY)
@@ -120,6 +121,10 @@ describe('the board waits for another client’s launch (T545 F7)', () => {
     expect(useSessionsStore().folders.flatMap((f) => f.sessions)).toEqual([])
     expect(api.roadmapReleaseDispatch).toHaveBeenCalledTimes(1)
     expect(api.worktreeRemove).not.toHaveBeenCalled()
+    // One notice, with the reason.
+    expect(pushed).toEqual([
+      expect.objectContaining({ title: "Couldn't spawn the session.", description: WHY })
+    ])
     w.unmount()
   })
 

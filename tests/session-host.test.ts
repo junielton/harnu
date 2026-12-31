@@ -1230,9 +1230,12 @@ describe('a card’s launch on another client, waited for (T545 F7)', () => {
     env.api.ptyCreate.mockRejectedValue(
       new Error(`Error invoking remote method 'pty:create': Error: ${REFUSED}`)
     )
+    const { useUiStore } = await import('../src/renderer/src/stores/ui')
     await host.showInHost('A', id)
     expect(await refusal).toBe(REFUSED)
     expect(tabClosed).toHaveBeenCalledWith(id)
+    // Whoever dispatched the card tells the operator, once.
+    expect(useUiStore().toasts).toEqual([])
     expect(sessions.findSessionById(id)).toBeNull()
   })
 
