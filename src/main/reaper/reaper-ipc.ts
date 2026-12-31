@@ -73,14 +73,15 @@ const GIT_OPTS = { windowsHide: true, timeout: 30_000, maxBuffer: 1 << 20 } as c
 
 /**
  * `reaper:clean` and `reaper:sweep` show no confirm that names a bot, so a folder one needs is refused.
- * The Cleanup screen removes it, after its warning. Asked for each folder as its turn comes.
+ * What reaches them is a hidden folder, which is never in Needs review: the text says how to get it there.
+ * Asked for each folder as its turn comes.
  */
 async function heldByBot(path: string): Promise<string | null> {
   const code = await botHold(path)
   if (!code) return null
   return code === 'bots-unread'
-    ? 'Harnu could not read its list of bots, so it cannot tell whether one lives here'
-    : 'a bot lives here or has a routine here; remove it from the Cleanup screen'
+    ? 'Harnu could not read its list of bots, so it cannot tell whether one lives here; try again in a moment, or unhide the folder in the sidebar to review it in Needs review'
+    : 'a bot lives here or has a routine here; unhide the folder in the sidebar to review it in Needs review, or copy the notes you want to keep and use Remove bot in Automations'
 }
 
 /** How long after registration the first background tick fires. */

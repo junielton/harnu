@@ -254,8 +254,9 @@ To get a folder back by hand (if you prefer): `git -C <repo> worktree add <path>
 
 A [bot](automations.md#bots) can live in a worktree. Its notes are then in `.harnu/bots/<name>` inside it, a folder most projects have git ignore, so the archive refs do not hold them. Harnu therefore never removes or shelves such a worktree on its own: not the autopilot, not shelving, not a merged or closed pull request, not an agent's `release_worktree`. The same holds for a worktree where one of a bot's routines is set to run, also when the routine is switched off. It waits in **Needs review**, and the reason says so.
 
-- **To let it go, remove the bot first**: Automations, the bot's card, **Edit**, **Remove bot**. Its folder and notes stay on disk, so copy what you want to keep. From the next scan on the worktree is treated like any other.
+- **To let it go, remove the bot first**: Automations, the bot's card, **Edit**, **Remove bot**. Its folder and notes stay on disk, but nothing warns about them any more: from the next scan on the worktree is treated like any other. So copy the notes you want to keep to another folder first.
 - **You can also remove it as it is.** The confirm names the bot and says that its notes go to the OS trash with the folder. **Remove worktree** in the sidebar says so too, and there the notes are deleted for good, because it does not use the trash.
+- **A worktree you have hidden in the sidebar** is never in Needs review. A sweep leaves it alone while a bot needs it, and says so. Unhide the folder to review it, or copy the notes and use **Remove bot**.
 - **Dehydrate** only drops dependency folders and leaves the bot alone.
 - **Only bots on your list count.** A removed bot, or a folder that only looks like a bot's, holds nothing back.
 - **Harnu asks the list again right before the folder goes.** A bot you make while a cleanup is running, or while a confirm is open, is not taken with it: Cleanup stops at that worktree and says that it changed since you confirmed, and **Remove worktree** in the sidebar shows the bot and waits for another click.

@@ -70,6 +70,23 @@ describe('the lines', () => {
     expect(text('bot-home')).not.toContain('OS trash with')
   })
 
+  it.each([
+    ['en', false, /Copy .*notes.* first.*Remove bot/],
+    ['en', true, /Copy .*first.*Remove bot/],
+    ['pt-BR', false, /Copie .*notas.* antes.*Remover bot/],
+    ['pt-BR', true, /Copie .*antes.*Remover bot/]
+  ] as const)(
+    'say to copy the notes before Remove bot, for one and for more: %s, for good %s',
+    (locale, forGood, copy) => {
+      i18n.global.locale.value = locale
+      for (const bots of [[ada], [ada, { ...ada, id: 'b2', name: 'Cy' }]]) {
+        show({ bots, forGood })
+        expect(text('bot-home')).toMatch(copy)
+        w!.unmount()
+      }
+    }
+  )
+
   it('are in Portuguese too, with the name in them', () => {
     show({ bots: [ada] })
     const english = text('bot-home')
