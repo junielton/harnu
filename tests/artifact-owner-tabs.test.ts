@@ -884,6 +884,17 @@ describe('tab and record', () => {
     expect(onDisk.filter((t) => 'artifactId' in t)).toHaveLength(RECORDED.length + 1)
   })
 
+  it('a saved id comes back with the layout, not from matching again', async () => {
+    await openArtifacts((await session()).client)
+    await bootRenderer()
+    const api = window.api as unknown as { artifactsMatch: () => Promise<Record<string, string>> }
+    api.artifactsMatch = async () => ({})
+    await ensurePanes(h.repo)
+    await settle()
+
+    await expectIds()
+  })
+
   it('a tab already open on the file takes the id when an agent shows it', async () => {
     file('.harnu/out/held.md')
     useHelpersStore().addMarkdownHelper(h.repo, path.join(h.repo, '.harnu/out/held.md'), h.repo)
