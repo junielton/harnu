@@ -113,7 +113,9 @@ Turn Codex CLI on in [Settings → Clients](settings.md#clients) and restart Har
 - **Posture**: **Ask** works in the folder and asks before it leaves the sandbox. **Read only** changes no file unless you allow it. **Bypass** runs everything without a sandbox and without a question.
 - **Normal screen**: Codex writes into the terminal's normal screen, so you can scroll back. If the installed Codex no longer has this option, Harnu leaves it out.
 
-Model, effort and posture are for new sessions. A conversation you open again keeps the ones it had, and a copy keeps the posture. A saved **Bypass** is used only for sessions you start yourself; a session an agent starts then runs with what your Codex settings say. There is no field for other arguments: in a session Harnu started, Codex's terminal ignores the rest or quits.
+Model, effort and posture are for new sessions. A conversation you open again keeps the ones it had, and a copy keeps the posture. That holds before its first message and after a restart of Harnu, too, and what you change in the terminal with `/permissions` counts from then on. If a conversation has no message yet and Harnu does not know what it was started with, for example because you started it in your own terminal, Harnu opens it **Read only**; change that with `/permissions`. Codex itself forgets the sandbox of an **Ask** session and would use the one in your Codex settings, so Harnu gives it back. If Codex does not take it and the session would have full access, Harnu does not open it and says so.
+
+A choice you saved counts from the moment Harnu opens. A session you start in the first seconds waits until Harnu has checked Codex; if the check fails, the session does not start and says why. While a session would start with **Bypass**, the New session dialog says so in yellow, also with **Advanced** closed. A saved **Bypass** is used only for sessions you start yourself; a session an agent starts then runs with what your Codex settings say. There is no field for other arguments: in a session Harnu started, Codex's terminal ignores the rest or quits.
 
 What does not work yet:
 

@@ -25,6 +25,8 @@ interface SegOption {
   mono?: boolean
   title?: string
   danger?: boolean
+  /** A `danger` option that is drawn in red when it is only inherited too (T545 F8). */
+  markInherited?: boolean
   icon?: Component
   /**
    * A short word drawn after the label as the compact Default badge (design.md §6
@@ -67,6 +69,7 @@ const model = defineModel<SegValue | undefined>({ required: true })
 const ACCENT = 'bg-accent-soft border-accent-line text-accent'
 const DANGER = 'bg-red-soft border-red text-red'
 const INHERITED = 'bg-surface border-accent-line text-text-2'
+const INHERITED_DANGER = 'bg-surface border-red text-red'
 const IDLE = 'bg-surface border-border text-text-3'
 
 function optionClass(opt: SegOption): string {
@@ -76,7 +79,7 @@ function optionClass(opt: SegOption): string {
     props.inheritedValue !== undefined &&
     opt.value === props.inheritedValue
   )
-    return INHERITED
+    return opt.danger && opt.markInherited ? INHERITED_DANGER : INHERITED
   return IDLE
 }
 

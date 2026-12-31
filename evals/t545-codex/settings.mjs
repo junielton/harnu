@@ -4,6 +4,9 @@
  *  - O: which options of `codex resume` take effect in a session Harnu started, whose terminal attaches
  *    with `--remote`. "Effect" is what the turn ran with, the model request, or the terminal's screen.
  *  - K: a session opened again, or copied, with no choice sent keeps its own; a choice that is sent wins.
+ *  - N: a session opened again before its first message, where the config would let it do anything, and
+ *    one started before Codex was probed: neither gets more than it was started with.
+ *  - P: what `default_permissions` does to the sandbox settings beside it.
  *  - W: whether `config/value/write` changes the edited key alone (decision D-8).
  *  - C: what `config/read` says of the operator's own file, and which keys Codex knows.
  *
@@ -30,9 +33,9 @@ const { adapter, open, stop } = await startHarnu(d)
 const release = (row) => adapter.release({ harnuSessionId: row }, 'stop')
 
 /** The turns a thread ran, as its rollout has them. */
-async function turnsOf(id) {
+async function turnsOf(id, home = d) {
   const { stdout } = await pexec('find', [
-    path.join(d.codexHome, 'sessions'),
+    path.join(home.codexHome, 'sessions'),
     '-name',
     `*${id}*.jsonl`
   ])
@@ -55,13 +58,13 @@ const requestFor = async (text) =>
 const ended = (screen) => /\[tui exited (\d+)\]/.exec(screen)?.[1]
 
 /** Type `text` in the thread's terminal, wait for its turn, and close it. */
-async function turnIn(tui, spec, text, id) {
-  const before = (await turnsOf(id)).length
-  await L.tuiStart(tui, d, spec.args)
+async function turnIn(tui, spec, text, id, home = d) {
+  const before = (await turnsOf(id, home)).length
+  await L.tuiStart(tui, home, spec.args)
   await L.tuiWait(tui, /spike-mock/)
   await L.sleep(700)
   await L.tuiSubmit(tui, text)
-  const turn = await until('the turn', async () => (await turnsOf(id))[before])
+  const turn = await until('the turn', async () => (await turnsOf(id, home))[before])
   await L.tuiKill(tui)
   return turn
 }
@@ -193,6 +196,295 @@ check(
 )
 await stop()
 
+// ---- N. Before the first message. Here the config allows everything.
+const b = await L.makeHome('settings-blank')
+const config = path.join(b.codexHome, 'config.toml')
+const FULL = (await fs.readFile(config, 'utf8'))
+  .replace('approval_policy = "on-request"', 'approval_policy = "never"')
+  .replace('sandbox_mode = "workspace-write"', 'sandbox_mode = "danger-full-access"')
+const TIGHT = FULL.replace('danger-full-access', 'read-only')
+await fs.writeFile(config, FULL)
+const kindOf = (a) => [a.sandbox.type, a.approvalPolicy]
+const RO = { approvalPolicy: 'on-request', sandbox: 'read-only' }
+let servers = 0
+/** One Codex of the check's own, without Harnu. */
+async function raw(work) {
+  const s = await L.startServer(b, `n${servers++}.sock`)
+  try {
+    return await work((method, params) => s.client.request(method, params))
+  } finally {
+    await L.stopChild(s.child)
+  }
+}
+const begin = (params) =>
+  raw(async (ask) => {
+    const a = await ask('thread/start', { cwd: b.proj, ...params })
+    await ask('thread/name/set', { threadId: a.thread.id, name: 'x' })
+    return a.thread.id
+  })
+const bare = (threadId, params = {}) =>
+  raw(async (ask) =>
+    kindOf(await ask('thread/resume', { threadId, excludeTurns: true, ...params }))
+  )
+
+const lost = await begin(RO)
+facts.blank = { started: ['readOnly', 'on-request'], bare: await bare(lost) }
+check(
+  'N Codex alone forgets the posture of a session with no turn',
+  facts.blank.bare[0] === 'dangerFullAccess' && facts.blank.bare[1] === 'never',
+  facts.blank
+)
+facts.blank.named = await bare(lost, RO)
+facts.blank.after = await bare(lost)
+check(
+  'N a posture sent with a resume is saved',
+  facts.blank.after.join() === 'readOnly,on-request',
+  facts.blank
+)
+check(
+  'N thread/turns/list answers for a thread no server has open',
+  (await raw((ask) => ask('thread/turns/list', { threadId: lost, limit: 1 }))).data.length === 0
+)
+
+const MAIN = `
+  export { resolveAgentLaunch } from './agent-launch'
+  export { registerFactoryForTests } from './adapter-registry'
+  export { loadExperimentalClients } from './experimental-clients'
+  export { setClientLaunchConfig } from './claude-config'
+  export { CODEX_LAUNCH_CATALOG } from './providers/codex/launch-catalog'
+  export { CODEX_MANIFEST_DEFAULTS } from './providers/codex/adapter'`
+let app = await startHarnu(b, {}, MAIN)
+const at = (cwd = b.proj) => ({ cwd })
+const close = (row) => app.adapter.release({ harnuSessionId: row }, 'stop')
+const restart = async () => {
+  await app.stop()
+  app = await startHarnu(b, {}, MAIN)
+}
+const start = async (row, req) => {
+  const { nativeId } = await app.adapter.launch({ harnuSessionId: row, ...at(), ...req })
+  await close(row)
+  return nativeId
+}
+/** Open it again as Harnu does, and run its first turn in the terminal. */
+async function firstTurn(row, nativeId, req = at()) {
+  const { spec } = await app.adapter.resume({ harnuSessionId: row, nativeId, ...req })
+  const turn = await turnIn(row, spec, `first of ${row}`, nativeId, b)
+  await close(row)
+  return turn
+}
+const isReadOnly = (t) => t.sandbox === 'read-only' && t.approval === 'on-request'
+
+const quiet = await start('n-quiet', { posture: 'read-only', effort: 'high' })
+await firstTurn('n-quiet', quiet).then((t) =>
+  check(
+    'N a Read only session opened again before its first message is Read only',
+    isReadOnly(t) && t.effort === 'high',
+    t
+  )
+)
+const across = await start('n-across', { posture: 'read-only' })
+const asks = await start('n-asks', { posture: 'ask' })
+const plain = await start('n-plain', {})
+const source = await start('n-source', { posture: 'read-only' })
+await restart()
+await firstTurn('n-across', across).then((t) =>
+  check('N also after Harnu was restarted', isReadOnly(t), t)
+)
+const copied = await app.adapter.fork({ harnuSessionId: 'n-copy', ...at(), fromNativeId: source })
+await close('n-copy')
+await firstTurn('n-copy', copied.nativeId).then((t) =>
+  check('N a copy of such a session is Read only, opened again too', isReadOnly(t), t)
+)
+// Ask: Codex never uses a saved `workspace-write` again, so with this config it would be full access.
+const askAgain = await firstTurn('n-asks', asks)
+facts.ask = { again: askAgain, bare: await bare(asks) }
+check(
+  'N Codex alone opens an Ask session with the sandbox of the config, with a turn too',
+  facts.ask.bare.join() === 'dangerFullAccess,on-request',
+  facts.ask
+)
+check(
+  'N Harnu opens it with its own sandbox',
+  askAgain.sandbox === 'workspace-write' && askAgain.approval === 'on-request',
+  facts.ask
+)
+await restart()
+{
+  const { nativeId, spec } = await app.adapter.fork({
+    harnuSessionId: 'n-asks-copy',
+    ...at(),
+    fromNativeId: asks
+  })
+  const t = await turnIn('n-asks-copy', spec, 'copy of asks', nativeId, b)
+  await close('n-asks-copy')
+  check('N also with a turn, in a copy, after a restart', t.sandbox === 'workspace-write', t)
+}
+await fs.writeFile(config, TIGHT)
+await firstTurn('n-plain', plain).then((t) =>
+  check(
+    'N one started with no choice keeps what the config said then',
+    t.sandbox === 'danger-full-access' && t.approval === 'never',
+    t
+  )
+)
+await fs.writeFile(config, FULL)
+const old = await begin({})
+await firstTurn('n-old', old).then((t) =>
+  check('N one Harnu knows nothing of is opened Read only', isReadOnly(t), t)
+)
+
+// The operator changes it in the terminal, still before the first message.
+const chosen = await app.adapter.launch({ harnuSessionId: 'n-chosen', ...at(), posture: 'bypass' })
+await L.tuiStart('n-chosen', b, chosen.spec.args)
+await L.tuiWait('n-chosen', /spike-mock/)
+await L.sleep(1000)
+await L.tuiSubmit('n-chosen', '/permissions')
+const menu = await L.tuiWait('n-chosen', /\d\. .*read.?only/i).then(() => L.tuiScreen('n-chosen'))
+await L.tuiKeys('n-chosen', /(\d)\. .*read.?only/i.exec(menu)[1])
+await L.sleep(1500)
+await L.tuiKill('n-chosen')
+await close('n-chosen')
+await firstTurn('n-chosen', chosen.nativeId).then((t) =>
+  check('N a /permissions chosen before the first message stays', t.sandbox === 'read-only', t)
+)
+
+// `/new` in a Read only session, and nothing typed in the new one.
+const wasNew = await app.adapter.launch({ harnuSessionId: 'n-new', ...at(), posture: 'read-only' })
+await L.tuiStart('n-new', b, wasNew.spec.args)
+await L.tuiWait('n-new', /spike-mock/)
+await L.sleep(1000)
+await L.tuiSubmit('n-new', '/new')
+const newId = await until('the new conversation', () =>
+  app
+    .of('n-new')
+    .flatMap((e) => (e.type === 'identity.bound' ? [e.ref.nativeId] : []))
+    .find((n) => n !== wasNew.nativeId)
+)
+await L.sleep(1000)
+await L.tuiKill('n-new')
+await close('n-new')
+await firstTurn('n-new', newId).then((t) =>
+  check('N the conversation of /new in a Read only session opens again Read only', isReadOnly(t), t)
+)
+
+// A folder Codex does not trust.
+const strange = path.join(b.root, 'strange')
+await fs.mkdir(strange, { recursive: true })
+await pexec('git', ['init', '-q'], { cwd: strange })
+const trusted = async () => (await fs.readFile(config, 'utf8')).match(/^\[projects.*$/gm)
+const before = await trusted()
+const there = await app.adapter.launch({
+  harnuSessionId: 'n-there',
+  cwd: strange,
+  posture: 'read-only'
+})
+await close('n-there')
+await firstTurn('n-there', there.nativeId, { cwd: strange }).then((t) =>
+  check('N a Read only session in an untrusted folder opens again Read only', isReadOnly(t), t)
+)
+// One Codex has full access for, from the config, in a folder that was not trusted since.
+const writes = await raw(async (ask) => {
+  const a = await ask('thread/start', { cwd: strange, ...RO })
+  await ask('thread/name/set', { threadId: a.thread.id, name: 'x' })
+  return a.thread.id
+})
+await fs.writeFile(
+  path.join(app.userData, 'codex', 'saved-settings.json'),
+  JSON.stringify({ [writes]: null })
+)
+await restart()
+const refused = await app.adapter
+  .resume({ harnuSessionId: 'n-writes', cwd: strange, nativeId: writes })
+  .then(
+    () => 'it opened',
+    (e) => e.message
+  )
+check(
+  'N one that can write is not opened in a folder Codex does not trust',
+  /does not trust/.test(refused),
+  refused
+)
+check(
+  'N no folder was saved as trusted',
+  JSON.stringify(await trusted()) === JSON.stringify(before),
+  await trusted()
+)
+
+// Harnu has just opened: Codex was not probed, and Read only is saved.
+{
+  const { code } = app
+  await code.loadExperimentalClients(async () => ['codex'], {})
+  code.registerFactoryForTests('codex', {
+    make: () => app.adapter,
+    defaults: code.CODEX_MANIFEST_DEFAULTS,
+    statics: {
+      displayName: 'Codex CLI',
+      installCommand: null,
+      resumeCommand: null,
+      settings: { launch: code.CODEX_LAUNCH_CATALOG, config: null }
+    }
+  })
+  await code.setClientLaunchConfig('codex', code.CODEX_LAUNCH_CATALOG, undefined, {
+    posture: 'read-only'
+  })
+  const { spec, nativeId } = await code.resolveAgentLaunch({
+    provider: 'codex',
+    cwd: b.proj,
+    harnuSessionId: 'n-early'
+  })
+  const t = await turnIn('n-early', spec, 'early', nativeId, b)
+  await close('n-early')
+  check('N a saved Read only counts for a session started before the probe', isReadOnly(t), t)
+}
+await app.stop()
+
+// ---- P. `default_permissions` beside the sandbox settings.
+facts.permissions = {}
+for (const [name, lines] of [
+  [':danger-full-access', ''],
+  [':read-only', ''],
+  [':workspace', ''],
+  [
+    ':workspace',
+    '[sandbox_workspace_write]\nnetwork_access = true\nwritable_roots = ["/tmp/other"]\n'
+  ]
+]) {
+  await fs.writeFile(
+    config,
+    `default_permissions = "${name}"\n${TIGHT.replace('sandbox_mode = "read-only"', 'sandbox_mode = "workspace-write"')}\n${lines}`
+  )
+  const a = await raw((ask) => ask('thread/start', { cwd: b.proj }))
+  const sent = await raw((ask) => ask('thread/start', { cwd: b.proj, ...RO }))
+  facts.permissions[name + (lines ? ' with sandbox_workspace_write' : '')] = {
+    sandbox: a.sandbox,
+    approval: a.approvalPolicy,
+    readOnlySent: sent.sandbox.type
+  }
+}
+const profile = facts.permissions
+check(
+  'P default_permissions wins over sandbox_mode',
+  profile[':danger-full-access'].sandbox.type === 'dangerFullAccess' &&
+    profile[':read-only'].sandbox.type === 'readOnly',
+  profile
+)
+check(
+  'P approval_policy counts beside it',
+  Object.values(profile).every((p) => p.approval === 'never'),
+  profile
+)
+const lined = profile[':workspace with sandbox_workspace_write'].sandbox
+check(
+  'P sandbox_workspace_write does not count beside it',
+  JSON.stringify(lined) === JSON.stringify(profile[':workspace'].sandbox),
+  profile
+)
+check(
+  'P a posture Harnu sends wins over it',
+  Object.values(profile).every((p) => p.readOnlySent === 'readOnly'),
+  profile
+)
+
 // ---- W. Codex's own writer.
 const w = await L.makeHome('settings-writer')
 const toml = path.join(w.codexHome, 'config.toml')
@@ -293,6 +585,7 @@ const KNOWN = [
   'check_for_update_on_startup',
   'approval_policy',
   'approvals_reviewer',
+  'default_permissions',
   'sandbox_mode',
   'sandbox_workspace_write.network_access',
   'sandbox_workspace_write.writable_roots',
@@ -311,5 +604,6 @@ check(
 )
 await finish(w, 'settings', checks, facts, [
   [d.root, '$HOME_O'],
+  [b.root, '$HOME_N'],
   ['MARK-SECRET', '<a token>']
 ])

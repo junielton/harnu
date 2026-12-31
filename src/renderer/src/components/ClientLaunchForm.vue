@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { TriangleAlert, Server } from '@lucide/vue'
+import LaunchRisk from './LaunchRisk.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 import { useClaudeBootStore } from '../stores/claudeBoot'
 import { useClientsStore } from '../stores/clients'
@@ -9,6 +10,7 @@ import { useUiStore } from '../stores/ui'
 import type { ProviderId } from '../../../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
 import {
+  riskOf,
   visibleLaunchSections,
   type LaunchRow,
   type LaunchSection
@@ -165,6 +167,7 @@ type SegOpt = {
   label: string
   mono?: boolean
   danger?: boolean
+  markInherited?: boolean
   title?: string
 }
 const fieldSegOptions = computed<Record<string, SegOpt[]>>(() => {
@@ -195,6 +198,7 @@ const fieldSegOptions = computed<Record<string, SegOpt[]>>(() => {
           label: opt.labelKey ? t(opt.labelKey) : opt.value,
           ...(opt.labelKey ? {} : { mono: true }),
           ...(opt.danger ? { danger: true } : {}),
+          ...(opt.riskKey ? { markInherited: true } : {}),
           title:
             !set && inh === opt.value
               ? t('claudeBoot.inheritedHint', { value: opt.labelKey ? t(opt.labelKey) : opt.value })
@@ -401,6 +405,12 @@ const eyebrowText = (k: string): string =>
             size="sm"
             :aria-label="label(f)"
             @update:model-value="setSelect(f.key, $event as string | undefined)"
+          />
+          <LaunchRisk
+            v-if="riskOf(f, modelValue, inherited)"
+            :risk-key="riskOf(f, modelValue, inherited)!"
+            :client="clientName"
+            style="margin-top: 6px"
           />
         </template>
 

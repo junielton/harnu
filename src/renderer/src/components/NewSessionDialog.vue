@@ -10,10 +10,15 @@ import { useFocusTrap } from '../composables/useFocusTrap'
 import ClaudeBootForm from './ClaudeBootForm.vue'
 import ClientPicker from './ClientPicker.vue'
 import ClientLaunchForm from './ClientLaunchForm.vue'
+import LaunchRisk from './LaunchRisk.vue'
 import type { ClaudeBootConfig } from '../../../preload'
 import Button from './ui/Button.vue'
 import type { ProviderId } from '../../../shared/agent-adapter'
-import type { ClientLaunchConfig } from '../../../shared/client-settings'
+import {
+  riskOf,
+  visibleLaunchSections,
+  type ClientLaunchConfig
+} from '../../../shared/client-settings'
 import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
 import {
   isPickableClient,
@@ -68,6 +73,15 @@ const pickerRef = ref<InstanceType<typeof ClientPicker> | null>(null)
  */
 const clientConfig = ref<ClientLaunchConfig>({})
 const clientInherited = ref<ClientLaunchConfig>({})
+
+/** What the session would start with that takes its client's limits away (T545 F8). */
+const risks = computed(() => {
+  const settings = clients.infoFor(provider.value)?.settings
+  if (isDefaultClient.value || !settings) return []
+  return visibleLaunchSections(settings, clients.gatesFor(provider.value))
+    .flatMap((s) => s.rows)
+    .flatMap((r) => riskOf(r, clientConfig.value, clientInherited.value) ?? [])
+})
 
 async function resetClientLaunch(): Promise<void> {
   clientConfig.value = {}
@@ -245,6 +259,17 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
                 : t('newSession.intro', { folder: folderName })
             }}
           </p>
+
+          <!-- With Advanced open, the form says it next to the choice. -->
+          <template v-if="!advancedOpen">
+            <LaunchRisk
+              v-for="risk in risks"
+              :key="risk"
+              :risk-key="risk"
+              :client="clientName"
+              style="margin-bottom: 14px"
+            />
+          </template>
 
           <!-- Advanced disclosure -->
           <button

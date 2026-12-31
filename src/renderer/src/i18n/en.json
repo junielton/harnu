@@ -6562,6 +6562,7 @@
       }
     },
     "codex": {
+      "bypassRisk": "Bypass: {client} runs every command without asking and without a sandbox.",
       "fields": {
         "model": {
           "label": "Model",
@@ -6591,6 +6592,7 @@
     "checking": "Checking {client}'s version. Read only until it answers.",
     "versionNotFound": "{client} is not found, so its version is unknown. Read only until Harnu finds it again.",
     "versionUnreadable": "Harnu cannot read {client}'s version. Read only until it answers.",
+    "notUsed": "Not used: {key} is set, and counts instead.",
     "saveFirst": "Save or discard your changes to switch clients",
     "antigravity": {
       "options": {
@@ -6725,6 +6727,10 @@
         "approvalsReviewer": {
           "label": "Approvals reviewer",
           "desc": "Who answers what Codex asks: you, or an automatic reviewer."
+        },
+        "defaultPermissions": {
+          "label": "Permission profile",
+          "desc": "A named set of limits. While one is set, it counts and the sandbox settings below do not."
         },
         "sandboxMode": {
           "label": "Sandbox",

@@ -51,7 +51,7 @@ export const CODEX_KNOWN_KEYS: readonly ConfigKeyDef[] = [
     path: 'approval_policy',
     group: 'permissions',
     type: 'select',
-    options: [{ value: 'untrusted' }, { value: 'on-request' }, { value: 'never', danger: true }]
+    options: [{ value: 'on-request' }, { value: 'never', danger: true }]
   }),
   key({
     path: 'approvals_reviewer',
@@ -59,18 +59,40 @@ export const CODEX_KNOWN_KEYS: readonly ConfigKeyDef[] = [
     type: 'select',
     options: choices('user', 'auto_review')
   }),
+  // It wins over the sandbox keys below (checks P). It can also name a profile of the operator's own.
+  key({
+    path: 'default_permissions',
+    group: 'permissions',
+    type: 'select',
+    options: [
+      { value: ':read-only' },
+      { value: ':workspace' },
+      { value: ':danger-full-access', danger: true }
+    ]
+  }),
   key({
     path: 'sandbox_mode',
     group: 'permissions',
     type: 'select',
+    notUsedWith: 'default_permissions',
     options: [
       { value: 'read-only' },
       { value: 'workspace-write' },
       { value: 'danger-full-access', danger: true }
     ]
   }),
-  key({ path: 'sandbox_workspace_write.network_access', group: 'permissions', type: 'toggle' }),
-  key({ path: 'sandbox_workspace_write.writable_roots', group: 'permissions', type: 'text' }),
+  key({
+    path: 'sandbox_workspace_write.network_access',
+    group: 'permissions',
+    type: 'toggle',
+    notUsedWith: 'default_permissions'
+  }),
+  key({
+    path: 'sandbox_workspace_write.writable_roots',
+    group: 'permissions',
+    type: 'text',
+    notUsedWith: 'default_permissions'
+  }),
   key({
     path: 'web_search',
     group: 'permissions',

@@ -6562,6 +6562,7 @@
       }
     },
     "codex": {
+      "bypassRisk": "Ignorar permissões: o {client} executa todos os comandos sem perguntar e sem sandbox.",
       "fields": {
         "model": {
           "label": "Modelo",
@@ -6591,6 +6592,7 @@
     "checking": "Verificando a versão do {client}. Só leitura até ele responder.",
     "versionNotFound": "{client} não foi encontrado, então a versão é desconhecida. Somente leitura até o Harnu encontrá-lo de novo.",
     "versionUnreadable": "O Harnu não consegue ler a versão do {client}. Somente leitura até ele responder.",
+    "notUsed": "Não usado: {key} está definido e vale no lugar.",
     "saveFirst": "Salve ou descarte as alterações para trocar de cliente",
     "antigravity": {
       "options": {
@@ -6725,6 +6727,10 @@
         "approvalsReviewer": {
           "label": "Revisor de aprovações",
           "desc": "Quem responde ao que o Codex pergunta: você ou um revisor automático."
+        },
+        "defaultPermissions": {
+          "label": "Perfil de permissões",
+          "desc": "Um conjunto de limites com nome. Enquanto há um definido, ele vale e as configurações de sandbox abaixo não."
         },
         "sandboxMode": {
           "label": "Sandbox",

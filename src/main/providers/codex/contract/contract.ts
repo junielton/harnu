@@ -138,7 +138,7 @@ export const CODEX_DECLARED_EXPERIMENTAL_REQUESTS: readonly DeclaredMethod[] = [
   {
     method: 'thread/settings/update',
     usedBy:
-      'src/main/providers/codex/thread-settings.ts: a conversation of /new, /clear or /resume, which goes on without it (T545 stp-10); and has Codex save what a new thread may do before its first turn, or that thread opens again read-only (T545 F8)'
+      'src/main/providers/codex/thread-settings.ts: a conversation of /new, /clear or /resume, which goes on without it (T545 stp-10); and has Codex save what a new thread may do before its first turn, and gives a thread its sandbox back: without it a new thread opens again read-only, and one that would have full access is not opened (T545 F8)'
   }
 ]
 
@@ -536,7 +536,7 @@ export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
   {
     id: 'thread-keeps-its-choices',
     claim:
-      'A `thread/resume` with no posture and no effort keeps those of the thread’s last turn, and a `thread/fork` keeps the posture but not the effort. A posture that is sent replaces a read-only one.',
+      'A `thread/resume` with no posture and no effort keeps those of the thread’s last turn, and a `thread/fork` keeps the posture but not the effort, except for `workspace-write` (`workspace-write-forgotten`). A posture that is sent replaces a read-only one.',
     evidence: `${SETTINGS}, checks K`,
     recheck: RECHECK_S
   },
@@ -545,6 +545,20 @@ export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
     claim:
       'Codex saves what `thread/start` was given only from the first turn on. Before it, a `thread/resume` or a `thread/fork` has what `config.toml` says now. `thread/settings/update` (experimental) with the approval policy the thread has already saves all of it: sandbox, approval policy, model and effort. So does a `/permissions` in the terminal, a `thread/resume` and a `thread/fork` that name a posture.',
     evidence: `${SETTINGS}, checks N`,
+    recheck: RECHECK_S
+  },
+  {
+    id: 'workspace-write-forgotten',
+    claim:
+      'A saved `workspace-write` is never used again: a `thread/resume` or a `thread/fork` has the sandbox of `config.toml` with the saved approval policy, also after a turn. `thread/settings/update` with the `sandboxPolicy` it had gives it back.',
+    evidence: `${SETTINGS}, checks N`,
+    recheck: RECHECK_S
+  },
+  {
+    id: 'profile-wins-over-sandbox',
+    claim:
+      '`default_permissions` wins over `sandbox_mode` and `sandbox_workspace_write`; `approval_policy` counts beside it. A posture that is sent wins over all of them.',
+    evidence: `${SETTINGS}, checks P`,
     recheck: RECHECK_S
   },
   {

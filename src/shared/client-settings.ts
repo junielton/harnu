@@ -34,6 +34,8 @@ export interface LaunchOption {
   danger?: boolean
   /** Posture rows: a saved choice is not used for a session an agent starts (T545 F8). */
   operatorOnly?: true
+  /** The choice takes the client's limits away: the sentence, with `{client}`, shown while it counts. */
+  riskKey?: string
 }
 
 export interface LaunchRow {
@@ -98,6 +100,8 @@ export interface ConfigKeyDef {
   min?: number
   max?: number
   danger?: boolean
+  /** The path of a key that counts in place of this one while it is set (T545 F8). */
+  notUsedWith?: string
 }
 
 export interface ConfigFile {
@@ -221,6 +225,16 @@ export function sanitizeClientLaunchConfig(
     if (v !== undefined) out[row.key] = v
   }
   return out
+}
+
+/** The risk sentence of a row's choice, its own or the inherited one, if it has one. */
+export function riskOf(
+  row: LaunchRow,
+  own: Record<string, unknown>,
+  inherited: Record<string, unknown> = {}
+): string | undefined {
+  const value = own[row.key] ?? inherited[row.key]
+  return row.options?.find((o) => o.value === value)?.riskKey
 }
 
 /**

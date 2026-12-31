@@ -1,56 +1,65 @@
 /**
- * The conversations whose settings Codex has before their first turn, because Harnu had it save them
- * (T545 F8). Codex keeps the sandbox, the approval policy, the model and the effort of a conversation
- * from its first turn on. What `thread/start` was given before that is gone when the conversation is
- * opened again, and `config.toml` counts in its place, which can let a read-only session do anything.
+ * What Harnu knows of what its Codex conversations may do, for when they are opened again (T545 F8).
+ * Codex loses it in two ways, and then `config.toml` counts, which can allow everything:
  *
- * Codex does not say whether it has them. A conversation that has no turn and is not in this list is
- * one nobody can say that of, and Harnu opens it read-only. Ids only, in one file of Harnu's data
- * folder; one that was not written, or fell off the end, is only opened with less.
+ *  - It keeps the settings of a conversation from its first turn on. Harnu has it save them before that
+ *    and notes the id here. One that has no turn and is not here is one nobody can say that of, and
+ *    Harnu opens it read-only.
+ *  - It never uses a saved `workspace-write` again, with or without a turn. So the sandbox to give back
+ *    is noted here too, for a session whose posture was chosen.
+ *
+ * One file in Harnu's data folder. A conversation that was not written, or fell off the end, is opened
+ * as Codex has it, or read-only when it has no turn.
  */
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { atomicWriteFile } from '../../mcp/atomic-write'
 
-/** The oldest go first. One that has a turn needs its place no more, and most have one soon. */
-const CAP = 1000
+/** The oldest go first; one that is opened again is the newest. */
+const CAP = 2000
+
+/** A `workspaceWrite` policy as Codex's answers have it. Null: nobody chose what the session may do. */
+export type SandboxToKeep = { type: 'workspaceWrite'; [field: string]: unknown } | null
 
 export interface SavedSettings {
-  has(threadId: string): Promise<boolean>
-  /** Never rejects: a list that cannot be written still counts while Harnu runs. */
-  add(threadId: string): Promise<void>
+  /** Undefined for a conversation Harnu knows nothing of. */
+  of(threadId: string): Promise<SandboxToKeep | undefined>
+  /** Never rejects: what cannot be written still counts while Harnu runs. */
+  add(threadId: string, sandbox: SandboxToKeep): Promise<void>
 }
+
+const isPolicy = (v: unknown): v is NonNullable<SandboxToKeep> =>
+  (v as { type?: unknown } | null)?.type === 'workspaceWrite'
+
+/** The sandbox to keep for a session whose posture was chosen, from what Codex says it has. */
+export const sandboxToKeep = (answer: { sandbox?: unknown }): SandboxToKeep =>
+  isPolicy(answer.sandbox) ? answer.sandbox : { type: 'workspaceWrite' }
 
 export function createSavedSettings(dataDir: string): SavedSettings {
   const file = join(dataDir, 'codex', 'saved-settings.json')
-  let ids: Promise<Set<string>> | undefined
+  let loaded: Promise<Map<string, SandboxToKeep>> | undefined
   let writing: Promise<void> = Promise.resolve()
 
-  const load = (): Promise<Set<string>> =>
-    (ids ??= readFile(file, 'utf8').then(
-      (text) => {
-        try {
-          const list: unknown = JSON.parse(text)
-          return new Set(Array.isArray(list) ? list.filter((id) => typeof id === 'string') : [])
-        } catch {
-          return new Set<string>()
-        }
-      },
-      () => new Set<string>()
-    ))
+  const load = (): Promise<Map<string, SandboxToKeep>> =>
+    (loaded ??= readFile(file, 'utf8')
+      .then((text) => {
+        const all = Object.entries((JSON.parse(text) ?? {}) as Record<string, unknown>)
+        return new Map(all.map(([id, v]) => [id, isPolicy(v) ? v : null]))
+      })
+      .catch(() => new Map<string, SandboxToKeep>()))
 
   return {
-    has: async (threadId) => (await load()).has(threadId),
-    async add(threadId) {
+    of: async (threadId) => (await load()).get(threadId),
+    async add(threadId, sandbox) {
       const known = await load()
       known.delete(threadId)
-      known.add(threadId)
-      for (const id of known) {
+      known.set(threadId, sandbox)
+      for (const id of known.keys()) {
         if (known.size <= CAP) break
         known.delete(id)
       }
       writing = writing.then(() =>
-        atomicWriteFile(file, JSON.stringify([...known]), 0o600).catch(() => {})
+        atomicWriteFile(file, JSON.stringify(Object.fromEntries(known)), 0o600).catch(() => {})
       )
       await writing
     }

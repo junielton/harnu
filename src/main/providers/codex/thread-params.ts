@@ -52,6 +52,15 @@ export const settingsOfNew = (posture: Posture | undefined): Record<string, unkn
     ? { ...ASKED, approvalPolicy: 'on-request', sandboxPolicy: { type: 'readOnly' } }
     : ASKED
 
+/**
+ * Whether a thread opened again has the config's full access in place of the `workspace-write` it had:
+ * Codex never uses a saved one (T545 F8), but it does keep the approval policy. The operator's own
+ * choice of full access in the terminal comes with `never`.
+ */
+export const lostSandbox = (answer: { sandbox?: unknown; approvalPolicy?: unknown }): boolean =>
+  (answer.sandbox as { type?: unknown } | null | undefined)?.type === 'dangerFullAccess' &&
+  answer.approvalPolicy !== 'never'
+
 /** Whether a thread can write, as an answer of Codex says it. One that does not say it is no promise. */
 export const canWrite = (answer: unknown): boolean =>
   ((answer ?? {}) as { sandbox?: { type?: unknown } | null }).sandbox?.type !== 'readOnly'

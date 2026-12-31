@@ -5,7 +5,7 @@
  *
  * Model, effort and posture go with the thread (`thread-params.ts`). They are a new session's alone: a
  * conversation that is opened again keeps its own, and a posture sent with it would replace a
- * read-only one (checks K).
+ * read-only one (checks K). What Codex forgets of them, Harnu gives back (`saved-settings.ts`).
  *
  * There is no extra-arguments row: nothing that is left takes effect. The reserved flags still guard
  * the terminal's argv (`server-spec.ts`).
@@ -91,7 +91,8 @@ export const CODEX_LAUNCH_CATALOG: LaunchCatalog = {
               posture: 'bypass',
               labelKey: 'clients.posture.bypass',
               danger: true,
-              operatorOnly: true
+              operatorOnly: true,
+              riskKey: 'clientLaunch.codex.bypassRisk'
             }
           ]
         })

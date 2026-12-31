@@ -690,7 +690,7 @@ its "Make changes" option in the danger triple instead — see "Automations
 (takeover)" § "The one red `SegmentedControl` selection in the app" below.
 Optional tri-state (`allowDefault` → neutral "Default/Inherit" pill that maps
 to _unset_; `inheritedValue` → the inherited option gets an accent only on the
-border, `--text-2`). Sizes `md` (28px, `0 10px`) / `sm` (26px, `0 9px`). **Disabled** (`disabled`):
+border, `--text-2`; one that is `danger` with `markInherited` gets `border-red` + `text-red` there, T545 F8). Sizes `md` (28px, `0 10px`) / `sm` (26px, `0 9px`). **Disabled** (`disabled`):
 `opacity 0.4` + `cursor-not-allowed`, non-interactive — same treatment as
 `ToggleSwitch`. **HTML selects are forbidden
 in production UI** when the options fit in buttons — they look out of place
@@ -9545,6 +9545,10 @@ With one, the tab is **Claude config** and exactly as above.
   and that a key not listed is not shown. There is no raw block: such a client reads its own file,
   and only the listed values reach the window. A file it cannot load shows
   `clientConfig.cannotLoad` in the error box.
+- **A key that another key sets aside** (`ConfigKeyDef.notUsedWith`; Codex's sandbox keys while
+  `default_permissions` is set, T545 F8): the row stays, its control shows no value, and the line under
+  the hint reads "Not used: {key} is set, and counts instead." (`clientConfig.notUsed`, `--text-3`
+  10.5px) in place of Set / Default. The page never shows a value that is not in effect.
 
 ### Claude Boot (Startup)
 
@@ -9641,6 +9645,12 @@ MCP · Session · Advanced · **Danger zone**. Controls, **only existing tokens*
 - **Danger zone:** eyebrow + label in `--text-red`, hint in `--text-warning`; the
   active `On` button becomes `border-red` + `text-red`. Covers
   `--dangerously-skip-permissions`.
+- **A choice that takes the limits away** (`LaunchOption.riskKey`; Codex's Bypass posture, T545 F8): while
+  it is effective, chosen here **or inherited**, a **risk line** stands under the control:
+  `triangle-alert` 13px and one sentence in `--text-warning` 11px that names the choice and says what the
+  client then does (`LaunchRisk.vue`). An inherited one also has its pill in `border-red` + `text-red`
+  with no fill (`SegmentedControl` option `markInherited`): the red says what it is, the missing fill that
+  it was not chosen here. The New session dialog shows the same line while Advanced is closed.
 - **Escape hatch (`extraArgs`):** free mono input; a `--text-warning` warning +
   `triangle-alert` icon lists flags that will be **ignored** (the session-breaking
   denylist — `--resume`, `--print`, `--session-id`, … — blocked in the main process by
@@ -10138,6 +10148,10 @@ menu** below it. With one enabled client the row is absent and the dialog is exa
   CLI, Model, Effort, Posture (Ask, Read only, Bypass) and Normal screen, and no Extra arguments: its
   terminal takes no other option in a session Harnu started (T545 F8). No
   Claude-only row (Chrome, IDE, Provider) is offered. The values travel one-shot, not persisted.
+- **Risk line** (T545 F8): while the session would start with a choice that takes the client's limits away
+  (`LaunchOption.riskKey`), saved or chosen, the risk line of the launch form (see "Claude Boot") stands
+  under the intro line, so it is read without opening Advanced. With Advanced open only the form's own is
+  shown, next to its control.
 - **Start session** starts the chosen client and remembers it as the folder's last-used client.
 
 ### Client menu

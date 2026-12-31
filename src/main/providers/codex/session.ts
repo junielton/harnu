@@ -50,6 +50,7 @@ import {
   besideOwn,
   canWrite,
   configReadParams,
+  lostSandbox,
   nameIsFree,
   threadForkParams,
   threadName,
@@ -60,7 +61,7 @@ import {
   type ThreadRequest
 } from './thread-params'
 import { updateThreadSettings } from './thread-settings'
-import type { SavedSettings } from './saved-settings'
+import { sandboxToKeep, type SandboxToKeep, type SavedSettings } from './saved-settings'
 
 export interface CodexSessionDeps {
   servers: ServerPort
@@ -70,7 +71,7 @@ export interface CodexSessionDeps {
   moveThread(threadId: string): boolean
   /** Rejects when a thread that can write may not run in the folder, with what to do about it. */
   mayStart(question: TrustQuestion): Promise<void>
-  /** The threads whose settings Codex has before their first turn. */
+  /** What the threads Harnu opened may do, for when they are opened again. */
   saved: SavedSettings
   /** Harnu's data folder, whose guard hook goes with the thread. Absent: the thread gets no hook. */
   guardDir?: string
@@ -211,9 +212,16 @@ function mustAskOperator(sentence: string, answer: unknown): void {
   if (why) throw new Error(`${sentence} ${why}`)
 }
 
+/** What is known of a thread before it is opened again: `blank` is one without a turn. */
+interface Was {
+  blank: boolean
+  sandbox: SandboxToKeep | undefined
+}
+
 interface ThreadAnswer {
   thread?: { id?: unknown; status?: unknown; parentThreadId?: unknown; forkedFromId?: unknown }
   approvalPolicy?: unknown
+  sandbox?: unknown
 }
 
 interface TurnsAnswer {
@@ -241,6 +249,8 @@ export function openCodexSession(
   let silent = false
   let closing: Promise<void> | undefined
   let droppedRejoins = 0
+  /** Whether what the session may do was chosen when it was started, and not left to the config. */
+  let chosen = req.posture !== undefined
   /** Whether Harnu hears all of the thread: its items, tokens and requests, not only its state. */
   let joined: 'yes' | 'no' | 'joining' = 'yes'
   /** The connection is back, and what the thread does by now is not known yet. */
@@ -941,35 +951,34 @@ export function openCodexSession(
    * own settings for it did that. Without it the session goes on; opened again before its first turn it is
    * read-only.
    */
-  async function saveSettings(
-    { approvalPolicy }: ThreadAnswer,
-    id: string,
-    taken = false
-  ): Promise<void> {
+  async function saveSettings(answer: ThreadAnswer, id: string, taken = false): Promise<void> {
+    const { approvalPolicy } = answer
     try {
       if (approvalPolicy == null) throw new Error('its answer names no approval policy')
-      if (!taken) {
-        await updateThreadSettings({ ...deps, socketPath }, id, { approvalPolicy })
-      }
-      await deps.saved.add(id)
+      if (!taken) await updateThreadSettings({ ...deps, socketPath }, id, { approvalPolicy })
+      await deps.saved.add(id, chosen ? sandboxToKeep(answer) : null)
     } catch (err) {
       if (!silent) deps.log.warn(`[codex] could not save a thread's settings: ${reason(err)}`)
     }
   }
 
   /**
-   * What is sent to open a thread again, or to copy it. One with a turn keeps its own settings, and so
-   * does one whose settings Codex was made to save. Of any other nobody can say what it may do, so it may
-   * only read. `blank`: it has no turn.
+   * What is sent to open a thread again, or to copy it. One with a turn has its settings saved, and so has
+   * one Codex was made to save them of. Of any other nobody can say what it may do, so it may only read.
    */
   async function asItWas(
     asked: ThreadRequest,
     id: string,
     sentence: string
-  ): Promise<{ opened: ThreadRequest; blank: boolean }> {
+  ): Promise<{ opened: ThreadRequest; was: Was }> {
     const blank = (await step(sentence, () => lastTurn(id))) === undefined
-    const known = !blank || asked.posture !== undefined || (await deps.saved.has(id))
-    return { opened: known ? asked : { ...asked, posture: 'read-only' }, blank }
+    const sandbox = await deps.saved.of(id)
+    if (!blank || sandbox !== undefined || asked.posture !== undefined)
+      return { opened: asked, was: { blank, sandbox } }
+    return {
+      opened: { ...asked, posture: 'read-only' },
+      was: { blank, sandbox: sandboxToKeep({}) }
+    }
   }
 
   const mayStart = (posture: LaunchRequest['posture']): Promise<void> =>
@@ -981,19 +990,30 @@ export function openCodexSession(
     })
 
   /**
-   * A thread without a turn is judged as a new one is, by what Codex says it has. No terminal has opened it
-   * yet. That Codex has its settings saved by now is noted.
+   * Before a terminal opens a thread that was opened again or copied: it has the sandbox it had, and one
+   * without a turn is judged as a new one is, by what Codex says it may do.
    */
-  async function goesOn(answer: ThreadAnswer, id: string): Promise<void> {
-    await mayStart(canWrite(answer) ? 'ask' : 'read-only')
-    await deps.saved.add(id)
+  async function goesOn(answer: ThreadAnswer, id: string, was: Was): Promise<ThreadAnswer> {
+    const { blank, sandbox } = was
+    let kept = answer
+    if (sandbox && lostSandbox(answer)) {
+      await step(
+        'Codex CLI would open this session with full access, which it did not have, so Harnu did not open it.',
+        () => updateThreadSettings({ ...deps, socketPath }, id, { sandboxPolicy: sandbox })
+      )
+      kept = { ...answer, sandbox }
+    }
+    if (blank) await mayStart(canWrite(kept) ? 'ask' : 'read-only')
+    if (blank || sandbox !== undefined) await deps.saved.add(id, sandbox ?? null)
+    chosen = !!sandbox
+    return kept
   }
 
   /** A copy has its source's turns and name, so its terminal opens it as it is. */
   async function forkThread(asked: ThreadRequest, fromNativeId: string): Promise<ThreadAnswer> {
     const sentence = 'Codex CLI could not fork this session.'
     const maybeLeft = ' A copy may stay in Codex’s conversations.'
-    const { opened, blank } = await asItWas(asked, fromNativeId, sentence)
+    const { opened, was } = await asItWas(asked, fromNativeId, sentence)
     const since = now()
     const answer = await step(sentence, () =>
       client.request<ThreadAnswer>('thread/fork', threadForkParams({ ...opened, fromNativeId }))
@@ -1005,14 +1025,14 @@ export function openCodexSession(
     if (id === fromNativeId) throw new Error(`${sentence} (it answered with its source)`)
     try {
       mustAskOperator(sentence, answer)
-      if (blank) await goesOn(answer, id)
+      const kept = await goesOn(answer, id, was)
+      threadId = id
+      keepsReadOnly(kept)
+      return kept
     } catch (err) {
       const removed = await removeCopy(answer, id, fromNativeId, since)
       throw removed ? err : new Error(`${reason(err)}${maybeLeft}`, { cause: err })
     }
-    threadId = id
-    keepsReadOnly(answer)
-    return answer
   }
 
   function keepsReadOnly(answer: ThreadAnswer): void {
@@ -1065,7 +1085,7 @@ export function openCodexSession(
       return answer
     }
     const sentence = 'Codex CLI could not resume this session.'
-    const { opened: again, blank } = await asItWas(opened, resumeId, sentence)
+    const { opened: again, was } = await asItWas(opened, resumeId, sentence)
     const answer = await step(sentence, () =>
       client.request<ThreadAnswer>(
         'thread/resume',
@@ -1078,10 +1098,10 @@ export function openCodexSession(
       throw new Error(`${sentence} (it answered with another session)`)
     }
     mustAskOperator(sentence, answer)
-    if (blank) await goesOn(answer, resumeId)
+    const kept = await goesOn(answer, resumeId, was)
     threadId = resumeId
-    keepsReadOnly(answer)
-    return answer
+    keepsReadOnly(kept)
+    return kept
   }
 
   async function start(): Promise<string> {
