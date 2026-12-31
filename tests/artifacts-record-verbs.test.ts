@@ -30,6 +30,8 @@ const h = vi.hoisted(() => ({
   other: '',
   /** A session Harnu knows from disk, with the title main shows for it. */
   declared: 'd0000000-0000-4000-8000-000000000001',
+  /** The store cannot hand out an id. */
+  reserveFails: false,
   /** What the window was asked to do, in order. */
   asked: [] as Array<{ command: string; payload: Record<string, unknown> }>
 }))
@@ -124,6 +126,23 @@ vi.mock('../src/main/claude-reader', async (importOriginal) => ({
     { path: h.other, alias: 'api-gateway', isMainWorktree: true, sessions: [] }
   ]
 }))
+
+vi.mock('../src/main/artifacts/store', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/main/artifacts/store')>()
+  return {
+    ...real,
+    createArtifactStore: (...args: Parameters<typeof real.createArtifactStore>) => {
+      const store = real.createArtifactStore(...args)
+      if (!h.reserveFails) return store
+      return {
+        ...store,
+        reserveId: async (): Promise<string> => {
+          throw new Error('cannot reserve')
+        }
+      }
+    }
+  }
+})
 
 import { closeMcpServer, registerMcpServer } from '../src/main/mcp/server'
 import { registerPtyHandlers } from '../src/main/pty'
@@ -744,6 +763,32 @@ describe('a source that is a link is copied only from where agents may read', ()
   })
 })
 
+describe('a failure while the id is reserved', () => {
+  afterEach(() => {
+    h.reserveFails = false
+  })
+
+  it('leaves every verb doing what it does, with the error in the audit log', async () => {
+    file(h.repo, '.harnu/out/panel.html', '<title>Panel</title>')
+    const c = await anyone()
+    h.reserveFails = true
+    const calls: [string, Record<string, unknown>][] = [
+      ['open_file', { path: file(h.repo, '.harnu/out/report.md') }],
+      ['draw_canvas', board()],
+      ['browser_open', { path: '.harnu/out/panel.html' }],
+      ['walk_open', { script: walkScript() }]
+    ]
+    for (const [name, args] of calls) expect((await call(c, name, args)).ok, name).toBe(true)
+
+    h.reserveFails = false
+    expect(await records()).toEqual([])
+    const logged = getAuditLog().filter((r) => r.result === 'artifact-record-failed')
+    expect(logged.map((r) => r.tool).sort()).toEqual(calls.map(([name]) => name).sort())
+    // Nothing was promised to the tabs either.
+    expect(h.asked.map((a) => a.payload.artifactId).filter(Boolean)).toEqual([])
+  })
+})
+
 describe('session attribution', () => {
   const doc = (): string => file(h.repo, '.harnu/out/report.md')
 
@@ -946,6 +991,38 @@ describe('an html artifact is rendered', () => {
     await recordingIdle()
     expect(getAuditLog().map((e) => e.result)).toContain('artifact-record-failed')
     await fs.rm(join(h.repo, '.harnu', 'artifacts'))
+  })
+
+  /* The operator's own open goes through main's handler: what may be shown is decided there. */
+  const operatorOpens = (file: string): unknown =>
+    invoke('browser:openPage', { folder: h.repo, path: file })
+
+  it('the operator’s open is refused in a folder they blocked', async () => {
+    const source = panel(h.tree)
+    const projects = join(h.userDataDir, 'projects.json')
+    await fs.writeFile(
+      projects,
+      JSON.stringify({
+        version: 1,
+        projects: [{ path: h.tree, agentDenied: true, worktrees: [] }]
+      })
+    )
+    try {
+      expect(await operatorOpens(source)).toMatchObject({ ok: false })
+      expect(browserRegistry.list()).toEqual([])
+    } finally {
+      await fs.rm(projects)
+    }
+    expect(await operatorOpens(source)).toMatchObject({ ok: true })
+  })
+
+  it('and takes only an artifact of a folder Harnu knows', async () => {
+    const tracked = join(h.repo, 'docs', 'tracked.html')
+    const unknown = panel(join(h.root, 'elsewhere'))
+    for (const path of [tracked, unknown]) {
+      expect(await operatorOpens(path), path).toEqual({ ok: false, error: 'PATH_NOT_ALLOWED' })
+    }
+    expect(browserRegistry.list()).toEqual([])
   })
 
   it('Explorer opens it as a page, and a tracked .html as text', async () => {
