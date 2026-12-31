@@ -44,6 +44,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **Harnu's own git no longer runs a program that a bot left for it.** Two ways were still open: a repository whose git folder a bot made in npm's log folder, and a submodule inside the submodule a bot works in. When Harnu then looked at the status or the changes, git could start the bot's program outside its sandbox.
 - **Harnu's own git no longer runs a program from a repository a bot made without a `.git` folder.** A bot could turn a folder of its project into a so-called bare repository. When Harnu then showed the status of that folder, git could start the bot's program outside its sandbox. The same is closed for a submodule when your git shows or updates submodules by itself, and for a branch that Cleanup deletes on a remote that lies in a bot's project. Projects without a bot are not affected.
 - **Cleanup no longer waits for ever on a named pipe.** A bot, or any program, could put one in the place of the files git keeps for a worktree.
+- **A canvas board or a picture on it no longer waits for ever on a named pipe.** A bot, or any program, could put one in the place of the file just as Harnu opened it. The same is closed for a file you open in a tab.
 - **Harnu again says why a bot's session did not start on newer Linux systems**, such as Ubuntu 26.04, where the system adds a line of its own to the error.
 - **A bot no longer shows as blocked right after you confirm where its linked folder leads.**
 
