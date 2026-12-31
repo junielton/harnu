@@ -43,6 +43,8 @@ const CALL_LIMIT_MS = 120_000
 /** How often, and how long apart, the memory checks are asked until they have looked at the code. */
 const CHECK_TRIES = 20
 const CHECK_PAUSE_MS = 500
+/** How long a patient run waits before it asks again for an answer the app gave in part. */
+const ASK_PAUSE_MS = 250
 /**
  * The app's own deadline for reading transcripts into a start text: `READ_UNTIL_MS` in
  * src/main/handoff-unended.ts and `PENDING_UNTIL_MS` in handoff-injection.ts, neither exported.
@@ -356,6 +358,9 @@ function harnu(made) {
   const { failures, failed, deps } = made
   const { callLimitMs = CALL_LIMIT_MS, checkPauseMs = CHECK_PAUSE_MS } = deps
   const { stopwatch = () => performance.now() } = deps
+  // A run that only counts answers (the floor test) asks again where the app answered in part,
+  // however long it takes. A run whose times are read refuses such an answer.
+  const { patient = false, askPauseMs = ASK_PAUSE_MS } = deps
   const { log, now, sessions, pages = [] } = context
   const ctx = { folder: repo, folders: [], denyFolders: [] }
   const tools = new Map(app.WIRED_TOOLS.map((tool) => [tool.name, tool]))
@@ -726,16 +731,24 @@ function harnu(made) {
         transcript_path: session.transcript
       }
       adapter.lastStart = body
-      const before = stopwatch()
-      const handoff = await app.createSessionStartInjection()(body, {})
-      const recap = app.createRecapInjection ? await app.createRecapInjection()(body, {}) : ''
-      const took = stopwatch() - before
-      if (took >= START_TEXT_LIMIT_MS) {
-        throw new Error(
-          `the start text after session "${adapter.played?.id}" took ${Math.round(took)} ms: from ` +
-            `${START_TEXT_LIMIT_MS} ms on the app answers with less and says nothing, so it is not ` +
-            'scored. Run it again on a quiet machine.'
-        )
+      let handoff
+      let recap
+      for (;;) {
+        const before = stopwatch()
+        handoff = await app.createSessionStartInjection()(body, {})
+        recap = app.createRecapInjection ? await app.createRecapInjection()(body, {}) : ''
+        const took = stopwatch() - before
+        if (took < START_TEXT_LIMIT_MS) break
+        if (!patient) {
+          throw new Error(
+            `the start text after session "${adapter.played?.id}" took ${Math.round(took)} ms: ` +
+              `from ${START_TEXT_LIMIT_MS} ms on the app answers with less and says nothing, so ` +
+              'it is not scored. Run it again on a quiet machine.'
+          )
+        }
+        // Not delivered, so the app records nothing and answers the same start again.
+        log(`harnu: the start text took ${Math.round(took)} ms, asking again`)
+        await new Promise((resolve) => setTimeout(resolve, askPauseMs))
       }
       handoff?.delivered()
       return [handoff?.context, recap].filter(Boolean).join('\n\n')
@@ -778,10 +791,19 @@ function harnu(made) {
 
     async search(text, also) {
       const args = { folder: repo, query: text, ...(also ? { also } : {}) }
-      const before = performance.now()
-      const answered = await call('memory_query', args)
-      const ms = performance.now() - before
-      const answer = JSON.parse(answered)
+      const ask = async () => {
+        const before = performance.now()
+        const answered = await call('memory_query', args)
+        const ms = performance.now() - before
+        return { answer: JSON.parse(answered), ms }
+      }
+      let { answer, ms } = await ask()
+      // The app says which answers are in part; what it left out it goes on reading.
+      while (patient && (answer.promptIndex !== undefined || answer.graph === 'unavailable')) {
+        log('harnu: the search answered in part, asking again')
+        await new Promise((resolve) => setTimeout(resolve, askPauseMs))
+        ;({ answer, ms } = await ask())
+      }
       // The app answers with less and says it here: scored, that would be a miss.
       if (answer.promptIndex !== undefined) {
         throw new Error(
@@ -809,7 +831,8 @@ function harnu(made) {
       let checked = await app.checkMemory(memoryDir, checkout, clock.now())
       // The code checks ask git and do not wait for it: ask again until they have looked.
       // A checkout without the field has nothing to wait for.
-      for (let i = 0; i < CHECK_TRIES && checked.codeChecked === false; i++) {
+      const tries = patient ? Infinity : CHECK_TRIES
+      for (let i = 0; i < tries && checked.codeChecked === false; i++) {
         await new Promise((resolve) => setTimeout(resolve, checkPauseMs))
         checked = await app.checkMemory(memoryDir, checkout, clock.now())
       }
