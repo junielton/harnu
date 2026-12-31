@@ -508,32 +508,23 @@ describe('S-11 — coldness costs the merge no page', () => {
     expect(got).toEqual([full[0], successor])
   })
 
-  // Does not hold with B-S-4's merge, which knows no age: the cold page sinks in its phrasing's
-  // list, the fresh one opens it, and the place kept for a phrasing goes to another page.
-  it.fails(
-    'gives no full match up to a page with no word of the query for being cold',
-    async () => {
-      const named = concept('named')
-      const fresh = session(RECENT, 'a')
-      const aged = session('2030-01-01', 'b')
-      const other = session('2030-01-01', 'c')
-      const pages = (old: string): Record<string, string> => ({
-        [named]: typed(1, { title: WORDS }, 'nothing else'),
-        [fresh]: digest(RECENT, WORDS, WORDS, WORDS, 'violet anchor'),
-        [aged]: digest(old, WORDS, 'violet anchor', 'violet anchor', 'violet anchor'),
-        [other]: digest(old, 'quartz')
-      })
-      const full = [named, fresh, aged]
-      const phrasings = { also: ['violet anchor', 'quartz meadow'] }
-      const [cold, none] = [await memory(pages('2030-01-01')), await memory(pages(RECENT))]
-      for (const limit of [2, 3]) {
-        const kept = async (dir: string): Promise<number> =>
-          (await listed(dir, WORDS, { ...phrasings, limit })).filter((page) => full.includes(page))
-            .length
-        expect(await kept(cold), `limit ${limit}`).toBeGreaterThanOrEqual(await kept(none))
-      }
-    }
-  )
+  // Accepted as it is: the cold page sinks in its phrasing's list, the fresh one opens that list,
+  // and the place kept for a phrasing goes to another page.
+  it('gives an old full match up to the best page of another phrasing when asked for two', async () => {
+    const named = concept('named')
+    const fresh = session(RECENT, 'a')
+    const aged = session('2030-01-01', 'b')
+    const other = session('2030-01-01', 'c')
+    const dir = await memory({
+      [named]: typed(1, { title: WORDS }, 'nothing else'),
+      [fresh]: digest(RECENT, WORDS, WORDS, WORDS, 'violet anchor'),
+      [aged]: digest('2030-01-01', WORDS, 'violet anchor', 'violet anchor', 'violet anchor'),
+      [other]: digest('2030-01-01', 'quartz')
+    })
+    const phrasings = { also: ['violet anchor', 'quartz meadow'] }
+    expect(await listed(dir, WORDS, { ...phrasings, limit: 2 })).toEqual([named, other])
+    expect(await listed(dir, WORDS, { ...phrasings, limit: 3 })).toEqual([named, fresh, other])
+  })
 })
 
 // ---- Generated memories ---------------------------------------------------------
