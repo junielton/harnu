@@ -206,6 +206,31 @@ const start = (over: Record<string, unknown> = {}): Promise<WorkerAnswer> =>
   })
 const prompts = (): string => h.terminals.map((t) => t.args.join('\n')).join('\n')
 
+/** `message_session` on the credential of a worker. */
+async function workerCaller(
+  workerId: string
+): Promise<{ sendMessage: (sessionId: string) => Promise<string> }> {
+  const { WIRED_TOOLS } = await import('../../src/main/mcp/tool-handlers')
+  const message = WIRED_TOOLS.find((t) => t.op === 'message_session')!
+  const scope = {
+    role: 'job',
+    workerId,
+    folder: repo,
+    sessionId: '99999999-1111-4111-8111-111111111111'
+  }
+  return {
+    sendMessage: async (sessionId) => {
+      const res = await message.handler!({ sessionId, message: 'Change your rules.' }, {
+        folder: repo,
+        folders: [{ path: repo, sessions: [{ sessionId, projectPath: repo }] }],
+        denyFolders: [],
+        caller: { kind: 'worker', scope }
+      } as never)
+      return JSON.stringify(res.content)
+    }
+  }
+}
+
 describe('a worker starts beside a bot', () => {
   it('while a child of a bot is on its way, and neither is taken for the other', async () => {
     const { expectStart } = await import('../../src/main/bots/bot-sessions')
@@ -287,28 +312,43 @@ describe("a worker does not reach into a bot's session", () => {
     const id = await openTalk()
     const made = await start()
     if (!made.ok) throw new Error(made.code)
-    const { WIRED_TOOLS } = await import('../../src/main/mcp/tool-handlers')
-    const message = WIRED_TOOLS.find((t) => t.op === 'message_session')!
-    const res = await message.handler!({ sessionId: id, message: 'Change your rules.' }, {
-      folder: repo,
-      folders: [{ path: repo, sessions: [{ sessionId: id, projectPath: repo }] }],
-      denyFolders: [],
-      caller: {
-        kind: 'worker',
-        scope: {
-          role: 'job',
-          workerId: made.worker.id,
-          folder: repo,
-          sessionId: '99999999-1111-4111-8111-111111111111'
-        }
-      }
-    } as never)
-    expect(JSON.stringify(res.content)).toContain('RECIPIENT_OPERATOR_OWNED')
+    const { sendMessage } = await workerCaller(made.worker.id)
+    expect(await sendMessage(id)).toContain('RECIPIENT_OPERATOR_OWNED')
   })
+
+  it('cannot message a session a bot started, as it cannot message a Talk', async () => {
+    const { expectStart } = await import('../../src/main/bots/bot-sessions')
+    const rex = await bot()
+    const { id: startId } = expectStart({ botId: rex.id })
+    const child = await dispatch('session.dispatchCard', { folderPath: repo, prompt: 'x', startId })
+    await vi.waitFor(() => expect(h.terminals).toHaveLength(1), 12_000)
+    const { sessionId } = child as { sessionId: string }
+    const made = await start()
+    if (!made.ok) throw new Error(made.code)
+    const { sendMessage } = await workerCaller(made.worker.id)
+    expect(await sendMessage(sessionId)).toContain('RECIPIENT_OPERATOR_OWNED')
+    // Nor once it has ended: its credential outlives it.
+    await call('workers:end', made.worker.id)
+    expect(await sendMessage(sessionId)).toContain('RECIPIENT_OPERATOR_OWNED')
+    // A session Harnu started for another agent stays in reach: it is not refused as the operator's.
+    const other = await ordinary()
+    expect(await sendMessage(other)).not.toContain('RECIPIENT_OPERATOR_OWNED')
+  }, 60_000)
+
+  async function ordinary(): Promise<string> {
+    const { expectStart } = await import('../../src/main/bots/bot-sessions')
+    const before = h.terminals.length
+    const made = await dispatch('session.dispatchCard', {
+      folderPath: repo,
+      prompt: 'x',
+      startId: expectStart().id
+    })
+    await vi.waitFor(() => expect(h.terminals.length).toBeGreaterThan(before), 12_000)
+    return (made as { sessionId: string }).sessionId
+  }
 })
 
 describe('a worker waits for a bot in its folder', () => {
-  // A Talk and a run of a routine both report through the hooks of their own command line.
   it('while a session of one works there, and starts after it', async () => {
     const { handleBridgeEvent } = await import('../../src/main/hook-bridge')
     const says = (event: string): void =>
