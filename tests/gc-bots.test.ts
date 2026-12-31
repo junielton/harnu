@@ -1,13 +1,14 @@
 // Cleanup and bots (Automations P8): a worktree a bot lives in, or that one of its routines is set to
 // run in, is never removed or shelved by Harnu on its own. The operator still can, once told.
 
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
 import * as path from 'node:path'
 import {
   AS_GIVEN,
   bucketOf,
   buildBundles,
+  type BotInside,
   type BuildBundlesInput,
   type WorktreeBundle
 } from '../src/main/gc/bundle-core'
@@ -46,7 +47,7 @@ afterEach(() => setBotSource(null))
 
 describe('which worktrees a bot holds', () => {
   it('the one it lives in, by the folder the operator chose or the real path it led to', () => {
-    expect(inside(store({ bots: [ada] }))).toEqual([{ name: 'Ada', notes: true }])
+    expect(inside(store({ bots: [ada] }))).toEqual([{ id: 'b1', name: 'Ada', notes: true }])
     expect(inside(store({ bots: [{ ...ada, folder: `${WT}/app` }] }))).toHaveLength(1)
     expect(inside(store({ bots: [{ ...ada, folder: '/link', real: WT }] }))).toHaveLength(1)
   })
@@ -54,17 +55,17 @@ describe('which worktrees a bot holds', () => {
   it('the one a routine of it is set to run in, where its notes are not', () => {
     const general = { ...ada, home: 'general' as const, folder: '/home/u/Harnu/bots/ada' }
     const s = store({ bots: [general], automations: [{ ownerBot: 'b1', folders: ['/x', WT] }] })
-    expect(inside(s)).toEqual([{ name: 'Ada', notes: false }])
+    expect(inside(s)).toEqual([{ id: 'b1', name: 'Ada', notes: false }])
     const linked = store({
       bots: [general],
       automations: [{ ownerBot: 'b1', folders: ['/link'], realFolders: { '/link': WT } }]
     })
-    expect(inside(linked)).toEqual([{ name: 'Ada', notes: false }])
+    expect(inside(linked)).toEqual([{ id: 'b1', name: 'Ada', notes: false }])
   })
 
   it('names a bot once, with its notes, when it lives there and its routine runs there', () => {
     const s = store({ bots: [ada], automations: [{ ownerBot: 'b1', folders: [WT] }] })
-    expect(inside(s)).toEqual([{ name: 'Ada', notes: true }])
+    expect(inside(s)).toEqual([{ id: 'b1', name: 'Ada', notes: true }])
   })
 
   it('not one beside it, not one nested in the checkout the bot lives in', () => {
@@ -107,7 +108,9 @@ describe('reading the list', () => {
       mkdirSync(path.join(root, 'wt'))
       symlinkSync(path.join(root, 'wt'), path.join(root, 'link'))
       setBotSource(async () => store({ bots: [{ ...ada, folder: path.join(root, 'link') }] }))
-      expect((await botsAt(path.join(root, 'wt'))).bots).toEqual([{ name: 'Ada', notes: true }])
+      expect((await botsAt(path.join(root, 'wt'))).bots).toEqual([
+        { id: 'b1', name: 'Ada', notes: true }
+      ])
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
@@ -121,8 +124,9 @@ const judged = (over: Partial<WorktreeBundle>): WorktreeBundle => {
   const b = { ...base, item: { ...base.item, checkpoints }, ...over }
   return { ...b, ...bucketOf(b, NOW, b.graceDays ?? 0) }
 }
-const lives = { bots: [{ name: 'Ada', notes: true }] }
-const runs = { bots: [{ name: 'Ada', notes: false }] }
+const lives = { bots: [{ id: 'b1', name: 'Ada', notes: true }] }
+const closed = { fate: 'closed-unmerged' as const, signal: null, strong: false }
+const runs = { bots: [{ id: 'b1', name: 'Ada', notes: false }] }
 
 describe('the verdict', () => {
   it('is ready without a bot, and says which bot is there with one', () => {
@@ -166,7 +170,7 @@ describe('the verdict', () => {
     const before = buildBundles(base)
     const claims = botClaims(store({ bots: [ada] }))
     const after = buildBundles({ ...base, bots: botsByItem(items, claims, AS_GIVEN, 'linux') })
-    expect(after[0]!.bots).toEqual([{ name: 'Ada', notes: true }])
+    expect(after[0]!.bots).toEqual([{ id: 'b1', name: 'Ada', notes: true }])
     expect(after[1]).toEqual(before[1])
     const none = botsByItem(items, [], AS_GIVEN, 'linux')
     expect(buildBundles({ ...base, bots: none, botsUnread: false })).toEqual(before)
@@ -256,10 +260,10 @@ describe('nothing Harnu does on its own takes it', () => {
   it('a bot that came after the scan stops an unconfirmed clean, before and in the middle of it', async () => {
     const b = bundle(WT, 'ready')
     const w = worldFor(b)
-    const ops = createGcOps({ ...w, botHold: async () => 'bot-home' })
+    const ops = createGcOps({ ...w, botsAt: async () => ({ ...lives, unread: false }) })
     expect(await ops.reprobe(b)).toEqual({ ok: false, reason: 'bot-home' })
     expect(await ops.recheck!(b)).toEqual({ ok: false, reason: 'bot-home' })
-    const free = createGcOps({ ...worldFor(b), botHold: async () => null })
+    const free = createGcOps({ ...worldFor(b), botsAt: async () => ({ bots: [], unread: false }) })
     expect(await free.reprobe(b)).toEqual({ ok: true })
   })
 })
@@ -271,8 +275,53 @@ describe('the operator still can', () => {
     expect(refusalOf(b, { removeVolumes: false, confirmReview: true })).toBeNull()
     expect(bundleRemovability(b, NOW)).toEqual({ ok: true })
     const w = worldFor(b)
-    const ops = createForcedGcOps({ ...w, botHold: async () => 'bot-home' })
+    const ops = createForcedGcOps({ ...w, botsAt: async () => ({ ...lives, unread: false }) })
     expect(await ops.reprobe(b)).toEqual({ ok: true })
+    expect(await ops.recheck(b)).toEqual({ ok: true })
+  })
+
+  const eve = { id: 'b2', name: 'Eve', notes: false }
+  it.each<[string, Partial<WorktreeBundle>, { bots: BotInside[]; unread: boolean }]>([
+    ['a bot where there was none', {}, { bots: [eve], unread: false }],
+    ['another bot beside the named one', lives, { bots: [...lives.bots, eve], unread: false }],
+    [
+      'another bot of the same name',
+      lives,
+      { bots: [{ ...lives.bots[0]!, id: 'b9' }], unread: false }
+    ],
+    ['a home where only a routine was named', runs, { bots: lives.bots, unread: false }],
+    ['a list that no longer reads', {}, { bots: [], unread: true }]
+  ])('a confirmed clean refuses %s, at every look', async (_n, named, now) => {
+    const b = judged({ fate: closed, ...named })
+    const trash = vi.fn(async () => undefined)
+    const w = worldFor(b)
+    const deps = { ...w, executor: { ...w.executor, trash } }
+    const ops = createForcedGcOps({ ...deps, botsAt: async () => now })
+    const no = { ok: false, reason: 'changed-since-confirm' }
+    expect(await ops.reprobe(b)).toEqual(no)
+    expect(await ops.recheck(b)).toEqual(no)
+    await expect(ops.cleanGit(b)).rejects.toThrow('changed-since-confirm')
+    expect(trash).not.toHaveBeenCalled()
+  })
+
+  it('a bot made while the folder is being archived still stops the trash, confirmed or not', async () => {
+    for (const make of [createForcedGcOps, createGcOps]) {
+      const b = bundle(WT, 'ready')
+      let now: { bots: BotInside[]; unread: boolean } = { bots: [], unread: false }
+      const trash = vi.fn(async () => undefined)
+      const w = worldFor(b)
+      const archiveWip = async (_r: string, ref: string): Promise<string> => {
+        now = { ...lives, unread: false }
+        return ref
+      }
+      const executor = { ...w.executor, trash, archiveWip, measureBytes: async () => 1 }
+      const ops = make({ ...w, executor, botsAt: async () => now })
+      await expect(ops.cleanGit(b)).rejects.toMatchObject({
+        step: 'trash',
+        message: make === createGcOps ? 'bot-home' : 'changed-since-confirm'
+      })
+      expect(trash).not.toHaveBeenCalled()
+    }
   })
 
   it('a confirm that did not name the bot does not count, whatever else the verdict said', () => {
@@ -284,12 +333,28 @@ describe('the operator still can', () => {
     expect(bundleChangedSince(locked, expectedOf(withBot))).toBeNull()
   })
 
+  it('a confirm for one state never serves another, though the names are the same', () => {
+    const st = (over: Partial<WorktreeBundle>): WorktreeBundle => judged({ locked: true, ...over })
+    const twin = { bots: [...lives.bots, { ...lives.bots[0]!, id: 'b9' }] }
+    expect(bundleChangedSince(st(lives), expectedOf(st(runs)))).toBe('bot')
+    expect(bundleChangedSince(st(twin), expectedOf(st(lives)))).toBe('bot')
+    expect(bundleChangedSince(st({ botsUnread: true }), expectedOf(st({})))).toBe('bot')
+    // Less than was named is no change, and neither is a new name of the same bot.
+    expect(bundleChangedSince(st(runs), expectedOf(st(lives)))).toBeNull()
+    expect(bundleChangedSince(st({}), expectedOf(st({ botsUnread: true })))).toBeNull()
+    const renamed = { bots: [{ ...lives.bots[0]!, name: 'Ida' }] }
+    expect(bundleChangedSince(st(renamed), expectedOf(st(lives)))).toBeNull()
+  })
+
   it('the named bots get through the parser of `gc:clean`, and a damaged list refuses the item', () => {
-    const b = judged(lives)
-    const parse = (bots: unknown): GcExpected | undefined =>
-      parseOptions({ expected: { [b.item.id]: { ...expectedOf(b), bots } } }).expected?.[b.item.id]
-    expect(parse(['Ada'])).toEqual(expectedOf(b))
-    expect(bundleChangedSince(b, parse(['Ada'])!)).toBeNull()
-    expect(parse('Ada')).toBeUndefined()
+    const b = judged({ ...lives, botsUnread: true })
+    const seen = expectedOf(b)
+    const parse = (over: Record<string, unknown>): GcExpected | undefined =>
+      parseOptions({ expected: { [b.item.id]: { ...seen, ...over } } }).expected?.[b.item.id]
+    expect(parse({})).toEqual(seen)
+    expect(seen).toMatchObject({ bots: [{ id: 'b1', notes: true }], botsUnread: true })
+    for (const bots of ['Ada', ['Ada'], [{ id: 'b1' }], [{ id: 7, notes: true }], [null]])
+      expect(parse({ bots })).toBeUndefined()
+    expect(parse({ botsUnread: 'yes' })).toBeUndefined()
   })
 })

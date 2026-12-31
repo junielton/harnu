@@ -84,8 +84,8 @@ async function preserve(b: WorktreeBundle, deps: GcShellDeps, at: number): Promi
 function forcedShellDeps(deps: GcShellDeps, at: number): GcShellDeps {
   return {
     ...deps,
-    // The confirm named the bots; one that came since makes it stale (`bundleChangedSince`).
-    botHold: async () => null,
+    // The confirm covers the bots the bundle names. The list is still asked: more than those refuses.
+    botsConfirmed: true,
     executor: {
       ...deps.executor,
       now: () => at,

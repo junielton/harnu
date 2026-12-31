@@ -3373,7 +3373,7 @@ const api = {
   /** The bots that live in a worktree or have a routine there; `unread`: Harnu could not read its list. */
   worktreeBots: (
     worktreePath: string
-  ): Promise<{ bots: { name: string; notes: boolean }[]; unread: boolean }> =>
+  ): Promise<{ bots: { id: string; name: string; notes: boolean }[]; unread: boolean }> =>
     ipcRenderer.invoke('worktree:bots', worktreePath),
   worktreeRemove: (args: {
     repoPath: string

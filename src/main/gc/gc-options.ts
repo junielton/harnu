@@ -2,7 +2,16 @@
 // send well-formed facts; a malformed entry is dropped, which makes that id fail closed with
 // `missing-expected` instead of being compared against something invented.
 
+import type { BotRef } from './gc-bot-facts'
 import type { GcCleanOptions, GcExpected, GcPrep } from './gc-wire'
+
+function botRefs(raw: unknown): BotRef[] | null {
+  if (!Array.isArray(raw)) return null
+  const refs = raw.map((x) => (x ?? {}) as Partial<BotRef>)
+  return refs.every((x) => typeof x.id === 'string' && typeof x.notes === 'boolean')
+    ? refs.map((x) => ({ id: x.id!, notes: x.notes! }))
+    : null
+}
 
 /** Narrows an untrusted `expected` entry; anything malformed is dropped, which refuses that id. */
 function parseExpected(raw: unknown): GcExpected | null {
@@ -32,8 +41,8 @@ function parseExpected(raw: unknown): GcExpected | null {
   if (!(e.proof === undefined || e.proof === 'proven' || e.proof === 'not-found')) return null
   const networkIds = e.networkIds === undefined ? undefined : strings(e.networkIds)
   if (networkIds === null) return null
-  const bots = e.bots === undefined ? undefined : strings(e.bots)
-  if (bots === null) return null
+  const bots = e.bots === undefined ? undefined : botRefs(e.bots)
+  if (bots === null || !(e.botsUnread === undefined || e.botsUnread === true)) return null
   const project = e.project === undefined || typeof e.project === 'string' || e.project === null
   if (!project) return null
   if (!(e.workStamp === undefined || e.workStamp === null || typeof e.workStamp === 'string')) {
@@ -51,6 +60,7 @@ function parseExpected(raw: unknown): GcExpected | null {
     ...(e.project !== undefined ? { project: e.project as string | null } : {}),
     ...(networkIds ? { networkIds } : {}),
     ...(bots ? { bots } : {}),
+    ...(e.botsUnread === true ? { botsUnread: true } : {}),
     ...(e.proof !== undefined ? { proof: e.proof } : {})
   }
 }

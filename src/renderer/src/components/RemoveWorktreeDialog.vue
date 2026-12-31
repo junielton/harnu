@@ -8,6 +8,7 @@ import ToggleSwitch from './ui/ToggleSwitch.vue'
 import Button from './ui/Button.vue'
 import BotInsideWarning from './BotInsideWarning.vue'
 import type { BotInside } from '../../../main/gc/bundle-core'
+import { botsBeyond, type BotFactsSeen } from '../../../main/gc/gc-bot-facts'
 
 /**
  * "Remove worktree" confirm dialog — a destructive `Dialog` variant
@@ -72,14 +73,20 @@ const blockedReason = ref<string | null>(null)
 /** In-flight guard so a double-click can't fire two removes. */
 const removing = ref(false)
 
-/** The bots that need this folder (`worktree:bots`), or null while main is asked. */
+/** The bots that need this folder (`worktree:bots`) as the dialog shows them, or null before the first answer. */
 const bots = ref<{ bots: BotInside[]; unread: boolean } | null>(null)
 const warned = computed(() => !!bots.value && (bots.value.bots.length > 0 || bots.value.unread))
-let asked: Promise<void> = Promise.resolve()
-async function askBots(path: string): Promise<void> {
-  bots.value = null
+let lookedAt = 0
+/** Asks main and shows the answer. True when it is one this dialog may act on: nothing it did not show yet. */
+async function askBots(path: string): Promise<boolean> {
+  const look = ++lookedAt
   const found = await window.api.worktreeBots(path).catch(() => ({ bots: [], unread: true }))
-  if (target.value?.path === path) bots.value = found
+  // A newer look, or another worktree: this answer is not what the dialog is about any more.
+  if (look !== lookedAt || target.value?.path !== path) return false
+  const facts = (x: typeof found | null): BotFactsSeen => ({ bots: x?.bots, botsUnread: x?.unread })
+  const more = botsBeyond(facts(found), facts(bots.value))
+  bots.value = found
+  return !more
 }
 
 function resetState(): void {
@@ -95,13 +102,10 @@ async function remove(): Promise<void> {
   const tgt = ui.removeWorktreeTarget
   if (!tgt || removing.value) return
   removing.value = true
-  if (!bots.value) {
-    // Clicked before the answer: a bot it names is read first, and needs a second click.
-    await asked
-    if (warned.value || target.value?.path !== tgt.path) {
-      removing.value = false
-      return
-    }
+  // Asked again on the click: a bot the dialog has not named yet is read first, and needs a second click.
+  if (!(await askBots(tgt.path))) {
+    removing.value = false
+    return
   }
   try {
     // repoPath === worktreePath: git resolves the shared common-dir from the
@@ -169,7 +173,8 @@ function onKeydown(e: KeyboardEvent): void {
 watch(isOpen, (open) => {
   if (open) {
     resetState()
-    if (target.value) asked = askBots(target.value.path)
+    bots.value = null
+    if (target.value) void askBots(target.value.path)
     window.addEventListener('keydown', onKeydown, true)
   } else {
     window.removeEventListener('keydown', onKeydown, true)
