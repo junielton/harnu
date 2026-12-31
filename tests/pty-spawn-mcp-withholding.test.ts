@@ -593,4 +593,23 @@ describe("pty:create — a worker's session and what it starts hold in memory wh
       expect(hooks.at(-1), run).toMatchObject({ role: 'agent', runTools: true })
     }
   })
+
+  it("with no record, a job's session resumed by the operator stays capped, as a run's child does", async () => {
+    const records = await import('../src/main/session-records')
+    const t = await import('../src/main/automations/tick-sessions')
+    const job = '77777777-7777-4777-8777-777777777777'
+    const run = '88888888-8888-4888-8888-888888888888'
+    await t.noteWorkerSession(job, { workerId: 'wk-3', folder: cwd })
+    await t.noteRunSpawnedSession(run)
+    const resume = async (sid: string): Promise<string[]> => {
+      const argv = await spawnArgv({ kind: 'claude-resume', claudeSessionId: sid })
+      await records.sessionRecordsSettled()
+      return argv
+    }
+    for (const sid of [job, run]) await resume(sid)
+    expect(await records.sessionRecord(job)).toMatchObject({ origin: 'dispatched', capped: true })
+    // The store that names workers and runs is gone: the record alone holds them now.
+    t.resetTickSessionsForTests()
+    for (const sid of [run, job]) expect(await resume(sid), sid).not.toContain(MCP_CONFIG)
+  })
 })

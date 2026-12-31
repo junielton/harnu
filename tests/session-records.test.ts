@@ -423,6 +423,28 @@ describe('session records', { shuffle: false }, () => {
     expect(Object.keys(saved)).toEqual(expect.arrayContaining([old, meanwhile]))
   })
 
+  it('a resume writes a dispatched session down only when it holds less, and never after a loss', async () => {
+    const [full, less] = [randomUUID(), randomUUID()]
+    await records.noteSessionResumed(full, 'dispatched')
+    await records.noteSessionResumed(less, 'dispatched', true)
+    await expect(records.sessionRecord(full)).resolves.toBeUndefined()
+    await expect(records.sessionRecord(less)).resolves.toMatchObject({
+      origin: 'dispatched',
+      capped: true
+    })
+
+    // After a loss a session with no record reads as `spawned`: `dispatched` would give it more.
+    quiet()
+    await records.sessionRecordsSettled()
+    await fs.writeFile(`${recordFile()}.prev`, '{')
+    await fs.writeFile(recordFile(), '{')
+    await restart()
+    const after = randomUUID()
+    await expect(records.sessionOrigin(after)).resolves.toBe('spawned')
+    await records.noteSessionResumed(after, 'dispatched', true)
+    await expect(records.sessionOrigin(after)).resolves.toBe('spawned')
+  })
+
   it('a loss found with no record file left is written down, so it is one loss', async () => {
     quiet()
     await fs.writeFile(`${recordFile()}.prev`, '{')

@@ -423,8 +423,9 @@ export function noteSessionStarted(
 
 /**
  * Harnu resumes a session. Without a record, one is written only when the caller's word cannot give
- * it more than it has: `spawned`, or `yours` while no records were lost. A wake by a peer message
- * says `dispatched` of whatever it wakes, so it names nobody.
+ * it more than it has: `spawned`; `yours` while no records were lost; or `dispatched` of a session
+ * that holds less than the full server. A wake by a peer message says `dispatched` of whatever it
+ * wakes, so of a session that holds the full server it names nobody.
  */
 export function noteSessionResumed(
   id: string,
@@ -434,7 +435,10 @@ export function noteSessionResumed(
   return change(() => {
     let record = sessions.get(id)
     if (!record) {
-      if (origin === 'dispatched' || (origin === 'yours' && historyLost)) return false
+      // A session that holds less than the full server is written down, or nothing keeps it so. After
+      // lost records a missing one already reads as `spawned`, which is stricter than any of these.
+      if ((origin === 'dispatched' && !capped) || (origin !== 'spawned' && historyLost))
+        return false
       record = { origin }
     } else if (origin === 'spawned') record.origin = 'spawned'
     if (capped) record.capped = true
