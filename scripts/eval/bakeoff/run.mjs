@@ -239,7 +239,7 @@ async function writeRoundReport(roundId, ctx) {
   const result = await report({ positional: [roundId] }, ctx)
   if (result !== 0) {
     const what = isCoded(result) ? `${result.code}: ${result.message}` : `exit ${result}`
-    ctx.stderr.write(`The report was not written (${what}).\n`)
+    ctx.stderr.write(`The report command returned ${what}.\n`)
   }
 }
 

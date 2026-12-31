@@ -734,10 +734,10 @@ it(
   SLOW_TEST_MS
 )
 
-it(
-  'a control goal is parsed, fixed at the start and inherited by the holdout round',
-  async () => {
-    const CONTROL = 'control:superpowers:tokens<=1.5'
+it.each(['tokens', 'cost'] as const)(
+  'a %s control goal is parsed, fixed at the start and inherited by the holdout round',
+  async (metric) => {
+    const CONTROL = `control:superpowers:${metric}<=1.5`
     const small = ['--problems', 'alpha', '--repeats', '1', '--judges', '1', '--jobs', '2']
     const refused = async (args: string[], code: string): Promise<void> => {
       const result = await cli(args)
@@ -773,7 +773,13 @@ it(
     const first = await cli(['run', ...small, '--budget', '1', '--goal', CONTROL, ...FULL_IDS])
     expect(first.code, first.output).toBe(3)
     const id = onlyRoundId()
-    const goal = { kind: 'control', control: 'superpowers', ratio: 1.5, minPassRate: 70 }
+    const goal = {
+      kind: 'control',
+      control: 'superpowers',
+      ratio: 1.5,
+      minPassRate: 70,
+      ...(metric === 'cost' ? { metric } : {})
+    }
     expect(roundFile(id).goal).toEqual(goal)
 
     // resume keeps it and cannot change it.
