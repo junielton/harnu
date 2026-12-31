@@ -142,7 +142,8 @@ const SANDBOX_ENGLISH = {
   talkReadOnly:
     '{bot} is read only here, because this computer cannot protect its rules while it runs commands.',
   noSandboxLinux: 'Install what is missing: {command}',
-  cannotStart: 'bubblewrap is installed, but this system does not let it start.'
+  cannotStart:
+    'bubblewrap is installed, but this system does not let the sandbox start. On Ubuntu, see "Bots on Ubuntu" in the Harnu user guide.'
 } as const
 export const BOT_SANDBOX_ENGLISH: Readonly<Record<keyof typeof SANDBOX_ENGLISH, string>> =
   SANDBOX_ENGLISH

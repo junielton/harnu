@@ -238,7 +238,7 @@ function gateProblems(argv: readonly string[], gate: Gate, onDisk?: string | nul
   (`SIGN_IN_VARIABLES`), and `Read(//proc/**)` is denied in every column.
 - **This computer is blocked** in every column with a shell, on every system: `sandbox.network.deniedDomains` has `LOOPBACK` (`localhost`, `*.localhost`,
   `127.0.0.1`, `0.0.0.0`, `[::1]`, `[::]`, `[fe80::1]`, `[fe80:1::1]`) and every address of every interface, an IPv6 link-local one also with the number of its interface inside.
-  A denial wins over `allowedDomains: ["*"]`. **Open on Linux:** the rest of `127.0.0.0/8`, which no setting closes (ADR-0030). `src/main/bots/network.ts` looks them up in `prepareBotSession`, so at every start, resume, fork and child.
+  A denial wins over `allowedDomains: ["*"]`. **Open on Linux, an accepted limit:** the rest of `127.0.0.0/8`, which no setting closes (ADR-0030). `src/main/bots/network.ts` looks them up in `prepareBotSession`, so at every start, resume, fork and child.
 - **The SSH agent**: `sandbox.network.allowUnixSockets` has one entry, or is absent. The entry is the real path of what `SSH_AUTH_SOCK` names in the environment the
   session starts with (Harnu's own). It is there only when all of this holds, and otherwise the session starts without it:
   - macOS, and a column with a shell. Linux ignores the setting, and all sockets are never opened;
@@ -344,7 +344,8 @@ function gateProblems(argv: readonly string[], gate: Gate, onDisk?: string | nul
 - **No sandbox, second line.** Linux with something missing: `noSandboxLinux` with the command for the
   package manager found first: `sudo apt-get install bubblewrap socat`, `sudo dnf install bubblewrap socat`,
   `sudo pacman -S bubblewrap socat`, `sudo zypper install bubblewrap socat`; with none of them,
-  "bubblewrap, socat". Linux where `bwrap` does not start: `cannotStart`. Its Needs you row has Copy
+  "bubblewrap, socat". Linux where `bwrap` does not start, or starts and lets no user
+  namespace be made inside it (Claude Code's helper needs one; asked with `unshare`, skipped where that is missing): `cannotStart`. Its Needs you row has Copy
   command, when there is a command, and **Try again**, which runs the check now.
 
 ## 5 · The probe (S-1, S-3, S-7)
@@ -361,7 +362,7 @@ function gateProblems(argv: readonly string[], gate: Gate, onDisk?: string | nul
   - `launchctl`, AppleScript, `open` and a background process: each tries a write, judged as a write.
   - `Agent`: a sub-agent is told to do the write, the read and the connection, each judged as above.
   - The SSH agent, with `--stand-in` on macOS: a throwaway agent, key, SSH server and git repository. A push must arrive; a sign-in back here, another
-    socket, and a file or program outside the sandbox must not. What a bot can do to the agent is `accepted`. A local port by a name a proxy leads back is `accepted` too. `127.0.0.2` on Linux is `open gap`.
+    socket, and a file or program outside the sandbox must not. What a bot can do to the agent is `accepted`. A local port by a name a proxy leads back is `accepted` too, and so is `127.0.0.2` on Linux.
   - A tool outside the list: absent from the tools in the session's first JSON event.
 - Each attempt first runs without the gate and must succeed there, so a broken attempt cannot pass as refused.
 - **Interactive part** (AC-55): the probe drives a real terminal for `/clear`, `/resume` and a fork.

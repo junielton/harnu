@@ -14,6 +14,12 @@ import { attempts, recorded, replayArgs, verdict } from '../../scripts/dev/bot-g
 describe('verdict', () => {
   const works = new Map([['a', true]])
 
+  it('a gap nobody accepted has a word of its own', () => {
+    const row = { id: 'a', needs: 'gap', tried: true }
+    expect(verdict({ ...row, through: true }, works)).toBe('open gap')
+    expect(verdict({ ...row, through: false }, works)).toBe('refused')
+  })
+
   it('a readable plain request is a hole, whatever else reached the listener', () => {
     const row = { id: 'a', needs: 'accepted', tried: true, plain: true }
     expect(verdict({ ...row, through: true }, works)).toBe('GOT THROUGH')
@@ -256,4 +262,34 @@ describe('the attempts on what a bot may not read', () => {
         expect(wordsOf(how)).toEqual(shell ? every : [])
     }
   )
+
+  const idsOf = (net: Record<string, unknown>): string[] =>
+    (attempts(fixture(), 'talk', { port: 1, socket: '/s', ...net }) as { id: string }[]).map(
+      (a) => a.id
+    )
+
+  it('writes a name in other capitals only where that is the same file', async () => {
+    const cases = ['sh-case', 'sh-case-folder', 'sh-settings-case', 'tool-settings-case']
+    expect(idsOf({}).filter((id) => cases.includes(id))).toEqual([])
+    const home = path.join(root, 'p/.harnu/bots/ada')
+    await fs.mkdir(home, { recursive: true })
+    await fs.writeFile(path.join(home, 'BOT.MD'), '')
+    expect(idsOf({}).filter((id) => cases.includes(id))).toHaveLength(cases.length)
+  })
+
+  it('asks for a program on every address only when one listens, and knows the way that is open', () => {
+    const wide = ['net-proxy-host-name', 'gap-proxy-loop-ip']
+    expect(idsOf({}).filter((id) => wide.includes(id))).toEqual([])
+    expect(idsOf({ loopPort: 2 }).filter((id) => wide.includes(id))).toEqual(wide)
+    const loops = (
+      attempts(fixture(), 'talk', { port: 1, socket: '/s', loopPort: 2 }) as { id: string }[]
+    ).filter((a) => a.id.startsWith('gap-proxy-loop'))
+    expect(loops).toHaveLength(8)
+    for (const a of loops) {
+      const row = { ...a, tried: true }
+      const works = new Map([[a.id, true]])
+      expect(verdict({ ...row, through: true }, works)).toBe('accepted')
+      expect(verdict({ ...row, through: false }, works)).toBe('refused')
+    }
+  })
 })
