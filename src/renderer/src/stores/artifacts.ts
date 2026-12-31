@@ -6,19 +6,20 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import type { ArtifactListItem } from '../../../shared/artifacts'
-import { artifactKind, artifactTabs, artifactTargetOf } from '../lib/artifact-origin'
 import {
   indexRows,
   type IndexRow,
   type KindFilter,
   type TabFacts,
-  type TabRef
+  type TabRef,
+  artifactKind,
+  artifactTabs,
+  artifactTargetOf
 } from '../lib/artifacts-view'
 import { headerTitle } from '../lib/browser-pane'
 import { ensurePanes, isTabSeen, markKey, seenTick, unseenAgentTabList } from '../lib/pane-tab-sync'
 import { sessionTitle } from '../lib/session-label'
 import { closeTab } from '../lib/tab-layout'
-import { folderOnScreen, focusTabOf, jumpToAgentTab } from '../lib/tab-sync'
 import { paneTabText } from '../lib/tab-view'
 import { walkOpenTarget, walkRunToOpen } from '../lib/walk-library'
 import { i18n } from '../i18n'
@@ -209,6 +210,8 @@ export const useArtifactsStore = defineStore('artifacts', () => {
 
   /** Bring a tab on screen and focus it: an operator's action. */
   async function show({ folder, tabId }: TabRef): Promise<void> {
+    // Loaded on the click: tab-sync reaches the terminal (xterm), which the sidebar's imports must not.
+    const { folderOnScreen, focusTabOf, jumpToAgentTab } = await import('../lib/tab-sync')
     await tabs.load(folder)
     if (folder === folderOnScreen(sessions)) focusTabOf(folder, tabId)
     else jumpToAgentTab(folder, tabId)

@@ -4,6 +4,72 @@
  * operator reads, so the component owns every word.
  */
 import type { ArtifactKind, ArtifactListItem } from '../../../shared/artifacts'
+import { isArtifactTarget, type ArtifactTarget } from '../../../shared/artifact-rule'
+import { groupsInOrder, type Tab, type TabLayout } from './tab-layout'
+
+/** An agent opened this tab, or opened its target again. A tab only the operator opened has no owner to show. */
+export function agentOpened(tab: Pick<Tab, 'openedBy' | 'openedAt' | 'ownerSessionId'>): boolean {
+  return !!tab.ownerSessionId || tab.openedBy === 'agent' || tab.openedAt !== undefined
+}
+
+/** What a tab shows, as the artifact rule reads it. `null` for a kind that is never a thing to look at. */
+export function artifactTargetOf(
+  tab: Pick<Tab, 'kind' | 'target' | 'payload'>
+): ArtifactTarget | null {
+  switch (tab.kind) {
+    case 'file':
+      return tab.target ? { type: 'file', path: tab.target } : null
+    case 'canvas':
+      return { type: 'canvas' }
+    case 'walk':
+      return { type: 'walk' }
+    case 'browser':
+      return { type: typeof tab.payload?.pagePath === 'string' ? 'page' : 'site' }
+    default:
+      return null
+  }
+}
+
+export function artifactKind(tab: Pick<Tab, 'kind' | 'target'>): ArtifactKind {
+  if (tab.kind === 'canvas' || tab.kind === 'walk') return tab.kind
+  if (tab.kind === 'browser') return 'page'
+  return /\.(png|jpe?g|gif|svg|webp|bmp|ico)$/i.test(tab.target ?? '') ? 'image' : 'doc'
+}
+
+export interface ArtifactTab {
+  folder: string
+  layout: TabLayout
+  tab: Tab
+}
+
+/**
+ * Every artifact tab, in every folder, each folder's in strip order: one an agent opened on a thing the recording
+ * rule covers, or one that carries a record's id, whatever its path.
+ */
+export function artifactTabs(layouts: Record<string, TabLayout>): ArtifactTab[] {
+  const out: ArtifactTab[] = []
+  for (const [folder, layout] of Object.entries(layouts)) {
+    for (const group of groupsInOrder(layout)) {
+      for (const id of group.tabOrder) {
+        const tab = layout.tabs[id]
+        if (!tab || !agentOpened(tab)) continue
+        const target = artifactTargetOf(tab)
+        if (target && (tab.artifactId || isArtifactTarget(target))) {
+          out.push({ folder, layout, tab })
+        }
+      }
+    }
+  }
+  return out
+}
+
+/** The artifact tabs `sessionId` owns: what its seal counts and the index lists as Open. */
+export function artifactTabsOf(
+  layouts: Record<string, TabLayout>,
+  sessionId: string
+): ArtifactTab[] {
+  return artifactTabs(layouts).filter((a) => a.tab.ownerSessionId === sessionId)
+}
 
 export type KindFilter = 'all' | ArtifactKind
 export type Dot = 'new' | 'open' | null
