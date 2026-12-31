@@ -104,7 +104,21 @@ describe('the guard route', () => {
     expect((await post('[1]')).status).toBe(500)
     mkdirSync(join(userDataDir, 'orchestrator-guard'))
     writeFileSync(join(userDataDir, 'orchestrator-guard/armed.json'), '{"codex:thr-1": {')
-    expect((await post(write)).status).toBe(500)
+    const unread = await post(write)
+    expect(unread).toMatchObject({ status: 200, proof: NONCE })
+    expect(unread.text).toContain('armed.json')
+  })
+
+  it('judges a patch of more than 1 MB like any other', async () => {
+    await arm('codex:thr-1', '/w')
+    const big = (path: string): object => ({
+      ...write,
+      tool_input: {
+        command: `*** Begin Patch\n*** Add File: ${path}\n${'+x\n'.repeat(1 << 20)}*** End Patch`
+      }
+    })
+    expect((await post(big('.harnu/big.md'))).text).toBe('{}')
+    expect((await post(big('big.md'))).text).toContain('delegate this write')
   })
 
   it('needs the token and knows one event; another client has no such route', async () => {

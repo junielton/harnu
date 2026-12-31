@@ -29,6 +29,7 @@ import {
 } from '../src/main/providers/codex/guard-hook'
 import { guardReply } from '../src/main/providers/codex/guard'
 import { writeHookEndpoint } from '../src/main/hook-endpoint-file'
+import { TOOL_GUARD_MAX_BYTES } from '../src/main/hook-source'
 import { AGENT_REPLY_NONCE_HEADER, AGENT_REPLY_PROOF_HEADER } from '../src/shared/agent-reply-proof'
 
 const TOKEN = '0f8fad5b-d9cb-469f-a165-70867728950e'
@@ -251,6 +252,25 @@ describe.skipIf(process.platform === 'win32')('the script', () => {
     expect((await run(body)).code).toBe(2)
   })
 
+  it('finds an armed session however the list is laid out', async () => {
+    reply = { body: guardReply('no') }
+    const map = { [`codex:${OTHER}`]: { folder: '/w' }, [`codex:${ARMED}`]: { folder: '/w' } }
+    const file = join(ud, 'orchestrator-guard/armed.json')
+    for (const text of [JSON.stringify(map), ` ${JSON.stringify(map, null, '\t')}\n\n`]) {
+      writeFileSync(file, text)
+      expect((await run(payload(ARMED))).code).toBe(2)
+      expect((await run(payload('another'))).code).toBe(0)
+    }
+  })
+
+  it('says the list is damaged, not only that Harnu is silent, when it is', async () => {
+    writeFileSync(join(ud, 'orchestrator-guard/armed.json'), `{\n  "codex:${OTHER}`)
+    rmSync(join(ud, 'hook-endpoint'))
+    const r = await run(payload(OTHER))
+    expect(r.code).toBe(2)
+    expect(r.err).toContain('orchestrator-guard/armed.json')
+  })
+
   it('asks Harnu when it cannot tell who is armed', async () => {
     reply = { body: guardReply('no') }
     const file = join(ud, 'orchestrator-guard/armed.json')
@@ -262,9 +282,30 @@ describe.skipIf(process.platform === 'win32')('the script', () => {
     expect((await run(payload(ARMED))).code).toBe(2)
   })
 
+  it('says that a patch is too large, and asks nobody', async () => {
+    const big = payload(ARMED, { tool_input: { command: 'x'.repeat(TOOL_GUARD_MAX_BYTES) } })
+    const r = await run(big)
+    expect(r).toMatchObject({ code: 2, out: '' })
+    expect(r.err).toContain('too large')
+    expect(seen).toEqual([])
+    expect((await run(big.replace(ARMED, OTHER))).code).toBe(0)
+  })
+
+  it('reads no curl settings of the operator', async () => {
+    const home = join(ud, 'home')
+    mkdirSync(home)
+    writeFileSync(
+      join(home, '.curlrc'),
+      'write-out = "x"\noutput = "/dev/null"\nhttp2-prior-knowledge\n'
+    )
+    expect(await run(payload(ARMED), { HOME: home, CURL_HOME: home })).toMatchObject({ code: 0 })
+    reply = { body: guardReply('no') }
+    expect((await run(payload(ARMED), { HOME: home, CURL_HOME: home })).err.trim()).toBe('no')
+  })
+
   it('goes through no proxy, and takes a large call', async () => {
     const env = { http_proxy: 'http://127.0.0.1:1', ALL_PROXY: 'http://127.0.0.1:1' }
-    const body = payload(ARMED, { tool_input: { command: 'x'.repeat(600_000) } })
+    const body = payload(ARMED, { tool_input: { command: 'x'.repeat(3_000_000) } })
     expect((await run(body, env)).code).toBe(0)
     expect(seen[0].body).toHaveLength(body.length)
   })

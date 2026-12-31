@@ -103,6 +103,26 @@ describe('apply_patch', () => {
   })
 })
 
+describe('when Harnu cannot read who is armed', () => {
+  const damaged = async (): Promise<string | null> => {
+    throw new SyntaxError('Unexpected end of JSON input')
+  }
+  const ask = (...a: Parameters<typeof call>): Promise<string | null> =>
+    guardVerdict(call(...a), damaged)
+
+  it('a patch is denied, and the reason says what is wrong and how to mend it', async () => {
+    const reason = await ask('apply_patch', OUTSIDE)
+    expect(reason).toContain('orchestrator-guard/armed.json')
+    expect(reason).toContain('Delete')
+  })
+
+  it('what is not judged goes on, and so does a patch in a place open to every session', async () => {
+    expect(await ask('Bash', { command: 'touch a' })).toBeNull()
+    expect(await ask('apply_patch', OUTSIDE, { agent_id: 'thr-9' })).toBeNull()
+    expect(await ask('apply_patch', patch('*** Add File: /tmp/claude-501/x.md', '+x'))).toBeNull()
+  })
+})
+
 describe('everything else goes on, as with Claude, whose guard sees only the edit tools', () => {
   it.each<[string, unknown]>([
     ['Bash', { command: 'touch src/a.ts' }],
