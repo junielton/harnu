@@ -185,6 +185,45 @@ describe('createMessageDelivery', () => {
   })
 })
 
+describe('one try at a time per session', () => {
+  const held = (h: ReturnType<typeof harness>) => {
+    let settle!: (r: DeliveryResult) => void
+    h.answers.push(new Promise<DeliveryResult>((r) => (settle = r)))
+    return settle
+  }
+
+  it('a second idle edge starts no second try while a queued message is on its way', async () => {
+    const h = harness()
+    await h.send(1, { parked: true })
+    await h.send(2, { parked: true })
+    const settle = held(h)
+    h.d.onTaskEvent({ sessionId: R, taskState: 'idle' })
+    await h.flush()
+    h.d.onTaskEvent({ sessionId: R, taskState: 'idle' })
+    await h.flush()
+    expect(h.delivered).toEqual([])
+    expect(h.d.queued(R)).toBe(1)
+    settle({ outcome: 'delivered' })
+    await h.flush()
+    expect(h.delivered).toEqual([env(1).id])
+  })
+
+  it('nor while the first try of a new message is on its way', async () => {
+    const h = harness()
+    const settle = held(h)
+    const first = h.send(1)
+    await h.flush()
+    await h.send(2)
+    h.d.onTaskEvent({ sessionId: R, taskState: 'idle' })
+    await h.flush()
+    expect(h.delivered).toEqual([])
+    expect(h.d.queued(R)).toBe(1)
+    settle({ outcome: 'delivered' })
+    expect(await first).toEqual({ status: 'delivered' })
+    expect(h.delivered).toEqual([env(1).id])
+  })
+})
+
 describe('a queued notice the adapter refuses', () => {
   it('is reported with its reason, not as a session that ended', async () => {
     const h = harness()
