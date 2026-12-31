@@ -190,7 +190,7 @@ In a project, a bot's folder is `.harnu/bots/<name>`, also when the project is a
 
 Each bot has a card with the last useful thing it did (and how long ago, when that was not today), where it lives and when it runs next. The line of points is its day: a full point ran, a full red point with **Failed** ran and failed, a pulsing ring with **Running** runs now, the ring in the bot's colour is next, a grey ring is later, and a red ring with **Did not run** did not run at its time. At most five points show. **+3** at the end means three more to come today; **+3** at the start means three earlier ones. A bot with nothing planned says so.
 
-- **Talk** opens a session with the bot where it lives. The first time in a new folder, Claude Code asks whether you trust it. If your computer has no sandbox, the bot can only read there, and Harnu tells you. In the sidebar the session is called "Talk with" and the bot's name, until your first message gives it a name of its own.
+- **Talk** opens a session with the bot where it lives. The first time in a new folder, Claude Code asks whether you trust it. If your computer has no sandbox, or does not let it start, the bot can only read there, and Harnu tells you. In the sidebar the session is called "Talk with" and the bot's name, until your first message gives it a name of its own.
 - **Click the card** to open the bot's own screen.
 
 ### Its screen
@@ -228,7 +228,7 @@ The card says why, in amber, in place of the last thing it did.
 - **Its folder is not the one you chose any more.** Harnu keeps where a folder really is when you choose it for a bot or its routine. If a link leads somewhere else later, nothing runs there: another bot, or a commit you pulled, could have put it there. The message names the folder and where it leads now. Put the folder back, and routines go on by themselves. If you moved it yourself, choose it again: for the bot's own project, open the bot, click **Edit**, then **Choose the folder it leads to now** and **Save**; for a routine of a bot with its own folder, edit the routine, remove the project and add it again. Your own links work when you choose a folder through them: Harnu first shows where the link leads, and saves when you click **Yes, save**. In **Needs you**, **Choose folder** takes no link; choose the real folder there. A link inside a project where a bot has worked is refused, and so is one to a folder that holds your `~/.ssh`.
 - **Look at where a link leads before you say yes.** The bot can work in that folder from then on. If you keep SSH keys outside `~/.ssh` and link to them, do not choose a folder that such a key, or a link on the way to it, lies in. When the key lies deeper in a folder that `~/.ssh` links to, that bot can read it. When a second link of yours inside the chosen folder leads to the key, every bot can read it, and that stays so after you take the project out of the routine.
 - **A folder has too many folders that are no bot's.** The bots folder of a project may hold 200 besides your bots. The message names it; delete the ones you do not need, and the bot's routines go on by themselves. Bots of other projects still run.
-- **A routine that makes changes is paused because there is no sandbox.** **Needs you** shows the command that installs what is missing. On Linux it can also say "bubblewrap is installed, but this system does not let the sandbox start.": see [Bots on Ubuntu](#bots-on-ubuntu).
+- **A routine that makes changes is paused because there is no sandbox, or it cannot start.** When something is missing on Linux, **Needs you** shows the command that installs it. When everything is installed, it can say "bubblewrap is installed, but this system does not let the sandbox start.": see [Bots on Ubuntu](#bots-on-ubuntu).
 
 Sometimes a bot is fine and one start fails. A routine then has a failed run in its history with the reason, and a Talk shows it in its terminal:
 
@@ -238,7 +238,7 @@ Sometimes a bot is fine and one start fails. A routine then has a failed run in 
 
 **A folder that a bot closed is opened again.** If a folder in a bot's project may not be opened, Harnu opens it before a bot in it, or in a project inside it, starts. That also undoes it when you closed the folder yourself. The folder's other rights stay. On a Mac, a list of rights (ACL) that hides itself is removed whole when the folder cannot be opened, when a session is to work in it or below it, or when it keeps Harnu from reading the bot's files.
 
-**One case is left.** A bot can leave a program running after its session has ended. If that program keeps closing the folder, the other bots of that project, and of projects inside it, may not start, and the message says which folder Harnu could not read. End that program (Activity Monitor on a Mac shows it), and they start again. Bots of other projects are not affected.
+**Two cases are left.** A bot can leave a program running after its session has ended. If that program keeps closing the folder, the other bots of that project, and of projects inside it, may not start, and the message says which folder Harnu could not read. End that program (Activity Monitor on a Mac shows it), and they start again. On a Mac, a bot's program can also give a folder a list of rights that hides itself and then lock the folder. Harnu cannot undo that; the message names the folder. Bots of other projects are not affected.
 
 What a bot may and may not do is in [Agent control](agent-control.md#what-a-bots-session-may-do). The short version: it can never change its own instructions, and neither can anything it starts. Bots do not run on Windows yet.
 
@@ -337,6 +337,7 @@ A bot cannot read your `~/.ssh/config`, so a short server name you made up there
 - An address your computer gets while a session is open, for example on another Wi-Fi, is not blocked until that bot's next session.
 - A bot could sign in to another computer, and from there back to your computer, if both accept a key from your agent.
 - With a network proxy set, a bot's commands can reach programs on your computer through a name that the proxy leads back to it.
+- `WebFetch`, the tool a bot reads web pages with, can open an encrypted (TLS) connection to a program on your computer. Plain HTTP does not get through. A local HTTPS service with a certificate that Claude Code trusts might be readable; that was not tested.
 
 On a Mac, to close the ways back over SSH, keep **Remote Login** off (System Settings → General → Sharing), or do not accept the agent's keys on your Mac: leave them out of `~/.ssh/authorized_keys`.
 
@@ -360,6 +361,10 @@ Because of this, a bot cannot look up its own earlier sessions. What it should r
 
 ### Limits to know about
 
+- **A bot that runs commands can change files that git ignores, and no review shows them.** This is about files in the project it works in. Two kinds matter most: commit hooks that a tool such as Husky keeps in `.husky/_`, and packages in `node_modules`. They run without the bot's protection when you, or a session that is not the bot's, commit, start or test the project in that folder. Harnu does not block this, because a bot could then not install packages. To lower the risk:
+  - **Give the bot a worktree of its own.** Make the worktree first, then choose it under **Lives in** when you make the bot. The bot's commands cannot write in your main checkout or in your other worktrees then. A bot that lives in the main checkout can write in the worktrees inside it.
+  - **Review the bot's work from another worktree, and commit, start and test it there.** Install the packages there yourself.
+  - **This is not a wall.** A bot can ask Harnu to start a session in any worktree of the project, your main checkout too, and that session can change such files there. To rule that out, review and run the work in a separate clone, outside the project's folder.
 - **A repository inside a project where a bot has worked shows no branch, status or diff in Harnu.** That is a clone, a bare repository or a submodule inside the project, not the project's own repository or its worktrees. It stays that way after you delete the bot. Git in your own terminal is not affected.
 - **In a project where a bot has worked, Harnu shows plain changes.** It does not start a diff program that your git config names (`diff.external`, `textconv`). Cleanup also does not delete a branch on a remote that is a folder inside such a project.
 - **A bot that works in a submodule, or in a project whose git folder you keep elsewhere (`git init --separate-git-dir`), cannot commit.** It can edit files and read the history. For the project that holds the submodule, Harnu does not show changes inside its submodules that are not committed, and Cleanup cannot save its uncommitted work.

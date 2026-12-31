@@ -36,6 +36,10 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../../src/main/claude-cli', () => ({ resolveClaudePath: async () => null }))
 
+/** `vi.waitFor` gives up after 1 s by itself, too soon on a busy computer. */
+const WAIT = 10_000
+vi.setConfig({ testTimeout: 30_000 })
+
 const realHome = process.env.HOME
 let root = ''
 let repo = ''
@@ -147,7 +151,7 @@ describe('keeps the bot without routines', () => {
 
   it('tells the window that bots changed', async () => {
     await saveBot({ newRoutines: [] })
-    await vi.waitFor(() => expect(pushed).toContain('bots:changed'), 2000)
+    await vi.waitFor(() => expect(pushed).toContain('bots:changed'), WAIT)
   })
 })
 
@@ -190,11 +194,15 @@ describe('keeps routine rules', () => {
     const [id] = routines
     // `claude` is missing here, so a run is recorded as failed without starting a process.
     await call('automations:runNow', id)
-    await vi.waitFor(() => expect(Object.keys(shell.automationDays(id).projects)).toEqual([repo]))
+    await vi.waitFor(
+      () => expect(Object.keys(shell.automationDays(id).projects)).toEqual([repo]),
+      WAIT
+    )
     await fs.rename(repo, `${repo}-moved`)
     await call('automations:runNow', id)
-    await vi.waitFor(async () =>
-      expect((await stored(id)).perFolder[repo].paused?.why).toBe('folder-gone')
+    await vi.waitFor(
+      async () => expect((await stored(id)).perFolder[repo].paused?.why).toBe('folder-gone'),
+      WAIT
     )
     await call('automations:needsAct', {
       rowId: `folder-gone:${repo}`,

@@ -159,7 +159,13 @@ A sixth round, on 2026-12-31 with 2.1.358 on macOS, on Harnu's own hooks:
 ## Consequences
 
 - Code a bot writes is not contained once something outside its sandbox runs it: the operator, an ordinary
-  session, or a tracked git hook. That is the risk of any coding agent, and review is what covers it.
+  session, or a git hook that lies in the project. That is the risk of any coding agent. For files git tracks, review is what covers it.
+- **Review does not cover files that git ignores, which the operator accepted as a documented limit on 2026-12-30.** A bot that runs commands can change them in the folder it works in, and no diff shows
+  it: the commit hooks a tool such as Husky keeps in `.husky/_`, and packages in `node_modules`. They run outside the sandbox when the operator or an ordinary session commits, starts or tests in that folder. Measured on
+  2026-12-31 with 2.1.358 on macOS: commands wrote both, and `Write` got into `node_modules` too. Closing these places would stop bots from installing packages.
+  - **A worktree of its own keeps the bot's commands out of the others.** A session in a linked worktree could write neither place in the main checkout or in another worktree (measured, child column). One in the main checkout could, in
+    a worktree that lies inside it.
+  - **It is no wall:** with `create_session`, or with a card, a bot may start a session in any worktree of its repository, the main checkout included (`repoTest`), and that session can write there. A separate clone outside the project is another repository, which neither reaches.
 - **Harnu's own git, and the git that `gh` starts, runs no program that a bot planted** (`git-guard.ts`; measured on 2026-12-30 with 2.1.358 and git 2.54 on macOS only). The rule: Harnu looks for the repository as git does, at each level for `.git` and then for a bare repository in the folder itself. Where a bot can write the folder asked about, or
   anything between it and the repository, git is told which repository's config to read, or that there is none, so one that a bot puts there after the look does not count either. It never takes a bare repository it finds by itself there. Where the repository itself could be a bot's, git does not run. A diff and a history stay out of submodules
   and start no program for showing changes, and nothing is pushed to a repository on this computer that a bot can write. The same holds for the project above a folder a bot works in. **What is left:** a filter, merge driver, SSH command or credential helper that the operator's own config names runs as before, so a bot can change it when that program lies
@@ -168,6 +174,11 @@ A sixth round, on 2026-12-31 with 2.1.358 on macOS, on Harnu's own hooks:
   messages a worker, and the workers' files are in Harnu's data folder, closed as the rest of it. **Hand off to a worker…** is refused for a session of a bot, by the window and by `start_worker`; also when a bot's records cannot be read, since the session could be its. A worker cannot message a bot's session, neither a Talk nor one the bot started, does not ask it about uncommitted changes, and its summary is
   never written from a bot's transcript. **A bot's card move is marked** (`botMoved`, with the bot's id, until the next move that is not a bot's), and a worker takes such a move for no news. Where a bot can write the board's files or the mission records itself, with no mark, no move wakes a worker and no `done` ends one: the operator then ends it by hand. A push, a pull request or a red check
   of a bot counts as anybody's under the operator's login, whose reviews and comments wake no worker. In one folder they take turns: a worker waits for a Talk or a run, and a routine waits for a worker's turn and then runs. A worker that stands at a question before its first turn holds the routine until the operator answers it, and the routine's row says so. **Run now** does not wait, so pressed during a worker's turn it runs beside it. **What is left:** a worker reads the files of its folder like any session, also those a bot wrote, and acts with the operator's rights.
+- **Harnu knows a bot's old session by its record, and the operator accepted two documented limits of that on 2026-12-25.** After a restart, a session whose record is gone can be resumed without the gate; while Harnu runs, it refuses that. A record that is
+  damaged but still there blocks resuming old sessions, sometimes in every project, because Harnu cannot tell which were a bot's. When nothing else says where that bot's home is, no bot starts either. That lasts until the files under `bot-sessions` are
+  deleted by hand and Harnu restarts. There is no button for it.
+- **A canvas that a bot writes can still hold Harnu's window for a while, which the operator accepted as a documented limit on 2026-12-31.** Before a board is drawn, Harnu counts the work in its file, and a board over the limit waits for
+  **Draw anyway** (`lib/canvas-work.ts`, `design.md` §6). The count is an estimate, so a board built in an odd way can pass it. A stricter count would refuse pictures of ordinary boards.
 - Bots that run commands need `bubblewrap` and `socat` on Linux, and a system where a user namespace can be made inside
   bubblewrap: Claude Code's helper makes one for the command's pid and mount namespaces. Ubuntu's AppArmor rule for
   bubblewrap (`bwrap-userns-restrict`) refuses it, and every command of a bot then fails (measured on Ubuntu 26.04 with
@@ -349,7 +360,7 @@ A sixth round, on 2026-12-31 with 2.1.358 on macOS, on Harnu's own hooks:
   stays visible.
 - **One bot cannot stop the bots of other projects** (2026-12-26). A folder that cannot be looked at is closed by its name. Links in a
   `bots` folder say nothing, unless the store or a session record names the home. More than 200 folders there that belong to no known bot stop only the
-  bots of that project; their routines wait, without a failed run, and go on by themselves when the folders are gone.
+  bots of that project; their routines wait, without a failed run, and go on by themselves when the folders are gone. The operator accepted that as a documented limit on 2026-12-26.
 - **Harnu gives itself back the right to open a folder another bot closed** (2026-12-26). A bot with a shell can take it away anywhere in its project,
   and so stop the other bots there, and those of a project inside it. Before a bot starts, and never when bots are only listed, Harnu looks at the folders from the
   outermost project a bot works in down to the starting bot's `.harnu/bots` and to the folder it works in, and opens the ones it cannot open. A folder above every such project, and the
@@ -363,11 +374,11 @@ A sixth round, on 2026-12-31 with 2.1.358 on macOS, on Harnu's own hooks:
     when the home cannot be read by its path: a denied `readattr` hides what is below a folder that still opens. Harnu tries to read the home and does not
     judge the list, so any other right that does the same is covered. Then every list on that way that hides itself goes, not only the one that did it.
     Measured on macOS 26: each of the 13 rights a folder has, and each pair of them, on every folder of the way and beside it, 1,274 starts, none stopped.
-  - **What is left, undecided:** Harnu opens the folders once, before a start. A program a bot leaves running after its session can close them again, over and
+  - **What is left, which the operator accepted as a documented limit on 2026-12-26:** Harnu opens the folders once, before a start. A program a bot leaves running after its session can close them again, over and
     over. Measured on macOS: with no pause between two closings, 0 of 40 starts worked, for the other bots of the project and for those of a project inside it
     alike; with a pause of 0.2 seconds, 36 and 38 of 40. The message names the folder Harnu could not read, not the cause, and bots of projects outside it are not reached. Nothing is built against
-    it here: whether Harnu should end what a bot's session leaves running is the operator's decision.
-  - **Also left:** a program of a bot can give a folder such a list and then lock it. The tools of macOS cannot undo that, so it still stops the other
+    it here: Harnu does not end what a bot's session leaves running.
+  - **Also left, and accepted the same day:** a program of a bot can give a folder such a list and then lock it. The tools of macOS cannot undo that, so it still stops the other
     bots there, and the message names the folder. A listing can show a bot as unreadable until its next start.
 - **A program that does not run is told before the terminal opens** (2026-12-26). The terminal library of macOS ends such a session without a word, so Harnu first looks
   whether Claude Code is there and may run. On Linux the library prints a line of its own, `execvp(3) failed.: …`; Harnu knows a session that said
