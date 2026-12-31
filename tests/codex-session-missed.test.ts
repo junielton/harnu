@@ -582,8 +582,8 @@ describe('one lookup that fails after a gap', () => {
     const [left, shown] = [idAt(NEW, 1), idAt(NEW, 2)]
     failing('thread/turns/list', left)
     await gap(() => {
-      open[left] = { status: ACTIVE, turnAt: Date.now() + NEW }
-      open[shown] = { status: ACTIVE, turnAt: Date.now() + 2 * NEW }
+      open[left] = { status: ACTIVE, turnAt: Date.now() }
+      open[shown] = { status: ACTIVE, turnAt: Date.now() }
     })
     expect(boundTo()).toEqual(['thr-1', shown])
     await vi.waitFor(() => expect(updates().map((u) => u.threadId)).toContain(left))
@@ -665,6 +665,36 @@ describe('one lookup that fails after a gap', () => {
     } finally {
       clock.mockRestore()
     }
+  })
+
+  it('of two that worked, the earlier one does not take the row back once Codex can say it', async () => {
+    await launch()
+    const [first, last] = [idAt(NEW, 1), idAt(NEW, 2)]
+    const fails = failing('thread/read', first)
+    await gap(() => {
+      open[first] = { turnAt: Date.now() + NEW, reviewer: 'user' }
+      open[last] = { turnAt: Date.now() + 5 * NEW, reviewer: 'user' }
+    })
+    expect(boundTo()).toEqual(['thr-1', last])
+    fails.clear()
+    await deliver(last)
+    await vi.waitFor(() => expect(updates().map((u) => u.threadId)).toContain(first))
+    await tick(10)
+    expect(boundTo()).toEqual(['thr-1', last])
+  })
+
+  it('a message while the connection is down again does not have Harnu ask twice', async () => {
+    await launch()
+    const id = idAt(NEW)
+    failing('thread/read', id)
+    await gap(() => void (open[id] = {}))
+    const before = sent('thread/loaded/list').length
+    down = true
+    server.dropConnections()
+    expect((await deliver('thr-1')).outcome).toBe('queued')
+    down = false
+    await tick(30)
+    expect(sent('thread/loaded/list')).toHaveLength(before + 1)
   })
 
   it('one that never can be looked up is asked once for each time it starts to work', async () => {
