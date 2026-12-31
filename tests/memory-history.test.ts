@@ -760,7 +760,7 @@ function watchPaths(name: 'lstat' | 'realpath', dir: string, note: (at: string) 
 
 // How long the stretches take is measured in `tests/perf/memory-history-snapshot.perf.ts`.
 describe('AC-7', () => {
-  it('asks the disk about one batch of paths at most between two turns of the loop', async () => {
+  it('no stretch on the main process: one batch of paths at most between two turns of the loop', async () => {
     const { dir } = await newRepo()
     await ensureScaffold(dir, NOW)
     for (let i = 0; i < 3 * BATCH + 1; i++) await put(dir, `sessions/s-${i}.md`, `digest ${i}\n`)
