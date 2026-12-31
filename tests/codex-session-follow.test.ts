@@ -931,6 +931,17 @@ describe('a read-only session whose terminal opens another conversation (stp-10)
     )
   })
 
+  it('one opened again as Ask is what its posture says, whatever Codex kept', async () => {
+    await h.adapter.resume!({ ...launchReq('row-2', CWD, { posture: 'ask' }), nativeId: 'thr-9' })
+    server = h.codex.started[1]
+    script(server).threadStarted('new-1')
+    await joined('new-1')
+    expect(sent('thread/settings/update')).toEqual([
+      { threadId: 'new-1', approvalsReviewer: 'user' }
+    ])
+    expect(h.of('session.metadata.updated')).toEqual([])
+  })
+
   it('/new and /clear stay read-only, and no folder is named', async () => {
     await started('read-only')
     s.threadStarted('new-1')

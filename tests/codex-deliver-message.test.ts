@@ -312,6 +312,25 @@ describe('Codex deliverMessage', () => {
       expect(await deliver()).toEqual({ outcome: 'delivered' })
     })
 
+    it('a request of the conversation the terminal left holds nothing back in the next one', async () => {
+      say.status('thr-sub', 'active', ['waitingOnApproval'])
+      say.threadStarted('thr-new')
+      await vi.waitFor(async () =>
+        expect(await deliver('thr-new')).toEqual({ outcome: 'delivered' })
+      )
+    })
+
+    it('the connection was lost and back before the session was there: messages go', async () => {
+      await h.adapter.dispose()
+      h = await codexHarness()
+      h.codex.on('turn/start', (c) => c.reply({ turn: { id: 'turn-m', status: 'inProgress' } }))
+      // Harnu goes on without the config, and the next request waits for the connection.
+      h.codex.on('config/read', (c) => c.server.dropConnections())
+      await h.adapter.launch(launchReq('row-1', CWD, { instructions: 'Harnu runs this.' }))
+      server = h.codex.started[0]
+      await vi.waitFor(async () => expect(await deliver()).toEqual({ outcome: 'delivered' }))
+    })
+
     it('it was answered meanwhile: the message goes', async () => {
       open['thr-sub'] = { parentThreadId: 'thr-1', status: ASKS }
       say.askCommand(7, 'thr-sub')
