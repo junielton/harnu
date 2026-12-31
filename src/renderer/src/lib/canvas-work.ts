@@ -7,7 +7,7 @@
  * When that code gets faster or slower, measure again; nothing here changes how a board is drawn.
  */
 import type { CanvasDocument, CanvasNode } from '../../../main/canvas-core'
-import { DEFAULT_NODE_SIZE, DEFAULT_SIZE_BY_SHAPE } from '../components/canvas/canvas-cells'
+import { defaultSizeOf } from '../components/canvas/canvas-cells'
 import { rowsOf, type RouteBox } from '../components/canvas/canvas-route'
 
 /** About a second of a busy computer. A board over it waits for the operator to ask. */
@@ -40,6 +40,8 @@ const MOST_OVERLAPS = 20_000
 const MOST_NAMES = 4
 /** What an SVG image draws through links to its own parts. Ordinary: the letters of a chart, hundreds. */
 const MOST_COPIES = 10_000
+/** The part of a shape its text may use; the other kinds draw a label as it is typed. */
+const TEXT_PART: Readonly<Record<string, number>> = { box: 1, ellipse: 0.7, diamond: 0.5 }
 /** The steps X6's search may take: ours (`canvas-routing.ts`), and its own for a router in the file. */
 const SEARCH_STEPS = 100_000
 const OWN_ROUTER_STEPS = 2000
@@ -213,7 +215,7 @@ function searchSteps(from: Box, to: Box, boxes: readonly Box[], most: number): n
 
 /** The box of a node as the router sees it: a `down` board is a `rows` board on its side. */
 function boxOf(node: CanvasNode, down: boolean): Box {
-  const size = { ...(DEFAULT_SIZE_BY_SHAPE[node.shape] ?? DEFAULT_NODE_SIZE) }
+  const size = defaultSizeOf(node.shape)
   const { x, y, width = size.width, height = size.height } = node
   const around = node.props?.around
   return {
@@ -262,7 +264,10 @@ export function canvasWork(doc: CanvasDocument, use: 'pane' | 'picture'): number
   // What only a picture does, in steps of its own: painting, and looking for problems.
   let paint = 0
   let look = 0
-  const work = (): number => Math.max(draw, use === 'picture' ? Math.max(paint, look) : 0)
+  const work = (): number => {
+    const most = Math.max(draw, use === 'picture' ? Math.max(paint, look) : 0)
+    return Number.isFinite(most) ? most : Infinity
+  }
 
   const boxes = doc.nodes.map((node) => boxOf(node, doc.meta.layout === 'down'))
   let texts = doc.nodes.length
@@ -276,8 +281,7 @@ export function canvasWork(doc: CanvasDocument, use: 'pane' | 'picture'): number
     const { width, height } = boxOf(node, false)
     const label = node.label ?? ''
     const subtitle = typeof node.props?.subtitle === 'string' ? node.props.subtitle : ''
-    // The part of a shape its text may use; the other kinds draw a label as it is typed.
-    const part = { box: 1, ellipse: 0.7, diamond: 0.5 }[node.shape]
+    const part = Object.hasOwn(TEXT_PART, node.shape) ? TEXT_PART[node.shape] : 0
     const wrapped = part
       ? textWork(label, width * part, height * part)
       : { wrap: label.length * 0.5, lines: label.split(/\r\n|\r|\n/).length }
