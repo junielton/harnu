@@ -52,6 +52,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **The dot of a new tab is now to the left of its name,** where a session's status dot is, in place of the tab's icon. Session tabs show it too: an idle session's dot turns accent.
 
+### Fixed
+
+- **The app no longer stays slow after you use the sidebar search.** Once you had searched and then jumped, pressed `Esc` or clicked away, the closed search kept running your last query over every session each time anything changed, which could keep the window busy nonstop with a large history. A closed search now does nothing. While it is open, its results follow your sessions at most once a second, and typing is as immediate as before.
+
 ## 2026-12-28
 
 ### Added
