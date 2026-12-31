@@ -86,7 +86,7 @@ Use the app and the bot from part B, or from part D on Linux.
    You should see: the worker with **Working**.
    If it waits for you instead, press **Open session** and answer it.
 5. Wait until the routine's time has passed, and look at the routine.
-   You should see: no new run while the worker says **Working**. The routine does not say that it waits.
+   You should see: no new run while the worker says **Working**. The routine says "Waiting for the worker" and the worker's goal. **Not tried:** this text came after the test.
    If the worker was done before that time, do steps 3 to 5 again.
 6. Wait until the worker's turn ends.
    You should see: the routine's new run, less than a minute later.
