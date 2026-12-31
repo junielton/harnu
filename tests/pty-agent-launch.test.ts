@@ -445,6 +445,26 @@ describe('an experimental agent client in the PTY host', () => {
     h.armed.clear()
   })
 
+  it('an agent may arm the session it started, by its address, and not the operator’s (T545 F6)', async () => {
+    const { resolveAgentTarget } = await import('../src/main/mcp/target-scope')
+    const row = { sessionId: NATIVE, provider: 'copilot', projectPath: cwd }
+    const folders = [{ path: cwd, alias: 'w', sessions: [row] }] as never
+    const target = (): string => resolveAgentTarget(`copilot:${NATIVE}`, folders)
+    for (const [spawnedBy, answer] of [
+      ['agent', 'ok'],
+      ['operator', 'operator_owned']
+    ]) {
+      await create({
+        agent: { provider: 'copilot' },
+        sessionKey: `synthetic-f6-${spawnedBy}`,
+        spawnedBy
+      })
+      expect(target()).toBe(answer)
+      h.spawned.at(-1)!.exit({ exitCode: 0 })
+      expect(target()).toBe('not_harnu_spawned')
+    }
+  })
+
   it('a row key becomes the harnu session id, owns the session, and dedupes a second open', async () => {
     const pty = await import('../src/main/pty')
     const before = h.spawned.length

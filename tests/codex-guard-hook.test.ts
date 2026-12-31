@@ -5,7 +5,8 @@
  * armed session, and a session that is not armed never waits for Harnu.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import {
   chmodSync,
@@ -106,6 +107,7 @@ describe.skipIf(process.platform === 'win32')('the script', () => {
   type Reply = { status?: number; body?: string; hang?: boolean; proof?: 'echo' | 'none' | 'wrong' }
   let reply: Reply
   let seen: Array<{ url: string; body: string }>
+  let onCall: (nonce: string) => void
 
   beforeAll(async () => {
     server = createServer((req, res) => {
@@ -115,6 +117,7 @@ describe.skipIf(process.platform === 'win32')('the script', () => {
         seen.push({ url: req.url ?? '', body })
         if (reply.hang) return
         const nonce = req.headers[AGENT_REPLY_NONCE_HEADER] as string
+        onCall(nonce)
         const proof = { echo: nonce, wrong: '0'.repeat(32), none: undefined }[reply.proof ?? 'echo']
         res.writeHead(reply.status ?? 200, proof ? { [AGENT_REPLY_PROOF_HEADER]: proof } : {})
         res.end(reply.body ?? '{}')
@@ -131,6 +134,7 @@ describe.skipIf(process.platform === 'win32')('the script', () => {
   beforeEach(async () => {
     reply = {}
     seen = []
+    onCall = () => {}
     ud = mkdtempSync(join(realTmpdir(), 'harnu codex guard-')) // a space, as in Application Support
     await writeCodexGuardScript(ud)
     await writeHookEndpoint(ud, { port, token: TOKEN })
@@ -250,6 +254,75 @@ describe.skipIf(process.platform === 'win32')('the script', () => {
     reply = { body: guardReply('no') }
     const body = payload(ARMED, { tool_input: { session_id: OTHER, x: `"session_id":"${OTHER}"` } })
     expect((await run(body)).code).toBe(2)
+  })
+
+  // The envelope as Codex 0.180.0 writes it (`PreToolUseCommandInput`): these fields in this order, and
+  // `agent_id` left out for a session that is no subagent.
+  const envelope = (command: string, agent: object = {}): string =>
+    JSON.stringify({
+      session_id: ARMED,
+      turn_id: 't',
+      ...agent,
+      transcript_path: null,
+      cwd: '/w',
+      hook_event_name: 'PreToolUse',
+      model: 'm',
+      permission_mode: 'default',
+      tool_name: 'apply_patch',
+      tool_input: { command },
+      tool_use_id: 'c'
+    })
+  const AS_AGENT = { agent_id: 'thr-9', agent_type: 'default' }
+
+  it('a subagent goes on and nobody is asked: with Harnu gone, a damaged list or a large patch', async () => {
+    const large = envelope('x'.repeat(TOOL_GUARD_MAX_BYTES), AS_AGENT)
+    expect(await run(large)).toMatchObject({ code: 0, out: '', err: '' })
+    rmSync(join(ud, 'hook-endpoint'))
+    expect(await run(envelope('x', AS_AGENT))).toMatchObject({ code: 0, out: '', err: '' })
+    writeFileSync(join(ud, 'orchestrator-guard/armed.json'), '{')
+    expect(await run(envelope('x', AS_AGENT))).toMatchObject({ code: 0, out: '', err: '' })
+    expect(seen).toEqual([])
+  })
+
+  it.each<[string, string]>([
+    [
+      'the field quoted in its patch',
+      envelope('*** Begin Patch\n+"agent_id":"thr-9"\n+,"agent_id":"a')
+    ],
+    ['the end of the text faked in its patch', envelope('"},"agent_id":"thr-9","x":{"y":"')],
+    [
+      'the field in the tool’s input',
+      envelope('x').replace('{"command"', '{"agent_id":"thr-9","command"')
+    ],
+    ['the field after the tool’s input', envelope('x').replace(/}$/, ',"agent_id":"thr-9"}')],
+    [
+      'the field in its folder’s name',
+      envelope('x').replace('"/w"', '"/w\\",\\"agent_id\\":\\"thr-9"')
+    ],
+    ['an empty field', envelope('x', { agent_id: '' })],
+    ['a null field', envelope('x', { agent_id: null })]
+  ])('the promoted session cannot pass as a subagent with %s', async (_name, body) => {
+    expect(JSON.parse(body).session_id).toBe(ARMED)
+    reply = { body: guardReply('no') }
+    expect(await run(body)).toMatchObject({ code: 2, out: '' })
+    rmSync(join(ud, 'hook-endpoint'))
+    expect((await run(body)).code).toBe(2)
+  })
+
+  it('shows the bridge’s token to no other program', async () => {
+    const token = randomUUID()
+    await writeHookEndpoint(ud, { port, token })
+    let running = ''
+    let nonce = ''
+    onCall = (n) => {
+      nonce = n
+      running = execFileSync('ps', ['-axww', '-o', 'args='], { encoding: 'utf8' })
+    }
+    expect((await run(payload(ARMED))).code).toBe(0)
+    expect(seen[0].url).toContain(token)
+    // Compared here, not by `expect`: a failure would print every program's arguments.
+    expect(running.includes(nonce)).toBe(true) // curl's own line is in the list
+    expect(running.includes(token)).toBe(false)
   })
 
   it('finds an armed session however the list is laid out', async () => {

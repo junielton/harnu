@@ -82,9 +82,39 @@ describe('apply_patch', () => {
       'a header with space before it',
       ['*** Add File: .harnu/a.md', '+x', '  *** Delete File: b.md']
     ],
+    ['a carriage return in a path', ['*** Add File: .harnu/k\r/../../a.md', '+x']],
+    ['a line separator in a path', ['*** Add File: .harnu/k\u2028/../../a.md', '+x']],
+    ['a paragraph separator in a path', ['*** Add File: .harnu/k\u2029/../../a.md', '+x']],
+    ['a path Codex reads with a space before it', ['*** Add File:  /tmp/claude-501/a.md', '+x']],
+    [
+      'a header after the byte Codex trims and JavaScript does not',
+      ['*** Add File: .harnu/a.md', '+x', '\u0085*** Delete File: b.md']
+    ],
+    [
+      'a header right after an update',
+      ['*** Update File: .harnu/a.md', '@@', '-a', '+b', '*** Delete File: b.md  ']
+    ],
     ['a patch with no file in it', ['+x']]
   ])('is denied for %s', async (_name, lines) => {
     expect(await verdict('apply_patch', patch(...lines))).toBe(WRITE)
+  })
+
+  it('a file under .harnu/ may quote a patch, as context, added or removed', async () => {
+    const quoted = '*** Update File: src/a.ts'
+    for (const line of [` ${quoted}`, `+${quoted}`, `-${quoted}`, ` ${quoted}\r`]) {
+      const update = patch('*** Update File: .harnu/a.md', '@@', line, '-a', '+b')
+      expect(await verdict('apply_patch', update)).toBeNull()
+    }
+    expect(
+      await verdict('apply_patch', patch('*** Add File: .harnu/a.md', `+${quoted}`))
+    ).toBeNull()
+  })
+
+  it('takes lines that end in a carriage return', async () => {
+    const crlf = {
+      command: patch('*** Add File: .harnu/a.md', '+x').command.replace(/\n/g, '\r\n')
+    }
+    expect(await verdict('apply_patch', crlf)).toBeNull()
   })
 
   it('reads a path from the call’s own folder', async () => {

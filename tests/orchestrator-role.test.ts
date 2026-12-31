@@ -13,14 +13,21 @@ vi.mock('electron', () => ({
   app: { getPath: () => userDataDir, isPackaged: false, getAppPath: () => process.cwd() },
   ipcMain: { handle: (): void => {}, on: (): void => {} }
 }))
+/** Who holds which session. As in `pty.ts`, another client's row is under its bare id or its launch id. */
+const held = vi.hoisted(() => new Map<string, 'agent' | 'operator'>())
 vi.mock('../src/main/pty', async (orig) => ({
   ...(await orig<object>()),
-  sessionOwnedByHarnu: () => true,
-  spawnOriginForSession: () => 'agent'
+  sessionOwnedByHarnu: (key: string) => held.has(key),
+  spawnOriginForSession: (key: string) => held.get(key)
 }))
 
 import { registerFactoryForTests, resetAdaptersForTests } from '../src/main/adapter-registry'
+import { resetAdapterRouterForTests, routeAdapterEvent } from '../src/main/adapter-router'
 import type { FolderEntry } from '../src/main/folder-model'
+import {
+  _resetInflightRegistry,
+  registerInflightSession
+} from '../src/main/mcp/inflight-session-registry'
 import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
 import { armedFolderOf, listArmedSessionIds, sweepOnBoot } from '../src/main/orchestrator-guard'
 import {
@@ -68,6 +75,8 @@ beforeEach(() => {
   userDataDir = mkdtempSync(join(realTmpdir(), 'role-ud-'))
   folder = mkdtempSync(join(realTmpdir(), 'role-folder-'))
   reading = { on: true }
+  held.clear()
+  held.set(ID, 'agent')
   toolGate.mockClear()
   unregister = registerFactoryForTests('fake', {
     make: () => ({ id: 'fake', displayName: 'Fake CLI', toolGate }) as unknown as AgentAdapter,
@@ -76,6 +85,8 @@ beforeEach(() => {
 })
 afterEach(() => {
   unregister()
+  _resetInflightRegistry()
+  resetAdapterRouterForTests()
   resetAdaptersForTests()
   installSignalMonitor(null)
 })
@@ -97,6 +108,54 @@ describe('orchestrator_arm on another client’s session', () => {
     expect(claudeSettings()).toBe(false)
     expect(await verb('orchestrator_disarm', `fake:${ID}`)).toMatchObject({ ok: true })
     expect(await listArmedSessionIds()).toEqual([])
+  })
+
+  it('knows the session by the id Harnu launched it under too', async () => {
+    held.clear()
+    held.set('synthetic-1', 'agent')
+    const ref = { harnuSessionId: 'synthetic-1', nativeId: ID }
+    routeAdapterEvent('fake', {
+      ref,
+      at: 1,
+      type: 'session.started',
+      provider: 'fake',
+      cwd: folder
+    })
+    routeAdapterEvent('fake', { ref, at: 1, type: 'identity.bound', ...ref })
+    expect(await verb('orchestrator_arm', `fake:${ID}`)).toMatchObject({ ok: true, armed: true })
+    expect(await listArmedSessionIds()).toEqual([`fake:${ID}`])
+    expect(await verb('orchestrator_disarm', `fake:${ID}`)).toMatchObject({ ok: true })
+    expect(await listArmedSessionIds()).toEqual([])
+  })
+
+  it.each([
+    ['the operator’s own', 'TARGET_OPERATOR_OWNED', 'operator'],
+    ['one Harnu does not run', 'TARGET_NOT_HARNU_SPAWNED', null]
+  ] as const)('%s is neither armed nor disarmed', async (_name, error, by) => {
+    held.clear()
+    if (by) held.set(ID, by)
+    await armRow(ID, folder, folders())
+    expect(await verb('orchestrator_disarm', `fake:${ID}`)).toMatchObject({ error })
+    expect(await listArmedSessionIds()).toEqual([`fake:${ID}`])
+    await disarmRow(ID, folders())
+    expect(await verb('orchestrator_arm', `fake:${ID}`)).toMatchObject({ error })
+    expect(await listArmedSessionIds()).toEqual([])
+  })
+
+  it('one still starting is not armed as a Claude session', async () => {
+    held.set('synthetic-2', 'agent')
+    registerInflightSession({
+      syntheticId: 'synthetic-2',
+      folderPath: folder,
+      provider: 'fake',
+      createdAt: Date.now()
+    })
+    reading = { on: false, why: NOT_TRUSTED }
+    expect(await verb('orchestrator_arm', 'synthetic-2')).toMatchObject({
+      error: 'GUARD_NOT_ENFORCED'
+    })
+    expect(await listArmedSessionIds()).toEqual([])
+    expect(claudeSettings()).toBe(false)
   })
 
   it('leaves whole files only', async () => {
