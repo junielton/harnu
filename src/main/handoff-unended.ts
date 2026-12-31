@@ -74,6 +74,8 @@ interface Prompt {
   answered: boolean
   /** Known only from the queue, which the session never took it from. */
   queued?: boolean
+  /** A command the CLI answered itself, so the model was asked nothing. */
+  local?: boolean
 }
 
 interface Tail {
@@ -154,6 +156,12 @@ function noticeOf(row: Row): { call: string; end: string } | undefined {
   const call = /<tool-use-id>([^<]+)<\/tool-use-id>/.exec(head)?.[1]
   const end = ENDS[/<status>([^<]+)<\/status>/.exec(head)?.[1] ?? '']
   return call && end ? { call, end } : undefined
+}
+
+/** Is this what the CLI printed for a command it ran itself? */
+function isLocalOutput(row: Row): boolean {
+  const content = row.type === 'system' ? row.content : row.message?.content
+  return typeof content === 'string' && /^\s*<local-command-std(out|err)>/.test(content)
 }
 
 /**
@@ -247,6 +255,8 @@ export async function readTail(
     const removed: unknown[] = []
     let takenBack = false
     const files: string[] = []
+    // Such output is met before the command it answers.
+    let local = false
     let command: Tail['command']
     /** Results are met before their calls, reading backwards. */
     const failed = new Map<string, boolean>()
@@ -305,9 +315,10 @@ export async function readTail(
       if (row.type === 'user') handed.push(row.message?.content)
       else if (row.attachment?.type === 'queued_command') handed.push(row.attachment.prompt)
       for (const text of typedPrompts(line)) {
-        add({ text, answered: replyId !== undefined })
+        add({ text, answered: replyId !== undefined, ...(local ? { local } : {}) })
         replyWhole ||= replyId !== undefined
       }
+      if (speaks || row.type === 'system') local = isLocalOutput(row)
       // An API error, or a filler the CLI wrote itself, is nobody's reply.
       if (row.type === 'assistant' && row.message?.model === '<synthetic>') continue
       const content = row.message?.content
@@ -607,9 +618,12 @@ function asLine(text: string): string {
 const IMAGE_MARK = /\[Image(?: #\d+|: [^\][]*)\]/g
 const BARE_COMMAND = /^\/[\w:.-]+$/
 
-/** Not a bare slash command, a `!` line or its output, or images alone. */
-const isRequest = (text: string): boolean =>
-  !BARE_COMMAND.test(text) && !text.startsWith('<bash-') && !!text.replace(IMAGE_MARK, '').trim()
+/** Not a command the CLI ran itself, a bare one, a `!` line or its output, or images alone. */
+const isRequest = ({ text, local }: Prompt): boolean =>
+  !local &&
+  !BARE_COMMAND.test(text) &&
+  !text.startsWith('<bash-') &&
+  !!text.replace(IMAGE_MARK, '').trim()
 
 /**
  * What an open session of the operator's own was last asked, quoted for one line. Empty when it must
@@ -629,10 +643,11 @@ export async function lastAsked(cwd: string, id: string, until: number): Promise
     until,
     async (last) => last.entrypoint === 'cli' && (await mayTell(last.cwd, last.at)),
     (p) => {
-      if (!said && isRequest(p.text)) said = p
+      if (!said && isRequest(p)) said = p
       return !!said
     }
   )
-  // The newest request or none: one only the queue holds may not have been typed.
-  return tail && said && !said.queued ? asLine(said.text) : ''
+  // The newest request or none. One only the queue holds may not have been typed, and a command with
+  // few words may be a setting or a request: never an older one in its place.
+  return tail && said && !said.queued && asksSomething(said.text) ? asLine(said.text) : ''
 }
