@@ -244,14 +244,22 @@ export const useLayoutStore = defineStore('layout', () => {
   }
 
   /**
+   * Put the sidebar on screen on an explicit operator gesture: a collapsed one expands, and App.vue leaves an
+   * expand-to-window for the request.
+   */
+  function revealSidebar(): void {
+    sidebarCollapsed.value = false
+    sidebarRevealRequest.value++
+  }
+
+  /**
    * Open the dock's Needs you section on an explicit operator gesture: the OS-notification
    * deep-link, the "Open approvals" palette action and the approvals shortcut. A collapsed
    * sidebar expands, because the dock is part of it. Layout only, never focus: the caret
    * stays in the terminal.
    */
   function openNeedsYou(): void {
-    sidebarCollapsed.value = false
-    sidebarRevealRequest.value++
+    revealSidebar()
     needsYouOpen.value = true
   }
 
@@ -339,6 +347,7 @@ export const useLayoutStore = defineStore('layout', () => {
     returnHereOpen,
     attentionOpen,
     sidebarRevealRequest,
+    revealSidebar,
     openNeedsYou,
     toggleNeedsYou,
     fleetOrder,

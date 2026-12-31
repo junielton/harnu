@@ -801,7 +801,8 @@ useShortcuts(
       // `keys` entry is the defensive renderer fallback for WMs that drop the
       // accelerator, exactly like `session.new` / `app.search`.
       keys: kb('view.toggleSidebar'),
-      handler: () => layout.toggleSidebar()
+      // While a group is expanded the sidebar is off screen whatever its flag says: bring it back (BUG-334).
+      handler: () => (expandedToWindow.value ? layout.revealSidebar() : layout.toggleSidebar())
     },
     {
       // Session navigation history (docs/specs/2026-10-06-session-nav-history.md

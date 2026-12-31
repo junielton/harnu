@@ -7,7 +7,8 @@
  * scrolling list and never move. A tab an agent opened behind the active one carries the dot in its glyph slot, a fill
  * and one shine; an end of the list lights while such a tab is hidden past it (tab-attention S-1). A double click on the empty part of the strip maximizes the group; on a session
  * tab's title it renames the session. The corner strip shows a hidden sidebar back and, on macOS, clears the window
- * buttons; the empty part of a top strip drags the window there.
+ * buttons; the empty part of a top strip drags the window there. While the group is expanded or maximized, an exit
+ * button stands left of Split (BUG-334).
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -29,6 +30,7 @@ import {
   Plus,
   Ellipsis,
   PanelLeftOpen,
+  Minimize2,
   type LucideIcon
 } from '@lucide/vue'
 import AgentConnectionChip from './AgentConnectionChip.vue'
@@ -83,6 +85,8 @@ const props = defineProps<{
   chrome?: { room: number; showSidebar: boolean; drag: boolean }
   /** The group is covered (a takeover, a maximized neighbour): its open menus close. */
   covered?: boolean
+  /** The group is drawn over the others: the strip says so and offers the way back (BUG-334). */
+  wide?: 'expanded' | 'maximized' | null
 }>()
 
 const emit = defineEmits<{
@@ -91,6 +95,7 @@ const emit = defineEmits<{
   show: []
   close: [tabId: string]
   split: [down: boolean]
+  /** Maximize the group, or leave the maximized or expanded view it is in. */
   maximize: []
 }>()
 
@@ -659,6 +664,19 @@ function onDblClick(ev: MouseEvent): void {
 
 const splitTitle = computed(() => t('tabs.split'))
 
+const exitLabel = computed(() =>
+  props.wide === 'expanded' ? t('helperPane.exitExpand') : t('tabs.restoreGroup')
+)
+
+/**
+ * The exit button (BUG-334). It goes away with the state it leaves, so a press from the keyboard (`detail` 0) hands
+ * the keyboard to what the tab shows; a mouse press never took it.
+ */
+function onExit(ev: MouseEvent): void {
+  emit('maximize')
+  if (ev.detail === 0) emit('show')
+}
+
 /* ---- The menus (S-10) ------------------------------------------------------------------------------------------ */
 
 const MENU_ICONS = STRIP_MENU_ICONS
@@ -780,7 +798,7 @@ const showSidebarTitle = computed(() =>
       :title="showSidebarTitle"
       :aria-label="$t('sidebar.show')"
       data-strip-show-sidebar
-      @click="layoutStore.toggleSidebar()"
+      @click="layoutStore.revealSidebar()"
     >
       <PanelLeftOpen :size="13" :stroke-width="1.75" />
     </button>
@@ -940,6 +958,21 @@ const showSidebarTitle = computed(() =>
         data-strip-drag
       />
     </div>
+    <!-- Only while the group is expanded or maximized (design.md §6 "Exit button"): left of Split, so it moves neither
+         Split nor the dots. -->
+    <button
+      v-if="wide"
+      type="button"
+      class="grid size-[22px] shrink-0 place-items-center rounded-sm bg-accent-soft text-accent hover:bg-accent-line hover:text-text"
+      :title="keybindings.withChord(exitLabel, 'pane.toggleMaximize')"
+      :aria-label="exitLabel"
+      data-strip-exit
+      :data-dsqa-part="wide === 'expanded' ? 'exit-expanded' : 'restore-group'"
+      @mousedown.prevent
+      @click="onExit"
+    >
+      <Minimize2 :size="13" :stroke-width="1.75" />
+    </button>
     <button
       type="button"
       class="grid size-[22px] shrink-0 place-items-center rounded-sm text-text-3 hover:bg-surface-2 hover:text-text"

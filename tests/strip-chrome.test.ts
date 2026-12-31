@@ -5,7 +5,8 @@ import { stripChrome } from '../src/renderer/src/lib/tab-groups'
 /**
  * Tabs shell S-10 (AC-38): the window duties a group's strip takes on macOS.
  * - An expand to window that hides everything hides the sidebar without collapsing it: the expanded group's strip
- *   still needs the room for the window buttons, or they paint over its first tab.
+ *   still needs the room for the window buttons, or they paint over its first tab. It also needs the show-sidebar
+ *   button (BUG-334).
  * - A maximized group is drawn over the others, which stay laid out underneath: their drag areas would turn a click
  *   on the maximized strip's tabs into a window drag, so a covered strip drags nothing.
  */
@@ -23,8 +24,14 @@ describe('stripChrome', () => {
   it('leaves the room for the window buttons when an expanded view hides the sidebar', () => {
     const c = stripChrome({ ...base, sidebarHiddenByExpand: true })
     expect(c.room).toBe(78)
-    // The show-sidebar button toggles a collapsed sidebar; an expanded view has its own way out.
-    expect(c.showSidebar).toBe(false)
+    // BUG-334: the sidebar is gone from the screen, so the strip offers it back, as for a collapsed one.
+    expect(c.showSidebar).toBe(true)
+  })
+
+  it('shows the show-sidebar button on the corner strip only', () => {
+    expect(stripChrome({ ...base, corner: false, sidebarHiddenByExpand: true }).showSidebar).toBe(
+      false
+    )
   })
 
   it('shows the room and the show-sidebar button on the corner strip of a collapsed sidebar', () => {

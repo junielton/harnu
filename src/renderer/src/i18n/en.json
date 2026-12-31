@@ -165,6 +165,7 @@
     "missing": "Session not found",
     "previewHint": "Preview: the next file you click replaces it. Double-click to keep it open.",
     "split": "Split this group (Shift: split down)",
+    "restoreGroup": "Restore group",
     "splitTooSmall": "Not enough room to split this group",
     "splitTooSmallBody": "Each group needs at least 280 by 160 pixels. Make the window or this group larger first.",
     "unsavedClose": "This file has unsaved changes",

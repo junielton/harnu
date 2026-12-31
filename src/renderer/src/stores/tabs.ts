@@ -217,9 +217,14 @@ export const useTabsStore = defineStore('tabs', () => {
     return id && layouts.value[folder]?.groups[id] ? id : null
   }
 
-  /** Make `groupId` fill the main area, or bring the other groups back when it already does. */
+  /**
+   * Make `groupId` fill the main area, or bring the other groups back when it already does. On the expanded group it
+   * leaves the expanded view only: a maximize from before the expand is what comes back (BUG-334).
+   */
   function toggleMaximize(folder: string, groupId: string): void {
-    if (maximizedGroupOf(folder) === groupId) {
+    if (expandedGroupOf(folder) === groupId) {
+      exitExpand(folder)
+    } else if (maximizedGroupOf(folder) === groupId) {
       delete maximized.value[folder]
     } else if (layouts.value[folder]?.groups[groupId]) {
       maximized.value[folder] = groupId
