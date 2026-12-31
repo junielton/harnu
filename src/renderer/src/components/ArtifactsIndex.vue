@@ -14,8 +14,9 @@ import {
   watch,
   type WritableComputedRef
 } from 'vue'
-import { CalendarDays, Copy, FolderOpen, Layers, Search, Trash2 } from '@lucide/vue'
+import { CalendarDays, Copy, FolderOpen, Layers, PanelLeft, Search, Trash2 } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
+import ArtifactPreview from './ArtifactPreview.vue'
 import ArtifactRow from './ArtifactRow.vue'
 import Button from './ui/Button.vue'
 import Dialog from './ui/Dialog.vue'
@@ -26,6 +27,9 @@ import {
   filterRows,
   indexPlacement,
   menuPlacement,
+  PREVIEW_DOCK_HEIGHT,
+  PREVIEW_DOCKED_MIN_HEIGHT,
+  previewPlacement,
   projectGroups,
   sessionGroups,
   sessionNameOf,
@@ -108,6 +112,21 @@ const whoseRow = (row: IndexRow): string =>
 const fromRow = (row: IndexRow): string =>
   row.owner === null ? t('artifactsIndex.unknown') : nameOf(row.owner)
 const ageOf = (row: IndexRow): string | null => (row.at === null ? null : formatAge(now - row.at))
+
+/* ---- Preview ----------------------------------------------------------------------------------- */
+
+const highlightedRow = computed(() => flat.value.find((r) => r.key === highlighted.value) ?? null)
+/** The preview's second line: whose it is, how old, and whether its worktree is gone. */
+function previewMeta(row: IndexRow): string {
+  const age = ageOf(row)
+  return [
+    whoseRow(row),
+    row.site ? t('artifactsIndex.preview.live') : age && t('artifactsIndex.preview.ago', { age }),
+    row.removed && t('artifactsIndex.preview.keptCopy')
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
 
 /* ---- Group headers ----------------------------------------------------------------------------- */
 
@@ -211,6 +230,11 @@ function onKeydown(e: KeyboardEvent): void {
     else emit('close', true)
   } else if (e.key === 'Tab') {
     wrapTab(e)
+  } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyP') {
+    // By `code`: with Option held, macOS gives another character for the key.
+    e.preventDefault()
+    e.stopPropagation()
+    artifacts.togglePreview()
   } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault()
     if (!onInput) focusInput()
@@ -244,9 +268,41 @@ function onKeydown(e: KeyboardEvent): void {
 /* ---- Height and place -------------------------------------------------------------------------- */
 
 const place = ref({ left: 0, top: 0, maxHeight: 384 })
+const viewportHeight = ref(window.innerHeight)
+/** Where the preview goes, or `null` while it is off. */
+const preview = computed(() =>
+  artifacts.previewOn
+    ? previewPlacement({ popover: place.value, viewportHeight: viewportHeight.value })
+    : null
+)
+const docked = computed(() => preview.value?.docked === true)
+const sideBox = computed(() => {
+  const at = preview.value
+  if (!at || at.docked) return undefined
+  return {
+    left: `${at.left}px`,
+    top: `${at.top}px`,
+    width: `${at.width}px`,
+    height: `${at.height}px`
+  }
+})
+/** What the docked preview adds to the popover, with its margin. */
+const dockRoom = (): number => (docked.value ? PREVIEW_DOCK_HEIGHT + 4 : 0)
+/** The docked preview grows the popover downward, so no row moves; a locked height stays the list's own. */
+const panelStyle = computed(() => ({
+  left: `${place.value.left}px`,
+  top: `${place.value.top}px`,
+  maxHeight: `${
+    docked.value
+      ? Math.max(place.value.maxHeight, PREVIEW_DOCKED_MIN_HEIGHT)
+      : place.value.maxHeight
+  }px`,
+  minHeight: docked.value ? `${PREVIEW_DOCKED_MIN_HEIGHT}px` : undefined,
+  height: locked.value === null ? undefined : `${locked.value + dockRoom()}px`
+}))
 function lock(): void {
   if (locked.value === null && panelEl.value?.offsetHeight) {
-    locked.value = panelEl.value.offsetHeight
+    locked.value = panelEl.value.offsetHeight - dockRoom()
   }
 }
 
@@ -286,6 +342,7 @@ function measure(): void {
     terminalBottom: terminal.getBoundingClientRect().bottom,
     viewportWidth: window.innerWidth
   })
+  viewportHeight.value = window.innerHeight
 }
 
 /* ---- Row menu ---------------------------------------------------------------------------------- */
@@ -394,6 +451,7 @@ function cancelRemove(): void {
 /* ---- Outside presses --------------------------------------------------------------------------- */
 
 const outsideMenu = (e: Event): boolean => !!menu.value && !menuEl.value?.contains(e.target as Node)
+const previewEl = ref<InstanceType<typeof ArtifactPreview> | null>(null)
 
 /** With a menu open, a press outside it closes that menu and does nothing else. */
 function onDown(e: MouseEvent): void {
@@ -403,7 +461,8 @@ function onDown(e: MouseEvent): void {
     return
   }
   const target = e.target as Node
-  if (!panelEl.value?.contains(target) && !props.anchor.contains(target)) emit('close', false)
+  const inside = [panelEl.value, previewEl.value?.$el as Node | undefined, props.anchor]
+  if (!inside.some((el) => el?.contains(target))) emit('close', false)
 }
 
 function onClick(e: MouseEvent): void {
@@ -450,12 +509,7 @@ const MENU_ITEM =
       tabindex="-1"
       :aria-label="$t('artifactsIndex.title')"
       class="anim-fade-in-scale app-no-drag fixed z-40 flex w-[356px] flex-col rounded-lg border border-border-2 bg-surface-2 p-1 shadow-pop outline-none"
-      :style="{
-        left: `${place.left}px`,
-        top: `${place.top}px`,
-        maxHeight: `${place.maxHeight}px`,
-        height: locked === null ? undefined : `${locked}px`
-      }"
+      :style="panelStyle"
       data-testid="artifacts-index"
       @keydown="onKeydown"
     >
@@ -497,6 +551,22 @@ const MENU_ITEM =
             {{ $t(`artifactsIndex.${value}`) }}
           </button>
         </div>
+        <button
+          type="button"
+          class="grid h-6 w-6 shrink-0 place-items-center rounded-sm"
+          :class="
+            artifacts.previewOn
+              ? 'bg-accent-soft text-text'
+              : 'text-text-2 hover:bg-surface hover:text-text'
+          "
+          :aria-pressed="artifacts.previewOn"
+          :title="$t('artifactsIndex.preview.toggle')"
+          :aria-label="$t('artifactsIndex.preview.toggle')"
+          data-preview-toggle
+          @click="artifacts.togglePreview()"
+        >
+          <PanelLeft :size="14" :stroke-width="1.7" aria-hidden="true" />
+        </button>
       </div>
 
       <div class="flex h-7 shrink-0 items-center gap-1 px-0.5">
@@ -661,7 +731,27 @@ const MENU_ITEM =
           </template>
         </div>
       </div>
+
+      <ArtifactPreview
+        v-if="docked"
+        ref="previewEl"
+        docked
+        :folder="folder"
+        :row="highlightedRow"
+        :meta="previewMeta"
+        :style="{ height: `${PREVIEW_DOCK_HEIGHT}px` }"
+      />
     </div>
+
+    <ArtifactPreview
+      v-if="sideBox"
+      ref="previewEl"
+      :docked="false"
+      :folder="folder"
+      :row="highlightedRow"
+      :meta="previewMeta"
+      :style="sideBox"
+    />
 
     <div
       v-if="menu"

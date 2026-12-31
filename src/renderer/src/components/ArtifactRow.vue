@@ -4,11 +4,10 @@
  * worktree is gone, and a slot where the age gives its place to the row menu's button. Every cell keeps its size,
  * so nothing moves between states.
  */
-import { computed, type Component } from 'vue'
-import { Archive, EllipsisVertical, FileText, Globe, Image, ListChecks, Shapes } from '@lucide/vue'
+import { computed } from 'vue'
+import { Archive, EllipsisVertical } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
-import type { ArtifactKind } from '../../../shared/artifacts'
-import type { IndexRow } from '../lib/artifacts-view'
+import { KIND_ICONS, type IndexRow } from '../lib/artifacts-view'
 
 const props = defineProps<{
   row: IndexRow
@@ -32,14 +31,6 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-
-const ICONS: Record<ArtifactKind, Component> = {
-  doc: FileText,
-  page: Globe,
-  canvas: Shapes,
-  walk: ListChecks,
-  image: Image
-}
 
 const shown = computed(() => !!(props.row.tab || props.row.shownIn))
 const state = computed(() =>
@@ -97,7 +88,7 @@ function onContext(e: MouseEvent): void {
         :data-state="row.dot ?? 'none'"
       />
       <span class="grid h-4 w-4 shrink-0 place-items-center text-text-2">
-        <component :is="ICONS[row.kind]" :size="12" :stroke-width="1.7" aria-hidden="true" />
+        <component :is="KIND_ICONS[row.kind]" :size="12" :stroke-width="1.7" aria-hidden="true" />
       </span>
       <span
         class="min-w-0 truncate text-xs/[18px] text-text"

@@ -6380,6 +6380,19 @@
     "openFailed": "Não foi possível abrir o artefato",
     "removeFailed": "Não foi possível remover o artefato",
     "fileGone": "O arquivo não existe mais",
-    "ownerStill": "De {name}"
+    "ownerStill": "De {name}",
+    "preview": {
+      "toggle": "Prévia (Alt+P)",
+      "region": "Prévia",
+      "nothing": "Nada para mostrar na prévia.",
+      "none": "Sem prévia",
+      "noPicture": "Não foi possível gerar a imagem. Abra para ver.",
+      "noFile": "Não há nada para mostrar. Abra para ver.",
+      "still": "Imagem estática, não é a página ao vivo",
+      "walkDone": "{done} de {total} verificações feitas",
+      "ago": "há {age}",
+      "live": "ao vivo",
+      "keptCopy": "cópia guardada, worktree removida"
+    }
   }
 }

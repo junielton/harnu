@@ -3,6 +3,8 @@
  * artifact tabs on screen, as the rows and groups the popover draws. Pure and DOM-free: it names no string the
  * operator reads, so the component owns every word.
  */
+import type { Component } from 'vue'
+import { FileText, Globe, Image, ListChecks, Shapes } from '@lucide/vue'
 import type { ArtifactKind, ArtifactListItem } from '../../../shared/artifacts'
 import { isArtifactTarget, type ArtifactTarget } from '../../../shared/artifact-rule'
 import { groupsInOrder, type Tab, type TabLayout } from './tab-layout'
@@ -347,6 +349,40 @@ export function indexPlacement(at: {
       Math.min(INDEX_MAX_HEIGHT, at.terminalBottom - TERMINAL_FOOT - top)
     )
   }
+}
+
+/** The icon of each artifact kind: the row's and the preview's. */
+export const KIND_ICONS: Record<ArtifactKind, Component> = {
+  doc: FileText,
+  page: Globe,
+  canvas: Shapes,
+  walk: ListChecks,
+  image: Image
+}
+
+const PREVIEW_WIDTH = 296
+const PREVIEW_HEIGHT = 320
+/** With less than this between the window's left edge and the popover, the preview docks. */
+const PREVIEW_ROOM = 296
+const PREVIEW_GAP = 4
+/** The height of the docked preview, and what the popover needs to hold it. */
+export const PREVIEW_DOCK_HEIGHT = 144
+export const PREVIEW_DOCKED_MIN_HEIGHT = 320
+
+export type PreviewPlacement =
+  { docked: true } | { docked: false; left: number; top: number; width: number; height: number }
+
+/** To the left of the popover, its top on the popover's, inside the window; or inside the popover. */
+export function previewPlacement(at: {
+  popover: { left: number; top: number }
+  viewportHeight: number
+}): PreviewPlacement {
+  const { popover, viewportHeight } = at
+  if (popover.left < PREVIEW_ROOM) return { docked: true }
+  const width = Math.min(PREVIEW_WIDTH, popover.left - EDGE - PREVIEW_GAP)
+  const height = Math.min(PREVIEW_HEIGHT, viewportHeight - 2 * EDGE)
+  const top = Math.max(EDGE, Math.min(popover.top, viewportHeight - EDGE - height))
+  return { docked: false, left: popover.left - PREVIEW_GAP - width, top, width, height }
 }
 
 /** A context menu below its button, right-aligned to it, or at the pointer; flipped up when it does not fit. */
