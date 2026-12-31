@@ -121,6 +121,12 @@ async function spawnArgv(opts: Record<string, unknown>): Promise<string[]> {
 }
 
 describe('pty:create — Harnu MCP withholding once mission_* exists (Review Focus #5)', () => {
+  // These are the two shapes with no scoped provider: a later group wires one, and may run first.
+  beforeAll(async () => {
+    const pty = await import('../src/main/pty')
+    pty.setScopedMcpArgsProvider(async () => [])
+  })
+
   it('precondition: the catalog the server registers really carries the mission_* verbs', async () => {
     const { WIRED_TOOLS } = await import('../src/main/mcp/tool-handlers')
     const missionOps = WIRED_TOOLS.filter((t) => t.op.startsWith('mission_'))
@@ -176,7 +182,7 @@ describe('pty:create — a session Harnu spawns for a step holds the scoped verb
   const STEP = { role: 'worker', missionId: 'mnt-aaaaaaaa', stepId: 'stp-1' } as const
   const seen: Array<Record<string, unknown>> = []
 
-  beforeAll(async () => {
+  const wireScoped = async (): Promise<void> => {
     const pty = await import('../src/main/pty')
     const { scopedAllowedTools } = await import('../src/main/mcp/scope')
     pty.setScopedMcpArgsProvider(async (scope) => {
@@ -184,7 +190,9 @@ describe('pty:create — a session Harnu spawns for a step holds the scoped verb
       // What the server does: write the bearer into a 0600 file and hand back its PATH, never the bearer.
       return ['--mcp-config', SCOPED_CONFIG, '--allowedTools', scopedAllowedTools(scope).join(',')]
     })
-  })
+  }
+
+  beforeAll(wireScoped)
 
   const pendingFor = async (spawn: Record<string, unknown>): Promise<void> => {
     const { registerPendingSpawn } = await import('../src/main/mcp/scope')
@@ -257,13 +265,7 @@ describe('pty:create — a session Harnu spawns for a step holds the scoped verb
     await pendingFor(STEP)
     const argv = await spawnArgv({ agentControlled: true, spawnedBy: 'agent' })
     expect(argv).not.toContain('--mcp-config')
-    const { scopedAllowedTools } = await import('../src/main/mcp/scope')
-    pty.setScopedMcpArgsProvider(async (scope) => [
-      '--mcp-config',
-      SCOPED_CONFIG,
-      '--allowedTools',
-      scopedAllowedTools(scope).join(',')
-    ])
+    await wireScoped()
   })
 })
 
