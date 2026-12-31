@@ -12,6 +12,7 @@
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { adapterFor } from './adapter-registry'
+import { isTickSession, tickSessionsReady } from './automations/tick-sessions'
 import { readGitIdentity, type GitIdentity } from './git-probe'
 import { branchKeyOf, handoffGenerated, pickBootPage, typedPrompts } from './mcp/handoff-core'
 import { MemoryNotFollowedError } from './mcp/memory-folder-link'
@@ -19,7 +20,14 @@ import { resolveMemoryLocation } from './mcp/memory-store'
 import { maskCapture } from './mcp/prompt-mask-core'
 import { keyBlockEnd, leavesKeyBlockOpen } from './mcp/secret-patterns'
 import { readBranchSnapshot } from './memory-handoff'
-import { listSessionRecords, transcriptOf, type SessionRecord } from './session-records'
+import { sessionDigestSetting } from './session-digests'
+import {
+  isSafeSessionId,
+  listSessionRecords,
+  sessionRecord,
+  transcriptOf,
+  type SessionRecord
+} from './session-records'
 
 export const UNENDED_MAX_CHARS = 6_000
 const ACTIVE_MS = 7 * 24 * 60 * 60_000
@@ -40,6 +48,8 @@ const REPLY_MAX = 2_000
 const SHORT_WORDS = 5
 /** A slash command with fewer words after it than this asks for nothing. */
 const COMMAND_WORDS = 3
+/** What of an open session's last request the line about it quotes. */
+const ASKED_MAX = 200
 /** What of a quoted text the mask looks at, so that its time does not grow with the whole. */
 const SCAN_MAX = 16_000
 /** Dropped at the cut, after the mask: a secret the cut split lies in it. */
@@ -208,12 +218,13 @@ export async function* linesFromEnd(
 
 /**
  * What the end of a transcript holds. Null when the CLI closed it itself, when `wanted` refuses it,
- * or when no dated line was reached.
+ * or when no dated line was reached. `enough` ends the reading early.
  */
 export async function readTail(
   transcript: string,
   until: number,
-  wanted: (last: Last) => Promise<boolean>
+  wanted: (last: Last) => Promise<boolean>,
+  enough?: (prompts: Prompt[]) => boolean
 ): Promise<Tail | null> {
   const file = await fs.open(transcript, 'r')
   try {
@@ -328,6 +339,7 @@ export async function readTail(
             if (files.length < FILES && !files.includes(edited)) files.push(edited)
         }
       }
+      if (enough?.(prompts)) break
       const asked = prompts.length >= PROMPTS && (earlier || !vague())
       if (asked && replyWhole && command && files.length >= FILES) break
     }
@@ -549,4 +561,63 @@ export async function unendedRecap({
     if (tail && worthSaying(tail)) return render(id, tail, handoffAt)
   }
   return ''
+}
+
+// ---- The line about another session (S-7) -----------------------------------
+
+/**
+ * Is `id` a session the operator runs themselves? A kind that cannot be told (no record, one that
+ * holds less than a session of yours, a run's) is not.
+ */
+export async function ownSession(id: string): Promise<SessionRecord | undefined> {
+  if (!isSafeSessionId(id)) return undefined
+  const record = await sessionRecord(id)
+  if (record?.origin !== 'yours' || !record.startedAt || record.capped || record.reader) return
+  await tickSessionsReady()
+  return isTickSession(id) ? undefined : record
+}
+
+/** Whether `folder` is captured, and was when a session was last active in it at `at`. */
+export async function captured(folder: string, at: number): Promise<boolean> {
+  const { enabled, since } = await sessionDigestSetting(folder)
+  return enabled && !(since && at < Date.parse(since))
+}
+
+/** One line of at most {@link ASKED_MAX} characters that can close no tag and no quote. */
+function asLine(text: string): string {
+  const flat = headOf(text)
+    .replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ')
+    .replace(/"/g, "'")
+    .trim()
+  if (flat.length <= ASKED_MAX) return flat
+  const head = flat.slice(0, ASKED_MAX)
+  // The last word is whole only when a space follows it.
+  const whole = head.slice(0, head.lastIndexOf(' '))
+  return `${whole || keepStart(head, ASKED_MAX - 1).replace(/…$/, '')}…`
+}
+
+/** Something the person asked for: not a queue's line, a bare command or what a `!` line said. */
+const isRequest = (p: Prompt): boolean =>
+  !p.queued && !p.text.startsWith('<bash-') && asksSomething(p.text)
+
+/**
+ * What an open session of the operator's own was last asked, quoted for one line. Empty when it must
+ * not be told, or is not read by `until`. A session that no process is running is not quoted: one
+ * that died has its own recap, and one that ended has its handoff.
+ */
+export async function lastAsked(cwd: string, id: string, until: number): Promise<string> {
+  const record = await ownSession(id)
+  if (!record || record.endedAt) return ''
+  const { liveSessionKeys } = await import('./pty')
+  if (!liveSessionKeys().has(id) && !(await adapterFor().liveSessionIds?.())?.has(id)) return ''
+  const file = await transcriptOf(cwd, id)
+  if (!file) return ''
+  const tail = await readTail(
+    file,
+    until,
+    async (last) => last.entrypoint === 'cli' && (await captured(last.cwd, last.at)),
+    (prompts) => prompts.some(isRequest)
+  )
+  const said = tail?.prompts.find(isRequest)
+  return said ? asLine(said.text) : ''
 }
