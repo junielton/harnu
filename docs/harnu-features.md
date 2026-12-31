@@ -1,4 +1,4 @@
-<!-- harnu-features v197 (2026-12-31) -->
+<!-- harnu-features v198 (2026-12-31) -->
 
 # You are running inside Harnu
 
@@ -187,7 +187,10 @@ the main checkout, shared by every worktree), so it outlives its source and its 
 like). A tracked source file you open for reading is not kept, so write a deliverable under
 `.harnu/out/`. Showing the same file again updates its record. There is nothing to call and no ACK
 field. A secret-named file (`.env*`, `*.pem`, `*.key`, `id_*`…) or a link that leaves the known
-folders is never copied. **An `.html` / `.htm` file there opens RENDERED, not as text:** `open_file` puts it in an
+folders is never copied. **The operator finds it again from the seal on your terminal:** an index of
+this session's and the project's artifacts that reopens a closed one, still owned by its session, also
+after its worktree is gone. Point them there instead of showing it again; no verb reads or changes the
+index. **An `.html` / `.htm` file there opens RENDERED, not as text:** `open_file` puts it in an
 offline live panel and `result.paneId` is that browser pane, so the `browser_*` read verbs work on
 it. It never fails on the four-pane limit: past it the tab is paused until the operator looks.
 
