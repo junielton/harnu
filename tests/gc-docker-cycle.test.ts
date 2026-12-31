@@ -426,6 +426,7 @@ describe('runGcCycle: global pause (AC-3)', () => {
     const deps = {
       prefs: () => p,
       driftedCwds: () => [],
+      shelvedIds: async () => new Set(),
       probe: async (b: { item: { path: string | null } }) => {
         probed.push(b.item.path ?? '')
         throw new Error('must not probe')

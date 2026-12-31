@@ -10055,6 +10055,11 @@ exclusively existing tokens** — no new color, radius, or size.
 - **Body:**
   - Confirmation sentence naming the worktree's basename (bold, `--text`) and the
     `branch` (mono `--text-2` chip).
+  - **A bot inside** (`BotInsideWarning.vue`, the Cleanup dialog's callout: `--warning-soft` /
+    `--warning-line`, `triangle-alert`): the same lines, saying that the notes are **deleted**, since this
+    Remove does not use the trash. The dialog asks when it opens (`worktree:bots`) and again on each click on
+    **Remove**. When the new answer holds anything the dialog does not show yet (another bot, notes where only a routine
+    was named, a list that no longer reads), the click removes nothing: the lines change and a second click is needed. An answer that cannot be had shows the "could not read" line.
   - Toggle **`Also delete branch {branch}`** (`ToggleSwitch`, **default OFF**) — the
     canonical boolean control, never a homemade checkbox.
   - **Force** (`ToggleSwitch`, default OFF) + the blocking message stay
@@ -12714,6 +12719,17 @@ volume), size right.
   orphan volume adds _Volumes cannot be restored_ in `--warning`. Remove-selected variant: each row also carries its
   one-sentence reason and, when it has one, its **opinion chip** with the evidence line under it; a stronger line names how many picked worktrees hold work that no other branch has,
   and says their code stays recoverable from archive refs and the OS trash.
+- **A bot inside is named (`BotInsideWarning.vue`).** When a picked worktree is a bot's home, or one of its
+  routines is set to run there, the callout says so before anything else, in `--warning` 600 weight, one
+  line per case: _The bot {names} lives here. Its notes go to the OS trash with the folder, and the archive refs
+  hold no file that git ignores. Copy the notes you want to keep to another folder first, then use Remove bot in
+  Automations: it leaves them here._ · _A routine of the bot {names} is set to
+  run here, and it cannot run without this folder. …_ · _Harnu could not read its list of bots. …_ Two bots
+  of one name are both named (_Ada, Ada_). The names
+  come from the row's facts, not from its reason, so they show whatever the first reason is, and in the guided
+  dialog as well. It is a warning, never a refusal: the confirm stays enabled.
+  A merged worktree that was read as clean and that only a bot keeps in review does not count as holding work that
+  no other branch has. When its state could not be read, it does.
 - **Footer:** total (12.5px/500) left, reading **"{n} ready · {size}"** for the ready dialog and
   **"{n} selected · {size}"** for remove-selected; **Cancel** (Ghost) and the confirm, which carries a leading
   icon (`Recycle` on Success, `Trash2` on Danger). Confirm is **Success** for proven-ready items (positive

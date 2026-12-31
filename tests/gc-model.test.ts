@@ -900,3 +900,65 @@ describe('Keep and never-clean are read from the current prefs, not the scan-tim
     expect(removability(m.byId.get(d.item.id)!)).toEqual({ ok: true })
   })
 })
+
+describe('a bot in the worktree', () => {
+  const bots = [{ id: 'b1', name: 'Ada', notes: true }]
+  const rowOf = (over: Parameters<typeof wt>[3]): ReturnType<typeof dialogRows>[number] => {
+    const b = wt('x', 'review', MIB, { bots, ...over })
+    return dialogRows(buildGcModel(snap({ bundles: [b] })), [b.item.id])[0]!
+  }
+
+  it('is in the dialog row, whatever the first reason is', () => {
+    expect(rowOf({ reason: reason('locked') }).bots).toEqual(bots)
+    expect(
+      rowOf({ reason: reason('bots-unread'), bots: undefined, botsUnread: true })
+    ).toMatchObject({
+      botsUnread: true
+    })
+  })
+
+  it('does not say that merged work is nowhere else, and still does where that is not proven', () => {
+    const riskOf = (state: 'green' | 'unknown' | null, over: Parameters<typeof wt>[3]): boolean => {
+      const b = wt('x', 'review', MIB, { bots, ...over })
+      b.item.checkpoints = state ? [{ id: 'local-clean', state }] : []
+      return dialogRows(buildGcModel(snap({ bundles: [b] })), [b.item.id])[0]!.risk
+    }
+    const forBot = { reason: reason('bot-home') }
+    expect(riskOf('green', forBot)).toBe(false)
+    const fate = { fate: 'closed-unmerged', signal: 'none', strong: false } as never
+    expect(riskOf('green', { ...forBot, fate })).toBe(true)
+    expect(riskOf('green', { reason: reason('locked') })).toBe(true)
+    // Harvestable all the same, but nobody could read whether the folder is clean.
+    expect(riskOf('unknown', forBot)).toBe(true)
+    expect(riskOf(null, forBot)).toBe(true)
+  })
+
+  it('is a fact of the confirm: one that comes later makes the open dialog stale', () => {
+    const before = wt('x', 'review', MIB, { reason: reason('dirty') })
+    const after = { ...before, bots }
+    const m = buildGcModel(snap({ bundles: [before] }))
+    const now = buildGcModel(snap({ bundles: [after] }))
+    expect(expectedFor(now.byId.get(after.item.id)!)).toEqual(expectedOf(after))
+    const captured = captureConfirm(m, [before.item.id], 'review')!
+    expect(confirmChanged(m, captured)).toBe(false)
+    expect(confirmChanged(now, captured)).toBe(true)
+  })
+
+  it.each([
+    ['another bot of the same name', { bots: [{ ...bots[0]!, id: 'b9' }] }],
+    ['the same bot, now with its notes here', { bots }, { bots: [{ ...bots[0]!, notes: false }] }],
+    ['a list that no longer reads', { bots, botsUnread: true as const }]
+  ])('is stale for %s', (_n, after, before = { bots }) => {
+    const b = wt('x', 'review', MIB, { reason: reason('locked'), ...before })
+    const at = (over: object): ReturnType<typeof buildGcModel> =>
+      buildGcModel(snap({ bundles: [{ ...b, ...over }] }))
+    const captured = captureConfirm(
+      at({ locked: undefined, reason: reason('dirty') }),
+      [b.item.id],
+      'review'
+    )!
+    const same = { reason: reason('dirty') }
+    expect(confirmChanged(at(same), captured)).toBe(false)
+    expect(confirmChanged(at({ ...same, ...after }), captured)).toBe(true)
+  })
+})

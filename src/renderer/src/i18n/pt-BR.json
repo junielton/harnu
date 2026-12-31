@@ -3386,7 +3386,10 @@
           "unknownAge": "O Harnu não sabe quando ele foi usado pela última vez.",
           "withinGrace": "Última atividade {ago}, dentro do período de carência.",
           "kept": "Você marcou como Manter."
-        }
+        },
+        "botHome": "Um bot mora aqui, e as notas dele iriam junto com a pasta.",
+        "botRoutine": "Uma rotina de um bot está configurada para executar aqui.",
+        "botsUnread": "O Harnu não conseguiu ler a lista de bots, então não sabe se algum mora aqui."
       },
       "step": {
         "stopStack": "Parar a stack",
@@ -3726,6 +3729,9 @@
           "moveAsideFailed": "Há uma pasta no caminho e ela não pôde ser movida. Mova ou renomeie você mesmo e tente de novo.",
           "pathExists": "Já existe uma pasta nesse caminho. Mova-a e tente de novo.",
           "linkedFolder": "Uma pasta acima desse caminho é um link que um bot pode ter criado. Coloque a pasta de volta e tente de novo.",
+          "bot": "Um bot mora na pasta que está nesse caminho, ou tem uma rotina definida para executar nela, então o Harnu a deixa onde está. Para restaurar a guardada, mova essa pasta você mesmo e tente de novo.",
+          "botsUnread": "O Harnu não conseguiu ler a lista de bots, então não sabe se algum mora na pasta que está nesse caminho, e a deixa onde está. Tente de novo em instantes, ou mova a pasta você mesmo.",
+          "workInArchive": "Um bot usa a pasta que está nesse caminho, então o Harnu a deixa ali. O trabalho da worktree guardada que não está nela continua no arquivo. Para trazer tudo de volta, até os arquivos que o git ignora, mova essa pasta para outro lugar e clique em Restaurar.",
           "other": "A restauração falhou: {message}. Nada foi perdido e o arquivo está intacto. Tente de novo ou copie o comando para começar uma worktree nova na branch."
         },
         "toast": {
@@ -3940,7 +3946,10 @@
         "stackUsedElsewhere": "Outra pasta com uma sessão usa essa stack, então o Harnu não a parou e deixou o worktree como estava.",
         "rollbackFailed": "O que a ação tinha mudado (um bloqueio, uma stack parada) não pôde ser desfeito: confira.",
         "prepLeftStack": "O worktree foi removido depois de o Harnu parar a stack compartilhada, então a stack ficou parada porque a pasta dela sumiu.",
-        "operationInProgress": "Um rebase, bisect ou git am está em andamento neste worktree, então ele foi deixado como estava. Termine ou aborte, depois Scan now."
+        "operationInProgress": "Um rebase, bisect ou git am está em andamento neste worktree, então ele foi deixado como estava. Termine ou aborte, depois Scan now.",
+        "botHome": "Um bot mora neste worktree, então ele foi deixado como estava. Escanear agora o mostra em Precisa de revisão.",
+        "botRoutine": "Uma rotina de um bot está configurada para executar neste worktree, então ele foi deixado como estava. Escanear agora o mostra em Precisa de revisão.",
+        "botsUnread": "O Harnu não conseguiu ler a lista de bots, então ele foi deixado como estava."
       },
       "opinion": {
         "safe": "Seguro",
@@ -4229,6 +4238,12 @@
         "lockFailed": "O Harnu desbloqueou {path} durante uma limpeza que não terminou e não conseguiu bloquear de novo:",
         "lockMismatch": "O Harnu desbloqueou {path} durante uma limpeza que não terminou, e a conferência agora diz que não é claramente o mesmo worktree:",
         "lockAnyway": "Bloquear este worktree mesmo assim"
+      },
+      "bots": {
+        "home": "O bot {names} mora aqui. As notas dele vão para a lixeira do sistema junto com a pasta, e as refs de arquivo não guardam arquivos que o git ignora. Copie as notas que quer manter para outra pasta antes e depois use Remover bot em Automações: ele as deixa aqui. | Os bots {names} moram aqui. As notas deles vão para a lixeira do sistema junto com a pasta, e as refs de arquivo não guardam arquivos que o git ignora. Copie as notas que quer manter para outra pasta antes e depois use Remover bot em Automações: ele as deixa aqui.",
+        "homeForGood": "O bot {names} mora aqui. As instruções e as notas dele são apagadas junto com a pasta, sem passar pela lixeira do sistema. Copie o que quer manter para outra pasta antes e depois use Remover bot em Automações: ele deixa os arquivos aqui. | Os bots {names} moram aqui. As instruções e as notas deles são apagadas junto com a pasta, sem passar pela lixeira do sistema. Copie o que quer manter para outra pasta antes e depois use Remover bot em Automações: ele deixa os arquivos aqui.",
+        "routine": "Uma rotina do bot {names} está configurada para executar aqui, e não executa sem esta pasta. Mude a rotina ou use Remover bot em Automações primeiro. | Rotinas dos bots {names} estão configuradas para executar aqui, e não executam sem esta pasta. Mude as rotinas ou use Remover bot em Automações primeiro.",
+        "unread": "O Harnu não conseguiu ler a lista de bots. Se algum mora aqui, as notas dele vão junto com a pasta."
       }
     }
   },

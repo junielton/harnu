@@ -17,7 +17,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { planArchive } from '../reaper/archive-core'
 import { ARCHIVE_IDENTITY, archiveTip, archiveWip } from '../reaper/archive-shell'
-import { removeWorktreeAdmin } from '../reaper/worktree-admin-shell'
+import { findAdminDir, removeWorktreeAdmin } from '../reaper/worktree-admin-shell'
 import { rawRm } from '../raw-fs'
 import { runFile } from '../spawn-runner'
 import {
@@ -724,6 +724,52 @@ export async function restoreWorktree(record: ShelveRecord): Promise<RestoreResu
   } catch (err) {
     if (added) await removeCreated(repo, target)
     return failRestore('worktree-add-failed', messageOf(err))
+  }
+}
+
+/**
+ * Whether the folder at `worktreePath` is a checkout somebody made there AFTER the shelve: `same` when it
+ * is on the shelved branch (or commit), `other` when it holds something else, null when it is none. Git
+ * writes `commondir` once, as it adds a worktree, so its date tells such a checkout from the half of a
+ * folder that an interrupted shelve left: that one is registered too, but from before.
+ */
+export async function broughtBack(shelved: {
+  repoPath: string
+  worktreePath: string
+  branch: string | null
+  headSha: string
+  shelvedAt: number
+}): Promise<'same' | 'other' | null> {
+  const { repoPath, worktreePath: wt } = shelved
+  try {
+    const admin = await findAdminDir(repoPath, wt, git, { assumeUnlocked: true })
+    if (!admin) return null
+    if ((await fs.stat(path.join(admin, 'commondir'))).mtimeMs < shelved.shelvedAt) return null
+    // The folder is really that checkout: git run inside it must answer with the same registration.
+    const own = (await git(wt, ['rev-parse', '--absolute-git-dir'])).trim()
+    if ((await fs.realpath(own)) !== (await fs.realpath(admin))) return null
+    const head = await resolveCommit(wt, 'HEAD')
+    if (head === null) return null
+    const ref = (await git(wt, ['rev-parse', '--symbolic-full-name', 'HEAD'])).trim()
+    const same = shelved.branch ? ref === `refs/heads/${shelved.branch}` : head === shelved.headSha
+    return same ? 'same' : 'other'
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Whether the archive may hold work that is not in the checkout at the record's path as commits: changed,
+ * new or ignored files, stashes, or commits its HEAD does not have. A question git cannot answer counts as yes.
+ */
+export async function onlyInArchive(record: ShelveRecord): Promise<boolean> {
+  try {
+    if (record.ignored !== null || record.stashes.length > 0) return true
+    if ((await treeOfCommit(record.repoPath, record.headSha)) !== record.wipTree) return true
+    await git(record.worktreePath, ['merge-base', '--is-ancestor', record.headSha, 'HEAD'])
+    return false
+  } catch {
+    return true
   }
 }
 

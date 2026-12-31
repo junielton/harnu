@@ -3386,7 +3386,10 @@
           "unknownAge": "Harnu has no sign of when it was last used.",
           "withinGrace": "Last activity {ago}, inside the grace period.",
           "kept": "You marked it Keep."
-        }
+        },
+        "botHome": "A bot lives here, and its notes would go with the folder.",
+        "botRoutine": "A routine of a bot is set to run here.",
+        "botsUnread": "Harnu could not read its list of bots, so it cannot tell whether one lives here."
       },
       "step": {
         "stopStack": "Stop the stack",
@@ -3726,6 +3729,9 @@
           "moveAsideFailed": "A folder is in the way at that path and could not be moved aside. Move or rename it yourself, then try again.",
           "pathExists": "A folder already exists at that path. Move it aside, then try again.",
           "linkedFolder": "A folder above that path is a link that a bot can have made. Put the folder back, then try again.",
+          "bot": "A bot lives in the folder at that path, or has a routine set to run there, so Harnu leaves it where it is. To restore the shelved one, move that folder yourself, then try again.",
+          "botsUnread": "Harnu could not read its list of bots, so it cannot tell whether one lives in the folder at that path, and leaves it where it is. Try again in a moment, or move the folder yourself.",
+          "workInArchive": "A bot uses the folder at that path, so Harnu leaves it there. Work of the shelved worktree that is not in it is still in the archive. To bring all of it back, files that git ignores too, move that folder away and press Restore.",
           "other": "Restoring failed: {message}. Nothing was lost and the archive is untouched. Try again, or copy the command to start a fresh worktree on the branch."
         },
         "toast": {
@@ -3940,7 +3946,10 @@
         "stackUsedElsewhere": "Another folder with a session uses that stack, so Harnu did not stop it and left the worktree alone.",
         "rollbackFailed": "What the action had changed (a lock, a stopped stack) could not be put back: check it.",
         "prepLeftStack": "The worktree was removed after Harnu stopped its shared stack, so the stack was left stopped because its folder is gone.",
-        "operationInProgress": "A rebase, bisect or git am is in progress in this worktree, so it was left alone. Finish or abort it, then Scan now."
+        "operationInProgress": "A rebase, bisect or git am is in progress in this worktree, so it was left alone. Finish or abort it, then Scan now.",
+        "botHome": "A bot lives in this worktree, so it was left alone. Scan now shows it in Needs review.",
+        "botRoutine": "A routine of a bot is set to run in this worktree, so it was left alone. Scan now shows it in Needs review.",
+        "botsUnread": "Harnu could not read its list of bots, so it was left alone."
       },
       "opinion": {
         "safe": "Safe",
@@ -4229,6 +4238,12 @@
         "lockFailed": "Harnu unlocked {path} during a clean that didn't finish and could not lock it again:",
         "lockMismatch": "Harnu unlocked {path} during a clean that didn't finish, and the check just now says this is not clearly the same worktree:",
         "lockAnyway": "Lock this worktree anyway"
+      },
+      "bots": {
+        "home": "The bot {names} lives here. Its notes go to the OS trash with the folder, and the archive refs hold no file that git ignores. Copy the notes you want to keep to another folder first, then use Remove bot in Automations: it leaves them here. | The bots {names} live here. Their notes go to the OS trash with the folder, and the archive refs hold no file that git ignores. Copy the notes you want to keep to another folder first, then use Remove bot in Automations: it leaves them here.",
+        "homeForGood": "The bot {names} lives here. Its instructions and notes are deleted with the folder, without the OS trash. Copy what you want to keep to another folder first, then use Remove bot in Automations: it leaves the files here. | The bots {names} live here. Their instructions and notes are deleted with the folder, without the OS trash. Copy what you want to keep to another folder first, then use Remove bot in Automations: it leaves the files here.",
+        "routine": "A routine of the bot {names} is set to run here, and it cannot run without this folder. Change the routine or use Remove bot in Automations first. | Routines of the bots {names} are set to run here, and they cannot run without this folder. Change the routines or use Remove bot in Automations first.",
+        "unread": "Harnu could not read its list of bots. If one lives here, its notes go with the folder."
       }
     }
   },

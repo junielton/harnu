@@ -857,7 +857,10 @@ reportOnly, thresholdDays }, nextCycleAt }`. Read `bucket`, `reasonCode` and `re
   `folderAlias` is a basename, `id` is `<repo>::<kind>::<branch>::<hash>`. A review `reason`
   is a fixed sentence per `reasonCode` ("Cleanup stopped at <step>." for a halted clean;
   `check-failed` = Harnu could not look inside, unlike `nested-worktree`;
-  `operation-in-progress` = a rebase, bisect or git am must be finished or aborted). A
+  `operation-in-progress` = a rebase, bisect or git am must be finished or aborted;
+  `bot-home` = a bot of the operator lives there and its notes would go too, `bot-routine` = a bot's routine
+  is set to run there, `bots-unread` = Harnu could not read its list of bots: only the operator removes
+  such a worktree, and a release does not change that). A
   worktree in a blocked folder lists with `agentControllable: false`. `folder` narrows
   `bundles`, `totals` and `archives` to that repo and its worktrees (by repo, not location)
   and omits `orphanVolumes` and the trash totals; a blocked `folder` is `FOLDER_NOT_ALLOWED`.
@@ -874,7 +877,11 @@ reportOnly, thresholdDays }, nextCycleAt }`. Read `bucket`, `reasonCode` and `re
   recreate it yourself. If the restore fails, the call returns `SHELVED_RESTORE_FAILED` with the reason (for
   example `repo-busy`: retry in a moment): nothing is started in another folder. Tell the operator that **Cleanup →
   Shelved → Restore** does the same by hand. Automation runs never restore. A folder already standing at the
-  path is moved aside to `<path>.leftover-<time>`, not deleted. The archive refs of a shelved worktree cannot be
+  path is moved aside to `<path>.leftover-<time>`, not deleted, unless a bot lives in it or has a routine there: then it
+  stays, and is used as it is when it is a working checkout (the worktree can then still be in `shelved`: its archive
+  holds work that the checkout lacks); else the call fails with reason `bot`, and only the operator may move that
+  folder. `bots-unread` = Harnu could not read its list of bots, so it starts nothing in a folder that stands there: retry
+  in a moment, then tell the operator. The archive refs of a shelved worktree cannot be
   deleted by hand until it is restored. `GC_NOT_READY` right after start: retry. On the `observe` automation allowlist.
 - `release_worktree({ folder })` or `release_worktree({ id })` — exactly one — says "this
   worktree's PR merged and I am done with it" (an `id` from `list_cleanup` also reaches a
@@ -883,7 +890,7 @@ reportOnly, thresholdDays }, nextCycleAt }`. Read `bucket`, `reasonCode` and `re
   only once the PR merged. A release is tied to the branch tip: new commits void it. It
   never overrides a safety rule (dirty tracked files or unpushed commits, an open idle
   session, a shared stack, a nested worktree, a git-locked worktree, a Keep mark, a
-  never-clean path, an unresolvable path). ACK `{ ok, op, folderAlias, branch, released, alreadyReleased, bucketAfter, reason, reasonCode,
+  never-clean path, an unresolvable path, a bot that lives or works there). ACK `{ ok, op, folderAlias, branch, released, alreadyReleased, bucketAfter, reason, reasonCode,
 deleted: false, message }` — report `bucketAfter`/`reason` instead of promising a cleanup
   (a worktree whose last cleanup halted stays in `review` about a day). Idempotent
   (`alreadyReleased`). Refusals: `FATE_NOT_MERGED` (not merged with a strong proof),
