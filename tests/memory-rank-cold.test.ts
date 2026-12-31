@@ -291,6 +291,21 @@ describe('S-11 — only the order changes', () => {
     expect(await listed(chain, WORDS)).toEqual([holds, successor, replaced])
   })
 
+  it('lifts no replaced page whose successor would bring another group past a cold match', async () => {
+    // Every word and none of them as written, so the successor may stand before what it replaced.
+    const apart = 'lantern by the harbor'
+    const coldFull = session('2030-01-01', 'a')
+    const replaced = concept('b-replaced')
+    const successor = concept('c-successor')
+    const dir = await memory({
+      [coldFull]: digest('2030-01-01', apart),
+      [replaced]: typed(1, { supersededBy: entryId(2) }, apart),
+      [successor]: typed(2, { supersedes: entryId(1) }, 'only the harbor')
+    })
+    expect(await listed(dir, WORDS)).toEqual([coldFull, successor, replaced])
+    expect(await listed(dir, WORDS, { limit: 2 })).toEqual([coldFull, successor])
+  })
+
   it('sinks a cold page a link added, and no match below a page without the words', async () => {
     const seed = concept('seed')
     const linkedOld = session('2030-01-01', 'a')
@@ -685,10 +700,24 @@ function plainSort(
     list.splice(to, 0, row)
   }
   const cold = (row: Row): boolean => made[row.page].cold
+  // A successor stands before the page it replaced when it holds the query at least as much.
+  const claim = (row: Row): number => Math.min(matchGroup(query, made, row) ?? 0, 0)
+  const replacement = (old: Row): Row | undefined => {
+    const next = byName.get(successors.find(([page]) => page === old.page)?.[1] ?? '')
+    return next && next.via === 'hit' && old.via === 'hit' && claim(next) <= claim(old)
+      ? next
+      : undefined
+  }
+  const drags = (row: Row): boolean => {
+    for (let next = replacement(row); next; next = replacement(next)) {
+      if (Math.floor(block(next)) > Math.floor(block(row))) return true
+    }
+    return false
+  }
   // A fresh match comes up to stand before the first cold one of its group.
   for (const row of [...list]) {
     const group = matchGroup(query, made, row)
-    if (group === undefined || cold(row)) continue
+    if (group === undefined || cold(row) || drags(row)) continue
     const first = list.findIndex((other) => cold(other) && matchGroup(query, made, other) === group)
     if (first >= 0 && first < list.indexOf(row)) move(row, first)
   }
@@ -701,10 +730,10 @@ function plainSort(
     }
   }
   // A successor comes up to stand before the page it replaced.
-  const claim = (row: Row): number => Math.min(matchGroup(query, made, row) ?? 0, 0)
-  for (const [old, next] of successors) {
-    const [a, b] = [byName.get(old), byName.get(next)]
-    if (!a || !b || a.via !== 'hit' || b.via !== 'hit' || claim(b) > claim(a)) continue
+  for (const [old] of successors) {
+    const a = byName.get(old)
+    const b = a && replacement(a)
+    if (!a || !b) continue
     if (list.indexOf(b) > list.indexOf(a)) move(b, list.indexOf(a))
   }
   return list.map((row) => row.page)
