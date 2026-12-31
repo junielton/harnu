@@ -485,4 +485,6 @@ export interface ShelveRestoreAck {
   movedAside?: string | null
   reason?: ShelvedRestoreFailure
   message?: string
+  /** Not restored, but the folder there is a checkout a bot uses: a session of it opens there as it is. */
+  usable?: true
 }

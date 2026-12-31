@@ -40,6 +40,8 @@ export function failureKey(reason: ShelvedRestoreFailure | string | undefined): 
       return 'bot'
     case 'bots-unread':
       return 'botsUnread'
+    case 'work-in-archive':
+      return 'workInArchive'
     default:
       return 'other'
   }
@@ -54,6 +56,7 @@ export function offersFreshWorktree(reason: ShelvedRestoreFailure | string | und
     'path-exists',
     'linked-folder',
     'bot',
-    'bots-unread'
+    'bots-unread',
+    'work-in-archive'
   ].includes(reason ?? '')
 }

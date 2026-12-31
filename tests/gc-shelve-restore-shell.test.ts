@@ -77,6 +77,8 @@ function harness(over: Partial<ShelveRestoreDeps> = {}): Harness {
     botLink: async () => null,
     botHold: async () => null,
     broughtBack: async () => null,
+    onlyInArchive: async () => false,
+    botsLoaded: async () => undefined,
     inUse: async () => inUse.value,
     moveAside,
     lock: async <T>(_repo: string, work: () => Promise<T>): Promise<RepoLockResult<T>> => {

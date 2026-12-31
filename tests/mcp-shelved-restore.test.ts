@@ -128,6 +128,16 @@ describe('create_session', () => {
     expect(dispatch).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['bot', /operator to move that folder away.*press Restore/, /Do not move it yourself/],
+    ['bots-unread', /Retry in a moment/, /tell the operator/]
+  ])('%s: the next step is one that works', async (reason, first, second) => {
+    h.ensure = async () => ({ ...failed, reason })
+    const next = JSON.stringify(body(await createSession({}, ctx())).nextActions)
+    expect(next).toMatch(first)
+    expect(next).toMatch(second)
+  })
+
   it('does not touch a folder that is not shelved', async () => {
     await createSession({}, ctx())
     expect(h.log.some((l) => l.startsWith('restore:'))).toBe(false)

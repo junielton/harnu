@@ -84,12 +84,19 @@ export function shapeDenial(
   // The code carries the engine's reason and message so the agent can tell the operator why.
   const shelved = /^SHELVED_RESTORE_FAILED: ([a-z-]+): ([\s\S]*)$/.exec(result)
   if (shelved) {
+    const way: Record<string, string> = {
+      bot: 'Nothing was lost: the work is archived. A bot needs the folder that stands there. Do not move it yourself: ask the operator to move that folder away, then to open Cleanup, find the worktree in the Shelved card and press Restore. Then retry.',
+      'bots-unread':
+        'Nothing was lost: the work is archived. Retry in a moment. If it keeps failing, tell the operator that Harnu cannot read its list of bots.'
+    }
     return {
       error: 'SHELVED_RESTORE_FAILED',
       message: `The shelved worktree${at} could not be restored (${shelved[1]}): ${shelved[2]}`,
       nextActions: [
         {
-          do: 'Nothing was lost: the work is archived. Ask the operator to open Cleanup, find the worktree in the Shelved card and press Restore, then retry. If the reason is repo-busy, simply retry in a moment.',
+          do:
+            way[shelved[1]!] ??
+            'Nothing was lost: the work is archived. Ask the operator to open Cleanup, find the worktree in the Shelved card and press Restore, then retry. If the reason is repo-busy, simply retry in a moment.',
           why: 'A session or terminal never starts in a missing or wrong folder, so the call stopped instead of opening one.'
         }
       ]

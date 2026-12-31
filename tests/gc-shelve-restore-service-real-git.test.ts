@@ -2,7 +2,15 @@
 // executor, then bring it back through `ensure` / `restoreById` the way a resume or Cleanup would.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
 import * as path from 'node:path'
 import { setBotSource, type BotFacts } from '../src/main/gc/gc-bots'
 import { probeShelve } from '../src/main/gc/shelve-probe-shell'
@@ -140,32 +148,109 @@ describe('a folder a bot needs is never moved aside', () => {
   }
   const id = (): string => `${fx.repo}::worktree::${fx.wt}`
 
+  /** Nothing in the worktree but its commits (and the dependency dirs, which the archive leaves out). */
+  const onlyCommits = (): void => {
+    git(fx.wt, 'reset', '-q', '--hard')
+    git(fx.wt, 'clean', '-fdxq')
+    mkdirSync(path.join(fx.wt, 'node_modules'))
+    writeFileSync(path.join(fx.wt, 'node_modules', 'x.js'), 'x')
+  }
+
   it.each(['ensure', 'restoreById'] as const)(
-    '%s: a checkout made again by hand is the worktree, back: it stays, and the entry goes',
+    '%s: a checkout made again by hand is the worktree, back, when the archive has nothing but commits',
     async (how) => {
+      onlyCommits()
       await shelve()
       const archives = archiveRefs(fx.repo)
       git(fx.repo, 'worktree', 'add', '-q', fx.wt, 'feat/x')
       const note = botLivesHere()
+      git(fx.wt, 'commit', '-q', '--allow-empty', '-m', 'later')
       const out = await restorer[how](how === 'ensure' ? fx.wt : id())
       expect(out.status).toBe('present')
       expect(readFileSync(note, 'utf8')).toBe('a note')
       expect(leftovers()).toEqual([])
-      // What only the old folder held is still in the archive, and no later start looks at it again.
       expect(archiveRefs(fx.repo)).toEqual(archives)
       expect((await restorer.ensure(fx.wt)).status).toBe('not-shelved')
     }
   )
 
-  it('also after commits on it, and for a routine that is set to run in it', async () => {
+  it.each<[string, () => void]>([
+    ['an edited file', () => writeFileSync(path.join(fx.wt, 'tracked.txt'), 'edited\n')],
+    ['a new file', () => writeFileSync(path.join(fx.wt, 'draft.md'), 'draft\n')],
+    ['only a file that git ignores', () => writeFileSync(path.join(fx.wt, '.env'), 'KEY=1\n')],
+    [
+      'a stash of the branch',
+      () => {
+        writeFileSync(path.join(fx.wt, 'tracked.txt'), 'stashed\n')
+        git(fx.wt, 'stash', 'push', '-q', '-m', 'mine')
+      }
+    ]
+  ])(
+    '%s in the archive keeps it on the list, and what starts there still may',
+    async (_n, dirtied) => {
+      onlyCommits()
+      dirtied()
+      await shelve()
+      git(fx.repo, 'worktree', 'add', '-q', fx.wt, 'feat/x')
+      const note = botLivesHere()
+      const out = await restorer.ensure(fx.wt)
+      expect(out.status).toBe('occupied')
+      expect(toRestoreAck(out)).toMatchObject({
+        ok: false,
+        status: 'failed',
+        reason: 'work-in-archive',
+        usable: true
+      })
+      expect(existsSync(note)).toBe(true)
+      expect(leftovers()).toEqual([])
+      expect(await entries()).toBe(1)
+    }
+  )
+
+  it('so does a commit that the checkout does not have, since the archive may be its only copy', async () => {
+    onlyCommits()
+    git(fx.wt, 'commit', '-q', '--allow-empty', '-m', 'mine')
+    await shelve()
+    git(fx.repo, 'branch', '-f', 'feat/x', 'main')
+    git(fx.repo, 'worktree', 'add', '-q', fx.wt, 'feat/x')
+    botLivesHere()
+    expect(await restorer.ensure(fx.wt)).toMatchObject({ reason: 'work-in-archive' })
+    expect(await entries()).toBe(1)
+  })
+
+  it('and what Restore says to do then works: with the folder moved away, all of it comes back', async () => {
+    const before = digestTree(fx.wt, DEPENDENCY_DIRS)
     await shelve()
     git(fx.repo, 'worktree', 'add', '-q', fx.wt, 'feat/x')
-    git(fx.wt, 'commit', '-q', '--allow-empty', '-m', 'later')
+    botLivesHere()
+    expect((await restorer.restoreById(id())).status).toBe('occupied')
+    renameSync(fx.wt, `${fx.wt}-of-the-bot`)
+    expect(await restorer.restoreById(id())).toMatchObject({ status: 'restored', attached: true })
+    expect(digestTree(fx.wt, DEPENDENCY_DIRS)).toEqual(before)
+    expect(existsSync(path.join(fx.wt, '.env'))).toBe(true)
+    expect(await entries()).toBe(0)
+  })
+
+  it('a routine that is set to run in the checkout holds it too', async () => {
+    onlyCommits()
+    await shelve()
+    git(fx.repo, 'worktree', 'add', '-q', fx.wt, 'feat/x')
     const general = { id: 'b1', name: 'Ada', folder: path.join(fx.root, 'general') }
     const automations = [{ ownerBot: 'b1', folders: [fx.wt] }]
     setBotSource(async () => ({ bots: [general], automations }))
     expect((await restorer.ensure(fx.wt)).status).toBe('present')
     expect(leftovers()).toEqual([])
+  })
+
+  it('a clone that stands where the checkout was registered is not that checkout', async () => {
+    onlyCommits()
+    await shelve()
+    git(fx.repo, 'worktree', 'add', '-q', fx.wt, 'feat/x')
+    rmSync(fx.wt, { recursive: true })
+    git(fx.root, 'clone', '-q', '-b', 'feat/x', fx.repo, fx.wt)
+    botLivesHere()
+    expect(await restorer.ensure(fx.wt)).toMatchObject({ status: 'failed', reason: 'bot' })
+    expect(await entries()).toBe(1)
   })
 
   it('a checkout of another branch at that path stays too, and the shelved one is still listed', async () => {
@@ -175,12 +260,11 @@ describe('a folder a bot needs is never moved aside', () => {
     const out = await restorer.ensure(fx.wt)
     // Not a failure: a session, a terminal or the bot's Talk starts in the folder as it is.
     expect(out.status).toBe('occupied')
-    expect(toRestoreAck(out)).toMatchObject({ ok: false, status: 'failed', reason: 'bot' })
+    const no = { ok: false, status: 'failed', reason: 'bot', usable: true }
+    expect(toRestoreAck(out)).toMatchObject(no)
     expect(existsSync(note)).toBe(true)
     expect(leftovers()).toEqual([])
     expect(await entries()).toBe(1)
-    setBotSource(async () => null)
-    expect(toRestoreAck(await restorer.ensure(fx.wt))).toMatchObject({ reason: 'bots-unread' })
   })
 
   it('what is no checkout stays as well, and says why; with the bot gone the restore works', async () => {
@@ -208,12 +292,50 @@ describe('a folder a bot needs is never moved aside', () => {
     expect(await entries()).toBe(1)
   })
 
-  it('a list that cannot be read keeps the folder where it is', async () => {
+  it.each<[string, () => void]>([
+    ['a checkout of the branch', () => git(fx.repo, 'worktree', 'add', '-q', fx.wt, 'feat/x')],
+    [
+      'a checkout of another branch',
+      () => git(fx.repo, 'worktree', 'add', '-q', '-b', 'feat/y', fx.wt)
+    ],
+    ['a plain folder', () => mkdirSync(fx.wt, { recursive: true })]
+  ])(
+    'a list that cannot be read starts nothing, moves nothing and drops nothing: %s',
+    async (_n, put) => {
+      onlyCommits()
+      await shelve()
+      put()
+      setBotSource(async () => null)
+      for (const out of [await restorer.ensure(fx.wt), await restorer.restoreById(id())]) {
+        expect(out).toMatchObject({ status: 'failed', reason: 'bots-unread' })
+        expect(toRestoreAck(out).usable).toBeUndefined()
+      }
+      expect(leftovers()).toEqual([])
+      expect(await entries()).toBe(1)
+    }
+  )
+
+  it('a list that this Harnu may not use counts as unread, also when it names a bot there', async () => {
+    onlyCommits()
     await shelve()
-    mkdirSync(fx.wt, { recursive: true })
-    setBotSource(async () => null)
+    git(fx.repo, 'worktree', 'add', '-q', fx.wt, 'feat/x')
+    const ada = { id: 'b1', name: 'Ada', folder: fx.wt }
+    setBotSource(async () => ({ ...nobody, bots: [ada], readOnly: 'written by a newer Harnu' }))
     expect(await restorer.ensure(fx.wt)).toMatchObject({ status: 'failed', reason: 'bots-unread' })
-    expect(leftovers()).toEqual([])
+  })
+
+  it('a list that only is not open yet is waited for', async () => {
+    await shelve()
+    git(fx.repo, 'worktree', 'add', '-q', fx.wt, 'feat/x')
+    let open = false
+    setBotSource(
+      async () => (open ? nobody : null),
+      async () => {
+        await new Promise((r) => setTimeout(r, 20))
+        open = true
+      }
+    )
+    expect((await restorer.ensure(fx.wt)).status).toBe('restored')
   })
 
   it('without a bot, a checkout made by hand is moved aside as before', async () => {
