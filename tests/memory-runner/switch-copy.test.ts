@@ -369,7 +369,7 @@ describe('every state of the Memory chapter has its words', () => {
     'memoryPane.kept.forget': 'Forget',
     'memoryPane.kept.forgetHint': 'Erase the deleted text Harnu kept',
     'memoryPane.kept.confirm':
-      "Forget it? The deleted prompts, Claude's replies and command output from this session are erased for good. Session summaries stay. | Forget it? The deleted prompts, Claude's replies and command output from these sessions are erased for good. Session summaries stay.",
+      "Forget it? The deleted prompts, Claude's replies and command output from this session are erased for good. Session summaries and “Where we left off” stay, and can quote a reply. | Forget it? The deleted prompts, Claude's replies and command output from these sessions are erased for good. Session summaries and “Where we left off” stay, and can quote a reply.",
     'memoryPane.kept.cancel': 'Cancel',
     'memoryPane.kept.forgetting': 'Forgetting…',
     'memoryPane.kept.failed': "Couldn't forget. Try again.",

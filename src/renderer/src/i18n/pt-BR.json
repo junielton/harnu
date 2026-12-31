@@ -1246,7 +1246,7 @@
       "row": "O texto apagado de {count} sessão ainda pode ser encontrado | O texto apagado de {count} sessões ainda pode ser encontrado",
       "forget": "Esquecer",
       "forgetHint": "Remover de vez o texto apagado que o Harnu guardou",
-      "confirm": "Esquecer? O texto apagado dessa sessão (prompts, respostas do Claude e saídas de comando) é removido de vez. Os resumos de sessão ficam. | Esquecer? O texto apagado dessas sessões (prompts, respostas do Claude e saídas de comando) é removido de vez. Os resumos de sessão ficam.",
+      "confirm": "Esquecer? O texto apagado dessa sessão (prompts, respostas do Claude e saídas de comando) é removido de vez. Os resumos de sessão e o “Onde paramos” ficam, e podem citar uma resposta. | Esquecer? O texto apagado dessas sessões (prompts, respostas do Claude e saídas de comando) é removido de vez. Os resumos de sessão e o “Onde paramos” ficam, e podem citar uma resposta.",
       "cancel": "Cancelar",
       "close": "Fechar",
       "forgetting": "Esquecendo…",

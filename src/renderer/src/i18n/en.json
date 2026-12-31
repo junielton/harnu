@@ -1246,7 +1246,7 @@
       "row": "Deleted text from {count} session is still searchable | Deleted text from {count} sessions is still searchable",
       "forget": "Forget",
       "forgetHint": "Erase the deleted text Harnu kept",
-      "confirm": "Forget it? The deleted prompts, Claude's replies and command output from this session are erased for good. Session summaries stay. | Forget it? The deleted prompts, Claude's replies and command output from these sessions are erased for good. Session summaries stay.",
+      "confirm": "Forget it? The deleted prompts, Claude's replies and command output from this session are erased for good. Session summaries and “Where we left off” stay, and can quote a reply. | Forget it? The deleted prompts, Claude's replies and command output from these sessions are erased for good. Session summaries and “Where we left off” stay, and can quote a reply.",
       "cancel": "Cancel",
       "close": "Close",
       "forgetting": "Forgetting…",

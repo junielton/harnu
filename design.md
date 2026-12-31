@@ -6932,7 +6932,7 @@ the keyboard focus was in the strip, it lands on the last button, the one that w
 only when something is kept: **"Deleted text from 3 sessions is still searchable"** (true for a deleted session and for
 one that lost a prompt) and a ghost **Forget** (`title` "Erase the deleted text Harnu kept"). Forget asks once,
 **inline**: the sentence becomes "Forget it? The deleted prompts, Claude's replies and command output from these
-sessions are erased for good. Session summaries stay.", and the buttons **Forget** (`--red`) and **Cancel**, which takes
+sessions are erased for good. Session summaries and “Where we left off” stay, and can quote a reply.", and the buttons **Forget** (`--red`) and **Cancel**, which takes
 the focus. Esc is Cancel, and the focus goes back to Forget. While it runs, "Forgetting…" and both buttons
 `aria-disabled`. After 30 s with no answer it says "Still forgetting. You can close this; it goes on by itself.",
 **Forget** stays held and Cancel's button becomes **Close**, which takes the row away and stops nothing; a failure

@@ -46,7 +46,13 @@ import {
   type YourMoveMode,
   type YourMovePrefs
 } from './prefs'
-import { openYourMoveStore, setYourMoveStore, type YourMoveStore } from './store'
+import {
+  LABELS_FILE,
+  STATE_FILE,
+  openYourMoveStore,
+  setYourMoveStore,
+  type YourMoveStore
+} from './store'
 import { buildSegment } from './segment'
 import { latestNeedsRows, subscribeNeedsRows, syncAutomationCards } from './source-automations'
 import { createGateWatch, watchArchive, watchFolderRemoval } from './source-gate'
@@ -65,10 +71,8 @@ import {
   createTriggers
 } from './triggers'
 
-const STATE_FILE = 'your-move.json'
 const PREFS_FILE = 'your-move-prefs.json'
 const INSPECTIONS_FILE = 'your-move-inspections.jsonl'
-const LABELS_FILE = 'your-move-labels.jsonl'
 const AGENTS_FILE = 'your-move-agent-sessions.json'
 const EMPTY_DIR = path.join('your-move', 'empty')
 const NEWEST_CLOSED = 200

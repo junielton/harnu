@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { execFileSync } from 'node:child_process'
 import { promises as fs } from 'node:fs'
+import * as os from 'node:os'
 import * as path from 'node:path'
 import { mkRealTmp } from './helpers/tmp'
 import { useFakeHome } from './helpers/fake-home'
@@ -196,7 +197,7 @@ describe('Forget on the row', () => {
     expect(forget).not.toHaveBeenCalled()
     // Only what was deleted: a session that lost one prompt keeps its others.
     expect(wrapper!.text()).toContain(
-      "Forget it? The deleted prompts, Claude's replies and command output from these sessions are erased for good. Session summaries stay."
+      "Forget it? The deleted prompts, Claude's replies and command output from these sessions are erased for good. Session summaries and “Where we left off” stay, and can quote a reply."
     )
     expect(buttons()).toEqual(['Forget', 'Cancel'])
     expect(focused()).toBe('Cancel')
@@ -712,6 +713,8 @@ describe('the two calls behind the row', () => {
     git(repo, 'init', '-q')
     git(repo, 'commit', '-q', '--allow-empty', '-m', 'first')
     git(repo, 'worktree', 'add', '-q', '-b', 'search', worktree)
+    // Forget looks here for the transcripts that are left.
+    await fs.mkdir(path.join(os.homedir(), '.claude', 'projects'), { recursive: true })
     host.roots = [repo, worktree]
   })
 
@@ -779,4 +782,30 @@ describe('the two calls behind the row', () => {
       setPromptIndex(null)
     }
   })
+})
+
+it('answers that text may remain when a copy under userData cannot be erased', async () => {
+  const { createPromptIndex, setPromptIndex } = await import('../src/main/mcp/prompt-index')
+  const { registerMemoryReadHandlers } = await import('../src/main/memory-ipc')
+  registerMemoryReadHandlers()
+  const index = createPromptIndex({
+    dir: () => path.join(host.userData, 'prompt-index'),
+    sessions: async () => [],
+    refusal: async () => null,
+    switchStamp: async () => ''
+  })
+  setPromptIndex(index)
+  // Cards that no open store can rewrite.
+  await fs.writeFile(path.join(host.userData, 'your-move.json'), '{}')
+  try {
+    const ask = host.handlers.get('memory:kept:forget')!
+    await expect(Promise.resolve(ask({}, { folder: repo }))).resolves.toEqual({
+      ok: true,
+      count: null
+    })
+  } finally {
+    index.close()
+    await index.settled()
+    setPromptIndex(null)
+  }
 })

@@ -229,6 +229,8 @@ export interface DigestEngine {
    * digest, dated by the session's last activity. Writes no `hot.md` and keeps no state.
    */
   importSession(args: ImportArgs): Promise<ImportOutcome>
+  /** Forget: drops the text held of the sessions `gone` names, keeping dates, ids and offsets. */
+  forgetText(gone: (sessionId: string) => boolean): void
   close(): void
 }
 
@@ -978,7 +980,25 @@ export function createDigestEngine(
     return done
   }
 
+  function forgetText(gone: (sessionId: string) => boolean): void {
+    for (const [id, st] of states) {
+      if (!gone(id)) continue
+      for (const held of [st.scan, st.kept]) {
+        if (!held) continue
+        Object.assign(held.facts, {
+          asked: [],
+          openQuestions: [],
+          lastAssistantText: '',
+          lastAssistantTail: ''
+        })
+        delete held.facts.requestedBy
+      }
+    }
+    deps.saveState?.(snapshot())
+  }
+
   return {
+    forgetText,
     onTaskEdge,
     digestNow,
     catchUp,

@@ -28,6 +28,7 @@ import {
   branchKeyOf,
   branchWords,
   deriveHandoff,
+  dropSessionQuotes,
   handoffGenerated,
   handoffLabelsFor,
   handoffNotes,
@@ -577,6 +578,35 @@ async function storeSnapshot(
   )
   stored.sort((a, b) => b.at - a.at)
   for (const old of stored.slice(SNAPSHOTS_KEPT)) await fs.rm(old.file, { force: true })
+}
+
+/**
+ * Takes out of a memory's snapshots what they quote of sessions `kept` does not know (Forget). The
+ * file keeps its time, which orders the snapshots. Rejects when one cannot be read or written.
+ */
+export async function forgetSnapshotQuotes(
+  memoryDir: string,
+  kept: (id8: string) => boolean
+): Promise<void> {
+  // A write under way would put its quote back.
+  await pendingHandoffWrite(memoryDir)?.catch(() => undefined)
+  const dir = snapshotDir(memoryDir)
+  const names = await fs.readdir(dir).catch((err: NodeJS.ErrnoException) => {
+    if (err.code === 'ENOENT') return [] as string[]
+    throw err
+  })
+  for (const name of names) {
+    const file = path.join(dir, name)
+    // What a write cut short left behind is a whole copy of a page.
+    if (name.endsWith('.tmp')) await fs.rm(file, { force: true })
+    if (!name.endsWith('.md')) continue
+    const stored = await fs.readFile(file, 'utf8')
+    const next = dropSessionQuotes(stored, kept)
+    if (next === stored) continue
+    const { atime, mtime } = await fs.stat(file)
+    await atomicWriteFile(file, next, 0o600)
+    await fs.utimes(file, atime, mtime)
+  }
 }
 
 // ---- Last session -------------------------------------------------------------

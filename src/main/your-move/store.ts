@@ -42,6 +42,10 @@ export interface YourMoveStore {
   onChange(cb: (s: YourMoveState) => void): () => void
 }
 
+export const STATE_FILE = 'your-move.json'
+
+export const LABELS_FILE = 'your-move-labels.jsonl'
+
 /** Only a missing file means first run; anything else must never be read as "empty". */
 const isMissing = (e: unknown): boolean => (e as NodeJS.ErrnoException)?.code === 'ENOENT'
 
@@ -221,4 +225,41 @@ export function setYourMoveStore(s: YourMoveStore | null): void {
 
 export function getYourMoveStore(): YourMoveStore | null {
   return handle
+}
+
+/**
+ * Forget: the cards that quote a session `gone` names leave the state and the labels log. A mission
+ * card and the watchdog offer quote no session. Rejects when a file holds cards it cannot rewrite.
+ */
+export async function forgetYourMove(
+  files: { state: string; labels: string },
+  gone: (card: YourMoveCard) => boolean
+): Promise<void> {
+  const quotes = (c: YourMoveCard): boolean =>
+    c.source !== 'mission' && c.source !== 'watchdogs' && gone(c)
+  const store = getYourMoveStore()
+  if (store) {
+    await store.transact((s) => ({
+      next: { ...s, cards: s.cards.filter((c) => !quotes(c)) },
+      result: null
+    }))
+  } else if (await fs.stat(files.state).catch((e) => (isMissing(e) ? null : Promise.reject(e)))) {
+    throw new Error('your move is not open')
+  }
+  const log = await fs.readFile(files.labels, 'utf8').catch((e) => {
+    if (isMissing(e)) return ''
+    throw e
+  })
+  const lines = log.split('\n').filter(Boolean)
+  const kept = lines.filter((line) => {
+    try {
+      const { card } = JSON.parse(line) as { card?: YourMoveCard }
+      return !card || !quotes(card)
+    } catch {
+      // A cut line cannot be told apart from one that quotes a gone session.
+      return false
+    }
+  })
+  if (kept.length === lines.length) return
+  await atomicWriteFile(files.labels, kept.map((line) => `${line}\n`).join(''), 0o600)
 }

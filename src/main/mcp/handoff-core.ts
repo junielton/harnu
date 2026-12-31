@@ -524,6 +524,39 @@ export function handoffPreview(page: string, maxLines: number): string {
     .trimEnd()
 }
 
+/**
+ * A derived page without what it quotes of a session: `Last session`, its open questions and a
+ * `Next action` taken from it. Left as it is when its quote links to a session that `kept` says is
+ * still there; a quote that names no session cannot be shown to be of one, so it goes.
+ */
+export function dropSessionQuotes(page: string, kept: (id8: string) => boolean): string {
+  const { labels } = handoffLabelsFor(/^locale: (\S+)$/m.exec(page)?.[1] ?? 'en')
+  // What a person wrote in the Notes is theirs, whatever headings it holds.
+  const notes = page.indexOf(NOTES_BEGIN)
+  const end = notes === -1 ? page.length : notes
+  const lines = page.slice(0, end).split('\n')
+  let heading = ''
+  const headings = lines.map((l) => (l.startsWith('## ') ? (heading = l.slice(3)) : heading))
+  const quote = lines.find((l, i) => headings[i] === labels.lastSession && l.startsWith('> '))
+  const of = /\[\[(?:sessions|archive)\/\d{4}-\d{2}-\d{2}-([^\]-]+)[^\]]*\]\]/.exec(quote ?? '')
+  if (of && kept(of[1])) return page
+  const asked = / \(session\)(?: · [^·]*)?$/
+  const out = lines.flatMap((l, i) => {
+    const under = headings[i]
+    // What closes the page, and the Notes, stand under no heading of their own.
+    if (l.startsWith('<!--') || l.startsWith('> provenance:')) return [l]
+    if (under === labels.lastSession) return []
+    if (under === labels.openQuestions && asked.test(l)) return []
+    if (under === labels.nextAction && l.startsWith('- "')) return ['- —']
+    return [l]
+  })
+  // A list that lost every row loses its heading too.
+  const head = out
+    .join('\n')
+    .replace(new RegExp(`^## ${labels.openQuestions}\n\n(?=\n|## |> )\n?`, 'm'), '')
+  return head + page.slice(end)
+}
+
 // ---- Boot block (spec F-5) --------------------------------------------------
 
 /** The whole context a session is given at start (JavaScript string length). */

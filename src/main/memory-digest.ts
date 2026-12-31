@@ -234,6 +234,9 @@ function loadState(): DigestState {
   return state
 }
 
+/** The last write failed, so the file may still hold what was taken out of memory. */
+let stateUnsaved = false
+
 /** Writes are chained, so the last snapshot always lands last; each is tmp-then-rename. */
 let stateWrite: Promise<void> = Promise.resolve()
 function saveState(state: DigestState): void {
@@ -244,7 +247,9 @@ function saveState(state: DigestState): void {
       await fs.mkdir(app.getPath('userData'), { recursive: true })
       await fs.writeFile(`${file}.tmp`, text, 'utf8')
       await fs.rename(`${file}.tmp`, file)
+      stateUnsaved = false
     } catch (err) {
+      stateUnsaved = true
       console.error('[memory-digest] state write failed', err)
     }
   })
@@ -479,6 +484,13 @@ export function orphanWorth(
 /** Whether `home`'s memory already holds a digest of the session (S-5's orphan gather). */
 export function orphanHasDigest(home: string, sessionId: string): Promise<HasDigest> {
   return hasDigest(home, sessionId)
+}
+
+/** Forget, for the state file (S-4). Rejects when it could not be rewritten. */
+export async function forgetDigestText(gone: (sessionId: string) => boolean): Promise<void> {
+  engine?.forgetText(gone)
+  await stateWrite
+  if (stateUnsaved) throw new Error('the digest state could not be rewritten')
 }
 
 /** Teardown for `before-quit` — unsubscribe + clear timers. */

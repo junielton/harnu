@@ -7,6 +7,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vite
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
+import * as os from 'node:os'
 import * as path from 'node:path'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 
@@ -1306,6 +1307,8 @@ describe.skipIf(process.platform === 'win32')('the parts that came with chapter 
     const p = await project('kept')
     registerMemoryReadHandlers()
     const forget = vi.fn(async () => 2)
+    // Forget looks here for the transcripts that are left.
+    await fs.mkdir(path.join(os.homedir(), '.claude', 'projects'), { recursive: true })
     setPromptIndex({ forget, keptSessions: async () => 1 } as unknown as PromptIndex)
     await close(p)
 

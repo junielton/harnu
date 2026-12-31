@@ -20,6 +20,7 @@ import {
   keptPromptSessions,
   promptEraseOwed
 } from './mcp/prompt-index'
+import { forgetCopies } from './memory-forget-copies'
 import { folderExists } from './memory-digest'
 import {
   captureByDefault,
@@ -492,11 +493,26 @@ const forgets = new Set<{
   overdue: Promise<unknown>
 }>()
 
+/**
+ * The prompt index and command log, then the other copies under `userData`, each erased whatever
+ * happens to the other. A copy that could not be erased is a `null` count: some text may remain.
+ */
+async function forgetAll(checkout: string): Promise<number | null> {
+  const [index, copies] = await Promise.allSettled([
+    forgetKeptPrompts(checkout),
+    forgetCopies(checkout)
+  ])
+  if (index.status === 'rejected') throw index.reason
+  if (copies.status === 'fulfilled') return index.value
+  console.warn('[memory:forget] a copy was not erased', copies.reason)
+  return null
+}
+
 /** Noted before the first await, so a count asked right after it cannot overtake it. */
 function forgetKept(rawFolder: string): Promise<KeptForgetResult> {
   const at = keptCheckout(rawFolder)
   const answer = at.then(async (on): Promise<KeptForgetResult> =>
-    on.ok ? { ok: true, count: await forgetKeptPrompts(on.checkout) } : on
+    on.ok ? { ok: true, count: await forgetAll(on.checkout) } : on
   )
   const ended = answer.catch(() => null)
   let timer: ReturnType<typeof setTimeout>
