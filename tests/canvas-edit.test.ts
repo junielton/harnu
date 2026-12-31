@@ -51,6 +51,7 @@ import {
 } from '../src/main/canvas-core'
 import { i18n } from '@renderer/i18n'
 import { installJsdomSvgShim, svgHost } from './helpers/jsdom-svg'
+import { settleUntil } from './helpers/canvas-pane-harness'
 import { useUiStore } from '../src/renderer/src/stores/ui'
 import { mountCloseTakeover, pressEsc } from './helpers/close-takeover-harness'
 import { closeRegion } from '../src/renderer/src/composables/useTerminalFocus'
@@ -1029,7 +1030,8 @@ describe('DiagramPane — the edit loop (U3-1, U3-3, U3-8)', () => {
     const w = mountPane()
     await settle()
     canvasChangedCb?.({ path: '/wt/board.harnucanvas.json' })
-    await settle()
+    // At once, or when the pane's rest after its first drawing is over.
+    await settleUntil(() => canvasRead.mock.calls.length === 2)
     expect(canvasRead).toHaveBeenCalledTimes(2)
     expect(w.find('[data-testid="diagram-stale-banner"]').exists()).toBe(false)
     w.unmount()

@@ -875,6 +875,20 @@ describe('drawCanvasHandler — canvas map S-4: the picture in the answer', () =
     expect(payload(res)).toMatchObject({ ok: true, picture: null, pictureError: code })
   })
 
+  it('writes a board too big for a picture, and says so in place of the picture', async () => {
+    const { bridge } = pictureBridge()
+    const dispatch = bridge.dispatch.bind(bridge)
+    bridge.dispatch = async (command, ...rest) =>
+      command === 'canvas.picture'
+        ? { ok: false, code: 'BOARD_TOO_BIG', error: 'too big' }
+        : dispatch(command, ...rest)
+    const res = await drawCanvasHandler({ folder, ops: ADD }, ctxFor({ bridge }))
+    expect(res.isError).toBeFalsy()
+    expect(payload(res)).toMatchObject({ ok: true, picture: null, pictureError: 'BOARD_TOO_BIG' })
+    expect(payload(res)).not.toHaveProperty('problems')
+    expect(JSON.parse(readFileSync(canvasPath, 'utf8')).nodes).toHaveLength(2)
+  })
+
   it('says EMPTY_BOARD when the call leaves nothing to draw', async () => {
     const { bridge, commands } = pictureBridge()
     const ops = [{ op: 'remove_node', id: 'human-1' }]

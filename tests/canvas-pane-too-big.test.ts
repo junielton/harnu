@@ -1,0 +1,237 @@
+// @vitest-environment jsdom
+/**
+ * A board over the limit is not drawn until the operator asks (design.md §6 "A board too big to draw at once"),
+ * and a file rewritten many times a second leaves the window a rest between two drawings.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import type { CanvasDocument, CanvasNode } from '../src/main/canvas-core'
+import { installJsdomSvgShim } from './helpers/jsdom-svg'
+import {
+  CANVAS_PANE,
+  mountPane,
+  nodeEl,
+  settle,
+  unmountPanes,
+  waitFor
+} from './helpers/canvas-pane-harness'
+
+/** The count is `tests/canvas-work.test.ts`'s; here a board says whether it is over the limit. */
+vi.mock('../src/renderer/src/lib/canvas-work', () => ({
+  CANVAS_WORK_LIMIT: 1,
+  canvasWork: (doc: CanvasDocument) => (doc.meta.title === 'big' ? 2 : 0)
+}))
+const renders = vi.hoisted(() => ({ labels: [] as string[], takes: 0 }))
+vi.mock('../src/renderer/src/components/canvas/canvas-graph', async (original) => {
+  const real = await original<typeof import('../src/renderer/src/components/canvas/canvas-graph')>()
+  return {
+    ...real,
+    renderCanvasDocument: (...args: Parameters<typeof real.renderCanvasDocument>) => {
+      renders.labels.push(args[1].nodes[0]?.label ?? '')
+      const until = performance.now() + renders.takes
+      while (performance.now() < until);
+      return real.renderCanvasDocument(...args)
+    }
+  }
+})
+import { drawBoardPicture } from '../src/renderer/src/lib/canvas-picture'
+import { useThemeStore } from '../src/renderer/src/stores/theme'
+
+installJsdomSvgShim()
+// jsdom lacks it, and X6 calls it on a node's `mouseup`.
+Object.assign(document, { elementFromPoint: () => null })
+
+const node = (id: string, label: string): CanvasNode => ({
+  id,
+  shape: 'box',
+  x: 40,
+  y: 40,
+  width: 120,
+  height: 60,
+  label,
+  origin: 'agent'
+})
+const board = (label: string, title = 'small'): CanvasDocument => ({
+  capycanvas: 1,
+  meta: { title },
+  nodes: [node('a', label), { ...node('b', 'B'), x: 300 }],
+  edges: [{ id: 'e', source: 'a', target: 'b', origin: 'agent' }]
+})
+
+let onDisk: CanvasDocument
+let changed: (p: { path: string }) => void
+const read = vi.fn(async () => ({
+  ok: true,
+  doc: structuredClone(onDisk),
+  path: CANVAS_PANE.filePath
+}))
+const images = vi.fn(async () => ({ ok: false }))
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  renders.labels = []
+  renders.takes = 0
+  read.mockClear()
+  images.mockClear()
+  ;(window as unknown as { api: unknown }).api = {
+    canvasRead: read,
+    canvasWrite: vi.fn(async () => ({ ok: true })),
+    canvasWatchStart: vi.fn(async () => undefined),
+    canvasWatchStop: vi.fn(async () => undefined),
+    onCanvasChanged: (cb: typeof changed) => ((changed = cb), () => undefined),
+    markdownRead: images
+  }
+})
+afterEach(unmountPanes)
+
+const rewrite = (doc: CanvasDocument): void => {
+  onDisk = doc
+  changed({ path: CANVAS_PANE.filePath })
+}
+const notice = (w: VueWrapper) => w.find('[data-testid="diagram-too-big"]')
+const dirtyDot = (w: VueWrapper): boolean => w.find('[data-testid="diagram-dirty-dot"]').exists()
+/** Long enough for every rest that was started to be over. */
+const rested = (ms = 60): Promise<void> => new Promise((r) => setTimeout(r, ms))
+/** An unsaved edit of the operator: the box is picked and deleted. */
+async function edit(w: VueWrapper): Promise<void> {
+  const el = nodeEl(w, 'b')
+  for (const type of ['mousedown', 'mouseup', 'click'])
+    el.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, clientX: 310, clientY: 50 }))
+  await settle()
+  ;(w.element.querySelector('[tabindex="0"]') as HTMLElement).focus()
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete' }))
+  await waitFor('the edit', () => dirtyDot(w))
+}
+
+describe('a board over the limit', () => {
+  it('shows both counts and a button, and measures, routes and draws nothing', async () => {
+    onDisk = board('A', 'big')
+    onDisk.nodes.push({ ...node('i', ''), shape: 'image', props: { src: 'assets/a.png' } })
+    const w = mountPane()
+    await waitFor('the notice', () => notice(w).exists())
+    expect(notice(w).text()).toContain('shapes: 3, arrows: 1')
+    expect(w.find('[data-testid="diagram-zoom"]').exists()).toBe(false)
+    useThemeStore().set('light')
+    await settle()
+    expect(renders.labels).toEqual([])
+    expect(images, 'not even its images are read').not.toHaveBeenCalled()
+  })
+
+  it('is drawn once the operator asks, and stays drawn when the file changes', async () => {
+    onDisk = board('A', 'big')
+    const w = mountPane()
+    await waitFor('the notice', () => notice(w).exists())
+    await notice(w).find('button').trigger('click')
+    await waitFor('the board', () => nodeEl(w, 'a') !== null)
+    expect(notice(w).exists()).toBe(false)
+    await rested()
+    rewrite(board('A2', 'big'))
+    await waitFor('the new version', () => renders.labels.at(-1) === 'A2')
+    expect(notice(w).exists()).toBe(false)
+  })
+
+  it('stays drawn when the operator comes back to the folder, not in another pane', async () => {
+    onDisk = board('A', 'big')
+    const w = mountPane({ id: 'h-asked' })
+    await waitFor('the notice', () => notice(w).exists())
+    await notice(w).find('button').trigger('click')
+    await waitFor('the board', () => nodeEl(w, 'a') !== null)
+    w.unmount()
+    const back = mountPane({ id: 'h-asked' })
+    await waitFor('the board again', () => nodeEl(back, 'a') !== null)
+    const other = mountPane({ id: 'h-other' })
+    await waitFor('the notice of the other', () => notice(other).exists())
+  })
+
+  it('takes the place of a clean board that is rewritten past the limit, and gives it back', async () => {
+    onDisk = board('A')
+    const w = mountPane({ id: 'h-1' })
+    await waitFor('the board', () => nodeEl(w, 'a') !== null)
+    await rested()
+    rewrite(board('A2', 'big'))
+    await waitFor('the notice', () => notice(w).exists())
+    expect(nodeEl(w, 'a')).toBeNull()
+    expect(dirtyDot(w)).toBe(false)
+    await rested()
+    rewrite(board('A3'))
+    await waitFor('the board', () => nodeEl(w, 'a') !== null)
+    expect(notice(w).exists()).toBe(false)
+  })
+
+  it('never takes the place of unsaved edits: the banner does', async () => {
+    onDisk = board('A')
+    const w = mountPane({ id: 'h-2' })
+    await waitFor('the board', () => nodeEl(w, 'b') !== null)
+    await edit(w)
+    rewrite(board('A2', 'big'))
+    await waitFor('the banner', () => w.find('[data-testid="diagram-stale-banner"]').exists())
+    expect(notice(w).exists()).toBe(false)
+    expect(nodeEl(w, 'a')).not.toBeNull()
+    expect(dirtyDot(w)).toBe(true)
+  })
+})
+
+it('gets no picture: the answer is a code, and nothing is drawn for it', async () => {
+  const picture = await drawBoardPicture({ doc: board('A', 'big'), dir: '/wt' })
+  expect(picture).toMatchObject({ ok: false, code: 'BOARD_TOO_BIG' })
+  expect(renders.labels).toEqual([])
+})
+
+describe('a file rewritten again and again', () => {
+  it('is drawn with a rest as long as the drawing, and ends on the last version', async () => {
+    onDisk = board('0')
+    const w = mountPane({ id: 'h-3' })
+    await waitFor('the board', () => nodeEl(w, 'a') !== null)
+    await rested()
+    renders.labels = []
+    renders.takes = 100
+    for (let i = 1; i <= 30; i++) {
+      rewrite(board(String(i)))
+      await rested(10)
+    }
+    await waitFor('the last version', () => renders.labels.at(-1) === '30')
+    // Thirty versions; without a rest every one of them would be drawn.
+    expect(renders.labels.length).toBeLessThan(10)
+    await rested(400)
+    expect(renders.labels.at(-1)).toBe('30')
+  })
+
+  it('keeps an edit made while the new version was being read', async () => {
+    onDisk = board('A')
+    const w = mountPane({ id: 'h-4' })
+    await waitFor('the board', () => nodeEl(w, 'b') !== null)
+    await rested()
+    let answer: (() => void) | undefined
+    read.mockImplementationOnce(async () => {
+      await new Promise<void>((r) => (answer = r))
+      return { ok: true, doc: board('A2'), path: CANVAS_PANE.filePath }
+    })
+    rewrite(board('A2'))
+    await waitFor('the read', () => answer !== undefined)
+    await edit(w)
+    answer!()
+    await waitFor('the banner', () => w.find('[data-testid="diagram-stale-banner"]').exists())
+    expect(dirtyDot(w)).toBe(true)
+    expect(renders.labels).toEqual(['A'])
+  })
+
+  it('hears a write that lands while an earlier one is being read', async () => {
+    onDisk = board('A')
+    const w = mountPane({ id: 'h-5' })
+    await waitFor('the board', () => nodeEl(w, 'a') !== null)
+    await rested()
+    let answer: (() => void) | undefined
+    read.mockImplementationOnce(async () => {
+      await new Promise<void>((r) => (answer = r))
+      return { ok: true, doc: board('old'), path: CANVAS_PANE.filePath }
+    })
+    rewrite(board('old'))
+    await waitFor('the read', () => answer !== undefined)
+    rewrite(board('new'))
+    answer!()
+    await waitFor('the last version', () => renders.labels.at(-1) === 'new')
+    await rested()
+    expect(renders.labels.at(-1)).toBe('new')
+  })
+})

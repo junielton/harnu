@@ -1,3 +1,11 @@
+<script lang="ts">
+/**
+ * The boards over the limit that the operator asked to have drawn, by pane and file. Out here because
+ * the pane is unmounted whenever another folder is on screen, and is still open all the while.
+ */
+const drawnAnyway = new Set<string>()
+</script>
+
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useFocusRegion } from '../composables/useTerminalFocus'
@@ -31,6 +39,8 @@ import {
 import { setCanvasFileOrder } from './canvas/canvas-routing'
 import { FRAME_SHAPE, toX6Node, type ResolvedImages } from './canvas/canvas-cells'
 import { resolveImages } from './canvas/canvas-images'
+import { CANVAS_WORK_LIMIT, canvasWork } from '../lib/canvas-work'
+import Button from './ui/Button.vue'
 import { FRAME_NAME_INSET, FRAME_NAME_X, FRAME_NAME_Y } from './canvas/canvas-text'
 import { arrowEdgeEnds, pointInRect, topmostNodeId } from './canvas/canvas-arrow'
 import {
@@ -153,7 +163,12 @@ function dirname(p: string): string {
 
 const fileName = computed<string>(() => basename(filePath.value))
 
-type ViewState = { status: 'loading' } | { status: 'ready' } | { status: 'error'; code: string }
+type ViewState =
+  | { status: 'loading' }
+  | { status: 'ready' }
+  | { status: 'error'; code: string }
+  /** Over the limit and not asked for: nothing of it is measured, routed or drawn. */
+  | { status: 'too-big'; nodes: number; edges: number }
 const state = ref<ViewState>({ status: 'loading' })
 
 /** The last document read from disk — the authority this pane renders (spec §4). */
@@ -1584,34 +1599,101 @@ function currentDraft(
   return buildCanvasDocumentFromCells(cells, base, nowIso ?? base.meta.updatedAt ?? '', stack)
 }
 
+/** The longest wait for X6 to say it has drawn every cell. */
+const DRAWN_BY_MS = 5000
+/** The newest load; an older one still reading its file has nothing left to say. */
+let turn = 0
+/** `loading` until the board is drawn, then `resting` for as long as that took. */
+let phase: 'idle' | 'loading' | 'resting' = 'idle'
+/** The file changed since the newest load began to read it. */
+let missed = false
+/** A first fit that no load has got to yet. */
+let wantsFit = false
+
+const askedFor = (path: string): string => `${props.pane.id} ${path}`
+
 async function load(path: string, fit: boolean): Promise<void> {
   if (!path) {
     state.value = { status: 'error', code: 'invalid-path' }
     return
   }
+  const mine = ++turn
+  const editedBefore = dirty.value
+  phase = 'loading'
+  missed = false
+  wantsFit ||= fit
   state.value = { status: 'loading' }
-  const res = await window.api.canvasRead(path)
-  if (!res.ok) {
-    state.value = { status: 'error', code: res.code }
-    doc.value = null
-    return
+  let drawing = 0
+  try {
+    const res = await window.api.canvasRead(path)
+    const tooBig =
+      res.ok && !drawnAnyway.has(askedFor(path)) && canvasWork(res.doc, 'pane') > CANVAS_WORK_LIMIT
+    const found = res.ok && !tooBig ? await resolveImages(res.doc, dirname(res.path)) : {}
+    if (mine !== turn) return
+    if (dirty.value && !editedBefore) {
+      // The operator edited the board while this was read: theirs stays (§7.3 case B).
+      state.value = { status: 'ready' }
+      staleOnDisk.value = true
+      return
+    }
+    if (!res.ok) {
+      state.value = { status: 'error', code: res.code }
+      doc.value = null
+      return
+    }
+    doc.value = tooBig ? null : res.doc
+    images.value = found
+    if (tooBig) {
+      const { nodes, edges } = res.doc
+      state.value = { status: 'too-big', nodes: nodes.length, edges: edges.length }
+      withoutTracking(() => graph.value?.clearCells())
+    } else {
+      state.value = { status: 'ready' }
+      // The host is `v-show`n rather than `v-if`d, so it already has layout — but
+      // wait a tick anyway so a first mount measures a laid-out container.
+      await nextTick()
+      drawing = performance.now()
+      fit = wantsFit
+      wantsFit = false
+      await draw(res.doc, fit)
+    }
+    // The board on screen is now exactly the file on disk: no unsaved edits, and
+    // an undo history that would otherwise describe a document that no longer
+    // exists (§7.3 case A).
+    dirty.value = false
+    staleOnDisk.value = false
+    dismissUnsavedToast()
+    rename.value = null
+    graph.value?.cleanHistory()
+    refreshHistoryFlags()
+  } finally {
+    if (mine === turn) void rest(mine, drawing)
   }
-  doc.value = res.doc
-  images.value = await resolveImages(res.doc, dirname(res.path))
-  state.value = { status: 'ready' }
-  // The host is `v-show`n rather than `v-if`d, so it already has layout — but
-  // wait a tick anyway so a first mount measures a laid-out container.
-  await nextTick()
-  await draw(res.doc, fit)
-  // The board on screen is now exactly the file on disk: no unsaved edits, and
-  // an undo history that would otherwise describe a document that no longer
-  // exists (§7.3 case A).
-  dirty.value = false
-  staleOnDisk.value = false
-  dismissUnsavedToast()
-  rename.value = null
-  graph.value?.cleanHistory()
-  refreshHistoryFlags()
+}
+
+/**
+ * Leave the window alone for as long as the drawing begun at `from` took (0: nothing was drawn), so a file
+ * rewritten many times a second does not keep it busy. Then follow the file again, from its last version.
+ */
+async function rest(mine: number, from: number): Promise<void> {
+  phase = 'resting'
+  const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms))
+  if (from > 0 && graph.value?.getCellCount()) {
+    // X6 draws the cells in slices after `draw` has returned.
+    await Promise.race([
+      new Promise<void>((done) => graph.value?.once('render:done', () => done())),
+      pause(DRAWN_BY_MS)
+    ])
+    await pause(performance.now() - from)
+  }
+  if (mine !== turn || unmounted) return
+  phase = 'idle'
+  if (missed) void handleCanvasChanged({ path: filePath.value })
+}
+
+function drawAnyway(): void {
+  drawnAnyway.add(askedFor(filePath.value))
+  void load(filePath.value, true)
 }
 
 // ── Theme (spec §6.4, AC U2-4) ────────────────────────────────────────────
@@ -1687,8 +1769,12 @@ async function handleCanvasChanged(payload: { path: string; writerId?: string })
   if (payload.path !== filePath.value) return
   // The echo of this pane's own Save — it already holds exactly what it wrote.
   if (payload.writerId === writerId) return
-  if (dirty.value) {
+  if (dirty.value && phase !== 'loading') {
     staleOnDisk.value = true
+    return
+  }
+  if (phase !== 'idle') {
+    missed = true
     return
   }
   await load(filePath.value, false)
@@ -2204,7 +2290,7 @@ useFocusRegion(props.pane.id, rootEl, {
            the PARENT — observing the container itself is a deadlock: X6 pins
            it, so it never changes, so the observer never fires. -->
       <div
-        v-show="state.status !== 'error'"
+        v-show="state.status !== 'error' && state.status !== 'too-big'"
         ref="hostEl"
         data-testid="diagram-canvas-host"
         class="absolute inset-0"
@@ -2223,6 +2309,18 @@ useFocusRegion(props.pane.id, rootEl, {
         style="font-size: 12px"
       >
         {{ errorMessage }}
+      </div>
+      <!-- Over the limit (design.md §6 "A board too big to draw at once"). -->
+      <div
+        v-else-if="state.status === 'too-big'"
+        data-testid="diagram-too-big"
+        class="absolute inset-0 grid place-content-center justify-items-center gap-3 px-6 text-center text-text-3"
+        style="font-size: 12px"
+      >
+        <p class="max-w-[420px]">
+          {{ $t('diagramPane.tooBig.title', { nodes: state.nodes, edges: state.edges }) }}
+        </p>
+        <Button size="sm" @click="drawAnyway">{{ $t('diagramPane.tooBig.draw') }}</Button>
       </div>
       <!-- An empty document is a board, not a failure: the grid stays visible
            underneath so the pane reads as "nothing drawn yet". -->
