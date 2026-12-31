@@ -9463,7 +9463,8 @@ content, the card was widened to `min(92vw, 940px)`.
 The **Experimental** tab (`ExperimentalPane.vue`), the last tab of the Settings dialog's nav. It lists
 features on trial, one row each, drawn from the typed registry `src/shared/experiments.ts`; a feature
 adds one entry and its i18n keys, never markup. **With an empty registry the tab does not exist:** it is
-not in the nav, not in the search, its "Open Settings: Experimental" action is not offered, and asking
+not in the nav, not in the search, its "Open Settings: Experimental" action is not offered (no palette entry, no row in Keyboard
+Shortcuts), and asking
 for it opens General.
 
 - **Row** (the Sidebar tab's switch row, no new token): a column on the left (`flex-1`, `min-w-0`) with

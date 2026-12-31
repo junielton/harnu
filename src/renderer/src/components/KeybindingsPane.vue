@@ -6,6 +6,7 @@ import SettingHint from './ui/SettingHint.vue'
 import { useKeybindingsStore } from '../stores/keybindings'
 import { isMac } from '../lib/platform'
 import { TERMINAL_KEYMAP_CHORDS } from '../lib/terminalKeymap'
+import { EXPERIMENTS } from '../../../shared/experiments'
 import {
   DESCRIPTOR_BY_ID,
   KEYBINDING_GROUPS,
@@ -42,8 +43,13 @@ import {
 const { t } = useI18n()
 const keybindings = useKeybindingsStore()
 
-const rows = computed<ResolvedBinding[]>(() => keybindings.resolved.list)
-const anyOverridden = computed(() => rows.value.some((b) => b.source !== 'default'))
+/** With no experiments their tab does not exist, so its action has no row (T1088). */
+const rows = computed<ResolvedBinding[]>(() =>
+  keybindings.resolved.list.filter(
+    (b) => b.id !== 'view.settings.experimental' || EXPERIMENTS.length > 0
+  )
+)
+const anyOverridden = computed(() => keybindings.resolved.list.some((b) => b.source !== 'default'))
 
 type ChipId = 'unbound' | 'conflicts' | 'customized'
 const CHIPS: readonly ChipId[] = ['unbound', 'conflicts', 'customized']

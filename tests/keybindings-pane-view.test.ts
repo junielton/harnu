@@ -35,6 +35,17 @@ import {
 
 const MAC = false
 
+// Never the real registry: what is on trial must not decide these counts (T1088). One fixture
+// stands in by default, so the pane shows the whole table.
+const hoisted = vi.hoisted(() => ({ experiments: [] as Array<Record<string, string>> }))
+vi.mock('../src/shared/experiments', () => ({ EXPERIMENTS: hoisted.experiments }))
+const FIXTURE_EXPERIMENT = {
+  id: 'fixture-a',
+  nameKey: 'settings.tabs.experimental',
+  hintKey: 'settings.tabs.experimental',
+  decideBy: '2099-01-01'
+}
+
 /* -------------------------------------------------------------------------- */
 /*  Pure matcher                                                              */
 /* -------------------------------------------------------------------------- */
@@ -162,6 +173,7 @@ function installApi(): void {
 
 beforeEach(() => {
   setActivePinia(createPinia())
+  hoisted.experiments.splice(0, hoisted.experiments.length, FIXTURE_EXPERIMENT)
   installApi()
 })
 
@@ -592,5 +604,23 @@ describe('"not in terminal" marker comes from isNotInTerminal (AC-53)', () => {
     )
     expect(src).not.toMatch(/!b\.menu/)
     expect(src).toContain('isNotInTerminal(')
+  })
+})
+
+describe('T1088 — the Experimental tab action', () => {
+  const ID = 'view.settings.experimental'
+
+  it('has no row, and is not counted, while there are no experiments', async () => {
+    hoisted.experiments.length = 0
+    const w = await mountPane()
+    expect(rowIds(w)).toContain('view.settings.general')
+    expect(rowIds(w)).not.toContain(ID)
+    const unbound = list().filter((b) => b.keys === null).length
+    expect(w.find('[data-kb-chip="unbound"]').text()).toBe(`Unbound ${unbound - 1}`)
+  })
+
+  it('has its row once there is one', async () => {
+    const w = await mountPane()
+    expect(rowIds(w)).toContain(ID)
   })
 })
