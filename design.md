@@ -5263,7 +5263,70 @@ re-checked every 5s.
 activity pulse). Under `prefers-reduced-motion` there is no pulse; the word carries
 the signal.
 
-#### Browser pane
+##### Artifact owner icon (pane bar)
+
+`ArtifactOwnerIcon.vue`: **who opened this**, on every artifact pane (markdown and image viewer, diagram,
+browser, guided walk). One component, one 16px cell, always the **last trailing cell** of the bar, at every
+width. The bar never carries a session name. Approved mockup: `docs/design/artifacts/origin.html`; spec
+`docs/specs/2026-12-30-artifacts/spec.md` (S-2).
+
+A tab the **operator** opened draws nothing. The state follows the **selected** session:
+
+| State              | When                                              | Draws                                                                        |
+| ------------------ | ------------------------------------------------- | ---------------------------------------------------------------------------- |
+| belongs to it      | the tab's owner is the selected session           | `layers` 12px, `--color-artifact-own`, no fill                               |
+| belongs to another | the owner is any other session, parked or closed  | a filled 14px `--color-warning` square, `layers` 10px (stroke 2.2) in `--bg` |
+| origin unknown     | an agent opened it and Harnu cannot say which one | `circle-help` 12px, `--color-artifact-unknown`                               |
+
+- **Geometry:** the cell is 16×16, `--radius-xs`; the box inside is 14×14. Colour **and** fill tell "its
+  session" from "another": in light themes the two hues are close. No state changes the box, so no state
+  moves anything in the bar.
+- **Element:** a `<button>` when there is an owner (hover draws a 1px `--text` outline, offset 1px, on the
+  inner box); a focusable `role="img"` span for unknown, whose click does nothing.
+- **Words** (the `title`, also the `aria-label`): "This session: ‹name›" / "From ‹name›. Click to go to it."
+  plus "Owner is parked." or "Owner tab is closed."; "Origin unknown".
+- **Click or Enter** selects the owner. A parked one wakes; a closed one is opened again only when its
+  provider can resume it, else nothing starts and a toast says "This session is closed and cannot be resumed".
+- **In the browser** the agent's own icon **is** this icon: while an agent is connected the glyph is `bot`
+  in a round box (parked or closed owner: the `layers` square), the words end in "Agent connected." plus what
+  it is doing, the live word stays in an `aria-live` node, and **Disconnect** stays an 18×18 `unplug` button
+  among the tools before it. No pulse halo. The Paused and Disconnected pills do not change. A pane the
+  operator opened keeps the agent icon of "Compact agent icon".
+
+#### Terminal seal
+
+`TerminalSeal.vue`: floats at the **top right of a session's terminal**, over the text (`absolute`, `right
+12px`, `top 6px`). It changes no row and no column and reads nothing from the screen. A folder terminal has
+none.
+
+- **Body:** 26px high, `padding 0 6px 0 4px`, `gap 4px`, `--radius`, `--surface-2`, 1px `--border-2`,
+  `--shadow-pop`, 11/16 `--text-2` (hover `--text`, border `--text-3`); at most
+  `min(240px, 100% - 20px)` wide. A 16px icon cell (`layers`), then the count in tabular figures.
+- **Count:** the artifact tabs this session owns, in every folder. A terminal, a source file and a file in a
+  folder Harnu keeps its state in are not counted. With none, no seal.
+- **Another session's artifact on screen:** the **selected** session's seal swaps its icon for the filled
+  `--color-warning` square (the owner icon's "another"). With no artifacts of its own it shows the square
+  alone, never a zero. Its size does not change between states. Other terminals keep the normal look.
+- **Selecting text:** while the operator drags in the terminal the seal fades to 15% and lets the pointer
+  through (`pointer-events: none`).
+- **Words:** "‹n› artifacts open in this session"; with a foreign artifact, "Viewing ‹name›'s artifact.
+  ‹n› artifacts open in this session".
+- **Popover:** `right 12px`, `top 36px`, 264px (at most `100% - 44px`), `--surface-2`, 1px `--border-2`,
+  `--radius-lg`, `--shadow-pop`, 6px padding. Header 11px/600 "‹n› open · ‹session›". With a foreign artifact
+  on screen, first a row "Go to ‹name›" (the warning square) and a 1px separator. Then one row per artifact
+  tab, in tab order: 28px, `16px | name | kind`, `gap 8px`, 12/18, hover `--surface`, the kind (doc, image,
+  canvas, page, walk) 11px `--text-2`; the list scrolls past 200px. Empty: "No artifacts open in this
+  session." Opening focuses the first row; Esc and a press outside close it.
+
+#### Owner mark on a session tab
+
+While another session's agent-opened tab is **on screen** (the shown tab of a group), the tab of **that**
+session carries the filled warning square, in a 16px cell **reserved on every session tab** between the title
+and the close button, so the mark never moves the strip. With several such artifacts, each owner's tab is
+marked. It goes when that session is selected or the artifact leaves the screen. It is not the unseen dot,
+which lives in the glyph slot. Tooltip and accessible name: "Owns the artifact on screen".
+
+### Browser pane
 
 `BrowserPane.vue` (T564 U1, spec `docs/specs/2026-10-21-T564-browser-pane.md` §2 and §7.4; approved mockup
 `docs/specs/T564-browser-pane-mockup/`, scenarios "Comment" for the header and "States" for the chip). A real
@@ -15846,6 +15909,12 @@ codebase is a bug to fix.
   --red: #d1717c;
   --red-soft: rgba(209, 113, 124, 0.1);
   --warning: #c08a3e;
+  /* artifact owner marks (§6 "Artifact owner icon"). Both reach 3:1 on the pane bar, the tabs and the seal
+     in all 13 themes. `own` is the accent; where that falls short, `color-mix(in oklab, --accent, --text N%)`
+     with the smallest N in steps of 5 that reaches 3:1 (catppuccin-latte 35%, gruvbox-light 10%).
+     `unknown` is --text-3, and --text-2 in tokyo-night and dracula. */
+  --color-artifact-own: var(--accent);
+  --color-artifact-unknown: var(--text-3);
   /* canvas tones (§2 "Canvas tones") */
   --blue: #6f9fd0;
   --blue-soft: rgba(111, 159, 208, 0.18);
