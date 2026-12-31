@@ -62,7 +62,7 @@ function harness() {
     }
     now = end
   }
-  const send = (n: number) =>
+  const send = (n: number, over: { recipient?: string; parked?: boolean } = {}) =>
     d.send({
       recipient: R,
       ref: { harnuSessionId: R },
@@ -70,7 +70,8 @@ function harness() {
       body: `body ${n}`,
       folder: '/w',
       label: 'w · 0f8fad5b',
-      parked: false
+      parked: false,
+      ...over
     })
   return {
     d,
@@ -287,5 +288,49 @@ describe('the session ends while its notice is on the way', () => {
     h.d.onSessionEnd(R)
     h.answers.push({ outcome: 'queued' })
     expect(await h.send(1)).toMatchObject({ status: 'queued' })
+  })
+})
+
+describe('Harnu quits', () => {
+  it('reports every message that waits, once, and keeps no body', () => {
+    const h = harness()
+    const other = 'codex:7c9e6679-7425-40de-944b-e07fc1f90ae7'
+    h.setState('working')
+    h.answers.push({ outcome: 'queued' })
+    const parked = h.send(1, { parked: true })
+    const working = h.send(2, { recipient: other, parked: true })
+    return Promise.all([parked, working]).then(() => {
+      h.d.onQuit()
+      h.d.onSessionEnd(other)
+      expect(h.notices).toMatchObject([
+        { messageId: env(1).id, recipient: R, outcome: 'expired', why: 'quit' },
+        { messageId: env(2).id, recipient: other, outcome: 'expired', why: 'quit' }
+      ])
+      expect(h.store.has(env(1).id)).toBe(false)
+      expect(h.store.has(env(2).id)).toBe(false)
+    })
+  })
+
+  it('a queued one on its way that did not go is reported too', async () => {
+    const h = harness()
+    await h.send(1, { parked: true })
+    let settle!: (r: DeliveryResult) => void
+    h.answers.push(new Promise<DeliveryResult>((r) => (settle = r)))
+    h.d.onTaskEvent({ sessionId: R, taskState: 'idle' })
+    await h.flush()
+    h.d.onQuit()
+    expect(h.notices).toEqual([])
+    settle({ outcome: 'queued' })
+    await h.flush()
+    expect(h.notices).toMatchObject([{ messageId: env(1).id, outcome: 'expired', why: 'quit' }])
+    expect(h.d.queued(R)).toBe(0)
+  })
+
+  it('a message sent after that is refused, not stored', async () => {
+    const h = harness()
+    h.d.onQuit()
+    expect(await h.send(1, { parked: true })).toMatchObject({ status: 'refused' })
+    expect(h.store.has(env(1).id)).toBe(false)
+    expect(h.d.queued(R)).toBe(0)
   })
 })

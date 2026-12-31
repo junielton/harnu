@@ -75,6 +75,7 @@ import { createConfirmCore } from '../src/main/mcp/confirm-core'
 import { closeMcpServer, registerMcpServer } from '../src/main/mcp/server'
 import {
   resetMessageDeliveryForTests,
+  reportMessagesAtQuit,
   setMessageDeliveryBridge,
   sharedMessageStore
 } from '../src/main/message-delivery'
@@ -322,6 +323,21 @@ describe.skipIf(process.platform === 'win32')('message_session to a Codex sessio
   })
 
   describe('a message still waits', () => {
+    it('and Harnu quits with the session parked: the operator is told, once', async () => {
+      const p = await open()
+      p.s.startTurn(p.id, 't1')
+      expect((await message(p.address)).json.status).toBe('queued')
+      await h.handlers.get('pty:park')!({}, p.row)
+      p.exit()
+      await tick()
+      expect(h.notices.map((n) => n.title)).toEqual([expect.stringMatching(/^Message → /)])
+      h.notices.length = 0
+      reportMessagesAtQuit()
+      expect(h.notices).toMatchObject([
+        { sessionId: p.address, description: expect.stringMatching(/^Harnu quit before/) }
+      ])
+    })
+
     const ways: Array<[string, (p: Session) => void]> = [
       ['its terminal quits', (p) => p.exit()],
       [

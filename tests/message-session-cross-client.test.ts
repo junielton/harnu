@@ -100,6 +100,7 @@ import {
 import { resetAdapterRouterForTests } from '../src/main/adapter-router'
 import { resetAdaptersForTests } from '../src/main/adapter-registry'
 import {
+  reportMessagesAtQuit,
   resetMessageDeliveryForTests,
   setMessageDeliveryBridge,
   sharedMessageDelivery,
@@ -401,6 +402,23 @@ describe('message_session to a Copilot CLI session', () => {
     h.states.set(r.id, 'idle')
     edge(r.id, 'idle')
     expect(h.pastes).toHaveLength(0)
+  })
+
+  it('Harnu quits: a message for a parked session is reported, once', async () => {
+    const r = recipient('idle')
+    h.owned.delete(r.native)
+    h.parked.add(r.native)
+    const b = bridge()
+    setMessageDeliveryBridge(b)
+    await handler({ sessionId: r.id, message: 'hi' }, ctx(folders(r.native), b))
+    const before = b.calls.length
+    reportMessagesAtQuit()
+    expect(b.calls.slice(before)).toMatchObject([
+      {
+        command: 'notify.push',
+        payload: { sessionId: r.id, description: expect.stringMatching(/^Harnu quit before/) }
+      }
+    ])
   })
 
   it('expiry: one audit row and one Activity row, no paste', async () => {

@@ -124,7 +124,7 @@ export interface DeliveryNotice {
   chars: number
   hash: string
   /** Why an expired message never reached the prompt. */
-  why?: 'timeout' | 'session-ended' | 'refused'
+  why?: 'timeout' | 'session-ended' | 'quit' | 'refused'
   /** For `refused`: the adapter's reason. */
   reason?: string
 }
@@ -156,6 +156,8 @@ export interface MessageDelivery {
   onTaskEvent(ev: Pick<HookTaskEvent, 'sessionId' | 'taskState'>): void
   /** The session is over, by another word than a task-state edge: what waits for it expires. */
   onSessionEnd(recipient: string): void
+  /** Harnu quits, and the queue with it: what waits for any session, a parked one too, expires. */
+  onQuit(): void
   /** How many messages wait for `recipient`. */
   queued(recipient: string): number
   dispose(): void
@@ -181,8 +183,12 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
   const retries = new Map<string, unknown>()
   let timer: unknown = null
   let timerAt: number | undefined
+  let quitting = false
 
-  function expired(entries: Array<{ item: Pending }>, why: 'timeout' | 'session-ended'): void {
+  function expired(
+    entries: Array<{ item: Pending }>,
+    why: 'timeout' | 'session-ended' | 'quit'
+  ): void {
     for (const { item } of entries) {
       deps.store.drop(item.envelope.id)
       deps.report({ ...notice(item, 'expired'), why })
@@ -258,7 +264,7 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
   }
 
   /** Nobody will read what waits for `recipient`: the operator is told now, not at its deadline. */
-  function sessionEnded(recipient: string): void {
+  function sessionEnded(recipient: string, why: 'session-ended' | 'quit' = 'session-ended'): void {
     if (busy.has(recipient)) endedMeanwhile.add(recipient)
     if (queue.count(recipient) === 0) return
     const retry = retries.get(recipient)
@@ -266,7 +272,7 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
     retries.delete(recipient)
     expired(
       queue.clear(recipient).map((item) => ({ item })),
-      'session-ended'
+      why
     )
     arm()
   }
@@ -291,7 +297,7 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
       const r = await deps.deliver(item.ref, item.envelope, body.body, item.folder)
       if (r.outcome === 'delivered') deps.report(notice(item, 'delivered'))
       else if (r.outcome === 'queued') {
-        if (endedMeanwhile.has(recipient)) expired([{ item }], 'session-ended')
+        if (endedMeanwhile.has(recipient)) expired([{ item }], quitting ? 'quit' : 'session-ended')
         else queue.requeueFront(recipient, item)
       } else {
         if (!r.keepBody) deps.store.drop(item.envelope.id)
@@ -310,6 +316,7 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
     hasRoom: (recipient) => queue.hasRoom(recipient),
 
     async send(req): Promise<SendOutcome> {
+      if (quitting) return { status: 'refused', reason: 'Harnu is quitting' }
       if (!queue.hasRoom(req.recipient)) return { status: 'refused', reason: 'MESSAGE_QUEUE_FULL' }
       deps.store.put({
         envelope: req.envelope,
@@ -372,7 +379,13 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
       else if (ev.taskState === 'idle' && queue.count(ev.sessionId) > 0) void flushOne(ev.sessionId)
     },
 
-    onSessionEnd: sessionEnded,
+    onSessionEnd: (recipient) => sessionEnded(recipient),
+
+    onQuit() {
+      quitting = true
+      for (const recipient of new Set([...queue.recipients(), ...busy]))
+        sessionEnded(recipient, 'quit')
+    },
 
     queued: (recipient) => queue.count(recipient),
 
@@ -526,7 +539,9 @@ function reportNotice(n: DeliveryNotice): void {
           ? `Harnu could not deliver it: ${n.reason ?? 'the delivery was refused'}.`
           : n.why === 'session-ended'
             ? 'The session ended before the message reached its prompt.'
-            : expiredWhy(n.recipient),
+            : n.why === 'quit'
+              ? 'Harnu quit before the message reached its prompt.'
+              : expiredWhy(n.recipient),
       kind: 'warning',
       sessionId: n.recipient
     })
@@ -609,6 +624,11 @@ export function sharedMessageDelivery(): MessageDelivery {
   }
   delivery = d
   return d
+}
+
+/** A step of the quit, while the window can still show it: the queue is in memory, so what waits is lost. */
+export function reportMessagesAtQuit(): void {
+  delivery?.onQuit()
 }
 
 /** A label the operator recognizes in Activity: the folder's basename and a short id. */

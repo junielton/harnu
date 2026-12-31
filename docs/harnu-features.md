@@ -534,7 +534,7 @@ session never confirmed it): nothing retries it and you must not send it again; 
 readable with `message_read` until it expires, in case the operator sends the notice later.
 A queued message waits up to 60 minutes, 10 per recipient and 100 in all
 (`MESSAGE_QUEUE_FULL` over that, nothing stored or counted), one per idle turn, and is lost if
-Harnu restarts; a parked recipient is not woken, and one that has not finished a turn since it
+Harnu restarts (a quit tells the user in Activity, a crash does not); a parked recipient is not woken, and one that has not finished a turn since it
 started holds the message until it does. Optional `title` (one line, at most 80 characters, no
 `"` and no `·`, `BAD_TITLE` otherwise) and `fromSessionId` (your own id, self-declared, shown as a
 folder and short-id alias) shape that notice; a Claude recipient ignores both and its title is never

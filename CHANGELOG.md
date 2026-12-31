@@ -29,6 +29,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - The guides say how to go on after Codex quits: **Restart session** in the row's right-click menu. Clicking the row only shows the ended terminal.
 - **Experimental: a card whose client refuses to start is no longer marked In progress.** When Codex does not trust the folder, the card stays where it was, the dead row closes, a worktree made for it is removed, and the reason is shown. While the session starts, the card can't be dispatched a second time. A card refused this way from a manifest is not tried again until you submit it again. An agent that starts a session this way now gets the reason at once.
 - **Experimental: a client you turned on is no longer listed a second time as Unmanaged** in Settings → Clients and the client menu.
+- Quitting Harnu no longer drops a message that waits for a Copilot session without a word. Activity shows it after the next start.
 - A message that waits for a Copilot session no longer goes out after you block its folder. Activity tells you.
 - A folder you blocked for agents now also refuses messages to the Copilot sessions in it, and an agent can no longer look up such a session by its id. Until now the block missed sessions of any client other than Claude Code there.
 
