@@ -10,6 +10,7 @@
 import { promises as fs, realpathSync } from 'node:fs'
 import * as path from 'node:path'
 import chokidar from 'chokidar'
+import { botCanWriteCards, botCanWriteMissions } from '../bots/git-guard'
 import { companionHost } from '../companion/host'
 import { addTaskEventObserver } from '../hook-bridge'
 import { realFactsDeps } from '../mcp/tool-handlers'
@@ -34,11 +35,20 @@ import { heldByMessagedTurn, tickSessions } from './tick-sessions'
 /** A card rewrite (temp + rename) settles inside this. */
 const CARD_DEBOUNCE_MS = 300
 
-const lite = (c: { id: string; slug: string; status: string }): CardLite => ({
+/** `open`: a bot can write this board's files itself, so no card says who moved it. */
+const lite = (
+  c: { id: string; slug: string; status: string; botMoved?: string },
+  open: boolean
+): CardLite => ({
   id: c.id,
   slug: c.slug,
-  status: c.status
+  status: c.status,
+  ...(open || c.botMoved ? { botMoved: true as const } : {})
 })
+
+/** Asked at each read: a bot can start to work here at any time. What cannot be told counts as open. */
+const openToBots = (roadmapDir: string): Promise<boolean> =>
+  botCanWriteCards(path.dirname(roadmapDir)).catch(() => true)
 
 const isCardFile = (p: string): boolean => {
   const base = path.basename(p)
@@ -67,8 +77,9 @@ function watchCards(
   void (async () => {
     const { roadmapDir } = await resolveRoadmap(folder)
     const cards = await scanRoadmapDir(roadmapDir)
+    const open = await openToBots(roadmapDir)
     if (closed) return
-    handlers.seed(cards.map(lite))
+    handlers.seed(cards.map((c) => lite(c, open)))
     const read = (p: string): void => {
       const prev = timers.get(p)
       if (prev) clearTimeout(prev)
@@ -83,8 +94,9 @@ function watchCards(
             const st = await fs.stat(p).catch(() => null)
             // T90: the file as the run ledger names it, links resolved.
             const file = await fs.realpath(p).catch(() => path.resolve(p))
+            const seen = lite(card, await openToBots(roadmapDir))
             if (closed) return
-            handlers.card(st ? { ...lite(card), mtimeMs: st.mtimeMs, file } : lite(card))
+            handlers.card(st ? { ...seen, mtimeMs: st.mtimeMs, file } : seen)
           })()
         }, CARD_DEBOUNCE_MS)
       )
@@ -239,20 +251,35 @@ export const realEventSourceDeps: EventSourceDeps = {
   absPath
 }
 
+const missionsOpenToBots = (root: string): Promise<boolean> =>
+  botCanWriteMissions(root).catch(() => true)
+
 /** The local half of the worker sources' real effects (P6): the board and the mission pass. */
 export const workerLocalDeps: Pick<
   JobSourceDeps,
   'missionRoot' | 'observeSteps' | 'watchCards' | 'readCards' | 'readSteps' | 'now' | 'timeZone'
 > = {
   missionRoot,
-  observeSteps: addStepStatesObserver,
+  // Where a bot can write the records itself, a step that says done proves nothing.
+  observeSteps: (cb) => {
+    let order = Promise.resolve()
+    return addStepStatesObserver((root, ...rest) => {
+      order = order
+        .then(async () => {
+          if (!(await missionsOpenToBots(root))) cb(root, ...rest)
+        })
+        .catch((err) => console.warn('[workers] a step change was not taken in:', err))
+    })
+  },
   watchCards,
   readCards: async (folder) => {
     const { roadmapDir } = await resolveRoadmap(folder)
-    return (await scanRoadmapDir(roadmapDir)).map(lite)
+    const open = await openToBots(roadmapDir)
+    return (await scanRoadmapDir(roadmapDir)).map((c) => lite(c, open))
   },
   // Read only: unlike the observer's pass it records nothing, and it needs no pinned folder.
   readSteps: async (root, also) => {
+    if (await missionsOpenToBots(root)) return []
     const { records, unreadable } = await listMissionRecords(root)
     const facts = await realFactsDeps(root)
     const wanted = new Map(

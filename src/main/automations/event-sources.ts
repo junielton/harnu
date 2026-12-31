@@ -31,6 +31,8 @@ export interface CardLite {
   mtimeMs?: number
   /** T90: the card file, absolute and with links resolved, for the run ledger. */
   file?: string
+  /** A bot put it where it is, or may have: no worker takes that for news (ADR-0030). */
+  botMoved?: true
 }
 
 export interface EventSourceDeps {

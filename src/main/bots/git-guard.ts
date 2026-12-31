@@ -129,14 +129,21 @@ export async function isBotFolder(folder: string): Promise<boolean> {
 }
 
 /** Whether a bot can write card files in `memoryDir` by itself, with no mark that it did. */
-export async function botCanWriteCards(memoryDir: string): Promise<boolean> {
+export const botCanWriteCards = (memoryDir: string): Promise<boolean> =>
+  botCanWrite(memoryDir, 'memory')
+
+/** The same for the mission records of the project at `root`. The gate closes both folders, or neither. */
+export const botCanWriteMissions = (root: string): Promise<boolean> =>
+  botCanWrite(path.join(root, '.harnu', 'missions-v4'), 'missions-v4')
+
+async function botCanWrite(dir: string, name: 'memory' | 'missions-v4'): Promise<boolean> {
   const all = await known()
   if (all.length === 0) return false
-  const root = path.resolve(memoryDir, '..', '..')
-  const [at, realRoot] = [await nearestReal(memoryDir), await nearestReal(root)]
+  const root = path.resolve(dir, '..', '..')
+  const [at, realRoot] = [await nearestReal(dir), await nearestReal(root)]
   if (!under(all, at) && !under(all, realRoot)) return false
-  const usual = path.resolve(memoryDir) === path.join(root, '.harnu', 'memory')
-  return !(usual && kept(all, realRoot, 'cards') && (await staysIn(root, memoryDir)))
+  const usual = path.resolve(dir) === path.join(root, '.harnu', name)
+  return !(usual && kept(all, realRoot, 'cards') && (await staysIn(root, dir)))
 }
 
 interface Repo {

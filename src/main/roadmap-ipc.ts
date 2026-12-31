@@ -330,8 +330,10 @@ export async function writeCardFields(
         return { ok: false, code: 'not-found' }
       }
       try {
-        const fields =
+        const asked =
           typeof updates === 'function' ? updates(parseCard(content, String(slug))) : updates
+        // A move is nobody's bot's unless its writer says so.
+        const fields = 'status' in asked ? { botMoved: null, ...asked } : asked
         await atomicWrite(file, updateFrontmatterFields(content, fields))
         return { ok: true }
       } catch {
@@ -391,7 +393,11 @@ export async function moveCardToReview(
       if (!move && card.status !== 'review') return { ok: true, moved: false }
       const merged = [...new Set([...card.evidence, ...incoming])]
       const updates: Record<string, string | null> = {}
-      if (move) updates.status = 'review'
+      if (move) {
+        updates.status = 'review'
+        // The pull request of a bot's child moves the card by itself; the operator's own move has no mark.
+        updates.botMoved = opts.onlyFrom === 'any' ? null : (card.botWrote ?? null)
+      }
       if (merged.length && (move || merged.length > card.evidence.length)) {
         updates.evidence = toFlowList(merged)
       }
@@ -1534,7 +1540,9 @@ export async function bindSessionCore(
   if (executedIn?.trim()) {
     updates.executedIn = executedIn.trim()
   }
-  const res = await writeCardFields(folder, slug, updates)
+  const res = await writeCardFields(folder, slug, (card) =>
+    card.botWrote ? { ...updates, botMoved: card.botWrote } : updates
+  )
   // Missions v4 S-26: a card that is the work of a step attaches its session to the step as a worker. The
   // board's Dispatch button and the manifest drain both bind here, so both do it.
   if (res.ok && typeof slug === 'string') bindStepSession(folder, slug, sessionId.trim())
