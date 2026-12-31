@@ -408,7 +408,11 @@ describe('AC-17', () => {
     await setUserProjectHandoffInjection(worktree, false)
     expect(line(await start({ over: { sessions } }))).toMatch(/UTC\.$/)
     rmSync(join(repo, '.harnu', 'memory', 'hot.md'))
-    expect(await start({ over: { sessions } })).toBe('')
+    // The fleet names a session by the folder it is in: here the line alone would be from it.
+    const fleet = async (): Promise<{ id: string; at: string; folder: string }[]> => [
+      { id: OPEN, at: ago(1), folder: worktree }
+    ]
+    expect(await start({ over: { sessions: fleet } })).toBe('')
   })
 
   it('reads a prompt full of unclosed tags once', () => {

@@ -20,7 +20,7 @@ import { probeGitMeta } from './git-probe'
 import { agentBrief } from './handoff-brief'
 import { claimStart, globalStartAllowed, type StartKind } from './handoff-global'
 import { compactRecap } from './handoff-recap'
-import { captured, lastAsked, ownSession, unendedRecap } from './handoff-unended'
+import { lastAsked, mayTell, ownSession, unendedRecap } from './handoff-unended'
 import type { SessionStartRole } from './hook-settings-blob'
 import { atomicWriteFile } from './mcp/atomic-write'
 import {
@@ -412,8 +412,7 @@ async function loneLine(deps: InjectionDeps, start: Start): Promise<string> {
   for (const session of recent) {
     if (!(await ownSession(session.id))) continue
     const at = Date.parse(session.at)
-    const open = await captured(cwd, at)
-    if (!open || !(await captured(session.folder ?? cwd, at))) return ''
+    if (!(await mayTell(cwd, at)) || !(await mayTell(session.folder ?? cwd, at))) return ''
     return renderLoneSession(await withAsked(session, start))
   }
   return ''
@@ -525,7 +524,8 @@ async function handoffFor(deps: InjectionDeps, start: Start): Promise<Given | nu
   const others =
     sessions ?? (transcript ? await siblingTranscripts(transcript).catch(() => []) : [])
   const other = newerThan(others, generated, picked.page, sessionId)
-  const session = other && (await withAsked(other, start))
+  // A terminal session, served from a local snapshot, is told the line without the text.
+  const session = other && (local ? other : await withAsked(other, start))
 
   const context = renderBootBlock({
     sessionId,

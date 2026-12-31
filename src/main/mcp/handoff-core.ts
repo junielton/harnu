@@ -635,6 +635,65 @@ const INJECTED_TURN = /^\[(?:Harnu ·|harnu-|capy-|Request interrupted)/
 const INJECTED_PASTE =
   /<pasted_content id="([^"]*)">\s*\[(?:Harnu ·|harnu-|capy-)[\s\S]*?(?:<\/pasted_content id="\1">|$)/g
 
+/** A tag whose content is the CLI's, not the user's. */
+const CLI_TAG = /<(\/?)(system-reminder|local-command-\w+|command-args)>/g
+
+/** The characters {@link cliTags} has looked at; a test holds it to the size of the text. */
+export const stripping = { steps: 0 }
+
+interface TagPair {
+  name: string
+  from: number
+  inner: number
+  until: number
+  end: number
+}
+
+/**
+ * The closed stretches of those tags, outermost first and not overlapping. The text is read once: a
+ * lazy pattern would read to its end again for each tag that is never closed.
+ */
+function cliTags(text: string): TagPair[] {
+  stripping.steps += text.length
+  const tags = [...text.matchAll(CLI_TAG)]
+  const closers = new Map<string, RegExpExecArray[]>()
+  for (const tag of tags) {
+    if (!tag[1]) continue
+    const of = closers.get(tag[2])
+    if (of) of.push(tag)
+    else closers.set(tag[2], [tag])
+  }
+  const next = new Map<string, number>()
+  const pairs: TagPair[] = []
+  let done = 0
+  for (const open of tags) {
+    stripping.steps++
+    if (open[1] || open.index < done) continue
+    const of = closers.get(open[2]) ?? []
+    const inner = open.index + open[0].length
+    let n = next.get(open[2]) ?? 0
+    for (; n < of.length && of[n].index < inner; n++) stripping.steps++
+    next.set(open[2], n)
+    const close = of[n]
+    if (!close) continue
+    done = close.index + close[0].length
+    pairs.push({ name: open[2], from: open.index, inner, until: close.index, end: done })
+  }
+  return pairs
+}
+
+/** `text` with each of those stretches, but a command's arguments, made one space. */
+function untagged(text: string, pairs: TagPair[]): string {
+  let out = ''
+  let at = 0
+  for (const { name, from, end } of pairs) {
+    if (name === 'command-args') continue
+    out += `${text.slice(at, from)} `
+    at = end
+  }
+  return out + text.slice(at)
+}
+
 /**
  * The prompts the user typed, in order, from transcript lines. A typed turn is a `user` entry the
  * CLI marks `origin.kind: 'human'` that is not meta, a subagent's, a compaction summary or a tool
@@ -681,10 +740,10 @@ export function typedPrompts(jsonl: string): string[] {
             .join(' ')
     ).replace(INJECTED_PASTE, ' ')
     const command = /<command-name>([^<]*)<\/command-name>/.exec(raw)?.[1]
+    const pairs = cliTags(raw)
+    const args = pairs.find((p) => p.name === 'command-args')
     const text = (
-      command
-        ? `${command} ${/<command-args>([\s\S]*?)<\/command-args>/.exec(raw)?.[1] ?? ''}`
-        : raw.replace(/<(system-reminder|local-command-\w+)>[\s\S]*?<\/\1>/g, ' ')
+      command ? `${command} ${args ? raw.slice(args.inner, args.until) : ''}` : untagged(raw, pairs)
     ).trim()
     if (text && !INJECTED_TURN.test(text)) out.push(text)
   }
