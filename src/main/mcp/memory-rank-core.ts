@@ -274,6 +274,8 @@ export interface Found {
   lacks?: number
   /** A word of the query stands on the page only as another form of it. */
   byForm?: boolean
+  /** Beside `byForm`: the page's weight on the words as typed alone. */
+  typedWeight?: () => number
   /** The lines whose sections' links are followed; every matching line when not said. */
   linkLines?: number[]
 }
@@ -496,10 +498,11 @@ export function budgetMatches(rows: readonly MatchRow[]): RankedMatch[] {
 }
 
 /**
- * A page that owes a word to a form stands, among those that lack a word, under every one of them
- * that holds every word as typed: its key is brought just below the lowest of theirs, after kind
- * and links have had their say. The pages so brought down keep their order. A page that lacks a word
- * holds none down, however many it has typed.
+ * Among the pages that lack a word, a form never lifts a page over one that holds every word as
+ * typed, and never puts a page lower than it would stand without its forms: a page that owes a word
+ * to a form is brought just below the lowest of those, after kind and links have had their say, and
+ * never below where the words as typed put it. A page that lacks a word holds none down, however
+ * many it has typed.
  */
 function underWhole(rows: readonly { row: Placed; hits: Found }[]): void {
   let lowest = Infinity
@@ -508,7 +511,9 @@ function underWhole(rows: readonly { row: Placed; hits: Found }[]): void {
   }
   for (const { row, hits } of rows) {
     if (!hits.byForm || row.key < lowest) continue
-    row.key = lowest * (1 - 1e-9 / (1 + row.key))
+    // A key is the page's weight times its factor, so this is its key on the words as typed.
+    const typed = (row.key * hits.typedWeight!()) / hits.weight
+    row.key = Math.max(typed, lowest * (1 - 1e-9 / (1 + row.key)))
     row.score = Number(row.key.toFixed(4))
   }
 }
