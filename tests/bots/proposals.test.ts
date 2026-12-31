@@ -59,7 +59,8 @@ vi.mock('../../src/main/appimage-env', async (importOriginal) => ({
   loginPathOnce: async (): Promise<null> => null
 }))
 vi.mock('../../src/main/bots/sandbox-probe', () => ({
-  checkSandbox: async (): Promise<unknown> => ({ ok: true })
+  checkSandbox: async (): Promise<unknown> => ({ ok: true }),
+  checkCurl: async (): Promise<unknown> => ({ ok: true })
 }))
 
 const DAY = 24 * 60 * 60_000

@@ -7,6 +7,7 @@
 import { access, constants } from 'node:fs/promises'
 import * as path from 'node:path'
 import { runFile } from '../spawn-runner'
+import { SYSTEM_FOLDERS } from '../hook-settings-blob'
 
 export type SandboxCheck =
   { ok: true } | { ok: false; why: 'missing' | 'cannot-start' | 'windows'; command?: string }
@@ -49,13 +50,19 @@ const REAL_DEPS: SandboxProbeDeps = {
     )
 }
 
-/** The install command per package manager, tried in this order (contracts §4). */
+/** How each package manager installs, tried in this order (contracts §4). */
 const INSTALL: readonly [string, string][] = [
-  ['apt-get', 'sudo apt-get install bubblewrap socat'],
-  ['dnf', 'sudo dnf install bubblewrap socat'],
-  ['pacman', 'sudo pacman -S bubblewrap socat'],
-  ['zypper', 'sudo zypper install bubblewrap socat']
+  ['apt-get', 'sudo apt-get install'],
+  ['dnf', 'sudo dnf install'],
+  ['pacman', 'sudo pacman -S'],
+  ['zypper', 'sudo zypper install']
 ]
+
+async function installs(deps: SandboxProbeDeps, packages: string): Promise<{ command?: string }> {
+  for (const [manager, how] of INSTALL)
+    if (await deps.has(manager)) return { command: `${how} ${packages}` }
+  return {}
+}
 
 /**
  * What Claude Code does once bubblewrap has started: its helper makes a user namespace of its own inside, to get
@@ -76,14 +83,19 @@ export async function checkSandbox(deps: SandboxProbeDeps = REAL_DEPS): Promise<
     return (await deps.has('/usr/bin/sandbox-exec')) ? { ok: true } : { ok: false, why: 'missing' }
   }
   if (!(await deps.has('bwrap')) || !(await deps.has('socat'))) {
-    for (const [manager, command] of INSTALL) {
-      if (await deps.has(manager)) return { ok: false, why: 'missing', command }
-    }
-    return { ok: false, why: 'missing' }
+    return { ok: false, why: 'missing', ...(await installs(deps, 'bubblewrap socat')) }
   }
   const started = await deps.runs('bwrap', ['--ro-bind', '/', '/', '--unshare-net', 'true'])
   if (!started) return { ok: false, why: 'cannot-start' }
   // Without `unshare` (util-linux) there is nothing to ask with, and bubblewrap starting is all that is known.
   if (!(await deps.has('unshare'))) return { ok: true }
   return (await deps.runs('bwrap', INSIDE)) ? { ok: true } : { ok: false, why: 'cannot-start' }
+}
+
+export type CurlCheck = { ok: true } | { ok: false; command?: string }
+
+/** Whether `curl`, which brings Harnu's hooks from a bot's session, is in a folder where they look for it. */
+export async function checkCurl(deps: SandboxProbeDeps = REAL_DEPS): Promise<CurlCheck> {
+  for (const dir of SYSTEM_FOLDERS) if (await deps.has(`${dir}/curl`)) return { ok: true }
+  return { ok: false, ...(await installs(deps, 'curl')) }
 }

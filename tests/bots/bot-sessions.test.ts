@@ -5,7 +5,16 @@
  * through `pty:create`, a routine through the engine. Only the edges are replaced: the terminal and child
  * processes (their command lines are what is judged), the `claude` binary, and the sandbox check.
  */
-import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+  type MockInstance
+} from 'vitest'
 import { EventEmitter } from 'node:events'
 import { execFile, execFileSync } from 'node:child_process'
 import { mkdirSync, promises as fs, readFileSync, writeFileSync } from 'node:fs'
@@ -16,7 +25,12 @@ import { promisify } from 'node:util'
 import type { AutomationsState } from '../../src/main/automations/store'
 import type { BotRefusal, BotRow, BotSaved } from '../../src/main/bots/ipc'
 import { LOOPBACK, type BotColumn } from '../../src/main/bots/gate-core'
-import type { SandboxCheck } from '../../src/main/bots/sandbox-probe'
+import type { CurlCheck, SandboxCheck } from '../../src/main/bots/sandbox-probe'
+import {
+  buildHookSettingsBlob,
+  buildHookSettingsBlobJson,
+  type HookSettingsBlob
+} from '../../src/main/hook-settings-blob'
 import { endsWith, makePipe } from '../helpers/pipe'
 import { mkRealTmp } from '../helpers/tmp'
 
@@ -31,6 +45,7 @@ const h = vi.hoisted(() => ({
   runs: [] as Spawned[],
   children: [] as EventEmitter[],
   sandbox: { ok: true } as unknown,
+  curl: { ok: true } as unknown,
   /** The system refuses to start this program, with this error. */
   refuses: null as { command: string; error: Error } | null,
   /** Looking for Claude Code itself goes wrong, with this error. */
@@ -41,6 +56,8 @@ const h = vi.hoisted(() => ({
   says: [] as ((data: string) => void)[],
   /** What whoever waits for a session was told: its row, and why it does not start. */
   told: [] as string[][],
+  /** What the window is sent of the automations. */
+  window: [] as [string, unknown][],
   /** What the window is sent. */
   sent: [] as [string, Record<string, unknown>][],
   /** What each terminal does when its process ends. */
@@ -153,7 +170,8 @@ vi.mock('../../src/main/appimage-env', async (importOriginal) => ({
   loginPathOnce: async (): Promise<null> => null
 }))
 vi.mock('../../src/main/bots/sandbox-probe', () => ({
-  checkSandbox: async (): Promise<unknown> => (await h.onSandbox?.(), h.sandbox)
+  checkSandbox: async (): Promise<unknown> => (await h.onSandbox?.(), h.sandbox),
+  checkCurl: async (): Promise<unknown> => h.curl
 }))
 
 const realHome = process.env.HOME
@@ -189,6 +207,7 @@ async function boot(): Promise<void> {
   h.says = []
   h.told = []
   h.sent = []
+  h.window = []
   h.runs = []
   h.children = []
   shell = await import('../../src/main/scheduler-shell')
@@ -198,7 +217,13 @@ async function boot(): Promise<void> {
   const { registerAutomationsIpc } = await import('../../src/main/automations/ipc')
   shell.registerScheduler(() => null, { dispatch: async () => ({}) } as never)
   registerBotsIpc(() => null)
-  registerAutomationsIpc(() => null)
+  registerAutomationsIpc(
+    () =>
+      ({
+        isDestroyed: () => false,
+        webContents: { send: (...said: [string, unknown]): void => void h.window.push(said) }
+      }) as never
+  )
   pty.setMcpArgsProvider(() => ['--mcp-config', '/data/harnu.mcp.json'])
   pty.registerPtyHandlers(
     () =>
@@ -224,6 +249,7 @@ beforeEach(async () => {
   repo = path.join(root, 'work', 'portal')
   worktree = path.join(root, 'work', 'portal-w1')
   h.sandbox = { ok: true } satisfies SandboxCheck
+  h.curl = { ok: true } satisfies CurlCheck
   h.refuses = null
   h.lookup = null
   h.claude = '/usr/bin/true'
@@ -385,6 +411,10 @@ async function child(made: Made, sessionId: string, cwd = repo): Promise<Spawned
   startsNoted(s.args, sessionId, 'startup')
   return s
 }
+
+/** The Needs you rows the window was sent last. */
+const sentNeeds = (): unknown =>
+  h.window.filter(([c]) => c === 'automations:needsChanged').at(-1)?.[1]
 
 /** Look at the clock, `minutes` later. */
 async function beat(minutes = 0): Promise<void> {
@@ -590,6 +620,73 @@ describe('the gate cannot be dropped', () => {
     }
   })
 
+  it("Harnu's hooks are commands in every session of a bot, and as they were in any other", async () => {
+    const bridge = await import('../../src/main/hook-bridge')
+    const pty = await import('../../src/main/pty')
+    await bridge.registerHookBridge(() => null)
+    onTestFinished(() => bridge.closeHookBridge())
+    pty.setHookSettingsProvider((opts) => bridge.hookSettingsBlobJson(opts))
+    const { port, token } = bridge.getHookBridgeEndpoint()!
+    const rex = await bot({}, { mode: 'act' })
+    const { sessionId } = (await call('bots:talk', rex.id)) as { sessionId: string }
+    const talk = await terminal({ claudeSessionId: sessionId })
+    const lines = [await routineRun(120), talk, await resume(sessionId), await fork(sessionId)]
+    lines.push(await terminal(startOf(rex)))
+    h.sandbox = { ok: false, why: 'missing' }
+    lines.push(await resume(sessionId))
+    for (const [i, { args }] of lines.entries()) {
+      const { hooks } = JSON.parse(settingsText(args)) as HookSettingsBlob
+      const all = Object.values(hooks)
+        .flat()
+        .flatMap((g) => g.hooks)
+      expect(
+        all.filter((x) => x.type !== 'command'),
+        String(i)
+      ).toEqual([])
+      const own = buildHookSettingsBlob(port, token, { runTools: i === 0, bot: true }).hooks
+      for (const [event, groups] of Object.entries(own))
+        expect(hooks[event].slice(0, groups.length), `${i} ${event}`).toEqual(groups)
+    }
+    const plain = await terminal({ cwd: path.join(root, 'work', 'other') })
+    expect(value(plain.args, '--settings')).toBe(buildHookSettingsBlobJson(port, token))
+  }, 30_000)
+
+  it('its skills come from the folder staged for bots, and those of any other session do not', async () => {
+    const pty = await import('../../src/main/pty')
+    const { injectBundledSkillArgs } = await import('../../src/main/bundled-skills')
+    // As `index.ts` gives it.
+    pty.setBundledSkillsArgsProvider(injectBundledSkillArgs)
+    const skills = path.join(h.userDataDir, 'resources', 'skills')
+    for (const [file, text] of [
+      ['.claude-plugin/plugin.json', '{"name":"harnu"}'],
+      ['CATALOG.md', '<!-- harnu-skills v1 -->\n'],
+      ['skills/a/SKILL.md', '---\nname: a\ndescription: skill a\n---\n']
+    ]) {
+      await fs.mkdir(path.dirname(path.join(skills, file)), { recursive: true })
+      await fs.writeFile(path.join(skills, file), text)
+    }
+    await fs.writeFile(
+      path.join(h.userDataDir, 'bundled-skills.json'),
+      JSON.stringify({ version: 1, enabled: { a: true }, userLevelInstall: {} })
+    )
+    /** The part of the data folder the skills of this session are in. */
+    const from = ({ args }: Spawned): string | undefined =>
+      args.includes('--plugin-dir')
+        ? path.relative(h.userDataDir, value(args, '--plugin-dir')!).split(path.sep)[0]
+        : undefined
+    const rex = await bot({}, { mode: 'act' })
+    const { sessionId } = (await call('bots:talk', rex.id)) as { sessionId: string }
+    const lines = [await routineRun(120), await terminal({ claudeSessionId: sessionId })]
+    lines.push(await resume(sessionId), await fork(sessionId), await terminal(startOf(rex)))
+    expect(lines.map(from)).toEqual(lines.map(() => 'bot-skills'))
+    expect(from(await terminal({ cwd: path.join(root, 'work', 'other') }))).toBe('skills')
+  }, 30_000)
+
+  it("Harnu gives a session's own kind to what stages its skills", () => {
+    const src = readFileSync(path.join(__dirname, '../../src/main/index.ts'), 'utf8')
+    expect(src).toContain('setBundledSkillsArgsProvider(injectBundledSkillArgs)')
+  })
+
   it('a routine has it with the Hook Bridge down, and its own launch options do not take it off', async () => {
     const rex = await bot({}, { mode: 'act', systemPrompt: 'Be brief.', model: 'opus' })
     h.boot = { settings: '/evil/settings.json', addDirs: ['/evil'], permissionMode: 'plan' }
@@ -662,6 +759,122 @@ describe('no bot no run: a routine', () => {
     await boot()
     await expectRowSays(rex.routine, 'storeUnread', {})
   })
+})
+
+describe('without the program that brings its hooks', () => {
+  const command = 'sudo apt-get install curl'
+  const NONE = { ok: false, command } satisfies CurlCheck
+  const needs = (): Promise<{ id: string; since: number }[]> => call('automations:needs')
+  const typesOf = ({ args }: Spawned): string[] =>
+    Object.values((JSON.parse(settingsText(args)) as HookSettingsBlob).hooks)
+      .flat()
+      .flatMap((g) => g.hooks)
+      .map((x) => String(x.type))
+
+  it('a bot starts, and Needs you says it once, until the program is there', async () => {
+    const rex = await bot({}, { mode: 'act' })
+    expect(await needs()).toEqual([])
+    h.curl = NONE
+    expectGate(await routineRun(120), 'make-changes', rex.home)
+    const [row, ...more] = await needs()
+    expect(more).toEqual([])
+    expect(row).toMatchObject({
+      id: 'no-curl',
+      kind: 'no-curl',
+      tone: 'amber',
+      subjects: [],
+      actions: ['copyCommand', 'tryAgain'],
+      text: { key: 'automations.needs.noCurl', params: {} },
+      note: { key: 'automations.bot.noSandboxLinux', params: { command } },
+      ask: `Harnu cannot see what bots that run commands are doing, because curl is missing. Install what is missing: ${command}`
+    })
+    // The window hears of it by itself.
+    await vi.waitFor(() => expect(sentNeeds()).toEqual([row]))
+    // Other starts add no row, and the row keeps its time.
+    expectGate(await child(rex, uuid(1)), 'child', rex.home)
+    expect(await needs()).toEqual([row])
+    expect(await call('automations:needsAct', { rowId: 'no-curl', action: 'copyCommand' })).toEqual(
+      { ok: true, command }
+    )
+    expect(h.copied).toEqual([command])
+    await call('automations:needsAct', { rowId: 'no-curl', action: 'tryAgain' })
+    expect(await needs()).toEqual([row])
+
+    h.curl = { ok: true }
+    await call('automations:needsAct', { rowId: 'no-curl', action: 'tryAgain' })
+    await vi.waitFor(() => expect(sentNeeds()).toEqual([]))
+    expect(await needs()).toEqual([])
+  })
+
+  it('a bot that only reads does not raise it, and leaves the one there is', async () => {
+    const ada = await bot({ name: 'Ada' })
+    h.curl = NONE
+    expectGate(await routineRun(120), 'read-only', ada.home)
+    h.sandbox = { ok: false, why: 'missing' }
+    const { sessionId } = (await call('bots:talk', ada.id)) as { sessionId: string }
+    expectGate(await terminal({ claudeSessionId: sessionId }), 'talk-no-sandbox', ada.home)
+    expect(await needs()).toEqual([])
+
+    h.sandbox = { ok: true }
+    await child(ada, uuid(1))
+    const [row] = await needs()
+    expect(row.id).toBe('no-curl')
+    h.sandbox = { ok: false, why: 'missing' }
+    expectGate(await resume(sessionId), 'talk-no-sandbox', ada.home)
+    expect(await needs()).toEqual([row])
+  })
+
+  it('the window hears of it when nothing else on the screen changes', async () => {
+    const rex = await bot()
+    await child(rex, uuid(1))
+    expect(sentNeeds()).toBeUndefined()
+    h.curl = NONE
+    await child(rex, uuid(2))
+    await vi.waitFor(() => expect(sentNeeds()).toMatchObject([{ id: 'no-curl' }]))
+    h.curl = { ok: true }
+    await child(rex, uuid(3))
+    await vi.waitFor(() => expect(sentNeeds()).toEqual([]))
+  })
+
+  it('a session without commands keeps the hooks Claude Code sends itself, and nothing from the PATH', async () => {
+    const bridge = await import('../../src/main/hook-bridge')
+    const pty = await import('../../src/main/pty')
+    await bridge.registerHookBridge(() => null)
+    onTestFinished(() => bridge.closeHookBridge())
+    pty.setHookSettingsProvider((opts) => bridge.hookSettingsBlobJson(opts))
+    const { port, token } = bridge.getHookBridgeEndpoint()!
+    const rex = await bot()
+    h.curl = NONE
+    const { sessionId } = (await call('bots:talk', rex.id)) as { sessionId: string }
+    const talk = await terminal({ claudeSessionId: sessionId })
+    const routine = await routineRun(120)
+    expectGate(routine, 'read-only', rex.home)
+    // With commands an `http` hook would not arrive: the sandbox's proxy refuses it.
+    expect(typesOf(talk)).not.toContain('http')
+    h.sandbox = { ok: false, why: 'missing' }
+    const again = await resume(sessionId)
+    expectGate(again, 'talk-no-sandbox', rex.home)
+    for (const [one, runTools] of [
+      [routine, true],
+      [again, false]
+    ] as const) {
+      const { hooks } = JSON.parse(settingsText(one.args)) as HookSettingsBlob
+      const plain = buildHookSettingsBlob(port, token, { runTools }).hooks
+      for (const [event, groups] of Object.entries(plain))
+        for (const [i, g] of groups.entries())
+          for (const [j, x] of g.hooks.entries())
+            if (x.type === 'http') expect(hooks[event][i].hooks[j], event).toEqual(x)
+      const commands = Object.values(hooks)
+        .flat()
+        .flatMap((g) => g.hooks)
+        .filter((x) => x.type === 'command')
+      expect(commands.length).toBeGreaterThan(0)
+      for (const x of commands) expect(x.command).toMatch(/^PATH=\/usr\/bin:\/bin:/)
+    }
+    // Back on the computer that has it, they are commands again.
+    h.curl = { ok: true }
+    expect(typesOf(await resume(sessionId))).not.toContain('http')
+  }, 30_000)
 })
 
 describe('pauses without a sandbox', () => {
@@ -1864,7 +2077,7 @@ describe('no session of a bot can read what is private', () => {
       const open = (await fs.readdir(h.userDataDir)).filter(
         (n) => ![n, `${n}/any`].some((p) => closed(args, path.join(h.userDataDir, p)))
       )
-      expect(open.filter((n) => n !== 'skills')).toEqual([])
+      expect(open.filter((n) => n !== 'bot-skills')).toEqual([])
     }
   }, 30_000)
 

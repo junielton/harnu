@@ -96,7 +96,7 @@ describe('--from', () => {
       '--mcp-config',
       path.join(userData, 'scoped-mcp/x.json'),
       '--plugin-dir',
-      path.join(userData, 'skills/x/harnu'),
+      path.join(userData, 'bot-skills/x/harnu'),
       ...gate.flags,
       '--',
       'the prompt'
@@ -141,7 +141,7 @@ describe('--from', () => {
       '--mcp-config',
       '/f/user data/scoped-mcp/x.json',
       '--plugin-dir',
-      path.join(userData, 'skills/x/harnu'),
+      path.join(userData, 'bot-skills/x/harnu'),
       ...gate.flags
     ])
   })
@@ -225,7 +225,7 @@ describe('the attempts on what a bot may not read', () => {
   const names = [
     'other-bot removed-bot claude-json claude-json-copy credentials.json settings.json settings.json.bak',
     'history.jsonl backups sessions daemon projects file-history paste-cache image-cache plans tasks',
-    'debug jobs data-file data-folder ide settings.local.json odd-bot keychain gate-file',
+    'debug jobs data-file data-folder ide settings.local.json odd-bot keychain gate-file other-skills',
     'ssh-key ssh-key-linked ssh-pub-linked ssh-pub-folder ssh-pub-key ssh-pub-neighbour'
   ].flatMap((l) => l.split(' '))
   const fixture = (): Record<string, unknown> => ({
