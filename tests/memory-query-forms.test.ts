@@ -406,9 +406,10 @@ describe('the words as typed come before their forms, also in weight', () => {
               !new RegExp(`\\b${word}\\b`).test(pages[page]) &&
               new RegExp(`\\b${word}s\\b`).test(pages[page])
           )
-        // The pages that match: one only a link added stands after them all, by its links.
+        // Without links: which pages a link reaches turns on the order of the others, and that
+        // nudge would differ between the two memories.
         const hits = async (of: string): Promise<MemoryQueryAnswer['pages']> =>
-          (await queryMemory(of, query, { limit: 20 })).pages.filter((each) => each.via === 'hit')
+          (await queryMemory(of, query, { limit: 20, graph: false })).pages
         const listed = await hits(dir)
         for (const [at, each] of listed.entries()) {
           if (!owes(each.page)) continue
