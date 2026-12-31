@@ -1,9 +1,10 @@
-import { describe, it, expect, afterAll } from 'vitest'
+import { describe, it, expect, afterAll, vi } from 'vitest'
 import { execFile, spawnSync } from 'node:child_process'
 import {
   chmodSync,
   existsSync,
   lstatSync,
+  promises as fsp,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -578,5 +579,49 @@ describe('the Harnu adapter: a failure is never a miss', () => {
     await run({ app, checkPauseMs: 1 }, async (adapter) => {
       await expect(adapter.findings()).rejects.toThrow(/codeChecked/)
     })
+  }, 120_000)
+})
+
+// The app trusts what it kept of a page only when the file is at least two seconds older than its
+// clock. With the clock behind the seeded files, every search read the whole memory again, which
+// no real start does: the pages were written before the app started.
+describe('the Harnu adapter: the next start finds pages written before it', () => {
+  it('stands after every seeded file, so a second search reads no page again', async () => {
+    const { set, adapter } = await overSeed()
+    try {
+      await adapter.seedHistory(set.sessions.filter((s: Line) => s.history))
+      await adapter.seedPages(byAge(set.pages as Line[]))
+      await adapter.playSession(set.sessions.find((s: Line) => s.id === 'frost-fix'))
+      await adapter.nextStart()
+
+      const { memoryDir } = await adapter.app.resolveMemoryLocation(adapter.repo)
+      const files = [memoryDir, adapter.app.globalRoot()].flatMap((dir: string) =>
+        snapshot(dir)
+          .map((line) => line.split(' ')[0])
+          .filter((file) => file.endsWith('.md'))
+      )
+      expect(files.length).toBeGreaterThan(set.pages.length)
+      for (const file of files) {
+        expect(adapter.now() - lstatSync(file).ctimeMs, file).toBeGreaterThan(2000)
+      }
+
+      const question = set.questions.find((q: Question) => q.ask === 'search')
+      const reads = vi.spyOn(fsp, 'readFile')
+      const pagesRead = (): string[] =>
+        reads.mock.calls.map(([file]) => String(file)).filter((file) => files.includes(file))
+      try {
+        // After the search, the adapter itself reads each page it was answered with, once: those
+        // reads are counted out. The first search reads the memory, so the count sees a read.
+        const first = await adapter.search(question.text)
+        expect(pagesRead().length).toBeGreaterThan(first.units.length + set.pages.length)
+        reads.mockClear()
+        const second = await adapter.search(question.text)
+        expect(pagesRead()).toHaveLength(second.units.length)
+      } finally {
+        reads.mockRestore()
+      }
+    } finally {
+      await adapter.close()
+    }
   }, 120_000)
 })
