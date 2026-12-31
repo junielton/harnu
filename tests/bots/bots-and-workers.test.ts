@@ -349,6 +349,17 @@ describe("a worker does not reach into a bot's session", () => {
 })
 
 describe('a worker waits for a bot in its folder', () => {
+  it('and the screen is told when a worker takes its turn', async () => {
+    const { onAutomationsChange } = await import('../../src/main/scheduler-shell')
+    const told = vi.fn()
+    onAutomationsChange(told)
+    h.on.get('renderer:ready')!()
+    await start()
+    await vi.waitFor(() => expect(prompts()).toContain('Get the search box merged'), 12_000)
+    expect(told).toHaveBeenCalled()
+  }, 30_000)
+
+  // A Talk and a run of a routine both report through the hooks of their own command line.
   it('while a session of one works there, and starts after it', async () => {
     const { handleBridgeEvent } = await import('../../src/main/hook-bridge')
     const says = (event: string): void =>

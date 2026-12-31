@@ -37,7 +37,9 @@ import { useChangeReview } from '../lib/change-review'
 import {
   blockedText,
   causeOf,
-  notStartedText,
+  heldOf,
+  type Held,
+  waitsHeld,
   placeOf,
   routineToSave,
   usefulAge
@@ -140,8 +142,10 @@ function lineOf(r: Today): string {
     default: {
       // A blocked bot runs nothing: no time is promised.
       if (props.row.blocked) return t('automations.bots.later')
-      const when = comesIn(r.at, props.now, translate)
       const routine = automations.items.find((a) => a.id === r.automationId)
+      const waits = r.at <= props.now && routine && waitsHeld(routine, translate)
+      if (waits) return waits.text
+      const when = comesIn(r.at, props.now, translate)
       return r.state === 'next' && routine && firstTime(routine, props.now)
         ? t('automations.bot.firstTime', { when })
         : when
@@ -307,8 +311,8 @@ onMounted(() => {
 // ── Routines ─────────────────────────────────────────────────────────────────────────────────────
 const routines = computed(() => automations.items.filter((a) => a.ownerBot === props.row.bot.id))
 /** Why a routine did not start. The strip says it already for a bot that is blocked itself. */
-const notStarted = (a: (typeof routines.value)[number]): string =>
-  blocked.value ? '' : notStartedText(a, translate)
+const held = (a: (typeof routines.value)[number]): Held | undefined =>
+  blocked.value ? undefined : heldOf(a, translate)
 const routineAsk = computed(() => ({
   ...(props.row.bot.home === 'repo' ? { folder: props.row.bot.folder } : {}),
   place: placeOf(props.row, props.nameOf)
@@ -726,10 +730,11 @@ const CAPTION = 'text-[11px] leading-4 text-text-3'
             >
               <span class="max-w-full group-hover:underline" :class="NAME">{{ a.name }}</span>
               <span
-                v-if="notStarted(a)"
-                data-warn=""
-                class="max-w-full text-[11px] leading-4 [overflow-wrap:anywhere] text-warning"
-                >{{ notStarted(a) }}</span
+                v-if="held(a)"
+                :data-warn="held(a)!.warn ? '' : undefined"
+                class="max-w-full text-[11px] leading-4 [overflow-wrap:anywhere]"
+                :class="held(a)!.warn ? 'text-warning' : 'text-text-3'"
+                >{{ held(a)!.text }}</span
               >
               <span v-else class="max-w-full truncate" :class="CAPTION">{{
                 describeAutomation(a, translate, 'row')

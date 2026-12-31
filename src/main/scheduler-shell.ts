@@ -31,7 +31,7 @@ import { app } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { sameFolder } from './automations/jobs-folder'
 import { noteTickSession } from './automations/tick-sessions'
-import { workerTurnFolders } from './automations/worker-holds'
+import { workerTurns, type WorkerTurn } from './automations/worker-holds'
 import {
   beginRun,
   endRun,
@@ -1362,7 +1362,7 @@ async function engineStep(
       own: (automationId: string, folder: string, probes: readonly OwnProbe[]) =>
         runIsOwn(automationId, folder, probes, now)
     },
-    workerIn: (folder: string) => workerTurnFolders().some((f) => sameFolder(f, folder))
+    workerIn: (folder: string) => workerTurnIn(folder) !== undefined
   }
   // A run ending or an event is no look at the clock: after a wake it must not hide the sleep.
   if (reason !== 'tick-end' && reason !== 'event') lookedAt = now
@@ -2214,6 +2214,20 @@ export function automationProjectState(
     )
   }
 }
+
+const workerTurnIn = (folder: string): WorkerTurn | undefined =>
+  workerTurns().find((t) => sameFolder(t.folder, folder))
+
+/** Automations P8: the worker whose turn a routine of a bot waits for in `folder`, when it has a run to start. */
+export function workerWaitedFor(a: StoredAutomation, folder: string): WorkerTurn | undefined {
+  const s = a.perFolder[folder]
+  const owes = s?.pending !== undefined || (s?.queue?.length ?? 0) > 0
+  const held = !a.enabled || s?.paused !== undefined || automationProjectState(a, folder).running
+  return a.ownerBot !== undefined && owes && !held ? workerTurnIn(folder) : undefined
+}
+
+/** A worker took its turn or gave it back, so what a routine waits for may be another. */
+export const workerTurnsChanged = (): void => emitChanged()
 
 /** Automations P8: what started each run of `id` that is live or starting now. */
 export const liveStarts = (id: string): (StartedBy | undefined)[] => [

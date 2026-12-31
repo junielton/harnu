@@ -39,6 +39,7 @@ import {
   resolveSessionAlias,
   waitForSessionReady
 } from '../pty'
+import { workerTurnsChanged } from '../scheduler-shell'
 import { settingsNameEndpoint } from '../startup-mode'
 import { getTelemetryPayload } from '../telemetry-store'
 import { isPinnedFolder, readUserProjects } from '../user-projects'
@@ -531,8 +532,15 @@ export function registerWorkers(
     )
 
     let timer: ReturnType<typeof setTimeout> | null = null
+    let turns = JSON.stringify(eng.holds().turns)
     cleanups.push(
       eng.onChange(() => refreshNeeds()),
+      eng.onChange(() => {
+        const now = JSON.stringify(eng.holds().turns)
+        if (now === turns) return
+        turns = now
+        workerTurnsChanged()
+      }),
       eng.onChange(() => {
         timer ??= setTimeout(() => {
           timer = null

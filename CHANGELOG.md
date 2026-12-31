@@ -14,7 +14,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Changed
 
-- **Workers and bots keep apart.** **Hand off to a worker…** on a bot's session now says why it cannot be done: a worker runs without the bot's rules. A card that a bot moves wakes no worker, and a worker neither messages a bot or a session a bot started, nor asks a bot about files left uncommitted. In one folder they take turns: a bot's routine that comes due while a worker works there waits, and then runs, and a worker waits for the bot.
+- **Workers and bots keep apart.** **Hand off to a worker…** on a bot's session now says why it cannot be done: a worker runs without the bot's rules. A card that a bot moves wakes no worker, and a worker neither messages a bot or a session a bot started, nor asks a bot about files left uncommitted. In one folder they take turns: a bot's routine that comes due while a worker works there waits, says for which worker, and then runs, and a worker waits for the bot.
 - **`doc-reader` no longer works in a bot's sessions.** It needs a file that would have let a bot speak to Harnu as if it were Harnu's own hook, and its answers could have told a bot that a file it may not open is there. A bot reads large docs whole. Your other bundled skills work for bots as before.
 
 ### Fixed

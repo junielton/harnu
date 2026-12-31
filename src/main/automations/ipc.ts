@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto'
 import {
   automationDays,
   automationProjectState,
+  workerWaitedFor,
   checkBotSandbox,
   deleteAutomation,
   dropAutomationDays,
@@ -81,6 +82,11 @@ export interface AutomationProject {
   usefulThisWeek?: number
   /** stp-12: the skills the prompt names that did not stage here last time. Absent when none. */
   missingSkills?: string[]
+  /**
+   * Automations P8: the goal of the worker whose turn this routine of a bot waits for. `needsYou`: that worker
+   * itself waits for an answer of the operator.
+   */
+  waitsFor?: { worker: string; needsYou: boolean }
 }
 
 /**
@@ -128,9 +134,11 @@ function view(
     projects: a.folders.map((folder) => {
       const missingSkills =
         a.do.kind === 'prompt' ? stillNamed(a.do.prompt, a.perFolder[folder]?.missingSkills) : []
+      const turn = workerWaitedFor(a, folder)
       return {
         folder,
         ...automationProjectState(a, folder),
+        ...(turn ? { waitsFor: { worker: turn.goal, needsYou: turn.needsYou } } : {}),
         usefulThisWeek: counted.projects[folder]?.usefulThisWeek ?? 0,
         ...(missingSkills.length > 0 ? { missingSkills } : {})
       }

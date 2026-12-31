@@ -127,11 +127,38 @@ export function blockedText(row: BotRow, t: Translate): string {
     : ''
 }
 
-/** Why a routine of a bot did not start, as main says it; '' when nothing holds it. */
-export const notStartedText = (
-  { blocked }: Pick<AutomationView, 'blocked'>,
-  t: Translate
-): string => (blocked ? t(`automations.bot.${blocked.key}`, blocked.params) : '')
+/** What holds a routine of a bot. `warn`: only the operator can let it go on. */
+export interface Held {
+  text: string
+  warn: boolean
+}
+
+/** The worker whose turn a routine waits for, in `folder` or, without one, in any of its projects. */
+export function waitsHeld(
+  a: Pick<AutomationView, 'projects'>,
+  t: Translate,
+  folder?: string | null
+): Held | undefined {
+  const waits = a.projects.find((p) => p.waitsFor && (!folder || p.folder === folder))?.waitsFor
+  if (!waits) return undefined
+  const { worker, needsYou } = waits
+  return {
+    text: t(needsYou ? 'automations.bot.waitsForYou' : 'automations.bot.waitsForWorker', {
+      worker
+    }),
+    warn: needsYou
+  }
+}
+
+/** Why a routine of a bot did not start: a reason main names, or a worker's turn it waits for. */
+export const heldOf = (
+  a: Pick<AutomationView, 'blocked' | 'projects'>,
+  t: Translate,
+  folder?: string | null
+): Held | undefined =>
+  a.blocked
+    ? { text: t(`automations.bot.${a.blocked.key}`, a.blocked.params), warn: true }
+    : waitsHeld(a, t, folder)
 
 /** The bots the search keeps: by name, place or last line, without case or accents; in name order. */
 export function filterBots(

@@ -5134,6 +5134,8 @@
       "needWho": "Say who it is.",
       "nameTaken": "There is already a bot with this name here.",
       "homeTaken": "There is already a folder with this name, and it is not empty.",
+      "waitsForWorker": "Waiting for the worker “{worker}”",
+      "waitsForYou": "Waiting until you answer the worker “{worker}” in Needs you",
       "missed": "Did not run",
       "nothingToday": "Nothing planned today.",
       "suggested": "Suggested changes",
