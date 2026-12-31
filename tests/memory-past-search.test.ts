@@ -34,6 +34,18 @@ vi.mock('../src/main/mcp/prompt-mask-core', async (original) => {
     }
   }
 })
+/** Called at each piece of the word index that is looked up: a test moves its clock there. */
+const lookUps = vi.hoisted(() => ({ each: null as null | (() => void) }))
+vi.mock('../src/main/mcp/past-words-core', async (original) => {
+  const real = await original<typeof import('../src/main/mcp/past-words-core')>()
+  return {
+    ...real,
+    lookUp: (...args: Parameters<typeof real.lookUp>) => {
+      lookUps.each?.()
+      return real.lookUp(...args)
+    }
+  }
+})
 /** Called at each chunk of the command log that is read: a test moves its clock there. */
 const scans = vi.hoisted(() => ({ each: null as null | (() => void) }))
 vi.mock('../src/main/mcp/command-search-core', async (original) => {
@@ -1367,6 +1379,22 @@ describe('commands read before the word index stands', () => {
     expect(early.promptIndex).toBe('unavailable')
     await pastBuilds()
     expect(commandsOf(await index.search(repo, 'walrus', { build: false }))).toEqual(both)
+  }, 60_000)
+
+  it('looks the newest pieces up first, so that out of time the oldest are left out', async () => {
+    await longLog()
+    await warm('walrus')
+    let clock = 0
+    const spy = vi.spyOn(performance, 'now').mockImplementation(() => clock)
+    // The budget is 60 s: a second piece is the last there is time for.
+    lookUps.each = () => (clock += 40_000)
+    try {
+      expect(commandsOf(await search('walrus'))).toEqual(['echo newest-walrus'])
+    } finally {
+      lookUps.each = null
+      spy.mockRestore()
+    }
+    expect(commandsOf(await search('walrus'))).toEqual(both)
   }, 60_000)
 
   it('keeps the later of two at the same time first, read or looked up', async () => {
