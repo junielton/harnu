@@ -777,6 +777,10 @@ describe('keeps what a person relies on', () => {
           hits: order.map(hit),
           hitOf: (page) => (order.includes(page) ? hit(page) : undefined),
           claim: () => 0,
+          // Nothing is cold here (D-S-11): each page's place is the one the list gives it.
+          standing: () => 0,
+          cold: () => false,
+          placeOf: (page) => order.indexOf(page) + 1,
           linesOf: () => []
         }
       })
