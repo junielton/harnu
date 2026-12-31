@@ -211,6 +211,11 @@ export interface BrowserVerbDeps {
   /** Whether Harnu knows this session id (attribution only). */
   sessionKnown(sessionId: string): boolean
   /** Ask the renderer to show/hide the pane in the folder's stack (`pane.browser` / `pane.closePane`). */
+  /**
+   * A project page file is about to be shown: what records it as an artifact (artifacts S-3). `dataFile`
+   * is where the pane keeps the page's saved data. Absent: nothing is recorded.
+   */
+  artifact?(file: string, dataFile: string): Promise<{ artifactId?: string; record(): void }>
   showPane(payload: {
     worktreePath: string
     paneId: string
@@ -650,7 +655,8 @@ async function openTabVerb(
 export async function announceOwner(
   rec: BrowserPaneRecord,
   owner: string | null,
-  deps: BrowserVerbDeps
+  deps: BrowserVerbDeps,
+  artifactId?: string
 ): Promise<void> {
   rec.ownerSessionId = owner
   // Best-effort: the call already did its work, and a window that is not up has no tab to update.
@@ -663,7 +669,8 @@ export async function announceOwner(
       openedBy: rec.openedBy,
       ownerSessionId: owner,
       partition: rec.partition,
-      ...(rec.pagePath ? { pagePath: rec.pagePath } : {})
+      ...(rec.pagePath ? { pagePath: rec.pagePath } : {}),
+      ...(artifactId ? { artifactId } : {})
     })
     .catch(() => false)
   // The chip reads the pane's state: push it again with the new owner.

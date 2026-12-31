@@ -1791,6 +1791,8 @@ const api = {
       runId: string
       /** The session that opened the walk, when known. */
       ownerSessionId?: string
+      /** Its record in the artifacts store, for the tab. */
+      artifactId?: string
     }) => void
   ): (() => void) => subscribe('walk:open', cb),
   walkOpened: (p: { reqId: string; paneId: string | null }): void =>
