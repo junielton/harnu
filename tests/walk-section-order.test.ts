@@ -46,12 +46,15 @@ function view(phase: CheckView['phase']): CheckView {
 
 const SECTIONS = ['where', 'see', 'do', 'check']
 
-function sectionOrder(phase: CheckView['phase']): string[] {
-  const w = mount(WalkCheck, {
-    props: { check: view(phase), folder: '/repo', imageUrl: (s: string) => s, bigImage: false },
+function mountCheck(check: CheckView) {
+  return mount(WalkCheck, {
+    props: { check, folder: '/repo', imageUrl: (s: string) => s, bigImage: false },
     global: { plugins: [i18n] }
   })
-  return w
+}
+
+function sectionOrder(phase: CheckView['phase']): string[] {
+  return mountCheck(view(phase))
     .findAll('section[data-dsqa-part]')
     .map((s) => s.attributes('data-dsqa-part') as string)
     .filter((part) => SECTIONS.includes(part))
@@ -62,7 +65,26 @@ describe('the section order of a served check', () => {
     expect(sectionOrder('todo')).toEqual(['where', 'see', 'do', 'check'])
   })
 
-  it('keeps the retry state as the steps again, then the expected text', () => {
-    expect(sectionOrder('failed')).toEqual(['do', 'see'])
+  it('shows the expected text, under its eyebrow, above the steps on a retry', () => {
+    expect(sectionOrder('failed')).toEqual(['see', 'do'])
+
+    const see = mountCheck(view('failed')).get('section[data-dsqa-part="see"]')
+    expect(see.find('.eyebrow').exists()).toBe(true)
+    expect(see.get('.eyebrow').text()).toBe(i18n.global.t('testWalk.section.see'))
+    expect(see.text()).toContain('The list shows 2 rows.')
+  })
+
+  it('leaves the Not line, the table and the images out of a retry', () => {
+    const check = view('failed')
+    check.see = {
+      passes: segments('The list shows 2 rows.'),
+      notLine: segments('The list is empty.'),
+      images: [{ src: 'shot.png', alt: 'The list', caption: 'Expected' }],
+      table: [{ item: 'Row', shows: 'Beta', source: 'Notes' }]
+    }
+    const see = mountCheck(check).get('section[data-dsqa-part="see"]')
+    expect(see.find('.not').exists()).toBe(false)
+    expect(see.find('table').exists()).toBe(false)
+    expect(see.find('figure').exists()).toBe(false)
   })
 })
