@@ -127,6 +127,16 @@ function defaultProbeDeps(log: (line: string) => void): CodexProbeDeps {
   }
 }
 
+/**
+ * T545 F7: the installed Codex's version, null when there is none. For the client list while Codex is
+ * off: it runs `codex --version` in the probe's home, never the operator's, and builds no adapter.
+ */
+export async function resolveCodexVersion(): Promise<string | null> {
+  const { resolveCommand, readVersion } = defaultProbeDeps(() => {})
+  const bin = await resolveCommand()
+  return bin === null ? null : readVersion(bin)
+}
+
 export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter & ToolGuardSource {
   const log = deps.log ?? ((line: string): void => console.log(line))
   const probeDeps = deps.prober ?? defaultProbeDeps(log)

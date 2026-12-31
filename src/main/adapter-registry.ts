@@ -44,7 +44,8 @@ import {
   createCodexAdapter,
   CODEX_CLIENT_STATICS,
   CODEX_MANIFEST_DEFAULTS,
-  CODEX_PROVIDER_ID
+  CODEX_PROVIDER_ID,
+  resolveCodexVersion
 } from './providers/codex/adapter'
 
 interface Factory {
@@ -112,10 +113,9 @@ const factories = new Map<ProviderId, Factory>([
     {
       make: () => createCodexAdapter(),
       experimental: true,
-      // Until F7 offers it in Settings → Clients: on only through the environment or settings.json.
-      listedWhenOff: false,
       statics: CODEX_CLIENT_STATICS,
-      defaults: CODEX_MANIFEST_DEFAULTS
+      defaults: CODEX_MANIFEST_DEFAULTS,
+      installedVersion: () => resolveCodexVersion()
     }
   ]
 ])
