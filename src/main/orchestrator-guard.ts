@@ -142,6 +142,22 @@ async function writeArmed(map: ArmedMap): Promise<void> {
   await fs.rename(tmp, armedPath())
 }
 
+let lastChange: Promise<unknown> = Promise.resolve()
+
+/**
+ * Read `armed.json`, change it and write it, one change after the other: two sessions promoted at the
+ * same moment would otherwise write what each read, and one of them would run unguarded. Null from
+ * `change`: there is nothing to write.
+ */
+function changeArmed(change: (map: ArmedMap) => ArmedMap | null): Promise<void> {
+  const run = lastChange.then(async () => {
+    const next = change(await readArmed())
+    if (next) await writeArmed(next)
+  })
+  lastChange = run.catch(() => {})
+  return run
+}
+
 /**
  * T545 F6: the folder `address` (`provider:nativeId`) was armed in, or null when it is not armed.
  * Unlike the other readers it throws when the file is there and cannot be read: the hook that asks
@@ -182,9 +198,10 @@ export async function arm(
   folder: string,
   source: 'manual' | 'default' = 'manual'
 ): Promise<void> {
-  const map = await readArmed()
-  map[sessionId] = { folder, armedAt: Date.now(), source }
-  await writeArmed(map)
+  await changeArmed((map) => {
+    map[sessionId] = { folder, armedAt: Date.now(), source }
+    return map
+  })
   if (guardedByClaudeHook(sessionId)) await ensureGuardHookRegistration(folder)
 }
 
@@ -222,12 +239,12 @@ export async function disarm(
   sessionId: string,
   reason: 'demote' | 'sessionEnd' = 'demote'
 ): Promise<void> {
-  const map = await readArmed()
-  const entry = map[sessionId]
-  if (!entry) return
-  if (!shouldDisarmEntry(reason, entry.source)) return
-  delete map[sessionId]
-  await writeArmed(map)
+  await changeArmed((map) => {
+    const entry = map[sessionId]
+    if (!entry || !shouldDisarmEntry(reason, entry.source)) return null
+    delete map[sessionId]
+    return map
+  })
 }
 
 /** Whether `sessionId` currently has an armed.json entry. */
@@ -451,12 +468,15 @@ export async function askSessionExists(
  * still-active orchestrator session. A no-op when `armed.json` is already empty.
  */
 export async function sweepOnBoot(lookup: AdapterLookup = adapterFor): Promise<void> {
-  const map = await readArmed()
-  const ids = Object.keys(map)
+  const ids = Object.keys(await readArmed())
   if (ids.length === 0) return
   const verdicts = await Promise.all(ids.map((id) => askSessionExists(id, lookup)))
-  const kept = new Set(ids.filter((_, i) => verdicts[i] !== false))
-  if (kept.size !== ids.length) await writeArmed(pruneArmed(map, kept))
+  const gone = new Set(ids.filter((_, i) => verdicts[i] === false))
+  if (gone.size === 0) return
+  // The answers took time: drop from the list as it is now.
+  await changeArmed((map) =>
+    pruneArmed(map, new Set(Object.keys(map).filter((id) => !gone.has(id))))
+  )
 }
 
 // ---- Coexistence with the operator's personal hook (spec §4) -------------------
