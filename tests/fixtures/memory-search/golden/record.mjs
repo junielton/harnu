@@ -4,7 +4,8 @@
  * `answers.jsonl` as the checked-out commit has it, for the order and the other forms of a word, and
  * `pages-by-form.jsonl` the pages each query finds beside those of cc8d1f6b1: the other forms of a
  * word add pages, and it refuses to record when one of the old pages is no longer found. It refuses to run while `src/` has uncommitted changes, so that the record is
- * always of a commit. Run from anywhere in a clone that holds cc8d1f6b1, after `npm install`:
+ * always of a commit. Run from anywhere in a clone, after `npm install` (a clone that does not hold
+ * cc8d1f6b1 gets it from origin):
  *
  *   node tests/fixtures/memory-search/golden/record.mjs
  *
@@ -18,8 +19,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { answersOf, pagesOf } from './set.mjs'
 import { answersOfLong } from './long.mjs'
+import { ensureOldCommit, OLD_COMMIT } from '../../../../scripts/memory-old-commit.mjs'
 
-const COMMIT = 'cc8d1f6b1'
+const COMMIT = OLD_COMMIT.slice(0, 9)
 const here = path.dirname(fileURLToPath(import.meta.url))
 const repo = path.resolve(here, '../../../..')
 const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim()
@@ -27,6 +29,7 @@ if (git('status', '--porcelain', '--', 'src')) {
   console.error('record: src/ has uncommitted changes. Commit them first, then record again.')
   process.exit(1)
 }
+ensureOldCommit(repo)
 /** Whose order of the pages is recorded. */
 const head = git('rev-parse', '--short', 'HEAD')
 const work = await fs.mkdtemp(path.join(os.tmpdir(), 'memory-record-'))
