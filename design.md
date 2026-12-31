@@ -15210,6 +15210,12 @@ routine puts the focus on the back crumb. Header: back crumb · name · Edit (`g
 A routine that could not start says why in place of its times: Caption in `--color-warning`, whole, wrapped. When the
 strip is there it says it, and the row keeps its times.
 
+**A routine that waits for a worker's turn** in its folder says so in the same places: "Waiting for the worker
+“{worker}”" in `text-3`, or, when that worker itself is in Needs you, "Waiting until you answer the worker “{worker}”
+in Needs you" in `--color-warning`. On an automation row it stands in place of the caption, with the same text as its
+tooltip; on the bot's card in place of "next at {time}"; in Today as the line of the time that waits; in the
+automation's detail as a row of _What it did_ under those that run, `clock` in place of the time, with no button.
+
 **Today.** Done: `check` in `--color-green` and what it said. Failed: `triangle-alert` in `--color-red`, "Failed ·
 {why}". Did not run: `circle-slash` in `--color-red`. Running: the green dot with its halo. Next and later: `clock` in
 `text-3`, "in 4 hours", and "its first time" for a routine made in the last 14 days that never ran. Of a blocked bot,

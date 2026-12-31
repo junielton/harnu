@@ -443,7 +443,7 @@ async function runEnds(id?: string): Promise<void> {
 interface RoutineView {
   id: string
   perFolder: Record<string, { paused?: { why: string; since: number }; failureStreak: number }>
-  projects: { running: boolean }[]
+  projects: { running: boolean; waitsFor?: { worker: string; needsYou: boolean } }[]
   blocked?: { key: string; params: Record<string, string> }
 }
 const views = async (): Promise<RoutineView[]> =>
@@ -700,7 +700,8 @@ describe('the gate cannot be dropped', () => {
   it('a routine waits while a worker has its turn in the folder, and runs after it', async () => {
     const rex = await bot({}, { mode: 'act' })
     const { setWorkerHolds } = await import('../../src/main/automations/worker-holds')
-    let turns = [repo]
+    const turn = { folder: repo, goal: 'Merge the search box', needsYou: false }
+    let turns = [turn]
     const off = setWorkerHolds(() => ({
       folders: [repo],
       sessions: new Map(),
@@ -712,6 +713,13 @@ describe('the gate cannot be dropped', () => {
       await new Promise((done) => setTimeout(done, 200))
       expect(h.runs).toEqual([])
       expect((await routineOf()).perFolder[repo]).toMatchObject({ pending: { line: 'interval' } })
+      // Its row says for which worker, and whether that one waits for the operator.
+      const waitsFor = async (): Promise<unknown> => (await routineOf()).projects[0].waitsFor
+      expect(await waitsFor()).toEqual({ worker: 'Merge the search box', needsYou: false })
+      turns = [{ ...turn, needsYou: true }]
+      expect(await waitsFor()).toEqual({ worker: 'Merge the search box', needsYou: true })
+      turns = [{ ...turn, folder: worktree }]
+      expect(await waitsFor()).toBeUndefined()
       turns = []
       expectGate(await routineRun(), 'make-changes', rex.home)
     } finally {

@@ -48,7 +48,7 @@ function subjectIcon(subject: Subject): Node {
  * high, the whole row one button that opens the automation: avatar 24 with the subject's icon ·
  * the name (one line, ellipsis, the full name in its tooltip; a bot's routine has the bot's avatar after it) over "{when} · {where}" (or, in
  * the warning colour, "Skill not found: /name" when the prompt names a skill that did not stage, or why a
- * bot's routine does not run) · the
+ * bot's routine does not run or which worker it waits for) · the
  * 14-day bars · a 58 px right slot. An off row sits at 55%, everything except the word.
  *
  * One instance draws every row of a card, not one per row: 50 automations make about 100 rows,
@@ -56,7 +56,7 @@ function subjectIcon(subject: Subject): Node {
  */
 import type { AutomationRowModel, Translate } from '../lib/automations-view'
 import { useI18n } from 'vue-i18n'
-import { notStartedText } from '../lib/bots-view'
+import { heldOf, type Held } from '../lib/bots-view'
 import { folderInitial } from '../lib/folder-hue'
 import { useBotsStore } from '../stores/bots'
 import { vBars } from './ui/DayBars.vue'
@@ -78,9 +78,9 @@ defineEmits<{ open: [id: string] }>()
 const ownerOf = (row: AutomationRowModel): { name: string; hue: string } | undefined =>
   row.automation.ownerBot ? useBotsStore().owners.get(row.automation.ownerBot) : undefined
 
-/** Automations P8: why this routine of a bot does not start. */
-const blockedText = (row: AutomationRowModel): string =>
-  notStartedText(row.automation, t as Translate)
+/** Automations P8: why this routine of a bot does not start, or which worker it waits for. */
+const heldRow = (row: AutomationRowModel): Held | undefined =>
+  row.automation.ownerBot ? heldOf(row.automation, t as Translate, row.folder) : undefined
 
 function tone(row: AutomationRowModel): 'green' | 'red' | undefined {
   return row.slot.kind === 'running' ? 'green' : row.slot.kind === 'paused' ? 'red' : undefined
@@ -132,12 +132,13 @@ function tone(row: AutomationRowModel): 'green' | 'red' | undefined {
         >{{ row.automation.name }}</span
       >
       <span
-        v-if="row.automation.blocked"
+        v-if="heldRow(row)"
         data-dsqa-part="automation-caption"
-        data-warn=""
-        class="truncate text-[11px] leading-4 text-warning"
-        :title="blockedText(row)"
-        >{{ blockedText(row) }}</span
+        :data-warn="heldRow(row)!.warn ? '' : undefined"
+        class="truncate text-[11px] leading-4"
+        :class="heldRow(row)!.warn ? 'text-warning' : 'text-text-3'"
+        :title="heldRow(row)!.text"
+        >{{ heldRow(row)!.text }}</span
       >
       <span
         v-else-if="warns?.[i]"

@@ -208,6 +208,66 @@ describe('the card', () => {
     expect(cards()[0].get('[data-dsqa-part="bot-line"]').classes()).toContain('truncate')
   })
 
+  describe('a routine that waits for a worker', () => {
+    const waiting = (needsYou: boolean): AutomationView[] =>
+      ITEMS.map((a) =>
+        a.id === 'plan'
+          ? {
+              ...a,
+              projects: [
+                { ...a.projects[0], waitsFor: { worker: 'Merge the search box', needsYou } }
+              ]
+            }
+          : a
+      )
+    const today: BotRow['today'] = [
+      { automationId: 'plan', at: at(13, 30), state: 'next' },
+      { automationId: 'close', at: at(18), state: 'later' }
+    ]
+    const TEXT = 'Waiting for the worker “Merge the search box”'
+    const YOURS = 'Waiting until you answer the worker “Merge the search box” in Needs you'
+    const caption = (id: string): DOMWrapper<Element> =>
+      body().get(`[data-automation-id="${id}"] [data-dsqa-part="automation-caption"]`)
+
+    it('says so on its row and on the card, and not on the rows of others', async () => {
+      await open([bot({ today })], waiting(false))
+      expect(caption('plan').text()).toBe(TEXT)
+      expect(caption('plan').attributes('data-warn')).toBeUndefined()
+      expect(caption('close').text()).not.toContain('Waiting')
+      expect(cards()[0].get('[data-dsqa-part="bot-caption"]').text()).toBe(`notes · ${TEXT}`)
+    })
+
+    it('says that the operator holds it, in both languages', async () => {
+      await open([bot({ today })], waiting(true))
+      expect(caption('plan').text()).toBe(YOURS)
+      expect(caption('plan').attributes('title')).toBe(YOURS)
+      expect(caption('plan').attributes('data-warn')).toBe('')
+      i18n.global.locale.value = 'pt-BR'
+      await settle()
+      expect(caption('plan').text()).toBe(
+        'Esperando você responder ao worker “Merge the search box” em Precisa de você'
+      )
+    })
+
+    it('says so on the page of the bot and of the routine', async () => {
+      await open([bot({ today })], waiting(true))
+      await cards()[0].get('[data-action="open-bot"]').trigger('click')
+      await settle()
+      const lines = body().findAll('[data-dsqa-part="today-line"]')
+      expect(lines.map((l) => l.text())).toEqual([YOURS, 'in 4 hours'])
+      const routine = body()
+        .findAll('[data-row-main]')
+        .find((r) => r.text().includes('Morning plan'))!
+      expect(routine.text()).toContain(YOURS)
+      await routine.trigger('click')
+      await settle()
+      const row = body().get('[data-dsqa-part="waiting-row"]')
+      expect(row.text()).toContain('notes')
+      expect(row.text()).toContain(YOURS)
+      expect(row.find('button').exists()).toBe(false)
+    })
+  })
+
   it('the whole card opens the bot, Talk only talks', async () => {
     await open([bot()])
     await cards()[0].get('[data-action="talk"]').trigger('click')
