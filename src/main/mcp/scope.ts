@@ -55,7 +55,7 @@ import { MCP_TOOLS } from './tool-catalog'
 
 // ---- Roles and what each holds ---------------------------------------------------------
 
-export type ScopedRole = 'worker' | 'verifier' | 'observer' | 'run' | 'reader'
+export type ScopedRole = 'worker' | 'verifier' | 'observer' | 'run' | 'reader' | 'job'
 
 /** What a credential proves: who the caller is and the one thing it is bound to. */
 export type Scope =
@@ -132,6 +132,8 @@ export const SCOPED_VERBS: Readonly<Record<ScopedRole, readonly string[]>> = {
   observer: OBSERVER_VERBS,
   // Every verb the shared config gives an act tick: a run's credential changes who is calling, not what.
   run: MCP_TOOLS.map((t) => t.op),
+  // Automations P6: the same for a worker's session. What it may not do, the verbs refuse by caller.
+  job: MCP_TOOLS.map((t) => t.op),
   reader: MEMORY_READ_VERBS
 }
 
@@ -185,16 +187,23 @@ function canonical(scope: Scope): string {
             folder: scope.folder,
             sessionId: scope.sessionId
           }
-        : scope.role === 'reader'
-          ? { role: scope.role, sessionId: scope.sessionId, folder: scope.folder }
-          : {
+        : scope.role === 'job'
+          ? {
               role: scope.role,
-              sessionId: scope.sessionId,
+              workerId: scope.workerId,
               folder: scope.folder,
-              missionId: scope.missionId,
-              stepId: scope.stepId,
-              ...(scope.memory ? { memory: true } : {})
+              sessionId: scope.sessionId
             }
+          : scope.role === 'reader'
+            ? { role: scope.role, sessionId: scope.sessionId, folder: scope.folder }
+            : {
+                role: scope.role,
+                sessionId: scope.sessionId,
+                folder: scope.folder,
+                missionId: scope.missionId,
+                stepId: scope.stepId,
+                ...(scope.memory ? { memory: true } : {})
+              }
   )
 }
 
@@ -234,14 +243,14 @@ export function verifyScopedBearer(secret: string, presented: string): Scope | n
     if (!automationId || !sessionId || !isBareSessionUuid(sessionId)) return null
     return { role: 'run', automationId, folder, sessionId }
   }
+  if (raw.role === 'reader') {
+    if (!sessionId || !isBareSessionUuid(sessionId)) return null
+    return { role: 'reader', sessionId, folder }
+  }
   if (raw.role === 'job') {
     const workerId = str(raw.workerId)
     if (!workerId || !sessionId || !isBareSessionUuid(sessionId)) return null
     return { role: 'job', workerId, folder, sessionId }
-  }
-  if (raw.role === 'reader') {
-    if (!sessionId || !isBareSessionUuid(sessionId)) return null
-    return { role: 'reader', sessionId, folder }
   }
   const missionId = str(raw.missionId)
   const stepId = str(raw.stepId)
@@ -256,8 +265,8 @@ export function verifyScopedBearer(secret: string, presented: string): Scope | n
 /** A short, non-reversible handle on a credential: what the server keys an MCP session by. */
 export function scopeKey(scope: Scope): string {
   if (scope.role === 'run') return `scoped:run:${scope.sessionId}`
-  if (scope.role === 'job') return `scoped:job:${scope.sessionId}`
   if (scope.role === 'reader') return `scoped:reader:${scope.sessionId}`
+  if (scope.role === 'job') return `scoped:job:${scope.sessionId}`
   return scope.role === 'observer'
     ? `scoped:observer:${scope.folder}`
     : `scoped:${scope.role}:${scope.sessionId}:${scope.missionId}:${scope.stepId}`
