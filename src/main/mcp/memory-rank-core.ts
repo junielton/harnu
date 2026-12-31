@@ -208,6 +208,8 @@ export function coldLast<T>(
     if (others) others.push(item)
     else moved.set(groups[at], [item])
   })
+  // A memory can be cold all over, and then nothing moves.
+  if (!moved.size) return items
   const out: T[] = []
   items.forEach((item, at) => {
     if (moves(at)) return
@@ -606,7 +608,10 @@ export function rankList(input: RankInput): RankedList {
   let places: Map<string, number> | undefined
   const placeOf = (page: string): number => {
     places ??= new Map(
-      keepPages(all, lexical.length, limit, all.length).map((row, at) => [row.page, at + 1])
+      keepPages(all, lexical.length, limit, placed === all ? limit : all.length).map((row, at) => [
+        row.page,
+        at + 1
+      ])
     )
     return places.get(page) ?? all.length
   }
