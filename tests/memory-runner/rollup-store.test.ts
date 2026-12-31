@@ -675,6 +675,9 @@ describe('one pass is bounded and lets typing in', () => {
       await turn(r, true)
       await advance(5_000)
       await until(() => names(r, 'archive').length >= PASS_MAX, 'the first pass')
+      // It is still writing its index and pages: a beat that met it would be skipped, with no
+      // other one to follow. Its report is its end.
+      await until(async () => !!(await report(r)), 'the report of the first pass')
       await settle()
       expect(names(r, 'archive')).toHaveLength(PASS_MAX)
 
