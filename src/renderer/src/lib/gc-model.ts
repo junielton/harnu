@@ -424,6 +424,13 @@ export function isDetachedBlock(b: Pick<GcBlock, 'bundle'>): boolean {
   return b.bundle?.item.kind === 'detached-worktree'
 }
 
+/** In review for a bot alone: merged for real and clean, so no work in it is nowhere else. */
+function onlyBotHolds(b: GcBlock): boolean {
+  const x = b.bundle
+  const bot = ['bot-home', 'bot-routine', 'bots-unread'].includes(x?.reason?.code ?? '')
+  return bot && x?.fate.fate === 'merged' && x.fate.strong && x.item.verdict === 'harvestable'
+}
+
 /** What the scan's list of bots says of a block, for the dialogs that remove it. */
 export function botFactsOf(b: GcBlock): { bots?: BotInside[]; botsUnread?: boolean } {
   const { bots, botsUnread } = b.bundle ?? {}
@@ -465,7 +472,7 @@ export function dialogRows(
       project: b.project,
       // Any review worktree may hold work no other branch has. The reasons that once read as safe
       // (an idle session, a shared stack) are refused outright now and never reach this dialog.
-      risk: b.kind === 'worktree' && b.bucket === 'review',
+      risk: b.kind === 'worktree' && b.bucket === 'review' && !onlyBotHolds(b),
       remoteEligible: remoteDeleteOffered(b, remotePolicy, remoteFacts[id]),
       detachedAt: isDetachedBlock(b) ? (b.bundle?.localTip ?? '').slice(0, 12) || null : null,
       untracked: [...(b.bundle?.item.untracked ?? [])].sort(),

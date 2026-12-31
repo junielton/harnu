@@ -857,7 +857,10 @@ reportOnly, thresholdDays }, nextCycleAt }`. Read `bucket`, `reasonCode` and `re
   `folderAlias` is a basename, `id` is `<repo>::<kind>::<branch>::<hash>`. A review `reason`
   is a fixed sentence per `reasonCode` ("Cleanup stopped at <step>." for a halted clean;
   `check-failed` = Harnu could not look inside, unlike `nested-worktree`;
-  `operation-in-progress` = a rebase, bisect or git am must be finished or aborted). A
+  `operation-in-progress` = a rebase, bisect or git am must be finished or aborted;
+  `bot-home` = a bot of the operator lives there and its notes would go too, `bot-routine` = a bot's routine
+  is set to run there, `bots-unread` = Harnu could not read its list of bots: only the operator removes
+  such a worktree, and a release does not change that). A
   worktree in a blocked folder lists with `agentControllable: false`. `folder` narrows
   `bundles`, `totals` and `archives` to that repo and its worktrees (by repo, not location)
   and omits `orphanVolumes` and the trash totals; a blocked `folder` is `FOLDER_NOT_ALLOWED`.
@@ -883,7 +886,7 @@ reportOnly, thresholdDays }, nextCycleAt }`. Read `bucket`, `reasonCode` and `re
   only once the PR merged. A release is tied to the branch tip: new commits void it. It
   never overrides a safety rule (dirty tracked files or unpushed commits, an open idle
   session, a shared stack, a nested worktree, a git-locked worktree, a Keep mark, a
-  never-clean path, an unresolvable path). ACK `{ ok, op, folderAlias, branch, released, alreadyReleased, bucketAfter, reason, reasonCode,
+  never-clean path, an unresolvable path, a bot that lives or works there). ACK `{ ok, op, folderAlias, branch, released, alreadyReleased, bucketAfter, reason, reasonCode,
 deleted: false, message }` — report `bucketAfter`/`reason` instead of promising a cleanup
   (a worktree whose last cleanup halted stays in `review` about a day). Idempotent
   (`alreadyReleased`). Refusals: `FATE_NOT_MERGED` (not merged with a strong proof),

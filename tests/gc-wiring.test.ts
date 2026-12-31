@@ -138,6 +138,14 @@ describe('GC jobs and the Reaper never run destructive work at once (delta 1, it
     expect(between(reaper, 'const runOp', 'const opsIdle')).toMatch(/await scanIdle\(\)/)
   })
 
+  it.each(['reaper:clean', 'reaper:sweep'])('%s asks for a bot before it cleans', (channel) => {
+    const src = read('src/main/reaper/reaper-ipc.ts')
+    const handler = src.slice(src.indexOf(`'${channel}'`)).split('ipcMain.handle(')[0]!
+    const clean = handler.search(/await (cleanItem|sweep)\(/)
+    expect(clean).toBeGreaterThan(0)
+    expect(handler.slice(0, clean)).toContain('botRefusal')
+  })
+
   it.each(['reaper:clean', 'reaper:sweep', 'reaper:dehydrate', 'reaper:rehydrate'])(
     '%s goes through the same chain',
     (channel) => {
