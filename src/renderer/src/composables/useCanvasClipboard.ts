@@ -64,16 +64,20 @@ interface Run {
 
 /**
  * One undo step around `change`, closed also when it throws. X6 does not close a batch of its own
- * that something threw inside, so one stop can leave the history's open: stop until it is closed.
+ * that something threw inside, so one stop can leave the history's deeper than it was: stop until
+ * it is back. A batch already open, as a drag's is, stays open and takes this one into it.
  */
 function asOneStep(g: Graph, name: string, change: () => void): void {
+  const history = g.getPlugin('history') as unknown as
+    { batchCommands?: unknown; batchLevel: number } | undefined
+  const depth = (): number => (history?.batchCommands ? history.batchLevel + 1 : 0)
+  const before = depth()
   g.startBatch(name)
   try {
     change()
   } finally {
-    const history = g.getPlugin('history') as unknown as { batchCommands?: unknown } | undefined
     do g.stopBatch(name)
-    while (history?.batchCommands)
+    while (depth() > before)
   }
 }
 
