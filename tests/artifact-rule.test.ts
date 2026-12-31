@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { isArtifactTarget } from '../src/shared/artifact-rule'
+import { artifactKindOfFile, isArtifactTarget } from '../src/shared/artifact-rule'
+import { ALL_CANVAS_SUFFIXES } from '../src/main/canvas-core'
+import { imageMimeType } from '../src/main/markdown-core'
 
 /** Artifacts S-1, AC-76: which targets an agent opens count as artifacts. */
 
@@ -49,5 +51,42 @@ describe('what is an artifact', () => {
 
   it('a state folder name deeper than the data dir does not exclude a file', () => {
     expect(file('/work/acme/.harnu/out/memory/a.md')).toBe(true)
+  })
+})
+
+/** Artifacts S-3, AC-89: the kind of a recorded file follows its extension. */
+describe('kind of a file', () => {
+  const kinds: Record<string, string[]> = {
+    page: ['a.html', 'b.htm', 'C.HTML', 'D.Htm'],
+    canvas: ['board.harnucanvas.json', 'old.capycanvas.json', 'B.HARNUCANVAS.JSON'],
+    image: ['a.png', 'b.jpg', 'c.jpeg', 'd.gif', 'e.svg', 'f.webp', 'g.bmp', 'h.ico', 'I.PNG'],
+    doc: [
+      'a.md',
+      'b.markdown',
+      'c.txt',
+      'd.json',
+      'e.ts',
+      'f.log',
+      'Makefile',
+      'html',
+      'x.html.bak',
+      'harnucanvas.json.md'
+    ]
+  }
+
+  it('agrees with the viewer about images and canvases', () => {
+    for (const name of kinds.image) expect(imageMimeType(name), name).not.toBeNull()
+    for (const suffix of ALL_CANVAS_SUFFIXES) {
+      expect(artifactKindOfFile(`/work/acme/.harnu/out/b${suffix}`), suffix).toBe('canvas')
+    }
+  })
+
+  it('is page, canvas, image, or doc for every other file', () => {
+    for (const [kind, names] of Object.entries(kinds)) {
+      for (const name of names) {
+        expect(artifactKindOfFile(`/work/acme/.harnu/out/${name}`), name).toBe(kind)
+        expect(artifactKindOfFile(`C:\\work\\acme\\.harnu\\${name}`), name).toBe(kind)
+      }
+    }
   })
 })

@@ -32,3 +32,19 @@ export function isArtifactTarget(target: ArtifactTarget): boolean {
   if (target.type === 'file') return isArtifactFile(target.path)
   return target.type !== 'terminal'
 }
+
+/** What an artifact is, as the index shows it. */
+export type ArtifactKind = 'doc' | 'page' | 'canvas' | 'walk' | 'image'
+
+const PAGE_FILE = /\.html?$/i
+/** The board suffixes `canvas-core.ts` reads: the current one and the one from before the rename. */
+const CANVAS_FILE = /\.(harnu|capy)canvas\.json$/i
+/** The image extensions the viewer draws (`markdown-core.ts`). */
+const IMAGE_FILE = /\.(png|jpe?g|gif|svg|webp|bmp|ico)$/i
+
+/** The kind of a recorded file, from its extension alone. A walk is not a file. */
+export function artifactKindOfFile(path: string): Exclude<ArtifactKind, 'walk'> {
+  if (PAGE_FILE.test(path)) return 'page'
+  if (CANVAS_FILE.test(path)) return 'canvas'
+  return IMAGE_FILE.test(path) ? 'image' : 'doc'
+}
