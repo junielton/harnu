@@ -12,6 +12,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-31
 
+### Changed
+
+- **A walk check you try again now shows the expected result first.** After **Failed**, the check reads **You should see** and then the steps, the same order as the first time. Before, the steps came first and the expected text sat under them with no heading.
+
 ### Fixed
 
 - **An expanded or maximized tab group now says so, and has a button to leave.** A button beside the split button reads **Exit expanded view** or **Restore group** on hover, and one click goes back. While a group is expanded, `Cmd/Ctrl+B` and the show-sidebar button (now also on that strip) leave the expanded view and show the sidebar, instead of doing nothing you could see. A double click on the empty part of the strip leaves it too.

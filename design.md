@@ -8457,8 +8457,9 @@ accent): it is an offer, not something the operator owes.
 | Action bar     | Pinned under the body: `--surface`, 1px top `--border`, padding `10px 16px`, gap 8px, wraps in the narrow pane. `✓ Done` (28px, accent, `Enter` chip) · `✗ Failed` (28px, neutral) · then compact ghost `Back` · `- Skip` · `+ Explain more`. Glyph colours: `✓` `--green`, `✗` `--red`, `!` `--warning`, `-` `--text-4`, `⚑` `--accent`                               |
 
 **Section order.** A served check reads Where, You should see, Do, I'll check, top to bottom (the table's
-order): where to go, what to look for, then the steps. The `failed-retry` state is the exception: it keeps the steps
-again first and the expected text, unlabelled, under them.
+order): where to go, what to look for, then the steps. The `failed-retry` state reads in the same order and leaves
+parts out: under the correction card it draws You should see (its eyebrow and the expected text, with no `Not` line,
+table or image) and then Do (the same steps, under the "again" eyebrow). Where and I'll check are not repeated.
 
 **Glyphs.** The skill's six (`✓ ✗ ! - ⚑ ?`), `--font-mono` 700, never emoji. They mark outcomes in the
 roadmap, the buttons and the close-out.

@@ -50,7 +50,7 @@ Whenever a check is waiting for you, the bar at the bottom holds the same five b
 
 Press **Failed**, write one line about what you saw and, if it helps, paste a screenshot (`Ctrl+V`). **Send** needs a line or an image. The image is saved inside the walk's own folder on this machine. A line that looks like a secret (a token, a password, a key) is flagged and held back until you change it, because the line goes to the session as your own words.
 
-The session answers with **one** correction, drawn above the same check, and **Try again** (`Enter`) puts you back on it with the same five answers. There is no limit on how many times you can try. From the second failure a quiet link appears under the check: for a mission step it sends the problem to the step's builder, for a pull request it asks the session to draft a comment (a draft only, never posted for you), and for a feature, branch or card it asks for a bug card. The pane itself creates nothing.
+The session answers with **one** correction, drawn above the same check, and **Try again** (`Enter`) puts you back on it with the same five answers. Under the correction you read the expected result under **You should see** first, then the steps again. There is no limit on how many times you can try. From the second failure a quiet link appears under the check: for a mission step it sends the problem to the step's builder, for a pull request it asks the session to draft a comment (a draft only, never posted for you), and for a feature, branch or card it asks for a bug card. The pane itself creates nothing.
 
 ### When the session's check disagrees
 

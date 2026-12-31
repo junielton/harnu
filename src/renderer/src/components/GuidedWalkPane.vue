@@ -1462,9 +1462,6 @@ const hasFoot = computed(
   font-size: calc(13px * var(--walk-text-scale, 1));
   color: var(--color-text-3);
 }
-.wk .see.tight p {
-  color: var(--color-text-2);
-}
 .wk .shot {
   margin: 0;
   position: relative;
