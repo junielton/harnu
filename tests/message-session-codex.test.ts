@@ -186,6 +186,12 @@ describe.skipIf(process.platform === 'win32')('message_session to a Codex sessio
     codex = new FakeCodex()
     codex.on('thread/start', (c) => c.reply(codex.threadAnswer(uid())))
     codex.on('turn/start', (c) => c.reply({ turn: { id: 'turn-m', status: 'inProgress' } }))
+    // As Codex does: whoever joins a conversation is told its goal, right after the answer.
+    codex.on('thread/resume', (c) => {
+      const id = String(c.params.threadId)
+      c.reply(codex.threadAnswer(id))
+      script(c.server).opened(id)
+    })
     await loadExperimentalClients(async () => ['codex'], {})
     adapter = fakeCodexAdapter(codex)
     await adapter.start({
@@ -286,11 +292,17 @@ describe.skipIf(process.platform === 'win32')('message_session to a Codex sessio
       const thread = { id: c.params.threadId, parentThreadId: null, ephemeral: false }
       c.reply({ thread: { ...thread, status: { type: 'idle' } } })
     })
-    const joined = (): number => p.server.methods().filter((m) => m === 'thread/resume').length
-    p.s.threadStarted(uid())
-    await vi.waitFor(() => expect(joined()).toBe(1))
+    const shown: string[] = []
+    undo.push(
+      addRouterSink(({ event }) => {
+        if (event.type === 'identity.bound') shown.push(event.nativeId)
+      })
+    )
+    const next = uid()
+    p.s.threadStarted(next)
+    await vi.waitFor(() => expect(shown).toEqual([next]))
     p.s.opened(p.id)
-    await vi.waitFor(() => expect(joined()).toBe(2))
+    await vi.waitFor(() => expect(shown).toEqual([next, p.id]))
     await tick()
   }
 
