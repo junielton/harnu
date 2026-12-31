@@ -1,8 +1,10 @@
+// @vitest-environment jsdom
 /**
  * Artifacts S-4: reopening from the index, in main (docs/specs/2026-12-30-artifacts/spec.md, AC-19, AC-20, AC-27).
  *
  * Real git checkouts, the real store, the real page open and the real file readers; only the command bridge to the
- * renderer and the page's native view are recorded. The renderer's half, and AC-13, are in `artifacts-reopen.test.ts`.
+ * renderer and the page's native view are recorded. AC-13 runs the whole route: the real index store, main's reopen,
+ * the real command router and the real main area.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
@@ -10,6 +12,34 @@ import * as fs from 'node:fs'
 import { mkdirSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { mkRealTmp } from './helpers/tmp'
+import { bootShell, fakeApi, resetShell, settle, type ShellEnv } from './helpers/tab-shell-env'
+
+vi.mock('@xterm/xterm', async () => ({
+  Terminal: (await import('./helpers/tab-shell-env')).FakeTerminal
+}))
+vi.mock('@xterm/addon-web-links', () => ({ WebLinksAddon: class {} }))
+vi.mock('@xterm/addon-image', () => ({ ImageAddon: class {} }))
+vi.mock('../src/renderer/src/lib/terminalMetrics', () => ({
+  ensureTerminalFontLoaded: async () => {},
+  measureCells: () => ({ cols: 80, rows: 24 }),
+  measureXtermCells: () => ({ cols: 80, rows: 24 })
+}))
+vi.mock('../src/renderer/src/lib/terminal-gpu-renderer', () => ({
+  acquireGpuRenderer: () => {},
+  releaseGpuRenderer: () => {}
+}))
+vi.mock('../src/renderer/src/lib/terminal-file-links', () => ({
+  registerFileLinkProvider: () => () => {}
+}))
+vi.mock('../src/renderer/src/lib/terminalKeymap', () => ({ installTerminalKeymap: () => {} }))
+
+// jsdom has no layout, and the markdown pane's editor measures ranges.
+Range.prototype.getClientRects = () => [] as unknown as DOMRectList
+installJsdomSvgShim()
+vi.mock('electron', () => ({
+  ipcMain: { handle: () => {}, on: () => {} },
+  app: { getPath: () => '/nowhere', isPackaged: false }
+}))
 
 const sidebar = vi.hoisted(() => ({ paths: [] as string[] }))
 vi.mock('../src/main/user-projects', async (orig) => ({
@@ -36,6 +66,9 @@ import { createBrowserAccess } from '../src/main/browser/access'
 import { createBrowserRegistry, MAX_AGENT_PANES_PER_FOLDER } from '../src/main/browser/registry'
 import { buildPageUrl, folderIdOf } from '../src/main/browser/page-url'
 import { createWalkStore } from '../src/main/walk/walk-store'
+import { libraryList, loadWalk, rerunWalk } from '../src/main/walk/walk-ipc'
+import { createWalkService } from '../src/main/walk/walk-service'
+import { installJsdomSvgShim } from './helpers/jsdom-svg'
 import type { WalkScript } from '../src/shared/walk-schema'
 import type { ArtifactRecord } from '../src/shared/artifacts'
 
@@ -379,4 +412,124 @@ describe('artifacts survive worktree cleanup and shelving', () => {
       }
     }
   )
+})
+
+describe('a reopened tab keeps its owner', () => {
+  const TWO = 'bbbbbbbb-2222-4222-8222-222222222222'
+  const LESSON =
+    '# Retries\n\n```quiz\nq: Which one backs off?\n- [x] the second\n- [ ] the first\n```\n'
+  let env: ShellEnv
+  let api: Record<string, ReturnType<typeof vi.fn>>
+
+  async function boot(): Promise<void> {
+    vi.resetModules()
+    const r = rig()
+    let router: (command: string, payload: unknown) => unknown = () => ({})
+    api = fakeApi({
+      artifactsList: vi.fn(async ({ folder }: { folder: string }) =>
+        listArtifacts({ folder, scope: 'project' })
+      ),
+      artifactsOpen: vi.fn(async (args: { id: string; folder: string }) =>
+        openArtifact(args, {
+          ...r.deps,
+          dispatch: async (command, payload) => router(command, payload)
+        })
+      ),
+      artifactsSeen: vi.fn(async ({ id, folder }: { id: string; folder: string }) =>
+        createArtifactStore(folder).seen(id)
+      ),
+      markdownRead: vi.fn(async (path: string) => readMarkdownFile(path)),
+      canvasRead: vi.fn(async (path: string, base?: string) => readCanvasFile(path, base)),
+      adaptersGates: vi.fn(async () => ({ claude: { resume: true } })),
+      walkList: vi.fn(async ({ folder }: { folder: string }) => ({
+        ok: true,
+        walks: await libraryList(createWalkStore(folder))
+      })),
+      walkLoad: vi.fn(async (a: { folder: string; walkId: string; runId: string }) =>
+        loadWalk(createWalkService(a.folder), a)
+      ),
+      walkRerun: vi.fn(async ({ folder, walkId }: { folder: string; walkId: string }) =>
+        rerunWalk(createWalkStore(folder), walkId)
+      ),
+      lessonDeliver: vi.fn(async () => ({ status: 'delivered' }))
+    }) as typeof api
+    resetShell(api)
+    env = await bootShell({ [repo]: [ONE, TWO] })
+    const { makeCommandRouter } = await import('../src/renderer/src/stores/command-router')
+    const { buildDispatchActions } = await import('../src/renderer/src/stores/command-dispatch')
+    router = makeCommandRouter(buildDispatchActions())
+    env.sessions.select(TWO)
+    await settle()
+  }
+
+  afterEach(() => env.wrapper.unmount())
+
+  /** Click the index's row of `id` while another session is selected. */
+  async function reopen(id: string): Promise<void> {
+    const { useArtifactsStore } = await import('../src/renderer/src/stores/artifacts')
+    const index = useArtifactsStore()
+    await index.load(repo)
+    const row = index.rowsFor(repo, ONE).find((x) => x.artifactId === id)!
+    expect(row.tab).toBeNull()
+    await index.open(repo, row)
+    await settle(60)
+  }
+
+  async function ownedTabs() {
+    const { artifactTabsOf } = await import('../src/renderer/src/lib/artifact-origin')
+    return artifactTabsOf(env.tabs.everyLayout, ONE).map((a) => a.tab)
+  }
+
+  const icon = (): HTMLElement | null =>
+    document.querySelector<HTMLElement>('[data-testid="artifact-owner"]')
+
+  it.each(['doc', 'image', 'canvas', 'page', 'walk'])(
+    'gives a reopened %s the record’s session: its owner, the seal’s count and the icon',
+    async (kind) => {
+      const made = await oneOfEach(repo)
+      await boot()
+      expect(await ownedTabs()).toHaveLength(0)
+
+      await reopen(made[kind]!.id)
+
+      const owned = await ownedTabs()
+      expect(owned).toHaveLength(1)
+      expect(owned[0]).toMatchObject({ ownerSessionId: ONE, artifactId: made[kind]!.id })
+      expect(owned[0]!.openedAt).toBeGreaterThan(0)
+      // It is on screen, focused, and says whose it is.
+      expect(icon()?.dataset.state).toBe('other')
+      expect(icon()?.getAttribute('aria-label')).toContain(`Session ${ONE}`)
+    }
+  )
+
+  it('counts it on the owner’s seal', async () => {
+    const made = await oneOfEach(repo)
+    await boot()
+    await reopen(made.doc!.id)
+    env.sessions.select(ONE)
+    await settle(30)
+
+    const count = document.querySelector(
+      `[data-terminal-session="${ONE}"] [data-testid="terminal-seal-count"]`
+    )
+    expect(count?.textContent?.trim()).toBe('1')
+  })
+
+  it('sends an answer given in it to the owner, not to the selected session', async () => {
+    const rec = await record(repo, { file: file(repo, '.harnu/out/lesson.md', LESSON) })
+    await boot()
+    await reopen(rec.id)
+
+    document.querySelector<HTMLInputElement>('input[type="radio"]')!.click()
+    await settle()
+    ;[...document.querySelectorAll<HTMLButtonElement>('button')]
+      .find((b) => b.textContent!.trim() === 'Submit answers')!
+      .click()
+    await settle(60)
+
+    expect(env.sessions.selectedId).toBe(TWO)
+    expect(api.lessonDeliver).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: ONE, folder: repo })
+    )
+  })
 })
