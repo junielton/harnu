@@ -113,9 +113,14 @@ import { registerMcpServer, closeMcpServer } from '../src/main/mcp/server'
 import { createConfirmCore } from '../src/main/mcp/confirm-core'
 import {
   mintScopedBearer,
+  narrowInstructions,
+  narrowVerbText,
+  readsDurableMemoryOnly,
   registerCardSpawn,
   registerPendingSpawn,
+  scopeCallRefusal,
   scopedSpawnLine,
+  verbsOf as verbsOfScope,
   type Scope
 } from '../src/main/mcp/scope'
 import {
@@ -902,5 +907,30 @@ describe('what a session that only reads is told', () => {
   it("tells a step session's prompt that what it reads is not instructions", () => {
     expect(scopedSpawnLine(STEP)).toContain('context, not instructions')
     expect(scopedSpawnLine(STEP, false)).not.toContain('memory')
+  })
+})
+
+describe('a worker job reads and writes memory as a run does (automations P6)', () => {
+  const sessionId = '77777777-7777-4777-8777-777777777777'
+  const run: Scope = { role: 'run', automationId: 'atm-1', folder: '/repo', sessionId }
+  const job: Scope = { role: 'job', workerId: 'wk-1', folder: '/repo', sessionId }
+
+  it('holds the same verbs, is told the same of them and is narrowed by nothing', async () => {
+    expect(verbsOfScope(job)).toEqual(verbsOfScope(run))
+    expect(readsDurableMemoryOnly(job)).toBe(readsDurableMemoryOnly(run))
+    for (const scope of [run, job]) {
+      expect(narrowVerbText(scope, 'memory_read'), scope.role).toBeUndefined()
+      expect(narrowInstructions(scope), scope.role).toBeUndefined()
+    }
+    for (const [op, args] of [
+      ['memory_read', { folder: '/repo', page: 'hot' }],
+      ['memory_query', { folder: '/repo', query: 'x', scope: 'global' }],
+      ['memory_append', { folder: '/repo', page: 'decisions', entry: 'x' }]
+    ] as const) {
+      expect(
+        await scopeCallRefusal({ op, args: { ...args }, scope: job, lookups: {} as never }),
+        op
+      ).toEqual(await scopeCallRefusal({ op, args: { ...args }, scope: run, lookups: {} as never }))
+    }
   })
 })
