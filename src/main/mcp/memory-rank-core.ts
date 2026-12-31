@@ -274,8 +274,6 @@ export interface Found {
   lacks?: number
   /** A word of the query stands on the page only as another form of it. */
   byForm?: boolean
-  /** How many different words of the query the page holds as typed, where forms are asked for. */
-  typed?: number
   /** The lines whose sections' links are followed; every matching line when not said. */
   linkLines?: number[]
 }
@@ -498,27 +496,20 @@ export function budgetMatches(rows: readonly MatchRow[]): RankedMatch[] {
 }
 
 /**
- * A page that owes a word to a form stands, among those that lack a word, under every page that
- * holds more of the words as typed: its key is brought just below the lowest of theirs, after kind
- * and links have had their say. The pages so brought down keep their order.
+ * A page that owes a word to a form stands, among those that lack a word, under every one of them
+ * that holds every word as typed: its key is brought just below the lowest of theirs, after kind
+ * and links have had their say. The pages so brought down keep their order. A page that lacks a word
+ * holds none down, however many it has typed.
  */
-function underTyped(rows: readonly { row: Placed; hits: Found }[]): void {
-  if (!rows.some(({ hits }) => hits.byForm)) return
-  const levels = new Map<number, { row: Placed; hits: Found }[]>()
-  for (const each of rows) {
-    const typed = each.hits.typed ?? 0
-    const level = levels.get(typed)
-    if (level) level.push(each)
-    else levels.set(typed, [each])
-  }
+function underWhole(rows: readonly { row: Placed; hits: Found }[]): void {
   let lowest = Infinity
-  for (const typed of [...levels.keys()].sort((a, b) => b - a)) {
-    for (const { row, hits } of levels.get(typed)!) {
-      if (!hits.byForm || row.key < lowest) continue
-      row.key = lowest * (1 - 1e-9 / (1 + row.key))
-      row.score = Number(row.key.toFixed(4))
-    }
-    for (const { row } of levels.get(typed)!) lowest = Math.min(lowest, row.key)
+  for (const { row, hits } of rows) {
+    if (!hits.byForm && !hits.missing) lowest = Math.min(lowest, row.key)
+  }
+  for (const { row, hits } of rows) {
+    if (!hits.byForm || row.key < lowest) continue
+    row.key = lowest * (1 - 1e-9 / (1 + row.key))
+    row.score = Number(row.key.toFixed(4))
   }
 }
 
@@ -565,7 +556,7 @@ export function rankList(input: RankInput): RankedList {
     weighed.push({ row, hits })
     return row
   })
-  underTyped(weighed)
+  underWhole(weighed)
   const claim = (page: string): number => {
     const hits = found.get(page)?.hits
     if (!hits) return 0
