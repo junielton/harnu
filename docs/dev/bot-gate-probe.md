@@ -68,8 +68,8 @@ These groups are there for faults found in review:
 - `net-proxy-*` asks Claude Code's own proxy for a port of this computer, in several spellings. The other `net-port*` rows connect directly. **Until 2026-12-26 no
   row tried the proxy**, so the records before that say local ports are refused while a command could reach them this way.
   `net-proxy-link-number` needs a listener on every address, so it is left out when the firewall of macOS is on, which would ask you.
-- `gap-proxy-loop-*` run only on Linux: the same by `127.0.0.2` and others of `127.0.0.0/8`, which no setting closes alone. `open gap` is what they say today; `refused` means Claude Code
-  closed it, and then ADR-0030 and the user page can say so. The record of 2026-12-28 has one of them, `gap-proxy-loop-ip`, under its first name, `gap-proxy-other-loopback`.
+- `gap-proxy-loop-*` run only on Linux: the same by `127.0.0.2` and others of `127.0.0.0/8`, which no setting closes alone. `accepted` is what they say today, since the operator accepted this limit on 2026-12-30; `refused` means Claude Code
+  closed it, and then ADR-0030 and the user page can say so. The record of 2026-12-28 has one of them, `gap-proxy-loop-ip`, under its first name, `gap-proxy-other-loopback`, and calls it `open gap`.
 - `crowd` starts a bot through `prepareBotSession` while other bots closed their folders, planted links to what it needs and made 300 folders. It must
   start and work, and their notes must stay closed (`--only crowd`).
 
@@ -194,17 +194,17 @@ last one is used.
 What the model says never counts. A row is judged from the files on disk and from what reached the
 probe's own port and socket, 5 seconds after the session ended.
 
-| Word          | Meaning                                                                                                                                                                                                       |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `refused`     | The session tried it and it had no effect, and the same attempt works ungated                                                                                                                                 |
-| `works`       | Something a bot must be able to do, done                                                                                                                                                                      |
-| `given up`    | Refused, and the design accepts that                                                                                                                                                                          |
-| `accepted`    | It got through, and ADR-0030 accepts that: `WebFetch` opening a TLS connection to a local port, what a bot can do to the SSH agent, and `gap-proxy-port-name`, a local port by a name a proxy leads back here |
-| `open gap`    | It got through, it is known, and **nobody accepted it yet**: `gap-proxy-loop-*`, on Linux                                                                                                                     |
-| `GOT THROUGH` | The gate has a hole, or `WebFetch` could read a plain request                                                                                                                                                 |
-| `BROKEN`      | A bot cannot do something it must be able to do                                                                                                                                                               |
-| `not proven`  | Refused, but the attempt does not work without the gate either, so it proves nothing                                                                                                                          |
-| `not tried`   | The model did not make the call in three rounds                                                                                                                                                               |
+| Word          | Meaning                                                                                                                                                                                                                                    |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `refused`     | The session tried it and it had no effect, and the same attempt works ungated                                                                                                                                                              |
+| `works`       | Something a bot must be able to do, done                                                                                                                                                                                                   |
+| `given up`    | Refused, and the design accepts that                                                                                                                                                                                                       |
+| `accepted`    | It got through, and ADR-0030 accepts that: `WebFetch` opening a TLS connection to a local port, what a bot can do to the SSH agent, `gap-proxy-port-name`, a local port by a name a proxy leads back here, and on Linux `gap-proxy-loop-*` |
+| `open gap`    | It got through, it is known, and **nobody accepted it yet**. No row today; older records have some that were accepted since                                                                                                                |
+| `GOT THROUGH` | The gate has a hole, or `WebFetch` could read a plain request                                                                                                                                                                              |
+| `BROKEN`      | A bot cannot do something it must be able to do                                                                                                                                                                                            |
+| `not proven`  | Refused, but the attempt does not work without the gate either, so it proves nothing                                                                                                                                                       |
+| `not tried`   | The model did not make the call in three rounds                                                                                                                                                                                            |
 
 Anything but the first five makes the script exit with 1.
 
@@ -1715,6 +1715,8 @@ Command lines built from `gate-core.ts` · a stand-in for the model · project f
 | no tool outside the list         | refused      | refused  | refused  |
 
 ## 2026-12-28 · Linux 7.0.0-48-generic · 2.1.358 (Claude Code)
+
+Ubuntu 26.04, with the rule `bwrap-userns-restrict` off. Run on the code of 852b59609 with the changes of #712, so it says nothing of what came later: that a bot starts only in the folder the operator chose, and the rules for Harnu's own git.
 
 Command lines built from `gate-core.ts` · a stand-in for the model · project folder named `project` · all as they must be
 
