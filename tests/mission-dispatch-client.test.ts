@@ -96,6 +96,7 @@ import { registerManifestDrain } from '../src/main/manifest-drain-shell'
 import { pokeManifestDrain, setDrainPoke } from '../src/main/manifest-drain'
 import { registerRoadmapHandlers, resolveRoadmap } from '../src/main/roadmap-ipc'
 import { readMissionRecord } from '../src/main/missions/record-store'
+import { readUserProjects } from '../src/main/user-projects'
 import { stampCardForStep } from '../src/main/missions/dispatch'
 import { parseCard, type BootPromptLabels, type RoadmapCard } from '../src/main/roadmap-core'
 import type { MissionV4 } from '../src/main/missions/model'
@@ -148,6 +149,8 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
   /** What the drain told the window. */
   const drained: Array<{ active: boolean; failedCards: Array<{ slug: string; reason: string }> }> =
     []
+  /** The folders the window was told are gone. */
+  const gone: string[] = []
   const asked: LaunchRequest[] = []
   const clients: Client[] = []
 
@@ -345,6 +348,7 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
     registerRoadmapHandlers(() => null)
     const send = (channel: string, event: unknown): void => {
       if (channel === 'roadmap:drainEvent') drained.push(event as (typeof drained)[number])
+      if (channel === 'folders:removed') gone.push((event as { path: string }).path)
     }
     registerManifestDrain(
       bridge as never,
@@ -388,6 +392,7 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
     refusal = ''
     gate = null
     drained.splice(0)
+    gone.splice(0)
   })
   afterEach(async () => {
     for (const p of h.spawned.splice(0)) p.exit({ exitCode: 0 })
@@ -647,15 +652,40 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
       }
     )
 
-    it('one card, whichever worktree of the repo names it', async () => {
-      const git = (...args: string[]): unknown =>
-        execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.test', ...args], {
-          cwd: repo,
-          stdio: 'pipe'
-        })
+    const git = (...args: string[]): string =>
+      execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.test', ...args], {
+        cwd: repo,
+        encoding: 'utf8'
+      })
+    /** Makes the folder of the test a real repository. */
+    async function realRepo(): Promise<void> {
       await fs.rm(path.join(repo, '.git'), { recursive: true })
-      git('init', '-q')
+      git('init', '-q', '-b', 'main')
       git('commit', '-q', '--allow-empty', '-m', 'first')
+    }
+
+    it('the worktree of a refused card leaves the disk and the list of folders', async () => {
+      await realRepo()
+      const slug = await newCard('Add the CSV exporter')
+      await ok(main, 'update_card', { folder: repo, slug, set: { substrate: 'worktree' } })
+      const listed = async (): Promise<string[]> =>
+        (await readUserProjects()).projects.map((p) => p.path).filter((p) => p.includes(slug))
+      let cut: string[] = []
+      gate = {
+        then: (go: (v: unknown) => void) => void listed().then((l) => go((cut = l)))
+      } as unknown as Promise<unknown>
+      refusal = 'Codex would save this folder as trusted'
+      await stamp(slug)
+      pokeManifestDrain(repo)
+      expect((await passed()).failedCards).toEqual([{ slug, reason: refusal }])
+      expect(cut).toHaveLength(1)
+      expect(git('worktree', 'list', '--porcelain')).not.toContain(slug)
+      expect(await listed()).toEqual([])
+      expect(gone).toEqual(cut)
+    })
+
+    it('one card, whichever worktree of the repo names it', async () => {
+      await realRepo()
       const slug = await newCard('Add the CSV exporter')
       const worktree = `${repo}-wt`
       git('worktree', 'add', '-q', worktree)
