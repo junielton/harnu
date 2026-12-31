@@ -312,6 +312,13 @@
     }
   },
   "diagramPane": {
+    "clipboard": {
+      "broken": "Não é possível colar estas formas.",
+      "full": "Este quadro está cheio; nada foi adicionado.",
+      "tooManyImages": "Você pode colar 20 imagens por vez. Nada foi adicionado.",
+      "image": "Não foi possível adicionar uma imagem; nada foi colado.",
+      "leftOut": "Imagens deixadas de fora porque não puderam ser lidas: {n}"
+    },
     "label": "Painel de canvas",
     "reload": "Recarregar canvas",
     "loading": "Carregando…",

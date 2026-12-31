@@ -16,6 +16,8 @@ import { useUiStore } from '../stores/ui'
 import { useCanvasSelection } from '../composables/useCanvasSelection'
 import { useCanvasRename } from '../composables/useCanvasRename'
 import { useCanvasScroll } from '../composables/useCanvasScroll'
+import { useCanvasClipboard } from '../composables/useCanvasClipboard'
+import type { CanvasPasteRefusal } from '../../../main/canvas-paste'
 import { useCanvasContent } from '../composables/useCanvasContent'
 import CanvasIconPicker from './CanvasIconPicker.vue'
 import { CANVAS_ICON_PATHS } from './canvas/canvas-icons'
@@ -41,7 +43,7 @@ import {
   zoomCanvasBy
 } from './canvas/canvas-graph'
 import { setCanvasFileOrder } from './canvas/canvas-routing'
-import { toX6Node, type ResolvedImages, type X6CellSpec } from './canvas/canvas-cells'
+import { toX6Edge, toX6Node, type ResolvedImages, type X6CellSpec } from './canvas/canvas-cells'
 import { resolveImages } from './canvas/canvas-images'
 import {
   takenCellIds,
@@ -468,10 +470,7 @@ const selection = useCanvasSelection({
   graph,
   onOperatorSelect: () => {
     if (activeTool.value === 'select') markUsed('select')
-  },
-  draft: () => (doc.value ? currentDraft(doc.value) : null),
-  takenIds,
-  toCell
+  }
 })
 const {
   selectedIds,
@@ -480,8 +479,7 @@ const {
   onBlankMouseUp,
   restorePendingSelection,
   onSelectionChanged,
-  deleteSelection,
-  duplicateSelection
+  deleteSelection
 } = selection
 
 /** The rename input, while one is open. */
@@ -571,6 +569,49 @@ const { onPaste, onDragOver, onDrop } = useCanvasImages({
 
 useCanvasScroll({ graph, rootEl, bodyEl, hostEl })
 
+/** The board's images folder as a clipboard names it; main says it when the board opens. */
+let assetsId = ''
+
+const PASTE_REFUSED: Record<CanvasPasteRefusal, string> = {
+  broken: 'diagramPane.clipboard.broken',
+  full: 'diagramPane.clipboard.full',
+  images: 'diagramPane.clipboard.tooManyImages',
+  image: 'diagramPane.clipboard.image'
+}
+
+const clipboard = useCanvasClipboard({
+  graph,
+  rootEl,
+  hostEl,
+  renaming: () => rename.value !== null || iconPicker.value !== null,
+  filePath: () => filePath.value,
+  assets: () => assetsId,
+  draft: (stack) =>
+    state.value.status === 'ready' && doc.value
+      ? (currentDraft(doc.value, new Date().toISOString(), stack) as CanvasDocument)
+      : null,
+  // Ids of the file too: a Save reads what a cell does not say from the element of its id.
+  takenIds: () => {
+    const taken = takenIds()
+    for (const element of [...(doc.value?.nodes ?? []), ...(doc.value?.edges ?? [])]) {
+      taken.add(element.id)
+    }
+    return taken
+  },
+  images,
+  boardDir: () => dirname(filePath.value),
+  toCell,
+  toEdgeCell: (edge) => toX6Edge(edge, palette),
+  selectOnly,
+  holdUnsaved: () => {
+    const unsaved = dirty.value
+    return () => void (dirty.value = unsaved)
+  },
+  onRefused: (reason) => ui.pushToast({ kind: 'danger', title: t(PASTE_REFUSED[reason]) }),
+  onLeftOut: (n) =>
+    ui.pushToast({ kind: 'warning', title: t('diagramPane.clipboard.leftOut', { n }) })
+})
+
 useCanvasKeys({
   graph,
   bodyEl,
@@ -581,7 +622,7 @@ useCanvasKeys({
   save: () => void save(),
   undo: onUndo,
   redo: onRedo,
-  duplicate: duplicateSelection,
+  duplicate: clipboard.duplicate,
   remove: () => {
     // Removed mid-drag, the arrow would come back by undo as its preview.
     arrows.cancel()
@@ -861,7 +902,8 @@ function currentDraft(
   arrows.cancel()
   const g = graph.value
   const cells = g ? ((g.toJSON() as { cells?: unknown[] }).cells ?? []) : []
-  return buildCanvasDocumentFromCells(cells, base, nowIso ?? base.meta.updatedAt ?? '', stack)
+  const at = nowIso ?? base.meta.updatedAt ?? ''
+  return buildCanvasDocumentFromCells(cells, base, at, stack, clipboard.copies)
 }
 
 async function load(path: string, fit: boolean): Promise<void> {
@@ -879,6 +921,7 @@ async function load(path: string, fit: boolean): Promise<void> {
   // The board a field was open on is being replaced: nothing of it is written.
   dropRename()
   doc.value = res.doc
+  assetsId = res.assets
   images.value = await resolveImages(res.doc, dirname(res.path))
   state.value = { status: 'ready' }
   // The host is `v-show`n rather than `v-if`d, so it already has layout — but
@@ -1092,6 +1135,8 @@ function dismissUnsavedToast(): void {
  */
 async function save(): Promise<void> {
   commitRename()
+  // A paste or duplicate asked for a moment ago is part of what is saved.
+  await clipboard.pending()
   const base = doc.value
   if (state.value.status !== 'ready' || !base || !dirty.value || saving.value) return
   saving.value = true

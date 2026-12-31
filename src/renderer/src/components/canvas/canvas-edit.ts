@@ -22,7 +22,7 @@ import { CANVAS_LOAD_Z, liveStackOrder, savedZIndexes } from './canvas-layers'
  * ## Two decisions this module encodes, both load-bearing
  *
  * **1. The `origin` stamp is never defaulted, in either direction (§4.4).**
- * Every creation path here — {@link operatorNode}, {@link duplicateOperatorNode},
+ * Every creation path here — {@link operatorNode},
  * {@link operatorEdgeData} — stamps `"operator"` at creation. On the way back
  * out, {@link buildCanvasDocumentFromCells} reads the stamp from the cell's
  * `data` and passes it through UNCHANGED, including when it is absent: a cell
@@ -296,30 +296,6 @@ export function operatorImageNode(
 }
 
 /**
- * A copy of `source`, offset and re-identified. **Stamped `operator`, not
- * inherited** — duplicating an agent's box produces the operator's box, because
- * the stamp is creation provenance and the operator is who created THIS one.
- * Inheriting `agent` here would be the subtle version of the same lie
- * defaulting a missing stamp would tell.
- */
-export function duplicateOperatorNode(
-  source: CanvasNodeDraft,
-  taken: ReadonlySet<string>
-): CanvasNode {
-  return {
-    id: mintCanvasId('n', taken),
-    shape: source.shape,
-    x: source.x + DUPLICATE_OFFSET,
-    y: source.y + DUPLICATE_OFFSET,
-    width: source.width ?? DEFAULT_NODE_SIZE.width,
-    height: source.height ?? DEFAULT_NODE_SIZE.height,
-    ...(source.label === undefined ? {} : { label: source.label }),
-    origin: OPERATOR_ORIGIN,
-    ...(source.props === undefined ? {} : { props: source.props })
-  }
-}
-
-/**
  * The `data` bag every operator-drawn EDGE is born with. X6 mints the edge
  * itself (the `connecting.createEdge` hook fires mid-gesture, before there is a
  * document to mint an id against), so this is the one creation path where all
@@ -472,7 +448,10 @@ export function buildCanvasDocumentFromCells(
   rawCells: readonly unknown[],
   base: CanvasDocument,
   nowIso: string,
-  stack: CanvasStackMode = 'save'
+  stack: CanvasStackMode = 'save',
+  /** What the copies on the board were made from, by their own ids: the file of an element it
+   *  does not hold yet. */
+  copies: ReadonlyMap<string, CanvasNode> = new Map()
 ): CanvasDocumentDraft {
   const cells = rawCells.filter(isPlainObject)
   const nodeCells = new Map<string, Record<string, unknown>>()
@@ -496,7 +475,7 @@ export function buildCanvasDocumentFromCells(
   }
   for (const [id, cell] of nodeCells) {
     if (seenNodes.has(id)) continue
-    nodes.push(nodeDraftFromCell(cell, baseNodes.get(id)))
+    nodes.push(nodeDraftFromCell(cell, baseNodes.get(id) ?? copies.get(id)))
   }
 
   const edges: CanvasEdgeDraft[] = []

@@ -135,7 +135,8 @@ Everything else:
 | Add to a selection    | **Shift + drag** a rectangle, or **Shift** or **Ctrl/⌘ + click** a box or arrow to toggle it in or out.       |
 | Resize                | Select a shape and drag one of its handles.                                                                   |
 | Delete                | Select, then **Delete** or **Backspace** — or use the Eraser. Arrows attached to a deleted box go with it.    |
-| Duplicate             | Select, then **Ctrl/⌘ + D**.                                                                                  |
+| Duplicate             | Select, then **Ctrl/⌘ + D**. The arrows between the selected shapes are copied too.                           |
+| Copy, cut, paste      | **Ctrl/⌘ + C**, **X**, **V** — see [Copy, cut and paste](#copy-cut-and-paste).                                |
 | Add an image          | Paste a screenshot onto the board, or drag an image file onto it.                                             |
 | Undo / redo           | **Ctrl/⌘ + Z** and **Ctrl/⌘ + Shift + Z**, or the two arrows in the header.                                   |
 | Clear the selection   | **Esc**, or a plain click on empty board in Select.                                                           |
@@ -145,6 +146,20 @@ Everything else:
 A short drag counts as a click, not a box — you can click around without littering the canvas. Switching tools never touches your undo history.
 
 Undo history is **per pane and not saved**. Close the canvas or reload it and the history is gone; the file holds a drawing, not a timeline. The same goes for the tool: each pane starts on Select, and your choice is not written into the file.
+
+## Copy, cut and paste
+
+Select shapes and press **Ctrl/⌘ + C** (or **X** to cut), then **Ctrl/⌘ + V** on the same board or on another one, including a board of another folder. The keys work while the board has focus; in a text field they act on the text only.
+
+- **What comes along.** Every selected shape and every arrow between two of them, with labels, sizes, styles and hand-made arrow paths. An arrow with one end outside the selection is left out. Frames are not copied.
+- **Cut** removes what it copied and every arrow attached to it, also arrows to shapes that stay. Pasting brings back only the arrows between the pasted shapes; **undo** brings back all of them.
+- **Where it lands.** Under the pointer when it is over the board, otherwise in the middle of the view. Paste again in the same place and each copy steps a little down and to the right.
+- **The copies are yours.** They go on top, keep their order among themselves, stay selected, and one undo removes them all.
+- **Images** are copied into the `assets/` folder of the board you paste into. Between boards of one folder, the same file is used.
+- **Elsewhere.** Pasting into a text editor or a terminal gives the names of the shapes, one per line.
+- **The last copy wins.** Copy a picture or some text in another program and that is what **Ctrl/⌘ + V** pastes. An image of yours is pasted onto the board; text does nothing there.
+
+A paste that cannot be done adds nothing and says why: the board would pass its limit (2,000 shapes, 2,000 arrows, 2 MB), the paste would write more than 20 images, an image cannot be added (over 2 MB, or not what its type says), or the clipboard holds something Harnu cannot read. An image whose file is missing is left out of a copy, and Harnu says how many; **Ctrl/⌘ + D** still duplicates it.
 
 ## A box's subtitle and icon
 
@@ -265,14 +280,14 @@ A few things worth knowing:
 
 ## Images
 
-Paste a screenshot (**Ctrl/⌘ + V**) or drag an image file onto the board and it becomes an image node. Both gestures do exactly the same thing.
+Paste a screenshot (**Ctrl/⌘ + V**) or drag an image file onto the board and it becomes an image node. Both gestures do exactly the same thing. Copying shapes that hold images is covered in [Copy, cut and paste](#copy-cut-and-paste).
 
 **The picture is not stored inside the canvas file.** Harnu copies the bytes into an `assets/` folder next to the canvas and the board keeps a short pointer — `assets/board-1.png`. That matters more than it sounds: the whole canvas file is rewritten every time you save, so a screenshot living inside it would be re-written, in full, on every save. A few real screenshots would make the file too big to open at all.
 
 A few consequences worth knowing:
 
 - **The image file is written the moment you paste**, before you save. It has to be — the picture only exists in the clipboard for that instant. The _node_ is still unsaved work like anything else, so if you never save, you are left with an unused file in a gitignored folder. Harnu does not delete it, on purpose: deleting a file you could still undo your way back to is worse than a few stale bytes.
-- **Names are Harnu's, not yours.** The copy is called `<canvas>-<n>.<ext>`, and a second paste never overwrites the first.
+- **Names are Harnu's, not yours.** The copy is called `<canvas>-<n>.<ext>` (spaces and punctuation in the board's name become dashes), and a second paste never overwrites the first.
 - **Six images per paste, 2 MB each.** Over either limit, the whole paste is refused rather than partly done — nothing is written.
 - **A dropped or pasted file that isn't an image is ignored.**
 - An image node whose file is missing shows a dashed placeholder with its name rather than a broken picture.
@@ -385,6 +400,5 @@ The pane refuses rather than guessing, and says which of these it is:
 - **Arrows cannot float free.** An arrow always joins two shapes; there is no way to draw one that starts or ends on empty board.
 - **A small set of shapes.** Boxes, ellipses, diamonds and text labels; there are no other outlines (triangles, cylinders, and so on) yet.
 - **The Eraser hits diamonds and ellipses as rectangles.** A press or stroke in the empty corner just outside the outline still counts as the shape.
-- **Copy and paste between canvases** isn't there; **Ctrl/⌘ + D** duplicates within one board.
 - **Arrows take only a colour, a line pattern and motion.** There is no arrow width, no Accent colour (it is already the default) and no arrowhead choice; the arrowhead follows the line colour. Arrows cannot be restacked either, so they always draw under shapes.
 - **A node kind Harnu doesn't know** — a component from a _newer_ build than yours — renders as a dashed box, so an unfamiliar board still opens instead of failing. You can move and delete it, and saving keeps it the kind it was, so opening it in the newer build shows it properly again.

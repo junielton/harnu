@@ -10,6 +10,20 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-31
+
+### Added
+
+- **Copy, cut and paste on the canvas, also between boards.** **Ctrl** (or **⌘**) with **C**, **X** and **V** copies the selected shapes together with the arrows between them and pastes them under the pointer, on the same board or on a board of another folder, images included. The copies go on top, stay selected and are one undo step; pasting elsewhere gives the names of the shapes as text. A paste that would not fit, or that cannot be read, adds nothing and says why.
+
+### Changed
+
+- **Ctrl** (or **⌘**) with **D** now duplicates the arrows between the selected shapes too.
+
+### Fixed
+
+- Pasting or dropping a picture on a canvas whose file name has a space or other punctuation works. It used to say the image couldn't be added.
+
 ## 2026-12-30
 
 ### Added

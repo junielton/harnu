@@ -312,6 +312,13 @@
     }
   },
   "diagramPane": {
+    "clipboard": {
+      "broken": "These shapes can't be pasted.",
+      "full": "This board is full, so nothing was added.",
+      "tooManyImages": "You can paste 20 images at a time. Nothing was added.",
+      "image": "Couldn't add an image, so nothing was pasted.",
+      "leftOut": "Images left out because they can't be read: {n}"
+    },
     "label": "Canvas pane",
     "reload": "Reload canvas",
     "loading": "Loading…",
