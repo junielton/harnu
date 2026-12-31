@@ -10581,11 +10581,22 @@ outside the tested range gets one line under the client limits line, with its si
 (`sessionLimits.untested`). Never for Claude Code. No icon, no warning colour, no new token.
 
 **Session warning line (T545 stp-10).** One line per warning, right after the untested version line, with
-its size (`11px`, `margin-bottom: 6px`) in `--warning`: **A model answers this session's requests, not
-you.** (`sessionLimits.modelAnswers`), when the client says a model reviews what it asks; **Started read-only, but this conversation can write
-files.** (`sessionLimits.readOnlyCanWrite`), when a session started read-only is in a conversation whose
-sandbox is not. Full sentences,
-with a period, no icon (the row has it), no new token.
+its size (`11px`, `margin-bottom: 6px`) in `--warning`. Full sentences, with a period, no icon (the row has
+it), no new token:
+
+- **A model answers this session's requests, not you.** (`sessionLimits.modelAnswers`): the client says a
+  model reviews what it asks.
+- **For a moment, a model may have answered this session's requests, not you.**
+  (`sessionLimits.modelMayHaveAnswered`): Harnu could not see who did. Not beside the first one.
+- **Harnu lost its connection to this session and no longer sees its requests.**
+  (`sessionLimits.requestsUnseen`): Harnu gave up connecting again; the client's terminal may go on.
+- **Started read-only, but this conversation can write files.** (`sessionLimits.readOnlyCanWrite`): a
+  session started read-only is in a conversation whose sandbox is not.
+
+**Read-only line (T545 stp-10).** After the warnings, same size, in `--text-3`: a fact, so the row shows no
+triangle for it. **Read-only, but a saved "don't ask again" answer still lets its command run outside that
+limit.** (`sessionLimits.readOnlyRules`), for a session that says it was started read-only. Not beside
+"can write files", which says more. A form that offers read-only for such a client shows the same sentence.
 
 ### Folder preview (hover card)
 

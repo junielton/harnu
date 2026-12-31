@@ -52,6 +52,9 @@ export interface FolderTrustDeps {
   lend: ServerLoan
 }
 
+/** Where Harnu offers read-only, it says what that leaves open (the operator's decision, stp-10). */
+const READ_ONLY_STARTS =
+  'A read-only session starts as it is; commands you saved "don\'t ask again" for can still write there.'
 const NOT_TRUSTED = (project: string): string =>
   `Codex CLI does not trust ${project} yet, so Harnu did not start the session. ` +
   'Open a terminal in that folder, run "codex" once and answer its question, then start the session again.'
@@ -64,13 +67,16 @@ const BELOW_MARKER = (folder: string, others: string[]): string =>
   `${entries([folder, ...others])} with trust_level = "trusted" to Codex CLI's config.toml, then start the session again.`
 const UNTRUSTED = (project: string): string =>
   `Codex CLI's settings mark ${project} as untrusted, so Harnu did not start a session that can write there. ` +
-  "To allow it, change that project's trust_level in Codex CLI's config.toml. A read-only session starts as it is."
+  "To allow it, change that project's trust_level in Codex CLI's config.toml. " +
+  READ_ONLY_STARTS
 const NO_METHOD =
   'Harnu cannot check which folders are trusted with this Codex CLI, or with the settings this computer has for ' +
-  'every user, so it starts no Codex session that can write. A read-only session starts as it is.'
+  'every user, so it starts no Codex session that can write. ' +
+  READ_ONLY_STARTS
 const CANNOT_TELL =
   'Harnu could not find out whether Codex CLI trusts this folder, so it did not start the session. ' +
-  'Try again. A read-only session starts as it is.'
+  'Try again. ' +
+  READ_ONLY_STARTS
 
 const UNREADABLE =
   "Harnu could not find out whether Codex CLI trusts this folder, because Codex CLI's settings cannot be read. " +
@@ -83,7 +89,7 @@ const PARTLY = (left: string[]): string =>
   'Codex CLI does not trust every .codex folder that counts here, so Harnu did not start a session that can write. ' +
   "To start it, trust the rest too: in Codex CLI's config.toml, " +
   `${entries(left)} needs trust_level = "trusted". ` +
-  'A read-only session starts as it is.'
+  READ_ONLY_STARTS
 
 /** An answer nobody has seen before. */
 class Unclear extends Error {

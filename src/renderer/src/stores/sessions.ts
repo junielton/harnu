@@ -2276,6 +2276,9 @@ export const useSessionsStore = defineStore('sessions', () => {
         approvalsInClient: boolean
         toolGate: boolean
         modelAnswers: boolean
+        modelMayHaveAnswered: boolean
+        requestsUnseen: boolean
+        readOnly: boolean
         canWrite: boolean
       }
     >
@@ -2290,6 +2293,9 @@ export const useSessionsStore = defineStore('sessions', () => {
     approvalsInClient?: unknown
     toolGate?: unknown
     modelAnswers?: unknown
+    modelMayHaveAnswered?: unknown
+    requestsUnseen?: unknown
+    readOnly?: unknown
     canWrite?: unknown
   }): void {
     const flags = {
@@ -2299,6 +2305,9 @@ export const useSessionsStore = defineStore('sessions', () => {
       approvalsInClient: w.approvalsInClient === true,
       toolGate: w.toolGate === true,
       modelAnswers: w.modelAnswers === true,
+      modelMayHaveAnswered: w.modelMayHaveAnswered === true,
+      requestsUnseen: w.requestsUnseen === true,
+      readOnly: w.readOnly === true,
       canWrite: w.canWrite === true
     }
     const set = Object.values(flags).some(Boolean)
@@ -2332,8 +2341,16 @@ export const useSessionsStore = defineStore('sessions', () => {
     const flags = signalFlags.value.get(sessionId)
     const warnings: SessionWarning[] = []
     if (flags?.modelAnswers) warnings.push('modelAnswers')
+    else if (flags?.modelMayHaveAnswered) warnings.push('modelMayHaveAnswered')
+    if (flags?.requestsUnseen) warnings.push('requestsUnseen')
     if (flags?.canWrite) warnings.push('readOnlyCanWrite')
     return warnings
+  }
+
+  /** T545 stp-10: whether a session runs read-only, as it was started (design.md "Read-only line"). */
+  function runsReadOnly(sessionId: string): boolean {
+    const flags = signalFlags.value.get(sessionId)
+    return flags?.readOnly === true && !flags.canWrite
   }
 
   /** The adapter layer's signal for a session (no signal, unknown), if it has one. */
@@ -8181,6 +8198,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     sessionSignal,
     missedEnvironmentDoc,
     sessionWarnings,
+    runsReadOnly,
     gatesOf,
     applySessionSignal,
     forgottenSessions,

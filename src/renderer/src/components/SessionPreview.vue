@@ -321,6 +321,16 @@ const anchorStyle = computed<Record<string, string>>(() => {
         {{ line }}
       </div>
 
+      <!-- T545 stp-10, design.md "Read-only line". -->
+      <div
+        v-if="sessions.runsReadOnly(session.sessionId)"
+        data-test="session-read-only"
+        class="text-text-3"
+        style="font-size: 11px; margin-bottom: 6px"
+      >
+        {{ $t('sessionLimits.readOnlyRules') }}
+      </div>
+
       <!-- Stagnation tally (T175/T176): the evidence behind a `stuck` verdict —
            calls in the window, distinct targets, the top repeated one. Shown
            whenever there's a tally to report, not gated on the verdict itself. -->
