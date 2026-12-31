@@ -7151,7 +7151,11 @@ export const useSessionsStore = defineStore('sessions', () => {
     const folder = folders.value.find((f) => f.sessions.includes(row))
     if (!folder) return false
     if (row.synthetic === true) {
-      const realRow = folder.sessions.find((s) => s.sessionId === sessionId && s.synthetic !== true)
+      const real = (s: Session): boolean => s.sessionId === sessionId && s.synthetic !== true
+      // T545 F5: an id its client gave names one conversation, whichever folder that is listed in.
+      const realRow =
+        folder.sessions.find(real) ??
+        (row.idFromClient === true ? allSessions.value.find(real) : undefined)
       if (realRow && realRow !== row) {
         // The reader surfaced the real row first: keep it, drop the synthetic, re-key the PTY.
         absorbSyntheticIntoRealRow(row, realRow, folder.path, via)

@@ -2830,6 +2830,18 @@ describe('useSessionsStore identity claims (T389 P1W3)', () => {
       expect(rowsOf(store, BETA)).toEqual(['T3'])
     })
 
+    it('nor when it is listed there before the new row goes on with it (review of #759)', async () => {
+      const { store, migrated } = await open('T1')
+      await lists(['T1'], ['T3'])
+      const row = store.createNewSession(ALPHA, undefined, undefined, { provider: 'codex' })!
+      boundTo(row, 'T3', true)
+      // At once, not at the next reload.
+      expect(migrated).toEqual([[row, 'T3']])
+      expect(rowsOf(store)).toEqual(['T1'])
+      expect(rowsOf(store, BETA)).toEqual(['T3'])
+      expect(store.selectedId).toBe('T3')
+    })
+
     it('one that ended before its client listed it is not shown twice', async () => {
       const { store, migrated } = await open('T1')
       const row = store.createNewSession(ALPHA, undefined, undefined, { provider: 'codex' })!
