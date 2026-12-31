@@ -26,6 +26,7 @@ const built = (): CodexSurface =>
     topHelp: text('help.txt'),
     subcommandHelp: {
       'app-server': text('help-app-server.txt'),
+      exec: text('help-exec.txt'),
       resume: text('help-resume.txt')
     },
     schema: {
@@ -95,6 +96,7 @@ describe('Codex CLI contract', () => {
       topHelp: text('help.txt'),
       subcommandHelp: {
         'app-server': text('help-app-server.txt'),
+        exec: text('help-exec.txt'),
         resume: text('help-resume.txt')
       }
     })
@@ -134,15 +136,30 @@ describe('Codex CLI contract', () => {
       'start-trusts-the-folder',
       'trust-shows-in-a-start',
       'trust-shows-in-the-settings',
-      'one-writer'
+      'one-writer',
+      'exec-event-stream',
+      'exec-rules-and-reviewer'
     ])
     // Every one was seen on the tested version, not only on the spike's.
-    for (const pin of CODEX_BEHAVIOUR_PINS) expect(pin.evidence).toContain('T545-F5')
+    for (const pin of CODEX_BEHAVIOUR_PINS) expect(pin.evidence).toMatch(/T545-F[59], on 0\.180\.0/)
   })
 
   it('Harnu passes no setting on the server’s command line, so none is declared (T545 F5)', () => {
     const flags = CODEX_DECLARED_FLAGS.map((f) => f.flag)
-    expect(flags).toEqual(['--remote', '--listen', '--version'])
+    expect(flags).toEqual([
+      '--remote',
+      '--listen',
+      '--version',
+      // A headless run (T545 F9).
+      '--json',
+      '--ephemeral',
+      '--sandbox',
+      '--ignore-rules',
+      '--approvals-reviewer',
+      '--skip-git-repo-check',
+      '--model',
+      '--effort'
+    ])
   })
 
   it('every method the adapter names is declared', () => {

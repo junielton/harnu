@@ -26,6 +26,7 @@ describe('the Codex adapter and the operator’s ~/.codex', () => {
       '--version',
       '--help',
       'app-server --help',
+      'exec --help',
       'resume --help'
     ])
     for (const [, , probeHome] of calls) {

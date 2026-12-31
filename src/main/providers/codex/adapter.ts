@@ -22,11 +22,15 @@ import type {
   LaunchResult,
   Posture
 } from '../../../shared/agent-adapter'
+import { CliNotInstalledError } from '../../cli-not-installed'
+import { adapterOwner, withOwner } from '../../monitor/stall-owner'
 import { providerProbeStore } from '../probe-store'
 import { createBorrowedServer, createServerLoan, type LoanDeps } from './borrowed-server'
 import { codexBinaryStamp, resolveCodexPath, runCodex } from './cli'
 import { CODEX_TESTED_RANGE } from './contract/contract'
 import { createFolderTrust, type FolderTrust } from './folder-trust'
+import { codexHeadlessArgs, validateCodexModel } from './headless-args'
+import { parseCodexHeadlessOutput } from './headless-output'
 import { createCodexListing } from './listing'
 import { codexProbeHome } from './paths'
 import { createCodexProber, type CodexProbeDeps, type ManifestDefaults } from './probe'
@@ -65,7 +69,7 @@ export const CODEX_MANIFEST_DEFAULTS: ManifestDefaults = {
   toolCallGate: 'none', // 'per-call' after F6
   instructionInjection: 'append', // developerInstructions, after the operator's own
   mcpRegistration: 'launch', // for a session the operator starts, by a token of its own
-  headless: false, // F9
+  headless: true, // the seam only: no automation may use it (D-9), and nothing else does yet
   answersApprovals: true, // from the Inbox, once each; the terminal keeps its own prompt
   externalSessions: 'all', // also those started in a plain terminal (D-7)
   receivesMessages: false, // F10
@@ -128,7 +132,7 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter {
   async function binary(): Promise<string> {
     const bin = await probeDeps.resolveCommand()
     if (bin) return bin
-    throw new Error(
+    throw new CliNotInstalledError(
       `Harnu could not find Codex CLI. Install it with "${CODEX_CLIENT_STATICS.installCommand}", then try again.`
     )
   }
@@ -258,6 +262,16 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter {
         listing.forget()
       }
     },
+    // Returns the command and starts nothing. No path in Harnu asks for it yet (T545 F9).
+    async runHeadless(req) {
+      const args = codexHeadlessArgs(req)
+      return { command: await binary(), args, cwd: req.cwd, env: {}, secretEnv: [] }
+    },
+    validateModel: validateCodexModel,
+    parseHeadlessOutput: (stdout) =>
+      withOwner(adapterOwner(CODEX_PROVIDER_ID, 'headless-parse'), 'job', () =>
+        parseCodexHeadlessOutput(stdout)
+      ),
     // The whole list in one answer: there is no next page to ask for.
     listSessions: async (req) => ({ sessions: await listing.list(req), cursor: '' }),
     sessionExists: async ({ nativeId }) =>

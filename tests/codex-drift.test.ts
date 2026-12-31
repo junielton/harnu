@@ -59,6 +59,7 @@ case "$*" in
   --version) ${version} ;;
   --help) cat '${FIXTURES}/help.txt' ;;
   'app-server --help') cat '${FIXTURES}/help-app-server.txt' ;;
+  'exec --help') cat '${FIXTURES}/help-exec.txt' ;;
   'resume --help') cat '${FIXTURES}/help-resume.txt' ;;
   'app-server generate-json-schema --out '*) cp -R '${schema}/.' "$4" ;;
   *) exit 2 ;;
@@ -124,7 +125,7 @@ posixOnly('the Codex drift script', () => {
     const out = join(dir, 'out')
     runCheck({ bin, outDir: out })
     const calls = readFileSync(log, 'utf8').trim().split('\n')
-    expect(calls).toHaveLength(5)
+    expect(calls).toHaveLength(6)
     for (const line of calls) {
       const [home, codexHome] = line.split('|')
       expect(home).toBe(join(out, 'home'))

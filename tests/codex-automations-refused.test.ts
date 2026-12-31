@@ -229,7 +229,7 @@ describe('Codex and the automations that exist', () => {
       await boot()
       await shell.runAutomationNow(id as string)
       await vi.waitFor(async () => {
-        const runs = (await h.ipc.get('automations:runs')!(null, { id } as never)) as Array<
+        const runs = (await h.ipc.get('automations:runs')!(null, id as never)) as Array<
           Record<string, unknown>
         >
         expect(runs.at(-1)).toMatchObject({ status: 'skipped' })
