@@ -10,6 +10,7 @@ import { useUiStore } from '../stores/ui'
 import type { ProviderId } from '../../../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
 import {
+  catalogRows,
   riskOf,
   visibleLaunchSections,
   type LaunchRow,
@@ -126,6 +127,16 @@ const fieldPlaceholder = computed(() => {
   return isDefaultClient.value
     ? t('claudeBoot.unsetPlaceholder')
     : t('clientLaunch.unsetPlaceholder', { client: clientName.value })
+})
+
+/** The risks of rows that are not shown, such as a posture before the client was probed. */
+const hiddenRisks = computed(() => {
+  const shown = new Set(SECTIONS.value.flatMap((s) => s.rows).map((r) => r.key))
+  return catalog.value
+    ? catalogRows(catalog.value)
+        .filter((r) => !shown.has(r.key))
+        .flatMap((r) => riskOf(r, props.modelValue, props.inherited) ?? [])
+    : []
 })
 
 // Inherited (effective-from-above) values, surfaced on un-overridden fields.
@@ -278,6 +289,14 @@ const eyebrowText = (k: string): string =>
     >
       {{ unavailable ? t('clientLaunch.unavailable') : introText }}
     </p>
+
+    <LaunchRisk
+      v-for="risk in hiddenRisks"
+      :key="risk"
+      :risk-key="risk"
+      :client="clientName"
+      style="margin-bottom: 14px"
+    />
 
     <!-- Provider (custom Anthropic-compatible endpoint) -->
     <section v-if="catalog?.endpoints" style="margin-bottom: 18px">

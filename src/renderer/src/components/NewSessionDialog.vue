@@ -14,11 +14,7 @@ import LaunchRisk from './LaunchRisk.vue'
 import type { ClaudeBootConfig } from '../../../preload'
 import Button from './ui/Button.vue'
 import type { ProviderId } from '../../../shared/agent-adapter'
-import {
-  riskOf,
-  visibleLaunchSections,
-  type ClientLaunchConfig
-} from '../../../shared/client-settings'
+import { catalogRows, riskOf, type ClientLaunchConfig } from '../../../shared/client-settings'
 import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
 import {
   isPickableClient,
@@ -74,13 +70,16 @@ const pickerRef = ref<InstanceType<typeof ClientPicker> | null>(null)
 const clientConfig = ref<ClientLaunchConfig>({})
 const clientInherited = ref<ClientLaunchConfig>({})
 
-/** What the session would start with that takes its client's limits away (T545 F8). */
+/**
+ * What the session would start with that takes its client's limits away (T545 F8), whether or not the
+ * client was probed already: the start waits for that and then has the choice.
+ */
 const risks = computed(() => {
   const settings = clients.infoFor(provider.value)?.settings
   if (isDefaultClient.value || !settings) return []
-  return visibleLaunchSections(settings, clients.gatesFor(provider.value))
-    .flatMap((s) => s.rows)
-    .flatMap((r) => riskOf(r, clientConfig.value, clientInherited.value) ?? [])
+  return catalogRows(settings.launch).flatMap(
+    (r) => riskOf(r, clientConfig.value, clientInherited.value) ?? []
+  )
 })
 
 async function resetClientLaunch(): Promise<void> {

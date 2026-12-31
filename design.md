@@ -9650,7 +9650,7 @@ MCP · Session · Advanced · **Danger zone**. Controls, **only existing tokens*
   `triangle-alert` 13px and one sentence in `--text-warning` 11px that names the choice and says what the
   client then does (`LaunchRisk.vue`). An inherited one also has its pill in `border-red` + `text-red`
   with no fill (`SegmentedControl` option `markInherited`): the red says what it is, the missing fill that
-  it was not chosen here. The New session dialog shows the same line while Advanced is closed.
+  it was not chosen here. The New session dialog shows the same line while Advanced is closed. While the row is not shown (its client was not probed yet), the line stands under the form's intro.
 - **Escape hatch (`extraArgs`):** free mono input; a `--text-warning` warning +
   `triangle-alert` icon lists flags that will be **ignored** (the session-breaking
   denylist — `--resume`, `--print`, `--session-id`, … — blocked in the main process by
