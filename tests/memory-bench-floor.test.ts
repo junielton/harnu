@@ -74,7 +74,11 @@ describe('the memory parity floor', () => {
         create: (context: Parameters<typeof harnu.create>[0]) =>
           harnu.create(context, { patient: true })
       })
-      await main(argv, { load, lockFile: join(box, 'lock'), log: () => {}, print: () => {} })
+      // Only what a patient run is stuck on is shown, so a run cut at the time limit says why.
+      const log = (message: string): void => {
+        if (message.startsWith('harnu: still waiting')) console.warn(message)
+      }
+      await main(argv, { load, lockFile: join(box, 'lock'), log, print: () => {} })
       expect(under(floor, JSON.parse(readFileSync(out, 'utf8')) as Result)).toEqual([])
     } finally {
       rmSync(box, { recursive: true, force: true })
