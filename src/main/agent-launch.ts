@@ -39,6 +39,7 @@ import { resolveClientLaunchConfig } from './claude-config'
 import { tokenizeArgs } from './claude-args'
 import {
   catalogRows,
+  dropForStart,
   dropGatedOff,
   resolveLaunchPosture,
   type ClientLaunchConfig,
@@ -76,6 +77,8 @@ export interface AgentLaunchOptions {
   prompt?: string
   /** T545 D5: a one-shot override of the client's launch options (the New session dialog). */
   options?: unknown
+  /** T545 F8: an agent asked for this session, so a saved choice that is the operator's alone stays out. */
+  startedByAgent?: boolean
   /**
    * T545 D7: write the config that lets this session read its own messages, for the session's address
    * (`provider:nativeId`), and return its path; undefined when it cannot (the control server is off).
@@ -227,6 +230,11 @@ function launchFields(
 ): Pick<LaunchRequest, 'model' | 'effort' | 'posture' | 'options' | 'extraArgs'> {
   // What the form hides is never launched either (review finding 1).
   if (d?.gates) d = { ...d, resolved: dropGatedOff(d.catalog, d.resolved, d.gates) }
+  if (d) {
+    const fresh = opts.resumeNativeId === undefined && opts.forkFromNativeId === undefined
+    const byAgent = opts.startedByAgent === true
+    d = { ...d, resolved: dropForStart(d.catalog, d.resolved, { fresh, byAgent }) }
+  }
   const rows = d ? catalogRows(d.catalog) : []
   const postureRow = rows.find((r) => r.normalized === 'posture')
   const extraRow = rows.find((r) => r.type === 'extra')

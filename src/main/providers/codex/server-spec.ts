@@ -9,6 +9,8 @@
 import { createHash } from 'node:crypto'
 import { posix } from 'node:path'
 import type { ServerSpec } from '../../../shared/agent-adapter'
+import { stripReserved } from '../../../shared/client-settings'
+import { CODEX_LAUNCH_CATALOG, CODEX_VALUE_SHORT_FLAGS } from './launch-catalog'
 import { CODEX_PROVIDER_ID } from './provider-id'
 
 /** macOS gives a Unix socket path 104 bytes with its terminator (Linux 108); Harnu keeps to 100. */
@@ -68,11 +70,14 @@ export function codexServerSpec(o: {
 
 /**
  * The terminal's argv: attach to the session's server and open its thread. Extra arguments follow
- * Harnu's own; the prompt is last, behind `--`, so one that starts with a dash is not read as a flag.
+ * Harnu's own, without the flags Harnu owns; the prompt is last, behind `--`, so one that starts with
+ * a dash is not read as a flag.
  */
 export function codexTerminalArgs(o: {
   socketPath: string
   nativeId: string
+  /** The launch catalog's own (`launch-catalog.ts`). */
+  options?: readonly string[]
   extraArgs?: readonly string[]
   prompt?: string
 }): string[] {
@@ -81,7 +86,12 @@ export function codexTerminalArgs(o: {
     remoteAddress(o.socketPath),
     'resume',
     o.nativeId,
-    ...(o.extraArgs ?? []),
+    ...(o.options ?? []),
+    ...stripReserved(
+      [...(o.extraArgs ?? [])],
+      CODEX_LAUNCH_CATALOG.reservedFlags,
+      CODEX_VALUE_SHORT_FLAGS
+    ),
     ...(o.prompt ? ['--', o.prompt] : [])
   ]
 }

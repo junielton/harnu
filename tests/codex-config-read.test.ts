@@ -2,10 +2,13 @@
  * T545 F8: Codex's `config.toml` in the Config tab. Codex reads it (`config/read`), Harnu shows the
  * keys it knows, and nothing else of the file leaves the main process: it can hold tokens.
  */
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { codexConfigDescriptor } from '../src/main/providers/codex/config-descriptor'
 import { readCodexConfig, shownConfig } from '../src/main/providers/codex/config-read'
 import { CodexRpcError } from '../src/main/providers/codex/rpc-client'
+import { codexHarness, type CodexHarness } from './helpers/codex-harness'
+
+vi.mock('electron', () => ({ app: { getPath: () => '/ud', getVersion: () => '9.9.9' } }))
 
 const FILE = '/home/user/.codex/config.toml'
 const layer = (type: string, config: unknown, more: object = {}) => ({
@@ -88,7 +91,7 @@ describe('reading it', () => {
 
   it('a file Codex cannot load is said to be so, without the line it quotes', async () => {
     const read = await readCodexConfig(async () => {
-      throw new CodexRpcError(-32603, 'config.toml:3: TOKEN = "s3cret" is not valid')
+      throw new CodexRpcError('RPC_ERROR', 'config.toml:3: TOKEN = "s3cret" is not valid')
     })
     expect(read).toEqual({ path: undefined, settings: {}, corrupt: true })
   })
@@ -96,7 +99,7 @@ describe('reading it', () => {
   it('a Codex that does not answer throws a sentence of Harnu’s own', async () => {
     await expect(
       readCodexConfig(async () => {
-        throw new Error('socket closed: s3cret')
+        throw new CodexRpcError('DISCONNECTED', 'socket closed: s3cret')
       })
     ).rejects.toThrow(/^Codex CLI did not say what its settings are\./)
   })
@@ -120,5 +123,29 @@ describe('the descriptor', () => {
       'sandbox_workspace_write.writable_roots',
       'web_search'
     ])
+  })
+})
+
+describe('who is asked', () => {
+  let h: CodexHarness
+  beforeEach(async () => {
+    h = await codexHarness()
+    h.codex.on('config/read', (c) => c.reply({ layers: [layer('user', { model: 'm' })] }))
+  })
+  afterEach(() => h.adapter.dispose())
+
+  it('with no session, a server that is gone afterwards', async () => {
+    expect((await h.adapter.readConfig!()).settings).toEqual({ model: 'm' })
+    expect(h.codex.started).toHaveLength(1)
+    expect(h.codex.live()).toEqual([])
+  })
+
+  it('with a session, its server, and the file is asked for each time', async () => {
+    await h.adapter.launch({ harnuSessionId: 'row-1', cwd: '/work/example-web' })
+    const started = h.codex.started.length
+    await h.adapter.readConfig!()
+    h.codex.on('config/read', (c) => c.reply({ layers: [layer('user', { model: 'edited' })] }))
+    expect((await h.adapter.readConfig!()).settings).toEqual({ model: 'edited' })
+    expect(h.codex.started).toHaveLength(started)
   })
 })

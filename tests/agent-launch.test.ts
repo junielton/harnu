@@ -315,6 +315,7 @@ describe('resolveAgentLaunch', () => {
 
     describe('what a client marks as a new session’s alone (T545 F8)', () => {
       const CODEX = (resolved: Record<string, unknown>): Partial<AgentLaunchDeps> => ({
+        hasAdapter: (p) => p === 'codex',
         launchDefaults: async () => ({
           catalog: CODEX_LAUNCH_CATALOG,
           resolved: resolved as ClientLaunchConfig,

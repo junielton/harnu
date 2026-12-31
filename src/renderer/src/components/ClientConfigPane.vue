@@ -56,6 +56,8 @@ const outOfRangeText = computed(() =>
 )
 /** Another client whose version probe has not answered yet: read-only, and the line says why. */
 const checking = computed(() => !isDefaultClient.value && !info.value?.manifest)
+/** T545 F8: why Harnu never writes this client's file, when it does not. */
+const neverWrites = computed(() => descriptor.value.readOnlyKey)
 const loading = ref(true)
 const saving = ref(false)
 const error = ref<string | null>(null)
@@ -285,7 +287,9 @@ defineExpose({ dirty, saving, save, discard })
       {{
         isDefaultClient
           ? $t('claudeConfig.scopeNote')
-          : $t('clientConfig.scopeNote', { client: clientName })
+          : $t(neverWrites ? 'clientConfig.scopeNoteShown' : 'clientConfig.scopeNote', {
+              client: clientName
+            })
       }}
     </p>
     <p
@@ -299,6 +303,15 @@ defineExpose({ dirty, saving, save, discard })
 
     <p v-if="loading" class="text-text-3" style="font-size: 12px">
       {{ $t('claudeConfig.loading') }}
+    </p>
+    <!-- Harnu never writes this file (T545 F8): the reason stands whatever the version is. -->
+    <p
+      v-else-if="read && neverWrites"
+      data-test="never-writes"
+      class="text-text-3"
+      style="font-size: 12px; margin-bottom: 14px"
+    >
+      {{ $t(neverWrites, { client: clientName }) }}
     </p>
     <!-- Another client whose version probe has not answered: read-only until it does. -->
     <p
@@ -351,7 +364,12 @@ defineExpose({ dirty, saving, save, discard })
         style="margin-top: 1px"
       />
       <span class="text-text-2" style="font-size: 12px">
-        {{ error || $t('claudeConfig.corrupt') }}
+        {{
+          error ||
+          (neverWrites
+            ? $t('clientConfig.cannotLoad', { client: clientName })
+            : $t('claudeConfig.corrupt'))
+        }}
       </span>
     </div>
 
