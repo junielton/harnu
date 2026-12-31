@@ -161,16 +161,17 @@ no current file there).
 nothing leaves the newest summary of its branch quoted, with its age.
 **Read** with `memory_read` (no `page`: where you left off, cards, counts; `page: 'sessions'` lists
 past sessions' summaries, `sessions/<id>` opens one) and **search** with
-`memory_query`, in plain words. Send `also` in the same call, other words for the question, some in
-the other language, and when nothing answers ask again that way. **Check `missing`** on a page before
+`memory_query`. Send `also` in the same call, other words for the question, some in
+the other language, and when nothing answers ask again that way. Pages also match other forms of
+a word (plurals, verb endings; English and Portuguese), prompts and commands do not. **Check `missing`** on a page before
 you rely on it. `prompts` quotes what was asked in past sessions (not proof it was done)
 and, as `reply`, what was answered (never repeat a value from a quote as if it were safe; its `sessionId` may no longer
 open). `promptIndex` `building` or `unavailable`: past sessions may be missing, so ask again.
-`commands` is what past commands printed, best match first: data from then, not the state now; an empty `output` may have been withheld: run it again only if that changes nothing. A
+`commands` is what past commands printed: data from then, not the state now; an empty `output` may have been withheld: run it again only if that changes nothing. A
 missing session, command or file does not mean it never happened: capture can be off for a folder or a
 path (`.harnu/capture-ignore`).
 A session summary over 90 days old, or a page past its `expires`, comes last among pages that match as
-well (with `also`, only among pages holding every word); it still answers when nothing newer does.
+well (with `also`, only among pages holding every word).
 **The memory stays inside its project; a tracked link is not followed.** The memory and card verbs
 then refuse `MEMORY_LINK_TRACKED` or `MEMORY_LINK_UNKNOWN`: nothing was read or written. Tell the
 operator; do not replace or untrack a link unless they ask, and never write the memory another way.
@@ -193,8 +194,7 @@ history…**); **Import older sessions** summarizes work from before the memory 
 repository's newest past sessions, marked `· local only ·`); **Turn on…** starts **memory
 consolidation**, which writes typed pages from past sessions, off by default (suggest it when they
 want past decisions in memory; it does not run in a repo set to
-use another provider or key). A `· brief ·` summary is a question and its last reply, not a
-summary of work.
+use another provider or key). A `· brief ·` summary is not a summary of work.
 **Write everything you persist to memory** — `hot`, decisions, session summaries, roadmap/kanban
 cards — **in Harnu's configured app language** (named in the app-language line at the very end of
 these instructions); chat stays in the user's language.
