@@ -66,6 +66,8 @@ export const ALLOWED_PATHS = [
   /^scripts\/memory-query-speed\.mjs$/,
   // Pairs of English and Portuguese word forms, the test data of the memory search's word forms.
   /^tests\/memory-word-forms\.test\.ts$/,
+  // Searches in English and Portuguese for another form of a word.
+  /^tests\/memory-query-forms\.test\.ts$/,
   // Portuguese prompts: found with and without their accents, and their secrets masked.
   /^tests\/memory-prompt-index\.test\.ts$/,
   /^tests\/memory-prompt-mask\.test\.ts$/,
