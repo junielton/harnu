@@ -21,6 +21,10 @@ import { DESCRIPTOR_BY_ID, type ShortcutActionId } from '../src/main/keybindings
 
 vi.mock('../src/renderer/src/lib/notification-sound', () => ({ playNotificationSound: vi.fn() }))
 
+// Never the real registry: what is on trial must not decide these results (T1088).
+const hoisted = vi.hoisted(() => ({ experiments: [] as Array<Record<string, string>> }))
+vi.mock('../src/shared/experiments', () => ({ EXPERIMENTS: hoisted.experiments }))
+
 const none = (): (() => void) => () => {}
 function stubApi(): void {
   ;(window as unknown as { api: unknown }).api = new Proxy(
@@ -105,6 +109,7 @@ beforeEach(() => {
   i18n.global.locale.value = 'en'
   localStorage.clear()
   setActivePinia(createPinia())
+  hoisted.experiments.length = 0
   stubApi()
   resetScopesForTests()
 })
@@ -217,8 +222,8 @@ describe('palette "Rename the selected session" keeps focus on the title', () =>
   })
 })
 
-describe('T1088 — no experiments, no palette entry for their tab', () => {
-  it('lists the other Settings tabs but not Experimental', async () => {
+describe('T1088 — the palette entry of the Experimental tab', () => {
+  async function settingsEntries(): Promise<Array<string | undefined>> {
     await mountApp()
     useUiStore().openPalette()
     await flushPromises()
@@ -226,10 +231,24 @@ describe('T1088 — no experiments, no palette entry for their tab', () => {
     input.value = 'Open Settings:'
     input.dispatchEvent(new Event('input'))
     await flushPromises()
-    const ids = [...document.body.querySelectorAll<HTMLElement>('[data-palette-item]')].map(
+    return [...document.body.querySelectorAll<HTMLElement>('[data-palette-item]')].map(
       (e) => e.dataset.paletteItem
     )
+  }
+
+  it('is not offered while there are no experiments', async () => {
+    const ids = await settingsEntries()
     expect(ids).toContain('action:view.settings.general')
     expect(ids).not.toContain('action:view.settings.experimental')
+  })
+
+  it('is offered once there is one', async () => {
+    hoisted.experiments.push({
+      id: 'fixture-a',
+      nameKey: 'settings.tabs.experimental',
+      hintKey: 'settings.tabs.experimental',
+      decideBy: '2099-01-01'
+    })
+    expect(await settingsEntries()).toContain('action:view.settings.experimental')
   })
 })
