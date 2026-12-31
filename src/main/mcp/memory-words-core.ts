@@ -812,8 +812,6 @@ interface Lines {
   mask: number[]
   /** The words each line holds as themselves, when some line holds one only as a form. */
   exact?: number[]
-  /** How often the page holds each word as itself, beside `exact`. */
-  typed?: number[]
 }
 
 /** The most words one passage holds, of the `words` the page holds. `headings` is in line order. */
@@ -1139,8 +1137,6 @@ export function wordSearch(
       }
     }
     for (const each of split) holdInARow(each, values, lineAtPlace, count, has)
-    // The counts before any form is added to them.
-    const typed = others.some(Boolean) ? count.slice(0, keys.length) : undefined
     let formed = false
     for (let at = 0; at < keys.length; at++) {
       if (!others[at]) continue
@@ -1150,7 +1146,7 @@ export function wordSearch(
         formMasks[lineAtPlace(value >> 1)] |= 1 << at
       }
     }
-    const lines: Lines = { at: [], mask: [], ...(formed ? { exact: [], typed } : {}) }
+    const lines: Lines = { at: [], mask: [], ...(formed ? { exact: [] } : {}) }
     for (let i = 0; i < lineCount; i++) {
       const mask = masks[i] | formMasks[i]
       if (!mask) continue
@@ -1402,21 +1398,20 @@ export function wordSearch(
     return best
   }
 
-  const weigh = (scan: Scan, title: string, typedOnly = false): number => {
+  const weigh = (scan: Scan, title: string): number => {
     const inTitle = new Array<number>(df.length).fill(0)
     const cased = fold(title)
     const lower = cased.toLowerCase()
     // Most titles hold nothing of the query, and every hit page weighs one.
     if (mayHold(lower)) {
       const { words, lineFirst } = wordsOf(cased, lower, starts)
-      const { typed } = tally(
+      tally(
         (word) => words.get(sought[word]) ?? [],
         (place) => lineAmong(lineFirst, place),
         lineFirst.length,
         inTitle,
         (word) => formsAmong(words, word)
       )
-      if (typedOnly) typed?.forEach((count, at) => (inTitle[at] = count))
       wholes.forEach((whole, at) => {
         inTitle[keys.length + at] = countWhole(lower, whole)
       })
@@ -1522,28 +1517,19 @@ export function wordSearch(
       const lacks = asWritten
         ? 0
         : keys.length - bestPassage({ at, mask: exact ?? mask }, headings, bits(scan.heldExact))
-      const weightOf = (of: Scan, typedOnly?: boolean): number => {
-        const weight = weigh(of, title, typedOnly)
-        return longByPassage && of.length > average() ? bestAlone(of, headings, weight) : weight
-      }
       /** A word is held on this page only as a form of it. */
       const byForm = !asWritten && !!(scan.held & ~scan.heldExact)
-      // The page as if no form stood on it. Asked only of a page that may be brought down.
-      const typedWeight = (): number =>
-        weightOf(
-          {
-            ...scan,
-            count: scan.count.map((count, at) => scan.lines.typed?.[at] ?? count),
-            lines: { at: scan.lines.at, mask: exact ?? mask }
-          },
-          true
-        )
 
-      return hitOf(scan, lines, weightOf(scan), {
+      let weight = weigh(scan, title)
+      if (longByPassage && scan.length > average()) {
+        weight = bestAlone(scan, headings, weight)
+      }
+
+      return hitOf(scan, lines, weight, {
         ...(asWritten ? { asWritten: whole ? 'whole' : 'inside' } : {}),
         ...(missing.length ? { missing } : {}),
         ...(lacks ? { lacks } : {}),
-        ...(byForm ? { byForm, typedWeight } : {})
+        ...(byForm ? { byForm } : {})
       })
     }
     const pages: PageFound[] = []
