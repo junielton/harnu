@@ -309,17 +309,16 @@ export function watchArchive(deps: {
   } | null
   now(): number
   /** The row a card's session is archived under: a card holds the session's address (`codex:<id>`). */
-  rowKeyOf?(address: string): string
+  rowKeyOf(address: string): string
 }): () => void {
   if (!deps.archive) return () => undefined
   const archive = deps.archive
-  const rowOf = deps.rowKeyOf ?? ((id: string): string => id)
   /** The sessions with an open card whose row is archived, among `changed` when it is given. */
   const archivedWithCard = (s: YourMoveState, changed?: ReadonlySet<string>): string[] => {
     const ids = new Set<string>()
     for (const c of s.cards) {
       if (c.closedAt !== undefined) continue
-      const row = rowOf(c.sessionId)
+      const row = deps.rowKeyOf(c.sessionId)
       if ((!changed || changed.has(row)) && archive.has(row)) ids.add(c.sessionId)
     }
     return [...ids]

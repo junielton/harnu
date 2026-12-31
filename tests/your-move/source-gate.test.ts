@@ -519,7 +519,8 @@ describe('closes on archive and folder removal', () => {
         },
         has: (id) => archived.has(id)
       },
-      now: () => 77
+      now: () => 77,
+      rowKeyOf: (id) => id
     })
     archived.add('sess-1')
     listener!(['sess-1'])
@@ -535,7 +536,8 @@ describe('closes on archive and folder removal', () => {
     watchArchive({
       store,
       archive: { onChange: () => () => undefined, has: (id) => id === 'sess-1' },
-      now: () => 77
+      now: () => 77,
+      rowKeyOf: (id) => id
     })
     await vi.waitFor(() =>
       expect(store.state().cards.find((c) => c.id === 'a')?.closedBy).toBe('archived')
@@ -583,7 +585,8 @@ describe('closes on archive and folder removal', () => {
         },
         has: () => false
       },
-      now: () => 77
+      now: () => 77,
+      rowKeyOf: (id) => id
     })
     listener!(['sess-1'])
     await new Promise((r) => setTimeout(r, 20))
