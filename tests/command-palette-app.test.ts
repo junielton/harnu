@@ -216,3 +216,20 @@ describe('palette "Rename the selected session" keeps focus on the title', () =>
     expect(document.activeElement).toBe(title)
   })
 })
+
+describe('T1088 — no experiments, no palette entry for their tab', () => {
+  it('lists the other Settings tabs but not Experimental', async () => {
+    await mountApp()
+    useUiStore().openPalette()
+    await flushPromises()
+    const input = document.body.querySelector<HTMLInputElement>('input[type="text"]')!
+    input.value = 'Open Settings:'
+    input.dispatchEvent(new Event('input'))
+    await flushPromises()
+    const ids = [...document.body.querySelectorAll<HTMLElement>('[data-palette-item]')].map(
+      (e) => e.dataset.paletteItem
+    )
+    expect(ids).toContain('action:view.settings.general')
+    expect(ids).not.toContain('action:view.settings.experimental')
+  })
+})
