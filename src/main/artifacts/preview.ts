@@ -136,10 +136,12 @@ async function preview(id: string, folder: string): Promise<ArtifactPreview> {
   }
   const read = await readHead(shown.file, PREVIEW_DOC_BYTES)
   if (!read || read.data.includes(0)) return NOTHING
+  // `stream` leaves out a character the 64 KiB cut in half.
+  const text = new TextDecoder().decode(read.data, { stream: true })
+  if (!text.trim()) return NOTHING
   return {
     kind: 'doc',
-    // `stream` leaves out a character the 64 KiB cut in half.
-    text: new TextDecoder().decode(read.data, { stream: true }),
+    text,
     markdown: /\.(md|markdown|mdx)$/i.test(shown.file),
     base: shown.base
   }

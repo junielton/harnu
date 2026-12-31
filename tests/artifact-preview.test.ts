@@ -6,7 +6,7 @@
  * window that draws a board and the native view of a page are stood in for. The popover's look and place in the
  * running app are captures (AC-29, AC-33).
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import {
   existsSync,
@@ -44,14 +44,59 @@ vi.mock('../src/renderer/src/lib/terminal-file-links', () => ({
 vi.mock('../src/renderer/src/lib/terminalKeymap', () => ({ installTerminalKeymap: () => {} }))
 
 const ipc = vi.hoisted(() => new Map<string, (e: unknown, args: unknown) => unknown>())
-vi.mock('electron', () => ({
-  ipcMain: {
-    handle: (channel: string, run: (e: unknown, args: unknown) => unknown) =>
-      void ipc.set(channel, run),
-    on: () => {}
-  },
-  app: { getPath: () => '/nowhere', isPackaged: false }
-}))
+const invoked = vi.hoisted(() => [] as Array<[string, unknown]>)
+/** The views the stand-in built and its window: from the same copy of the fake the mock hands out. */
+const native = vi.hoisted(() => ({}) as typeof import('./helpers/fake-browser-electron'))
+vi.mock('electron', async () => {
+  const helper = await import('./helpers/fake-browser-electron')
+  Object.assign(native, { views: helper.views, win: helper.win })
+  const fake = helper.electronMock
+  return {
+    ...fake,
+    // A shot of a page: the view host asks for one, and writes what it gets.
+    nativeImage: {
+      createFromBuffer: () => ({
+        isEmpty: () => false,
+        getSize: () => ({ width: 100, height: 100 })
+      })
+    },
+    session: {
+      fromPartition: () => ({
+        ...fake.session.fromPartition(),
+        protocol: { handle: () => undefined, isProtocolHandled: () => true }
+      })
+    },
+    ipcMain: {
+      handle: (channel: string, run: (e: unknown, args: unknown) => unknown) =>
+        void ipc.set(channel, run),
+      on: () => {}
+    },
+    app: { getPath: () => '/nowhere', isPackaged: false, commandLine: fake.app.commandLine },
+    contextBridge: { exposeInMainWorld: () => {} },
+    ipcRenderer: {
+      on: () => {},
+      off: () => {},
+      send: () => {},
+      invoke: async (channel: string, payload: unknown) => void invoked.push([channel, payload])
+    },
+    webUtils: {},
+    webFrame: { getZoomFactor: () => 1, setZoomFactor: () => {} }
+  }
+})
+vi.mock('@electron-toolkit/preload', () => ({ electronAPI: {} }))
+
+/** Every source the markdown renderer was asked to render. */
+const rendered = vi.hoisted(() => [] as string[])
+vi.mock('../src/renderer/src/lib/markdown', async (orig) => {
+  const real = await orig<typeof import('../src/renderer/src/lib/markdown')>()
+  return {
+    ...real,
+    renderMarkdown: (...args: Parameters<typeof real.renderMarkdown>) => {
+      rendered.push(args[0])
+      return real.renderMarkdown(...args)
+    }
+  }
+})
 
 const sidebar = vi.hoisted(() => ({
   projects: [] as Array<{ path: string; agentDenied?: boolean }>
@@ -82,9 +127,10 @@ import {
 import { registerArtifactIpc } from '../src/main/artifacts/ipc'
 import { createWalkStore } from '../src/main/walk/walk-store'
 import { emptyCanvasDocument } from '../src/main/canvas-core'
-import { previewPlacement } from '../src/renderer/src/lib/artifacts-view'
+import { previewHead, previewPlacement } from '../src/renderer/src/lib/artifacts-view'
 import type { WalkScript } from '../src/shared/walk-schema'
 import type { ArtifactRecord } from '../src/shared/artifacts'
+import { done, startRun, type Run } from '../src/shared/walk-machine'
 
 // jsdom has no layout, and the markdown pane's editor measures ranges.
 Range.prototype.getClientRects = () => [] as unknown as DOMRectList
@@ -253,6 +299,12 @@ afterEach(() => {
 })
 
 /* ---- The popover ----------------------------------------------------------------------------- */
+
+// The first load of the shell transforms the whole renderer, which can outlast one test's time limit.
+beforeAll(async () => {
+  await import('../src/renderer/src/components/TabLayout.vue')
+  await import('../src/renderer/src/lib/tab-sync')
+}, 60_000)
 
 type Api = Record<string, ReturnType<typeof vi.fn>>
 let env: ShellEnv
@@ -1011,5 +1063,296 @@ describe('the preview and the index around it', () => {
     await settle(80)
     expect($('[data-preview-meta]', pv()!).textContent).toContain('kept copy')
     expect(art().textContent).toContain('Before')
+  })
+})
+
+/* ---- Nothing to draw ---------------------------------------------------------------------------- */
+
+const artText = (): string => art().textContent!.trim()
+
+describe('a panel with nothing to draw says so', () => {
+  for (const [name, body] of [
+    ['empty', ''],
+    ['only white space', ' \n\n\t  \n']
+  ] as const) {
+    it(`a doc that is ${name} shows "No preview"`, async () => {
+      const rec = await record({ file: file('.harnu/out/blank.md', body) })
+      expect(await preview(rec)).toEqual({ kind: 'none' })
+      await boot()
+      await openIndex()
+      await turnOn()
+      expect(art().dataset.previewArt).toBe('none')
+      expect(artText()).toContain('No preview')
+    })
+  }
+
+  for (const [kind, maker] of [
+    ['image', () => makers.image()],
+    ['canvas', () => makers.canvas()],
+    ['page', () => makers.page()]
+  ] as const) {
+    it(`a ${kind} picture that fails to load gives way to "No preview"`, async () => {
+      const rec = await maker()
+      if (kind !== 'image') {
+        await savePicture(store().dir, rec.id, pictureTicket(store().dir, rec.id), PNG)
+      }
+      await boot()
+      await openIndex()
+      await turnOn()
+      expect(art().dataset.previewArt).toBe(kind)
+
+      $('img', art()).dispatchEvent(new Event('error'))
+      await settle(20)
+      expect(art().dataset.previewArt).toBe('none')
+      expect(artText()).toContain('No preview')
+      expect(art().querySelector('img')).toBeNull()
+      expect(artText()).not.toContain('Still picture')
+    })
+  }
+
+  it('a picture that failed does not hide the next one', async () => {
+    const first = await record({ file: file('.harnu/out/a.png', PNG) })
+    const second = await record({ file: file('.harnu/out/b.png', PNG) })
+    await boot()
+    await openIndex()
+    await turnOn()
+    $('img', art()).dispatchEvent(new Event('error'))
+    await settle(20)
+    expect(pvName()).toBe(second.title)
+    hover(first.title)
+    await settle(220)
+    expect(art().dataset.previewArt).toBe('image')
+  })
+})
+
+/* ---- Only what the panel can show --------------------------------------------------------------- */
+
+const numbered = (n: number, line: (i: number) => string): string =>
+  Array.from({ length: n }, (_, i) => line(i)).join('\n')
+
+describe('a heavy doc is rendered by its head', () => {
+  it('cuts at a line end, by characters, lines and pipes, and leaves a short doc whole', () => {
+    expect(previewHead('# A\n\ntext\n')).toBe('# A\n\ntext\n')
+    const long = numbered(400, (i) => `line ${i} of the file`)
+    expect(long.startsWith(previewHead(long) + '\n')).toBe(true)
+    expect(previewHead(long).split('\n').length).toBeLessThanOrEqual(60)
+    const wide = numbered(20, () => 'x'.repeat(1000))
+    expect(previewHead(wide).length).toBeLessThanOrEqual(4096)
+    expect(wide.startsWith(previewHead(wide) + '\n')).toBe(true)
+    // One line with no end to cut at is still cut.
+    expect(previewHead('a.'.repeat(40_000)).length).toBe(4096)
+    // A table of many columns is many cells on every row: the head stops at its pipes.
+    const table = [`|${'a|'.repeat(60)}`, `|${'-|'.repeat(60)}`, ...Array(50).fill('b')].join('\n')
+    expect(previewHead(table).split('|').length - 1).toBeLessThanOrEqual(160)
+  })
+
+  for (const [name, path] of [
+    ['markdown', '.harnu/out/heavy.md'],
+    ['plain text', '.harnu/out/heavy.txt']
+  ] as const) {
+    it(`gives the panel only the head of a ${name} doc`, async () => {
+      await record({
+        file: file(
+          path,
+          numbered(3000, (i) => `row-${i}-end\n`)
+        )
+      })
+      await boot()
+      await openIndex()
+      await turnOn()
+      expect(artText()).toContain('row-0-end')
+      expect(artText()).not.toContain('row-500-end')
+      if (name === 'markdown') {
+        expect(Math.max(...rendered.map((source) => source.length))).toBeLessThanOrEqual(4096)
+      }
+    })
+  }
+
+  it('renders one record and revision once, however often its row is highlighted', async () => {
+    const first = await record({ file: file('.harnu/out/first.md', '# First marker\n') })
+    const second = await record({ file: file('.harnu/out/second.md', '# Second marker\n') })
+    await boot()
+    rendered.length = 0
+    await openIndex()
+    await turnOn()
+    for (const rec of [first, second, first, second]) {
+      hover(rec.title)
+      await settle(220)
+      expect(pvName()).toBe(rec.title)
+    }
+    const renders = (marker: string): number => rendered.filter((s) => s.includes(marker)).length
+    expect(renders('First marker')).toBe(1)
+    expect(renders('Second marker')).toBe(1)
+    expect(artText()).toContain('Second marker')
+
+    // Closing and opening the index renders nothing again.
+    await openIndex()
+    await openIndex()
+    expect(renders('Second marker')).toBe(1)
+
+    // A new revision is another thing to show.
+    file('.harnu/out/second.md', '# Second marker, edited\n')
+    await record({ file: join(repo, '.harnu/out/second.md') })
+    changed!({ id: second.id, reason: 'recorded' })
+    await settle(220)
+    expect(artText()).toContain('edited')
+    expect(renders('edited')).toBe(1)
+  })
+})
+
+/* ---- Pictures a doc asks for -------------------------------------------------------------------- */
+
+describe('a picture a doc asks for and does not get', () => {
+  const show = async (markdown: string): Promise<void> => {
+    await record({ file: file('.harnu/out/pics.md', markdown) })
+    await boot()
+    await openIndex()
+    await turnOn()
+  }
+
+  it('leaves its alternative text for a remote one, and nothing without one', async () => {
+    await show(
+      'a ![Diagram](https://example.com/a.png) b ![](https://example.com/b.png) c ![Far](//example.com/c.png) d\n'
+    )
+    expect(art().querySelector('img')).toBeNull()
+    expect(artText()).toBe('a Diagram b  c Far d')
+  })
+
+  it('leaves its alternative text for a file that is not there', async () => {
+    await show('a ![Chart](missing.png) b ![](gone.png) c\n')
+    await settle(60)
+    expect(art().querySelector('img')).toBeNull()
+    expect(artText()).toBe('a Chart b  c')
+  })
+
+  it('keeps a file that is there, and gives way to the text when it cannot be decoded', async () => {
+    await record({ file: file('.harnu/out/pics.md', 'a ![Chart](chart.png) b\n') })
+    await boot()
+    api.markdownRead.mockResolvedValue({ ok: true, kind: 'image', content: PNG_URL })
+    await openIndex()
+    await turnOn()
+    await settle(60)
+    const img = $('img', art())
+    expect(img.getAttribute('src')).toBe(PNG_URL)
+    img.dispatchEvent(new Event('error'))
+    expect(art().querySelector('img')).toBeNull()
+    expect(artText()).toBe('a Chart b')
+  })
+
+  it('the viewer keeps its own behaviour', async () => {
+    const { mount } = await import('@vue/test-utils')
+    const { i18n } = await import('../src/renderer/src/i18n')
+    const MarkdownRenderer = (await import('../src/renderer/src/components/MarkdownRenderer.vue'))
+      .default
+    const viewer = mount(MarkdownRenderer, {
+      props: { source: '![Diagram](https://example.com/a.png)' },
+      global: { plugins: [i18n] }
+    })
+    expect(viewer.find('img').attributes('src')).toBe('https://example.com/a.png')
+    viewer.unmount()
+  })
+})
+
+/* ---- What each kind draws, to the last part ----------------------------------------------------- */
+
+describe('the parts of a preview', () => {
+  it('a plain text doc is shown as written, not rendered', async () => {
+    await record({ file: file('.harnu/out/log.txt', '# not a heading\n**nor bold**\n') })
+    await boot()
+    await openIndex()
+    await turnOn()
+    expect($('pre', art()).textContent).toContain('# not a heading\n**nor bold**')
+    expect(art().querySelector('h1, strong')).toBeNull()
+  })
+
+  it('a walk counts what is done, ticks it and fills the bar', async () => {
+    const walks = createWalkStore(repo)
+    const made = await walks.createWalk(SCRIPT, { sessionId: 's1' })
+    await walks.updateRun(made.walkId, made.runId, (run) => startRun(run))
+    await walks.updateRun(made.walkId, made.runId, (run: Run) => done(run, 0))
+    await record({ walkId: made.walkId, title: SCRIPT.title })
+    await boot()
+    await openIndex()
+    await turnOn()
+
+    expect(artText()).toContain('1 of 2')
+    const checks = $$('.items-center.gap-1\\.5', art())
+    expect(checks.map((c) => !!c.querySelector('svg'))).toEqual([true, false])
+    expect($<HTMLElement>('.bg-accent', art()).style.width).toBe('50%')
+  })
+})
+
+/* ---- The wiring of a still picture -------------------------------------------------------------- */
+
+describe('the still picture of a page is wired to the app', () => {
+  it('the view host and the browser service capture a page that finished loading', async () => {
+    const browser = await import('../src/main/browser/browser-service')
+    native.views.length = 0
+    browser.bindBrowserWindow(() => native.win as never)
+    const rec = await makers.page()
+    stops.push(
+      startArtifactPreviews({
+        bridge: { dispatch: async () => ({}) } as never,
+        pages: browser.previewPages,
+        settleMs: 0,
+        retryMs: 5
+      })
+    )
+    await made()
+    expect(existsSync(picture(rec.id))).toBe(false)
+
+    const opened = await browser.openPageFromOperator({
+      folder: repo,
+      file: join(repo, rec.source!.path)
+    })
+    expect(opened).toMatchObject({ ok: true })
+    const page = native.views[0].webContents
+    const shot = { data: PNG.toString('base64') }
+    page.debugger.sendCommand = async () => shot
+    Object.assign(page, {
+      capturePage: async () => ({
+        isEmpty: () => false,
+        getSize: () => ({ width: 100, height: 100 }),
+        toPNG: () => PNG
+      })
+    })
+    expect(browser.previewPages.showing()).toEqual([
+      expect.objectContaining({ folder: repo, file: join(repo, rec.source!.path) })
+    ])
+    page.emit('did-stop-loading')
+    await made()
+    expect(readFileSync(picture(rec.id))).toEqual(PNG)
+  })
+
+  it('the app starts the maker over the real bridge and browser', () => {
+    // `index.ts` cannot be imported here (it boots the app), so the call is read from its text.
+    const main = readFileSync(join(__dirname, '../src/main/index.ts'), 'utf8')
+    expect(main).toContain(
+      'startArtifactPreviews({ bridge: cmdBridge.bridge, pages: previewPages })'
+    )
+  })
+
+  it('the preload asks main for a preview over its channel', async () => {
+    const before = (window as unknown as { api?: unknown }).api
+    invoked.length = 0
+    vi.resetModules()
+    await import('../src/preload/index')
+    const real = (window as unknown as { api: typeof import('../src/preload').api }).api
+    await real.artifactsPreview({ id: 'art-0a1b2c3d', folder: repo })
+    ;(window as unknown as { api?: unknown }).api = before
+    expect(invoked).toEqual([['artifacts:preview', { id: 'art-0a1b2c3d', folder: repo }]])
+  })
+})
+
+/* ---- A picture and its recording ---------------------------------------------------------------- */
+
+describe('a recording from a stored file', () => {
+  it('deletes the old picture', async () => {
+    const rec = await makers.canvas()
+    await savePicture(store().dir, rec.id, pictureTicket(store().dir, rec.id), PNG)
+    expect(existsSync(picture(rec.id))).toBe(true)
+    await record({ file: join(store().dir, rec.snapshot!) })
+    expect((await store().read()).find((r) => r.id === rec.id)!.rev).toBe(2)
+    expect(existsSync(picture(rec.id))).toBe(false)
   })
 })

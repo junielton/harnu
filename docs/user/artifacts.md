@@ -63,6 +63,8 @@ The preview sits to the left of the list. When there is not enough room there (a
 | Page   | A still picture, not the live page                            |
 | Walk   | How many checks are done, and the checks                      |
 
+An empty document, or a picture that cannot be read, says there is no preview. In a document, a picture that is remote or missing shows its description instead.
+
 A page gets its picture when a tab has loaded it. Until then, and for an external site, the preview says there is none; open the row to see it. A preview never marks anything as seen.
 
 ## Where your answer goes

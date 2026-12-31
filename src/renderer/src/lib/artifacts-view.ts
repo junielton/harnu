@@ -392,3 +392,27 @@ export function menuPlacement(at: {
     up
   }
 }
+
+/** Far more than the preview's panel can show, and small enough that no document holds the window up. */
+const HEAD_CHARS = 4096
+const HEAD_LINES = 60
+/** A table's columns are cells on every row: past this many pipes no more lines are taken. */
+const HEAD_PIPES = 160
+
+/** The head of a document that the preview draws: what fills its panel, cut at a line end. */
+export function previewHead(text: string): string {
+  let head = text
+  if (head.length > HEAD_CHARS) {
+    head = head.slice(0, HEAD_CHARS)
+    const end = head.lastIndexOf('\n')
+    if (end > 0) head = head.slice(0, end)
+  }
+  const lines = head.split('\n')
+  let keep = 0
+  let pipes = 0
+  for (; keep < Math.min(lines.length, HEAD_LINES); keep++) {
+    pipes += lines[keep]!.split('|').length - 1
+    if (keep > 0 && pipes > HEAD_PIPES) break
+  }
+  return keep < lines.length ? lines.slice(0, keep).join('\n') : head
+}

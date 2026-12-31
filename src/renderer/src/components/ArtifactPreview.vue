@@ -7,7 +7,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Check } from '@lucide/vue'
 import { useArtifactsStore } from '../stores/artifacts'
-import type { IndexRow } from '../lib/artifacts-view'
+import { previewHead, type IndexRow } from '../lib/artifacts-view'
 import { KIND_ICONS } from './ArtifactRow.vue'
 import MarkdownRenderer from './MarkdownRenderer.vue'
 
@@ -57,7 +57,15 @@ watch(
   { immediate: true }
 )
 
-const state = computed(() => (shown.value ? (data.value?.kind ?? 'loading') : 'empty'))
+const head = computed(() => (data.value?.kind === 'doc' ? previewHead(data.value.text) : ''))
+/** A picture that cannot be decoded is nothing to show. */
+const failed = ref(false)
+watch(data, () => (failed.value = false))
+
+const state = computed(() => {
+  if (!shown.value) return 'empty'
+  return failed.value ? 'none' : (data.value?.kind ?? 'loading')
+})
 /** A picture that was not made reads differently from a file that is gone. */
 const noPicture = computed(
   () => !shown.value?.site && (shown.value?.kind === 'page' || shown.value?.kind === 'canvas')
@@ -99,24 +107,31 @@ const noPicture = computed(
     >
       <MarkdownRenderer
         v-if="data?.kind === 'doc' && data.markdown && shown"
-        :source="data.text"
+        :source="head"
         :link-base="data.base"
+        glance
         class="preview-doc px-3 py-2"
       />
       <pre
         v-else-if="data?.kind === 'doc' && shown"
         class="m-0 px-3 py-2 font-mono text-[10.5px]/[15px] whitespace-pre-wrap break-words"
-        >{{ data.text }}</pre>
+        >{{ head }}</pre>
 
       <img
-        v-else-if="data?.kind === 'image' && shown"
+        v-else-if="data?.kind === 'image' && shown && !failed"
         :src="data.url"
         alt=""
         class="h-full w-full object-contain"
+        @error="failed = true"
       />
 
-      <template v-else-if="(data?.kind === 'canvas' || data?.kind === 'page') && shown">
-        <img :src="data.url" alt="" class="h-full w-full object-contain object-top" />
+      <template v-else-if="(data?.kind === 'canvas' || data?.kind === 'page') && shown && !failed">
+        <img
+          :src="data.url"
+          alt=""
+          class="h-full w-full object-contain object-top"
+          @error="failed = true"
+        />
         <span
           v-if="data.kind === 'page'"
           class="absolute bottom-2 left-2 rounded-xs border border-border-2 bg-surface-2 px-1.5 text-[10.5px]/4 text-text"
