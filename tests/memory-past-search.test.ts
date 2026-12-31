@@ -34,6 +34,21 @@ vi.mock('../src/main/mcp/prompt-mask-core', async (original) => {
     }
   }
 })
+/** Called at each chunk of the command log that is read: a test moves its clock there. */
+const scans = vi.hoisted(() => ({ each: null as null | (() => void) }))
+vi.mock('../src/main/mcp/command-search-core', async (original) => {
+  const real = await original<typeof import('../src/main/mcp/command-search-core')>()
+  return {
+    ...real,
+    lineScanner: (words: readonly string[]) => {
+      const scan = real.lineScanner(words)
+      return (...args: Parameters<typeof scan>) => {
+        scans.each?.()
+        return scan(...args)
+      }
+    }
+  }
+})
 vi.mock('electron', () => ({
   app: { getPath: () => userData.dir },
   BrowserWindow: { getAllWindows: (): never[] => [] },
@@ -1293,5 +1308,78 @@ describe("the chapter's switch and erase", () => {
       sessions = []
     }
     expect(forgotten).toBeGreaterThan(3)
+  })
+})
+
+describe('commands read before the word index stands', () => {
+  /** Some 3.4 MB of log, with the word searched for in its oldest and its newest command only. */
+  async function longLog(): Promise<void> {
+    const filler = Array.from({ length: 1600 }, (_, i) =>
+      ran(`echo filler ${i}`, 'x '.repeat(950), 3)
+    )
+    await session([
+      ...ran('echo oldest-walrus', 'walrus', 1),
+      ...filler.flat(),
+      ...ran('echo newest-walrus', 'walrus', 5)
+    ])
+    await index.refresh(repo)
+    await index.settled()
+  }
+
+  /** Asks with time for two chunks of the log, however fast the machine is. */
+  async function askShort(asking: PromptIndex, build: boolean): Promise<PromptAnswer> {
+    let clock = 0
+    const spy = vi.spyOn(performance, 'now').mockImplementation(() => clock)
+    // The budget is 60 s: the third chunk is past it.
+    scans.each = () => (clock += 40_000)
+    try {
+      return await asking.search(repo, 'walrus', { build })
+    } finally {
+      scans.each = null
+      spy.mockRestore()
+    }
+  }
+
+  const both = ['echo newest-walrus', 'echo oldest-walrus']
+
+  it('leaves out the oldest, not the newest, while there is no index', async () => {
+    await longLog()
+    // One that never looked, so that it says what a first search of a session says.
+    const asking = newIndex()
+    const early = await askShort(asking, true)
+    expect(commandsOf(early)).toEqual(['echo newest-walrus'])
+    expect(early.promptIndex).toBe('building')
+    await pastBuilds()
+    await asking.settled()
+    const whole = await asking.search(repo, 'walrus')
+    expect(commandsOf(whole)).toEqual(both)
+    expect(whole.promptIndex).toBeUndefined()
+  }, 60_000)
+
+  it('looks the newest lines up before it reads those the index has no room for', async () => {
+    await longLog()
+    configurePastWords({ piece: 64_000 })
+    await warm('walrus')
+    configurePastWords({ piece: 64_000, bytes: pastLogBytes() / 4, least: 0 })
+    const early = await askShort(index, false)
+    expect(pastLogBytes()).toBeGreaterThan(0)
+    expect(commandsOf(early)).toEqual(['echo newest-walrus'])
+    expect(early.promptIndex).toBe('unavailable')
+    await pastBuilds()
+    expect(commandsOf(await index.search(repo, 'walrus', { build: false }))).toEqual(both)
+  }, 60_000)
+
+  it('keeps the later of two at the same time first, read or looked up', async () => {
+    const later = ['echo walrus c', 'echo walrus b', 'echo walrus a']
+    await session(['a', 'b', 'c'].flatMap((name) => ran(`echo walrus ${name}`, 'walrus', 1)))
+    await index.refresh(repo)
+    await index.settled()
+    configurePastWords({ ceiling: 0 })
+    expect(commandsOf(await search('walrus'))).toEqual(later)
+    configurePastWords()
+    await warm('walrus')
+    expect(commandsOf(await search('walrus'))).toEqual(later)
+    await session(ran('echo walrus d', 'walrus', 1))
+    expect(commandsOf(await ask('walrus'))).toEqual(['echo walrus d', ...later.slice(0, 2)])
   })
 })
