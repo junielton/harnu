@@ -297,6 +297,7 @@ export async function commitFileStats(folder: string, hashes: string[]): Promise
     if (seen) {
       seen.added += s.added
       seen.deleted += s.deleted
+      if (!s.binary) delete seen.binary
     } else {
       byFile.set(s.file, { ...s })
     }

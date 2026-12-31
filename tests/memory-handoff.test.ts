@@ -901,6 +901,19 @@ describe('the last session', () => {
 })
 
 describe('the sources', () => {
+  it('shows no line counts for a file git has none for', async () => {
+    commit('src/keep.ts', 'export const a = 1\n', 'feat: keep')
+    commit('logo.bin', 'a\u0000b', 'feat: logo')
+    file('logo.bin', 'a\u0000c')
+    file('src/keep.ts', 'export const a = 2\n')
+    file('receita.md', 'flour\nwater\n')
+
+    await writer()(repo, SID)
+    expect(rows(hot(), 'Files touched').sort()).toEqual(
+      ['- logo.bin', '- receita.md (new, not committed)', '- src/keep.ts (+1 \u22121)'].sort()
+    )
+  })
+
   it('reads the mission, the card, the spec, the digests and git', async () => {
     commit('src/keep.ts', 'export const a = 1\n', 'feat: keep')
     git('checkout', '-q', '-b', 'card/PROJ-231-thing')
@@ -1006,9 +1019,9 @@ describe('the sources', () => {
     ])
     expect(rows(page, 'Files touched').sort()).toEqual(
       [
-        '- docs/specs/2026-11-04-thing/spec.md (+0 −0)',
+        '- docs/specs/2026-11-04-thing/spec.md (new, not committed)',
         '- src/keep.ts (+1 −1)',
-        '- src/new file.ts (+0 −0)'
+        '- src/new file.ts (new, not committed)'
       ].sort()
     )
     expect(page).not.toContain('THE PROMPT')
@@ -1138,7 +1151,7 @@ describe('secrets', () => {
 
     await writer()(repo, SID)
     expect(hot()).not.toContain(token)
-    expect(rows(hot(), 'Files touched')).toContain(`- src/${mark}.ts (+0 \u22120)`)
+    expect(rows(hot(), 'Files touched')).toContain(`- src/${mark}.ts (new, not committed)`)
     expect(rows(hot(), 'Pull request')[0]).toContain(`#41 Rotate ${mark}`)
     expect(rows(hot(), 'Next action')).toEqual([
       `- Mission mnt-0a1b2c3d step stp-1: Rotate ${mark} \u00b7 you: Revoke ${mark}`

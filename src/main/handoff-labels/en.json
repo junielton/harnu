@@ -3,6 +3,7 @@
   "branch": "Branch",
   "pullRequest": "Pull request",
   "filesTouched": "Files touched",
+  "newFile": "new, not committed",
   "nextAction": "Next action",
   "lastSession": "Last session",
   "openQuestions": "Open questions",

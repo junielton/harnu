@@ -143,6 +143,8 @@ export interface DigestFileStat {
   deleted: number
   /** The file path (a rename shows as `old => new`, kept verbatim). */
   file: string
+  /** git has no line counts for it: the zeros above are no measure. */
+  binary?: true
 }
 
 /**
@@ -163,7 +165,8 @@ export function parseNumstat(raw: string): DigestFileStat[] {
     out.push({
       added: Number.isFinite(added) ? added : 0,
       deleted: Number.isFinite(deleted) ? deleted : 0,
-      file
+      file,
+      ...(parts[0] === '-' && parts[1] === '-' ? { binary: true as const } : {})
     })
   }
   return out
@@ -231,7 +234,9 @@ function commitEvidenceLines(
   if (fileStats.length > 0) {
     const sum = summarizeStats(fileStats)
     lines.push('')
-    lines.push(`**Files (${sum.files}, +${sum.added}/−${sum.deleted})**`)
+    const counted = fileStats.some((s) => !s.binary)
+    const churn = counted ? `, +${sum.added}/−${sum.deleted}` : ''
+    lines.push(`**Files (${sum.files}${churn})**`)
     const shown = fileStats.slice(0, DIGEST_FILE_CAP).map((s) => `\`${s.file}\``)
     const hiddenFiles = fileStats.length - DIGEST_FILE_CAP
     const suffix = hiddenFiles > 0 ? ` _(+${hiddenFiles} more)_` : ''

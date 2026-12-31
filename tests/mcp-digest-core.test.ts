@@ -145,7 +145,9 @@ describe('parseNumstat', () => {
   })
 
   it('treats a binary file (`-`) as zero churn', () => {
-    expect(parseNumstat('-\t-\timg.png')).toEqual([{ added: 0, deleted: 0, file: 'img.png' }])
+    expect(parseNumstat('-\t-\timg.png')).toEqual([
+      { added: 0, deleted: 0, file: 'img.png', binary: true }
+    ])
   })
 
   it('keeps a rename path verbatim', () => {
@@ -504,6 +506,20 @@ describe('renderDigest', () => {
     // The title is capped at 200 code points.
     const title = renderDigest(base({ title: 't'.repeat(300) })).split('\n')[0]
     expect(Array.from(title).length).toBe(2 + 200)
+  })
+
+  it('sums no line counts when git has them for none of the files', () => {
+    const git = (numstat: string): GitEvidence =>
+      ({
+        ...repoGit(),
+        commits: [mkCommit('a'.repeat(40), 300, 'feat: logo')],
+        fileStats: parseNumstat(numstat)
+      }) as GitEvidence
+    const plan = writePlan('commits', 'commits')
+    const binary = renderDigest(base({ plan, git: git('-\t-\timg.png') }))
+    expect(section(binary, 'Evidence')).toContain('**Files (1)**\n`img.png`')
+    const mixed = renderDigest(base({ plan, git: git('-\t-\timg.png\n2\t1\tsrc/a.ts') }))
+    expect(section(mixed, 'Evidence')).toContain('**Files (2, +2/\u22121)**')
   })
 
   it('keeps the commit evidence lines of today and counts other commits as context', () => {

@@ -161,6 +161,8 @@ interface GitState {
   reverts: HandoffInput['failed']
 }
 
+const churnOf = (f: HandoffInput['files'][number]): number => (f.added ?? 0) + (f.deleted ?? 0)
+
 /** Memory's own files are Harnu's bookkeeping, not the session's work. */
 const ownFile = (p: string): boolean => p.startsWith('.harnu/') || p.startsWith('.capy/')
 
@@ -209,7 +211,7 @@ async function gatherGit(
     state.lastCommit = { shortHash, at, subject: clean(subject ?? '') }
   }
 
-  const files = new Map<string, { added: number; deleted: number }>()
+  const files = new Map<string, Omit<HandoffInput['files'][number], 'path'>>()
   const numstat = await git(folder, [
     'diff',
     '--numstat',
@@ -221,7 +223,9 @@ async function gatherGit(
   for (const entry of (numstat ?? '').split('\0')) {
     const [added, deleted, ...name] = entry.split('\t')
     const file = name.join('\t')
-    if (file) files.set(file, { added: Number(added) || 0, deleted: Number(deleted) || 0 })
+    // git prints `-` for both counts of a binary file.
+    const count = (n: string): number | null => (n === '-' ? null : Number(n) || 0)
+    if (file) files.set(file, { added: count(added), deleted: count(deleted) })
   }
   const status = await git(folder, [
     'status',
@@ -234,14 +238,21 @@ async function gatherGit(
     const file = entry.slice(3)
     if (!file || ownFile(file)) continue
     state.uncommitted++
-    if (!files.has(file)) files.set(file, { added: 0, deleted: 0 })
+    if (files.has(file)) continue
+    // Missing from the diff and tracked: its content is the base's again.
+    files.set(
+      file,
+      entry.startsWith('??')
+        ? { added: null, deleted: null, untracked: true }
+        : { added: 0, deleted: 0 }
+    )
   }
   const ignore = await loadCaptureIgnore(folder, repoRoot(folder))
   if (ignore.broken) state.filesNote = ignore.broken
   state.files = [...files]
     .filter(([file]) => !ownFile(file) && !ignore.file(file))
     .map(([file, churn]) => ({ path: clean(file), ...churn }))
-    .sort((a, b) => b.added + b.deleted - (a.added + a.deleted) || a.path.localeCompare(b.path))
+    .sort((a, b) => churnOf(b) - churnOf(a) || a.path.localeCompare(b.path))
 
   if (fork) {
     const log = await git(folder, ['log', '--format=%h%x00%s%x00%b%x1e', `${fork}..HEAD`])
