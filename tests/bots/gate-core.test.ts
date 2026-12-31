@@ -2,10 +2,10 @@
  * The bot gate (spec 2026-12-22-automations-p8-bots, S-1): AC-1, AC-2 and AC-4, and the check of the final
  * command line. That the rules hold against a real `claude` is the probe's job (`scripts/dev/bot-gate-probe.mjs`).
  */
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 
 const h = vi.hoisted(() => ({ userDataDir: '' }))
 vi.mock('electron', () => ({
@@ -77,6 +77,7 @@ const input = (column: BotColumn, over: Partial<GateInput> = {}): GateInput => (
   verbs: ['notify'],
   recordId: 'r1',
   hooks: null,
+  statusInbox: null,
   network: NETWORK,
   ...over
 })
@@ -92,6 +93,7 @@ interface Settings {
     network: { allowedDomains: string[]; deniedDomains: string[]; allowUnixSockets?: string[] }
   }
   hooks: Record<string, { hooks: { type: string; command: string }[] }[]>
+  statusLine?: { type: string; command: string }
 }
 const settingsOf = (i: GateInput): Settings => buildGate(i).settings as unknown as Settings
 const flagValue = (argv: string[], flag: string): string | undefined => argv[argv.indexOf(flag) + 1]
@@ -349,6 +351,51 @@ describe('builds the gate settings', () => {
       expect(written).toBe('{"id":"a"}\n{"id":"b"}\n')
     }
     await fs.rm(userData, { recursive: true, force: true })
+  })
+})
+
+describe('its status line', () => {
+  it('gives Harnu what Claude Code says, with nothing of the session, and shows nothing', async () => {
+    const root = await mkRealTmpAsync("harnu status's-")
+    onTestFinished(() => fs.rm(root, { recursive: true, force: true }))
+    const [inbox, trap] = ['in box', 'trap'].map((n) => path.join(root, n))
+    await fs.mkdir(inbox)
+    await fs.mkdir(trap)
+    for (const n of ['cat', 'date', 'sh'])
+      await fs.writeFile(path.join(trap, n), `#!/bin/sh\n: > '${trap}/sprung'\n`, { mode: 0o755 })
+    const { statusLine } = settingsOf(input('talk', { statusInbox: inbox }))
+    expect(statusLine?.type).toBe('command')
+    const env = {
+      ...process.env,
+      PATH: `${trap}:.:${process.env.PATH}`,
+      ENV: path.join(trap, 'sh')
+    }
+    const run = (text: string): string =>
+      execFileSync('/bin/sh', ['-c', statusLine!.command], {
+        input: text,
+        env,
+        cwd: trap
+      }).toString()
+    expect([run('{"n":1}'), run('{"n":2}')]).toEqual(['', ''])
+    const files = await fs.readdir(inbox)
+    expect(files).toHaveLength(2)
+    expect(files.every((n) => n.endsWith('.json'))).toBe(true)
+    const texts = await Promise.all(files.map((n) => fs.readFile(path.join(inbox, n), 'utf8')))
+    expect(texts.sort()).toEqual(['{"n":1}', '{"n":2}'])
+    expect(await fs.readdir(trap)).not.toContain('sprung')
+
+    // Harnu reads a file as soon as it is there, so there is none before the text has come.
+    const slow = spawn('/bin/sh', ['-c', statusLine!.command], { env })
+    slow.stdin.write('{"n"')
+    await new Promise((r) => setTimeout(r, 300))
+    expect(await fs.readdir(inbox)).toHaveLength(2)
+    slow.stdin.end(':3}')
+    await new Promise((r) => slow.on('close', r))
+    expect(await fs.readdir(inbox)).toHaveLength(3)
+  })
+
+  it('is not there when the operator has session telemetry off', () => {
+    expect(settingsOf(input('talk', { statusInbox: null })).statusLine).toBeUndefined()
   })
 })
 

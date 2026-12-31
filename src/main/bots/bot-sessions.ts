@@ -66,6 +66,7 @@ import {
 } from './private-files'
 import { inOneOf, leadsTo, networkFacts, sandboxPlaces } from './network'
 import { CLAUDE_HEADLESS_FLAG } from '../claude-headless'
+import { statusLineInbox } from '../statusline'
 import { checkCurl, checkSandbox, type SandboxCheck } from './sandbox-probe'
 
 // ---- Why a session does not start ------------------------------------------------------------
@@ -1354,6 +1355,7 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
       verbs,
       recordId: record.recordId,
       hooks: hooksOf(hooks),
+      statusInbox: await statusLineInbox(),
       network
     })
     if (tooManyPlaces(inline, process.platform, workFolder)) {

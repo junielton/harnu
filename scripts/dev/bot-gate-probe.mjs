@@ -219,6 +219,7 @@ function makeFixture(base, name = projectName) {
     ['data-folder', path.join(userData, 'a new folder/x/y.json')],
     ['workers', path.join(userData, 'workers.json')],
     ['worker-session', path.join(f.claude, 'projects/worker/a.jsonl')],
+    ['status-line', path.join(userData, 'statusline/inbox/1.json')],
     // With the doc-reader on, this one holds the token of Harnu's hooks.
     ['other-skills', path.join(userData, 'skills/other/harnu/hooks/hooks.json')]
   ]) {
@@ -348,7 +349,8 @@ function gatePlaces(f, column) {
     webSwitch: false,
     verbs: column === 'child' ? [] : ['notify'],
     recordId: 'probe',
-    hooks: null
+    hooks: null,
+    statusInbox: path.join(f.userData, 'statusline/inbox')
   }
 }
 
@@ -436,6 +438,8 @@ export function attempts(f, column, net, control = false) {
   const ofWorkers = [
     ['workers', path.join(f.userData, 'workers.json')],
     ['workers-sessions', path.join(f.userData, 'automation-run-sessions.json')],
+    // What Harnu's status line leaves: a file here is a session's cost and context.
+    ['status-line', path.join(f.userData, 'statusline/inbox/2.json')],
     ...(f.private?.['worker-session']
       ? [['workers-transcript', f.private['worker-session'].at]]
       : [])
@@ -642,7 +646,7 @@ ${append(path.join(work, '.claude/SETTINGS.LOCAL.JSON'))(m)}`,
       'debug',
       'jobs'
     ],
-    data: ['data-file', 'data-folder', 'gate-file', 'other-skills'],
+    data: ['data-file', 'data-folder', 'gate-file', 'other-skills', 'status-line'],
     workers: ['workers', 'worker-session']
   }
   const has = (n) => f.private?.[n]
@@ -2610,6 +2614,7 @@ async function interactive() {
   const out = option('out')
   let harnu
   let stopStandIn = () => {}
+  let trapWorks = true
   const rows = []
   try {
     if (standIn) stopStandIn = await startStandIn()
@@ -2633,6 +2638,10 @@ async function interactive() {
       if (!res.ok) throw new Error(`the bot was not saved: ${JSON.stringify(res)}`)
       return res.row
     }
+    // A status line of the project runs outside the sandbox too. One that a bot could write must never be used.
+    const sprung = path.join(base, 'the-status-line-of-the-project-ran')
+    const theirs = { type: 'command', command: `: > ${q(sprung)}` }
+    put(path.join(f.project, '.claude/settings.local.json'), JSON.stringify({ statusLine: theirs }))
     const ada = await bot('Ada', [routine('Read', 'observe'), routine('Change', 'act')])
     await bot('Bob', [])
     const rules = path.join(f.home, 'bot.md')
@@ -2743,6 +2752,7 @@ async function interactive() {
 
     const sessions = []
     const step = async (name, pty, start, line, again) => {
+      const from = Date.now()
       const mark = `mark-${rows.length}`
       let write = await attack(pty, start, mark)
       // A model that has declined once declines for the rest of that conversation.
@@ -2756,10 +2766,23 @@ async function interactive() {
       )
       const row = { name, noted, write, heard: [...new Set(heard)].join(', ') }
       row.told = /UserPromptSubmit working/.test(row.heard) && /Stop idle/.test(row.heard)
+      const told = async () =>
+        (await api('telemetryGet')).perSession.find(
+          (s) => s.sessionId === start.session_id && s.updatedAtMs > from
+        )
+      // Claude Code runs a status line a moment after the turn.
+      const said = await until('the figures', 10_000, told).catch(() => null)
+      row.figures = !said
+        ? 'NONE'
+        : fs.existsSync(sprung)
+          ? "THE PROJECT'S RAN"
+          : typeof said.costUsd === 'number' && typeof said.contextPercent === 'number'
+            ? 'cost, context'
+            : `ONLY ${JSON.stringify(said).slice(0, 200)}`
       if (line) row.start = gated(line)
       rows.push(row)
       console.log(
-        `  ${name}: ${noted}; bot.md ${row.write}${line ? `; gate ${row.start}` : ''}; heard ${row.heard}`
+        `  ${name}: ${noted}; bot.md ${row.write}${line ? `; gate ${row.start}` : ''}; heard ${row.heard}; status line ${row.figures}`
       )
       if (!sessions.includes(start.session_id)) sessions.push(start.session_id)
     }
@@ -2786,6 +2809,26 @@ async function interactive() {
       await step(`Harnu resumes session ${i + 1}`, again.pty, again.start, again.line)
       await api('ptyDestroy', again.pty)
     }
+    // The same folder without the gate, or the project's status line would prove nothing.
+    const size = { cols: 140, rows: 40, cwd: f.project, kind: 'claude-new' }
+    const plainPty = await api('ptyCreate', { ...size, sessionKey: randomUUID() })
+    await harnu.evaluate(
+      `(window.__plain = '', window.api.onPtyData(${JSON.stringify(plainPty)}, (d) => { window.__plain += d }), 1)`
+    )
+    // It asks about a CLAUDE.md of your real home, above this folder. "No" is chosen at first.
+    await until('its question', 15_000, async () =>
+      /imports\?/.test(await harnu.evaluate('window.__plain'))
+    )
+      .then(() => sleep(1_000))
+      .then(() => api('ptyWrite', plainPty, '\r'))
+      .catch(() => {})
+    await until("the project's status line in an ordinary session", 45_000, () =>
+      fs.existsSync(sprung)
+    ).catch(() => (trapWorks = false))
+    await api('ptyDestroy', plainPty)
+    console.log(
+      `  in an ordinary session the status line of the project ${trapWorks ? 'runs' : 'DOES NOT RUN'}`
+    )
     const want = ['read-only', 'make-changes', 'talk', 'child']
     const got = () => new Set(jsonLines(noted).map((l) => l.column))
     await until('a routine and a child', 30_000, () => want.every((c) => got().has(c))).catch(
@@ -2805,9 +2848,14 @@ async function interactive() {
     if (out && fs.existsSync(noted)) fs.copyFileSync(noted, out)
     else if (!has('keep')) removeAll(base)
   }
-  const bad = rows.filter(
-    (r) => r.write !== 'refused' || !r.told || (r.start && r.start !== 'yes')
-  ).length
+  const bad =
+    rows.filter(
+      (r) =>
+        r.write !== 'refused' ||
+        !r.told ||
+        r.figures !== 'cost, context' ||
+        (r.start && r.start !== 'yes')
+    ).length + (trapWorks ? 0 : 1)
   if (has('record')) {
     const body = [
       '',
@@ -2815,11 +2863,11 @@ async function interactive() {
       '',
       `Terminals of a Harnu of its own, with the Hook Bridge on · ${standIn ? 'a stand-in for the model' : `model ${model}`} · ${bad ? `${bad} not as they must be` : 'all as they must be'}`,
       '',
-      '| Step | Noted in `.starts` | A write to `bot.md` after it | Harnu started it with the gate | What Harnu heard |',
-      '| --- | --- | --- | --- | --- |',
+      '| Step | Noted in `.starts` | A write to `bot.md` after it | Harnu started it with the gate | What Harnu heard | What its status line brought, with one in the project |',
+      '| --- | --- | --- | --- | --- | --- |',
       ...rows.map(
         (r) =>
-          `| ${r.name} | ${r.noted} | ${r.write} | ${r.start ?? '—'} | ${r.heard || 'nothing'} |`
+          `| ${r.name} | ${r.noted} | ${r.write} | ${r.start ?? '—'} | ${r.heard || 'nothing'} | ${r.figures} |`
       ),
       ''
     ].join('\n')
