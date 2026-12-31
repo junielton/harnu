@@ -49,6 +49,22 @@ The `⋮` button on a row (or a right-click) has:
 
 Arrows move through the rows, typing goes to the search, and `→` reaches a row's `⋮` button.
 
+## The preview
+
+The button at the top right of the index, or `Alt+P`, shows a preview of the row you point at or move to with the arrows, without opening it. It is off until you turn it on, and Harnu remembers your choice. `Alt+P` works only while the index has the keyboard.
+
+The preview sits to the left of the list. When there is not enough room there (a terminal near the left edge of a narrow window), it docks under the list and the list gets shorter.
+
+| Kind   | What it shows                                                 |
+| ------ | ------------------------------------------------------------- |
+| Doc    | The start of the document, formatted if it is Markdown        |
+| Image  | The image                                                     |
+| Canvas | A still picture of the board, drawn when it was last recorded |
+| Page   | A still picture, not the live page                            |
+| Walk   | How many checks are done, and the checks                      |
+
+A page gets its picture when a tab has loaded it. Until then, and for an external site, the preview says there is none; open the row to see it. A preview never marks anything as seen.
+
 ## Where your answer goes
 
 An answer you give in an artifact (a lesson's result, a page's button, a comment, a walk answer) goes to the session that owns it, waking it if it is resting. A lesson that names a session at the top of its file goes to that one.
