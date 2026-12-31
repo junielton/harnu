@@ -48,7 +48,7 @@ import { workerLocalDeps } from './event-sources-wiring'
 import { workerGithubDeps } from './github-sources-wiring'
 import { refreshNeeds, setWorkerNeeds } from './ipc'
 import { currentSession, retryOf, type Retry } from './jobs-core'
-import { chooseSession, readFolderChanges } from './jobs-folder'
+import { chooseSession, readFolderChanges, sameFolder } from './jobs-folder'
 import {
   createJobEngine,
   type ActAnswer,
@@ -498,16 +498,23 @@ export function registerWorkers(
     schedule: (fn, ms) => void setTimeout(fn, ms),
     noteWake: noteWorkerWake,
     readChanges: readFolderChanges,
-    // A session of an automation's run holds no Harnu verbs, so it could never answer.
-    askSession: async (folder, prefer, own) =>
-      chooseSession(
-        heldClaudeSessions().filter(
-          (s) => !s.sessionId.startsWith('synthetic-') && !isTickSession(s.sessionId)
-        ),
+    // A session of an automation's run holds no Harnu verbs, and a bot's none that reaches a worker, so
+    // neither could answer.
+    async askSession(folder, prefer, own) {
+      const held = heldClaudeSessions().filter(
+        (s) =>
+          !s.sessionId.startsWith('synthetic-') &&
+          !isTickSession(s.sessionId) &&
+          sameFolder(s.folder, folder)
+      )
+      const bots = await Promise.all(held.map((s) => maybeOfBot(s.sessionId, s.folder)))
+      return chooseSession(
+        held.filter((_, i) => !bots[i]),
         folder,
         prefer,
         own
-      ),
+      )
+    },
     log: (line) => console.warn(line)
   })
 
