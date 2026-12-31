@@ -86,7 +86,8 @@ describe.skipIf(process.platform === 'win32')(
     afterEach(() => {
       for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true })
     })
-    /** A fake `copilot` that takes `--session-id <id>` and does `body` with $D its session folder. */
+    /** A fake `copilot` that takes `--session-id <id>` and does `body` with $D its session folder. The
+     *  probe stops it as soon as the lock is there, so a body sets its trap before it writes the lock. */
     function fakeCli(body: string): string {
       const dir = mkRealTmp('harnu-fake-copilot-')
       dirs.push(dir)
@@ -99,7 +100,7 @@ describe.skipIf(process.platform === 'win32')(
 
     it('a CLI that claims and releases its lock under a terminal: claimed and released', async () => {
       const bin = fakeCli(
-        '[ -t 0 ] || exit 3\ntouch "$D/inuse.$$.lock"\ntrap \'rm -f "$D/inuse.$$.lock"; exit 0\' HUP\nwhile :; do sleep 0.05; done'
+        '[ -t 0 ] || exit 3\ntrap \'rm -f "$D/inuse.$$.lock"; exit 0\' HUP\ntouch "$D/inuse.$$.lock"\nwhile :; do sleep 0.05; done'
       )
       expect(await probeSessionLock(bin, fast)).toEqual({ claimed: true, released: true })
     }, 15_000)
@@ -114,7 +115,7 @@ describe.skipIf(process.platform === 'win32')(
 
     it('a CLI that leaves its lock behind at exit: claimed, not released', async () => {
       const bin = fakeCli(
-        'touch "$D/inuse.$$.lock"\ntrap \'exit 0\' HUP\nwhile :; do sleep 0.05; done'
+        'trap \'exit 0\' HUP\ntouch "$D/inuse.$$.lock"\nwhile :; do sleep 0.05; done'
       )
       expect(await probeSessionLock(bin, fast)).toEqual({ claimed: true, released: false })
     }, 15_000)
