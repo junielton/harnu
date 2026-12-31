@@ -587,6 +587,17 @@ export const useRoadmapStore = defineStore('roadmap', () => {
     return window.api.roadmapPlanDispatch({ folder: folderPath.value ?? '', slug, labels })
   }
 
+  /**
+   * T545 F7: take a card on another client while its session starts, so no second dispatch starts one too.
+   * Whoever got the `hold` gives it back with `letGoCard`.
+   */
+  function holdCard(slug: string, folder: string): ReturnType<typeof window.api.roadmapHoldCard> {
+    return window.api.roadmapHoldCard({ folder, slug })
+  }
+  function letGoCard(hold: string): Promise<{ ok: true }> {
+    return window.api.roadmapLetGoCard({ hold })
+  }
+
   /** Refund a grant unit reserved by `planDispatch` when the spawn failed (§3.4). */
   function releaseDispatch(grantId: string): Promise<{ ok: true }> {
     return window.api.roadmapReleaseDispatch(grantId)
@@ -905,6 +916,8 @@ export const useRoadmapStore = defineStore('roadmap', () => {
     setStatus,
     bootPrompt,
     planDispatch,
+    holdCard,
+    letGoCard,
     releaseDispatch,
     grantStatus,
     mergeEvidence,

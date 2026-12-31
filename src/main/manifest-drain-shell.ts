@@ -18,8 +18,10 @@ import {
   type DrainPassDeps,
   type DrainPlanResult
 } from './manifest-drain'
+import { cardStartingRefusal, letGoOfCard } from './card-launches'
 import {
   bindSessionCore,
+  holdCardForLaunch,
   listCardSlugs,
   manifestClientRefusal,
   planDispatchCore,
@@ -174,7 +176,11 @@ export function registerManifestDrain(
       const labels = ack?.labels
       if (!isLabels(labels)) return { ok: false }
       const res = await planDispatchCore(folder, slug, labels)
-      if (!res.ok) return { ok: false }
+      if (!res.ok) {
+        return res.code === 'card-starting'
+          ? { ok: false, reason: cardStartingRefusal(slug) }
+          : { ok: false }
+      }
       binder.planned(folder, slug)
       if (res.mode === 'auto') {
         return {
@@ -274,6 +280,16 @@ export function registerManifestDrain(
 
     // T545 D3: the flag can go off between the stamp and the drain; the card then fails, naming why.
     clientRefusal: (slug, provider, mission) => manifestClientRefusal(slug, provider, mission),
+
+    holdCard: async (folder, slug) => {
+      const res = await holdCardForLaunch(folder, slug)
+      if (res.ok) return { ok: true, letGo: () => letGoOfCard(res.hold) }
+      if (res.code === 'card-starting') return { ok: false, reason: cardStartingRefusal(slug) }
+      if (res.code === 'card-bound') {
+        return { ok: false, reason: `CARD_BOUND: card "${slug}" already has a session` }
+      }
+      return { ok: false, reason: `${res.code}: card "${slug}" could not be read` }
+    },
 
     bindSession: async (folder, slug, sessionId, dispatchedWith, substrate, executedIn) =>
       (await bindSessionCore(folder, slug, sessionId, dispatchedWith, substrate, executedIn)).ok,

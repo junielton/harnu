@@ -57,7 +57,8 @@ export interface DrainRouting {
 
 /** Mirror of the `roadmap:planDispatch` outcome the walk branches on. */
 export type DrainPlanResult =
-  | { ok: false }
+  /** With a `reason` the card is named as failed; without one a later poke tries again. */
+  | { ok: false; reason?: string }
   | {
       ok: true
       mode: 'auto'
@@ -202,6 +203,14 @@ export interface DrainPassDeps {
    * line, or null. Omitted: every client launches.
    */
   clientRefusal?(slug: string, provider: string | undefined, mission?: string): string | null
+  /**
+   * T545 F7: takes a card on another client for the time its session starts; its `letGo` ends that. Refused
+   * when another dispatch has the card. Omitted: nobody else starts one.
+   */
+  holdCard?(
+    folder: string,
+    slug: string
+  ): Promise<{ ok: true; letGo: () => void } | { ok: false; reason: string }>
   emit(event: DrainEvent): void
 }
 
@@ -288,7 +297,10 @@ export async function runDrainPass(folder: string, deps: DrainPassDeps): Promise
     if (!target) break
 
     const plan = await deps.plan(folder, slug)
-    if (!plan.ok) continue
+    if (!plan.ok) {
+      if (plan.reason) failedCards.push({ slug, reason: plan.reason })
+      continue
+    }
     if (plan.mode === 'confirm') {
       confirmCards.push({ slug, reason: plan.reason })
       continue
@@ -305,69 +317,80 @@ export async function runDrainPass(folder: string, deps: DrainPassDeps): Promise
       continue
     }
 
-    let spawnFolder = folder
-    let createdWorktree: DrainCreatedWorktree | null = null
-    if ((target.substrate ?? 'session') === 'worktree') {
-      const wt = await deps.createWorktree(folder, slug)
-      if (!wt) {
-        if (plan.grantId !== null) deps.releaseGrant(plan.grantId)
-        continue
-      }
-      createdWorktree = wt
-      spawnFolder = wt.path
-    }
-
-    const routing = provider ? null : await deps.resolveRouting(folder, target.kind)
-    const client: DrainClientLaunch | undefined =
-      provider && (target.clientModel || target.clientEffort)
-        ? {
-            ...(target.clientModel ? { model: target.clientModel } : {}),
-            ...(target.clientEffort ? { effort: target.clientEffort } : {})
-          }
-        : undefined
-    const spawnResult = provider
-      ? await deps.spawnSession(
-          spawnFolder,
-          plan.prompt,
-          routing,
-          createdWorktree?.adopted,
-          provider,
-          client
-        )
-      : await deps.spawnSession(spawnFolder, plan.prompt, routing, createdWorktree?.adopted)
-    if (!spawnResult.ok) {
+    // T545 F7: another client's card is bound only once its launch is known, so it is held until then.
+    const held = provider ? await deps.holdCard?.(folder, slug) : undefined
+    if (held && !held.ok) {
       if (plan.grantId !== null) deps.releaseGrant(plan.grantId)
-      // BUG-62: a worktree created for a spawn that then fails is an orphan
-      // unless rolled back HERE — createWorktree already returned, so nothing
-      // downstream will ever clean it up otherwise.
-      let reason = spawnResult.reason
-      if (createdWorktree) {
-        const rollback = await deps.rollbackWorktree(
-          createdWorktree.repoRoot,
-          createdWorktree.path,
-          createdWorktree.createdBranch
-        )
-        if (!rollback.rolledBack) {
-          reason += ' (worktree rollback also failed — it may still be on disk)'
-        }
-      }
-      failedCards.push({ slug, reason })
+      failedCards.push({ slug, reason: held.reason })
       continue
     }
-    const sessionId = spawnResult.sessionId
-    const executedIn = await deps.resolveBranch(spawnFolder)
-    await deps.bindSession(
-      folder,
-      slug,
-      sessionId,
-      formatDispatchedWith(routing, provider, client),
-      target.substrate ?? 'session',
-      executedIn
-    )
-    dispatched += 1
-    wip += 1
-    holders.push({ slug: target.slug, id: target.id ?? target.slug })
-    progress(true)
+    try {
+      let spawnFolder = folder
+      let createdWorktree: DrainCreatedWorktree | null = null
+      if ((target.substrate ?? 'session') === 'worktree') {
+        const wt = await deps.createWorktree(folder, slug)
+        if (!wt) {
+          if (plan.grantId !== null) deps.releaseGrant(plan.grantId)
+          continue
+        }
+        createdWorktree = wt
+        spawnFolder = wt.path
+      }
+
+      const routing = provider ? null : await deps.resolveRouting(folder, target.kind)
+      const client: DrainClientLaunch | undefined =
+        provider && (target.clientModel || target.clientEffort)
+          ? {
+              ...(target.clientModel ? { model: target.clientModel } : {}),
+              ...(target.clientEffort ? { effort: target.clientEffort } : {})
+            }
+          : undefined
+      const spawnResult = provider
+        ? await deps.spawnSession(
+            spawnFolder,
+            plan.prompt,
+            routing,
+            createdWorktree?.adopted,
+            provider,
+            client
+          )
+        : await deps.spawnSession(spawnFolder, plan.prompt, routing, createdWorktree?.adopted)
+      if (!spawnResult.ok) {
+        if (plan.grantId !== null) deps.releaseGrant(plan.grantId)
+        // BUG-62: a worktree created for a spawn that then fails is an orphan
+        // unless rolled back HERE — createWorktree already returned, so nothing
+        // downstream will ever clean it up otherwise.
+        let reason = spawnResult.reason
+        if (createdWorktree) {
+          const rollback = await deps.rollbackWorktree(
+            createdWorktree.repoRoot,
+            createdWorktree.path,
+            createdWorktree.createdBranch
+          )
+          if (!rollback.rolledBack) {
+            reason += ' (worktree rollback also failed — it may still be on disk)'
+          }
+        }
+        failedCards.push({ slug, reason })
+        continue
+      }
+      const sessionId = spawnResult.sessionId
+      const executedIn = await deps.resolveBranch(spawnFolder)
+      await deps.bindSession(
+        folder,
+        slug,
+        sessionId,
+        formatDispatchedWith(routing, provider, client),
+        target.substrate ?? 'session',
+        executedIn
+      )
+      dispatched += 1
+      wip += 1
+      holders.push({ slug: target.slug, id: target.id ?? target.slug })
+      progress(true)
+    } finally {
+      held?.letGo()
+    }
   }
   progress(false)
   return {

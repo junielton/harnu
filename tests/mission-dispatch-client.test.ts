@@ -6,6 +6,7 @@
  * with the credential its client was launched with. The client, `node-pty` and the renderer are fakes.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { execFileSync } from 'node:child_process'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -515,8 +516,8 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
     }
     const ipc = async (channel: string, args: unknown, event: unknown = {}): Promise<unknown> =>
       h.handlers.get(channel)!(event, args)
-    const hold = (slug: string, event: unknown = newWindow(1).event): Promise<unknown> =>
-      ipc('roadmap:holdCard', { folder: repo, slug }, event)
+    const hold = (slug: string, event = newWindow(1).event, folder = repo): Promise<unknown> =>
+      ipc('roadmap:holdCard', { folder, slug }, event)
     const letGo = (held: unknown): Promise<unknown> =>
       ipc('roadmap:letGoCard', { hold: (held as { hold: string }).hold })
     const plan = (slug: string): Promise<unknown> =>
@@ -614,13 +615,20 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
       }
     )
 
-    it('one card, whichever worktree or folder of the repo names it', async () => {
+    it('one card, whichever worktree of the repo names it', async () => {
+      const git = (...args: string[]): unknown =>
+        execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.test', ...args], {
+          cwd: repo,
+          stdio: 'pipe'
+        })
+      await fs.rm(path.join(repo, '.git'), { recursive: true })
+      git('init', '-q')
+      git('commit', '-q', '--allow-empty', '-m', 'first')
       const slug = await newCard('Add the CSV exporter')
-      await fs.mkdir(path.join(repo, 'src'))
+      const worktree = `${repo}-wt`
+      git('worktree', 'add', '-q', worktree)
       expect(await hold(slug)).toMatchObject({ ok: true })
-      expect(await ipc('roadmap:holdCard', { folder: path.join(repo, 'src'), slug })).toEqual(
-        starting
-      )
+      expect(await hold(slug, newWindow(1).event, worktree)).toEqual(starting)
       expect(await hold('no-such-card')).toEqual({ ok: false, code: 'not-found' })
     })
   })

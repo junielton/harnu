@@ -2948,6 +2948,8 @@
       "cancel": "Cancel",
       "error": {
         "clientRefused": "The card cannot start on its client",
+        "card-starting": "This card is already starting a session.",
+        "card-bound": "This card already has a session.",
         "bad-args": "Couldn't dispatch — invalid card.",
         "not-found": "That card no longer exists.",
         "bad-status": "Invalid status.",

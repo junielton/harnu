@@ -135,6 +135,8 @@ If the card's client is unknown or turned off, **Dispatch** shows an error toast
 
 The client can also refuse as the session starts, for example Codex in [a folder it does not trust yet](sessions.md#codex-cli-sessions-experimental). Harnu then shows why, leaves the card where it was, closes the row and removes the worktree it had made for the card. Do what the message says and dispatch the card again.
 
+While a card on another client starts its session, nothing can dispatch it a second time: the board says that the card is already starting a session, and a manifest that includes it is refused.
+
 ## Model routing
 
 Which model and effort level a card actually launches with comes from a routing table you configure yourself, per card kind (scout / bug / feature / chore get one set of defaults, review gets another), reachable from a folder's launch settings. A session can suggest a model or effort when it proposes a card or a dispatch batch, but that's only ever a hint shown to you — the table you've configured is what actually decides what launches. Once a card has been dispatched, it records which model/effort it actually ran with, so you can always check what really happened rather than relying on the suggestion.

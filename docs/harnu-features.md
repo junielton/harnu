@@ -1636,7 +1636,8 @@ honor it (OFF → only card when explicitly asked).
 dispatches only via `submit_manifest({ folder, cards: [{ slug, substrate?, model?, effort?, missionId?, stepId? }], note? })` (`missionId` and `stepId` bind the card to a mission step: see Missions),
 cards in drain order. The server builds the disclosure from disk (title, kind/complexity,
 readiness gaps, boot prompt, body fingerprint); a missing, `done`, or secret-looking card
-refuses the WHOLE batch, naming the slug. With "Ask before agent actions" OFF (default) and
+refuses the WHOLE batch, naming the slug. So does `CARD_STARTING`: another dispatch is starting a session for
+that card on a client other than Claude Code. Read the card again in a moment before you submit it again. With "Ask before agent actions" OFF (default) and
 the folder unblocked, every card is stamped `approved` + fingerprint IN THE SAME CALL and
 drains automatically in order, pausing visibly at the WIP ceiling — which counts only LIVE In
 Progress cards (a card whose session is dead, never started or silent for a week is stale and
