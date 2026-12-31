@@ -44,6 +44,7 @@ useFakeHome()
 
 const STARTING = '00000000-0000-4000-8000-000000000000'
 const OPEN = '33333333-3333-4333-8333-333333333333'
+const RUN = '44444444-4444-4444-8444-444444444444'
 const TASK = 'Add pagination to the invented orders list'
 const LINE = 'Another session in this repo was active'
 
@@ -197,9 +198,11 @@ describe('AC-17', () => {
     // A headless script, and a run's.
     await open(undefined, { entrypoint: 'sdk-cli' })
     expect(line(await start())).toMatch(/UTC\.$/)
-    await open()
-    await noteRunSpawnedSession(OPEN)
-    expect(line(await start())).toMatch(/UTC\.$/)
+    // The set of a run's sessions outlives a case: an id of its own.
+    await open(undefined, { id: RUN })
+    await noteRunSpawnedSession(RUN)
+    const sessions = async (): Promise<{ id: string; at: string }[]> => [{ id: RUN, at: ago(1) }]
+    expect(line(await start({ over: { sessions } }))).toMatch(/: 44444444, .* UTC\.$/)
   })
 
   it('gives a narrower role nothing new', async () => {
