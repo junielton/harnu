@@ -234,6 +234,80 @@ describe('count and list', () => {
     )
   })
 
+  const activeIn = (folder: string): Array<string | null> =>
+    Object.values(env.tabs.layoutOf(folder).groups).map((g) => g.activeTabId)
+  const choose = async (text: string): Promise<void> => {
+    await openList()
+    ;[...popover()!.querySelectorAll<HTMLElement>('[data-seal-row]')]
+      .find((r) => r.textContent!.includes(text))!
+      .click()
+    await settle(30)
+  }
+
+  it('brings a tab that was behind to the front of its group, in this folder and in another', async () => {
+    await boot({
+      [B]: [
+        agentTab('f-front', 'file', { target: `${B}/.harnu/out/summary.md` }),
+        agentTab('f-behind', 'file', { target: `${B}/.harnu/out/notes.md` })
+      ]
+    })
+    await select('s1')
+    const first = await agentOpens(`${A}/.harnu/out/first.md`, 's1')
+    const second = await agentOpens(`${A}/.harnu/out/second.md`, 's1')
+    env.sync.focusTabOf(A, second)
+    await settle()
+    expect(activeIn(A)).not.toContain(first)
+
+    await choose('first.md')
+    expect(activeIn(A)).toContain(first)
+
+    await choose('notes.md')
+    expect(env.sync.folderOnScreen(env.sessions)).toBe(B)
+    expect(activeIn(B)).toContain('f-behind')
+  })
+
+  it("follows the session's new id into folders not visited", async () => {
+    await boot({
+      [B]: [agentTab('f-b', 'file', { target: `${B}/.harnu/out/summary.md` })]
+    })
+    const rows = ['s1', 's2'].map((id) => ({
+      sessionId: id,
+      projectPath: A,
+      summary: `Session ${id}`,
+      firstPrompt: id,
+      fullPath: `/home/u/.claude/projects/x/${id}.jsonl`,
+      resumable: true,
+      modified: new Date().toISOString()
+    }))
+    let claims: (list: unknown[]) => void = () => {}
+    Object.assign(api, {
+      foldersLoad: vi.fn(async () => [
+        { path: A, alias: 'acme', gitBranch: '', sessions: rows },
+        { path: B, alias: 'api-gateway', gitBranch: '', sessions: [] }
+      ]),
+      userProjectsList: vi.fn(async () => ({ projects: [], hiddenPaths: [] })),
+      orchestratorListArmed: vi.fn(async () => []),
+      approvalsList: vi.fn(async () => []),
+      companionIdentityClaims: vi.fn(async () => ({ claims: [] })),
+      identityBindings: vi.fn(async () => []),
+      onCompanionIdentity: vi.fn((cb: (payload: unknown) => void) => {
+        claims = (list) => cb({ claims: list })
+        return () => {}
+      })
+    })
+    await env.sessions.init()
+    await select('s1')
+    expect(count()).toBe('1')
+    expect(env.tabs.layouts[B]).toBeUndefined()
+
+    // The provider says the session `s1` now goes by `s2`.
+    claims([{ key: 's1', sid: 's2', cause: 'resume', act: true }])
+    await settle(30)
+    await select('s2')
+    expect(count(seal('s2'))).toBe('1')
+    expect(env.tabs.layouts[B]).toBeUndefined()
+  })
+
   it('closes on Escape and on a press outside', async () => {
     await boot()
     await select('s1')

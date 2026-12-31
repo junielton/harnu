@@ -202,6 +202,23 @@ describe('tooltip and go to owner', () => {
     expect(icon().dataset.state).toBe('mine')
   })
 
+  /** What a browser does with Enter on a focused button: unless something cancelled the key, it clicks it. */
+  function pressEnter(el: HTMLElement): void {
+    el.focus()
+    expect(document.activeElement).toBe(el)
+    const key = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    if (el.dispatchEvent(key) && el.tagName === 'BUTTON') el.click()
+  }
+
+  it('goes to the owner on Enter', async () => {
+    await select('s1')
+    await select('s2')
+    await openReport({ by: 'agent', owner: 's1' })
+    pressEnter(icon())
+    await settle()
+    expect(env.sessions.selectedId).toBe('s1')
+  })
+
   it('says a parked owner is parked, and a click wakes its row', async () => {
     await select('s2')
     env.sessions.findSessionById('s1')!.hibernated = true
