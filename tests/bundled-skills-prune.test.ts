@@ -186,6 +186,23 @@ describe('pruneStagedSkills (shell, real filesystem)', () => {
     expect(await exists(dead)).toBe(false)
   })
 
+  it("prunes the skills of bots' sessions by the same rule", async () => {
+    const m = await load()
+    const at = (folder: string): string =>
+      path.join(h.userDataDir, 'bot-skills', folderStageKey(folder))
+    for (const f of ['/w/live', '/w/dead']) {
+      await fs.mkdir(path.join(at(f), 'harnu'), { recursive: true })
+      await fs.utimes(at(f), new Date(NOW - 60 * DAY), new Date(NOW - 60 * DAY))
+    }
+    const deps = {
+      inUseFolders: async () => ['/w/live'],
+      knownFolders: async () => ['/w/live', '/w/dead'],
+      now: () => NOW
+    }
+    expect(await m.pruneStagedSkills(deps)).toMatchObject({ removed: 1, kept: 1 })
+    expect([await exists(at('/w/live')), await exists(at('/w/dead'))]).toEqual([true, false])
+  })
+
   it('AC-3: an unmatched dir written moments ago survives; an old one does not', async () => {
     const fresh = await seed('/w/new-unknown', 5 * 60_000)
     const stale = await seed('/w/old-unknown', 3 * DAY)

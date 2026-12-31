@@ -242,6 +242,15 @@ Sometimes a bot is fine and one start fails. A routine then has a failed run in 
 
 What a bot may and may not do is in [Agent control](agent-control.md#what-a-bots-session-may-do). The short version: it can never change its own instructions, and neither can anything it starts. Bots do not run on Windows yet.
 
+### What bots need on Linux
+
+Install these with your system's package manager, for example `sudo apt-get install bubblewrap socat curl`:
+
+- **`bubblewrap` and `socat`**, the parts of the sandbox. Without them a routine that makes changes is paused, and a Talk opens read only.
+- **`curl`**, in `/usr/bin` or `/bin` (on NixOS, installed for the whole system). It tells Harnu what a bot that runs commands is doing. Without it the bot still works and its rules hold, but its dot does not change, its questions do not come up in **Needs you**, and no notice says it has finished. **Needs you** on the Automations screen says so when such a bot starts, with the command that installs it. After you install it, press **Try again**; sessions that are already open and run commands show their state too. A bot that only reads does not need it.
+
+macOS has all it needs. On Ubuntu there can be one more step:
+
 ### Bots on Ubuntu
 
 On Ubuntu 26.04 a bot cannot run commands until one system rule changes. Ubuntu has an AppArmor rule for bubblewrap, `bwrap-userns-restrict`. Under it, the programs that bubblewrap starts hold no capability. Claude Code's sandbox needs one inside bubblewrap, so every command of a bot ends with `apply-seccomp: write /proc/self/setgroups (nested userns is capability-restricted; caller must provide CAP_SYS_ADMIN)`.
@@ -278,7 +287,7 @@ A bot can never open these, from its first start, whether it is a routine, a Tal
 - **Claude Code's private files**: your sign-in, also when it is a key in an environment variable such as `ANTHROPIC_API_KEY`, your settings (they can hold keys), the saved sessions of all your projects, your prompt history, pasted text, plans and tasks.
 - **Your SSH keys** in `~/.ssh`. A bot's commands can still read your list of known servers and your public keys, which hold no secret.
 - **Your macOS keychain**, with every password in it, because Claude Code keeps your sign-in there.
-- **Harnu's own data**, except the skills Harnu gives its sessions.
+- **Harnu's own data**, except the skills Harnu gives to bots.
 
 Harnu looks up where these are each time a bot's session starts, resumes or is forked. If it cannot, the session does not start, and Harnu says which place it could not read.
 

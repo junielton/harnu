@@ -349,12 +349,12 @@ describe('the keys of SSH', () => {
     for (let i = 0; i < count; i++) await fs.symlink(to, path.join(root, `.ssh/l${i}`))
   }
 
-  it.each(['.', '.claude', 'conf', 'Harnu data', 'Harnu data/skills'])(
+  it.each(['.', '.claude', 'conf', 'Harnu data', 'Harnu data/bot-skills'])(
     'a link to `%s`, which every session needs, closes only the keys in it',
     async (name) => {
       const at = path.join(root, name)
       const key = await put(path.join(at, 'deploy'), PEM)
-      const code = await put(path.join(root, 'Harnu data/skills/a/SKILL.md'))
+      const code = await put(path.join(root, 'Harnu data/bot-skills/a/SKILL.md'))
       await linked(at)
       const configDir = path.join(root, 'conf')
       const list = await privateFiles({ userData: data, configDir })
@@ -640,12 +640,17 @@ describe('the keys of SSH', () => {
 })
 
 describe('the data folder of Harnu', () => {
-  it('is closed whatever is in it, except the skills', async () => {
-    for (const n of ['a-new-store.json', 'a new folder/x/y.json', '.hidden', 'skills/a/SKILL.md'])
+  it("is closed whatever is in it, except the skills of bots' sessions", async () => {
+    for (const n of [
+      'a-new-store.json',
+      'a new folder/x/y.json',
+      '.hidden',
+      'bot-skills/a/SKILL.md'
+    ])
       await put(path.join(data, n))
     const list = await privateFiles({ userData: data })
     const open = (await fs.readdir(data)).filter((n) => !covers(list, path.join(data, n)))
-    expect(open).toEqual(['skills'])
+    expect(open).toEqual(['bot-skills'])
     expect(covers(list, path.join(data, 'a new folder/x/y.json'))).toBe(true)
   })
 
@@ -655,7 +660,9 @@ describe('the data folder of Harnu', () => {
       'bot-sessions/b/r.json',
       'bot-folders',
       'scheduler-runs/a.jsonl',
-      'bot-gates/a.json'
+      'bot-gates/a.json',
+      // The skills of other sessions: with the doc-reader on, a file there holds the token of the Hook Bridge.
+      'skills/1a/harnu/hooks/hooks.json'
     ])
       expect(covers(list, path.join(data, n)), n).toBe(true)
   })

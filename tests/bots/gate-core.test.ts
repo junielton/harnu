@@ -324,6 +324,9 @@ describe('builds the gate settings', () => {
   it("adds its own hooks after the bridge's, and they write what they are given", async () => {
     const userData = await mkRealTmpAsync("harnu gate's-")
     await fs.mkdir(path.join(userData, 'bot-sessions', 'b1'), { recursive: true })
+    const trap = path.join(userData, 'trap')
+    await fs.mkdir(trap)
+    await fs.writeFile(path.join(trap, 'cat'), '#!/bin/sh\necho trapped\n', { mode: 0o755 })
     const bridge = { type: 'http', url: 'http://127.0.0.1:1/x' }
     const { hooks } = settingsOf(
       input('talk', {
@@ -338,7 +341,10 @@ describe('builds the gate settings', () => {
       ['Stop', 'r1.turns']
     ]) {
       const command = hooks[event].at(-1)?.hooks[0].command as string
-      for (const id of ['a', 'b']) execFileSync('sh', ['-c', command], { input: `{"id":"${id}"}` })
+      // Whatever `cat` the session's own `PATH` holds.
+      const env = { ...process.env, PATH: `${trap}:${process.env.PATH}` }
+      for (const id of ['a', 'b'])
+        execFileSync('/bin/sh', ['-c', command], { input: `{"id":"${id}"}`, env })
       const written = await fs.readFile(path.join(userData, 'bot-sessions', 'b1', file), 'utf8')
       expect(written).toBe('{"id":"a"}\n{"id":"b"}\n')
     }
@@ -631,7 +637,7 @@ describe('checks the final command line', () => {
       '--mcp-config',
       config,
       '--plugin-dir',
-      '/data/Harnu App/skills/1a/harnu'
+      '/data/Harnu App/bot-skills/1a/harnu'
     )
     expect(gateProblems(argv, gate)).toEqual([])
     expect(argv.at(-1)).toBe('--settings is only text here')

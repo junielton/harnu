@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkSandbox, type SandboxProbeDeps } from '../../src/main/bots/sandbox-probe'
+import { checkCurl, checkSandbox, type SandboxProbeDeps } from '../../src/main/bots/sandbox-probe'
 
 /** A computer with these programs, where each `bwrap` run answers by what it was asked to start. */
 function computer(
@@ -72,5 +72,24 @@ describe('whether the sandbox can start', () => {
     const pc = computer('linux', ['bwrap', 'socat'])
     expect(await checkSandbox(pc)).toEqual({ ok: true })
     expect(pc.ran).toHaveLength(1)
+  })
+})
+
+describe('whether the program that brings the hooks of a bot is there', () => {
+  it.each(['/usr/bin/curl', '/bin/curl', '/run/current-system/sw/bin/curl'])(
+    'finds %s',
+    async (at) => {
+      expect(await checkCurl(computer('linux', [at, 'apt-get']))).toEqual({ ok: true })
+    }
+  )
+
+  it('takes none from another folder, and names the install command', async () => {
+    // The hook does not look in the PATH either.
+    const elsewhere = ['curl', '/usr/local/bin/curl']
+    expect(await checkCurl(computer('linux', [...elsewhere, 'dnf']))).toEqual({
+      ok: false,
+      command: 'sudo dnf install curl'
+    })
+    expect(await checkCurl(computer('linux', elsewhere))).toEqual({ ok: false })
   })
 })

@@ -71,3 +71,42 @@ describe('the pause for a sandbox that does not start', () => {
     expect(guide).toContain('\n### Bots on Ubuntu\n')
   })
 })
+
+describe('no curl for the hooks of a bot', () => {
+  it.each(['en', 'pt-BR'] as const)(
+    'says what is missing and how to install it, in %s',
+    (locale) => {
+      i18n.global.locale.value = locale
+      const command = 'sudo apt-get install curl'
+      useAutomationsStore().needs = [
+        {
+          ...ROW,
+          id: 'no-curl',
+          kind: 'no-curl',
+          tone: 'amber',
+          actions: ['copyCommand', 'tryAgain'],
+          text: { key: 'automations.needs.noCurl', params: {} },
+          note: { key: 'automations.bot.noSandboxLinux', params: { command } }
+        }
+      ]
+      w = mount(AutomationsNeedsYou, { global: { plugins: [i18n] } })
+      const { bot, needs } = { en, 'pt-BR': ptBR }[locale].automations
+      const row = w.get('[data-row-id="no-curl"]')
+      expect(needs.noCurl).toMatch(/bots.*curl/)
+      expect(row.get('[data-dsqa-part="needs-question"]').text()).toBe(needs.noCurl)
+      expect(row.get('[data-dsqa-part="needs-source"]').text()).toBe(
+        bot.noSandboxLinux.replace('{command}', command)
+      )
+      expect(row.findAll('button').map((b) => b.text())).toEqual([
+        needs.copyCommand,
+        needs.tryAgain
+      ])
+    }
+  )
+
+  it('is one of the parts the user guide asks for on Linux', () => {
+    const guide = readFileSync(join(__dirname, '../../docs/user/automations.md'), 'utf8')
+    const needed = /\n### What bots need on Linux\n([\s\S]*?)\n### /.exec(guide)?.[1] ?? ''
+    for (const part of ['bubblewrap', 'socat', 'curl']) expect(needed).toContain(`\`${part}\``)
+  })
+})

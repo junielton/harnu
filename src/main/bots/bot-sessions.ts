@@ -65,7 +65,7 @@ import {
 } from './private-files'
 import { inOneOf, leadsTo, networkFacts, sandboxPlaces } from './network'
 import { CLAUDE_HEADLESS_FLAG } from '../claude-headless'
-import { checkSandbox, type SandboxCheck } from './sandbox-probe'
+import { checkCurl, checkSandbox, type SandboxCheck } from './sandbox-probe'
 
 // ---- Why a session does not start ------------------------------------------------------------
 
@@ -1095,6 +1095,8 @@ export interface BotStart {
   webSwitch?: boolean
   /** The Hook Bridge's `--settings` JSON, or null when it is down. */
   hookSettingsJson: string | null
+  /** The same for a session without commands on a computer without `curl`. */
+  httpHooksJson?: string | null
   /** The routine this is a run of, and its name for the operator. */
   automationId?: string
   routine?: string
@@ -1142,6 +1144,36 @@ function hooksOf(json: string | null): Record<string, unknown> | null {
 /** Whether the sandbox can start; a check that itself fails says no. */
 export const sandboxNow = (): Promise<SandboxCheck> =>
   checkSandbox().catch((): SandboxCheck => ({ ok: false, why: 'missing' }))
+
+/** Since when a bot that runs commands has started without `curl`, and how to install it. */
+export interface NoCurl {
+  since: number
+  command?: string
+}
+let noCurl: NoCurl | null = null
+let curlChanged: () => void = () => {}
+/** Told when {@link NoCurl} begins or ends. */
+export const onCurlChange = (cb: () => void): void => void (curlChanged = cb)
+
+/** Whether there is `curl`. Without it Harnu hears nothing from a bot that runs commands: only one that `needs` it says so. */
+async function hasCurl(needs: boolean): Promise<boolean> {
+  const check = await checkCurl().catch(() => ({ ok: true }) as const)
+  const had = noCurl
+  if (check.ok) noCurl = null
+  else if (had || needs)
+    noCurl = {
+      since: had?.since ?? Date.now(),
+      ...(check.command ? { command: check.command } : {})
+    }
+  if (!had !== !noCurl) curlChanged()
+  return check.ok
+}
+
+/** What the starts of bots found, looked at again while it was missing. */
+export async function missingCurl(): Promise<NoCurl | null> {
+  if (noCurl) await hasCurl(false)
+  return noCurl
+}
 
 /** Whether a session of this column can start with the sandbox as it is. */
 const needsSandbox = (column: BotColumn): boolean =>
@@ -1215,6 +1247,11 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
       missing = sandbox
     }
   }
+
+  // Without a sandbox there is no proxy in the way, so Claude Code can send the hooks itself.
+  const shell = hasShell(column)
+  const byHttp = !(await hasCurl(shell)) && !shell
+  const hooks = byHttp ? (start.httpHooksJson ?? null) : start.hookSettingsJson
 
   // The rules are written for the real path: a rule for a name that is a link matches nothing.
   let at = start.folder
@@ -1315,7 +1352,7 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
       webSwitch: start.webSwitch === true,
       verbs,
       recordId: record.recordId,
-      hooks: hooksOf(start.hookSettingsJson),
+      hooks: hooksOf(hooks),
       network
     })
     if (tooManyPlaces(inline, process.platform, workFolder)) {

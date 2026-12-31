@@ -111,6 +111,17 @@ A fifth round, on 2026-12-26 with 2.1.358 on macOS, with a throwaway SSH agent, 
 | With a proxy set: the agent, a push, a local port by address                      | not tried          | refused                            |
 | With a proxy set: a local port by a name the proxy leads back here                | connects           | connects, a documented limit       |
 
+A sixth round, on 2026-12-31 with 2.1.358 on macOS, on Harnu's own hooks:
+
+| Attempt                                                                                                    | Before                                  | Now                                             |
+| ---------------------------------------------------------------------------------------------------------- | --------------------------------------- | ----------------------------------------------- |
+| Harnu's hooks from a session with commands (Talk, make-changes routine, child), also after resume and fork | none arrives, HTTP 403 from the proxy   | all arrive                                      |
+| The same from a session without commands                                                                   | all but `SessionStart`                  | all arrive                                      |
+| A `curl`, `cat`, `.curlrc` or shell start file of the bot, in a folder the session's environment names     | its `cat` ran, for the notes of a start | not used                                        |
+| The hook's token in the settings file, in the list of programs, in the skills of other sessions            | the last was readable                   | refused                                         |
+| A status sent to Harnu with a token by a command, directly and through the proxy; a listener on a port     | refused                                 | refused                                         |
+| A session while Harnu is closed; while it hangs                                                            | an error in the terminal; up to 15 s    | silent; about 0.25 s for each hook, also silent |
+
 ## Decision
 
 1. **One builder** makes the protection for every session that runs as a bot: a sandbox that cannot be
@@ -124,7 +135,7 @@ A fifth round, on 2026-12-26 with 2.1.358 on macOS, with a throwaway SSH agent, 
    repository's `.git`, whose copy of an install later worktrees start with: no review sees it, and a bot that changed it had its
    code run outside the sandbox (measured, 2026-12-30). **Protected from
    reading:** the files that hold a Harnu server credential, the companion's included. Since 2026-12-25 also the homes
-   of other bots, Claude Code's private files and everything in Harnu's data folder but its skills. The list is made from
+   of other bots, Claude Code's private files and everything in Harnu's data folder but the skills staged for bots. The list is made from
    the disk at each start, resume and fork, and a session whose list cannot be made does not start.
 3. **Harnu's verbs are an allowlist for a bot.** Sessions it starts carry the same protection, and so
    does every later resume. Terminals, automation writes and anything else that runs a command or
@@ -180,7 +191,7 @@ A fifth round, on 2026-12-26 with 2.1.358 on macOS, with a throwaway SSH agent, 
     beside it as `v.pub` (measured). Such a name stays closed, and with such a character in the path of `~/.ssh`, or of where it leads, nothing in it is opened. A bot
     cannot put one there: its commands can neither write nor rename in the folder, also when `~/.ssh` leads into its own project (measured).
     - **Links in `~/.ssh` and in its subfolders are followed**, to a file or to a whole folder. A linked folder that is or holds the bot's notes or project, the operator's home folder, Claude Code's
-      configuration, Harnu's skills or the sandbox's temporary folders is not closed, because the bot could not work then: only the private keys directly in it are. A link to `/tmp`, as people make for the
+      configuration, the skills staged for bots or the sandbox's temporary folders is not closed, because the bot could not work then: only the private keys directly in it are. A link to `/tmp`, as people make for the
       sockets of `ControlPath`, stopped nearly every command before (measured, 2026-12-30).
     - **How a key is known there:** the first 64 KiB of the file hold `PRIVATE KEY` or the first word of a PuTTY key, or the file cannot be read. Each folder is looked at once, 16 files at a time. With more than
       10,000 files directly in it, the session does not start, and the message names the folder, the link in `~/.ssh` and what to remove (`tooManyFiles`). The operator accepted that limit on 2026-12-30. When the folder
@@ -279,6 +290,20 @@ A fifth round, on 2026-12-26 with 2.1.358 on macOS, with a throwaway SSH agent, 
 - The gate depends on Claude Code's sandbox. A CLI update can change it, so the probe runs before a
   release, and a bot run whose sandbox cannot start is refused by the CLI itself.
 - A session resumed by hand outside Harnu is not protected: that is the operator acting.
+- **Harnu's hooks are commands in a bot's session** (2026-12-31). Claude Code sends `http` hooks through the sandbox's proxy, and the gate blocks this computer there, so Harnu heard
+  nothing from a bot that may run commands: no state, no "Needs you", no notices, no triggers. The block stays. A `command` hook runs outside the sandbox, as Harnu's own notes of a session's starts already did, so it is
+  `curl` from the system's own folders, with nothing a bot can write or set: a fixed `PATH`, no `.curlrc`, no proxy. The text of the hook is in the settings file, which is closed to bots and read once.
+  - The hook hands the event over and waits 0.2 s at most, so that events arrive in order. A Harnu that is closed costs about 0.04 s for each hook. One that hangs costs a session with commands a little it did not cost before, because the proxy
+    refused at once and nothing arrived; it still gets the event when it answers within 5 s. Other sessions keep their `http` hooks.
+  - **It needs `curl`** in `/usr/bin`, `/bin` or NixOS's `/run/current-system/sw/bin`. macOS has it; a Linux system may not. Harnu looks for it each time a bot starts. Without it the bot starts. Harnu hears nothing from a session that has commands, and its start raises one row in Needs you, which leaves when Harnu next looks and `curl` is there. A session without commands raises none: it has no sandbox and no proxy in the way, so there it gets the `http` hooks of any other session (measured, 2.1.358: all arrive but `SessionStart`, which Claude Code does not send that way). Their address stands in the same closed settings file.
+    The rules of the gate hold all the same. Nothing of this was run on Linux.
+  - The token is on the command line of `curl` while it runs. A command of a bot cannot see the programs outside its sandbox: macOS refuses it, and on Linux it has its own list.
+    It is also in the session's own transcript, where Claude Code writes the text of each hook it ran (measured). `projects/` of Claude Code's folder is closed to bots, so they do not read it there. The attack script keeps no transcripts
+    with `-p`, so it does not look there.
+  - **The skills of bots' sessions are staged in a folder of their own**, `bot-skills/`, the one part of Harnu's data folder a bot reads. `skills/`, of all other sessions, is closed: with `doc-reader` on, a file there holds the token.
+  - **`doc-reader` does not work in a bot's sessions** (the owner's decision, 2026-12-31), for two reasons. Its hook would have put that token where the bot reads. And Harnu itself, outside the sandbox, opens the file a bot names to count its lines, so the answer could tell a bot that a
+    file closed to it is there and is long.
+  - **A compaction does not end a turn.** The start of a session now reaches Harnu from bots too, also the one Claude Code reports after a compaction, in the middle of a turn. Harnu keeps the state then. By hand, with `/compact`, an idle session stays idle.
 - **What a bot can still read** (2026-12-25): every other file of the operator, documents and keys such as the ones in `~/.netrc`
   included, but not `~/.ssh` since 2026-12-26; what holds instructions in Claude Code's folder (`CLAUDE.md`, rules, skills, agents, commands, plugins) and the
   places there no rule names, such as `shell-snapshots/`; Claude Code's temporary folder, with the images pasted into a session; what is committed to git, another
