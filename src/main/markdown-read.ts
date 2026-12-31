@@ -245,11 +245,14 @@ export async function readMarkdownFile(
   } else {
     // Judged by what was opened: a bot can swap the file for a named pipe after a look, and a plain
     // read of one waits for ever.
-    const handle = await openPlain(resolved).catch((e: NodeJS.ErrnoException) =>
-      e.code === 'EACCES' || e.code === 'EPERM' ? 'read-failed' : null
-    )
-    if (handle === null) return deny('not-found')
-    if (typeof handle === 'string') return deny('read-failed')
+    let handle: Awaited<ReturnType<typeof openPlain>>
+    try {
+      handle = await openPlain(resolved)
+    } catch (e) {
+      const gone = ['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException).code ?? '')
+      return deny(gone ? 'not-found' : 'read-failed')
+    }
+    if (!handle) return deny('not-found')
     try {
       if ((await handle.stat()).size > MAX_MARKDOWN_BYTES) return deny('too-large')
       buf = await handle.readFile()
