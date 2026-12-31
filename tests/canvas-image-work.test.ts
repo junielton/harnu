@@ -36,3 +36,11 @@ it.each([
   expect(imagesTooBig(read(source))).toBe(false)
   expect(imagesTooBig(read(source, 'png'))).toBe(false)
 })
+
+it('a chain of links too long to follow is too much', () => {
+  const links = Array.from(
+    { length: 20_000 },
+    (_, i) => `<g id="a${i + 1}"><use href="#a${i}"/></g>`
+  )
+  expect(imagesTooBig(read(svg(`${links.reverse().join('')}<use href="#a20000"/>`)))).toBe(true)
+})

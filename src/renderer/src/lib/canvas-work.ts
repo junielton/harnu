@@ -118,7 +118,11 @@ export function imagesTooBig(images: Readonly<Record<string, string>>): boolean 
       }
       return sum
     }
-    return copies(file.documentElement) > MOST_COPIES
+    try {
+      return copies(file.documentElement) > MOST_COPIES
+    } catch {
+      return true // a chain of links too long to follow
+    }
   })
 }
 
