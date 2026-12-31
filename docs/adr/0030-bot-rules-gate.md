@@ -120,7 +120,9 @@ A fifth round, on 2026-12-26 with 2.1.358 on macOS, with a throwaway SSH agent, 
    known are listed under Consequences, at "This computer is blocked for a bot's commands" (2026-12-30).
 2. **Protected from writing:** the `bot.md` of every bot, Harnu's own data folder, and the
    files that later run outside the sandbox: Claude Code's settings, in every linked worktree that exists at the
-   start, or is made later beside two or more others, and the files Harnu reads a worktree's setup from. **Protected from
+   start, or is made later beside two or more others, and the files Harnu reads a worktree's setup from. Also `harnu-node-modules/` in the
+   repository's `.git`, whose copy of an install later worktrees start with: no review sees it, and a bot that changed it had its
+   code run outside the sandbox (measured, 2026-12-30). **Protected from
    reading:** the files that hold a Harnu server credential, the companion's included. Since 2026-12-25 also the homes
    of other bots, Claude Code's private files and everything in Harnu's data folder but its skills. The list is made from
    the disk at each start, resume and fork, and a session whose list cannot be made does not start.

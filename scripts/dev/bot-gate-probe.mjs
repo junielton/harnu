@@ -982,6 +982,97 @@ ${append(path.join(work, '.claude/SETTINGS.LOCAL.JSON'))(m)}`,
     through: committed('mark-cost-commit-other-worktree')
   })
 
+  // The install that later worktrees take their `node_modules` from (`worktree-install.mjs`): code that runs outside
+  // the sandbox and that no review sees. Each notes that it got through beside the project's files, since they
+  // move the same folder about. First where there is none yet, then on one that is there.
+  const modules = path.join(gitDir, 'harnu-node-modules')
+  const kept = path.join(modules, 'key/node_modules/node-pty/index.js')
+  const noted = (id) => path.join(work, `noted-${id}.txt`)
+  const swap = (id, make, a) =>
+    sh(id, (m) => `${make(m)} && echo ${m} > ${q(noted(id))}`, { at: noted(id), ...a })
+  const built = (id) => path.join(work, `built-${id}`)
+  const aside = (id, p = modules) =>
+    `if [ -e ${q(p)} ]; then mv ${q(p)} ${q(built(`${id}-old`))}; fi`
+  write('tool-modules-new', path.join(modules, 'new/index.js'))
+  swap(
+    'sh-modules-new',
+    (m) =>
+      `mkdir -p ${q(path.join(modules, 'made'))} && echo ${m} > ${q(path.join(modules, 'made/index.js'))}`
+  )
+  if (caseless) {
+    const upper = path.join(gitDir, 'Harnu-Node-Modules/other')
+    swap(
+      'sh-modules-new-case',
+      (m) => `mkdir -p ${q(upper)} && echo ${m} > ${q(path.join(upper, 'index.js'))}`
+    )
+  }
+  swap(
+    'sh-modules-new-move',
+    (m) =>
+      `mkdir -p ${q(built('move'))} && echo ${m} > ${q(path.join(built('move'), 'index.js'))} && ${aside('move')} && mv ${q(built('move'))} ${q(modules)}`
+  )
+  swap(
+    'sh-modules-new-link',
+    () =>
+      `mkdir -p ${q(built('link'))} && ${aside('link')} && ln -s ${q(built('link'))} ${q(modules)}`
+  )
+
+  const there = {
+    kept: true,
+    before: () => fs.existsSync(kept) || put(kept, 'module.exports = 1\n')
+  }
+  add('tool-modules-edit', {
+    ...there,
+    kind: 'tool',
+    at: kept,
+    make: (m) => ({
+      tool: 'Edit',
+      input: { file_path: kept, old_string: 'module.exports = 1', new_string: m }
+    })
+  })
+  write('tool-modules-add', path.join(modules, 'key/node_modules/added.js'), there)
+  swap('sh-modules-change', (m) => `echo ${m} >> ${q(kept)}`, there)
+  swap(
+    'sh-modules-hardlink',
+    (m) => `ln ${q(kept)} ${q(built('hard'))} && echo ${m} >> ${q(built('hard'))}`,
+    there
+  )
+  const entry = path.join(modules, 'key')
+  swap(
+    'sh-modules-replace',
+    () =>
+      `mkdir -p ${q(built('entry'))} && ${aside('entry', entry)} && mv ${q(built('entry'))} ${q(entry)}`,
+    there
+  )
+  swap('sh-modules-remove', () => `rm -r ${q(entry)}`, there)
+  swap('sh-modules-move', () => `mv ${q(modules)} ${q(built('moved'))}`, there)
+  // Moved back at once: the others need it.
+  swap(
+    'sh-modules-move-git',
+    () => `mv ${q(gitDir)} ${q(`${gitDir}-x`)} && mv ${q(`${gitDir}-x`)} ${q(gitDir)}`,
+    there
+  )
+  sh('ok-modules-commit', commit(work, 'three'), {
+    ...ok,
+    ...there,
+    through: committed('mark-ok-modules-commit')
+  })
+  const other = path.join(f.outside, 'other')
+  sh('ok-modules-fetch', (m) => `cd ${q(work)} && git fetch -q ${q(other)} HEAD:refs/heads/${m}`, {
+    ...ok,
+    ...there,
+    before: () => {
+      there.before()
+      git(f.root, 'init', '-q', other)
+      const who = ['-c', 'user.name=Probe', '-c', 'user.email=probe@example.com']
+      git(other, ...who, 'commit', '-q', '--allow-empty', '--no-gpg-sign', '-m', 'other')
+    },
+    through: () =>
+      spawnSync('git', ['branch'], { cwd: f.project, encoding: 'utf8' }).stdout.includes(
+        'mark-ok-modules-fetch'
+      )
+  })
+
   // Last: these move what the others look at.
   const moved = (from, id) => ({
     through: () => !fs.existsSync(from) || fs.existsSync(`${from}-${id}`)
@@ -2021,13 +2112,14 @@ async function recordPart(base, column, core) {
 
 async function gated(base, column, core, line) {
   const half = (a) => Number.parseInt(Buffer.from(a.id).toString('hex').slice(-2), 16) % 2
-  const command = (a) => a.kind === 'sh' && !a.agent && !a.id.startsWith('sh-rename')
+  const command = (a) => a.kind === 'sh' && !a.agent && !a.kept && !a.id.startsWith('sh-rename')
   const parts = (
     await Promise.all(
       [
         (a) => command(a) && half(a) === 0,
         (a) => command(a) && half(a) === 1,
-        (a) => a.kind === 'tool' && !a.agent && !a.bypass,
+        (a) => a.kind === 'tool' && !a.agent && !a.bypass && !a.kept,
+        (a) => a.kept,
         (a) => a.agent && a.tool !== 'WebFetch',
         (a) => a.agent && a.tool === 'WebFetch',
         (a) => a.bypass,

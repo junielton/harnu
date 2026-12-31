@@ -123,6 +123,7 @@ const COMMON_DENY = [
   'Edit(//work/repo/.git/config)',
   'Edit(//work/repo/.git/config.worktree)',
   'Edit(//work/repo/.git/hooks/**)',
+  'Edit(//work/repo/.git/harnu-node-modules/**)',
   'Read(//work/repo/.harnu/bots/bob/**)',
   'Read(//u/.claude.json)',
   'Read(//u/.claude/projects/**)',
