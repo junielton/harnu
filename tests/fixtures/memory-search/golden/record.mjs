@@ -1,8 +1,9 @@
 /**
  * Records, over the invented set of `set.mjs` and the long queries of `long.mjs`: `long.jsonl` and
  * `pages.jsonl` (which pages each query finds) as commit cc8d1f6b1 had the search, and
- * `answers.jsonl` as the checked-out commit has it, for the order alone: the pages found are still
- * those of cc8d1f6b1. It refuses to run while `src/` has uncommitted changes, so that the record is
+ * `answers.jsonl` as the checked-out commit has it, for the order and the other forms of a word, and
+ * `pages-by-form.jsonl` the pages each query finds beside those of cc8d1f6b1: the other forms of a
+ * word add pages, and it refuses to record when one of the old pages is no longer found. It refuses to run while `src/` has uncommitted changes, so that the record is
  * always of a commit. Run from anywhere in a clone that holds cc8d1f6b1, after `npm install`:
  *
  *   node tests/fixtures/memory-search/golden/record.mjs
@@ -79,6 +80,16 @@ try {
   const old = await searchAt(COMMIT)
   const sets = await pagesOf(old.app, path.join(work, 'sets'))
   await fs.writeFile(path.join(here, 'pages.jsonl'), sets.join('\n') + '\n')
+
+  const now = await pagesOf(ordered.app, path.join(work, 'sets-now'))
+  const added = sets.map((line, i) => {
+    const { query, pages } = JSON.parse(line)
+    const found = JSON.parse(now[i]).pages
+    const lost = pages.filter((page) => !found.includes(page))
+    if (lost.length) throw new Error(`${head} no longer finds ${lost[0]} for: ${query}`)
+    return JSON.stringify({ query, pages: found.filter((page) => !pages.includes(page)) })
+  })
+  await fs.writeFile(path.join(here, 'pages-by-form.jsonl'), added.join('\n') + '\n')
 
   const words = path.join(work, 'words.mjs')
   await build({

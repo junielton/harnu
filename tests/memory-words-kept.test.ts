@@ -108,15 +108,21 @@ describe('the recorded answers', () => {
 
   it('answers as the recorded ones', compare, 120_000)
 
-  it('finds the pages the old search found, however it orders them', async () => {
-    const recorded = (
-      await fs.readFile(path.join(__dirname, 'fixtures/memory-search/golden/pages.jsonl'), 'utf8')
-    )
-      .trimEnd()
-      .split('\n')
+  it('finds the pages the old search found, and those recorded for other forms', async () => {
+    const linesOf = async (name: string): Promise<{ query: string; pages: string[] }[]> =>
+      (await fs.readFile(path.join(__dirname, 'fixtures/memory-search/golden', name), 'utf8'))
+        .trimEnd()
+        .split('\n')
+        .map((line) => JSON.parse(line))
+    const old = await linesOf('pages.jsonl')
+    const added = await linesOf('pages-by-form.jsonl')
     const now: string[] = await pagesOf({ queryMemory }, path.join(root, 'sets'))
-    expect(recorded).toHaveLength(200)
-    for (let i = 0; i < recorded.length; i++) expect(now[i]).toBe(recorded[i])
+    expect(old).toHaveLength(200)
+    expect(added).toHaveLength(200)
+    for (let i = 0; i < old.length; i++) {
+      const pages = [...old[i].pages, ...added[i].pages].sort()
+      expect(now[i]).toBe(JSON.stringify({ query: old[i].query, pages }))
+    }
   }, 180_000)
 
   it('answers as the recorded ones from kept pages', async () => {
