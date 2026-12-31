@@ -86,6 +86,7 @@ module.exports = {
 }`,
   // The sessions the app would list: the fixture's, and no other.
   fleet: `
+export const fleetTranscriptPath = () => undefined
 export const fleetProjectsRoot = () => globalThis.${SLOT}.projects
 export const getFleetFolders = async () => globalThis.${SLOT}.folders`,
   // The app's own spawn, seen: what the call printed and how long it took.
