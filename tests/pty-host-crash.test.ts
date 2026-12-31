@@ -863,7 +863,8 @@ describe('the app when its host is lost', () => {
     hostRestart: true
   })
 
-  it('a restart ends every pty through the exit path', async () => {
+  // The first to load `pty.ts`, and nearly all of main with it: that alone took over 5 s on a busy CI machine.
+  it('a restart ends every pty through the exit path', { timeout: 15_000 }, async () => {
     const a = await app()
     const session = await claude(a)
     const shell = await create(a, { kind: 'shell', cmd: '/bin/sh' })
