@@ -58,6 +58,7 @@ import {
 } from './dehydrate-shell'
 import { updateHydrationFile } from './hydration-store'
 import { defaultTrashEnv, recordTrash } from '../gc/trash-shell'
+import { botHold } from '../gc/gc-bots'
 import {
   probeWorktreeStatus,
   hasUnpushedCommits,
@@ -69,6 +70,20 @@ import { detachFromSidebar } from '../user-projects'
 import { runFile } from '../spawn-runner'
 
 const GIT_OPTS = { windowsHide: true, timeout: 30_000, maxBuffer: 1 << 20 } as const
+
+/**
+ * `reaper:clean` and `reaper:sweep` show no confirm that names a bot, so a folder one needs is refused
+ * here. The Cleanup screen removes it, after its warning.
+ */
+async function botRefusal(item: ReapItem): Promise<CleanResult | null> {
+  const code = item.path ? await botHold(item.path) : null
+  if (!code) return null
+  const error =
+    code === 'bots-unread'
+      ? 'Harnu could not read its list of bots, so it cannot tell whether one lives here'
+      : 'a bot lives here or has a routine here; remove it from the Cleanup screen'
+  return { itemId: item.id, ok: false, steps: [{ id: 'guard', ok: false, skipped: false, error }] }
+}
 
 /** How long after registration the first background tick fires. */
 const INITIAL_DELAY_MS = 60_000
@@ -362,6 +377,8 @@ export function registerReaperHandlers(getWindow: () => BrowserWindow | null): R
       const effectiveDeleteRemote = currentPrefs.neverDeleteRemote ? false : deleteRemote
       // On the op chain: a clean never runs beside a workspace-GC job or a dehydrate.
       return runOp(async () => {
+        const refused = await botRefusal(item)
+        if (refused) return refused
         const result = await cleanItem(item, { deleteRemote: effectiveDeleteRemote }, deps)
         await rescanAndPush([item.repoPath])
         return result
@@ -387,14 +404,16 @@ export function registerReaperHandlers(getWindow: () => BrowserWindow | null): R
       }
       const effectiveDeleteRemote = currentPrefs.neverDeleteRemote ? false : deleteRemote
       return runOp(async () => {
-        const results = await sweep(
-          items,
+        const refused = (await Promise.all(items.map(botRefusal))).flatMap((r) => (r ? [r] : []))
+        const held = new Set(refused.map((r) => r.itemId))
+        const swept = await sweep(
+          items.filter((i) => !held.has(i.id)),
           { deleteRemote: effectiveDeleteRemote },
           deps,
           pushProgress
         )
         await rescanAndPush(items.map((i) => i.repoPath))
-        return results
+        return [...refused, ...swept]
       })
     }
   )

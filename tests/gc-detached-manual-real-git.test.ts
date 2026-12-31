@@ -86,6 +86,7 @@ vi.mock('../src/main/gc/gc-shell', async (importOriginal) => {
   }
 })
 
+import { setBotSource } from '../src/main/gc/gc-bots'
 import { gatherGc } from '../src/main/gc/gc-scan-shell'
 import { createGcOps, type GcShellDeps } from '../src/main/gc/gc-shell'
 import { createForcedGcOps } from '../src/main/gc/gc-forced-ops'
@@ -107,6 +108,9 @@ import type { GcSnapshot } from '../src/main/gc/gc-wire'
 import { NOW, DAY } from './gc-fixtures'
 import { formatArchiveStamp } from '../src/main/reaper/archive-core'
 import { realTmpdir } from './helpers/tmp'
+
+// The Scheduler gives the list of bots; here nobody has one.
+setBotSource(async () => ({ bots: [], automations: [] }))
 
 vi.setConfig({ testTimeout: 60_000 })
 

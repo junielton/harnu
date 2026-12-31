@@ -26,6 +26,7 @@ import { formatBytes } from './system-monitor-format'
 import { canDehydrate, canRehydrate } from './cleanup-row'
 import { identText } from './cleanup-ident'
 import {
+  botFactsOf,
   captureConfirm,
   dialogRows,
   withRemoteDelete,
@@ -551,7 +552,8 @@ async function openGuided(
         title: b.repoLabel
           ? t('cleanup.gc.confirm.worktreeRow', { repo: b.repoLabel, name: b.name })
           : b.name,
-        sub: b.branch ?? undefined
+        sub: b.branch ?? undefined,
+        ...botFactsOf(b)
       }
     }),
     guidance: null,

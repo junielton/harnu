@@ -4,6 +4,8 @@ import { useI18n } from 'vue-i18n'
 import { Copy, Loader2, Lock, RotateCcw, ScanSearch, Trash2, TriangleAlert, X } from '@lucide/vue'
 import Button from './ui/Button.vue'
 import { useFocusTrap } from '../composables/useFocusTrap'
+import BotInsideWarning from './BotInsideWarning.vue'
+import type { BotInside } from '../../../main/gc/bundle-core'
 import type { GcGuidance } from '../../../main/gc/gc-wire'
 
 /**
@@ -29,6 +31,8 @@ export interface GuidedRow {
   id: string
   title: string
   sub?: string
+  bots?: BotInside[]
+  botsUnread?: boolean
 }
 
 const props = withDefaults(
@@ -79,6 +83,9 @@ const TITLE: Record<GuidedDialogAction, string> = {
 }
 const title = computed(() => t(`cleanup.gc.guided.title.${TITLE[props.action]}`))
 const subtitle = computed(() => t(`cleanup.gc.guided.subtitle.${TITLE[props.action]}`))
+
+const bots = computed(() => props.rows.flatMap((r) => r.bots ?? []))
+const botsUnread = computed(() => props.rows.some((r) => r.botsUnread))
 
 const facts = computed(() => props.rows.map((r) => ({ row: r, g: props.guidance?.[r.id] ?? null })))
 const ready = computed(() => props.guidance !== null && !props.loadError)
@@ -473,6 +480,20 @@ function onBackdropMousedown(e: MouseEvent): void {
             {{ t('cleanup.gc.guided.choice.leaveUnavailable') }}
           </p>
         </fieldset>
+
+        <div
+          v-if="hasConfirm && (bots.length > 0 || botsUnread)"
+          class="mx-5 mt-3 flex items-start gap-2.5 rounded-sm border border-warning-line bg-warning-soft px-3 py-2.5"
+          data-testid="guided-bots"
+        >
+          <TriangleAlert
+            :size="14"
+            :stroke-width="1.6"
+            class="mt-0.5 shrink-0 text-warning"
+            aria-hidden="true"
+          />
+          <BotInsideWarning class="min-w-0 text-ui" :bots="bots" :unread="botsUnread" />
+        </div>
 
         <p
           v-if="stale"

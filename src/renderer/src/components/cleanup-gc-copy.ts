@@ -15,6 +15,9 @@ import type { RemovalRefusal } from '../lib/gc-removability'
 const REASON_SUFFIX: Record<string, string> = {
   locked: 'locked',
   'operation-in-progress': 'operationInProgress',
+  'bot-home': 'botHome',
+  'bot-routine': 'botRoutine',
+  'bots-unread': 'botsUnread',
   dirty: 'dirty',
   unpushed: 'unpushed',
   'open-idle-session': 'openIdleSession',

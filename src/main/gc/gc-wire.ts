@@ -327,6 +327,8 @@ export interface GcExpected {
    * `'unknown'` means the scan's probe could not answer: the force path refuses it (`work-unreadable`).
    */
   workStamp?: string | null
+  /** The bots that were named (`bundle.bots`), sorted. One that came since makes the confirm stale. */
+  bots?: string[]
   /** Orphan volumes only: the compose project shown with the volume. */
   project?: string | null
   /** Stack leftovers only: the networks that were shown (container ids ride in `stackIds`). */

@@ -6,7 +6,13 @@
 // a fact that is missing is a refusal, never a pass.
 
 import { isInside } from '../containers/containers-core'
-import { AS_GIVEN, canonicalPathKey, type CanonicalPath, type WorktreeBundle } from './bundle-core'
+import {
+  AS_GIVEN,
+  botCode,
+  canonicalPathKey,
+  type CanonicalPath,
+  type WorktreeBundle
+} from './bundle-core'
 import { isProtectedNow } from './autopilot-core'
 import type { GcPrefs } from './gc-prefs'
 
@@ -34,6 +40,7 @@ export type ShelveRefusal =
   | 'stack'
   | 'blind'
   | 'operation'
+  | 'bot'
   | 'locked'
   | 'nested'
   | 'unresolved'
@@ -75,6 +82,8 @@ export function shelveCandidate(b: WorktreeBundle, ctx: ShelveContext): ShelveRe
   if ([...b.stackIds, ...b.sharedStackIds].some((id) => !paused.has(id))) return 'stack'
   if (b.dockerBlind === true) return 'blind'
   if (b.operation !== undefined) return 'operation'
+  // Its notes would come back only with a restore, and the bot cannot run until then.
+  if (botCode(b)) return 'bot'
   if (b.locked === true) return 'locked'
   // Something living inside the folder goes with it. A list that is missing was never checked.
   if (!Array.isArray(b.nestedWorktrees) || b.nestedWorktrees.length > 0) return 'nested'

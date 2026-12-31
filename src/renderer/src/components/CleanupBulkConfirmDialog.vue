@@ -21,6 +21,7 @@ import { useFocusTrap } from '../composables/useFocusTrap'
 import type { GcOpinion } from '../../../main/gc/gc-wire'
 import { dialogBreakdown, type DialogRow, type RefusedRow, type RemovalChip } from '../lib/gc-model'
 import { removalKey } from './cleanup-gc-copy'
+import BotInsideWarning from './BotInsideWarning.vue'
 import CleanupOpinionChip from './CleanupOpinionChip.vue'
 import { reasonKey } from './cleanup-gc-copy'
 
@@ -380,6 +381,10 @@ function onBackdropMousedown(e: MouseEvent): void {
               aria-hidden="true"
             />
             <div class="min-w-0 text-ui text-text-2">
+              <BotInsideWarning
+                :bots="rows.flatMap((r) => r.bots ?? [])"
+                :unread="rows.some((r) => r.botsUnread)"
+              />
               <p v-if="mode === 'review' && riskCount > 0" class="m-0 mb-1" data-testid="bulk-risk">
                 <b class="font-semibold text-warning">{{
                   t('cleanup.gc.confirm.warnRisk', riskCount, { named: { n: riskCount } })

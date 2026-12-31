@@ -12,7 +12,13 @@
 //
 // Nothing here deletes anything: the clean stays the autopilot's and the shelve the shelving cycle's.
 
-import { bucketOf, canonicalPathKey, type CanonicalPath, type WorktreeBundle } from './bundle-core'
+import {
+  botCode,
+  bucketOf,
+  canonicalPathKey,
+  type CanonicalPath,
+  type WorktreeBundle
+} from './bundle-core'
 import type { BranchFacts, PrFacts } from '../reaper/reaper-core'
 import type { PrBinding, ReleasedFrom } from './gc-prefs'
 
@@ -258,6 +264,8 @@ function releaseOnMerge(
 ): WorktreeBundle {
   // The same proof `release_worktree` asks for, and the GitHub merge itself: no weaker signal.
   if (!(b.fate.fate === 'merged' && b.fate.strong && b.fate.signal === 'gh-merged')) return b
+  // A bot needs it: nothing to release until the operator removes the bot, and then this does.
+  if (botCode(b)) return b
   const tip = b.localTip as string
   const markTip = input.releasedFrom[b.item.id]?.localTip
   const already = input.released[b.item.id] !== undefined && markTip === tip

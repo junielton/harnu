@@ -85,6 +85,7 @@ vi.mock('../src/main/containers/containers-shell', () => ({
   },
   runDocker: async () => ({ stdout: '' })
 }))
+import { setBotSource } from '../src/main/gc/gc-bots'
 import { gatherGc, type GcGathered } from '../src/main/gc/gc-scan-shell'
 import { createGatherer, type Gatherer } from '../src/main/gc/gc-gatherer'
 import { createCycleState } from '../src/main/gc/gc-cycle'
@@ -100,6 +101,9 @@ import type { WorktreeBundle } from '../src/main/gc/bundle-core'
 import { forgetItems, scanAll } from '../src/main/reaper/scanner-shell'
 import { SHELVED_FILE, writeShelved } from '../src/main/gc/shelve-store'
 import { mkRealTmp } from './helpers/tmp'
+
+// The Scheduler gives the list of bots; here nobody has one.
+setBotSource(async () => ({ bots: [], automations: [] }))
 
 // Real git processes and real gathers; coverage instrumentation slows them further.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 })
