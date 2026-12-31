@@ -662,6 +662,16 @@ describe('makeCommandRouter — session.dispatchCard (T113 + BUG-63 registerFold
     expect(res).toEqual({ error: 'FOLDER_NOT_FOUND' })
   })
 
+  it('T545 F7: a client that refuses the launch answers why, once it is known', async () => {
+    const late = (answer: { sessionId: string } | { error: string }) =>
+      makeDispatchRouter({ dispatchCardSession: vi.fn(async () => answer) }).dispatch(
+        'session.dispatchCard',
+        { folderPath: '/repo', prompt: 'boot:a', provider: 'codex' }
+      )
+    expect(await late({ error: 'folder not trusted' })).toEqual({ error: 'folder not trusted' })
+    expect(await late({ sessionId: 'synthetic-1' })).toEqual({ sessionId: 'synthetic-1' })
+  })
+
   it('dispatchCardSession not wired → { ok: false, error } (staged rollout)', () => {
     const { dispatch } = makeDispatchRouter({ dispatchCardSession: undefined })
     const res = dispatch('session.dispatchCard', { folderPath: '/repo', prompt: 'boot:a' })
