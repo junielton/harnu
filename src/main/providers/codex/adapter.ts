@@ -41,7 +41,7 @@ import { codexProbeHome } from './paths'
 import { createCodexProber, type CodexProbeDeps, type ManifestDefaults } from './probe'
 import { CODEX_PROVIDER_ID } from './provider-id'
 import type { CodexSocket } from './rpc-client'
-import { stopLeftServers } from './left-servers'
+import { recordServers, stopLeftServers } from './left-servers'
 import { codexSocketDir, codexSocketPath, codexTerminalArgs } from './server-spec'
 import { openCodexSession } from './session'
 import { createCodexSessionRegistry } from './session-registry'
@@ -301,7 +301,8 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter & 
       if (!swept) void stopLeft(context.dataDir, context.log)
       swept = true
       trust.clear(context.dataDir)
-      ctx = context
+      const { servers, log: line } = context
+      ctx = servers ? { ...context, servers: recordServers(servers, line) } : context
     },
     async dispose(): Promise<void> {
       ctx = null

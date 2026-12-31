@@ -925,6 +925,11 @@ describe('what stays private', () => {
 })
 
 describe('servers an earlier Harnu left running (review of #759)', () => {
+  it('each server of a session is written down as it starts, so a later start knows it', async () => {
+    await adapter.launch(req('row-1'))
+    expect(codex.started[0].spec.onSpawned).toEqual(expect.any(Function))
+  })
+
   it('are looked for at the first start only: later this process has servers of its own', async () => {
     const stopLeftServers = vi.fn(async () => {})
     const own = createCodexAdapter({ prober: prober(), trust: trustsAll, stopLeftServers })

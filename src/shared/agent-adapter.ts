@@ -502,6 +502,8 @@ export interface ServerSpec {
    * nothing else of the operator's environment, which can hold a key or name a folder of theirs.
    */
   ownEnv?: boolean
+  /** Told the process id as soon as the program runs, before it is ready. It leads its own group. */
+  onSpawned?(pid: number): void
 }
 
 /** A holder's claim on a running server: where to connect. The protocol on the socket is the client's. */
