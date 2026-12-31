@@ -77,7 +77,9 @@ export function reduceTaskState(current: TaskState, ev: HookEvent): TaskState {
     case 'StopFailure':
       return 'failed'
     case 'SessionStart':
-      return 'idle'
+      // An automatic compaction comes in the middle of a turn, which goes on after it. One by hand
+      // (`/compact`) sends no `UserPromptSubmit`, so an idle session stays idle (measured, 2.1.358).
+      return ev.matcher === 'compact' ? current : 'idle'
     case 'SessionEnd':
       return ev.matcher === 'clear' ? 'idle' : 'completed'
     default:

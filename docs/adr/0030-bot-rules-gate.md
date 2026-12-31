@@ -293,11 +293,17 @@ A sixth round, on 2026-12-31 with 2.1.358 on macOS, on Harnu's own hooks:
 - **Harnu's hooks are commands in a bot's session** (2026-12-31). Claude Code sends `http` hooks through the sandbox's proxy, and the gate blocks this computer there, so Harnu heard
   nothing from a bot that may run commands: no state, no "Needs you", no notices, no triggers. The block stays. A `command` hook runs outside the sandbox, as Harnu's own notes of a session's starts already did, so it is
   `curl` from the system's own folders, with nothing a bot can write or set: a fixed `PATH`, no `.curlrc`, no proxy. The text of the hook is in the settings file, which is closed to bots and read once.
-  - The hook hands the event over and waits 0.2 s at most, so that events arrive in order. A Harnu that is closed costs nothing. One that hangs costs a session with commands a little it did not cost before, because the proxy
+  - The hook hands the event over and waits 0.2 s at most, so that events arrive in order. A Harnu that is closed costs about 0.04 s for each hook. One that hangs costs a session with commands a little it did not cost before, because the proxy
     refused at once and nothing arrived; it still gets the event when it answers within 5 s. Other sessions keep their `http` hooks.
+  - **It needs `curl`** in `/usr/bin`, `/bin` or NixOS's `/run/current-system/sw/bin`. macOS has it; a Linux system may not. Without it the hooks stay silent: Harnu hears nothing from any bot, read-only ones included, and tells nobody.
+    The rules of the gate hold all the same. Nothing of this was run on Linux.
   - The token is on the command line of `curl` while it runs. A command of a bot cannot see the programs outside its sandbox: macOS refuses it, and on Linux it has its own list.
+    It is also in the session's own transcript, where Claude Code writes the text of each hook it ran (measured). `projects/` of Claude Code's folder is closed to bots, so they do not read it there. The attack script keeps no transcripts
+    with `-p`, so it does not look there.
   - **The skills of bots' sessions are staged in a folder of their own**, `bot-skills/`, the one part of Harnu's data folder a bot reads. `skills/`, of all other sessions, is closed: with `doc-reader` on, a file there holds the token.
-  - **`doc-reader` does not work in a bot's sessions** (the owner's decision, 2026-12-31). Its hook would have put that token where the bot reads.
+  - **`doc-reader` does not work in a bot's sessions** (the owner's decision, 2026-12-31), for two reasons. Its hook would have put that token where the bot reads. And Harnu itself, outside the sandbox, opens the file a bot names to count its lines, so the answer could tell a bot that a
+    file closed to it is there and is long.
+  - **A compaction does not end a turn.** The start of a session now reaches Harnu from bots too, also the one Claude Code reports after a compaction, in the middle of a turn. Harnu keeps the state then. By hand, with `/compact`, an idle session stays idle.
 - **What a bot can still read** (2026-12-25): every other file of the operator, documents and keys such as the ones in `~/.netrc`
   included, but not `~/.ssh` since 2026-12-26; what holds instructions in Claude Code's folder (`CLAUDE.md`, rules, skills, agents, commands, plugins) and the
   places there no rule names, such as `shell-snapshots/`; Claude Code's temporary folder, with the images pasted into a session; what is committed to git, another

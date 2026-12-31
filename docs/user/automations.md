@@ -240,6 +240,8 @@ Sometimes a bot is fine and one start fails. A routine then has a failed run in 
 
 **One case is left.** A bot can leave a program running after its session has ended. If that program keeps closing the folder, the other bots of that project, and of projects inside it, may not start, and the message says which folder Harnu could not read. End that program (Activity Monitor on a Mac shows it), and they start again. Bots of other projects are not affected.
 
+**On Linux, Harnu needs `curl` to follow a bot.** It must be in `/usr/bin` or `/bin` (on NixOS, installed for the whole system). Without it a bot still works and its rules hold, but Harnu does not see what it is doing: the dot does not change, nothing comes up in **Needs you**, and no notice says it has finished. Harnu does not warn you. Install it with your system's package manager, for example `sudo apt install curl`. macOS has it.
+
 What a bot may and may not do is in [Agent control](agent-control.md#what-a-bots-session-may-do). The short version: it can never change its own instructions, and neither can anything it starts. Bots do not run on Windows yet.
 
 ### Bots on Ubuntu
@@ -278,7 +280,7 @@ A bot can never open these, from its first start, whether it is a routine, a Tal
 - **Claude Code's private files**: your sign-in, also when it is a key in an environment variable such as `ANTHROPIC_API_KEY`, your settings (they can hold keys), the saved sessions of all your projects, your prompt history, pasted text, plans and tasks.
 - **Your SSH keys** in `~/.ssh`. A bot's commands can still read your list of known servers and your public keys, which hold no secret.
 - **Your macOS keychain**, with every password in it, because Claude Code keeps your sign-in there.
-- **Harnu's own data**, except the skills Harnu gives its sessions.
+- **Harnu's own data**, except the skills Harnu gives to bots.
 
 Harnu looks up where these are each time a bot's session starts, resumes or is forked. If it cannot, the session does not start, and Harnu says which place it could not read.
 

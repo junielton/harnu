@@ -67,6 +67,12 @@ describe('reduceTaskState', () => {
     expect(reduceTaskState('completed', ev('SessionStart', 'resume'))).toBe('idle')
   })
 
+  it('SessionStart after a compaction keeps the state: the turn it came in goes on', () => {
+    for (const s of ALL) expect(reduceTaskState(s, ev('SessionStart', 'compact'))).toBe(s)
+    for (const source of ['startup', 'resume', 'clear', 'fork', undefined])
+      expect(reduceTaskState('working', ev('SessionStart', source))).toBe('idle')
+  })
+
   it('SessionEnd → completed, but SessionEnd(reason=clear) → idle', () => {
     expect(reduceTaskState('idle', ev('SessionEnd'))).toBe('completed')
     expect(reduceTaskState('working', ev('SessionEnd', 'clear'))).toBe('idle')
