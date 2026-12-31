@@ -6,8 +6,8 @@
  * Harnu cannot answer prints an explicit `deny` and exits 0, within the curl limit and far inside the
  * group's own timeout. Without Harnu's variables (an `agy` Harnu did not start) it prints `{}` at once.
  */
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { execFileSync, spawn } from 'node:child_process'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { createHash, createHmac } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import {
@@ -35,6 +35,9 @@ import {
 import { ANTIGRAVITY_ROW_ENV } from '../src/main/providers/antigravity/adapter'
 import { antigravityInjectReply } from '../src/main/providers/antigravity/hook-events'
 import { AGENT_REPLY_NONCE_HEADER, AGENT_REPLY_PROOF_HEADER } from '../src/shared/agent-reply-proof'
+
+// Each run is a real shell with a dozen children: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
 
 const TOKEN = '0f8fad5b-d9cb-469f-a165-70867728950e'
 const ROW = 'synthetic-9b2f1c3e-0000-4000-8000-000000000001'
@@ -111,7 +114,18 @@ afterAll(async () => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-afterEach(() => {
+afterEach(async () => {
+  // Only a test that timed out leaves a script running: end it, so it cannot ask in the next one.
+  await Promise.all(
+    [...running].map(([child, closed]) => {
+      try {
+        process.kill(-child.pid!, 'SIGKILL')
+      } catch {
+        // it ended by itself
+      }
+      return closed
+    })
+  )
   reply = { status: 200, body: '{}' }
   seen.length = 0
 })
@@ -124,17 +138,21 @@ interface Run {
   stdinError: string | null
 }
 
+/** The scripts still running, each with its end. */
+const running = new Map<ChildProcess, Promise<Run>>()
+
 function run(
   event: string,
   env: Record<string, string>,
   stdin = FIXTURE,
   shell = 'bash'
 ): Promise<Run> {
-  return new Promise((resolve) => {
-    const started = Date.now()
-    const child = spawn(shell, [script, event], {
-      env: { PATH: process.env.PATH ?? '/usr/bin:/bin', ...env }
-    })
+  const started = Date.now()
+  const child = spawn(shell, [script, event], {
+    env: { PATH: process.env.PATH ?? '/usr/bin:/bin', ...env },
+    detached: true // a process group of its own, so its children end with it
+  })
+  const closed = new Promise<Run>((resolve) => {
     let stdout = ''
     let stderr = ''
     let stdinError: string | null = null
@@ -143,11 +161,14 @@ function run(
     child.stdout.setEncoding('utf8')
     child.stdout.on('data', (c) => (stdout += c))
     child.stderr.on('data', (c) => (stderr += c))
-    child.on('close', (code) =>
+    child.on('close', (code) => {
+      running.delete(child)
       resolve({ code, stdout, stderr, ms: Date.now() - started, stdinError })
-    )
+    })
     child.stdin.end(stdin)
   })
+  running.set(child, closed)
+  return closed
 }
 
 /** An endpoint file with the proof key beside it, as the bridge writes them; `null` = no key. */

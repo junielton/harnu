@@ -16,6 +16,10 @@ import * as path from 'node:path'
 import { setTimeout as realSleep } from 'node:timers/promises'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 
+// Real files are read before a confirm is raised or settles, which a loaded machine can make slow.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
+const WAIT = { timeout: 20_000 }
+
 const h = vi.hoisted(() => ({
   userDataDir: '',
   denied: [] as string[],
@@ -181,7 +185,7 @@ async function settledApproval(id: string): Promise<Record<string, unknown>> {
     const res = await approval(id)
     expect(res.status).not.toBe('pending')
     return res
-  })
+  }, WAIT)
 }
 
 async function spawnAgent(): Promise<{ id: string; proc: Proc }> {
@@ -206,18 +210,13 @@ const auditResults = (): string[] => getAuditLog().map((r) => r.result)
 
 /** Wait (real timers) until the confirm core has raised `n` confirms in total. */
 async function confirmRaised(n: number): Promise<ConfirmWire> {
-  await vi.waitFor(() => expect(wires.length).toBeGreaterThanOrEqual(n))
+  await vi.waitFor(() => expect(wires.length).toBeGreaterThanOrEqual(n), WAIT)
   return wires[n - 1]!
 }
 
-/** Same wait under fake timers, without moving the clock by more than a millisecond a step. */
+/** Same wait under fake timers: `waitFor` polls in real time and moves the clock 1 ms a check. */
 async function confirmRaisedFake(n: number): Promise<ConfirmWire> {
-  // The pipeline reads real files before it parks, so yield to the real event loop too.
-  for (let i = 0; i < 2_000 && wires.length < n; i++) {
-    await new Promise((resolve) => setImmediate(resolve))
-    await vi.advanceTimersByTimeAsync(1)
-  }
-  expect(wires.length).toBeGreaterThanOrEqual(n)
+  await vi.waitFor(() => expect(wires.length).toBeGreaterThanOrEqual(n), { ...WAIT, interval: 1 })
   return wires[n - 1]!
 }
 
@@ -247,10 +246,12 @@ beforeEach(async () => {
   h.procs.length = 0
   h.optedIn = [h.open]
   h.denied = [blocked]
-  wires = []
+  // Its own list: a confirm that a failed test left on its way is not counted in the next one.
+  const raised: ConfirmWire[] = []
+  wires = raised
   confirm = createConfirmCore({
     send: (wire) => {
-      wires.push(wire)
+      raised.push(wire)
       return true
     },
     setTimer: (fn, ms) => setTimeout(fn, ms),
