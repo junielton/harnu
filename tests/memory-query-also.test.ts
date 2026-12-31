@@ -32,8 +32,8 @@ vi.mock('../src/main/mcp/memory-page-cache', async (load) => {
 
 import { queryMemory, type MemoryQueryAnswer } from '../src/main/mcp/memory-store'
 import { releasePageCache } from '../src/main/mcp/memory-page-cache'
-import { rankList } from '../src/main/mcp/memory-rank-core'
-import { readAlso } from '../src/main/mcp/memory-also-core'
+import { rankList, type PageHits, type RankedList } from '../src/main/mcp/memory-rank-core'
+import { mergeRanked, readAlso } from '../src/main/mcp/memory-also-core'
 import { buildLinkIndex } from '../src/main/mcp/memory-links-core'
 import { MCP_TOOLS } from '../src/main/mcp/tool-catalog'
 import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
@@ -683,6 +683,130 @@ describe('keeps what a person relies on', () => {
       // The same chain closed on itself: nothing moves.
       expect(await ask(looped), `${also}`).toEqual(await ask(alone))
     }
+  })
+
+  it('never moves the successor down to give the only page with all the words its place', async () => {
+    const apart = ['amber', 'gate', 'violet', 'meadow']
+      .map(
+        (word, at) => `## Part ${at}\n\nThe ${word} of this part.\n\n${'Still more. '.repeat(40)}`
+      )
+      .join('\n\n')
+    const many = (word: string): Record<string, string> =>
+      Object.fromEntries(
+        [1, 2, 3, 4].map((n) => [id(`${word}-${n}`), note(`${word} ${n}`, `The ${word}.`)])
+      )
+    const dir = await memory({
+      'pages/decision-old': decision(1, 'Old', apart, 2),
+      'pages/decision-new': decision(2, 'New', 'The amber gate, violet.'),
+      ...Object.fromEntries(
+        [1, 2, 3, 4, 5, 6].map((n) => [id(`two-${n}`), note(`Two ${n}`, 'The amber gate.')])
+      ),
+      ...many('copper'),
+      ...many('harbor'),
+      ...many('lantern')
+    })
+    const ask = async (limit: number): Promise<string[]> =>
+      names(
+        await queryMemory(dir, 'amber gate violet meadow', {
+          also: ['copper', 'harbor', 'lantern'],
+          limit,
+          graph: false
+        })
+      )
+    const all = await ask(20)
+    expect(all[0]).toBe('pages/decision-new')
+    expect(all.indexOf('pages/decision-old')).toBeGreaterThan(5)
+    for (const limit of [5, 4]) {
+      const got = await ask(limit)
+      expect(got.slice(0, 2), `limit ${limit}`).toEqual([
+        'pages/decision-new',
+        'pages/decision-old'
+      ])
+      expect(got, `limit ${limit}`).toHaveLength(limit)
+    }
+  })
+
+  it('gives a page no worse place for a smaller limit, on merged lists made at random', () => {
+    let seed = 7
+    const below = (n: number): number => (seed = (seed * 48271) % 2147483647) % n
+    const pages = Array.from({ length: 30 }, (_, i) => `p${i}`)
+    const some = (): string[] => {
+      const left = [...pages]
+      return Array.from({ length: 3 + below(14) }, () => left.splice(below(left.length), 1)[0])
+    }
+    let placed = 0
+    for (let turn = 0; turn < 3000; turn++) {
+      const orders = Array.from({ length: 2 + below(3) }, some)
+      const complete = orders[0][below(orders[0].length)]
+      const full = new Set(orders[0].slice(0, below(5)))
+      // Each page at most one successor, always a later name: no loop.
+      const replaced = new Map<string, string>()
+      for (let i = below(8); i > 0; i--) {
+        const old = below(29)
+        replaced.set(`p${old}`, `p${old + 1 + below(29 - old)}`)
+      }
+      if (below(2)) {
+        const next = orders[0][below(orders[0].length)]
+        if (next > complete) replaced.set(complete, next)
+      }
+      const hit = (page: string): PageHits => ({
+        page,
+        title: page,
+        kind: 'concept',
+        weight: 1,
+        lines: [],
+        matches: [],
+        lacks: full.has(page) ? 0 : 1,
+        ...(page === complete ? {} : { missing: ['amber'] })
+      })
+      const lists: RankedList[] = orders.map((order) => {
+        const row = (page: string): RankedList['pages'][number] => ({
+          page,
+          title: page,
+          kind: 'concept',
+          scope: 'repo',
+          via: 'hit',
+          hits: 0,
+          score: 1
+        })
+        return {
+          pages: order.map(row),
+          rowOf: row,
+          hits: order.map(hit),
+          hitOf: (page) => (order.includes(page) ? hit(page) : undefined),
+          claim: () => 0,
+          linesOf: () => []
+        }
+      })
+      const ask = (limit: number): string[] =>
+        mergeRanked(
+          lists,
+          limit,
+          () => [],
+          (page) => replaced.get(page)
+        ).pages.map((page) => page.page)
+      const all = ask(50)
+      // The places the rules reserve: the only page with all the words, with what replaced it, and
+      // each phrasing's best page.
+      const reserved = new Set([complete, ...orders.slice(1).map((order) => order[0])])
+      const successor = replaced.get(complete)
+      for (let limit = 2; limit <= 20; limit++) {
+        const got = ask(limit)
+        got.forEach((page, at) => {
+          const jumped = got.slice(0, at).filter((other) => {
+            const was = all.indexOf(other)
+            const appended = other === successor && all.indexOf(page) < was
+            return (reserved.has(other) || appended) && was > all.indexOf(page)
+          })
+          expect(at, `turn ${turn} limit ${limit} ${page}`).toBeLessThanOrEqual(
+            all.indexOf(page) + jumped.length
+          )
+        })
+        if (got.includes(complete) && all.indexOf(complete) >= limit) placed++
+      }
+    }
+    // The case is drawn often enough to mean something.
+    expect(placed).toBeGreaterThan(1000)
   })
 
   it('counts a pair as two of the three leading full matches', async () => {
