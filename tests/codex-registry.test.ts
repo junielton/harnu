@@ -113,7 +113,7 @@ describe('Codex CLI in the registry', () => {
     expect(adapterFor('codex').displayName).toBe('Codex CLI')
   })
 
-  it('the static defaults claim what F5 wires so far, and nothing else', () => {
+  it('the static defaults claim what is wired so far, and nothing else', () => {
     expect(CODEX_MANIFEST_DEFAULTS).toEqual({
       provider: 'codex',
       testedRange: { min: '0.180.0', max: '0.180.0' },
@@ -131,7 +131,7 @@ describe('Codex CLI in the registry', () => {
       headless: true,
       answersApprovals: true,
       externalSessions: 'all',
-      receivesMessages: false,
+      receivesMessages: true,
       subagents: 'none',
       liveness: { firstEventMs: 5_000, countsFrom: 'launch' },
       launch: { models: 'free-text', effort: true, postures: ['ask', 'read-only', 'bypass'] },

@@ -233,6 +233,7 @@ import { registerDigestEngine, closeDigestEngine, setDigestNoticeBridge } from '
 import {
   recipientSessionKey,
   registerMessageNoticeIpc,
+  reportMessagesAtQuit,
   setMessageDeliveryBridge
 } from './message-delivery'
 import { bypassQuitConfirm, guardQuit, registerQuitConfirm } from './quit-confirm'
@@ -1573,6 +1574,8 @@ const shutdownTransaction = createShutdown({
     // T545 F3: SIGKILL to every agent server's process group, with no grace. The steps start in the same tick as
     // `before-quit`, so it goes out before anything is waited for.
     () => serverPort().stopAllNow(),
+    // T545 F10: the window still runs, so Activity gets the messages between sessions that never went.
+    () => reportMessagesAtQuit(),
     // BUG-54 (D7): record the sessions that were still `working` at this instant as the new `lastShutdown` set. The
     // ledger is the only component present here, so it is the only place that can tell "interrupted by THIS quit"
     // from a transcript's dirty tail 71 hours old. Best-effort: a hard crash records nothing, and the safe fallback

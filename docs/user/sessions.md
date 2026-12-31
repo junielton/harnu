@@ -109,7 +109,7 @@ The row then stays on the conversation it had until you open another.
 
 What does not work yet:
 
-- A session an agent or an automation started, and a conversation you open with `/new`, `/clear`, `/fork` or `/resume` in Codex's terminal, has no [Harnu verbs](agent-control.md#harnus-verbs-in-a-codex-session-experimental). One started for a mission step has only the verbs of that step. No Codex session can get a message from another session.
+- A session an agent or an automation started, and a conversation you open with `/new`, `/clear`, `/fork` or `/resume` in Codex's terminal, has no [Harnu verbs](agent-control.md#harnus-verbs-in-a-codex-session-experimental); one an agent or an automation started can only read the [messages other sessions send it](agent-control.md#sessions-talking-to-each-other). One started for a mission step can also use the verbs of that step.
 - An automation cannot run on Codex. A roadmap card can, when an agent names Codex as [its client](roadmap-board.md#a-cards-client), also one that is a mission step.
 - Harnu never parks a Codex session to save memory. Closing its tab leaves it running, too: it ends when you quit Codex in its terminal, close the session in the System Monitor, or quit Harnu. A session closed in the System Monitor leaves the sidebar until you rescan.
 - The New session dialog has no options for Codex (a model, or a posture such as Read only). A session runs with what your own Codex settings say about approvals and the sandbox.

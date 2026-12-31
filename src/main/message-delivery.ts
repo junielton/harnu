@@ -19,11 +19,18 @@ import * as path from 'node:path'
 import type { DeliveryResult, PromptPort, SessionRef, SessionState } from '../shared/agent-adapter'
 import type { MessageEnvelope } from '../shared/message-envelope'
 import { parseSessionId } from '../shared/session-id'
-import { adapterBindings } from './adapter-router'
+import {
+  adapterBindings,
+  addRouterSink,
+  readsHooks,
+  sessionAddress,
+  type RoutedEvent
+} from './adapter-router'
 import { adapterFor } from './adapter-registry'
 import { addTaskEventObserver, getTaskState, type HookTaskEvent } from './detect/task-state-hub'
 import { isHibernated } from './hibernation'
 import { appendAudit } from './mcp/audit-log'
+import { isBlockedForAgents } from './mcp/folder-block'
 import { createMessageQueue, type MessageQueue } from './message-queue-core'
 import { createMessageStore, type MessageStore } from './message-store'
 import { bodyHashPrefix } from './messaging-socket'
@@ -34,6 +41,7 @@ import {
   sessionScreenFor,
   writeHarnuBytes
 } from './pty'
+import { isClientEnabled } from './experimental-clients'
 import { createNoticeGuard, type NoticeHoldReason } from './message-notice-guard'
 
 // ---- the body store ------------------------------------------------------------
@@ -116,7 +124,7 @@ export interface DeliveryNotice {
   chars: number
   hash: string
   /** Why an expired message never reached the prompt. */
-  why?: 'timeout' | 'session-ended' | 'refused'
+  why?: 'timeout' | 'session-ended' | 'quit' | 'refused'
   /** For `refused`: the adapter's reason. */
   reason?: string
 }
@@ -124,8 +132,13 @@ export interface DeliveryNotice {
 export interface MessageDeliveryDeps {
   now(): number
   store: MessageStore
-  /** The recipient's adapter's `deliverMessage`. */
-  deliver(ref: SessionRef, envelope: MessageEnvelope, body: string): Promise<DeliveryResult>
+  /** The recipient's adapter's `deliverMessage`, if the operator still lets the message go. */
+  deliver(
+    ref: SessionRef,
+    envelope: MessageEnvelope,
+    body: string,
+    folder: string
+  ): Promise<DeliveryResult>
   stateOf(recipient: string): SessionState | undefined
   /** Why the last attempt wrote nothing at an idle prompt, when the guard said. */
   holdOf?(recipient: string): NoticeHoldReason | undefined
@@ -141,6 +154,10 @@ export interface MessageDelivery {
   send(req: SendRequest): Promise<SendOutcome>
   /** A folded task-state edge from the hub. */
   onTaskEvent(ev: Pick<HookTaskEvent, 'sessionId' | 'taskState'>): void
+  /** The session is over, by another word than a task-state edge: what waits for it expires. */
+  onSessionEnd(recipient: string): void
+  /** Harnu quits, and the queue with it: what waits for any session, a parked one too, expires. */
+  onQuit(): void
   /** How many messages wait for `recipient`. */
   queued(recipient: string): number
   dispose(): void
@@ -160,12 +177,18 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
   const queue: MessageQueue<Pending> = createMessageQueue<Pending>({ now: deps.now })
   /** Recipients with a delivery attempt in flight: one paste at a time per session. */
   const busy = new Set<string>()
+  /** Those of them whose session ended meanwhile: what comes back from the attempt waits for nobody. */
+  const endedMeanwhile = new Set<string>()
   /** One retry timer per recipient whose notice was refused while it stayed idle. */
   const retries = new Map<string, unknown>()
   let timer: unknown = null
   let timerAt: number | undefined
+  let quitting = false
 
-  function expired(entries: Array<{ item: Pending }>, why: 'timeout' | 'session-ended'): void {
+  function expired(
+    entries: Array<{ item: Pending }>,
+    why: 'timeout' | 'session-ended' | 'quit'
+  ): void {
     for (const { item } of entries) {
       deps.store.drop(item.envelope.id)
       deps.report({ ...notice(item, 'expired'), why })
@@ -240,6 +263,20 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
     }
   }
 
+  /** Nobody will read what waits for `recipient`: the operator is told now, not at its deadline. */
+  function sessionEnded(recipient: string, why: 'session-ended' | 'quit' = 'session-ended'): void {
+    if (busy.has(recipient)) endedMeanwhile.add(recipient)
+    if (queue.count(recipient) === 0) return
+    const retry = retries.get(recipient)
+    if (retry !== undefined) deps.clearTimer(retry)
+    retries.delete(recipient)
+    expired(
+      queue.clear(recipient).map((item) => ({ item })),
+      why
+    )
+    arm()
+  }
+
   /** Deliver the oldest queued message of `recipient`, once. */
   async function flushOne(recipient: string): Promise<void> {
     if (busy.has(recipient)) return
@@ -257,16 +294,18 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
     }
     busy.add(recipient)
     try {
-      const r = await deps.deliver(item.ref, item.envelope, body.body)
+      const r = await deps.deliver(item.ref, item.envelope, body.body, item.folder)
       if (r.outcome === 'delivered') deps.report(notice(item, 'delivered'))
       else if (r.outcome === 'queued') {
-        queue.requeueFront(recipient, item)
+        if (endedMeanwhile.has(recipient)) expired([{ item }], quitting ? 'quit' : 'session-ended')
+        else queue.requeueFront(recipient, item)
       } else {
         if (!r.keepBody) deps.store.drop(item.envelope.id)
         deps.report({ ...notice(item, 'expired'), why: 'refused', reason: r.reason })
       }
     } finally {
       busy.delete(recipient)
+      endedMeanwhile.delete(recipient)
       arm()
       // Whatever is left gets a timer: after a refusal the session stays idle, with no edge to come.
       retryLater(recipient)
@@ -277,6 +316,7 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
     hasRoom: (recipient) => queue.hasRoom(recipient),
 
     async send(req): Promise<SendOutcome> {
+      if (quitting) return { status: 'refused', reason: 'Harnu is quitting' }
       if (!queue.hasRoom(req.recipient)) return { status: 'refused', reason: 'MESSAGE_QUEUE_FULL' }
       deps.store.put({
         envelope: req.envelope,
@@ -302,11 +342,15 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
       }
       busy.add(req.recipient)
       let r: DeliveryResult
+      let ended: boolean
       try {
-        r = await deps.deliver(req.ref, req.envelope, req.body)
+        r = await deps.deliver(req.ref, req.envelope, req.body, req.folder)
       } finally {
         busy.delete(req.recipient)
+        ended = endedMeanwhile.delete(req.recipient)
       }
+      if (ended && r.outcome === 'queued')
+        r = { outcome: 'refused', reason: 'the session ended before the message reached it' }
       if (r.outcome === 'delivered') return { status: 'delivered' }
       if (r.outcome === 'queued') {
         // Ahead of anything that queued during the attempt: the order is the order of the calls.
@@ -331,19 +375,16 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
     },
 
     onTaskEvent(ev) {
-      if (queue.count(ev.sessionId) === 0) return
-      if (ev.taskState === 'completed' || ev.taskState === 'stopped') {
-        const retry = retries.get(ev.sessionId)
-        if (retry !== undefined) deps.clearTimer(retry)
-        retries.delete(ev.sessionId)
-        expired(
-          queue.clear(ev.sessionId).map((item) => ({ item })),
-          'session-ended'
-        )
-        arm()
-        return
-      }
-      if (ev.taskState === 'idle') void flushOne(ev.sessionId)
+      if (ev.taskState === 'completed' || ev.taskState === 'stopped') sessionEnded(ev.sessionId)
+      else if (ev.taskState === 'idle' && queue.count(ev.sessionId) > 0) void flushOne(ev.sessionId)
+    },
+
+    onSessionEnd: (recipient) => sessionEnded(recipient),
+
+    onQuit() {
+      quitting = true
+      for (const recipient of new Set([...queue.recipients(), ...busy]))
+        sessionEnded(recipient, 'quit')
     },
 
     queued: (recipient) => queue.count(recipient),
@@ -462,6 +503,8 @@ export const messagePromptPort: PromptPort = {
 
 /** Why a message waited out its hour, from the last time Harnu tried to type its notice. */
 function expiredWhy(recipient: string): string {
+  if (wasLeft(recipient))
+    return 'It waited 60 minutes while the terminal of the session was on another conversation.'
   switch (noticeGuard.lastHold(recipient)) {
     case 'unreadable':
       return "Harnu could not find an empty prompt on the session's screen: a picker or dialog stayed open, the pane was too narrow to show the whole prompt, or this Copilot version draws it in a way Harnu does not read."
@@ -496,7 +539,9 @@ function reportNotice(n: DeliveryNotice): void {
           ? `Harnu could not deliver it: ${n.reason ?? 'the delivery was refused'}.`
           : n.why === 'session-ended'
             ? 'The session ended before the message reached its prompt.'
-            : expiredWhy(n.recipient),
+            : n.why === 'quit'
+              ? 'Harnu quit before the message reached its prompt.'
+              : expiredWhy(n.recipient),
       kind: 'warning',
       sessionId: n.recipient
     })
@@ -506,15 +551,55 @@ function reportNotice(n: DeliveryNotice): void {
 let delivery: MessageDelivery | null = null
 let unsubscribe: (() => void) | null = null
 
+/**
+ * T545 F10: a client with hooks says itself that its session ended, and the hub passes that on. For one
+ * without them (Codex) the end is Harnu's own: its process exited, or its server is lost for good. A
+ * parked session keeps what waits for it.
+ */
+function endsHooklessSession({ provider, event }: RoutedEvent): boolean {
+  const over =
+    (event.type === 'session.ended' && event.reason !== 'park') ||
+    (event.type === 'provider.error' && event.kind === 'disconnected')
+  return over && !readsHooks(provider)
+}
+
+/**
+ * Row → the conversations its terminal was on (`/new` starts another), the one it is on last. An end is
+ * the end for all of them. A conversation belongs to the row that opened it last. Kept here because the
+ * router knows a row's latest one alone, and none once the row is re-keyed to its transcript.
+ */
+const conversations = new Map<string, Set<string>>()
+addRouterSink(({ provider, event }) => {
+  if (event.type !== 'identity.bound' || readsHooks(provider)) return
+  const address = sessionAddress(provider, event.nativeId)
+  for (const held of conversations.values()) held.delete(address)
+  const own = conversations.get(event.harnuSessionId) ?? new Set()
+  conversations.set(event.harnuSessionId, own.add(address))
+})
+
+/** Whether the terminal that had this conversation went on with another. */
+function wasLeft(address: string): boolean {
+  return [...conversations.values()].some((c) => c.has(address) && [...c].at(-1) !== address)
+}
+
+/** Why a message may not go any more, asked at the moment it would: the operator may have changed it. */
+async function noLongerAllowed(recipient: string, folder: string): Promise<string | undefined> {
+  const provider = parseSessionId(recipient)?.provider ?? ''
+  if (!isClientEnabled(provider)) return 'its client is turned off'
+  return (await isBlockedForAgents(folder)) ? 'its folder is blocked for agents' : undefined
+}
+
 /** The process-wide delivery, subscribed to the task-state hub on first use. */
 export function sharedMessageDelivery(): MessageDelivery {
   if (delivery) return delivery
   const d = createMessageDelivery({
     now: () => Date.now(),
     store: sharedMessageStore(),
-    deliver: async (ref, envelope, body) => {
-      const provider =
-        ref.harnuSessionId === undefined ? undefined : parseSessionId(ref.harnuSessionId)?.provider
+    deliver: async (ref, envelope, body, folder) => {
+      const recipient = ref.harnuSessionId ?? ''
+      const reason = await noLongerAllowed(recipient, folder)
+      if (reason !== undefined) return { outcome: 'refused', reason }
+      const provider = parseSessionId(recipient)?.provider
       const adapter = provider ? adapterFor(provider) : undefined
       if (!adapter?.deliverMessage) return { outcome: 'refused', reason: 'no delivery path' }
       return adapter.deliverMessage(ref, envelope, body)
@@ -525,9 +610,25 @@ export function sharedMessageDelivery(): MessageDelivery {
     setTimer: (fn, ms) => setTimeout(fn, ms),
     clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>)
   })
-  unsubscribe = addTaskEventObserver((ev) => d.onTaskEvent(ev))
+  const offStates = addTaskEventObserver((ev) => d.onTaskEvent(ev))
+  const offEnds = addRouterSink((routed) => {
+    const row = routed.event.ref.harnuSessionId
+    if (row === undefined || !endsHooklessSession(routed)) return
+    const over = conversations.get(row) ?? []
+    conversations.delete(row)
+    for (const address of over) d.onSessionEnd(address)
+  })
+  unsubscribe = () => {
+    offStates()
+    offEnds()
+  }
   delivery = d
   return d
+}
+
+/** A step of the quit, while the window can still show it: the queue is in memory, so what waits is lost. */
+export function reportMessagesAtQuit(): void {
+  delivery?.onQuit()
 }
 
 /** A label the operator recognizes in Activity: the folder's basename and a short id. */

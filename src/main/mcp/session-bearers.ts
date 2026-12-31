@@ -8,23 +8,29 @@
  * is a hash, never the bearer.
  */
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import type { StepScope } from './scope'
+import type { ClientScope } from './scope'
 
 export interface ClientSession {
   /** One launch of the session. Opened again, it is another one. */
   readonly id: string
   /** The session's address (`provider:nativeId`), once its client has named it. */
   address?: string
-  /** T545 F7: Harnu started it for one step of a mission, so it holds that step's verbs and no others. */
-  readonly step?: StepScope
+  /**
+   * What the bearer is narrowed to: the verbs of the mission step the session was started for (T545 F7),
+   * or the messages sent to it (F10). Absent: it holds what an ordinary client holds.
+   */
+  readonly scope?: ClientScope
 }
 
 const byHash = new Map<string, ClientSession>()
 const hashOf = (bearer: string): string => createHash('sha256').update(bearer).digest('hex')
 
-export function issueSessionBearer(step?: StepScope): { bearer: string; session: ClientSession } {
+export function issueSessionBearer(scope?: ClientScope): {
+  bearer: string
+  session: ClientSession
+} {
   const bearer = `ses_${randomBytes(32).toString('base64url')}`
-  const session: ClientSession = { id: randomUUID(), ...(step ? { step } : {}) }
+  const session: ClientSession = { id: randomUUID(), ...(scope ? { scope } : {}) }
   byHash.set(hashOf(bearer), session)
   return { bearer, session }
 }

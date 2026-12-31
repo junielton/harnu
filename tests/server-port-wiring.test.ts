@@ -150,6 +150,16 @@ describe('quitting', () => {
     expect(calls).not.toContain('stopAllNow')
   })
 
+  it('tells the operator about the messages that wait, while the window can still show it', () => {
+    const calls = quit(quitSource())
+    expect(calls.filter((c) => c === 'reportMessagesAtQuit')).toHaveLength(1)
+    expect(calls.indexOf('reportMessagesAtQuit')).toBeLessThan(calls.indexOf('stopServices'))
+    const cancelled = quit(quitSource(), {
+      guardQuit: (event: { preventDefault(): void }) => event.preventDefault()
+    })
+    expect(cancelled).not.toContain('reportMessagesAtQuit')
+  })
+
   it('a cancelled quit leaves the servers running', () => {
     const calls = quit(quitSource(), {
       guardQuit: (event: { preventDefault(): void }) => event.preventDefault()

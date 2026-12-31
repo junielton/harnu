@@ -47,7 +47,7 @@ const server = http.createServer((req, res) => {
     })
     if (m.method === 'tools/call') {
       calls.push(m.params.name)
-      if (own.step) stepCalls.push({ ...own.step, tool: m.params.name })
+      if (own.scope) stepCalls.push({ ...own.scope, tool: m.params.name })
     }
     const result =
       m.method === 'initialize'
@@ -75,8 +75,8 @@ const accepts = (bearer) =>
 
 const issued = []
 /** One session as Harnu starts it: a token of its own, which ends with it. */
-async function session(name, nativeId, step) {
-  const { bearer, session: own } = bearers.issueSessionBearer(step)
+async function session(name, nativeId, scope) {
+  const { bearer, session: own } = bearers.issueSessionBearer(scope)
   issued.push(bearer)
   const mcp = { name: 'harnu', url, headers: { Authorization: `Bearer ${bearer}` } }
   const r = await open(name, { mcp }, nativeId)

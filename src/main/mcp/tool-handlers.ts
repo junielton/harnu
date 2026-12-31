@@ -271,6 +271,7 @@ import {
   claimsOnly,
   dropPendingSpawn,
   registerPendingSpawn,
+  verbsOf,
   type PendingSpawn,
   type NarrowScope,
   type RunScope
@@ -3432,18 +3433,18 @@ export const MESSAGE_BODY_NOTE =
 
 /**
  * T545 D7: serve a message body to its recipient, and only to it. The recipient is proven by its
- * scoped credential (role `recipient`); the main bearer has no per-session identity (ADR-0013), so it
+ * scoped credential (role `recipient`, or a mission step's that has the verb); the main bearer has no per-session identity (ADR-0013), so it
  * is refused like any other caller, and the refusal says nothing about the message.
  */
 const messageReadHandler: Handler = async (args, ctx) => {
   const messageId = strField(args, 'messageId') ?? ''
-  const caller = ctx.caller
-  if (caller?.kind !== 'scoped' || caller.scope.role !== 'recipient') {
+  const scope = ctx.caller?.kind === 'scoped' ? ctx.caller.scope : undefined
+  if (!scope || scope.role === 'observer' || !verbsOf(scope).includes('message_read')) {
     return errorResult(
       'NOT_THE_RECIPIENT: only the session a message was sent to can read it, through the Harnu tool it was started with. A session that is not that recipient cannot read it.'
     )
   }
-  const found = sharedMessageStore().read(messageId, caller.scope.sessionId)
+  const found = sharedMessageStore().read(messageId, scope.sessionId)
   if (found === 'not-recipient') {
     return errorResult(
       'NOT_THE_RECIPIENT: only the session a message was sent to can read it, through the Harnu tool it was started with. A session that is not that recipient cannot read it.'

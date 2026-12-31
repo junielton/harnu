@@ -702,6 +702,17 @@ from the spike:
   of its own, so nothing above Harnu's data folder counts for the answer. It adds
   131 ms at the median (134 ms where the project has a `.codex`); the 5 s of §5 stand. `ServerSpec.ownEnv` gives such a server none of the operator's
   environment but what finds programs.
+- **2026-12-31, T545 F10 (messages to Codex):** `receivesMessages` is true for Codex. Its `deliverMessage` starts a turn
+  with the notice on the session's own connection, only while the thread is idle, so nothing is pasted and no screen is
+  read. The message's id goes with it (`clientUserMessageId`), so a send whose answer was lost is looked up in the thread
+  and never repeated. A session an agent launched gets a server credential as F5's, narrowed to D7's `recipient`
+  role (`LaunchRequest.mcp`, not `messageTool`: Codex returns its id only after the launch); one of a mission step
+  (F7) keeps its step's role and holds `message_read` beside it. One key has one scope, never two. A client without
+  hooks tells no end of its own, so the queue takes it from the router: `session.ended` but for a park, and
+  `provider.error` with `disconnected`. An end is the end for every conversation the row had (`/new`). Codex loads what
+  `$name`, `[$name](path)` and `[@name](plugin://…)` in a user turn name, so the line keeps only letters, digits and
+  plain punctuation of a title. The queue asks again, for every client, whether the folder is blocked or the client is
+  off when a message goes.
 
 ### 11. IPC: rename once, no alias layer
 

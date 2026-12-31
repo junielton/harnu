@@ -104,7 +104,7 @@ describe('matrixRows', () => {
         usagePanels: 'on',
         observeWorker: 'refused',
         actWorker: 'refused',
-        messageSession: 'refused',
+        messageSession: 'on', // T545 F10
         orchestratorGuard: 'refused',
         environmentDoc: 'on',
         mcpVerbs: 'on',

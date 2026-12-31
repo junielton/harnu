@@ -96,11 +96,26 @@ export interface CodexSession {
   /** Whether Codex runs Harnu's guard hook before each call of this thread. Asks Codex; never rejects. */
   toolGate(): Promise<ToolGateReading>
   /**
+   * Start a turn with `text` on `threadId`, as if the operator had sent it, when the terminal is on that
+   * thread and it is idle. `id` marks the text for Codex, so an answer that is lost can be looked up:
+   * the text never goes out twice. What the operator has typed and not sent stays as it is.
+   */
+  say(threadId: string, text: string, id: string): Promise<Said>
+  /**
    * Close the connection and let go of the server, also while the session starts (`ready` then
    * rejects). Resolves when the server is gone. A session that fails to start closes itself.
    */
   close(): Promise<void>
 }
+
+/**
+ * `not-now`: Codex was not told. `unsure`: it may have the text, and could not say so. `refused`: it
+ * answered with an error.
+ */
+export type Said = 'said' | 'not-now' | 'unsure' | 'refused'
+
+/** How many of a thread's last turns are searched for a text whose answer was lost. */
+const TURNS_SEARCHED = 3
 
 /** Connections in a row that may drop while the session joins its thread again. */
 const MAX_REJOINS = 5
@@ -142,7 +157,7 @@ interface ThreadAnswer {
 }
 
 interface TurnsAnswer {
-  data?: Array<{ id?: unknown }>
+  data?: Array<{ id?: unknown; items?: Array<{ type?: unknown; clientId?: unknown }> }>
 }
 
 export function openCodexSession(
@@ -164,6 +179,8 @@ export function openCodexSession(
   let droppedRejoins = 0
   /** Whether Harnu hears all of the thread: its items, tokens and requests, not only its state. */
   let joined: 'yes' | 'no' | 'joining' = 'yes'
+  /** The connection is back, and what the thread does by now is not known yet. */
+  let rejoining = false
   /** The name Harnu gave a thread of `/new`, until its first prompt or the operator gives a better one. */
   let givenName: string | undefined
   let statusesHeard = 0
@@ -362,6 +379,34 @@ export function openCodexSession(
     return typeof turnId === 'string' ? turnId : undefined
   }
 
+  async function say(id: string, text: string, messageId: string): Promise<Said> {
+    // A state of before a lost connection, or of a thread half heard, may hide an open approval.
+    if (rejoining || joined !== 'yes') return 'not-now'
+    if (silent || id !== threadId || !fold?.isIdle()) return 'not-now'
+    try {
+      await client.request(
+        'turn/start',
+        { threadId: id, input: [{ type: 'text', text }], clientUserMessageId: messageId },
+        { onlyIfReady: true }
+      )
+      return 'said'
+    } catch (err) {
+      const code = err instanceof CodexRpcError ? err.code : undefined
+      if (code === 'NOT_SENT') return 'not-now'
+      if (code === 'RPC_ERROR') return 'refused'
+      return (await hasMessage(id, messageId)) ? 'said' : 'unsure'
+    }
+  }
+
+  /** Whether Codex lists this message of Harnu's. A lost connection is waited for. */
+  async function hasMessage(id: string, messageId: string): Promise<boolean> {
+    const params = { threadId: id, limit: TURNS_SEARCHED, itemsView: 'full' }
+    const answer = await client.request<TurnsAnswer>('thread/turns/list', params).catch(() => null)
+    return (answer?.data ?? []).some((turn) =>
+      (turn.items ?? []).some((i) => i.type === 'userMessage' && i.clientId === messageId)
+    )
+  }
+
   const offExit = deps.servers.onExit((exit) => {
     if (exit.key === key && !exit.expected) lost()
   })
@@ -385,16 +430,22 @@ export function openCodexSession(
     if (silent || !fold) return
     const of = fold
     const id = threadId as string
+    rejoining = true
     try {
       if (joined !== 'yes') await nameNew(id)
       const { thread } = await resumeThread(id)
       droppedRejoins = 0
+      rejoining = false
       if (fold !== of || silent) return
       joined = 'yes'
       tell(of.rejoined(thread?.status))
       void checkLastTurn(of, id)
     } catch (err) {
-      if (silent || fold !== of) return
+      if (silent) return
+      if (fold !== of) {
+        rejoining = false
+        return
+      }
       // Dropped again: the client is already reconnecting, and calls this once more or gives up.
       const dropped = err instanceof CodexRpcError && err.code === 'DISCONNECTED'
       if (dropped && ++droppedRejoins < MAX_REJOINS) return
@@ -581,6 +632,7 @@ export function openCodexSession(
     },
     toolGate,
     answer: (requestId, answer) => (silent ? 'expired' : approvals.answer(requestId, answer)),
+    say,
     close
   }
 }

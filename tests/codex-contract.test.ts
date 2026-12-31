@@ -147,11 +147,14 @@ describe('Codex CLI contract', () => {
       'patch-headers',
       'hook-exit-2-denies',
       'hook-failure-blocks',
-      'no-hook-for-typed-input'
+      'no-hook-for-typed-input',
+      'message-beside-draft',
+      'client-id-listed',
+      'marker-loads'
     ])
     // Every one was seen on the tested version, not only on the spike's.
     for (const pin of CODEX_BEHAVIOUR_PINS) {
-      expect(pin.evidence).toMatch(/(T545-F[569]|BUG-37), on 0\.180\.0/)
+      expect(pin.evidence).toMatch(/(T545-F([569]|10)|BUG-37), on 0\.180\.0/)
     }
   })
 

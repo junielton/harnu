@@ -18,6 +18,7 @@ import type {
   AgentAdapter,
   CapabilityManifest,
   ClientStatics,
+  DeliveryResult,
   LaunchRequest,
   LaunchResult,
   Posture
@@ -35,6 +36,7 @@ import { parseCodexHeadlessOutput } from './headless-output'
 import { guardReply, guardVerdict } from './guard'
 import { GUARD_OFF, writeCodexGuardScript } from './guard-hook'
 import { createCodexListing } from './listing'
+import { codexMessageLine } from './message-line'
 import { codexProbeHome } from './paths'
 import { createCodexProber, type CodexProbeDeps, type ManifestDefaults } from './probe'
 import { CODEX_PROVIDER_ID } from './provider-id'
@@ -78,7 +80,7 @@ export const CODEX_MANIFEST_DEFAULTS: ManifestDefaults = {
   headless: true, // the seam only: no automation may use it (D-9), and nothing else does yet
   answersApprovals: true, // from the Inbox, once each; the terminal keeps its own prompt
   externalSessions: 'all', // also those started in a plain terminal (D-7)
-  receivesMessages: false, // F10
+  receivesMessages: true, // one line with turn/start; the body by message_read, for an agent's session
   subagents: 'none',
   liveness: { firstEventMs: 5_000, countsFrom: 'launch' }, // ten cold launches, 492 ms at most
   launch: { models: 'free-text', effort: true, postures: CODEX_POSTURES },
@@ -292,6 +294,26 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter & 
     },
     async answerGuardHook(event, body, armedFolderOf) {
       return event === 'preToolUse' ? guardReply(await guardVerdict(body, armedFolderOf)) : null
+    },
+    async deliverMessage({ nativeId }, envelope): Promise<DeliveryResult> {
+      const line = codexMessageLine(envelope)
+      if (nativeId === undefined) return { outcome: 'refused', reason: 'no session id' }
+      const said = await sessions.find({ nativeId })?.say(nativeId, line, envelope.id)
+      switch (said) {
+        case 'said':
+          return { outcome: 'delivered' }
+        case 'refused':
+          return { outcome: 'refused', reason: 'Codex CLI did not accept the notice' }
+        case 'unsure':
+          return {
+            outcome: 'refused',
+            reason:
+              'the connection to Codex CLI was lost while the notice was sent, and it may have arrived',
+            keepBody: true
+          }
+        default:
+          return { outcome: 'queued' }
+      }
     },
     async release(ref) {
       try {

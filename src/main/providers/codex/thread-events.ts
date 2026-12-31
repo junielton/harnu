@@ -40,6 +40,8 @@ export interface ThreadFold {
   joinedIn(turnId: string): void
   /** The id of the turn that runs now. */
   activeTurn(): string | undefined
+  /** Nothing runs and nothing waits for the operator. */
+  isIdle(): boolean
 }
 
 type Obj = Record<string, unknown>
@@ -255,6 +257,7 @@ export function createThreadFold(o: {
       turn = turnId
       heard = turnId
     },
-    activeTurn: () => turn
+    activeTurn: () => turn,
+    isIdle: () => shown === 'idle'
   }
 }
