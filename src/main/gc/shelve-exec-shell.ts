@@ -4,7 +4,7 @@
 //
 // The order is the safety argument:
 //   1. the world is still what was decided on (HEAD, work fingerprint, newest edit), nobody is in
-//      the folder, and the registration can be removed on its own (not locked, not ambiguous);
+//      the folder, its id is not on the Shelved list, and the registration can be removed on its own (not locked, not ambiguous);
 //   2. preserve with the repo's own dependency dirs, then verify against the live folder;
 //   3. the world is still what was decided on, once more, right before the delete;
 //   4. remember the shelve durably, so a crash mid-delete never reads as a removal;
@@ -28,7 +28,13 @@ import {
   type PreserveResult,
   type VerifyResult
 } from './shelve-shell'
-import { updateShelved, withShelved, withoutShelved, type ShelvedEntry } from './shelve-store'
+import {
+  readShelvedForUpdate,
+  updateShelved,
+  withShelved,
+  withoutShelved,
+  type ShelvedEntry
+} from './shelve-store'
 import { runFile as run } from '../spawn-runner'
 
 /** What the cycle decided: the worktree, and the facts that decision was made on. */
@@ -68,6 +74,8 @@ export interface ShelveExecDeps {
   inUse(worktreePath: string): Promise<boolean>
   /** A bot needs the folder right now (`gc-bots.ts`). A throw counts as yes. */
   botHold?(worktreePath: string): Promise<unknown>
+  /** An entry with this id is on the Shelved list right now. A throw counts as yes. */
+  isShelved(id: string): Promise<boolean>
   /** The worktree's own registration can be removed on its own (not locked, not ambiguous). */
   canUnregister(repoPath: string, worktreePath: string): Promise<boolean>
   manifest(repoPath: string): Promise<{ dependencyDirs: string[]; delegates: boolean }>
@@ -120,6 +128,14 @@ export async function shelveWorktree(
     if (busy) return fail('in-use', 'in-use', 'a session is, or may be, working in this folder')
     const bot = (await deps.botHold?.(d.worktreePath).catch(() => true)) ?? null
     if (bot) return fail('in-use', 'bot', 'a bot lives, or may live, in this folder')
+    // A second entry would replace the first, and the first archive would lose its protection.
+    if (await deps.isShelved(d.id).catch(() => true)) {
+      return fail(
+        'in-use',
+        'already-shelved',
+        'this worktree is on the Shelved list already, or the list cannot be read'
+      )
+    }
     return null
   }
 
@@ -235,6 +251,7 @@ export function defaultShelveExecDeps(
     probe: (d) => probeShelve({ item: { repoPath: d.repoPath, path: d.worktreePath } }),
     inUse: async (p) => (await import('../reaper/scanner-shell')).isFolderInUse(p),
     botHold: async (p) => (await import('./gc-bots')).botHold(p),
+    isShelved: async (id) => (await readShelvedForUpdate(file)).entries.some((e) => e.id === id),
     canUnregister: (repo, p) => canUnregister(repo, p, gitOut),
     manifest: (repo) => readShelveManifest(repo),
     preserve: preserveWorktree,

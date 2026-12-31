@@ -39,6 +39,8 @@ export interface ShelveCycleDeps {
   driftedCwds(): readonly string[]
   /** Stacks Cleanup has Paused (U3.5); a worktree whose only stacks are these can be shelved. */
   pausedStackIds?(): readonly string[]
+  /** Ids on the Shelved list right now; null (or a throw) when it cannot be read. */
+  shelvedIds(): Promise<ReadonlySet<string> | null>
   /** What the worktree itself says right now (HEAD, work fingerprint, last commit…). */
   probe(b: WorktreeBundle): Promise<ShelveProbe>
   /** Shelves one decided worktree (the executor). Never throws. */
@@ -121,7 +123,8 @@ export async function runShelveCycle(
   const ctx = {
     prefs,
     driftedCwds: deps.driftedCwds(),
-    pausedStackIds: deps.pausedStackIds?.() ?? []
+    pausedStackIds: deps.pausedStackIds?.() ?? [],
+    shelvedIds: await deps.shelvedIds().catch(() => null)
   }
 
   for (const [id, note] of state.shelveFailures) {

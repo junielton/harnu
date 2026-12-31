@@ -197,8 +197,16 @@ describe('nothing Harnu does on its own takes it', () => {
     const plan = planCycle([judged(over)], prefs, NOW)
     expect(JSON.stringify(plan)).not.toContain(WT)
     const open = { fate: { fate: 'closed-unmerged' as const, signal: null, strong: false } }
-    expect(shelveCandidate(judged(open), { prefs, driftedCwds: [] })).toBeNull()
-    expect(shelveCandidate(judged({ ...open, ...over }), { prefs, driftedCwds: [] })).toBe('bot')
+    expect(
+      shelveCandidate(judged(open), { prefs, driftedCwds: [], shelvedIds: new Set() })
+    ).toBeNull()
+    expect(
+      shelveCandidate(judged({ ...open, ...over }), {
+        prefs,
+        driftedCwds: [],
+        shelvedIds: new Set()
+      })
+    ).toBe('bot')
   })
 
   it('a merged PR does not release it, and archives nobody', () => {
