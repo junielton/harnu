@@ -1,0 +1,281 @@
+/**
+ * T545 stp-11: Codex's "Approve for me" for the sessions agents start, by Harnu's adapter against the
+ * installed Codex. The config allows everything and has another folder and the network for
+ * `workspace-write`; the project has rules of its own for the model. The fake model reviews, and
+ * `$SPIKE_DIR/mode` says how.
+ *
+ *  - A: what such a session is started with, and what reaches the model.
+ *  - B: a refusal is the model's; a model that cannot answer hands over to the operator.
+ *  - C: parked and woken by a message, against what the config, Codex and the operator made of it.
+ *  - D: a saved Read only, a folder nobody trusted, and what a rules file does.
+ *  - E: what a resume's config does to a saved Read only, key by key.
+ *
+ * Writes `<RESULTS_DIR>/<date>-auto-mode.json`.
+ */
+import { execFile } from 'node:child_process'
+import fs from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import path from 'node:path'
+import { promisify } from 'node:util'
+import * as L from './lib.mjs'
+import { RpcClient } from './rpc.mjs'
+import { checklist, finish, startHarnu, until } from './harnu.mjs'
+
+const pexec = promisify(execFile)
+const { checks, check } = checklist()
+const facts = {}
+const mode = (m) => fs.writeFile(path.join(L.SPIKE_DIR, 'mode'), m)
+await mode('allow')
+
+const d = await L.makeHome('auto-mode')
+const toml = path.join(d.codexHome, 'config.toml')
+const PLAIN = await fs.readFile(toml, 'utf8')
+const extra = `
+[sandbox_workspace_write]
+writable_roots = ["${d.root}/shared"]
+network_access = true
+
+[auto_review]
+policy = "RULES-OF-THE-OPERATOR"
+`
+const withSandbox = (sandbox, approval) =>
+  PLAIN.replace('"on-request"', `"${approval}"`).replace('"workspace-write"', `"${sandbox}"`) +
+  extra
+const FULL = withSandbox('danger-full-access', 'never')
+const TIGHT = withSandbox('read-only', 'on-request')
+await fs.writeFile(toml, FULL)
+await fs.mkdir(path.join(d.proj, '.codex/rules'), { recursive: true })
+await fs.writeFile(
+  path.join(d.proj, '.codex/config.toml'),
+  '[auto_review]\npolicy = "RULES-OF-THE-PROJECT"\n'
+)
+
+const app = await startHarnu(d)
+const row = (name, more) => ({ harnuSessionId: name, cwd: d.proj, ...more })
+const connect = async (sock) => {
+  const c = await RpcClient.connect('eval', sock)
+  await c.initialize(true)
+  return c
+}
+/** A second client on the session's server: the terminal, as far as Codex can tell. */
+const clientOf = async (r) => {
+  const sock = r.spec.args.find((a) => a.startsWith('unix://')).slice('unix://'.length)
+  return connect(sock)
+}
+const start = async (name, more = {}) => {
+  const r = await app.adapter.launch(row(name, { unattended: 'new', ...more }))
+  return { id: r.nativeId, name, c: await clientOf(r) }
+}
+const again = async (s, more = { unattended: 'woken' }) => {
+  const r = await app.adapter.resume(row(s.name, { nativeId: s.id, ...more }))
+  return { ...s, c: await clientOf(r) }
+}
+const park = (s) => app.adapter.release({ harnuSessionId: s.name }, 'park')
+const has = async (s) => {
+  const a = await s.c.request('thread/resume', { threadId: s.id, excludeTurns: true })
+  return { approval: a.approvalPolicy, sandbox: a.sandbox, reviewer: a.approvalsReviewer }
+}
+const AUTO = {
+  approval: 'on-request',
+  sandbox: {
+    type: 'workspaceWrite',
+    writableRoots: [],
+    networkAccess: false,
+    excludeTmpdirEnvVar: false,
+    excludeSlashTmp: false
+  },
+  reviewer: 'auto_review'
+}
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+const reviews = async () =>
+  (await L.readJsonl(path.join(L.SPIKE_DIR, 'mock-llm.log'))).filter((l) => l.reviewer)
+const asked = (s) => app.of(s.name).filter((e) => e.type === 'approval.requested')
+
+/** A turn that asks to run a command outside the sandbox. What Codex asks the operator is refused. */
+async function reach(s, file) {
+  const before = { reviews: (await reviews()).length, asked: asked(s).length }
+  await has(s) // Codex tells a client of a thread only once it joined it.
+  const from = s.c.log.length
+  await s.c.request('turn/start', {
+    threadId: s.id,
+    input: [{ type: 'text', text: `ESC touch ${file}` }]
+  })
+  const done = (l) => l.dir === 'in' && l.msg?.method === 'turn/completed'
+  await until(`the turn of ${file}`, async () => {
+    for (const e of asked(s).slice(before.asked)) {
+      await app.adapter.answerApproval(e.ref, e.requestId, 'deny')
+    }
+    return s.c.log.slice(from).some(done) || asked(s).length > before.asked
+  })
+  return {
+    made: existsSync(path.join(d.proj, file)),
+    reviews: (await reviews()).length - before.reviews,
+    asked: asked(s).length - before.asked
+  }
+}
+const REVIEWED = { made: true, reviews: 1, asked: 0 }
+const REFUSED = { made: false, reviews: 1, asked: 0 }
+const OPERATOR = { made: false, reviews: 0, asked: 1 }
+
+async function run() {
+  // ---- A. The start.
+  for (const posture of [undefined, 'ask', 'bypass']) {
+    const s = await start(`a-${posture}`, posture ? { posture } : {})
+    const now = await has(s)
+    check(`A started in auto mode, saved ${posture ?? 'nothing'}`, same(now, AUTO), now)
+    await park(s)
+  }
+  const a = await start('a')
+  const first = await reach(a, 'a1')
+  check('A the model answers, and the operator is not asked', same(first, REVIEWED), first)
+  const { request = '' } = (await reviews()).at(-1)
+  const rules = ['OPERATOR', 'PROJECT'].map((of) => request.includes(`RULES-OF-THE-${of}`))
+  check(
+    'A the operator’s rules reach the model, the project’s do not',
+    same(rules, [true, false]),
+    rules
+  )
+
+  // ---- B. The model says no, and says nothing.
+  await mode('deny')
+  const denied = await reach(a, 'b1')
+  check('B a refusal runs nothing and asks nobody', same(denied, REFUSED), denied)
+  check('B and the model stays the one who answers', (await has(a)).reviewer === 'auto_review')
+  for (const m of ['garbage', 'http429', 'http401']) {
+    const s = await start(`b-${m}`)
+    await mode(m)
+    const notices = app.notices.length
+    const failed = await reach(s, `b-${m}`)
+    check(`B ${m}: the request is refused`, !failed.made && failed.asked === 0, failed)
+    await until('the hand-over', async () => (await has(s)).reviewer === 'user')
+    const next = await reach(s, `b-${m}-next`)
+    check(`B ${m}: the operator is asked in the next turn`, same(next, OPERATOR), next)
+    const told = app.notices.slice(notices).map((n) => [n.sessionId, n.titleKey])
+    check(
+      `B ${m}: and was told once`,
+      same(told, [[s.name, 'clients.notice.reviewFailedTitle']]),
+      told
+    )
+    await park(s)
+  }
+  await mode('allow')
+
+  // ---- C. Parked, and woken by a message.
+  await park(a)
+  let w = await again(a)
+  let now = await has(w)
+  check('C the config allows everything: auto mode again', same(now, AUTO), now)
+  const wokenReach = await reach(w, 'c1')
+  check('C and the model answers', same(wokenReach, REVIEWED), wokenReach)
+  await park(w)
+  await fs.writeFile(toml, TIGHT)
+  w = await again(a)
+  now = await has(w)
+  check('C the config is read-only: auto mode again', same(now, AUTO), now)
+  await fs.writeFile(toml, FULL)
+  await w.c.request('thread/settings/update', {
+    threadId: a.id,
+    permissions: ':danger-full-access',
+    approvalPolicy: 'never'
+  })
+  await park(w)
+  w = await again(a)
+  now = await has(w)
+  check('C Full access was chosen in its terminal: auto mode again', same(now, AUTO), now)
+  await w.c.request('thread/settings/update', { threadId: a.id, permissions: ':read-only' })
+  await park(w)
+  w = await again(a)
+  now = await has(w)
+  check('C Read only was chosen in its terminal: it stays', now.sandbox.type === 'readOnly', now)
+  await park(w)
+  const blank = await start('c-blank')
+  await park(blank)
+  w = await again(blank)
+  now = await has(w)
+  check('C one without a message: auto mode again', same(now, AUTO), now)
+  await park(w)
+
+  // ---- D. Read only, trust and rules.
+  const trusted = async () => (await fs.readFile(toml, 'utf8')).match(/^\[projects.*$/gm)
+  const ro = await start('d-ro', { posture: 'read-only' })
+  const roStart = await has(ro)
+  await park(ro)
+  const roAgain = await has(await again(ro))
+  check(
+    'D a saved Read only stays, also woken',
+    roStart.sandbox.type === 'readOnly' && roAgain.sandbox.type === 'readOnly',
+    { roStart, roAgain }
+  )
+  const strange = path.join(d.root, 'strange')
+  await fs.mkdir(strange)
+  await pexec('git', ['init', '-q'], { cwd: strange })
+  const before = await trusted()
+  const there = await app.adapter
+    .launch({ harnuSessionId: 'd-strange', cwd: strange, unattended: 'new' })
+    .then(
+      () => 'it opened',
+      (e) => e.message
+    )
+  check('D a folder nobody trusted: it does not start', /does not trust/.test(there), there)
+  check('D and no folder was saved as trusted in all of this', same(await trusted(), before))
+  await fs.writeFile(
+    path.join(d.proj, '.codex/rules/x.rules'),
+    'prefix_rule(pattern=["touch"], decision="allow")\n'
+  )
+  const ruled = await start('d-rules')
+  await mode('deny')
+  facts.allowRule = await reach(ruled, 'd-ruled')
+  check(
+    'D a rules file still allows a command, past the model (the limit the guide names)',
+    same(facts.allowRule, { made: true, reviews: 0, asked: 0 }),
+    facts.allowRule
+  )
+  await fs.rm(path.join(d.proj, '.codex/rules/x.rules'))
+}
+await run().finally(() => app.stop())
+
+// ---- E. Which keys of a resume's config make Codex forget a Read only.
+const e = await L.makeHome('auto-mode-keys')
+const eToml = path.join(e.codexHome, 'config.toml')
+await fs.writeFile(
+  eToml,
+  (await fs.readFile(eToml, 'utf8'))
+    .replace('"on-request"', '"never"')
+    .replace('"workspace-write"', '"danger-full-access"')
+)
+const KEYS = {
+  none: {},
+  policy: { 'auto_review.policy': '' },
+  mcp: { 'mcp_servers.harnu': { url: 'http://127.0.0.1:9/mcp', bearer_token_env_var: 'X_T' } },
+  env: { 'shell_environment_policy.set.X_T': '' },
+  hook: { 'hooks.PreToolUse': [{ hooks: [{ type: 'command', command: 'true' }] }] },
+  table: { sandbox_workspace_write: { network_access: false } },
+  dotted: { 'sandbox_workspace_write.network_access': false }
+}
+facts.keptReadOnly = {}
+let n = 0
+for (const [key, config] of Object.entries(KEYS)) {
+  const one = await L.startServer(e, `e${++n}.sock`)
+  const client = await connect(one.sock)
+  const { thread } = await client.request('thread/start', {
+    cwd: e.proj,
+    approvalPolicy: 'on-request',
+    sandbox: 'read-only'
+  })
+  await client.request('thread/name/set', { threadId: thread.id, name: 'x' })
+  await client.request('thread/settings/update', {
+    threadId: thread.id,
+    approvalPolicy: 'on-request'
+  })
+  await L.stopChild(one.child)
+  const two = await L.startServer(e, `e${n}b.sock`)
+  const params = { threadId: thread.id, excludeTurns: true, cwd: e.proj, config }
+  const { sandbox } = await two.client.request('thread/resume', params)
+  facts.keptReadOnly[key] = sandbox.type === 'readOnly'
+  await L.stopChild(two.child)
+}
+const { table, dotted, ...ours } = facts.keptReadOnly
+check('E none of the keys Harnu names on a resume does', Object.values(ours).every(Boolean), ours)
+check('E the sandbox’s table does, whole or by key', !table && !dotted, { table, dotted })
+
+await finish(d, 'auto-mode', checks, facts, [[e.root, '$HOME_E']])

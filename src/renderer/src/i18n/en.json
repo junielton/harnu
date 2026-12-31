@@ -6465,7 +6465,9 @@
       "unreadableHookTitleUnknown": "Harnu could not read a hook from {client}, version unknown",
       "unreadableHookDescription": "Harnu was tested up to {tested}. Any tool call Harnu cannot read is asked in {client} itself.",
       "openedReadOnlyTitle": "A {client} session opened Read only",
-      "openedReadOnlyDescription": "It has no message yet, and Harnu does not know what it was started with. Change it in its terminal with /permissions."
+      "openedReadOnlyDescription": "It has no message yet, and Harnu does not know what it was started with. Change it in its terminal with /permissions.",
+      "reviewFailedTitle": "{client} could not check what a session asked for",
+      "reviewFailedDescription": "The model that answers for you did not respond, so {client} refused the request. You answer this session’s requests from its next turn on."
     }
   },
   "clientLaunch": {

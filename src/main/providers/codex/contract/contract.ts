@@ -173,7 +173,12 @@ export const CODEX_DECLARED_NOTIFICATIONS: readonly DeclaredMethod[] = [
   },
   { method: 'hook/started', usedBy: f5('hook activity') },
   { method: 'hook/completed', usedBy: f5('hook activity') },
-  { method: 'error', usedBy: f5('a failed turn') }
+  { method: 'error', usedBy: f5('a failed turn') },
+  {
+    method: 'item/autoApprovalReview/completed',
+    usedBy:
+      'src/main/providers/codex/auto-mode.ts (T545 stp-11): the model could not answer, so the operator does'
+  }
 ]
 
 export interface BehaviourPin {
@@ -203,6 +208,10 @@ const RECHECK_L = 'Run evals/t545-codex/run.sh with SCENARIOS=listing.mjs agains
 const HEADLESS = 'evals/t545-codex/results/0.180.0/ (T545-F9, on 0.180.0): the headless run'
 const SETTINGS = 'evals/t545-codex/results/0.180.0/2026-12-31-settings.json (T545-F8, on 0.180.0)'
 const RECHECK_S = 'Run evals/t545-codex/run.sh with SCENARIOS=settings.mjs against the new version.'
+const AUTO_MODE =
+  'evals/t545-codex/results/0.180.0/2026-12-31-auto-mode.json (T545-stp-11, on 0.180.0)'
+const RECHECK_A =
+  'Run evals/t545-codex/run.sh with SCENARIOS=auto-mode.mjs against the new version.'
 const RECHECK_H = 'Run evals/t545-codex/run.sh with SCENARIOS=headless.mjs against the new version.'
 
 /** What Harnu relies on that neither the help nor the schema says. */
@@ -589,5 +598,40 @@ export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
       '`config/read` with `includeLayers` has one layer of type `user` with no `profile`: `config.toml` as it is on disk now, secrets included. A file Codex cannot parse is an error, which can quote a line of it.',
     evidence: `${SETTINGS}, checks C`,
     recheck: RECHECK_S
+  },
+  {
+    id: 'auto-wins',
+    claim:
+      '`approvalPolicy: "on-request"`, `sandbox: "workspace-write"` and `approvalsReviewer: "auto_review"` on `thread/start` win over the config’s own, also over `default_permissions` and a trusted project’s config. `writable_roots` and `network_access` of the config count beside them, until the thread’s `config` names `sandbox_workspace_write`.',
+    evidence: AUTO_MODE,
+    recheck: RECHECK_A
+  },
+  {
+    id: 'sandbox-table-forgets',
+    claim:
+      'A `sandbox_workspace_write` in the `config` of `thread/resume` or `thread/fork`, whole or one key of it, makes Codex forget the read-only the thread was saved with: the config’s sandbox counts. None of the other keys Harnu names does that.',
+    evidence: AUTO_MODE,
+    recheck: RECHECK_A
+  },
+  {
+    id: 'reviewer-reads-a-project',
+    claim:
+      'A trusted project’s `auto_review.policy` reaches the reviewing model in place of the operator’s; `auto_review.policy` in the thread’s `config` replaces both. `config/read` lists its layers with the highest first, each with its `name.type`.',
+    evidence: AUTO_MODE,
+    recheck: RECHECK_A
+  },
+  {
+    id: 'review-says-it-failed',
+    claim:
+      '`item/autoApprovalReview/completed` has `status: "timedOut"`, or `"denied"` with `riskLevel: null`, when the model gave no answer; a refusal of its own names a risk. Codex refuses the command in both, asks no client and goes on.',
+    evidence: AUTO_MODE,
+    recheck: RECHECK_A
+  },
+  {
+    id: 'chosen-profile-is-named',
+    claim:
+      'After `/permissions` in the terminal, the answer to `thread/resume` names the choice in `activePermissionProfile`. It is null for what `thread/start` or the config set.',
+    evidence: AUTO_MODE,
+    recheck: RECHECK_A
   }
 ]

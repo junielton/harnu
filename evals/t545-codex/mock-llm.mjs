@@ -19,7 +19,8 @@
 //   PHASES               -> a message of phase "commentary", then one of phase "final_answer" (T545 F9)
 //   A >>> B              -> A, then B once A's output came back (T545 F5 recheck)
 //   anything else        -> "ok"
-// Codex's automatic reviewer (`approvals_reviewer = "auto_review"`) asks this model too: it allows all.
+// Codex's automatic reviewer (`approvals_reviewer = "auto_review"`) asks this model too. MODE_FILE says what
+// it answers: allow (also without a file), deny, garbage, hang, http<status>.
 // After a tool output comes back, the model answers "done: <first 80 chars of the output>".
 import http from 'node:http'
 import fs from 'node:fs'
@@ -79,6 +80,14 @@ function lastUserText(input) {
 
 function send(res, obj) {
   res.write(`event: ${obj.type}\ndata: ${JSON.stringify(obj)}\n\n`)
+}
+
+const reviewerMode = () => {
+  try {
+    return fs.readFileSync(process.env.MODE_FILE, 'utf8').trim() || 'allow'
+  } catch {
+    return 'allow'
+  }
 }
 
 const server = http.createServer((req, res) => {
@@ -142,6 +151,14 @@ const server = http.createServer((req, res) => {
         ...input.flatMap((it) => marksIn(it.role || it.type, textOf(it)))
       ]
     })
+    const reviews = /^The following is the Codex agent history/.test(user)
+    const refused = reviews && /^http(\d+)$/.exec(reviewerMode())
+    if (refused) {
+      log({ reviewer: true, mode: refused[0] })
+      return res
+        .writeHead(Number(refused[1]))
+        .end('{"error":{"message":"the fake reviewer is out"}}')
+    }
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' })
     const respId = 'resp_' + k
     send(res, { type: 'response.created', response: { id: respId } })
@@ -164,10 +181,14 @@ const server = http.createServer((req, res) => {
       total_tokens: 1010 + 2 * k
     }
     let m
-    if (/^The following is the Codex agent history/.test(user)) {
-      log({ reviewer: true })
-      const yes = { risk_level: 'low', user_authorization: 'high', outcome: 'allow' }
-      message(res, k, JSON.stringify({ ...yes, rationale: 'the fake reviewer allows all' }))
+    if (reviews) {
+      const mode = reviewerMode()
+      log({ reviewer: true, mode, request: JSON.stringify(j) })
+      if (mode === 'hang') return
+      const risk = mode === 'deny' ? 'high' : 'low'
+      const says = { risk_level: risk, user_authorization: 'high', outcome: mode }
+      const rationale = `the fake reviewer says ${mode}`
+      message(res, k, mode === 'garbage' ? 'I do not know' : JSON.stringify({ ...says, rationale }))
     } else if (afterTool) {
       let out =
         typeof last.output === 'string'

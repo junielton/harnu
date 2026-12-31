@@ -162,6 +162,8 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter & 
   const stopLeft = deps.stopLeftServers ?? stopLeftServers
   let swept = false
   let saved: SavedSettings | undefined
+  /** What the operator was told of a thread already. */
+  const told = new Set<string>()
 
   async function binary(): Promise<string> {
     const bin = await probeDeps.resolveCommand()
@@ -264,6 +266,10 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter & 
           mayStart: (question) => trust.check(question),
           saved: (saved ??= createSavedSettings(host.dataDir, (line) => host.log.warn(line))),
           ...(host.notice ? { notice: (n) => host.notice!(n) } : {}),
+          firstTime(id, what) {
+            const key = `${what} ${id}`
+            return !told.has(key) && !!told.add(key)
+          },
           ...(guarded ? { guardDir: host.dataDir } : {}),
           clientVersion: app.getVersion(),
           ...(deps.openSocket ? { openSocket: deps.openSocket } : {}),

@@ -1,8 +1,8 @@
 /**
  * T545 stp-11: a session an agent started runs with Codex's "Approve for me": a model answers its
  * requests, in the folder's sandbox, whatever Codex's config or Harnu's saved options say. The Codex here
- * answers as 0.180.0 was seen to: opened again, a thread keeps its approval policy and its reviewer, and
- * has the config's sandbox in place of a `workspace-write` one.
+ * answers as 0.180.0 was seen to: opened again, a thread keeps its approval policy, takes the reviewer a
+ * resume names, and has the config's sandbox in place of a `workspace-write` one.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
@@ -72,10 +72,7 @@ beforeEach(async () => {
   })
   codex.on('thread/start', (c) => {
     codex.begun.add('thr-1')
-    const { approvalsReviewer } = c.params
-    answers(c, 'thr-1', c.params.sandbox === 'read-only' ? READ_ONLY : CLOSED, {
-      approvalsReviewer
-    })
+    answers(c, 'thr-1', c.params.sandbox === 'read-only' ? READ_ONLY : CLOSED)
   })
 })
 afterEach(async () => {
@@ -87,6 +84,7 @@ const answers = (c: FakeCall, id: string, sandbox: object, more: object = {}): v
   c.reply({
     thread: { id, status: { type: 'idle' } },
     approvalPolicy: 'on-request',
+    approvalsReviewer: c.params.approvalsReviewer,
     sandbox,
     activePermissionProfile: null,
     ...more
@@ -150,7 +148,7 @@ describe('a session an agent starts', () => {
 
   it('one the operator starts is as before', async () => {
     await start({ unattended: undefined })
-    expect(sent('thread/start')).toEqual([{ cwd: CWD }])
+    expect(sent('thread/start')).toEqual([{ cwd: CWD, approvalsReviewer: 'user' }])
   })
 
   it('the operator’s own rules for the model reach it, a project’s do not', async () => {
@@ -187,9 +185,9 @@ describe('a session an agent starts', () => {
 describe('one a message wakes', () => {
   /** What Codex says it may do when it is opened again. */
   const opensWith = (sandbox: object, more: object = {}): void =>
-    codex.on('thread/resume', (c) =>
-      answers(c, 'thr-1', sandbox, { approvalsReviewer: 'auto_review', ...more })
-    )
+    codex.on('thread/resume', (c) => answers(c, 'thr-1', sandbox, more))
+  const toTheModel = (): unknown[] =>
+    sent('thread/settings/update').filter((p) => p.approvalsReviewer === 'auto_review')
   const narrowed = (): unknown[] =>
     sent('thread/settings/update').filter((p) => p.sandboxPolicy !== undefined)
 
@@ -197,7 +195,7 @@ describe('one a message wakes', () => {
     ['the config’s full access', FULL, {}],
     ['a config’s read-only', READ_ONLY, {}],
     ['what the operator chose in its terminal', FULL, { approvalPolicy: 'never' }],
-    ['the operator as the one who answers', CLOSED, { approvalsReviewer: 'user' }]
+    ['the operator as the one who answers', CLOSED, {}]
   ])('is in auto mode again, and not with %s', async (_, sandbox, more) => {
     await start()
     codex.started[0].turns.push('t1')
@@ -216,16 +214,17 @@ describe('one a message wakes', () => {
     await wake()
     const [params] = sent('thread/resume')
     expect(params.config).toEqual({ 'auto_review.policy': '' })
-    for (const key of ['sandbox', 'approvalPolicy', 'approvalsReviewer'])
-      expect(params).not.toHaveProperty(key)
+    for (const key of ['sandbox', 'approvalPolicy']) expect(params).not.toHaveProperty(key)
   })
 
   it('a Read only one stays Read only', async () => {
     await start({ posture: 'read-only' })
     await park()
-    opensWith(READ_ONLY, { approvalsReviewer: 'user' })
+    opensWith(READ_ONLY)
     await wake()
     expect(narrowed()).toEqual([])
+    expect(sent('thread/resume')[0].approvalsReviewer).toBe('user')
+    expect(toTheModel()).toEqual([])
   })
 
   it('so does one the operator made Read only in its terminal', async () => {
@@ -261,6 +260,15 @@ describe('one a message wakes', () => {
     expect(await said(wake())).toBe(
       'Codex CLI did not take the limits of a session an agent started, so Harnu did not open it. (no)'
     )
+  })
+
+  it('its sandbox is remembered, for when the operator opens it', async () => {
+    opensWith(FULL) // and Harnu has no note of it
+    await wake()
+    await park()
+    const before = narrowed().length
+    await wake({ unattended: undefined })
+    expect(narrowed().slice(before)).toEqual([{ threadId: 'thr-1', sandboxPolicy: CLOSED }])
   })
 
   it('one the operator opens again is left as Codex has it', async () => {
