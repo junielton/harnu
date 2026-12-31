@@ -949,13 +949,13 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
   /** Raised by each erase: what a search made of the files before it is not kept. */
   let erasures = 0
 
-  /** After an erase: no copy of what was held of past sessions stays in memory. */
-  async function letGo(): Promise<void> {
+  /**
+   * After an erase: the prompts' pieces held of past sessions go. The command log's go with the
+   * rewrite that erases from it.
+   */
+  function letGo(): void {
     erasures++
-    for (const checkout of readAt.keys()) {
-      promptWords(checkout).done()
-      await commands.release(checkout, true)
-    }
+    for (const checkout of readAt.keys()) promptWords(checkout).done()
   }
 
   const forget = (checkout: string): Promise<number | null> =>
