@@ -31,7 +31,8 @@ export function homeDirs(name) {
   }
 }
 
-export async function makeHome(name, { extraToml = '' } = {}) {
+// `model` changes fields of the model catalog's one entry, as the catalog of a signed-in Codex sets them.
+export async function makeHome(name, { extraToml = '', model } = {}) {
   const d = homeDirs(name)
   await fs.mkdir(d.home, { recursive: true })
   await fs.mkdir(d.codexHome, { recursive: true })
@@ -42,11 +43,17 @@ export async function makeHome(name, { extraToml = '' } = {}) {
     await fs.writeFile(path.join(d.proj, 'notes.txt'), 'hello\n')
     await pexec('git', ['init', '-q'], { cwd: d.proj })
   }
+  let catalog = path.join(HERE, 'model-catalog.json')
+  if (model) {
+    const { models, ...rest } = JSON.parse(await fs.readFile(catalog, 'utf8'))
+    catalog = path.join(d.codexHome, 'model-catalog.json')
+    await fs.writeFile(catalog, JSON.stringify({ ...rest, models: [{ ...models[0], ...model }] }))
+  }
   const toml = `model = "spike-mock"
 model_provider = "mock"
 # One-entry catalog: gpt-5.5 at 0.174.0 with supports_search_tool = false, so MCP tools are
 # offered to the model directly instead of behind tool_search.
-model_catalog_json = "${path.join(HERE, 'model-catalog.json')}"
+model_catalog_json = "${catalog}"
 approval_policy = "on-request"
 sandbox_mode = "workspace-write"
 check_for_update_on_startup = false

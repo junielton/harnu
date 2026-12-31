@@ -12,6 +12,12 @@
 import type { AdapterEvent } from '../shared/agent-adapter'
 
 /**
+ * T545 F6: the largest call a guard hook may send. It holds a whole patch, so it is far above the other
+ * hooks' limit; a hook script says itself that a call is larger, since the bridge just hangs up.
+ */
+export const TOOL_GUARD_MAX_BYTES = 8 << 20
+
+/**
  * An answer to a gate hook, in Harnu's words; an adapter's `serializeDecision` writes it in its CLI's
  * shape. There is no resolver chain (main removed the native interceptor); the producers are an
  * adapter's own answer (T545 D7) and the operator's Allow or Deny on a Copilot or Antigravity gate in

@@ -256,7 +256,7 @@ describe.skipIf(process.platform === 'win32')('the script', () => {
     reply = { body: guardReply('no') }
     const map = { [`codex:${OTHER}`]: { folder: '/w' }, [`codex:${ARMED}`]: { folder: '/w' } }
     const file = join(ud, 'orchestrator-guard/armed.json')
-    for (const text of [JSON.stringify(map), ` ${JSON.stringify(map, null, '\t')}\n\n`]) {
+    for (const text of [JSON.stringify(map), `${JSON.stringify(map, null, '\t')}\n\n`]) {
       writeFileSync(file, text)
       expect((await run(payload(ARMED))).code).toBe(2)
       expect((await run(payload('another'))).code).toBe(0)

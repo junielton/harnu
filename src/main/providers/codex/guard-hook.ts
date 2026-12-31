@@ -22,12 +22,17 @@ import {
   AGENT_REPLY_NONCE_HEADER,
   AGENT_REPLY_PROOF_HEADER
 } from '../../../shared/agent-reply-proof'
+import { TOOL_GUARD_MAX_BYTES } from '../../hook-source'
 import { CODEX_PROVIDER_ID } from './provider-id'
 
 /** Codex's limit for the hook. Part of what the operator trusts: never change it. */
 export const GUARD_HOOK_TIMEOUT_S = 30
 /** How long the script waits for Harnu, which answers at once. */
 export const GUARD_CURL_MAX_TIME_S = 5
+
+/** Nobody can say whether a session is an orchestrator, so its patch is denied. */
+export const LIST_DAMAGED =
+  'Harnu cannot read its list of orchestrator sessions, so this patch is denied in case this session is one. Delete orchestrator-guard/armed.json in Harnu’s data folder, then promote your orchestrators again.'
 
 export const CODEX_GUARD_SCRIPT = `#!/bin/sh
 # Harnu's Codex hook (T545 F6). Harnu writes this file and rewrites it; do not edit it.
@@ -47,14 +52,14 @@ data="\${0%/*}/.."
 call="$(cat)"
 
 # A session that is not an orchestrator goes on as if this hook were not there, with Harnu running or
-# not. When who is one cannot be read, Harnu decides.
+# not. When who is one cannot be read, Harnu decides and says so.
 armed="$data/orchestrator-guard/armed.json"
 [ -e "$armed" ] || exit 0
 map="$(cat "$armed" 2>/dev/null)" || map=''
 case "$map" in
   '{'*'}')
     ask=0
-    for id in $(printf '%s\\n' "$map" | sed -n 's/^ *"${CODEX_PROVIDER_ID}:\\([A-Za-z0-9._-]*\\)": *{.*/\\1/p'); do
+    for id in $(printf '%s\\n' "$map" | tr '"' '\\n' | sed -n 's/^${CODEX_PROVIDER_ID}:\\([A-Za-z0-9._-]*\\)$/\\1/p'); do
       case "$call" in
         *"\\"$id\\""*) ask=1 ;;
         *'"session_id"'*) ;;
@@ -63,7 +68,10 @@ case "$map" in
     done
     [ "$ask" = 1 ] || exit 0
     ;;
+  *) silent='${LIST_DAMAGED}' ;;
 esac
+[ "\${#call}" -le ${TOOL_GUARD_MAX_BYTES} ] ||
+  deny 'This patch is too large for Harnu to check (more than ${TOOL_GUARD_MAX_BYTES >> 20} MB), so it is denied in an orchestrator session. Split it, or delegate it.'
 
 line=''
 { IFS= read -r line || [ -n "$line" ]; } 2>/dev/null < "$data/hook-endpoint" || deny "$silent"
@@ -73,8 +81,9 @@ case "$port" in '' | *[!0-9]*) deny "$silent" ;; esac
 case "$token" in '' | *[!A-Za-z0-9-]*) deny "$silent" ;; esac
 nonce="$(od -An -N16 -tx1 /dev/urandom 2>/dev/null | tr -d ' \\n')"
 [ "\${#nonce}" -eq 32 ] || deny "$silent"
-# No proxy may see the address, and "Expect:" keeps an interim answer from coming first.
-answer="$(printf '%s' "$call" | curl -sS --noproxy '*' --fail -i --max-time ${GUARD_CURL_MAX_TIME_S} \\
+# No .curlrc may change the answer (-q comes first), no proxy may see the address, and "Expect:" keeps
+# an interim answer from coming first.
+answer="$(printf '%s' "$call" | curl -q -sS --noproxy '*' --fail -i --max-time ${GUARD_CURL_MAX_TIME_S} \\
   -H 'Expect:' -H 'content-type: application/json' -H "${AGENT_REPLY_NONCE_HEADER}: $nonce" \\
   --data-binary @- "http://127.0.0.1:$port/agent/${CODEX_PROVIDER_ID}/$token/preToolUse" 2>/dev/null)" || deny "$silent"
 eol="$(printf '\\r')

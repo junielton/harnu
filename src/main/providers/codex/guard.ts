@@ -10,6 +10,7 @@
  */
 import { join, resolve, sep } from 'node:path'
 import { claudeProjectsRoot } from '../claude/paths'
+import { LIST_DAMAGED } from './guard-hook'
 import { CODEX_PROVIDER_ID } from './provider-id'
 
 /** The folder an armed session was armed in, by its address (`codex:<id>`); null when it is not armed. */
@@ -50,18 +51,28 @@ export async function guardVerdict(
   if (typeof call.agent_id === 'string' && call.agent_id !== '') return null
   const session = call.session_id
   if (typeof session !== 'string' || session === '') return NO_WRITE
-  const folder = await armedFolderOf(`${CODEX_PROVIDER_ID}:${session}`)
+  let folder: string | null
+  let no = NO_WRITE
+  try {
+    folder = await armedFolderOf(`${CODEX_PROVIDER_ID}:${session}`)
+  } catch {
+    // This session may be armed or not, and in a folder nobody can name.
+    folder = ''
+    no = LIST_DAMAGED
+  }
   if (folder === null) return null
-  if (call.tool_target_is_remote === true) return NO_WRITE
+  if (call.tool_target_is_remote === true) return no
 
   const cwd = typeof call.cwd === 'string' && call.cwd !== '' ? call.cwd : undefined
   const patch = (call.tool_input as { command?: unknown } | undefined)?.command
   const paths = typeof patch === 'string' ? patchPaths(patch) : []
-  const allowed = (path: string): boolean =>
-    path !== '' &&
-    (cwd !== undefined || path.startsWith('/')) &&
-    isAllowedSurface(resolve(cwd ?? '/', path), folder)
-  return paths.length > 0 && paths.every(allowed) ? null : NO_WRITE
+  const allowed = paths.every(
+    (path) =>
+      path !== '' &&
+      (cwd !== undefined || path.startsWith('/')) &&
+      isAllowedSurface(resolve(cwd ?? '/', path), folder)
+  )
+  return paths.length > 0 && allowed ? null : no
 }
 
 /** The answer the hook script reads: `{}`, or one plain string it can cut out without a JSON parser. */

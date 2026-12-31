@@ -25,11 +25,12 @@ const { checks, check } = checklist()
 let w = null
 
 /** One Codex home and one Harnu in it, with its hook bridge up. */
-async function world(name, { toml = '', over = {} } = {}) {
-  const d = await L.makeHome(name, { extraToml: toml })
+async function world(name, { toml = '', over = {}, model } = {}) {
+  const d = await L.makeHome(name, { extraToml: toml, model })
   // A profile file that prints: the operator's shell runs the hook, and this comes out before it.
   await fs.writeFile(path.join(d.home, '.zshenv'), 'echo NOISE\n')
   await fs.writeFile(path.join(d.home, '.bashrc'), 'echo NOISE\n')
+  await fs.writeFile(path.join(d.home, '.curlrc'), 'write-out = "NOISE"\n')
   w = { d, harnu: null, bridge: null, hooks: [] }
   w.startBridge = async () => {
     const { code, adapter, userData } = w.harnu
@@ -349,6 +350,60 @@ args = ["${L.HERE}/mcp-echo.mjs"]
       })
     }
     facts.unarmedPatchMs = Math.round((performance.now() - t0) / 2) / 10
+  },
+
+  // Most models of a signed-in Codex: tools are called from a script (code mode), subagents are "v2".
+  async modern() {
+    await world('modern', {
+      model: { tool_mode: 'code_mode_only', multi_agent_version: 'v2' },
+      toml: `
+[mcp_servers.echo]
+command = "node"
+args = ["${L.HERE}/mcp-echo.mjs"]
+`
+    })
+    const s = await w.session('a')
+    await hooksScreen(s.tui, 't')
+    await w.harnu.code.arm(s.address, w.d.proj)
+    const patch = (file) =>
+      `CODE text(JSON.stringify(await tools.apply_patch(${JSON.stringify(
+        `*** Begin Patch\n*** Add File: ${file}\n+x\n*** End Patch\n`
+      )})))`
+    const told = await s.turn(patch('inner.txt'))
+    check(
+      'code mode: a patch in the script is denied before it runs',
+      !w.inProj('inner.txt') && DENIED.test(told),
+      told
+    )
+    await s.turn(patch('.harnu/inner.md'))
+    check('code mode: and one under .harnu/ runs', w.inProj('.harnu/inner.md'))
+    await s.turn('CODE text((await tools.exec_command({cmd:"touch code.txt"})).output)')
+    check('code mode: a shell command goes on', w.inProj('code.txt'))
+    const judged = w.hooks.length
+    const mcp = await s.turn('CODE text(JSON.stringify(await tools.mcp__echo__whoami({})))')
+    check('code mode: an MCP call goes on', /completed/.test(mcp) && !/blocked/.test(mcp), mcp)
+
+    const calls = {
+      spawn_agent: { task_name: 'worker_a', fork_turns: 'none', message: patch('v2child.txt') },
+      list_agents: {},
+      send_message: { target: 'worker_a', message: 'hi' },
+      followup_task: { target: 'worker_a', message: patch('v2again.txt') },
+      wait_agent: { timeout_ms: 10_000 },
+      interrupt_agent: { target: 'worker_a' }
+    }
+    facts.v2 = {}
+    for (const [tool, args] of Object.entries(calls)) {
+      const answer = await s.turn(`CALL collaboration/${tool} ${JSON.stringify(args)}`)
+      facts.v2[tool] = answer.slice(0, 120)
+      check(`v2 subagents: ${tool} goes on`, !/blocked|denied/i.test(answer), answer)
+      const file = { spawn_agent: 'v2child.txt', followup_task: 'v2again.txt' }[tool]
+      if (file)
+        check(
+          `v2 subagents: the patch of ${tool} runs`,
+          await until(file, () => w.inProj(file), 10_000).catch(() => false)
+        )
+    }
+    facts.modernAsked = w.hooks.slice(judged).map((x) => ({ ...x, reply: x.reply.slice(0, 40) }))
   },
 
   // The operator has a hook of their own that allows, and both are trusted.

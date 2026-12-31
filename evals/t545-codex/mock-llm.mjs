@@ -10,6 +10,7 @@
 //   ESC <cmd>            -> exec_command { cmd, sandbox_permissions: require_escalated }
 //   PATCH <file>         -> apply_patch (freeform) adding <file> with one line
 //   CALL <ns/name> <json> -> a function call by name, optionally inside a namespace (MCP tools)
+//   CODE <js>            -> exec (freeform), code mode's one tool, running that script
 //   STREAM <n>           -> n text deltas, 5 ms apart (S10)
 //   SLOW <ms> ...        -> wait before the first event, then go on with the rest
 //   PATCHTEXT <json>     -> apply_patch with the patch text of a JSON string
@@ -36,12 +37,19 @@ function textOf(item) {
   return ''
 }
 
+// What another agent sent: Codex's "v2" subagents get their task this way, not as a user's message.
+const agentTask = (it) =>
+  it.type === 'agent_message' && /^Message Type: NEW_TASK/.test(textOf(it))
+    ? it.content.map((c) => c.encrypted_content || '').join('')
+    : null
+
 // How many tool outputs came back since the turn's user text: the step of an "A >>> B" script.
 function outputsSinceUser(input) {
   let n = 0
   for (let i = input.length - 1; i >= 0; i--) {
     const it = input[i]
     if (it.type === 'message' && it.role === 'user' && !textOf(it).startsWith('<')) break
+    if (agentTask(it) !== null) break
     if (/_output$/.test(it.type || '')) n++
   }
   return n
@@ -57,6 +65,8 @@ const defsSeen = new Set()
 function lastUserText(input) {
   for (let i = input.length - 1; i >= 0; i--) {
     const it = input[i]
+    const task = agentTask(it)
+    if (task !== null) return task
     if (it.type === 'message' && it.role === 'user') {
       const t = textOf(it)
       // Skip the environment/instructions blocks Codex sends as user messages.
@@ -86,10 +96,13 @@ const server = http.createServer((req, res) => {
       // best effort
     }
     const input = j.input || []
-    // While a command keeps running, Codex says so in a developer message after each tool output.
+    // While a command keeps running, Codex says so in a developer message after each tool output, and a
+    // subagent's answer can come after one too.
     const last =
       input.findLast(
-        (it) => !(it.role === 'developer' && textOf(it).startsWith('<command_sessions>'))
+        (it) =>
+          !(it.role === 'developer' && textOf(it).startsWith('<command_sessions>')) &&
+          !(it.type === 'agent_message' && agentTask(it) === null)
       ) || {}
     const user = lastUserText(input)
     const tools = (j.tools || []).map((t) =>
@@ -213,6 +226,8 @@ const server = http.createServer((req, res) => {
     } else if (script === 'PHASES') {
       message(res, k, 'thinking aloud', 'commentary')
       message(res, k, 'the answer', 'final_answer')
+    } else if ((m = /^CODE (.+)$/s.exec(script))) {
+      patchCall(res, k, m[1], 'exec')
     } else if ((m = /^STREAM (\d+)$/.exec(script))) {
       const count = Number(m[1])
       const id = 'msg_' + k
@@ -252,14 +267,14 @@ function message(res, k, text, phase) {
   })
 }
 
-function patchCall(res, k, input) {
+function patchCall(res, k, input, name = 'apply_patch') {
   send(res, {
     type: 'response.output_item.done',
     item: {
       type: 'custom_tool_call',
       id: 'ctc_' + k,
       call_id: 'call_' + k,
-      name: 'apply_patch',
+      name,
       input
     }
   })

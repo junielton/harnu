@@ -4,6 +4,7 @@ import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
 import {
   isHookSource,
   isToolGuardSource,
+  TOOL_GUARD_MAX_BYTES,
   type HookDecision,
   type HookSource,
   type NormalizedHook
@@ -266,7 +267,7 @@ export function startHookServer(
     req.on('data', (c: Buffer) => {
       chunks.push(c)
       size += c.length
-      if (size > 1 << 20) req.destroy()
+      if (size > TOOL_GUARD_MAX_BYTES) req.destroy()
     })
     req.on('error', () => respond(400))
     req.on('end', async () => {

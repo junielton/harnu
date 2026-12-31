@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-31T14:22:18.477Z",
+  "date": "2026-12-31T14:33:36.006Z",
   "codex": "codex-cli 0.180.0",
   "checks": {
     "beside the operator’s own hook, Harnu’s is trusted by itself": {
@@ -13,6 +13,53 @@
       }
     },
     "no process is left (own)": {
+      "pass": true
+    },
+    "code mode: a patch in the script is denied before it runs": {
+      "pass": true,
+      "detail": "[{\"type\":\"input_text\",\"text\":\"Script failed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"Script error:\\nCommand blocked by PreToolUse hook: orchestrator session — delegate this write (contract: docs/harnu-orchestrator.md)\"}]"
+    },
+    "code mode: and one under .harnu/ runs": {
+      "pass": true
+    },
+    "code mode: a shell command goes on": {
+      "pass": true
+    },
+    "code mode: an MCP call goes on": {
+      "pass": true,
+      "detail": "[{\"type\":\"input_text\",\"text\":\"Script completed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"token=(none)\\\"}]}\"}]"
+    },
+    "v2 subagents: spawn_agent goes on": {
+      "pass": true,
+      "detail": "{\"task_name\":\"/root/worker_a\"}"
+    },
+    "v2 subagents: the patch of spawn_agent runs": {
+      "pass": true
+    },
+    "v2 subagents: list_agents goes on": {
+      "pass": true,
+      "detail": "{\"agents\":[{\"agent_name\":\"/root\",\"agent_status\":\"running\"},{\"agent_name\":\"/root/worker_a\",\"agent_status\":{\"completed\":\"done:  {}\"}}]}"
+    },
+    "v2 subagents: send_message goes on": {
+      "pass": true,
+      "detail": ""
+    },
+    "v2 subagents: followup_task goes on": {
+      "pass": true,
+      "detail": ""
+    },
+    "v2 subagents: the patch of followup_task runs": {
+      "pass": true
+    },
+    "v2 subagents: wait_agent goes on": {
+      "pass": true,
+      "detail": "{\"message\":\"Wait completed.\",\"timed_out\":false}"
+    },
+    "v2 subagents: interrupt_agent goes on": {
+      "pass": true,
+      "detail": "{\"previous_status\":{\"completed\":\"done:  {}\"}}"
+    },
+    "no process is left (modern)": {
       "pass": true
     },
     "AC-4: a hook that times out lets no patch through": {
@@ -125,14 +172,14 @@
     },
     "a subagent works": {
       "pass": true,
-      "detail": "{\"agent_id\":\"01a2cc7a-64b2-7ab3-86a8-c3c0c7e14f64\",\"nickname\":\"Ptolemy\"}"
+      "detail": "{\"agent_id\":\"01a2cc84-b90d-7523-a1e5-8e1a031a25fb\",\"nickname\":\"Newton\"}"
     },
     "armed, a shell command goes on": {
       "pass": true
     },
     "armed, an MCP call goes on": {
       "pass": true,
-      "detail": "[{\"type\":\"input_text\",\"text\":\"Wall time: 0.0013 seconds\\nOutput:\"},{\"type\":\"input_text\",\"text\":\"token=(none)\"}]"
+      "detail": "[{\"type\":\"input_text\",\"text\":\"Wall time: 0.0010 seconds\\nOutput:\"},{\"type\":\"input_text\",\"text\":\"token=(none)\"}]"
     },
     "and Harnu is not asked about any of them": {
       "pass": true,
@@ -156,7 +203,7 @@
     },
     "with the bridge down, an MCP call goes on": {
       "pass": true,
-      "detail": "[{\"type\":\"input_text\",\"text\":\"Wall time: 0.0012 seconds\\nOutput:\"},{\"type\":\"input_text\",\"text\":\"token=(none)\"}]"
+      "detail": "[{\"type\":\"input_text\",\"text\":\"Wall time: 0.0010 seconds\\nOutput:\"},{\"type\":\"input_text\",\"text\":\"token=(none)\"}]"
     },
     "AC-4: with a bridge that hangs, the patch is denied": {
       "pass": true,
@@ -169,7 +216,7 @@
     "AC-4: a bridge that hangs costs its limit and no more": {
       "pass": true,
       "detail": {
-        "ms": 5697
+        "ms": 5701
       }
     },
     "AC-4: a hook that crashes lets no patch through": {
@@ -189,7 +236,7 @@
     },
     "with the hook missing, an MCP call goes on": {
       "pass": true,
-      "detail": "[{\"type\":\"input_text\",\"text\":\"Wall time: 0.0009 seconds\\nOutput:\"},{\"type\":\"input_text\",\"text\":\"token=(none)\"}]"
+      "detail": "[{\"type\":\"input_text\",\"text\":\"Wall time: 0.0011 seconds\\nOutput:\"},{\"type\":\"input_text\",\"text\":\"token=(none)\"}]"
     },
     "AC-3: after a restart with another script the hook is still trusted": {
       "pass": true,
@@ -199,7 +246,7 @@
     },
     "the first call after a start is not held": {
       "pass": true,
-      "detail": 712
+      "detail": 711
     },
     "AC-3: and still denies": {
       "pass": true,
@@ -255,13 +302,33 @@
       "  Trust     Trusted",
       "  space/enter toggle · esc back"
     ],
+    "v2": {
+      "spawn_agent": "{\"task_name\":\"/root/worker_a\"}",
+      "list_agents": "{\"agents\":[{\"agent_name\":\"/root\",\"agent_status\":\"running\"},{\"agent_name\":\"/root/worker_a\",\"agent_status\":{\"completed\":\"d",
+      "send_message": "",
+      "followup_task": "",
+      "wait_agent": "{\"message\":\"Wait completed.\",\"timed_out\":false}",
+      "interrupt_agent": "{\"previous_status\":{\"completed\":\"done:  {}\"}}"
+    },
+    "modernAsked": [
+      {
+        "tool": "apply_patch",
+        "agent": true,
+        "reply": "{}"
+      },
+      {
+        "tool": "apply_patch",
+        "agent": true,
+        "reply": "{}"
+      }
+    ],
     "timeoutMs": 30698,
     "hooksScreen": [
       "  >_ OpenAI Codex (v0.180.0)",
       "     $SPIKE/proj",
       "  permissions: YOLO mode",
       "› PATCH untrusted.txt",
-      "▸ Worked for <1s • 11:21",
+      "▸ Worked for <1s • 11:32",
       "• done: Success. Updated the following files: A untrusted.txt",
       "  PreToolUse hooks",
       "  1 hook needs review before it can run.",
@@ -323,10 +390,10 @@
       "hookCalls": 0
     },
     "with the bridge down": {
-      "ms": 660
+      "ms": 713
     },
     "with a bridge that hangs": {
-      "ms": 5697
+      "ms": 5701
     },
     "with another program on its port": {
       "ms": 712
@@ -338,8 +405,8 @@
       "is missing": "blocked",
       "prints nothing and exits 0": "the patch ran"
     },
-    "firstCallWithANewScriptMs": 712,
+    "firstCallWithANewScriptMs": 711,
     "switchedOff": "still denied",
-    "unarmedPatchMs": 9.6
+    "unarmedPatchMs": 11.1
   }
 }
