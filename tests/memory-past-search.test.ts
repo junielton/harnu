@@ -35,6 +35,19 @@ vi.mock('../src/main/mcp/prompt-mask-core', async (original) => {
     }
   }
 })
+/** Set, the command log is not read: what a search of it brings is what a test gives it. */
+const logReads = vi.hoisted(() => ({ stuck: null as null | (() => Promise<CommandSearch>) }))
+vi.mock('../src/main/mcp/command-log', async (original) => {
+  const real = await original<typeof import('../src/main/mcp/command-log')>()
+  return {
+    ...real,
+    createCommandLog: (...args: Parameters<typeof real.createCommandLog>) => {
+      const log = real.createCommandLog(...args)
+      const search: typeof log.search = (...asked) => logReads.stuck?.() ?? log.search(...asked)
+      return { ...log, search }
+    }
+  }
+})
 /** Called at each piece of the word index that is looked up: a test moves its clock there. */
 const lookUps = vi.hoisted(() => ({ each: null as null | (() => void) }))
 vi.mock('../src/main/mcp/past-words-core', async (original) => {
@@ -68,6 +81,7 @@ vi.mock('electron', () => ({
   ipcMain: { handle: (): void => {} }
 }))
 
+import type { CommandSearch } from '../src/main/mcp/command-log'
 import {
   createPromptIndex,
   setPromptIndex,
@@ -1435,6 +1449,53 @@ describe('commands read before the word index stands', () => {
     expect(answer.commands).toBeUndefined()
     expect(answer.promptIndex).toBe('unavailable')
   }, 60_000)
+
+  it('gives a read up in time for memory_query, however long the prompts took', async () => {
+    await session([
+      typed('Feed the walrus.', 1),
+      said('The walrus ate.', 1),
+      ...ran('echo walrus', 'walrus', 1)
+    ])
+    await index.refresh(repo)
+    await index.settled()
+    let comeBack!: (found: CommandSearch) => void
+    const read = new Promise<CommandSearch>((resolve) => (comeBack = resolve))
+    let asked!: () => void
+    const reading = new Promise<void>((resolve) => (asked = resolve))
+    // With the budgets of the app.
+    const asking = newIndex({ commandBudgetMs: undefined })
+    let clock = 0
+    const spy = vi.spyOn(performance, 'now').mockImplementation(() => clock)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    logReads.stuck = () => {
+      asked()
+      return read
+    }
+    try {
+      // The prompts take 1.4 s: longer than the commands have to be read in.
+      const answer = asking.search(repo, 'walrus', {
+        build: false,
+        denied: () => {
+          if (!clock) vi.advanceTimersByTime((clock = 1_400))
+          return false
+        }
+      })
+      await reading
+      // memory_query waits 2 s for past sessions: the read is given up with 300 ms of them left,
+      // for what is still to be done with the prompts. Then it comes back.
+      vi.advanceTimersByTime(300)
+      const hit = { sessionId: 's', at: at(1), command: 'echo too late', output: '', failed: false }
+      comeBack({ commands: [hit], stale: false, incomplete: false })
+      const out = await answer
+      expect(textsOf(out)).toEqual(['Feed the walrus.'])
+      expect(out.commands).toBeUndefined()
+      expect(out.promptIndex).toBe('unavailable')
+    } finally {
+      logReads.stuck = null
+      vi.useRealTimers()
+      spy.mockRestore()
+    }
+  })
 
   it('keeps the later of two at the same time first, read or looked up', async () => {
     const later = ['echo walrus c', 'echo walrus b', 'echo walrus a']
