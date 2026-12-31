@@ -3720,7 +3720,8 @@
           "pathExists": "A folder already exists at that path. Move it aside, then try again.",
           "linkedFolder": "A folder above that path is a link that a bot can have made. Put the folder back, then try again.",
           "bot": "A bot lives in the folder at that path, or has a routine set to run there, so Harnu leaves it where it is. To restore the shelved one, move that folder yourself, then try again.",
-          "botsUnread": "Harnu could not read its list of bots, so it cannot tell whether one lives in the folder at that path, and leaves it where it is. Try again in a moment.",
+          "botsUnread": "Harnu could not read its list of bots, so it cannot tell whether one lives in the folder at that path, and leaves it where it is. Try again in a moment, or move the folder yourself.",
+          "workInArchive": "A bot uses the folder at that path, so Harnu leaves it there. Work of the shelved worktree that is not in it is still in the archive. To bring all of it back, files that git ignores too, move that folder away and press Restore.",
           "other": "Restoring failed: {message}. Nothing was lost and the archive is untouched. Try again, or copy the command to start a fresh worktree on the branch."
         },
         "toast": {

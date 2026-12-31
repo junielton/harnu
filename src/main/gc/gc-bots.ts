@@ -6,6 +6,7 @@
 // could make those. A list that cannot be read is not an empty one, so it keeps every worktree back.
 
 import { promises as fs } from 'node:fs'
+import { sleep } from '../sleep'
 import { isInside } from '../containers/containers-core'
 import type { StoredAutomation } from '../automations/store'
 import type { Bot } from '../automations/types'
@@ -100,10 +101,23 @@ export function botsByItem(
 export type BotSource = () => Promise<BotFacts | null>
 
 let source: BotSource | null = null
+let loaded: () => Promise<void> = async () => undefined
 
 /** The Scheduler gives its reader when it registers. Until then the list is unread, never empty. */
-export function setBotSource(fn: BotSource | null): void {
+export function setBotSource(
+  fn: BotSource | null,
+  whenLoaded: () => Promise<void> = async () => undefined
+): void {
   source = fn
+  loaded = whenLoaded
+}
+
+/** A list that takes longer than this to open is not one that is only starting. */
+const LOAD_WAIT_MS = 10_000
+
+/** For what may wait while Harnu starts, unlike a scan: until the list is open, or for a while at most. */
+export async function botListLoaded(): Promise<void> {
+  await Promise.race([loaded(), sleep(LOAD_WAIT_MS)])
 }
 
 export async function readBotClaims(): Promise<BotClaims> {

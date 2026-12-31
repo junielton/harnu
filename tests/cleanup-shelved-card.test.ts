@@ -84,6 +84,7 @@ describe('CleanupShelvedCard', () => {
       'linked-folder',
       'bot',
       'bots-unread',
+      'work-in-archive',
       'worktree-add-failed',
       'apply-failed',
       'snapshot-failed',
@@ -107,7 +108,8 @@ describe('CleanupShelvedCard', () => {
 
   it.each([
     ['bot', 'A bot lives in the folder at that path'],
-    ['bots-unread', 'could not read its list of bots']
+    ['bots-unread', 'could not read its list of bots'],
+    ['work-in-archive', 'is still in the archive']
   ])('%s: says why the folder stays, and offers no worktree over it', (reason, says) => {
     const w = mountCard({ failures: new Map([[entry().id, { reason, message: 'm' }]]) })
     expect(w.get('[data-testid="shelved-failure"]').text()).toContain(says)
