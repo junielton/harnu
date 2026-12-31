@@ -1,8 +1,8 @@
 import { ipcMain } from 'electron'
-import { promises as fs } from 'node:fs'
 import { resolve } from 'node:path'
 import { checkMarkdownReadAllowed, markdownKnownRoots } from './markdown-read'
 import { dataDirReady } from './data-dir'
+import { openPlain } from './plain-file'
 import { isPathWithinRoot } from './settings'
 import {
   CANVAS_SUFFIX,
@@ -84,7 +84,7 @@ export function checkCanvasPathAllowed(
  * Read `rawPath` (optionally resolved against `base`) as a canvas document.
  * The FINAL resolved path is what gets confined, so a malicious `base` cannot
  * escape the roots. Order is deliberate — cheap refusals first, bytes last:
- * suffix + containment → `stat` + size cap → read → parse → validate.
+ * suffix + containment → open + size cap → read → parse → validate.
  */
 export async function readCanvasFile(rawPath: string, base?: string): Promise<CanvasReadResult> {
   if (typeof rawPath !== 'string' || rawPath.length === 0)
@@ -102,25 +102,30 @@ export async function readCanvasFile(rawPath: string, base?: string): Promise<Ca
   // is merely still being brought across.
   await Promise.all(roots.filter((r) => isPathWithinRoot(resolved, r)).map((r) => dataDirReady(r)))
 
-  let size: number
+  // Judged by what was opened: a bot can swap the file for a named pipe after a look, and a plain
+  // read of one waits for ever.
+  let handle: Awaited<ReturnType<typeof openPlain>>
   try {
-    const stat = await fs.stat(resolved)
-    if (!stat.isFile()) return deny('not-found')
-    size = stat.size
-  } catch {
-    return deny('not-found')
+    handle = await openPlain(resolved)
+  } catch (e) {
+    // Only a board that is not there: `draw_canvas` starts a new one in its place.
+    const gone = ['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException).code ?? '')
+    return deny(gone ? 'not-found' : 'read-failed')
   }
-  // §4.7: exceeding a cap is a refusal, never a truncation — a partial canvas
-  // read as if it were whole is exactly the "confidently wrong" failure mode.
-  if (size > MAX_CANVAS_BYTES) {
-    return deny('too-large', `canvas file is ${size} bytes; the cap is ${MAX_CANVAS_BYTES}`)
-  }
-
+  if (!handle) return deny('not-found')
   let text: string
   try {
-    text = await fs.readFile(resolved, 'utf8')
+    const { size } = await handle.stat()
+    // §4.7: exceeding a cap is a refusal, never a truncation — a partial canvas
+    // read as if it were whole is exactly the "confidently wrong" failure mode.
+    if (size > MAX_CANVAS_BYTES) {
+      return deny('too-large', `canvas file is ${size} bytes; the cap is ${MAX_CANVAS_BYTES}`)
+    }
+    text = await handle.readFile('utf8')
   } catch {
     return deny('read-failed')
+  } finally {
+    await handle.close()
   }
 
   const parsed = parseCanvasDocument(text)

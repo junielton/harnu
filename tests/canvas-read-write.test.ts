@@ -11,6 +11,7 @@ import {
   type CanvasDocument
 } from '../src/main/canvas-core'
 import { __resetCanvasWatchStateForTests } from '../src/main/canvas-watch'
+import { endsWith, makePipe } from './helpers/pipe'
 import { realTmpdir } from './helpers/tmp'
 
 /**
@@ -352,6 +353,15 @@ describe('the reader surfaces validation refusals, never a half-understood docum
     }
   })
 
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'a board that may not be read refuses with read-failed: a new one must not take its place',
+    async () => {
+      await writeCanvasFile(file, DOC)
+      await fs.chmod(file, 0)
+      expect(await readCanvasFile(file)).toMatchObject({ ok: false, code: 'read-failed' })
+    }
+  )
+
   it('a directory that happens to be named *.harnucanvas.json refuses with not-found', async () => {
     await fs.mkdir(file, { recursive: true })
     const r = await readCanvasFile(file)
@@ -363,6 +373,27 @@ describe('the reader surfaces validation refusals, never a half-understood docum
 
 /** U1-9 — atomicity. The property under test is that a FAILED write leaves the
  *  previous file byte-for-byte intact and leaks no temp file. */
+describe.skipIf(process.platform === 'win32')('a board in a project a bot can write to', () => {
+  it('that is swapped for a named pipe during the look holds up no read', async () => {
+    await writeCanvasFile(file, DOC)
+    const swap = async (): Promise<void> => {
+      rmSync(file)
+      await makePipe(file)
+    }
+    const stat = fs.stat.bind(fs)
+    vi.spyOn(fs, 'stat').mockImplementation((async (p: string) => {
+      const is = await stat(p)
+      if (p === file && is.isFile()) await swap()
+      return is
+    }) as never)
+    const read = (): ReturnType<typeof readCanvasFile> => readCanvasFile(file)
+    expect(await endsWith(read(), [file])).toMatchObject({ ok: true })
+    // And one that is a pipe from the start is no board.
+    if ((await stat(file)).isFile()) await swap()
+    expect(await endsWith(read(), [file])).toMatchObject({ ok: false, code: 'not-found' })
+  })
+})
+
 describe('U1-9 the writer is atomic (§7.2)', () => {
   it('an interrupted write leaves the previous file completely intact', async () => {
     await writeCanvasFile(file, DOC)
