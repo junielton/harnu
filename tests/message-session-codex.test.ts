@@ -101,6 +101,9 @@ import type { AgentAdapter } from '../src/shared/agent-adapter'
 import { FakeCodex, type FakeServer } from './fakes/codex-server'
 import { fakeCodexAdapter, script, tick } from './helpers/codex-harness'
 
+/** What brings messages back while the terminal is on another conversation. */
+const OWN_ROW =
+  /open the first conversation from its own row\. If that row still shows the ended terminal, choose Restart session/
 const BODY = 'secret plan\x1b[201~\rrm -rf ~'
 const bridge = {
   dispatch: async (command: string, payload: unknown) => {
@@ -485,12 +488,19 @@ describe.skipIf(process.platform === 'win32')('message_session to a Codex sessio
       )
 
       it.each([
-        // Restart session would open the new conversation, which gets no messages.
-        ['stays there', false, /open the first conversation from its own row/, /Restart session/],
-        ['comes back and is idle there', true, /Restart session/, /its own row/]
+        // Codex saves no conversation without a prompt: the row stays with the first one, and shows the
+        // ended terminal until it is restarted. After a prompt the first one has a row of its own.
+        ['stays there, with no prompt', 'stays', OWN_ROW, /came back/],
+        ['stays there, with a prompt', 'prompt', OWN_ROW, /came back/],
+        [
+          'comes back and is idle there',
+          'back',
+          /came back.* choose Restart session/,
+          /its own row/
+        ]
       ])(
         'its hour ends, and the terminal %s: the real reason is told',
-        async (_, back, then, not) => {
+        async (_, where, then, not) => {
           vi.useFakeTimers({
             toFake: ['setTimeout', 'clearTimeout', 'Date'],
             shouldAdvanceTime: true
@@ -500,11 +510,18 @@ describe.skipIf(process.platform === 'win32')('message_session to a Codex sessio
             p.s.startTurn(p.id, 't1')
             expect((await message(p.address)).json).toMatchObject({ waitingFor: 'working' })
             h.notices.length = 0
-            if (back) {
+            if (where === 'back') {
               await thereAndBack(p)
               p.s.startTurn(p.id, 't2')
               p.s.endTurn(p.id, 't2')
-            } else p.s.threadStarted(uid())
+            } else {
+              const next = uid()
+              p.s.threadStarted(next)
+              if (where === 'prompt') {
+                p.s.startTurn(next, 't2')
+                p.s.endTurn(next, 't2')
+              }
+            }
             await tick(20)
             await vi.advanceTimersByTimeAsync(61 * 60_000)
             // A try can be in flight at the deadline: its folder check is real.

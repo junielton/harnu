@@ -504,12 +504,13 @@ export const messagePromptPort: PromptPort = {
 
 /** Why a message waited out its hour, and what gets the session messages again where that takes a step. */
 function expiredWhy(recipient: string): string {
-  // A restart opens the conversation its terminal shows, and only the first one gets messages.
+  // Only the first conversation gets messages. After a bare /new its row still has the ended terminal,
+  // and a restart opens it; after a prompt there, a restart opens the new one.
   if (wasLeft(recipient))
-    return 'The terminal of the session went to another conversation, for example with /new, and Harnu delivers no message there. To get messages again, quit it and open the first conversation from its own row.'
+    return 'The terminal of the session went to another conversation, for example with /new, and Harnu delivers no message there. To get messages again, quit it and open the first conversation from its own row. If that row still shows the ended terminal, choose Restart session in its right-click menu.'
   if (messageToolGap(recipientSessionKey(recipient)) === 'moved')
     return "The terminal of the session went to another conversation and came back, and the session may have lost Harnu's message tool meanwhile. To get messages again, quit it and choose Restart session in the row's right-click menu."
-  // The last try can be long ago, or of an earlier message: it says why only while the session is idle.
+  // The last try can be long ago: it says why only while the session is idle.
   const triedNow =
     getTaskState(recipient) === 'idle' && !isHibernated(recipientSessionKey(recipient))
   switch (triedNow ? noticeGuard.lastHold(recipient) : undefined) {
@@ -533,7 +534,10 @@ function reportNotice(n: DeliveryNotice): void {
       `${n.why ? ` (${n.why})` : ''}, ${n.chars} chars, sha256:${n.hash}`,
     result: n.outcome === 'delivered' ? 'ok' : 'expired'
   })
-  if (n.outcome !== 'expired' || !bridge) return
+  if (n.outcome !== 'expired') return
+  const why = n.why === 'timeout' ? expiredWhy(n.recipient) : ''
+  noticeGuard.forgetHold(n.recipient)
+  if (!bridge) return
   void bridge
     .dispatch('notify.push', {
       folderPath: n.folder,
@@ -548,7 +552,7 @@ function reportNotice(n: DeliveryNotice): void {
             ? 'The session ended before the message reached its prompt.'
             : n.why === 'quit'
               ? 'Harnu quit before the message reached its prompt.'
-              : expiredWhy(n.recipient),
+              : why,
       kind: 'warning',
       sessionId: n.recipient
     })
