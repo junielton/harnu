@@ -5091,6 +5091,7 @@
     "findLabel": "Find",
     "new": "New",
     "newHere": "New here",
+    "clientNote": "{client} can’t run automations. It has no exact list of read-only tools, and automations that make changes run on Claude Code only.",
     "caption": "Runs on the clock and on GitHub, session, mission, card and file events. Nothing runs while Harnu is closed.",
     "needs": {
       "title": "Needs you",

@@ -15115,6 +15115,7 @@ or after a push that landed while it was in flight, never overwrites the newer s
 | Body                      | Scrolls. Padding 18 / 18 / 12. Gap between sections 28 (main), 16 (details)                                                                                                   |
 | Body scrollbar            | Never narrows the content: the content is W − 36 wide (`100cqw`), and a classic scrollbar (15) sits in the 18 right margin, so overlay and classic scrollbars give one layout |
 | Bottom caption            | 30 high, padding 0 18, `radio` 12, 11 / 16 `--color-text-3`, one line, ellipsis (the tooltip has it all): `automations.caption`                                               |
+| Client note (T545 F9)     | Above the bottom caption, one per client no automation can run on. Padding 0 18 6, `info` 12, gap 6, 11 / 16 `--color-text-3`, wraps: `automations.clientNote`                |
 | Section header            | 24 high, gap 8: icon 14 · name · count · definition (caption) · spacer · control                                                                                              |
 | Section header to content | 10                                                                                                                                                                            |
 
@@ -15128,6 +15129,14 @@ never `h-full` (the view sits below the shell's 40 px header; `h-full` asks for 
 many). **The bottom caption is a caption, not a bar**: no background, no top border. The window has
 exactly one bar at its bottom, and it belongs to the status footer (BUG-120); an element that ends
 where the footer begins never carries both a top border and the footer's background.
+
+**A client no automation can run on (T545 F9).** The dialog has no client choice, so the main screen says
+why one that is on is not offered: "Codex CLI can’t run automations. It has no exact list of read-only
+tools, and automations that make changes run on Claude Code only." (`data-dsqa-part=client-note`). It shows,
+on the first-use screen too, for each enabled client that has a sandbox instead of an exact tool allowlist
+(`toolRestriction: 'sandbox'`), never for a disabled client, one Harnu has not checked yet, or one whose
+allowlist the check could not read. It is a caption, not a warning: nothing is wrong
+and there is nothing to do, so it has no colour, button or dismiss.
 
 **Order of the main screen:** Needs you → Automations. Each section shows only when it has
 something (no header with nothing under it), and is a named region (`aria-label` = its name).
