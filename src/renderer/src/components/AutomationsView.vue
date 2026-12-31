@@ -164,8 +164,8 @@ const firstUse = computed(() => store.empty && bots.rows.length === 0 && !anyWor
 const summary = computed(
   () =>
     headerSummary(store.items, store.needs.length, t as Translate, workingCount(workers.items)) ||
-    // Sleeping workers alone are something that exists, and all of it is quiet.
-    (anyWorker.value ? t('automations.summary.quiet') : '')
+    // Bots or sleeping workers alone are something that exists, and all of it is quiet.
+    (anyWorker.value || bots.rows.length > 0 ? t('automations.summary.quiet') : '')
 )
 
 // ── New and New here ─────────────────────────────────────────────────────────────────────────
