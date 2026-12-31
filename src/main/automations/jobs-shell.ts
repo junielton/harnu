@@ -55,6 +55,8 @@ const QUIET_BEATS = 3
 const IDLE_SETTLE_MS = 10_000
 /** A new session nothing was heard of for this long is at a prompt such as "Trust this folder?". */
 const FIRST_TURN_ASK_MS = 30_000
+/** How long a session that said it is ending may take to show how: closed, or lost with its terminal. */
+const END_SETTLE_MS = 5_000
 /** A session's first turn can sit behind a slow boot, or a trust or login dialog. */
 const FIRST_TURN_MIN_MS = 120_000
 const BRIEF_MAX = 4_000
@@ -212,6 +214,8 @@ export interface JobEngine {
   /** The 30 s beat. */
   beat(): Promise<void>
   taskEvent(ev: EngineTaskEvent): Promise<void>
+  /** A session's process ended. `lost`: with the terminal process, so nobody closed the session. */
+  processEnded(sessionId: string, lost: boolean): Promise<void>
   /** A file tool or a shell call of some session, as its hook arrived. */
   toolEvent(use: ToolUse): Promise<void>
   /** The live worker a session is, or once was, the session of. */
@@ -485,6 +489,8 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
   const orphans = new Map<string, { ev: EngineTaskEvent; at: number }[]>()
   /** Sessions that said they were ending: their process did not crash. */
   const closed = new Set<string>()
+  /** Sessions lost with the terminal process. Claude Code says it is ending then too, as for a close. */
+  const lost = new Set<string>()
   /** Sessions whose park was put off (on screen, or busy). */
   const owed = new Set<string>()
   /** The transcript size at each session's last look for a question. */
@@ -1001,6 +1007,13 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
     })
   }
 
+  /** The turn of a session that said it was ending: cut off if it was lost, over if it was closed. */
+  async function endClosed(sessionId: string): Promise<void> {
+    const job = live().find((j) => currentSession(j)?.id === sessionId)
+    if (job?.state !== 'working' || inflight.has(job.id) || !closed.has(sessionId)) return
+    await inertEnd(job.id, lost.delete(sessionId))
+  }
+
   /** Too early to call a session quiet: it may not have begun its turn yet. */
   function mayBeStarting(job: WorkerJob, sessionId: string): boolean {
     const at = handed.get(sessionId)?.at
@@ -1045,7 +1058,11 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
     const flight = inflight.get(job.id)
     const mine = flight !== undefined && flight.sessionId === ev.sessionId
     if (ev.event === 'SessionEnd') closed.add(ev.sessionId)
-    else closed.delete(ev.sessionId)
+    else {
+      closed.delete(ev.sessionId)
+      // A hook of a new process, not a late one of the process that was lost.
+      if (deps.processAlive(ev.sessionId)) lost.delete(ev.sessionId)
+    }
     if (ev.event === 'SessionStart') {
       if (job.turn) restarted.add(ev.sessionId)
     } else if (ended || ev.taskState === 'working') {
@@ -1071,9 +1088,13 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
       return
     }
     if (ev.event === 'SessionEnd') {
-      if (ev.taskState === 'completed' && job.state === 'working' && !flight) {
-        await inertEnd(job.id)
-      }
+      if (ev.taskState !== 'completed' || job.state !== 'working' || flight) return
+      // Its exit says whether it was closed. One that outlives this (/clear) has none to wait for.
+      if (deps.processAlive(ev.sessionId) && !lost.has(ev.sessionId)) {
+        deps.schedule(() => {
+          if (!disposed) void inOrder(() => endClosed(ev.sessionId))
+        }, END_SETTLE_MS)
+      } else await endClosed(ev.sessionId)
       return
     }
     if (ev.taskState === 'needs-input') await readPrompt(job.id, true)
@@ -1164,7 +1185,8 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
         continue
       }
       dead.delete(job.id)
-      await inertEnd(job.id, !closed.delete(sessionId))
+      const said = closed.delete(sessionId)
+      await inertEnd(job.id, lost.delete(sessionId) || !said)
     }
   }
 
@@ -1352,6 +1374,12 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
       }
       const at = deps.now()
       return inOrder(() => handle(ev, at))
+    },
+    processEnded(sessionId, wasLost) {
+      // At once: the hook that says the session is ending may already be in line.
+      const known = starting > 0 || live().some((j) => currentSession(j)?.id === sessionId)
+      if (wasLost && known) lost.add(sessionId)
+      return inOrder(() => endClosed(sessionId))
     },
     sweepProcesses,
     holds() {

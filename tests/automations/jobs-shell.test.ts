@@ -1939,6 +1939,111 @@ describe('a process that died in its turn', () => {
   })
 })
 
+describe('a session that said it was ending', () => {
+  const ID = 'old-w-a'
+
+  /** In the turn of its first wake. */
+  async function inTurn(): Promise<World> {
+    const w = await world([sleeping('w-a')])
+    w.transcripts.set(ID, [{ type: 'user' }])
+    await w.send('w-a', red('r1'))
+    await afterJoin(w)
+    await w.hook(ID, 'UserPromptSubmit')
+    return w
+  }
+
+  async function exit(w: World, lost: boolean): Promise<void> {
+    w.alive.delete(ID)
+    await w.engine.processEnded(ID, lost)
+    await w.flush()
+  }
+
+  async function handedOverAgain(w: World): Promise<void> {
+    expect(w.job('w-a')).toMatchObject({ state: 'asleep', wakeCount: 1, failureStreak: 1 })
+    expect(w.job('w-a').queue).toHaveLength(1)
+    await afterJoin(w)
+    expect(w.turns).toHaveLength(2)
+    expect(w.turns[1].text).toBe(w.turns[0].text)
+    expect(w.job('w-a').wakeCount).toBe(1)
+  }
+
+  it('gets its wake again when the terminal process was lost, known after it said so', async () => {
+    const w = await inTurn()
+    await w.hook(ID, 'SessionEnd')
+    await exit(w, true)
+    await handedOverAgain(w)
+  })
+
+  it('gets its wake again when the terminal process was lost, known before it said so', async () => {
+    const w = await inTurn()
+    await exit(w, true)
+    await w.hook(ID, 'SessionEnd')
+    await w.flush()
+    await handedOverAgain(w)
+  })
+
+  it('gets its wake again when it was lost at a prompt', async () => {
+    const w = await inTurn()
+    await w.hook(ID, 'PermissionRequest')
+    await w.hook(ID, 'SessionEnd')
+    await exit(w, true)
+    await w.engine.beat()
+    await w.engine.beat()
+    await w.flush()
+    await handedOverAgain(w)
+  })
+
+  it.each(['before', 'after'])(
+    'gets nothing again when it was closed, its exit known %s it said so',
+    async (order) => {
+      const w = await inTurn()
+      if (order === 'before') await exit(w, false)
+      await w.hook(ID, 'SessionEnd')
+      if (order === 'after') await exit(w, false)
+      await w.flush()
+      expect(w.job('w-a').state).toBe('asleep')
+      expect(w.job('w-a').queue).toEqual([])
+      await afterJoin(w)
+      expect(w.turns).toHaveLength(1)
+    }
+  )
+
+  it('is over a moment later when its process goes on, as after /clear', async () => {
+    const w = await inTurn()
+    await w.hook(ID, 'SessionEnd')
+    w.now += 5_000
+    await w.flush()
+    expect(w.job('w-a').state).toBe('asleep')
+    expect(w.job('w-a').queue).toEqual([])
+  })
+
+  it('forgets a loss once the session works again', async () => {
+    const w = await inTurn()
+    await exit(w, true)
+    await w.hook(ID, 'SessionEnd')
+    await w.flush()
+    await afterJoin(w)
+    await w.hook(ID, 'UserPromptSubmit')
+    await w.hook(ID, 'SessionEnd')
+    await exit(w, false)
+    expect(w.job('w-a').state).toBe('asleep')
+    expect(w.job('w-a').queue).toEqual([])
+  })
+
+  it('forgets a loss that hit it between turns', async () => {
+    const w = await inTurn()
+    await w.hook(ID, 'Stop')
+    await exit(w, true)
+    w.alive.add(ID)
+    await w.send('w-a', red('r2'))
+    await afterJoin(w)
+    await w.hook(ID, 'UserPromptSubmit')
+    await w.hook(ID, 'SessionEnd')
+    await exit(w, false)
+    expect(w.job('w-a').queue).toEqual([])
+  })
+})
+
 describe('a store that cannot be written for a moment', () => {
   it('keeps what a delivery answered, and writes it at the next beat', async () => {
     const w = await world([sleeping('w-a')])

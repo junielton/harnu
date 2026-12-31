@@ -892,6 +892,17 @@ describe('the app when its host is lost', () => {
     a.stop()
   })
 
+  it('says which session went, and that it was lost and not closed', async () => {
+    const a = await app()
+    const gone: unknown[] = []
+    a.pty.onPtyGone((end) => void gone.push(end))
+    await claude(a)
+    await create(a, { kind: 'shell', cmd: '/bin/sh' })
+    a.hosts[0].die()
+    expect(gone).toEqual([{ sessionKey: CLAUDE, lost: true }, { lost: true }])
+    a.stop()
+  })
+
   it('a note of the host reaches the registry and the pty record through pty.ts', async () => {
     const a = await app()
     const agent = await a.pty.createTerminalPty({

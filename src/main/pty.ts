@@ -375,14 +375,21 @@ export function setPtyExitObserver(fn: ((x: PtyExitFact) => void) | null): void 
   ptyExitObserver = fn
 }
 
-const ptyGoneListeners = new Set<() => void>()
+export interface PtyGone {
+  /** The session it ran, unless Harnu had already let go of it (a close, a park). */
+  sessionKey?: string
+  /** It went with the terminal process (`hostRestart`): nobody closed it. */
+  lost: boolean
+}
+
+const ptyGoneListeners = new Set<(end: PtyGone) => void>()
 
 /**
  * T24: hears every PTY that ended, a session's or a terminal's, once it has left
- * {@link livePtyFolders}. Unlike {@link setPtyExitObserver} it takes several listeners and no
- * session key. Returns the unsubscribe. A listener never blocks or breaks an exit.
+ * {@link livePtyFolders}. Unlike {@link setPtyExitObserver} it takes several listeners. Returns the
+ * unsubscribe. A listener never blocks or breaks an exit.
  */
-export function onPtyGone(fn: () => void): () => void {
+export function onPtyGone(fn: (end: PtyGone) => void): () => void {
   ptyGoneListeners.add(fn)
   return () => {
     ptyGoneListeners.delete(fn)
@@ -2510,18 +2517,19 @@ async function createPtyUnguarded(
     const r = ptys.get(id)
     release(id)
     ptys.delete(id)
+    const exitedKey = sessionIndex.getSessionKey(id)
     // T24: the PTY has left the live set; tell whoever waits for that (a worktree retried once its
     // session's PTY ends). A listener never blocks or breaks an exit.
+    const gone = { ...(exitedKey ? { sessionKey: exitedKey } : {}), lost: evt.hostRestart === true }
     for (const fn of ptyGoneListeners) {
       try {
-        fn()
+        fn(gone)
       } catch (err) {
         console.error('[pty] gone listener threw', err)
       }
     }
     // Prune the dead session's hook state (T13/BUG-1) before dropping the index
-    // entry — resolve the key while the reverse lookup still holds it.
-    const exitedKey = sessionIndex.getSessionKey(id)
+    // entry (`exitedKey` was resolved while the reverse lookup still held it).
     if (exitedKey) {
       // Read the state BEFORE it is pruned: whether the process ended mid-turn is its only proof.
       if (ptyExitObserver) {

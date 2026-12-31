@@ -30,6 +30,7 @@ import {
   heldClaudeSessions,
   isSessionOnScreen,
   liveSessionFolders,
+  onPtyGone,
   onScreenSessionsChanged,
   parkSessionByKey,
   pidForSession,
@@ -570,6 +571,9 @@ export function registerWorkers(
           ...(ev.failureReason !== undefined ? { failureReason: ev.failureReason } : {}),
           ...(ev.resetsAt !== undefined ? { resetsAt: ev.resetsAt } : {})
         })
+      }),
+      onPtyGone(({ sessionKey, lost }) => {
+        if (sessionKey) void eng.processEnded(spawnedSessionId(sessionKey) ?? sessionKey, lost)
       }),
       onScreenSessionsChanged(() => {
         if (booted) eng.sweepProcesses()
