@@ -3,8 +3,6 @@
  * artifact tabs on screen, as the rows and groups the popover draws. Pure and DOM-free: it names no string the
  * operator reads, so the component owns every word.
  */
-import type { Component } from 'vue'
-import { FileText, Globe, Image, ListChecks, Shapes } from '@lucide/vue'
 import type { ArtifactKind, ArtifactListItem } from '../../../shared/artifacts'
 import { isArtifactTarget, type ArtifactTarget } from '../../../shared/artifact-rule'
 import { groupsInOrder, type Tab, type TabLayout } from './tab-layout'
@@ -349,15 +347,6 @@ export function indexPlacement(at: {
       Math.min(INDEX_MAX_HEIGHT, at.terminalBottom - TERMINAL_FOOT - top)
     )
   }
-}
-
-/** The icon of each artifact kind: the row's and the preview's. */
-export const KIND_ICONS: Record<ArtifactKind, Component> = {
-  doc: FileText,
-  page: Globe,
-  canvas: Shapes,
-  walk: ListChecks,
-  image: Image
 }
 
 const PREVIEW_WIDTH = 296

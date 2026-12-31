@@ -1,3 +1,21 @@
+<script lang="ts">
+import type { Component } from 'vue'
+import { FileText, Globe, Image, ListChecks, Shapes } from '@lucide/vue'
+import type { ArtifactKind } from '../../../shared/artifacts'
+
+/**
+ * The icon of each artifact kind: the row's and the preview's. It lives in a component, not in the list's logic:
+ * the stores load that lazily, and must not pull the icons in with it.
+ */
+export const KIND_ICONS: Record<ArtifactKind, Component> = {
+  doc: FileText,
+  page: Globe,
+  canvas: Shapes,
+  walk: ListChecks,
+  image: Image
+}
+</script>
+
 <script setup lang="ts">
 /**
  * One artifact in the Artifacts index (design.md §6 "Artifacts index"): the open button, the cell that says its
@@ -7,7 +25,7 @@
 import { computed } from 'vue'
 import { Archive, EllipsisVertical } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
-import { KIND_ICONS, type IndexRow } from '../lib/artifacts-view'
+import type { IndexRow } from '../lib/artifacts-view'
 
 const props = defineProps<{
   row: IndexRow

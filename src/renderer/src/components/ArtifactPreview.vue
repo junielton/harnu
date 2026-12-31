@@ -7,7 +7,8 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Check } from '@lucide/vue'
 import { useArtifactsStore } from '../stores/artifacts'
-import { KIND_ICONS, type IndexRow } from '../lib/artifacts-view'
+import type { IndexRow } from '../lib/artifacts-view'
+import { KIND_ICONS } from './ArtifactRow.vue'
 import MarkdownRenderer from './MarkdownRenderer.vue'
 
 const props = defineProps<{
