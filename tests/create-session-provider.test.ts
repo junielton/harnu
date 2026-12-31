@@ -174,14 +174,6 @@ describe('checkClient', () => {
       ])
     })
 
-    it('T545 F7: a client that names its session as it starts needs none', () => {
-      const atLaunch = deps({ mintsSessionId: () => false, namedAtLaunch: () => true })
-      expect(checkClient('copilot', { hasFirstPrompt: false }, atLaunch)).toEqual({
-        ok: true,
-        provider: 'copilot'
-      })
-    })
-
     it('a first prompt passes; so does a caller that always sends one (a card dispatch)', () => {
       expect(checkClient('fake-returned', { hasFirstPrompt: true }, returned)).toEqual({
         ok: true,
@@ -319,11 +311,19 @@ describe('the create_session handler', () => {
     }
   })
 
-  it('T545 F7: Codex starts with no first prompt: its handshake names the session', async () => {
+  it('T545 F7: Codex, with no first prompt or a blank one, is refused FIRST_PROMPT_REQUIRED and starts nothing', async () => {
     h.enabled = ['codex']
     h.gates.set('codex', COPILOT)
-    await createSession({ provider: 'codex' }, ctx())
-    expect(sent()).toMatchObject({ folder: h.folder, provider: 'codex' })
+    h.restore.mockClear()
+    const step = { missionId: 'mnt-0a1b2c3d', stepId: 'stp-1' }
+    for (const args of [{}, { prePrompt: '  ' }, step]) {
+      const res = await createSession({ ...args, provider: 'codex' }, ctx())
+      expect(body(res).error, JSON.stringify(args)).toBe('FIRST_PROMPT_REQUIRED')
+    }
+    expect(dispatch).not.toHaveBeenCalled()
+    expect(h.restore).not.toHaveBeenCalled()
+    await createSession({ provider: 'codex', prePrompt: 'go' }, ctx())
+    expect(sent()).toMatchObject({ prePrompt: 'go', provider: 'codex' })
   })
 
   it('T545 F7: Codex, off, is refused CLIENT_DISABLED and starts nothing', async () => {
