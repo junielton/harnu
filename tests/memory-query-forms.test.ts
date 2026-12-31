@@ -242,6 +242,107 @@ describe('the words of the query', () => {
   })
 })
 
+describe('the words as typed come before their forms, also in weight', () => {
+  /** A line of words no query here asks for. */
+  const filler = (i: number): string => `zuvo kipo xeju wafi q${i % 7}`
+  const long = (lines: number, held: string[]): string => {
+    const body = Array.from({ length: lines }, (_, i) => filler(i))
+    held.forEach((word, i) => body.splice(Math.floor(((i + 0.5) / held.length) * lines), 0, word))
+    return note('Record', body.join('\n'))
+  }
+
+  it('keeps the page with one typed word when only forms reach two', async () => {
+    const answer = await ask(
+      {
+        [id('answer')]: note('Deploy rollback', 'Rollback is done from the release page.'),
+        [id('other')]: note('Office', 'Fridays we meet; the steps were painted.')
+      },
+      'which step does a rollback need on friday'
+    )
+    expect(names(answer)).toContain(id('answer'))
+    expect(names(answer)).toContain(id('other'))
+  })
+
+  it('keeps a long page with every word above small ones that have them by forms', async () => {
+    const small = ['parcel', 'refund', 'webhook'].map((word) => [
+      id(`small-${word}`),
+      note('Short', `courier ${word}s invoices ledgers ${filler(0)}`)
+    ])
+    const others = Array.from({ length: 12 }, (_, i) => [id(`other-${i}`), long(40, [])])
+    const answer = await ask(
+      {
+        [id('long')]: long(4000, ['courier', 'parcel', 'refund', 'webhook', 'invoice', 'ledger']),
+        ...Object.fromEntries([...small, ...others])
+      },
+      'courier parcel refund webhook invoice ledger'
+    )
+    expect(names(answer)[0]).toBe(id('long'))
+  })
+
+  const VOCABULARY = ['harbor', 'lantern', 'meadow', 'violet', 'anchor', 'courier', 'parcel']
+
+  /** Pages of several kinds and lengths, some linked, a third of the words written in the plural. */
+  function made(seed: number): Record<string, string> {
+    let state = seed >>> 0
+    const pick = (n: number): number => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+      return Math.floor((state / 4294967296) * n)
+    }
+    const kinds = ['concept', 'decision', 'gotcha', 'rule']
+    const count = 8 + pick(9)
+    const names = Array.from({ length: count }, (_, i) => `pages/${kinds[pick(4)]}-p${i}`)
+    return Object.fromEntries(
+      names.map((page, i) => {
+        const word = (): string => VOCABULARY[pick(VOCABULARY.length)] + (pick(3) ? '' : 's')
+        const lines = Array.from({ length: pick(3) ? 2 + pick(4) : 30 + pick(60) }, (_, at) =>
+          at < 1 + pick(4) ? `${word()} ${filler(at)} ${word()}` : filler(at)
+        )
+        if (!pick(4)) lines.push(`See [[${names[pick(count)]}]].`)
+        const front = [
+          `id: e-${String(i + 1).padStart(8, '0')}`,
+          `kind: ${page.slice(6, page.indexOf('-'))}`,
+          'title: Notes',
+          'valid_from: 2026-01-01',
+          'author: agent'
+        ]
+        return [page, `---\n${front.join('\n')}\n---\n\n${note('Notes', ...lines)}`]
+      })
+    )
+  }
+
+  it('puts no page that owes a word to a form above one with more words as typed', async () => {
+    const wrong: string[] = []
+    let owing = 0
+    for (let round = 0; round < 60; round++) {
+      const pages = made(100 + round)
+      const dir = await memory(pages)
+      for (let q = 0; q < 12; q++) {
+        const words = VOCABULARY.filter((_, i) => (round * 7 + q * 5 + i * 3) % 7 < 2 + (q % 3))
+        const query = words.join(' ')
+        const typed = (page: string): number =>
+          words.filter((word) => new RegExp(`\\b${word}\\b`).test(pages[page])).length
+        const owes = (page: string): boolean =>
+          !pages[page].includes(query) &&
+          words.some(
+            (word) =>
+              !new RegExp(`\\b${word}\\b`).test(pages[page]) &&
+              new RegExp(`\\b${word}s\\b`).test(pages[page])
+          )
+        const listed = names(await queryMemory(dir, query, { limit: 20 }))
+        listed.forEach((page, at) => {
+          if (!owes(page)) return
+          owing++
+          const under = listed.slice(at + 1).filter((other) => typed(other) > typed(page))
+          if (under.length) wrong.push(`${round} "${query}": ${page} above ${under.join(' ')}`)
+        })
+      }
+    }
+    expect(owing).toBeGreaterThan(1000)
+    expect(wrong.slice(0, 5)).toEqual([])
+    expect(wrong).toHaveLength(0)
+  }, 120_000)
+})
+
 describe('where the forms of a word start', () => {
   it('gives none for a word that is exact only', () => {
     for (const word of ['bus', 'SCALES', 'oldScales', 'scales3', 'sync.scales', 'news']) {
