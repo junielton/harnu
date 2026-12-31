@@ -23,6 +23,7 @@ import type {
   ApprovalAnswer,
   LaunchRequest,
   ServerPort,
+  SessionMetadata,
   SessionRef,
   ToolGateReading
 } from '../../../shared/agent-adapter'
@@ -43,13 +44,14 @@ import { createSessionApprovals } from './session-approvals'
 import { createThreadFold, type ThreadFold } from './thread-events'
 import { createThreadFollow, type OpenedThread } from './thread-follow'
 import {
-  ASKED,
   besideOwn,
+  canWrite,
   configReadParams,
   nameIsFree,
   threadForkParams,
   threadName,
   threadResumeParams,
+  settingsOfNew,
   threadStartParams,
   whoAnswers,
   type ThreadRequest
@@ -217,8 +219,11 @@ export function openCodexSession(
   let gated = false
   /** Done, or failed, before Harnu joins the thread the terminal opened. Never rejects. */
   let settingsSent: Promise<void> = Promise.resolve()
-  /** Who the row was last told answers its requests. A session that opens has the operator do it. */
-  let answeredBy: 'operator' | 'model' = 'operator'
+  /** What the row was last told. A session opens with the operator answering, in its own sandbox. */
+  let told: Required<Pick<SessionMetadata, 'requestsAnsweredBy' | 'readOnly'>> = {
+    requestsAnsweredBy: 'operator',
+    readOnly: 'holds'
+  }
   let acquired: Promise<unknown> = Promise.resolve()
 
   /** Now, or once the session is told. */
@@ -356,9 +361,9 @@ export function openCodexSession(
   /** Without it the session goes on, as Codex's config says. */
   async function sendSettings(id: string): Promise<void> {
     try {
-      await updateThreadSettings({ ...deps, socketPath }, id, ASKED)
+      await updateThreadSettings({ ...deps, socketPath }, id, settingsOfNew(req.posture))
     } catch (err) {
-      if (!silent) deps.log.warn(`[codex] could not set who answers a thread: ${reason(err)}`)
+      if (!silent) deps.log.warn(`[codex] could not give a new thread its settings: ${reason(err)}`)
     }
   }
 
@@ -373,19 +378,26 @@ export function openCodexSession(
       const answer = await resumeThread(threadId as string)
       if (fold === of) tellSettings(answer)
     } catch (err) {
-      if (!silent) deps.log.warn(`[codex] could not ask who answers a thread: ${reason(err)}`)
+      if (!silent) deps.log.warn(`[codex] could not read a thread's settings: ${reason(err)}`)
     }
   }
 
-  /** Tell the row who answers, when that changed. An answer that does not say it is no promise. */
+  /** Tell the row what changed. An answer that leaves something out is no promise of it. */
   function tellSettings(answer: ThreadAnswer): void {
-    const by = whoAnswers(answer) === 'operator' ? 'operator' : 'model'
-    if (by === answeredBy) return
-    answeredBy = by
+    const current: typeof told = {
+      requestsAnsweredBy: whoAnswers(answer) === 'operator' ? 'operator' : 'model',
+      readOnly: req.posture === 'read-only' && canWrite(answer) ? 'can-write' : 'holds'
+    }
+    const metadata: SessionMetadata = {
+      ...(current.requestsAnsweredBy !== told.requestsAnsweredBy && {
+        requestsAnsweredBy: current.requestsAnsweredBy
+      }),
+      ...(current.readOnly !== told.readOnly && { readOnly: current.readOnly })
+    }
+    if (Object.keys(metadata).length === 0) return
+    told = current
     const ref = { harnuSessionId: row, nativeId: threadId as string }
-    tell([
-      { ref, at: now(), type: 'session.metadata.updated', metadata: { requestsAnsweredBy: by } }
-    ])
+    tell([{ ref, at: now(), type: 'session.metadata.updated', metadata }])
   }
 
   /** Hear all of the thread. What fails here is tried again when the thread starts to work. */

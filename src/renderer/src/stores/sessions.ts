@@ -2276,6 +2276,7 @@ export const useSessionsStore = defineStore('sessions', () => {
         approvalsInClient: boolean
         toolGate: boolean
         modelAnswers: boolean
+        canWrite: boolean
       }
     >
   >(new Map())
@@ -2289,6 +2290,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     approvalsInClient?: unknown
     toolGate?: unknown
     modelAnswers?: unknown
+    canWrite?: unknown
   }): void {
     const flags = {
       noSignal: w.noSignal === true,
@@ -2296,7 +2298,8 @@ export const useSessionsStore = defineStore('sessions', () => {
       noDoc: w.noDoc === true,
       approvalsInClient: w.approvalsInClient === true,
       toolGate: w.toolGate === true,
-      modelAnswers: w.modelAnswers === true
+      modelAnswers: w.modelAnswers === true,
+      canWrite: w.canWrite === true
     }
     const set = Object.values(flags).some(Boolean)
     for (const id of [w.harnuSessionId, w.nativeId]) {
@@ -2326,7 +2329,11 @@ export const useSessionsStore = defineStore('sessions', () => {
 
   /** T545 stp-10: what a session does with less control than Harnu gave it (design.md "Session warning"). */
   function sessionWarnings(sessionId: string): SessionWarning[] {
-    return signalFlags.value.get(sessionId)?.modelAnswers ? ['modelAnswers'] : []
+    const flags = signalFlags.value.get(sessionId)
+    const warnings: SessionWarning[] = []
+    if (flags?.modelAnswers) warnings.push('modelAnswers')
+    if (flags?.canWrite) warnings.push('readOnlyCanWrite')
+    return warnings
   }
 
   /** The adapter layer's signal for a session (no signal, unknown), if it has one. */

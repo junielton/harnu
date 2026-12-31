@@ -56,7 +56,7 @@ export function sessionLimits(
 }
 
 /** T545 stp-10: a key of `sessionLimits`, one full sentence each. */
-export type SessionWarning = 'modelAnswers'
+export type SessionWarning = 'modelAnswers' | 'readOnlyCanWrite'
 
 /** The lines that warn about a session, in plain words. */
 export const warningLines = (

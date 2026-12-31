@@ -6360,7 +6360,8 @@
     "noMcpVerbs": "sem verbos do Harnu",
     "untested": "{client} {version}, testado até {max}",
     "docMissed": "Iniciada sem o documento de ambiente do Harnu",
-    "modelAnswers": "Um modelo responde aos pedidos desta sessão, não você."
+    "modelAnswers": "Um modelo responde aos pedidos desta sessão, não você.",
+    "readOnlyCanWrite": "Iniciada como somente leitura, mas esta conversa pode gravar arquivos."
   },
   "clients": {
     "runWith": "Executar com",

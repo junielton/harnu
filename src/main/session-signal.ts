@@ -59,6 +59,8 @@ export interface SessionSignalWire {
   toolGate?: true
   /** T545 stp-10: a model answers the session's requests, not the operator. */
   modelAnswers?: true
+  /** T545 stp-10: started read-only, in a conversation that can write. */
+  canWrite?: true
 }
 
 export interface SignalMonitorDeps {
@@ -111,6 +113,7 @@ interface Entry {
   approvalsInClient?: boolean
   toolGate?: boolean
   modelAnswers?: boolean
+  canWrite?: boolean
 }
 
 const wireOf = (e: Entry): SessionSignalWire => ({
@@ -121,7 +124,8 @@ const wireOf = (e: Entry): SessionSignalWire => ({
   ...(e.noDoc ? { noDoc: true as const } : {}),
   ...(e.approvalsInClient ? { approvalsInClient: true as const } : {}),
   ...(e.toolGate ? { toolGate: true as const } : {}),
-  ...(e.modelAnswers ? { modelAnswers: true as const } : {})
+  ...(e.modelAnswers ? { modelAnswers: true as const } : {}),
+  ...(e.canWrite ? { canWrite: true as const } : {})
 })
 
 const flagged = (e: Entry): boolean =>
@@ -130,7 +134,8 @@ const flagged = (e: Entry): boolean =>
   e.noDoc === true ||
   e.approvalsInClient === true ||
   e.toolGate === true ||
-  e.modelAnswers === true
+  e.modelAnswers === true ||
+  e.canWrite === true
 
 export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
   /** Row id → entry. Insertion-ordered for the cap. */
@@ -161,6 +166,7 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
       e.approvalsInClient = false
       e.toolGate = false
       e.modelAnswers = false
+      e.canWrite = false
       emit(e)
     }
   }
@@ -281,14 +287,15 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
               }
               return
             }
-            const { requestsAnsweredBy } = event.metadata
-            if (requestsAnsweredBy !== undefined) {
+            const { requestsAnsweredBy, readOnly } = event.metadata
+            if (requestsAnsweredBy !== undefined || readOnly !== undefined) {
               const row = find(ref)
-              const modelAnswers = requestsAnsweredBy === 'model'
-              if (row && modelAnswers !== (row.modelAnswers === true)) {
-                row.modelAnswers = modelAnswers
-                emit(row)
-              }
+              if (!row) return
+              const before = [row.modelAnswers === true, row.canWrite === true]
+              if (requestsAnsweredBy) row.modelAnswers = requestsAnsweredBy === 'model'
+              if (readOnly) row.canWrite = readOnly === 'can-write'
+              const after = [row.modelAnswers === true, row.canWrite === true]
+              if (after.some((on, i) => on !== before[i])) emit(row)
               return
             }
           }

@@ -6360,7 +6360,8 @@
     "noMcpVerbs": "no Harnu verbs",
     "untested": "{client} {version}, tested up to {max}",
     "docMissed": "Started without Harnu's environment doc",
-    "modelAnswers": "A model answers this session's requests, not you."
+    "modelAnswers": "A model answers this session's requests, not you.",
+    "readOnlyCanWrite": "Started read-only, but this conversation can write files."
   },
   "clients": {
     "runWith": "Run with",

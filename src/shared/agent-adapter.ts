@@ -110,6 +110,8 @@ export interface SessionMetadata {
   toolCallGate?: 'per-call' | 'none'
   /** T545 stp-10: who the client has answer the session's requests now. It can change while it runs. */
   requestsAnsweredBy?: 'operator' | 'model'
+  /** T545 stp-10: whether a session started read-only still is. It can change while it runs. */
+  readOnly?: 'holds' | 'can-write'
 }
 
 /** T545 F6: whether a session can be held to the orchestrator guard; `why` says what to do about it. */

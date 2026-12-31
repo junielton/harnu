@@ -42,6 +42,20 @@ export function whoAnswers(answer: unknown): 'operator' | 'model' | 'unsaid' {
   return typeof approvalsReviewer === 'string' ? 'model' : 'unsaid'
 }
 
+/**
+ * What a conversation started in the terminal gets of its session. A read-only session stays read-only.
+ * The others keep the sandbox of Codex's config, as in any terminal. It names no folder: Codex saves one
+ * as trusted when a thread that can write starts in it.
+ */
+export const settingsOfNew = (posture: Posture | undefined): Record<string, unknown> =>
+  posture === 'read-only'
+    ? { ...ASKED, approvalPolicy: 'on-request', sandboxPolicy: { type: 'readOnly' } }
+    : ASKED
+
+/** Whether a thread can write, as an answer of Codex says it. One that does not say it is no promise. */
+export const canWrite = (answer: unknown): boolean =>
+  ((answer ?? {}) as { sandbox?: { type?: unknown } | null }).sandbox?.type !== 'readOnly'
+
 function postureParams(posture: Posture): CodexPosture {
   const params = Object.hasOwn(POSTURES, posture) ? POSTURES[posture] : undefined
   if (!params) throw new Error(`Codex CLI has no "${posture}" posture`)
