@@ -36,7 +36,7 @@ function withoutRemoteImages(html: string): string {
   return box.innerHTML
 }
 
-function glance(source: string, render: () => string): string {
+function renderedOnce(source: string, render: () => string): string {
   const known = glanced.get(source)
   if (known !== undefined) return known
   const html = withoutRemoteImages(render())
@@ -93,7 +93,7 @@ const html = computed(() => {
   const source = props.source ?? ''
   const labels = { copy: t('markdownRenderer.copyCode'), copied: t('markdownRenderer.copied') }
   const render = (): string => renderMarkdown(source, labels, idPrefix)
-  return props.glance ? glance(source, render) : render()
+  return props.glance ? renderedOnce(source, render) : render()
 })
 
 const root = ref<HTMLElement | null>(null)
@@ -235,7 +235,7 @@ function onClick(ev: MouseEvent): void {
        html:false + DOMPurify) — the ONE audited sink; the app CSP is the net
        below it. Prose styling is token-mapped via :deep so it reaches the
        injected nodes. -->
-  <!-- eslint-disable-next-line vue/no-v-html -- sanitized by renderMarkdown (§3.2) -->
+  <!-- eslint-disable vue/no-v-html -- sanitized by renderMarkdown (§3.2) -->
   <div
     ref="root"
     class="md-prose"
@@ -243,6 +243,7 @@ function onClick(ev: MouseEvent): void {
     @error.capture="onImageError"
     v-html="html"
   ></div>
+  <!-- eslint-enable vue/no-v-html -->
 </template>
 
 <style scoped>
