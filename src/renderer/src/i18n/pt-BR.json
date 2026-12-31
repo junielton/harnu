@@ -323,6 +323,10 @@
     "loading": "Carregando…",
     "empty": "Este canvas está vazio.",
     "emptyHint": "Escolha uma forma na barra de ferramentas, ou cole uma imagem.",
+    "tooBig": {
+      "title": "Este canvas é grande demais para desenhar sem travar o Harnu (formas: {nodes}, setas: {edges}).",
+      "draw": "Desenhar mesmo assim"
+    },
     "toolbar": "Ferramentas do canvas",
     "tool": {
       "hand": "Mão",

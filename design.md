@@ -6901,6 +6901,20 @@ buttons. It holds **Fit** (`scan`), **zoom −** (`minus`), the current percenta
 **0.2–3**; the wheel zooms with `ctrl`/`meta` held and the canvas pans on drag, so a
 plain scroll gesture never fights the pane's own scrolling.
 
+**A board too big to draw at once.** Before anything of a board is measured, routed or drawn, its
+work is counted from the file (`lib/canvas-work.ts`: shapes, texts, arrows and how they meet). Over
+the limit, about a second of a busy window, the pane draws nothing and shows a notice in the place of
+the board, the way the error state sits: centred, 12px, `--text-3`, at most 420px wide, no icon and no
+colour, because nothing is wrong. One sentence with both counts (`diagramPane.tooBig.title`: "This
+canvas is too big to draw without holding up Harnu (shapes: 400, arrows: 800).") and, 12px under it,
+one **Soft** `Button` size `sm`, **Draw anyway** (`diagramPane.tooBig.draw`). No toolbar, no zoom
+cluster and no grid until the board is drawn. The choice holds for that pane and file while the pane
+is open, never after a restart. A clean board on screen that is rewritten past the limit gives way to
+the notice; one with unsaved edits keeps them and raises the stale-on-disk banner, as for any write.
+What the operator adds to a drawn board is never counted: it stays drawn. After each drawing the pane
+rests for as long as the drawing took before it follows the file again, and then draws the last
+version.
+
 **Fit to view (canvas map S-1).** Runs on first open and on the Fit button. A board that opens
 behind another tab has no size yet: its first fit runs when the tab is first shown, once. It leaves **40px**
 on every side, and at the top 40px below the lowest edge of the toolbar and its hint line, as
