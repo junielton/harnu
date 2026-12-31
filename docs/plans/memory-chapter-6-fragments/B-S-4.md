@@ -72,20 +72,20 @@ Add under "Amendments · Deviations":
 
 **Limits set by the leader (B-S-4).** The spec asked for 300 ms at 8,100 pages with five phrasings, before it was known that five phrasings are six searches. That first limit is not met. The limits now are these, on the median wall time of a warm search with five phrasings; the stall limit of 80 ms is unchanged.
 
-Measured with `scripts/memory-query-speed.mjs --check --rounds 3` on the final code, shared machine, no stretching of the limits (factor 1.00). The set where every page holds every search's words is a worst case that no real memory has.
+Measured with `scripts/memory-query-speed.mjs --check --rounds 3` on the final code, shared machine, no stretching of the limits (factor 1.00), load 5.6 at the start and up to 7.0 during the run. The set where every page holds every search's words is a worst case that no real memory has.
 
 | warm search, median                                | 3,600: measured / limit | 8,100: measured / limit |
 | -------------------------------------------------- | ----------------------- | ----------------------- |
-| five phrasings, every page holds every word        | 492 / 500 ms            | 1,113 / 1,500 ms        |
-| five phrasings, words spread as in writing         | 69 / 150 ms             | 537 / 600 ms            |
-| one query of up to five words (AC-4)               | 58 / 100 ms             | 135 / 150 ms            |
-| one query, longer or with identifiers (AC-4)       | 232 / 250 ms            | **508** / 500 ms        |
-| one query of a very common word (AC-4)             | 69 / 125 ms             | 148 / 200 ms            |
-| longest stall (limit 80 ms), one and five searches | 26 and 9 ms             | 52 and 18 ms            |
-| load                                               | 5.0 to 5.2              | 4.8 to 5.0              |
+| five phrasings, every page holds every word        | 493 / 500 ms            | 1,105 / 1,500 ms        |
+| five phrasings, words spread as in writing         | 77 / 150 ms             | 530 / 600 ms            |
+| one query of up to five words (AC-4)               | 63 / 100 ms             | 133 / 150 ms            |
+| one query, longer or with identifiers (AC-4)       | 233 / 250 ms            | **509** / 500 ms        |
+| one query of a very common word (AC-4)             | 66 / 125 ms             | 152 / 200 ms            |
+| longest stall (limit 80 ms), one and five searches | 26 and 8 ms             | 54 and 19 ms            |
+| load                                               | 5.6 to 7.0              | 6.3 to 6.5              |
 
-One line is over: longer queries at 8,100 pages, by 2% (502 ms in the run before). Without the word forms the same script gave 428 ms there, so the forms cost it: every word of a long query is now followed through each page to its other forms. Several other lines sit within a few percent of their limits.
+One line is over: longer queries at 8,100 pages, by 2% (508 ms before the words as typed were put first). The leader takes it as a known limit. Without the word forms the same script gave 428 ms there, so the forms cost it: every word of a long query is now followed through each page to its other forms. Several other lines sit within a few percent of their limits.
 
-**Memory (AC-5), limits set by the leader.** The limit of 100 MB at 3,600 pages is on what is kept, heap and buffers: +74 to +83 MB, holds. The process's real memory (RSS) after five-phrasing queries has a limit of its own, 150 MB at 3,600 pages: +138 MB on the worst set and +121 MB with words spread, holds. The first limit, 100 MB on RSS, was not met, before the speed work either (median 132). The 200 MB over all roots stays (152 MB).
+**Memory (AC-5), limits set by the leader.** The limit of 100 MB at 3,600 pages is on what is kept, heap and buffers: +74 to +83 MB, holds. The process's real memory (RSS) after five-phrasing queries has a limit of its own, 150 MB at 3,600 pages: +143 MB on the worst set and +116 MB with words spread, holds. The first limit, 100 MB on RSS, was not met, before the speed work either (median 132). The 200 MB over all roots stays (154 MB).
 
 **The speed script.** `--check` holds these limits on both sets and no longer compares answers with the search before S-3 (`cc8d1f6b1`): the order rule changed them on purpose.
