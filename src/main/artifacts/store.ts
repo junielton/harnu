@@ -35,6 +35,7 @@ import {
   resolveRef,
   serialiseIndex
 } from './index-core'
+import { rawRm } from '../raw-fs'
 
 /** A source over this is recorded by reference: no snapshot. */
 export const MAX_SNAPSHOT_BYTES = 10 * 1024 * 1024
@@ -308,8 +309,8 @@ async function writeSnapshot(artifactDir: string, copies: readonly Copy[]): Prom
   const files = join(artifactDir, 'files')
   const next = join(artifactDir, 'files.next')
   const old = join(artifactDir, 'files.old')
-  await fs.rm(next, { recursive: true, force: true })
-  await fs.rm(old, { recursive: true, force: true })
+  await rawRm(next, { recursive: true, force: true })
+  await rawRm(old, { recursive: true, force: true })
   for (const copy of copies) {
     const to = join(next, ...copy.to)
     await mkdirDataDir(dirname(to))
@@ -317,7 +318,7 @@ async function writeSnapshot(artifactDir: string, copies: readonly Copy[]): Prom
   }
   await fs.rename(files, old).catch(() => undefined)
   await fs.rename(next, files)
-  await fs.rm(old, { recursive: true, force: true })
+  await rawRm(old, { recursive: true, force: true })
 }
 
 /* ---- Where a file belongs ---------------------------------------------------------------------- */
@@ -518,7 +519,7 @@ export function createArtifactStore(
             await writeSnapshot(artifactDir, copies)
             snapshot = [id, 'files', ...copies[0]!.to].join('/')
           } else {
-            await fs.rm(join(artifactDir, 'files'), { recursive: true, force: true })
+            await rawRm(join(artifactDir, 'files'), { recursive: true, force: true })
           }
           content = {
             kind,
