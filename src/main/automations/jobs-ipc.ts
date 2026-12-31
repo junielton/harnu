@@ -10,13 +10,14 @@
 import { app, ipcMain, type BrowserWindow } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { existsSync, promises as fs } from 'node:fs'
+import { homedir } from 'node:os'
 import * as path from 'node:path'
 import { sanitizeSpawnEnv } from '../appimage-env'
 import { deliverUserTurn } from '../browser/page-delivery'
 import { resolveClaudePath } from '../claude-cli'
 import { getResolvedConfig, resolveClaudeBootArgs } from '../claude-config'
 import { scanFolders } from '../claude-reader'
-import { ordinaryStarts } from '../bots/bot-sessions'
+import { maybeOfBot, ordinaryStarts } from '../bots/bot-sessions'
 import type { CommandBridge } from '../command-bridge'
 import { encodePathToSlug } from '../../shared/claude-slug'
 import { fleetTranscriptLocator } from '../fleet-index'
@@ -266,7 +267,14 @@ async function folderOfSession(sessionId: string): Promise<string | undefined> {
 const deniedFolders = async (): Promise<string[]> =>
   (await readUserProjects()).projects.filter((p) => p.agentDenied === true).map((p) => p.path)
 
-const mayReadTranscript = createTranscriptGate({ folderOf: folderOfSession, deniedFolders })
+const inReadableFolder = createTranscriptGate({ folderOf: folderOfSession, deniedFolders })
+
+/** Where a session is not known, only a bot whose records say nothing of their place can own it. */
+const ofBot = async (sessionId: string, folder?: string): Promise<boolean> =>
+  maybeOfBot(sessionId, (await folderOfSession(sessionId)) ?? folder ?? path.parse(homedir()).root)
+
+const mayReadTranscript: JobEngineDeps['mayReadTranscript'] = async (sessionId, folder) =>
+  (await inReadableFolder(sessionId, folder)) && !(await ofBot(sessionId, folder))
 
 /** A plain file beside the app (`claude --system-prompt-file` reads it), as Your move's are. */
 const summaryPromptPath = (): string =>
@@ -458,6 +466,7 @@ export function registerWorkers(
       return lines
     },
     mayReadTranscript,
+    ofBot,
     // The folder it was started in decides its settings, not where its last command ran.
     summarize: async (req) =>
       summarizer.summarize({
@@ -652,6 +661,12 @@ export function registerWorkers(
   ipcMain.handle('workers:brief', async (_e, req: unknown): Promise<string> => {
     const ask = briefRequestOf(req)
     return ask ? (await opened).handOffBrief(ask) : ''
+  })
+  // Asked as the dialog opens, so it says so before anything is typed. `workers:start` judges it again.
+  ipcMain.handle('workers:handOffRefusal', async (_e, req: unknown) => {
+    const r = isObject(req) ? req : {}
+    const sessionId = text(r.sessionId)
+    return sessionId ? (await opened).handOffRefusal(sessionId, text(r.folder)) : null
   })
   onJob('workers:end', (eng, id) => eng.end(id))
   onJob('workers:stop', (eng, id) => eng.stop(id))

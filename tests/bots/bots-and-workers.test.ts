@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
-import type { BotSaved } from '../../src/main/bots/ipc'
+import type { BotSaved, BotTalk } from '../../src/main/bots/ipc'
 import type { WorkerAnswer } from '../../src/main/automations/jobs-ipc'
 import { mkRealTmp } from '../helpers/tmp'
 
@@ -179,6 +179,22 @@ async function bot(): Promise<{ id: string; home: string }> {
   return { id: saved.row.bot.id, home: saved.row.path }
 }
 
+/** Open a Talk as the window does; its session's id and its row's. */
+async function talk(botId: string): Promise<{ sessionId: string; sessionKey: string }> {
+  const opened = await call<BotTalk>('bots:talk', botId)
+  if (!opened.ok) throw new Error(JSON.stringify(opened))
+  const sessionKey = `synthetic-${++row}`
+  await call('pty:create', {
+    cwd: opened.folder,
+    cols: 80,
+    rows: 24,
+    kind: 'claude-new',
+    sessionKey,
+    claudeSessionId: opened.sessionId
+  })
+  return { sessionId: opened.sessionId, sessionKey }
+}
+
 const start = (over: Record<string, unknown> = {}): Promise<WorkerAnswer> =>
   call<WorkerAnswer>('workers:start', {
     goal: 'Get the search box merged',
@@ -203,4 +219,45 @@ describe('a worker starts beside a bot', () => {
     expect(own.command).toBe('/usr/bin/true')
     expect(own.args).not.toContain('--strict-mcp-config')
   }, 30_000)
+})
+
+describe('a session of a bot is not handed to a worker', () => {
+  it('refuses a Talk, by its id and by its row, and says why', async () => {
+    const rex = await bot()
+    const { sessionId, sessionKey } = await talk(rex.id)
+    for (const sourceSessionId of [sessionId, sessionKey]) {
+      expect(await start({ sourceSessionId })).toMatchObject({ ok: false, code: 'BOT_SESSION' })
+      expect(
+        await call('workers:handOffRefusal', { sessionId: sourceSessionId, folder: repo })
+      ).toBe('BOT_SESSION')
+      expect(await call('workers:brief', { sessionId: sourceSessionId, goal: 'x' })).toBe('')
+    }
+    expect((await call<{ workers: unknown[] }>('workers:list')).workers).toEqual([])
+  })
+
+  it('refuses a child of a bot that has only its row', async () => {
+    const { expectStart } = await import('../../src/main/bots/bot-sessions')
+    const rex = await bot()
+    expectStart({ botId: rex.id }).bind('synthetic-child')
+    expect(await start({ sourceSessionId: 'synthetic-child' })).toMatchObject({
+      code: 'BOT_SESSION'
+    })
+  })
+
+  it('takes a session of the operator as before', async () => {
+    await bot()
+    const own = '99999999-1111-4111-8111-111111111111'
+    expect(await call('workers:handOffRefusal', { sessionId: own, folder: repo })).toBeNull()
+    expect((await start({ sourceSessionId: own })).ok).toBe(true)
+  })
+
+  it('refuses when the records of a bot of this project cannot be read', async () => {
+    const rex = await bot()
+    await talk(rex.id)
+    const dir = path.join(h.userDataDir, 'bot-sessions', rex.id)
+    for (const f of await fs.readdir(dir))
+      if (f.endsWith('.json')) await fs.writeFile(path.join(dir, f), 'not json')
+    const own = '99999999-1111-4111-8111-111111111111'
+    expect(await start({ sourceSessionId: own })).toMatchObject({ code: 'BOT_SESSION' })
+  })
 })

@@ -149,6 +149,8 @@ export interface JobEngineDeps {
    * operator blocked. `folder` is given when the engine knows where the session runs.
    */
   mayReadTranscript(sessionId: string, folder?: string): Promise<boolean>
+  /** Whether a session is a bot's (P8): its rules would not hold the worker. Absent: none is. */
+  ofBot?(sessionId: string, folder?: string): Promise<boolean>
   contextPercent(sessionId: string): number | undefined
   notify(job: WorkerJob, how: 'fact' | 'closed-unmerged'): void
   schedule(fn: () => void, ms: number): void
@@ -173,7 +175,8 @@ export type StartRefusal =
   | { ok: false; code: 'WORKER_EXISTS'; workerId: string }
   | {
       ok: false
-      code: 'BAD_ARGS' | 'FOLDER_NOT_FOUND' | 'FOLDER_NOT_ALLOWED' | 'WORKERS_READ_ONLY'
+      code:
+        'BAD_ARGS' | 'FOLDER_NOT_FOUND' | 'FOLDER_NOT_ALLOWED' | 'WORKERS_READ_ONLY' | 'BOT_SESSION'
       error: string
     }
 
@@ -201,6 +204,8 @@ export interface JobEngine {
   workerForPr(pr: { repo: string; number: number }): WorkerJob | undefined
   /** The brief of a hand-off, for the dialog that is already open; empty when there is none. */
   handOffBrief(req: HandOffBrief): Promise<string>
+  /** Why this session cannot be handed to a worker, if it cannot. */
+  handOffRefusal(sessionId: string, folder?: string): Promise<'BOT_SESSION' | null>
   end(jobId: string): Promise<ActAnswer>
   /** Cut the turn in progress: its process ends, the worker stays and sleeps. */
   stop(jobId: string): Promise<ActAnswer>
@@ -248,6 +253,10 @@ export interface JobEngine {
   idle(): Promise<void>
   dispose(): void
 }
+
+/** What an agent reads; the dialog says it in the operator's language. */
+export const BOT_SESSION_ENGLISH =
+  "that session is a bot's, and a worker runs without the bot's rules, so it cannot take it over"
 
 // ---- pure helpers ---------------------------------------------------------------------------
 
@@ -788,7 +797,11 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
     }
   }
 
+  const handOffRefusal: JobEngine['handOffRefusal'] = async (sessionId, folder) =>
+    (await deps.ofBot?.(sessionId, folder)) ? 'BOT_SESSION' : null
+
   async function handOffBrief({ sessionId, goal, branch, pr }: HandOffBrief): Promise<string> {
+    if (await handOffRefusal(sessionId)) return ''
     const subject = { goal: goal ?? '', branch, pr }
     const { text, read } = await summaryOf(subject, 'brief', sessionId)
     const brief = text && read ? `${BRIEF_MARK}\n${text}` : text
@@ -1263,6 +1276,11 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
       const error = 'the operator blocked this folder for agents'
       return { ok: false, code: 'FOLDER_NOT_ALLOWED', error }
     }
+    const from = [input.sourceSessionId, input.origin.by === 'session' && input.origin.sessionId]
+    for (const id of new Set(from)) {
+      const no = id ? await handOffRefusal(id, input.folder) : null
+      if (no) return { ok: false, code: no, error: BOT_SESSION_ENGLISH }
+    }
     const pr = prOf(input)
     const newJob: NewJob = {
       ...input,
@@ -1358,6 +1376,7 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
     },
     workerForPr: (pr) => live().find((j) => prOf(j) && samePr(prOf(j)!, pr)),
     handOffBrief: (req) => track(handOffBrief(req)),
+    handOffRefusal,
     end: (id) => act(id, { type: 'end' }),
     stop: (id) => act(id, { type: 'stop' }),
     wakeNow: (id, force) => act(id, { type: 'wake-now', ...(force ? { force: true } : {}) }),

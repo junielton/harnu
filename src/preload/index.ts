@@ -3901,6 +3901,11 @@ const api = {
     ipcRenderer.invoke('workers:start', draft),
   // Haiku over the session's transcript: up to 60 s, so ask after the form is open.
   workersBrief: (req: HandOffBrief): Promise<string> => ipcRenderer.invoke('workers:brief', req),
+  /** `BOT_SESSION`: a bot's session is not handed to a worker, which its rules would not hold. */
+  workersHandOffRefusal: (req: {
+    sessionId: string
+    folder: string
+  }): Promise<'BOT_SESSION' | null> => ipcRenderer.invoke('workers:handOffRefusal', req),
   /** End it: stops the process and writes nothing to git or GitHub. */
   workersEnd: (id: string): Promise<WorkerAnswer> => ipcRenderer.invoke('workers:end', id),
   /** Stop: cuts the turn in progress; the worker stays and sleeps. */

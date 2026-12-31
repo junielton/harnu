@@ -275,6 +275,7 @@ import {
   workerSessionOf
 } from '../automations/tick-sessions'
 import { workerEngine } from '../automations/jobs-ipc'
+import { BOT_SESSION_ENGLISH } from '../automations/jobs-shell'
 import { currentSession, messageWaits } from '../automations/jobs-core'
 import { realFolder, sameFolder } from '../automations/jobs-folder'
 import { JobsReadOnlyError } from '../automations/jobs-store'
@@ -3634,6 +3635,9 @@ const startWorkerHandler: Handler = async (args, ctx) => {
   const wakes = parsed.data.wakes ?? defaultWakes(finish)
   const wrong = pointlessWake(wakes, finish.kind === 'pr' || finish.kind === 'checks')
   if (wrong) return errorResult(wrong)
+  if (sid && (await engine.handOffRefusal(sid, folder))) {
+    return errorResult(`BOT_SESSION: ${BOT_SESSION_ENGLISH}.`)
+  }
   // Refused before anything is written, since adoption pins the folder. The engine judges both again,
   // inside the store's own write.
   const taken = finish.kind === 'pr' ? engine.workerForPr(finish) : undefined

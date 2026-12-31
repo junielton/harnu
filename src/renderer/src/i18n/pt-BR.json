@@ -5784,6 +5784,7 @@
         "needGoal": "Dê a ele uma meta.",
         "needProject": "Escolha um projeto.",
         "blocked": "Agentes estão bloqueados neste projeto.",
+        "botSession": "Esta sessão é de um bot. Um worker roda sem as regras do bot, então não pode assumir a sessão. Para um trabalho à parte, use Nova → Worker.",
         "needTarget": "Escolha o que o encerra.",
         "needLimits": "Dias e despertares precisam ser números inteiros acima de 0.",
         "exists": "O PR #{n} já tem um worker.",
