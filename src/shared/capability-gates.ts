@@ -76,8 +76,8 @@ const ACT_WORKER_PROVIDERS: readonly ProviderId[] = [DEFAULT_SESSION_PROVIDER]
  * Claude `PreToolUse` hook command: another client's tool calls reach the hook bridge, whose resolvers
  * are Sentinel and the Approval Inbox, and nothing there reads `armed.json`. Until a bridge resolver
  * enforces the guard, a client's `toolCallGate` alone would show an Orchestrator badge on a session whose
- * edits still go through, so the guard is offered only where it holds. A client that can say so of one
- * session (Codex, T545 F6) is not in this list: see {@link withToolCallGate}.
+ * edits still go through, so the guard is offered only where it holds.
+ * Codex is not in it: Promote comes per session, once its hook is trusted ({@link withToolCallGate}, T545 F6).
  */
 const GUARD_ENFORCED_PROVIDERS: readonly ProviderId[] = [DEFAULT_SESSION_PROVIDER]
 
