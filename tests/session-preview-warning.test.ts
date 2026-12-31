@@ -97,4 +97,44 @@ describe('a session whose requests a model answers', () => {
     wrapper!.unmount()
     expect(hover('plain').find('[data-test="session-warning"]').exists()).toBe(false)
   })
+
+  it('says what Harnu could not see of the requests', async () => {
+    const sessions = seed()
+    const signal = { nativeId: 'reviewed', noSignal: false, unknown: false }
+    const card = hover('reviewed')
+    const lines = async (flags: object): Promise<string[]> => {
+      sessions.applySessionSignal({ ...signal, ...flags })
+      await card.vm.$nextTick()
+      return card.findAll('[data-test="session-warning"]').map((l) => l.text())
+    }
+    expect(await lines({ modelMayHaveAnswered: true })).toEqual([
+      en.sessionLimits.modelMayHaveAnswered
+    ])
+    // While a model answers, that says it all.
+    expect(await lines({ modelMayHaveAnswered: true, modelAnswers: true })).toEqual([
+      en.sessionLimits.modelAnswers
+    ])
+    expect(await lines({ requestsUnseen: true })).toEqual([en.sessionLimits.requestsUnseen])
+    expect(await lines({})).toEqual([])
+  })
+})
+
+describe('a read-only session', () => {
+  it('says that saved answers still apply: a fact, not a warning', async () => {
+    const sessions = seed()
+    const signal = { nativeId: 'plain', noSignal: false, unknown: false, readOnly: true }
+    sessions.applySessionSignal(signal)
+    const card = hover('plain')
+    const line = card.get('[data-test="session-read-only"]')
+    expect(line.text()).toBe(en.sessionLimits.readOnlyRules)
+    expect(line.classes()).not.toContain('text-warning')
+    expect(card.find('[data-test="session-warning"]').exists()).toBe(false)
+    // In a conversation that can write, the warning says it instead.
+    sessions.applySessionSignal({ ...signal, canWrite: true })
+    await card.vm.$nextTick()
+    expect(card.find('[data-test="session-read-only"]').exists()).toBe(false)
+    expect(card.get('[data-test="session-warning"]').text()).toBe(en.sessionLimits.readOnlyCanWrite)
+    wrapper!.unmount()
+    expect(hover('reviewed').find('[data-test="session-read-only"]').exists()).toBe(false)
+  })
 })

@@ -123,6 +123,10 @@ describe('sidebar client icon', () => {
     await w.vm.$nextTick()
     expect(w.find('[data-session-warning]').exists()).toBe(false)
     expect(w.find('[data-client-icon]').exists()).toBe(true)
+    // Read-only is a fact for the hover card: the row warns of nothing.
+    useSessionsStore().applySessionSignal({ ...signal, readOnly: true })
+    await w.vm.$nextTick()
+    expect(w.find('[data-session-warning]').exists()).toBe(false)
     w.unmount()
   })
 })
