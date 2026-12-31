@@ -23,13 +23,14 @@ vi.mock('../src/main/mcp/past-words-index', async (original) => {
   }
 })
 /** How many whole replies of the repeated prompt were masked. */
-const masked = vi.hoisted(() => ({ replies: 0 }))
+const masked = vi.hoisted(() => ({ replies: 0, command: null as null | (() => void) }))
 vi.mock('../src/main/mcp/prompt-mask-core', async (original) => {
   const real = await original<typeof import('../src/main/mcp/prompt-mask-core')>()
   return {
     ...real,
     maskCapture: (text: string): string => {
       if (text.startsWith('asking ') && text.length > 700) masked.replies++
+      if (text.startsWith('echo ')) masked.command?.()
       return real.maskCapture(text)
     }
   }
@@ -1395,6 +1396,44 @@ describe('commands read before the word index stands', () => {
       spy.mockRestore()
     }
     expect(commandsOf(await search('walrus'))).toEqual(both)
+  }, 60_000)
+
+  /**
+   * Asks with 100 ms for commands. The reading is past them after two chunks, and `over` ms more
+   * than them have passed by the time the first command found is put into the answer.
+   */
+  async function askSlowToAnswer(over: number): Promise<PromptAnswer> {
+    const asking = newIndex({ commandBudgetMs: 100 })
+    let clock = 0
+    const spy = vi.spyOn(performance, 'now').mockImplementation(() => clock)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    scans.each = () => (clock += 60)
+    masked.command = () => {
+      masked.command = null
+      vi.advanceTimersByTime(100 + over)
+    }
+    try {
+      return await asking.search(repo, 'walrus', { build: false })
+    } finally {
+      masked.command = null
+      scans.each = null
+      vi.useRealTimers()
+      spy.mockRestore()
+    }
+  }
+
+  it('answers what it found in time, though putting it together ran over', async () => {
+    await longLog()
+    const answer = await askSlowToAnswer(400)
+    expect(commandsOf(answer)).toEqual(['echo newest-walrus'])
+    expect(answer.promptIndex).toBe('unavailable')
+  }, 60_000)
+
+  it('gives the commands up once waiting for them would cost the whole answer', async () => {
+    await longLog()
+    const answer = await askSlowToAnswer(800)
+    expect(answer.commands).toBeUndefined()
+    expect(answer.promptIndex).toBe('unavailable')
   }, 60_000)
 
   it('keeps the later of two at the same time first, read or looked up', async () => {
