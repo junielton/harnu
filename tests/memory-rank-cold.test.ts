@@ -774,6 +774,38 @@ describe('S-11 — generated memories', () => {
     expect(lacking).toBeGreaterThan(100)
   }, 120_000)
 
+  it('with `also`, no page of another group passes a cold match among the first three', async () => {
+    let asked = 0
+    for (let round = 0; round < 40; round++) {
+      const { made } = mixed(4000 + round, { expired: false, replaced: false })
+      const dir = await memory(contentsOf(made))
+      const pick = random(8000 + round)
+      for (let q = 0; q < 15; q++) {
+        const query = queryOf(pick)
+        const also = [queryOf(pick), queryOf(pick)]
+        const answer = await queryMemory(dir, query, { limit: 20, also })
+        vi.setSystemTime(new Date(2029, 0, 1))
+        const before = await queryMemory(dir, query, { limit: 20, also })
+        vi.setSystemTime(TODAY)
+        const now = names(answer)
+        before.pages.slice(0, 3).forEach((row, at) => {
+          const group = matchGroup(query, made, row)
+          if (group === undefined || !made[row.page].cold) return
+          asked++
+          const passed = before.pages
+            .slice(at + 1)
+            .filter((other) => made[other.page].cold || matchGroup(query, made, other) !== group)
+            .filter((other) => now.indexOf(other.page) < now.indexOf(row.page))
+          expect(
+            passed.map((other) => other.page),
+            `${round}: ${query} / ${also.join(', ')} ${row.page}`
+          ).toEqual([])
+        })
+      }
+    }
+    expect(asked).toBeGreaterThan(100)
+  }, 120_000)
+
   it('leaves out no page and, with `also`, puts no cold match before a fresh one of its group', async () => {
     let cold = 0
     for (let round = 0; round < 20; round++) {
