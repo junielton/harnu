@@ -24,6 +24,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **An HTML artifact opens as a page, not as code.** An `.html` or `.htm` file under a data folder is shown rendered, in an offline browser pane, whether a session opens it or you open it from Explorer, a path, a link in a document, a walk or a mission's evidence. A tracked `.html` source file still shows its text.
 - **An answer you give in an artifact goes to the session that owns it, never to an unrelated one.** A lesson's result goes to the session its file names, else to the session that opened the lesson, else to the selected one, and a resting session is woken to take it. When the session is gone or cannot be resumed, the answer is held: a lesson keeps your grade and offers **Copy result**, and a page's button, a comment or a walk answer waits as it already does.
 
+### Fixed
+
+- **Accented text sent by an agent no longer arrives broken.** When a long request to Harnu's control server reached it in pieces, a character such as "ç" or "é" that fell between two of them could be saved as two replacement marks, in a note, a card or a message.
+
 ## 2026-12-30
 
 ### Changed

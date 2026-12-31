@@ -2073,30 +2073,40 @@ function contentLengthOf(header: string | string[] | undefined): number | undefi
   return Number.isFinite(n) ? n : undefined
 }
 
-/** Read the request body (capped at {@link BODY_MAX}) and JSON-parse it. */
+/**
+ * Read the request body (capped at {@link BODY_MAX} bytes) and JSON-parse it. The bytes are decoded once, at
+ * the end: a character cut between two network chunks must arrive whole. Past the cap nothing more is kept or
+ * read, and the answer does not wait for the rest.
+ */
 function readBody(
   req: IncomingMessage
 ): Promise<{ ok: true; body: unknown } | { ok: false; status: number }> {
   return new Promise((resolve) => {
-    let raw = ''
-    let tooLarge = false
-    req.on('data', (chunk) => {
-      raw += chunk
-      if (raw.length > BODY_MAX) {
-        tooLarge = true
-        req.destroy()
+    const chunks: Buffer[] = []
+    let size = 0
+    const onData = (chunk: Buffer): void => {
+      size += chunk.length
+      if (size <= BODY_MAX) {
+        chunks.push(chunk)
+        return
       }
-    })
+      req.off('data', onData)
+      req.pause()
+      chunks.length = 0
+      resolve({ ok: false, status: 413 })
+    }
+    req.on('data', onData)
     req.on('end', () => {
-      if (tooLarge) return resolve({ ok: false, status: 413 })
-      if (raw.length === 0) return resolve({ ok: true, body: undefined })
+      if (size === 0) return resolve({ ok: true, body: undefined })
       try {
-        resolve({ ok: true, body: JSON.parse(raw) })
+        resolve({ ok: true, body: JSON.parse(Buffer.concat(chunks).toString('utf8')) })
       } catch {
         resolve({ ok: false, status: 400 })
       }
     })
     req.on('error', () => resolve({ ok: false, status: 400 }))
+    // A connection dropped mid-body raises neither of the two on every Node.
+    req.on('close', () => resolve({ ok: false, status: 400 }))
   })
 }
 
@@ -2135,7 +2145,8 @@ async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<vo
 
   const parsed = await readBody(req)
   if (!parsed.ok) {
-    res.writeHead(parsed.status)
+    // An over-long body is left unread, so the connection cannot carry another request.
+    res.writeHead(parsed.status, parsed.status === 413 ? { connection: 'close' } : {})
     res.end()
     return
   }
