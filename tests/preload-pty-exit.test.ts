@@ -25,7 +25,7 @@ it('the end of a terminal is told with everything main says of it, to that termi
   const other = vi.fn()
   api.onPtyExit('pty-1', mine)
   api.onPtyExit('pty-2', other)
-  const said = { exitCode: 1, signal: 15, reason: 'natural' as const, endsItsRow: true }
+  const said = { exitCode: 1, signal: 15, reason: 'natural' as const, hostRestart: true }
   channels.get('pty:exit')!({}, { id: 'pty-1', ...said })
   expect(mine.mock.calls).toEqual([[said]])
   expect(other).not.toHaveBeenCalled()

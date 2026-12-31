@@ -658,8 +658,8 @@ export interface ClientStatics {
   resumeCommand: string | null
   /** The client's launch catalog and config descriptor (T545 D5, spec §5.13); null when it declares none. */
   settings: ClientSettings | null
-  /** Platforms Harnu has the client's code for but has never run it on (T545 E10). */
-  unverifiedPlatforms?: readonly NodeJS.Platform[]
+  /** Platforms (`process.platform` names) Harnu has the client's code for but has never run it on (T545 E10). */
+  unverifiedPlatforms?: readonly string[]
 }
 
 /**

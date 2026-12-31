@@ -381,6 +381,32 @@ describe.skipIf(process.platform === 'win32')("an agent session's end releases i
     await vi.waitFor(() => expect(port.servers()).toEqual([]), { timeout: 2000 })
   })
 
+  // A re-keyed session still runs under its first name, so that name can be launched again beside it.
+  it.each([
+    ['whose client fails', true],
+    ['whose spawn fails', false]
+  ])(
+    'a launch %s beside the re-keyed session of its row releases nothing',
+    async (_name, atClient) => {
+      await setUp()
+      const old = await open('synthetic-x')
+      h.listeners.get('pty:rekey')!({}, 'synthetic-x', 'real-x')
+      const next = await heldOpen('synthetic-x')
+      if (atClient) next.fail()
+      else {
+        h.failNextSpawn = true
+        next.go()
+      }
+      await expect(next.done).rejects.toThrow()
+      expect(releases()).toEqual([])
+      await pastTheGrace()
+      expect(port.servers()).toHaveLength(1)
+      old.fake.exit({ exitCode: 0 })
+      expect(releases()).toHaveLength(1)
+      await vi.waitFor(() => expect(port.servers()).toEqual([]), { timeout: 2000 })
+    }
+  )
+
   it('a failed launch delivers the events it held for another session', async () => {
     await setUp()
     const first = await heldOpen('synthetic-two-4')

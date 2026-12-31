@@ -333,9 +333,9 @@ S7).
       connection that drops again while it joins the thread is not given up at once; a tool policy is refused.
 
 - [x] From the second session's check:
-  - A row that goes away while it starts (closed, dismissed, restarted, its folder removed) leaves no server and no
-    terminal. The fault was in the shared host, so the fix holds for every client. A worktree removed outside Harnu has no
-    event of its own: the next reload of the model lacks it, and says which rows went with it.
+  - A row that goes away while it starts (closed, dismissed, restarted) leaves no server and no terminal. The fault was
+    in the shared host, so the fix holds for every client. A folder that is removed meanwhile stays listed until nothing
+    runs or starts in it (BUG-13), so the start goes on.
   - An ended row is opened again from what the row itself knows, never from a client probe that may be missing. When
     nobody can tell whether the first prompt ran, it is not sent again. A launch whose terminal never opened sent
     nothing, so the next one carries the prompt.

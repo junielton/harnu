@@ -14,9 +14,6 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
-- Experimental: Harnu can start a Codex CLI session, off and hidden by default. Open its row again after Codex quits to go on with the conversation Harnu started. Each session runs on a Codex server of its own, which Harnu stops when you close it. The session's dot shows when Codex works, waits for you or is idle, and the footer shows how full the context is and the tokens of the latest turn. Past Codex sessions are not listed yet.
-- **Experimental: answer Codex's approval requests from Needs you.** A Codex session that asks to run a command, change files or get more permissions shows a row with **Allow** and **Deny**, and you can still answer in Codex's terminal instead. The row names the folder the command runs in and Codex's reason. Before you open it, a file change names its files and a permission request names what it asks for. Allow appears only once the whole request is on screen, a request of a subagent shows under its session, and a lost connection drops the rows without answering anything.
-- **Experimental: a Codex session follows its terminal.** After `/new`, `/clear`, `/fork` or `/resume` in Codex, the row's dot, tokens and approvals are those of the conversation on screen, and opening the row again returns to it.
 - **Experimental: past Codex sessions are in the sidebar.** With the Codex client on, your Codex conversations show under their folder, also the ones you started in your own terminal and after you restart Harnu. Click one to go on with its history on screen. One that is open in a plain terminal can be opened about a minute after you quit it there. After `/new` or `/resume` in Codex the row is the conversation on screen, and the one you left gets its own row, which you can open once that Codex has quit.
 - **Experimental: fork a Codex session** from its row's right-click menu. You get a copy with the history; the original stays as it was.
 - **Experimental: Codex is told that it runs inside Harnu**, with the same description a Claude Code session gets, after your own `developer_instructions`.
@@ -56,6 +53,9 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Added
 
 - **A tab an agent opens is easy to spot.** When a session opens a file, a page, a board, a terminal or a session behind the tab you are looking at, a light in your theme's accent colour crosses the new tab twice, and the tab keeps a soft fill until you see it. If it is past one end of a crowded tab strip, that end lights up until you scroll there. The strip never scrolls on its own, and the tabs on screen stay put. With reduced motion there is no shine.
+- Experimental: Harnu can start a Codex CLI session, off and hidden by default. Open its row again after Codex quits to go on with the conversation Harnu started. Each session runs on a Codex server of its own, which Harnu stops when you close it. The session's dot shows when Codex works, waits for you or is idle, and the footer shows how full the context is and the tokens of the latest turn. Past Codex sessions are not listed yet.
+- **Experimental: answer Codex's approval requests from Needs you.** A Codex session that asks to run a command, change files or get more permissions shows a row with **Allow** and **Deny**, and you can still answer in Codex's terminal instead. The row names the folder the command runs in and Codex's reason. Before you open it, a file change names its files and a permission request names what it asks for. Allow appears only once the whole request is on screen, a request of a subagent shows under its session, and a lost connection drops the rows without answering anything.
+- **Experimental: a Codex session follows its terminal.** After `/new`, `/clear`, `/fork` or `/resume` in Codex, the row's dot, tokens and approvals are those of the conversation on screen, and opening the row again returns to it.
 
 ### Changed
 
@@ -66,7 +66,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **Approval rows write out hidden characters.** In a Copilot, Antigravity or Codex request, control and invisible formatting characters, spaces other than the plain one, and private-use or unassigned characters are written out (for example `\u{202E}`). Such a request needs **Show full call** before **Allow** appears.
 - **A double click on Allow or Deny answers one request.** Before, its second click could answer the next row, which had moved under the pointer.
-- A session you close, dismiss or restart while it is still starting, or whose folder goes away meanwhile (a worktree removed outside Harnu, too), no longer keeps running unseen until Harnu quits. Harnu stops it as soon as it has started. This holds for every client.
+- A session you close, dismiss or restart while it is still starting no longer keeps running unseen until Harnu quits. Harnu stops it as soon as it has started. This holds for every client.
 
 ## 2026-12-28
 

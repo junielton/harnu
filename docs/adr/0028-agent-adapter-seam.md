@@ -374,9 +374,9 @@ A client that takes Harnu's id is launched as before, since that id may name no 
 row whose client chose the id stops counting as a blank new row.
 
 **A launch whose row went away is stopped as soon as it is there** (T545 F5, every client). Closing, dismissing or
-restarting a row, or removing its folder, can come while the launch still runs. The host then kills the process when
-main returns it, and a new launch of the same row waits for that. A folder that a reload of the model no longer finds
-counts too; a row that only moved to another folder, or took its real id, does not.
+restarting a row can come while the launch still runs. The host then kills the process when main returns it, and a new
+launch of the same row waits for that. A folder that is removed, or that a reload of the model no longer finds, stays
+listed while something starts in it (BUG-13), so its launch goes on.
 
 How this departs from the RFC's command list, and why:
 

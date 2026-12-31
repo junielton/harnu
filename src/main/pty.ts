@@ -1432,10 +1432,10 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   })
 
   /**
-   * T545 F5: an agent's row moved. What its adapter told of it moves too, now (its state already did,
-   * in `pty:rekey`): the renderer asks `hooks:stateFor` right after. The router knows the row by the id it was launched with, which is
-   * not always the key it leaves. A terminal that went on with another conversation meanwhile is bound
-   * again, at the row's new key.
+   * T545 F5: an agent's row moved. What its adapter told of it moves too, now (its state already did, in
+   * `pty:rekey`): the renderer asks `hooks:stateFor` right after. The router knows the row by the id it
+   * was launched with, which is not always the key it leaves. A terminal that went on with another
+   * conversation meanwhile is bound again, at the row's new key.
    */
   function rekeyAgentRow(
     agent: AgentPtyIdentity,
