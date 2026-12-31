@@ -118,9 +118,9 @@ export const CODEX_DELTA_METHODS: ReadonlySet<string> = new Set([
 
 /**
  * What every connection of Harnu's says first. Without `experimentalApi` Codex drops
- * `additionalPermissions` from the request it sends, so a row could not say what its Allow gives (BUG-37).
- * Harnu calls no experimental method; what else the mode changes is in the contract's pin
- * `experimental-adds-only`.
+ * `additionalPermissions` from the request it sends, so a row could not say what its Allow gives (BUG-37),
+ * and refuses the one experimental method Harnu calls (`thread-settings.ts`). What else the mode changes
+ * is in the contract's pin `experimental-adds-only`.
  */
 export const codexHandshake =
   (version: string) =>

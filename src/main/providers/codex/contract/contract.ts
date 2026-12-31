@@ -125,6 +125,15 @@ export const CODEX_DECLARED_CLIENT_REQUESTS: readonly DeclaredMethod[] = [
   }
 ]
 
+/** Not in the stable schema, so no drift check sees them go: a pin of their own says what to run. */
+export const CODEX_DECLARED_EXPERIMENTAL_REQUESTS: readonly DeclaredMethod[] = [
+  {
+    method: 'thread/settings/update',
+    usedBy:
+      'src/main/providers/codex/thread-settings.ts (T545 stp-10): a conversation of /new or /clear; without it the session goes on'
+  }
+]
+
 const approvals = (method: string): DeclaredMethod => ({
   method,
   usedBy: f5('an approval row'),
@@ -260,6 +269,13 @@ export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
     id: 'operator-is-asked',
     claim:
       '`approvalsReviewer: "user"` on `thread/start`, `thread/resume` and `thread/fork` sends the thread’s requests to the clients, whatever `approvals_reviewer` the operator’s or a trusted project’s config has, and the answer says who reviews. Left out, Codex may have a model answer them, by its own default too.',
+    evidence: `${RECHECKED}, R10`,
+    recheck: 'Run evals/t545-codex/run.sh with SCENARIOS=reviewer.mjs against the new version.'
+  },
+  {
+    id: 'reviewer-set-later',
+    claim:
+      '`thread/settings/update` (experimental) with `approvalsReviewer: "user"`, from a second connection, holds for the next turns of an open thread, `/new` and `/clear` included, and is saved with the conversation. The answer to a later `thread/resume` says who reviews then.',
     evidence: `${RECHECKED}, R10`,
     recheck: 'Run evals/t545-codex/run.sh with SCENARIOS=reviewer.mjs against the new version.'
   },

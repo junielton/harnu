@@ -30,7 +30,7 @@ const POSTURES: Partial<Record<Posture, CodexPosture>> = {
  * takes `approvals_reviewer` of the operator's or a trusted project's config, what the conversation
  * was saved with, or, for an OpenAI account that asks in a writable sandbox, a model.
  */
-const ASKED = { approvalsReviewer: 'user' } as const
+export const ASKED = { approvalsReviewer: 'user' } as const
 
 /**
  * Who answers a thread's requests, as an answer of Codex says it. `unsaid` when it does not. A thread

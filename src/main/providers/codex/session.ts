@@ -43,6 +43,7 @@ import { createSessionApprovals } from './session-approvals'
 import { createThreadFold, type ThreadFold } from './thread-events'
 import { createThreadFollow, type OpenedThread } from './thread-follow'
 import {
+  ASKED,
   besideOwn,
   configReadParams,
   nameIsFree,
@@ -53,6 +54,7 @@ import {
   whoAnswers,
   type ThreadRequest
 } from './thread-params'
+import { updateThreadSettings } from './thread-settings'
 
 export interface CodexSessionDeps {
   servers: ServerPort
@@ -142,6 +144,14 @@ const OPEN_ELSEWHERE =
   'Codex CLI has this session open in another terminal, or had it until about a minute ago. ' +
   'Quit it there, wait a minute, and open it again.'
 
+/**
+ * The conversations opened in the terminal that Harnu gives its settings: what `/new` and `/clear` start
+ * has only those of Codex's config. A copy keeps its source's. One that was there before (`earlier`)
+ * keeps what it was saved with: Codex saves a change with the conversation, so one the operator made
+ * outside Harnu would behave differently there too. To set those as well, add `earlier` here.
+ */
+const GETS_SETTINGS: ReadonlySet<OpenedThread['kind']> = new Set(['new'])
+
 const closedEarly = (): Error => new Error('The session was closed while it started.')
 
 /** Run one step; its failure says what did not work, in words for the operator. */
@@ -205,6 +215,8 @@ export function openCodexSession(
   let statusesHeard = 0
   /** What was last told of the guard hook. */
   let gated = false
+  /** Done, or failed, before Harnu joins the thread the terminal opened. Never rejects. */
+  let settingsSent: Promise<void> = Promise.resolve()
   let acquired: Promise<unknown> = Promise.resolve()
 
   /** Now, or once the session is told. */
@@ -333,8 +345,18 @@ export function openCodexSession(
     joined = 'no'
     droppedRejoins = 0
     givenName = kind === 'new' ? threadName({ ...req, prompt: undefined }) : undefined
+    settingsSent = GETS_SETTINGS.has(kind) ? sendSettings(id) : Promise.resolve()
     void join()
     void toolGate()
+  }
+
+  /** Without it the session goes on, as Codex's config says. */
+  async function sendSettings(id: string): Promise<void> {
+    try {
+      await updateThreadSettings({ ...deps, socketPath }, id, ASKED)
+    } catch (err) {
+      if (!silent) deps.log.warn(`[codex] could not set who answers a thread: ${reason(err)}`)
+    }
   }
 
   /** Hear all of the thread. What fails here is tried again when the thread starts to work. */
@@ -343,6 +365,8 @@ export function openCodexSession(
     const id = threadId as string
     joined = 'joining'
     try {
+      await settingsSent
+      if (fold !== of || silent) return
       await nameNew(id)
       if (fold !== of || silent) return
       const before = statusesHeard

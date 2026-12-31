@@ -521,10 +521,6 @@ describe('after a move', () => {
 
 describe('who answers the requests of a conversation the terminal opens (stp-10)', () => {
   const updates = (): unknown[] => sent('thread/settings/update')
-  /** `experimentalApi` of every connection the server saw, in order. */
-  const connections = (): unknown[] =>
-    sent('initialize').map((p) => (p.capabilities as { experimentalApi: boolean }).experimentalApi)
-
   it('one of /new or /clear is told to ask the operator, before Harnu joins it', async () => {
     s.threadStarted('new-1')
     await joined('new-1')
@@ -533,10 +529,10 @@ describe('who answers the requests of a conversation the terminal opens (stp-10)
     expect(order.indexOf('thread/settings/update')).toBeLessThan(order.lastIndexOf('thread/resume'))
   })
 
-  it('over a connection of its own, which closes; Harnu’s own one stays on the stable protocol', async () => {
+  it('over a connection of its own, which closes', async () => {
     s.threadStarted('new-1')
     await joined('new-1')
-    expect(connections()).toEqual([false, true])
+    expect(sent('initialize')).toHaveLength(2)
     await vi.waitFor(() => expect(server.sockets.size).toBe(1))
   })
 

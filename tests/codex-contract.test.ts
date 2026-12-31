@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import {
   CODEX_BEHAVIOUR_PINS,
   CODEX_DECLARED_CLIENT_REQUESTS,
+  CODEX_DECLARED_EXPERIMENTAL_REQUESTS,
   CODEX_DECLARED_FLAGS,
   CODEX_DECLARED_NOTIFICATIONS,
   CODEX_DECLARED_SERVER_REQUESTS
@@ -199,6 +200,7 @@ describe('Codex CLI contract', () => {
     const named = [...code.matchAll(/'((?:config|thread|turn|item|serverRequest)\/[A-Za-z/]+)'/g)]
     const declared = [
       ...CODEX_DECLARED_CLIENT_REQUESTS,
+      ...CODEX_DECLARED_EXPERIMENTAL_REQUESTS,
       ...CODEX_DECLARED_SERVER_REQUESTS,
       ...CODEX_DECLARED_NOTIFICATIONS
     ].map((m) => m.method)
