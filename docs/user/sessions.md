@@ -90,7 +90,7 @@ Settings → Clients does not list Codex yet: add `"experimentalClients": ["code
 
 **Past sessions are in the sidebar.** Your Codex conversations show under their folder, also the ones you started in your own terminal. Click one to open it again with its history on screen. A conversation that is open in a plain terminal cannot be opened in Harnu at the same time, nor for about a minute after you quit it there: Codex keeps it that long. **Fork session** works meanwhile. A conversation appears once it has its first turn; one you made with `codex exec` does not appear. While a Codex session runs in Harnu, the list is checked every 30 seconds. While none runs, Harnu asks Codex again after 10 minutes, or at once when you rescan, because each question starts a Codex server for a moment. Listing never changes a conversation.
 
-**The row follows Codex's terminal.** When you open another conversation there, with `/new`, `/clear`, `/fork` or `/resume`, the row becomes that conversation: the dot, the footer and the approvals are those of what is on screen, and opening the row again returns to it. The conversation you left gets a row of its own once Codex lists it. While that Codex still runs, clicking the row it left says that the session is already open: go back to it with `/resume` in the same terminal, or quit that Codex first. Harnu names a conversation you open with `/new` (after the folder, then after its first prompt), so that it can open it again. Two cases it misses:
+**The row follows Codex's terminal.** When you open another conversation there, with `/new`, `/clear`, `/fork` or `/resume`, the row becomes that conversation: the dot, the footer and the approvals are those of what is on screen, and after Codex quits, **Restart session** in the row's right-click menu returns to it. The conversation you left gets a row of its own once Codex lists it. While that Codex still runs, clicking the row it left says that the session is already open: go back to it with `/resume` in the same terminal, or quit that Codex first. Harnu names a conversation you open with `/new` (after the folder, then after its first prompt), so that it can open it again. Two cases it misses:
 
 - a `/resume` while Codex's `goals` feature is switched off in your Codex settings;
 - a conversation you open in the few seconds in which Harnu reconnects to Codex.
@@ -105,7 +105,7 @@ The row then stays on the conversation it had until you open another.
 
 **Approvals.** Answer Codex's requests in **Needs you** or in its terminal, whichever you like; see [Codex requests](approval-inbox.md#codex-requests-experimental).
 
-**When Codex quits**, open the row again to go on; your first prompt is not sent a second time. The footer shows how full the context is and, next to a coins icon, the tokens of the latest turn.
+**When Codex quits**, its ended terminal stays on screen, and clicking the row only shows it again. To go on, right-click the row and choose **Restart session**: the conversation opens with its history, and your first prompt is not sent a second time. After you restart Harnu, a click on the row is enough. The footer shows how full the context is and, next to a coins icon, the tokens of the latest turn.
 
 What does not work yet:
 

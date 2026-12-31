@@ -475,20 +475,20 @@ When it asks, Codex offers **Allow**, **Allow for this session**, **Always allow
 **When a Codex session gets no verbs:**
 
 - an agent or a roadmap card started it, until Harnu restarts. As with Claude Code, a fork you make of it, and the session itself when you open it after a restart, do get the verbs;
-- an automation started it, itself or with a card it approved. It never gets them, also not after a restart or when its first start failed and you start it again. A fork you make of it opens without them too, but counts as your own session: once you close that fork and open it again, it gets them;
+- an automation started it, itself or with a card it approved. It never gets them, also not after a restart or when its first start failed and you start it again. A fork you make of it opens without them too, but counts as your own session: once you choose **Restart session** in that fork's right-click menu, it gets them;
 - its folder is blocked for agents, or lies in a blocked one;
 - the control server, or **Auto-register in new sessions**, is off in Settings → Control server;
 - your own Codex settings already have an MCP server named `harnu`, also a switched-off one. Yours stays as it is. Rename it if you want Harnu's.
 
-Codex starts normally in each case. Harnu decides again each time you open the session. A Codex session cannot be the one that works a mission step.
+Codex starts normally in each case. Harnu decides again each time the session starts, also with **Restart session**. A Codex session cannot be the one that works a mission step.
 
-**The key to the verbs belongs to one session.** Harnu makes a new one each time you open a Codex session, and gives no Codex process its own main key. The session's key stops working when Codex quits or crashes, when you close the session, when Harnu loses its connection to it, and when Harnu quits.
+**The key to the verbs belongs to one session.** Harnu makes a new one each time a Codex session starts, and gives no Codex process its own main key. The session's key stops working when Codex quits or crashes, when you close the session, when Harnu loses its connection to it, and when Harnu quits.
 
 That limits what a leaked session key is worth. It does not lock Harnu's main key away: that one is in the file `harnu.mcp.json` in Harnu's data folder, where any program you run can read it, and so can a command of any agent, Codex in its sandbox included. In the sandbox a command has no network, so it cannot use the key itself; with full access it can.
 
 **A command in the conversation Harnu started or opened does not get that key.** While the session runs, it can be read in these places, and whoever reads it can use the verbs without Codex asking you:
 
-- **In a conversation Codex starts itself**: one you open in its terminal with `/new`, `/clear`, `/fork` or `/resume`, and a `/side` or `/btw` chat. A command there gets the key. Codex also writes it to a file in its `shell_snapshots` folder, which it removes when it quits. These conversations have none of Harnu's verbs themselves; one with a row gets them when you quit Codex and open that row.
+- **In a conversation Codex starts itself**: one you open in its terminal with `/new`, `/clear`, `/fork` or `/resume`, and a `/side` or `/btw` chat. A command there gets the key. Codex also writes it to a file in its `shell_snapshots` folder, which it removes when it quits. These conversations have none of Harnu's verbs themselves; one with a row gets them when you quit Codex and choose **Restart session** in that row's right-click menu.
 - **By a command outside the sandbox**: with full access (**Bypass**), or one you allowed to run outside it. It can read the key from Codex's server process (with `ps` on a Mac, in `/proc` on Linux).
 - **By your own programs that Codex starts**: `notify`, and the hooks in your Codex settings that you trusted.
 

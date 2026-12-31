@@ -19,6 +19,8 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Fixed
 
 - Experimental Codex, Copilot and Antigravity sessions: a request that waits in **Needs you** keeps its folder and session name when a new session appears in the list, and after `/new` in Codex. The session no longer shows there a second time as "Needs your input".
+- **Experimental: a Codex command that asks for more access says so in Needs you.** With Codex's `exec_permission_approvals` feature on (it is off by default), a command can also ask for the network or for folders to read or write. The row looked like any other command, and **Allow** gave that access without a word. Now the row names it ("Also asks for network access", "Also asks to write to /work/out"), and **Allow** appears only after **Show full call**. If Harnu cannot read all of the access a command or a permission request asks for, there is no Allow and the row sends you to Codex's own terminal.
+- The guides say how to go on after Codex quits: **Restart session** in the row's right-click menu. Clicking the row only shows the ended terminal.
 
 ## 2026-12-30
 
@@ -63,9 +65,9 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Added
 
 - **A tab an agent opens is easy to spot.** When a session opens a file, a page, a board, a terminal or a session behind the tab you are looking at, a light in your theme's accent colour crosses the new tab twice, and the tab keeps a soft fill until you see it. If it is past one end of a crowded tab strip, that end lights up until you scroll there. The strip never scrolls on its own, and the tabs on screen stay put. With reduced motion there is no shine.
-- Experimental: Harnu can start a Codex CLI session, off and hidden by default. Open its row again after Codex quits to go on with the conversation Harnu started. Each session runs on a Codex server of its own, which Harnu stops when you close it. The session's dot shows when Codex works, waits for you or is idle, and the footer shows how full the context is and the tokens of the latest turn. Past Codex sessions are not listed yet.
+- Experimental: Harnu can start a Codex CLI session, off and hidden by default. After Codex quits, **Restart session** in the row's right-click menu goes on with the conversation Harnu started. Each session runs on a Codex server of its own, which Harnu stops when you close it. The session's dot shows when Codex works, waits for you or is idle, and the footer shows how full the context is and the tokens of the latest turn. Past Codex sessions are not listed yet.
 - **Experimental: answer Codex's approval requests from Needs you.** A Codex session that asks to run a command, change files or get more permissions shows a row with **Allow** and **Deny**, and you can still answer in Codex's terminal instead. The row names the folder the command runs in and Codex's reason. Before you open it, a file change names its files and a permission request names what it asks for. Allow appears only once the whole request is on screen, a request of a subagent shows under its session, and a lost connection drops the rows without answering anything.
-- **Experimental: a Codex session follows its terminal.** After `/new`, `/clear`, `/fork` or `/resume` in Codex, the row's dot, tokens and approvals are those of the conversation on screen, and opening the row again returns to it.
+- **Experimental: a Codex session follows its terminal.** After `/new`, `/clear`, `/fork` or `/resume` in Codex, the row's dot, tokens and approvals are those of the conversation on screen, and **Restart session** in its right-click menu returns to it after Codex quits.
 
 ### Changed
 

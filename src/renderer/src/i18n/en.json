@@ -2450,6 +2450,13 @@
     "noFolder": "{client} did not say which folder this runs in.",
     "reason": "{client} says: {reason}",
     "unreadable": "Harnu can't read this call, so it offers no Allow.",
+    "access": {
+      "network": "Also asks for network access",
+      "read": "Also asks to read {path}",
+      "write": "Also asks to write to {path}",
+      "deny": "Blocks reading {path}",
+      "unreadable": "Harnu can't read all of the access this asks for, so it offers no Allow. Answer it in {client}'s own terminal."
+    },
     "allow": "Allow",
     "deny": "Deny",
     "expired": "That request already timed out. The client asked in its own prompt.",

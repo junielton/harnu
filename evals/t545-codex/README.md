@@ -10,7 +10,8 @@ the harness as a second JSON-RPC client and the vendor TUI attached in a `tmux` 
 | `scenarios.mjs`       | The checks S1 to S10. Writes `results/<date>-run.json` and the JSON-RPC transcripts of Harnu's connection under `results/transcripts/`, scrubbed of paths.                                                            |
 | `recheck.mjs`         | The checks R1 to R9 of T545 F5, against 0.180.0. Each has a home of its own; they run side by side. Writes `<date>-recheck.json`.                                                                                     |
 | `adapter.mjs`         | Harnu's own Codex adapter and server port (bundled from `src/main/`) against the installed Codex: T545 F5, task 2.6. Writes `<date>-adapter.json`.                                                                    |
-| `approvals.mjs`       | Codex's requests answered through the same adapter: Inbox, terminal, lost connection, subagent, `/new` and `/resume` (T545 F5, pull request 3). Writes `<date>-approvals.json`.                                       |
+| `approvals.mjs`       | Codex's requests answered through the same adapter: Inbox, terminal, a command that asks for more access, lost connection, subagent, `/new` and `/resume` (T545 F5, pull request 3). Writes `<date>-approvals.json`.  |
+| `modes.mjs`           | What `experimentalApi: true` changes: two clients of one server, one in each mode, compared (BUG-37). Writes `<date>-modes.json`.                                                                                     |
 | `listing.mjs`         | The checks L1 to L7 of T545 F5, pull request 4: listing, Harnu's and the operator's instructions, the MCP server, a fork, who can read the MCP token, and who may write a conversation. Writes `<date>-listing.json`. |
 | `mcp.mjs`             | Harnu's MCP server in a session of the same adapter: who gets the tools, who can read the token, what it is worth after the end, the question before a call, an own server named `harnu`. Writes `<date>-mcp.json`.   |
 | `trust-above.mjs`     | Whether anything above Harnu's data folder, such as a home folder under git, changes the trust check (T1). `trust.mjs` runs its short form; alone it runs in full.                                                    |
@@ -33,7 +34,7 @@ The tested version is now 0.180.0 (T545 F4); every message in them was checked a
 
 **The 0.180.0 run** (T545 F5) is in `results/0.180.0/`, and its write-up is
 `docs/studies/T545-F5-codex-0.180-recheck.md`. To write another one, name its folder with `RESULTS_DIR`. The checks R1 to
-R9, and `approvals.mjs`, run with `SCENARIOS=recheck.mjs OUTSIDE_DIR=<a folder outside /tmp and $TMPDIR> ./run.sh`: what must be outside the
+R9, `modes.mjs` and `approvals.mjs`, run with `SCENARIOS=recheck.mjs OUTSIDE_DIR=<a folder outside /tmp and $TMPDIR> ./run.sh`: what must be outside the
 sandbox goes to `OUTSIDE_DIR`. `MOCK_PORT` and `TMUX_SOCK` let two runs go at once.
 `2026-12-30-launches.json` holds ten timed launches made by hand in an isolated Harnu window.
 

@@ -8,7 +8,11 @@
  * a request a client raised over its own protocol ({@link parseEventApproval}, T545 F2). Claude Code
  * never does: its `/hook` never parks a call.
  */
-import type { ApprovalAnswer as AdapterApprovalAnswer, SessionRef } from '../shared/agent-adapter'
+import type {
+  ApprovalAnswer as AdapterApprovalAnswer,
+  AskedAccess,
+  SessionRef
+} from '../shared/agent-adapter'
 import { hasHiddenChars, visibleText } from '../shared/visible-text'
 
 /**
@@ -61,6 +65,8 @@ export interface PendingApprovalWire {
   sessionCwd?: string
   /** T545 F5: why the client asks, in its own words. */
   reason?: string
+  /** BUG-37: the access the call asks for beyond its session's; `unreadable` takes no Allow. */
+  access?: AskedAccess[] | 'unreadable'
   /** The answers the row takes. Absent means both (every hook row Harnu can read). */
   answers?: Array<'allow' | 'deny'>
 }
@@ -79,6 +85,7 @@ export interface EventApprovalInput {
   options: AdapterApprovalAnswer[]
   sessionCwd?: string
   reason?: string
+  access?: AskedAccess[] | 'unreadable'
 }
 
 interface ApprovalMeta {
@@ -136,7 +143,8 @@ export function parseApprovalBody(
 
 /**
  * Build the wire of a client's own protocol request (an event row). PURE, never throws. A call the row
- * cannot read ({@link callView}) offers no Allow.
+ * cannot read ({@link callView}) offers no Allow, and neither does one whose access could not be read. One
+ * that asks for more access is opened first, whatever its line shows.
  */
 export function parseEventApproval(
   e: EventApprovalInput,
@@ -145,10 +153,12 @@ export function parseEventApproval(
   const input = normalizeInput(e.input)
   const toolInput = input ?? {}
   const read = callView(e.provider, e.tool, input, e.sessionCwd)
-  const view = read === 'whole' && hasHiddenChars(e.reason ?? '') ? 'part' : read
+  const openFirst = e.access !== undefined || hasHiddenChars(e.reason ?? '')
+  const view = read === 'whole' && openFirst ? 'part' : read
+  const readable = view !== 'unreadable' && e.access !== 'unreadable'
   const cwd = input ? (e.input as Record<string, unknown>).cwd : undefined
   const answers: Array<'allow' | 'deny'> = []
-  if (view !== 'unreadable' && e.options.includes('allow-once')) answers.push('allow')
+  if (readable && e.options.includes('allow-once')) answers.push('allow')
   if (e.options.includes('deny')) answers.push('deny')
   return {
     requestId: meta.requestId,
@@ -163,6 +173,7 @@ export function parseEventApproval(
     deadlineMs: null,
     ...(e.sessionCwd !== undefined ? { sessionCwd: e.sessionCwd } : {}),
     ...(e.reason !== undefined ? { reason: e.reason } : {}),
+    ...(e.access !== undefined ? { access: e.access } : {}),
     answers
   }
 }

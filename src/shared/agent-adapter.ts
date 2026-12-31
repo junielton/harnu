@@ -114,6 +114,9 @@ export interface SubagentReading {
   lastActivityAt: number
 }
 
+/** One thing a call asks for beyond what its session may do. `deny` keeps a path from being read. */
+export type AskedAccess = { kind: 'network' } | { kind: 'read' | 'write' | 'deny'; path: string }
+
 export type AdapterEvent = { ref: SessionRef; at: number } & (
   | {
       type: 'session.started'
@@ -142,6 +145,12 @@ export type AdapterEvent = { ref: SessionRef; at: number } & (
       sessionCwd?: string
       /** T545 F5: why the client asks, in its own words. Shown beside the call, never part of it. */
       reason?: string
+      /**
+       * BUG-37: the access the call asks for beyond its session's, which its Allow gives. Named on the
+       * row, whose Allow then waits for the full call. `unreadable`: it asks for some that could not be
+       * read in full, so the row offers no Allow.
+       */
+      access?: AskedAccess[] | 'unreadable'
     }
   | { type: 'approval.resolved'; requestId: string; by: ApprovalResolvedBy }
   | { type: 'turn.completed'; usage?: UsageReading }

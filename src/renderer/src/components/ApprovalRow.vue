@@ -86,6 +86,18 @@ const folderLine = computed(() => {
   return { own, text }
 })
 
+/** The access the call asks for beyond its session's (BUG-37), one line each. */
+const accessLines = computed(() => {
+  const { access } = props.approval
+  if (!Array.isArray(access)) return []
+  return access.map((a) =>
+    a.kind === 'network'
+      ? t('approvalInbox.access.network')
+      : t(`approvalInbox.access.${a.kind}`, { path: visibleText(a.path) })
+  )
+})
+const accessUnreadable = computed(() => props.approval.access === 'unreadable')
+
 /**
  * Every argument, but the folder when {@link folderLine} names it. Name and value as they are drawn; `crlf`
  * says that every line of a file's text ends in CRLF, which its value then no longer shows.
@@ -205,6 +217,24 @@ function openSession(): void {
         {{ folderLine.text }}
       </p>
       <p
+        v-if="accessUnreadable"
+        data-approval-access
+        class="text-warning"
+        style="font-size: 11px; line-height: 1.4"
+      >
+        {{ $t('approvalInbox.access.unreadable', { client: clientName }) }}
+      </p>
+      <ul
+        v-else-if="accessLines.length > 0"
+        data-approval-access
+        class="flex flex-col text-warning"
+        style="gap: 1px; font-size: 11px; line-height: 1.4"
+      >
+        <li v-for="(line, i) in accessLines" :key="i" class="[overflow-wrap:anywhere]">
+          {{ line }}
+        </li>
+      </ul>
+      <p
         v-if="approval.reason"
         data-approval-reason
         class="text-text-3 [overflow-wrap:anywhere]"
@@ -215,7 +245,7 @@ function openSession(): void {
         }}
       </p>
       <p
-        v-if="unreadable"
+        v-if="unreadable && !accessUnreadable"
         data-approval-unreadable
         class="text-text-3"
         style="font-size: 11px; line-height: 1.4"

@@ -114,6 +114,8 @@ describe('Codex CLI contract', () => {
 
   it('the pins carry their evidence', () => {
     expect(CODEX_BEHAVIOUR_PINS.map((p) => p.id)).toEqual([
+      'experimental-adds-only',
+      'left-out-access-shows',
       'thread-name-resume',
       'first-answer-wins',
       'late-answer-silent',
@@ -141,7 +143,9 @@ describe('Codex CLI contract', () => {
       'exec-rules-and-reviewer'
     ])
     // Every one was seen on the tested version, not only on the spike's.
-    for (const pin of CODEX_BEHAVIOUR_PINS) expect(pin.evidence).toMatch(/T545-F[59], on 0\.180\.0/)
+    for (const pin of CODEX_BEHAVIOUR_PINS) {
+      expect(pin.evidence).toMatch(/(T545-F[59]|BUG-37), on 0\.180\.0/)
+    }
   })
 
   it('Harnu passes no setting on the server’s command line, so none is declared (T545 F5)', () => {

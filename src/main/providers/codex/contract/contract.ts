@@ -174,6 +174,21 @@ const RECHECK_H = 'Run evals/t545-codex/run.sh with SCENARIOS=headless.mjs again
 /** What Harnu relies on that neither the help nor the schema says. */
 export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
   {
+    id: 'experimental-adds-only',
+    claim:
+      'With `experimentalApi: true` a command’s request also has the `additionalPermissions` it asks for, a few more notifications come, and nothing else Harnu reads changes.',
+    evidence: 'docs/studies/T545-BUG37-codex-experimental-mode.md (BUG-37, on 0.180.0)',
+    recheck:
+      'Run evals/t545-codex/run.sh with SCENARIOS=modes.mjs, then approvals.mjs, against the new version.'
+  },
+  {
+    id: 'left-out-access-shows',
+    claim:
+      'A command with a proposed rule and no `acceptWithExecpolicyAmendment` among its decisions asks for more access, whether or not the request says which.',
+    evidence: 'docs/studies/T545-BUG37-codex-experimental-mode.md (BUG-37, on 0.180.0)',
+    recheck: 'Run evals/t545-codex/run.sh with SCENARIOS=modes.mjs against the new version.'
+  },
+  {
     id: 'thread-name-resume',
     claim:
       'A thread started over the app-server opens in `codex --remote … resume <id>` only after `thread/name/set`.',
