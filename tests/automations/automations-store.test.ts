@@ -246,7 +246,6 @@ describe('search and open', () => {
     const w = await open()
     const store = useAutomationsStore()
     await actions().get('[data-dsqa-part=new-button]').trigger('click')
-    await actions().get('[data-new=automation]').trigger('click')
     document.querySelector<HTMLElement>('[data-menu-item=automation]')!.click()
     expect(store.dialog).toEqual({ kind: 'new' })
     await w.get('[data-automation-id=deps]').trigger('click')

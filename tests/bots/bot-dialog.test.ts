@@ -301,6 +301,7 @@ describe('the New menu', () => {
     await open()
     expect(await menu()).toEqual([
       'AutomationA rule that runs again and again',
+      'WorkerOne job that ends when its goal is met',
       'BotA helper with a memory and routines'
     ])
     expect(has('[role="dialog"]')).toBe(false)
@@ -324,6 +325,8 @@ describe('the New menu', () => {
       await settle()
     }
     expect(focused()).toBe('automation')
+    await key('ArrowDown')
+    expect(focused()).toBe('worker')
     await key('ArrowDown')
     expect(focused()).toBe('bot')
     await key('ArrowDown')
@@ -726,14 +729,18 @@ describe('not on windows', () => {
     await made()
     vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32')
     await open()
-    expect(await menu()).toEqual(['AutomationA rule that runs again and again'])
+    expect(await menu()).toEqual([
+      'AutomationA rule that runs again and again',
+      'WorkerOne job that ends when its goal is met'
+    ])
     await press('[data-menu-item="automation"]')
     expect(title()).toBe('New automation')
     useAutomationsStore().closeDialog()
     useAutomationsStore().open('project', notes)
     await settle()
     expect(await menu(undefined, 'new-here')).toEqual([
-      'AutomationA rule that runs again and again'
+      'AutomationA rule that runs again and again',
+      'WorkerOne job that ends when its goal is met'
     ])
   })
 

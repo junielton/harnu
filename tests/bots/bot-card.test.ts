@@ -225,7 +225,7 @@ describe('the card', () => {
     expect(await sections('rex')).toEqual(['bots'])
     expect(cards()).toHaveLength(1)
     expect(await sections('dependency')).toEqual(['automations'])
-    expect(await sections('nothing like this')).toEqual(['automations'])
+    expect(await sections('nothing like this')).toEqual([])
     expect(w.get('[data-dsqa-part="no-hits"]').text()).toContain('nothing like this')
   })
 
