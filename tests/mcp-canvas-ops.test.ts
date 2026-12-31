@@ -1283,7 +1283,9 @@ describe('T536 U3 — node style', () => {
 
   it('the catalog: which shape takes which keys (design.md §6 Node styles)', () => {
     // `motion` and the two heads are the arrow's own keys: no shape takes them.
-    const all = CANVAS_STYLE_KEYS.filter((k) => !['motion', 'startHead', 'endHead'].includes(k))
+    const all = CANVAS_STYLE_KEYS.filter(
+      (k) => !['motion', 'line', 'startHead', 'endHead'].includes(k)
+    )
     expect(styleKeysOf('box')).toEqual(all)
     expect(styleKeysOf('frame')).toEqual(['tone'])
     expect(styleKeysOf('ellipse')).toEqual(all.filter((k) => k !== 'corners'))
@@ -2436,7 +2438,7 @@ describe('arrow heads', () => {
 
   it('edgeStyle lists both with their six values, after the keys there were', () => {
     const ack = canvasEdgeStyleAck()
-    expect(Object.keys(ack)).toEqual(['tone', 'stroke', 'motion', 'startHead', 'endHead'])
+    expect(Object.keys(ack)).toEqual(['tone', 'stroke', 'motion', 'line', 'startHead', 'endHead'])
     expect(ack.startHead).toEqual(HEADS)
     expect(ack.endHead).toEqual(HEADS)
     expect(CANVAS_STYLE_DEFAULTS.startHead).toBe('none')
@@ -2557,5 +2559,91 @@ describe('reverses an arrow', () => {
     }
     const loop = run({ source: 'a', target: 'a' }, board({ path: { labelAt: 0.3 } }, [], 'a'))
     expect(loop.ok && loop.doc.edges[0].props).toEqual({ path: { labelAt: 0.3 } })
+  })
+})
+
+describe('arrow line', () => {
+  const CHOSEN = ['straight', 'curve', 'elbow']
+  const ENDS: CanvasDocument['nodes'] = [
+    { id: 'a', shape: 'box', x: 0, y: 0, origin: 'operator' },
+    { id: 'b', shape: 'box', x: 200, y: 0, origin: 'operator' }
+  ]
+  const run = (
+    ops: Record<string, unknown>[],
+    doc: CanvasDocument = docWith(ENDS)
+  ): ReturnType<typeof applyCanvasOps> => applyCanvasOps({ doc, ops, mintId: counterMinter() })
+  const withEdge = (props: Record<string, unknown>, extra = {}): CanvasDocument =>
+    docWith(ENDS, [{ id: 'e1', source: 'a', target: 'b', origin: 'operator', props, ...extra }])
+  const add = (style: Record<string, unknown>): Record<string, unknown> => ({
+    op: 'add_edge',
+    source: 'a',
+    target: 'b',
+    style
+  })
+  const set = (style: Record<string, unknown>): Record<string, unknown> => ({
+    op: 'update_edge',
+    id: 'e1',
+    style
+  })
+
+  it('a session sets it in `style`, on a new arrow and on one there was', () => {
+    for (const line of CHOSEN) {
+      const made = run([add({ line })])
+      expect(made.ok && made.doc.edges[0].props, line).toEqual({ style: { line } })
+      const changed = run([set({ line })], withEdge({ style: { tone: 'red' } }))
+      expect(changed.ok && changed.doc.edges[0].props, line).toEqual({
+        style: { tone: 'red', line }
+      })
+    }
+  })
+
+  it('the default leaves no key, as `auto` or as `null`', () => {
+    const made = run([add({ line: 'auto' })])
+    expect(made.ok && made.doc.edges[0]).not.toHaveProperty('props')
+    for (const line of ['auto', null]) {
+      const res = run([set({ line })], withEdge({ style: { line: 'curve' } }))
+      expect(res.ok && res.doc.edges[0], String(line)).not.toHaveProperty('props')
+    }
+  })
+
+  it('`edgeStyle` lists it, its default first', () => {
+    expect(canvasEdgeStyleAck().line).toEqual(['auto', ...CHOSEN])
+    expect(CANVAS_STYLE_DEFAULTS.line).toBe('auto')
+  })
+
+  it('another value is BAD_PROPS with nothing written, and a node takes none', () => {
+    for (const value of ['bezier', 1, true]) {
+      const doc = withEdge({ style: { tone: 'red' } })
+      const before = JSON.stringify(doc)
+      for (const op of [add({ line: value }), set({ line: value })]) {
+        const res = run([op], doc)
+        expect(res).toMatchObject({ ok: false, code: 'BAD_PROPS' })
+        expect('doc' in res).toBe(false)
+        if (!res.ok) expect(res.error).toContain('style "line" must be one of "auto", "straight"')
+      }
+      expect(JSON.stringify(doc)).toBe(before)
+    }
+    const node = run([{ op: 'add_node', shape: 'box', x: 0, y: 200, style: { line: 'curve' } }])
+    expect(node).toMatchObject({ ok: false, code: 'BAD_PROPS' })
+    for (const spec of CANVAS_SHAPE_CATALOG) expect(spec.style).not.toHaveProperty('line')
+  })
+
+  it("`line: 'auto'` keeps `labelAt` and `router`", () => {
+    const doc = withEdge(
+      { style: { line: 'elbow' }, path: { labelAt: 0.3 } },
+      { label: 'x', router: 'manhattan' }
+    )
+    for (const line of ['auto', null]) {
+      const res = run([set({ line })], doc)
+      expect(res.ok && res.doc.edges[0], String(line)).toEqual({
+        id: 'e1',
+        source: 'a',
+        target: 'b',
+        origin: 'operator',
+        label: 'x',
+        router: 'manhattan',
+        props: { path: { labelAt: 0.3 } }
+      })
+    }
   })
 })

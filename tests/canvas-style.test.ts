@@ -243,12 +243,14 @@ describe('arrow styles — the pseudo-kind (T536 U5)', () => {
   const STROKES = ['solid', 'dashed', 'dotted']
   const MOTIONS = ['none', 'flow']
   const HEADS = ['none', 'arrow', 'triangle', 'circle', 'diamond', 'bar']
+  const LINES = ['auto', 'straight', 'curve', 'elbow']
 
   it('styleOptionsFor an arrow is its own table, with no accent tone', () => {
     expect(styleOptionsFor(EDGE_STYLE_KIND)).toEqual({
       tone: TONES,
       stroke: STROKES,
       motion: MOTIONS,
+      line: LINES,
       startHead: HEADS,
       endHead: HEADS
     })
@@ -256,6 +258,7 @@ describe('arrow styles — the pseudo-kind (T536 U5)', () => {
       'tone',
       'stroke',
       'motion',
+      'line',
       'startHead',
       'endHead'
     ])
@@ -298,6 +301,7 @@ describe('arrow styles — the pseudo-kind (T536 U5)', () => {
       'tone',
       'stroke',
       'motion',
+      'line',
       'startHead',
       'endHead'
     ])
@@ -326,6 +330,7 @@ describe('arrow styles — the pseudo-kind (T536 U5)', () => {
       'tone',
       'stroke',
       'motion',
+      'line',
       'startHead',
       'endHead'
     ])

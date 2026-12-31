@@ -1106,10 +1106,11 @@ test.describe('canvas arrows by hand (S-2)', () => {
     }
     const focused = (locator: Locator): Promise<void> => expect(locator).toBeFocused()
 
-    await test.step('the Heads group comes first, with a drawing of each head', async () => {
+    await test.step('the Heads group comes after Line, with a drawing of each head', async () => {
       await clickLine('e-1')
       const groups = panel.locator('[data-testid^="canvas-prop-group-"]')
-      await expect(groups.first()).toHaveAttribute('data-testid', 'canvas-prop-group-heads')
+      await expect(groups.first()).toHaveAttribute('data-testid', 'canvas-prop-group-line')
+      await expect(groups.nth(1)).toHaveAttribute('data-testid', 'canvas-prop-group-heads')
       await expect(panel.getByText('Heads', { exact: true })).toBeVisible()
       for (const [button, name] of [
         [startBtn, 'Start of the arrow'],
@@ -1587,6 +1588,231 @@ test.describe('canvas arrows by hand (S-2)', () => {
     await expect(pane().getByTestId('canvas-tool-arrow')).toHaveAttribute('aria-pressed', 'true')
     await page.keyboard.press('v')
   })
+
+  // ── S-5 · The line of an arrow ──────────────────────────────────────────────
+
+  test('chooses automatic', async () => {
+    test.setTimeout(150_000)
+    const nodes = [
+      node('n-a', 'box', 0, 0, 140, 60),
+      node('n-b', 'box', 320, 0, 140, 60),
+      node('n-c', 'box', 100, 220, 140, 60)
+    ]
+    const bare = [
+      { id: 'e-place', source: 'n-a', target: 'n-b', label: 'yes', origin: 'agent' },
+      { id: 'e-router', source: 'n-a', target: 'n-c', origin: 'agent' },
+      { id: 'e-line', source: 'n-c', target: 'n-b', label: 'go', origin: 'agent' }
+    ]
+    const shaped = [
+      { ...bare[0], props: { path: { labelAt: 0.2 } } },
+      { ...bare[1], router: 'manhattan' },
+      { ...bare[2], props: { style: { line: 'straight' } } }
+    ]
+    const ids = bare.map((e) => e.id)
+    const drawnPaths = async (): Promise<string[]> => Promise.all(ids.map(linePathD))
+    const textPlaces = async (): Promise<Point[]> =>
+      Promise.all(['e-place', 'e-line'].map(async (id) => centre(await pillBox(id))))
+
+    await showBoard({ ...BOARD, nodes, edges: bare })
+    const harnu = await drawnPaths()
+    const harnuText = await textPlaces()
+
+    await showBoard({ ...BOARD, nodes, edges: shaped })
+    const before = await drawnPaths()
+    expect(before[1]).not.toBe(harnu[1])
+    expect(before[2]).not.toBe(harnu[2])
+
+    const panel = pane().getByTestId('canvas-properties')
+    const automatic = panel.getByTestId('canvas-prop-line-auto')
+    const current: [string, string][] = [
+      ['e-place', 'true'],
+      ['e-router', 'false'],
+      ['e-line', 'false']
+    ]
+    for (const [id, checked] of current) {
+      await clickLine(id)
+      await expect(panel.getByText('Line', { exact: true })).toBeVisible()
+      await expect(automatic).toHaveAttribute('title', 'Automatic')
+      await expect(automatic, `${id}: is Automatic the current line`).toHaveAttribute(
+        'aria-checked',
+        checked
+      )
+      await automatic.click()
+      await expect(automatic).toHaveAttribute('aria-checked', 'true')
+    }
+
+    await expect.poll(drawnPaths).toEqual(harnu)
+    for (const [i, at] of (await textPlaces()).entries()) {
+      expectNear(at, harnuText[i], 1, `the text of arrow ${i}, after Automatic`)
+    }
+    const saved = await saveAndRead()
+    expect(saved.edges).toEqual(bare)
+    await reopen()
+    expect(await drawnPaths()).toEqual(harnu)
+  })
+
+  test('the same path everywhere', async () => {
+    test.setTimeout(150_000)
+    // A straight arrow crosses a curve at the middle of both, where their texts sit, and an
+    // elbow runs through a shape: what a picture and `problems` can only get from the path drawn.
+    const tone = { 'e-straight': 'amber', 'e-curve': 'red', 'e-elbow': 'blue', 'e-auto': 'green' }
+    const colour = { amber: '--color-warning', red: '--color-red', blue: '--color-blue' }
+    const arrow = (id: keyof typeof tone, source: string, target: string, line?: string) => ({
+      id,
+      source,
+      target,
+      label: id.slice(2),
+      origin: 'agent',
+      props: { style: { tone: tone[id], ...(line ? { line } : {}) } }
+    })
+    const board = {
+      ...BOARD,
+      nodes: [
+        node('n-a', 'box', 0, 0, 140, 60),
+        node('n-b', 'box', 360, 240, 140, 60),
+        node('n-c', 'box', 0, 240, 140, 60),
+        node('n-d', 'box', 360, 0, 140, 60),
+        node('n-e', 'box', 0, 360, 140, 60),
+        node('n-f', 'box', 360, 440, 140, 60),
+        node('n-x', 'box', 170, 370, 50, 40),
+        node('n-g', 'box', 600, 0, 140, 60),
+        node('n-h', 'box', 600, 240, 140, 60)
+      ],
+      edges: [
+        arrow('e-curve', 'n-c', 'n-d', 'curve'),
+        // After the curve in the file, so its text is the one on top where the two meet.
+        arrow('e-straight', 'n-a', 'n-b', 'straight'),
+        arrow('e-elbow', 'n-e', 'n-f', 'elbow'),
+        arrow('e-auto', 'n-g', 'n-h')
+      ]
+    }
+    const ids = Object.keys(tone)
+    // Each call differs: a call repeated word for word is answered with the first answer again.
+    let asked = 0
+    const problemsNow = async (): Promise<{ kind: string; ids: string[] }[]> => {
+      const answer = await mcp.call('draw_canvas', {
+        folder,
+        ops: [{ op: 'update_node', id: 'n-x', zIndex: ++asked }]
+      })
+      expect(answer.ok).toBe(true)
+      await settled()
+      return answer.problems as { kind: string; ids: string[] }[]
+    }
+    const crossed = (arrow: string, owner: string) => ({
+      kind: 'arrow-crosses-label',
+      ids: [arrow, owner]
+    })
+
+    await showBoard(board)
+    const atMiddle = await problemsNow()
+    expect(atMiddle).toContainEqual({ kind: 'arrow-crosses-node', ids: ['e-elbow', 'n-x'] })
+    expect(atMiddle).toContainEqual(crossed('e-curve', 'e-straight'))
+
+    // The straight arrow's text, slid by hand a fifth of the way along its line.
+    await showBoard(board)
+    await drag(centre(await pillBox('e-straight')), await lineAt('e-straight', 0.2))
+    await expectLabelOnLine('e-straight', 0.2)
+    const file = await saveAndRead()
+    const stored = file.edges.find((e) => e.id === 'e-straight')!.props!.path as { labelAt: number }
+    expect(stored.labelAt).toBeCloseTo(0.2, 1)
+    await reopen()
+    await expectLabelOnLine('e-straight', 0.2)
+    const moved = await problemsNow()
+    expect(moved).toContainEqual({ kind: 'arrow-crosses-node', ids: ['e-elbow', 'n-x'] })
+    expect(moved).toContainEqual(crossed('e-straight', 'e-curve'))
+    expect(moved).not.toContainEqual(crossed('e-curve', 'e-straight'))
+
+    // What the pane drew, in board units: each line, its text and points along it.
+    await expectLabelOnLine('e-straight', 0.2)
+    await capture('s5-every-line')
+    const onPane = await Promise.all(
+      ids.map(async (id) => ({
+        id,
+        d: await linePathD(id),
+        text: await label(id).getAttribute('transform'),
+        ...(await pane()
+          .locator(`g.x6-edge[data-cell-id="${id}"]`)
+          .evaluate((edge) => {
+            const line = edge.querySelector('path[marker-end]') as SVGPathElement
+            const text = edge.querySelector('.x6-edge-label') as SVGGElement
+            const pill = text.querySelector('[data-canvas-pill]') as SVGGraphicsElement
+            const at = text.transform.baseVal.consolidate()!.matrix
+            const box = pill.getBBox()
+            const rect = { x: at.e + box.x, y: at.f + box.y, width: box.width, height: box.height }
+            const along = Array.from({ length: 41 }, (_, i) => {
+              const p = line.getPointAtLength((line.getTotalLength() * (i + 2)) / 45)
+              return { x: p.x, y: p.y }
+            })
+            return { rect, along }
+          }))
+      }))
+    )
+
+    const svg = await pictureOf('svg')
+    await page.evaluate((svg) => {
+      const host = document.createElement('div')
+      host.id = 'line-svg'
+      host.style.cssText = 'position:fixed;left:-30000px;top:0'
+      host.innerHTML = svg.slice(svg.indexOf('<svg'))
+      document.body.appendChild(host)
+    }, svg)
+    // The file keeps no cell ids: its arrow lines are the pane's lines, its texts in their places.
+    const inSvg = await page.evaluate(() => ({
+      lines: [...document.querySelectorAll('#line-svg path[marker-end]')].map((el) =>
+        el.getAttribute('d')
+      ),
+      places: [...document.querySelectorAll('#line-svg g[transform]')].map((el) =>
+        el.getAttribute('transform')
+      )
+    }))
+    expect(inSvg.lines.sort(), 'the SVG draws the lines of the pane').toEqual(
+      onPane.map((arrow) => arrow.d).sort()
+    )
+    for (const { id, text } of onPane) {
+      expect(inSvg.places, `SVG: the text of ${id}`).toContain(text)
+    }
+    await page.evaluate(() => document.getElementById('line-svg')!.remove())
+
+    const frame = svg
+      .match(/viewBox="([^"]+)"/)![1]
+      .split(' ')
+      .map(Number)
+    const inks = await Promise.all(
+      ids.map(async (id) => {
+        const name = tone[id as keyof typeof tone]
+        return rgb(await token(colour[name as keyof typeof colour] ?? `--color-${name}`))
+      })
+    )
+    // A text's tag and a shape are painted over a line.
+    const above = [...onPane.map((arrow) => arrow.rect), ...(board.nodes as unknown as Box[])]
+    const hidden = (p: Point): boolean =>
+      above.some(
+        (b) => p.x > b.x - 2 && p.x < b.x + b.width + 2 && p.y > b.y - 2 && p.y < b.y + b.height + 2
+      )
+    for (const kind of ['session', 'png'] as const) {
+      const picture = await pictureOf(kind)
+      for (const [i, { id, along, rect }] of onPane.entries()) {
+        const clear = along.filter((p) => !hidden(p))
+        expect(clear.length, `${id}: points of its line with nothing over them`).toBeGreaterThan(20)
+        // Where another arrow runs over this one, its own colour is not there.
+        const found = await inkAt(picture, frame, clear, inks[i])
+        expect(found / clear.length, `${kind}: ${id} runs where the pane drew it`).toBeGreaterThan(
+          0.9
+        )
+        // The tag of the text: its top and bottom borders, clear of the rounded corners.
+        const border = [0, rect.height].flatMap((dy) =>
+          Array.from({ length: 9 }, (_, n) => ({
+            x: rect.x + 8 + ((rect.width - 16) * n) / 8,
+            y: rect.y + dy
+          }))
+        )
+        expect(
+          (await inkAt(picture, frame, border, inks[i])) / border.length,
+          `${kind}: the text of ${id} is where the pane drew it`
+        ).toBeGreaterThan(0.75)
+      }
+    }
+  })
 })
 
 // ── The S-3 boards ────────────────────────────────────────────────────────────
@@ -1782,6 +2008,39 @@ async function pictureOf(kind: 'session' | 'png' | 'svg'): Promise<string> {
       return (await draw({ doc, dir, ...size, ...format })).data
     },
     [readBoard(), join(folder, '.harnu', 'out', 'canvas'), kind] as const
+  )
+}
+
+/** How many of `points`, in board units, have a pixel of `ink` within a unit of them. */
+async function inkAt(png: string, frame: number[], points: Point[], ink: string): Promise<number> {
+  return page.evaluate(
+    async ([png, frame, points, ink]) => {
+      const image = new Image()
+      image.src = `data:image/png;base64,${png}`
+      await image.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = image.width
+      canvas.height = image.height
+      const context = canvas.getContext('2d')!
+      context.drawImage(image, 0, 0)
+      const [x0, y0, width] = frame
+      const scale = image.width / width
+      const reach = Math.ceil(scale)
+      const want = ink.match(/\d+/g)!.map(Number)
+      return points.filter(({ x, y }) => {
+        const { data } = context.getImageData(
+          Math.round((x - x0) * scale) - reach,
+          Math.round((y - y0) * scale) - reach,
+          2 * reach + 1,
+          2 * reach + 1
+        )
+        for (let i = 0; i < data.length; i += 4) {
+          if (want.every((v, c) => Math.abs(data[i + c] - v) < 60)) return true
+        }
+        return false
+      }).length
+    },
+    [png, frame, points, ink] as const
   )
 }
 

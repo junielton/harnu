@@ -47,6 +47,8 @@ export interface RouteInput {
   frames?: readonly RouteFrame[]
   arrows: readonly RouteArrow[]
   layout?: Layout
+  /** Labels already placed on lines the router does not draw: the other labels keep clear. */
+  reserved?: readonly RouteBox[]
 }
 export interface RouteEnd extends Point {
   side: Side
@@ -808,7 +810,7 @@ function routeRows(input: RouteInput): Route[] {
     if (next.crossed === 0 && next.hidden <= now.hidden && next.hugs < now.hugs) final[i] = next
   }
 
-  const pills = placePills(board, final, arrows)
+  const pills = placePills(board, final, arrows, input.reserved)
   const byId = new Map(final.map((p) => [p.arrow.id, p]))
   return arrows.map((arrow) => {
     const placed = byId.get(arrow.id)!
@@ -829,7 +831,7 @@ function routeRows(input: RouteInput): Route[] {
 // ── Pills ─────────────────────────────────────────────────────────────────────
 
 /** The point `ratio` of the way along a polyline, by length. */
-function pointAt(points: readonly Point[], ratio: number): Point {
+export function pointAt(points: readonly Point[], ratio: number): Point {
   const lengths = segmentsOf(points).map(([a, b]) => Math.hypot(b.x - a.x, b.y - a.y))
   let left = lengths.reduce((sum, l) => sum + l, 0) * ratio
   for (const [i, length] of lengths.entries()) {
@@ -851,10 +853,11 @@ const overlaps = (a: RouteBox, b: RouteBox): boolean =>
 function placePills(
   board: Board,
   lines: readonly Placed[],
-  fileOrder: readonly RouteArrow[]
+  fileOrder: readonly RouteArrow[],
+  reserved: readonly RouteBox[] = []
 ): Map<string, number> {
   const out = new Map<string, number>()
-  const taken: RouteBox[] = []
+  const taken: RouteBox[] = [...reserved]
   // Stored places first, so every other pill keeps clear of them whatever the file's order.
   for (const arrow of fileOrder) {
     const line = lines.find((p) => p.arrow.id === arrow.id)!
@@ -928,6 +931,7 @@ export function routeArrows(input: RouteInput): Route[] {
   const routes = routeRows({
     nodes: input.nodes.map(flipBox),
     frames: input.frames?.map((f) => ({ ...flipBox(f), name: f.name && flipBox(f.name) })),
+    reserved: input.reserved?.map(flipBox),
     arrows: input.arrows.map((a) => ({
       ...a,
       pill: a.pill && { width: a.pill.height, height: a.pill.width }

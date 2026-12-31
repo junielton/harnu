@@ -10,6 +10,13 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-31
+
+### Added
+
+- **Choose the line of a canvas arrow.** With arrows selected, the new **Line** group of the Properties panel offers **Automatic**, **Straight**, **Curve** and **Elbow**. The last three are fixed shapes that follow their two shapes as you move them and move no other arrow. **Automatic** gives the arrow back to Harnu, label place included, in one click.
+- A session can set `line` (`auto`, `straight`, `curve`, `elbow`) in an arrow's `style`.
+
 ## 2026-12-30
 
 ### Added

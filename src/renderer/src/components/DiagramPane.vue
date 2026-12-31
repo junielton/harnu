@@ -19,7 +19,12 @@ import { useCanvasGestures } from '../composables/useCanvasGestures'
 import { useCanvasArrows } from '../composables/useCanvasArrows'
 import { useCanvasImages } from '../composables/useCanvasImages'
 import { useCanvasKeys } from '../composables/useCanvasKeys'
-import { arrowActions, runArrowAction, type CanvasAction } from './canvas/canvas-arrow-actions'
+import {
+  arrowActions,
+  runArrowAction,
+  type CanvasAction,
+  automaticArrow
+} from './canvas/canvas-arrow-actions'
 import {
   applyCanvasPalette,
   CANVAS_DERIVED_CHANGE,
@@ -641,7 +646,8 @@ const panelStyleValues = computed(() =>
       kind: cellKind(c),
       props: cellProps(c),
       // An icon sits beside the text or above it by the box's height.
-      ...(c.isNode() ? { height: c.getSize().height } : {})
+      ...(c.isNode() ? { height: c.getSize().height } : {}),
+      routed: (c.getData() as { router?: unknown }).router !== undefined
     }))
   )
 )
@@ -707,12 +713,17 @@ function applyStylePatch(patch: CanvasStylePatch): void {
       if (value === null || value === undefined || options.includes(value)) own[key] = value
     }
     if (Object.keys(own).length === 0) continue
+    const current = cell.getData() as Record<string, unknown>
     const props = cellProps(cell)
     const next = mergeCanvasStyle(props, own)
-    if (ObjectExt.isEqual(next, props)) continue
-    const data: Record<string, unknown> = { ...(cell.getData() as Record<string, unknown>) }
-    if (next === undefined) delete data.props
-    else data.props = next
+    let data: Record<string, unknown> = { ...current }
+    if (!ObjectExt.isEqual(next, props)) {
+      if (next === undefined) delete data.props
+      else data.props = next
+    }
+    // "Automatic" is more than a style: it gives back the arrow Harnu would draw.
+    if (own.line === 'auto') data = automaticArrow(data)
+    if (ObjectExt.isEqual(data, current)) continue
     writes.push([cell, data])
   }
   if (writes.length === 0) return

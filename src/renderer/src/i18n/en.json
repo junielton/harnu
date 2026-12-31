@@ -407,7 +407,8 @@
         "align": "Align",
         "opacity": "Opacity",
         "motion": "Motion",
-        "heads": "Heads"
+        "heads": "Heads",
+        "line": "Line"
       },
       "value": {
         "tone": {
@@ -454,6 +455,12 @@
         "motion": {
           "none": "None",
           "flow": "Flowing"
+        },
+        "line": {
+          "auto": "Automatic",
+          "straight": "Straight",
+          "curve": "Curve",
+          "elbow": "Elbow"
         }
       },
       "head": {

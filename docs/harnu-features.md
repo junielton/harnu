@@ -1,4 +1,4 @@
-<!-- harnu-features v199 (2026-12-30) -->
+<!-- harnu-features v200 (2026-12-31) -->
 
 # You are running inside Harnu
 
@@ -352,7 +352,12 @@ same merge rules: `tone` (`default`, `green`, `amber`, `red`, `blue`, `purple`, 
 because an arrow's default already is the accent), `stroke` (`solid`, `dashed`, `dotted`) and `motion`
 (`none`, `flow`). Use `flow`, moving dashes, only for the path in progress; after the first 8 in the
 file the rest stand still. Each end has a head of its own: `startHead` (default `none`) and `endHead`
-(default `arrow`), both `none`, `arrow`, `triangle` (outlined), `circle`, `diamond` or `bar`. To point an
+(default `arrow`), both `none`, `arrow`, `triangle` (outlined), `circle`, `diamond` or `bar`. `line` is
+how an arrow runs: `auto` (the default, Harnu routes it), `straight` (centre to centre, outline to outline),
+`curve` or `elbow` (between the middles of the two facing sides). The last three are fixed shapes: they
+avoid nothing, win over `router`, follow their two nodes and change the path of no other arrow; an arrow
+from a node to itself is always drawn as `auto`. `line: 'auto'` or `null` removes it and keeps `labelAt`
+and `router`. To point an
 arrow the other way, send its two ends swapped in one `update_edge` (`source` = the old target, `target` =
 the old source): that reverses it as the operator's **Reverse arrow** does. The heads stay with the start
 and the end, a stored `labelAt` `p` becomes `1 - p` (a `path` you send in the same op wins), and the swap

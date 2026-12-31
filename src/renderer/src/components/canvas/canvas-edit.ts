@@ -389,17 +389,15 @@ export function nodeDraftFromCell(
   }
 }
 
-function edgeFromCell(cell: Record<string, unknown>, base?: CanvasEdge): CanvasEdgeDraft {
+/**
+ * An arrow is read from its cell alone, with no look at the base document: `toX6Edge` mirrors
+ * the file's label, router and props into the cell's data, so that data is complete, and one
+ * removed by hand stays removed.
+ */
+function edgeFromCell(cell: Record<string, unknown>): CanvasEdgeDraft {
   const data = readData(cell)
-  // `toX6Edge` mirrors the document's label, router and props into `data`, so an
-  // arrow absent from `base` (restored by undo after a Save) keeps them. The base
-  // only fills in what a cell's data lacks.
-  // No fallback for the label: the data is complete, and a label removed by hand stays so.
   const label = typeof data.label === 'string' ? data.label : undefined
-  const router = typeof data.router === 'string' ? data.router : base?.router
-  // No base fallback for props either: every edge cell is rendered by `toX6Edge` or minted
-  // by `operatorEdgeSpec`, so its data is complete, and a reset-to-default (U5)
-  // must be able to remove them.
+  const router = typeof data.router === 'string' ? data.router : undefined
   const props = isPlainObject(data.props) ? (data.props as Record<string, unknown>) : undefined
   return {
     id: String(cell.id),
@@ -445,7 +443,7 @@ function stackNodes(
 /**
  * `graph.toJSON().cells` → the document to hand the confined writer (§7.2
  * steps 1–3). `base` supplies everything the graph does not carry — `meta`, the
- * unknown top-level keys §4.3 promises to preserve, edge labels, routers, and
+ * unknown top-level keys §4.3 promises to preserve, the order of the file, and
  * the original per-node `zIndex`. `nowIso` is passed IN rather than read from
  * the clock, so this stays pure and a test can pin the bytes exactly.
  *
@@ -476,7 +474,6 @@ export function buildCanvasDocumentFromCells(
   }
 
   const baseNodes = new Map(base.nodes.map((n) => [n.id, n]))
-  const baseEdges = new Map(base.edges.map((e) => [e.id, e]))
 
   const nodes: CanvasNodeDraft[] = []
   const seenNodes = new Set<string>()
@@ -496,12 +493,12 @@ export function buildCanvasDocumentFromCells(
   for (const e of base.edges) {
     const cell = edgeCells.get(e.id)
     if (!cell) continue
-    edges.push(edgeFromCell(cell, e))
+    edges.push(edgeFromCell(cell))
     seenEdges.add(e.id)
   }
   for (const [id, cell] of edgeCells) {
     if (seenEdges.has(id)) continue
-    edges.push(edgeFromCell(cell, baseEdges.get(id)))
+    edges.push(edgeFromCell(cell))
   }
 
   stackNodes(nodes, nodeCells, stack)

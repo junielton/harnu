@@ -187,9 +187,9 @@ describe('edge props survive a pane Save (T536 U2)', () => {
     expect(onDisk.edges[0]).toMatchObject({ label: 'IPC', router: 'normal', props: { weight: 2 } })
   })
 
-  // Changed ON PURPOSE (arrows spec, S-3). The label had the same fallback, and it brought a
-  // label the operator removed by hand back from the last saved file.
-  it('falls back to the base router, never to the base label', () => {
+  // Changed ON PURPOSE (arrows spec, S-3 and S-5). Each had a fallback to the last saved file,
+  // and it brought back a label the operator removed by hand, then a router "Automatic" removed.
+  it('never falls back to the base router or label', () => {
     const base: CanvasDocument = {
       ...SAVED,
       edges: [{ ...SAVED.edges[0], label: 'IPC', router: 'orth' }]
@@ -197,7 +197,7 @@ describe('edge props survive a pane Save (T536 U2)', () => {
     const cells = cellsFor(SAVED) as { id: string; data?: Record<string, unknown> }[]
     cells.find((c) => c.id === 'e-1')!.data = { origin: 'agent' }
     const draft = buildCanvasDocumentFromCells(cells, base, NOW)
-    expect(draft.edges[0]).toMatchObject({ router: 'orth' })
+    expect('router' in draft.edges[0]).toBe(false)
     expect('label' in draft.edges[0]).toBe(false)
   })
 })

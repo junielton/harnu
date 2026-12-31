@@ -382,6 +382,9 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | Canvas toolbar (§6 — T536)                          | `src/renderer/src/components/CanvasToolbar.vue` + `canvas/canvas-tools.ts`       |
 | Canvas export menu (§6 — Diagram pane)              | `src/renderer/src/components/CanvasExportMenu.vue`                               |
 | Canvas arrow editing (§6 — arrows by hand)          | `CanvasArrowOverlay.vue` + `composables/useCanvasArrows.ts`                      |
+| Canvas head picker (§6 — choose an arrow head)      | `src/renderer/src/components/CanvasHeadPicker.vue`                               |
+| Canvas head glyph (§6 — the drawing of one head)    | `src/renderer/src/components/CanvasHeadGlyph.vue`                                |
+| Canvas panel popover (§6 — properties panel frame)  | `src/renderer/src/components/CanvasPanelPopover.vue`                             |
 | Canvas properties panel (§6 — T536 U3)              | `CanvasPropertiesPanel.vue` + `canvas/canvas-{style,layers}.ts`                  |
 | GitHub budget footer pill + popover (§6 — T611)     | `src/renderer/src/components/GithubBudgetPill.vue` + `GithubBudgetPopover.vue`   |
 | GitHub API settings pane (§6 — T611)                | `src/renderer/src/components/GithubBudgetPane.vue` + `lib/github-budget-view.ts` |

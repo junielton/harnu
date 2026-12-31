@@ -39,8 +39,8 @@
 
 /**
  * The style keys of `props.style` (T536 U3, `design.md` §6 "Node styles"), in the
- * order the catalog lists them: seven for a node, plus `motion`, `startHead` and
- * `endHead`, which only an arrow takes. A key that is absent renders as its default, so a board drawn
+ * order the catalog lists them: seven for a node, plus `motion`, `line`, `startHead`
+ * and `endHead`, which only an arrow takes. A key that is absent renders as its default, so a board drawn
  * before U3 looks exactly as it did.
  */
 export const CANVAS_STYLE_KEYS = [
@@ -52,6 +52,7 @@ export const CANVAS_STYLE_KEYS = [
   'align',
   'opacity',
   'motion',
+  'line',
   'startHead',
   'endHead'
 ] as const
@@ -69,6 +70,7 @@ export const CANVAS_STYLE_VALUES: Readonly<Record<CanvasStyleKey, readonly Canva
   align: ['left', 'center', 'right'],
   opacity: [25, 50, 75, 100],
   motion: ['none', 'flow'],
+  line: ['auto', 'straight', 'curve', 'elbow'],
   startHead: ['none', 'arrow', 'triangle', 'circle', 'diamond', 'bar'],
   endHead: ['none', 'arrow', 'triangle', 'circle', 'diamond', 'bar']
 }
@@ -86,12 +88,13 @@ export const CANVAS_STYLE_DEFAULTS: Readonly<Record<CanvasStyleKey, CanvasStyleV
   align: 'center',
   opacity: 100,
   motion: 'none',
+  line: 'auto',
   startHead: 'none',
   endHead: 'arrow'
 }
 
 /** The keys only an arrow takes. */
-const ARROW_STYLE_KEYS: readonly CanvasStyleKey[] = ['motion', 'startHead', 'endHead']
+const ARROW_STYLE_KEYS: readonly CanvasStyleKey[] = ['motion', 'line', 'startHead', 'endHead']
 
 /** The keys a node can take: every style key but the arrow's own. */
 const NODE_STYLE_KEYS = CANVAS_STYLE_KEYS.filter((k) => !ARROW_STYLE_KEYS.includes(k))
@@ -99,7 +102,8 @@ const NODE_STYLE_KEYS = CANVAS_STYLE_KEYS.filter((k) => !ARROW_STYLE_KEYS.includ
 /**
  * T536 U5 — the style keys an ARROW takes: the node model applied to edges
  * (`design.md` §6 "Arrow styles"). `tone`, `stroke`, `motion` (canvas map
- * S-2, the moving path in progress) and the head at each end; the tone list has no `accent` because an arrow's default already is the accent colour.
+ * S-2, the moving path in progress), the `line` it runs in (arrows spec, S-5) and the head at each
+ * end; the tone list has no `accent` because an arrow's default already is the accent colour.
  * Stored in `edge.props.style` like a node's, merged per key, default removes.
  */
 export const CANVAS_EDGE_STYLE: Readonly<
@@ -108,6 +112,7 @@ export const CANVAS_EDGE_STYLE: Readonly<
   tone: ['default', 'green', 'amber', 'red', 'blue', 'purple', 'muted'],
   stroke: CANVAS_STYLE_VALUES.stroke,
   motion: CANVAS_STYLE_VALUES.motion,
+  line: CANVAS_STYLE_VALUES.line,
   startHead: CANVAS_STYLE_VALUES.startHead,
   endHead: CANVAS_STYLE_VALUES.endHead
 }

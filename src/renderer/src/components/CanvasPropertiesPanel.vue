@@ -17,8 +17,12 @@ import {
   ArrowUp,
   ArrowUpToLine,
   ChevronsRight,
+  CornerDownRight,
   Minus,
   Palette,
+  Route,
+  Slash,
+  Spline,
   Square,
   SquareRoundCorner
 } from '@lucide/vue'
@@ -65,14 +69,16 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 
-/** The two keys of an arrow's heads share one group, "Heads", which comes first. */
+/** The two keys of an arrow's heads share one group, "Heads". */
 const HEAD_KEYS = ['startHead', 'endHead'] as const
 type HeadKey = (typeof HEAD_KEYS)[number]
 const headKeys = computed(() => HEAD_KEYS.filter((key) => props.keys.includes(key)))
-/** The keys that show their options in the panel itself. */
-const optionKeys = computed(() =>
-  props.keys.filter((key) => !(HEAD_KEYS as readonly string[]).includes(key))
-)
+/** The groups in panel order: the line of an arrow first, then its heads, then the rest. */
+const groups = computed<(CanvasStyleKey | 'heads')[]>(() => [
+  ...(props.keys.includes('line') ? (['line'] as const) : []),
+  ...(headKeys.value.length > 0 ? (['heads'] as const) : []),
+  ...props.keys.filter((k) => k !== 'line' && !(HEAD_KEYS as readonly string[]).includes(k))
+])
 
 // Tailwind only sees whole class names, so each tone spells its swatch out. These are
 // the same fill/stroke tokens `toneColors` resolves for the node itself.
@@ -114,6 +120,8 @@ const ALIGN_ICON = { left: AlignLeft, center: AlignCenter, right: AlignRight } a
 
 const MOTION_ICON = { none: Minus, flow: ChevronsRight } as const
 
+const LINE_ICON = { auto: Route, straight: Slash, curve: Spline, elbow: CornerDownRight } as const
+
 const LAYER_ICON = {
   back: ArrowDownToLine,
   backward: ArrowDown,
@@ -138,7 +146,8 @@ function isChecked(key: CanvasStyleKey, value: CanvasStyleValue): boolean {
 }
 
 function pick(key: CanvasStyleKey, value: CanvasStyleValue): void {
-  if (isChecked(key, value)) return
+  // "Automatic" is an action as well: it clears what no style key says, so it always acts.
+  if (isChecked(key, value) && !(key === 'line' && value === 'auto')) return
   emit('change', { [key]: value })
 }
 
@@ -179,26 +188,25 @@ const IDLE = 'text-text-3 hover:bg-surface-2 hover:text-text'
       :aria-label="$t('diagramPane.style.panel')"
       class="flex w-[184px] flex-col gap-2 rounded border border-border bg-surface p-2 shadow-pop"
     >
-      <div v-if="headKeys.length > 0" class="flex flex-col gap-1">
-        <span class="eyebrow text-text-4">{{ $t('diagramPane.style.group.heads') }}</span>
+      <div v-for="key in groups" :key="key" class="flex flex-col gap-1">
+        <span class="eyebrow text-text-4">{{ $t(`diagramPane.style.group.${key}`) }}</span>
         <div
+          v-if="key === 'heads'"
           role="group"
           data-testid="canvas-prop-group-heads"
           :aria-label="$t('diagramPane.style.group.heads')"
           class="flex flex-wrap gap-0.5"
         >
           <CanvasHeadPicker
-            v-for="key in headKeys"
-            :key="key"
-            :end="key"
-            :value="values[key]"
-            @pick="(head) => pick(key as HeadKey, head)"
+            v-for="end in headKeys"
+            :key="end"
+            :end="end"
+            :value="values[end]"
+            @pick="(head) => pick(end as HeadKey, head)"
           />
         </div>
-      </div>
-      <div v-for="key in optionKeys" :key="key" class="flex flex-col gap-1">
-        <span class="eyebrow text-text-4">{{ $t(`diagramPane.style.group.${key}`) }}</span>
         <div
+          v-else
           role="radiogroup"
           :data-testid="`canvas-prop-group-${key}`"
           :aria-label="$t(`diagramPane.style.group.${key}`)"
@@ -261,6 +269,11 @@ const IDLE = 'text-text-3 hover:bg-surface-2 hover:text-text'
             <component
               :is="MOTION_ICON[value as keyof typeof MOTION_ICON]"
               v-else-if="key === 'motion'"
+              :size="16"
+            />
+            <component
+              :is="LINE_ICON[value as keyof typeof LINE_ICON]"
+              v-else-if="key === 'line'"
               :size="16"
             />
             <span v-else-if="key === 'fontSize'" class="text-caption leading-none">{{

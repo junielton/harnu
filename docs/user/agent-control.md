@@ -224,6 +224,8 @@ By default a session draws on that folder's own board, stored inside the folder 
 
 **It can choose the heads of an arrow and turn it round.** Each end takes none, an arrow, an outlined triangle, a circle, a diamond or a bar. A session that swaps an arrow's two ends reverses it, the same as your [Reverse arrow](canvas.md#heads-and-direction) button.
 
+**It can choose how an arrow runs.** Automatic, straight, curve or elbow, the same choice as your [Line](canvas.md#the-line-of-an-arrow) group. Setting it back to automatic keeps the label where it was put.
+
 **It can say where an arrow's label sits.** Harnu places labels by itself, and a session can put one at a chosen share of its line, or hand the spot back. You can [write on arrows and drag their labels](canvas.md#writing-on-an-arrow-and-moving-its-text) yourself.
 
 **The board has two authors, and it remembers which is which.** Every box and every arrow records who first drew it — the session or you. Three things follow from that:
