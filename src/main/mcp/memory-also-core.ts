@@ -86,7 +86,9 @@ export function mergeRanked(
   /** The words of the query nowhere on a page. */
   missingOf: (page: string) => string[],
   /** The page that replaced a page's decision: it comes up to stand before that page. */
-  successorOf?: (page: string) => string | undefined
+  successorOf?: (page: string) => string | undefined,
+  /** Whether a page is cold (S-11): it changes the order of the chosen pages, never which they are. */
+  cold?: (page: string) => boolean
 ): RankedAnswer {
   const [own] = lists
   const successor = replacing(
@@ -167,6 +169,30 @@ export function mergeRanked(
     if (placed.slice(limit).every((page) => !first.includes(page))) {
       ordered = placed.slice(0, limit)
     }
+  }
+  // S-11: among the chosen full matches of the query, the named ones and those as written each
+  // apart, the newer come first. What it replaced goes with a successor, by the successor's age.
+  if (cold) {
+    const units: string[][] = []
+    for (const page of ordered) {
+      const unit = units.at(-1)
+      if (unit && successor(page) === unit[unit.length - 1]) unit.push(page)
+      else units.push([page])
+    }
+    const slots = new Map<number, number[]>()
+    units.forEach(([page], at) => {
+      const hit = own.hitOf(page)
+      const claim = own.claim(page)
+      if (hit && (claim < 0 || isFullMatch(hit)))
+        slots.set(claim, [...(slots.get(claim) ?? []), at])
+    })
+    const moved = [...units]
+    for (const places of slots.values()) {
+      const sorted = places.map((at) => units[at])
+      sorted.sort((a, b) => Number(cold(a[0])) - Number(cold(b[0])))
+      places.forEach((at, i) => (moved[at] = sorted[i]))
+    }
+    ordered = up(moved.flat())
   }
   const chosen = ordered.map((page) => held.get(page)!)
 
