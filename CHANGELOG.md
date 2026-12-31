@@ -14,7 +14,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
-- **Settings → Experimental, one place for features on trial.** Each one is a row with its name, one sentence and a switch that is off until you turn it on. A switch applies at once, in every window, and stays after a restart. Every feature there has a date by which it becomes a normal feature or is removed. The tab appears only while something is on trial; today nothing is, so you don't see it yet.
+- **Settings → Experimental, one place for features on trial.** Each one is a row with its name, one sentence and a switch that is off until you turn it on. A switch applies at once, in every window, and stays after a restart; if it cannot be saved, it goes back and Harnu tells you. Every feature there has a date by which it becomes a normal feature or is removed. The tab appears only while something is on trial; today nothing is, so you don't see it yet.
 
 ### Changed
 
