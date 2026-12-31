@@ -189,7 +189,8 @@ const resume = (id: string): Record<string, unknown> => ({
   claudeSessionId: id
 })
 
-describe('session records', () => {
+// In file order: the last test quits, which leaves the PTY host down for whatever runs after it.
+describe('session records', { shuffle: false }, () => {
   it('a resumed agent session stays an agent session', async () => {
     const first = await create(spawned)
     const sid = sidOf(first.args)
