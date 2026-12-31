@@ -505,6 +505,18 @@ describe('/new in a session', () => {
     expect(memory.live.get('new-1')).toEqual(READ_ONLY)
   })
 
+  it('/resume to one Harnu knows nothing of does not make it known: opened again it is Read only', async () => {
+    await start({ posture: 'ask' })
+    memory.names.add('old-1')
+    memory.live.set('old-1', FULL)
+    codex.on('thread/read', (c) => c.reply({ thread: { id: c.params.threadId } }))
+    script(codex.live()[0]).opened('old-1')
+    await tick(20)
+    await quit()
+    await reopen('old-1')
+    expect(memory.live.get('old-1')).toEqual(READ_ONLY)
+  })
+
   it('of one started with no choice and opened again: the config still says what it may do', async () => {
     memory.config = ASK
     const id = await start()

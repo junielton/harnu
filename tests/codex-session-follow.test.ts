@@ -41,14 +41,17 @@ afterEach(() => h.adapter.dispose())
 const boundTo = (): string[] => h.of('identity.bound').map((e) => e.nativeId)
 const sent = (method: string): Array<Record<string, unknown>> =>
   server.frames.flatMap((f) => (f.method === method ? [f.params ?? {}] : []))
-/** The settings a conversation of the terminal got. Not the save of a session's own at its start (T545 F8). */
+/**
+ * The settings a conversation of the terminal got. Not the save of one that was just started, by Harnu or
+ * with `/new`, which names again what it has (T545 F8).
+ */
 const updates = (): Array<Record<string, unknown>> =>
   sent('thread/settings/update').filter(
     (p) =>
       !(
-        /^thr-\d+$/.test(String(p.threadId)) &&
+        /^(thr|new)-\d+$/.test(String(p.threadId)) &&
         Object.keys(p).length === 2 &&
-        'approvalPolicy' in p
+        p.approvalPolicy === 'on-request'
       )
   )
 const joins = (): unknown[] => sent('thread/resume').map((p) => p.threadId)
@@ -542,7 +545,8 @@ describe('who answers the requests of a conversation the terminal opens (stp-10)
     const before = sent('initialize').length
     s.threadStarted('new-1')
     await joined('new-1')
-    expect(sent('initialize')).toHaveLength(before + 1)
+    // One for the settings, one for the save.
+    await vi.waitFor(() => expect(sent('initialize')).toHaveLength(before + 2))
     await vi.waitFor(() => expect(server.sockets.size).toBe(1))
   })
 

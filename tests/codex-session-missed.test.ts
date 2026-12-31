@@ -115,14 +115,17 @@ async function gap(act: () => void): Promise<void> {
 
 const sent = (method: string): Array<Record<string, unknown>> =>
   server.frames.flatMap((f) => (f.method === method ? [f.params ?? {}] : []))
-/** The settings a conversation of the terminal got. Not the save of a session's own at its start (T545 F8). */
+/**
+ * The settings a conversation of the terminal got. Not the save of one that was just started, by Harnu or
+ * with `/new`, which names again what it has (T545 F8).
+ */
 const updates = (): Array<Record<string, unknown>> =>
   sent('thread/settings/update').filter(
     (p) =>
       !(
-        /^thr-\d+$/.test(String(p.threadId)) &&
+        /^(thr|new)-\d+$/.test(String(p.threadId)) &&
         Object.keys(p).length === 2 &&
-        'approvalPolicy' in p
+        p.approvalPolicy === 'on-request'
       )
   )
 const boundTo = (): string[] => h.of('identity.bound').map((e) => e.nativeId)

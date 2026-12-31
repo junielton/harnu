@@ -743,13 +743,12 @@ export function openCodexSession(
       }
       readSettings(answer)
       giveSettings()
-      const mine = given
       const last = (await lastTurn(id))?.id
       if (typeof last === 'string') of!.joinedIn(last)
-      // One of a read-only session is left unsaved: opened again, it is read-only too. One that works by
-      // now is saved by its turn.
-      else if (startedHere && !readOnly && !busy)
-        await saveSettings(answer, id, mine?.state === 'taken')
+      // Codex saves nothing before the name, so not what Harnu gave the thread either. One that can write in
+      // a read-only session is left unsaved: opened again, it is read-only. A turn saves the rest.
+      else if (startedHere && !busy && (!readOnly || !canWrite(answer)))
+        await saveSettings(answer, id)
     } catch (err) {
       if (fold !== of || silent) return
       if (joined === 'joining') joined = 'no'
@@ -952,15 +951,14 @@ export function openCodexSession(
 
   /**
    * Have Codex save what a thread was started with, which it does by itself only from the first turn on.
-   * Any change saves all of it, so this names the approval policy the thread has already. `taken`: Harnu's
-   * own settings for it did that. Without it the session goes on; opened again before its first turn it is
-   * read-only.
+   * Any change saves all of it once the thread has a name, so this names the approval policy the thread has
+   * already. Without it the session goes on; opened again before its first turn it is read-only.
    */
-  async function saveSettings(answer: ThreadAnswer, id: string, taken = false): Promise<void> {
+  async function saveSettings(answer: ThreadAnswer, id: string): Promise<void> {
     const { approvalPolicy } = answer
     try {
       if (approvalPolicy == null) throw new Error('its answer names no approval policy')
-      if (!taken) await updateThreadSettings({ ...deps, socketPath }, id, { approvalPolicy })
+      await updateThreadSettings({ ...deps, socketPath }, id, { approvalPolicy })
       await deps.saved.add(id, chosen ? sandboxToKeep(answer) : null)
     } catch (err) {
       if (!silent) deps.log.warn(`[codex] could not save a thread's settings: ${reason(err)}`)
