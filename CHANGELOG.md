@@ -21,7 +21,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Fixed
 
 - **A worker no longer loses, repeats or misplaces a message.** A message that comes with a worker's new session goes to its inbox and never into its first prompt. If the inbox does not take it, it waits for the next wake and uses none of the 10. After a failed turn, a worker that has read a message is not sent it again.
-- **Stop on a worker holds.** What was already waiting no longer wakes it a moment later: it sleeps until something new happens, or until you send it a message, press **Wake now** or type in its session.
+- **Stop on a worker holds.** What was already waiting no longer wakes it a moment later, not even when a question it asked another session gets no answer: it sleeps until something new happens, or until you send it a message, press **Wake now** or type in its session.
 - **A worker whose process crashed picks its work up again** after a short pause, instead of sleeping until the next event. It also recovers when Harnu could not save its state for a moment, such as on a full disk.
 - **A worker waiting at "Trust this folder?" keeps its folder**, so no second worker starts in it. **Open session** now opens that session, and a folder reached through a link works too.
 - **A worker wakes for every push that conflicts**, not only the first one. One that waits for green checks also ends when its pull request is merged or closed.

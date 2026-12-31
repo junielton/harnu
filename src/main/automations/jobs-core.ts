@@ -272,6 +272,8 @@ function apply(d: WorkerJob, input: JobInput, now: number, effects: JobEffect[])
       const session = currentSession(d)
       if (session) session.stoppedAt = now
       d.held = true
+      // Its timer would end the hold. A late reply still arrives, as a plain message.
+      delete d.talk
       // The turn being stopped is the wake in flight: stopping it must not deliver it again.
       takeSent(d, now)
       delete d.turn

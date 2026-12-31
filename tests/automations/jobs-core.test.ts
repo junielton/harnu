@@ -346,6 +346,26 @@ describe('state transitions', () => {
     expect(sim.job).toMatchObject({ wakeCount: 2, queue: [] })
   })
 
+  it('Stop closes an open question: no answer to it wakes nothing, and a late reply still comes', () => {
+    const sim = new Sim().asleep()
+    sim.send({ type: 'events', events: [event('a')] })
+    sim.beat({}, JOIN_MS)
+    sim.deliver()
+    sim.send({ type: 'talk', sessionId: 'op-1' })
+    sim.send({ type: 'events', events: [event('b')] })
+    sim.send({ type: 'stop' })
+    expect(sim.beat({}, NO_ANSWER_MS)).toEqual([])
+    expect(sim.beat({}, JOIN_MS)).toEqual([])
+    expect(sim.job.queue).toHaveLength(1)
+
+    sim.send({ type: 'message', text: 'Done with those files.' })
+    expect(sim.job.queue.at(-1)).toMatchObject({
+      kind: 'message',
+      text: 'Done with those files.'
+    })
+    expect(wakes(sim.beat())).toHaveLength(1)
+  })
+
   it.each([
     ['Wake now', { type: 'wake-now' }],
     ['a message', { type: 'message', text: 'Go on.' }],
