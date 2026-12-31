@@ -507,7 +507,7 @@ The text of a proposal holds nothing you cannot see: characters no screen draws 
 
 **The trail.** Every proposal and what became of it is logged in `.harnu/memory/proposals/`, one file per month. Search does not read it. A refused proposal keeps only the reason, never its text. Two machines writing the same committed log at once can give two proposals one id; Harnu then does nothing with either and says so, until you change one id in the file.
 
-**If the log cannot be read or written** (its permissions, or a folder where a month's file should be), consolidation pauses for that project, you are told once a day, and the Proposed tab names what is in the way instead of listing proposals. Fix or move it and everything comes back.
+**If the log cannot be read or written** (its permissions, or a folder where a month's file should be), consolidation pauses for that project, you are told once a day, and the **review** tab names what is in the way instead of listing proposals. Fix or move it and everything comes back.
 
 **If you have automations watching `.harnu/memory/`**, a consolidation run or a weekly rollup that writes there starts them.
 
