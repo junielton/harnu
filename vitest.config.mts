@@ -4,7 +4,8 @@ import path from 'node:path'
 
 // Tests of the developer-only bake-off harness (`scripts/eval/bakeoff`). Minutes of subprocess
 // work, so they are their own project: `npm run test:eval`, and `.github/workflows/eval.yml`.
-const EVAL_TESTS = ['tests/eval-bakeoff-{author,build,corpus,judge,report,round,runner}.test.ts']
+// A new eval-bakeoff-* file is one of them; `corpus-v1` only reads committed files and stays in `unit`.
+const EVAL_TESTS = ['tests/eval-bakeoff-!(corpus-v1).test.ts']
 
 // What both projects share. No login shell, real home folder or git config in a test: see
 // the setup file.
