@@ -1283,7 +1283,9 @@ describe('T536 U3 — node style', () => {
 
   it('the catalog: which shape takes which keys (design.md §6 Node styles)', () => {
     // `motion` and the two heads are the arrow's own keys: no shape takes them.
-    const all = CANVAS_STYLE_KEYS.filter((k) => !['motion', 'startHead', 'endHead'].includes(k))
+    const all = CANVAS_STYLE_KEYS.filter(
+      (k) => !['motion', 'line', 'startHead', 'endHead'].includes(k)
+    )
     expect(styleKeysOf('box')).toEqual(all)
     expect(styleKeysOf('frame')).toEqual(['tone'])
     expect(styleKeysOf('ellipse')).toEqual(all.filter((k) => k !== 'corners'))
@@ -2436,7 +2438,7 @@ describe('arrow heads', () => {
 
   it('edgeStyle lists both with their six values, after the keys there were', () => {
     const ack = canvasEdgeStyleAck()
-    expect(Object.keys(ack)).toEqual(['tone', 'stroke', 'motion', 'startHead', 'endHead'])
+    expect(Object.keys(ack)).toEqual(['tone', 'stroke', 'motion', 'line', 'startHead', 'endHead'])
     expect(ack.startHead).toEqual(HEADS)
     expect(ack.endHead).toEqual(HEADS)
     expect(CANVAS_STYLE_DEFAULTS.startHead).toBe('none')

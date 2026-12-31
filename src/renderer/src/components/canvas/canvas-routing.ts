@@ -1,5 +1,6 @@
 /**
- * Canvas map S-2 — puts the routes of `canvas-route.ts` on the X6 graph.
+ * Canvas map S-2 — puts the routes of `canvas-route.ts` on the X6 graph, and the paths of
+ * `canvas-line.ts` on the arrows that were given a line of their own.
  *
  * Everything written here is derived from where the nodes are now, so it is marked
  * `harnuDerived`: never an undo step, never a dirty board, and never in the file (the Save
@@ -7,16 +8,27 @@
  * touch).
  */
 import type { CanvasDocument } from '../../../../main/canvas-core'
-import type { Edge, Graph, Node } from '@antv/x6'
+import { Graph, type Edge, type Node } from '@antv/x6'
 import { readCanvasPath } from '../../../../main/canvas-path'
 import { CANVAS_DERIVED_CHANGE, FRAME_CELL_SHAPE } from './canvas-cells'
 import { measureWith } from './canvas-label'
 import {
+  arrowLine,
+  LINE_KINDS,
+  linePathData,
+  linePoints,
+  type LineKind,
+  type LinePath,
+  type LinePoint,
+  type LineShape
+} from './canvas-line'
+import {
+  pointAt,
   routeArrows,
   type Layout,
   type Route,
   type RouteArrow,
-  type RouteEnd,
+  type RouteBox,
   type RouteFrame,
   type RouteNode
 } from './canvas-route'
@@ -39,6 +51,14 @@ const FLOW_CLASS = 'canvas-flow'
 const SEARCH_BUDGET = 100_000
 
 const DERIVED = { [CANVAS_DERIVED_CHANGE]: true }
+
+/** The connector that draws a path of `canvas-line.ts` as it is, ends aside. */
+const LINE_CONNECTOR = 'harnu-line'
+Graph.registerConnector(
+  LINE_CONNECTOR,
+  (from, to, _via, args) => linePathData((args as { path: LinePath }).path, from, to),
+  true
+)
 
 interface Data {
   kind?: unknown
@@ -111,8 +131,8 @@ const settings = new WeakMap<Graph, Settings>()
 /** The graphs with a node being dragged by the pointer. */
 const dragging = new WeakSet<Graph>()
 
-/** An end pinned to the point the router chose, as an offset from its node's corner. */
-function pinned(node: RouteNode, end: RouteEnd): Edge.TerminalCellData {
+/** An end pinned to a point of its path, as an offset from its node's corner. */
+function pinned(node: RouteNode, end: LinePoint): Edge.TerminalCellData {
   return {
     cell: node.id,
     anchor: { name: 'topLeft', args: { dx: end.x - node.x, dy: end.y - node.y } },
@@ -160,10 +180,74 @@ function applyRoute(
     )
   }
 
+  placeLabel(edge, route.labelAt)
+}
+
+function routeNodeOf(node: Node): RouteNode {
+  const { x, y } = node.getPosition()
+  const { width, height } = node.getSize()
+  return { id: node.id, shape: String(dataOf(node).kind ?? 'box'), x, y, width, height }
+}
+
+/** The two shapes an arrow joins; nothing for a loop, an arrow to a frame or one being drawn. */
+function shapesOf(graph: Graph, edge: Edge): [RouteNode, RouteNode] | null {
+  const ids = [edge.getSourceCellId(), edge.getTargetCellId()]
+  if (ids[0] === ids[1]) return null
+  const [source, target] = ids.map((id) => {
+    const cell = id ? graph.getCellById(id) : null
+    return cell?.isNode() && cell.shape !== FRAME_CELL_SHAPE ? routeNodeOf(cell) : null
+  })
+  return source && target ? [source, target] : null
+}
+
+/** The line an arrow was given, which wins over its `router` and over Harnu's. */
+function lineOf(edge: Edge): LineKind | undefined {
+  const { line } = readCanvasStyle(dataOf(edge).props, EDGE_STYLE_KIND)
+  return LINE_KINDS.find((kind) => kind === line)
+}
+
+const lineShape = (node: RouteNode): LineShape => ({
+  ...node,
+  outline: node.shape === 'ellipse' || node.shape === 'diamond' ? node.shape : 'rect'
+})
+
+/** Put a label at `distance` along its line. */
+function placeLabel(edge: Edge, distance: number): void {
   const label = edge.getLabelAt(0)
-  if (label) {
-    edge.setLabelAt(0, { ...label, position: { distance: route.labelAt } }, DERIVED)
-  }
+  if (label) edge.setLabelAt(0, { ...label, position: { distance } }, DERIVED)
+}
+
+/** Draw `edge` as the line it was given, between its two shapes as they are now. */
+function applyLine(edge: Edge, line: LineKind, [source, target]: [RouteNode, RouteNode]): LinePath {
+  const path = arrowLine(lineShape(source), lineShape(target), { line })
+  edge.setTerminal('source', pinned(source, path.start), undefined, DERIVED)
+  edge.setTerminal('target', pinned(target, path.end), undefined, DERIVED)
+  edge.setVertices(path.via, DERIVED)
+  edge.setRouter({ name: 'normal' }, DERIVED)
+  edge.setConnector({ name: LINE_CONNECTOR, args: { path } }, DERIVED)
+  placeLabel(edge, readCanvasPath(dataOf(edge).props).labelAt ?? 0.5)
+  return path
+}
+
+/**
+ * Give an arrow with a `router` of its own back to the library, as `toX6Edge` builds it: a line
+ * it was given, or a route it had while it had neither, may still be on it.
+ */
+function applyOwnRouter(edge: Edge, router: string, [source, target]: RouteNode[]): void {
+  edge.setTerminal('source', { cell: source.id }, undefined, DERIVED)
+  edge.setTerminal('target', { cell: target.id }, undefined, DERIVED)
+  edge.setVertices([], DERIVED)
+  edge.setRouter({ name: router }, DERIVED)
+  edge.setConnector({ name: 'rounded', args: { radius: 8 } }, DERIVED)
+  placeLabel(edge, readCanvasPath(dataOf(edge).props).labelAt ?? 0.5)
+}
+
+/** The box of the label of an arrow drawn along `path`, at the place it has there. */
+function labelBox(path: LinePath, arrow: RouteArrow): RouteBox | null {
+  if (!arrow.pill) return null
+  const centre = pointAt(linePoints(path), arrow.labelAt ?? 0.5)
+  const { width, height } = arrow.pill
+  return { x: centre.x - width / 2, y: centre.y - height / 2, width, height }
 }
 
 /**
@@ -188,8 +272,11 @@ function markMoving(graph: Graph, ordered: readonly Edge[]): void {
 }
 
 /**
- * Route every arrow that has no router of its own, from where the nodes and frames are now.
- * An arrow still being drawn (no node at one end) is left alone.
+ * Draw every arrow from where the nodes and frames are now: a line it was given, else its own
+ * `router`, else Harnu's route. An arrow still being drawn (no node at one end) is left alone.
+ *
+ * Harnu's router counts an arrow with a line as the automatic one it was, so choosing a line moves
+ * no other arrow; only its answer for that arrow is left unused.
  */
 function routeCanvas(graph: Graph, { layout, fontFamily, order }: Settings): void {
   const nodes: RouteNode[] = []
@@ -198,9 +285,7 @@ function routeCanvas(graph: Graph, { layout, fontFamily, order }: Settings): voi
     if (node.shape === FRAME_CELL_SHAPE) {
       frames.push(frameOf(node, fontFamily))
     } else {
-      const { x, y } = node.getPosition()
-      const { width, height } = node.getSize()
-      nodes.push({ id: node.id, shape: String(dataOf(node).kind ?? 'box'), x, y, width, height })
+      nodes.push(routeNodeOf(node))
     }
   }
   const byId = new Map(nodes.map((n) => [n.id, n]))
@@ -209,40 +294,59 @@ function routeCanvas(graph: Graph, { layout, fontFamily, order }: Settings): voi
     if (dataOf(edge).router !== undefined) return false
     return byId.has(edge.getSourceCellId()) && byId.has(edge.getTargetCellId())
   })
+  const lined = new Set<string>()
+  const reserved: RouteBox[] = []
+  for (const edge of ordered) {
+    const shapes = shapesOf(graph, edge)
+    if (!shapes) continue
+    const line = lineOf(edge)
+    const { router } = dataOf(edge)
+    if (line) {
+      lined.add(edge.id)
+      const box = labelBox(applyLine(edge, line, shapes), arrowOf(edge, fontFamily))
+      if (box) reserved.push(box)
+    } else if (typeof router === 'string') {
+      applyOwnRouter(edge, router, shapes)
+    }
+  }
   const routes = routeArrows({
     nodes,
     frames,
-    arrows: edges.map((edge) => arrowOf(edge, fontFamily)),
+    arrows: edges.map((edge) => {
+      const arrow = arrowOf(edge, fontFamily)
+      // Its label is on the line it was given, and is reserved there.
+      return lined.has(edge.id) ? { ...arrow, pill: undefined, labelAt: undefined } : arrow
+    }),
+    reserved,
     layout
   })
   const found = new Map(routes.map((r) => [r.id, r]))
   for (const edge of edges) {
     const route = found.get(edge.id)
-    if (route) applyRoute(edge, route, byId, frames)
+    if (route && !lined.has(edge.id)) applyRoute(edge, route, byId, frames)
   }
   markMoving(graph, ordered)
 }
 
 /**
- * Draw the arrows of `node` as straight lines until the next full pass. Only arrows that pass
- * routes: a loop, an arrow to a frame and an arrow with its own router are left as they are,
- * because nothing would put them back.
+ * Draw the arrows of `node` while it is dragged: a line an arrow was given follows the shapes,
+ * and the arrows Harnu routes are straight until the next full pass. A loop, an arrow to a frame
+ * and an arrow with its own router are left as they are, because nothing would put them back.
  */
 function straighten(graph: Graph, node: Node): void {
-  const routable = (id: string): boolean => {
-    const cell = graph.getCellById(id)
-    return !!cell?.isNode() && cell.shape !== FRAME_CELL_SHAPE
-  }
   for (const edge of graph.getConnectedEdges(node)) {
-    const source = edge.getSourceCellId()
-    const target = edge.getTargetCellId()
-    if (dataOf(edge).router !== undefined || source === target) continue
-    if (!routable(source) || !routable(target)) continue
-    edge.setTerminal('source', { cell: source }, undefined, DERIVED)
-    edge.setTerminal('target', { cell: target }, undefined, DERIVED)
-    edge.setVertices([], DERIVED)
-    edge.setRouter({ name: 'normal' }, DERIVED)
-    edge.setConnector({ name: 'normal' }, DERIVED)
+    const shapes = shapesOf(graph, edge)
+    if (!shapes) continue
+    const line = lineOf(edge)
+    if (line) {
+      applyLine(edge, line, shapes)
+    } else if (dataOf(edge).router === undefined) {
+      edge.setTerminal('source', { cell: shapes[0].id }, undefined, DERIVED)
+      edge.setTerminal('target', { cell: shapes[1].id }, undefined, DERIVED)
+      edge.setVertices([], DERIVED)
+      edge.setRouter({ name: 'normal' }, DERIVED)
+      edge.setConnector({ name: 'normal' }, DERIVED)
+    }
   }
 }
 

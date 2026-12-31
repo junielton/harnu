@@ -735,6 +735,7 @@ describe('drawCanvasHandler — T536 U5: arrow style', () => {
       tone: ['default', 'green', 'amber', 'red', 'blue', 'purple', 'muted'],
       stroke: ['solid', 'dashed', 'dotted'],
       motion: ['none', 'flow'],
+      line: ['auto', 'straight', 'curve', 'elbow'],
       startHead: ['none', 'arrow', 'triangle', 'circle', 'diamond', 'bar'],
       endHead: ['none', 'arrow', 'triangle', 'circle', 'diamond', 'bar']
     })

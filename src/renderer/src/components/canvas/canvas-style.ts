@@ -46,6 +46,7 @@ export const CANVAS_STYLE_KEYS = [
   'align',
   'opacity',
   'motion',
+  'line',
   'startHead',
   'endHead'
 ] as const
@@ -62,6 +63,7 @@ export const CANVAS_STYLE_VALUES: Readonly<Record<CanvasStyleKey, readonly Canva
   align: ['left', 'center', 'right'],
   opacity: [25, 50, 75, 100],
   motion: ['none', 'flow'],
+  line: ['auto', 'straight', 'curve', 'elbow'],
   startHead: ARROW_HEADS,
   endHead: ARROW_HEADS
 }
@@ -76,6 +78,7 @@ export const CANVAS_STYLE_DEFAULTS: Readonly<Record<CanvasStyleKey, CanvasStyleV
   align: 'center',
   opacity: 100,
   motion: 'none',
+  line: 'auto',
   startHead: 'none',
   endHead: 'arrow'
 }
@@ -87,7 +90,7 @@ export const FLOW_DASH = '10 14'
 export const FLOW_WIDTH = 2.5
 
 /** The keys only an arrow takes. */
-const ARROW_KEYS: readonly CanvasStyleKey[] = ['motion', 'startHead', 'endHead']
+const ARROW_KEYS: readonly CanvasStyleKey[] = ['motion', 'line', 'startHead', 'endHead']
 
 /** The keys a node can take: every style key but the arrow's own. */
 const ALL_KEYS: readonly CanvasStyleKey[] = CANVAS_STYLE_KEYS.filter((k) => !ARROW_KEYS.includes(k))
@@ -127,6 +130,7 @@ export const PANE_EDGE_STYLE: Readonly<
   tone: ['default', 'green', 'amber', 'red', 'blue', 'purple', 'muted'],
   stroke: CANVAS_STYLE_VALUES.stroke,
   motion: CANVAS_STYLE_VALUES.motion,
+  line: CANVAS_STYLE_VALUES.line,
   startHead: CANVAS_STYLE_VALUES.startHead,
   endHead: CANVAS_STYLE_VALUES.endHead
 }
@@ -357,11 +361,19 @@ export function sharedStyleKeys(kinds: readonly string[]): CanvasStyleKey[] {
 /** What the panel shows for a key the selected nodes disagree on. */
 export const MIXED = 'mixed' as const
 
+/** A selected cell, as the panel reads it. `kind` may be {@link EDGE_STYLE_KIND}. */
+interface PanelCell {
+  kind: string
+  props?: Record<string, unknown>
+  height?: number
+  /** An arrow with a `router` of its own. */
+  routed?: boolean
+}
+
 /** What an absent key draws as on this node: beside a box's icon the text is left-aligned. */
-function drawnDefault(
-  node: { kind: string; props?: Record<string, unknown>; height?: number },
-  key: CanvasStyleKey
-): CanvasStyleValue {
+function drawnDefault(node: PanelCell, key: CanvasStyleKey): CanvasStyleValue {
+  // An arrow drawn by its own `router` is drawn by none of the lines.
+  if (key === 'line' && node.routed) return MIXED
   const icon = node.props?.icon
   const beside =
     node.kind === 'box' &&
@@ -376,8 +388,7 @@ function drawnDefault(
  * as what it draws), or {@link MIXED} where they differ.
  */
 export function panelValues(
-  // `kind` may be EDGE_STYLE_KIND
-  nodes: readonly { kind: string; props?: Record<string, unknown>; height?: number }[]
+  nodes: readonly PanelCell[]
 ): Partial<Record<CanvasStyleKey, CanvasStyleValue | typeof MIXED>> {
   const out: Partial<Record<CanvasStyleKey, CanvasStyleValue | typeof MIXED>> = {}
   const styles = nodes.map((n) => readCanvasStyle(n.props, n.kind))
