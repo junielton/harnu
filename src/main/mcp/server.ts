@@ -197,6 +197,7 @@ import { terminalWriteQueue } from '../terminal-write-queue'
 import { escapeForConfirm, shortPaneId } from '../terminal-confirm-text'
 import { scrubTerminalText } from '../scrub-terminal'
 import { shapeDenial } from './deny-hint'
+import { isBlockedForAgents } from './folder-block'
 import { isFolderDenied } from './permission-core'
 import { previewWorktreeCommands, worktreeInheritOfferForTarget } from '../worktree-ipc'
 import { writeWorktreeInheritControl } from './worktree-inherit-prefs'
@@ -440,11 +441,7 @@ async function scopedMcpArgsFor(scope: Scope): Promise<string[]> {
  * the messages sent to the session (F10).
  */
 async function clientSessionMcp(cwd: string, scope?: ClientScope): Promise<ClientMcp | undefined> {
-  const { projects } = await readUserProjects()
-  const denied = projects.filter((p) => p.agentDenied === true).map((p) => p.path)
-  const home = os.homedir()
-  const real = await realPathLookup([cwd, ...denied], home)
-  if (isFolderDenied(real(cwd), denied.map(real), home)) return undefined
+  if (await isBlockedForAgents(cwd)) return undefined
   // Read last: the operator may have switched it off meanwhile.
   if (!running || !autoRegisterEnabled || listeningPort === 0) return undefined
   const { bearer, session } = issueSessionBearer(scope)
