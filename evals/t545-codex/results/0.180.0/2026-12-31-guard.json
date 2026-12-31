@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-31T16:10:50.626Z",
+  "date": "2026-12-31T20:43:15.997Z",
   "codex": "codex-cli 0.180.0",
   "checks": {
     "beside the operator’s own hook, Harnu’s is trusted by itself": {
@@ -64,14 +64,14 @@
     },
     "code mode: with the bridge down, the session’s own patch is denied": {
       "pass": true,
-      "detail": "[{\"type\":\"input_text\",\"text\":\"Script failed\\nWall time 0.1 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"Script error:\\nCommand blocked by PreToolUse hook: Harnu did not answer, so this patch of an orchestrator session is denied. Is Harnu running?\"}]"
+      "detail": "[{\"type\":\"input_text\",\"text\":\"Script failed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"Script error:\\nCommand blocked by PreToolUse hook: Harnu did not answer, so this patch of an orchestrator session is denied. Is Harnu running?\"}]"
     },
     "no process is left (modern)": {
       "pass": true
     },
     "AC-4: a hook that times out lets no patch through": {
       "pass": true,
-      "detail": 30758
+      "detail": 30648
     },
     "no process is left (timeout)": {
       "pass": true
@@ -203,14 +203,14 @@
     },
     "a subagent works": {
       "pass": true,
-      "detail": "{\"agent_id\":\"01a2ccdd-b3bc-7c33-ac8c-042e224f88b6\",\"nickname\":\"Anscombe\"}"
+      "detail": "{\"agent_id\":\"01a2cdd7-2945-7512-8198-6e27a086c3df\",\"nickname\":\"Hilbert\"}"
     },
     "armed, a shell command goes on": {
       "pass": true
     },
     "armed, an MCP call goes on": {
       "pass": true,
-      "detail": "[{\"type\":\"input_text\",\"text\":\"Wall time: 0.0015 seconds\\nOutput:\"},{\"type\":\"input_text\",\"text\":\"token=(none)\"}]"
+      "detail": "[{\"type\":\"input_text\",\"text\":\"Wall time: 0.0013 seconds\\nOutput:\"},{\"type\":\"input_text\",\"text\":\"token=(none)\"}]"
     },
     "and Harnu is not asked about any of them": {
       "pass": true,
@@ -234,11 +234,11 @@
     },
     "with the bridge down, an MCP call goes on": {
       "pass": true,
-      "detail": "[{\"type\":\"input_text\",\"text\":\"Wall time: 0.0015 seconds\\nOutput:\"},{\"type\":\"input_text\",\"text\":\"token=(none)\"}]"
+      "detail": "[{\"type\":\"input_text\",\"text\":\"Wall time: 0.0011 seconds\\nOutput:\"},{\"type\":\"input_text\",\"text\":\"token=(none)\"}]"
     },
     "with the bridge down, a subagent works": {
       "pass": true,
-      "detail": "{\"agent_id\":\"01a2ccdd-e1f9-7da2-acc8-a352fac245a5\",\"nickname\":\"Mendel\"}"
+      "detail": "{\"agent_id\":\"01a2cdd7-524a-7c21-93e8-e7960e4ddd6e\",\"nickname\":\"Mendel\"}"
     },
     "AC-4: with a bridge that hangs, the patch is denied": {
       "pass": true,
@@ -251,7 +251,7 @@
     "AC-4: a bridge that hangs costs its limit and no more": {
       "pass": true,
       "detail": {
-        "ms": 5814
+        "ms": 5699
       }
     },
     "AC-4: a hook that crashes lets no patch through": {
@@ -271,7 +271,7 @@
     },
     "with the hook missing, an MCP call goes on": {
       "pass": true,
-      "detail": "[{\"type\":\"input_text\",\"text\":\"Wall time: 0.0025 seconds\\nOutput:\"},{\"type\":\"input_text\",\"text\":\"token=(none)\"}]"
+      "detail": "[{\"type\":\"input_text\",\"text\":\"Wall time: 0.0009 seconds\\nOutput:\"},{\"type\":\"input_text\",\"text\":\"token=(none)\"}]"
     },
     "AC-3: after a restart with another script the hook is still trusted": {
       "pass": true,
@@ -281,7 +281,7 @@
     },
     "the first call after a start is not held": {
       "pass": true,
-      "detail": 773
+      "detail": 715
     },
     "AC-3: and still denies": {
       "pass": true,
@@ -346,13 +346,13 @@
       "interrupt_agent": "{\"previous_status\":{\"completed\":\"done:  {}\"}}"
     },
     "modernAsked": [],
-    "timeoutMs": 30758,
+    "timeoutMs": 30648,
     "hooksScreen": [
       "  >_ OpenAI Codex (v0.180.0)",
       "     $SPIKE/proj",
       "  permissions: YOLO mode",
       "› PATCH untrusted.txt",
-      "▸ Worked for <1s • 13:09",
+      "▸ Worked for <1s • 17:42",
       "• done: Success. Updated the following files: A untrusted.txt",
       "  PreToolUse hooks",
       "  1 hook needs review before it can run.",
@@ -429,13 +429,13 @@
       "hookCalls": 0
     },
     "with the bridge down": {
-      "ms": 726
+      "ms": 711
     },
     "with a bridge that hangs": {
-      "ms": 5814
+      "ms": 5699
     },
     "with another program on its port": {
-      "ms": 779
+      "ms": 710
     },
     "brokenHook": {
       "crashes": "blocked",
@@ -444,8 +444,8 @@
       "is missing": "blocked",
       "prints nothing and exits 0": "the patch ran"
     },
-    "firstCallWithANewScriptMs": 773,
+    "firstCallWithANewScriptMs": 715,
     "switchedOff": "still denied",
-    "unarmedPatchMs": 23.1
+    "unarmedPatchMs": 8.2
   }
 }

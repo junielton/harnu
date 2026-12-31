@@ -1,30 +1,12 @@
 {
-  "date": "2026-12-31T14:58:55.515Z",
+  "date": "2026-12-31T20:41:07.006Z",
   "codex": "codex-cli 0.180.0",
   "checks": {
-    "Deny is told as denied": {
-      "pass": true
-    },
-    "a plain command has Allow at once": {
+    "a file change shows its file and its text": {
       "pass": true,
       "detail": {
-        "requestId": "1",
-        "sessionId": "codex:01a2cc9b-edbd-7900-823d-7a675f4a8c70",
-        "provider": "codex",
-        "cwd": "$SPIKE/proj",
-        "toolName": "shell",
-        "toolInput": {
-          "command": "/bin/zsh -lc 'touch allow.txt'",
-          "cwd": "$SPIKE/proj"
-        },
-        "summary": "shell(/bin/zsh -lc 'touch allow.txt')",
-        "view": "whole",
-        "createdAtMs": 1798729101970,
-        "deadlineMs": null,
-        "sessionCwd": "$SPIKE/proj",
-        "reason": "spike needs this",
-        "mayLeaveSandbox": true,
-        "answers": ["allow", "deny"]
+        "files": "add $OUTSIDE/change.txt",
+        "add $OUTSIDE/change.txt": "spike 3\n"
       }
     },
     "a cut connection drops the row": {
@@ -34,21 +16,39 @@
       "pass": true,
       "detail": "expired"
     },
-    "a file change shows its file and its text": {
-      "pass": true,
-      "detail": {
-        "files": "add $OUTSIDE/change.txt",
-        "add $OUTSIDE/change.txt": "spike 8\n"
-      }
+    "Deny is told as denied": {
+      "pass": true
     },
     "Allow writes the file": {
       "pass": true
+    },
+    "a plain command has Allow at once": {
+      "pass": true,
+      "detail": {
+        "requestId": "1",
+        "sessionId": "codex:01a2cdd5-3358-78e1-80f3-411332f1ae3d",
+        "provider": "codex",
+        "cwd": "$SPIKE/proj",
+        "toolName": "shell",
+        "toolInput": {
+          "command": "/bin/zsh -lc 'touch allow.txt'",
+          "cwd": "$SPIKE/proj"
+        },
+        "summary": "shell(/bin/zsh -lc 'touch allow.txt')",
+        "view": "whole",
+        "createdAtMs": 1798749632590,
+        "deadlineMs": null,
+        "sessionCwd": "$SPIKE/proj",
+        "reason": "spike needs this",
+        "mayLeaveSandbox": true,
+        "answers": ["allow", "deny"]
+      }
     },
     "a subagent’s request is its parent session’s": {
       "pass": true,
       "detail": {
         "harnuSessionId": "subagent",
-        "nativeId": "01a2cc9b-ed5f-78c0-a51c-5dd91f04da74"
+        "nativeId": "01a2cdd5-3357-7c11-a407-015d21af77db"
       }
     },
     "its dot says needs input": {
@@ -126,7 +126,7 @@
       "pass": true,
       "detail": {
         "harnuSessionId": "follow",
-        "nativeId": "01a2cc9b-f7f4-7db3-9871-bd083631e908"
+        "nativeId": "01a2cdd5-3d68-7e52-870f-4848309d26dd"
       }
     },
     "and the dot follows it": {
@@ -137,7 +137,7 @@
     },
     "and the first prompt is not sent again": {
       "pass": true,
-      "detail": "\n  >_ OpenAI Codex (v0.180.0)\n     $SPIKE/proj\n\n\n› hello again\n\n\n• ok\n\n  Worked for <1s • 11:58\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n› Ask Codex to do anything\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n  spike-mock default · $SPIKE/proj · proj\n  ← for agents · ? for shortcuts\n"
+      "detail": "\n  >_ OpenAI Codex (v0.180.0)\n     $SPIKE/proj\n\n\n› hello again\n\n\n• ok\n\n  Worked for <1s • 17:40\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n› Ask Codex to do anything\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n  spike-mock default · $SPIKE/proj · proj\n  ← for agents · ? for shortcuts\n"
     },
     "its command runs, the left one does not": {
       "pass": true
@@ -152,18 +152,18 @@
       "pass": true,
       "detail": {
         "bound": [
-          "01a2cc9b-ed5f-79c3-8d7c-187eab78542d",
-          "01a2cc9b-f7f4-7db3-9871-bd083631e908",
-          "01a2cc9b-ed5f-79c3-8d7c-187eab78542d"
+          "01a2cdd5-3375-74a3-913f-57ba5c0a9020",
+          "01a2cdd5-3d68-7e52-870f-4848309d26dd",
+          "01a2cdd5-3375-74a3-913f-57ba5c0a9020"
         ],
-        "first": "01a2cc9b-ed5f-79c3-8d7c-187eab78542d"
+        "first": "01a2cdd5-3375-74a3-913f-57ba5c0a9020"
       }
     },
     "whose waiting request opens a row": {
       "pass": true,
       "detail": {
         "harnuSessionId": "follow",
-        "nativeId": "01a2cc9b-ed5f-79c3-8d7c-187eab78542d"
+        "nativeId": "01a2cdd5-3375-74a3-913f-57ba5c0a9020"
       }
     },
     "that Deny answers": {
@@ -176,18 +176,18 @@
       "pass": true,
       "detail": {
         "requestId": "1",
-        "sessionId": "codex:01a2cc9c-20f0-7020-bc94-7ac3fb89acd3",
+        "sessionId": "codex:01a2cdd5-6678-74e0-916c-4ef6c18d9021",
         "provider": "codex",
         "cwd": "$ACCESS/proj",
         "toolName": "shell",
         "toolInput": {
-          "command": "/bin/zsh -lc 'curl -s -m 3 http://127.0.0.1:62555/ > net.txt'",
+          "command": "/bin/zsh -lc 'curl -s -m 3 http://127.0.0.1:60198/ > net.txt'",
           "cwd": "$ACCESS/proj",
           "additionalPermissions": "{\n  \"network\": {\n    \"enabled\": true\n  },\n  \"fileSystem\": null\n}"
         },
-        "summary": "shell(/bin/zsh -lc 'curl -s -m 3 http://127.0.0.1:625…)",
+        "summary": "shell(/bin/zsh -lc 'curl -s -m 3 http://127.0.0.1:601…)",
         "view": "part",
-        "createdAtMs": 1798729115126,
+        "createdAtMs": 1798749645694,
         "deadlineMs": null,
         "sessionCwd": "$ACCESS/proj",
         "reason": "fetch notes",
@@ -203,18 +203,18 @@
       "pass": true,
       "detail": {
         "requestId": "1",
-        "sessionId": "codex:01a2cc9c-20f0-7020-bc94-7ac3fb89acd3",
+        "sessionId": "codex:01a2cdd5-6678-74e0-916c-4ef6c18d9021",
         "provider": "codex",
         "cwd": "$ACCESS/proj",
         "toolName": "shell",
         "toolInput": {
-          "command": "/bin/zsh -lc 'curl -s -m 3 http://127.0.0.1:62555/ > net.txt'",
+          "command": "/bin/zsh -lc 'curl -s -m 3 http://127.0.0.1:60198/ > net.txt'",
           "cwd": "$ACCESS/proj",
           "additionalPermissions": "{\n  \"network\": {\n    \"enabled\": true\n  },\n  \"fileSystem\": null\n}"
         },
-        "summary": "shell(/bin/zsh -lc 'curl -s -m 3 http://127.0.0.1:625…)",
+        "summary": "shell(/bin/zsh -lc 'curl -s -m 3 http://127.0.0.1:601…)",
         "view": "part",
-        "createdAtMs": 1798729115126,
+        "createdAtMs": 1798749645694,
         "deadlineMs": null,
         "sessionCwd": "$ACCESS/proj",
         "reason": "fetch notes",
@@ -244,7 +244,7 @@
       "pass": true,
       "detail": {
         "requestId": "3",
-        "sessionId": "codex:01a2cc9c-20f0-7020-bc94-7ac3fb89acd3",
+        "sessionId": "codex:01a2cdd5-6678-74e0-916c-4ef6c18d9021",
         "provider": "codex",
         "cwd": "$ACCESS/proj",
         "toolName": "shell",
@@ -253,9 +253,9 @@
           "cwd": "$ACCESS/proj",
           "additionalPermissions": "{\n  \"network\": null,\n  \"fileSystem\": {\n    \"read\": null,\n    \"write\": [\n      \"$OUTSIDE\"\n    ],\n    \"entries\": [\n      {\n        \"path\": {\n          \"type\": \"path\",\n          \"path\": \"$OUTSIDE\"\n        },\n        \"access\": \"write\"\n      }\n    ]\n  }\n}"
         },
-        "summary": "shell(/bin/zsh -lc \"echo x > '$OUTSIDE…)",
+        "summary": "shell(/bin/zsh -lc \"echo x > '<REPO>…)",
         "view": "part",
-        "createdAtMs": 1798729118598,
+        "createdAtMs": 1798749649161,
         "deadlineMs": null,
         "sessionCwd": "$ACCESS/proj",
         "reason": "fetch notes",
@@ -275,7 +275,7 @@
       "pass": true,
       "detail": {
         "requestId": "4",
-        "sessionId": "codex:01a2cc9c-20f0-7020-bc94-7ac3fb89acd3",
+        "sessionId": "codex:01a2cdd5-6678-74e0-916c-4ef6c18d9021",
         "provider": "codex",
         "cwd": "$ACCESS/proj",
         "toolName": "shell",
@@ -284,9 +284,9 @@
           "cwd": "$ACCESS/proj",
           "additionalPermissions": "{\n  \"network\": null,\n  \"fileSystem\": {\n    \"read\": null,\n    \"write\": null,\n    \"entries\": [\n      {\n        \"path\": {\n          \"type\": \"special\",\n          \"value\": {\n            \"kind\": \"unknown\",\n            \"path\": \":not_yet\",\n            \"subpath\": null\n          }\n        },\n        \"access\": \"write\"\n      }\n    ]\n  }\n}"
         },
-        "summary": "shell(/bin/zsh -lc \"echo x > '$OUTSIDE…)",
+        "summary": "shell(/bin/zsh -lc \"echo x > '<REPO>…)",
         "view": "part",
-        "createdAtMs": 1798729120337,
+        "createdAtMs": 1798749650921,
         "deadlineMs": null,
         "sessionCwd": "$ACCESS/proj",
         "reason": "fetch notes",
@@ -298,7 +298,7 @@
       "pass": true,
       "detail": {
         "requestId": "5",
-        "sessionId": "codex:01a2cc9c-20f0-7020-bc94-7ac3fb89acd3",
+        "sessionId": "codex:01a2cdd5-6678-74e0-916c-4ef6c18d9021",
         "provider": "codex",
         "cwd": "$ACCESS/proj",
         "toolName": "shell",
@@ -308,7 +308,7 @@
         },
         "summary": "shell(/bin/zsh -lc 'touch plain.txt')",
         "view": "whole",
-        "createdAtMs": 1798729122075,
+        "createdAtMs": 1798749652645,
         "deadlineMs": null,
         "sessionCwd": "$ACCESS/proj",
         "reason": "spike needs this",
@@ -434,13 +434,17 @@
     }
   },
   "facts": {
+    "change": {
+      "files": "add $OUTSIDE/change.txt",
+      "add $OUTSIDE/change.txt": "spike 3\n"
+    },
     "request": {
-      "t": 1798729101970,
+      "t": 1798749632590,
       "ref": {
         "harnuSessionId": "allow",
-        "nativeId": "01a2cc9b-edbd-7900-823d-7a675f4a8c70"
+        "nativeId": "01a2cdd5-3358-78e1-80f3-411332f1ae3d"
       },
-      "at": 1798729101970,
+      "at": 1798749632590,
       "type": "approval.requested",
       "requestId": "1",
       "tool": "shell",
@@ -452,10 +456,6 @@
       "options": ["allow-once", "deny"],
       "mayLeaveSandbox": true,
       "sessionCwd": "$SPIKE/proj"
-    },
-    "change": {
-      "files": "add $OUTSIDE/change.txt",
-      "add $OUTSIDE/change.txt": "spike 8\n"
     },
     "subagentRequestSentAgain": false,
     "newThreadFooter": {
@@ -479,11 +479,11 @@
         "fiveHour": null,
         "sevenDay": null
       },
-      "updatedAtMs": 1798729106576
+      "updatedAtMs": 1798749637119
     },
     "resumeScreen": [
       "• ok",
-      "  Worked for <1s • 11:58",
+      "  Worked for <1s • 17:40",
       "› SLOW 1500 ; ESC touch left.txt",
       "    ▸ 2 tool calls · Running touch left.txt",
       "  Would you like to run the following command?",
@@ -496,27 +496,27 @@
       "  Press enter to confirm or esc to cancel"
     ],
     "access": {
-      "curl -s -m 3 http://127.0.0.1:62555/ > net.txt": {
+      "curl -s -m 3 http://127.0.0.1:60198/ > net.txt": {
         "terminal": "network",
         "input": {
-          "command": "/bin/zsh -lc 'curl -s -m 3 http://127.0.0.1:62555/ > net.txt'",
+          "command": "/bin/zsh -lc 'curl -s -m 3 http://127.0.0.1:60198/ > net.txt'",
           "cwd": "$ACCESS/proj",
           "additionalPermissions": "{\n  \"network\": {\n    \"enabled\": true\n  },\n  \"fileSystem\": null\n}"
         },
         "row": {
           "requestId": "2",
-          "sessionId": "codex:01a2cc9c-20f0-7020-bc94-7ac3fb89acd3",
+          "sessionId": "codex:01a2cdd5-6678-74e0-916c-4ef6c18d9021",
           "provider": "codex",
           "cwd": "$ACCESS/proj",
           "toolName": "shell",
           "toolInput": {
-            "command": "/bin/zsh -lc 'curl -s -m 3 http://127.0.0.1:62555/ > net.txt'",
+            "command": "/bin/zsh -lc 'curl -s -m 3 http://127.0.0.1:60198/ > net.txt'",
             "cwd": "$ACCESS/proj",
             "additionalPermissions": "{\n  \"network\": {\n    \"enabled\": true\n  },\n  \"fileSystem\": null\n}"
           },
-          "summary": "shell(/bin/zsh -lc 'curl -s -m 3 http://127.0.0.1:625…)",
+          "summary": "shell(/bin/zsh -lc 'curl -s -m 3 http://127.0.0.1:601…)",
           "view": "part",
-          "createdAtMs": 1798729116857,
+          "createdAtMs": 1798749647426,
           "deadlineMs": null,
           "sessionCwd": "$ACCESS/proj",
           "reason": "fetch notes",
@@ -537,7 +537,7 @@
         },
         "row": {
           "requestId": "4",
-          "sessionId": "codex:01a2cc9c-20f0-7020-bc94-7ac3fb89acd3",
+          "sessionId": "codex:01a2cdd5-6678-74e0-916c-4ef6c18d9021",
           "provider": "codex",
           "cwd": "$ACCESS/proj",
           "toolName": "shell",
@@ -546,9 +546,9 @@
             "cwd": "$ACCESS/proj",
             "additionalPermissions": "{\n  \"network\": null,\n  \"fileSystem\": {\n    \"read\": null,\n    \"write\": null,\n    \"entries\": [\n      {\n        \"path\": {\n          \"type\": \"special\",\n          \"value\": {\n            \"kind\": \"unknown\",\n            \"path\": \":not_yet\",\n            \"subpath\": null\n          }\n        },\n        \"access\": \"write\"\n      }\n    ]\n  }\n}"
           },
-          "summary": "shell(/bin/zsh -lc \"echo x > '$OUTSIDE…)",
+          "summary": "shell(/bin/zsh -lc \"echo x > '<REPO>…)",
           "view": "part",
-          "createdAtMs": 1798729120337,
+          "createdAtMs": 1798749650921,
           "deadlineMs": null,
           "sessionCwd": "$ACCESS/proj",
           "reason": "fetch notes",

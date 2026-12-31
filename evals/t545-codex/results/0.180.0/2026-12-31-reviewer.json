@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-31T18:28:26.820Z",
+  "date": "2026-12-31T20:40:30.004Z",
   "codex": "codex-cli 0.180.0",
   "checks": {
     "without the field, the operator’s config has the model answer, and the command runs": {
@@ -17,14 +17,14 @@
         "ran": false
       }
     },
-    "operator config, ask: a new session asks the operator": {
+    "operator config, no posture: a new session asks the operator": {
       "pass": true,
       "detail": {
         "row": true,
         "ran": false
       }
     },
-    "operator config, no posture: a new session asks the operator": {
+    "operator config, ask: a new session asks the operator": {
       "pass": true,
       "detail": {
         "row": true,
@@ -38,14 +38,14 @@
         "ran": false
       }
     },
-    "operator config, ask: so does a copy": {
+    "operator config, no posture: so does a copy": {
       "pass": true,
       "detail": {
         "row": true,
         "ran": false
       }
     },
-    "operator config, no posture: so does a copy": {
+    "operator config, ask: so does a copy": {
       "pass": true,
       "detail": {
         "row": true,
@@ -59,14 +59,14 @@
         "ran": false
       }
     },
-    "operator config, ask: and the session opened again": {
+    "operator config, no posture: and the session opened again": {
       "pass": true,
       "detail": {
         "row": true,
         "ran": false
       }
     },
-    "operator config, no posture: and the session opened again": {
+    "operator config, ask: and the session opened again": {
       "pass": true,
       "detail": {
         "row": true,
@@ -176,14 +176,14 @@
         "ran": false
       }
     },
-    "project config, ask: so does a copy": {
+    "project config, no posture: so does a copy": {
       "pass": true,
       "detail": {
         "row": true,
         "ran": false
       }
     },
-    "project config, no posture: so does a copy": {
+    "project config, ask: so does a copy": {
       "pass": true,
       "detail": {
         "row": true,
@@ -197,14 +197,14 @@
         "ran": false
       }
     },
-    "project config, ask: and the session opened again": {
+    "project config, no posture: and the session opened again": {
       "pass": true,
       "detail": {
         "row": true,
         "ran": false
       }
     },
-    "project config, no posture: and the session opened again": {
+    "project config, ask: and the session opened again": {
       "pass": true,
       "detail": {
         "row": true,
