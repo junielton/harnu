@@ -128,6 +128,16 @@ describe('NewSessionDialog: Run with', () => {
       expect(risk(w)).toHaveLength(1)
     })
 
+    it('also before Codex was probed, when its posture row is not there yet', async () => {
+      saved = { posture: 'bypass' }
+      const manifest = { ...CODEX.manifest!, launch: { ...CODEX.manifest!.launch, postures: [] } }
+      const w = await chosen([CLAUDE, { ...CODEX, manifest }])
+      expect(risk(w)).toHaveLength(1)
+      await w.get('[data-test="new-session-advanced"]').trigger('click')
+      expect(w.get('[data-test="client-launch"]').text()).not.toContain('Posture')
+      expect(risk(w)).toHaveLength(1)
+    })
+
     it('not for another posture, nor for the other clients', async () => {
       saved = { posture: 'read-only' }
       expect(risk(await chosen())).toEqual([])
