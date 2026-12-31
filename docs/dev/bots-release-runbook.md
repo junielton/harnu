@@ -14,7 +14,7 @@ Run them on the last commit of the branch, after its last fix. That commit is: `
 
 **Stop and report** when a result differs from "You should see". Do not repair it and go on.
 
-**Not tried** marks a step that was only compared with the code. The other steps were done on 2026-12-31, on a Mac, in the built app, with a program in the place of the model. No step was done with the real model.
+**Not tried** marks a step that was only compared with the code. The other steps were done on 2026-12-31, on a Mac, in the built app, with a home folder made for the test and a program in the place of the model. No step was done with the real model.
 
 Google Calendar is not here. It has [its own page](connector-signin-trial.md) and comes in a later pull request.
 
@@ -22,8 +22,8 @@ Google Calendar is not here. It has [its own page](connector-signin-trial.md) an
 
 1. Check out the commit above. Run `npm install`, then `npm run build:unpack`. The build takes about 2 minutes, and longer the first time.
    You should see: no error. The app is `dist/mac-arm64/Harnu.app` (`dist/mac/Harnu.app` on an Intel Mac), or `dist/linux-unpacked/harnu`.
-2. Run `claude` once and check that you are signed in. Parts A to D spend tokens.
-3. Quit your usual Harnu. The test app also writes in `~/.claude/settings.json`, and one Harnu at a time is easier to follow.
+2. Run `claude` once and check that you are signed in. Parts A to D spend tokens. **Not tried.**
+3. Quit your usual Harnu. The test app also writes in `~/.claude/settings.json`, and one Harnu at a time is easier to follow. **Not tried:** the test ran beside the usual Harnu.
 4. Use an ordinary terminal app for all commands, not a terminal inside Harnu.
 
 In the test app, press nothing on the **Cleanup** and **Containers** screens. They show your real projects.
@@ -52,7 +52,7 @@ You need a private GitHub repository that you can throw away.
 3. Start the app you built, with its own data:
    `dist/mac-arm64/Harnu.app/Contents/MacOS/Harnu --user-data-dir=/tmp/harnu-p8`
    You should see: a Harnu window without your settings. The terminal stays busy until you quit the app.
-4. Press **Add folder**, then **Browse…**. Choose `~/harnu-p8-test` and press **Add project**.
+4. Press **Add folder**, then **Browse…**. Choose `~/harnu-p8-test` and press **Add project**. **Not tried:** the system's own window for choosing a folder.
    You should see: the project in the sidebar.
 5. Press **Automations** at the bottom of the window, then **New ▸ Bot**. Write `Test bot` under **Name**, choose `harnu-p8-test` under **Lives in**, and write a sentence under **Who it is**. Press **Create bot**.
    You should see: a card for Test bot.
@@ -73,7 +73,7 @@ You need a private GitHub repository that you can throw away.
 
 Use the app and the bot from part B, or from part D on Linux.
 
-1. On the Automations screen, click the bot's card. Beside **Routines**, press **Add**. Write a **Name**, write "List the files here" under **Do**, and leave **Allowed to** on **Read only**. Press **Create automation**.
+1. On the Automations screen, click the bot's card. Beside **Routines**, press **Add**. Write a **Name**, write "List the files here" under **Do**, and leave **Allowed to** on **Read only**. Press **Create automation**. **Not tried from this screen,** only with **Add** in the form that makes the bot.
    You should see: the routine in the list.
 2. Go back to the Automations screen and click the routine. Press **Run now**.
    You should see: after a moment, the run under **What it did**.
