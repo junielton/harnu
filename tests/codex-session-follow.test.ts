@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTelemetryStore } from '../src/main/telemetry-store'
-import type { FakeServer } from './fakes/codex-server'
+import type { FakeCall, FakeServer } from './fakes/codex-server'
 import { codexHarness, launchReq, script, tick, type CodexHarness } from './helpers/codex-harness'
 
 vi.mock('electron', () => ({ app: { getPath: () => '/ud', getVersion: () => '9.9.9' } }))
@@ -69,7 +69,7 @@ describe('/new', () => {
       harnuSessionId: 'row-1'
     })
     expect(h.of('session.started')).toHaveLength(1)
-    // Its settings are the terminal's own.
+    // The join itself changes no setting.
     expect(sent('thread/resume')).toEqual([{ threadId: 'new-1', excludeTurns: true }])
   })
 
@@ -516,5 +516,95 @@ describe('after a move', () => {
     expect(h.codex.live()).toEqual([])
     const again = await h.adapter.resume!({ ...launchReq('row-1', CWD), nativeId: 'new-1' })
     expect(again.nativeId).toBe('new-1')
+  })
+})
+
+describe('who answers the requests of a conversation the terminal opens (stp-10)', () => {
+  const updates = (): unknown[] => sent('thread/settings/update')
+  /** `experimentalApi` of every connection the server saw, in order. */
+  const connections = (): unknown[] =>
+    sent('initialize').map((p) => (p.capabilities as { experimentalApi: boolean }).experimentalApi)
+
+  it('one of /new or /clear is told to ask the operator, before Harnu joins it', async () => {
+    s.threadStarted('new-1')
+    await joined('new-1')
+    expect(updates()).toEqual([{ threadId: 'new-1', approvalsReviewer: 'user' }])
+    const order = server.methods()
+    expect(order.indexOf('thread/settings/update')).toBeLessThan(order.lastIndexOf('thread/resume'))
+  })
+
+  it('over a connection of its own, which closes; Harnu’s own one stays on the stable protocol', async () => {
+    s.threadStarted('new-1')
+    await joined('new-1')
+    expect(connections()).toEqual([false, true])
+    await vi.waitFor(() => expect(server.sockets.size).toBe(1))
+  })
+
+  it('that connection answers no request', async () => {
+    h.codex.on('thread/settings/update', (c) => {
+      s.askCommand(7, 'new-1')
+      c.reply({})
+    })
+    s.threadStarted('new-1')
+    await joined('new-1')
+    await tick(20)
+    expect(server.frames.filter((f) => f.id === 7 && f.method === undefined)).toEqual([])
+    expect(server.frames.filter((f) => f.method === undefined)).toEqual([])
+    expect(rows().length).toBeGreaterThan(0)
+  })
+
+  it('is said once per conversation, never when a turn starts', async () => {
+    s.threadStarted('new-1')
+    await joined('new-1')
+    s.startTurn('new-1', 'n1')
+    s.endTurn('new-1', 'n1')
+    s.startTurn('new-1', 'n2')
+    await tick(20)
+    expect(updates()).toHaveLength(1)
+    s.threadStarted('new-2')
+    await joined('new-2')
+    expect(updates()).toEqual([
+      { threadId: 'new-1', approvalsReviewer: 'user' },
+      { threadId: 'new-2', approvalsReviewer: 'user' }
+    ])
+  })
+
+  it('one that was there before keeps what it was saved with, and so does a copy', async () => {
+    known['old-1'] = {}
+    s.opened('old-1')
+    await joined('old-1')
+    s.threadStarted('fork-1', { forkedFromId: 'old-1' })
+    await joined('fork-1')
+    await tick(20)
+    expect(updates()).toEqual([])
+    expect(connections()).toEqual([false])
+  })
+
+  it.each([
+    ['refuses it', (c: FakeCall) => c.fail('nope')],
+    ['does not know it', (c: FakeCall) => c.fail('unknown method', -32601)],
+    ['never answers', () => undefined]
+  ])('a Codex that %s: the session goes on', async (_, answer) => {
+    h.codex.on('thread/settings/update', answer)
+    s.threadStarted('new-1')
+    await joined('new-1')
+    s.startTurn('new-1', 'n1')
+    expect(h.states().at(-1)).toBe('working')
+    expect(h.of('provider.error')).toEqual([])
+    await vi.waitFor(() => expect(server.sockets.size).toBe(1))
+  })
+
+  it('a turn that starts meanwhile joins it once, after the update', async () => {
+    const held: FakeCall[] = []
+    h.codex.on('thread/settings/update', (c) => void held.push(c))
+    s.threadStarted('new-1')
+    await vi.waitFor(() => expect(held).toHaveLength(1))
+    s.status('new-1', 'active')
+    await tick(10)
+    expect(joins()).toEqual([])
+    held[0].reply({})
+    await joined('new-1')
+    await tick(10)
+    expect(joins()).toEqual(['new-1'])
   })
 })

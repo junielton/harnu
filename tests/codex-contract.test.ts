@@ -136,6 +136,7 @@ describe('Codex CLI contract', () => {
       'prompt-after-dashes',
       'posture-survives-attach',
       'operator-is-asked',
+      'reviewer-set-later',
       'quiet-until-resumed',
       'total-after-resume',
       'running-turn-listed',
