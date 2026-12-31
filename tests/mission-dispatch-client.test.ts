@@ -379,7 +379,8 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
     resetExperimentalClientsForTests()
     resetAdapterRouterForTests()
     resetScopedSessionsForTest()
-    for (const d of [dir, h.userDataDir]) await fs.rm(d, { recursive: true, force: true })
+    for (const d of [dir, h.userDataDir])
+      await fs.rm(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   })
 
   /** What a worker does in its first turn, and what it is refused. */
@@ -393,6 +394,7 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
     const claim = await ok(c, 'mission_settle_ac', {
       folder: repo,
       missionId,
+      stepId: 'stp-1',
       criterionId: 'ac-1',
       evidence: 'Ran the export on the sample file and opened the CSV'
     })
@@ -427,6 +429,7 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
         const done = await ok(c, 'mission_settle_ac', {
           folder: repo,
           missionId: id,
+          stepId: 'stp-1',
           criterionId: 'ac-1',
           evidence: 'Ran the export and opened the CSV'
         })

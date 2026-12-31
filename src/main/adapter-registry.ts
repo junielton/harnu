@@ -62,6 +62,8 @@ interface Factory {
   statics: ClientStatics
   /** The manifest the adapter declares before a probe switches anything off. */
   defaults: Omit<CapabilityManifest, 'cliVersion'>
+  /** T545 F7: a client that returns its own session id has it before its terminal opens. */
+  namedAtLaunch?: true
   /**
    * The installed CLI's version, null when there is none (T545 D4). Lets Settings → Clients say
    * whether an experimental client that is off is installed, without building its adapter.
@@ -115,6 +117,7 @@ const factories = new Map<ProviderId, Factory>([
       experimental: true,
       statics: CODEX_CLIENT_STATICS,
       defaults: CODEX_MANIFEST_DEFAULTS,
+      namedAtLaunch: true,
       installedVersion: () => resolveCodexVersion()
     }
   ]
@@ -192,6 +195,14 @@ export function mintsSessionIdFor(provider: ProviderId): boolean {
  */
 export function declaresInstructionInjection(provider: ProviderId): boolean {
   return factories.get(provider)?.defaults.instructionInjection === 'append'
+}
+
+/**
+ * T545 F7: whether `provider`, which returns its own session id, names the session as it starts (from
+ * its handshake). One that does not names it from the hook its first prompt fires, so it needs a prompt.
+ */
+export function namedAtLaunch(provider: ProviderId): boolean {
+  return factories.get(provider)?.namedAtLaunch === true
 }
 
 /** T545 F5: whether `provider` takes Harnu's MCP server at launch, by the factory's declared value. */

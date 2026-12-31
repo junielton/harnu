@@ -36,6 +36,7 @@
  * module has no electron import of its own and a test can stand a folder in for the board.
  */
 
+import { parseSessionId } from '../../shared/session-id'
 import { repoRoot } from '../data-dir'
 import {
   isCardSubstrate,
@@ -618,9 +619,11 @@ export async function bindCardSession(
           )
     }
     realId = booted.sessionId
+    // A card names a session as its sidebar row does: by the bare id, whatever its client (T545 F7).
+    const rowId = parseSessionId(realId)?.nativeId ?? realId
     await board.rewrite(slug, (content) =>
       parseCard(content, slug).session === sessionId
-        ? updateFrontmatterFields(content, { session: realId })
+        ? updateFrontmatterFields(content, { session: rowId })
         : null
     )
   }

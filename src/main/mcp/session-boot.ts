@@ -5,7 +5,8 @@
  * see it first-hand, and both are written here:
  *
  * - **the spawn** (`pty:create`), when Harnu minted the id itself and passed it with `--session-id`
- *   (a session started for a step, whose credential carries it);
+ *   (a session started for a step, whose credential carries it), or when its client named the session
+ *   as it started: a step's session on another client is noted by its address (T545 F7);
  * - **the re-key** (`pty:rekey`), which the renderer sends for EVERY synthetic row once its transcript
  *   landed, agent-controlled or not.
  *
@@ -39,12 +40,12 @@ function remember<V>(map: Map<string, V>, key: string, value: V): void {
   }
 }
 
-/** `pty:create` started `sessionKey` with `sessionId` as the CLI's own id. */
+/** `pty:create` started `sessionKey`, and `sessionId` is what the session is known by. */
 export function noteSpawnedSessionId(sessionKey: string, sessionId: string): void {
   if (sessionKey.startsWith(SYNTHETIC_PREFIX)) remember(minted, sessionKey, sessionId)
 }
 
-/** The id Harnu minted for the spawn of `sessionKey`, when it did. */
+/** The id `pty:create` noted for the spawn of `sessionKey`, when it did. */
 export function spawnedSessionId(sessionKey: string): string | undefined {
   return minted.get(sessionKey)
 }

@@ -1754,7 +1754,7 @@ export function manifestClientRefusal(
     return `CLIENT_DISABLED: card "${slug}" asks for ${p}, which is off. The operator turns it on in Settings → Clients and restarts Harnu`
   }
   if (code === 'CLIENT_NO_MCP') {
-    return `CLIENT_NO_MCP: card "${slug}" is a mission step and ${p} has no Harnu verbs in a session an agent starts`
+    return `CLIENT_NO_MCP: card "${slug}" is a mission step and ${p} takes no Harnu verbs`
   }
   return `${code}: card "${slug}" cannot dispatch on ${p}`
 }

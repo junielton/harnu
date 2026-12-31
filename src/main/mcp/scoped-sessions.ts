@@ -1,5 +1,5 @@
 /**
- * BUG-6 — which Claude sessions Harnu started for one step of a mission, so a RESUME keeps its credential.
+ * BUG-6 — which sessions Harnu started for one step of a mission, so a RESUME keeps its credential.
  *
  * A worker or a verifier gets its scoped credential at its first spawn (`pty.ts`, `claude-new`), from the
  * one-shot note `create_session` or a card's dispatch left (`scope.ts`'s pending spawns). The note is
@@ -11,13 +11,15 @@
  * folder it was bound to, so a resume of that exact id is given the same scope again. The bearer itself
  * is never stored: it is minted fresh from the server secret at every spawn, as for a first spawn.
  *
+ * A Claude session is kept under its bare id, another client's under its address (T545 F7).
+ *
  * In memory first; persisted (0600, `<userData>/scoped-sessions.json`) once the server has told it where,
  * so an app restart does not forget it. A broken file never breaks a spawn: it reads as empty.
  */
 
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
-import { isBareSessionUuid } from '../../shared/session-id'
+import { canonicalSessionId, isProviderSessionId } from '../../shared/session-id'
 import { atomicWriteFile } from './atomic-write'
 import type { PendingSpawn } from './scope'
 
@@ -64,7 +66,7 @@ async function load(dir: string): Promise<void> {
   try {
     const parsed = JSON.parse(raw) as { sessions?: Record<string, unknown> }
     for (const [id, value] of Object.entries(parsed.sessions ?? {})) {
-      if (!isBareSessionUuid(id) || entries.has(id)) continue
+      if (!isKey(id) || entries.has(id)) continue
       const entry = parseEntry(value)
       if (entry) entries.set(id, entry)
     }
@@ -72,6 +74,9 @@ async function load(dir: string): Promise<void> {
     // A corrupt store reads as empty: the sessions it named spawn as they would have before BUG-6.
   }
 }
+
+/** A real session's id in the form it is kept under: bare for Claude, an address for another client. */
+const isKey = (id: string): boolean => isProviderSessionId(id) && canonicalSessionId(id) === id
 
 const ready = (): Promise<void> => loaded ?? Promise.resolve()
 
@@ -102,7 +107,7 @@ export async function rememberScopedSession(
   folder: string,
   now = Date.now()
 ): Promise<void> {
-  if (!isBareSessionUuid(sessionId) || folder === '') return
+  if (!isKey(sessionId) || folder === '') return
   await ready()
   entries.delete(sessionId)
   entries.set(sessionId, {

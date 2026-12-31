@@ -143,7 +143,8 @@ import {
   scopedAllowedTools,
   scopeKey,
   verifyScopedBearer,
-  type Scope
+  type Scope,
+  type StepScope
 } from './scope'
 import { ensureScopedAttached, verifierRefusal } from '../missions/dispatch'
 import { inFlightFolderFor } from './agent-inflight-registry'
@@ -257,7 +258,8 @@ export type McpCaller = HandlerCaller | ClientCaller
 /**
  * T545 F5: a session of another client, by a bearer of its own. It holds what an ordinary client holds
  * and no handler is told of it (`ctx.caller` stays absent), so nothing it may do differs from what a
- * Claude session may do in the folder. Only its own id and its audit lines are the credential's.
+ * Claude session may do in the folder. Only its own id and its audit lines are the credential's. One
+ * started for a mission step becomes a `scoped` caller on each call (F7).
  */
 interface ClientCaller {
   kind: 'client'
@@ -267,6 +269,10 @@ interface ClientCaller {
 /** The key an MCP session is bound to: the scope's key, the client session's, or '' (ordinary). */
 const callerKey = (caller?: McpCaller): string =>
   !caller ? '' : caller.kind === 'client' ? `client:${caller.session.id}` : scopeKey(caller.scope)
+
+/** T545 F7: the step a client's session was started for, if it was. */
+const clientStep = (caller?: McpCaller): StepScope | undefined =>
+  caller?.kind === 'client' ? caller.session.step : undefined
 
 /** T545 F5: the client session whose call is in flight, for every audit line written on its behalf. */
 const clientOfCall = new AsyncLocalStorage<string>()
@@ -423,9 +429,9 @@ async function scopedMcpArgsFor(scope: Scope): Promise<string[]> {
 /**
  * T545 F5: Harnu's MCP server for one session of another client that starts in `cwd`, or undefined where
  * it gets none: the control server or auto-register is off, or the operator blocked the folder (its
- * real path, so a link to it is blocked too).
+ * real path, so a link to it is blocked too). A session started for a `step` is held to its verbs (F7).
  */
-async function clientSessionMcp(cwd: string): Promise<ClientMcp | undefined> {
+async function clientSessionMcp(cwd: string, step?: StepScope): Promise<ClientMcp | undefined> {
   const { projects } = await readUserProjects()
   const denied = projects.filter((p) => p.agentDenied === true).map((p) => p.path)
   const home = os.homedir()
@@ -433,7 +439,7 @@ async function clientSessionMcp(cwd: string): Promise<ClientMcp | undefined> {
   if (isFolderDenied(real(cwd), denied.map(real), home)) return undefined
   // Read last: the operator may have switched it off meanwhile.
   if (!running || !autoRegisterEnabled || listeningPort === 0) return undefined
-  const { bearer, session } = issueSessionBearer()
+  const { bearer, session } = issueSessionBearer(step)
   const { url, headers } = buildHarnuMcpConfig({ port: listeningPort, token: bearer }).mcpServers
     .harnu
   return {
@@ -1247,7 +1253,14 @@ export async function handleToolCall(
     const { session } = caller
     if (session.address === undefined)
       return errorResult('SESSION_STARTING: call again in a moment')
-    const own = withCallersOwnId(def.op, args, session.address)
+    const { address, step } = session
+    // T545 F7: started for a step, it is judged as any step's session. Its id is the one its client
+    // gave it, which the credential did not know when it was made.
+    if (step) {
+      const scoped: McpCaller = { kind: 'scoped', scope: { ...step, sessionId: address } }
+      return clientOfCall.run(address, () => handleToolCall(def, args, scoped))
+    }
+    const own = withCallersOwnId(def.op, args, address)
     return clientOfCall.run(session.address, () => handleToolCall(def, own))
   }
   if (caller?.kind === 'scoped') {
@@ -1992,14 +2005,15 @@ function ownIdOptional(def: McpToolDef): McpToolDef['inputSchema'] {
 function registerTools(server: McpServer, caller?: McpCaller): void {
   // Missions v4 S-25: a scoped session is offered the verbs of its role and no others, so the model
   // never sees (and never wastes a turn on) a verb the server would refuse.
-  const offered = caller?.kind === 'scoped' ? new Set(SCOPED_VERBS[caller.scope.role]) : undefined
+  const role = caller?.kind === 'scoped' ? caller.scope.role : clientStep(caller)?.role
+  const offered = role ? new Set(SCOPED_VERBS[role]) : undefined
   for (const def of WIRED_TOOLS) {
     if (offered && !offered.has(def.op)) continue
     server.registerTool(
       def.name,
       {
         description: def.description,
-        inputSchema: caller?.kind === 'client' ? ownIdOptional(def) : def.inputSchema,
+        inputSchema: caller?.kind === 'client' && !role ? ownIdOptional(def) : def.inputSchema,
         // T93: opt a core verb out of `claude`'s default MCP-tool deferral so the
         // session sees it on turn 1 (no ToolSearch round-trip). The rest stay
         // deferred — the client reads this `_meta` key off the tools/list entry.
