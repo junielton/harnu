@@ -7,7 +7,7 @@ import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearRootCache } from '../src/main/data-dir'
-import { startupModeOf, type SettingsFiles } from '../src/main/startup-mode'
+import { settingsNameEndpoint, startupModeOf, type SettingsFiles } from '../src/main/startup-mode'
 import { realTmpdir } from './helpers/tmp'
 
 let root = ''
@@ -229,5 +229,59 @@ describe('the mode a session starts with', () => {
   it('is unknown with a mode flag when a file that could name an agent cannot be read', async () => {
     await put(project('settings.json'), '{ nope')
     expect(await read({ permissionMode: 'default' })).toEqual(unknown)
+  })
+})
+
+describe('an endpoint of its own in the settings of a folder', () => {
+  const endpoint = { env: { ANTHROPIC_BASE_URL: 'http://localhost:1234' } }
+  const named = (config = {}, at = folder): Promise<boolean> =>
+    settingsNameEndpoint(config, at, files)
+
+  it('is none with no settings, or with settings that name none', async () => {
+    expect(await named()).toBe(false)
+    await put(files.user, { env: { OTHER: '1' } })
+    await put(project('settings.json'), { env: { ANTHROPIC_BASE_URL: '' } })
+    await put(project('settings.local.json'), '')
+    await put(files.managed, mode('plan'))
+    expect(await named()).toBe(false)
+  })
+
+  it.each([
+    ["the user's", () => files.user],
+    ["the project's", () => project('settings.json')],
+    ['the local', () => project('settings.local.json')],
+    ['the managed', () => files.managed],
+    ['a managed drop-in', () => path.join(root, 'managed.d', '10-net.json')]
+  ])('is seen in %s settings, and those unreadable count as one', async (_what, file) => {
+    await put(file(), endpoint)
+    expect(await named()).toBe(true)
+    await put(file(), '{ not json')
+    expect(await named()).toBe(true)
+    await put(file(), { env: 'ANTHROPIC_BASE_URL' })
+    expect(await named()).toBe(true)
+    await fs.rm(file())
+    expect(await named()).toBe(false)
+    // There, and not a file that can be read.
+    await fs.mkdir(file())
+    expect(await named()).toBe(true)
+  })
+
+  it('is seen in settings the folder starts with by name', async () => {
+    expect(await named({ settings: JSON.stringify(endpoint) })).toBe(true)
+    await put(path.join(folder, 'mine.json'), endpoint)
+    expect(await named({ settings: 'mine.json' })).toBe(true)
+    expect(await named({ settings: 'missing.json' })).toBe(true)
+  })
+
+  it("is seen in the main checkout's local settings, from a worktree", async () => {
+    const git = (...args: string[]): void => void execFileSync('git', args, { cwd: folder })
+    git('init', '-q')
+    git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'x')
+    const tree = path.join(root, 'tree')
+    git('worktree', 'add', '-q', tree)
+    clearRootCache()
+    expect(await named({}, tree)).toBe(false)
+    await put(project('settings.local.json'), endpoint)
+    expect(await named({}, tree)).toBe(true)
   })
 })

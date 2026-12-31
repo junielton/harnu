@@ -14,7 +14,7 @@ import * as path from 'node:path'
 import { sanitizeSpawnEnv } from '../appimage-env'
 import { deliverUserTurn } from '../browser/page-delivery'
 import { resolveClaudePath } from '../claude-cli'
-import { resolveClaudeBootArgs } from '../claude-config'
+import { getResolvedConfig, resolveClaudeBootArgs } from '../claude-config'
 import { scanFolders } from '../claude-reader'
 import type { CommandBridge } from '../command-bridge'
 import { encodePathToSlug } from '../../shared/claude-slug'
@@ -37,6 +37,7 @@ import {
   resolveSessionAlias,
   waitForSessionReady
 } from '../pty'
+import { settingsNameEndpoint } from '../startup-mode'
 import { getTelemetryPayload } from '../telemetry-store'
 import { isPinnedFolder, readUserProjects } from '../user-projects'
 import { adoptExistingFolder } from '../worktree-ipc'
@@ -388,8 +389,11 @@ export function registerWorkers(
     promptPath: summaryPromptPath(),
     emptyDir: path.join(app.getPath('userData'), 'worker-summary', 'empty'),
     env: sanitizeSpawnEnv(process.env),
+    // An unknown folder may have one.
     ownEndpoint: async (folder) =>
-      (await resolveClaudeBootArgs(folder, [])).env.ANTHROPIC_BASE_URL !== undefined
+      !folder ||
+      (await resolveClaudeBootArgs(folder, [])).env.ANTHROPIC_BASE_URL !== undefined ||
+      settingsNameEndpoint(await getResolvedConfig(folder), folder)
   })
   cleanups.push(() => summarizer.closeAll())
 
@@ -451,7 +455,12 @@ export function registerWorkers(
       return lines
     },
     mayReadTranscript,
-    summarize: (req) => summarizer.summarize(req),
+    // The folder it was started in decides its settings, not where its last command ran.
+    summarize: async (req) =>
+      summarizer.summarize({
+        ...req,
+        folder: req.folder ?? (await folderOfSession(req.sessionId))
+      }),
     contextPercent: (sessionId) =>
       getTelemetryPayload().perSession.find((t) => t.sessionId === sessionId)?.contextPercent ??
       undefined,

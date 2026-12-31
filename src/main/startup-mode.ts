@@ -16,6 +16,8 @@
  * The answer may overstate what runs unasked and must never understate it: a file that could set
  * the mode and cannot be read, or says something unknown, makes it `unknown`.
  *
+ * {@link settingsNameEndpoint} reads the same files for an endpoint of the operator's own.
+ *
  * Electron-free.
  */
 import { readdir, readFile, stat } from 'node:fs/promises'
@@ -103,18 +105,22 @@ async function readOfFile(file: string, asked = false): Promise<Read> {
   }
 }
 
+/** Managed settings and their drop-ins, in order; `null` when those cannot be listed. */
+async function managedFiles(file: string): Promise<string[] | null> {
+  const dir = `${file.replace(/\.json$/, '')}.d`
+  try {
+    const names = (await readdir(dir)).filter((n) => n.endsWith('.json')).sort()
+    return [file, ...names.map((n) => join(dir, n))]
+  } catch (err) {
+    return missing(err) ? [file] : null
+  }
+}
+
 /** Managed settings with their drop-ins, the last file that sets a mode winning. */
 async function managedRead(file: string): Promise<Read> {
-  const dir = `${file.replace(/\.json$/, '')}.d`
-  let names: string[] = []
-  try {
-    names = (await readdir(dir)).filter((n) => n.endsWith('.json')).sort()
-  } catch (err) {
-    if (!missing(err)) return UNTOLD
-  }
-  const reads = await Promise.all(
-    [file, ...names.map((n) => join(dir, n))].map((f) => readOfFile(f))
-  )
+  const files = await managedFiles(file)
+  if (files === null) return UNTOLD
+  const reads = await Promise.all(files.map((f) => readOfFile(f)))
   const modes = reads.map((r) => r.mode)
   return {
     mode: modes.includes(null) ? null : (modes.filter(Boolean).at(-1) ?? ''),
@@ -142,18 +148,25 @@ async function localRoot(folder: string): Promise<string | null> {
   }
 }
 
+const projectFile = (folder: string): string => join(folder, '.claude', 'settings.json')
+
 async function projectRead(file: string): Promise<Read> {
   const read = await readOfFile(file)
   return read.mode && NOT_FROM_A_PROJECT.has(read.mode) ? { ...read, mode: '' } : read
 }
 
-/** The folder's and the main checkout's local files; of two that differ, the looser one. */
-async function localRead(folder: string): Promise<Read> {
+/** The folder's and the main checkout's local files; `null` when the latter cannot be told. */
+async function localFiles(folder: string): Promise<string[] | null> {
   const root = await localRoot(folder)
-  if (root === null) return UNTOLD
-  const reads = await Promise.all(
-    [...new Set([root, folder])].map((d) => projectRead(join(d, '.claude', 'settings.local.json')))
-  )
+  if (root === null) return null
+  return [...new Set([root, folder])].map((d) => join(d, '.claude', 'settings.local.json'))
+}
+
+/** Of two local files that differ, the looser one. */
+async function localRead(folder: string): Promise<Read> {
+  const files = await localFiles(folder)
+  if (files === null) return UNTOLD
+  const reads = await Promise.all(files.map(projectRead))
   const modes = reads.map((r) => r.mode)
   return {
     mode: modes.includes(null) ? null : (MODES.find((m) => modes.includes(m)) ?? ''),
@@ -188,7 +201,7 @@ export async function startupModeOf(
         ? readIn(named)
         : readOfFile(resolve(folder, named), true),
     applies('local') ? localRead(folder) : NOTHING,
-    applies('project') ? projectRead(join(folder, '.claude', 'settings.json')) : NOTHING,
+    applies('project') ? projectRead(projectFile(folder)) : NOTHING,
     applies('user') ? readOfFile(files.user) : NOTHING
   ])
   if (layers.some((l) => l.agent)) return { kind: 'unknown' }
@@ -198,4 +211,50 @@ export async function startupModeOf(
     if (mode) return { kind: 'mode', mode }
   }
   return { kind: 'mode', mode: 'auto', unset: true }
+}
+
+/** Whether one settings text sets `ANTHROPIC_BASE_URL`, or cannot be told not to. */
+function endpointIn(text: string): boolean {
+  if (!text.trim()) return false
+  try {
+    const settings: unknown = JSON.parse(text)
+    if (!isObject(settings)) return true
+    if (settings.env === undefined) return false
+    if (!isObject(settings.env)) return true
+    const url = settings.env.ANTHROPIC_BASE_URL
+    return url !== undefined && url !== ''
+  } catch {
+    return true
+  }
+}
+
+async function endpointInFile(file: string, asked = false): Promise<boolean> {
+  try {
+    return endpointIn(await readFile(file, 'utf8'))
+  } catch (err) {
+    return asked || !missing(err)
+  }
+}
+
+/**
+ * Whether any Claude Code settings a session of the folder may read send it to an endpoint of the
+ * operator's own. It decides whether a transcript may go to the default account, so it errs to
+ * `true`: for a file that is there and cannot be read, and for one `--setting-sources` leaves out.
+ */
+export async function settingsNameEndpoint(
+  config: ClaudeBootConfig,
+  folder: string,
+  files: SettingsFiles = defaultFiles(folder)
+): Promise<boolean> {
+  const argv = buildClaudeArgs([], { ...config, prePrompt: undefined })
+  const named = valuesOf(argv, '--settings').at(-1)?.trim()
+  if (named) {
+    const inline = named.startsWith('{')
+    if (inline ? endpointIn(named) : await endpointInFile(resolve(folder, named), true)) return true
+  }
+  const managed = await managedFiles(files.managed)
+  const local = await localFiles(folder)
+  if (managed === null || local === null) return true
+  const all = [...managed, ...local, projectFile(folder), files.user]
+  return (await Promise.all(all.map((f) => endpointInFile(f)))).includes(true)
 }
