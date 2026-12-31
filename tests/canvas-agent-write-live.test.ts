@@ -80,6 +80,14 @@ async function watcherSees(): Promise<void> {
   await settle()
 }
 
+/** The same for a clean pane, which reads the file again: at once, or when its rest after a drawing is over. */
+async function cleanPaneSees(): Promise<void> {
+  const before = readCalls
+  await watcherSees()
+  await waitFor('the pane to read the file again', () => readCalls > before)
+  await settle()
+}
+
 async function fileLabels(): Promise<string[]> {
   const read = await readCanvasFile(canvasPath)
   if (!read.ok) throw new Error('canvas unreadable')
@@ -237,7 +245,7 @@ describe('BUG-202 — an agent write to an open canvas pane', () => {
     expect(w.element.textContent).not.toContain('Cache')
 
     await agentDraws([{ op: 'add_node', shape: 'box', x: 520, y: 0, label: 'Cache' }])
-    await watcherSees()
+    await cleanPaneSees()
 
     expect(readCalls).toBeGreaterThan(readsBefore)
     await draws(w.element, 'Cache')
@@ -268,7 +276,7 @@ describe('BUG-202 — an agent write to an open canvas pane', () => {
     await settle()
 
     await agentDraws([{ op: 'add_node', shape: 'box', x: 520, y: 0, label: 'Cache' }])
-    await watcherSees()
+    await cleanPaneSees()
 
     await operatorDrawsBox(w.element, 'Mine')
     await operatorSaves(w.element)
@@ -288,7 +296,7 @@ describe('BUG-202 — an agent write to an open canvas pane', () => {
       { op: 'add_edge', source: a.id, target: b.id, label: 'IPC' },
       { op: 'update_node', id: b.id, label: 'Main process' }
     ])
-    await watcherSees()
+    await cleanPaneSees()
 
     await operatorDrawsBox(w.element, 'Mine')
     await operatorSaves(w.element)
@@ -322,7 +330,7 @@ describe('BUG-202 — an agent write to an open canvas pane', () => {
     const readsBefore = readCalls
 
     await agentDraws([{ op: 'add_node', shape: 'box', x: 520, y: 0, label: 'Cache' }])
-    await watcherSees()
+    await cleanPaneSees()
 
     expect(readCalls).toBeGreaterThan(readsBefore)
     await draws(w.element, 'Cache')
@@ -340,7 +348,7 @@ describe('BUG-202 — an agent write to an open canvas pane', () => {
     await agentDraws([{ op: 'add_node', shape: 'box', x: 520, y: 0, label: 'Cache' }])
     const readsBefore = readCalls
 
-    await watcherSees() // ONE merged event for both writes
+    await cleanPaneSees() // ONE merged event for both writes
 
     expect(readCalls).toBeGreaterThan(readsBefore)
     await draws(w.element, 'Cache')

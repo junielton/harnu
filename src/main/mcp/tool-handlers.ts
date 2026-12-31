@@ -2324,7 +2324,8 @@ const CANVAS_PICTURE_ERRORS: Record<CanvasPictureCode, string> = {
   NO_WINDOW: 'no Harnu window can draw the board (none is open, or it is still loading)',
   PICTURE_TIMEOUT: 'the Harnu window did not answer with a picture in 10 seconds',
   PICTURE_FAILED: 'the Harnu window could not draw the board',
-  EMPTY_BOARD: 'the board has no node to draw'
+  EMPTY_BOARD: 'the board has no node to draw',
+  BOARD_TOO_BIG: 'the board is too big for a picture; split it into smaller boards to see it'
 }
 
 const NOTIFICATION_KINDS = new Set(['info', 'success', 'warning', 'danger'])

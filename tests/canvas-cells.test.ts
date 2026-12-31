@@ -212,6 +212,16 @@ describe('toX6Node — image nodes', () => {
   })
 })
 
+describe('names from the file that every object has', () => {
+  const at = { id: 'n', x: 0, y: 0, origin: 'agent' as const }
+  it.each(['constructor', '__proto__', 'toString'])('%s', (name) => {
+    const { width, height } = toX6Node({ ...at, shape: 'nope' }, PALETTE)
+    expect(toX6Node({ ...at, shape: name }, PALETTE), 'a shape').toMatchObject({ width, height })
+    const image = toX6Node({ ...at, shape: 'image', props: { src: name } }, PALETTE, {})
+    expect(image.shape, 'an image that was not read is a placeholder').toBe('rect')
+  })
+})
+
 describe('toX6Edge', () => {
   const edge = { id: 'e1', source: 'n1', target: 'n2', origin: 'agent' as const }
 

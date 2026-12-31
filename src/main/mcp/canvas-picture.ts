@@ -15,7 +15,8 @@ export const CANVAS_PICTURE_COMMAND = 'canvas.picture'
 /** The bridge has one deadline for every command; a picture has its own, shorter one. */
 export const CANVAS_PICTURE_TIMEOUT_MS = 10_000
 
-export type CanvasPictureCode = 'NO_WINDOW' | 'PICTURE_TIMEOUT' | 'PICTURE_FAILED' | 'EMPTY_BOARD'
+export type CanvasPictureCode =
+  'NO_WINDOW' | 'PICTURE_TIMEOUT' | 'PICTURE_FAILED' | 'EMPTY_BOARD' | 'BOARD_TOO_BIG'
 
 export type CanvasPicture =
   | {
@@ -51,7 +52,9 @@ export async function requestCanvasPicture(
     if (code === 'NO_WINDOW' || code === 'renderer-reload') return { ok: false, code: 'NO_WINDOW' }
     return { ok: false, code: code === 'TIMEOUT' ? 'PICTURE_TIMEOUT' : 'PICTURE_FAILED' }
   }
-  const { ok, data, width, height, scale, problems, error } = asRecord(answer)
+  const { ok, code, data, width, height, scale, problems, error } = asRecord(answer)
+  // The window counts the work before it draws (`lib/canvas-work.ts`), and this board is over the limit.
+  if (code === 'BOARD_TOO_BIG') return { ok: false, code }
   if (
     ok !== true ||
     typeof data !== 'string' ||

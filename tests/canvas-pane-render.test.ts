@@ -23,7 +23,7 @@ import { paneComponents } from '../src/renderer/src/lib/pane-components'
 import { paneRegistry } from '../src/renderer/src/lib/pane-registry'
 import type { CanvasDocument } from '../src/main/canvas-core'
 import { installJsdomSvgShim, svgHost } from './helpers/jsdom-svg'
-import { mountPane, settle, unmountPanes } from './helpers/canvas-pane-harness'
+import { mountPane, settle, settleUntil, unmountPanes } from './helpers/canvas-pane-harness'
 
 // jsdom implements the SVG tree but none of its geometry — X6 cannot construct
 // a graph without it. See the shim's header: it polyfills a jsdom gap, it does
@@ -336,7 +336,8 @@ describe('DiagramPane', () => {
     await settle()
     expect(canvasRead).toHaveBeenCalledTimes(1)
     canvasChangedCb?.({ path: '/wt/board.harnucanvas.json' })
-    await settle()
+    // At once, or when the pane's rest after its first drawing is over.
+    await settleUntil(() => canvasRead.mock.calls.length === 2)
     expect(canvasRead).toHaveBeenCalledTimes(2)
     w.unmount()
   })

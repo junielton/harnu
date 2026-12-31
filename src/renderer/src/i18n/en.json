@@ -323,6 +323,10 @@
     "loading": "Loading…",
     "empty": "This canvas is empty.",
     "emptyHint": "Pick a shape from the toolbar, or paste an image.",
+    "tooBig": {
+      "title": "This canvas is too big to draw without holding up Harnu (shapes: {nodes}, arrows: {edges}).",
+      "draw": "Draw anyway"
+    },
     "toolbar": "Canvas tools",
     "tool": {
       "hand": "Hand",

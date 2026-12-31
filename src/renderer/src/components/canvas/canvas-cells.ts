@@ -123,6 +123,13 @@ export const DEFAULT_SIZE_BY_SHAPE: Readonly<
   [LEGACY_MOCKUP_CARD_SHAPE]: MOCKUP_CARD_DEFAULT_SIZE
 }
 
+/** The size of a `shape` that has none. The name comes from the file, and may be `constructor`. */
+export function defaultSizeOf(shape: string): { readonly width: number; readonly height: number } {
+  return Object.hasOwn(DEFAULT_SIZE_BY_SHAPE, shape)
+    ? DEFAULT_SIZE_BY_SHAPE[shape]
+    : DEFAULT_NODE_SIZE
+}
+
 /** The §5.1 kinds this unit draws. Anything else falls back to a box (below). */
 const BUILTIN_KINDS = new Set(['box', 'text', 'image', 'ellipse', 'diamond', FRAME_SHAPE])
 
@@ -199,7 +206,7 @@ export type X6CellSpec = Record<string, unknown>
 export type ResolvedImages = Readonly<Record<string, string>>
 
 function sizeFor(node: CanvasNode): { width: number; height: number } {
-  const base = DEFAULT_SIZE_BY_SHAPE[node.shape] ?? DEFAULT_NODE_SIZE
+  const base = defaultSizeOf(node.shape)
   return {
     width: typeof node.width === 'number' ? node.width : base.width,
     height: typeof node.height === 'number' ? node.height : base.height
@@ -550,7 +557,7 @@ export function toX6Node(
 
   if (node.shape === 'image') {
     const src = typeof node.props?.src === 'string' ? node.props.src : ''
-    const resolved = images[src]
+    const resolved = Object.hasOwn(images, src) ? images[src] : undefined
     if (resolved) {
       return {
         ...common,

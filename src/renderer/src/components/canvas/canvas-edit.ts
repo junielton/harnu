@@ -5,7 +5,7 @@ import type {
   CanvasNode,
   CanvasOrigin
 } from '../../../../main/canvas-core'
-import { DEFAULT_NODE_SIZE, DEFAULT_SIZE_BY_SHAPE, FRAME_SHAPE } from './canvas-cells'
+import { DEFAULT_NODE_SIZE, defaultSizeOf, FRAME_SHAPE } from './canvas-cells'
 import { CANVAS_LOAD_Z, liveStackOrder, savedZIndexes } from './canvas-layers'
 
 /**
@@ -206,7 +206,7 @@ export function isDrawGesture(x0: number, y0: number, x1: number, y1: number, sc
  * back to the box footprint, as the renderer does.
  */
 export function placedRect(cx: number, cy: number, shape: string): DrawnRect {
-  const size = DEFAULT_SIZE_BY_SHAPE[shape] ?? DEFAULT_NODE_SIZE
+  const size = defaultSizeOf(shape)
   return { x: cx - size.width / 2, y: cy - size.height / 2, width: size.width, height: size.height }
 }
 
