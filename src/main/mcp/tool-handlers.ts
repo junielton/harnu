@@ -2716,7 +2716,11 @@ const moveCardHandler: Handler = async (args, ctx) => {
   // BUG-33 AC5: the response already went out as TOOL_TIMEOUT — abort before
   // writing a move nobody will read the ACK for.
   if (ctx.deadlineFlag?.fired) return errorResult('DEADLINE_FIRED')
-  const writeRes = await writeCardFields(folder, slug, { status: to })
+  const bot = botOf(ctx)
+  const writeRes = await writeCardFields(folder, slug, {
+    status: to,
+    ...(bot ? { botMoved: bot.botId } : {})
+  })
   if (!writeRes.ok) return errorResult(`WRITE_FAILED: ${writeRes.code}`)
   return textResult({ ok: true, op: 'move_card', slug, from, to })
 }

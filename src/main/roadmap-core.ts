@@ -276,6 +276,11 @@ export interface RoadmapCard {
    */
   botWrote?: string
   /**
+   * The bot that put the card in its column, with `move_card` or as the one whose child it started. Gone with
+   * the next move that is not a bot's. A worker (P6) does not wake for such a move. `update_card` refuses it.
+   */
+  botMoved?: string
+  /**
    * Missions v4 S-10: the mission, milestone and step this card is the dispatched work of. Stamped
    * ONLY by Harnu when a step is dispatched (`missions/cards.ts`), never by a verb: `update_card`
    * refuses all three. A card with none of them is an ordinary board card.
@@ -411,10 +416,11 @@ export const UNKNOWN_BOT = '?'
  * Automations P8 S-3: the bot whose mark a card has. Harnu writes one line and takes the whole line away
  * again, so anything else (two lines, an empty or a quoted one) is somebody's work, and counts as a bot's.
  */
-function readBotMark(inner: string): string | undefined {
-  const marks = inner.split(/[\r\n\u0085\u2028\u2029]+/).filter((l) => /^\W*botWrote\W*:/i.test(l))
+function readBotMark(inner: string, key: 'botWrote' | 'botMoved'): string | undefined {
+  const isMark = new RegExp(`^\\W*${key}\\W*:`, 'i')
+  const marks = inner.split(/[\r\n\u0085\u2028\u2029]+/).filter((l) => isMark.test(l))
   if (marks.length === 0) return undefined
-  const id = /^botWrote: ([A-Za-z0-9_-]+)$/.exec(marks[0])?.[1]
+  const id = new RegExp(`^${key}: ([A-Za-z0-9_?-]+)$`).exec(marks[0])?.[1]
   return marks.length === 1 && id && id !== 'null' ? id : UNKNOWN_BOT
 }
 
@@ -506,7 +512,8 @@ export function parseCard(content: string, slug: string): RoadmapCard {
   const approved = unquote(fm.scalars.get('approved') ?? '') || undefined
   const approvedBodyHash = unquote(fm.scalars.get('approvedBodyHash') ?? '') || undefined
   const dispatchedBy = readOptionalScalar(fm, 'dispatchedBy')
-  const botWrote = readBotMark(doc.inner)
+  const botWrote = readBotMark(doc.inner, 'botWrote')
+  const botMoved = readBotMark(doc.inner, 'botMoved')
   // Missions v4 S-10: read like `session` — blank or `null` degrades to absent.
   const mission = readOptionalScalar(fm, 'mission')
   const milestone = readOptionalScalar(fm, 'milestone')
@@ -538,6 +545,7 @@ export function parseCard(content: string, slug: string): RoadmapCard {
     ...(approvedBodyHash ? { approvedBodyHash } : {}),
     ...(dispatchedBy ? { dispatchedBy } : {}),
     ...(botWrote ? { botWrote } : {}),
+    ...(botMoved ? { botMoved } : {}),
     ...(mission ? { mission } : {}),
     ...(milestone ? { milestone } : {}),
     ...(step ? { step } : {}),
@@ -1044,6 +1052,8 @@ export const CARD_CONTROLLED_FIELDS = [
   'dispatchedBy',
   // Automations P8 S-3: written by Harnu when a bot writes the card, cleared by the operator only.
   'botWrote',
+  // The same, for the move that put the card in its column.
+  'botMoved',
   // Missions v4 S-10: stamped by Harnu when a step is dispatched (`missions/cards.ts`).
   'mission',
   'milestone',

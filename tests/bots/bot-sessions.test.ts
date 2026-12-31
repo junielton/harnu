@@ -1176,6 +1176,36 @@ describe('a bot card stays gated', () => {
     expect(s.args).not.toContain('--strict-mcp-config')
   }
 
+  it('says who moved it, so no worker wakes for a bot’s move', async () => {
+    const rex = await bot()
+    await board()
+    const { workerLocalDeps } = await import('../../src/main/automations/event-sources-wiring')
+    const moved = async (slug: string): Promise<unknown> => {
+      const lite = (await workerLocalDeps.readCards(repo)).find((c) => c.slug === slug)
+      const mark = (await cardOf(slug)).botMoved
+      expect(lite?.botMoved, slug).toBe(mark ? true : undefined)
+      return mark
+    }
+    const slug = await newCard('Nobody’s')
+    expect(await moved(slug)).toBeUndefined()
+    await verb('move_card', { slug, to: 'ready' }, BOT(rex.id))
+    expect(await moved(slug)).toBe(rex.id)
+    const refused = await verb('update_card', { slug, set: { botMoved: null } })
+    expect(String(refused.error)).toMatch(/botMoved/)
+    await verb('update_card', { slug, set: { priority: 'high' } })
+    expect(await moved(slug)).toBe(rex.id)
+    await verb('move_card', { slug, to: 'review' })
+    expect(await moved(slug)).toBeUndefined()
+
+    // The start of its child moves the card too.
+    const its = await newCard('Made by the bot', BOT(rex.id))
+    await submit(its)
+    await drained(its)
+    expect(await moved(its)).toBe(rex.id)
+    await again(its)
+    expect(await moved(its)).toBeUndefined()
+  }, 30_000)
+
   it('created, edited or submitted by a bot, it starts a child when another session submits it', async () => {
     const rex = await bot()
     await board()
@@ -1525,6 +1555,12 @@ describe('a bot card stays gated', () => {
     // The worktree stops being one, so its cards would be read from inside it.
     await fs.rm(path.join(worktree, '.git'))
     expect((await plan(path.join(worktree, 'sub'))).botWrote).toBe('?')
+    // Nor is a move, or a step that says done, news to a worker there.
+    const { workerLocalDeps } = await import('../../src/main/automations/event-sources-wiring')
+    const there = await workerLocalDeps.readCards(path.join(worktree, 'sub'))
+    expect(there.map((c) => c.botMoved)).toEqual([true])
+    expect((await workerLocalDeps.readCards(repo)).map((c) => c.botMoved)).toEqual([undefined])
+    expect(await workerLocalDeps.readSteps(path.join(worktree, 'sub'), [])).toEqual([])
   }, 30_000)
 
   it('memory is not read for a bot, and no picture saved, through a link it made', async () => {

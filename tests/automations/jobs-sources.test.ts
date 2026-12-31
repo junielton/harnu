@@ -672,6 +672,9 @@ describe('finish facts', () => {
     await w.moveCard(MAIN, { id: 'T12', slug: 'fix-it', status: 'review' })
     await w.moveCard(MAIN, { id: 'T13', slug: 'other', status: 'done' })
     expect(w.job().state).toBe('asleep')
+    // Where a bot can write the board's files, a card that says done proves nothing.
+    await w.moveCard(MAIN, { id: 'T12', slug: 'fix-it', status: 'done', botMoved: true })
+    expect(w.job().state).toBe('asleep')
     await w.moveCard(MAIN, { id: 'T12', slug: 'fix-it', status: 'done' })
     expect(w.job().state).toBe('finished')
   })
@@ -780,6 +783,20 @@ describe('changed while closed gives one wake', () => {
     expect(w.job().queue[0].closed).toBe(true)
   })
 
+  it('not for a card a bot moved, and again for what the operator does with it', async () => {
+    const before = await watching(
+      [asleep({ ...deal, wakes: [{ kind: 'card', on: 'moved' }] })],
+      (w) => w.cards.set(MAIN, [card('in-progress')])
+    )
+    const w = reopened(before, (w) => w.cards.set(MAIN, [{ ...card('review'), botMoved: true }]))
+    await w.sources.start()
+    expect(events(w)).toEqual([])
+    await w.moveCard(MAIN, { ...card('backlog'), botMoved: true })
+    expect(events(w)).toEqual([])
+    await w.moveCard(MAIN, card('ready'))
+    expect(events(w)).toEqual(['card moved · T12 · ready'])
+  })
+
   it('for a step, a card and a red check together', async () => {
     const wakes: WorkerTrigger[] = [
       ...PR_WAKES,
@@ -819,6 +836,11 @@ describe('changed while closed gives one wake', () => {
     w.beat()
     expect(w.job().state).toBe('finished')
     expect(spawned(w)).toEqual([])
+
+    const forged = world([busy({ finish, pr: undefined, wakes: [] })])
+    forged.cards.set(MAIN, [{ ...card('done'), botMoved: true }])
+    await forged.sources.start()
+    expect(forged.job().state).not.toBe('finished')
   })
 
   it('holds a step worker whose mission could not be read, until a pass reads it', async () => {

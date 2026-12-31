@@ -6,7 +6,12 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { botCanWriteCards, installGitGuard, recordBotWork } from '../../src/main/bots/git-guard'
+import {
+  botCanWriteCards,
+  botCanWriteMissions,
+  installGitGuard,
+  recordBotWork
+} from '../../src/main/bots/git-guard'
 import { guardCommand, runFile, setCommandGuard } from '../../src/main/spawn-runner'
 import { endsWith, makePipe } from '../helpers/pipe'
 import { mkRealTmp } from '../helpers/tmp'
@@ -814,7 +819,12 @@ describe('everything else is as it was', () => {
     expect(await botCanWriteCards(memory(path.join(root, 'work', 'other')))).toBe(false)
     expect(await botCanWriteCards(memory(worktree))).toBe(true)
     expect(await botCanWriteCards(memory(path.join(repo, 'sub')))).toBe(true)
+    // The missions of a project are held the same way.
+    expect(await botCanWriteMissions(repo)).toBe(false)
+    expect(await botCanWriteMissions(worktree)).toBe(true)
+    expect(await botCanWriteMissions(path.join(repo, 'sub'))).toBe(true)
     await fs.symlink(path.join(repo, 'sub'), path.join(repo, '.harnu'))
     expect(await botCanWriteCards(memory(repo))).toBe(true)
+    expect(await botCanWriteMissions(repo)).toBe(true)
   })
 })

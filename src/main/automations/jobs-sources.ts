@@ -350,6 +350,8 @@ function timeEvents(job: WorkerJob, now: number, tz: string): WakeEvent[] {
 const needsSteps = (job: WorkerJob): boolean =>
   job.finish.kind === 'step' || job.wakes.some((w) => w.kind === 'mission')
 
+const isDone = (card: CardLite): boolean => card.status === 'done' && !card.botMoved
+
 const hearsCards = (job: WorkerJob): boolean => job.wakes.some((w) => w.kind === 'card')
 
 /** A stored digest back as an object; empty when there is none or it is not one. */
@@ -404,7 +406,7 @@ function stepReading(
 
 /**
  * The cards of a job's folder that changed status since `facts.cardsSeen`, those its deal names. A card
- * not seen before wakes nothing. An empty read keeps what was seen.
+ * not seen before wakes nothing, nor does a bot's move. An empty read keeps what was seen.
  */
 function cardReading(job: WorkerJob, cards: readonly CardLite[], now: number): Reading {
   const out = empty()
@@ -415,7 +417,7 @@ function cardReading(job: WorkerJob, cards: readonly CardLite[], now: number): R
     const key = hashOf(card.slug)
     next[key] = card.status
     const before = seen[key]
-    if (typeof before !== 'string') continue
+    if (typeof before !== 'string' || card.botMoved) continue
     const moved = cardMovedEvent({ status: before }, card, job.folder, now)
     if (!moved) continue
     if (!job.wakes.some((w) => w.kind === 'card' && (!w.to || w.to === moved.to))) continue
@@ -646,8 +648,8 @@ export function createJobSources(deps: JobSourceDeps): JobSources {
     const cards = [...board.cards.values()]
     for (const job of liveJobs()) {
       const f = job.finish
-      const done =
-        f.kind === 'card' && f.folder === folder && board.cards.get(f.slug)?.status === 'done'
+      const its = f.kind === 'card' && f.folder === folder ? board.cards.get(f.slug) : undefined
+      const done = its !== undefined && isDone(its)
       const hears = job.folder === folder && hearsCards(job)
       if (!done && !hears) continue
       void enqueue(job.id, (j) => {
@@ -777,7 +779,7 @@ export function createJobSources(deps: JobSourceDeps): JobSources {
     if (f.kind === 'card') {
       await attempt(job, 'the card', async () => {
         const cards = await deps.readCards(f.folder)
-        if (cards.some((c) => c.slug === f.slug && c.status === 'done')) reading.finish = 'done'
+        if (cards.some((c) => c.slug === f.slug && isDone(c))) reading.finish = 'done'
       })
     }
     if (hearsCards(job)) {
