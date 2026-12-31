@@ -5,7 +5,9 @@
 //   node scripts/memory-bench-rows.mjs --harnu <result> --theirs <result> --verdicts <file>
 //
 // `--harnu` and `--theirs` are given once per size: accuracy and text sizes are judged on the
-// result with 3,600 pages, speed on the ones with 3,600 and 8,100. The 41 rows come from
+// result with 3,600 pages, speed on the ones with 3,600 and 8,100. Speed may also come from a pair
+// of its own (`--harnu-speed`, `--theirs-speed`, once per size): see "the speed pair" below. The
+// 41 rows come from
 // docs/reports/memory-parity/rows.json. A `bench` row is computed from the two result files; a
 // `probe` or `read` row is typed in the verdicts file with its evidence. A `decision` is written
 // as `docs/specs/<dir>/spec.md#D-n` and counts only when it is the row's `acceptedBy` decision in
@@ -90,27 +92,30 @@ export function measuredAlike(one, other, git) {
 }
 
 /** `alike` accepts a second commit (ai-memory only); what it accepted is added to `accepted`. */
-function indexResults(files, tool, alike, accepted) {
+function indexResults(files, tool, alike, accepted, kind = '') {
   const byPages = new Map()
   for (const r of files) {
-    if (r?.schema !== 1) throw new Error(`a ${tool} result has a schema other than 1`)
-    if (r.tool !== tool) throw new Error(`expected tool "${tool}", got "${r.tool}"`)
-    if (!r.metrics) throw new Error(`a ${tool} result has no metrics`)
+    if (r?.schema !== 1) throw new Error(`a ${kind}${tool} result has a schema other than 1`)
+    if (r.tool !== tool)
+      throw new Error(`expected ${kind && 'a speed result of '}tool "${tool}", got "${r.tool}"`)
+    if (!r.metrics) throw new Error(`a ${kind}${tool} result has no metrics`)
     for (const field of ['version', 'commit', 'set']) {
       if (typeof r[field] !== 'string' || !r[field]) {
-        throw new Error(`a ${tool} result has no ${field}`)
+        throw new Error(`a ${kind}${tool} result has no ${field}`)
       }
     }
-    if (!Number.isInteger(r.pages) || r.pages < 1) throw new Error(`a ${tool} result has no pages`)
-    if (byPages.has(r.pages)) throw new Error(`two ${tool} results with ${r.pages} pages`)
+    if (!Number.isInteger(r.pages) || r.pages < 1)
+      throw new Error(`a ${kind}${tool} result has no pages`)
+    if (byPages.has(r.pages)) throw new Error(`two ${kind}${tool} results with ${r.pages} pages`)
     for (const field of ['set', 'version']) {
-      if (r[field] !== files[0][field]) throw new Error(`${tool} results differ in ${field}`)
+      if (r[field] !== files[0][field]) throw new Error(`${kind}${tool} results differ in ${field}`)
     }
     if (r.commit !== files[0].commit) {
       const why = alike ? alike(files[0], r) : ''
-      if (why !== null) throw new Error(`${tool} results differ in commit${why && `: ${why}`}`)
+      if (why !== null)
+        throw new Error(`${kind}${tool} results differ in commit${why && `: ${why}`}`)
       accepted.push(
-        `${tool} results of two commits, ${files[0].commit} and ${r.commit}: the same image, ` +
+        `${kind}${tool} results of two commits, ${files[0].commit} and ${r.commit}: the same image, ` +
           'model files, set and notes, and no change to what is asked or counted'
       )
     }
@@ -192,27 +197,98 @@ function unlikeReads(key, part, theirs) {
   }
 }
 
-/** A bench row: every key, on every track and size it is measured at. */
-function judgeBench(row, harnu, theirs) {
-  const parts = row.keys.flatMap((key) => {
-    const tracks = SEARCH_KEY.test(key) ? [key, `agent.${key}`] : [key]
-    const sizes = key === 'ms.p50' ? SPEED_PAGES : [JUDGED_PAGES]
-    return sizes.flatMap((pages) =>
-      tracks.map((track) => {
-        const judged = judgeKey(track, harnu.get(pages)?.[track], theirs.get(pages)?.[track])
-        const part = unlikeReads(key, judged, theirs.get(pages))
-        if (sizes.length === 1) return part
-        return { ...part, harnu: `${part.harnu} @${pages}`, theirs: `${part.theirs} @${pages}` }
-      })
+// ---------------------------------------------------------------- the speed pair
+
+// The judged runs ask questions that may not be asked again, so a size measured later cannot be
+// taken with their set. Its speed, and nothing else, then comes from a pair of its own: both tools,
+// the same sizes, one set, both tracks, the same CPUs.
+const SPEED_KEYS = ['ms.p50', 'agent.ms.p50']
+
+/** `null` without a speed pair. Only `ms.` keys are kept: nothing else is read from these files. */
+function indexSpeed(harnu, theirs, alike, accepted) {
+  if (!harnu.length && !theirs.length) return null
+  if (!harnu.length || !theirs.length) {
+    throw new Error('a speed pair needs both --harnu-speed and --theirs-speed')
+  }
+  const files = [...harnu, ...theirs]
+  const bySide = {
+    harnu: indexResults(harnu, 'harnu', undefined, accepted, 'speed '),
+    theirs: indexResults(theirs, 'ai-memory', alike, accepted, 'speed ')
+  }
+  const sizes = (side) => [...bySide[side].keys()].sort((a, b) => a - b).join(', ')
+  if (sizes('harnu') !== sizes('theirs')) {
+    throw new Error(
+      `the speed pair differs in size: harnu has ${sizes('harnu')} pages, ai-memory ${sizes('theirs')}`
     )
-  })
+  }
+  for (const r of files) {
+    const where = `the ${r.tool} speed result of ${r.pages} pages`
+    if (r.set !== files[0].set) {
+      throw new Error(`the speed pair differs in set: ${files[0].set} and ${r.set}`)
+    }
+    const absent = SPEED_KEYS.filter((key) => r.metrics[key] === undefined)
+    if (absent.length) {
+      throw new Error(`the speed pair differs in track: ${where} has no ${absent.join(', ')}`)
+    }
+    if (!Number.isInteger(r.ms?.cpus)) throw new Error(`${where} does not say its CPU limit`)
+    if (r.ms.cpus !== files[0].ms.cpus) {
+      throw new Error(
+        `the speed pair differs in CPU limit: ${files[0].ms.cpus} and ${r.ms.cpus} CPUs`
+      )
+    }
+  }
+  for (const byPages of Object.values(bySide)) {
+    for (const [pages, metrics] of byPages) {
+      const ms = Object.entries(metrics).filter(([key]) => SPEED_KEYS.includes(key))
+      byPages.set(pages, Object.fromEntries(ms))
+    }
+  }
+  return bySide
+}
+
+// ---------------------------------------------------------------- bench rows
+
+/** One key, on every track, at each of `sizes`. `from` names the runs when two kinds are printed. */
+function judgeSizes(key, sizes, { harnu, theirs }, from) {
+  const tracks = SEARCH_KEY.test(key) ? [key, `agent.${key}`] : [key]
+  return sizes.flatMap((pages) =>
+    tracks.map((track) => {
+      const judged = judgeKey(track, harnu.get(pages)?.[track], theirs.get(pages)?.[track])
+      const part = unlikeReads(key, judged, theirs.get(pages))
+      if (key !== 'ms.p50') return part
+      const at = from ? `@${pages} (${from})` : `@${pages}`
+      return { ...part, harnu: `${part.harnu} ${at}`, theirs: `${part.theirs} ${at}` }
+    })
+  )
+}
+
+/**
+ * A bench row: every key, on every track and size it is measured at. With a speed pair, speed is
+ * the pair's; the judged runs are printed beside it and can only make it `worse`.
+ */
+function judgeBench(row, results, speed) {
+  const parts = []
+  const beside = []
+  for (const key of row.keys) {
+    if (key !== 'ms.p50') parts.push(...judgeSizes(key, [JUDGED_PAGES], results))
+    else if (!speed) parts.push(...judgeSizes(key, SPEED_PAGES, results))
+    else {
+      parts.push(...judgeSizes(key, SPEED_PAGES, speed, 'speed runs'))
+      const timed = SPEED_PAGES.filter((n) => results.harnu.has(n) && results.theirs.has(n))
+      beside.push(...judgeSizes(key, timed, results, 'judged runs'))
+    }
+  }
   const has = (v) => parts.some((p) => p.verdict === v)
+  const overruled = beside.some((p) => p.verdict === 'worse')
+  const all = [...parts, ...beside]
   return {
-    verdict: ['worse', 'unknown', 'better', 'not compared'].find(has) ?? 'equal',
-    harnu: parts.map((p) => p.harnu).join('; '),
-    theirs: parts.map((p) => p.theirs).join('; '),
+    verdict: overruled
+      ? 'worse'
+      : (['worse', 'unknown', 'better', 'not compared'].find(has) ?? 'equal'),
+    harnu: all.map((p) => p.harnu).join('; '),
+    theirs: all.map((p) => p.theirs).join('; '),
     complete: !has('unknown'),
-    notes: parts.flatMap((p) => p.note ?? [])
+    notes: all.flatMap((p) => p.note ?? [])
   }
 }
 
@@ -257,8 +333,8 @@ function acceptance(row, decision, readSpec) {
 
 // ---------------------------------------------------------------- rows
 
-function judgeRow(row, entry, results, readSpec) {
-  const computed = row.evidence === 'bench' ? judgeBench(row, results.harnu, results.theirs) : null
+function judgeRow(row, entry, results, speed, readSpec) {
+  const computed = row.evidence === 'bench' ? judgeBench(row, results, speed) : null
   const refused = []
   for (const who of ['harnu', 'theirs']) {
     const given = entry?.[who]
@@ -337,6 +413,18 @@ export function judge({ rows, results, verdicts, readSpec, alike }) {
     harnu: indexResults(results.harnu, 'harnu'),
     theirs: indexResults(results.theirs, 'ai-memory', alike, accepted)
   }
+  const { harnuSpeed = [], theirsSpeed = [] } = results
+  const speed = indexSpeed(harnuSpeed, theirsSpeed, alike, accepted)
+  const timed = speed
+    ? [harnuSpeed, theirsSpeed].map(([first], i) => ({
+        tool: first.tool,
+        version: first.version,
+        commit: first.commit,
+        set: first.set,
+        cpus: first.ms.cpus,
+        sizes: [...Object.values(speed)[i].keys()].sort((a, b) => a - b)
+      }))
+    : []
   const [ourSet, theirSet] = [results.harnu[0]?.set, results.theirs[0]?.set]
   if (results.harnu.length && results.theirs.length && ourSet !== theirSet) {
     throw new Error(`the two tools ran on a different set: ${ourSet} and ${theirSet}`)
@@ -355,15 +443,15 @@ export function judge({ rows, results, verdicts, readSpec, alike }) {
       }
     )
   })
-  const out = rows.map((row) => judgeRow(row, byRow.get(row.row), indexed, readSpec))
+  const out = rows.map((row) => judgeRow(row, byRow.get(row.row), indexed, speed, readSpec))
   const counts = { worse: 0, equal: 0, better: 0, 'by-choice': 0, unknown: 0 }
   // `not compared` is counted only when a row has it: it is neither for Harnu nor against it.
   for (const r of out) counts[r.verdict] = (counts[r.verdict] ?? 0) + 1
   const ok = counts.worse === 0 && counts.unknown === 0
-  return { judged, accepted, rows: out, counts, ok }
+  return { judged, timed, accepted, rows: out, counts, ok }
 }
 
-export function render({ judged, accepted = [], rows, counts, ok }) {
+export function render({ judged, timed = [], accepted = [], rows, counts, ok }) {
   const cell = (text) => text.replace(/\s+/g, ' ').replaceAll('|', '\\|')
   const line = (cells) => `| ${cells.map(cell).join(' | ')} |`
   const listed = (verdict) =>
@@ -378,8 +466,13 @@ export function render({ judged, accepted = [], rows, counts, ok }) {
     return `${name} side: tool ${tool} · version ${version} · commit ${commit} · set ${set} · pages ${sizes.join(', ')}`
   })
   const shown = (r) => (r.measured === 'worse' ? `${r.verdict} (measured worse)` : r.verdict)
+  const speed = timed.map(
+    ({ tool, version, commit, set, cpus, sizes }) =>
+      `${tool === 'harnu' ? 'Harnu' : tool} speed: tool ${tool} · version ${version} · commit ${commit} · set ${set} · pages ${sizes.join(', ')} · ${cpus} CPUs`
+  )
   return [
     ...header,
+    ...speed,
     ...accepted,
     '',
     line(['row', 'title', 'verdict', 'Harnu', 'ai-memory', 'note']),
@@ -396,12 +489,12 @@ export function render({ judged, accepted = [], rows, counts, ok }) {
 // ---------------------------------------------------------------- CLI
 
 function main(argv) {
-  const files = { harnu: [], theirs: [], verdicts: [] }
+  const files = { harnu: [], theirs: [], 'harnu-speed': [], 'theirs-speed': [], verdicts: [] }
   for (let i = 0; i < argv.length; i += 2) {
     const name = argv[i].replace(/^--/, '')
     if (!Object.hasOwn(files, name) || argv[i + 1] === undefined) {
       throw new Error(
-        `bad argument: ${argv[i]}\nusage: memory-bench-rows --harnu <result> --theirs <result> --verdicts <file>`
+        `bad argument: ${argv[i]}\nusage: memory-bench-rows --harnu <result> --theirs <result> --verdicts <file> [--harnu-speed <result> --theirs-speed <result>]`
       )
     }
     files[name].push(argv[i + 1])
@@ -409,7 +502,12 @@ function main(argv) {
   const json = (file) => JSON.parse(readFileSync(file, 'utf8'))
   const outcome = judge({
     rows: json(resolve(ROOT, 'docs/reports/memory-parity/rows.json')),
-    results: { harnu: files.harnu.map(json), theirs: files.theirs.map(json) },
+    results: {
+      harnu: files.harnu.map(json),
+      theirs: files.theirs.map(json),
+      harnuSpeed: files['harnu-speed'].map(json),
+      theirsSpeed: files['theirs-speed'].map(json)
+    },
     verdicts: files.verdicts.flatMap(json),
     alike: (one, other) =>
       measuredAlike(one, other, (args) =>

@@ -56,13 +56,17 @@ wait $run; uptime > $B/$T.after
 
 `kill -INT` lets the runner close what it started, its container included.
 
-**Open before the run: how N4 is read.** The verdict command takes one result per tool and size and
-refuses two sets for one tool. The judged 3,600 files are `public+holdout-final`; these 8,100 files will
-be `public`. **As the command stands it cannot read them together.** Two ways, the leader's to choose
-before any number exists:
+**How N4 is read** (the leader's choice, made before any of these numbers exist). The judged 3,600 files
+are `public+holdout-final` and these are `public`, so speed is read from a pair of its own, with the
+two 3,600 speed runs and the two new ones. Only `ms.*` keys come from the pair; the judged runs are
+printed beside it, and N4 is `worse` if either says so. From the repository root, `F` being this
+folder:
 
-1. (proposed) a small change to `scripts/memory-bench-rows.mjs`, with a test and an amendment of the
-   parity spec: `ms.p50` is read from its own pair of result files (`--harnu-speed`, `--theirs-speed`;
-   3,600 and 8,100, one set, one commit per side), here the two 3,600 speed runs and the two new ones;
-2. no change: run 8,100 with the `holdout-final` overlay at `e26bcc379`. This asks the holdout a second
-   time, against "asked once", although no accuracy number at 8,100 is judged.
+```sh
+F=docs/reports/memory-parity/final
+node scripts/memory-bench-rows.mjs \
+  --harnu $F/harnu-p3600-judged.json --theirs $F/ai-memory-p3600-judged.json \
+  --harnu-speed $F/harnu-p3600-speed.json --harnu-speed $F/harnu-p8100-speed.json \
+  --theirs-speed $F/ai-memory-p3600-speed.json --theirs-speed $F/ai-memory-p8100-speed.json \
+  --verdicts $F/verdicts.json > $F/verdict-output.md
+```

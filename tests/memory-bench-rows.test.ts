@@ -801,6 +801,121 @@ describe('memory-bench-rows', () => {
   })
 })
 
+describe('the speed pair', () => {
+  type File = ReturnType<typeof result>
+  const timed = (tool: string, pages: number, ms = 100, over: object = {}): File => ({
+    ...result(tool, pages),
+    ms: { cpus: 2 },
+    metrics: { 'ms.p50': { value: ms }, 'agent.ms.p50': { value: ms } },
+    ...over
+  })
+  const sizes = (tool: string, ms = 100): File[] => [timed(tool, 3600, ms), timed(tool, 8100, ms)]
+  /** The judged runs as they are: 3,600 pages only, with a set the speed runs do not have. */
+  const judgedAt = (tool: string, ms: number): File => ({
+    ...result(tool, 3600, { 'ms.p50': { value: ms }, 'agent.ms.p50': { value: ms } }),
+    set: 'public+holdout-final'
+  })
+  const paired = (
+    speed: { harnuSpeed?: File[]; theirsSpeed?: File[] } = {},
+    ms: { harnu?: number; theirs?: number; over?: Metrics } = {}
+  ): ReturnType<typeof judge> => {
+    const harnu = judgedAt('harnu', ms.harnu ?? 100)
+    Object.assign(harnu.metrics, ms.over)
+    return judge({
+      rows: ROWS,
+      results: {
+        harnu: [harnu],
+        theirs: [judgedAt('ai-memory', ms.theirs ?? 100)],
+        harnuSpeed: sizes('harnu'),
+        theirsSpeed: sizes('ai-memory'),
+        ...speed
+      },
+      verdicts: entries(),
+      readSpec
+    })
+  }
+  const n4 = (out: ReturnType<typeof judge>) => out.rows.find((r) => r.row === 'N4')!
+
+  it('fills the size the judged runs lack, and prints where each number is from', () => {
+    const out = paired({}, { harnu: 90 })
+    expect(n4(out).verdict).toBe('equal')
+    for (const part of [
+      'ms.p50 100 @3600 (speed runs)',
+      'ms.p50 100 @8100 (speed runs)',
+      'agent.ms.p50 100 @8100 (speed runs)',
+      'ms.p50 90 @3600 (judged runs)'
+    ]) {
+      expect(n4(out).harnu).toContain(part)
+    }
+    expect(render(out)).toContain(
+      'Harnu speed: tool harnu · version 1 · commit abc1234 · set public · pages 3600, 8100 · 2 CPUs'
+    )
+  })
+
+  it('takes nothing but speed from the pair', () => {
+    const loud = sizes('harnu').map((file) => ({
+      ...file,
+      metrics: { ...file.metrics, 'boot.crash': { value: 0, of: 48 } }
+    }))
+    const out = paired(
+      { harnuSpeed: loud },
+      { over: { 'right.reworded.en': { value: 1, of: 48 } } }
+    )
+    expect(out.rows.find((r) => r.row === 'R02')!.verdict).toBe('equal')
+    // a key that is not speed still comes from the judged run
+    expect(out.rows.find((r) => r.row === 'N3')!.verdict).toBe('worse')
+  })
+
+  it('is worse when either the pair or the judged runs say worse', () => {
+    const slow = { harnuSpeed: sizes('harnu', 900) }
+    expect(n4(paired(slow)).verdict).toBe('worse')
+    expect(n4(paired({}, { harnu: 900 })).verdict).toBe('worse')
+    const oneSize = { harnuSpeed: [timed('harnu', 3600), timed('harnu', 8100, 900)] }
+    expect(n4(paired(oneSize)).verdict).toBe('worse')
+  })
+
+  it('stays unknown without the second size', () => {
+    const half = { harnuSpeed: [timed('harnu', 3600)], theirsSpeed: [timed('ai-memory', 3600)] }
+    expect(n4(paired(half)).verdict).toBe('unknown')
+  })
+
+  it('refuses a pair it cannot compare, and says why', () => {
+    const second = (over: object): { harnuSpeed: File[] } => ({
+      harnuSpeed: [timed('harnu', 3600), timed('harnu', 8100, 100, over)]
+    })
+    expect(() => paired({ theirsSpeed: [] })).toThrow(/needs both/)
+    expect(() => paired({ harnuSpeed: sizes('ai-memory') })).toThrow(/speed result of tool "harnu"/)
+    expect(() => paired({ theirsSpeed: [timed('ai-memory', 3600)] })).toThrow(/differs in size/)
+    expect(() =>
+      paired({ harnuSpeed: sizes('harnu').map((f) => ({ ...f, set: 'seed' })) })
+    ).toThrow(/differs in set/)
+    expect(() => paired(second({ set: 'seed' }))).toThrow(/differ in set/)
+    expect(() => paired(second({ metrics: { 'ms.p50': { value: 1 } } }))).toThrow(
+      /differs in track: .*no agent\.ms\.p50/
+    )
+    expect(() => paired(second({ ms: { cpus: 4 } }))).toThrow(/differs in CPU limit: 2 and 4/)
+    expect(() => paired(second({ ms: undefined }))).toThrow(/does not say its CPU limit/)
+    expect(() => paired(second({ commit: 'bbbbbbb2' }))).toThrow(/speed harnu results differ/)
+  })
+
+  it('changes nothing when it is not given', () => {
+    const results = {
+      harnu: [result('harnu', 3600), result('harnu', 8100)],
+      theirs: [result('ai-memory', 3600), result('ai-memory', 8100)]
+    }
+    const plain = judge({ rows: ROWS, results, verdicts: entries(), readSpec })
+    const empty = judge({
+      rows: ROWS,
+      results: { ...results, harnuSpeed: [], theirsSpeed: [] },
+      verdicts: entries(),
+      readSpec
+    })
+    expect(render(empty)).toBe(render(plain))
+    expect(render(plain)).not.toMatch(/speed:|speed runs/)
+    expect(n4(plain).harnu).toContain('ms.p50 100 @8100')
+  })
+})
+
 describe('two sizes of ai-memory from two commits', () => {
   const run = (commit: string, pages: number, tool = 'ai-memory') => ({
     schema: 1,
