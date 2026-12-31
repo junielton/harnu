@@ -286,9 +286,13 @@ async function matchArtifacts(folder: string): Promise<void> {
     .map((t) => artifactAskOf(t, folder))
     .filter((a): a is ArtifactMatchAsk => a !== null)
   if (asks.length === 0) return
-  const found = await window.api.artifactsMatch?.({ folder, tabs: asks })?.catch(() => null)
-  for (const [tabId, artifactId] of Object.entries(found ?? {})) {
-    tabs.update(folder, (l) => setTabArtifact(l, tabId, artifactId))
+  try {
+    const found = await window.api.artifactsMatch?.({ folder, tabs: asks })
+    for (const [tabId, artifactId] of Object.entries(found ?? {})) {
+      tabs.update(folder, (l) => setTabArtifact(l, tabId, artifactId))
+    }
+  } catch {
+    /* a tab without its record's id is usable, and is asked about again next run */
   }
 }
 
