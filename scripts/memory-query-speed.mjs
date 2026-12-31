@@ -28,9 +28,10 @@ import { appendFileSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync
 import { loadavg, tmpdir } from 'node:os'
 import * as path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { ensureOldCommit, OLD_COMMIT } from './memory-old-commit.mjs'
 
 /** The commit whose search the new one is compared with. */
-const TODAY = 'cc8d1f6b1'
+const TODAY = OLD_COMMIT.slice(0, 9)
 const PAGE_BYTES = 13_000
 /** The most pages this writes of one memory: the bound of what it puts on the disk. */
 const PAGES_MAX = 20_000
@@ -413,6 +414,7 @@ async function bundle(tree, outfile, entry) {
 async function bundleBoth(dir) {
   const tree = path.join(dir, 'today')
   mkdirSync(tree)
+  ensureOldCommit(repo)
   const tar = execFileSync('git', ['archive', TODAY, 'src', 'resources/companion'], {
     cwd: repo,
     maxBuffer: 1 << 29
