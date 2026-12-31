@@ -806,6 +806,36 @@ describe('without the program that brings its hooks', () => {
     expect(await needs()).toEqual([])
   })
 
+  it('a bot that only reads does not raise it, and leaves the one there is', async () => {
+    const ada = await bot({ name: 'Ada' })
+    h.curl = NONE
+    expectGate(await routineRun(120), 'read-only', ada.home)
+    h.sandbox = { ok: false, why: 'missing' }
+    const { sessionId } = (await call('bots:talk', ada.id)) as { sessionId: string }
+    expectGate(await terminal({ claudeSessionId: sessionId }), 'talk-no-sandbox', ada.home)
+    expect(await needs()).toEqual([])
+
+    h.sandbox = { ok: true }
+    await child(ada, uuid(1))
+    const [row] = await needs()
+    expect(row.id).toBe('no-curl')
+    h.sandbox = { ok: false, why: 'missing' }
+    expectGate(await resume(sessionId), 'talk-no-sandbox', ada.home)
+    expect(await needs()).toEqual([row])
+  })
+
+  it('the window hears of it when nothing else on the screen changes', async () => {
+    const rex = await bot()
+    await child(rex, uuid(1))
+    expect(sentNeeds()).toBeUndefined()
+    h.curl = NONE
+    await child(rex, uuid(2))
+    await vi.waitFor(() => expect(sentNeeds()).toMatchObject([{ id: 'no-curl' }]))
+    h.curl = { ok: true }
+    await child(rex, uuid(3))
+    await vi.waitFor(() => expect(sentNeeds()).toEqual([]))
+  })
+
   it('a session without commands keeps the hooks Claude Code sends itself, and nothing from the PATH', async () => {
     const bridge = await import('../../src/main/hook-bridge')
     const pty = await import('../../src/main/pty')

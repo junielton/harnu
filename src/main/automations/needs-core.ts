@@ -23,7 +23,7 @@
  * Automations P8 S-3 adds `no-sandbox:<automationId>`: a bot's make-changes routine that this computer
  * cannot protect. Its second line says what to install; it leaves when a check of the sandbox passes.
  *
- * `no-curl`: a bot started on a computer without `curl`, so Harnu hears nothing from the ones that run commands. One
+ * `no-curl`: a bot that runs commands started on a computer without `curl`, so Harnu hears nothing from it. One
  * row, whatever the number of bots; it leaves when `curl` is there.
  *
  * S-5 adds `proposals:<botId>`: one row per bot whose suggestions wait for an answer, with their number.
@@ -131,7 +131,7 @@ export interface NeedsInput<A extends Automation = Automation> {
   proposals?: readonly BotProposal[]
   /** What the last check of the sandbox said to do, in the operator's words and in English. */
   sandbox?: { note?: NonNullable<NeedsRow['note']>; english?: string; command?: string }
-  /** Since when a bot's start has found no `curl`, and how to install it. */
+  /** Since when a bot that runs commands has started without `curl`, and how to install it. */
   noCurl?: { since: number; command?: string } | null
   /** Epoch-ms the rows are judged at: the transient and usage-limit rows depend on it. Default now. */
   now?: number

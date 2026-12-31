@@ -371,3 +371,15 @@ describe('one row per bot', () => {
     })
   })
 })
+
+describe('no curl for the hooks of a bot', () => {
+  it('is a row while there is a bot', () => {
+    const input = { automations: [], noCurl: { since: T } }
+    expect(needsRows({ ...input, bots: [{ id: 'b1', name: 'Ada' }] })).toMatchObject([
+      // No package manager Harnu knows: no command to copy.
+      { id: 'no-curl', since: T, actions: ['tryAgain'] }
+    ])
+    expect(needsRows({ ...input, bots: [] })).toEqual([])
+    expect(needsRows(input)).toEqual([])
+  })
+})
