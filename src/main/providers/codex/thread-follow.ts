@@ -39,11 +39,13 @@ export interface ThreadFollow {
   /**
    * Of the threads the server has open, the operator's that this session never heard of. `since`: when
    * the connection was lost. `unsure`: Codex did not say what one of them is. Rejects when the
-   * connection is lost again. Each counts as heard of once it is claimed.
+   * connection is lost again. Each counts as heard of once it is claimed. `again`: claimed before, to
+   * be told once more.
    */
   missed(
     open: readonly string[],
-    since: number
+    since: number,
+    again: ReadonlySet<string>
   ): Promise<{ threads: MissedThread[]; unsure: boolean }>
   /** The session has dealt with this thread. False when the terminal was seen on it meanwhile. */
   claim(threadId: string): boolean
@@ -131,12 +133,12 @@ export function createThreadFollow(deps: {
       own.clear()
       settled = ++heard
     },
-    async missed(open, since) {
+    async missed(open, since, again) {
       known.add(deps.current())
       let unsure = false
       const found = await Promise.all(
         open
-          .filter((id) => !known.has(id))
+          .filter((id) => !known.has(id) || again.has(id))
           .map((id) =>
             missedOne(id, since).catch((err: unknown) => {
               if (wasDropped(err)) throw err

@@ -170,7 +170,14 @@ interface Given {
   done: Promise<void>
 }
 
+/** One that Codex refused, or the lost connection took with it, is sent again. */
+const stillGiven = (given: Given | undefined): Given | undefined =>
+  given?.state === 'refused' ? undefined : given
+
 const isActive = (status: unknown): boolean => obj(status).type === 'active'
+
+/** Pages of the server's open threads. A session has a few. */
+const MAX_PAGES = 20
 
 const closedEarly = (): Error => new Error('The session was closed while it started.')
 
@@ -379,7 +386,8 @@ export function openCodexSession(
     startedMeanwhile?.add(id)
     const missed = waiting.get(id)
     if (!missed) return
-    waiting.clear()
+    // The others may be next. This one can go on telling of itself after the terminal has left it.
+    waiting.delete(id)
     moveTo({ ...missed.thread, status: { type: 'active' } }, { given: missed.given })
   }
 
@@ -424,7 +432,7 @@ export function openCodexSession(
     givenName = isNew && !busy ? threadName({ ...req, prompt: undefined }) : undefined
     if (!gap) tellSeen('all')
     getsSettings = gap !== undefined || GETS_SETTINGS.has(kind)
-    given = gap?.given
+    given = stillGiven(gap?.given)
     beganUnseen = gap !== undefined && !given
     // A turn keeps who reviewed it when it began: first Harnu looks at who that is.
     if (!busy && !beganUnseen) giveSettings()
@@ -468,31 +476,49 @@ export function openCodexSession(
     const of = fold
     const active = (startedMeanwhile = new Set<string>())
     try {
-      const answer = await client.request<{ data?: unknown }>('thread/loaded/list', {})
-      if (!Array.isArray(answer?.data)) throw new Error('its answer has no list')
-      const { threads, unsure } = await follow.missed(answer.data.map(String), since)
+      const had = new Map(waiting)
+      const { threads, unsure } = await follow.missed(
+        await openThreads(),
+        since,
+        new Set(had.keys())
+      )
       const found = await Promise.all(
         threads.map(async (thread) => {
+          const { id } = thread
+          const before = stillGiven(had.get(id)?.given)
           const began = await beganSince(thread, since, active)
-          return { thread, began, given: began === undefined ? sendSettings(thread.id) : undefined }
+          return {
+            thread,
+            began,
+            given: before ?? (began === undefined ? sendSettings(id) : undefined)
+          }
         })
       )
       if (silent) return
       lostAt = undefined
-      const missed = found.filter((f) => follow.claim(f.thread.id))
+      const missed = found.filter(({ thread: { id } }) =>
+        had.has(id) ? waiting.has(id) : follow.claim(id)
+      )
       const worked = missed
         .filter((f) => f.began !== undefined)
         .sort((a, b) => (b.began as number) - (a.began as number))
       // A move that was heard meanwhile says better where the terminal is.
       const stays = fold === of
       const last = stays ? worked.shift() : undefined
-      if (last) moveTo(last.thread, {})
-      for (const { thread } of worked) sendSettings(thread.id)
+      if (last) {
+        waiting.delete(last.thread.id)
+        moveTo(last.thread, { given: last.given })
+      }
+      const unasked = worked.filter((f) => !f.given)
+      for (const f of unasked) f.given = sendSettings(f.thread.id)
       // Of a thread the row does not go to, nobody looks who answered.
-      if (unsure || worked.length > 0) tellSeen('not-all')
+      if (unsure || unasked.length > 0) tellSeen('not-all')
       if (!stays) return
-      for (const f of missed) {
-        if (f.given) waiting.set(f.thread.id, { thread: f.thread, given: f.given })
+      for (const { thread, given: sent } of missed) {
+        // One that works while the row goes to a later one was left by the terminal.
+        if (thread !== last?.thread && sent && !isActive(thread.status)) {
+          waiting.set(thread.id, { thread, given: sent })
+        }
       }
       for (const id of active) startsWork(id)
     } catch (err) {
@@ -504,6 +530,23 @@ export function openCodexSession(
     } finally {
       if (startedMeanwhile === active) startedMeanwhile = undefined
     }
+  }
+
+  /** Every thread the server has open. */
+  async function openThreads(): Promise<string[]> {
+    const ids: string[] = []
+    let cursor: unknown
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const answer = await client.request<{ data?: unknown; nextCursor?: unknown }>(
+        'thread/loaded/list',
+        cursor === undefined ? {} : { cursor }
+      )
+      if (!Array.isArray(answer?.data)) throw new Error('its answer has no list')
+      ids.push(...answer.data.map(String))
+      cursor = answer.nextCursor ?? undefined
+      if (cursor === undefined) return ids
+    }
+    throw new Error('its list has no end')
   }
 
   /** When a turn of it began in the gap, in ms; undefined when none did. */
@@ -714,6 +757,7 @@ export function openCodexSession(
       busy = isActive(answer.thread?.status)
       tell(of.rejoined(answer.thread?.status))
       readSettings(answer, busy)
+      given = stillGiven(given)
       giveSettings()
       void checkLastTurn(of, id)
     } catch (err) {

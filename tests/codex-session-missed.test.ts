@@ -256,6 +256,85 @@ describe('a conversation of /new that Harnu did not hear of', () => {
   })
 })
 
+describe('more than one gap, more than one conversation', () => {
+  it('an update that the lost connection took with it is sent again', async () => {
+    await launch()
+    const take = h.codex.scripted('thread/settings/update')
+    let cut = true
+    h.codex.on('thread/settings/update', (c) => {
+      if (!cut) return take(c)
+      cut = false
+      down = true
+      server.dropConnections()
+    })
+    open['new-1'] = {}
+    s.threadStarted('new-1')
+    await vi.waitFor(() => expect(updates()).toHaveLength(1))
+    await tick(10)
+    down = false
+    await vi.waitFor(() => expect(updates()).toHaveLength(2))
+    expect(updates()[1]).toEqual({ threadId: 'new-1', approvalsReviewer: 'user' })
+    expect(boundTo()).toEqual(['thr-1', 'new-1'])
+    await vi.waitFor(() =>
+      expect(told().at(-1)).toEqual(['new-1', { requestsAnsweredBy: 'operator' }])
+    )
+  })
+
+  it('one found in a gap that works in the next one gets the row', async () => {
+    await launch()
+    const id = codexId(Date.now() + 1000)
+    await gap(() => void (open[id] = {}))
+    expect(boundTo()).toEqual(['thr-1'])
+    await gap(() => void (open[id].turnAt = Date.now() + 1000))
+    await vi.waitFor(() => expect(boundTo()).toEqual(['thr-1', id]))
+    // It has asked the operator since the first gap: nothing is sent again, nothing is in doubt.
+    expect(updates()).toHaveLength(1)
+    await tick(10)
+    expect(told()).toEqual([])
+  })
+
+  it('the row goes on to another one found when that starts to work', async () => {
+    await launch()
+    const [a, b] = [1, 2].map((n) => codexId(Date.now() + 1000 + n, n))
+    await gap(() => {
+      open[a] = { turnAt: Date.now() + 1000, reviewer: 'user' }
+      open[b] = {}
+    })
+    expect(boundTo()).toEqual(['thr-1', a])
+    open[b].status = ACTIVE
+    s.startTurn(b, 'n1')
+    await vi.waitFor(() => expect(boundTo()).toEqual(['thr-1', a, b]))
+    // The one it left tells of itself again: the row stays.
+    s.status(a, 'active')
+    await tick(10)
+    expect(boundTo()).toEqual(['thr-1', a, b])
+  })
+
+  it('a list in pages is read to its end', async () => {
+    await launch()
+    const id = codexId(Date.now() + 1000)
+    await gap(() => {
+      open[id] = {}
+      h.codex.on('thread/loaded/list', (c) =>
+        c.reply(
+          c.params.cursor === 'p2'
+            ? { data: [id], nextCursor: null }
+            : { data: ['thr-1'], nextCursor: 'p2' }
+        )
+      )
+    })
+    await vi.waitFor(() => expect(updates()).toHaveLength(1))
+  })
+
+  it('a list that never ends is not read for ever: the row says it', async () => {
+    await launch()
+    h.codex.on('thread/loaded/list', (c) => c.reply({ data: ['thr-1'], nextCursor: 'more' }))
+    await gap(() => undefined)
+    await vi.waitFor(() => expect(told()).toEqual([['thr-1', { requestsSeen: 'not-all' }]]))
+    expect(sent('thread/loaded/list').length).toBeLessThanOrEqual(50)
+  })
+})
+
 describe('what else the server has open', () => {
   it('one opened with /resume in the gap is set as well', async () => {
     await launch()
