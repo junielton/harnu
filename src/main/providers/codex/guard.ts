@@ -8,8 +8,8 @@
  * It says no, or nothing. It never allows: a call it has no objection to goes on as it would without
  * Harnu, through Codex's own sandbox and questions. Unlike Claude's, it fails closed (plan §5.2).
  */
-import { homedir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
+import { claudeProjectsRoot } from '../claude/paths'
 import { CODEX_PROVIDER_ID } from './provider-id'
 import { onlyReads } from './read-only-shell'
 
@@ -31,7 +31,7 @@ const within = (path: string, dir: string): boolean =>
 export function isAllowedSurface(path: string, folder: string): boolean {
   if (folder && DATA_DIRS.some((name) => within(path, join(resolve(folder), name)))) return true
   if (/^\/tmp\/claude-[^/]*(\/|$)/.test(path)) return true
-  const projects = join(homedir(), '.claude', 'projects')
+  const projects = claudeProjectsRoot()
   return (
     within(path, projects) && path.slice(projects.length).split(sep).filter(Boolean)[1] === 'memory'
   )
