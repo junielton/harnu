@@ -16,6 +16,7 @@ import { deliverUserTurn } from '../browser/page-delivery'
 import { resolveClaudePath } from '../claude-cli'
 import { getResolvedConfig, resolveClaudeBootArgs } from '../claude-config'
 import { scanFolders } from '../claude-reader'
+import { ordinaryStarts } from '../bots/bot-sessions'
 import type { CommandBridge } from '../command-bridge'
 import { encodePathToSlug } from '../../shared/claude-slug'
 import { fleetTranscriptLocator } from '../fleet-index'
@@ -397,9 +398,11 @@ export function registerWorkers(
   })
   cleanups.push(() => summarizer.closeAll())
 
+  // Named as no bot's (P8): a start that names nothing is refused while a bot's child is awaited.
+  const starts = ordinaryStarts(bridge)
   const startSession = createWorkerStarter({
     dispatch: (folder, prompt) =>
-      bridge.dispatch('session.dispatchCard', { folderPath: folder, prompt }),
+      starts.dispatch('session.dispatchCard', { folderPath: folder, prompt }),
     park: (row) => void park(row, true),
     // The window may only not have loaded a pinned folder yet: adding it again would replace its entry.
     adopt: async (folder) => {
