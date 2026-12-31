@@ -154,6 +154,9 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
   const asked: LaunchRequest[] = []
   const clients: Client[] = []
 
+  /** A drain pass can outlive its test: each test hears of its own repo only. */
+  const ofThisTest = (folder: string): boolean => folder.startsWith(repo)
+
   async function connect(mcp: Pick<Mcp, 'url' | 'headers'>): Promise<Client> {
     const c = new Client({ name: 'step-client-test', version: '0.0.0' })
     await c.connect(
@@ -216,6 +219,8 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
         return {}
       }
       if (command === 'session.dispatchCard') {
+        // A pass an earlier test left behind: its card stays where it was.
+        if (!ofThisTest(payload.folderPath as string)) throw new Error('NO_WINDOW')
         await gate
         // The renderer's answer when the client refuses.
         if (refusal) return { error: refusal }
@@ -347,8 +352,11 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
     clients.splice(0)
     registerRoadmapHandlers(() => null)
     const send = (channel: string, event: unknown): void => {
-      if (channel === 'roadmap:drainEvent') drained.push(event as (typeof drained)[number])
-      if (channel === 'folders:removed') gone.push((event as { path: string }).path)
+      const { folder, path: removed } = event as { folder?: string; path?: string }
+      if (channel === 'roadmap:drainEvent' && ofThisTest(folder!)) {
+        drained.push(event as (typeof drained)[number])
+      }
+      if (channel === 'folders:removed' && ofThisTest(removed!)) gone.push(removed!)
     }
     registerManifestDrain(
       bridge as never,
