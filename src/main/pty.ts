@@ -1046,16 +1046,23 @@ const sessionSpawnOrigins = new Map<string, SpawnOrigin>()
 const sessionMessageTool = new Set<string>()
 
 /**
- * Whether the live or last process of `sessionKey` was launched with Harnu's message tool. One that has
- * it from its own server credential (T545 F10) loses it with that credential, and in a conversation
- * its terminal opened itself, where its client registers none of Harnu's tools.
+ * Why the live or last process of `sessionKey` cannot read a message with Harnu's tool, or undefined when
+ * it can. One that has the tool from its own server credential (T545 F10) loses it with that credential,
+ * and once its terminal went to another conversation, where its client registers none of Harnu's tools.
+ * Going back does not count: Codex drops a conversation that nothing followed for a minute, tools and
+ * all, and Harnu cannot see that it did.
  */
-export function launchedWithMessageTool(sessionKey: string): boolean {
-  if (!sessionMessageTool.has(sessionKey)) return false
+export function messageToolGap(sessionKey: string): 'no-tool' | 'tool-lost' | 'moved' | undefined {
+  if (!sessionMessageTool.has(sessionKey)) return 'no-tool'
   const rec = ptys.get(sessionIndex.getPtyId(sessionKey) ?? '')
-  if (!rec?.mcp || !opensMessages(rec.mcp.scope)) return true
-  return rec.mcp.live() && !rec.leftNativeIds?.size
+  if (!rec?.mcp || !opensMessages(rec.mcp.scope)) return undefined
+  if (!rec.mcp.live()) return 'tool-lost'
+  return rec.leftNativeIds?.size ? 'moved' : undefined
 }
+
+/** Whether it can. */
+export const launchedWithMessageTool = (sessionKey: string): boolean =>
+  messageToolGap(sessionKey) === undefined
 
 /**
  * T545 D7 (re-review of #563): the screen model of a session launched with Harnu's message tool, keyed

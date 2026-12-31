@@ -711,7 +711,9 @@ from the spike:
   hooks tells no end of its own, so the queue takes it from the router: `session.ended` but for a park, and
   `provider.error` with `disconnected`. An end is the end for every conversation the row had (`/new`). Codex loads what
   `$name`, `[$name](path)` and `[@name](plugin://…)` in a user turn name, so the line keeps only letters, digits and
-  plain punctuation of a title. The queue asks again, for every client, whether the folder is blocked or the client is
+  plain punctuation of a title. After the terminal went to another conversation the session gets no message, also once it
+  went back: Codex unloads a conversation that no connection followed for a minute, Harnu's tools with it, and says nothing
+  (`evals/t545-codex/mcp.mjs`). The queue asks again, for every client, whether the folder is blocked or the client is
   off when a message goes.
 
 ### 11. IPC: rename once, no alias layer

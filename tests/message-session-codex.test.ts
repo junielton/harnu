@@ -5,7 +5,15 @@
  * judged with the token its own Codex server was started with.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -73,7 +81,12 @@ import {
 import { clearHibernated, markHibernated } from '../src/main/hibernation'
 import { createConfirmCore } from '../src/main/mcp/confirm-core'
 import { MCP_TOOLS } from '../src/main/mcp/tool-catalog'
-import { dropPendingSpawn, registerPendingSpawn, SCOPED_VERBS } from '../src/main/mcp/scope'
+import {
+  dropPendingSpawn,
+  mintScopedBearer,
+  registerPendingSpawn,
+  SCOPED_VERBS
+} from '../src/main/mcp/scope'
 import { closeMcpServer, registerMcpServer } from '../src/main/mcp/server'
 import { noteRunSpawnedSession } from '../src/main/automations/tick-sessions'
 import {
@@ -124,6 +137,8 @@ describe.skipIf(process.platform === 'win32')('message_session to a Codex sessio
   let adapter: AgentAdapter
   let agent: Client
   let url: string
+  /** Harnu's own key, which the key files it writes are derived from. */
+  let main: string
   const undo: Array<() => void> = []
   const clients: Client[] = []
   let seq = 0
@@ -142,6 +157,8 @@ describe.skipIf(process.platform === 'win32')('message_session to a Codex sessio
 
   beforeAll(async () => {
     h.userDataDir = mkdtempSync(join(realTmpdir(), 'msg-codex-ud-'))
+    mkdirSync(join(h.userDataDir, 'scoped-mcp'))
+    writeFileSync(join(h.userDataDir, 'scoped-mcp', 'recipient-codex-old.json'), '{}')
     dir = mkdtempSync(join(realTmpdir(), 'msg-codex-'))
     pty = await import('../src/main/pty')
     pty.registerPtyHandlers(window)
@@ -184,12 +201,12 @@ describe.skipIf(process.platform === 'win32')('message_session to a Codex sessio
     await probeManifest('codex')
     undo.push(addRouterSink((r) => observeRouted(r, window, pty.resolveSessionAlias)))
     setMessageDeliveryBridge(bridge)
-    const { readFileSync } = await import('node:fs')
-    const main = JSON.parse(readFileSync(join(h.userDataDir, 'harnu.mcp.json'), 'utf8')) as {
+    const config = JSON.parse(readFileSync(join(h.userDataDir, 'harnu.mcp.json'), 'utf8')) as {
       mcpServers: { harnu: { url: string; headers: { Authorization: string } } }
     }
-    url = main.mcpServers.harnu.url
-    agent = await connect(main.mcpServers.harnu.headers.Authorization.replace('Bearer ', ''))
+    url = config.mcpServers.harnu.url
+    main = config.mcpServers.harnu.headers.Authorization.replace('Bearer ', '')
+    agent = await connect(main)
   })
   afterEach(async () => {
     for (const p of h.spawned.splice(0)) p.exit({ exitCode: 0 })
@@ -262,6 +279,20 @@ describe.skipIf(process.platform === 'win32')('message_session to a Codex sessio
     p.server.frames
       .filter((f) => f.method === 'turn/start')
       .map((f) => (f.params as { input: Array<{ text: string }> }).input[0].text)
+
+  /** The terminal goes to a new conversation, and comes back to the one Harnu opened. */
+  async function thereAndBack(p: Session): Promise<void> {
+    codex.on('thread/read', (c) => {
+      const thread = { id: c.params.threadId, parentThreadId: null, ephemeral: false }
+      c.reply({ thread: { ...thread, status: { type: 'idle' } } })
+    })
+    const joined = (): number => p.server.methods().filter((m) => m === 'thread/resume').length
+    p.s.threadStarted(uid())
+    await vi.waitFor(() => expect(joined()).toBe(1))
+    p.s.opened(p.id)
+    await vi.waitFor(() => expect(joined()).toBe(2))
+    await tick()
+  }
 
   describe('when it is sent', () => {
     it('idle: delivered, and only the session it was sent to reads it', async () => {
@@ -420,6 +451,27 @@ describe.skipIf(process.platform === 'win32')('message_session to a Codex sessio
         await vi.waitFor(() => expect(lines(other)).toHaveLength(1))
       })
 
+      it.each(['never', 'before /new', 'after the way back'])(
+        'and back: it does not go, for Codex may have dropped the tool (row re-keyed: %s)',
+        async (rekeyed) => {
+          const p = await open()
+          const rekey = (): void => h.listeners.get('pty:rekey')!({}, p.row, p.id)
+          if (rekeyed === 'before /new') rekey()
+          p.s.startTurn(p.id, 't1')
+          expect((await message(p.address)).json).toMatchObject({ status: 'queued' })
+          h.notices.length = 0
+          await thereAndBack(p)
+          if (rekeyed === 'after the way back') rekey()
+          p.s.startTurn(p.id, 't2')
+          p.s.endTurn(p.id, 't2')
+          await tick(50)
+          expect(lines(p)).toEqual([])
+          p.exit()
+          await vi.waitFor(() => expect(h.notices).toHaveLength(1))
+          expect(h.notices[0].description).toMatch(/session ended/)
+        }
+      )
+
       it('it waits out its hour: the operator is told the real reason', async () => {
         vi.useFakeTimers({
           toFake: ['setTimeout', 'clearTimeout', 'Date'],
@@ -503,6 +555,77 @@ describe.skipIf(process.platform === 'win32')('message_session to a Codex sessio
         .filter((t) => t !== undefined)
       expect(tokens).toHaveLength(1)
       await expect(connect(tokens[0]!)).rejects.toThrow()
+    })
+
+    const again = (p: Session, over = {}): Promise<Session> =>
+      open({ sessionKey: p.id, ...over }, { resumeNativeId: p.id, prompt: undefined })
+    const ended = async (over = {}): Promise<Session> => {
+      const p = await open(over)
+      p.exit()
+      return p
+    }
+    const step = (): void =>
+      registerPendingSpawn(repo, { role: 'worker', missionId: 'mnt-0a1b2c3d', stepId: 'stp-1' })
+
+    it.each<[string, () => Promise<Session>]>([
+      ['started', () => open()],
+      ['resumed', async () => again(await ended())],
+      [
+        'forked',
+        async () => {
+          codex.on('thread/fork', (c) => c.reply(codex.threadAnswer(uid())))
+          const { id } = await ended()
+          await h.handlers.get('pty:create')!(
+            {},
+            {
+              cwd: repo,
+              cols: 80,
+              rows: 24,
+              sessionKey: `synthetic-${uid()}`,
+              spawnedBy: 'agent',
+              agentControlled: true,
+              agent: { provider: 'codex', forkFromNativeId: id }
+            }
+          )
+          const server = codex.started.at(-1)!
+          const { exit } = h.spawned.at(-1)!
+          const token = server.spec.process.env.HARNU_MCP_TOKEN
+          return { server, token, exit: () => exit({ exitCode: 0 }) } as Session
+        }
+      ],
+      [
+        'parked and woken',
+        async () => {
+          const p = await open()
+          await h.handlers.get('pty:park')!({}, p.row)
+          p.exit()
+          return again(p)
+        }
+      ],
+      ['started for a step', () => (step(), open())],
+      ['resumed for a step', async () => (step(), again(await ended()))]
+    ])('%s: once it ended, no key Harnu made for it opens anything', async (_, start) => {
+      const dir = join(h.userDataDir, 'scoped-mcp')
+      rmSync(dir, { recursive: true, force: true })
+      const p = await start()
+      const files = existsSync(dir) ? readdirSync(dir) : []
+      const keys = [
+        p.token!,
+        ...files.map((f) => /Bearer ([^"]+)/.exec(readFileSync(join(dir, f), 'utf8'))![1])
+      ]
+      await connect(p.token!)
+      p.exit()
+      for (const key of keys) await expect(connect(key)).rejects.toThrow()
+      expect(files).toEqual([])
+    })
+
+    it('a key file an earlier Harnu wrote for Codex is gone, and a copy of its key is dead', async () => {
+      expect(existsSync(join(h.userDataDir, 'scoped-mcp', 'recipient-codex-old.json'))).toBe(false)
+      const p = await open()
+      const keyOf = (sessionId: string): string =>
+        mintScopedBearer(main, { role: 'recipient', sessionId, folder: repo })
+      await connect(keyOf(`copilot:${p.id}`))
+      await expect(connect(keyOf(p.address))).rejects.toThrow()
     })
 
     it('Codex is told of the server, and of no verb it does not have', async () => {
@@ -669,15 +792,29 @@ describe.skipIf(process.platform === 'win32')('message_session to a Codex sessio
       listed(id)
       expect(await refusal(`codex:${id}`)).toMatch(/RECIPIENT_NOT_HARNU_SPAWNED/)
     })
-    it.each<[string, (p: Session) => unknown]>([
-      ['whose terminal went on with a new conversation', (p) => p.s.threadStarted(uid())],
-      ['whose server is gone', (p) => codex.crash(p.server)]
-    ])('one %s: it could not read the message', async (_, way) => {
+    it.each<[string, (p: Session) => unknown, RegExp]>([
+      [
+        'whose terminal went on with a new conversation',
+        (p) => p.s.threadStarted(uid()),
+        /another conversation/
+      ],
+      [
+        'whose terminal went to a new conversation and back',
+        async (p) => {
+          await thereAndBack(p)
+        },
+        /another conversation/
+      ],
+      ['whose server is gone', (p) => codex.crash(p.server), /lost its connection/]
+    ])('one %s: it could not read the message', async (_, way, why) => {
       const p = await open()
-      way(p)
+      await way(p)
       await tick()
       h.listeners.get('pty:rekey')!({}, p.row, p.id)
-      expect(await refusal(p.address)).toMatch(/RECIPIENT_CANNOT_RECEIVE/)
+      const said = await refusal(p.address)
+      expect(said).toMatch(/RECIPIENT_CANNOT_RECEIVE/)
+      expect(said).toMatch(why)
+      expect(said).not.toMatch(/was started without/)
       expect(lines(p)).toEqual([])
     })
     it('one whose operator has an MCP server named harnu', async () => {

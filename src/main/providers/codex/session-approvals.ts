@@ -29,6 +29,8 @@ export interface SessionApprovals {
   /** Every notification of the server, for whichever thread. */
   note(n: CodexNotification): void
   asked(r: CodexServerRequest): Promise<void>
+  /** A request is open, or Harnu does not know yet whose it is: the session does not read as asking then. */
+  pending(): boolean
   answer(
     requestId: string,
     answer: ApprovalAnswer
@@ -190,6 +192,8 @@ export function createSessionApprovals(deps: SessionApprovalsDeps): SessionAppro
       deps.emit([{ ref: mine.ref, at: deps.now(), ...event, input, sessionCwd: folder, ...more }])
       tellAsking()
     },
+
+    pending: () => open.size > 0,
 
     answer(requestId, answer) {
       const o = open.get(requestId)

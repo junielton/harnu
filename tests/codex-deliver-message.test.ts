@@ -119,13 +119,37 @@ describe('Codex deliverMessage', () => {
         c.reply({ thread: { id: c.params.threadId, parentThreadId: 'thr-1' } })
       )
       say.askCommand(7, asker)
-      await tick()
-      expect(h.states().at(-1)).toBe('needs-input')
+      await vi.waitFor(() => expect(h.states().at(-1)).toBe('needs-input'))
       expect(await deliver()).toEqual({ outcome: 'queued' })
       expect(sent()).toEqual([])
       expect(say.answers()).toEqual([])
     }
   )
+
+  it('a subagent’s approval is open, and Codex has not said yet whose subagent it is: queued', async () => {
+    let answer = (_parent: string | null): void => {}
+    h.codex.on('thread/read', (c) => {
+      answer = (parentThreadId) => c.reply({ thread: { id: c.params.threadId, parentThreadId } })
+    })
+    say.askCommand(7, 'thr-sub')
+    await vi.waitFor(() => expect(server.methods()).toContain('thread/read'))
+    expect(await deliver()).toEqual({ outcome: 'queued' })
+    expect(sent()).toEqual([])
+    answer('thr-1')
+    await vi.waitFor(() => expect(h.states().at(-1)).toBe('needs-input'))
+    expect(await deliver()).toEqual({ outcome: 'queued' })
+    expect(sent()).toEqual([])
+    expect(say.answers()).toEqual([])
+  })
+
+  it('a request that turns out to be of no thread of the session holds nothing back', async () => {
+    h.codex.on('thread/read', (c) =>
+      c.reply({ thread: { id: c.params.threadId, parentThreadId: null } })
+    )
+    say.askCommand(7, 'thr-other')
+    await vi.waitFor(async () => expect(await deliver()).toEqual({ outcome: 'delivered' }))
+    expect(sent()).toHaveLength(1)
+  })
 
   it('no running session on that thread: queued', async () => {
     expect(await deliver('thr-9')).toEqual({ outcome: 'queued' })

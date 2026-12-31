@@ -10,7 +10,7 @@ import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import * as L from './lib.mjs'
-import { checklist, finish, startHarnu, until } from './harnu.mjs'
+import { checklist, finish, socketOf, startHarnu, until } from './harnu.mjs'
 
 const pexec = promisify(execFile)
 const VAR = 'HARNU_MCP_TOKEN'
@@ -211,6 +211,46 @@ try {
   check('the new one works', again.bearer !== one.bearer && (await accepts(again.bearer)))
   check('the old one is still refused', !(await accepts(one.bearer)))
   await again.end()
+
+  // ------------------------------------------------------------ /new, then /resume back (T545 F10)
+  // Codex drops a conversation that no connection followed for a minute, and Harnu's server with it.
+  for (const [name, dropped] of [
+    ['back', false],
+    ['dropped', true]
+  ]) {
+    const s = await session(name)
+    await L.tuiSubmit(name, `the way ${name}`)
+    await until('its turn', () => harnu.ends(name)[0])
+    await L.tuiSubmit(name, '/new')
+    await L.sleep(3000)
+    if (dropped) {
+      const sock = socketOf(s.spec)
+      harnu.line.cut(sock)
+      await L.sleep(500)
+      harnu.line.mend(sock)
+      await L.sleep(75_000)
+    }
+    await L.tuiSubmit(name, '/resume')
+    await L.sleep(3000)
+    await L.tuiType(name, `the way ${name}`)
+    await L.sleep(1000)
+    await L.tuiKeys(name, 'Enter')
+    await L.sleep(3000)
+    const seen = (facts[`${name} again`] = await look(name, `${name} again`))
+    const last = of(name).filter((e) => e.type === 'identity.bound')
+    check(
+      `${name}: the terminal is in the first conversation again`,
+      last.at(-1).nativeId === s.nativeId
+    )
+    check(
+      dropped
+        ? 'after a lost connection and a minute away it has no tools of Harnu'
+        : 'it has Harnu’s tools again',
+      dropped ? seen.tools.length === 0 : seen.tools.length > 0,
+      seen
+    )
+    await s.end()
+  }
 
   // ------------------------------------------------------------ F7: a session for a mission step
   // What each step may call is Harnu's server's to say: tests/mission-dispatch-client.test.ts.

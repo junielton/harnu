@@ -10,7 +10,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import AutomationGroup from '../../src/renderer/src/components/AutomationGroup.vue'
+import AutomationRow from '../../src/renderer/src/components/AutomationRow.vue'
 import AutomationsView from '../../src/renderer/src/components/AutomationsView.vue'
+import DayBars from '../../src/renderer/src/components/ui/DayBars.vue'
 import { i18n } from '../../src/renderer/src/i18n'
 import { GROUPING_KEY, useAutomationsStore } from '../../src/renderer/src/stores/automations'
 import {
@@ -251,6 +254,36 @@ describe('grouping', () => {
     ).toBe(true)
     expect(cards[0].findAll('[data-dsqa-part=automation-row]')).toHaveLength(2)
   })
+
+  // AC-12: a component per row slows the open, but by too little for the ratio in
+  // tests/perf/automations-open.perf.ts to see it (1.52 to 1.78 on Linux, limit 1.9).
+  it.each(['project', 'subject'] as const)(
+    'draws all the rows of a card with one component, By %s',
+    async (grouping) => {
+      const w = await open({
+        items: [
+          auto({ id: 'a', subject: 'prs', folders: four }),
+          auto({ id: 'b', subject: 'prs', folders: four }),
+          auto({ id: 'c', subject: 'alerts', folders: four })
+        ],
+        needs: []
+      })
+      await w.get(`[data-group=${grouping}]`).trigger('click')
+      const cards = w.findAll(`[data-dsqa-part=card][data-group-kind=${grouping}]`)
+      const rows = w.findAll('[data-dsqa-part=automation-row]')
+      expect(cards.length).toBeGreaterThan(1)
+      expect(rows.length).toBeGreaterThan(cards.length)
+      const perCard = w
+        .findAllComponents(AutomationGroup)
+        .map((card) => card.findAllComponents(AutomationRow).length)
+      expect(perCard).toEqual(cards.map(() => 1))
+      expect(w.findAllComponents(AutomationRow)).toHaveLength(cards.length)
+      expect(w.findAllComponents(DayBars)).toHaveLength(0)
+      expect(rows.map((r) => r.findAll('[data-dsqa-part=day-bars]').length)).toEqual(
+        rows.map(() => 1)
+      )
+    }
+  )
 
   it('keeps the choice across a restart', async () => {
     const w = await open({ items: [auto({ id: 'a' })], needs: [] })
