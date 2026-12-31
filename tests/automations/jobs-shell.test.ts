@@ -49,7 +49,7 @@ import type { JobInput, WorkerJob } from '../../src/main/automations/jobs-types'
 import {
   setWorkerHolds,
   workerHeldFolders,
-  workerTurnFolders
+  workerTurns
 } from '../../src/main/automations/worker-holds'
 import { buildBundles } from '../../src/main/gc/bundle-core'
 import { planArchiveSession } from '../../src/main/mcp/archive-session-core'
@@ -720,9 +720,10 @@ describe('protects its folder and session', () => {
     const off = setWorkerHolds(() => w.engine.holds())
     const job = await started(w, { folder: WT })
     // A bot's routine waits for the turn, not for the worker.
-    expect(workerTurnFolders()).toEqual([WT])
+    const turn = { folder: WT, goal: job.goal }
+    expect(workerTurns()).toEqual([{ ...turn, needsYou: false }])
     await w.turn('ses-1')
-    expect(workerTurnFolders()).toEqual([])
+    expect(workerTurns()).toEqual([])
 
     expect(workerHeldFolders()).toEqual([WT])
     expect(bundleFor(WT)).toMatchObject({
@@ -851,6 +852,8 @@ describe('question', () => {
     await w.flush()
     expect(w.job(job.id).state).toBe('needs-you')
     expect(w.job(job.id).ask?.kind).toBe('approval')
+    // It still has its turn, and only the operator lets it go on: a bot's routine waits for both.
+    expect(w.engine.holds().turns).toEqual([{ folder: job.folder, goal: job.goal, needsYou: true }])
     expect(w.alive.has('ses-1')).toBe(true)
     // It saved no conversation yet, so a restart must not try to resume it.
     expect(w.job(job.id).sessions[0].begun).toBeUndefined()
