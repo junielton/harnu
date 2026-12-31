@@ -462,6 +462,24 @@ describe('drawCanvasHandler — images (§4.6 / §8.3 rule 11)', () => {
     expect(readFileSync(canvasPath, 'utf8')).not.toContain('data:image')
   })
 
+  it('takes an image on a board whose name has a space and an accent', async () => {
+    const src = path.join(folder, 'shot.png')
+    writeFileSync(src, Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+    const res = await drawCanvasHandler(
+      {
+        folder,
+        path: 'docs/canvas/my plan é.harnucanvas.json',
+        images: [src],
+        ops: [{ op: 'add_node', shape: 'box', x: 0, y: 0 }]
+      },
+      ctxFor()
+    )
+    // Named as a paste names them: what an asset file name does not take is replaced.
+    expect(payload(res).assets).toEqual(['assets/my-plan---1.png'])
+    const copied = path.join(folder, 'docs', 'canvas', 'assets', 'my-plan---1.png')
+    expect(readFileSync(copied).length).toBe(4)
+  })
+
   it('refuses a source outside the jail, copies nothing, and writes nothing', async () => {
     const before = readFileSync(canvasPath)
     const outside = path.join(realTmpdir(), `harnu-outside-${process.pid}.png`)
