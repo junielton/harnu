@@ -408,6 +408,9 @@ describe('dot lifecycle', () => {
     const box = (name: string): string =>
       [...dot(name).classList].filter((c) => !c.startsWith('bg-')).join(' ')
     expect(box('a.md')).toBe(box('b.md'))
+    // Out of the flow, in the room the button reserves: a dot pushes nothing.
+    expect(box('a.md').split(' ')).toContain('absolute')
+    expect([...openButton('a.md').classList]).toContain('pl-3')
     expect(openButton('a.md').firstElementChild).toBe(dot('a.md'))
     expect(openButton('b.md').firstElementChild).toBe(dot('b.md'))
     expect(openButton('a.md').getAttribute('aria-label')).toMatch(/, New$/)
@@ -428,6 +431,34 @@ describe('dot lifecycle', () => {
     }
     expect(state('away.md')).toBe('new')
     expect(state('shown.md')).toBe('open')
+  })
+
+  it('marks a tab with no record as new until it is on screen', async () => {
+    const other = record('zz-other.md')
+    await boot([other])
+    const first = await agentOpens(other)
+    env.helpers.addMarkdownHelper(A, `${A}/.harnu/out/loose.md`, A, {
+      origin: 'agent',
+      ownerSessionId: 's1'
+    })
+    await painted()
+    env.sync.focusTabOf(A, first)
+    await painted()
+    await openIndex()
+    expect(state('loose.md')).toBe('new')
+  })
+
+  it('marks what is on screen as seen when the window gets the focus back', async () => {
+    const report = record('report.md', { seenAt: null })
+    await boot([report])
+    window.dispatchEvent(new Event('blur'))
+    await agentOpens(report)
+    expect(api.artifactsSeen).not.toHaveBeenCalled()
+
+    window.dispatchEvent(new Event('focus'))
+    await painted()
+
+    expect(api.artifactsSeen).toHaveBeenCalledWith({ folder: A, id: report.id })
   })
 
   it('counts as seen when opened from the index', async () => {
@@ -719,6 +750,84 @@ describe('a removed worktree, which raises no event', () => {
   })
 })
 
+describe('what the lists hold', () => {
+  it('never counts or lists a file opened only to be read', async () => {
+    await boot([record('report.md')])
+    // The operator's own opens: a source file, and a file of a kind that would count if an agent showed it.
+    env.helpers.addMarkdownHelper(A, `${A}/src/app.ts`, A)
+    env.helpers.addMarkdownHelper(A, `${A}/.harnu/out/loose.md`, A)
+    await painted()
+    const terminal = Object.values(env.tabs.layoutOf(A).tabs).find((t) => t.target === 's1')!
+    env.sync.focusTabOf(A, terminal.id)
+    await settle()
+
+    expect(seal().querySelector('[data-testid="terminal-seal-count"]')).toBeNull()
+    await openIndex()
+    await click(scope('project'))
+    expect(names()).toEqual(['report.md'])
+  })
+
+  it('lists what has no known session under Origin unknown', async () => {
+    await boot([record('lost.md', { sessionId: null, sessionName: null })])
+    await openIndex()
+    await click(scope('project'))
+    expect($('[data-head-name]', panel()!).textContent!.trim()).toBe('Origin unknown')
+  })
+
+  it('regroups the project by day on the by-day button, and back', async () => {
+    await boot([record('theirs.md', { sessionId: 's2', sessionName: 'Session s2' })])
+    await openIndex()
+    await click(scope('project'))
+    const heads = (): string[] => $$('[data-head-name]', panel()!).map((h) => h.textContent!.trim())
+    const bySession = heads()
+    expect(rows()[0]!.querySelector('[data-row-who]')).toBeNull()
+
+    await click($('[data-group="day"]', panel()!))
+    expect($('[data-group="day"]', panel()!).getAttribute('aria-pressed')).toBe('true')
+    expect(heads()).not.toEqual(bySession)
+    expect($('[data-row-who]', row('theirs.md')).textContent!.trim()).toBe('Session s2')
+
+    await click($('[data-group="session"]', panel()!))
+    expect(heads()).toEqual(bySession)
+  })
+
+  it('shows the tab of an artifact that is already open, and reopens nothing', async () => {
+    const report = record('report.md')
+    const other = record('zz-other.md')
+    await boot([report, other])
+    const wanted = await agentOpens(report)
+    env.sync.focusTabOf(A, await agentOpens(other))
+    await settle()
+    const holds = () =>
+      Object.values(env.tabs.layoutOf(A).groups).find((g) => g.tabOrder.includes(wanted))!
+    expect(holds().activeTabId).not.toBe(wanted)
+
+    await openIndex()
+    await click(openButton('report.md'))
+
+    expect(holds().activeTabId).toBe(wanted)
+    expect(env.tabs.layoutOf(A).activeGroupId).toBe(holds().id)
+    expect(api.artifactsOpen).not.toHaveBeenCalled()
+    expect(panel()).toBeNull()
+  })
+
+  it('lists an external site as a page', async () => {
+    await boot([record('report.md')])
+    env.helpers.addBrowserHelper(
+      A,
+      { paneId: 'bp-9', name: 'Dashboard', url: 'http://localhost:1/' },
+      { origin: 'agent', ownerSessionId: 's1' }
+    )
+    await settle()
+    await openIndex()
+    await click(kind('page'))
+    expect(rows()).toHaveLength(1)
+    expect(more(names()[0]!)).toBeNull()
+    await click(kind('doc'))
+    expect(names()).toEqual(['report.md'])
+  })
+})
+
 describe('the owner column, by day', () => {
   it('shows the fixed labels whole and lets the name give way', async () => {
     await boot([
@@ -800,6 +909,10 @@ describe('row menu', () => {
     expect(boxes()).toBe(before)
     expect(more('last.md')!.getAttribute('aria-label')).toBe('More actions')
     expect(more('last.md')!.getAttribute('title')).toBe('More actions')
+    const age = slot().querySelector('[data-row-age]')!.classList
+    expect([...age]).toContain('group-hover/row:opacity-0')
+    expect([...age]).toContain('group-focus-within/row:opacity-0')
+    expect([...age]).toContain('opacity-0')
     expect(slot().querySelector('[data-row-age]')!.className).toContain('absolute')
     expect(more('last.md')!.parentElement!.className).toContain('absolute')
   })

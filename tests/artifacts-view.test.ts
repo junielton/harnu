@@ -384,3 +384,23 @@ describe('where a row menu stands', () => {
     ).toEqual({ left: 1200 - 8 - 200, top: 8, up: false })
   })
 })
+
+describe('the search', () => {
+  const rows = indexRows(
+    [
+      record('art-1', {
+        title: 'Queue Map',
+        source: { worktree: A, path: 'docs/FLOW-Chart.md' }
+      })
+    ],
+    []
+  )
+  const found = (query: string): number => filterRows(rows, { kind: 'all', query }).length
+
+  it('matches the name alone and the file name alone, in either case', () => {
+    for (const query of ['queue', 'QUEUE map', 'flow-chart', 'Flow-CHART.MD']) {
+      expect(found(query), query).toBe(1)
+    }
+    expect(found('webhooks')).toBe(0)
+  })
+})

@@ -5,8 +5,16 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { mkRealTmp } from './helpers/tmp'
+
+const handlers = vi.hoisted(() => new Map<string, (e: unknown, args: unknown) => unknown>())
+vi.mock('electron', () => ({
+  ipcMain: {
+    handle: (channel: string, run: (e: unknown, args: unknown) => unknown) =>
+      void handlers.set(channel, run)
+  }
+}))
 
 // Recording asks which folders Harnu knows: no sidebar and no transcripts here.
 vi.mock('../src/main/user-projects', async (orig) => ({
@@ -25,6 +33,7 @@ import {
 } from '../src/main/artifacts/store'
 import { listArtifacts } from '../src/main/artifacts/list'
 import { removeArtifact } from '../src/main/artifacts/remove'
+import { registerArtifactIpc, type ArtifactIpcDeps } from '../src/main/artifacts/ipc'
 import { createWalkStore } from '../src/main/walk/walk-store'
 import type { WalkScript } from '../src/shared/walk-schema'
 import type { ArtifactChange, ArtifactRecord } from '../src/shared/artifacts'
@@ -160,5 +169,39 @@ describe('remove is recoverable and never touches the source', () => {
     )
     expect(res).toEqual({ ok: false, error: 'NOT_FOUND' })
     expect(asked).toBe(0)
+  })
+})
+
+describe('main’s wiring', () => {
+  it('removes through the trash it was given, and sends the change to the window', async () => {
+    const rec = await record({ file: file('.harnu/out/notes.md', '# Notes\n') })
+    const send = vi.fn()
+    const moved = vi.fn(trash)
+    const stop = registerArtifactIpc({
+      send,
+      trash: moved,
+      isTrusted: () => true
+    } as unknown as ArtifactIpcDeps)
+
+    const res = await handlers.get('artifacts:remove')!(
+      { senderFrame: { url: 'app://index' } },
+      { id: rec.id, folder: repo }
+    )
+    stop()
+
+    expect(res).toEqual({ ok: true })
+    expect(moved).toHaveBeenCalledWith(join(createArtifactStore(repo).dir, rec.id))
+    expect(send).toHaveBeenCalledWith('artifacts:changed', { id: rec.id, reason: 'removed' })
+  })
+
+  // `index.ts` cannot be imported here (it boots the app), so what it passes in is read from its text.
+  it('index.ts passes in the system trash and the app window', () => {
+    const main = readFileSync(resolve(__dirname, '../src/main/index.ts'), 'utf8')
+    const from = main.slice(main.indexOf('registerArtifactIpc({'))
+    const passed = from.slice(0, from.indexOf('\n  })'))
+    expect(passed).toContain('trash: (dir) => shell.trashItem(dir),')
+    expect(passed).toContain(
+      'send: (channel, payload) => mainWindow?.webContents.send(channel, payload),'
+    )
   })
 })

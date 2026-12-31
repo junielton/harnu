@@ -256,6 +256,23 @@ describe('shows or reopens each kind', () => {
     expect(r.registry.get(r.created[0]!.paneId)?.ownerSessionId).toBe(ONE)
   })
 
+  it('gives a page that is already open its owner back, in the same pane', async () => {
+    const made = await oneOfEach(repo)
+    const r = rig()
+    await r.deps.openPage({
+      folder: repo,
+      file: join(repo, '.harnu/out/panel.html'),
+      ownerSessionId: null
+    })
+    const paneId = r.created[0]!.paneId
+    expect(r.registry.get(paneId)?.ownerSessionId).toBeFalsy()
+
+    await openArtifact({ id: made.page!.id, folder: repo }, r.deps)
+
+    expect(r.created).toHaveLength(1)
+    expect(r.registry.get(paneId)?.ownerSessionId).toBe(ONE)
+  })
+
   it('reopens and loads a page with four agent panes already open', async () => {
     const made = await oneOfEach(repo)
     const r = rig()
@@ -347,6 +364,36 @@ describe('source preferred, snapshot as fallback', () => {
     await openArtifact({ id: rec.id, folder: repo }, rig().deps)
 
     expect(readFileSync(snapshotOf(rec), 'utf8')).toBe('# Swap size\n')
+  })
+
+  it('refreshes when only the size changed', async () => {
+    const source = file(repo, '.harnu/out/notes.md', '# Short\n')
+    const then = new Date('2026-12-01T09:00:00.000Z')
+    fs.utimesSync(source, then, then)
+    const rec = await record(repo, { file: source })
+    writeFileSync(source, '# Short, then longer\n')
+    fs.utimesSync(source, then, then)
+
+    await openArtifact({ id: rec.id, folder: repo }, rig().deps)
+
+    expect(readFileSync(snapshotOf(rec), 'utf8')).toBe('# Short, then longer\n')
+  })
+
+  it('opens the snapshot of a removed worktree whose directory is still there', async () => {
+    const tree = worktree('feature-tree')
+    sidebar.paths = [repo, tree]
+    const source = file(tree, '.harnu/out/notes.md', '# Kept\n')
+    const rec = await record(tree, { file: source })
+    // Git no longer lists it, and its files are left on disk.
+    rmSync(join(repo, '.git/worktrees/feature-tree'), { recursive: true })
+    writeFileSync(source, '# Changed after the removal\n')
+    const r = rig()
+
+    const res = await openArtifact({ id: rec.id, folder: repo }, r.deps)
+
+    expect(res).toMatchObject({ ok: true, folder: repo })
+    expect(r.sent[0]!.payload.filePath).toBe(snapshotOf(rec))
+    expect(readFileSync(snapshotOf(rec), 'utf8')).toBe('# Kept\n')
   })
 
   it('opens the snapshot once the source is gone', async () => {
@@ -558,6 +605,37 @@ describe('a reopened tab keeps its owner', () => {
       ).toBe(true)
     }
   )
+
+  it.each([
+    ['its live run, over a run that ended before', ['start', 'end'], ['start'], false],
+    ['its last run, as a past one', ['start', 'end'], [], true]
+  ] as const)('reopens a walk on %s', async (_what, first, second, past) => {
+    const made = await oneOfEach(repo)
+    const walkId = made.walk!.walk!.walkId
+    const service = createWalkService(repo)
+    const press = async (runId: string, ops: readonly ('start' | 'end')[]): Promise<void> => {
+      for (const op of ops) expect((await service.operate({ walkId, runId, op })).ok).toBe(true)
+    }
+    const run = async (): Promise<string> => {
+      const res = await rerunWalk(createWalkStore(repo), walkId)
+      if (!res.ok) throw new Error('no run')
+      return res.runId
+    }
+    const one = await run()
+    await press(one, first)
+    let wanted = one
+    if (second.length) {
+      wanted = await run()
+      expect(wanted).not.toBe(one)
+      await press(wanted, second)
+    }
+    await boot()
+
+    await reopen(made.walk!.id)
+
+    const pane = env.helpers.byWorktree.get(repo)!.panes.find((p) => p.type === 'walk')!
+    expect(pane.payload).toEqual({ walkId, runId: wanted, ...(past ? { past: true } : {}) })
+  })
 
   it('counts it on the owner’s seal', async () => {
     const made = await oneOfEach(repo)
