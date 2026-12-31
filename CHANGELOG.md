@@ -152,10 +152,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **The handoff no longer hides open work.** A mission step with one pull request merged and a follow-up still open can stay as the next action, with the open one named and without another step’s request; the step your session is linked to comes first. A second session's check still pending on a merged step is listed under open questions, in one row however many steps wait for one. A question carried over from an earlier session says how old it is, and a session whose latest digest entry is empty keeps its own earlier conclusion.
 - **Invisible text no longer reaches project memory through a title.** Harnu now removes Unicode "tag" characters, which show nothing on screen but can spell words, from text it quotes into `hot.md` and session digests.
 - **A long session's digest keeps what it concluded.** When a digest was too big, its last message was the first part dropped. It is now shortened first, and dropped only after the recap and the last prompt.
-- **Clicking a session in another folder opens that session.** It could open the session the folder had shown last instead, when that one's terminal was still running. Clicking a session that isn't the selected one also gives it the keyboard, including when it sits in another split group.
 - **Settings → Skills no longer says every bundled skill is off by default.** Two of them, `walk` and `canvas`, start switched on
 - **Fit to view no longer puts shapes under the canvas toolbar.** It leaves a margin below the toolbar and its hint, both when a board first opens and when you press the button
 - **A board that opens behind another tab is no longer blank when you switch to it.** It is now fitted to view the first time it is shown
+- **Clicking a session in another folder opens that session.** It could open the session the folder had shown last instead, when that one's terminal was still running. Clicking a session that isn't the selected one also gives it the keyboard, including when it sits in another split group.
 
 ## 2026-12-22
 
