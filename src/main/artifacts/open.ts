@@ -95,7 +95,7 @@ export async function openArtifact(
 
   const found = await openedFile(args.folder, record, removed)
   if (!found) return { ok: false, error: 'FILE_GONE' }
-  // The kept copy follows the source the operator is about to see.
+  // The kept copy follows the source the operator is about to see; the store applies the rule of every copy.
   if (found.source) await createArtifactStore(args.folder).refresh(record.id)
 
   const common = {

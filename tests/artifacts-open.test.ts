@@ -361,6 +361,22 @@ describe('source preferred, snapshot as fallback', () => {
     expect((await readMarkdownFile(snapshotOf(rec))).ok).toBe(true)
   })
 
+  it.each([
+    ['a link to a secret outside the known folders', 'outside/.env'],
+    ['a link to a file no known folder holds', 'outside/notes.md']
+  ])('keeps the old copy when the source became %s', async (_what, rel) => {
+    const source = file(repo, '.harnu/out/notes.md', '# Kept\n')
+    const rec = await record(repo, { file: source })
+    const target = file(base, rel, 'TOKEN=not-for-the-store\n')
+    unlinkSync(source)
+    fs.symlinkSync(target, source)
+
+    await openArtifact({ id: rec.id, folder: repo }, rig().deps)
+
+    expect(readFileSync(snapshotOf(rec), 'utf8')).toBe('# Kept\n')
+    expect((await createArtifactStore(repo).read())[0]!.bytes).toBe(rec.bytes)
+  })
+
   it('gives Show in files and Copy path the file it would open', async () => {
     const source = file(repo, '.harnu/out/notes.md', '# Kept\n')
     const rec = await record(repo, { file: source })
