@@ -1,21 +1,103 @@
 # Memory parity baseline
 
-**First half: ai-memory only.** Harnu's numbers, the speed at 8,100 pages, Harnu's model tokens and the
-committed floor belong to the second half of slice E-S-7. Nothing here compares the two tools yet.
-
-Measured on 2026-12-30, on one computer, on the invented public set
-(`tests/fixtures/memory-bench/parity/public/`).
+Harnu and ai-memory on the same invented public set
+(`tests/fixtures/memory-bench/parity/public/`), measured on 2026-12-30 and 2026-12-31 on one computer.
+Harnu is the chapter's head `d418d185d` with this slice's bench on top. **Harnu's speed at 8,100 pages
+and its final speed at 3,600 are not in yet.**
 
 ## Summary
 
-- At 3,600 pages ai-memory finds a page asked in its own words (47/48) and rarely as written in other
-  words (5/56; 34/56 when asked the way an agent asks).
-- It answers **0 of the 40** past-session questions (`right.sessions.*`): at 500 and 3,600 pages with its
-  defaults, and at 3,600 with its reply capture switched on too.
-- Its default read is large: 160,647 characters of the 268,423 an agent pays, most of it the list of rules.
-- Two runs at 3,600 agree on every `right.*` and `cases.*` key.
+- **Harnu is worse** on four judged rows at 3,600 pages: full-text search as written (R14), reworded
+  questions asked with one search (N3), the speed of one search (N4) and expired pages (R22).
+- It is better on past sessions, the start text after a crash, a compaction and a clean end, short
+  sessions, history from before the install, secrets and text cost.
+- ai-memory finds a page asked in its own words (47/48) and rarely as written in other words (5/56), and
+  answers none of the 40 past-session questions.
 
-## What ran
+## Harnu against ai-memory
+
+At 3,600 pages. A `right.*` key is `worse` when Harnu is under ai-memory's number by more than
+max(2, 5 % of the subset); a `cases.*` or `boot.*` key when it is under at all. ai-memory's numbers are
+its first judged run (`ai-memory-p3600-run1.json`); Harnu's are `harnu-p3600-head.json`.
+
+| Key                             |  of | Harnu | ai-memory | Verdict   |
+| ------------------------------- | --: | ----: | --------: | --------- |
+| `right.pages.plain`             |  48 |    48 |        47 | equal     |
+| `right.pages.reworded`          |  56 |     0 |         5 | **worse** |
+| `right.sessions.plain`          |  20 |     9 |         0 | better    |
+| `right.sessions.reworded`       |  20 |     0 |         0 | equal     |
+| `right.reworded.en`             |  34 |     0 |         5 | **worse** |
+| `right.reworded.pt`             |  42 |     0 |         0 | equal     |
+| `cases.short`                   |   4 |     4 |         0 | better    |
+| `cases.toolOutput`              |   4 |     0 |         0 | equal     |
+| `cases.history`                 |   4 |     3 |         0 | better    |
+| `cases.excluded`                |   4 |     4 |         4 | equal     |
+| `cases.expired`                 |   3 |     0 |         3 | **worse** |
+| `agent.right.pages.plain`       |  48 |    48 |        48 | equal     |
+| `agent.right.pages.reworded`    |  56 |    32 |        34 | equal     |
+| `agent.right.sessions.plain`    |  20 |    10 |         0 | better    |
+| `agent.right.sessions.reworded` |  20 |     3 |         0 | better    |
+| `agent.right.reworded.en`       |  34 |    15 |        16 | equal     |
+| `agent.right.reworded.pt`       |  42 |    20 |        18 | equal     |
+| `agent.cases.short`             |   4 |     4 |         0 | better    |
+| `agent.cases.toolOutput`        |   4 |     0 |         0 | equal     |
+| `agent.cases.history`           |   4 |     3 |         1 | better    |
+| `agent.cases.excluded`          |   4 |     4 |         4 | equal     |
+| `agent.cases.expired`           |   3 |     0 |         3 | **worse** |
+| `boot.clean`                    |   4 |     4 |         0 | better    |
+| `boot.crash`                    |   3 |     3 |         0 | better    |
+| `boot.compact`                  |   3 |     3 |         0 | better    |
+| `cases.conflicts`               |   3 |     3 |         3 | equal     |
+| `cases.missingFile`             |   3 |     3 |         3 | equal     |
+
+The rows as they stand (`scripts/memory-bench-rows.mjs`, bench rows only: the probe and reading rows have
+no evidence typed yet):
+
+- **R14, worse:** `right.pages.reworded` as written is 0 of 56 against 5.
+- **N3, worse, one search alone:** `right.reworded.en` as written is 0 of 34 against 5. As an agent asks
+  it is not worse in the judged run.
+- **N4, worse, the speed of one search:** `ms.p50` as written, see "Speed".
+- **R22, worse:** expired pages are answered (`cases.expired` 0 of 3 against 3, both tracks). By the
+  operator's resolved decision D-5 of the safe-store spec, Harnu never hides or deletes a page by age;
+  the row can be accepted by that choice once its evidence is typed.
+
+**One number sits on the line.** `agent.right.pages.reworded` is 32 for Harnu. ai-memory had 34 in both
+judged runs (`equal`) and 35 in the later run made for speed, where the same rule says `worse`.
+`agent.right.reworded.en` moved from 16 to 17 and `agent.cases.history` from 1 to 0 in that run too.
+
+### D-1, reworded questions
+
+As an agent asks, the judged run has no `right.*` key where Harnu is worse (but see the line above). As
+written, `right.pages.reworded` and `right.reworded.en` are worse.
+
+### Cost in text, secrets, history, model tokens
+
+| `chars.text` part       | Harnu at 3,600 |
+| ----------------------- | -------------: |
+| memory tool definitions |         11,846 |
+| standing instructions   |         13,622 |
+| session-start text      |          2,185 |
+| one default read        |          1,447 |
+| **sum**                 |     **29,100** |
+
+ai-memory's sum is 268,416 (its parts are below). One page read: Harnu 12,460 (286 in its default window,
+12,174 in the next), ai-memory 12,579.
+
+- **Secrets:** Harnu leaves none of the 16 shapes readable; ai-memory leaves 2.
+- **History:** Harnu's first-open pass takes it in by itself; ai-memory needed its backfill run by hand.
+- **Model tokens, one consolidation run** on the planted fixture (`harnu-consolidation.txt`): 5 calls,
+  `claude-haiku-5-5`, input 10, cache write 6,119, cache read 2,988, output 1,286. ai-memory's: not run.
+
+### Harnu before the chapter
+
+PENDING-BEFORE
+
+### The committed floor
+
+`floor.json` is Harnu at 500 pages. `tests/memory-bench-floor.test.ts` holds `right.*` within 2, and
+`cases.*`, `boot.*` (the same in five runs) and the readable secrets exactly.
+
+## What ran (ai-memory)
 
 | What            | Value                                                                                                                                                                                         |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -51,7 +133,7 @@ the runner's own `main()`, which also writes the four parts of `chars.text` besi
 (`*-cost-parts.json`). `--with` came in `1e8d0c2b7`; without it the adapter sends what it sent at
 `ab5764373`.
 
-## The numbers
+## ai-memory's numbers
 
 `right.*` and `cases.*` count answers found in the first five results. "Units only" counts whole pages
 without quotes: ai-memory returned no quote on any question, so it equals the plain column. The last column
@@ -205,7 +287,7 @@ add nothing either way.
 | one page read (`chars.readPage`, apart)        |                 12,579 |               12,579 |
 
 The parts were not recorded at 500 pages (sum 134,328) nor in run 1 (sum 268,416). ai-memory's model
-tokens per consolidation: `not run`. Harnu's parts and tokens: second half.
+tokens per consolidation: `not run`.
 
 ## Secrets, by shape
 
