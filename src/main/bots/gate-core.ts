@@ -166,7 +166,13 @@ function protectedFromWriting(input: GateInput): RulePath[] {
     ...roots.flatMap((r) => [...claudeFiles(r), ...worktreeSetupFiles(r)]),
     ...otherWorktrees.flatMap(claudeFiles),
     ...(gitDir
-      ? [file(gitDir, 'config'), file(gitDir, 'config.worktree'), folder(gitDir, 'hooks')]
+      ? [
+          file(gitDir, 'config'),
+          file(gitDir, 'config.worktree'),
+          folder(gitDir, 'hooks'),
+          // Where `scripts/dev/worktree-install.mjs` keeps the `node_modules` that later worktrees start with.
+          folder(gitDir, 'harnu-node-modules')
+        ]
       : [])
   ])
 }
