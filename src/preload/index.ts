@@ -1,5 +1,5 @@
-import type { ArtifactMatchAsk } from '../shared/artifacts'
-import { contextBridge, ipcRenderer, webUtils, webFrame } from 'electron'
+import type { ArtifactList, ArtifactMatchAsk, OpenArtifactResult } from '../shared/artifacts'
+import { contextBridge, ipcRenderer, webUtils, webFrame, type IpcRendererEvent } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { createPreloadLink, type PreloadPort } from './pty-link'
 import { ptyHideEnabled, type RevealAnswer } from '../main/pty-host/protocol'
@@ -3001,6 +3001,32 @@ const api = {
     folder: string
     tabs: ArtifactMatchAsk[]
   }): Promise<Record<string, string>> => ipcRenderer.invoke('artifacts:match', payload),
+  /** Every artifact of the folder's repo, newest first (the Artifacts index). */
+  artifactsList: (payload: { folder: string }): Promise<ArtifactList> =>
+    ipcRenderer.invoke('artifacts:list', payload),
+  /** Show a closed artifact: main names the file and the pane; a walk comes back for the renderer to open. */
+  artifactsOpen: (payload: { id: string; folder: string }): Promise<OpenArtifactResult> =>
+    ipcRenderer.invoke('artifacts:open', payload),
+  /** The file Show in files and Copy path act on. */
+  artifactsFile: (payload: {
+    id: string
+    folder: string
+  }): Promise<{ ok: true; path: string } | { ok: false; error: string }> =>
+    ipcRenderer.invoke('artifacts:file', payload),
+  artifactsSeen: (payload: { id: string; folder: string }): Promise<unknown> =>
+    ipcRenderer.invoke('artifacts:seen', payload),
+  /** Move the artifact's record and kept copy to the system trash. */
+  artifactsRemove: (payload: {
+    id: string
+    folder: string
+  }): Promise<{ ok: true } | { ok: false; error: string }> =>
+    ipcRenderer.invoke('artifacts:remove', payload),
+  onArtifactsChanged: (cb: (change: { id: string; reason: string }) => void): (() => void) => {
+    const listener = (_e: IpcRendererEvent, change: { id: string; reason: string }): void =>
+      cb(change)
+    ipcRenderer.on('artifacts:changed', listener)
+    return () => ipcRenderer.removeListener('artifacts:changed', listener)
+  },
   /** The pane host's rect in CSS px (rAF-throttled by the caller); `visible: false` hides the view. */
   browserBounds: (payload: { paneId: string; rect: BrowserRect; visible: boolean }): void =>
     ipcRenderer.send('browser:bounds', payload),

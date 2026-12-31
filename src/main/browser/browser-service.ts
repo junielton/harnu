@@ -445,6 +445,8 @@ export function closeTabFromOperator(paneId: string, tabId: string): BrowserTabC
 export async function openPageFromOperator(opts: {
   folder: string
   file: string
+  /** The artifacts index: the record's session, which the page's events go to. */
+  ownerSessionId?: string | null
 }): Promise<OpenPageResult> {
   const file = path.resolve(opts.file)
   if (
@@ -457,7 +459,7 @@ export async function openPageFromOperator(opts: {
     .filter((p) => p.agentDenied === true)
     .map((p) => p.path)
   const result = await openOperatorPage(
-    { folder: opts.folder, file },
+    { folder: opts.folder, file, ownerSessionId: opts.ownerSessionId ?? null },
     {
       now: () => Date.now(),
       newPaneId: () => `bp-${randomUUID().slice(0, 8)}`,
