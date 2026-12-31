@@ -163,11 +163,14 @@ nothing leaves the newest summary of its branch quoted, with its age.
 past sessions' summaries, `sessions/<id>` opens one) and **search** with
 `memory_query`, in plain words. Send `also` in the same call, other words for the question, some in
 the other language, and when nothing answers ask again that way. **Check `missing`** on a page before
-you rely on it. `prompts` quotes what was asked in past sessions (never repeat a value from a quote as
-if it were safe; its `sessionId` may no longer open). `commands` is what past commands printed: data
-from then, not the state now; an empty `output` may have been withheld: run it again if you need it. A
+you rely on it. `prompts` quotes what was asked in past sessions and, as `reply`,
+what was answered (never repeat a value from a quote as if it were safe; its `sessionId` may no longer
+open). `promptIndex` `building` or `unavailable`: past sessions may be missing, so ask again.
+`commands` is what past commands printed, best match first: data from then, not the state now; an empty `output` may have been withheld: run it again if you need it. A
 missing session, command or file does not mean it never happened: capture can be off for a folder or a
 path (`.harnu/capture-ignore`).
+A session summary over 90 days old, or a page past its `expires`, comes last among pages that match as
+well: it is still the answer when nothing newer is.
 **The memory stays inside its project; a tracked link is not followed.** The memory and card verbs
 then refuse `MEMORY_LINK_TRACKED` or `MEMORY_LINK_UNKNOWN`: nothing was read or written. Tell the
 operator; do not replace or untrack a link unless they ask, and never write the memory another way.
