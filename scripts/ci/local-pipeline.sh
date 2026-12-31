@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local mirror of the gate jobs in .github/workflows/ci.yml (`gates`, `typecheck`, `lint`,
-# `test` + `coverage`).
+# `test` + `coverage`), and of eval.yml when the diff touches what it watches.
 #
 # Runs the same gates with the same commands CI runs: the static checks at the same time, then
 # the Vitest suite on its own (CI shards it) — so a green local run means the same thing a green
@@ -25,7 +25,7 @@
 #   --with-cli       also run the real-CLI integration suites (tests/cli) as step `cli`,
 #                    with HARNU_WITH_CLI=1. Needs `claude` on PATH.
 #   --skip <step>    skip a step by id (repeatable). Ids: format, i18n, english,
-#                    changelog, awareness, user-docs, spec-gate, typecheck, lint, mod, test, cli.
+#                    changelog, awareness, user-docs, spec-gate, typecheck, lint, mod, test, eval, cli.
 #                    `mod` is the companion plugin's validate + test (needs `claude`);
 #                    skipping it is recorded as `skipped`, never as a pass.
 #   --json <path>    write a machine-readable summary for an orchestrator to read.
@@ -190,6 +190,16 @@ if [[ $FAST -eq 1 ]]; then
   run_step test "test (no coverage)" npm run test
 else
   run_step test "test:coverage" npm run test:coverage
+fi
+
+# eval.yml runs the bake-off tests only when something they read changed; so does this. The list
+# mirrors its `paths`; tests/eval-paths.test.ts keeps the two equal.
+EVAL_PATHS='^(scripts/eval/|tests/eval-bakeoff-[^/]*\.test\.ts$|tests/fixtures/eval-bakeoff/|tests/helpers/tmp\.ts$|tests/setup/|vitest\.config\.mts$|package(-lock)?\.json$|\.nvmrc$|\.github/workflows/eval\.yml$)'
+CHANGED="$(git diff --name-only "$(git merge-base "$BASE" HEAD)")"
+if grep -qE "$EVAL_PATHS" <<<"$CHANGED"; then
+  # Subprocess work with deadlines: it must not overlap the suite either.
+  settle
+  run_step eval "test:eval" npm run test:eval
 fi
 
 if [[ $WITH_CLI -eq 1 ]]; then

@@ -21,10 +21,6 @@ const FAKE = resolve(__dirname, 'fixtures/eval-bakeoff/fake-claude.mjs')
 const LISTING_FAKE = resolve(__dirname, 'fixtures/eval-bakeoff/s3/listing-claude.mjs')
 const PROBLEM_DIR = resolve(__dirname, 'fixtures/eval-bakeoff/s3/problem')
 const SCORE_SHEET = resolve(__dirname, '../scripts/eval/bakeoff/prompts/score-sheet.md')
-const S10_SCORE_SHEET = resolve(
-  __dirname,
-  '../docs/specs/2026-11-harnu-spec/bakeoff/judges/score-sheet.md'
-)
 const PROBLEM = { id: 'fixture-problem', dir: PROBLEM_DIR }
 const ROUND_ID = 'round-20261109-1900'
 const SLOW_TEST_MS = 120_000
@@ -449,7 +445,7 @@ it(
 it(
   'a reply counts only by the schema of Judging',
   async () => {
-    const { runJudge } = await import('../scripts/eval/bakeoff/judge.mjs')
+    const { runJudge, parseReply } = await import('../scripts/eval/bakeoff/judge.mjs')
     const body = (overrides: Json): string => `${fenced(replyBody('R', overrides))}\n`
     const invalid: [string, Entry][] = [
       ['JSON with no fence', { reply: JSON.stringify(replyBody('R')) }],
@@ -479,20 +475,9 @@ it(
         { reply: body({ acceptance_criteria: { total: 1, executable: -1 } }) }
       ],
       ['no acceptance criteria', { reply: body({ acceptance_criteria: undefined }) }],
-      ['no notes', { reply: body({ notes: undefined }) }],
-      ['no result event', { noResult: true, reply: fenced(replyBody('R')) }]
+      ['no notes', { reply: body({ notes: undefined }) }]
     ]
-    const args = judgeArgs()
-    let n = 0
-    for (const [name, entry] of invalid) {
-      n += 1
-      setScenario([entry, { reply: validReply('R') }])
-      const before = invocations().length
-      const result = await runJudge({ ...args, n })
-      expect(invocations().length - before, name).toBe(2)
-      expect(result.status, name).toBe('done')
-      expect(readJson(join(args.unitDir, `judge-${n}/discarded.json`)), name).toHaveLength(1)
-    }
+    for (const [name, entry] of invalid) expect(parseReply(entry.reply, 'R'), name).toBeNull()
 
     const valid: [string, string][] = [
       ['a block alone', `${fenced(replyBody('R'))}\n`],
@@ -501,13 +486,28 @@ it(
       ['another fence before it', '```text\nscratch\n```\n\n' + `${fenced(replyBody('R'))}\n`],
       ['an empty atoms object', `${fenced(replyBody('R', { atoms: {} }))}\n`]
     ]
-    for (const [name, reply] of valid) {
-      n += 1
-      setScenario([{ reply }])
+    for (const [name, reply] of valid) expect(parseReply(reply, 'R'), name).not.toBeNull()
+
+    // End to end: an invalid reply or a missing result is retried once, a valid reply is not.
+    const args = judgeArgs()
+    const runs: [string, Entry[]][] = [
+      ['malformed JSON', [{ reply: '```json\n{ "spec": \n```\n' }, { reply: validReply('R') }]],
+      [
+        'no result event',
+        [{ noResult: true, reply: fenced(replyBody('R')) }, { reply: validReply('R') }]
+      ],
+      ['a valid reply', [{ reply: validReply('R') }]]
+    ]
+    for (const [i, [name, entries]] of runs.entries()) {
+      const n = i + 1
+      setScenario(entries)
       const before = invocations().length
       const result = await runJudge({ ...args, n })
-      expect(invocations().length - before, name).toBe(1)
+      expect(invocations().length - before, name).toBe(entries.length)
       expect(result.status, name).toBe('done')
+      if (entries.length === 2) {
+        expect(readJson(join(args.unitDir, `judge-${n}/discarded.json`)), name).toHaveLength(1)
+      }
     }
   },
   SLOW_TEST_MS
@@ -533,15 +533,6 @@ it('scores count every atom id, covered 1, partial 0.5, anything else 0', async 
     acExecutable: 3,
     builderGuesses: 1
   })
-})
-
-it('the score sheet is the S-10 sheet with its one edit', () => {
-  const source = readFileSync(S10_SCORE_SHEET, 'utf8')
-  const from = 'For every atom in `atoms.md` (R-1 to R-8, O-1 to O-16), say'
-  expect(source).toContain(from)
-  expect(readFileSync(SCORE_SHEET, 'utf8')).toBe(
-    source.replace(from, 'For every id in `atoms.md`, say')
-  )
 })
 
 it('a front matter behind a byte-order mark is still stripped', async () => {

@@ -58,6 +58,10 @@ judge your diff against an old base and give you a wrong answer.
 | `mod`       | `node scripts/ci/mod-step.mjs`       | The companion mod (T389): `claude plugin validate --strict` + `claude plugin test` in a temp copy. Needs `claude` >= 2.1.287; a missing or old CLI is a **failure**, `--skip mod` records `skipped`, and `blocked-by-policy` (managed settings turned hook modules off) fails too. |
 | `test`      | `npm run test:coverage`              | Vitest, **with coverage thresholds enforced** per `vitest.config.mts`.                                                                                                                                                                                                             |
 
+When the diff touches `scripts/eval/**`, the eval tests or their config, an `eval` step runs
+`npm run test:eval` once `test` has finished (the `paths` of `.github/workflows/eval.yml`). `test`
+covers the `unit` project only.
+
 `--with-cli` adds a `cli` step (`tests/cli`: the real `claude` against the companion skeleton in a
 hermetic temp HOME, zero model calls); its log starts with `claude --version`.
 

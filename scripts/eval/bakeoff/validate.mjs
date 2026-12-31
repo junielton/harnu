@@ -69,7 +69,7 @@ const namesWithStatus = (testcases, status) =>
   [...new Set(testcases.filter((t) => t.status === status).map((t) => t.name))].sort()
 
 /** The one defect of a pristine run, or null when the suite fails the way it must. */
-function pristineDefect(problem, run) {
+export function pristineDefect(problem, run) {
   const compileError = new RegExp(problem.hidden.compileErrorPattern)
   // Only a run that reported no testcase can be a compile failure: one that reported any is
   // judged by them, or a suite that passes on pristine could exit 1 and print the pattern.
@@ -102,7 +102,7 @@ async function checkPristine(problem, dir, junitPath) {
 }
 
 /** Judges the reference runs: `{ defect }` or `{ testSet }`. */
-function judgeReferenceRuns(runs) {
+export function judgeReferenceRuns(runs) {
   for (const run of runs) {
     const { junit } = run
     if (junit === null) {

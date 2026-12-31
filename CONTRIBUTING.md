@@ -44,6 +44,7 @@ try `GDK_BACKEND=x11 npm run dev`.
 | `npm run format:check`   | Prettier check (no writes) — the same gate CI runs.                  |
 | `npm test`               | Vitest (single run). `npm run test:watch` for watch mode.            |
 | `npm run test:coverage`  | Vitest with v8 coverage.                                             |
+| `npm run test:eval`      | Tests of the bake-off harness (`scripts/eval/bakeoff`), minutes.     |
 | `npm run build:unpack`   | Build + `electron-builder --dir` (unpacked, for local smoke tests).  |
 | `npm run sweep`          | Lists git worktrees safe to remove (merged, clean, idle).            |
 

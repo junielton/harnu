@@ -20,6 +20,7 @@ case "$(basename "$0") $*" in
   *typecheck*) id=typecheck ;;
   *lint*) id=lint ;;
   *mod-step*) id=mod ;;
+  *test:eval*) id=eval ;;
   *test:coverage*|*"run test"*) id=test ;;
   *"run build"*) id=build ;;
   *e2e:ci*) id=e2e ;;
@@ -46,6 +47,14 @@ const DEFAULT_ORDER = [
   'test'
 ]
 
+// The `eval` step depends on what changed, so the tests say it instead of the developer's tree.
+const GIT_STUB = `#!/bin/bash
+case "$1" in
+  diff) [ ! -f "$STUB_DIR/changed" ] || cat "$STUB_DIR/changed" ;;
+  *) echo HEAD ;;
+esac
+`
+
 let dir: string
 let env: NodeJS.ProcessEnv
 
@@ -57,6 +66,8 @@ beforeEach(() => {
     writeFileSync(join(bin, name), STUB)
     chmodSync(join(bin, name), 0o755)
   }
+  writeFileSync(join(bin, 'git'), GIT_STUB)
+  chmodSync(join(bin, 'git'), 0o755)
   // Runs its command, like the real one does, so e2e behaves the same on Linux and macOS.
   writeFileSync(join(bin, 'xvfb-run'), '#!/bin/bash\nshift\nexec "$@"\n')
   chmodSync(join(bin, 'xvfb-run'), 0o755)
@@ -153,6 +164,20 @@ describe('local-pipeline.sh', () => {
     expect(r.code).toBe(0)
     expect(r.json.steps.map((s) => s.id)).toEqual([...DEFAULT_ORDER, 'build', 'e2e'])
     expect(events().slice(-4)).toEqual(['start build', 'end build', 'start e2e', 'end e2e'])
+  })
+
+  it('runs the eval tests only when something they read changed, after the suite has ended', () => {
+    writeFileSync(join(dir, 'changed'), 'src/main/index.ts\n')
+    expect(run().json.steps.map((s) => s.id)).toEqual(DEFAULT_ORDER)
+
+    rmSync(join(dir, 'events'))
+    writeFileSync(join(dir, 'changed'), 'src/main/index.ts\nscripts/eval/bakeoff/build.mjs\n')
+    behave('test', 'sleep 0.3')
+    behave('eval', 'sleep 0.3')
+    const r = run()
+    expect(r.code).toBe(0)
+    expect(r.json.steps.map((s) => s.id)).toEqual([...DEFAULT_ORDER, 'eval'])
+    expect(events().slice(-4)).toEqual(['start test', 'end test', 'start eval', 'end eval'])
   })
 
   it.each([

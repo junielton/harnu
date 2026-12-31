@@ -413,7 +413,7 @@ it(
     expect(discarded[0].usage.total).toBe(220)
 
     // Invocation deadline: a hung turn is killed and retried; a second bad turn fails the run.
-    vi.stubEnv('HARNU_BAKEOFF_TIMEOUT_SCALE', '0.002')
+    vi.stubEnv('HARNU_BAKEOFF_CONTESTANT_MS', '4000')
     const hung = await run('hung', [{ hangMs: 60_000, reply: 'never' }, { noResult: true }])
     expect(invocations()).toHaveLength(2)
     expect(hung.status).toBe('failed')
@@ -421,8 +421,12 @@ it(
       'failed'
     )
 
-    // Run deadline: the total ends the run incomplete, and the kill is not retried.
-    const slowTurn: Entry = { hangMs: 5_000, reply: 'QUESTION TO OPERATOR: Slowly?' }
+    // Run deadline: the total ends the run incomplete, and the kill is not retried. Each
+    // invocation gets a minute, and only the fourth contestant turn hangs.
+    vi.stubEnv('HARNU_BAKEOFF_CONTESTANT_MS', '60000')
+    vi.stubEnv('HARNU_BAKEOFF_OPERATOR_MS', '60000')
+    vi.stubEnv('HARNU_BAKEOFF_RUN_MS', '12000')
+    const slowTurn: Entry = { reply: 'QUESTION TO OPERATOR: Slowly?' }
     const answer: Entry = { reply: operatorReply('none', 'Fine.') }
     const slow = await run('slow', [
       slowTurn,
@@ -431,7 +435,7 @@ it(
       answer,
       slowTurn,
       answer,
-      slowTurn,
+      { hangMs: 60_000, reply: 'never' },
       { reply: 'ARTIFACT DONE: nothing.md' }
     ])
     expect(slow.status).toBe('incomplete')

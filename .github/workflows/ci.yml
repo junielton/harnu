@@ -202,10 +202,12 @@ jobs:
 
   # The Vitest suite, sharded across a matrix (T576). Each shard runs its slice
   # with coverage and the blob reporter, then uploads `.vitest/blob/`; the
-  # `coverage` job merges the blobs. The thresholds in vitest.config.mts are the
-  # gate for the MERGED report, so a shard — which only sees a slice of the
-  # suite — overrides them to 0 on its own command line and never fails on partial
-  # coverage. The config itself keeps the real floor (lesson 004).
+  # `coverage` job merges the blobs. Only the `unit` project runs here: the
+  # `eval` project (the bake-off harness tests) has its own workflow, eval.yml.
+  # The thresholds in vitest.config.mts are the gate for the MERGED report, so a
+  # shard — which only sees a slice of the suite — overrides them to 0 on its own
+  # command line and never fails on partial coverage. The config itself keeps the
+  # real floor (lesson 004).
   test:
     runs-on: ubuntu-latest
     strategy:
@@ -237,6 +239,7 @@ jobs:
       - name: Test (shard ${{ matrix.shard }}/${{ strategy.job-total }})
         run: >-
           npx vitest run
+          --project=unit
           --shard=${{ matrix.shard }}/${{ strategy.job-total }}
           --coverage
           --reporter=default

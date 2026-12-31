@@ -6,7 +6,7 @@
  * Whole rounds run through the fake where the claim is about what a round leaves behind; the
  * arithmetic is proved on hand-written round files, whose numbers are known exactly.
  */
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { execFileSync, spawn } from 'node:child_process'
 import {
   cpSync,
@@ -22,6 +22,7 @@ import {
   writeFileSync
 } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { assignLabels } from '../scripts/eval/bakeoff/anonymize.mjs'
 import { contentHash } from '../scripts/eval/bakeoff/corpus.mjs'
 import { realTmpdir } from './helpers/tmp'
@@ -155,10 +156,17 @@ function addSentinelProblem(root: string, id: string): void {
   writeFileSync(hidden, read(hidden).replaceAll("test('A-", `test('${SENTINEL} A-`))
 }
 
+/** What `tests/setup/isolate-machine.ts` sets so no `git` reads the machine's config. */
+const GIT_ISOLATION = new Set(['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM', 'GIT_CONFIG_NOSYSTEM'])
+
 function baseEnv(root: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env }
   for (const k of Object.keys(env)) {
-    if (k.startsWith('HARNU_BAKEOFF_') || k.startsWith('GIT_') || k.startsWith('FAKE_CLAUDE_')) {
+    if (
+      k.startsWith('HARNU_BAKEOFF_') ||
+      (k.startsWith('GIT_') && !GIT_ISOLATION.has(k)) ||
+      k.startsWith('FAKE_CLAUDE_')
+    ) {
       delete env[k]
     }
   }
@@ -492,8 +500,35 @@ function fixtureRound(id: string, f: RoundFixture): void {
   }
 }
 
+/**
+ * The same command line, run by `main` of this test's copy of the harness inside the worker: a
+ * fixture compare reads files and nothing else, so it needs no `node` of its own. `cli` stays the
+ * smoke test of the real entry point.
+ */
+async function inProcess(args: string[], env: NodeJS.ProcessEnv = {}): Promise<Cli> {
+  const entry = join(repo, 'scripts/eval/bakeoff/run.mjs')
+  const { main } = await import(/* @vite-ignore */ pathToFileURL(entry).href)
+  for (const [name, value] of Object.entries({ ...baseEnv(tmp), ...env })) {
+    if (name.startsWith('HARNU_BAKEOFF_')) vi.stubEnv(name, value)
+  }
+  let output = ''
+  const capture = (chunk: string | Uint8Array): boolean => {
+    output += String(chunk)
+    return true
+  }
+  const spies = [process.stdout, process.stderr].map((stream) =>
+    vi.spyOn(stream, 'write').mockImplementation(capture)
+  )
+  try {
+    return { code: await main(args), output }
+  } finally {
+    for (const spy of spies) spy.mockRestore()
+    vi.unstubAllEnvs()
+  }
+}
+
 const compare = (baseline: string, candidate: string, env: NodeJS.ProcessEnv = {}): Promise<Cli> =>
-  cli(['compare', baseline, candidate], env)
+  inProcess(['compare', baseline, candidate], env)
 
 async function verdictOf(base: RoundFixture, candidate: RoundFixture): Promise<Cli> {
   const stamp = `${roundIds().length + 1}`
@@ -1217,7 +1252,7 @@ it(
     expectRefused(await compare('held-a', 'held-b', { HARNU_BAKEOFF_HOLDOUT: '' }), 'HOLDOUT_UNSET')
 
     expectRefused(await compare('held-a', 'no-such-round'), 'ROUND_NOT_FOUND')
-    expectRefused(await cli(['compare', 'held-a']), 'USAGE')
+    expectRefused(await inProcess(['compare', 'held-a']), 'USAGE')
     // A refusal leaves no verdict behind.
     expect(existsSync(join(roundDir('held-b'), 'compare.json'))).toBe(false)
   },
@@ -1385,7 +1420,7 @@ it(
     })
 
     // compare has no way to set or override the goal.
-    const overridden = await cli(['compare', 'g-base', 'g-cand', '--goal', 'record:x'])
+    const overridden = await inProcess(['compare', 'g-base', 'g-cand', '--goal', 'record:x'])
     expect(overridden.code, overridden.output).toBe(2)
     expect(overridden.output).toContain('GOAL_FIXED')
   },
@@ -1831,24 +1866,28 @@ it(
   SLOW_TEST_MS
 )
 
-it('list prints a count for the holdout', async () => {
-  const dev = await cli(['list'])
-  expect(dev.code, dev.output).toBe(0)
-  expect(dev.output).toMatch(/alpha\s+feature\s+javascript/)
-  expect(dev.output).toMatch(/beta\s+feature\s+javascript/)
+it(
+  'list prints a count for the holdout',
+  async () => {
+    const dev = await cli(['list'])
+    expect(dev.code, dev.output).toBe(0)
+    expect(dev.output).toMatch(/alpha\s+feature\s+javascript/)
+    expect(dev.output).toMatch(/beta\s+feature\s+javascript/)
 
-  addProblem(holdout, 'other-secret', 'holdout')
-  const held = await cli(['list', '--split', 'holdout'])
-  expect(held.code, held.output).toBe(0)
-  expect(held.output.trim()).toBe('2 holdout problems')
-  expect(held.output).not.toContain(SECRET_PROBLEM)
-  expect(held.output).not.toContain('feature')
-  expect(held.output).not.toContain('javascript')
+    addProblem(holdout, 'other-secret', 'holdout')
+    const held = await cli(['list', '--split', 'holdout'])
+    expect(held.code, held.output).toBe(0)
+    expect(held.output.trim()).toBe('2 holdout problems')
+    expect(held.output).not.toContain(SECRET_PROBLEM)
+    expect(held.output).not.toContain('feature')
+    expect(held.output).not.toContain('javascript')
 
-  const refused = await cli(['list', '--split', 'nope'])
-  expect(refused.code).toBe(2)
-  expect(refused.output).toContain('SPLIT_REQUIRED')
-})
+    const refused = await cli(['list', '--split', 'nope'])
+    expect(refused.code).toBe(2)
+    expect(refused.output).toContain('SPLIT_REQUIRED')
+  },
+  SLOW_TEST_MS
+)
 
 it(
   'report rewrites from the unit files',
