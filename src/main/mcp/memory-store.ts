@@ -1785,7 +1785,7 @@ export async function queryMemory(
   // The entries of the pages that can hold one.
   const entries = new Map<string, ParsedEntry[]>()
   const searchFor = (text: string): WordSearch =>
-    wordSearch(text, undefined, { longByPassage: true })
+    wordSearch(text, undefined, { longByPassage: true, forms: true })
   const main = searchFor(query)
   const searches = [main, ...phrasings.also.map(searchFor)]
   // What the searches of one page looked up, emptied for the next; none when one search reads it.
