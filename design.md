@@ -9648,9 +9648,13 @@ MCP · Session · Advanced · **Danger zone**. Controls, **only existing tokens*
 - **A choice that takes the limits away** (`LaunchOption.riskKey`; Codex's Bypass posture, T545 F8): while
   it is effective, chosen here **or inherited**, a **risk line** stands under the control:
   `triangle-alert` 13px and one sentence in `--text-warning` 11px that names the choice and says what the
-  client then does (`LaunchRisk.vue`). An inherited one also has its pill in `border-red` + `text-red`
+  client then does (`LaunchChoiceLine.vue`). An inherited one also has its pill in `border-red` + `text-red`
   with no fill (`SegmentedControl` option `markInherited`): the red says what it is, the missing fill that
   it was not chosen here. The New session dialog shows the same line while Advanced is closed. While the row is not shown (its client was not probed yet), the line stands under the form's intro.
+- **A choice with something to know** (`LaunchOption.noteKey`; Codex's Read only posture, T545 F8): in the
+  same places and under the same conditions, one sentence in `--text-3` 11px, no icon, no colour on the
+  pill: a fact, not a warning. For Read only it is the read-only line of the session's hover card
+  (`sessionLimits.readOnlyRules`).
 - **Escape hatch (`extraArgs`):** free mono input; a `--text-warning` warning +
   `triangle-alert` icon lists flags that will be **ignored** (the session-breaking
   denylist — `--resume`, `--print`, `--session-id`, … — blocked in the main process by
@@ -10148,8 +10152,9 @@ menu** below it. With one enabled client the row is absent and the dialog is exa
   CLI, Model, Effort, Posture (Ask, Read only, Bypass) and Normal screen, and no Extra arguments: its
   terminal takes no other option in a session Harnu started (T545 F8). No
   Claude-only row (Chrome, IDE, Provider) is offered. The values travel one-shot, not persisted.
-- **Risk line** (T545 F8): while the session would start with a choice that takes the client's limits away
-  (`LaunchOption.riskKey`), saved or chosen, the risk line of the launch form (see "Claude Boot") stands
+- **Risk line and note** (T545 F8): while the session would start with a choice that takes the client's limits away
+  (`LaunchOption.riskKey`), or with one there is something to know about (`noteKey`), saved or chosen, the
+  line of the launch form (see "Claude Boot") stands
   under the intro line, so it is read without opening Advanced. With Advanced open only the form's own is
   shown, next to its control.
 - **Start session** starts the chosen client and remembers it as the folder's last-used client.

@@ -85,7 +85,12 @@ export const CODEX_LAUNCH_CATALOG: LaunchCatalog = {
           newOnly: true,
           options: [
             { value: 'ask', posture: 'ask', labelKey: 'clients.posture.ask' },
-            { value: 'read-only', posture: 'read-only', labelKey: 'clients.posture.read-only' },
+            {
+              value: 'read-only',
+              posture: 'read-only',
+              labelKey: 'clients.posture.read-only',
+              noteKey: 'sessionLimits.readOnlyRules'
+            },
             {
               value: 'bypass',
               posture: 'bypass',

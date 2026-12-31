@@ -36,6 +36,8 @@ export interface LaunchOption {
   operatorOnly?: true
   /** The choice takes the client's limits away: the sentence, with `{client}`, shown while it counts. */
   riskKey?: string
+  /** What to know about the choice, shown the same way but as a fact, not a warning. */
+  noteKey?: string
 }
 
 export interface LaunchRow {
@@ -227,14 +229,21 @@ export function sanitizeClientLaunchConfig(
   return out
 }
 
-/** The risk sentence of a row's choice, its own or the inherited one, if it has one. */
-export function riskOf(
+export interface ChoiceLine {
+  key: string
+  risk: boolean
+}
+
+/** The sentence of a row's choice, its own or the inherited one, if it has one. */
+export function choiceLine(
   row: LaunchRow,
   own: Record<string, unknown>,
   inherited: Record<string, unknown> = {}
-): string | undefined {
+): ChoiceLine | undefined {
   const value = own[row.key] ?? inherited[row.key]
-  return row.options?.find((o) => o.value === value)?.riskKey
+  const choice = row.options?.find((o) => o.value === value)
+  const key = choice?.riskKey ?? choice?.noteKey
+  return key === undefined ? undefined : { key, risk: choice?.riskKey !== undefined }
 }
 
 /**

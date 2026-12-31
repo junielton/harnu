@@ -110,7 +110,7 @@ Turn Codex CLI on in [Settings → Clients](settings.md#clients) and restart Har
 **Startup options.** The New session dialog, a folder's **Startup options…** and Settings → Startup offer four for Codex. What you leave empty is what your own Codex settings say, except [who answers its requests](approval-inbox.md#who-answers).
 
 - **Model** and **Effort**: any that your Codex offers.
-- **Posture**: **Ask** works in the folder and asks before it leaves the sandbox. **Read only** changes no file unless you allow it. **Bypass** runs everything without a sandbox and without a question.
+- **Posture**: **Ask** works in the folder and asks before it leaves the sandbox. **Read only** changes no file unless you allow it; a command you once answered with "don't ask again" [still runs outside that limit](approval-inbox.md#dont-ask-again-in-codexs-terminal), and the form says so. **Bypass** runs everything without a sandbox and without a question.
 - **Normal screen**: Codex writes into the terminal's normal screen, so you can scroll back. If the installed Codex no longer has this option, Harnu leaves it out.
 
 Model, effort and posture are for new sessions. A conversation you open again keeps the ones it had, and a copy keeps the posture. That holds before its first message and after a restart of Harnu, too, and what you change in the terminal with `/permissions` counts from then on. If a conversation has no message yet and Harnu does not know what it was started with, for example because you started it in your own terminal, Harnu opens it **Read only** and says so once in Activity; change that with `/permissions`.

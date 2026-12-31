@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { TriangleAlert, Server } from '@lucide/vue'
-import LaunchRisk from './LaunchRisk.vue'
+import LaunchChoiceLine from './LaunchChoiceLine.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 import { useClaudeBootStore } from '../stores/claudeBoot'
 import { useClientsStore } from '../stores/clients'
@@ -11,8 +11,9 @@ import type { ProviderId } from '../../../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
 import {
   catalogRows,
-  riskOf,
+  choiceLine,
   visibleLaunchSections,
+  type ChoiceLine,
   type LaunchRow,
   type LaunchSection
 } from '../../../shared/client-settings'
@@ -129,12 +130,12 @@ const fieldPlaceholder = computed(() => {
     : t('clientLaunch.unsetPlaceholder', { client: clientName.value })
 })
 
-const risksOf = (rows: LaunchRow[]): string[] =>
-  rows.flatMap((r) => riskOf(r, props.modelValue, props.inherited) ?? [])
-/** The risks of rows that are not shown, such as a posture before the client was probed. */
-const hiddenRisks = computed(() => {
+const linesOf = (rows: LaunchRow[]): ChoiceLine[] =>
+  rows.flatMap((r) => choiceLine(r, props.modelValue, props.inherited) ?? [])
+/** The lines of rows that are not shown, such as a posture before the client was probed. */
+const hiddenLines = computed(() => {
   const shown = new Set(SECTIONS.value.flatMap((s) => s.rows).map((r) => r.key))
-  return catalog.value ? risksOf(catalogRows(catalog.value).filter((r) => !shown.has(r.key))) : []
+  return catalog.value ? linesOf(catalogRows(catalog.value).filter((r) => !shown.has(r.key))) : []
 })
 
 // Inherited (effective-from-above) values, surfaced on un-overridden fields.
@@ -288,10 +289,10 @@ const eyebrowText = (k: string): string =>
       {{ unavailable ? t('clientLaunch.unavailable') : introText }}
     </p>
 
-    <LaunchRisk
-      v-for="risk in hiddenRisks"
-      :key="risk"
-      :risk-key="risk"
+    <LaunchChoiceLine
+      v-for="line in hiddenLines"
+      :key="line.key"
+      :line="line"
       :client="clientName"
       style="margin-bottom: 14px"
     />
@@ -423,10 +424,10 @@ const eyebrowText = (k: string): string =>
             :aria-label="label(f)"
             @update:model-value="setSelect(f.key, $event as string | undefined)"
           />
-          <LaunchRisk
-            v-for="risk in risksOf([f])"
-            :key="risk"
-            :risk-key="risk"
+          <LaunchChoiceLine
+            v-for="line in linesOf([f])"
+            :key="line.key"
+            :line="line"
             :client="clientName"
             style="margin-top: 6px"
           />
