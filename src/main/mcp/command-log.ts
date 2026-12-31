@@ -1085,59 +1085,95 @@ export function createCommandLog(deps: CommandLogDeps): {
     }
     // Who may be seen is decided now, folder by folder and by this query, before anything is
     // counted: a record that may not be seen takes no place and weighs on no word.
-    const from = await seenFrom(checkout, names, each, denied)
-    let visible = 0
+    const judged = await judgeFolders(checkout, names, each)
+    const blocked = names.map((dir, number) => number > 0 && !!denied?.(dir))
+    /** As `judge` gives it: the session folder's refusal, else what the working directory says. */
+    const verdict = (folder: number, cwd: number, time: number): ReturnType<typeof verdictOf> => {
+      const [own, at] = judged(folder, cwd)
+      const said = verdictOf(own, time)
+      return said === 'refused' ? said : (verdictOf(at, time) ?? said)
+    }
+    let shown = 0
     each((folder, cwd, time) => {
-      if (time >= from[folder] && time >= from[cwd]) visible++
+      if (!verdict(folder, cwd, time) && !blocked[folder] && !blocked[cwd]) shown++
     })
-    ranked.count(visible)
+    ranked.count(shown)
     let stale = false
     const lists = await ranked.lists(deps.pause, ({ folder, cwd, time }) => {
-      if (time >= from[folder] && time >= from[cwd]) return true
-      // Refused by the switch, not only blocked for this asker: what is kept is out of date.
-      stale ||= !denied?.(names[folder]) && !denied?.(names[cwd])
-      return false
+      // The switch first, so that what it refuses is erased also where the asker is blocked. Only
+      // what a build would erase makes the log look old.
+      const said = verdict(folder, cwd, time)
+      stale ||= said === 'refused'
+      return !said && !blocked[folder] && !blocked[cwd]
     })
     return { lists, read, whole, stale }
   }
 
+  /** What the switch says of one folder of this query's records. */
+  interface Seen {
+    /** The time its records are seen from: 0 all of them, Infinity none. */
+    from: number
+    /** Git cannot tell: none is seen, and none is to be erased. */
+    unknown: boolean
+  }
+
+  const verdictOf = ({ from, unknown }: Seen, time: number): 'refused' | 'unknown' | null =>
+    time >= from ? null : unknown ? 'unknown' : 'refused'
+
   /**
-   * For each folder of `names`, the time its records are seen from: 0 all of them, Infinity none.
-   * Each folder is asked about once; one whose switch was turned back on, for where that was.
+   * For a record's folder and working directory, what the switch says of each, as `judge` asks it:
+   * a directory outside the session folder is one elsewhere. Each is asked about once; one whose
+   * switch was turned back on, for where that was.
    */
-  async function seenFrom(
+  async function judgeFolders(
     checkout: string,
     names: readonly string[],
-    each: (line: (folder: number, cwd: number, time: number) => void) => void,
-    denied: ((folder: string) => boolean) | undefined
-  ): Promise<number[]> {
-    const from = [0]
-    for (let number = 1; number < names.length; number++) {
-      const dir = names[number]
-      if (denied?.(dir)) {
-        from.push(Infinity)
-        continue
+    each: (line: (folder: number, cwd: number, time: number) => void) => void
+  ): Promise<(folder: number, cwd: number) => readonly [Seen, Seen]> {
+    const all: Seen = { from: 0, unknown: false }
+    /** By folder number, twice over: as the session folder or under it, and as one elsewhere. */
+    const said: Seen[] = []
+    const pairs = new Map<number, readonly [number, number]>()
+    const keysOf = (folder: number, cwd: number): readonly [number, number] => {
+      const pair = folder * names.length + cwd
+      let keys = pairs.get(pair)
+      if (!keys) {
+        const elsewhere = cwd > 0 && !names[cwd].startsWith(names[folder] + sep)
+        pairs.set(pair, (keys = [folder * 2, cwd * 2 + (elsewhere ? 1 : 0)]))
       }
-      const refusal = await deps.refusalOf(dir, checkout, null)
-      if (refusal !== 'before-on') {
-        from.push(refusal === null ? 0 : Infinity)
+      return keys
+    }
+    each(keysOf)
+    for (const key of new Set([...pairs.values()].flat())) {
+      const number = key >> 1
+      if (!number) continue
+      const dir = names[number]
+      const elsewhere = key % 2 === 1
+      const answer = await deps.refusalOf(dir, checkout, null, elsewhere)
+      if (answer !== 'before-on') {
+        said[key] = answer ? { from: Infinity, unknown: answer === 'unknown' } : all
         continue
       }
       const times: number[] = []
       each((folder, cwd, time) => {
-        if (folder === number || cwd === number) times.push(time)
+        const [own, at] = keysOf(folder, cwd)
+        if (own === key || at === key) times.push(time)
       })
       times.sort((a, b) => a - b)
       let low = 0
       let high = times.length
       while (low < high) {
         const middle = (low + high) >> 1
-        if ((await deps.refusalOf(dir, checkout, written(times[middle]))) === null) high = middle
+        const then = written(times[middle])
+        if ((await deps.refusalOf(dir, checkout, then, elsewhere)) === null) high = middle
         else low = middle + 1
       }
-      from.push(times[low] ?? Infinity)
+      said[key] = { from: times[low] ?? Infinity, unknown: false }
     }
-    return from
+    return (folder, cwd) => {
+      const [own, at] = keysOf(folder, cwd)
+      return [said[own] ?? all, said[at] ?? all]
+    }
   }
 
   async function search(
@@ -1182,8 +1218,9 @@ export function createCommandLog(deps: CommandLogDeps): {
           if (bytes[place.length] !== 10 || timeAt(bytes, 0) !== place.time) continue
           const record = parseRecord(bytes.toString('utf8', 0, place.length))
           if (!record) continue
-          if (await refused(record)) {
-            stale = true
+          const verdict = await refused(record)
+          if (verdict) {
+            stale ||= verdict === 'refused'
             continue
           }
           if (denied?.(record.folder) || (record.cwd !== undefined && denied?.(record.cwd))) {
