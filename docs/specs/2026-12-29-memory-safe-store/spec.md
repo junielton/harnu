@@ -310,3 +310,5 @@ Not measured: how often the clash rules are wrong on real entries. On this memor
 | 2026-12-30 | deviation | Found by D-S-10. The global memory's own entries are not checked, only the project's decisions and typed pages.                                                    | leader |
 | 2026-12-30 | deviation | Found by D-S-5. A page that still holds only Harnu's starting text counts as missing when a backup is restored.                                                    | leader |
 | 2026-12-30 | deviation | Found by D-S-5. Clear history keeps a history of another project that was set aside at the same path, and says so.                                                 | leader |
+| 2026-12-30 | deviation | Found by D-S-7, open and not fixed: an old session digest that words an ended rule differently can still replace it, and the new page carries no end date.         | leader |
+| 2026-12-30 | deviation | Found by D-S-7, open and not fixed: with "Ask before agent actions" on, a bad `expires` is refused only after Allow, as a bad `supersedes` is.                     | leader |
