@@ -1624,9 +1624,10 @@ async function load(path: string, fit: boolean): Promise<void> {
   phase = 'loading'
   wantsFit ||= fit
   state.value = { status: 'loading' }
-  let drawing = 0
+  let began = 0
   try {
     const res = await window.api.canvasRead(path)
+    if (res.ok) began = performance.now()
     const tooBig =
       res.ok && !drawnAnyway.has(askedFor(path)) && canvasWork(res.doc, 'pane') > CANVAS_WORK_LIMIT
     const found = res.ok && !tooBig ? await resolveImages(res.doc, dirname(res.path)) : {}
@@ -1635,6 +1636,7 @@ async function load(path: string, fit: boolean): Promise<void> {
       // The operator edited the board while this was read: theirs stays (§7.3 case B).
       state.value = { status: 'ready' }
       staleOnDisk.value = true
+      began = 0
       return
     }
     shown.value = seen
@@ -1655,7 +1657,6 @@ async function load(path: string, fit: boolean): Promise<void> {
       // The host is `v-show`n rather than `v-if`d, so it already has layout — but
       // wait a tick anyway so a first mount measures a laid-out container.
       await nextTick()
-      drawing = performance.now()
       fit = wantsFit
       wantsFit = false
       await draw(res.doc, fit)
@@ -1670,13 +1671,13 @@ async function load(path: string, fit: boolean): Promise<void> {
     graph.value?.cleanHistory()
     refreshHistoryFlags()
   } finally {
-    if (mine === turn) void rest(mine, drawing)
+    if (mine === turn) void rest(mine, began)
   }
 }
 
 /**
- * Leave the window alone for as long as the drawing begun at `from` took (0: nothing was drawn), so a file
- * rewritten many times a second does not keep it busy. Then follow the file again, from its last version.
+ * Leave the window alone for as long as the work begun at `from` took, so a file rewritten many times a
+ * second does not keep it busy (0: nothing was). Then follow the file again, from its last version.
  */
 async function rest(mine: number, from: number): Promise<void> {
   phase = 'resting'
@@ -1687,8 +1688,8 @@ async function rest(mine: number, from: number): Promise<void> {
       new Promise<void>((done) => graph.value?.once('render:done', () => done())),
       pause(DRAWN_BY_MS)
     ])
-    await pause(performance.now() - from)
   }
+  if (from > 0) await pause(performance.now() - from)
   if (mine !== turn || unmounted) return
   phase = 'idle'
   if (changes.value !== shown.value) void follow()
