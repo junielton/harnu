@@ -34,6 +34,9 @@ vi.mock('../src/renderer/src/lib/terminal-file-links', () => ({
 }))
 vi.mock('../src/renderer/src/lib/terminalKeymap', () => ({ installTerminalKeymap: () => {} }))
 
+// jsdom has no layout, and the markdown pane's editor measures ranges.
+Range.prototype.getClientRects = () => [] as unknown as DOMRectList
+
 const A = '/work/acme'
 const B = '/work/api-gateway'
 
