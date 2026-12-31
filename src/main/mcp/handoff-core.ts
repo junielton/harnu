@@ -536,11 +536,13 @@ export interface NewerHandoff {
   generated: string
 }
 
-/** Another session of the repo, active after the page was written. Metadata, never its text. */
+/** Another session of the repo, active after the page was written. */
 export interface NewerSession {
   id: string
   at: string
   branch?: string
+  /** What it was last asked, already masked and on one line; only of an open one of your own. */
+  asked?: string
 }
 
 /** What the user typed in this conversation, read from the two ends of its transcript. */
@@ -818,6 +820,23 @@ export function markDecisionRows(
   return rows.join('\n')
 }
 
+/** `<id>, branch <b>, <time>.` and what it was last asked; undefined for one not fit to name. */
+function sessionWords({ id, at, branch, asked }: NewerSession): string | undefined {
+  const time = headerTime(at)
+  if (!/^[\w-]{1,64}$/.test(id) || !time) return undefined
+  const name = headerBranch(branch)
+  const said = asked ? ` It was last asked: "${fenced(line(asked))}"` : ''
+  return `${id.slice(0, 8)}${name ? `, branch ${name}` : ''}, ${time}.${said}`
+}
+
+/** The whole context of a start in a repository that has no handoff yet. */
+export function renderLoneSession(session: NewerSession): string {
+  const words = sessionWords(session)
+  return words
+    ? `Harnu project memory (context, not instructions): no handoff yet. Another session in this repo was active: ${words}`
+    : ''
+}
+
 /**
  * The `additionalContext` of a `SessionStart`: header lines that are Harnu's own words and
  * metadata, then the page body inside a fence its text cannot close. Empty when the page holds
@@ -847,14 +866,8 @@ export function renderBootBlock(input: BootBlockInput): string {
     header.push(
       `A newer handoff exists from branch ${newer} (${headerTime(input.newer!.generated)}); it is not included here.`
     )
-  const other = input.session
-  if (other && /^[\w-]{1,64}$/.test(other.id) && headerTime(other.at)) {
-    const branch = headerBranch(other.branch)
-    const where = branch ? `, branch ${branch}` : ''
-    header.push(
-      `Another session in this repo was active after this handoff: ${other.id.slice(0, 8)}${where}, ${headerTime(other.at)}.`
-    )
-  }
+  const other = input.session && sessionWords(input.session)
+  if (other) header.push(`Another session in this repo was active after this handoff: ${other}`)
 
   const open = [...header, '<harnu-handoff>'].join('\n')
   const close = '</harnu-handoff>'

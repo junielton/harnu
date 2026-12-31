@@ -20,7 +20,7 @@ import { probeGitMeta } from './git-probe'
 import { agentBrief } from './handoff-brief'
 import { claimStart, globalStartAllowed, type StartKind } from './handoff-global'
 import { compactRecap } from './handoff-recap'
-import { unendedRecap } from './handoff-unended'
+import { captured, lastAsked, ownSession, unendedRecap } from './handoff-unended'
 import type { SessionStartRole } from './hook-settings-blob'
 import { atomicWriteFile } from './mcp/atomic-write'
 import {
@@ -31,6 +31,7 @@ import {
   pageBranch,
   pickBootPage,
   renderBootBlock,
+  renderLoneSession,
   typedPrompts,
   type NewerSession,
   type SessionPrompts
@@ -62,6 +63,10 @@ const SESSIONS_WAIT_MS = 150
 const SESSIONS_UNTIL_MS = 750
 /** The session that wrote a page writes a little more while it ends; that is not newer work. */
 const OWN_TAIL_MS = 60_000
+/** What another session was last asked is read until this long after the start asked. */
+const ASKED_UNTIL_MS = 600
+/** In a repository with no handoff, a session active this recently is still named. */
+const LONE_MS = 24 * 60 * 60_000
 /** What is read at each end of a transcript. */
 const TRANSCRIPT_CHUNK = 64 * 1024
 /**
@@ -86,7 +91,7 @@ export interface InjectionDeps {
   pendingWrite: (memoryDir: string) => Promise<void> | undefined
   snapshot: (memoryDir: string, branchKey: string) => string | undefined
   /** The sessions of the folder's repository, from what the main process holds. */
-  sessions: (folder: string) => Promise<NewerSession[]>
+  sessions: (folder: string) => Promise<RepoSession[]>
   /** The titles of the global memory as one block, or nothing to say. */
   globalBlock: () => Promise<string>
   now: () => number
@@ -102,7 +107,8 @@ export interface InjectionDeps {
   unendedRecap: typeof unendedRecap
 }
 
-export type RepoSession = NewerSession
+/** With the folder it was in, which its transcript is found from. */
+export type RepoSession = NewerSession & { folder?: string }
 
 export interface InjectionRecord {
   at: string
@@ -323,7 +329,7 @@ async function promptsOf(
 }
 
 /** The transcripts beside this session's own, by their file times. */
-async function siblingTranscripts(transcript: string): Promise<NewerSession[]> {
+async function siblingTranscripts(transcript: string): Promise<RepoSession[]> {
   const dir = path.dirname(transcript)
   const names = (await fs.readdir(dir)).filter((n) => n.endsWith('.jsonl'))
   return Promise.all(
@@ -339,7 +345,7 @@ async function siblingTranscripts(transcript: string): Promise<NewerSession[]> {
  * or, outside a checkout, the folder at that very path. A folder is never picked for holding the
  * starting one, since it may be another project's.
  */
-async function fleetSessions(folder: string): Promise<NewerSession[]> {
+async function fleetSessions(folder: string): Promise<RepoSession[]> {
   const { scanFolders } = await import('./claude-reader')
   const [folders, { repoId }] = await Promise.all([scanFolders(), probeGitMeta(folder)])
   const at = path.resolve(folder)
@@ -348,6 +354,7 @@ async function fleetSessions(folder: string): Promise<NewerSession[]> {
     f.sessions.map((s) => ({
       id: s.sessionId,
       at: s.modified,
+      folder: f.path,
       ...(s.gitBranch ? { branch: sanitizeQuoted(s.gitBranch) } : {})
     }))
   )
@@ -358,11 +365,11 @@ const writerOf = (page: string): string | undefined => /^session: (\S+)$/m.exec(
 
 /** The newest session active after the page was written, other than the one starting. */
 function newerThan(
-  sessions: NewerSession[],
+  sessions: RepoSession[],
   generated: string,
   page: string,
   starting: string
-): NewerSession | undefined {
+): RepoSession | undefined {
   const writer = writerOf(page)
   const since = Date.parse(generated)
   return sessions
@@ -370,6 +377,46 @@ function newerThan(
       (s) => s.id !== starting && Date.parse(s.at) > since + (s.id === writer ? OWN_TAIL_MS : 0)
     )
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0]
+}
+
+// ---- What another session was asked (S-7) -----------------------------------
+
+/**
+ * `session` with what it was last asked, when that may be told and is read in time. A fork already
+ * holds what the conversation it copied was asked.
+ */
+async function withAsked(
+  session: RepoSession,
+  { cwd, asked, forkOf }: Start
+): Promise<NewerSession> {
+  if (session.id === forkOf) return session
+  const until = asked + ASKED_UNTIL_MS
+  const said = await within(
+    lastAsked(session.folder ?? cwd, session.id, until),
+    Math.max(0, until - Date.now()),
+    ''
+  )
+  return said ? { ...session, asked: said } : session
+}
+
+/**
+ * The one line of a start with no handoff: the newest session of the operator's own active in the
+ * last day, or nothing.
+ */
+async function loneLine(deps: InjectionDeps, start: Start): Promise<string> {
+  const { cwd, sessionId, forkOf } = start
+  const since = deps.now() - LONE_MS
+  const recent = (await within(deps.sessions(cwd), SESSIONS_WAIT_MS, []))
+    .filter((s) => s.id !== sessionId && s.id !== forkOf && Date.parse(s.at) > since)
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+  for (const session of recent) {
+    if (!(await ownSession(session.id))) continue
+    const at = Date.parse(session.at)
+    const open = await captured(cwd, at)
+    if (!open || !(await captured(session.folder ?? cwd, at))) return ''
+    return renderLoneSession(await withAsked(session, start))
+  }
+  return ''
 }
 
 // ---- The answer -------------------------------------------------------------
@@ -406,15 +453,16 @@ interface Start {
   local?: boolean
 }
 
-/** The handoff a start is given and what the record says of it, or null for none. */
-async function handoffFor(
-  deps: InjectionDeps,
-  { source, cwd, sessionId, transcript, forkOf, asked, local }: Start
-): Promise<{
+/** What a start is given; `page` is what the record says of the handoff, when it holds one. */
+interface Given {
   context: string
   memoryDir: string
-  page: Pick<InjectionRecord, 'branch' | 'snapshot' | 'promptChars'>
-} | null> {
+  page?: Pick<InjectionRecord, 'branch' | 'snapshot' | 'promptChars'>
+}
+
+/** The handoff a start is given, the line that stands for none, or null for nothing. */
+async function handoffFor(deps: InjectionDeps, start: Start): Promise<Given | null> {
+  const { source, cwd, sessionId, transcript, forkOf, asked, local } = start
   // A closed memory gives a session nothing of the project, and the session still starts.
   const loc = await deps.locate(cwd).catch((err: unknown) => {
     if (err instanceof MemoryNotFollowedError) return null
@@ -437,7 +485,12 @@ async function handoffFor(
       ? deps.snapshot(loc.memoryDir, branchKeyOf(loc.branch))
       : undefined
   const picked = pickBootPage({ hot, snapshot })
-  if (!picked) return null
+  if (!picked) {
+    // A terminal session is served only from a handoff of this machine (D-5).
+    if (local || (source !== 'startup' && source !== 'clear')) return null
+    const alone = await loneLine(deps, start).catch(() => '')
+    return alone ? { context: alone, memoryDir: loc.memoryDir } : null
+  }
 
   // A page from before the handoff carries no time of its own: the file's stands in.
   const derived = handoffGenerated(picked.page)
@@ -471,6 +524,8 @@ async function handoffFor(
   const sessions = await within(deps.sessions(cwd), sessionsWait, null)
   const others =
     sessions ?? (transcript ? await siblingTranscripts(transcript).catch(() => []) : [])
+  const other = newerThan(others, generated, picked.page, sessionId)
+  const session = other && (await withAsked(other, start))
 
   const context = renderBootBlock({
     sessionId,
@@ -485,7 +540,7 @@ async function handoffFor(
     checks: checkMarks(await flags),
     modified,
     newer: picked.newer,
-    session: newerThan(others, generated, picked.page, sessionId),
+    session,
     ...(source === 'compact' && transcript
       ? {
           prompts: await promptsOf(
@@ -512,13 +567,15 @@ const text = (value: unknown): string => (typeof value === 'string' ? value : ''
 /** A given handoff as an answer, recorded once it has really been answered. */
 function handoffAnswer(
   deps: InjectionDeps,
-  given: NonNullable<Awaited<ReturnType<typeof handoffFor>>>,
+  given: Given,
   { sessionId, source }: Start,
   context: string = given.context
 ): BootAnswer {
   return {
     context,
-    delivered: () =>
+    delivered: () => {
+      // The record is of the handoff, which a lone line about a session is not.
+      if (!given.page) return
       record(given.memoryDir, {
         at: new Date(deps.now()).toISOString(),
         sessionId,
@@ -526,6 +583,7 @@ function handoffAnswer(
         chars: context.length,
         ...given.page
       })
+    }
   }
 }
 
