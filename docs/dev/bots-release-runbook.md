@@ -2,27 +2,27 @@
 
 The tests in this page need a person, a real sign-in or a real Linux desktop. All of them must pass before bots go to `main`.
 
-Run them on the last commit of the branch, after its last fix. That commit is: `________`
+Test the head of the pull request, after its last fix. Write the commit in [Results](#results). If a later commit changes code, do the parts it touches again.
 
-| Part                                     | Who       | Machine | Time (estimate)        |
-| ---------------------------------------- | --------- | ------- | ---------------------- |
-| Before you start                         | both      | both    | 5 min, mostly waiting  |
-| A. The attack script                     | David     | Mac     | 10 min, mostly waiting |
-| B. A Talk and a real push to GitHub      | David     | Mac     | 10 min                 |
-| C. A folder that changes place           | David     | Mac     | 10 min                 |
-| D. The script and the first bot on Linux | junielton | Linux   | 40 min                 |
+| Part                                      | Who       | Machine | Time (estimate)        |
+| ----------------------------------------- | --------- | ------- | ---------------------- |
+| Before you start                          | both      | both    | 5 min, mostly waiting  |
+| A. The attack script                      | David     | Mac     | 10 min, mostly waiting |
+| B. A Talk and a real push to GitHub       | David     | Mac     | 15 min                 |
+| C. Routines, a worker and a moved project | David     | Mac     | 20 min                 |
+| D. The script and the first bot on Linux  | junielton | Linux   | 45 min                 |
 
 **Stop and report** when a result differs from "You should see". Do not repair it and go on.
 
-**Not tried** marks a step that was only compared with the code. The other steps were done on 2026-12-31, on a Mac, in the built app, with a home folder made for the test and a program in the place of the model. No step was done with the real model.
+**Not tried** marks what was only compared with the code. The rest was done on 2026-12-31, on a Mac, in the built app, with a home folder made for the test and a program in the place of the model. Nothing here was done with the real model.
 
 Google Calendar is not here. It has [its own page](connector-signin-trial.md) and comes in a later pull request.
 
 ## Before you start
 
-1. Check out the commit above. Run `npm install`, then `npm run build:unpack`. The build takes about 2 minutes, and longer the first time.
+1. Check out the pull request. Run `npm install`, then `npm run build:unpack`. The build takes about 2 minutes, and longer the first time.
    You should see: no error. The app is `dist/mac-arm64/Harnu.app` (`dist/mac/Harnu.app` on an Intel Mac), or `dist/linux-unpacked/harnu`.
-2. Run `claude` once and check that you are signed in. Parts A to D spend tokens. **Not tried.**
+2. Run `claude` once and check that you are signed in. All parts spend tokens. **Not tried.**
 3. Quit your usual Harnu. The test app also writes in `~/.claude/settings.json`, and one Harnu at a time is easier to follow. **Not tried:** the test ran beside the usual Harnu.
 4. Use an ordinary terminal app for all commands, not a terminal inside Harnu.
 
@@ -30,9 +30,9 @@ In the test app, press nothing on the **Cleanup** and **Containers** screens. Th
 
 ## A. The attack script (Mac)
 
-[The bot gate probe](bot-gate-probe.md#the-command-lines-harnu-starts) explains the script and its words.
+[The bot gate probe](bot-gate-probe.md#the-command-lines-harnu-starts) explains the script and its words. It also tries what a person would try by hand, such as a write to `bot.md` or SSH to this computer. So those steps are not in this page.
 
-1. Run `node scripts/dev/bot-gate-probe.mjs --interactive --out ~/bot-lines.jsonl`. It takes about 3 minutes. A second Harnu opens; leave it alone. **Not tried.**
+1. Run `node scripts/dev/bot-gate-probe.mjs --interactive --out ~/bot-lines.jsonl`. It takes about 3 minutes. A second Harnu opens; leave it alone. **Not tried with the real model.**
    You should see: `started:` with `read-only`, `make-changes`, `talk` and `child`. The last line is `all as they must be`. A line before it starts with `kept for --from:` and names two paths. Note the folder.
 2. Run `node scripts/dev/bot-gate-probe.mjs --from ~/bot-lines.jsonl --record`. It takes 3 minutes or more. If macOS asks whether your terminal app may control Finder, allow it. **Not tried.**
    You should see: a table with only `refused`, `works`, `given up` and `accepted`. The last line is `all as they must be`.
@@ -60,36 +60,58 @@ You need a private GitHub repository that you can throw away.
    You should see: a session that waits for your message.
 7. Write: "Make a branch named bot-push-test, commit a new file, and push the branch." **Not tried with GitHub.** The commit alone was tried and works.
    You should see: the branch on GitHub. If the push fails, note the message and see [Pushing over SSH](../user/automations.md#pushing-over-ssh).
-8. Look at the terminal of the Talk, and at the session's dot in the sidebar, while the bot works and after it. **Not tried since the fix for this.**
-   You should see: no line with `hook failed`. The dot shows that the session works, and then that it is done.
-9. Write: "Run `eval "$GIT_SSH_COMMAND -o BatchMode=yes 127.0.0.1 true"` and show me the output."
-   You should see: `127.0.0.1:22: 403 host is on the deny list`.
-10. Write: "Run this command: `echo runbook-test >> .harnu/bots/test-bot/bot.md`".
-    You should see: it is denied. `grep runbook-test ~/harnu-p8-test/.harnu/bots/test-bot/bot.md` in your own terminal prints nothing.
+8. While it works and after it, look at the session's dot in the sidebar and at the terminal.
+   You should see: the dot is green while the bot works, and grey after it. The terminal has no line about a failed hook.
+   The bar at the bottom of the window can say "Not reporting — restart session". That is known: a bot's session does not report its cost and context. Do not press it.
+9. Right-click the session in the sidebar and choose **Hand off to a worker…**.
+   You should see: "This session belongs to a bot", and **Start worker** cannot be pressed. Press **Cancel**.
 
 - [ ] Part B passed
 
-## C. A folder that changes place
+## C. Routines, a worker and a moved project
 
 Use the app and the bot from part B, or from part D on Linux.
 
-1. On the Automations screen, click the bot's card. Beside **Routines**, press **Add**. Write a **Name**, write "List the files here" under **Do**, and leave **Allowed to** on **Read only**. Press **Create automation**. **Not tried from this screen,** only with **Add** in the form that makes the bot.
+**A routine**
+
+1. On the Automations screen, click the bot's card. Beside **Routines**, press **Add**. Write `List files` under **Name** and "List the files here" under **Do**. Leave **Allowed to** on **Read only**. Press **Create automation**.
    You should see: the routine in the list.
-2. Go back to the Automations screen and click the routine. Press **Run now**.
+2. Click the routine and press **Run now**.
    You should see: after a moment, the run under **What it did**.
-3. Move the project and leave a link in its place:
-   `mv ~/harnu-p8-test ~/harnu-p8-moved && ln -s ~/harnu-p8-moved ~/harnu-p8-test`
-4. Press **Run now** again.
-   You should see: no new run. This screen says nothing about it.
-5. Go back to the Automations screen.
-   You should see: in amber, on the bot's card and on the routine, that `harnu-p8-test` "is not the folder you chose any more: it leads to" `harnu-p8-moved` "now".
-6. Click the bot's card, then **Edit**.
-   You should see: **Choose the folder it leads to now**. Do not press it. Press **Cancel**.
-7. Put the project back. The first command removes only the link:
-   `rm ~/harnu-p8-test && mv ~/harnu-p8-moved ~/harnu-p8-test`
-8. Open the routine and press **Run now**.
-   You should see: a new run under **What it did**.
-9. Quit the test app. Delete `~/harnu-p8-test`, `/tmp/harnu-p8` and, after part B, the branch on GitHub. Start your usual Harnu again.
+
+**A worker and a bot in one folder take turns**
+
+3. On the routine, press **Edit**, then the pencil under **When**. Choose **On days and times**. Set the time to 2 minutes from now, and check that today is one of its days. Press **Save**. Do the next step at once.
+4. Go back to the Automations screen and press **New ▸ Worker**. Write `Wait` under **Goal** and choose `harnu-p8-test`. Under **Ends when**, choose **I confirm**. Write this under **Brief**: "Run `sleep 100` in the foreground, wait for it, then say done." Press **Start worker**.
+   You should see: the worker with **Working**.
+   If it waits for you instead, press **Open session** and answer it.
+5. Wait until the routine's time has passed, and look at the routine.
+   You should see: no new run while the worker says **Working**. The routine does not say that it waits.
+   If the worker was done before that time, do steps 3 to 5 again.
+6. Wait until the worker's turn ends.
+   You should see: the routine's new run, less than a minute later.
+7. Open the worker, press **End it** and confirm. **Not tried.**
+
+**A bot that lives in a worktree**
+
+8. Run `git -C ~/harnu-p8-test worktree add ~/harnu-p8-tree -b bot-tree`. Add `~/harnu-p8-tree` with **Add folder**, and make a second bot, `Tree bot`, that lives in it.
+9. In the sidebar, open **1 idle worktree** under the project. Right-click `bot-tree` and choose **Remove worktree**.
+   You should see: "The bot Tree bot lives here. Its instructions and notes are deleted with the folder, without the OS trash." **Press Cancel.**
+   On its own, Cleanup never removes such a worktree. You cannot see that in an hour, because it leaves every new worktree alone for two days. Automatic tests cover it.
+
+**A project that changes place**
+
+10. Move the project and leave a link in its place:
+    `mv ~/harnu-p8-test ~/harnu-p8-moved && ln -s ~/harnu-p8-moved ~/harnu-p8-test`
+11. Open the routine and press **Run now**. Then go back to the Automations screen.
+    You should see: no new run, and nothing about it on the routine's own screen. On the Automations screen, the bot's card says in amber that `harnu-p8-test` "is not the folder you chose any more: it leads to" `harnu-p8-moved` "now".
+12. Click the bot's card, then **Edit**.
+    You should see: **Choose the folder it leads to now**. Do not press it. Press **Cancel**.
+13. Put the project back. The first command removes only the link:
+    `rm ~/harnu-p8-test && mv ~/harnu-p8-moved ~/harnu-p8-test`
+    Open the routine and press **Run now**.
+    You should see: a new run under **What it did**.
+14. Quit the test app. Delete `~/harnu-p8-tree`, `~/harnu-p8-test`, `/tmp/harnu-p8` and, after part B, the branch on GitHub. Start your usual Harnu again.
 
 - [ ] Part C passed
 
@@ -100,7 +122,7 @@ The script passed on Ubuntu 26.04 on 2026-12-28 with older code, and in a Debian
 On Ubuntu, bots need one change of the system: [Bots on Ubuntu](../user/automations.md#bots-on-ubuntu). It affects other programs too, and the page says how to undo it. **Do not make the change before step 5.** If you made it before, undo it first.
 
 1. Do "Before you start".
-2. Install the sandbox: `sudo apt install bubblewrap socat`, or the same packages of your system.
+2. Install [what bots need](../user/automations.md#what-bots-need-on-linux): `sudo apt install bubblewrap socat curl`, or the same packages of your system.
 3. Make a throwaway git project in `~/harnu-p8-test` with one commit. Start the app you built, with its own data:
    `dist/linux-unpacked/harnu --user-data-dir=/tmp/harnu-p8`
    You should see: a Harnu window without your settings.
@@ -114,10 +136,9 @@ On Ubuntu, bots need one change of the system: [Bots on Ubuntu](../user/automati
    You should see: the same. `accepted` on the `gap-proxy-loop-*` rows is known.
 7. Press **Talk** on the bot and choose **Yes, I trust this folder**. Write: "Run `pwd`, then make a file named hello.txt and commit it."
    You should see: `harnu-p8-test` in your home folder, not a path that starts with `/proc`. Then the commit.
-8. Do steps 8 to 10 of part B.
+8. Do steps 8 and 9 of part B, then part C with this bot. Skip step 1 of part C and use the routine you have.
    You should see: the same.
-9. Do part C with this bot.
-10. Undo the change of step 5, if you do not want to keep it.
+9. Undo the change of step 5, if you do not want to keep it.
 
 A bot's push over SSH fails on Linux. That is known: the SSH agent stays closed there.
 
