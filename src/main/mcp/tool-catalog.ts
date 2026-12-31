@@ -38,8 +38,8 @@
  */
 
 import { z } from 'zod'
-import { REPO_RE } from '../automations/events-core'
 import { WINDOW_MAX_CHARS, WINDOW_MIN_CHARS } from './memory-window-core'
+import { REPO_RE } from '../automations/events-core'
 import type { TerminalGateState } from '../terminal-gate-core'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import {
