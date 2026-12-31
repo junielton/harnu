@@ -102,6 +102,98 @@ físico/fisgar música/museu política/polícia prática/prato
 rede/reza gosto/gosta barra/barreira conta/contato porta/porte corte/corta foco/foca troco/troca cheque/chega vale/vala ramo/rumo grupo/garupa campo/campa prazo/praça laço/laca faca/face nota/norte sorte/sorteio pena/pênalti tinta/tinto muro/murro
 `
 
+// Written by another model that saw only the task, and read after the rule stood. Unedited but for
+// the zero-width spaces it put inside eleven pairs, which would have kept those from ever matching.
+const EN_TRUE_2 = `
+file/files branch/branches commit/commits commit/committed commit/committing merge/merged
+merge/merging merge/merges run/running run/runs run/ran build/builds build/built test/tested
+test/testing review/reviews review/reviewed review/reviewing push/pushes push/pushed pull/pulling
+fetch/fetches fetch/fetched patch/patches fix/fixes fix/fixed fix/fixing query/queries query/queried
+query/querying retry/retries retry/retried copy/copies copy/copied apply/applies apply/applied
+deploy/deploys deploy/deployed deploy/deploying stop/stopped stop/stopping drop/dropped
+drop/dropping skip/skipped skip/skipping log/logged log/logging debug/debugged debug/debugging
+plan/planned plan/planning map/mapped map/mapping ship/shipped tag/tagged tag/tagging pin/pinned
+set/setting get/getting get/got put/putting submit/submitted refer/referred occur/occurred
+occur/occurring control/controlled cancel/cancelled format/formatting cache/cached cache/caching
+parse/parsed parse/parsing close/closed close/closing use/using use/used save/saving update/updated
+update/updating delete/deleted delete/deletes create/creating compile/compiled configure/configuring
+resolve/resolved rebase/rebasing release/released queue/queued queue/queuing die/dying tie/tied
+free/freed agree/agreed write/writes write/wrote write/written read/reading send/sent find/found
+break/broke break/broken freeze/frozen choose/chose choose/chosen make/made take/taken give/given
+begin/began throw/thrown hang/hung hold/held keep/kept leave/left lose/lost show/shown go/went
+do/done see/seen index/indices matrix/matrices vertex/vertices schema/schemata criterion/criteria
+datum/data analysis/analyses axis/axes child/children person/people leaf/leaves half/halves
+status/statuses alias/aliases class/classes process/processes process/processed address/addresses
+box/boxes hash/hashes match/matching key/keys array/arrays entry/entries library/libraries
+dependency/dependencies proxy/proxies server/servers button/buttons screen/screens note/notes
+`
+const EN_FALSE_2 = `
+new/news port/porter need/needle cover/covery migrate/migration us/use as/ass bus/bust car/care
+car/cares cap/caped plan/plane plan/planet hat/hated rat/rated mat/mated star/stared scar/scared
+tap/taped rob/robed cod/coding win/wined pin/pine bar/bared par/parse pars/parse tin/tiny von/vote
+log/login log/logic pass/passive mass/master post/poster serve/server render/rend number/numb
+corn/corner butt/button bud/budget pack/packet sock/socket buck/bucket tick/ticket mark/market
+tar/target line/linen line/lining ring/red bring/bred sing/singed string/stringent thing/thingstone
+king/kind sever/several even/event ever/every quest/question version/verse universe/university
+general/generous organ/organize commit/committee commit/commission deploy/deployment
+compile/compiler review/reviewer test/tester user/usage config/configure create/creation
+delete/deletion validate/valid valid/validity active/activity act/action direct/directory
+press/pressure proper/property prop/proper hard/hardly late/lately short/shortly respect/respective
+rely/reliable depend/dependency execute/executive author/authority auth/author code/codec mode/model
+mod/mode node/nod nod/noded not/note not/noted cut/cute dot/dote fir/fired fil/filed them/theme
+her/here bit/bite kit/kite site/sit fin/fine fin/fined spin/spine strip/stripe slop/slope pop/pope
+cop/copy cop/copies pan/pane van/vane cub/cube tub/tube hop/hoping mop/moping con/cone past/paste
+bath/bathe breath/breathe lose/loose fee/feed be/bed se/seed she/shed wed/we bus/busest ye/yes
+hi/his thin/thing spar/sparse brows/browser brow/browse lint/linter cluster/clustership
+contest/context trail/trial form/from
+`
+const PT_TRUE_2 = `
+arquivo/arquivos ramo/ramos erro/erros teste/testes tela/telas botão/botões função/funções
+versão/versões revisão/revisões configuração/configurações migração/migrações conexão/conexões
+exceção/exceções alteração/alterações permissão/permissões sessão/sessões padrão/padrões mão/mãos
+cidadão/cidadãos pão/pães capitão/capitães servidor/servidores computador/computadores valor/valores
+mês/meses país/países vez/vezes luz/luzes nível/níveis variável/variáveis painel/painéis
+papel/papéis funil/funis útil/úteis fácil/fáceis difícil/difíceis perfil/perfis azul/azuis
+local/locais canal/canais total/totais lençol/lençóis item/itens nuvem/nuvens imagem/imagens
+mensagem/mensagens ordem/ordens fim/fins álbum/álbuns novo/nova novo/novas rápido/rápida
+lento/lentas antigo/antiga vazio/vazia pronto/prontas aberto/aberta fechado/fechada salvo/salva
+enviado/enviadas corrigido/corrigida removido/removidos bom/boa mau/má todo/todas primeiro/primeira
+público/pública único/única inválido/inválidas desenvolvedor/desenvolvedora alemão/alemã
+testar/testando testar/testado testar/testou criar/crio criar/criamos criar/criaram enviar/enviava
+salvar/salvará salvar/salvaria apagar/apaguei carregar/carregue ficar/fiquei publicar/publiquem
+começar/comecei avançar/avance atualizar/atualizando atualizar/atualizou validar/validam
+rodar/rodando rodar/rodei mudar/mudaram compilar/compila executar/executados responder/respondendo
+responder/respondeu responder/respondido escrever/escrevi escrever/escrito correr/corremos
+mover/movia resolver/resolvida receber/recebem entender/entendeu conhecer/conheço proteger/protejo
+abrir/abrindo abrir/abriu abrir/aberto definir/definimos definir/definido excluir/excluído
+incluir/incluem construir/constrói sair/saí corrigir/corrijo dirigir/dirija seguir/sigo pedir/peço
+medir/meço subir/sobe servir/sirvo fazer/feito fazer/fez dizer/disse trazer/trouxe poder/pude
+pôr/posto ter/tinha vir/veio ver/visto ser/foi estar/estive haver/houve saber/soube querer/quis
+dar/deu
+`
+const PT_FALSE_2 = `
+caso/casa porto/porta para/parar porta/portal carta/carto prato/prata bolo/bola barro/barra
+modo/moda ponto/ponta banco/banca fila/filo mato/mata solo/sola cargo/carga quadro/quadra ramo/rama
+lenho/lenha fruto/fruta jarro/jarra cesto/cesta poço/poça saco/saca chão/chá peso/pêsames
+conto/conta grama/grampo suco/suca pasto/pasta lista/listra linha/linho marco/marca mala/malha
+fila/filha vela/velha cão/caos mas/más pais/país pai/paisagem avó/avô sábia/sabiá
+secretaria/secretária analise/anais rota/roto nota/noto cor/coral cor/corpo real/reaissance
+mal/mala sal/sala val/vala mil/mila tom/tomate sim/sino bem/bensal som/soma par/parede pá/páscoa
+migrar/migração configurar/configuração criar/criação criar/criatura criar/criança testar/testemunha
+testar/testa validar/validade executar/executivo compilar/compilador servir/servidor servir/serviço
+revisar/revisor atualizar/atualidade atual/atuar usar/usuário usar/usina ler/leite ver/verão
+ver/verde ser/sério ter/terra vir/vírus dar/dardo rodar/rodapé rodar/rodovia mudar/mudo
+mandar/mandato passar/pássaro passar/passivo contar/contrato contar/contato contar/contêiner
+portar/português aplicar/aplicativo programar/programador desenvolver/desenvolvimento
+carregar/carregador carregar/carreira entrar/entranha sair/saia enviar/enviesado apagar/apagão
+salvar/salvação pedir/pedidos medir/médico mover/móvel poder/poderoso saber/sabão querer/queridos
+fazer/fazenda partir/partido partir/partição permitir/permissão excluir/exclusivo incluir/inclusão
+imprimir/impressora ligar/ligeiro pagar/página pagar/pagão gerar/gerente gerar/geral gerir/gesso
+falha/falhou cadeia/cadeira nova/novela banco/banho forma/fórmula formar/formato chave/chaveiro
+rede/redação dado/dedo campo/campanha tela/telha código/codificar nuvem/nublado projeto/projétil
+ramo/ramal fonte/fronte lote/lotação mapa/mapear
+`
+
 type Pair = [string, string]
 const pairs = (list: string): Pair[] =>
   list
@@ -135,6 +227,41 @@ describe('the lists written before the rule', () => {
     })
 
     it(`${name}: the true pairs are found`, () => {
+      const missed = yes.filter(([a, b]) => !sameWord(a, b))
+      expect(1 - missed.length / yes.length, missed.join(' ')).toBeGreaterThanOrEqual(floor)
+    })
+  }
+})
+
+describe('the lists written by another model', () => {
+  const lists = [
+    {
+      name: 'English',
+      yes: pairs(EN_TRUE_2),
+      no: pairs(EN_FALSE_2),
+      floor: 0.89,
+      // `lining` is also a form of line; `singed` is singe, not sing.
+      wrong: ['line/lining', 'sing/singed']
+    },
+    {
+      name: 'Portuguese',
+      yes: pairs(PT_TRUE_2),
+      no: pairs(PT_FALSE_2),
+      floor: 0.67,
+      // An infinitive and its own participle, which the lists written first call one word.
+      wrong: ['pedir/pedidos', 'querer/queridos', 'partir/partido']
+    }
+  ]
+  /** `pais` with and without its accent: one word to the search before any rule. */
+  const foldedAlike = (a: string, b: string): boolean => formKeys(a)[0] === formKeys(b)[0]
+
+  for (const { name, yes, no, floor, wrong } of lists) {
+    it(`${name}: makes no false pair beyond the known ones and those of accent folding`, () => {
+      const made = no.filter(([a, b]) => !foldedAlike(a, b) && sameWord(a, b))
+      expect(made.map((pair) => pair.join('/'))).toEqual(wrong)
+    })
+
+    it(`${name}: the true pairs stay found`, () => {
       const missed = yes.filter(([a, b]) => !sameWord(a, b))
       expect(1 - missed.length / yes.length, missed.join(' ')).toBeGreaterThanOrEqual(floor)
     })
