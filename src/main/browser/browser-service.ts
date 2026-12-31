@@ -48,6 +48,9 @@ import type {
 import { readHelpers } from '../helpers-store'
 import { tabLayoutsStore } from '../tab-layouts-store'
 import { isFolderDenied } from '../mcp/permission-core'
+import { isArtifactTarget } from '../../shared/artifact-rule'
+import { checkMarkdownReadAllowed, markdownKnownRoots } from '../markdown-read'
+import { openOperatorPage, type OpenPageResult } from './open-page'
 import { createPageService, type PageService } from './page-service'
 import { createOverlayBridge, type OverlayBridge } from './overlay-bridge'
 import type { BrowserVerbDeps } from './verbs-core'
@@ -433,6 +436,41 @@ export function closeTabFromOperator(paneId: string, tabId: string): BrowserTabC
     browserLeases.forget(paneId)
   }
   return res
+}
+
+/**
+ * The operator opens an `.html` artifact (Explorer, a path, a link): a live panel of theirs. The renderer
+ * names the file; what may be shown, and from which root, is decided here.
+ */
+export async function openPageFromOperator(opts: {
+  folder: string
+  file: string
+}): Promise<OpenPageResult> {
+  const file = path.resolve(opts.file)
+  if (
+    !isArtifactTarget({ type: 'file', path: file }) ||
+    !checkMarkdownReadAllowed(file, await markdownKnownRoots()).ok
+  ) {
+    return { ok: false, error: 'PATH_NOT_ALLOWED' }
+  }
+  const deny = (await readUserProjects()).projects
+    .filter((p) => p.agentDenied === true)
+    .map((p) => p.path)
+  const result = await openOperatorPage(
+    { folder: opts.folder, file },
+    {
+      now: () => Date.now(),
+      newPaneId: () => `bp-${randomUUID().slice(0, 8)}`,
+      registry: browserRegistry,
+      host: getBrowserHost(),
+      pages: getPageService().seam,
+      folderBlocked: (folder) => isFolderDenied(folder, deny, os.homedir())
+    }
+  )
+  if (result.ok && !result.reused) {
+    void readOptInFor(opts.folder).then(() => host?.refresh(result.paneId))
+  }
+  return result
 }
 
 /** "Move to a new pane": the new pane is placed below the current one through the same event a popup pane uses. */

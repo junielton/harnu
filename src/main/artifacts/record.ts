@@ -5,7 +5,7 @@
  * goes to the audit log.
  */
 import { promises as fs } from 'node:fs'
-import { dirname, join, resolve, sep } from 'node:path'
+import { dirname, resolve, sep } from 'node:path'
 import { artifactKindOfFile, isArtifactTarget } from '../../shared/artifact-rule'
 import type { ArtifactVia } from '../../shared/artifacts'
 import { canonicalSessionId } from '../../shared/session-id'
@@ -119,6 +119,19 @@ async function isShown(file: string): Promise<boolean> {
   }
 }
 
+/**
+ * `open_file` renders this file instead of showing its text: an `.html` artifact of the repo (D-3). Asked apart
+ * from the recording, so a page whose recording fails is still a page.
+ */
+export async function isArtifactPage(folder: string, file: string): Promise<boolean> {
+  try {
+    if (artifactKindOfFile(file) !== 'page') return false
+    return isArtifactOfRepo(folder, file) && (await isShown(file))
+  } catch {
+    return false
+  }
+}
+
 /** `open_file`: only a deliverable is recorded, never a source file the agent wanted read. */
 export async function prepareOpenedFile(ask: ArtifactAsk, file: string): Promise<ArtifactShow> {
   try {
@@ -129,6 +142,3 @@ export async function prepareOpenedFile(ask: ArtifactAsk, file: string): Promise
   }
   return prepareArtifact(ask, { file })
 }
-
-/** Join a page root and a folder-relative address into the file it names. */
-export const pageFile = (root: string, relPath: string): string => join(root, ...relPath.split('/'))

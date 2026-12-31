@@ -23,6 +23,7 @@ import {
   getPageService,
   moveTabFromOperator,
   openOperatorPane,
+  openPageFromOperator,
   openTabFromOperator,
   startRecentFor,
   startServersFor
@@ -96,6 +97,17 @@ export function registerBrowserIpc(getWindow: () => BrowserWindow | null): void 
     } catch (err) {
       return { ok: false as const, error: err instanceof Error ? err.message : String(err) }
     }
+  })
+
+  // The operator opened an `.html` artifact (artifacts S-3): rendered, in a live panel.
+  handleApp('browser:openPage', (payload: unknown) => {
+    if (!isRecord(payload) || typeof payload.folder !== 'string' || !payload.folder) {
+      return { ok: false as const, error: 'BAD_ARGS' }
+    }
+    if (typeof payload.path !== 'string' || !payload.path) {
+      return { ok: false as const, error: 'BAD_ARGS' }
+    }
+    return openPageFromOperator({ folder: payload.folder, file: payload.path })
   })
 
   // Browser tabs (browser-tabs S-2): the operator's tab operations. Every id is checked here, and the refusals come

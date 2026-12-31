@@ -81,6 +81,8 @@ export interface BrowserHost {
     opts: { waitUntil: 'commit' | 'domcontentloaded' | 'load'; timeoutMs: number; hard: boolean },
     tabId?: string
   ): Promise<NavigateOutcome>
+  /** A pane added with every tab discarded: publish it, its pages load when seen. Absent = nothing to do. */
+  restoreDiscarded?(paneId: string): void
   /** Destroy the view and everything hanging off it. Idempotent. */
   destroy(paneId: string): void
   /** Tell the renderer the pane's flagged state changed. */

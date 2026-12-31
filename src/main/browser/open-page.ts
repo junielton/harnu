@@ -7,9 +7,11 @@
  */
 import * as path from 'node:path'
 import { checkoutOf, snapshotRootOf } from '../artifacts/store'
+import { buildDiscardState } from './lifecycle'
 import { isHtmlFile, jailVerbPath } from './page-url'
-import type { BrowserPaneRecord } from './registry'
-import type { BrowserVerbDeps } from './verbs-core'
+import { MAX_AGENT_PANES_PER_FOLDER, type BrowserPaneRecord } from './registry'
+import { mintTabId } from './tabs'
+import { announceOwner, type BrowserVerbDeps } from './verbs-core'
 
 /** The directory a page file is served from. */
 export async function pageRootFor(file: string): Promise<string> {
@@ -108,4 +110,77 @@ export async function openOperatorPage(
     return { ok: false, error: err instanceof Error ? err.message : String(err) }
   }
   return { ok: true, paneId, reused: false, ...target }
+}
+
+/**
+ * `open_file` on an artifact page. It is the live panel `browser_open({ path })` gives, with one difference:
+ * it never fails on the agent pane limit. At the limit the tab is made paused, and loads when it is seen.
+ */
+export async function openAgentPage(
+  args: { folder: string; file: string; ownerSessionId: string | null; artifactId?: string },
+  deps: BrowserVerbDeps
+): Promise<OpenPageResult> {
+  const target = await pageTarget(args.folder, args.file, deps)
+  if ('ok' in target) return target
+  const held = deps.registry.findPagePane(args.folder, target.pagePath, target.pageRoot)
+  if (held) {
+    deps.registry.touch(held.paneId)
+    const owner = args.ownerSessionId ?? held.ownerSessionId
+    await announceOwner(held, owner, deps, args.artifactId)
+    return { ok: true, paneId: held.paneId, reused: true, ...target }
+  }
+
+  const full = deps.registry.agentPanesIn(args.folder).length >= MAX_AGENT_PANES_PER_FOLDER
+  const paneId = deps.newPaneId()
+  const now = deps.now()
+  const rec = pagePane(
+    paneId,
+    args.folder,
+    target,
+    { openedBy: 'agent', partition: 'agent', ownerSessionId: args.ownerSessionId },
+    now
+  )
+  if (full) pause(rec, target.url, now)
+  deps.registry.add(rec)
+  try {
+    if (full) deps.host.restoreDiscarded?.(paneId)
+    else
+      deps.host.create({ paneId, folder: args.folder, partition: rec.partition, url: target.url })
+    const shown = await deps.showPane({
+      worktreePath: args.folder,
+      paneId,
+      name: rec.name,
+      url: target.url,
+      openedBy: 'agent',
+      ownerSessionId: args.ownerSessionId,
+      partition: rec.partition,
+      pagePath: target.pagePath,
+      ...(target.pageRoot ? { pageRoot: target.pageRoot } : {}),
+      ...(args.artifactId ? { artifactId: args.artifactId } : {})
+    })
+    if (!shown) throw new Error('the renderer did not show the pane')
+  } catch (err) {
+    deps.host.destroy(paneId)
+    deps.registry.remove(paneId)
+    deps.access.forget(paneId)
+    return { ok: false, error: err instanceof Error ? err.message : String(err) }
+  }
+  return { ok: true, paneId, reused: false, ...target }
+}
+
+/** A tab with no page yet: the address it loads from when the operator looks at it. */
+function pause(rec: BrowserPaneRecord, url: string, now: number): void {
+  const discarded = buildDiscardState({
+    reason: 'restored',
+    url,
+    title: rec.name,
+    scroll: null,
+    zoom: 1,
+    now,
+    hiddenSince: null
+  })
+  const tabId = mintTabId()
+  rec.tabs = [{ tabId, hostView: 'page', discarded }]
+  rec.activeTabId = tabId
+  rec.discarded = discarded
 }

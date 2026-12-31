@@ -127,6 +127,7 @@ import { makeCommandRouter } from '../src/renderer/src/stores/command-router'
 import { installPaneTabSync } from '../src/renderer/src/lib/pane-tab-sync'
 import { repairLayout, type Tab, type TabKind } from '../src/renderer/src/lib/tab-layout'
 import { replaceAll as replaceClaims } from '../src/renderer/src/lib/identity-claims'
+import { recordingIdle } from '../src/main/artifacts/record'
 import { encodePathToSlug } from '../src/shared/claude-slug'
 
 h.tabs.newTab = (paneId: string) => {
@@ -363,6 +364,8 @@ beforeEach(async () => {
   saved = {}
   turns.length = 0
   // The repo keeps its files; walks of an earlier test must not be "live" for this one.
+  // A verb does not wait for its artifact record: let those end before the store is removed.
+  await recordingIdle()
   await fs.rm(path.join(h.repo, '.harnu'), { recursive: true, force: true })
   for (const p of browserRegistry.list()) browserRegistry.remove(p.paneId)
   // And no terminal of an earlier test counts against the folder's cap.
@@ -371,6 +374,7 @@ beforeEach(async () => {
 })
 
 afterAll(async () => {
+  await recordingIdle()
   await Promise.all(open.map((c) => c.close().catch(() => {})))
   await closeMcpServer()
   await fs.rm(h.userDataDir, { recursive: true, force: true })

@@ -2987,6 +2987,14 @@ const api = {
     url?: string
   }): Promise<{ ok: true; paneId: string } | { ok: false; error: string }> =>
     ipcRenderer.invoke('browser:open', payload),
+  /** Render an `.html` artifact in a live panel of the operator's; the file is checked again in main. */
+  browserOpenPage: (payload: {
+    folder: string
+    path: string
+  }): Promise<
+    | { ok: true; paneId: string; url: string; pagePath: string; pageRoot: string | null }
+    | { ok: false; error: string }
+  > => ipcRenderer.invoke('browser:openPage', payload),
   /** The pane host's rect in CSS px (rAF-throttled by the caller); `visible: false` hides the view. */
   browserBounds: (payload: { paneId: string; rect: BrowserRect; visible: boolean }): void =>
     ipcRenderer.send('browser:bounds', payload),

@@ -14,6 +14,7 @@
  */
 
 import {
+  isArtifactPage,
   prepareArtifact,
   prepareOpenedFile,
   type ArtifactAsk,
@@ -124,6 +125,7 @@ import {
 } from '../browser/read-verbs'
 import { closeVerb, listVerb, navigateVerb, openVerb } from '../browser/verbs-core'
 import { patchVerb, setDataVerb } from '../browser/page-verbs'
+import { openAgentPage } from '../browser/open-page'
 import { resolveTerminalGate } from '../terminal-gate'
 import { terminalLeases } from '../terminal-lease'
 import { scrubTerminalText } from '../scrub-terminal'
@@ -2106,6 +2108,24 @@ const openFileHandler: Handler = async (args, ctx) => {
   // (who may be in another session) around. dedup-by-filePath + the per-worktree
   // cap live in `addMarkdownHelper`, so grant×budget N never stacks N panes.
   const show = await prepareOpenedFile(artifactAsk(ctx, 'open_file', targetFolder), filePath)
+  // An `.html` artifact is a page: it opens rendered, in the live panel. Anything that keeps the panel from
+  // showing it falls back to the text, so the call never fails for it.
+  if (await isArtifactPage(targetFolder, filePath)) {
+    const page = await openAgentPage(
+      {
+        folder: targetFolder,
+        file: filePath,
+        ownerSessionId: ctx.openerSessionId ?? null,
+        ...artifactOf(show)
+      },
+      browserDeps(ctx)
+    )
+    if (page.ok) {
+      show.record()
+      const result = { paneId: page.paneId }
+      return textResult({ ok: true, op: 'open_file', path: rawPath, result })
+    }
+  }
   const result = await ctx.bridge.dispatch('pane.openMarkdown', {
     worktreePath: targetFolder,
     filePath,

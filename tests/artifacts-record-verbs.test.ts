@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * Artifacts S-3 — the four verbs that show something write the record.
  *
@@ -6,14 +7,18 @@
  * host, the probes of the operator's machine, and the window behind the command bridge (it answers ok and
  * keeps what it was asked).
  */
-import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { promises as fs, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import * as path from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { nextTick } from 'vue'
 import { realTmpdir } from './helpers/tmp'
+import { paneTabRecordApi, settlePaneTabs } from './helpers/pane-tab-record'
 
 const h = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
@@ -43,7 +48,14 @@ vi.mock('electron', () => {
     dialog: {},
     shell: {},
     BrowserWindow: class {},
-    ipcMain: { handle: keep, on: keep }
+    ipcMain: { handle: keep, on: keep },
+    net: {
+      fetch: async (url: string): Promise<Response> => {
+        const { readFile } = await import('node:fs/promises')
+        const { fileURLToPath } = await import('node:url')
+        return new Response(await readFile(fileURLToPath(url)))
+      }
+    }
   }
 })
 vi.mock('node-pty', () => ({
@@ -122,6 +134,22 @@ import { terminalRegistry } from '../src/main/terminal-registry'
 import { configureWalkRuntime, walkServiceFor } from '../src/main/walk/walk-service'
 import { recordingIdle } from '../src/main/artifacts/record'
 import { createArtifactStore, resetArtifactStores } from '../src/main/artifacts/store'
+import { registerBrowserIpc } from '../src/main/browser/browser-ipc'
+import { createBrowserAccess } from '../src/main/browser/access'
+import { reviveOnShow } from '../src/main/browser/lifecycle'
+import { createPageService } from '../src/main/browser/page-service'
+import { PAGE_CSP_OFFLINE } from '../src/main/browser/page-url'
+import { registerMarkdownReadHandlers } from '../src/main/markdown-read'
+import GuidedWalkPane from '../src/renderer/src/components/GuidedWalkPane.vue'
+import MarkdownPane from '../src/renderer/src/components/MarkdownPane.vue'
+import MissionDropdownStep from '../src/renderer/src/components/MissionDropdownStep.vue'
+import TabPaneLayer from '../src/renderer/src/components/TabPaneLayer.vue'
+import { i18n } from '../src/renderer/src/i18n'
+import { installPaneTabSync } from '../src/renderer/src/lib/pane-tab-sync'
+import { useHelpersStore } from '../src/renderer/src/stores/helpers'
+import { useSessionsStore } from '../src/renderer/src/stores/sessions'
+import { newRun, startRun } from '../src/shared/walk-machine'
+import { toMachineChecks, type WalkScript } from '../src/shared/walk-schema'
 import type { ArtifactRecord } from '../src/shared/artifacts'
 
 let serverUrl = ''
@@ -280,6 +308,83 @@ function opened(): Record<string, unknown> {
 
 const storeDir = (): string => join(h.repo, '.harnu', 'artifacts')
 
+/* ---- The window, for the operator's own opens ---------------------------------------------------------------- */
+
+const appWindow = { webContents: { send: (): void => {} }, isDestroyed: (): boolean => false }
+
+/** Main's handler for `channel`, called as the app window calls it. */
+const invoke = (channel: string, ...args: unknown[]): unknown =>
+  h.handlers.get(channel)!({ sender: appWindow.webContents }, ...args)
+
+let mounted: VueWrapper | null = null
+
+/** A fresh renderer whose page opens and file reads reach main's real handlers. */
+function renderer(extra: Record<string, unknown> = {}): void {
+  setActivePinia(createPinia())
+  const api: Record<string, unknown> = {
+    ...paneTabRecordApi().api,
+    browserOpenPage: (a: unknown) => invoke('browser:openPage', a),
+    markdownRead: (file: string, base?: string) => invoke('markdown:read', { path: file, base }),
+    ...extra
+  }
+  ;(window as unknown as { api: unknown }).api = new Proxy(api, {
+    get: (t, k: string) => (k in t ? t[k] : () => () => {})
+  })
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe = vi.fn()
+      unobserve = vi.fn()
+      disconnect = vi.fn()
+    }
+  )
+  // jsdom has no layout: the tree scrolls its row into view, and the code view measures its text.
+  Element.prototype.scrollIntoView = (): void => {}
+  Range.prototype.getClientRects = (): DOMRectList => [] as unknown as DOMRectList
+  Range.prototype.getBoundingClientRect = (): DOMRect => new DOMRect()
+}
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 4; i++) {
+    await flushPromises()
+    await settlePaneTabs()
+    await nextTick()
+  }
+}
+
+/** The side panes of `h.repo`, as `type: what it shows`. */
+const panesShown = (): string[] =>
+  (useHelpersStore().byWorktree.get(h.repo)?.panes ?? [])
+    .filter((p) => p.type === 'markdown' || p.type === 'browser')
+    .map((p) => {
+      const pane = p as unknown as { filePath?: string; payload?: { pagePath?: string } }
+      return `${p.type}: ${p.type === 'browser' ? pane.payload?.pagePath : pane.filePath}`
+    })
+
+/** What a guest page asking for `url` gets, from the real protocol handler over the open panes. */
+async function served(url: string): Promise<{ status: number; body: string; csp: string | null }> {
+  const service = createPageService({
+    registry: browserRegistry,
+    access: createBrowserAccess(() => Date.now()),
+    getHost: () => ({}) as never,
+    now: () => Date.now(),
+    getBridge: () => undefined
+  })
+  let handler!: (request: Request) => Promise<Response>
+  service.hooks.registerProtocol(
+    { protocol: { handle: (_s: string, fn: typeof handler) => (handler = fn) } } as never,
+    'agent'
+  )
+  const request = new Request(url)
+  service.hooks.onRequest('agent', null, request.url)
+  const res = await handler(request)
+  return {
+    status: res.status,
+    body: await res.text(),
+    csp: res.headers.get('Content-Security-Policy')
+  }
+}
+
 beforeAll(async () => {
   h.userDataDir = await fs.mkdtemp(join(realTmpdir(), 'harnu-artifacts-ud-'))
   h.root = await fs.mkdtemp(join(realTmpdir(), 'harnu-artifacts-verbs-'))
@@ -312,6 +417,8 @@ beforeAll(async () => {
     })
   })
   registerPtyHandlers(() => null)
+  registerBrowserIpc(() => appWindow as never)
+  registerMarkdownReadHandlers()
   const shared = JSON.parse(await fs.readFile(join(h.userDataDir, 'harnu.mcp.json'), 'utf8')) as {
     mcpServers: { harnu: { url: string; headers: { Authorization: string } } }
   }
@@ -653,5 +760,313 @@ describe('session attribution', () => {
     const b = await session()
     expect((await raw(b.client, 'walk_open', { script })).isError).toBe(true)
     expect((await only()).sessionId).toBe(a.key)
+  })
+})
+
+describe('an html artifact is rendered', () => {
+  const PAGE = '<title>Status</title><link rel="stylesheet" href="status.css">'
+  const CSS = 'body { color: green }'
+
+  /** A panel and its stylesheet in the data dir of `root`. */
+  const panel = (root: string, name = 'status.html'): string => {
+    file(root, '.harnu/out/status.css', CSS)
+    return file(root, `.harnu/out/${name}`, PAGE)
+  }
+
+  afterEach(() => {
+    mounted?.unmount()
+    mounted = null
+    document.body.innerHTML = ''
+    vi.unstubAllGlobals()
+  })
+
+  it('open_file opens it as a page, in an offline panel of the opener, answering as before', async () => {
+    const s = await session()
+    const source = panel(h.repo)
+
+    const res = await call(s.client, 'open_file', { path: source })
+
+    expect(Object.keys(res).sort()).toEqual(['ok', 'op', 'path', 'result'])
+    expect(res).toMatchObject({ ok: true, op: 'open_file', path: source })
+    expect(askedFor('pane.openMarkdown')).toEqual([])
+    const [shown] = askedFor('pane.browser')
+    const rec = await only()
+    expect(rec).toMatchObject({ kind: 'page', title: 'Status', via: 'open_file' })
+    expect(shown).toMatchObject({
+      worktreePath: h.repo,
+      openedBy: 'agent',
+      ownerSessionId: s.key,
+      pagePath: '.harnu/out/status.html',
+      artifactId: rec.id
+    })
+    expect(shown.pageRoot).toBeUndefined()
+    expect(res.result).toEqual({ paneId: shown.paneId })
+    expect(browserRegistry.get(shown.paneId as string)).toMatchObject({ allowNetwork: false })
+    const got = await served(shown.url as string)
+    expect(got).toMatchObject({ status: 200, body: PAGE, csp: PAGE_CSP_OFFLINE })
+  })
+
+  it('an .htm file too', async () => {
+    await call(await anyone(), 'open_file', { path: panel(h.repo, 'old.htm') })
+    expect(askedFor('pane.openMarkdown')).toEqual([])
+    expect(askedFor('pane.browser')).toHaveLength(1)
+    expect((await only()).kind).toBe('page')
+  })
+
+  it('one of another worktree is served from that worktree, with its relative files', async () => {
+    await call(await anyone(), 'open_file', { path: panel(h.tree) })
+
+    const [shown] = askedFor('pane.browser')
+    expect(shown).toMatchObject({ worktreePath: h.repo, pageRoot: h.tree })
+    expect((await only()).source).toEqual({ worktree: h.tree, path: '.harnu/out/status.html' })
+    expect((await served(shown.url as string)).body).toBe(PAGE)
+    expect((await served(new URL('status.css', shown.url as string).href)).body).toBe(CSS)
+  })
+
+  it('with four agent panes open it still succeeds, and the tab loads when seen', async () => {
+    const c = await anyone()
+    for (let i = 0; i < 4; i++) {
+      await call(c, 'browser_open', { url: `http://localhost:300${i}/` })
+    }
+    const before = browserRegistry.list().map((p) => p.paneId)
+    h.asked.length = 0
+
+    const res = await call(c, 'open_file', { path: panel(h.repo) })
+
+    expect(res.ok).toBe(true)
+    const [shown] = askedFor('pane.browser')
+    expect(before).not.toContain(shown.paneId)
+    const pane = browserRegistry.get(shown.paneId as string)!
+    // Paused: no page yet, only its address, which a look at the tab loads.
+    expect(pane.discarded).toMatchObject({ reason: 'restored', url: shown.url })
+    expect(pane.tabs.map((t) => t.discarded?.url)).toEqual([shown.url])
+    expect(reviveOnShow(pane.discarded!.reason)).toBe(true)
+    expect((await served(pane.discarded!.url)).body).toBe(PAGE)
+    expect(before.map((id) => browserRegistry.get(id)!.discarded ?? null)).toEqual([
+      null,
+      null,
+      null,
+      null
+    ])
+  })
+
+  it('showing it again reuses the pane and the record', async () => {
+    const a = await session()
+    const b = await session()
+    const source = panel(h.repo)
+    await call(a.client, 'open_file', { path: source })
+    const first = askedFor('pane.browser')[0]
+    h.asked.length = 0
+
+    await call(b.client, 'open_file', { path: source })
+
+    expect(browserRegistry.list()).toHaveLength(1)
+    expect(askedFor('pane.browser')[0]).toMatchObject({
+      paneId: first.paneId,
+      ownerSessionId: b.key,
+      artifactId: first.artifactId
+    })
+    expect(await only()).toMatchObject({ rev: 2 })
+  })
+
+  it('a tracked .html source file still shows its text', async () => {
+    await call(await anyone(), 'open_file', { path: join(h.repo, 'docs', 'tracked.html') })
+    expect(askedFor('pane.openMarkdown')).toHaveLength(1)
+    expect(askedFor('pane.browser')).toEqual([])
+    expect(browserRegistry.list()).toEqual([])
+    expect(await records()).toEqual([])
+  })
+
+  it('a page whose recording fails is still rendered', async () => {
+    mkdirSync(join(h.repo, '.harnu', 'out'), { recursive: true })
+    writeFileSync(join(h.repo, '.harnu', 'artifacts'), 'a file where the store should be')
+
+    await call(await anyone(), 'open_file', { path: panel(h.repo) })
+
+    expect(askedFor('pane.openMarkdown')).toEqual([])
+    expect(askedFor('pane.browser')).toHaveLength(1)
+    await recordingIdle()
+    expect(getAuditLog().map((e) => e.result)).toContain('artifact-record-failed')
+    await fs.rm(join(h.repo, '.harnu', 'artifacts'))
+  })
+
+  it('Explorer opens it as a page, and a tracked .html as text', async () => {
+    const source = panel(h.repo)
+    const tracked = join(h.repo, 'docs', 'tracked.html')
+    const entries = [source, tracked].map((abs) => ({
+      name: path.basename(abs),
+      path: abs,
+      isDir: false
+    }))
+    renderer({
+      explorerListDir: async () => ({ entries }),
+      explorerSearch: async () => ({ entries: [] })
+    })
+    installPaneTabSync()
+    useHelpersStore().addExplorerHelper(h.repo, h.repo)
+    await settle()
+    mounted = mount(TabPaneLayer, {
+      props: { folder: h.repo },
+      // The browser pane draws a native guest view, which jsdom has none of.
+      global: { plugins: [i18n], stubs: { BrowserPane: true } },
+      attachTo: document.body
+    })
+    await settle()
+
+    await mounted.find(`button[title="${source}"]`).trigger('click')
+    await settle()
+    await mounted.find(`button[title="${tracked}"]`).trigger('click')
+    await settle()
+
+    expect(panesShown()).toEqual(['browser: .harnu/out/status.html', `markdown: ${tracked}`])
+    // The operator's pane: nobody's, and nothing recorded.
+    expect(browserRegistry.list()).toMatchObject([{ openedBy: 'operator', ownerSessionId: null }])
+    expect(await records()).toEqual([])
+  })
+
+  it('a link in a document opens it as a page, and one to a tracked .html browses in place', async () => {
+    panel(h.repo)
+    const doc = file(h.repo, '.harnu/out/index.md', '[panel](status.html)\n')
+    renderer()
+    installPaneTabSync()
+    const helpers = useHelpersStore()
+    const paneId = helpers.addMarkdownHelper(h.repo, doc, h.repo)
+    await settle()
+    const pane = helpers.byWorktree.get(h.repo)!.panes.find((p) => p.id === paneId)!
+    mounted = mount(MarkdownPane, {
+      props: { pane: pane as never, worktreePath: h.repo },
+      global: { plugins: [i18n] },
+      attachTo: document.body
+    })
+    await settle()
+
+    await mounted.find('a[href="status.html"]').trigger('click')
+    await settle()
+
+    expect(panesShown()).toEqual([`markdown: ${doc}`, 'browser: .harnu/out/status.html'])
+
+    mounted.unmount()
+    const toTracked = file(h.repo, '.harnu/out/src.md', '[source](../../docs/tracked.html)\n')
+    const second = helpers.addMarkdownHelper(h.repo, toTracked, h.repo)
+    await settle()
+    mounted = mount(MarkdownPane, {
+      props: {
+        pane: helpers.byWorktree.get(h.repo)!.panes.find((p) => p.id === second) as never,
+        worktreePath: h.repo
+      },
+      global: { plugins: [i18n] },
+      attachTo: document.body
+    })
+    await settle()
+    await mounted.find('a[href="../../docs/tracked.html"]').trigger('click')
+    await settle()
+
+    expect(mounted.text()).toContain('Tracked page')
+    expect(panesShown().filter((p) => p.startsWith('browser:'))).toHaveLength(1)
+  })
+
+  it('a walk link opens it as a page', async () => {
+    const source = panel(h.repo)
+    const script = {
+      title: 'Read the panel',
+      purpose: 'check',
+      source: { kind: 'feature', text: 'A status panel.' },
+      checks: [
+        {
+          id: 'c1',
+          title: 'The panel shows',
+          why: 'It is the feature.',
+          where: {
+            text: 'The panel.',
+            links: [{ label: 'Panel', kind: 'file', target: '.harnu/out/status.html' }]
+          },
+          do: [{ text: 'Read it.', see: 'Two rows.' }],
+          passes: 'Two rows.',
+          fails: 'None.',
+          nothingFromHere: 'only eyes can tell'
+        }
+      ]
+    } as unknown as WalkScript
+    const started = startRun(newRun(toMachineChecks(script), { n: 1 }), 100)
+    if (!started.ok) throw new Error('run did not start')
+    const load = {
+      folder: h.repo,
+      walkDir: `${h.repo}/.harnu/walks/wlk-0a1b2c3d`,
+      walkId: 'wlk-0a1b2c3d',
+      runId: 'run-0a1b2c3d',
+      rev: 1,
+      script,
+      deepenings: [],
+      simpler: [],
+      added: [],
+      run: started.run,
+      closeOut: null,
+      ownerSessionId: 's1',
+      tick: { revealed: [], ticked: {} },
+      held: false,
+      waitMs: 30_000,
+      saved: null,
+      criteria: [],
+      mission: null
+    }
+    renderer({
+      walkLoad: async () => load,
+      walkWatch: async () => true,
+      walkReplay: async () => ({ delivered: 0, pending: 0 }),
+      walkList: async () => ({ ok: true, walks: [] })
+    })
+    installPaneTabSync()
+    mounted = mount(GuidedWalkPane, {
+      props: {
+        pane: {
+          id: 'p-walk',
+          type: 'walk',
+          payload: { walkId: load.walkId, runId: load.runId }
+        } as never,
+        worktreePath: h.repo
+      },
+      global: { plugins: [i18n] },
+      attachTo: document.body
+    })
+    await settle()
+
+    const chip = mounted.findAll('button').find((b) => b.text().includes('Panel'))!
+    await chip.trigger('click')
+    await settle()
+
+    expect(panesShown()).toEqual(['browser: .harnu/out/status.html'])
+    expect(browserRegistry.list()[0]).toMatchObject({ pagePath: '.harnu/out/status.html' })
+    expect(existsSync(source)).toBe(true)
+  })
+
+  it('a mission evidence link opens it as a page', async () => {
+    const source = panel(h.repo, 'evidence.html')
+    renderer({
+      missionPathKinds: async (paths: string[]) =>
+        Object.fromEntries(paths.map((p) => [p, p === source ? 'file' : 'missing'])),
+      foldersLoad: async () => []
+    })
+    installPaneTabSync()
+    const sessions = useSessionsStore()
+    sessions.folders = [
+      { path: h.repo, sessions: [{ sessionId: 'S1', projectPath: h.repo }] }
+    ] as never
+    sessions.select('S1')
+    mounted = mount(MissionDropdownStep, {
+      props: {
+        missionId: 'mnt-0a1b2c3d',
+        step: { id: 'stp-1', title: 'Show the panel', criteria: [], links: [] } as never,
+        rawLinks: [{ kind: 'doc', ref: source }] as never
+      },
+      global: { plugins: [i18n] },
+      attachTo: document.body
+    })
+    await settle()
+
+    await mounted.get('[data-test="links-toggle"]').trigger('click')
+    await mounted.get('[data-test="link-open"]').trigger('click')
+    await settle()
+
+    expect(panesShown()).toEqual(['browser: .harnu/out/evidence.html'])
   })
 })
