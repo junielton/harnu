@@ -8,6 +8,7 @@ import {
   ftruncateSync,
   mkdirSync,
   openSync,
+  readFileSync,
   rmSync,
   writeFileSync,
   writeSync
@@ -36,6 +37,8 @@ import {
   sessionRecordsSettled,
   type SessionOrigin
 } from '../src/main/session-records'
+import { stripping, typedPrompts } from '../src/main/mcp/handoff-core'
+import { setUserProjectHandoffInjection } from '../src/main/user-projects'
 import { encodePathToSlug } from '../src/shared/claude-slug'
 
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
@@ -110,7 +113,7 @@ const hot = (): void =>
 
 interface Start {
   source?: string
-  role?: 'brief' | 'agent'
+  role?: 'brief' | 'agent' | 'global'
   over?: Parameters<typeof createSessionStartInjection>[0]
 }
 
@@ -302,5 +305,133 @@ describe('AC-17', () => {
     await open()
     const context = await start({ over: { pendingWrite: () => new Promise<void>(() => {}) } })
     expect(line(context)).toMatch(/UTC\.$/)
+  })
+
+  const command = (name: string): Row => prompt(`<command-name>${name}</command-name>`)
+
+  it('quotes the newest request, however short, never an older one', async () => {
+    await open([
+      prompt(TASK),
+      say('Done.'),
+      prompt('now delete that file'),
+      say('Deleted.'),
+      command('/model'),
+      command('/cost'),
+      command('/compact'),
+      prompt('<bash-input>ls</bash-input>'),
+      prompt('<bash-stdout>one two three four five six</bash-stdout>'),
+      prompt('<bash-input>git log</bash-input>'),
+      prompt('<bash-stdout>one two three four five six</bash-stdout>'),
+      prompt('[Image #1]')
+    ])
+    expect(asked(await start())).toBe('now delete that file')
+  })
+
+  it('gives no text when the newest request was queued and never delivered', async () => {
+    await open([
+      prompt(TASK),
+      say('Working.'),
+      { type: 'queue-operation', operation: 'enqueue', content: 'stop, do something else' }
+    ])
+    const context = await start()
+    expect(line(context)).toMatch(/UTC\.$/)
+    expect(context).not.toContain(TASK)
+  })
+
+  it('never quotes a message that is only an image', async () => {
+    await open([
+      {
+        ...prompt(''),
+        message: {
+          role: 'user',
+          content: [
+            { type: 'text', text: '[Image #1] [Image #2]' },
+            { type: 'image', source: { type: 'base64', data: '' } }
+          ]
+        }
+      }
+    ])
+    expect(line(await start())).toMatch(/UTC\.$/)
+  })
+
+  it('gives a terminal session the line without the text', async () => {
+    await open()
+    const page = readFileSync(join(repo, '.harnu', 'memory', 'hot.md'), 'utf8')
+    const context = await start({
+      role: 'global',
+      over: {
+        localPage: async () => page,
+        globalAllowed: async () => true,
+        claim: async () => true
+      }
+    })
+    expect(line(context)).toMatch(/UTC\.$/)
+    expect(context).not.toContain(TASK)
+  })
+
+  it('masks before it cuts', async () => {
+    const word = j('pa55', 'word', 'zz9')
+    const url = j('postgres://', 'admin', ':')
+    const pad = 'ab,'.repeat(70).slice(0, 199 - url.length - word.length)
+    await open([prompt(`${pad}${url}${word}@db.example.internal/app`)])
+    const said = asked(await start())!
+    expect(said).not.toContain(word)
+  })
+
+  it('masks a value written on the line below its name', async () => {
+    const value = j('Zq8', 'vT3', 'mK9', 'pL2', 'xR7w')
+    for (const name of [j('pass', 'word:'), j('Authorization: Bear', 'er')]) {
+      await open([prompt(`use this ${name}\n${value} for the call`)])
+      const context = await start()
+      expect(asked(context)).toContain('[redacted')
+      expect(context).not.toContain(value)
+    }
+  })
+
+  it('cuts no surrogate pair in half', async () => {
+    for (const lead of ['', 'x']) {
+      await open([prompt(`${lead}${'\u{1F600}'.repeat(150)}`)])
+      const said = asked(await start())!
+      expect(said).not.toMatch(/\p{Cs}/u)
+      expect(said.length).toBeLessThanOrEqual(200)
+    }
+  })
+
+  it('does not quote a session of a worktree that is switched off', async () => {
+    const worktree = join(repo, '.claude', 'worktrees', 'card-one')
+    mkdirSync(worktree, { recursive: true })
+    await open([{ ...prompt(TASK), cwd: worktree }])
+    const sessions = async (): Promise<{ id: string; at: string; folder: string }[]> => [
+      { id: OPEN, at: ago(1), folder: repo }
+    ]
+    expect(asked(await start({ over: { sessions } }))).toBe(TASK)
+    await setUserProjectHandoffInjection(worktree, false)
+    expect(line(await start({ over: { sessions } }))).toMatch(/UTC\.$/)
+    rmSync(join(repo, '.harnu', 'memory', 'hot.md'))
+    expect(await start({ over: { sessions } })).toBe('')
+  })
+
+  it('reads a prompt full of unclosed tags once', () => {
+    for (const tag of ['<system-reminder>', '<local-command-stdout>', '<command-args>']) {
+      const text = `<command-name>/x</command-name>${tag.repeat(32_000)}`
+      for (const content of [text, tag.repeat(32_000)]) {
+        stripping.steps = 0
+        typedPrompts(JSON.stringify(prompt(content)))
+        expect(stripping.steps).toBeGreaterThanOrEqual(content.length)
+        expect(stripping.steps).toBeLessThanOrEqual(3 * content.length)
+      }
+    }
+  })
+
+  it('still takes out what the tags hold', () => {
+    const said = (content: string): string[] => typedPrompts(JSON.stringify(prompt(content)))
+    expect(
+      said(
+        'a <system-reminder>x <local-command-stdout>y</system-reminder> b <system-reminder> c <local-command-stdout>z</local-command-stdout>d'
+      )
+    ).toEqual(['a   b <system-reminder> c  d'])
+    expect(said('<command-name>/go</command-name><command-args>the thing</command-args>')).toEqual([
+      '/go the thing'
+    ])
   })
 })
