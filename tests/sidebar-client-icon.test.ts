@@ -9,6 +9,7 @@ import { mount } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import { i18n } from '@renderer/i18n'
 import SidebarFolder from '../src/renderer/src/components/SidebarFolder.vue'
+import en from '../src/renderer/src/i18n/en.json'
 import { useSessionsStore, type Folder, type Session } from '../src/renderer/src/stores/sessions'
 import { useClientsStore } from '../src/renderer/src/stores/clients'
 import type { ClientInfo } from '../src/shared/agent-adapter'
@@ -98,6 +99,30 @@ describe('sidebar client icon', () => {
     await nextTick()
     expect(row.find('[data-client-icon]').exists()).toBe(false)
     expect(row.get(crown).attributes('aria-label')).toContain('Copilot CLI')
+    w.unmount()
+  })
+
+  it('a session a model answers for warns in that slot, and goes back (stp-10)', async () => {
+    const copilot = session('bbbb0000-0000-4000-8000-000000000002', 'copilot')
+    const folder = {
+      path: '/work/Demo',
+      alias: 'Demo',
+      gitBranch: '',
+      sessions: [copilot],
+      expanded: true
+    } as Folder
+    const signal = { harnuSessionId: copilot.sessionId, noSignal: false, unknown: false }
+    useSessionsStore().applySessionSignal({ ...signal, modelAnswers: true })
+    const w = mount(SidebarFolder, { props: { folder }, global: { plugins: [i18n] } })
+    const icon = w.get('[data-session-warning]')
+    const said = `Copilot CLI · Experimental · ${en.sessionLimits.modelAnswers}`
+    expect(icon.attributes('title')).toBe(said)
+    expect(icon.attributes('aria-label')).toBe(said)
+    expect(w.find('[data-client-icon]').exists()).toBe(false)
+    useSessionsStore().applySessionSignal(signal)
+    await w.vm.$nextTick()
+    expect(w.find('[data-session-warning]').exists()).toBe(false)
+    expect(w.find('[data-client-icon]').exists()).toBe(true)
     w.unmount()
   })
 })

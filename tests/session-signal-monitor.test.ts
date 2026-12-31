@@ -426,3 +426,53 @@ describe('the tool-call gate of one session (T545 F6)', () => {
     expect(h.m.snapshot()).toEqual([])
   })
 })
+
+// T545 stp-10: the client itself says who answers the session's requests, and it can change back.
+describe('a session whose requests a model answers', () => {
+  const answers = (requestsAnsweredBy: 'model' | 'operator'): AdapterEvent =>
+    ({
+      ref,
+      at: 1,
+      type: 'session.metadata.updated',
+      metadata: { requestsAnsweredBy }
+    }) as AdapterEvent
+
+  it('is marked until the operator answers them again, and survives a reload', () => {
+    const h = harness()
+    h.route(started)
+    h.route(answers('model'))
+    h.route(answers('model'))
+    const marked = {
+      harnuSessionId: 'synthetic-1',
+      nativeId: 'n-1',
+      noSignal: false,
+      unknown: false,
+      modelAnswers: true
+    }
+    expect(h.changes).toEqual([marked])
+    expect(h.m.snapshot()).toEqual([marked])
+    h.route(answers('operator'))
+    expect(h.changes).toHaveLength(2)
+    expect(h.changes[1]).not.toHaveProperty('modelAnswers')
+    expect(h.m.snapshot()).toEqual([])
+  })
+
+  it('keeps the mark when the row moves to another conversation, until that one is known', () => {
+    const h = harness()
+    h.route(started)
+    h.route(answers('model'))
+    h.route({ ...bound, nativeId: 'n-2' } as AdapterEvent)
+    expect(h.changes.at(-1)).toMatchObject({ nativeId: 'n-2', modelAnswers: true })
+  })
+
+  it('loses it when the process ends or the row is launched again', () => {
+    const h = harness()
+    h.route(started)
+    h.route(answers('model'))
+    h.route(started)
+    expect(h.m.snapshot()).toEqual([])
+    h.route(answers('model'))
+    h.m.forget('synthetic-1')
+    expect(h.changes.at(-1)).not.toHaveProperty('modelAnswers')
+  })
+})

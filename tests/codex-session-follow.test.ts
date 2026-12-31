@@ -573,7 +573,7 @@ describe('who answers the requests of a conversation the terminal opens (stp-10)
     await joined('fork-1')
     await tick(20)
     expect(updates()).toEqual([])
-    expect(connections()).toEqual([false])
+    expect(sent('initialize')).toHaveLength(1)
   })
 
   it.each([
@@ -602,5 +602,117 @@ describe('who answers the requests of a conversation the terminal opens (stp-10)
     await joined('new-1')
     await tick(10)
     expect(joins()).toEqual(['new-1'])
+  })
+})
+
+describe('the row says when a model answers (stp-10)', () => {
+  /** What Codex says of every thread it is asked about, as its config or its terminal set it. */
+  let says: Record<string, unknown>
+  beforeEach(() => {
+    says = { approvalPolicy: 'on-request', approvalsReviewer: 'user' }
+    h.codex.on('thread/resume', (c) => {
+      const id = String(c.params.threadId)
+      c.reply({ ...h.codex.threadAnswer(id), ...says })
+      script(c.server).opened(id)
+    })
+  })
+  const told = (): unknown[] =>
+    h.of('session.metadata.updated').map((e) => [e.ref.nativeId, e.metadata.requestsAnsweredBy])
+  const turn = async (id: string, turnId: string): Promise<void> => {
+    const before = joins().length
+    s.startTurn(id, turnId)
+    await vi.waitFor(() => expect(joins().length).toBeGreaterThan(before))
+    await tick()
+    s.endTurn(id, turnId)
+  }
+
+  it('nothing is said while the operator answers', async () => {
+    await turn('thr-1', 't1')
+    s.threadStarted('new-1')
+    await joined('new-1')
+    await turn('new-1', 'n1')
+    expect(told()).toEqual([])
+  })
+
+  it('“Approve for me” shows from the next turn, once, and “Ask for approval” ends it', async () => {
+    says.approvalsReviewer = 'auto_review'
+    await turn('thr-1', 't1')
+    await turn('thr-1', 't2')
+    expect(told()).toEqual([['thr-1', 'model']])
+    says.approvalsReviewer = 'user'
+    await turn('thr-1', 't3')
+    expect(told()).toEqual([
+      ['thr-1', 'model'],
+      ['thr-1', 'operator']
+    ])
+    // It is the operator's own choice in Codex: Harnu never sets it back.
+    expect(sent('thread/settings/update')).toEqual([])
+  })
+
+  it('/resume into a conversation a model answers says so at once', async () => {
+    says.approvalsReviewer = 'auto_review'
+    known['old-1'] = {}
+    s.opened('old-1')
+    await joined('old-1')
+    await vi.waitFor(() => expect(told()).toEqual([['old-1', 'model']]))
+  })
+
+  it('so does one of /new, when Codex did not take Harnu’s setting', async () => {
+    says.approvalsReviewer = 'auto_review'
+    h.codex.on('thread/settings/update', (c) => c.fail('unknown method', -32601))
+    s.threadStarted('new-1')
+    await vi.waitFor(() => expect(told()).toEqual([['new-1', 'model']]))
+  })
+
+  it('moving on to a conversation the operator answers ends it', async () => {
+    says.approvalsReviewer = 'auto_review'
+    await turn('thr-1', 't1')
+    says.approvalsReviewer = 'user'
+    s.threadStarted('new-1')
+    await vi.waitFor(() =>
+      expect(told()).toEqual([
+        ['thr-1', 'model'],
+        ['new-1', 'operator']
+      ])
+    )
+  })
+
+  it('an answer that leaves it out is not taken for the operator', async () => {
+    delete says.approvalsReviewer
+    h.codex.on('thread/resume', (c) =>
+      c.reply({ thread: { id: c.params.threadId, status: { type: 'active' } }, ...says })
+    )
+    await turn('thr-1', 't1')
+    expect(told()).toEqual([['thr-1', 'model']])
+  })
+
+  it('a session that asks nothing has nobody answer', async () => {
+    says = { approvalPolicy: 'never', approvalsReviewer: 'auto_review' }
+    await turn('thr-1', 't1')
+    expect(told()).toEqual([])
+  })
+
+  it('after a lost connection it is asked again', async () => {
+    says.approvalsReviewer = 'auto_review'
+    server.dropConnections()
+    await vi.waitFor(() => expect(told()).toEqual([['thr-1', 'model']]))
+  })
+
+  it('Codex failing to say changes nothing, and asking never hides a later /resume', async () => {
+    h.codex.on('thread/resume', (c) => c.fail('busy'))
+    s.startTurn('thr-1', 't1')
+    await joined('thr-1')
+    await tick()
+    expect(told()).toEqual([])
+    expect(h.states().at(-1)).toBe('working')
+    h.codex.on('thread/resume', (c) => {
+      c.reply(h.codex.threadAnswer(String(c.params.threadId)))
+      script(c.server).opened(String(c.params.threadId))
+    })
+    s.threadStarted('new-1')
+    await joined('new-1')
+    known['thr-1'] = {}
+    s.opened('thr-1')
+    await vi.waitFor(() => expect(boundTo().at(-1)).toBe('thr-1'))
   })
 })

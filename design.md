@@ -2579,6 +2579,12 @@ the crown instead of the icon, titled with the crown's own text and then "{clien
 the session behaves. A generic glyph, never a
 vendor logo. Claude Code rows are unchanged.
 
+**Session warning (T545 stp-10).** While a session runs with less control than Harnu gave it, the same
+slot shows `triangle-alert` 12px `--warning`, stroke 1.6, in place of the client icon. Its `title` and
+`aria-label` are the client icon's text, then the sentences of the Session warning line (hover card, below): "Codex CLI · Experimental · A model answers this session's requests,
+not you." It never moves the title, never blinks and needs no click: the dot still says what the session
+does. It goes when the session is back to what Harnu gave it.
+
 Subagent and teammate disclosure moves to their **trailing count chips** (hover-only, as today),
 which sit left of the mission chip together with the StopFailure badge; the old leading 12px toggle
 slot is gone. Agent rows, teammate rows and terminal rows keep their anatomy and indent one step
@@ -10573,6 +10579,11 @@ icon, no warning colour, no new token.
 outside the tested range gets one line under the client limits line, with its size and colour
 (`--text-3`, `11px`, `margin-bottom: 6px`), reading **{client} {version}, tested up to {max}**
 (`sessionLimits.untested`). Never for Claude Code. No icon, no warning colour, no new token.
+
+**Session warning line (T545 stp-10).** One line per warning, right after the untested version line, with
+its size (`11px`, `margin-bottom: 6px`) in `--warning`: **A model answers this session's requests, not
+you.** (`sessionLimits.modelAnswers`), when the client says a model reviews what it asks. Full sentences,
+with a period, no icon (the row has it), no new token.
 
 ### Folder preview (hover card)
 
