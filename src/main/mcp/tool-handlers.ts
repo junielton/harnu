@@ -2281,7 +2281,7 @@ const memoryPromoteHandler: Handler = async (args, ctx) => {
     page,
     ...(note ? { note } : {}),
     // Who asked, from the transport the caller came in by, never from an argument.
-    proposedBy: ctx.caller?.kind === 'run' || ctx.caller?.kind === 'scoped' ? 'worker' : 'agent',
+    proposedBy: ctx.caller ? 'worker' : 'agent',
     now: new Date()
   })
   // A refusal keeps its fields (`kinds`, `where`, `existing`), so the caller can act on them.

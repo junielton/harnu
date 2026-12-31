@@ -527,3 +527,70 @@ describe('pty:create — a session a run starts gets no harnu.mcp.json and is in
     expect(t.takeRunSpawn(cwd, Date.now(), { agentControlled: true })).toBe(RUN)
   })
 })
+
+describe("pty:create — a worker's session and what it starts hold in memory what a run's do (P6)", () => {
+  const SCOPED_CONFIG = '/tmp/harnu-test/scoped-mcp/job.json'
+  const roles: string[] = []
+  const hooks: Array<{ role?: string; runTools?: boolean }> = []
+
+  beforeAll(async () => {
+    const pty = await import('../src/main/pty')
+    pty.setScopedMcpArgsProvider(async (scope) => {
+      roles.push(scope.role)
+      return ['--mcp-config', SCOPED_CONFIG]
+    })
+    pty.setHookSettingsProvider((opts) => {
+      hooks.push({ ...opts })
+      return null
+    })
+    h.onSpawn = null
+  })
+
+  const sessionOf = (argv: string[]): string => argv[argv.indexOf('--session-id') + 1]
+
+  const startWorker = async (prompt: string): Promise<string[]> => {
+    const { noteWorkerSpawn } = await import('../src/main/automations/tick-sessions')
+    noteWorkerSpawn(prompt, Date.now(), { workerId: 'wk-1', folder: cwd })
+    return spawnArgv({ spawnedBy: 'agent', bootOverride: { prePrompt: prompt } })
+  }
+
+  it("the worker's own session: its job's credential, no start text, never yours", async () => {
+    const records = await import('../src/main/session-records')
+    roles.length = 0
+    hooks.length = 0
+    const argv = await startWorker('Worker prompt one')
+    expect(roles).toEqual(['job'])
+    expect(argv).not.toContain(MCP_CONFIG)
+    expect(hooks.at(-1)).toMatchObject({ role: 'agent', runTools: true })
+    await records.sessionRecordsSettled()
+    expect(await records.sessionRecord(sessionOf(argv))).toMatchObject({
+      origin: 'dispatched',
+      capped: true
+    })
+  })
+
+  it('a worker session brought back with no record left is not written as yours', async () => {
+    const records = await import('../src/main/session-records')
+    const { noteWorkerSession } = await import('../src/main/automations/tick-sessions')
+    const sid = '66666666-6666-4666-8666-666666666666'
+    await noteWorkerSession(sid, { workerId: 'wk-2', folder: cwd })
+    roles.length = 0
+    await spawnArgv({ kind: 'claude-resume', claudeSessionId: sid })
+    await records.sessionRecordsSettled()
+    expect(roles).toEqual(['job'])
+    expect((await records.sessionRecord(sid))?.origin).not.toBe('yours')
+  })
+
+  it("its create_session child gets no verb, no memory and no start text, as a run's does", async () => {
+    const t = await import('../src/main/automations/tick-sessions')
+    for (const run of ['worker:wk-1', '55555555-5555-4555-8555-555555555555']) {
+      t.noteRunSpawn({ run, folder: cwd, agentOnly: true })
+      roles.length = 0
+      hooks.length = 0
+      const argv = await spawnArgv({ agentControlled: true, spawnedBy: 'agent' })
+      expect(argv, run).not.toContain('--mcp-config')
+      expect(roles, run).toEqual([])
+      expect(hooks.at(-1), run).toMatchObject({ role: 'agent', runTools: true })
+    }
+  })
+})
