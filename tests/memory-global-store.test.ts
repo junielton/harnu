@@ -530,11 +530,18 @@ describe('the verbs', () => {
       { page: await writePage(repo, 'gotcha-clock', 'Clock skew') },
       { caller: { kind: 'run', scope: { sessionId: 's' } } as ToolHandlerCtx['caller'] }
     )
+    // A worker job's session is unattended work, as a run is (automations P6).
+    const byJob = await call(
+      'memory_promote',
+      { page: await writePage(repo, 'rule-lock', 'Lock first') },
+      { caller: { kind: 'worker', scope: { sessionId: 's' } } as ToolHandlerCtx['caller'] }
+    )
     const list = await listGlobal(root)
     expect(list.pending.map((p) => [p.id, p.proposedBy, p.note])).toEqual(
       expect.arrayContaining([
         [ack.proposalId, 'agent', 'seen twice'],
-        [byRun.proposalId, 'worker', null]
+        [byRun.proposalId, 'worker', null],
+        [byJob.proposalId, 'worker', null]
       ])
     )
     const refused = await call('memory_promote', { page: 'pages/rule-none' })
