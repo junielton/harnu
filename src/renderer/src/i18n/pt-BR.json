@@ -3719,6 +3719,8 @@
           "moveAsideFailed": "Há uma pasta no caminho e ela não pôde ser movida. Mova ou renomeie você mesmo e tente de novo.",
           "pathExists": "Já existe uma pasta nesse caminho. Mova-a e tente de novo.",
           "linkedFolder": "Uma pasta acima desse caminho é um link que um bot pode ter criado. Coloque a pasta de volta e tente de novo.",
+          "bot": "Um bot mora na pasta que está nesse caminho, ou tem uma rotina definida para executar nela, então o Harnu a deixa onde está. Para restaurar a arquivada, mova essa pasta você mesmo e tente de novo.",
+          "botsUnread": "O Harnu não conseguiu ler a lista de bots, então não sabe se algum mora na pasta que está nesse caminho, e a deixa onde está. Tente de novo em instantes.",
           "other": "A restauração falhou: {message}. Nada foi perdido e o arquivo está intacto. Tente de novo ou copie o comando para começar uma worktree nova na branch."
         },
         "toast": {
