@@ -49,6 +49,8 @@ export const MAX_PAGE_FILES = 200
 export const MAX_PAGE_BYTES = 5 * 1024 * 1024
 /** How many addresses of one page are looked at, so a generated page cannot keep the copy busy. */
 const MAX_PAGE_REFS = 2000
+/** The still picture of a canvas or a page, beside its snapshot. */
+export const PREVIEW_FILE = 'preview.png'
 /** A title is read from the head of the file only. */
 const TITLE_BYTES = 64 * 1024
 const READS_AT_ONCE = 32
@@ -113,6 +115,12 @@ interface StoreState {
 const states = new Map<string, StoreState>()
 const chains = new Map<string, Promise<unknown>>()
 const listeners = new Set<(change: ArtifactChange) => void>()
+/** What an artifact shows was written again: its still picture has to be made again. */
+export type ArtifactContent = { dir: string; record: ArtifactRecord }
+const contentListeners = new Set<(content: ArtifactContent) => void>()
+const pictureListeners = new Set<(id: string) => void>()
+/** How many times each artifact's content changed in this run, by `dir\0id`. */
+const tickets = new Map<string, number>()
 /** Row ids (`synthetic-…`) that got their real id in this run. */
 const renamed = new Map<string, string>()
 const RENAMED_CAP = 512
@@ -121,6 +129,7 @@ export function resetArtifactStores(): void {
   states.clear()
   chains.clear()
   renamed.clear()
+  tickets.clear()
 }
 
 export function onArtifactsChanged(listener: (change: ArtifactChange) => void): () => void {
@@ -128,14 +137,26 @@ export function onArtifactsChanged(listener: (change: ArtifactChange) => void): 
   return () => void listeners.delete(listener)
 }
 
-function emit(change: ArtifactChange): void {
-  for (const listener of listeners) {
+function tell<T>(to: ReadonlySet<(value: T) => void>, value: T): void {
+  for (const listener of to) {
     try {
-      listener(change)
+      listener(value)
     } catch {
       /* a listener must never fail a write */
     }
   }
+}
+
+const emit = (change: ArtifactChange): void => tell(listeners, change)
+
+export function onArtifactContent(listener: (content: ArtifactContent) => void): () => void {
+  contentListeners.add(listener)
+  return () => void contentListeners.delete(listener)
+}
+
+export function onPictureSaved(listener: (id: string) => void): () => void {
+  pictureListeners.add(listener)
+  return () => void pictureListeners.delete(listener)
 }
 
 function stateOf(dir: string): StoreState {
@@ -245,6 +266,48 @@ async function writeIndex(dir: string, records: ArtifactRecord[]): Promise<void>
   state.repaired = null
 }
 
+/* ---- The still picture ------------------------------------------------------------------------ */
+
+/** Taken before a picture is drawn, and handed to `savePicture` with it. */
+export const pictureTicket = (dir: string, id: string): number => tickets.get(`${dir}\0${id}`) ?? 0
+
+const spendTicket = (dir: string, id: string): void =>
+  void tickets.set(`${dir}\0${id}`, pictureTicket(dir, id) + 1)
+
+/** The content is about to change: the old picture goes first, so a stale one is never shown. */
+async function forgetPicture(dir: string, id: string): Promise<void> {
+  spendTicket(dir, id)
+  await rawRm(join(await recordDir(dir, id), PREVIEW_FILE), { recursive: true, force: true })
+}
+
+/**
+ * Keep `png` as the artifact's picture, unless its content changed since `ticket` was taken, or it is gone.
+ * Written beside and renamed over, so a link in the picture's place is replaced and never written through.
+ */
+export function savePicture(
+  dir: string,
+  id: string,
+  ticket: number,
+  png: Buffer
+): Promise<boolean> {
+  return queued(dir, async () => {
+    if (pictureTicket(dir, id) !== ticket) return false
+    if (!(await load(dir)).some((r) => r.id === id)) return false
+    const own = join(dir, id)
+    if (!(await fs.lstat(own).catch(() => null))?.isDirectory()) return false
+    const next = join(own, 'preview.next.png')
+    await rawRm(next, { recursive: true, force: true })
+    await fs.writeFile(next, png, { flag: 'wx', mode: 0o600 })
+    const path = join(own, PREVIEW_FILE)
+    if ((await fs.lstat(path).catch(() => null))?.isDirectory()) {
+      await rawRm(path, { recursive: true, force: true })
+    }
+    await fs.rename(next, path)
+    tell(pictureListeners, id)
+    return true
+  })
+}
+
 /* ---- The snapshot ----------------------------------------------------------------------------- */
 
 interface Copy {
@@ -291,7 +354,7 @@ async function ownCheckout(source: string): Promise<string | null> {
   return own
 }
 
-interface CopyRule {
+export interface CopyRule {
   /** The source's own checkout, or `null`. */
   own: string | null
   /** The real path of `file` when a snapshot may take it, else `null`. */
@@ -303,7 +366,7 @@ interface CopyRule {
  * file of a store, never in a folder the operator blocked, and inside the source's own checkout or a folder
  * Harnu knows (the asking one included).
  */
-async function copyRule(source: string, asking: string): Promise<CopyRule> {
+export async function copyRule(source: string, asking: string): Promise<CopyRule> {
   const own = await ownCheckout(source)
   const { projects } = await readUserProjects()
   const denied = await Promise.all(
@@ -681,7 +744,7 @@ export function createArtifactStore(
           const kind = artifactKindOfFile(file)
           const rule = await copyRule(file, input.worktree)
           if (!(await rule.may(file))) return null
-          await recordDir(at.dir, id)
+          await forgetPicture(at.dir, id)
           const { snapshot, partial } = await takeSnapshot(rule, {
             artifactDir: join(at.dir, id),
             id,
@@ -718,9 +781,12 @@ export function createArtifactStore(
         rev: (known?.rev ?? 0) + 1,
         seenAt: null
       }
+      // Every other recording replaces the content too: a walk, or a file shown from the store itself.
+      if ('walkId' in input.target || at.stored) await forgetPicture(at.dir, id)
       await writeRecord(at.dir, next, [next, ...records.filter((r) => r.id !== id)])
       reserved.delete(at.key)
       emit({ id, reason: 'recorded', record: next })
+      tell(contentListeners, { dir: at.dir, record: next })
       return next
     })
   }
@@ -776,6 +842,7 @@ export function createArtifactStore(
       // Judged again: since it was recorded the source may have become a link to a secret or elsewhere.
       const rule = await copyRule(file, known.worktree.path)
       if (!(await rule.may(file))) return
+      await forgetPicture(own, id)
       const taken = await takeSnapshot(rule, {
         artifactDir: await recordDir(own, id),
         id,
@@ -784,7 +851,9 @@ export function createArtifactStore(
         size: st.size,
         source: known.source
       })
-      await replace({ ...known, ...taken, bytes: st.size, sourceMtime }, records)
+      const next = { ...known, ...taken, bytes: st.size, sourceMtime }
+      await replace(next, records)
+      tell(contentListeners, { dir: own, record: next })
     })
 
   const remove: ArtifactStore['remove'] = (id, trash) =>
@@ -795,6 +864,7 @@ export function createArtifactStore(
       } catch {
         return { ok: false, error: 'TRASH_UNAVAILABLE' }
       }
+      spendTicket(own, id)
       await writeIndex(
         own,
         records.filter((r) => r.id !== id)

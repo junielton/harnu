@@ -1,13 +1,14 @@
 /**
- * The index's side of main (spec docs/specs/2026-12-30-artifacts, S-4): the listing, the reopen, the dot, Remove,
- * and the `artifacts:changed` event that keeps the seal and an open index current with no polling.
+ * The index's side of main (spec docs/specs/2026-12-30-artifacts, S-4 and S-5): the listing, the reopen, the dot,
+ * Remove, the preview, and the `artifacts:changed` event that keeps the seal and an open index current with no polling.
  */
 import { ipcMain } from 'electron'
 import { ARTIFACT_ID_RE, type ArtifactList } from '../../shared/artifacts'
 import { listArtifacts } from './list'
 import { artifactFile, openArtifact, type OpenArtifactDeps } from './open'
+import { readPreview } from './preview'
 import { removeArtifact, type RemoveDeps } from './remove'
-import { createArtifactStore, onArtifactsChanged } from './store'
+import { createArtifactStore, onArtifactsChanged, onPictureSaved } from './store'
 
 export type ArtifactIpcDeps = OpenArtifactDeps &
   RemoveDeps & {
@@ -56,5 +57,16 @@ export function registerArtifactIpc(deps: ArtifactIpcDeps): () => void {
     const at = ask(args)
     return at ? removeArtifact(at, deps) : BAD_ARGS
   })
-  return onArtifactsChanged(({ id, reason }) => deps.send('artifacts:changed', { id, reason }))
+  handle('artifacts:preview', (args) => {
+    const at = ask(args)
+    return at ? readPreview(at) : { kind: 'none' }
+  })
+  const stops = [
+    onArtifactsChanged(({ id, reason }) => deps.send('artifacts:changed', { id, reason })),
+    // A still picture is drawn after the record it belongs to: an open preview asks again.
+    onPictureSaved((id) => deps.send('artifacts:changed', { id, reason: 'picture' }))
+  ]
+  return () => {
+    for (const stop of stops) stop()
+  }
 }
