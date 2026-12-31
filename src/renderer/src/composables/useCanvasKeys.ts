@@ -130,6 +130,8 @@ export function useCanvasKeys(options: CanvasKeysOptions): void {
     else {
       const g = graph.value
       if (!g || g.getSelectedCells().length === 0) return false
+      // The panel goes with the selection: the keyboard must not go with it.
+      bodyEl.value?.focus({ preventScroll: true })
       g.cleanSelection()
     }
     return true
