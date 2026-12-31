@@ -25,6 +25,8 @@ const h = vi.hoisted(() => ({
   pasteAnswer: 'pasted' as 'pasted' | 'busy' | 'stranded' | 'no-pty' | 'refused',
   audits: [] as Array<{ disclosedPayloadSummary: string; result: string }>,
   adapter: null as unknown,
+  /** The operator blocked the recipient's folder for agents. */
+  blocked: false,
   /** Overrides on the probed Copilot manifest, per test. */
   manifest: {} as Record<string, unknown>
 }))
@@ -41,6 +43,7 @@ vi.mock('../src/main/hibernation', async (orig) => ({
   ...(await orig<object>()),
   isHibernated: (key: string) => h.parked.has(key)
 }))
+vi.mock('../src/main/mcp/folder-block', () => ({ isBlockedForAgents: async () => h.blocked }))
 vi.mock('../src/main/mcp/audit-log', async (orig) => ({
   ...(await orig<object>()),
   appendAudit: (entry: { disclosedPayloadSummary: string; result: string }) => {
@@ -175,6 +178,7 @@ beforeEach(async () => {
   h.pastes.length = 0
   h.audits.length = 0
   h.origin = 'agent'
+  h.blocked = false
   h.pasteAnswer = 'pasted'
   await loadExperimentalClients(async () => ['copilot'], {})
   const adapter = createCopilotAdapter({
@@ -262,6 +266,18 @@ describe('message_session to a Copilot CLI session', () => {
     expect(h.pastes[0]!.line).toContain(ack.messageId as string)
     expect(h.audits.map((a) => a.result)).toEqual(['ok', 'ok'])
     expect(h.audits[1]!.disclosedPayloadSummary).toContain('delivered')
+  })
+
+  it('a message that waited is not pasted once its folder is blocked', async () => {
+    const r = recipient('working')
+    const ack = json(await handler({ sessionId: r.id, message: 'one' }, ctx(folders(r.native))))
+    h.blocked = true
+    h.states.set(r.id, 'idle')
+    edge(r.id, 'idle')
+    await settle()
+    expect(h.pastes).toEqual([])
+    expect(h.audits.at(-1)).toMatchObject({ result: 'expired' })
+    expect(sharedMessageStore().has(ack.messageId as string)).toBe(false)
   })
 
   it('two queued messages: one paste per idle edge, in order', async () => {

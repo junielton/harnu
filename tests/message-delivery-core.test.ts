@@ -243,3 +243,49 @@ describe('the body store', () => {
     expect(s.read('msg-00000001', R)).toMatchObject({ body: 'first' })
   })
 })
+
+describe('the session ends while its notice is on the way', () => {
+  const wait = () => {
+    let settle!: (r: DeliveryResult) => void
+    const answer = new Promise<DeliveryResult>((r) => (settle = r))
+    return { answer, settle }
+  }
+
+  it('a queued one that did not go is reported now, and does not wait on', async () => {
+    const h = harness()
+    h.setState('working')
+    h.answers.push({ outcome: 'queued' })
+    await h.send(1)
+    const { answer, settle } = wait()
+    h.answers.push(answer)
+    h.setState('idle')
+    h.d.onTaskEvent({ sessionId: R, taskState: 'idle' })
+    await h.flush()
+    h.d.onSessionEnd(R)
+    settle({ outcome: 'queued' })
+    await h.flush()
+    expect(h.notices).toMatchObject([{ outcome: 'expired', why: 'session-ended' }])
+    expect(h.d.queued(R)).toBe(0)
+    expect(h.store.has(env(1).id)).toBe(false)
+  })
+
+  it('a first try that did not go is refused, not queued', async () => {
+    const h = harness()
+    const { answer, settle } = wait()
+    h.answers.push(answer)
+    const sent = h.send(1)
+    await h.flush()
+    h.d.onSessionEnd(R)
+    settle({ outcome: 'queued' })
+    expect(await sent).toMatchObject({ status: 'refused', reason: expect.stringMatching(/ended/) })
+    expect(h.d.queued(R)).toBe(0)
+    expect(h.store.has(env(1).id)).toBe(false)
+  })
+
+  it('an end from before counts for no later message', async () => {
+    const h = harness()
+    h.d.onSessionEnd(R)
+    h.answers.push({ outcome: 'queued' })
+    expect(await h.send(1)).toMatchObject({ status: 'queued' })
+  })
+})

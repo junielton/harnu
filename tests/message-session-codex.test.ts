@@ -75,7 +75,8 @@ import { createConfirmCore } from '../src/main/mcp/confirm-core'
 import { closeMcpServer, registerMcpServer } from '../src/main/mcp/server'
 import {
   resetMessageDeliveryForTests,
-  setMessageDeliveryBridge
+  setMessageDeliveryBridge,
+  sharedMessageStore
 } from '../src/main/message-delivery'
 import { CODEX_MANIFEST_DEFAULTS } from '../src/main/providers/codex/adapter'
 import { addUserProject, setUserProjectAgentDenied } from '../src/main/user-projects'
@@ -89,6 +90,11 @@ const bridge = {
     if (command === 'notify.push') h.notices.push(payload as (typeof h.notices)[number])
     return { ok: true }
   }
+}
+async function block(folder: string): Promise<void> {
+  const addedAt = new Date(0).toISOString()
+  await addUserProject({ path: folder, alias: 'repo', addedAt, worktrees: [] })
+  await setUserProjectAgentDenied(folder, true)
 }
 const window = (() => ({
   isDestroyed: () => false,
@@ -356,6 +362,85 @@ describe.skipIf(process.platform === 'win32')('message_session to a Codex sessio
       p.exit()
       await vi.waitFor(() => expect(h.notices).toHaveLength(1))
     })
+
+    describe('and the operator goes on with /new', () => {
+      async function left(): Promise<Session> {
+        const p = await open()
+        p.s.startTurn(p.id, 't1')
+        expect((await message(p.address)).json).toMatchObject({ waitingFor: 'working' })
+        h.notices.length = 0
+        p.s.threadStarted(uid())
+        await tick(20)
+        return p
+      }
+
+      it.each([false, true])('the end is still told, once (row re-keyed: %s)', async (rekeyed) => {
+        const p = await left()
+        if (rekeyed) h.listeners.get('pty:rekey')!({}, p.row, p.id)
+        expect(h.notices).toEqual([])
+        p.exit()
+        await vi.waitFor(() => expect(h.notices).toHaveLength(1))
+        expect(h.notices[0].description).toMatch(/session ended/)
+        expect(lines(p)).toEqual([])
+      })
+
+      it('a row that opened the conversation meanwhile keeps the message', async () => {
+        const p = await left()
+        await h.handlers.get('pty:park')!({}, p.row)
+        p.exit()
+        await tick()
+        const other = await open({ sessionKey: p.id }, { resumeNativeId: p.id, prompt: undefined })
+        other.s.startTurn(p.id, 't2')
+        expect((await message(p.address, { title: 'Two' })).json.status).toBe('queued')
+        clearHibernated(p.row)
+        const again = await open({ sessionKey: p.row })
+        again.exit()
+        await tick(20)
+        expect(h.notices.filter((n) => /expired/.test(n.title))).toEqual([])
+        other.s.endTurn(p.id, 't2')
+        await vi.waitFor(() => expect(lines(other)).toHaveLength(1))
+      })
+
+      it('it waits out its hour: the operator is told the real reason', async () => {
+        vi.useFakeTimers({
+          toFake: ['setTimeout', 'clearTimeout', 'Date'],
+          shouldAdvanceTime: true
+        })
+        try {
+          await left()
+          await vi.advanceTimersByTimeAsync(61 * 60_000)
+          expect(h.notices).toHaveLength(1)
+          expect(h.notices[0].description).toMatch(/another conversation/)
+        } finally {
+          vi.useRealTimers()
+        }
+      })
+    })
+  })
+
+  describe('a message waited, and by the time it can go', () => {
+    async function waiting(): Promise<{ p: Session; messageId: string }> {
+      const p = await open()
+      p.s.startTurn(p.id, 't1')
+      const { json } = await message(p.address)
+      expect(json).toMatchObject({ waitingFor: 'working' })
+      h.notices.length = 0
+      return { p, messageId: json.messageId }
+    }
+
+    it.each<[string, () => Promise<unknown>, RegExp]>([
+      ['its folder is blocked', () => block(repo), /blocked/],
+      ['its client is off', () => loadExperimentalClients(async () => [], {}), /turned off/]
+    ])('%s: it does not go, and the operator is told', async (_, change, why) => {
+      const { p, messageId } = await waiting()
+      await change()
+      p.s.endTurn(p.id, 't1')
+      await vi.waitFor(() => expect(h.notices).toHaveLength(1))
+      expect(h.notices[0].title).toMatch(/could not be delivered/)
+      expect(h.notices[0].description).toMatch(why)
+      expect(lines(p)).toEqual([])
+      expect(sharedMessageStore().has(messageId)).toBe(false)
+    })
   })
 
   describe('the credential of a session an agent started', () => {
@@ -376,6 +461,29 @@ describe.skipIf(process.platform === 'win32')('message_session to a Codex sessio
         messageId: json.messageId
       })
       expect(read.json).toMatchObject({ body: BODY })
+    })
+
+    it.each<[string, (p: Session) => unknown]>([
+      ['is parked', (p) => h.handlers.get('pty:park')!({}, p.row)],
+      ['is closed', (p) => h.listeners.get('pty:destroy')!({}, p.ptyId)]
+    ])('ends when the session %s, before its process is gone', async (_, end) => {
+      const p = await open()
+      await connect(p.token!)
+      end(p)
+      await expect(connect(p.token!)).rejects.toThrow()
+      clearHibernated(p.row)
+    })
+
+    it('ends when the session fails to start', async () => {
+      codex.on('thread/start', (c) => c.fail(-32603, 'no'))
+      const before = codex.started.length
+      await expect(open()).rejects.toThrow()
+      const tokens = codex.started
+        .slice(before)
+        .map((x) => x.spec.process.env.HARNU_MCP_TOKEN)
+        .filter((t) => t !== undefined)
+      expect(tokens).toHaveLength(1)
+      await expect(connect(tokens[0]!)).rejects.toThrow()
     })
 
     it('Codex is told of the server, and of no verb it does not have', async () => {
@@ -404,13 +512,7 @@ describe.skipIf(process.platform === 'win32')('message_session to a Codex sessio
     })
     it('one in a blocked folder', async () => {
       const p = await open()
-      await addUserProject({
-        path: repo,
-        alias: 'repo',
-        addedAt: new Date(0).toISOString(),
-        worktrees: []
-      })
-      await setUserProjectAgentDenied(repo, true)
+      await block(repo)
       expect(await refusal(p.address)).toMatch(/FOLDER_NOT_ALLOWED/)
       const read = await call(agent, 'get_session', { sessionId: p.address })
       expect(read.text).toMatch(/FOLDER_NOT_ALLOWED/)
