@@ -730,11 +730,17 @@ function toastPlanRefusal(
 interface NotStarted {
   /** The operator was told why already. */
   told?: true
+  /** Why the client refused the launch. */
+  reason?: string
 }
 
 function toastNotStarted(res: NotStarted): void {
   if (res.told) return
-  ui.pushToast({ kind: 'danger', title: t('roadmap.dispatch.error.spawnFailed') })
+  ui.pushToast({
+    kind: 'danger',
+    title: t('roadmap.dispatch.error.spawnFailed'),
+    ...(res.reason ? { description: res.reason } : {})
+  })
 }
 
 /**
@@ -861,10 +867,11 @@ async function startAndBind(
     return {}
   }
   const sessionId = dispatch.sessionId
-  // T545 F7: another client can still refuse the launch. The terminal says why; the card stays put.
-  if (launch.provider && (await sessions.cardLaunchRefusal(sessionId)) !== null) {
+  // T545 F7: another client can still refuse the launch. The caller says why; the card stays put.
+  const refusal = launch.provider ? await sessions.cardLaunchRefusal(sessionId) : null
+  if (refusal !== null) {
     await undoWorktree()
-    return {}
+    return { reason: refusal }
   }
   if (!bind) return sessionId
   const teammateOf = target.kind === 'same-folder' ? target.teammateOf : undefined

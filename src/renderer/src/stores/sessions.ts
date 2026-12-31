@@ -5761,14 +5761,17 @@ export const useSessionsStore = defineStore('sessions', () => {
 
   /**
    * BUG-13: marks a row as starting. The returned call ends that; a failed launch counts as ended.
-   * It holds the row, not the id, which a new session can change while main is being asked.
+   * It holds the row, not the id, which a new session can change while main is being asked. It answers
+   * whether a card waited for this launch: whoever dispatched that card then tells the operator why it failed.
    */
-  function beginLaunch(sessionId: string): (failed: boolean, reason?: string) => void {
+  function beginLaunch(sessionId: string): (failed: boolean, reason?: string) => boolean {
     const row = findSessionById(sessionId)
     if (row) row.launch = 'pending'
     return (failed, reason) => {
       if (row) row.launch = failed ? 'failed' : undefined
-      launchWaiters.get(sessionId)?.(failed ? (reason ?? 'the session did not start') : null)
+      const waiter = launchWaiters.get(sessionId)
+      waiter?.(failed ? (reason ?? 'the session did not start') : null)
+      return waiter !== undefined
     }
   }
 

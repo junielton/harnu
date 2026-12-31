@@ -133,7 +133,7 @@ A card can name the client its session runs on: Claude Code by default, or the G
 
 If the card's client is unknown or turned off, **Dispatch** shows an error toast that says why instead of starting anything, and a manifest that includes the card is refused as a whole, naming the card. The same happens when a card that is a mission step asks for Copilot or Antigravity, which have none of Harnu's agent verbs. Codex can work a mission step. A card cleared to run whose client you turn off before it drains fails with that reason in Activity.
 
-The client can also refuse as the session starts, for example Codex in [a folder it does not trust yet](sessions.md#codex-cli-sessions-experimental). Harnu then shows why, leaves the card where it was, closes the row and removes the worktree it had made for the card. Do what the message says and dispatch the card again.
+The client can also refuse as the session starts, for example Codex in [a folder it does not trust yet](sessions.md#codex-cli-sessions-experimental). Harnu then shows why, leaves the card where it was, closes the row and removes the worktree it had made for the card. Do what the message says and dispatch the card again. Harnu does not try a card refused from a manifest again until the manifest is submitted again.
 
 While a card on another client starts its session, nothing can dispatch it a second time: the board says that the card is already starting a session, and a manifest that includes it is refused.
 
