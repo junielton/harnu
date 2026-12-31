@@ -367,6 +367,13 @@ function renderer(extra: Record<string, unknown> = {}): void {
 const eventually = (check: () => unknown): Promise<unknown> =>
   vi.waitFor(check, { timeout: 10_000, interval: 50 })
 
+/** Click a document's link once it is drawn: the text is read and rendered after the pane mounts. */
+async function clickLink(pane: NonNullable<typeof mounted>, href: string): Promise<void> {
+  const link = `a[href="${href}"]`
+  await eventually(() => expect(pane.find(link).exists()).toBe(true))
+  await pane.find(link).trigger('click')
+}
+
 async function settle(): Promise<void> {
   for (let i = 0; i < 4; i++) {
     await flushPromises()
@@ -1086,9 +1093,7 @@ describe('an html artifact is rendered', () => {
       global: { plugins: [i18n] },
       attachTo: document.body
     })
-    await settle()
-
-    await mounted.find('a[href="status.html"]').trigger('click')
+    await clickLink(mounted, 'status.html')
     await settle()
 
     await eventually(() =>
@@ -1107,8 +1112,7 @@ describe('an html artifact is rendered', () => {
       global: { plugins: [i18n] },
       attachTo: document.body
     })
-    await settle()
-    await mounted.find('a[href="../../docs/tracked.html"]').trigger('click')
+    await clickLink(mounted, '../../docs/tracked.html')
     await settle()
 
     await eventually(() => expect(mounted!.text()).toContain('Tracked page'))
