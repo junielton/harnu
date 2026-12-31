@@ -477,6 +477,36 @@ describe('a session whose requests a model answers', () => {
     expect(h.changes[1]).toMatchObject({ canWrite: true })
     expect(h.changes[1]).not.toHaveProperty('modelAnswers')
     says({ readOnly: 'holds' })
+    // That it is a read-only one stays known: the app tells what that means.
+    expect(h.m.snapshot()).toEqual([
+      {
+        harnuSessionId: 'synthetic-1',
+        nativeId: 'n-1',
+        noSignal: false,
+        unknown: false,
+        readOnly: true
+      }
+    ])
+  })
+
+  it('what Harnu could not see of the requests is told, and taken back', () => {
+    const h = harness()
+    h.route(started)
+    const says = (requestsSeen: 'all' | 'not-all' | 'none'): void =>
+      h.route({
+        ref,
+        at: 1,
+        type: 'session.metadata.updated',
+        metadata: { requestsSeen }
+      } as AdapterEvent)
+    says('all')
+    expect(h.changes).toEqual([])
+    says('not-all')
+    expect(h.changes.at(-1)).toMatchObject({ modelMayHaveAnswered: true })
+    says('none')
+    expect(h.changes.at(-1)).toMatchObject({ requestsUnseen: true })
+    expect(h.changes.at(-1)).not.toHaveProperty('modelMayHaveAnswered')
+    says('all')
     expect(h.m.snapshot()).toEqual([])
   })
 

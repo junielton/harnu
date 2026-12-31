@@ -598,7 +598,8 @@ describe('who answers the requests of a conversation the terminal opens (stp-10)
     await tick(10)
     expect(joins()).toEqual([])
     s.status('new-1', 'active')
-    await joined('new-1')
+    await tick(10)
+    expect(joins()).toEqual(['new-1'])
     held[0].reply({})
     await tick(10)
     expect(joins()).toEqual(['new-1'])
@@ -660,6 +661,7 @@ describe('the row says when a model answers (stp-10)', () => {
 
   describe('the first prompt of a conversation, before Codex took Harnu’s setting', () => {
     let held: FakeCall[]
+    const WORKS = { id: 'new-1', status: { type: 'active', activeFlags: [] } }
     const seen = (): unknown[] =>
       h.of('session.metadata.updated').map((e) => [e.ref.nativeId, e.metadata])
     beforeEach(async () => {
@@ -670,7 +672,7 @@ describe('the row says when a model answers (stp-10)', () => {
     })
 
     it('a model reviews that turn: the row says so from its start to its end', async () => {
-      says.approvalsReviewer = 'auto_review'
+      says = { ...says, approvalsReviewer: 'auto_review', thread: WORKS }
       s.startTurn('new-1', 'n1')
       await vi.waitFor(() => expect(told()).toEqual([['new-1', 'model']]))
       // From here Codex names the operator, and the turn that runs still has the model.
@@ -683,6 +685,7 @@ describe('the row says when a model answers (stp-10)', () => {
     })
 
     it('Codex names the operator already: which of the two came first is not known', async () => {
+      says = { ...says, thread: WORKS }
       s.startTurn('new-1', 'n1')
       await vi.waitFor(() => expect(seen()).toEqual([['new-1', { requestsSeen: 'not-all' }]]))
     })

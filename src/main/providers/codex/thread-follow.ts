@@ -9,8 +9,13 @@
  * - A thread the operator opens again comes as a snapshot of its goal, which every client that opens a
  *   thread causes: the terminal, and Harnu too when it joins one. A subagent opened in the terminal
  *   does the same, so the thread is read before it is believed.
+ *
+ * What happens while the connection is down is told to nobody later. The server has open only what this
+ * session's terminal opened, so {@link ThreadFollow.missed} finds those by asking it. It does not say
+ * which one the terminal shows.
  */
-import type { CodexNotification } from './rpc-client'
+import { wasDropped, type CodexNotification } from './rpc-client'
+import { madeAt } from './thread-id'
 
 type Obj = Record<string, unknown>
 const obj = (v: unknown): Obj =>
@@ -31,6 +36,22 @@ export interface ThreadFollow {
   notJoined(threadId: string): void
   /** The connection was lost, with every snapshot and answer under way. */
   lost(): void
+  /**
+   * Of the threads the server has open, the operator's that this session never heard of. `since`: when
+   * the connection was lost. `unsure`: Codex did not say what one of them is. Rejects when the
+   * connection is lost again. Each counts as heard of once it is claimed.
+   */
+  missed(
+    open: readonly string[],
+    since: number
+  ): Promise<{ threads: MissedThread[]; unsure: boolean }>
+  /** The session has dealt with this thread. False when the terminal was seen on it meanwhile. */
+  claim(threadId: string): boolean
+}
+
+export interface MissedThread extends OpenedThread {
+  /** It has a turn, or had one before. */
+  used: boolean
 }
 
 /** Only what the operator talks to: no subagent's thread, and none Codex throws away. */
@@ -49,6 +70,14 @@ export function createThreadFollow(deps: {
   let settled = 0
   /** thread → how many of Harnu's own joins still owe their snapshot. */
   const own = new Map<string, number>()
+  /** Every thread the terminal was seen on, or that the session claimed. */
+  const known = new Set<string>()
+
+  function tell(thread: OpenedThread): void {
+    known.add(deps.current())
+    known.add(thread.id)
+    deps.opened(thread)
+  }
 
   const owed = (threadId: string, by: 1 | -1): void =>
     void own.set(threadId, Math.max(0, (own.get(threadId) ?? 0) + by))
@@ -58,7 +87,20 @@ export function createThreadFollow(deps: {
     const thread = obj(await deps.read(threadId))
     if (mine <= settled || !isOperators(thread)) return
     settled = mine
-    deps.opened({ id: threadId, kind: 'earlier', status: thread.status })
+    tell({ id: threadId, kind: 'earlier', status: thread.status })
+  }
+
+  async function missedOne(id: string, since: number): Promise<MissedThread | undefined> {
+    const thread = obj(await deps.read(id))
+    const isNew = (madeAt(id) ?? 0) >= since
+    // Codex starts threads for itself too, and says so. One from before can have any source.
+    if (!isOperators(thread) || (isNew && thread.threadSource !== 'user')) return undefined
+    return {
+      id,
+      kind: thread.forkedFromId ? 'forked' : isNew ? 'new' : 'earlier',
+      status: thread.status,
+      used: obj(thread.status).type !== 'idle' || thread.preview !== ''
+    }
   }
 
   return {
@@ -69,7 +111,7 @@ export function createThreadFollow(deps: {
         const { id, status } = thread
         if (typeof id !== 'string' || thread.threadSource !== 'user' || !isOperators(thread)) return
         settled = ++heard
-        deps.opened({ id, kind: thread.forkedFromId ? 'forked' : 'new', status })
+        tell({ id, kind: thread.forkedFromId ? 'forked' : 'new', status })
         return
       }
       // A goal that changes while a turn works on it names that turn; a snapshot names none.
@@ -88,6 +130,27 @@ export function createThreadFollow(deps: {
     lost() {
       own.clear()
       settled = ++heard
+    },
+    async missed(open, since) {
+      known.add(deps.current())
+      let unsure = false
+      const found = await Promise.all(
+        open
+          .filter((id) => !known.has(id))
+          .map((id) =>
+            missedOne(id, since).catch((err: unknown) => {
+              if (wasDropped(err)) throw err
+              unsure = true
+              return undefined
+            })
+          )
+      )
+      return { threads: found.filter((t) => t !== undefined), unsure }
+    },
+    claim(threadId) {
+      if (known.has(threadId)) return false
+      known.add(threadId)
+      return true
     }
   }
 }

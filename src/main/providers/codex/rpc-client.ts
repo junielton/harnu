@@ -33,6 +33,10 @@ export class CodexRpcError extends Error {
   }
 }
 
+/** The connection closed before the answer came. */
+export const wasDropped = (err: unknown): boolean =>
+  err instanceof CodexRpcError && err.code === 'DISCONNECTED'
+
 export interface CodexNotification {
   method: string
   params: unknown

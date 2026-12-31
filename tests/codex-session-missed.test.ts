@@ -185,6 +185,19 @@ describe('a conversation of /new that Harnu did not hear of', () => {
     await vi.waitFor(() => expect(told().at(-1)).toEqual(['new-2', { requestsSeen: 'all' }]))
   })
 
+  it.each([
+    ['worked in the gap', true],
+    ['starts to work later', false]
+  ])('that %s is not taken for an empty one', async (_name, inGap) => {
+    await launch()
+    const at = Date.now() + 1000
+    const id = codexId(at)
+    await gap(() => void (open[id] = inGap ? { turnAt: at } : {}))
+    if (!inGap) s.status(id, 'active')
+    await vi.waitFor(() => expect(boundTo()).toEqual(['thr-1', id]))
+    expect(h.of('identity.bound').map((e) => e.blank)).toEqual([undefined, undefined])
+  })
+
   it('nothing is said when Codex’s own settings have the operator answer', async () => {
     await launch()
     const id = codexId(Date.now() + 1000)
