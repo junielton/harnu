@@ -20,7 +20,7 @@
 
 import { build } from 'esbuild'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { homedir, userInfo } from 'node:os'
 import * as path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -49,6 +49,11 @@ const CHECK_PAUSE_MS = 500
  * Past it the app answers with less and says nothing.
  */
 const START_TEXT_LIMIT_MS = 600
+/**
+ * The app trusts what it kept of a page only when the file is older than its clock by more than
+ * `RACY_MS` (2 s) in src/main/mcp/memory-page-cache.ts, not exported. A margin goes on top.
+ */
+const SETTLED_MS = 2500
 /** What the adapter is asked for, as far as a failure of the app can change it. */
 const STEPS = [
   'seedHistory',
@@ -495,6 +500,26 @@ function harnu(made) {
     await settle()
   }
 
+  // ---- the clock at a start -------------------------------------------------------------------------
+
+  /**
+   * Waits until every file of the memories is older than the cache's margin, and puts the app's
+   * clock at the real time, which is after them: what a real start finds, where the pages were
+   * written before the app started. With the clock behind the files, the app would rightly trust
+   * none of them and read the whole memory again on every search.
+   */
+  async function afterEveryFile() {
+    const { memoryDir } = await memory()
+    const dirs = [memoryDir, app.globalRoot?.()].filter(Boolean)
+    const files = (await Promise.all(dirs.map((dir) => filesBelow(dir)))).flat()
+    let newest = 0
+    for (const file of files) newest = Math.max(newest, (await stat(file)).ctimeMs)
+    for (let left; (left = newest + SETTLED_MS - RealDate.now()) > 0;) {
+      await new Promise((resolve) => setTimeout(resolve, left))
+    }
+    clock.set(RealDate.now())
+  }
+
   // ---- what a silent failure leaves out ------------------------------------------------------------
 
   /** The sessions written for the memory's own repository, by the id the app knows them under. */
@@ -570,6 +595,8 @@ function harnu(made) {
     notes: notes(),
     app,
     repo,
+    /** The app's own clock. */
+    now: () => clock.now(),
     /** The hook body of the last start asked. */
     lastStart: undefined,
 
@@ -715,7 +742,7 @@ function harnu(made) {
     },
 
     async nextStart() {
-      clock.set(now)
+      await afterEveryFile()
       engine.close()
       index.close()
       await index.settled()
@@ -743,6 +770,8 @@ function harnu(made) {
       }
       await index.refresh()
       await settle()
+      // The catch-up wrote pages of its own: the first search comes after them too.
+      await afterEveryFile()
       // A failure the app said is reported as that failure, by the check every step ends with.
       if (failures.length === 0) await nothingLeftOut()
     },
