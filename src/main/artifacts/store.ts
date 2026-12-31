@@ -1,0 +1,582 @@
+/**
+ * The artifact store of a repo, `<main checkout>/.harnu/artifacts/` (spec "Store layout").
+ *
+ * One `art-<8 hex>/` per artifact: `meta.json` (the record, the source of truth) and `files/` (its
+ * snapshot). `index.json` is a cache of every `meta.json`. All reads and writes of one store go through
+ * one queue, so any number of worktrees can record at once. A read writes nothing; an index that was
+ * missing, broken or behind is written with the next record.
+ */
+import { randomBytes } from 'node:crypto'
+import { promises as fs } from 'node:fs'
+import { basename, dirname, join, relative, resolve, sep } from 'node:path'
+import { artifactKindOfFile } from '../../shared/artifact-rule'
+import {
+  ARTIFACT_ID_RE,
+  type ArtifactChange,
+  type ArtifactRecord,
+  type ArtifactVia
+} from '../../shared/artifacts'
+import { parseSessionId } from '../../shared/session-id'
+import { canvasStem } from '../canvas-core'
+import { dataDirAt, mkdirDataDir, repoRoot } from '../data-dir'
+import { isDeniedPagePath, isInsideFolder } from '../browser/page-url'
+import { sidecarPath } from '../browser/page-state'
+import { readGitIdentity } from '../git-probe'
+import { atomicWriteFile } from '../mcp/atomic-write'
+import { onSessionRekey } from '../pty-session-index'
+import {
+  boardAssets,
+  byNewest,
+  docTitle,
+  fileRefs,
+  pageTitle,
+  parseIndex,
+  parseRecord,
+  resolveRef,
+  serialiseIndex
+} from './index-core'
+
+/** A source over this is recorded by reference: no snapshot. */
+export const MAX_SNAPSHOT_BYTES = 10 * 1024 * 1024
+/** A page snapshot over either of these holds its entry file alone. */
+export const MAX_PAGE_FILES = 200
+export const MAX_PAGE_BYTES = 5 * 1024 * 1024
+/** How many addresses of one page are looked at, so a generated page cannot keep the copy busy. */
+const MAX_PAGE_REFS = 2000
+/** A title is read from the head of the file only. */
+const TITLE_BYTES = 64 * 1024
+const READS_AT_ONCE = 32
+
+export type ArtifactSource =
+  /** `dataFile`: where the pane keeps the page's saved data, when not beside the file's checkout. */
+  { file: string; dataFile?: string } | { walkId: string; title: string }
+
+export interface RecordInput {
+  /** The folder the call was made in. */
+  worktree: string
+  via: ArtifactVia
+  sessionId: string | null
+  sessionName: string | null
+  target: ArtifactSource
+  /** The id `reserveId` gave before the artifact was opened. */
+  id?: string
+}
+
+export interface ArtifactStore {
+  dir: string
+  /** The id this target's record has or will have. Writes nothing. */
+  reserveId(target: ArtifactSource): Promise<string>
+  /** Create or update the record. `null`: a store file no record owns. */
+  record(input: RecordInput): Promise<ArtifactRecord | null>
+  /** Every record, newest first. */
+  read(): Promise<ArtifactRecord[]>
+}
+
+/* ---- What the process remembers --------------------------------------------------------------- */
+
+interface StoreState {
+  /** The index was rebuilt from the directories once in this run. */
+  loaded: boolean
+  /** Records newer than `index.json`, waiting for the next write. */
+  repaired: ArtifactRecord[] | null
+  /** `index.json` was written by a newer Harnu: left as it is. */
+  newer: boolean
+  /** Ids handed out and not yet recorded, by the target's key. */
+  reserved: Map<string, string>
+}
+
+const states = new Map<string, StoreState>()
+const chains = new Map<string, Promise<unknown>>()
+const listeners = new Set<(change: ArtifactChange) => void>()
+/** Row ids (`synthetic-…`) that got their real id in this run. */
+const renamed = new Map<string, string>()
+const RENAMED_CAP = 512
+
+export function resetArtifactStores(): void {
+  states.clear()
+  chains.clear()
+  renamed.clear()
+}
+
+export function onArtifactsChanged(listener: (change: ArtifactChange) => void): () => void {
+  listeners.add(listener)
+  return () => void listeners.delete(listener)
+}
+
+function emit(change: ArtifactChange): void {
+  for (const listener of listeners) {
+    try {
+      listener(change)
+    } catch {
+      /* a listener must never fail a write */
+    }
+  }
+}
+
+function stateOf(dir: string): StoreState {
+  let state = states.get(dir)
+  if (!state) {
+    state = { loaded: false, repaired: null, newer: false, reserved: new Map() }
+    states.set(dir, state)
+  }
+  return state
+}
+
+function queued<T>(dir: string, job: () => Promise<T>): Promise<T> {
+  const run = (chains.get(dir) ?? Promise.resolve()).then(job, job)
+  chains.set(
+    dir,
+    run.catch(() => undefined)
+  )
+  return run
+}
+
+/* ---- Reading ---------------------------------------------------------------------------------- */
+
+const readText = (file: string): Promise<string | null> =>
+  fs.readFile(file, 'utf8').catch(() => null)
+
+/** Run `job` over `items`, a few at a time. */
+export async function eachLimited<T, R>(
+  items: readonly T[],
+  job: (item: T) => Promise<R>
+): Promise<R[]> {
+  const out = new Array<R>(items.length)
+  let next = 0
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const i = next++
+      out[i] = await job(items[i]!)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(READS_AT_ONCE, items.length) }, worker))
+  return out
+}
+
+async function readMeta(dir: string, id: string): Promise<ArtifactRecord | null> {
+  const body = await readText(join(dir, id, 'meta.json'))
+  if (body === null) return null
+  try {
+    const record = parseRecord(JSON.parse(body))
+    return record?.id === id ? record : null
+  } catch {
+    return null
+  }
+}
+
+async function rebuild(dir: string): Promise<ArtifactRecord[]> {
+  const names = await fs.readdir(dir).catch(() => [] as string[])
+  const records = await eachLimited(
+    names.filter((n) => ARTIFACT_ID_RE.test(n)),
+    (id) => readMeta(dir, id)
+  )
+  return records.filter((r): r is ArtifactRecord => r !== null).sort(byNewest)
+}
+
+async function load(dir: string): Promise<ArtifactRecord[]> {
+  const state = stateOf(dir)
+  if (state.repaired) return state.repaired
+  const body = await readText(join(dir, 'index.json'))
+  const parsed = body === null ? null : parseIndex(body)
+  state.newer = parsed?.state === 'newer'
+  if (state.loaded && parsed?.state === 'ok') return parsed.records
+  const records = await rebuild(dir)
+  state.loaded = true
+  if (records.length > 0 && serialiseIndex(records) !== body) state.repaired = records
+  return records
+}
+
+/* ---- Writing ---------------------------------------------------------------------------------- */
+
+async function writeRecord(
+  dir: string,
+  record: ArtifactRecord,
+  records: ArtifactRecord[]
+): Promise<void> {
+  await mkdirDataDir(join(dir, record.id))
+  await atomicWriteFile(
+    join(dir, record.id, 'meta.json'),
+    JSON.stringify(record, null, 2) + '\n',
+    0o600
+  )
+  await writeIndex(dir, records)
+}
+
+async function writeIndex(dir: string, records: ArtifactRecord[]): Promise<void> {
+  const state = stateOf(dir)
+  if (state.newer) {
+    state.repaired = records
+    return
+  }
+  await atomicWriteFile(join(dir, 'index.json'), serialiseIndex(records), 0o600)
+  state.repaired = null
+}
+
+/* ---- The snapshot ----------------------------------------------------------------------------- */
+
+interface Copy {
+  from: string
+  /** Segments under `files/`. */
+  to: string[]
+}
+
+const fileSize = async (file: string): Promise<number | null> => {
+  try {
+    const st = await fs.stat(file)
+    return st.isFile() ? st.size : null
+  } catch {
+    return null
+  }
+}
+
+/** The real path of `file` when it is a regular file inside `realRoot`, and its size. */
+async function inside(
+  realRoot: string,
+  file: string
+): Promise<{ real: string; size: number } | null> {
+  const real = await fs.realpath(file).catch(() => null)
+  if (real === null || !isInsideFolder(realRoot, real)) return null
+  if (isDeniedPagePath(relative(realRoot, real).split(sep))) return null
+  const size = await fileSize(real)
+  return size === null ? null : { real, size }
+}
+
+async function canvasCopies(source: string): Promise<Copy[]> {
+  const copies: Copy[] = [{ from: source, to: [basename(source)] }]
+  const assets = await fs.realpath(join(dirname(source), 'assets')).catch(() => null)
+  if (assets === null) return copies
+  for (const src of boardAssets((await readText(source)) ?? '')) {
+    const found = await inside(assets, join(dirname(source), src))
+    if (found) copies.push({ from: found.real, to: src.split('/') })
+  }
+  return copies
+}
+
+/** The entry and the files its HTML and stylesheets name, at the same places under the page root. */
+async function pageCopies(
+  root: string,
+  source: string,
+  size: number,
+  dataFile: string
+): Promise<{ copies: Copy[]; partial: boolean }> {
+  const rel = relative(root, source).split(sep)
+  const entry: Copy = { from: source, to: rel }
+  const data = await fileSize(dataFile)
+  const sidecar: Copy[] =
+    data === null
+      ? []
+      : [{ from: dataFile, to: relative(root, sidecarPath(root, rel.join('/'))).split(sep) }]
+  const realRoot = await fs.realpath(root)
+  const copies = [entry, ...sidecar]
+  let bytes = size + (data ?? 0)
+  const seen = new Set([rel.join('/')])
+  const scan: { file: string; dir: string[]; type: 'html' | 'css' }[] = [
+    { file: source, dir: rel.slice(0, -1), type: 'html' }
+  ]
+  let looked = 0
+  const alone = { copies: [entry], partial: true }
+  if (bytes > MAX_PAGE_BYTES) return alone
+  while (scan.length > 0) {
+    const page = scan.shift()!
+    for (const ref of fileRefs((await readText(page.file)) ?? '', page.type)) {
+      const to = resolveRef(page.dir, ref)
+      if (!to || seen.has(to.join('/'))) continue
+      seen.add(to.join('/'))
+      if (++looked > MAX_PAGE_REFS) return alone
+      const found = await inside(realRoot, join(root, ...to))
+      if (!found) continue
+      copies.push({ from: found.real, to })
+      bytes += found.size
+      if (copies.length > MAX_PAGE_FILES || bytes > MAX_PAGE_BYTES) return alone
+      if (/\.css$/i.test(to.at(-1)!)) {
+        scan.push({ file: found.real, dir: to.slice(0, -1), type: 'css' })
+      }
+    }
+  }
+  return { copies, partial: false }
+}
+
+/** Put `copies` in `art-<id>/files/`, replacing what it held. */
+async function writeSnapshot(artifactDir: string, copies: readonly Copy[]): Promise<void> {
+  const files = join(artifactDir, 'files')
+  const next = join(artifactDir, 'files.next')
+  const old = join(artifactDir, 'files.old')
+  await fs.rm(next, { recursive: true, force: true })
+  await fs.rm(old, { recursive: true, force: true })
+  for (const copy of copies) {
+    const to = join(next, ...copy.to)
+    await mkdirDataDir(dirname(to))
+    await fs.copyFile(copy.from, to)
+  }
+  await fs.rename(files, old).catch(() => undefined)
+  await fs.rename(next, files)
+  await fs.rm(old, { recursive: true, force: true })
+}
+
+/* ---- Where a file belongs ---------------------------------------------------------------------- */
+
+/** The checkout that holds `dir` (the nearest directory with a `.git` entry), or `null`. */
+export async function checkoutOf(dir: string): Promise<string | null> {
+  for (let at = resolve(dir); ; at = dirname(at)) {
+    if (await fs.stat(join(at, '.git')).catch(() => null)) return at
+    if (dirname(at) === at) return null
+  }
+}
+
+/** The store and record a file of a snapshot belongs to, or `null` for any other file. */
+function storeFileOwner(file: string): { dir: string; id: string } | null {
+  const parts = resolve(file).split(sep)
+  for (let i = parts.length - 4; i >= 2; i--) {
+    if (
+      parts[i + 2] === 'files' &&
+      ARTIFACT_ID_RE.test(parts[i + 1]!) &&
+      parts[i] === 'artifacts' &&
+      parts[i - 1] === '.harnu'
+    ) {
+      return { dir: parts.slice(0, i + 1).join(sep), id: parts[i + 1]! }
+    }
+  }
+  return null
+}
+
+async function sourceOf(file: string): Promise<{ worktree: string; path: string }> {
+  const worktree = (await checkoutOf(dirname(file))) ?? dirname(file)
+  return { worktree, path: relative(worktree, file).split(sep).join('/') }
+}
+
+async function branchOf(worktree: string): Promise<string> {
+  const git = await readGitIdentity(worktree)
+  return git.kind === 'repo' ? git.branch : ''
+}
+
+async function head(file: string): Promise<string> {
+  const handle = await fs.open(file, 'r')
+  try {
+    const buffer = Buffer.alloc(TITLE_BYTES)
+    const { bytesRead } = await handle.read(buffer, 0, TITLE_BYTES, 0)
+    return buffer.toString('utf8', 0, bytesRead)
+  } finally {
+    await handle.close()
+  }
+}
+
+async function titleOf(file: string, kind: ArtifactRecord['kind']): Promise<string> {
+  const name = basename(file)
+  if (kind === 'canvas') return canvasStem(name)
+  if (kind === 'page') {
+    const title = pageTitle(await head(file))
+    if (title) return title
+  }
+  if (kind === 'doc' && /\.(md|markdown|mdx)$/i.test(name)) {
+    const title = docTitle(await head(file))
+    if (title) return title
+  }
+  return name.replace(/(?<=.)\.[^.]*$/, '')
+}
+
+/* ---- The store --------------------------------------------------------------------------------- */
+
+export function createArtifactStore(
+  folder: string,
+  opts: { now?: () => number } = {}
+): ArtifactStore {
+  const own = join(dataDirAt(repoRoot(folder)), 'artifacts')
+  const now = opts.now ?? Date.now
+
+  const mint = async (dir: string, records: ArtifactRecord[]): Promise<string> => {
+    for (;;) {
+      const id = `art-${randomBytes(4).toString('hex')}`
+      if (records.some((r) => r.id === id)) continue
+      if (!(await fs.stat(join(dir, id)).catch(() => null))) return id
+    }
+  }
+
+  /** Where the target's record is, or would be. */
+  async function locate(target: ArtifactSource): Promise<{
+    dir: string
+    key: string
+    stored: string | null
+    source: ArtifactRecord['source']
+    match(record: ArtifactRecord): boolean
+  }> {
+    if ('walkId' in target) {
+      return {
+        dir: own,
+        key: `walk:${target.walkId}`,
+        stored: null,
+        source: null,
+        match: (r) => r.walk?.walkId === target.walkId
+      }
+    }
+    const owner = storeFileOwner(target.file)
+    if (owner) {
+      return {
+        dir: owner.dir,
+        key: `store:${owner.id}`,
+        stored: owner.id,
+        source: null,
+        match: (r) => r.id === owner.id
+      }
+    }
+    const source = await sourceOf(resolve(target.file))
+    return {
+      dir: own,
+      key: `file:${source.worktree}\0${source.path}`,
+      stored: null,
+      source,
+      match: (r) => r.source?.worktree === source.worktree && r.source.path === source.path
+    }
+  }
+
+  async function reserveId(target: ArtifactSource): Promise<string> {
+    const at = await locate(target)
+    if (at.stored) return at.stored
+    return queued(at.dir, async () => {
+      const records = await load(at.dir)
+      const known = records.find(at.match)
+      if (known) return known.id
+      const { reserved } = stateOf(at.dir)
+      const id = reserved.get(at.key) ?? (await mint(at.dir, records))
+      reserved.set(at.key, id)
+      return id
+    })
+  }
+
+  async function record(input: RecordInput): Promise<ArtifactRecord | null> {
+    const at = await locate(input.target)
+    const worktree = (await checkoutOf(input.worktree)) ?? resolve(input.worktree)
+    const branch = await branchOf(worktree)
+    return queued(at.dir, async () => {
+      const records = await load(at.dir)
+      const known = records.find(at.match) ?? (at.stored ? await readMeta(at.dir, at.stored) : null)
+      if (at.stored && !known) return null
+      const { reserved } = stateOf(at.dir)
+      const offered = reserved.get(at.key) ?? input.id
+      const id =
+        known?.id ??
+        (offered && !records.some((r) => r.id === offered) ? offered : await mint(at.dir, records))
+      const stamp = new Date(now()).toISOString()
+      const sessionId = input.sessionId && (renamed.get(input.sessionId) ?? input.sessionId)
+
+      let content: Pick<
+        ArtifactRecord,
+        'kind' | 'title' | 'source' | 'snapshot' | 'bytes' | 'sourceMtime' | 'partial'
+      >
+      let walk: ArtifactRecord['walk']
+      if ('walkId' in input.target) {
+        walk = { walkId: input.target.walkId }
+        content = {
+          kind: 'walk',
+          title: input.target.title,
+          source: null,
+          snapshot: null,
+          bytes: 0,
+          sourceMtime: null,
+          partial: false
+        }
+      } else {
+        const file = resolve(input.target.file)
+        const st = await fs.stat(file)
+        if (at.stored) {
+          // Shown from the store itself: the record moves on, its source and snapshot stay.
+          content = {
+            kind: known!.kind,
+            title: await titleOf(file, known!.kind),
+            source: known!.source,
+            snapshot: known!.snapshot,
+            bytes: known!.source ? known!.bytes : st.size,
+            sourceMtime: known!.sourceMtime,
+            partial: known!.partial
+          }
+        } else {
+          const kind = artifactKindOfFile(file)
+          const artifactDir = join(at.dir, id)
+          await mkdirDataDir(artifactDir)
+          let snapshot: string | null = null
+          let partial = false
+          if (st.size <= MAX_SNAPSHOT_BYTES) {
+            let copies: Copy[] = [{ from: file, to: [basename(file)] }]
+            if (kind === 'canvas') copies = await canvasCopies(file)
+            if (kind === 'page') {
+              const root = at.source!.worktree
+              const dataFile = input.target.dataFile ?? sidecarPath(root, at.source!.path)
+              ;({ copies, partial } = await pageCopies(root, file, st.size, dataFile))
+            }
+            await writeSnapshot(artifactDir, copies)
+            snapshot = [id, 'files', ...copies[0]!.to].join('/')
+          } else {
+            await fs.rm(join(artifactDir, 'files'), { recursive: true, force: true })
+          }
+          content = {
+            kind,
+            title: await titleOf(file, kind),
+            source: at.source,
+            snapshot,
+            bytes: st.size,
+            sourceMtime: st.mtime.toISOString(),
+            partial
+          }
+        }
+      }
+
+      const next: ArtifactRecord = {
+        ...known,
+        id,
+        ...content,
+        title: known?.titleSet ? known.title : content.title,
+        via: input.via,
+        ...(walk ? { walk } : {}),
+        worktree: { path: worktree, branch },
+        sessionId,
+        sessionName: input.sessionName,
+        createdAt: known?.createdAt ?? stamp,
+        updatedAt: stamp,
+        rev: (known?.rev ?? 0) + 1,
+        seenAt: null
+      }
+      await writeRecord(at.dir, next, [next, ...records.filter((r) => r.id !== id)])
+      reserved.delete(at.key)
+      emit({ id, reason: 'recorded', record: next })
+      return next
+    })
+  }
+
+  return { dir: own, reserveId, record, read: () => queued(own, () => load(own)) }
+}
+
+/* ---- A row id got its real id ------------------------------------------------------------------ */
+
+/**
+ * Records follow one move only: from the row id Harnu minted (`synthetic-…`) to the real one. Any later
+ * change of a terminal's session (`/clear`) leaves them with the session that made them.
+ */
+export async function rekeyArtifactSession(fromId: string, toId: string): Promise<void> {
+  if (parseSessionId(fromId)?.shape !== 'synthetic') return
+  if (renamed.get(fromId) === toId) return chainsIdle()
+  renamed.set(fromId, toId)
+  if (renamed.size > RENAMED_CAP) renamed.delete(renamed.keys().next().value!)
+  await Promise.all(
+    [...states.keys()].map((dir) =>
+      queued(dir, async () => {
+        let records = await load(dir)
+        for (const record of records.filter((r) => r.sessionId === fromId)) {
+          const next = { ...record, sessionId: toId }
+          records = records.map((r) => (r.id === record.id ? next : r))
+          await writeRecord(dir, next, records)
+          emit({ id: next.id, reason: 'rekeyed', record: next })
+        }
+      })
+    )
+  )
+}
+
+/** Every write already queued has run. */
+export async function chainsIdle(): Promise<void> {
+  await Promise.all([...chains.values()])
+}
+
+onSessionRekey((from, to) => {
+  void rekeyArtifactSession(from, to).catch((err: unknown) =>
+    console.warn('[artifacts] could not move records to the new session id:', err)
+  )
+})
