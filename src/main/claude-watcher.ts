@@ -1,7 +1,8 @@
 /**
  * Claude transcript watcher (main process).
  *
- * Single recursive chokidar watcher rooted at `~/.claude/projects/`. Emits typed
+ * Single recursive watcher rooted at `~/.claude/projects/`: one OS watch for the
+ * whole tree on macOS (`tree-watch.ts`), chokidar elsewhere. Emits typed
  * events to the renderer for every disk-level change that affects the sidebar:
  * project add/remove, session add/remove, JSONL appends (tail-read by byte
  * offset), and `sessions-index.json` rewrites.
@@ -34,7 +35,8 @@ import type { BrowserWindow } from 'electron'
 import { createReadStream, promises as fs, type Stats } from 'node:fs'
 import { StringDecoder } from 'node:string_decoder'
 import * as path from 'node:path'
-import chokidar, { type FSWatcher } from 'chokidar'
+import chokidar from 'chokidar'
+import { createTreeWatchSource, type TreeWatchSource } from './tree-watch'
 import {
   deriveTurnState,
   computeCtxPct,
@@ -86,6 +88,24 @@ export interface WatcherOptions {
    * otherwise be missed forever).
    */
   onReady?: () => void
+  /**
+   * Which watch implementation to use. `recursive` is one OS watch for the whole
+   * tree; `chokidar` is one watch per directory and, on macOS, one descriptor per
+   * file. Defaults to {@link defaultWatchBackend}; tests pin it.
+   */
+  backend?: WatchBackend
+}
+
+export type WatchBackend = 'recursive' | 'chokidar'
+
+/**
+ * macOS gets the recursive watch: chokidar there holds a descriptor per transcript,
+ * and past descriptor 10240 the process can no longer start a child (`posix_spawn`
+ * answers `EBADF`). Linux and Windows keep chokidar, which costs them no descriptor
+ * per file.
+ */
+export function defaultWatchBackend(platform: NodeJS.Platform = process.platform): WatchBackend {
+  return platform === 'darwin' ? 'recursive' : 'chokidar'
 }
 
 export interface WatcherHandle {
@@ -1026,8 +1046,9 @@ export async function startClaudeWatcher(
     send('claude:seed', { projects: seedProjects })
   }
 
-  // 2. Construct chokidar.
+  // 2. Construct the watch source.
   //
+  // chokidar's `ignored` and the recursive source's own scope rules say the same thing.
   // `ignored`: a predicate that
   //   (a) skips dotfiles,
   //   (b) skips anything under `tool-results/`,
@@ -1060,21 +1081,34 @@ export async function startClaudeWatcher(
     return true
   }
 
-  const watcher: FSWatcher = chokidar.watch(rootDir, {
-    ignoreInitial: true,
-    persistent: true,
-    atomic: true,
-    followSymlinks: false,
-    depth: 4,
-    ignorePermissionErrors: true,
-    // `awaitWriteFinish` is applied selectively: stable for the index file
-    // (atomic rewrite), disabled for JSONLs (they append constantly). The
-    // `ignored` predicate above already filters out non-relevant files, so
-    // applying a global awaitWriteFinish=false plus per-handler debounce on
-    // the index is the cleanest split.
-    awaitWriteFinish: false,
-    ignored: ignoredPredicate
-  })
+  const backend = opts?.backend ?? defaultWatchBackend()
+  const watcher: TreeWatchSource =
+    backend === 'recursive'
+      ? createTreeWatchSource({
+          rootDir,
+          // `<slug>/<uuid>/subagents/agent-*.jsonl` is the deepest path `classify` knows.
+          maxSegments: 4,
+          acceptFile: (p) => isJsonl(p) || isIndexJson(p)
+        })
+      : (chokidar.watch(rootDir, chokidarOptions()) as unknown as TreeWatchSource)
+
+  function chokidarOptions(): Parameters<typeof chokidar.watch>[1] {
+    return {
+      ignoreInitial: true,
+      persistent: true,
+      atomic: true,
+      followSymlinks: false,
+      depth: 4,
+      ignorePermissionErrors: true,
+      // `awaitWriteFinish` is applied selectively: stable for the index file
+      // (atomic rewrite), disabled for JSONLs (they append constantly). The
+      // `ignored` predicate above already filters out non-relevant files, so
+      // applying a global awaitWriteFinish=false plus per-handler debounce on
+      // the index is the cleanest split.
+      awaitWriteFinish: false,
+      ignored: ignoredPredicate
+    }
+  }
 
   // 3. Per-index-file debouncer (so a single atomic rewrite doesn't double-fire).
   const indexDebounce = new Map<string, NodeJS.Timeout>()
@@ -1093,7 +1127,7 @@ export async function startClaudeWatcher(
     )
   }
 
-  // 4. Wire chokidar events.
+  // 4. Wire the watch events.
   watcher.on('addDir', (p) => {
     const c = classify(p, roles)
     if (c.kind === 'project') {
