@@ -1,0 +1,267 @@
+/**
+ * T545 F6: Harnu's constant PreToolUse hook for Codex, run for real with a shell against a local
+ * server. It denies by exiting 2 and never prints: Codex ignores a printed deny when the operator's
+ * shell profile prints something first. Anything but Harnu's own "no objection" denies the call of an
+ * armed session, and a session that is not armed never waits for Harnu.
+ */
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { spawn } from 'node:child_process'
+import { createServer, type Server } from 'node:http'
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs'
+import { join } from 'node:path'
+import { realTmpdir } from './helpers/tmp'
+import {
+  CODEX_GUARD_SCRIPT,
+  GUARD_CURL_MAX_TIME_S,
+  GUARD_HOOK_TIMEOUT_S,
+  codexGuardEntry,
+  codexGuardScriptPath,
+  readGuardTrust,
+  writeCodexGuardScript
+} from '../src/main/providers/codex/guard-hook'
+import { guardReply } from '../src/main/providers/codex/guard'
+import { writeHookEndpoint } from '../src/main/hook-endpoint-file'
+import { AGENT_REPLY_NONCE_HEADER, AGENT_REPLY_PROOF_HEADER } from '../src/shared/agent-reply-proof'
+
+const TOKEN = '0f8fad5b-d9cb-469f-a165-70867728950e'
+const ARMED = '0199aaaa-0000-7000-8000-000000000001'
+const OTHER = '0199aaaa-0000-7000-8000-000000000002'
+
+describe('the entry', () => {
+  it('is one command for every call, blocks on failure, and holds nothing of a boot or a session', () => {
+    expect(codexGuardEntry('/Users/a b/Harnu')).toEqual([
+      {
+        matcher: '*',
+        hooks: [
+          {
+            type: 'command',
+            command: "'/Users/a b/Harnu/codex/harnu-hook.sh' preToolUse",
+            timeout: GUARD_HOOK_TIMEOUT_S,
+            onFailure: 'block'
+          }
+        ]
+      }
+    ])
+  })
+
+  it('does not change: a trusted entry with other bytes is not trusted any more', () => {
+    // The operator trusts exactly this. To change it is to ask every one of them again.
+    expect(JSON.stringify(codexGuardEntry('/ud'))).toBe(
+      '[{"matcher":"*","hooks":[{"type":"command","command":"\'/ud/codex/harnu-hook.sh\' preToolUse","timeout":30,"onFailure":"block"}]}]'
+    )
+  })
+
+  it('quotes a path with a quote in it', () => {
+    expect(codexGuardEntry("/it's")[0].hooks[0].command).toBe(
+      "'/it'\\''s/codex/harnu-hook.sh' preToolUse"
+    )
+  })
+
+  it('gives the script far more time than it takes', () => {
+    expect(GUARD_CURL_MAX_TIME_S * 2).toBeLessThan(GUARD_HOOK_TIMEOUT_S)
+  })
+})
+
+describe('reading trust', () => {
+  const command = codexGuardEntry('/ud')[0].hooks[0].command
+  const hook = (over: object = {}): object => ({
+    source: 'sessionFlags',
+    command,
+    enabled: true,
+    trustStatus: 'trusted',
+    ...over
+  })
+  const answer = (...hooks: object[]): object => ({ data: [{ cwd: '/w', hooks }] })
+  it.each([
+    ['trusted', answer(hook({ command: 'other' }), hook())],
+    ['untrusted', answer(hook({ trustStatus: 'untrusted' }))],
+    ['modified', answer(hook({ trustStatus: 'modified' }))],
+    ['untrusted', answer(hook({ trustStatus: 'something new' }))],
+    ['disabled', answer(hook({ enabled: false }))],
+    ['disabled', answer(hook({ enabled: undefined }))],
+    ['absent', answer(hook({ command: 'other' }))],
+    ['absent', answer(hook({ source: 'user' }))],
+    ['absent', { data: [] }],
+    ['absent', null]
+  ])('%s', (reading, given) => {
+    expect(readGuardTrust(given, '/ud')).toBe(reading)
+  })
+})
+
+describe.skipIf(process.platform === 'win32')('the script', () => {
+  let ud: string
+  let server: Server
+  let port = 0
+  type Reply = { status?: number; body?: string; hang?: boolean; proof?: 'echo' | 'none' | 'wrong' }
+  let reply: Reply
+  let seen: Array<{ url: string; body: string }>
+
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      let body = ''
+      req.on('data', (c) => (body += c))
+      req.on('end', () => {
+        seen.push({ url: req.url ?? '', body })
+        if (reply.hang) return
+        const nonce = req.headers[AGENT_REPLY_NONCE_HEADER] as string
+        const proof = { echo: nonce, wrong: '0'.repeat(32), none: undefined }[reply.proof ?? 'echo']
+        res.writeHead(reply.status ?? 200, proof ? { [AGENT_REPLY_PROOF_HEADER]: proof } : {})
+        res.end(reply.body ?? '{}')
+      })
+    })
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+    port = (server.address() as { port: number }).port
+  })
+  afterAll(async () => {
+    server.closeAllConnections()
+    await new Promise<void>((r) => server.close(() => r()))
+  })
+
+  beforeEach(async () => {
+    reply = {}
+    seen = []
+    ud = mkdtempSync(join(realTmpdir(), 'harnu codex guard-')) // a space, as in Application Support
+    await writeCodexGuardScript(ud)
+    await writeHookEndpoint(ud, { port, token: TOKEN })
+    arm(`codex:${ARMED}`)
+  })
+  afterEach(() => rmSync(ud, { recursive: true, force: true }))
+
+  function arm(...ids: string[]): void {
+    mkdirSync(join(ud, 'orchestrator-guard'), { recursive: true })
+    const map = Object.fromEntries(ids.map((id) => [id, { folder: '/w', armedAt: 1 }]))
+    writeFileSync(join(ud, 'orchestrator-guard/armed.json'), JSON.stringify(map, null, 2) + '\n')
+  }
+
+  const payload = (session: string, over: object = {}): string =>
+    JSON.stringify({
+      session_id: session,
+      tool_name: 'Bash',
+      tool_input: { command: 'ls' },
+      ...over
+    })
+
+  /** As Codex does: the command string, by a shell. */
+  function run(
+    body: string,
+    env: Record<string, string> = {}
+  ): Promise<{ code: number | null; out: string; err: string; ms: number }> {
+    const at = Date.now()
+    return new Promise((resolve) => {
+      const p = spawn('/bin/sh', ['-c', codexGuardEntry(ud)[0].hooks[0].command], {
+        env: { PATH: process.env.PATH ?? '', ...env }
+      })
+      let out = ''
+      let err = ''
+      p.stdout.on('data', (d) => (out += d))
+      p.stderr.on('data', (d) => (err += d))
+      p.on('close', (code) => resolve({ code, out, err, ms: Date.now() - at }))
+      p.stdin.on('error', () => {})
+      p.stdin.end(body)
+    })
+  }
+
+  it('is readable and runnable by the operator alone', () => {
+    expect(statSync(codexGuardScriptPath(ud)).mode & 0o777).toBe(0o700)
+    expect(readFileSync(codexGuardScriptPath(ud), 'utf8')).toBe(CODEX_GUARD_SCRIPT)
+  })
+
+  it('is replaced whole by a newer Harnu', async () => {
+    writeFileSync(codexGuardScriptPath(ud), 'old')
+    chmodSync(codexGuardScriptPath(ud), 0o600)
+    await writeCodexGuardScript(ud)
+    expect(readFileSync(codexGuardScriptPath(ud), 'utf8')).toBe(CODEX_GUARD_SCRIPT)
+    expect(statSync(codexGuardScriptPath(ud)).mode & 0o777).toBe(0o700)
+  })
+
+  it('an armed session: sends the call to Harnu, and says nothing when Harnu has no objection', async () => {
+    const body = payload(ARMED, { tool_input: { command: 'echo "a\\n é"' } })
+    expect(await run(body)).toMatchObject({ code: 0, out: '', err: '' })
+    expect(seen).toEqual([{ url: `/agent/codex/${TOKEN}/preToolUse`, body }])
+  })
+
+  it('an armed session: exits 2 with Harnu’s reason, and prints nothing', async () => {
+    reply = { body: guardReply('orchestrator session — delegate "this" \\ one') }
+    const r = await run(payload(ARMED))
+    expect(r).toMatchObject({ code: 2, out: '' })
+    expect(r.err.trim()).toBe('orchestrator session — delegate this one')
+  })
+
+  it.each<[string, Reply]>([
+    ['an error status', { status: 500 }],
+    ['no proof', { proof: 'none' }],
+    ['a wrong proof', { proof: 'wrong' }],
+    ['an empty body', { body: '' }],
+    ['a page', { body: '<html>' }],
+    ['an allow', { body: '{"permissionDecision":"allow"}' }],
+    ['more after the answer', { body: '{}{}' }]
+  ])('an armed session is denied on %s', async (_name, r) => {
+    reply = r
+    const got = await run(payload(ARMED))
+    expect(got).toMatchObject({ code: 2, out: '' })
+    expect(got.err).toContain('Harnu did not answer')
+  })
+
+  it('an armed session is denied at once when Harnu is gone, and in time when it hangs', async () => {
+    reply = { hang: true }
+    const hung = await run(payload(ARMED))
+    expect(hung.code).toBe(2)
+    expect(hung.ms).toBeLessThan((GUARD_CURL_MAX_TIME_S + 3) * 1000)
+    rmSync(join(ud, 'hook-endpoint'))
+    const gone = await run(payload(ARMED))
+    expect(gone.code).toBe(2)
+    expect(gone.ms).toBeLessThan(2000)
+    writeFileSync(join(ud, 'hook-endpoint'), `1 ${TOKEN}\n`)
+    expect((await run(payload(ARMED))).code).toBe(2)
+    writeFileSync(join(ud, 'hook-endpoint'), `${port} a/../b\n`)
+    expect((await run(payload(ARMED))).code).toBe(2)
+  }, 20_000)
+
+  it('a session that is not armed never waits for Harnu, also with Harnu gone', async () => {
+    reply = { body: guardReply('no') }
+    expect(await run(payload(OTHER))).toMatchObject({ code: 0, out: '', err: '' })
+    rmSync(join(ud, 'hook-endpoint'))
+    expect(await run(payload(OTHER))).toMatchObject({ code: 0, out: '', err: '' })
+    rmSync(join(ud, 'orchestrator-guard'), { recursive: true })
+    expect(await run(payload(ARMED))).toMatchObject({ code: 0, out: '', err: '' })
+    expect(seen).toEqual([])
+  })
+
+  it('a Claude session of the same id arms nothing here', async () => {
+    arm(ARMED)
+    expect((await run(payload(ARMED))).code).toBe(0)
+    expect(seen).toEqual([])
+  })
+
+  it('the call’s own text cannot make an armed session look like another', async () => {
+    reply = { body: guardReply('no') }
+    const body = payload(ARMED, { tool_input: { session_id: OTHER, x: `"session_id":"${OTHER}"` } })
+    expect((await run(body)).code).toBe(2)
+  })
+
+  it('asks Harnu when it cannot tell who is armed', async () => {
+    reply = { body: guardReply('no') }
+    const file = join(ud, 'orchestrator-guard/armed.json')
+    writeFileSync(file, `{\n  "codex:${OTHER}`)
+    expect((await run(payload(ARMED))).code).toBe(2)
+    writeFileSync(file, '')
+    expect((await run(payload(ARMED))).code).toBe(2)
+    chmodSync(file, 0o000)
+    expect((await run(payload(ARMED))).code).toBe(2)
+  })
+
+  it('goes through no proxy, and takes a large call', async () => {
+    const env = { http_proxy: 'http://127.0.0.1:1', ALL_PROXY: 'http://127.0.0.1:1' }
+    const body = payload(ARMED, { tool_input: { command: 'x'.repeat(600_000) } })
+    expect((await run(body, env)).code).toBe(0)
+    expect(seen[0].body).toHaveLength(body.length)
+  })
+})
