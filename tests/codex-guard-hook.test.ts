@@ -43,7 +43,7 @@ describe('the entry', () => {
         hooks: [
           {
             type: 'command',
-            command: "'/Users/a b/Harnu/codex/harnu-hook.sh' preToolUse",
+            command: "/bin/sh '/Users/a b/Harnu/codex/harnu-hook.sh' preToolUse",
             timeout: GUARD_HOOK_TIMEOUT_S,
             onFailure: 'block'
           }
@@ -55,13 +55,13 @@ describe('the entry', () => {
   it('does not change: a trusted entry with other bytes is not trusted any more', () => {
     // The operator trusts exactly this. To change it is to ask every one of them again.
     expect(JSON.stringify(codexGuardEntry('/ud'))).toBe(
-      '[{"matcher":"*","hooks":[{"type":"command","command":"\'/ud/codex/harnu-hook.sh\' preToolUse","timeout":30,"onFailure":"block"}]}]'
+      '[{"matcher":"*","hooks":[{"type":"command","command":"/bin/sh \'/ud/codex/harnu-hook.sh\' preToolUse","timeout":30,"onFailure":"block"}]}]'
     )
   })
 
   it('quotes a path with a quote in it', () => {
     expect(codexGuardEntry("/it's")[0].hooks[0].command).toBe(
-      "'/it'\\''s/codex/harnu-hook.sh' preToolUse"
+      "/bin/sh '/it'\\''s/codex/harnu-hook.sh' preToolUse"
     )
   })
 
@@ -169,17 +169,19 @@ describe.skipIf(process.platform === 'win32')('the script', () => {
     })
   }
 
-  it('is readable and runnable by the operator alone', () => {
-    expect(statSync(codexGuardScriptPath(ud)).mode & 0o777).toBe(0o700)
+  // macOS holds the first run of a new file for up to half a minute while it checks it, and Harnu writes
+  // the script at each start: a shell that reads it is not held. So it is never run as a program.
+  it('is read by /bin/sh, for the operator alone, and cannot be run as a program', () => {
+    expect(statSync(codexGuardScriptPath(ud)).mode & 0o777).toBe(0o600)
     expect(readFileSync(codexGuardScriptPath(ud), 'utf8')).toBe(CODEX_GUARD_SCRIPT)
   })
 
   it('is replaced whole by a newer Harnu', async () => {
     writeFileSync(codexGuardScriptPath(ud), 'old')
-    chmodSync(codexGuardScriptPath(ud), 0o600)
+    chmodSync(codexGuardScriptPath(ud), 0o644)
     await writeCodexGuardScript(ud)
     expect(readFileSync(codexGuardScriptPath(ud), 'utf8')).toBe(CODEX_GUARD_SCRIPT)
-    expect(statSync(codexGuardScriptPath(ud)).mode & 0o777).toBe(0o700)
+    expect(statSync(codexGuardScriptPath(ud)).mode & 0o777).toBe(0o600)
   })
 
   it('an armed session: sends the call to Harnu, and says nothing when Harnu has no objection', async () => {
