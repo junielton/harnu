@@ -456,6 +456,27 @@ describe('an experimental agent client in the PTY host', () => {
     expect(await ownerAfterWake('agent')).toBe('agent')
   })
 
+  // A click on the row and a message both open it again; only the message leaves nobody at the keyboard.
+  it('a parked session says whether a message woke it (T545 stp-11)', async () => {
+    const wake = async (first: string, how: object): Promise<unknown[]> => {
+      const sessionKey = `synthetic-s11-${h.launches.length}`
+      await create({ agent: { provider: 'copilot' }, sessionKey, spawnedBy: first })
+      h.handlers.get('pty:park')!({}, sessionKey)
+      h.spawned.at(-1)!.exit({ exitCode: 0 })
+      await create({ agent: { provider: 'copilot', resumeNativeId: NATIVE }, sessionKey, ...how })
+      const { startedByAgent, wokenByMessage } = h.launches.at(-1)!
+      h.spawned.at(-1)!.exit({ exitCode: 0 })
+      return [startedByAgent, wokenByMessage]
+    }
+    const message = { wakeGesture: 'peer-message', spawnedBy: 'agent' }
+    expect(await wake('operator', message)).toEqual([false, true])
+    expect(await wake('agent', message)).toEqual([true, true])
+    expect(await wake('agent', { wakeGesture: 'select', spawnedBy: 'agent' })).toEqual([
+      true,
+      false
+    ])
+  })
+
   it('an armed session of another client is resumed with the orchestrator contract (T545 F6)', async () => {
     const { HARNU_ORCHESTRATOR_DOC } = await import('../src/main/harnu-orchestrator')
     const told = async (): Promise<string> => {

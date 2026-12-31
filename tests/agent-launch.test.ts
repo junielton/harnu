@@ -386,6 +386,43 @@ describe('resolveAgentLaunch', () => {
         expect(narrow.calls[0].req.posture).toBe('read-only')
       })
 
+      it('an agent’s session no person opened is told apart (T545 stp-11)', async () => {
+        const told = async (opts: object): Promise<unknown> => {
+          const d = deps(CODEX({}))
+          d.adapterFor = () => ({
+            ...fakeAdapter(d.calls),
+            fork: async (req) => {
+              d.calls.push({ op: 'launch', req })
+              return { nativeId: 'thr-2', spec: { command: 'c', args: [], cwd: '/w', env: {} } }
+            }
+          })
+          await resolveAgentLaunch({ ...row, ...opts }, d)
+          return d.calls[0].req.unattended
+        }
+        const again = { resumeNativeId: 'thr-1' }
+        expect(await told({ startedByAgent: true })).toBe('new')
+        expect(await told({ startedByAgent: true, ...again, wokenByMessage: true })).toBe('woken')
+        expect(await told({ startedByAgent: true, ...again })).toBeUndefined()
+        expect(await told({ startedByAgent: true, forkFromNativeId: 'thr-1' })).toBeUndefined()
+        expect(await told({})).toBeUndefined()
+        expect(await told({ ...again, wokenByMessage: true })).toBeUndefined()
+      })
+
+      it('the saved settings are read as an agent’s session has them (T545 stp-11)', async () => {
+        const asked: unknown[] = []
+        for (const startedByAgent of [true, undefined]) {
+          const d = deps({
+            ...CODEX({}),
+            launchDefaults: async (...args) => {
+              asked.push(args[3])
+              return null
+            }
+          })
+          await resolveAgentLaunch({ ...row, ...(startedByAgent ? { startedByAgent } : {}) }, d)
+        }
+        expect(asked).toEqual([true, false])
+      })
+
       it('Copilot, which marks nothing, resumes with its saved posture as before', async () => {
         const d = deps(saved({ posture: 'plan' }))
         const opts = { provider: 'copilot', cwd: '/w', harnuSessionId: 'h', startedByAgent: true }
