@@ -293,6 +293,56 @@ describe('the words as typed come before their forms, also in weight', () => {
     expect(names(answer).indexOf(id('owes'))).toBeLessThan(names(answer).indexOf(id('two')))
   })
 
+  const SIX = ['courier', 'parcel', 'refund', 'webhook', 'invoice', 'ledger']
+  const SIX_QUERY = SIX.join(' ')
+  const background = (): Record<string, string> =>
+    Object.fromEntries(Array.from({ length: 12 }, (_, i) => [id(`other-${i}`), long(40, [])]))
+  /** A page with every word as typed, each under a heading of its own: no passage holds them all. */
+  const apart = (): string =>
+    note('Sections', ...SIX.flatMap((word) => [`## ${word.length}`, `${word} ${filler(0)}`]))
+
+  it('leaves a page that passed a long one by its typed words above it', async () => {
+    const pages = {
+      [id('small')]: note(
+        'Short',
+        'courier courier parcel parcel refund refund webhook webhook invoice invoice',
+        'ledgers'
+      ),
+      [id('long')]: long(4000, SIX),
+      ...background()
+    }
+    expect(names(await ask(pages, SIX_QUERY))[0]).toBe(id('small'))
+  })
+
+  it('keeps it between the pages with every word, where its typed words put it', async () => {
+    const answer = await ask(
+      {
+        [id('middle')]: note('Short', 'courier parcel refund webhook', 'invoices ledgers'),
+        [id('strong')]: apart().replace('courier', 'courier courier courier courier courier'),
+        [id('long')]: long(4000, SIX),
+        ...background()
+      },
+      SIX_QUERY
+    )
+    const at = (page: string): number => names(answer).indexOf(id(page))
+    expect(at('middle')).toBeLessThan(at('long'))
+    expect(at('strong')).toBeLessThan(at('middle'))
+  })
+
+  it('stops a page its forms would lift just under the long one', async () => {
+    const forms = 'parcels refunds webhooks invoices ledgers '.repeat(3)
+    const answer = await ask(
+      {
+        [id('forms')]: note('Short', `courier ${forms}`),
+        [id('two')]: note('Short', `courier parcel ${filler(1)}`),
+        [id('long')]: long(400, SIX),
+        ...background()
+      },
+      SIX_QUERY
+    )
+    expect(names(answer).indexOf(id('forms'))).toBeGreaterThan(names(answer).indexOf(id('long')))
+  })
+
   const VOCABULARY = ['harbor', 'lantern', 'meadow', 'violet', 'anchor', 'courier', 'parcel']
 
   /** Pages of several kinds and lengths, some linked, a third of the words written in the plural. */
@@ -330,12 +380,20 @@ describe('the words as typed come before their forms, also in weight', () => {
     return { ...pages, 'pages/concept-record': note('Record', ...record) }
   }
 
-  it('puts no page that owes a word to a form above one with every word as typed', async () => {
-    const wrong: string[] = []
-    let compared = 0
+  /** The page as it would be with no other form of a word on it, and nothing else changed. */
+  const bare = (content: string): string =>
+    content.replace(new RegExp(`\\b(${VOCABULARY.join('|')})s\\b`, 'g'), (form) =>
+      'z'.repeat(form.length)
+    )
+
+  it('lets a form neither lift a page over one with every word typed nor put it lower', async () => {
+    const lifted: string[] = []
+    const lowered: string[] = []
+    let owing = 0
     for (let round = 0; round < 60; round++) {
       const pages = made(100 + round)
       const dir = await memory(pages)
+      const without = new Map<string, string>()
       for (let q = 0; q < 12; q++) {
         const words = VOCABULARY.filter((_, i) => (round * 7 + q * 5 + i * 3) % 7 < 2 + (q % 3))
         const query = words.join(' ')
@@ -349,21 +407,33 @@ describe('the words as typed come before their forms, also in weight', () => {
               new RegExp(`\\b${word}s\\b`).test(pages[page])
           )
         // The pages that match: one only a link added stands after them all, by its links.
-        const listed = (await queryMemory(dir, query, { limit: 20 })).pages
-          .filter((each) => each.via === 'hit')
-          .map((each) => each.page)
-        listed.forEach((page, at) => {
-          if (!owes(page)) return
-          if (listed.some((other) => typed(other) === words.length)) compared++
-          const under = listed.slice(at + 1).filter((other) => typed(other) === words.length)
-          if (under.length) wrong.push(`${round} "${query}": ${page} above ${under.join(' ')}`)
-        })
+        const hits = async (of: string): Promise<MemoryQueryAnswer['pages']> =>
+          (await queryMemory(of, query, { limit: 20 })).pages.filter((each) => each.via === 'hit')
+        const listed = await hits(dir)
+        for (const [at, each] of listed.entries()) {
+          if (!owes(each.page)) continue
+          // What the page scores on its typed words alone: its own forms weigh in nothing else.
+          if (!without.has(each.page)) {
+            without.set(each.page, await memory({ ...pages, [each.page]: bare(pages[each.page]) }))
+          }
+          const alone = (await hits(without.get(each.page)!)).find((p) => p.page === each.page)
+          if (!alone) continue
+          owing++
+          const where = `${round} "${query}": ${each.page}`
+          if (each.score < alone.score - 1e-3) lowered.push(`${where} ${alone.score}>${each.score}`)
+          const passed = listed
+            .slice(at + 1)
+            .filter(
+              (other) => typed(other.page) === words.length && other.score > alone.score + 1e-3
+            )
+          if (passed.length) lifted.push(`${where} above ${passed.map((p) => p.page).join(' ')}`)
+        }
       }
     }
-    expect(compared).toBeGreaterThan(200)
-    expect(wrong.slice(0, 5)).toEqual([])
-    expect(wrong).toHaveLength(0)
-  }, 120_000)
+    expect(owing).toBeGreaterThan(1000)
+    expect(lifted.slice(0, 5)).toEqual([])
+    expect(lowered.slice(0, 5)).toEqual([])
+  }, 300_000)
 })
 
 describe('where the forms of a word start', () => {
