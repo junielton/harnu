@@ -112,6 +112,17 @@ describe('Codex CLI contract', () => {
     )
   })
 
+  it.each(['ThreadStartParams', 'ThreadResumeParams', 'ThreadForkParams'])(
+    '%s of the stable protocol takes the operator as the reviewer (stp-10)',
+    (name) => {
+      const { definitions } = JSON.parse(text('schema/ClientRequest.json')) as {
+        definitions: Record<string, { properties?: object; enum?: string[]; oneOf?: object[] }>
+      }
+      expect(definitions[name].properties).toHaveProperty('approvalsReviewer')
+      expect(JSON.stringify(definitions.ApprovalsReviewer)).toContain('"user"')
+    }
+  )
+
   it('the pins carry their evidence', () => {
     expect(CODEX_BEHAVIOUR_PINS.map((p) => p.id)).toEqual([
       'experimental-adds-only',
@@ -124,6 +135,7 @@ describe('Codex CLI contract', () => {
       'effort-in-config',
       'prompt-after-dashes',
       'posture-survives-attach',
+      'operator-is-asked',
       'quiet-until-resumed',
       'total-after-resume',
       'running-turn-listed',

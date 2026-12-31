@@ -15,8 +15,11 @@ const req = (over: Partial<LaunchRequest> = {}): LaunchRequest => ({
 })
 
 describe('thread/start', () => {
-  it('without choices it names the folder only, so Codex’s own settings decide', () => {
-    expect(threadStartParams(req())).toEqual({ cwd: '/work/example-web' })
+  it('without choices it names the folder and who is asked, so Codex’s own settings decide the rest', () => {
+    expect(threadStartParams(req())).toEqual({
+      cwd: '/work/example-web',
+      approvalsReviewer: 'user'
+    })
   })
 
   it.each([
@@ -26,6 +29,7 @@ describe('thread/start', () => {
   ] as const)('posture %s is %s in a %s sandbox', (posture, approvalPolicy, sandbox) => {
     expect(threadStartParams(req({ posture }))).toEqual({
       cwd: '/work/example-web',
+      approvalsReviewer: 'user',
       approvalPolicy,
       sandbox
     })
@@ -43,10 +47,12 @@ describe('thread/start', () => {
   it('sends the model and the effort only when set', () => {
     expect(threadStartParams(req({ model: 'gpt-6-sol' }))).toEqual({
       cwd: '/work/example-web',
+      approvalsReviewer: 'user',
       model: 'gpt-6-sol'
     })
     expect(threadStartParams(req({ effort: 'high' }))).toEqual({
       cwd: '/work/example-web',
+      approvalsReviewer: 'user',
       config: { model_reasoning_effort: 'high' }
     })
   })
@@ -60,11 +66,28 @@ describe('thread/resume', () => {
       threadId: 'thr-1',
       excludeTurns: true,
       cwd: '/work/example-web',
+      approvalsReviewer: 'user',
       approvalPolicy: 'on-request',
       sandbox: 'workspace-write',
       model: 'gpt-6-sol'
     })
   })
+})
+
+describe('who is asked (stp-10)', () => {
+  it.each([undefined, 'ask', 'read-only', 'bypass'] as const)(
+    'is the operator on start, resume and fork, with posture %s',
+    (posture) => {
+      const r = req(posture ? { posture } : {})
+      for (const params of [
+        threadStartParams(r),
+        threadResumeParams({ ...r, nativeId: 'thr-1' }),
+        threadForkParams({ ...r, fromNativeId: 'thr-1' })
+      ]) {
+        expect(params).toMatchObject({ approvalsReviewer: 'user' })
+      }
+    }
+  )
 })
 
 describe('the thread’s name', () => {
@@ -97,6 +120,6 @@ describe('Harnu’s instructions (task 4.3)', () => {
     expect(params).not.toHaveProperty('baseInstructions')
   })
   it('are left out when there are none', () => {
-    expect(threadStartParams(req({ instructions: '' }))).toEqual({ cwd: '/work/example-web' })
+    expect(threadStartParams(req({ instructions: '' }))).not.toHaveProperty('developerInstructions')
   })
 })

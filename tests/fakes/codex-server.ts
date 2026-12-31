@@ -18,6 +18,9 @@ export interface FakeCall {
   fail(message: string, code?: number): void
 }
 
+/** Codex picks a model by itself for an OpenAI account that asks in a writable sandbox. */
+const reviewerOf = (params: Params): unknown => params.approvalsReviewer ?? 'auto_review'
+
 class Socket extends EventEmitter implements CodexSocket {
   open = false
   constructor(private readonly server: FakeServer) {
@@ -101,9 +104,11 @@ export class FakeCodex {
     this.stopped = opts.stopped ?? (() => Promise.resolve())
     this.on('initialize', (c) => c.reply({ userAgent: 'fake/0.180.0' }))
     this.on('config/read', (c) => c.reply({ config: {}, origins: {}, layers: [] }))
-    this.on('thread/start', (c) => c.reply(this.threadAnswer(`thr-${++this.threads}`)))
-    this.on('thread/resume', (c) => c.reply(this.threadAnswer(String(c.params.threadId))))
-    this.on('thread/fork', (c) => c.reply(this.threadAnswer(`fork-${++this.threads}`)))
+    const opened = (c: FakeCall, id: string): void =>
+      c.reply({ ...this.threadAnswer(id), approvalsReviewer: reviewerOf(c.params) })
+    this.on('thread/start', (c) => opened(c, `thr-${++this.threads}`))
+    this.on('thread/resume', (c) => opened(c, String(c.params.threadId)))
+    this.on('thread/fork', (c) => opened(c, `fork-${++this.threads}`))
     this.on('thread/name/set', (c) => c.reply({}))
     this.on('turn/interrupt', (c) => c.reply({}))
     this.on('thread/turns/list', (c) =>
@@ -111,8 +116,8 @@ export class FakeCodex {
     )
   }
 
-  threadAnswer(id: string, status: unknown = { type: 'idle' }): unknown {
-    return { thread: { id, status }, model: 'gpt-6-sol' }
+  threadAnswer(id: string, status: unknown = { type: 'idle' }): Params {
+    return { thread: { id, status }, model: 'gpt-6-sol', approvalsReviewer: 'user' }
   }
 
   on(method: string, fn: (call: FakeCall) => void): void {

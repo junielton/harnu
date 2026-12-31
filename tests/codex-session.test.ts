@@ -141,6 +141,7 @@ describe('launch', () => {
     })
     expect(server.frames[2].params).toEqual({
       cwd: CWD,
+      approvalsReviewer: 'user',
       model: 'gpt-6-sol',
       approvalPolicy: 'on-request',
       sandbox: 'workspace-write',
@@ -236,6 +237,37 @@ describe('launch', () => {
     const readOnly = { approvalPolicy: 'on-request', sandbox: 'read-only' }
     expect(sent(0, 'thread/start')).toMatchObject(readOnly)
     expect(sent(1, 'thread/resume')).toMatchObject(readOnly)
+  })
+
+  describe('when Codex has a model answer its requests all the same (stp-10)', () => {
+    const forced = (method: string): void =>
+      codex.on(method, (c) =>
+        c.reply({ ...codex.threadAnswer('thr-9'), approvalsReviewer: 'auto_review' })
+      )
+    const refused = /has a model answer.*in your place/
+
+    it('a new session is refused, and its server stops', async () => {
+      forced('thread/start')
+      expect(await failure(adapter.launch(req('row-1', { posture: 'ask' })))).toMatch(refused)
+      expect(codex.live()).toEqual([])
+      expect(events).toEqual([])
+    })
+
+    it('so are a resumed one and a copy', async () => {
+      forced('thread/resume')
+      forced('thread/fork')
+      expect(await failure(resume('row-1', 'thr-9'))).toMatch(refused)
+      expect(await failure(adapter.fork!({ ...req('row-2'), fromNativeId: 'thr-1' }))).toMatch(
+        refused
+      )
+      expect(codex.live()).toEqual([])
+    })
+
+    it('a session that asks nothing starts', async () => {
+      forced('thread/start')
+      await adapter.launch(req('row-1', { posture: 'bypass' }))
+      expect(codex.live()).toHaveLength(1)
+    })
   })
 
   it('refuses a tool policy: Harnu cannot hold Codex to one', async () => {
@@ -1121,6 +1153,7 @@ describe('fork (task 4.2)', () => {
       threadId: 'thr-9',
       excludeTurns: true,
       cwd: CWD,
+      approvalsReviewer: 'user',
       model: 'gpt-6-sol',
       approvalPolicy: 'on-request',
       sandbox: 'read-only',
