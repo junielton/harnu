@@ -570,14 +570,17 @@ describe('keyboard and focus', () => {
 
   it('takes the focus into the menu as a browser would, which ignores a hidden element', async () => {
     const focus = HTMLElement.prototype.focus
+    const hidden = (start: HTMLElement): boolean => {
+      for (let el: HTMLElement | null = start; el; el = el.parentElement) {
+        if (el.style.visibility === 'hidden') return true
+      }
+      return false
+    }
     const spy = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (
       this: HTMLElement,
       options?: FocusOptions
     ) {
-      for (let el: HTMLElement | null = this; el; el = el.parentElement) {
-        if (el.style.visibility === 'hidden') return
-      }
-      focus.call(this, options)
+      if (!hidden(this)) focus.call(this, options)
     })
     try {
       await boot(two())

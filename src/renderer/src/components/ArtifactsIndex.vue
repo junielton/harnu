@@ -4,7 +4,16 @@
  * project delivered. The seal mounts it over the view state the artifacts store holds. It is teleported to `<body>`,
  * which makes a browser page under it freeze (lib/native-overlay.ts).
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  useId,
+  watch,
+  type WritableComputedRef
+} from 'vue'
 import { CalendarDays, Copy, FolderOpen, Layers, Search, Trash2 } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import ArtifactRow from './ArtifactRow.vue'
@@ -47,7 +56,7 @@ const uid = useId()
 const KINDS: KindFilter[] = ['all', 'doc', 'page', 'canvas', 'walk', 'image']
 /** The seal mounts this only while the view is this session's. */
 const view = artifacts.view!
-const field = <K extends keyof IndexView>(key: K) =>
+const field = <K extends keyof IndexView>(key: K): WritableComputedRef<IndexView[K]> =>
   computed<IndexView[K]>({
     get: () => view[key],
     set: (value) => {
