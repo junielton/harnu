@@ -144,7 +144,18 @@ export async function copyCanvasAssets(
       }
       source = real
     }
-    const file = await openPlain(source).catch(() => null)
+    const unread = {
+      ok: false as const,
+      code: 'SOURCE_READ_FAILED',
+      message: `image "${a.raw}" could not be read.`
+    }
+    let file: Awaited<ReturnType<typeof openPlain>>
+    try {
+      file = await openPlain(source)
+    } catch (e) {
+      if (!['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException).code ?? '')) return unread
+      file = null
+    }
     if (!file) {
       return {
         ok: false,
@@ -163,11 +174,7 @@ export async function copyCanvasAssets(
       }
       payload.set(a, await file.readFile())
     } catch {
-      return {
-        ok: false,
-        code: 'SOURCE_NOT_FOUND',
-        message: `image "${a.raw}" could not be read.`
-      }
+      return unread
     } finally {
       await file.close()
     }

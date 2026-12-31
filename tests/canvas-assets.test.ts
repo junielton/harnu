@@ -368,6 +368,17 @@ describe('copyCanvasAssets — one implementation, two callers', () => {
   })
 
   it.skipIf(process.platform === 'win32')(
+    'an image that is there and cannot be opened is a failed read, not a missing file',
+    async () => {
+      const inside = join(dir, 'loop.png')
+      await fs.symlink(inside, inside)
+      expect(
+        await copyCanvasAssets(assetsDir, 'board', [{ source: inside, ext: '.png', raw: 'p' }])
+      ).toEqual({ ok: false, code: 'SOURCE_READ_FAILED', message: 'image "p" could not be read.' })
+    }
+  )
+
+  it.skipIf(process.platform === 'win32')(
     'an image swapped for a named pipe during the look holds up no copy',
     async () => {
       const inside = join(dir, 'swapped.png')
