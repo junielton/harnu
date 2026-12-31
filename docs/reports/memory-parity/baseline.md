@@ -2,13 +2,14 @@
 
 Harnu and ai-memory on the same invented public set
 (`tests/fixtures/memory-bench/parity/public/`), measured on 2026-12-30 and 2026-12-31 on one computer.
-Harnu is the chapter's head `d418d185d` with this slice's bench on top. **Harnu's speed at 8,100 pages
-and its final speed at 3,600 are not in yet.**
+Harnu is the chapter's head `18415fb93` with this slice's bench on top. **Harnu was not measured at 8,100
+pages**, and no further run of that size is made on this computer.
 
 ## Summary
 
-- **Harnu is worse** on four judged rows at 3,600 pages: full-text search as written (R14), reworded
-  questions asked with one search (N3), the speed of one search (N4) and expired pages (R22).
+- **Harnu is worse** on three judged rows at 3,600 pages: full-text search as written (R14), reworded
+  questions asked with one search (N3) and expired pages (R22).
+- **The speed row (N4) is open:** at 3,600 pages Harnu is not worse; at 8,100 it was not measured.
 - It is better on past sessions, the start text after a crash, a compaction and a clean end, short
   sessions, history from before the install, secrets and text cost.
 - ai-memory finds a page asked in its own words (47/48) and rarely as written in other words (5/56), and
@@ -56,7 +57,8 @@ no evidence typed yet):
 - **R14, worse:** `right.pages.reworded` as written is 0 of 56 against 5.
 - **N3, worse, one search alone:** `right.reworded.en` as written is 0 of 34 against 5. As an agent asks
   it is not worse in the judged run.
-- **N4, worse, the speed of one search:** `ms.p50` as written, see "Speed".
+- **N4, open, speed at size:** at 3,600 pages Harnu is not worse (49 ms against 39 for one search, 86
+  against 341 as an agent asks); Harnu has no number at 8,100, so the row is `unknown`. See "Speed".
 - **R22, worse:** expired pages are answered (`cases.expired` 0 of 3 against 3, both tracks). By the
   operator's resolved decision D-5 of the safe-store spec, Harnu never hides or deletes a page by age;
   the row can be accepted by that choice once its evidence is typed.
@@ -75,12 +77,12 @@ written, `right.pages.reworded` and `right.reworded.en` are worse.
 | `chars.text` part       | Harnu at 3,600 |
 | ----------------------- | -------------: |
 | memory tool definitions |         11,846 |
-| standing instructions   |         13,622 |
+| standing instructions   |          5,486 |
 | session-start text      |          2,185 |
 | one default read        |          1,447 |
-| **sum**                 |     **29,100** |
+| **sum**                 |     **20,964** |
 
-ai-memory's sum is 268,416 (its parts are below). One page read: Harnu 12,460 (286 in its default window,
+ai-memory's sum is 268,416 at 3,600 pages (its parts are below) and 458,249 at 8,100. One page read: Harnu 12,460 (286 in its default window,
 12,174 in the next), ai-memory 12,579.
 
 - **Secrets:** Harnu leaves none of the 16 shapes readable; ai-memory leaves 2.
@@ -90,7 +92,8 @@ ai-memory's sum is 268,416 (its parts are below). One page read: Harnu 12,460 (2
 
 ### Harnu before the chapter
 
-PENDING-BEFORE
+The old app was not measured: this bench's check for a session left out reads the index file name the
+chapter gave it, which the app at `cc8d1f6b1` does not write, so the run stops.
 
 ### The committed floor
 
@@ -115,7 +118,7 @@ three sums matched the pins.
 ### Commands
 
 The commits below are hashes as measured: the branch was rebased afterwards, so they are not in its
-history (branch `card/ch6-e-s7-part1` holds them).
+history (branch `card/ch6-e-s7-part1` holds those of the 500-page and first 3,600-page runs).
 
 All from the repository root. `P` is
 `npm run memory:parity -- --tool ai-memory --set public --history by-hand`, run under `nice -n 19`, and `R`
@@ -132,6 +135,14 @@ is `docs/reports/memory-parity/baseline`.
 the runner's own `main()`, which also writes the four parts of `chars.text` beside the result
 (`*-cost-parts.json`). `--with` came in `1e8d0c2b7`; without it the adapter sends what it sent at
 `ab5764373`.
+
+The runs for speed, and Harnu's:
+
+| Result file                  | Commit measured | Command                                                                                      |
+| ---------------------------- | --------------- | -------------------------------------------------------------------------------------------- |
+| `ai-memory-p3600-speed.json` | `4436ab078`     | `P --pages 3600 --out R/ai-memory-p3600-speed.json`                                          |
+| `ai-memory-p8100.json`       | `705fd084f`     | `P --pages 8100 --out R/ai-memory-p8100.json`                                                |
+| `harnu-p3600-head.json`      | `82f9a710e`     | `node R/cost-parts.mjs --tool harnu --set public --pages 3600 --out R/harnu-p3600-head.json` |
 
 ## ai-memory's numbers
 
@@ -338,17 +349,27 @@ the by-hand way only: the automatic way never got as far as the played sessions.
 
 ## Speed
 
-A rough number only: **machine busy** (1-minute load between 9 and 22 during the searches, on 20 threads). The speed that
-counts is measured in the second half.
+One timed search per question after one discarded call, on 2 CPUs. A row is `worse` when Harnu takes more
+than 1.25 times ai-memory's time **and** more than 100 ms longer.
 
-| key                      | 500 pages | 3,600, run 1 | 3,600, run 2 | with reply capture |
-| ------------------------ | --------: | -----------: | -----------: | -----------------: |
-| `ms.p50`                 |        28 |           39 |           39 |                 47 |
-| `agent.ms.p50`           |       331 |          341 |          343 |              334.5 |
-| `unitChars.median`       |       660 |          446 |          446 |                446 |
-| `unitChars.max`          |    64,039 |        1,615 |        1,615 |              1,615 |
-| `agent.unitChars.median` |       446 |          387 |          387 |                387 |
-| `agent.unitChars.max`    |    64,039 |       64,039 |       64,039 |             64,039 |
+| key, ms        | Harnu, 3,600 | ai-memory, 3,600 | Harnu, 8,100 | ai-memory, 8,100 |
+| -------------- | -----------: | ---------------: | -----------: | ---------------: |
+| `ms.p50`       |           49 |               34 | not measured |               41 |
+| `agent.ms.p50` |           86 |              337 | not measured |              349 |
+
+- **Load:** Harnu at 3,600: 6.0 at the start, 4.5 at the end. ai-memory at 3,600 (the speed run): 5.2 at
+  the start, 6.3 at the end, up to 8.8 while it searched. ai-memory's first judged run, busy, read 39 and 341.
+- **ai-memory at 8,100:** load 6.1 at the start and 5.4 when its searches ended. It ran partly while the
+  computer stalled; load can only have made ai-memory slower.
+- **Harnu at 8,100:** not measured here. The search slice's own figure is 143 ms (p90 197) for a whole
+  sentence over 8,100 pages: **a different corpus and probe, not a comparison row.**
+
+| characters               | Harnu, 3,600 | ai-memory, 3,600 |
+| ------------------------ | -----------: | ---------------: |
+| `unitChars.median`       |          748 |              446 |
+| `unitChars.max`          |      200,192 |            1,615 |
+| `agent.unitChars.median` |          569 |              387 |
+| `agent.unitChars.max`    |      200,192 |           64,039 |
 
 **The bench's clock.** Until it was repaired, the runner put Harnu's clock behind the seeded files at
 the next start, so Harnu read every page again on each search; before the bench's clock was repaired,
