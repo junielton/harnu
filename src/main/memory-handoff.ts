@@ -29,6 +29,8 @@ import {
   branchWords,
   deriveHandoff,
   dropSessionQuotes,
+  dropQuotesMark,
+  quotesMark,
   handoffGenerated,
   handoffLabelsFor,
   handoffNotes,
@@ -471,9 +473,11 @@ function storedSnapshot(memoryDir: string, branchKey: string): string | undefine
 
 /** A stored snapshot's page, and whether it says its Notes are this machine's. */
 function parseSnapshot(stored: string): { page: string; notesLocal: boolean } {
-  return stored.endsWith(NOTES_LOCAL)
-    ? { page: stored.slice(0, -NOTES_LOCAL.length), notesLocal: true }
-    : { page: stored, notesLocal: false }
+  const notesLocal = stored.endsWith(NOTES_LOCAL)
+  return {
+    page: dropQuotesMark(notesLocal ? stored.slice(0, -NOTES_LOCAL.length) : stored),
+    notesLocal
+  }
 }
 
 /** The page of a branch's snapshot; undefined when this machine has none for that branch. */
@@ -930,7 +934,7 @@ async function derive(
   await storeSnapshot(
     memoryDir,
     branchKeyOf(raw),
-    notesLocal ? `${written}${NOTES_LOCAL}` : written,
+    `${written}${quotesMark(lastSession)}${notesLocal ? NOTES_LOCAL : ''}`,
     now
   )
 }

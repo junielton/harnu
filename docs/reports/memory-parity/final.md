@@ -3,9 +3,8 @@
 Harnu at app commit `87a802732` (version 0.4.0) against ai-memory 3.8.1 (commit `6e63c512`), on 41
 rows, at 3,600 pages, on reworded questions neither tool had seen.
 
-The branch has since been rebased onto a newer main: the app code measured as `87a802732` now stands
-as `6c1e82549`, with no difference under `src/`, and the other commit ids of this branch named below
-changed with it.
+The branch has since been rebased onto a newer main, so the other commit ids of this branch named
+below changed. The measured app code, `87a802732`, stays reachable on the branch `card/ch6-e-s8`.
 
 **In plain words.** Harnu is **better** on 10 rows: it keeps what happened through a crash, a
 compaction and a short session, finds more of the history from before it was installed and more past

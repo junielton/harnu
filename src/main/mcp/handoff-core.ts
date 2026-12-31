@@ -527,10 +527,32 @@ export function handoffPreview(page: string, maxLines: number): string {
     .trimEnd()
 }
 
+/** The id of a digest page's session, as the page's name carries it. */
+const PAGE_SESSION = /(?:sessions|archive)\/\d{4}-\d{2}-\d{2}-([^\]-]+)/
+
+/** How a stored snapshot ends when it says whose words it quotes. */
+const QUOTES_MARK = /<!-- harnu:quotes ([^\s>]+) -->\n$/
+
+/**
+ * The line a snapshot adds after its page to say whose words it quotes, since a long page leaves
+ * `Last session` and its link out. One session feeds `Last session`, the `(session)` questions and a
+ * quoted `Next action`, so one line says it. Never part of `hot.md` or of what a session is given.
+ */
+export function quotesMark(last: LastSession | undefined): string {
+  const id8 = PAGE_SESSION.exec(last?.page ?? '')?.[1]
+  return id8 ? `<!-- harnu:quotes ${id8} -->\n` : ''
+}
+
+/** A stored snapshot without its {@link quotesMark}. */
+export function dropQuotesMark(stored: string): string {
+  return stored.replace(QUOTES_MARK, '')
+}
+
 /**
  * A derived page without what it quotes of a session: `Last session`, its open questions and a
- * `Next action` taken from it. Left as it is when its quote links to a session that `kept` says is
- * still there; a quote that names no session cannot be shown to be of one, so it goes.
+ * `Next action` taken from it. Left as it is when `kept` says that session is still there, as the
+ * {@link quotesMark} or else the `Last session` link names it. A page stored before the mark, with
+ * no link, names none: its quote cannot be shown to be of a session that is there, so it goes.
  */
 export function dropSessionQuotes(page: string, kept: (id8: string) => boolean): string {
   const { labels } = handoffLabelsFor(/^locale: (\S+)$/m.exec(page)?.[1] ?? 'en')
@@ -541,8 +563,10 @@ export function dropSessionQuotes(page: string, kept: (id8: string) => boolean):
   let heading = ''
   const headings = lines.map((l) => (l.startsWith('## ') ? (heading = l.slice(3)) : heading))
   const quote = lines.find((l, i) => headings[i] === labels.lastSession && l.startsWith('> '))
-  const of = /\[\[(?:sessions|archive)\/\d{4}-\d{2}-\d{2}-([^\]-]+)[^\]]*\]\]/.exec(quote ?? '')
-  if (of && kept(of[1])) return page
+  // The mark is the file's last lines but for the one about the Notes, so none typed there counts.
+  const mark = QUOTES_MARK.exec(page.replace(/<!-- harnu:notes:this-machine -->\n$/, ''))
+  const of = mark?.[1] ?? PAGE_SESSION.exec(/\[\[([^\]]*)\]\]/.exec(quote ?? '')?.[1] ?? '')?.[1]
+  if (of && kept(of)) return page
   const asked = / \(session\)(?: · [^·]*)?$/
   const out = lines.flatMap((l, i) => {
     const under = headings[i]

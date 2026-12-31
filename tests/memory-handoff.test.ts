@@ -743,6 +743,17 @@ describe('the last session', () => {
       expect(rows(snapshot(), 'Next action')).toEqual(['- —'])
     })
 
+    // Stored before the line that names the session: nothing says it is still there.
+    it('takes the words of an older page that names no session', async () => {
+      const stored = (await longPage()).replace(/<!-- harnu:quotes .* -->\n/, '')
+      const root = join(userData.dir, 'handoff-snapshots')
+      const [key] = readdirSync(root)
+      const [page] = readdirSync(join(root, key!))
+      writeFileSync(join(root, key!, page!), stored)
+      await forgetSnapshotQuotes(memoryDir, (id8) => id8 === present)
+      expect(snapshot()).not.toContain('walrus')
+    })
+
     it('names whose words it quotes in the snapshot alone', async () => {
       await longPage()
       expect(snapshot()).toContain(`<!-- harnu:quotes ${present} -->`)
