@@ -690,6 +690,25 @@ describe('path and content rules', () => {
     )
   })
 
+  // Delta 2: 1 MiB arrives over HTTP however much JSON escaping grows it, and is saved byte for byte.
+  it.each([
+    ['accents', 'é'.repeat(512 * 1024)],
+    ['text JSON escapes six times over', '\u0001'.repeat(1024 * 1024)],
+    ['quotes, backslashes and newlines', '"\\\n'.repeat(349_525) + 'x']
+  ])('1 MiB of %s is saved byte for byte, and one byte more is refused', async (name, content) => {
+    const c = await anyone()
+    expect(Buffer.byteLength(content)).toBe(1024 * 1024)
+
+    const res = await save(c, { kind: 'doc', title: `Exact ${name}`, content, open: false })
+
+    expect((await fs.readFile(res.path as string)).equals(Buffer.from(content, 'utf8'))).toBe(true)
+    await refused(
+      c,
+      { kind: 'doc', title: `Over ${name}`, content: content + 'x' },
+      /^BAD_ARGS: .*1 MiB/
+    )
+  })
+
   it('writes a long text exactly as sent, whatever the request was split into', async () => {
     // Over several network chunks, with two-byte characters at every place a chunk can end.
     const content = 'Ação é já. '.repeat(30_000)
