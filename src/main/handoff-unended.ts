@@ -28,6 +28,7 @@ import {
   transcriptOf,
   type SessionRecord
 } from './session-records'
+import { getUserProjectHandoffInjection } from './user-projects'
 
 export const UNENDED_MAX_CHARS = 6_000
 const ACTIVE_MS = 7 * 24 * 60 * 60_000
@@ -218,13 +219,14 @@ export async function* linesFromEnd(
 
 /**
  * What the end of a transcript holds. Null when the CLI closed it itself, when `wanted` refuses it,
- * or when no dated line was reached. `enough` ends the reading early.
+ * or when no dated line was reached. `heard` is told of every prompt, newest first, also of one the
+ * result does not keep, and ends the reading by answering true.
  */
 export async function readTail(
   transcript: string,
   until: number,
   wanted: (last: Last) => Promise<boolean>,
-  enough?: (prompts: Prompt[]) => boolean
+  heard?: (said: Prompt) => boolean
 ): Promise<Tail | null> {
   const file = await fs.open(transcript, 'r')
   try {
@@ -233,7 +235,9 @@ export async function readTail(
     /** The newest longer prompt, when the last ones are all go-aheads. */
     let earlier: Prompt | undefined
     const vague = (): boolean => prompts.every((p) => isShort(p.text))
+    let enough = false
     const add = (said: Prompt): void => {
+      enough ||= !!heard?.(said)
       if (prompts.length < PROMPTS) prompts.push(said)
       else if (!earlier && vague() && !isShort(said.text)) earlier = said
     }
@@ -339,7 +343,7 @@ export async function readTail(
             if (files.length < FILES && !files.includes(edited)) files.push(edited)
         }
       }
-      if (enough?.(prompts)) break
+      if (enough && last) break
       const asked = prompts.length >= PROMPTS && (earlier || !vague())
       if (asked && replyWhole && command && files.length >= FILES) break
     }
@@ -577,28 +581,35 @@ export async function ownSession(id: string): Promise<SessionRecord | undefined>
   return isTickSession(id) ? undefined : record
 }
 
-/** Whether `folder` is captured, and was when a session was last active in it at `at`. */
-export async function captured(folder: string, at: number): Promise<boolean> {
+/**
+ * Whether what a session did in `folder` at `at` may be told to another: the folder's handoff switch
+ * is on, and it was captured then.
+ */
+export async function mayTell(folder: string, at: number): Promise<boolean> {
+  if (!(await getUserProjectHandoffInjection(folder))) return false
   const { enabled, since } = await sessionDigestSetting(folder)
   return enabled && !(since && at < Date.parse(since))
 }
 
 /** One line of at most {@link ASKED_MAX} characters that can close no tag and no quote. */
 function asLine(text: string): string {
-  const flat = headOf(text)
-    .replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ')
+  // Masked as written, and again as one line: a value on the line below its name shows only then.
+  const flat = quoted(headOf(text).replace(/[\s\p{Cc}\p{Cf}]+/gu, ' '))
+    .replace(/\p{Cs}/gu, '')
     .replace(/"/g, "'")
     .trim()
   if (flat.length <= ASKED_MAX) return flat
-  const head = flat.slice(0, ASKED_MAX)
-  // The last word is whole only when a space follows it.
-  const whole = head.slice(0, head.lastIndexOf(' '))
-  return `${whole || keepStart(head, ASKED_MAX - 1).replace(/…$/, '')}…`
+  const space = flat.lastIndexOf(' ', ASKED_MAX - 1)
+  return space > 0 ? `${flat.slice(0, space)}…` : keepStart(flat, ASKED_MAX)
 }
 
-/** Something the person asked for: not a queue's line, a bare command or what a `!` line said. */
-const isRequest = (p: Prompt): boolean =>
-  !p.queued && !p.text.startsWith('<bash-') && asksSomething(p.text)
+/** What the CLI writes where a pasted image was. A bracket ends the search, so it stays linear. */
+const IMAGE_MARK = /\[Image(?: #\d+|: [^\][]*)\]/g
+const BARE_COMMAND = /^\/[\w:.-]+$/
+
+/** Not a bare slash command, a `!` line or its output, or images alone. */
+const isRequest = (text: string): boolean =>
+  !BARE_COMMAND.test(text) && !text.startsWith('<bash-') && !!text.replace(IMAGE_MARK, '').trim()
 
 /**
  * What an open session of the operator's own was last asked, quoted for one line. Empty when it must
@@ -612,12 +623,16 @@ export async function lastAsked(cwd: string, id: string, until: number): Promise
   if (!liveSessionKeys().has(id) && !(await adapterFor().liveSessionIds?.())?.has(id)) return ''
   const file = await transcriptOf(cwd, id)
   if (!file) return ''
+  let said: Prompt | undefined
   const tail = await readTail(
     file,
     until,
-    async (last) => last.entrypoint === 'cli' && (await captured(last.cwd, last.at)),
-    (prompts) => prompts.some(isRequest)
+    async (last) => last.entrypoint === 'cli' && (await mayTell(last.cwd, last.at)),
+    (p) => {
+      if (!said && isRequest(p.text)) said = p
+      return !!said
+    }
   )
-  const said = tail?.prompts.find(isRequest)
-  return said ? asLine(said.text) : ''
+  // The newest request or none: one only the queue holds may not have been typed.
+  return tail && said && !said.queued ? asLine(said.text) : ''
 }
