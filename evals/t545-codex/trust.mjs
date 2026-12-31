@@ -10,6 +10,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import * as L from './lib.mjs'
 import { checklist, finish, processesOf, startHarnu, until } from './harnu.mjs'
+import { above } from './trust-above.mjs'
 
 const pexec = promisify(execFile)
 const LOG = path.join(L.SPIKE_DIR, 'mock-llm.log')
@@ -324,6 +325,13 @@ const broken = d.at('marker-broken')
 await fs.mkdir(path.join(broken, 'pkg'), { recursive: true })
 await fs.mkdir(path.join(broken, '.hg'))
 await fs.writeFile(path.join(broken, '.git'), 'nonsense')
+// A `.git` folder without a HEAD, as a failed clone leaves it, is no repository for Codex.
+const half = d.at('marker-half')
+for (const p of ['.git/objects', '.hg', 'pkg'])
+  await fs.mkdir(path.join(half, p), { recursive: true })
+const halfPkg = path.join(half, 'pkg')
+const halfOnly = d.at('half-only')
+await fs.mkdir(path.join(halfOnly, '.git'), { recursive: true })
 // Each: the start, the list, and what a refusal names: `run` the folder for `codex`, or the `add` entries.
 const markers = {
   '[".git", ".hg"]': [
@@ -344,7 +352,11 @@ const markers = {
     ['inside git', gx, {}, { run: inGit }],
     ['inside git, the repository trusted', gx, { [inGit]: T }],
     ['inside git, the marker trusted', gx, { [gs]: T }, { run: inGit }],
-    ['a .git that is no repository, above, trusted', path.join(broken, 'pkg'), { [broken]: T }, {}]
+    ['a .git that is no repository, above, trusted', path.join(broken, 'pkg'), { [broken]: T }, {}],
+    ['a marker and a .git without a HEAD', half, {}, { run: half }],
+    ['a marker and a .git without a HEAD, trusted', half, { [half]: T }],
+    ['a marker and a .git without a HEAD above', halfPkg, { [half]: T }, { add: [halfPkg] }],
+    ['only a .git without a HEAD', halfOnly, {}]
   ],
   '[]': [
     ['no .codex', hg, {}],
@@ -409,6 +421,27 @@ for (const [value, list] of Object.entries(markers)) {
       `markers ${bad}: not started, and the message says that the settings cannot be read`,
       all.every((r) => /settings cannot be read/.test(r.said) && !r.saved),
       all
+    )
+  }
+}
+
+// A trusted project's own settings that Codex cannot read: the message names that file.
+{
+  const at = await repo('bad-own')
+  const sub = path.join(at, 'sub')
+  await own(at, '# nothing wrong here\n')
+  await own(sub, '')
+  const [top, below] = [at, sub].map((p) => path.join(p, '.codex/config.toml'))
+  for (const [name, toml, names] of [
+    ['no TOML', 'a = = 1\n', [below]],
+    ['a wrong type', 'sandbox_mode = 7\n', [below, top]]
+  ]) {
+    await own(sub, toml)
+    const r = await having({ [at]: T }, () => start(sub))
+    check(
+      `a trusted project's own settings, ${name}: not started, and the message names the file`,
+      r.said.includes(`Check ${names.join(' and ')}, then`) && !r.saved,
+      r
     )
   }
 }
@@ -649,6 +682,9 @@ const tryHome = async (id) => {
 }
 const noGit = await tryHome('home-1')
 check("the folder with Codex's own home, no git: starts", started(noGit), noGit)
+await fs.mkdir(path.join(h.home, '.git'))
+const halfGit = await tryHome('home-half')
+check("the folder with Codex's own home, a .git without a HEAD: starts", started(halfGit), halfGit)
 await git(h.home, 'init', '-q')
 await git(h.home, 'commit', '-qm', 'x', '--allow-empty')
 const homeGit = await tryHome('home-2')
@@ -720,6 +756,9 @@ for (const linked of [false, true]) {
   await there.stop()
 }
 
+// ---- 8c. What lies above Harnu's data folder.
+await above(check)
+
 // ---- 9. The network: the second Codex's own settings, with every way out through a proxy that notes it.
 const seen = []
 const proxy = http.createServer((req, res) => {
@@ -738,9 +777,8 @@ const src = await fs.readFile(
   'utf8'
 )
 const quiet = /const QUIET = `([^`]+)`/.exec(src)[1]
-async function network(name, toml) {
+async function network(name, toml, n = L.homeDirs(`net-${name}`)) {
   seen.length = 0
-  const n = L.homeDirs(`net-${name}`)
   for (const p of [n.home, n.codexHome, n.proj]) await fs.mkdir(p, { recursive: true })
   await fs.writeFile(path.join(n.codexHome, 'config.toml'), toml)
   const s = await L.startServer(n, 'n.sock', { env: Object.fromEntries(VARS.map((v) => [v, PX])) })
@@ -758,6 +796,28 @@ async function network(name, toml) {
 facts.network = {
   withHarnusSettings: await network('quiet', quiet),
   withNone: await network('none', '')
+}
+// Below a trusted repository whose settings turn plugins on: the folder it runs in is a repository of its own.
+{
+  const top = path.join(await fs.realpath(L.SPIKE_DIR), 'net-above')
+  await fs.mkdir(top)
+  await git(top, 'init', '-q')
+  await own(top, '[features]\nplugins = true\n')
+  const toml = `${quiet}[projects.${JSON.stringify(top)}]\ntrust_level = "trusted"\n`
+  for (const [name, inside] of [
+    ['above', true],
+    ['aboveWithoutItsOwn', false]
+  ]) {
+    const n = L.homeDirs(`net-above/${inside ? 'a' : 'b'}`)
+    await fs.mkdir(path.join(n.proj, '.git'), { recursive: true })
+    if (inside) await fs.writeFile(path.join(n.proj, '.git/HEAD'), 'ref: refs/heads/main\n')
+    facts.network[name] = await network(name, toml, n)
+  }
+  check(
+    "settings of a trusted repository above Harnu's data do not reach the second Codex",
+    facts.network.above.length === 0 && facts.network.aboveWithoutItsOwn.length > 0,
+    facts.network
+  )
 }
 check(
   'the second Codex asks nothing of the network',
