@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-31T23:16:06.364Z",
+  "date": "2026-12-31T23:50:08.327Z",
   "codex": "codex-cli 0.180.0",
   "checks": {
     "O a session with no option runs a turn": {
@@ -257,6 +257,8 @@
       "pass": true,
       "detail": {
         "args": ["--sandbox", "danger-full-access"],
+        "alternateScreen": false,
+        "turn": null,
         "ended": "1",
         "says": "Error: Permission overrides are not supported when resuming a remote task."
       }
@@ -265,8 +267,6 @@
       "pass": true,
       "detail": {
         "args": ["--ask-for-approval", "never"],
-        "alternateScreen": true,
-        "turn": null,
         "ended": "1",
         "says": "Error: Permission overrides are not supported when resuming a remote task."
       }
@@ -275,8 +275,6 @@
       "pass": true,
       "detail": {
         "args": ["--approve-for-me"],
-        "alternateScreen": false,
-        "turn": null,
         "ended": "1",
         "says": "Error: Permission overrides are not supported when resuming a remote task."
       }
@@ -285,6 +283,8 @@
       "pass": true,
       "detail": {
         "args": ["--dangerously-bypass-approvals-and-sandbox"],
+        "alternateScreen": false,
+        "turn": null,
         "ended": "1",
         "says": "Error: Permission overrides are not supported when resuming a remote task."
       }
@@ -822,9 +822,9 @@
   },
   "facts": {
     "options": {
-      "no-alt-screen": {
-        "args": ["--no-alt-screen"],
-        "alternateScreen": false,
+      "profile": {
+        "args": ["--profile", "loud"],
+        "alternateScreen": true,
         "turn": {
           "cwd": "$HOME_O/proj",
           "approval": "on-request",
@@ -846,9 +846,9 @@
           ]
         }
       },
-      "none": {
-        "args": [],
-        "alternateScreen": true,
+      "no-alt-screen": {
+        "args": ["--no-alt-screen"],
+        "alternateScreen": false,
         "turn": {
           "cwd": "$HOME_O/proj",
           "approval": "on-request",
@@ -894,32 +894,8 @@
           ]
         }
       },
-      "profile": {
-        "args": ["--profile", "loud"],
-        "alternateScreen": true,
-        "turn": {
-          "cwd": "$HOME_O/proj",
-          "approval": "on-request",
-          "sandbox": "read-only",
-          "model": "spike-mock",
-          "effort": null
-        },
-        "request": {
-          "tools": [
-            "exec_command",
-            "write_stdin",
-            "message_user[request_user_input]",
-            "apply_patch",
-            "view_image",
-            "list_agent_models",
-            "multi_agent_v1[close_agent,resume_agent,send_input,spawn_agent,wait_agent]",
-            "goals[create_goal,get_goal,update_goal]",
-            "web_search"
-          ]
-        }
-      },
-      "model": {
-        "args": ["--model", "flag-model"],
+      "none": {
+        "args": [],
         "alternateScreen": true,
         "turn": {
           "cwd": "$HOME_O/proj",
@@ -990,6 +966,30 @@
           ]
         }
       },
+      "model": {
+        "args": ["--model", "flag-model"],
+        "alternateScreen": true,
+        "turn": {
+          "cwd": "$HOME_O/proj",
+          "approval": "on-request",
+          "sandbox": "read-only",
+          "model": "spike-mock",
+          "effort": null
+        },
+        "request": {
+          "tools": [
+            "exec_command",
+            "write_stdin",
+            "message_user[request_user_input]",
+            "apply_patch",
+            "view_image",
+            "list_agent_models",
+            "multi_agent_v1[close_agent,resume_agent,send_input,spawn_agent,wait_agent]",
+            "goals[create_goal,get_goal,update_goal]",
+            "web_search"
+          ]
+        }
+      },
       "enable": {
         "args": ["--enable", "goals"],
         "alternateScreen": true,
@@ -1019,8 +1019,8 @@
         "ended": "1",
         "says": "Error: --add-dir is not supported with --remote. Configure additional workspace roots on the server."
       },
-      "sandbox": {
-        "args": ["--sandbox", "danger-full-access"],
+      "approval": {
+        "args": ["--ask-for-approval", "never"],
         "ended": "1",
         "says": "Error: Permission overrides are not supported when resuming a remote task."
       },
@@ -1048,8 +1048,32 @@
           ]
         }
       },
+      "no-daemon": {
+        "args": ["--no-daemon"],
+        "ended": "1",
+        "says": "ERROR: --no-daemon cannot be used with --remote."
+      },
+      "approve-for-me": {
+        "args": ["--approve-for-me"],
+        "ended": "1",
+        "says": "Error: Permission overrides are not supported when resuming a remote task."
+      },
+      "worktree": {
+        "args": ["--worktree"],
+        "ended": "1",
+        "says": "Error: `--worktree` supports new interactive sessions, `codex fork`, `codex exec`, and `codex exec fork`"
+      },
+      "sandbox": {
+        "args": ["--sandbox", "danger-full-access"],
+        "alternateScreen": false,
+        "turn": null,
+        "ended": "1",
+        "says": "Error: Permission overrides are not supported when resuming a remote task."
+      },
       "bypass": {
         "args": ["--dangerously-bypass-approvals-and-sandbox"],
+        "alternateScreen": false,
+        "turn": null,
         "ended": "1",
         "says": "Error: Permission overrides are not supported when resuming a remote task."
       },
@@ -1062,30 +1086,6 @@
         "args": ["--an-option-codex-dropped"],
         "ended": "2",
         "says": "error: unexpected argument '--an-option-codex-dropped' found"
-      },
-      "approval": {
-        "args": ["--ask-for-approval", "never"],
-        "alternateScreen": true,
-        "turn": null,
-        "ended": "1",
-        "says": "Error: Permission overrides are not supported when resuming a remote task."
-      },
-      "no-daemon": {
-        "args": ["--no-daemon"],
-        "ended": "1",
-        "says": "ERROR: --no-daemon cannot be used with --remote."
-      },
-      "approve-for-me": {
-        "args": ["--approve-for-me"],
-        "alternateScreen": false,
-        "turn": null,
-        "ended": "1",
-        "says": "Error: Permission overrides are not supported when resuming a remote task."
-      },
-      "worktree": {
-        "args": ["--worktree"],
-        "ended": "1",
-        "says": "Error: `--worktree` supports new interactive sessions, `codex fork`, `codex exec`, and `codex exec fork`"
       }
     },
     "writer": {
