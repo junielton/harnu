@@ -52,4 +52,12 @@ export interface ArtifactChange {
   record: ArtifactRecord | null
 }
 
+/** A tab asking which record it shows: its file, or the walk it walks. */
+export interface ArtifactMatchAsk {
+  tabId: string
+  artifactId?: string
+  file?: string
+  walkId?: string
+}
+
 export const ARTIFACT_ID_RE = /^art-[0-9a-f]{8}$/

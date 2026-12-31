@@ -4,13 +4,19 @@
  */
 import { promises as fs } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import type { ArtifactList, ArtifactListItem, ArtifactRecord } from '../../shared/artifacts'
+import { ipcMain } from 'electron'
+import type {
+  ArtifactList,
+  ArtifactListItem,
+  ArtifactMatchAsk,
+  ArtifactRecord
+} from '../../shared/artifacts'
 import { canonicalSessionId } from '../../shared/session-id'
 import { counts } from '../../shared/walk-machine'
 import { repoRoot } from '../data-dir'
 import { readGitIdentity } from '../git-probe'
 import { createWalkStore, type WalkStore } from '../walk/walk-store'
-import { createArtifactStore, eachLimited } from './store'
+import { createArtifactStore, eachLimited, type MatchAsk } from './store'
 
 export interface ListArtifactsQuery {
   folder: string
@@ -100,4 +106,47 @@ export async function listArtifacts(query: ListArtifactsQuery): Promise<Artifact
     artifacts: query.scope === 'session' ? mine : live,
     counts: { session: mine.length, project: live.length }
   }
+}
+
+/** More tabs than one folder's layout holds. */
+const MAX_MATCH_ASKS = 500
+
+const text = (v: unknown): v is string => typeof v === 'string' && v !== '' && v.length <= 4096
+
+/**
+ * Which record each of a folder's tabs shows: the tabs saved before a tab stored its id, and those whose
+ * recording failed, are matched by their source. Answers only the ids a tab does not already have.
+ */
+export async function matchTabs(
+  folder: string,
+  tabs: readonly ArtifactMatchAsk[]
+): Promise<Record<string, string>> {
+  const asked: Array<{ tabId: string; ask: MatchAsk }> = []
+  for (const t of tabs.slice(0, MAX_MATCH_ASKS)) {
+    if (!text(t?.tabId)) continue
+    const target = text(t.walkId)
+      ? { walkId: t.walkId, title: '' }
+      : text(t.file)
+        ? { file: t.file }
+        : null
+    if (!target) continue
+    const artifactId = text(t.artifactId) ? t.artifactId : undefined
+    asked.push({ tabId: t.tabId, ask: { artifactId, target } })
+  }
+  if (asked.length === 0) return {}
+  const ids = await createArtifactStore(folder).match(asked.map((a) => a.ask))
+  const out: Record<string, string> = {}
+  asked.forEach(({ tabId, ask }, i) => {
+    const id = ids[i]
+    if (id && id !== ask.artifactId) out[tabId] = id
+  })
+  return out
+}
+
+export function registerArtifactTabHandlers(): void {
+  ipcMain.handle('artifacts:match', (_e, args: { folder?: unknown; tabs?: unknown }) => {
+    const { folder, tabs } = args ?? {}
+    if (!text(folder) || !Array.isArray(tabs)) return {}
+    return matchTabs(folder, tabs as ArtifactMatchAsk[]).catch(() => ({}))
+  })
 }

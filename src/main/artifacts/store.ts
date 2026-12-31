@@ -70,6 +70,13 @@ export interface ArtifactStore {
   record(input: RecordInput): Promise<ArtifactRecord | null>
   /** Every record, newest first. */
   read(): Promise<ArtifactRecord[]>
+  /** For each ask: its id when a record has it, else the id of its source's record, else `null`. */
+  match(asks: readonly MatchAsk[]): Promise<Array<string | null>>
+}
+
+export interface MatchAsk {
+  artifactId?: string
+  target: ArtifactSource
 }
 
 /* ---- What the process remembers --------------------------------------------------------------- */
@@ -547,7 +554,19 @@ export function createArtifactStore(
     })
   }
 
-  return { dir: own, reserveId, record, read: () => queued(own, () => load(own)) }
+  const read = (): Promise<ArtifactRecord[]> => queued(own, () => load(own))
+
+  async function match(asks: readonly MatchAsk[]): Promise<Array<string | null>> {
+    const records = await read()
+    return eachLimited(asks, async ({ artifactId, target }) => {
+      if (artifactId && records.some((r) => r.id === artifactId)) return artifactId
+      const at = await locate(target)
+      // A file of another repo's store: its record is not one of these.
+      return at.dir === own ? (records.find(at.match)?.id ?? null) : null
+    })
+  }
+
+  return { dir: own, reserveId, record, read, match }
 }
 
 /* ---- A row id got its real id ------------------------------------------------------------------ */

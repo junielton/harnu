@@ -164,6 +164,7 @@ import {
 import { registerFolderGitStatusHandlers } from './folder-git-status'
 import { registerSessionOpHandlers } from './session-ops'
 import { registerMarkdownReadHandlers } from './markdown-read'
+import { registerArtifactTabHandlers } from './artifacts/list'
 import { registerMarkdownWriteHandlers } from './markdown-write'
 import { registerMarkdownAttachHandlers } from './markdown-attach'
 import { registerNotesHandlers } from './notes'
@@ -773,6 +774,7 @@ app.whenReady().then(async () => {
   // `.txt` UTF-8 (size-capped) only from the known Harnu folders (pinned +
   // scanned roots), reusing the `settings.ts` containment helpers.
   registerMarkdownReadHandlers()
+  registerArtifactTabHandlers()
   // T74 phase 2: confined markdown WRITER for the editor + "New markdown" flow.
   // Same known-folder containment + extension allowlist + size cap as the reader
   // (atomic tmp+rename); never writes outside the known roots.

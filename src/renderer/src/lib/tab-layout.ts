@@ -10,6 +10,7 @@
  * The invariants every operation keeps are spelled out in {@link checkLayout}.
  */
 
+import { ARTIFACT_ID_RE } from '../../../shared/artifacts'
 export type TabKind =
   | 'session'
   | 'review-companion'
@@ -52,6 +53,8 @@ export interface Tab {
   openedBy?: 'operator' | 'agent'
   /** The session whose agent opened it last (ADR-0031). Absent: unknown, or the operator opened it. */
   ownerSessionId?: string
+  /** The record of what this tab shows, in the repo's artifact store (artifacts S-3). */
+  artifactId?: string
   /** Epoch ms of the last time an agent showed this target. */
   openedAt?: number
   /**
@@ -207,6 +210,7 @@ function addTab(l: TabLayout, input: TabInput): string {
   if (input.openedBy !== undefined) tab.openedBy = input.openedBy
   if (input.ownerSessionId !== undefined) tab.ownerSessionId = input.ownerSessionId
   if (input.openedAt !== undefined) tab.openedAt = input.openedAt
+  if (input.artifactId !== undefined) tab.artifactId = input.artifactId
   if (input.preview === true && PREVIEW_KINDS.includes(input.kind)) tab.preview = true
   l.tabs[id] = tab
   return id
@@ -361,16 +365,34 @@ export function openTab(
 export function setTabOwner(
   layout: TabLayout,
   tabId: string,
-  from: Pick<Tab, 'ownerSessionId' | 'openedAt'>
+  from: Pick<Tab, 'ownerSessionId' | 'openedAt' | 'artifactId'>
 ): TabLayout {
   const tab = layout.tabs[tabId]
-  if (!tab || (tab.ownerSessionId === from.ownerSessionId && tab.openedAt === from.openedAt))
+  // A show with no id (not recorded) keeps the one the tab has.
+  const artifactId = from.artifactId ?? tab?.artifactId
+  if (
+    !tab ||
+    (tab.ownerSessionId === from.ownerSessionId &&
+      tab.openedAt === from.openedAt &&
+      tab.artifactId === artifactId)
+  )
     return layout
   const l = clone(layout)
   const next = l.tabs[tabId]!
+  if (artifactId !== undefined) next.artifactId = artifactId
   if (from.ownerSessionId === undefined) delete next.ownerSessionId
   else next.ownerSessionId = from.ownerSessionId
   if (from.openedAt !== undefined) next.openedAt = from.openedAt
+  return l
+}
+
+/** Main found the record of what `tabId` shows. Unknown tab or the same id → the same layout. */
+export function setTabArtifact(layout: TabLayout, tabId: string, artifactId: string): TabLayout {
+  if (!ARTIFACT_ID_RE.test(artifactId)) return layout
+  const tab = layout.tabs[tabId]
+  if (!tab || tab.artifactId === artifactId) return layout
+  const l = clone(layout)
+  l.tabs[tabId]!.artifactId = artifactId
   return l
 }
 
@@ -677,6 +699,8 @@ function parseTab(raw: unknown): Tab | null {
   if (isRecord(raw.payload)) tab.payload = JSON.parse(JSON.stringify(raw.payload))
   if (raw.openedBy === 'operator' || raw.openedBy === 'agent') tab.openedBy = raw.openedBy
   if (isId(raw.ownerSessionId)) tab.ownerSessionId = raw.ownerSessionId
+  if (typeof raw.artifactId === 'string' && ARTIFACT_ID_RE.test(raw.artifactId))
+    tab.artifactId = raw.artifactId
   if (typeof raw.openedAt === 'number' && Number.isFinite(raw.openedAt) && raw.openedAt > 0)
     tab.openedAt = raw.openedAt
   if (raw.preview === true && PREVIEW_KINDS.includes(tab.kind)) tab.preview = true

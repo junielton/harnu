@@ -132,7 +132,8 @@ export interface CommandRouterActions {
     worktreePath: string,
     filePath: string,
     cwd: string,
-    ownerSessionId?: string
+    ownerSessionId?: string,
+    artifactId?: string
   ): string
   /**
    * Headless: open a file-backed CANVAS viewer pane (T218) in a worktree's
@@ -145,7 +146,8 @@ export interface CommandRouterActions {
     worktreePath: string,
     filePath: string,
     cwd: string,
-    ownerSessionId?: string
+    ownerSessionId?: string,
+    artifactId?: string
   ): string
   /**
    * T564 U1: show a browser pane main already created in the TARGET worktree's stack, headlessly (an agent's
@@ -163,7 +165,8 @@ export interface CommandRouterActions {
       ownerSessionId: string | null
       pagePath?: string | null
       pageRoot?: string | null
-    }
+    },
+    artifactId?: string
   ): string
   /**
    * T569 U2 `session.userTurn`: deliver `text` to a session as a user turn through the paste+quiescence-submit
@@ -509,10 +512,13 @@ function handlePaneOpenMarkdown(actions: CommandRouterActions, payload: unknown)
   const open = hasCanvasSuffix(filePath) ? actions.addCanvasHelper : actions.addMarkdownHelper
   // Absent when main could prove nobody: the tab's owner is then unknown.
   const owner = isNonEmptyString(payload.ownerSessionId) ? payload.ownerSessionId : undefined
-  // Only an owner that exists is passed on, so an open with nobody to name keeps its old shape.
-  const paneId = owner
-    ? open(worktreePath, filePath, cwd, owner)
-    : open(worktreePath, filePath, cwd)
+  const artifactId = isNonEmptyString(payload.artifactId) ? payload.artifactId : undefined
+  // Only what exists is passed on, so an open with nobody to name and no record keeps its old shape.
+  const paneId = artifactId
+    ? open(worktreePath, filePath, cwd, owner, artifactId)
+    : owner
+      ? open(worktreePath, filePath, cwd, owner)
+      : open(worktreePath, filePath, cwd)
   return { paneId }
 }
 
@@ -527,7 +533,8 @@ function handlePaneBrowser(actions: CommandRouterActions, payload: unknown): Dis
   if (!isNonEmptyString(payload.paneId)) return BAD_ARGS
   const openedBy = payload.openedBy === 'operator' ? 'operator' : 'agent'
   const partition = payload.partition === 'operator' ? 'operator' : 'agent'
-  const paneId = actions.addBrowserHelper(payload.worktreePath, {
+  const artifactId = isNonEmptyString(payload.artifactId) ? payload.artifactId : undefined
+  const spec: Parameters<NonNullable<CommandRouterActions['addBrowserHelper']>>[1] = {
     paneId: payload.paneId,
     name: isNonEmptyString(payload.name) ? payload.name : '',
     url: isNonEmptyString(payload.url) ? payload.url : '',
@@ -536,7 +543,10 @@ function handlePaneBrowser(actions: CommandRouterActions, payload: unknown): Dis
     ownerSessionId: isNonEmptyString(payload.ownerSessionId) ? payload.ownerSessionId : null,
     pagePath: isNonEmptyString(payload.pagePath) ? payload.pagePath : null,
     ...(isNonEmptyString(payload.pageRoot) ? { pageRoot: payload.pageRoot } : {})
-  })
+  }
+  const paneId = artifactId
+    ? actions.addBrowserHelper(payload.worktreePath, spec, artifactId)
+    : actions.addBrowserHelper(payload.worktreePath, spec)
   return { paneId }
 }
 

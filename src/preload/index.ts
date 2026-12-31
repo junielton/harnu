@@ -1,3 +1,4 @@
+import type { ArtifactMatchAsk } from '../shared/artifacts'
 import { contextBridge, ipcRenderer, webUtils, webFrame } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { createPreloadLink, type PreloadPort } from './pty-link'
@@ -2995,6 +2996,11 @@ const api = {
     | { ok: true; paneId: string; url: string; pagePath: string; pageRoot: string | null }
     | { ok: false; error: string }
   > => ipcRenderer.invoke('browser:openPage', payload),
+  /** Which artifact record each tab shows, by tab id: only the ids the tab does not already have. */
+  artifactsMatch: (payload: {
+    folder: string
+    tabs: ArtifactMatchAsk[]
+  }): Promise<Record<string, string>> => ipcRenderer.invoke('artifacts:match', payload),
   /** The pane host's rect in CSS px (rAF-throttled by the caller); `visible: false` hides the view. */
   browserBounds: (payload: { paneId: string; rect: BrowserRect; visible: boolean }): void =>
     ipcRenderer.send('browser:bounds', payload),
