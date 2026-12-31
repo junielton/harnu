@@ -604,6 +604,30 @@ describe('the Harnu adapter: a failure is never a miss', () => {
     expect(whole[0]).toEqual(whole[1])
   }, 120_000)
 
+  it('says which question and which answer it is still waiting for', async () => {
+    const times = { left: 41 }
+    const said: string[] = []
+    const log = (message: string): void => void said.push(message)
+    const set = await loadSet(SEED)
+    const context = { workDir: tmp(), codeDir: ROOT, log, now: Date.now() }
+    const adapter = await create(
+      { ...context, sessions: set.sessions, pages: set.pages },
+      { app: inPart(times), patient: true, askPauseMs: 1 }
+    )
+    state.broken = false
+    try {
+      await ready(adapter, set)
+      const question = set.questions.find((q: Question) => q.ask === 'search')
+      state.broken = true
+      await adapter.search(question.text)
+      expect(said.filter((m) => m.startsWith('harnu: still waiting'))).toEqual([
+        expect.stringMatching(/after 40 asks: a whole answer to ".+" \(promptIndex .+graph .+\)/)
+      ])
+    } finally {
+      await adapter.close()
+    }
+  }, 120_000)
+
   it('refuses an answer in part when its time is read', async () => {
     await run({ app: inPart({ left: 2 }) }, async (adapter, set) => {
       await ready(adapter, set)
