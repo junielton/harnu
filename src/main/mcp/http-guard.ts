@@ -17,7 +17,7 @@
  *  3. **DNS-rebind guard.** `Origin` (when present) and `Host` must be loopback
  *     (`127.0.0.1` / `localhost` / `::1`) or the literal `null` Origin. A
  *     public hostname pointed at the loopback port is refused with 403.
- *  4. **Body cap.** A declared `Content-Length` over {@link BODY_MAX} (1 MiB) is
+ *  4. **Body cap.** A declared `Content-Length` over {@link BODY_MAX} (8 MiB) is
  *     refused with 413 before the body is ever read.
  */
 
@@ -26,8 +26,11 @@ import { timingSafeEqual } from 'node:crypto'
 /** The single served route. Anything else is a 404. */
 export const MCP_PATH = '/mcp'
 
-/** Maximum accepted request body, in bytes. A larger declared length is 413. */
-export const BODY_MAX = 1024 * 1024
+/**
+ * Maximum accepted request body, in bytes. A larger declared length is 413. It is well over the largest text a
+ * verb takes (1 MiB of `save_artifact` content), since JSON escaping can grow that six times.
+ */
+export const BODY_MAX = 8 * 1024 * 1024
 
 /** Hostnames treated as loopback for the Origin/Host DNS-rebind allowlist. */
 const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '::1'])

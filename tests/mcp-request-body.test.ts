@@ -162,6 +162,22 @@ describe('the body is decoded once', () => {
 describe('the cap holds whatever the request says about itself', () => {
   const OVER = 12 * 1024 * 1024
 
+  it('a request of 7 MiB is read and answered', async () => {
+    const client = new Client({ name: 'body-test', version: '0.0.0' })
+    await client.connect(
+      new StreamableHTTPClientTransport(url, {
+        requestInit: { headers: { Authorization: authorization } }
+      })
+    )
+    // A field no verb reads, so the size is the request's alone and no verb's own limit answers first.
+    const padding = 'x'.repeat(7 * 1024 * 1024)
+
+    await client.callTool({ name: 'notify', arguments: { folder: h.repo, title: 'Long', padding } })
+    await client.close()
+
+    expect(h.asked.map((x) => x.title)).toEqual(['Long'])
+  })
+
   it('a body with no declared length is answered 413 as soon as it passes the cap', async () => {
     const { req, answer } = open({ 'transfer-encoding': 'chunked' })
     const sent = pour(req, OVER)
