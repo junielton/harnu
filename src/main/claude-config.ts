@@ -14,6 +14,7 @@ import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
 import { launchCatalogFor } from './adapter-registry'
 import { withSettingsLock } from './claude-settings'
 import {
+  dropForStart,
   mergeClientLaunchConfig,
   sanitizeClientLaunchConfig,
   type ClientLaunchConfig,
@@ -249,25 +250,24 @@ export async function setClientLaunchConfig(
   })
 }
 
-/** What a client launches with in `cwd`: global ⊕ folder ⊕ a one-shot override (New session). */
+/**
+ * What a client launches with in `cwd`: global ⊕ folder ⊕ a one-shot override (New session). For a
+ * session an agent starts, each of them counts without the choices that are the operator's alone, so a
+ * folder's Bypass does not hide a global Read only (T545 stp-11).
+ */
 export async function resolveClientLaunchConfig(
   provider: ProviderId,
   catalog: LaunchCatalog,
   cwd: string | undefined,
-  oneShot?: unknown
+  oneShot?: unknown,
+  byAgent = false
 ): Promise<ClientLaunchConfig> {
   const scopes = clientScopes(await readBootFile(), provider)
-  let merged = sanitizeClientLaunchConfig(catalog, scopes.global)
-  if (cwd) {
-    merged = mergeClientLaunchConfig(
-      catalog,
-      merged,
-      sanitizeClientLaunchConfig(catalog, scopes.folders[folderKey(cwd)])
-    )
-  }
-  if (oneShot !== undefined) {
-    merged = mergeClientLaunchConfig(catalog, merged, sanitizeClientLaunchConfig(catalog, oneShot))
-  }
+  const counts = (scope: unknown): ClientLaunchConfig =>
+    dropForStart(catalog, sanitizeClientLaunchConfig(catalog, scope), { fresh: true, byAgent })
+  let merged = counts(scopes.global)
+  if (cwd) merged = mergeClientLaunchConfig(catalog, merged, counts(scopes.folders[folderKey(cwd)]))
+  if (oneShot !== undefined) merged = mergeClientLaunchConfig(catalog, merged, counts(oneShot))
   return merged
 }
 

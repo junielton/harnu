@@ -82,6 +82,8 @@ export interface AgentLaunchOptions {
   options?: unknown
   /** T545 F8: an agent asked for this session, so a saved choice that is the operator's alone stays out. */
   startedByAgent?: boolean
+  /** T545 stp-11: a message opens this parked session again, and not the operator. */
+  wokenByMessage?: boolean
   /**
    * T545 D7: write the config that lets this session read its own messages, for the session's address
    * (`provider:nativeId`), and return its path; undefined when it cannot (the control server is off).
@@ -155,18 +157,21 @@ export interface AgentLaunchDeps {
   launchDefaults?: (
     provider: ProviderId,
     cwd: string,
-    oneShot: unknown
+    oneShot: unknown,
+    /** T545 stp-11: for a session an agent started. */
+    byAgent: boolean
   ) => Promise<LaunchDefaults | null>
 }
 
 async function savedLaunchDefaults(
   provider: ProviderId,
   cwd: string,
-  oneShot: unknown
+  oneShot: unknown,
+  byAgent: boolean
 ): Promise<LaunchDefaults | null> {
   const catalog = launchCatalogFor(provider)
   if (!catalog) return null
-  const resolved = await resolveClientLaunchConfig(provider, catalog, cwd, oneShot)
+  const resolved = await resolveClientLaunchConfig(provider, catalog, cwd, oneShot, byAgent)
   // T545 F8: Harnu's first seconds have no manifest yet, and a saved choice must not be left out then.
   const manifest = Object.keys(resolved).length > 0 ? await manifestFor(provider) : null
   return {
@@ -288,6 +293,13 @@ function launchFields(
   }
 }
 
+/** T545 stp-11: a session an agent started, unless a person opens it now, again or as a copy. */
+function unattendedStart(opts: AgentLaunchOptions): LaunchRequest['unattended'] {
+  if (!opts.startedByAgent || opts.forkFromNativeId !== undefined) return undefined
+  if (opts.resumeNativeId === undefined) return 'new'
+  return opts.wokenByMessage ? 'woken' : undefined
+}
+
 /** The repository settings files that can carry `disableAllHooks` (`copilot help config`). */
 const HOOK_SWITCH_FILES = [
   '.github/copilot/settings.json',
@@ -337,7 +349,12 @@ export async function resolveAgentLaunch(
   // T545 F3: whatever throws from here on, the adapter lets go of what it holds for the row.
   try {
     const defaults = deps.launchDefaults
-      ? await deps.launchDefaults(opts.provider, opts.cwd, opts.options)
+      ? await deps.launchDefaults(
+          opts.provider,
+          opts.cwd,
+          opts.options,
+          opts.startedByAgent === true
+        )
       : null
     if (opts.resumeNativeId && !adapter.resume) {
       throw new AgentLaunchError('NO_RESUME', `${adapter.displayName} cannot resume a session`)
@@ -353,10 +370,12 @@ export async function resolveAgentLaunch(
     const withheld =
       !takes && deps.declaresInjection?.(opts.provider) === true && (await compose()) !== ''
     const mcp = deps.registersMcp?.(opts.provider) ? await opts.mcp?.() : undefined
+    const unattended = unattendedStart(opts)
     const req = {
       harnuSessionId: opts.harnuSessionId,
       cwd: opts.cwd,
       ...launchFields(opts, defaults, adapter.displayName),
+      ...(unattended ? { unattended } : {}),
       ...(instructions ? { instructions } : {}),
       ...(withheld ? { instructionsWithheld: true as const } : {}),
       ...(mcp ? { mcp } : {})

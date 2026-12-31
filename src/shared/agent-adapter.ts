@@ -281,6 +281,11 @@ export interface LaunchRequest {
   extraArgs?: string[]
   /** T545 D3: the session's first prompt, run as soon as it starts. Never on a resume. */
   prompt?: string
+  /**
+   * T545 stp-11: an agent's session that nobody opened, so nobody may be there to answer it: `new`, or
+   * parked by Harnu and `woken` by a message. Absent for each one a person opened.
+   */
+  unattended?: 'new' | 'woken'
 }
 
 export interface LaunchResult {
