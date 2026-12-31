@@ -218,6 +218,7 @@ describe('AC-17', () => {
       prompt(TASK),
       say('Done.'),
       prompt('<command-name>/compact</command-name>'),
+      { type: 'user', message: { content: '<local-command-stdout></local-command-stdout>' } },
       prompt('<bash-stdout>COMMAND-OUTPUT</bash-stdout>'),
       { type: 'user', message: { role: 'user', content: 'UNMARKED-SYSTEM-LINE' } },
       {
@@ -316,8 +317,11 @@ describe('AC-17', () => {
       prompt('now delete that file'),
       say('Deleted.'),
       command('/model'),
+      { type: 'user', message: { content: '<local-command-stdout></local-command-stdout>' } },
       command('/cost'),
+      { type: 'user', message: { content: '<local-command-stdout></local-command-stdout>' } },
       command('/compact'),
+      { type: 'user', message: { content: '<local-command-stdout></local-command-stdout>' } },
       prompt('<bash-input>ls</bash-input>'),
       prompt('<bash-stdout>one two three four five six</bash-stdout>'),
       prompt('<bash-input>git log</bash-input>'),
@@ -448,20 +452,63 @@ describe('AC-17', () => {
     message: { role: 'user', content: '<local-command-stdout>Set.</local-command-stdout>' }
   }
 
+  /** The tags of a command, as a row with no `origin` holds them. */
+  const tags = (name: string, args: string): string =>
+    `<command-name>${name}</command-name><command-args>${args}</command-args>`
+  const answer = '<local-command-stdout>Set.</local-command-stdout>'
+  const userRow = (content: string): Row => ({ type: 'user', message: { role: 'user', content } })
+  const systemRow = (content: string): Row => ({
+    type: 'system',
+    subtype: 'local_command',
+    content
+  })
+
   it.each([
-    ['/model', 'opus'],
-    ['/effort', 'high'],
-    ['/rename', 'x']
-  ])('passes over %s %s, a setting the CLI answered itself', async (name, args) => {
-    await open([prompt(TASK), say('Done.'), typedCommand(name, args), answeredByCli])
+    ['/model opus', [userRow(tags('/model', 'opus')), userRow(answer)]],
+    ['/rename x', [systemRow(tags('/rename', 'x')), systemRow(answer)]],
+    // The older shape: the command as a prompt of the person's.
+    ['/effort high', [typedCommand('/effort', 'high'), answeredByCli]]
+  ])('passes over %s, a setting the CLI answered itself', async (_name, rows) => {
+    await open([prompt(TASK), say('Done.'), ...rows])
     expect(asked(await start())).toBe(TASK)
-    // The other shape of the CLI's answer.
-    const system = {
-      type: 'system',
-      subtype: 'local_command',
-      content: '<local-command-stdout>Set.</local-command-stdout>'
+  })
+
+  it.each(['/ship', '/review'])(
+    'gives no text after a bare %s, which the model answers',
+    async (name) => {
+      await open([
+        prompt(TASK),
+        say('Done.'),
+        command(name),
+        { type: 'user', isMeta: true, message: { role: 'user', content: 'Do it.' } },
+        say('Doing it.')
+      ])
+      const context = await start()
+      expect(line(context)).toMatch(/UTC\.$/)
+      expect(context).not.toContain(TASK)
     }
-    await open([prompt(TASK), say('Done.'), typedCommand(name, args), system])
+  )
+
+  it('gives no text after a tool call rejected with words', async () => {
+    const rejected = (content: unknown): Row => ({
+      type: 'user',
+      message: {
+        role: 'user',
+        content: [{ type: 'tool_result', tool_use_id: 't', is_error: true, content }]
+      }
+    })
+    const words =
+      "The user doesn't want to proceed with this tool use. The tool use was rejected. To tell you how to proceed, the user said:\nstop, delete nothing"
+    for (const content of [words, [{ type: 'text', text: words }]]) {
+      await open([prompt(TASK), say('Deleting.'), rejected(content), say('Stopped.')])
+      const context = await start()
+      expect(line(context)).toMatch(/UTC\.$/)
+      expect(context).not.toContain(TASK)
+    }
+    // Rejected before the request, or with no words: the request is the newest.
+    await open([rejected(words), prompt(TASK), say('Reading.')])
+    expect(asked(await start())).toBe(TASK)
+    await open([prompt(TASK), rejected("The user doesn't want to proceed with this tool use.")])
     expect(asked(await start())).toBe(TASK)
   })
 
