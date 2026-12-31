@@ -283,6 +283,8 @@ with the conversation: one you made elsewhere stays read-only when you open it o
 `/permissions`. `/permissions` can change it in the session too. When a session started read-only is in a conversation that can write, its
 row shows the warning triangle and "Started read-only, but this conversation can write files."
 
+This is also so for a past conversation that Codex kept as read-only, when you open it from the sidebar or fork it.
+
 In any other session, `/new` and `/clear` start with the sandbox and the approvals of your own Codex settings, and `/resume` keeps
 those the conversation was saved with, as in a terminal outside Harnu.
 

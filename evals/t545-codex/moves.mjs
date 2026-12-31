@@ -218,6 +218,35 @@ check(
   updates
 )
 
+// Harnu opens a past conversation without a posture: Codex says what it was.
+await run('opened again', async () => {
+  const first = await session('ro-first', 'read-only')
+  await next('ro-first', 'SHELL', 'ro-first.txt')
+  await L.tuiKill('ro-first')
+  await adapter.release({ harnuSessionId: 'ro-first' }, 'stop')
+  const row = 'ro-again'
+  const r = await adapter.resume({ harnuSessionId: row, cwd: d.proj, nativeId: first.nativeId })
+  port.servers().forEach((s) => pids.add(s.pid))
+  await L.tuiStart(row, d, r.spec.args)
+  await L.tuiWait(row, /Ask Codex/, { what: 'the TUI' })
+  await L.sleep(500)
+  const said = of(row).some((e) => e.metadata?.readOnly === 'holds')
+  await move(row, '/new')
+  const got = (facts['a read-only one opened again'] = {
+    said,
+    write: await next(row, 'SHELL', 'ro-again-1.txt'),
+    escalated: await next(row, 'ESC', 'ro-again-2.txt'),
+    told: told(row)
+  })
+  check(
+    'a read-only conversation opened again says it is one, and /new there stays read-only',
+    said && !got.write.ran && operatorAnswers(got.escalated) && got.told.length === 0,
+    got
+  )
+  await L.tuiKill(row)
+  await adapter.release({ harnuSessionId: row }, 'stop')
+})
+
 await run('no update', async () => {
   codex.hasUpdate = false
   await session('gone', 'read-only')
