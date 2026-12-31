@@ -1605,8 +1605,9 @@ const DRAWN_BY_MS = 5000
 let turn = 0
 /** `loading` until the board is drawn, then `resting` for as long as that took. */
 let phase: 'idle' | 'loading' | 'resting' = 'idle'
-/** The file changed since the newest load began to read it. */
-let missed = false
+/** How often the file has changed, and how often it had when the board on screen was read or saved. */
+const changes = ref(0)
+const shown = ref(0)
 /** A first fit that no load has got to yet. */
 let wantsFit = false
 
@@ -1619,8 +1620,8 @@ async function load(path: string, fit: boolean): Promise<void> {
   }
   const mine = ++turn
   const editedBefore = dirty.value
+  const seen = changes.value
   phase = 'loading'
-  missed = false
   wantsFit ||= fit
   state.value = { status: 'loading' }
   let drawing = 0
@@ -1636,17 +1637,19 @@ async function load(path: string, fit: boolean): Promise<void> {
       staleOnDisk.value = true
       return
     }
+    shown.value = seen
     if (!res.ok) {
       state.value = { status: 'error', code: res.code }
       doc.value = null
       return
     }
+    // The old cells go first, on their own: their going has the arrows routed again, and here none is left.
+    withoutTracking(() => graph.value?.clearCells())
     doc.value = tooBig ? null : res.doc
     images.value = found
     if (tooBig) {
       const { nodes, edges } = res.doc
       state.value = { status: 'too-big', nodes: nodes.length, edges: edges.length }
-      withoutTracking(() => graph.value?.clearCells())
     } else {
       state.value = { status: 'ready' }
       // The host is `v-show`n rather than `v-if`d, so it already has layout — but
@@ -1688,7 +1691,7 @@ async function rest(mine: number, from: number): Promise<void> {
   }
   if (mine !== turn || unmounted) return
   phase = 'idle'
-  if (missed) void handleCanvasChanged({ path: filePath.value })
+  if (changes.value !== shown.value) void follow()
 }
 
 function drawAnyway(): void {
@@ -1769,15 +1772,14 @@ async function handleCanvasChanged(payload: { path: string; writerId?: string })
   if (payload.path !== filePath.value) return
   // The echo of this pane's own Save — it already holds exactly what it wrote.
   if (payload.writerId === writerId) return
-  if (dirty.value && phase !== 'loading') {
-    staleOnDisk.value = true
-    return
-  }
-  if (phase !== 'idle') {
-    missed = true
-    return
-  }
-  await load(filePath.value, false)
+  changes.value++
+  await follow()
+}
+
+/** Show the last version of the file, or tell an operator with unsaved edits that there is one. */
+async function follow(): Promise<void> {
+  if (dirty.value && phase !== 'loading') staleOnDisk.value = true
+  else if (phase === 'idle') await load(filePath.value, false)
 }
 
 onMounted(async () => {
@@ -1913,6 +1915,7 @@ async function save(): Promise<void> {
   const base = doc.value
   if (state.value.status !== 'ready' || !base || !dirty.value || saving.value) return
   saving.value = true
+  const seen = changes.value
   const draft = currentDraft(base, new Date().toISOString())
   const res = await window.api.canvasWrite(filePath.value, draft, writerId)
   saving.value = false
@@ -1921,6 +1924,7 @@ async function save(): Promise<void> {
     if (graph.value) setCanvasFileOrder(graph.value, doc.value)
     dirty.value = false
     staleOnDisk.value = false
+    shown.value = seen
     dismissUnsavedToast()
     ui.pushToast({ kind: 'success', title: t('diagramPane.saved'), timeoutMs: 2500 })
   } else {
@@ -2178,7 +2182,7 @@ useFocusRegion(props.pane.id, rootEl, {
       <!-- Stale-on-disk banner (§7.3 case B): replaces the filename row when the
            file changed on disk while the pane has unsaved edits. Identical
            treatment to the Markdown pane's — one banner idiom, not two. -->
-      <template v-if="staleOnDisk">
+      <template v-if="staleOnDisk || (dirty && changes !== shown)">
         <span
           data-testid="diagram-stale-banner"
           class="anim-fade-in flex min-w-0 flex-1 items-center gap-1.5 rounded bg-warning/10 px-1 text-warning"
