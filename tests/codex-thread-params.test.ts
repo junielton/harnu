@@ -4,7 +4,8 @@ import {
   threadForkParams,
   threadName,
   threadResumeParams,
-  threadStartParams
+  threadStartParams,
+  type ThreadRequest
 } from '../src/main/providers/codex/thread-params'
 import type { LaunchRequest, Posture } from '../src/shared/agent-adapter'
 
@@ -121,5 +122,34 @@ describe('Harnu’s instructions (task 4.3)', () => {
   })
   it('are left out when there are none', () => {
     expect(threadStartParams(req({ instructions: '' }))).not.toHaveProperty('developerInstructions')
+  })
+})
+
+// Codex 0.180.0 forgets that a thread was read-only when a resume or a fork names this table, whole or by
+// key, and the config's sandbox counts (`sandbox-table-forgets` in the contract).
+describe('what a thread opened again or copied never names', () => {
+  const auto = { policy: 'mine', reviewer: 'auto_review' } as const
+  const mcp = { name: 'harnu', url: 'http://127.0.0.1:1/mcp', headers: {} }
+  const full = { harnuSessionId: 'h', cwd: '/w', model: 'm', effort: 'high', instructions: 'i' }
+  const guard = [{ hooks: [{ type: 'command' as const, command: 'true' }] }]
+  const requests = ([undefined, 'ask', 'read-only', 'bypass'] as const).flatMap((posture) =>
+    [undefined, auto].map((a) => ({
+      ...full,
+      mcp,
+      registerMcp: true,
+      guard,
+      ...(posture ? { posture } : {}),
+      ...(a ? { auto: a } : {})
+    }))
+  ) as unknown as ThreadRequest[]
+  const names = (params: Record<string, unknown>): string[] =>
+    Object.keys(params.config as object).filter((k) => k.startsWith('sandbox'))
+
+  it('is the sandbox’s table in its config', () => {
+    for (const req of requests) {
+      expect(names(threadResumeParams({ ...req, nativeId: 'thr-1' }))).toEqual([])
+      expect(names(threadForkParams({ ...req, fromNativeId: 'thr-1' }))).toEqual([])
+    }
+    expect(names(threadStartParams(requests[1]))).toEqual(['sandbox_workspace_write'])
   })
 })
