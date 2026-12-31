@@ -37,12 +37,18 @@ let s: ReturnType<typeof script>
 let open: Record<string, Thread>
 /** While true a connection is refused. */
 let down: boolean
+/** How long Harnu waits before it asks again on its own. */
+let relook: number | undefined
 
 beforeEach(async () => {
   open = {}
   down = false
+  relook = undefined
   h = await codexHarness({
     reconnectDelaysMs: Array(500).fill(1),
+    get lookAgainMs() {
+      return relook
+    },
     openSocket: (path) => {
       const socket = h.codex.openSocket(down ? '/nowhere' : path)
       return socket
@@ -862,13 +868,138 @@ describe('when Harnu cannot see', () => {
     }
   })
 
-  it('a conversation Codex does not describe is not touched, and the row is in doubt', async () => {
+  describe('what a conversation is, though its id is listed', () => {
+    const NEW = 1000
+    const idAt = (ms: number, n = 0): string => codexId(Date.now() + ms, n)
+    const failsFor = (method: string, ...ids: string[]): Set<string> => {
+      const fails = new Set(ids)
+      const answer = h.codex.scripted(method)
+      h.codex.on(method, (c) => (fails.has(String(c.params.threadId)) ? c.fail('no') : answer(c)))
+      return fails
+    }
+
+    it('it asks the operator from its first prompt on, and the row says it is in doubt', async () => {
+      await launch()
+      const id = idAt(NEW)
+      failsFor('thread/read', id)
+      await gap(() => void (open[id] = {}))
+      expect(updates()).toEqual([{ threadId: id, approvalsReviewer: 'user' }])
+      expect(told()).toEqual([['thr-1', { requestsSeen: 'not-all' }]])
+      expect(boundTo()).toEqual(['thr-1'])
+    })
+
+    it('of a read-only session: its sandbox too, and nothing that lets it ask for more', async () => {
+      await launch('read-only')
+      const id = idAt(NEW)
+      failsFor('thread/read', id)
+      await gap(() => void (open[id] = {}))
+      expect(updates()).toEqual([
+        { threadId: id, approvalsReviewer: 'user', sandboxPolicy: { type: 'readOnly' } }
+      ])
+    })
+
+    it('a subagent Harnu knows of gets nothing', async () => {
+      await launch()
+      const id = idAt(NEW)
+      server.notify('item/started', {
+        threadId: 'thr-1',
+        item: {
+          type: 'collabAgentToolCall',
+          id: 'i',
+          senderThreadId: 'thr-1',
+          receiverThreadIds: [id]
+        }
+      })
+      await tick()
+      failsFor('thread/read', id)
+      await gap(() => void (open[id] = {}))
+      expect(updates()).toEqual([])
+    })
+
+    it('it is set once, however often Harnu looks, so what the operator chooses there stays', async () => {
+      await launch()
+      const id = idAt(NEW)
+      const fails = failsFor('thread/read', id)
+      await gap(() => void (open[id] = {}))
+      s.startTurn(id, 'n1')
+      s.endTurn(id, 'n1')
+      await tick(20)
+      fails.clear()
+      Object.assign(open[id], { status: ACTIVE, turnAt: Date.now() + 5000 })
+      s.startTurn(id, 'n2')
+      await vi.waitFor(() => expect(boundTo()).toEqual(['thr-1', id]))
+      await tick(20)
+      expect(updates()).toHaveLength(1)
+    })
+
+    it('one that Codex refused is sent again', async () => {
+      await launch()
+      const id = idAt(NEW)
+      failsFor('thread/read', id)
+      const answer = h.codex.scripted('thread/settings/update')
+      h.codex.on('thread/settings/update', (c) => c.fail('no'))
+      await gap(() => void (open[id] = {}))
+      h.codex.on('thread/settings/update', answer)
+      s.startTurn(id, 'n1')
+      await vi.waitFor(() => expect(open[id].reviewer).toBe('user'))
+    })
+
+    it('a turn that ran before the setting: the row goes there and does not say all was seen', async () => {
+      await launch()
+      const id = idAt(0)
+      const fails = failsFor('thread/read', id)
+      const at = Date.now()
+      await gap(() => void (open[id] = { status: ACTIVE, turnAt: at }))
+      await tick(20)
+      fails.clear()
+      s.status(id, 'active')
+      await vi.waitFor(() => expect(boundTo()).toEqual(['thr-1', id]))
+      await vi.waitFor(() => expect(sent('thread/resume').at(-1)?.threadId).toBe(id))
+      await tick(10)
+      expect(told().at(-1)).toMatchObject([expect.anything(), { requestsSeen: 'not-all' }])
+      expect(told()).not.toContainEqual([id, { requestsSeen: 'all' }])
+    })
+  })
+
+  it('nothing happens there: Harnu asks again by itself, and stops once Codex can say it', async () => {
+    relook = 5
     await launch()
     const id = codexId(Date.now() + 1000)
-    h.codex.on('thread/read', (c) => c.fail('no'))
+    const answer = h.codex.scripted('thread/loaded/list')
+    let fails = true
+    h.codex.on('thread/loaded/list', (c) => (fails ? c.fail('no') : answer(c)))
     await gap(() => void (open[id] = {}))
-    await vi.waitFor(() => expect(told()).toEqual([['thr-1', { requestsSeen: 'not-all' }]]))
     expect(updates()).toEqual([])
+    const warned = h.logged.length
+    await tick(40)
+    expect(h.logged).toHaveLength(warned)
+    fails = false
+    await vi.waitFor(() => expect(updates().map((u) => u.threadId)).toEqual([id]))
+    const looks = sent('thread/loaded/list').length
+    await tick(60)
+    expect(sent('thread/loaded/list')).toHaveLength(looks)
+  })
+
+  it('and not after the session is closed', async () => {
+    relook = 5
+    await launch()
+    h.codex.on('thread/loaded/list', (c) => c.fail('no'))
+    await gap(() => undefined)
+    await h.adapter.release({ harnuSessionId: 'row-1', nativeId: 'thr-1' }, 'stop')
+    const looks = sent('thread/loaded/list').length
+    await tick(60)
+    expect(sent('thread/loaded/list')).toHaveLength(looks)
+  })
+
+  it('Codex does not let Harnu join the conversation the row goes to: it asks the operator from the next turn on', async () => {
+    await launch()
+    const id = codexId(Date.now() + 1000)
+    const answer = h.codex.scripted('thread/resume')
+    h.codex.on('thread/resume', (c) => (c.params.threadId === id ? c.fail('no') : answer(c)))
+    await gap(() => void (open[id] = { status: ACTIVE, turnAt: Date.now() + 1000 }))
+    expect(boundTo()).toEqual(['thr-1', id])
+    await vi.waitFor(() => expect(open[id].reviewer).toBe('user'))
+    expect(told()).toContainEqual([id, { requestsSeen: 'not-all' }])
   })
 
   it('a Codex that does not say what it has open: the row says a model may have answered', async () => {
