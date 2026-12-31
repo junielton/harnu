@@ -381,6 +381,19 @@ describe.skipIf(process.platform === 'win32')("an agent session's end releases i
     await vi.waitFor(() => expect(port.servers()).toEqual([]), { timeout: 2000 })
   })
 
+  it('a launch cancelled before it spawns releases its server and spawns nothing', async () => {
+    await setUp()
+    const spawnedBefore = h.spawned.length
+    const first = await heldOpen('synthetic-cancelled')
+    expect(port.servers()).toEqual([expect.objectContaining({ holders: 1 })])
+    h.listeners.get('pty:cancelCreate')!({}, 'synthetic-cancelled')
+    first.go()
+    await expect(first.done).rejects.toThrow('closed before it started')
+    expect(h.spawned).toHaveLength(spawnedBefore)
+    expect(releases()).toHaveLength(1)
+    await vi.waitFor(() => expect(port.servers()).toEqual([]), { timeout: 2000 })
+  })
+
   // A re-keyed session still runs under its first name, so that name can be launched again beside it.
   it.each([
     ['whose client fails', true],
