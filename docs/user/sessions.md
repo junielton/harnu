@@ -107,6 +107,8 @@ The row then stays on the conversation it had until you open another.
 
 **When Codex quits**, its ended terminal stays on screen, and clicking the row only shows it again. To go on, right-click the row and choose **Restart session**: the conversation opens with its history, and your first prompt is not sent a second time. After you restart Harnu, a click on the row is enough. The footer shows how full the context is and, next to a coins icon, the tokens of the latest turn.
 
+**If Harnu crashes or you force it to quit**, the server Codex ran in the background can stay behind and even finish its turn. Harnu stops it the next time it starts with Codex on. It touches only servers it started itself, never a Codex of your own.
+
 What does not work yet:
 
 - A session an agent or an automation started, and a conversation you open with `/new`, `/clear`, `/fork` or `/resume` in Codex's terminal, has no [Harnu verbs](agent-control.md#harnus-verbs-in-a-codex-session-experimental); one an agent or an automation started can only read the [messages other sessions send it](agent-control.md#sessions-talking-to-each-other). One started for a mission step can also use the verbs of that step.

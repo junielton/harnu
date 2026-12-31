@@ -41,6 +41,7 @@ import { codexProbeHome } from './paths'
 import { createCodexProber, type CodexProbeDeps, type ManifestDefaults } from './probe'
 import { CODEX_PROVIDER_ID } from './provider-id'
 import type { CodexSocket } from './rpc-client'
+import { stopLeftServers } from './left-servers'
 import { codexSocketDir, codexSocketPath, codexTerminalArgs } from './server-spec'
 import { openCodexSession } from './session'
 import { createCodexSessionRegistry } from './session-registry'
@@ -102,6 +103,8 @@ export interface CodexAdapterDeps {
   prepareGuardScript?: (dataDir: string) => Promise<void>
   /** Says whether a new session may start in its folder. */
   trust?: FolderTrust
+  /** Stops the servers a crashed Harnu left running. */
+  stopLeftServers?: typeof stopLeftServers
 }
 
 /** Whoever can connect to a session's socket drives that session, so only the operator can reach it. */
@@ -149,6 +152,8 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter & 
     deps.handoverMs !== undefined ? { handoverMs: deps.handoverMs } : {}
   )
   let ctx: AdapterContext | null = null
+  const stopLeft = deps.stopLeftServers ?? stopLeftServers
+  let swept = false
 
   async function binary(): Promise<string> {
     const bin = await probeDeps.resolveCommand()
@@ -273,6 +278,9 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter & 
       return prober.probe(CODEX_MANIFEST_DEFAULTS)
     },
     async start(context): Promise<void> {
+      // Once: at a later start this process has servers of its own. Nothing waits for it.
+      if (!swept) void stopLeft(context.dataDir, context.log)
+      swept = true
       trust.clear(context.dataDir)
       ctx = context
     },
