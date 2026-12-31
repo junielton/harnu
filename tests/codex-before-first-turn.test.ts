@@ -7,10 +7,10 @@
  * A saved `workspace-write` is not used again, with or without a turn: the config's sandbox is.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { CodexAdapterDeps } from '../src/main/providers/codex/adapter'
-import type { AgentAdapter, LaunchRequest } from '../src/shared/agent-adapter'
+import type { AdapterNotice, AgentAdapter, LaunchRequest } from '../src/shared/agent-adapter'
 import { realTmpdir } from './helpers/tmp'
 import { codexId, fakeCodexAdapter, script, tick, trustsAll } from './helpers/codex-harness'
 import { FakeCodex, type FakeCall } from './fakes/codex-server'
@@ -115,6 +115,7 @@ let memory: Memory
 let adapter: AgentAdapter
 let logged: string[]
 let asked: Array<{ posture: unknown }>
+let notices: AdapterNotice[]
 
 /** Harnu, from its start. */
 async function harnu(over: CodexAdapterDeps = {}): Promise<void> {
@@ -128,6 +129,7 @@ async function harnu(over: CodexAdapterDeps = {}): Promise<void> {
     dataDir: ud,
     log: { info: line, warn: line, error: line },
     runFile: async () => ({ stdout: '', stderr: '' }),
+    notice: (n) => void notices.push(n),
     servers: codex.servers
   })
 }
@@ -138,6 +140,7 @@ beforeEach(async () => {
   memory = new Memory(codex)
   logged = []
   asked = []
+  notices = []
   await harnu()
 })
 afterEach(async () => {
@@ -258,6 +261,49 @@ describe('when Harnu does not know what it was started with', () => {
       expect(memory.live.get(id)).toEqual(READ_ONLY)
     }
   )
+
+  it('the operator is told, once', async () => {
+    const id = await start({ posture: 'bypass' })
+    await adapter.dispose()
+    writeFileSync(join(ud, 'codex', 'saved-settings.json'), '{"thr')
+    await harnu()
+    for (let i = 0; i < 2; i++) {
+      await reopen(id)
+      await quit()
+    }
+    expect(memory.live.get(id)).toEqual(READ_ONLY)
+    expect(notices).toEqual([
+      {
+        folderPath: CWD,
+        sessionId: 'row-1',
+        kind: 'warning',
+        title: 'A Codex CLI session opened Read only',
+        description:
+          'It has no message yet, and Harnu does not know what it was started with. Change it in its terminal with /permissions.',
+        titleKey: 'clients.notice.openedReadOnlyTitle',
+        descriptionKey: 'clients.notice.openedReadOnlyDescription',
+        params: { client: 'Codex CLI' }
+      }
+    ])
+  })
+
+  it('a host that cannot show it does not stop the session', async () => {
+    notices.push = () => {
+      throw new Error('no window')
+    }
+    expect(await said(reopen('thr-old'))).toBe('it opened')
+  })
+
+  it('nothing is told of one Harnu knows, of one with a turn, or of one that did not open', async () => {
+    const id = await start({ posture: 'read-only' })
+    await quit()
+    await reopen(id)
+    memory.turns.add('thr-turn')
+    await reopen('thr-turn', 'row-2')
+    codex.on('thread/resume', (c) => c.fail('gone'))
+    expect(await said(reopen('thr-old', 'row-3'))).toMatch(/gone/)
+    expect(notices).toEqual([])
+  })
 
   it('a Codex that cannot say whether it has a turn does not open it', async () => {
     codex.on('thread/turns/list', (c) => c.fail('no such thread'))
@@ -419,5 +465,16 @@ describe('/new in a session', () => {
     memory.config = FULL
     await reopen('new-1')
     expect(memory.live.get('new-1')).toEqual(ASK)
+  })
+
+  it('of one started with no choice and opened again: the config still says what it may do', async () => {
+    memory.config = ASK
+    const id = await start()
+    await quit()
+    await reopen(id)
+    await startNew()
+    memory.config = FULL
+    await reopen('new-1')
+    expect(memory.live.get('new-1')).toEqual({ ...FULL, approvalPolicy: 'on-request' })
   })
 })
