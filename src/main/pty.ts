@@ -2051,6 +2051,9 @@ async function createPtyUnguarded(
     /** Automations P6: this is a worker's own session, so it holds the credential of its job. */
     let workerJob: WorkerSessionRecord | undefined
     if (kind === 'claude-new') {
+      // "Retry boot" runs the same row again, after its one-shot notes were taken or ran out: what
+      // was written down for the row and for its first attempt still says what it holds.
+      const before = opts.sessionKey ? spawnedSessionId(opts.sessionKey) : undefined
       // A worker's start that was given up spawns nothing, however late its row boots; nor does the
       // row of one that already ran.
       const claimed = takeWorkerSpawn(
@@ -2063,9 +2066,6 @@ async function createPtyUnguarded(
         )
       }
       const workerStart = claimed
-      // "Retry boot" runs the same row again, after its one-shot notes were taken or ran out: what
-      // was written down for the row and for its first attempt still says what it holds.
-      const before = opts.sessionKey ? spawnedSessionId(opts.sessionKey) : undefined
       // A card a manifest drain or the board dispatches for a step is `spawnedBy: 'agent'` without being
       // `agentControlled`: it takes the note too (Missions v4 S-26), so it holds its step's verbs only.
       let run: string | undefined
@@ -2077,10 +2077,10 @@ async function createPtyUnguarded(
         scopedSpawn = takePendingSpawn(opts.cwd ?? '', Date.now(), claim)
         run = takeRunSpawn(opts.cwd ?? '', Date.now(), claim)
       }
+      if (!scopedSpawn && before) scopedSpawn = (await scopedSessionFor(before))?.spawn
       // Automations P6: a session a worker started holds no Harnu verbs at all, a step card included,
       // so it can neither start a worker nor write as one.
       if (run?.startsWith('worker:')) scopedSpawn = undefined
-      if (!scopedSpawn && before) scopedSpawn = (await scopedSessionFor(before))?.spawn
       if (scopedSpawn) {
         effectiveClaudeSessionId = effectiveClaudeSessionId ?? randomUUID()
         // BUG-296: main knows the real id from here on, whatever row the renderer later binds it to.
@@ -2092,11 +2092,20 @@ async function createPtyUnguarded(
       // S-12: a spawn a run asked for left a note (`create_session` by folder, a drained card by its
       // boot prompt). Its id is minted here and in the run set before the process starts, so not even
       // its first event can trigger an automation.
+      // Automations P6: a worker's own session is in the run set too (no session trigger) and is never
+      // given `harnu.mcp.json`; it holds the credential of its job instead. Its id is minted here for
+      // the same reason a run's is.
+      if (workerStart) {
+        runWithheld = true
+        const minted = effectiveClaudeSessionId ?? randomUUID()
+        effectiveClaudeSessionId = minted
+        if (opts.sessionKey) noteSpawnedSessionId(opts.sessionKey, minted)
+        workerJob = workerStart.job
+        if (workerJob) await noteWorkerSession(minted, workerJob)
+        else await noteRunSpawnedSession(minted)
+        workerSpawned = () => workerStart.spawned(minted)
+      }
       if ((opts.agentControlled || opts.spawnedBy === 'agent') && !opts.readOnly) {
-        const run = takeRunSpawn(opts.cwd ?? '', Date.now(), {
-          agentControlled: !!opts.agentControlled,
-          prompt: opts.bootOverride?.prePrompt
-        })
         const marked = [opts.sessionKey, before].some((k) => !!k && isWithheldSession(k))
         if (run || marked) {
           runWithheld = true
@@ -2285,7 +2294,7 @@ async function createPtyUnguarded(
         sessionId: effectiveClaudeSessionId
       })
       let bootArgs = spawnCfg.args
-      if (opts.agentControlled) {
+      if (agentControlled) {
         const baseCfg = await getResolvedConfig(opts.cwd)
         const merged = opts.bootOverride ? mergeBootConfig(baseCfg, opts.bootOverride) : baseCfg
         bootArgs = buildClaudeArgs(base, forceDowngradePermission(merged), harnuPreamble)
@@ -2331,7 +2340,8 @@ async function createPtyUnguarded(
     const trust = trustFor({
       readOnly: opts.readOnly,
       agentControlled,
-      spawnedBy: opts.spawnedBy
+      // A background wake with no origin of its own is an agent's doing, for what it may trust.
+      spawnedBy: opts.spawnedBy ?? (opts.wakeGesture === 'peer-message' ? 'agent' : undefined)
     })
     // Recorded before the process starts, so its first hook finds it. A read-only companion is
     // nobody's session, unless it copies an agent's one: that copy stays an agent's.
