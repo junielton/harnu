@@ -236,6 +236,7 @@ A worktree is shelved only if **all** of these hold:
 - no Keep mark (even a stale one), not on the never-clean list, not a repo's main checkout, not locked, no rebase, bisect or `git am` in progress, and no other worktree or checkout inside it;
 - no session started elsewhere ever moved into it;
 - no bot lives in it, and no routine of a bot is set to run in it;
+- it is not on the Shelved list already (a checkout can stand where a shelved one was): shelving it again would give up the first archive;
 - its repo's `WORKTREE.md` does not set `create:` or `remove:` (those repos allocate worktrees with their own scripts, and would reuse the slot).
 
 What happens, in this order, and nothing after a step that failed:

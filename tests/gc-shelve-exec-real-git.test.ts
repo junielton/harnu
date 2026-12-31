@@ -2,7 +2,7 @@
 // ref stay, the same path can be a worktree again, and only THIS worktree's registration is touched.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { setBotSource } from '../src/main/gc/gc-bots'
 import { restoreWorktree } from '../src/main/gc/shelve-shell'
@@ -119,6 +119,28 @@ describe('shelveWorktree against real git (AC-3)', () => {
     expect(await shelveWorktree(d, deps())).toMatchObject({ ok: false, folderRemoved: false })
     expect(existsSync(path.join(fx.wt, 'tracked.txt'))).toBe(true)
     expect((await readShelved(storeFile)).entries).toEqual([])
+  })
+
+  it('a checkout made again while its entry stands is not shelved: the first archive keeps its entry', async () => {
+    const first = await shelveWorktree(await decide(), deps())
+    expect(first.ok).toBe(true)
+    if (!first.ok) return
+    git(fx.repo, 'worktree', 'add', '-q', fx.wt, 'feat/x')
+    const refsBefore = refNames(fx.repo)
+
+    const again = await shelveWorktree(await decide(), deps())
+    expect(again).toMatchObject({ ok: false, reason: 'already-shelved', folderRemoved: false })
+    expect(existsSync(path.join(fx.wt, 'tracked.txt'))).toBe(true)
+    expect(refNames(fx.repo)).toEqual(refsBefore)
+    expect((await readShelved(storeFile)).entries).toEqual([first.entry])
+  })
+
+  it('a Shelved list that cannot be parsed holds it back, and is not overwritten', async () => {
+    writeFileSync(storeFile, '{ damaged')
+    const out = await shelveWorktree(await decide(), deps())
+    expect(out).toMatchObject({ ok: false, reason: 'already-shelved', folderRemoved: false })
+    expect(existsSync(path.join(fx.wt, 'tracked.txt'))).toBe(true)
+    expect(readFileSync(storeFile, 'utf8')).toBe('{ damaged')
   })
 
   it('a detached worktree is shelved by its HEAD and its archive restores it', async () => {

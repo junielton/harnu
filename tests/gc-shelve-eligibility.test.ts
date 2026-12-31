@@ -37,10 +37,13 @@ const probe = (over: Partial<ShelveProbe> = {}): ShelveProbe => ({
   ...over
 })
 
-const ctx = (over: { prefs?: GcPrefs; driftedCwds?: string[] } = {}) => ({
+const ctx = (
+  over: { prefs?: GcPrefs; driftedCwds?: string[]; shelvedIds?: Set<string> | null } = {}
+) => ({
   prefs: over.prefs ?? prefs(),
   now: NOW,
-  driftedCwds: over.driftedCwds ?? []
+  driftedCwds: over.driftedCwds ?? [],
+  shelvedIds: over.shelvedIds === undefined ? new Set<string>() : over.shelvedIds
 })
 
 const refusal = (b: WorktreeBundle, p: ShelveProbe = probe(), c = ctx()): ShelveRefusal | null => {
@@ -151,6 +154,16 @@ describe('shelveVerdict — one case per rule (AC-2)', () => {
     )
   })
 
+  it('one whose id is on the Shelved list is not shelved again: the second entry would replace the first', () => {
+    const b = unproven()
+    expect(refusal(b, probe(), ctx({ shelvedIds: new Set([b.item.id]) }))).toBe('shelved')
+    expect(refusal(b, probe(), ctx({ shelvedIds: new Set(['another']) }))).toBe(null)
+  })
+
+  it('a Shelved list that cannot be read blocks it', () => {
+    expect(refusal(unproven(), probe(), ctx({ shelvedIds: null }))).toBe('shelved')
+  })
+
   it('a repo whose WORKTREE.md delegates create:/remove: is not shelved (C10)', () => {
     expect(refusal(unproven(), probe({ manifestDelegates: true }))).toBe('delegated-manifest')
   })
@@ -206,7 +219,7 @@ describe('shelveVerdict — idle for at least the threshold', () => {
 
 describe('a Paused stack (U3.5, design §4 U3 "Park": pause, then shelve across cycles)', () => {
   const withPaused = (b: WorktreeBundle, pausedStackIds: string[]): ShelveRefusal | null =>
-    shelveCandidate(b, { prefs: prefs(), driftedCwds: [], pausedStackIds })
+    shelveCandidate(b, { prefs: prefs(), driftedCwds: [], shelvedIds: new Set(), pausedStackIds })
 
   it('does not refuse a worktree whose only stack is Paused', () => {
     expect(withPaused(unproven({ stackIds: ['shop'] }), ['shop'])).toBe(null)
