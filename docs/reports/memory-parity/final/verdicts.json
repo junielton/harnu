@@ -1,0 +1,227 @@
+[
+  {
+    "row": "N1",
+    "harnu": {
+      "kind": "probe",
+      "text": "commit HEAD_TO_MEASURE: an agent-started session holds memory_read and memory_query over decisions and typed pages, and a brief of matching ones at start; no handoff, digest or prompts (tests: memory-reader-scope, pty-spawn-mcp-withholding, hook-settings-blob, handoff-brief)"
+    }
+  },
+  {
+    "row": "N2",
+    "harnu": {
+      "kind": "probe",
+      "text": "commit HEAD_TO_MEASURE: two SessionStart hooks in the user settings give a claude typed outside Harnu the handoff while Harnu runs; not on Windows (tests: hook-installer \"global SessionStart hooks\", hook-bridge \"seam of the two SessionStart hooks\", handoff-global, handoff-unended)"
+    }
+  },
+  {
+    "row": "R01",
+    "harnu": {
+      "kind": "probe",
+      "text": "commit HEAD_TO_MEASURE: capture at SessionEnd and PreCompact, after an idle time and by a later catch-up; a short session leaves a brief page (tests: digest-engine, hook-installer)"
+    }
+  },
+  {
+    "row": "R03",
+    "harnu": {
+      "kind": "probe",
+      "text": "commit HEAD_TO_MEASURE: a compaction and a session end, which a /clear fires, each write the digest; the next start of a /clear is given the handoff (tests: digest-engine \"a PreCompact hook event reaches the engine\", session-digests-live, hook-bridge)"
+    }
+  },
+  {
+    "row": "R06",
+    "harnu": {
+      "kind": "probe",
+      "text": "commit HEAD_TO_MEASURE: markdown files are the truth; a session reads the same with and without the index, which lives in a self-ignoring .index folder (tests: memory-links-store, mcp-memory-core)"
+    }
+  },
+  {
+    "row": "R09",
+    "harnu": {
+      "kind": "probe",
+      "text": "commit HEAD_TO_MEASURE: the start block is bounded at 8,000 characters and fenced, page text cannot close the fence, injection has a switch per folder, and a failed or slow answer leaves the start unchanged after one second (tests: handoff-boot-block, hook-bridge, handoff-injection, handoff-recap)"
+    }
+  },
+  {
+    "row": "R10",
+    "harnu": {
+      "kind": "probe",
+      "text": "commit HEAD_TO_MEASURE: the handoff is written at once on SessionEnd and PreCompact and 30 s after the last turn otherwise; a newer session of the same repository is named (tests: digest-engine, memory-handoff, handoff-injection)"
+    }
+  },
+  {
+    "row": "R12",
+    "harnu": {
+      "kind": "probe",
+      "text": "commit HEAD_TO_MEASURE: every worktree of a repository shares one memory; one handoff snapshot per branch (tests: memory-handoff, mcp-memory-core, memory-placement)"
+    }
+  },
+  {
+    "row": "R16",
+    "harnu": {
+      "kind": "probe",
+      "text": "commit HEAD_TO_MEASURE: wiki links are parsed and resolved, neighbours one hop out and back, a hand edit is picked up, and the graph is read (tests: memory-links-core, memory-links-store)"
+    }
+  },
+  {
+    "row": "R17",
+    "verdict": "equal",
+    "harnu": {
+      "kind": "read",
+      "text": "commit 18415fb93: search merges by rank with a weight per page kind, maintained pages above session records; src/main/mcp/memory-rank-core.ts:36"
+    },
+    "theirs": {
+      "kind": "read",
+      "text": "ai-memory 3.8.1, commit 6e63c512: authority tags read from the page frontmatter filter and weigh hits; crates/ai-memory-store/src/reader.rs:732, :777"
+    }
+  },
+  {
+    "row": "R18",
+    "verdict": "by-choice",
+    "decision": "docs/specs/2026-12-29-memory-search-by-meaning/spec.md#D-1",
+    "harnu": {
+      "kind": "read",
+      "text": "commit 18415fb93: no embedding model: the search is by words, forms and the phrasings the agent sends (src/main/mcp/memory-also-core.ts)"
+    },
+    "theirs": {
+      "kind": "read",
+      "text": "ai-memory 3.8.1, commit 6e63c512: a local model, all-MiniLM-L6-v2, is the default when no provider is set; crates/ai-memory-llm/src/local.rs:30, crates/ai-memory-cli/src/config.rs (embedder_config)"
+    }
+  },
+  {
+    "row": "R19",
+    "verdict": "by-choice",
+    "decision": "docs/specs/2026-12-29-memory-parity-proof/spec.md#D-3",
+    "harnu": {
+      "kind": "read",
+      "text": "commit 18415fb93: consolidation is off until turned on per repository (src/main/user-projects.ts:1087), runs hourly and only on a quiet repository (src/main/memory-runner/runtime.ts:107, idle.ts:15), through the operator's own claude (memory-runner/policy.ts:56)"
+    },
+    "theirs": {
+      "kind": "read",
+      "text": "ai-memory 3.8.1, commit 6e63c512: needs an LLM provider, none by default (crates/ai-memory-cli/src/config.rs:1924), consolidate on session end off (:1945), scheduler hourly (:2423)"
+    }
+  },
+  {
+    "row": "R20",
+    "harnu": {
+      "kind": "probe",
+      "text": "commit HEAD_TO_MEASURE: a log line per change, an approval switch (off by default) that parks everything, accept, edit, reject, and revert that restores the predecessor and deletes nothing (tests: memory-runner/proposals)"
+    }
+  },
+  {
+    "row": "R23",
+    "harnu": {
+      "kind": "probe",
+      "text": "commit HEAD_TO_MEASURE: weekly rollup with no model moves digests into archive/ byte for byte, waits for a quiet repository, runs at most once a day; only with consolidation on (tests: memory-runner/rollup-store)"
+    }
+  },
+  {
+    "row": "R24",
+    "verdict": "by-choice",
+    "decision": "docs/specs/2026-12-29-memory-parity-proof/spec.md#D-3",
+    "harnu": {
+      "kind": "read",
+      "text": "commit 18415fb93: a rule reaches every project after the operator accepts it; its title is given at start (src/main/mcp/memory-global-core.ts:1064, src/main/handoff-injection.ts:378)"
+    },
+    "theirs": {
+      "kind": "read",
+      "text": "ai-memory 3.8.1, commit 6e63c512: a reserved _global scope is searched with every project query (crates/ai-memory-mcp/src/server.rs:4641); an automatic profile is injected when a project opts in (crates/ai-memory-hooks/src/router.rs:5138)"
+    }
+  },
+  {
+    "row": "R25",
+    "verdict": "by-choice",
+    "decision": "docs/specs/2026-12-29-memory-parity-proof/spec.md#D-3",
+    "harnu": {
+      "kind": "read",
+      "text": "commit 18415fb93: capture and injection are Claude Code hooks only (src/main/hook-installer.ts:369)"
+    },
+    "theirs": {
+      "kind": "read",
+      "text": "ai-memory 3.8.1, commit 6e63c512: 32 agent clients listed; crates/ai-memory-cli/src/cli.rs:2724"
+    }
+  },
+  {
+    "row": "R26",
+    "verdict": "by-choice",
+    "decision": "docs/specs/2026-12-29-memory-parity-proof/spec.md#D-3",
+    "harnu": {
+      "kind": "read",
+      "text": "commit 18415fb93: local files in the repository, ignored by git (src/main/mcp/memory-store.ts:1388); no server"
+    },
+    "theirs": {
+      "kind": "read",
+      "text": "ai-memory 3.8.1, commit 6e63c512: server, users and API keys; crates/ai-memory-cli/src/cli.rs:431, :435, :447"
+    }
+  },
+  {
+    "row": "R29",
+    "verdict": "equal",
+    "harnu": {
+      "kind": "read",
+      "text": "commit 18415fb93: memory code makes no network call of its own; consolidation, which sends text to the operator's claude, is off until turned on (src/main/user-projects.ts:1087). The handoff goes to the provider the session already uses"
+    },
+    "theirs": {
+      "kind": "read",
+      "text": "ai-memory 3.8.1, commit 6e63c512: LLM provider none by default (crates/ai-memory-cli/src/config.rs:1924), local embeddings by default, one model download (crates/ai-memory-llm/src/local.rs:60)"
+    }
+  },
+  {
+    "row": "R30",
+    "harnu": {
+      "kind": "probe",
+      "text": "commit HEAD_TO_MEASURE: plain files: a second write is seen by the next search, new and removed pages are picked up, a change by hand is kept in history (tests: memory-links-store, memory-page-cache, memory-history)"
+    }
+  },
+  {
+    "row": "R31",
+    "harnu": {
+      "kind": "probe",
+      "text": "commit HEAD_TO_MEASURE: every writer is kept in a local history, a removed or rewritten page is restored without losing the current one, and a backup file carries the history (tests: memory-history, memory-history-restore, memory-backup)"
+    }
+  },
+  {
+    "row": "R32",
+    "harnu": {
+      "kind": "probe",
+      "text": "commit HEAD_TO_MEASURE: two runs of the public set give the same numbers but timings, inside the sandbox (tests: memory-bench-harnu \"two runs are identical and stay in the sandbox\")"
+    }
+  },
+  {
+    "row": "R33",
+    "harnu": {
+      "kind": "probe",
+      "text": "commit HEAD_TO_MEASURE: injection fails open in one second, the hook outside Harnu gives up after a second, and the transcript stays the source a later catch-up reads (tests: hook-bridge, hook-installer)"
+    }
+  },
+  {
+    "row": "R34",
+    "harnu": {
+      "kind": "probe",
+      "text": "commit HEAD_TO_MEASURE: quoted text is fenced as context, cannot close the fence (invisible characters included), control characters are stripped and secrets masked (tests: handoff-boot-block, handoff-recap, secret-patterns)"
+    }
+  },
+  {
+    "row": "R35",
+    "verdict": "better",
+    "harnu": {
+      "kind": "read",
+      "text": "commit 18415fb93: the app installs its own hooks (src/main/hook-installer.ts:369) and memory is on for a folder without a setup step (docs/user/project-memory.md, \"What happens by itself\"); not on Windows for claude started outside Harnu"
+    },
+    "theirs": {
+      "kind": "read",
+      "text": "ai-memory 3.8.1, commit 6e63c512: a binary and `ai-memory setup`: token, a user service, per-client wiring; crates/ai-memory-cli/src/commands/setup.rs:1"
+    }
+  },
+  {
+    "row": "R36",
+    "verdict": "better",
+    "harnu": {
+      "kind": "read",
+      "text": "commit 18415fb93: the handoff is built from the mission step, the card and the pull request (src/main/mcp/handoff-core.ts:60, :93)"
+    },
+    "theirs": {
+      "kind": "read",
+      "text": "ai-memory 3.8.1, commit 6e63c512: no board, mission or pull request tool in its MCP surface (crates/ai-memory-mcp/src/server.rs); it has agent-to-agent messages (memory_message_send)"
+    }
+  }
+]
