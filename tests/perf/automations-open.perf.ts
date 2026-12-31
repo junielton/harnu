@@ -27,6 +27,7 @@ const COUNT = 50
  * (opens of 18 to 126 ms), the takeover took 1.40 to 1.64 times the reference, alone and after other
  * files of the suite. With two things the perf passes took out put back, the bars as Vue nodes and a
  * lucide component per row, it took 1.99 to 2.16.
+ * On CI (ubuntu-latest, Node 22), 8 runs of this file took 1.50 to 1.71.
  */
 const LIMIT = 1.9
 const ROUNDS = 7
