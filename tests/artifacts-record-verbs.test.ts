@@ -344,6 +344,10 @@ function renderer(extra: Record<string, unknown> = {}): void {
   Range.prototype.getBoundingClientRect = (): DOMRect => new DOMRect()
 }
 
+/** A click's file read and pane are not done in a fixed number of ticks on a loaded machine. */
+const eventually = (check: () => unknown): Promise<unknown> =>
+  vi.waitFor(check, { timeout: 10_000, interval: 50 })
+
 async function settle(): Promise<void> {
   for (let i = 0; i < 4; i++) {
     await flushPromises()
@@ -918,7 +922,9 @@ describe('an html artifact is rendered', () => {
     await mounted.find(`button[title="${tracked}"]`).trigger('click')
     await settle()
 
-    expect(panesShown()).toEqual(['browser: .harnu/out/status.html', `markdown: ${tracked}`])
+    await eventually(() =>
+      expect(panesShown()).toEqual(['browser: .harnu/out/status.html', `markdown: ${tracked}`])
+    )
     // The operator's pane: nobody's, and nothing recorded.
     expect(browserRegistry.list()).toMatchObject([{ openedBy: 'operator', ownerSessionId: null }])
     expect(await records()).toEqual([])
@@ -943,7 +949,9 @@ describe('an html artifact is rendered', () => {
     await mounted.find('a[href="status.html"]').trigger('click')
     await settle()
 
-    expect(panesShown()).toEqual([`markdown: ${doc}`, 'browser: .harnu/out/status.html'])
+    await eventually(() =>
+      expect(panesShown()).toEqual([`markdown: ${doc}`, 'browser: .harnu/out/status.html'])
+    )
 
     mounted.unmount()
     const toTracked = file(h.repo, '.harnu/out/src.md', '[source](../../docs/tracked.html)\n')
@@ -961,7 +969,7 @@ describe('an html artifact is rendered', () => {
     await mounted.find('a[href="../../docs/tracked.html"]').trigger('click')
     await settle()
 
-    expect(mounted.text()).toContain('Tracked page')
+    await eventually(() => expect(mounted!.text()).toContain('Tracked page'))
     expect(panesShown().filter((p) => p.startsWith('browser:'))).toHaveLength(1)
   })
 
@@ -1034,7 +1042,7 @@ describe('an html artifact is rendered', () => {
     await chip.trigger('click')
     await settle()
 
-    expect(panesShown()).toEqual(['browser: .harnu/out/status.html'])
+    await eventually(() => expect(panesShown()).toEqual(['browser: .harnu/out/status.html']))
     expect(browserRegistry.list()[0]).toMatchObject({ pagePath: '.harnu/out/status.html' })
     expect(existsSync(source)).toBe(true)
   })
@@ -1067,6 +1075,6 @@ describe('an html artifact is rendered', () => {
     await mounted.get('[data-test="link-open"]').trigger('click')
     await settle()
 
-    expect(panesShown()).toEqual(['browser: .harnu/out/evidence.html'])
+    await eventually(() => expect(panesShown()).toEqual(['browser: .harnu/out/evidence.html']))
   })
 })

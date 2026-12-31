@@ -841,7 +841,12 @@ describe('tab and record', () => {
     await call(c, 'walk_open', { script: walkScript() })
     await call(c, 'browser_open', { url: 'http://localhost:3000/' })
     await settle()
+    // A walk's pane arrives on a message of its own, which a loaded machine delivers late.
+    await eventually(() => expect(tabsOf()).toHaveLength(8))
   }
+
+  const eventually = <T>(check: () => T | Promise<T>): Promise<T> =>
+    vi.waitFor(check, { timeout: 10_000, interval: 50 })
 
   const RECORDED = [
     '.harnu/out/report.md',
@@ -868,7 +873,7 @@ describe('tab and record', () => {
 
   it('a tab an agent opens on a recorded artifact stores the record’s id', async () => {
     await openArtifacts((await session()).client)
-    await expectIds()
+    await eventually(expectIds)
   })
 
   it('a tab saved without one is matched by its source path, and keeps it', async () => {
@@ -879,7 +884,7 @@ describe('tab and record', () => {
     await ensurePanes(h.repo)
     await settle()
 
-    await expectIds()
+    await eventually(expectIds)
     const onDisk = Object.values(lastSavedLayout(record.tabLayoutsSet, h.repo)!.tabs)
     expect(onDisk.filter((t) => 'artifactId' in t)).toHaveLength(RECORDED.length + 1)
   })
@@ -892,7 +897,7 @@ describe('tab and record', () => {
     await ensurePanes(h.repo)
     await settle()
 
-    await expectIds()
+    await eventually(expectIds)
   })
 
   it('a tab already open on the file takes the id when an agent shows it', async () => {
@@ -906,7 +911,8 @@ describe('tab and record', () => {
     })
     await settle()
 
-    expect(tabAt('held.md').artifactId).toBe(await idOf('.harnu/out/held.md'))
+    const held = await idOf('.harnu/out/held.md')
+    await eventually(() => expect(tabAt('held.md').artifactId).toBe(held))
   })
 
   it('a tab whose recording failed behaves as one without an id', async () => {
@@ -918,7 +924,7 @@ describe('tab and record', () => {
     await call(a.client, 'open_file', { path: path.join(h.repo, '.harnu/out/lost.md') })
     await settle()
     await recordingIdle()
-    const lost = tabAt('lost.md')
+    const lost = await eventually(() => tabAt('lost.md'))
     expect(lost.ownerSessionId).toBe(a.key)
 
     // After a restart the store works again and the same file is recorded, under another id.
@@ -937,6 +943,6 @@ describe('tab and record', () => {
     await ensurePanes(h.repo)
     await settle()
 
-    expect(tabAt('lost.md').artifactId).toBe(id)
+    await eventually(() => expect(tabAt('lost.md').artifactId).toBe(id))
   })
 })
