@@ -900,3 +900,38 @@ describe('Keep and never-clean are read from the current prefs, not the scan-tim
     expect(removability(m.byId.get(d.item.id)!)).toEqual({ ok: true })
   })
 })
+
+describe('a bot in the worktree', () => {
+  const bots = [{ name: 'Ada', notes: true }]
+  const rowOf = (over: Parameters<typeof wt>[3]): ReturnType<typeof dialogRows>[number] => {
+    const b = wt('x', 'review', MIB, { bots, ...over })
+    return dialogRows(buildGcModel(snap({ bundles: [b] })), [b.item.id])[0]!
+  }
+
+  it('is in the dialog row, whatever the first reason is', () => {
+    expect(rowOf({ reason: reason('locked') }).bots).toEqual(bots)
+    expect(
+      rowOf({ reason: reason('bots-unread'), bots: undefined, botsUnread: true })
+    ).toMatchObject({
+      botsUnread: true
+    })
+  })
+
+  it('does not say that merged work is nowhere else, and still does for work that is not merged', () => {
+    expect(rowOf({ reason: reason('bot-home') }).risk).toBe(false)
+    const fate = { fate: 'closed-unmerged', signal: 'none', strong: false } as never
+    expect(rowOf({ reason: reason('bot-home'), fate }).risk).toBe(true)
+    expect(rowOf({ reason: reason('locked') }).risk).toBe(true)
+  })
+
+  it('is a fact of the confirm: one that comes later makes the open dialog stale', () => {
+    const before = wt('x', 'review', MIB, { reason: reason('dirty') })
+    const after = { ...before, bots }
+    const m = buildGcModel(snap({ bundles: [before] }))
+    const now = buildGcModel(snap({ bundles: [after] }))
+    expect(expectedFor(now.byId.get(after.item.id)!)).toEqual(expectedOf(after))
+    const captured = captureConfirm(m, [before.item.id], 'review')!
+    expect(confirmChanged(m, captured)).toBe(false)
+    expect(confirmChanged(now, captured)).toBe(true)
+  })
+})

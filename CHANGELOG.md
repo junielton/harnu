@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-31
+
+### Fixed
+
+- **Cleanup no longer takes a bot's notes with a finished worktree.** A bot can live in a worktree, and its notes are in a folder that git usually ignores, so nothing but the trash kept them once the worktree was cleaned. Harnu now never cleans or shelves such a worktree on its own, not even when its pull request merges, and the same goes for a worktree where a bot's routine is set to run. It waits in **Needs review** with the reason. You can still remove it: every dialog that does, in Cleanup and in the sidebar, first names the bot and says that its notes go too. Use **Remove bot** first, and the worktree is cleaned like any other.
+
 ## 2026-12-30
 
 ### Fixed
