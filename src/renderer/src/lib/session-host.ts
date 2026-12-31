@@ -60,6 +60,7 @@ import { installTerminalKeymap } from './terminalKeymap'
 import { registerWriter, unregisterWriter } from './terminal-bus'
 import { pasteAndSubmit } from '../components/prompt-inject'
 import { isSpawnRefused } from './cloud-session'
+import { refusalText } from './automations-view'
 import {
   acquireInjectionTargetWithRetry,
   createInjectGate,
@@ -622,7 +623,7 @@ async function buildLiveTerminal(
   } catch (e) {
     // A closed launch is refused by main: that is what the close asked for.
     const message = spawnFailureText(e)
-    launched(!pending.closed, message)
+    launched(!pending.closed, refusalText(message))
     if (!pending.closed) {
       useUiStore().pushToast({
         kind: 'danger',
