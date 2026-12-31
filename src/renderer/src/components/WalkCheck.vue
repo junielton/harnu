@@ -44,7 +44,7 @@ const blocksText = computed(() => {
   return t(one ? 'testWalk.blocksOne' : 'testWalk.blocks', { from: b.from, to: b.to })
 })
 const showSteps = computed(() => props.check.phase !== 'disagrees')
-/** The retry state draws the same step again: the Do list and the expected text, nothing more (the mockup's failed-retry). */
+/** The retry state draws the same step again: the expected text, then the Do list, and nothing else of the check. */
 const retry = computed(() => props.check.phase === 'failed')
 </script>
 
@@ -144,54 +144,56 @@ const retry = computed(() => props.check.phase === 'failed')
       </div>
     </section>
 
-    <section v-if="!retry" class="sec" data-dsqa-part="see">
+    <section class="sec" data-dsqa-part="see">
       <div class="eyebrow">{{ $t('testWalk.section.see') }}</div>
       <div class="see">
         <p><WalkSegments :parts="check.see.passes" /></p>
-        <p v-if="check.see.notLine" class="not">
+        <p v-if="check.see.notLine && !retry" class="not">
           <span class="gl gl-bad" aria-hidden="true">✗</span>
           <span>{{ $t('testWalk.not') }}: <WalkSegments :parts="check.see.notLine" /></span>
         </p>
       </div>
-      <table v-if="check.see.table.length" class="exp-table" data-dsqa-part="table">
-        <thead>
-          <tr>
-            <th>{{ $t('testWalk.table.item') }}</th>
-            <th>{{ $t('testWalk.table.shows') }}</th>
-            <th>{{ $t('testWalk.table.source') }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="(r, i) in check.see.table" :key="i">
-            <td>{{ r.item }}</td>
-            <td>{{ r.shows }}</td>
-            <td>{{ r.source }}</td>
-          </tr>
-        </tbody>
-      </table>
-      <figure
-        v-for="(im, i) in check.see.images"
-        :key="i"
-        class="shot"
-        :class="bigImage ? 'big' : 'thumb'"
-        :data-dsqa-part="bigImage ? 'image-large' : 'image-thumb'"
-      >
-        <button
-          type="button"
-          class="zoom-hit"
-          data-walk-chip
-          :aria-label="$t('testWalk.image.enlarge')"
-          @click="emit('zoom-image')"
+      <template v-if="!retry">
+        <table v-if="check.see.table.length" class="exp-table" data-dsqa-part="table">
+          <thead>
+            <tr>
+              <th>{{ $t('testWalk.table.item') }}</th>
+              <th>{{ $t('testWalk.table.shows') }}</th>
+              <th>{{ $t('testWalk.table.source') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="(r, i) in check.see.table" :key="i">
+              <td>{{ r.item }}</td>
+              <td>{{ r.shows }}</td>
+              <td>{{ r.source }}</td>
+            </tr>
+          </tbody>
+        </table>
+        <figure
+          v-for="(im, i) in check.see.images"
+          :key="i"
+          class="shot"
+          :class="bigImage ? 'big' : 'thumb'"
+          :data-dsqa-part="bigImage ? 'image-large' : 'image-thumb'"
         >
-          <img :src="imageUrl(im.src)" :alt="im.alt" />
-        </button>
-        <figcaption>
-          <span>{{ im.caption }}</span>
-          <span class="zoom"
-            ><ZoomIn class="i i10" :size="10" />{{ $t('testWalk.image.enlarge') }}</span
+          <button
+            type="button"
+            class="zoom-hit"
+            data-walk-chip
+            :aria-label="$t('testWalk.image.enlarge')"
+            @click="emit('zoom-image')"
           >
-        </figcaption>
-      </figure>
+            <img :src="imageUrl(im.src)" :alt="im.alt" />
+          </button>
+          <figcaption>
+            <span>{{ im.caption }}</span>
+            <span class="zoom"
+              ><ZoomIn class="i i10" :size="10" />{{ $t('testWalk.image.enlarge') }}</span
+            >
+          </figcaption>
+        </figure>
+      </template>
     </section>
 
     <section class="sec" data-dsqa-part="do">
@@ -209,12 +211,6 @@ const retry = computed(() => props.check.phase === 'failed')
       </ol>
     </section>
 
-    <!-- the retry state keeps the expected text under the steps, as a reminder -->
-    <section v-if="retry" class="sec" data-dsqa-part="see">
-      <div class="see tight">
-        <p><WalkSegments :parts="check.see.passes" /></p>
-      </div>
-    </section>
     <section v-if="!retry" class="sec" data-dsqa-part="check">
       <div class="eyebrow">{{ $t('testWalk.section.check') }}</div>
       <div v-if="check.icheck.kind === 'check'" class="chk" data-dsqa-part="my-check">
