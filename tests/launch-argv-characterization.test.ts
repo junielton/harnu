@@ -166,6 +166,8 @@ beforeAll(async () => {
 beforeEach(() => {
   h.folderDefaultOn = false
   h.armed.clear()
+  // Who started a session is remembered, and cases here resume the same id both ways.
+  resetSessionRecordsForTest()
 })
 
 describe('default install: no boot config, no injector', () => {
@@ -402,8 +404,6 @@ describe('what the hook settings provider is told about a spawn', () => {
   beforeEach(async () => {
     await writeBoot({})
     wireInjectors(false)
-    // Earlier cases resume RESUME_ID as an agent's; who started a session is remembered.
-    resetSessionRecordsForTest()
     asked.length = 0
     pty.setHookSettingsProvider((opts) => {
       asked.push(opts)
