@@ -57,7 +57,7 @@ two modes an automation already has, stored as `observe` and `act`.
 - NG-6 No bots on native Windows in this phase: Claude Code has no sandbox there and nobody has run the probe. The New menu does not offer Bot, and a stored bot does not run (R-1, R-7).
 - NG-7 No protection for a copy of `bot.md` in another worktree or branch when the operator chose to track `.harnu/bots/`. Only the home the bot is registered with is read, and a changed copy reaches it only when the operator merges it (R-8).
 - NG-8 A session already running when another bot is created does not protect the new bot until it starts again (R-8).
-- NG-9 No protection from code a bot wrote once something outside its sandbox runs it: the operator, an ordinary session, or a git hook kept as a tracked file. The same holds for the Claude Code settings of a worktree cut after the bot's session started, which its deny rules do not name. Reviewing a bot's code before running it stays the operator's part, as with any agent (R-7, R-8).
+- NG-9 No protection from code a bot wrote once something outside its sandbox runs it: the operator, an ordinary session, or a git hook that lies in the project. The same holds for the Claude Code settings of a worktree cut after the bot's session started, which its deny rules do not name. Reviewing a bot's code before running it stays the operator's part, as with any agent (R-7, R-8). Review does not show files that git ignores, such as hooks in `.husky/_` and packages in `node_modules`: the operator accepted that limit on 2026-12-30 (ADR-0030, Consequences).
 
 **Anti-goals:** a bot that silently runs without the gate; a suggestion that was rewritten between
 being shown and being accepted; an operator who has to open a file to learn that a bot is waiting.
