@@ -555,11 +555,12 @@ export function openCodexSession(
     since: number,
     active: ReadonlySet<string>
   ): Promise<number | undefined> {
-    if (isActive(thread.status) || active.has(thread.id)) return now()
-    if (!thread.used) return undefined
+    const works = isActive(thread.status) || active.has(thread.id)
+    if (!works && !thread.used) return undefined
     const at = (await lastTurn(thread.id))?.startedAt
     // Codex counts in seconds.
-    return typeof at === 'number' && at >= Math.floor(since / 1000) ? at * 1000 : undefined
+    if (typeof at === 'number' && at >= Math.floor(since / 1000)) return at * 1000
+    return works ? now() : undefined
   }
 
   /**

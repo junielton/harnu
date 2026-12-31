@@ -37,11 +37,15 @@ let s: ReturnType<typeof script>
 let open: Record<string, Thread>
 /** While true a connection is refused. */
 let down: boolean
+/** How far Harnu's clock is ahead, in ms. */
+let late: number
 
 beforeEach(async () => {
   open = {}
   down = false
+  late = 0
   h = await codexHarness({
+    now: () => Date.now() + late,
     reconnectDelaysMs: Array(500).fill(1),
     openSocket: (path) => {
       const socket = h.codex.openSocket(down ? '/nowhere' : path)
@@ -335,6 +339,64 @@ describe('more than one gap, more than one conversation', () => {
   })
 })
 
+describe('which one the terminal shows', () => {
+  it('of two that work, the one whose turn began last gets the row, and the other never does', async () => {
+    await launch()
+    const [a, b] = [1, 2].map((n) => codexId(Date.now() + 1000 + n, n))
+    await gap(() => {
+      open[a] = { status: ACTIVE, turnAt: Date.now() + 2000, reviewer: 'user' }
+      open[b] = { status: ACTIVE, turnAt: Date.now() + 9000, reviewer: 'user' }
+    })
+    expect(boundTo()).toEqual(['thr-1', b])
+    // The terminal left it while it worked: it still tells of itself.
+    s.status(a, 'active')
+    await tick(10)
+    expect(boundTo()).toEqual(['thr-1', b])
+  })
+
+  it('each of three found gets the row as it starts to work', async () => {
+    await launch()
+    const ids = [1, 2, 3].map((n) => codexId(Date.now() + 1000 + n, n))
+    await gap(() => ids.forEach((id) => (open[id] = {})))
+    for (const id of [ids[1], ids[2]]) {
+      open[id].status = ACTIVE
+      s.startTurn(id, 'n1')
+      await vi.waitFor(() => expect(boundTo().at(-1)).toBe(id))
+    }
+  })
+
+  it('one that starts while another is still read gets the row', async () => {
+    await launch()
+    const [a, b] = [1, 2].map((n) => codexId(Date.now() + 1000 + n, n))
+    const turns = h.codex.scripted('thread/turns/list')
+    const held: FakeCall[] = []
+    h.codex.on('thread/turns/list', (c) => (c.params.threadId === b ? void held.push(c) : turns(c)))
+    // `b` had a turn long ago, so when it began is asked.
+    await gap(() => {
+      open[a] = {}
+      open[b] = { turnAt: Date.now() - 60_000 }
+    })
+    await vi.waitFor(() => expect(held).toHaveLength(1))
+    open[a].status = ACTIVE
+    s.startTurn(a, 'n1')
+    await tick()
+    held.forEach(turns)
+    await vi.waitFor(() => expect(boundTo()).toEqual(['thr-1', a]))
+  })
+
+  it('a conversation that is heard ends the wait for the ones found', async () => {
+    await launch()
+    const id = codexId(Date.now() + 1000)
+    await gap(() => void (open[id] = {}))
+    open['new-2'] = {}
+    s.threadStarted('new-2')
+    await vi.waitFor(() => expect(boundTo()).toEqual(['thr-1', 'new-2']))
+    s.status(id, 'active')
+    await tick(10)
+    expect(boundTo()).toEqual(['thr-1', 'new-2'])
+  })
+})
+
 describe('what else the server has open', () => {
   it('one opened with /resume in the gap is set as well', async () => {
     await launch()
@@ -403,6 +465,31 @@ describe('when Harnu cannot see', () => {
     await gap(() => void (open[id] = { turnAt: at }))
     await vi.waitFor(() => expect(updates()).toHaveLength(1))
     expect(boundTo()).toEqual(['thr-1', id])
+  })
+
+  it('a turn between two losses that Harnu never saw apart counts as missed', async () => {
+    await launch()
+    const at = Date.now() + 1000
+    const id = codexId(at)
+    const list = h.codex.scripted('thread/loaded/list')
+    let drops = 1
+    h.codex.on('thread/loaded/list', (c) => {
+      if (drops-- <= 0) return list(c)
+      // Long after the turn began, and before Harnu knew what it missed.
+      late = 60_000
+      server.dropConnections()
+    })
+    await gap(() => void (open[id] = { turnAt: at, reviewer: 'user' }))
+    await vi.waitFor(() => expect(boundTo()).toEqual(['thr-1', id]))
+  })
+
+  it('a conversation Codex does not describe is not touched, and the row is in doubt', async () => {
+    await launch()
+    const id = codexId(Date.now() + 1000)
+    h.codex.on('thread/read', (c) => c.fail('no'))
+    await gap(() => void (open[id] = {}))
+    await vi.waitFor(() => expect(told()).toEqual([['thr-1', { requestsSeen: 'not-all' }]]))
+    expect(updates()).toEqual([])
   })
 
   it('a Codex that does not say what it has open: the row says a model may have answered', async () => {

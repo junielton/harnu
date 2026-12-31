@@ -65,6 +65,7 @@ import {
 } from '../src/main/experimental-clients'
 import { getTaskState, observeRouted } from '../src/main/detect/task-state-hub'
 import { getTelemetryPayload, ingestAdapterTelemetry } from '../src/main/telemetry-store'
+import { createSignalMonitor, installSignalMonitor } from '../src/main/session-signal'
 import { createServerPort, realServerPortDeps } from '../src/main/server-port'
 import {
   createServerShapedAdapter,
@@ -179,6 +180,37 @@ describe.skipIf(process.platform === 'win32')('a running agent session gets its 
     rekey('n-2b', 'n-2a')
     works('synthetic-2', 'n-2a')
     expect([getTaskState('n-2a'), getTaskState('n-2b')]).toEqual(['working', undefined])
+  })
+
+  it('its warning goes with it, and leaves the row of the conversation before (stp-10)', async () => {
+    const marked = new Set<string>()
+    const monitor = createSignalMonitor({
+      deadlineMs: () => 1e6,
+      setTimer: () => 0,
+      clearTimer: () => {},
+      onChange({ harnuSessionId, nativeId, modelAnswers }) {
+        const row = harnuSessionId && pty.resolveSessionAlias(harnuSessionId)
+        for (const id of [row, nativeId]) if (id) marked[modelAnswers ? 'add' : 'delete'](id)
+      }
+    })
+    installSignalMonitor(monitor)
+    const off = addRouterSink((r) => monitor.observe(r))
+    try {
+      await open('synthetic-5', 'n-5a')
+      say('synthetic-5', 'n-5a', { type: 'session.started', provider: P, cwd: dir })
+      rekey('synthetic-5', 'n-5a')
+      say('synthetic-5', 'n-5a', {
+        type: 'session.metadata.updated',
+        metadata: { requestsAnsweredBy: 'model' }
+      })
+      expect([...marked]).toEqual(['n-5a'])
+      moves('synthetic-5', 'n-5b')
+      rekey('n-5a', 'n-5b')
+      expect([...marked]).toEqual(['n-5b'])
+    } finally {
+      off()
+      installSignalMonitor(null)
+    }
   })
 
   it('a conversation it went on with before the row had its id is told again, at the new row', async () => {
