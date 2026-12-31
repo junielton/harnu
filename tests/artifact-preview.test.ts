@@ -934,3 +934,82 @@ describe('the caption of a preview', () => {
     expect(caption()).toMatch(/ ago · kept copy, worktree removed$/)
   })
 })
+
+/* ---- Where the preview meets the index ---------------------------------------------------------- */
+
+describe('the preview and the index around it', () => {
+  const stops = (): HTMLElement[] =>
+    $$('button, input', panel()).filter((el) => !el.closest('[inert]'))
+  const tab = (shiftKey = false): KeyboardEvent =>
+    keyDown(document.activeElement!, { key: 'Tab', shiftKey })
+
+  for (const [name, sealRight] of [
+    ['beside the list', 1000],
+    ['docked', 300]
+  ] as const) {
+    it(`Tab cycles around the popover with the preview ${name}, never into its art`, async () => {
+      // A fenced block draws a copy button: a stop to the eye, inside art that takes no focus.
+      await record({ file: file('.harnu/out/code.md', '# Code\n\n```sh\nls\n```\n') })
+      await boot()
+      await openIndex(sealRight)
+      await turnOn()
+      expect($('button', art())).toBeTruthy()
+
+      expect(stops()).toContain(toggle())
+      stops().at(-1)!.focus()
+      expect(tab().defaultPrevented).toBe(true)
+      expect(document.activeElement).toBe(stops()[0])
+      expect(tab(true).defaultPrevented).toBe(true)
+      expect(document.activeElement).toBe(stops().at(-1))
+    })
+  }
+
+  it('reading the records again on open keeps the row and loads its preview once', async () => {
+    const image = await makers.image()
+    await makers.doc()
+    await boot()
+    await openIndex()
+    await turnOn()
+    await openIndex()
+    api.artifactsPreview.mockClear()
+    api.artifactsList.mockClear()
+
+    await openIndex()
+    expect(api.artifactsList).toHaveBeenCalled()
+    expect(api.artifactsPreview).toHaveBeenCalledTimes(1)
+
+    // Still one load for a row that stays, when the list is read once more under it.
+    hover(image.title)
+    await settle(220)
+    api.artifactsPreview.mockClear()
+    changed!({ id: 'art-00000000', reason: 'removed' })
+    await settle(80)
+    expect(pvName()).toBe(image.title)
+    expect(art().dataset.previewArt).toBe('image')
+    expect(api.artifactsPreview).not.toHaveBeenCalled()
+  })
+
+  it('a worktree removed with no event previews from its kept copy on the next open', async () => {
+    const tree = join(dirname(repo), 'example-web-tree')
+    git(repo, 'worktree', 'add', '-q', '-b', 'tree', tree)
+    await store().record({
+      worktree: tree,
+      via: 'open_file',
+      sessionId: 's1',
+      sessionName: 'Session s1',
+      target: { file: file('.harnu/out/gone.md', '# Before\n', tree) }
+    })
+    file('.harnu/out/gone.md', '# Edited since\n', tree)
+    await boot()
+    await openIndex()
+    await turnOn()
+    expect(art().textContent).toContain('Edited since')
+    await openIndex()
+
+    git(repo, 'worktree', 'remove', '--force', tree)
+    await openIndex()
+    await settle(80)
+    expect($('[data-preview-meta]', pv()!).textContent).toContain('kept copy')
+    expect(art().textContent).toContain('Before')
+  })
+})

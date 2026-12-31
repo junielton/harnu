@@ -218,7 +218,10 @@ function open(row: IndexRow): void {
  * with the focus in the terminal, Tab is the CLI's.
  */
 function wrapTab(e: KeyboardEvent): void {
-  const stops = [...panelEl.value!.querySelectorAll<HTMLElement>('button, input')]
+  // A docked preview's art holds buttons of its own (a code block's copy) and is inert: they are no stop.
+  const stops = [...panelEl.value!.querySelectorAll<HTMLElement>('button, input')].filter(
+    (el) => !el.closest('[inert]')
+  )
   const [from, to] = e.shiftKey ? [stops[0], stops.at(-1)] : [stops.at(-1), stops[0]]
   if (e.target !== from && !(e.shiftKey && e.target === panelEl.value)) return
   e.preventDefault()
@@ -349,6 +352,8 @@ function measure(): void {
   })
   viewportHeight.value = window.innerHeight
 }
+// Before the first render: a preview placed from an unmeasured popover would mount docked, then move.
+measure()
 
 /* ---- Row menu ---------------------------------------------------------------------------------- */
 
@@ -487,7 +492,6 @@ function onResize(): void {
 }
 
 onMounted(() => {
-  measure()
   window.addEventListener('mousedown', onDown, true)
   window.addEventListener('click', onClick, true)
   window.addEventListener('wheel', onWheel, { passive: false, capture: true })
