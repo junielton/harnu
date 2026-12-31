@@ -1749,6 +1749,20 @@ async function parkMutationConfirm(
   // an absent scope (a parked surface with no selector) defaults to 'once' — least
   // privilege; a surface that could not show the selector NEVER turns on the global
   // capability.
+  // `save_artifact` writes on the Allow, and the operator can block a folder while the confirm waits: the
+  // gate's judgement is made again, on the caller's folder and on the file's.
+  const blockedSince = async (): Promise<{ denyFolders: string[]; blocked: boolean }> => {
+    const projects = await readUserProjects()
+    const { denyFolders = [] } = assemblePolicy(
+      { serverEnabled: true, ask: true },
+      projects.projects.map((p) => ({ path: p.path, agentDenied: p.agentDenied === true })),
+      []
+    )
+    const judged = [folder, strField(args, 'path')].filter((p): p is string => !!p)
+    const real = await realPathLookup(judged, os.homedir())
+    return { denyFolders, blocked: judged.some((p) => isFolderDenied(real(p), denyFolders)) }
+  }
+
   const actuateAllow = async (outcome: ConfirmOutcome): Promise<CallToolResult> => {
     // T474 B6 (spec §6.3): for a keystroke verb an Allow GRANTS the lease and never types the call
     // that asked — on the parked path that call may be minutes old, and its keys would land on
@@ -1757,6 +1771,11 @@ async function parkMutationConfirm(
     // T571 (spec §7.1): for a browser lease row an Allow GRANTS the lease and never performs the call that asked.
     if (browserLease)
       return grantBrowserLease(def.op, args, folder, browserLease.paneId, parkedViewToken)
+    const since = def.op === 'save_artifact' ? await blockedSince() : null
+    if (since?.blocked) {
+      auditConfirmDeny(def.name, folder, 'FOLDER_NOT_ALLOWED')
+      return steerError('FOLDER_NOT_ALLOWED', folder)
+    }
     if (inheritDiscovery) {
       await applyInheritDiscoveryScope(outcome.inheritScope ?? 'once', inheritDiscovery)
     }
@@ -1770,7 +1789,7 @@ async function parkMutationConfirm(
       folder,
       // The tab a saved artifact opens in is routed by the known folders, so this verb is actuated with them.
       folders: def.op === 'save_artifact' ? await scanFolders() : [],
-      denyFolders: [],
+      denyFolders: since?.denyFolders ?? [],
       bridge: deps?.bridge,
       opts: runOptsFor(outcome)
     })
@@ -2113,7 +2132,7 @@ function contentLengthOf(header: string | string[] | undefined): number | undefi
  * the end: a character cut between two network chunks must arrive whole. Past the cap nothing more is kept or
  * read, and the answer does not wait for the rest.
  */
-function readBody(
+export function readBody(
   req: IncomingMessage
 ): Promise<{ ok: true; body: unknown } | { ok: false; status: number }> {
   return new Promise((resolve) => {

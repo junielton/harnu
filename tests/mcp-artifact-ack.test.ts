@@ -5,7 +5,7 @@
  * store and walks store. Mocked: electron, `node-pty`, the guest-page host, the probes of the operator's
  * machine, and the window behind the command bridge (it answers ok).
  */
-import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { promises as fs, mkdirSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
@@ -15,12 +15,30 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { realTmpdir } from './helpers/tmp'
 
 const h = vi.hoisted(() => ({
+  /** While set, the store's `record` waits for it: a disk that stalls. */
+  stall: null as Promise<void> | null,
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
   userDataDir: '',
   root: '',
   repo: ''
 }))
 
+vi.mock('../src/main/artifacts/store', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/main/artifacts/store')>()
+  return {
+    ...real,
+    createArtifactStore: (folder: string) => {
+      const store = real.createArtifactStore(folder)
+      return {
+        ...store,
+        record: async (input: Parameters<typeof store.record>[0]) => {
+          await h.stall
+          return store.record(input)
+        }
+      }
+    }
+  }
+})
 vi.mock('electron', () => {
   const keep = (channel: string, fn: (...args: unknown[]) => unknown): void => {
     h.handlers.set(channel, fn)
@@ -316,4 +334,53 @@ describe('existing verbs add artifactId and keep their fields', () => {
     expect(again.artifactId).not.toBe(first.artifactId)
     expect((await records()).map((r) => r.id)).toEqual([again.artifactId])
   })
+})
+
+describe('a store that stalls does not hold the verbs', () => {
+  let release: () => void = () => {}
+  beforeEach(() => {
+    h.stall = new Promise<void>((resolve) => (release = resolve))
+  })
+  afterEach(async () => {
+    release()
+    h.stall = null
+    await recordingIdle()
+  })
+
+  it.each(VERBS)(
+    '%s answers with its old fields after 2 s, and records when it can',
+    async (_name, make, before) => {
+      const [verb, args] = make()
+      const at = performance.now()
+
+      const res = await call(verb, args)
+
+      const took = performance.now() - at
+      expect(took).toBeGreaterThanOrEqual(1900)
+      expect(took).toBeLessThan(4000)
+      expect(Object.keys(res).sort()).toEqual(before)
+      expect(await records()).toEqual([])
+      release()
+      await recordingIdle()
+      expect(await records()).toHaveLength(1)
+    },
+    15000
+  )
+
+  it('save_artifact goes on waiting: the record is its result', async () => {
+    const source = file('docs/notes.md')
+    let answered = false
+    const answer = call('save_artifact', { kind: 'doc', title: 'Notes', path: source }).then(
+      (res) => {
+        answered = true
+        return res
+      }
+    )
+
+    await new Promise((resolve) => setTimeout(resolve, 2500))
+    expect(answered).toBe(false)
+    release()
+
+    expect((await answer).artifactId).toBe((await records())[0].id)
+  }, 15000)
 })

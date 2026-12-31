@@ -30,7 +30,9 @@ const h = vi.hoisted(() => ({
   /** What the window was asked to do, in order. */
   asked: [] as Array<{ command: string; payload: Record<string, unknown> }>,
   /** The confirms the operator was shown. */
-  prompts: [] as Array<{ id: string; prompt: string }>
+  prompts: [] as Array<{ id: string; prompt: string }>,
+  /** The window answers that it could not open the pane. */
+  noPane: false
 }))
 
 vi.mock('electron', () => {
@@ -125,7 +127,7 @@ import { closeMcpServer, registerMcpServer } from '../src/main/mcp/server'
 import { registerPtyHandlers } from '../src/main/pty'
 import { createConfirmCore, type ConfirmCore } from '../src/main/mcp/confirm-core'
 import { writeMcpAsk } from '../src/main/mcp/prefs'
-import { clearAuditLog } from '../src/main/mcp/audit-log'
+import { clearAuditLog, getAuditLog } from '../src/main/mcp/audit-log'
 import { browserRegistry } from '../src/main/browser/browser-service'
 import { terminalRegistry } from '../src/main/terminal-registry'
 import { recordingIdle } from '../src/main/artifacts/record'
@@ -346,7 +348,7 @@ beforeAll(async () => {
     bridge: {
       dispatch: async (command: string, payload: unknown) => {
         h.asked.push({ command, payload: payload as Record<string, unknown> })
-        return { ok: true }
+        return h.noPane ? { ok: false, error: 'PANE_NOT_OPENED' } : { ok: true }
       },
       awaitMaterialization: async () => null
     } as never,
@@ -373,6 +375,7 @@ beforeEach(async () => {
   clearAuditLog()
   h.asked.length = 0
   h.prompts.length = 0
+  h.noPane = false
   for (const p of browserRegistry.list()) browserRegistry.remove(p.paneId)
   for (const t of terminalRegistry.list()) terminalRegistry.forget(t.terminalId)
 })
@@ -1026,5 +1029,181 @@ describe('what a snapshot may take, through the verbs (S-3 leftovers)', () => {
     await raw(c, 'open_file', { path: named })
 
     expect(await records()).toEqual([])
+  })
+})
+
+/* ---- Delta 4 ------------------------------------------------------------------------------------------------- */
+
+describe('a folder blocked while the confirm waits (AC-37)', () => {
+  /** Ask, block while the operator has not answered, then Allow. */
+  async function blockedOnAllow(
+    c: Client,
+    args: Record<string, unknown>,
+    blocked: string
+  ): Promise<void> {
+    await writeMcpAsk(true)
+    const before = await filesUnder(storeDir())
+    const shown = panes().length
+    clearAuditLog()
+    h.prompts.length = 0
+
+    const answer = raw(c, 'save_artifact', args)
+    await vi.waitFor(() => expect(h.prompts).toHaveLength(1))
+    await block(blocked)
+    confirm.respond(h.prompts[0].id, 'allow')
+    const res = await answer
+    await recordingIdle()
+
+    expect(res.isError, res.text).toBe(true)
+    expect(res.text).toMatch(/FOLDER_NOT_ALLOWED/)
+    expect(await filesUnder(storeDir())).toEqual(before)
+    expect(panes()).toHaveLength(shown)
+    expect(getAuditLog().at(-1)).toMatchObject({
+      tool: 'save_artifact',
+      verdict: 'deny',
+      result: 'CONFIRM_FOLDER_NOT_ALLOWED'
+    })
+  }
+
+  const PLAN = { kind: 'doc', title: 'Parked plan', content: 'one\n' }
+
+  it('nothing is written for `content`', async () => {
+    await blockedOnAllow((await session()).client, PLAN, h.repo)
+  })
+
+  it('an update by `artifactId` leaves the artifact as it was', async () => {
+    const c = (await session()).client
+    const first = await save(c, PLAN)
+
+    await blockedOnAllow(c, { ...PLAN, artifactId: first.artifactId, content: 'two\n' }, h.repo)
+
+    expect(await fs.readFile(first.path as string, 'utf8')).toBe('one\n')
+  })
+
+  it('a `path` in another folder is not saved for a blocked caller', async () => {
+    const source = file(h.other, 'docs/r.md')
+
+    await blockedOnAllow(
+      (await session()).client,
+      { kind: 'doc', title: 'Theirs', path: source },
+      h.repo
+    )
+  })
+
+  it('a `path` in a folder blocked meanwhile is refused the same way', async () => {
+    const source = file(h.other, 'docs/r.md')
+
+    await blockedOnAllow(
+      (await session()).client,
+      { kind: 'doc', title: 'Theirs', path: source },
+      h.other
+    )
+  })
+
+  it('a `path` that is a link into a folder blocked meanwhile is refused', async () => {
+    const source = link(join(h.repo, 'docs/linked.md'), file(h.other, 'docs/r.md'))
+    try {
+      await blockedOnAllow(
+        (await session()).client,
+        { kind: 'doc', title: 'Theirs', path: source },
+        h.other
+      )
+    } finally {
+      await fs.rm(source)
+    }
+  })
+})
+
+describe('a file the pane cannot show for its size', () => {
+  const MIB = 1024 * 1024
+  const png = (bytes: number): Buffer =>
+    Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(bytes - 8)])
+
+  it.each([
+    ['doc', '.harnu/out/long.md', (): Buffer => Buffer.alloc(2 * MIB + 1, 'x')],
+    ['page', '.harnu/out/long.html', (): Buffer => Buffer.alloc(8 * MIB + 1, 'x')],
+    ['image', '.harnu/out/long.png', (): Buffer => png(2 * MIB + 1)],
+    [
+      'canvas',
+      '.harnu/out/canvas/long.harnucanvas.json',
+      (): Buffer => Buffer.from('{"version":1,"nodes":[],"edges":[]}' + ' '.repeat(2 * MIB))
+    ]
+  ])('a %s over the limit is kept and listed, and no tab is opened', async (kind, rel, body) => {
+    const source = file(h.repo, rel, body())
+
+    const res = await save(await anyone(), { kind, title: 'Long', path: source })
+
+    expect(res).toMatchObject({ ok: true, opened: false, openError: 'TOO_LARGE_TO_SHOW' })
+    expect(panes()).toEqual([])
+    expect(await only()).toMatchObject({ id: res.artifactId, kind })
+  })
+
+  it.each([
+    ['doc', '.harnu/out/just.md', 2 * MIB],
+    // A page has the live panel's limit, which is higher than the viewer's.
+    ['page', '.harnu/out/middle.html', 3 * MIB]
+  ])('a %s the pane can show opens', async (kind, rel, bytes) => {
+    const source = file(h.repo, rel, Buffer.alloc(bytes, 'x'))
+
+    const res = await save(await anyone(), { kind, title: 'Fits', path: source })
+
+    expect(res.opened).toBe(true)
+    expect(res).not.toHaveProperty('openError')
+    expect(panes()).toHaveLength(1)
+  })
+
+  it('a call that asked for no tab says nothing of the size', async () => {
+    const source = file(h.repo, '.harnu/out/long.md', Buffer.alloc(2 * MIB + 1, 'x'))
+
+    const res = await save(await anyone(), {
+      kind: 'doc',
+      title: 'Long',
+      path: source,
+      open: false
+    })
+
+    expect(res.opened).toBe(false)
+    expect(res).not.toHaveProperty('openError')
+  })
+})
+
+describe('a pane that does not open', () => {
+  it.each(['doc', 'page'])('a saved %s answers `opened: false`', async (kind) => {
+    h.noPane = true
+
+    const res = await save(await anyone(), { kind, title: 'Unseen', content: 'one\n' })
+
+    expect(res).toMatchObject({ ok: true, opened: false })
+    expect(res).not.toHaveProperty('openError')
+    expect(await only()).toMatchObject({ id: res.artifactId })
+  })
+})
+
+describe('a title whose name the disk refuses', () => {
+  it.each(['doc', 'page'])('60 four-byte letters name a %s in at most 200 bytes', async (kind) => {
+    const title = '\u{20000}'.repeat(60)
+
+    const res = await save(await anyone(), { kind, title, content: 'one\n', open: false })
+
+    const name = path.basename(res.path as string)
+    expect(Buffer.byteLength(name)).toBeLessThanOrEqual(200)
+    expect(name).toMatch(/^\u{20000}+\.(md|html)$/u)
+    // Cut where it must, not further.
+    expect(Buffer.byteLength(name)).toBeGreaterThan(196)
+  })
+
+  it.each(['con', 'PRN', 'aux', 'Nul', 'com1', 'com9', 'lpt1', 'lpt9'])(
+    'a title that names the Windows device %s gets `artifact-` in front',
+    async (title) => {
+      const res = await save(await anyone(), { kind: 'doc', title, content: 'one\n', open: false })
+
+      expect(path.basename(res.path as string)).toBe(`artifact-${title.toLowerCase()}.md`)
+    }
+  )
+
+  it.each(['console', 'com0', 'com10', 'con report'])('%s keeps its own name', async (title) => {
+    const res = await save(await anyone(), { kind: 'doc', title, content: 'one\n', open: false })
+
+    expect(path.basename(res.path as string)).toBe(`${title.replace(' ', '-')}.md`)
   })
 })

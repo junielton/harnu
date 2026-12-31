@@ -15,6 +15,7 @@
 
 import {
   answerOf,
+  fitsPane,
   isArtifactPage,
   prepareArtifact,
   prepareOpenedFile,
@@ -2125,7 +2126,7 @@ const openFileHandler: Handler = async (args, ctx) => {
       browserDeps(ctx)
     )
     if (page.ok) {
-      const artifact = answerOf(await show.record())
+      const artifact = await answerOf(show.record())
       const result = { paneId: page.paneId }
       return textResult({ ok: true, op: 'open_file', path: rawPath, result, ...artifact })
     }
@@ -2136,33 +2137,42 @@ const openFileHandler: Handler = async (args, ctx) => {
     ...ownerOf(ctx),
     ...artifactOf(show)
   })
-  const artifact = answerOf(await show.record())
+  const artifact = await answerOf(show.record())
   return textResult({ ok: true, op: 'open_file', path: rawPath, result, ...artifact })
 }
 
 // ---- save_artifact (artifacts S-6) -----------------------------------------
 
-/** Open what was saved: a page rendered, everything else in the viewer. `false`: nothing is on screen. */
+/** `openError`: why no tab was asked for, when the pane would have refused the file. */
+interface Shown {
+  opened: boolean
+  openError?: 'TOO_LARGE_TO_SHOW'
+}
+
+/** Open what was saved: a page rendered, everything else in the viewer. */
 async function showSaved(
   ctx: ToolHandlerCtx,
   folder: string,
   artifactId: string,
   file: string
-): Promise<boolean> {
-  if (artifactKindOfFile(file) === 'page') {
+): Promise<Shown> {
+  // A file that cannot be read here is left to the pane, which says why.
+  const bytes = (await fs.stat(file).catch(() => null))?.size ?? 0
+  if (artifactKindOfFile(file) === 'page' && fitsPane(bytes, 'panel')) {
     const page = await openAgentPage(
       { folder, file, ownerSessionId: ctx.openerSessionId ?? null, artifactId },
       browserDeps(ctx)
     )
-    if (page.ok) return true
+    if (page.ok) return { opened: true }
   }
+  if (!fitsPane(bytes, 'viewer')) return { opened: false, openError: 'TOO_LARGE_TO_SHOW' }
   const result = await ctx.bridge!.dispatch('pane.openMarkdown', {
     worktreePath: folder,
     filePath: file,
     ...ownerOf(ctx),
     artifactId
   })
-  return dispatchSucceeded(result)
+  return { opened: dispatchSucceeded(result) }
 }
 
 const saveArtifactHandler: Handler = async (args, ctx) => {
@@ -2190,7 +2200,8 @@ const saveArtifactHandler: Handler = async (args, ctx) => {
   }
   if (!saved.ok) return errorResult(saved.error)
   const { record, file } = saved
-  const opened = args.open === false ? false : await showSaved(ctx, folder, record.id, file)
+  const shown =
+    args.open === false ? { opened: false } : await showSaved(ctx, folder, record.id, file)
   return textResult({
     ok: true,
     op: 'save_artifact',
@@ -2199,7 +2210,7 @@ const saveArtifactHandler: Handler = async (args, ctx) => {
     path: file,
     rev: record.rev,
     created: record.rev === 1,
-    opened
+    ...shown
   })
 }
 
@@ -2304,7 +2315,7 @@ const drawCanvasHandler: Handler = async (args, ctx) => {
       opened = dispatchSucceeded(res)
     }
   }
-  const artifact = answerOf(await show.record())
+  const artifact = await answerOf(show.record())
 
   // Canvas map S-4: the session sees what it just drew, with no other call. A board that could
   // not be drawn is still written, so the answer stays ok and says why there is no picture.

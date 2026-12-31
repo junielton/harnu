@@ -11,16 +11,29 @@ import { viewerCanRead, type ArtifactAsk } from './record'
 import { createArtifactStore, mayRecord, snapshotRootOf } from './store'
 
 const MAX_NAME_CHARS = 60
+/** A file name is limited in bytes, and the temporary file it is written through adds some 50 to it. */
+const MAX_NAME_BYTES = 200
+/** Names Windows keeps for devices, with or without an extension. */
+const DEVICE_NAME_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/
 
 /**
  * The file a new artifact's content goes in, named after its title: lower case, words joined by hyphens, at
- * most 60 characters, `artifact` when nothing is left. A title is a caller's text, so this stays linear.
+ * most 60 characters and 200 bytes, `artifact` when nothing is left. A title is a caller's text, so this stays
+ * linear.
  */
 export function contentFileName(title: string, kind: 'doc' | 'page'): string {
   const words = title.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? []
-  const cut = Array.from(words.join('-')).slice(0, MAX_NAME_CHARS).join('')
-  const stem = cut.endsWith('-') ? cut.slice(0, -1) : cut
-  return `${stem || 'artifact'}.${kind === 'page' ? 'html' : 'md'}`
+  const ext = kind === 'page' ? '.html' : '.md'
+  let cut = ''
+  let bytes = ext.length
+  // Whole code points only.
+  for (const char of Array.from(words.join('-')).slice(0, MAX_NAME_CHARS)) {
+    bytes += Buffer.byteLength(char)
+    if (bytes > MAX_NAME_BYTES) break
+    cut += char
+  }
+  const stem = (cut.endsWith('-') ? cut.slice(0, -1) : cut) || 'artifact'
+  return `${DEVICE_NAME_RE.test(stem) ? `artifact-${stem}` : stem}${ext}`
 }
 
 export type Saved =

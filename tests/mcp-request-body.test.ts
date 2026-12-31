@@ -4,7 +4,8 @@
  */
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
-import { request as httpRequest, type ClientRequest } from 'node:http'
+import { request as httpRequest, type ClientRequest, type IncomingMessage } from 'node:http'
+import { PassThrough } from 'node:stream'
 import { setTimeout as delay } from 'node:timers/promises'
 import * as path from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -40,7 +41,7 @@ vi.mock('../src/main/claude-reader', async (importOriginal) => ({
   ]
 }))
 
-import { closeMcpServer, registerMcpServer } from '../src/main/mcp/server'
+import { closeMcpServer, readBody, registerMcpServer } from '../src/main/mcp/server'
 import { BODY_MAX } from '../src/main/mcp/http-guard'
 import { createConfirmCore } from '../src/main/mcp/confirm-core'
 
@@ -222,5 +223,51 @@ describe('the cap holds whatever the request says about itself', () => {
     expect(await within(large.answer)).toBe(403)
     await sent
     large.req.destroy()
+  })
+})
+
+describe('reading stops for good', () => {
+  const stream = (): PassThrough => new PassThrough()
+  const read = (s: PassThrough): ReturnType<typeof readBody> =>
+    readBody(s as unknown as IncomingMessage)
+  /** The reader's answer, or `'none'` when it gives none. */
+  const soon = (answer: ReturnType<typeof readBody>): Promise<unknown> =>
+    Promise.race([answer, delay(1000, 'none' as const)])
+
+  it('a connection that closes mid-body, with no error, ends the read', async () => {
+    const s = stream()
+    const answer = read(s)
+    s.write('{"jsonrpc"')
+    s.destroy()
+
+    expect(await soon(answer)).toEqual({ ok: false, status: 400 })
+  })
+
+  it('past the cap the stream is paused, so nothing more is taken from the socket', async () => {
+    const s = stream()
+    const answer = read(s)
+    s.write(Buffer.alloc(BODY_MAX + 1, 0x20))
+
+    expect(await soon(answer)).toEqual({ ok: false, status: 413 })
+    expect(s.isPaused()).toBe(true)
+  })
+
+  it('the 413 says the connection closes', async () => {
+    const req = httpRequest(url, {
+      method: 'POST',
+      agent: false,
+      headers: { authorization, 'transfer-encoding': 'chunked', connection: 'keep-alive' }
+    })
+    const head = new Promise<string | undefined>((resolve) => {
+      req.on('response', (res) => {
+        res.resume()
+        resolve(res.headers.connection)
+      })
+      req.on('error', () => resolve('no answer'))
+    })
+    req.write(Buffer.alloc(BODY_MAX + 1, 0x20))
+
+    expect(await Promise.race([head, delay(2000, 'none')])).toBe('close')
+    req.destroy()
   })
 })
