@@ -1,9 +1,9 @@
 /**
  * Records, over the invented set of `set.mjs` and the long queries of `long.mjs`: `long.jsonl` and
  * `pages.jsonl` (which pages each query finds) as commit cc8d1f6b1 had the search, and
- * `answers.jsonl` as the commit that changed the order of the pages had it, for the order alone:
- * the pages found are still those of cc8d1f6b1. Run from anywhere in a clone that holds both
- * commits, after `npm install`:
+ * `answers.jsonl` as the checked-out commit has it, for the order alone: the pages found are still
+ * those of cc8d1f6b1. It refuses to run while `src/` has uncommitted changes, so that the record is
+ * always of a commit. Run from anywhere in a clone that holds cc8d1f6b1, after `npm install`:
  *
  *   node tests/fixtures/memory-search/golden/record.mjs
  *
@@ -19,10 +19,15 @@ import { answersOf, pagesOf } from './set.mjs'
 import { answersOfLong } from './long.mjs'
 
 const COMMIT = 'cc8d1f6b1'
-/** Where the order of the pages is the recorded one. */
-const ORDERED = 'b9a3de3c5'
 const here = path.dirname(fileURLToPath(import.meta.url))
 const repo = path.resolve(here, '../../../..')
+const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim()
+if (git('status', '--porcelain', '--', 'src')) {
+  console.error('record: src/ has uncommitted changes. Commit them first, then record again.')
+  process.exit(1)
+}
+/** Whose order of the pages is recorded. */
+const head = git('rev-parse', '--short', 'HEAD')
 const work = await fs.mkdtemp(path.join(os.tmpdir(), 'memory-record-'))
 
 /** The search as `commit` had it, bundled under `work`. */
@@ -67,10 +72,10 @@ async function searchAt(commit) {
 }
 
 try {
-  const ordered = await searchAt(ORDERED)
+  const ordered = await searchAt(head)
   const lines = await answersOf(ordered.app, path.join(work, 'set'))
   await fs.writeFile(path.join(here, 'answers.jsonl'), lines.join('\n') + '\n')
-  console.log(`recorded ${lines.length} answers from ${ORDERED}`)
+  console.log(`recorded ${lines.length} answers from ${head}, the checked-out commit`)
   const old = await searchAt(COMMIT)
   const sets = await pagesOf(old.app, path.join(work, 'sets'))
   await fs.writeFile(path.join(here, 'pages.jsonl'), sets.join('\n') + '\n')
