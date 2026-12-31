@@ -27,7 +27,7 @@ Six specs, 44 slices, 10 waves, at most 6 sessions at once. Mission `mnt-3804f3e
 - "Decisions first" names the decisions a slice builds on (`B D-4` is decision D-4 of spec B). All
   are answered, at the default.
 - **Shared docs.** No slice edits `CHANGELOG.md`, `docs/harnu-features.md` or `docs/user/`. A slice
-  with something to say there adds `docs/plans/memory-chapter-6-fragments/<slice id>.md`, one heading
+  with something to say there adds a fragment file named after its slice, one heading
   per target file. The fragments are tracked; `F-S-6` writes the three targets once and removes them.
 - **Gates.** Each slice passes typecheck, lint, tests, format, the English gate, the spec gate and the
   identifier test. The changelog, awareness and user-docs gates judge the one final pull request,
