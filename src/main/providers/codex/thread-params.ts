@@ -1,9 +1,9 @@
 /**
  * What Harnu asks of Codex when it starts or resumes a thread (T545 F5). Who answers its requests is
  * always sent, {@link ASKED}. Of the rest, only what the operator chose: a field left out keeps the
- * value of Codex's own `config.toml`. Harnu's instructions
- * leave Codex's base text alone (`baseInstructions`), but `developerInstructions` takes the place of
- * the operator's own `developer_instructions`, so those go in it too: {@link besideOwn}.
+ * value of Codex's own `config.toml`. Harnu's instructions leave Codex's base text alone
+ * (`baseInstructions`), but `developerInstructions` takes the place of the operator's own
+ * `developer_instructions`, so those go in it too: {@link besideOwn}.
  */
 import { basename } from 'node:path'
 import type { LaunchRequest, Posture } from '../../../shared/agent-adapter'
