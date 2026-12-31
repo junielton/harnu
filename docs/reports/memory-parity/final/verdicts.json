@@ -76,7 +76,7 @@
     "row": "R10",
     "harnu": {
       "kind": "probe",
-      "text": "commit 87a802732: SessionEnd and compaction write the digest and the handoff at once, a turn that only ends does after 5 quiet minutes; before that a new session started by the operator in Harnu is told at once what the newest other open session of the operator was last asked (one line, at most 200 characters, masked). Harnu says less than ai-memory, which gives the last prompt, in these cases: a claude started outside Harnu gets the line without the text; a session with no process running (closed or parked) is not quoted by this line; no text when the newest request is a short slash command, words typed to reject a tool call, a queued line not delivered or an image alone; only one other session is named, never an agent's (tests: handoff-freshness, digest-engine; not seen in a live app)"
+      "text": "commit 87a802732: SessionEnd and compaction write the digest and the handoff at once, a turn that only ends does after 5 quiet minutes; before that a new session started by the operator in Harnu is told at once what the newest other open session of the operator was last asked (one line, at most 200 characters, masked). Harnu says less than ai-memory, which gives the last prompt, in these cases: a claude started outside Harnu gets the line without the text; a session just closed or parked, with no process running, is not quoted by this line; no text when the newest request is a short slash command, words typed to reject a tool call, a queued line not delivered or an image alone; only one other session is named, never an agent's (tests: handoff-freshness, digest-engine; not seen in a live app)"
     },
     "theirs": {
       "kind": "probe",
