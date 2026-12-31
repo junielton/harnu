@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { mkRealTmp } from './helpers/tmp'
 
@@ -13,6 +13,21 @@ vi.mock('../src/shared/experiments', () => ({
     decideBy: '2099-01-01'
   }))
 }))
+
+/** Writes to reject before the real one runs again: a disk that fails once. */
+const disk = vi.hoisted(() => ({ failNext: 0 }))
+vi.mock('../src/main/mcp/atomic-write', async (original) => {
+  const real = await original<typeof import('../src/main/mcp/atomic-write')>()
+  return {
+    atomicWriteFile: async (...args: Parameters<typeof real.atomicWriteFile>): Promise<void> => {
+      if (disk.failNext > 0) {
+        disk.failNext -= 1
+        throw new Error('disk full')
+      }
+      return real.atomicWriteFile(...args)
+    }
+  }
+})
 
 type Store = typeof import('../src/main/experiments')
 
@@ -31,7 +46,78 @@ beforeEach(() => {
   dir = mkRealTmp('harnu-experiments-')
   file = join(dir, 'experiments.json')
 })
-afterEach(() => rmSync(dir, { recursive: true, force: true }))
+afterEach(() => {
+  disk.failNext = 0
+  rmSync(dir, { recursive: true, force: true })
+})
+
+/** What the file really becomes unwritable as: a directory with something in it. */
+function blockFile(): void {
+  rmSync(file, { force: true })
+  mkdirSync(join(file, 'inside'), { recursive: true })
+}
+
+describe('a failed write', () => {
+  async function watched(): Promise<{ store: Store; heard: Array<[string, boolean]> }> {
+    const store = await boot()
+    const heard: Array<[string, boolean]> = []
+    store.onExperimentChange((id, on) => heard.push([id, on]))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    return { store, heard }
+  }
+  afterEach(() => void vi.restoreAllMocks())
+
+  it('puts the value back, tells the listeners and rejects', async () => {
+    const { store, heard } = await watched()
+    const pushed: unknown[] = []
+    store.onExperimentsState((s) => pushed.push(s.enabled['fixture-a'] === true))
+    blockFile()
+    await expect(store.setExperimentOn('fixture-a', true)).rejects.toThrow()
+    expect(store.isExperimentOn('fixture-a' as never)).toBe(false)
+    expect(heard).toEqual([
+      ['fixture-a', true],
+      ['fixture-a', false]
+    ])
+    expect(pushed).toEqual([true, false])
+  })
+
+  it('ends on what the file holds after two quick clicks that both fail', async () => {
+    const { store, heard } = await watched()
+    blockFile()
+    const done = await Promise.allSettled([
+      store.setExperimentOn('fixture-a', true),
+      store.setExperimentOn('fixture-a', false)
+    ])
+    expect(done.map((d) => d.status)).toEqual(['rejected', 'rejected'])
+    expect(store.isExperimentOn('fixture-a' as never)).toBe(false)
+    expect(heard).toEqual([
+      ['fixture-a', true],
+      ['fixture-a', false]
+    ])
+  })
+
+  it('drops only its own change when the next write works', async () => {
+    const { store, heard } = await watched()
+    disk.failNext = 1
+    const done = await Promise.allSettled([
+      store.setExperimentOn('fixture-a', true),
+      store.setExperimentOn('fixture-b', true)
+    ])
+    expect(done.map((d) => d.status)).toEqual(['rejected', 'fulfilled'])
+    expect(store.experimentsState().enabled).toEqual({ 'fixture-b': true })
+    expect(heard.at(-1)).toEqual(['fixture-a', false])
+    expect((await boot()).experimentsState().enabled).toEqual({ 'fixture-b': true })
+  })
+
+  it('goes back to the last value written, not to off', async () => {
+    const { store, heard } = await watched()
+    await store.setExperimentOn('fixture-a', true)
+    disk.failNext = 1
+    await expect(store.setExperimentOn('fixture-a', false)).rejects.toThrow('disk full')
+    expect(store.isExperimentOn('fixture-a' as never)).toBe(true)
+    expect(heard.at(-1)).toEqual(['fixture-a', true])
+  })
+})
 
 describe('a switch', () => {
   it('is off with no file, and before the store is initialised', async () => {

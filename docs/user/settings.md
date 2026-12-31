@@ -284,7 +284,7 @@ trial; with nothing to try, you don't see it.
 Each row is one feature: its name, one sentence about it and a switch.
 
 - Every feature is **off** until you turn it on. Off, Harnu behaves as if the feature did not exist.
-- A switch applies at once, in every window, without a restart, and Harnu remembers it.
+- A switch applies at once, in every window, without a restart, and Harnu remembers it. If it cannot be saved, the switch goes back and Harnu tells you.
 - A row can show how the feature is doing for you, for example "You replied to 41 of 50". Harnu
   counts that on your machine only.
 - Every feature has a date by which it either becomes a normal feature or is removed. Nothing stays

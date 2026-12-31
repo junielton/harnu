@@ -18,9 +18,15 @@ import {
 
 type ChangeListener = (id: ExperimentId, on: boolean) => void
 type StateListener = (state: ExperimentsState) => void
+type Change = (state: ExperimentsState) => ExperimentsState
 
 let filePath: string | null = null
+/** What readers see: `saved` plus the changes still being written. */
 let state: ExperimentsState = { enabled: {}, results: {} }
+/** What the file holds. */
+let saved: ExperimentsState = state
+/** Changes not written yet, oldest first. */
+let pending: Change[] = []
 const changeListeners = new Set<ChangeListener>()
 const stateListeners = new Set<StateListener>()
 /** Writes run one after another, so the last one on disk is the last change. */
@@ -65,6 +71,8 @@ export function initExperiments(file: string): void {
   } catch {
     state = { enabled: {}, results: {} }
   }
+  saved = state
+  pending = []
 }
 
 export function experimentsState(): ExperimentsState {
@@ -99,15 +107,43 @@ function tell<A extends unknown[]>(listeners: Set<(...args: A) => void>, ...args
   }
 }
 
-/** Apply now, tell the listeners, then persist. */
-function commit(next: ExperimentsState): Promise<void> {
+/** Make `next` what readers see, and tell whoever follows it. */
+function show(next: ExperimentsState): void {
+  const before = state
   state = next
   tell(stateListeners, state)
+  for (const id of new Set([...Object.keys(before.enabled), ...Object.keys(next.enabled)])) {
+    const on = next.enabled[id] === true
+    if (on !== (before.enabled[id] === true)) tell(changeListeners, id as ExperimentId, on)
+  }
+}
+
+/**
+ * Apply now, tell the listeners, then persist. A change whose write fails is dropped: readers go
+ * back to what the file holds, plus the changes still waiting for their turn.
+ */
+function commit(change: Change): Promise<void> {
   const file = filePath
-  if (file === null) return Promise.resolve()
+  if (file === null) {
+    show(change(state))
+    saved = state
+    return Promise.resolve()
+  }
+  pending.push(change)
+  show(change(state))
   const write = writes.then(async () => {
-    mkdirSync(path.dirname(file), { recursive: true })
-    await atomicWriteFile(file, JSON.stringify({ version: 1, ...state }, null, 2) + '\n', 0o600)
+    const next = change(saved)
+    try {
+      mkdirSync(path.dirname(file), { recursive: true })
+      await atomicWriteFile(file, JSON.stringify({ version: 1, ...next }, null, 2) + '\n', 0o600)
+      saved = next
+      pending.shift()
+    } catch (e) {
+      pending.shift()
+      console.error(`[experiments] not saved: ${(e as Error)?.message ?? e}`)
+      show(pending.reduce((s, waiting) => waiting(s), saved))
+      throw e
+    }
   })
   writes = write.catch(() => {})
   return write
@@ -121,9 +157,7 @@ export async function setExperimentOn(id: string, on: boolean): Promise<Experime
   assertRegistered(id)
   if (typeof on !== 'boolean') throw new Error('An experiment switch is true or false')
   if ((state.enabled[id] === true) === on) return state
-  const written = commit({ ...state, enabled: { ...state.enabled, [id]: on } })
-  tell(changeListeners, id as ExperimentId, on)
-  await written
+  await commit((s) => ({ ...s, enabled: { ...s.enabled, [id]: on } }))
   return state
 }
 
@@ -138,5 +172,6 @@ export async function setExperimentResult(
   values: ExperimentResult
 ): Promise<void> {
   assertRegistered(id)
-  await commit({ ...state, results: { ...state.results, [id]: numbersOnly(values) } })
+  const numbers = numbersOnly(values)
+  await commit((s) => ({ ...s, results: { ...s.results, [id]: numbers } }))
 }

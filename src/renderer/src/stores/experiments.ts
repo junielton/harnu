@@ -6,6 +6,8 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import type { ExperimentId, ExperimentResult, ExperimentsState } from '../../../shared/experiments'
+import { i18n } from '../i18n'
+import { useUiStore } from './ui'
 
 export const useExperimentsStore = defineStore('experiments', () => {
   const enabled = ref<Record<string, boolean>>({})
@@ -37,8 +39,13 @@ export const useExperimentsStore = defineStore('experiments', () => {
     try {
       apply(await window.api.experimentsSet(id, on))
     } catch {
-      // The write failed: show what main holds.
+      // The write failed and main took the value back: show what it holds, and say so.
       apply(await window.api.experimentsGet())
+      useUiStore().pushToast({
+        kind: 'danger',
+        title: i18n.global.t('settings.experimental.saveFailed'),
+        key: 'experiments-save-failed'
+      })
     }
   }
 

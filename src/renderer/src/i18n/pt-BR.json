@@ -1520,6 +1520,9 @@
       "label": "Fazer as sessões saberem do Harnu",
       "description": "Diz a cada sessão do Claude que ela roda dentro do Harnu — os MCP verbs, a galeria de imagens e a Approval Inbox que ela pode usar. Adicionado ao --append-system-prompt (algumas centenas de tokens, cacheado), sem substituir o seu."
     },
+    "experimental": {
+      "saveFailed": "Não foi possível salvar essa chave."
+    },
     "tabs": {
       "general": "Geral",
       "keybindings": "Atalhos de teclado",

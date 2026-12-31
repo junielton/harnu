@@ -9478,6 +9478,8 @@ for it opens General.
   every window, with no restart and no Save button, and survives a restart.
 - **Decision date:** every registry entry carries the date on which the feature becomes a normal one or
   is deleted. A test fails once it has passed; the date is not drawn in the row.
+- **Save failure:** a switch whose value cannot be written goes back to what it was, and one `danger`
+  toast says so (`settings.experimental.saveFailed`; a second failure replaces it).
 - **Search:** the tab matches "experimental"/"experiment"/"trial"; each row also matches its own name and
   sentence, and is listed as a setting result under the tab.
 

@@ -183,6 +183,19 @@ describe('with experiments', () => {
 })
 
 describe('the renderer store', () => {
+  it("shows one failure toast and main's value when a switch cannot be saved", async () => {
+    set.mockImplementation(async () => {
+      throw new Error('EISDIR')
+    })
+    const store = useExperimentsStore()
+    await flushPromises()
+    await Promise.all([store.set('fixture-a', true), store.set('fixture-a', false)])
+    expect(store.isOn('fixture-a' as never)).toBe(false)
+    expect(useUiStore().toasts.map((t) => [t.kind, t.title])).toEqual([
+      ['danger', "Couldn't save that switch."]
+    ])
+  })
+
   it('keeps a pushed state over an older answer to its first read', async () => {
     let answer: (s: ExperimentsState) => void = () => {}
     ;(window as unknown as { api: Record<string, unknown> }).api = {
