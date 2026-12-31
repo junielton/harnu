@@ -53,6 +53,9 @@ import ptBR from '../src/renderer/src/i18n/pt-BR.json'
 import MemoryKeptStrip from '../src/renderer/src/components/MemoryKeptStrip.vue'
 import type { PromptIndex } from '../src/main/mcp/prompt-index'
 
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
+
 useFakeHome()
 
 const FOLDER = '/w/org-a/api-gateway'

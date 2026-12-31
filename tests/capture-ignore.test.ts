@@ -35,6 +35,9 @@ import { digestRefusal, sessionDigestsStamp } from '../src/main/session-digests'
 import { deriveTranscriptTruth } from '../src/main/transcript-truth'
 import { useFakeHome } from './helpers/fake-home'
 
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
+
 // The real reader, counted.
 vi.mock('../src/main/mcp/digest-io', async (original) => {
   const real = await original<typeof import('../src/main/mcp/digest-io')>()

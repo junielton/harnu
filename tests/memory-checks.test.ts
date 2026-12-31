@@ -36,6 +36,9 @@ import { renderTypedPage, type TypedPageFields } from '../src/main/mcp/memory-pa
 import { mkRealTmp } from './helpers/tmp'
 import { useFakeHome } from './helpers/fake-home'
 
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
+
 useFakeHome()
 
 afterEach(() => {
@@ -52,7 +55,9 @@ const DAY = '2027-01-20'
 const WHEN = `${DAY}T12:00:00Z`
 
 const cleanEnv = (): NodeJS.ProcessEnv =>
-  Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
+  Object.fromEntries(
+    Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_') || k.startsWith('GIT_CONFIG'))
+  )
 
 function g(repo: string, ...args: string[]): string {
   return execFileSync(

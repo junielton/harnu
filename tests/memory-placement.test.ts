@@ -28,6 +28,9 @@ import { renderProvenance } from '../src/main/mcp/memory-core'
 import { mkRealTmp } from './helpers/tmp'
 import { useFakeHome } from './helpers/fake-home'
 
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
+
 const h = vi.hoisted(() => ({
   userDataDir: '',
   repo: '',
@@ -628,7 +631,9 @@ describe('the words for summaries', () => {
 
 function git(cwd: string, ...args: string[]): void {
   const env = Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_'))
+    Object.entries(process.env).filter(
+      ([name]) => !name.startsWith('GIT_') || name.startsWith('GIT_CONFIG')
+    )
   )
   execFileSync(
     'git',

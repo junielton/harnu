@@ -42,6 +42,9 @@ import {
 import { SAFE_GRANT_VERBS } from '../src/main/mcp/tool-catalog'
 import { OBSERVE_MCP_ALLOW } from '../src/main/scheduler-core'
 
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
+
 vi.mock('electron', () => ({
   app: {
     isPackaged: false,

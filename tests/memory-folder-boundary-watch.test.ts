@@ -27,6 +27,9 @@ import { realEventSourceDeps } from '../src/main/automations/event-sources-wirin
 import { realTmpdir } from './helpers/tmp'
 import { useFakeHome } from './helpers/fake-home'
 
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
+
 useFakeHome()
 
 const posixOnly = process.platform === 'win32'

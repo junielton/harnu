@@ -62,6 +62,9 @@ import {
 } from '../src/main/session-records'
 import { encodePathToSlug } from '../src/shared/claude-slug'
 
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
+
 useFakeHome()
 
 const STARTING = '00000000-0000-4000-8000-000000000000'

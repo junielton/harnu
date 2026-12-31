@@ -18,6 +18,9 @@ import { createHandoffWriter, type HandoffDeps } from '../src/main/memory-handof
 import { buildMemoryWrite, memoryDirFor } from '../src/main/mcp/memory-core'
 import { setSessionDigests } from '../src/main/session-digests'
 
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
+
 const T0 = Date.parse('2026-12-23T13:00:00.000Z')
 const SID = '7d2ce4e5-af5f-48d9-b20c-ade2f1608e8c'
 const OTHER = '99999999-0000-4000-8000-000000000009'

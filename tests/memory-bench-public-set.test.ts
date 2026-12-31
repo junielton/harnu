@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { rmSync, writeFileSync } from 'node:fs'
@@ -8,6 +8,9 @@ import { fold, holds, loadSet } from '../scripts/memory-bench-corpus.mjs'
 import { makeFiller } from '../scripts/memory-bench-filler.mjs'
 import { mkRealTmp } from './helpers/tmp'
 import { findSecret } from '../src/main/mcp/secret-patterns'
+
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
 
 /**
  * The public set of the memory parity benchmark and its filler (spec
@@ -309,7 +312,11 @@ printf '{"structured_output":{"also":["a:%s","b","c","d","e"]}}' "$q"
     )
     chmodSync(join(bin, 'claude'), 0o755)
     const env = {
-      ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))),
+      ...Object.fromEntries(
+        Object.entries(process.env).filter(
+          ([k]) => !k.startsWith('GIT_') || k.startsWith('GIT_CONFIG')
+        )
+      ),
       PATH: `${bin}${delimiter}${process.env.PATH}`
     }
     const git = (...args: string[]): void => {

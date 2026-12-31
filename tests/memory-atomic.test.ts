@@ -52,6 +52,9 @@ import {
 import { fileTriggerMatches } from '../src/main/automations/events-core'
 import { realTmpdir } from './helpers/tmp'
 
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
+
 const NOW = Date.parse('2026-11-02T10:00:00Z')
 const SESSION = 'sessions/2026-11-02-abcdef12'
 /** A temporary file as a write that died with the process would leave it. */
