@@ -409,7 +409,7 @@ async function create(): Promise<void> {
 
   try {
     // Rejects on failure; the engine has already rolled back any partial state.
-    await window.api.worktreeCreate({
+    const created = await window.api.worktreeCreate({
       repoPath: repo,
       branch: b,
       baseRef: effectiveBaseRef.value,
@@ -420,7 +420,17 @@ async function create(): Promise<void> {
     })
     markAllDone()
     teardownProgress()
-    ui.pushToast({ kind: 'success', title: t('worktree.create.toastCreated') })
+    const warnings = created?.warnings ?? []
+    if (warnings.length > 0) {
+      ui.pushToast({
+        kind: 'warning',
+        title: t('worktree.create.toastCreatedWarnings'),
+        description: warnings.join('\n'),
+        timeoutMs: 0
+      })
+    } else {
+      ui.pushToast({ kind: 'success', title: t('worktree.create.toastCreated') })
+    }
     ui.closeDialog()
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)

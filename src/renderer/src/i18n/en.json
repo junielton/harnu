@@ -1141,6 +1141,7 @@
       "inheritControl": "Let this worktree inherit agent control from the repo — agents may act in it without a separate grant. Uncheck to keep it off; you can revoke it later from the repo.",
       "warningsLabel": "Warnings",
       "toastCreated": "Worktree created",
+      "toastCreatedWarnings": "Worktree created with warnings",
       "toastFailed": "Couldn't create worktree",
       "errors": {
         "targetExists": "A folder already exists at {path}.",

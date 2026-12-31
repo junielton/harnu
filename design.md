@@ -10320,7 +10320,10 @@ failure — the engine already rolled back (no partial worktree), so the app mar
 current stage as `failed`, shows `e.message` verbatim inline + a `danger` toast
 `Couldn't create worktree` and **keeps the dialog open**. Success → `success` toast
 `Worktree created` + closes (the engine emits `folders:adopted`, the store
-groups the new worktree on its own). The subscription is **always** torn down when the
+groups the new worktree on its own). A success that returns **warnings** shows one
+`warning` toast `Worktree created with warnings` instead, with the warnings as its
+text; it stays until dismissed, because a warning can mean the worktree lacks a
+protection the repo asked for. The subscription is **always** torn down when the
 create settles (success or failure) and on close/unmount. **UI-only** channel.
 
 ### New folder

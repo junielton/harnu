@@ -1141,6 +1141,7 @@
       "inheritControl": "Deixar esta worktree herdar o controle de agente do repo — agentes podem agir nela sem uma liberação separada. Desmarque para manter desligado; você pode revogar depois pelo repo.",
       "warningsLabel": "Avisos",
       "toastCreated": "Worktree criada",
+      "toastCreatedWarnings": "Worktree criada com avisos",
       "toastFailed": "Não foi possível criar a worktree",
       "errors": {
         "targetExists": "Já existe uma pasta em {path}.",
