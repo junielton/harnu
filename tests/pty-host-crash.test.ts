@@ -8,6 +8,9 @@ import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { realTmpdir } from './helpers/tmp'
 
+// The app tests load `pty.ts` and all it imports again: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
+
 const h = vi.hoisted(() => ({
   userDataDir: '',
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
@@ -768,8 +771,13 @@ function loopbackHost(
 }
 
 describe('the app when its host is lost', () => {
+  /** The app of the test that runs, stopped after it: one that timed out does not reach its own stop. */
+  let started: ReturnType<typeof startApp> | undefined
+  const app = (asynchronous = false): ReturnType<typeof startApp> =>
+    (started = startApp(asynchronous))
+
   /** `pty.ts` with the switch on, over loopback hosts. */
-  async function app(asynchronous = false): Promise<{
+  async function startApp(asynchronous = false): Promise<{
     pty: typeof import('../src/main/pty')
     hosts: ReturnType<typeof loopbackHost>[]
     sent: { channel: string; payload: Record<string, unknown> }[]
@@ -823,7 +831,10 @@ describe('the app when its host is lost', () => {
     }
   }
 
-  afterEach(() => {
+  afterEach(async () => {
+    const a = await started?.catch(() => undefined)
+    started = undefined
+    a?.stop()
     vi.unstubAllEnvs()
     h.spawned.length = 0
     h.handlers.clear()
