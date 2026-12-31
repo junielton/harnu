@@ -176,10 +176,10 @@ export function digestDay(page: string, text: string | Buffer): string | undefin
 
 /**
  * S-11: `items` with the cold ones behind. In a match group (below {@link REST}) the fresh pages
- * below a cold one come up to stand before it, as a successor does: the cold page passes no page of
- * another group, and a limit cuts it only for one of its own. A cold page with no word of the query
- * (from {@link LINKED}) is no match, and goes down behind the fresh ones of its standing. Pages that
- * lack a word do not move: {@link restFactor} has weighed their age.
+ * below a cold one come up to stand before it, as a successor does: no page of another group gets
+ * ahead of the cold one, and in one list a limit cuts it only for a page of its own group. A cold
+ * page a link added (from {@link LINKED}) is no match, and goes down behind the fresh ones added as
+ * it was. Pages that lack a word do not move: {@link restFactor} has weighed their age.
  */
 export function coldLast<T>(
   items: readonly T[],
