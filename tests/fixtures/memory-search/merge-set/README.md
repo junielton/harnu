@@ -14,6 +14,8 @@ candidate rule ran.
 
 ## How it is counted
 
+Commit hashes here are named as measured, before the chapter was rebased: a clone may not hold them.
+
 `node scripts/memory-merge-places.mjs <commit> ...` prints parts a and b (the two halves above) and
 part c (`../merge-set-c`) for the search of each commit. Each memory holds **3,600 pages**: these 80
 and invented filler made from the set's own words. A question is right when **one of the first five
