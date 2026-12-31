@@ -891,6 +891,46 @@ describe('a read-only session whose terminal opens another conversation (stp-10)
     expect(said[0].ref).toEqual({ harnuSessionId: 'row-2', nativeId: boundTo().at(-1) })
   })
 
+  describe('one opened again, or copied, that nobody names a posture for', () => {
+    const open = async (how: 'resume' | 'fork', from: string): Promise<void> => {
+      const { posture: _p, ...req } = launchReq('row-2', CWD)
+      h.codex.on('thread/fork', (c) =>
+        c.reply({
+          ...h.codex.threadAnswer('fork-1'),
+          sandbox: { type: from.startsWith('thr-') ? 'readOnly' : 'workspaceWrite' }
+        })
+      )
+      if (how === 'resume') await h.adapter.resume!({ ...req, nativeId: from })
+      else await h.adapter.fork!({ ...req, fromNativeId: from })
+      readOnlyAtStart = 0
+      server = h.codex.started[1]
+      s = script(server)
+      s.threadStarted('new-1')
+      await joined('new-1')
+      await tick()
+    }
+
+    it.each(['resume', 'fork'] as const)(
+      '%s of a read-only one: it says so, and /new stays read-only',
+      async (how) => {
+        await open(how, 'thr-9')
+        expect(sent('thread/settings/update')).toEqual([{ threadId: 'new-1', ...READ_ONLY }])
+        expect(told()).toEqual([[how === 'fork' ? 'fork-1' : 'thr-9', { readOnly: 'holds' }]])
+      }
+    )
+
+    it.each(['resume', 'fork'] as const)(
+      '%s of one that can write: /new keeps the config’s sandbox',
+      async (how) => {
+        await open(how, 'old-9')
+        expect(sent('thread/settings/update')).toEqual([
+          { threadId: 'new-1', approvalsReviewer: 'user' }
+        ])
+        expect(told()).toEqual([])
+      }
+    )
+  })
+
   it('/new and /clear stay read-only, and no folder is named', async () => {
     await started('read-only')
     s.threadStarted('new-1')
