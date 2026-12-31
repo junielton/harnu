@@ -5091,6 +5091,7 @@
     "findLabel": "Buscar",
     "new": "Nova",
     "newHere": "Nova aqui",
+    "clientNote": "O {client} não roda automações. Ele não tem uma lista exata de ferramentas só de leitura, e as automações que fazem mudanças rodam só no Claude Code.",
     "caption": "Roda no relógio e em eventos do GitHub, de sessões, missões, cards e arquivos. Nada roda com o Harnu fechado.",
     "needs": {
       "title": "Precisa de você",

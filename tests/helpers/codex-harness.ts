@@ -14,6 +14,7 @@ const page = (name: string): string =>
 const PAGES: Record<string, string> = {
   '--help': page('help.txt'),
   'app-server --help': page('help-app-server.txt'),
+  'exec --help': page('help-exec.txt'),
   'resume --help': page('help-resume.txt')
 }
 

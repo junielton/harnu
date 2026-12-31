@@ -19,7 +19,8 @@
 import type { DeclaredCommand, DeclaredFlag, DeclaredHookEvent } from '../../contract/surface-core'
 
 /** A manifest capability a declared item gates. The probe switches it off when the item is gone. */
-export type CodexGate = 'resume' | 'fork' | 'answersApprovals' | 'launch.effort' | 'launch.postures'
+export type CodexGate =
+  'resume' | 'fork' | 'answersApprovals' | 'headless' | 'launch.effort' | 'launch.postures'
 
 /** The version `surface.json` and the fixtures were captured from. */
 export const CODEX_TESTED_VERSION = '0.180.0'
@@ -32,10 +33,16 @@ export const CODEX_TESTED_VERSION = '0.180.0'
 export const CODEX_TESTED_RANGE = { min: '0.180.0', max: '0.180.0' } as const
 
 /** The subcommands whose own help is part of the snapshot (the top level is always read). */
-export const CODEX_SURFACE_SUBCOMMANDS = ['app-server', 'resume'] as const
+export const CODEX_SURFACE_SUBCOMMANDS = ['app-server', 'exec', 'resume'] as const
 
 const SERVER = 'providers/codex/server-spec.ts'
 const RPC = 'providers/codex/rpc-client.ts, from the adapter'
+
+const headless = (flag: string, what: string): DeclaredFlag<CodexGate> => ({
+  flag,
+  usedBy: `providers/codex/headless-args.ts (T545 F9): ${what}`,
+  gates: ['headless']
+})
 
 export const CODEX_DECLARED_FLAGS: readonly DeclaredFlag<CodexGate>[] = [
   // Harnu's settings go in the thread's parameters, never as `-c` on a command line.
@@ -45,7 +52,15 @@ export const CODEX_DECLARED_FLAGS: readonly DeclaredFlag<CodexGate>[] = [
     gates: ['resume', 'fork']
   },
   { flag: '--listen', usedBy: `${SERVER}: \`app-server --listen unix://…\`` },
-  { flag: '--version', usedBy: 'providers/codex/probe.ts (version probe)' }
+  { flag: '--version', usedBy: 'providers/codex/probe.ts (version probe)' },
+  headless('--json', 'one event per line'),
+  headless('--ephemeral', 'the run leaves no session behind'),
+  headless('--sandbox', 'read-only'),
+  headless('--ignore-rules', 'an `allow` rule would run outside the sandbox'),
+  headless('--approvals-reviewer', 'no automatic reviewer approves in the operator’s place'),
+  headless('--skip-git-repo-check', 'a folder without git'),
+  headless('--model', 'the model'),
+  headless('--effort', 'the effort')
 ]
 
 export const CODEX_DECLARED_COMMANDS: readonly DeclaredCommand<CodexGate>[] = [
@@ -54,6 +69,11 @@ export const CODEX_DECLARED_COMMANDS: readonly DeclaredCommand<CodexGate>[] = [
     command: 'resume',
     usedBy: `${SERVER}: the TUI opens a new or an old session`,
     gates: ['resume', 'fork']
+  },
+  {
+    command: 'exec',
+    usedBy: 'providers/codex/headless-args.ts (T545 F9): a headless run',
+    gates: ['headless']
   },
   {
     command: 'app-server generate-json-schema',
@@ -148,6 +168,8 @@ const RECHECK_R =
 
 const RECHECK_T = 'Run evals/t545-codex/run.sh with SCENARIOS=trust.mjs against the new version.'
 const RECHECK_L = 'Run evals/t545-codex/run.sh with SCENARIOS=listing.mjs against the new version.'
+const HEADLESS = 'evals/t545-codex/results/0.180.0/ (T545-F9, on 0.180.0): the headless run'
+const RECHECK_H = 'Run evals/t545-codex/run.sh with SCENARIOS=headless.mjs against the new version.'
 
 /** What Harnu relies on that neither the help nor the schema says. */
 export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
@@ -305,5 +327,19 @@ export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
       '`thread/resume` of a thread that another server runs fails with "already has an active writer". The daemon of a plain `codex` keeps a thread for about a minute after its terminal quit.',
     evidence: `${RECHECKED}, L7`,
     recheck: RECHECK_L
+  },
+  {
+    id: 'exec-event-stream',
+    claim:
+      '`codex exec --json` ends each turn with `turn.completed` and its usage, or with `turn.failed` and the reason. A run that was stopped has neither. An item of type `error` is a warning. The usage counts the whole thread.',
+    evidence: `${HEADLESS}, H1 to H3`,
+    recheck: RECHECK_H
+  },
+  {
+    id: 'exec-rules-and-reviewer',
+    claim:
+      'In `codex exec --sandbox read-only` a command that an `allow` rule names runs outside the sandbox. With `--ignore-rules` and `--approvals-reviewer user` it does not, and a request to leave the sandbox fails.',
+    evidence: `${HEADLESS}, H4`,
+    recheck: RECHECK_H
   }
 ]

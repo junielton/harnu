@@ -27,6 +27,7 @@ const page = (name: string): string =>
 const PAGES: Record<string, string> = {
   '--help': page('help.txt'),
   'app-server --help': page('help-app-server.txt'),
+  'exec --help': page('help-exec.txt'),
   'resume --help': page('help-resume.txt')
 }
 
@@ -66,7 +67,7 @@ function fake(store = memoryStore()) {
   return { deps, calls, store, state }
 }
 
-const PROBE_CALLS = ['--version', '--help', 'app-server --help', 'resume --help']
+const PROBE_CALLS = ['--version', '--help', 'app-server --help', 'exec --help', 'resume --help']
 
 describe('the Codex probe', () => {
   it('the CLI runs once per installed version', async () => {
@@ -140,6 +141,18 @@ describe('the Codex probe', () => {
     expect(CODEX_MANIFEST_DEFAULTS.fork).toBe(true)
     expect(applyCodexGates(CODEX_MANIFEST_DEFAULTS, gates).fork).toBe(false)
   })
+
+  it.each(['--json', '--ephemeral', '--ignore-rules', '--approvals-reviewer', 'exec'])(
+    'a headless run is off without %s (T545 F9)',
+    (name) => {
+      const surface = structuredClone(snapshot) as CodexSurface
+      surface.options = surface.options.filter((o) => o !== name)
+      surface.commands[''] = surface.commands[''].filter((c) => c !== name)
+      const gates = codexOffGates(missingCodexDeclared(surface))
+      expect(CODEX_MANIFEST_DEFAULTS.headless).toBe(true)
+      expect(applyCodexGates(CODEX_MANIFEST_DEFAULTS, gates).headless).toBe(false)
+    }
+  )
 
   it.each([
     ['serverRequests', 'item/commandExecution/requestApproval'],

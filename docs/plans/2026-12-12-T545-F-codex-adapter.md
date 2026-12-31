@@ -276,7 +276,7 @@ their **live state** reads `unknown` (D-7).
 | `toolCallGate`          | `none`; `per-call` after F6 if F1 S5 passes      | Through `PreToolUse` (doc: can deny). Whether it fires for every call under every policy is **unverified** (§5.2). The protocol has no rule set to make it `rules`.                                          |
 | `instructionInjection`  | `append` after F5                                | `developerInstructions` on `thread/start` (P7), `developer_instructions` config (doc). `baseInstructions` and `model_instructions_file` replace the vendor prompt and are not used. Effect **unverified**.   |
 | `mcpRegistration`       | `launch` after F5                                | `mcp_servers.<id>.url` + `bearer_token_env_var` (doc), passed with `-c` on Harnu's server. Per-session scoping depends on D-3 (F1 S6).                                                                       |
-| `headless`              | `true` after F9                                  | `codex exec --json` (P5). Output shape **unverified** (needs a signed-in run).                                                                                                                               |
+| `headless`              | `true` (F9)                                      | `codex exec --json` (P5), read by `headless-output.ts`. No path starts a run.                                                                                                                                |
 | `answersApprovals`      | `true` after F5 if F1 S3 passes                  | §5.3.                                                                                                                                                                                                        |
 | `externalSessions`      | `all` (history) — see D-7                        | `thread/list` on the operator's `CODEX_HOME` lists every materialized thread (P8, doc). Live events only for threads on Harnu's server.                                                                      |
 | `receivesMessages`      | `false`; `true` after F10                        | `turn/start` / `turn/steer` (P6) plus `message_read` through Harnu's MCP. TUI rendering of a turn another client started **unverified** (F1 S9).                                                             |
@@ -547,6 +547,12 @@ seam is complete; `validateModel` for Codex. Every worker mode is refused for Co
 - `create_worker({ provider: 'codex', mode: 'observe' })` is refused `OBSERVE_NOT_SUPPORTED`, and the store is
   unchanged.
 - The headless parser reads the committed `exec --json` fixture into a `HeadlessResult` with its turns and usage.
+
+**As built, 2026-12-31:** the refusals also cover `create_automation` and `update_automation`, which came after
+this plan, and the guide is `docs/user/automations.md` (`scheduler.md` only points there). Without its git check a
+run needs `--skip-git-repo-check`. `--sandbox read-only` alone is not read-only: an `allow` rule of the operator
+runs its command outside the sandbox, so a run also gets `--ignore-rules` and `--approvals-reviewer user`
+(`evals/t545-codex/headless.mjs`, H4). 0.180.0 prints the same events and fields as the 0.174.0 recording.
 
 **Size:** 2 to 3 days. **Depends on:** F5, and a signed-in fixture capture (D-1). **Parallel with:** F6, F7, F10.
 

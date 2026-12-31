@@ -12,6 +12,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-31
 
+### Added
+
+- **Experimental: Harnu says why Codex can't run automations.** Creating an automation on Codex CLI, or moving one there, is refused with the reason and nothing is saved: Codex has no exact list of read-only tools, and automations that make changes run on Claude Code only. While Codex is on, the Automations screen says so too.
+
 ### Fixed
 
 - Experimental Codex, Copilot and Antigravity sessions: a request that waits in **Needs you** keeps its folder and session name when a new session appears in the list, and after `/new` in Codex. The session no longer shows there a second time as "Needs your input".

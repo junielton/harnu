@@ -373,6 +373,8 @@ A session can also **list the automations that already exist**, either everywher
 
 **An automation can run on another client (experimental).** With the GitHub Copilot CLI turned on in Settings → Clients, a session can create an automation on Copilot, or move one there. It must name a Copilot model. Moving one back to Claude Code needs a Claude model in the same change. Only read-only (`observe`) automations are allowed on Copilot.
 
+No automation runs on Codex CLI or Antigravity CLI. Harnu refuses both kinds with the reason, before it would ask you anything, and saves nothing. See [why](automations.md#automations-on-another-client-experimental).
+
 Some automations Copilot can't run: an `act` one, one with a Claude model name, or one with a system prompt. Harnu refuses these with the reason before anything is saved. It also refuses them before it would ask you to confirm, so you are never asked about a change that would fail anyway. A change is checked against the automation as it is when the change is saved, so two edits at once can't leave one that Copilot can't run.
 
 Until Harnu has been able to check the installed Copilot CLI, it also refuses a new Copilot automation, and any change to a Copilot automation's client, mode, model or system prompt (`CLIENT_UNCHECKED`). The list a session reads tells it which client each automation runs on. See [Automations on another client](automations.md#automations-on-another-client-experimental).

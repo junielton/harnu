@@ -15,6 +15,7 @@
 //   PATCHTEXT <json>     -> apply_patch with the patch text of a JSON string
 //   PATCHSTREAM <file>   -> the PATCH call, its input sent as deltas first
 //   FAIL <code>          -> response.failed with that error code
+//   PHASES               -> a message of phase "commentary", then one of phase "final_answer" (T545 F9)
 //   A >>> B              -> A, then B once A's output came back (T545 F5 recheck)
 //   anything else        -> "ok"
 // After a tool output comes back, the model answers "done: <first 80 chars of the output>".
@@ -205,6 +206,9 @@ const server = http.createServer((req, res) => {
       // "namespace/name" calls a tool inside a namespace (MCP servers are offered as one).
       const [ns, name] = m[1].includes('/') ? m[1].split('/') : [undefined, m[1]]
       fnCall(res, k, name, JSON.parse(m[2]), ns)
+    } else if (script === 'PHASES') {
+      message(res, k, 'thinking aloud', 'commentary')
+      message(res, k, 'the answer', 'final_answer')
     } else if ((m = /^STREAM (\d+)$/.exec(script))) {
       const count = Number(m[1])
       const id = 'msg_' + k
@@ -231,14 +235,15 @@ const server = http.createServer((req, res) => {
   })
 })
 
-function message(res, k, text) {
+function message(res, k, text, phase) {
   send(res, {
     type: 'response.output_item.done',
     item: {
       type: 'message',
-      id: 'msg_' + k,
+      id: 'msg_' + k + (phase ? '_' + phase : ''),
       role: 'assistant',
-      content: [{ type: 'output_text', text }]
+      content: [{ type: 'output_text', text }],
+      ...(phase ? { phase } : {})
     }
   })
 }

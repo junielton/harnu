@@ -21,6 +21,9 @@ import {
   type Translate
 } from '../../src/renderer/src/lib/automations-view'
 import type { AutomationView, NeedsRow } from '../../src/preload'
+import type { CapabilityManifest, ClientInfo } from '../../src/shared/agent-adapter'
+import { useClientsStore } from '../../src/renderer/src/stores/clients'
+import { ALL_OFF_MANIFEST } from '../../src/shared/capability-gates'
 
 const NOW = Date.UTC(2026, 11, 9, 12, 0)
 const HOUR = 3_600_000
@@ -382,5 +385,70 @@ describe('Runs on names another client (T545 D6)', () => {
 
   it('is unchanged on the default client', () => {
     expect(runsOn(null)).toBe('auto, high effort, up to 5 minutes')
+  })
+})
+
+describe('a client no automation can run on (T545 F9)', () => {
+  const client = (
+    provider: string,
+    displayName: string,
+    manifest: Partial<CapabilityManifest> | null,
+    enabled = true
+  ): ClientInfo =>
+    ({
+      provider,
+      displayName,
+      enabled,
+      manifest: manifest && { ...ALL_OFF_MANIFEST, provider, ...manifest }
+    }) as unknown as ClientInfo
+  const EXACT = {
+    headless: true,
+    toolRestriction: 'allowlist',
+    toolRestrictionExact: true
+  } as const
+  const SANDBOX = { headless: true, toolRestriction: 'sandbox' } as const
+  const claude = client('claude', 'Claude Code', EXACT)
+  const codex = client('codex', 'Codex CLI', SANDBOX)
+  const items = [auto({ id: 'pr-review' })]
+  const WHY =
+    'Codex CLI can’t run automations. It has no exact list of read-only tools, and automations that make changes run on Claude Code only.'
+
+  async function lines(infos: ClientInfo[], world: World = { items, needs: [] }) {
+    useClientsStore().infos = infos
+    const w = await open(world)
+    return w.findAll('[data-dsqa-part=client-note]').map((n) => n.text())
+  }
+
+  it('says why Codex is not offered while Codex is on', async () => {
+    expect(await lines([claude, codex])).toEqual([WHY])
+  })
+
+  it('says it on the first-use screen too', async () => {
+    expect(await lines([claude, codex], { items: [], needs: [] })).toEqual([WHY])
+  })
+
+  it('says it in Portuguese', async () => {
+    i18n.global.locale.value = 'pt-BR'
+    try {
+      const [line] = await lines([claude, codex])
+      expect(line).toBe(t('automations.clientNote', { client: 'Codex CLI' }))
+      expect(line).not.toBe(WHY)
+    } finally {
+      i18n.global.locale.value = 'en'
+    }
+  })
+
+  it.each([
+    ['Codex is off', [claude, client('codex', 'Codex CLI', SANDBOX, false)]],
+    ['Codex was not checked yet', [claude, client('codex', 'Codex CLI', null)]],
+    ['only Claude Code is on', [claude]],
+    ['Copilot is on', [claude, client('copilot', 'Copilot CLI', EXACT)]],
+    [
+      'Copilot could not be checked',
+      [claude, client('copilot', 'Copilot CLI', { ...EXACT, toolRestrictionExact: false })]
+    ],
+    ['Antigravity is on', [claude, client('antigravity', 'Antigravity', { headless: false })]]
+  ])('says nothing when %s', async (_, infos) => {
+    expect(await lines(infos)).toEqual([])
   })
 })

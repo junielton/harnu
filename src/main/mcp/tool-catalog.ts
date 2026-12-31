@@ -2294,7 +2294,7 @@ export const MCP_TOOLS: McpToolDef[] = [
         .max(64)
         .optional()
         .describe(
-          'T545 D6: the client the worker runs on (`claude`, `copilot`). Omitted: the default client. Another client runs observe workers only, needs `model`, takes no systemPrompt, stages no Harnu skills, and must be turned on in Settings → Clients.'
+          'T545 D6: the client the worker runs on (`claude`, `copilot`). Omitted: the default client. Another client runs observe workers only (`codex` and `antigravity` run none), needs `model`, takes no systemPrompt, stages no Harnu skills, and must be turned on in Settings → Clients.'
         )
     }),
     mutates: true,
@@ -2647,7 +2647,7 @@ export const MCP_TOOLS: McpToolDef[] = [
         .max(64)
         .optional()
         .describe(
-          'T545 D6: the client its runs use (`claude`, `copilot`). Omitted: the default client. Another client must be turned on in Settings → Clients, runs observe automations only, needs `model` in its own names (never remapped), takes no systemPrompt and stages no Harnu skills. Refused before anything is written: UNKNOWN_PROVIDER, CLIENT_DISABLED, HEADLESS_NOT_SUPPORTED, CLIENT_UNCHECKED, OBSERVE_NOT_SUPPORTED, ACT_NOT_SUPPORTED, MODEL_REQUIRED, MODEL_NOT_RECOGNIZED, SYSTEM_PROMPT_NOT_SUPPORTED.'
+          'T545 D6: the client its runs use (`claude`, `copilot`). Omitted: the default client. Another client must be turned on in Settings → Clients, runs observe automations only (`codex` and `antigravity` run none), needs `model` in its own names (never remapped), takes no systemPrompt and stages no Harnu skills. Refused before anything is written: UNKNOWN_PROVIDER, CLIENT_DISABLED, HEADLESS_NOT_SUPPORTED, CLIENT_UNCHECKED, OBSERVE_NOT_SUPPORTED, ACT_NOT_SUPPORTED, MODEL_REQUIRED, MODEL_NOT_RECOGNIZED, SYSTEM_PROMPT_NOT_SUPPORTED.'
         )
     }),
     mutates: true,

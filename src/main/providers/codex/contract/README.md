@@ -21,11 +21,12 @@ your own `~/.codex` (Codex writes under its home even for `--version`):
 codex --version                    > version.txt
 codex --help                       > help.txt
 codex app-server --help            > help-app-server.txt
+codex exec --help                  > help-exec.txt
 codex resume --help                > help-resume.txt
 codex app-server generate-json-schema --out schema
 ```
 
-Copy the four text files and `ClientRequest.json`, `ServerRequest.json` and
+Copy the five text files and `ClientRequest.json`, `ServerRequest.json` and
 `ServerNotification.json` into `tests/fixtures/codex/<version>/`, then build `surface.json` from them
 with `buildCodexSurface`.
 

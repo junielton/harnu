@@ -48,6 +48,16 @@ export function isPickableClient(c: Pick<ClientInfo, 'provider' | 'installed'>):
   return c.installed === true
 }
 
+/**
+ * The clients no automation can run on by design (T545 F9): a sandbox holds back what a client's
+ * commands do, but is no exact list of read-only tools, whatever a check of the installed CLI finds.
+ */
+export function withoutAutomations<C extends Pick<ClientInfo, 'manifest'>>(
+  enabled: readonly C[]
+): C[] {
+  return enabled.filter((c) => c.manifest?.toolRestriction === 'sandbox')
+}
+
 /** The client to preselect for `folder`: last-used, then the folder default, then the default (or the first in `enabled` when the default is not in it). */
 export function preselectClient(
   folder: string,

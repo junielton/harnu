@@ -6,7 +6,7 @@
  *
  * Each probe costs one async `stat` (the binary's stamp: path, size, mtime). The same stamp, in
  * memory or in the shared probe store, runs no process at all; a new stamp runs `--version` and the
- * three help pages once. The protocol schema is not generated here: that is the drift watcher's.
+ * four help pages once. The protocol schema is not generated here: that is the drift watcher's.
  *
  * A failed probe is not persisted, is tried again on the next call, and falls back to the defaults
  * marked `unchecked`.
@@ -48,6 +48,7 @@ export function applyCodexGates(
       case 'resume':
       case 'fork':
       case 'answersApprovals':
+      case 'headless':
         m[gate] = false
         break
       case 'launch.effort':
