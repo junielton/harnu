@@ -29,8 +29,8 @@ describe('a Codex row', () => {
     expect(sessionActionVisible('restart', { ...ended, gates: CODEX })).toBe(true)
   })
 
-  // F6 turns it on: `toolCallGate` in the manifest, and Codex in GUARD_ENFORCED_PROVIDERS.
-  it('offers no Promote to orchestrator while Harnu has no guard for it', () => {
+  // The manifest alone offers none. Promote comes per session, once that session's hook is trusted (F6).
+  it('offers no Promote to orchestrator from the manifest', () => {
     expect(sessionToggleVisible('orchestrator', CODEX, true)).toBe(false)
     const guarded = { ...CODEX, orchestratorGuard: { ...CODEX.orchestratorGuard, on: true } }
     expect(sessionToggleVisible('orchestrator', guarded, true)).toBe(true)
