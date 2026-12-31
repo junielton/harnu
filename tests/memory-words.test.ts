@@ -622,7 +622,8 @@ describe('U4 S-5 delta 1 — the signs folding passes over', () => {
 
 describe('U4 S-5 delta 3 — a word written with capitals inside is one word', () => {
   const brands = {
-    'pages/rule-gh': '# Sign\n\nthe macos build of github actions\n',
+    // Its title is no form of a word of the query: `Sign` would be one of `signing`.
+    'pages/rule-gh': '# Release\n\nthe macos build of github actions\n',
     'pages/rule-pg': '# Store\n\nwe run postgresql under javascript tests\n'
   }
 
