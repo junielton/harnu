@@ -492,7 +492,7 @@ fleet-wide like the sidebar itself.
 | `square-terminal`                        | New folder terminal (FolderMenu + rows of the "Terminals" subgroup) / Copy --resume command                                                                                                                                                                            |
 | `split-square-vertical`                  | Split the terminal                                                                                                                                                                                                                                                     |
 | `maximize-2`                             | Fullscreen / maximize a helper-stack pane (pane header, §6 Pane header)                                                                                                                                                                                                |
-| `minimize-2`                             | Restore a maximized helper-stack pane back to the normal split (pane header, §6 Pane header)                                                                                                                                                                           |
+| `minimize-2`                             | The exit button of a tab strip while its group is expanded or maximized (13px, §6 "Exit button") · Tab menu → Exit expanded view                                                                                                                                       |
 | `expand`                                 | Expand a helper pane to the window (pane header, before maximize, T628 — §6 "Expanding a group to the window"); accent ink while the pane is expanded                                                                                                                  |
 | `panel-left-close` / `panel-left-open`   | Hide the sidebar (`panel-left-close`, the first button of the sidebar toolbar) / show it (`panel-left-open`, at the start of the top-left tab strip, or of the window strip when no strip is on screen) — §6 "Tab strip menus, rename, mission pill and window duties" |
 | `x`                                      | Close                                                                                                                                                                                                                                                                  |
@@ -4588,6 +4588,19 @@ pane is a tab of a group too (next section); the helper stack is gone.
   whole layout (`absolute inset-0`, above the others); the groups under it stay mounted at their size, covered.
   The same again brings them back, and so does another group becoming the active one (a session picked in the
   sidebar or the palette whose tab lives there), so the keyboard never goes to a covered group. In memory only.
+  While the group is expanded to the window, the same double click leaves the expanded view instead ("Expanding a
+  group to the window").
+- **Exit button** (`TabStrip.vue`, BUG-334): drawn **only** while the strip's group is expanded to the window or
+  maximized, so the state is never silent. A 22px square, `--radius-sm`, `minimize-2` 13px, `--accent` glyph on an
+  `--accent-soft` fill (the "on" tint: it reads as a state, not one more action); hover `--accent-line` fill and
+  `--text`. It sits **just left of the split button**, outside the scrolling list, so it shows without hover in a
+  strip full of tabs and neither split nor the dots moves when it appears. The same component and place for both
+  states, every tab kind. **One click leaves that state:** an expanded view goes back to what was under it (a
+  maximized group or the split), a maximized group goes back to the split. No pane remounts. `aria-label` "Exit
+  expanded view" or "Restore group"; `title` the same with the `pane.toggleMaximize` chord. Icon only: no visible
+  text. A click never takes the focus (the keyboard stays where the operator was typing); pressed from the
+  keyboard, it hands the keyboard to what the tab shows, because the button is gone. `data-strip-exit`,
+  `data-dsqa-part="exit-expanded"` / `"restore-group"`.
 - **Group divider** (`TabLayout.vue`, `data-split-divider`): each group is an island
   (`data-island="tab-group"`) and the divider is the `--float-gap` between its neighbours.
   It has `role="separator"` with `aria-orientation` set to `vertical` for a side-by-side split
@@ -4655,8 +4668,10 @@ The Topbar is gone (spec "Where the Topbar goes", approved screen `shell` states
   `no-drag`). Every full-window scrim (`fixed inset-0`) carries `.app-no-drag`, so a click on it closes
   the dialog instead of dragging. A covered strip (under a maximized
   group or a full-area view) drags nothing, so the strip drawn over it keeps its clicks. An expand to window that
-  hides the sidebar keeps the 78px room on its strip, with no show-sidebar button (Esc outside a terminal, or the
-  maximize shortcut, leaves it). Linux and Windows keep the system title bar: no room, no drag area
+  hides the sidebar keeps the 78px room on its strip and, like a collapsed sidebar, starts it with the
+  show-sidebar button; there it **leaves the expanded view** and shows the sidebar, also when the sidebar was
+  collapsed before the expand (BUG-334). `view.toggleSidebar` (the chord and the View menu) does the same while a
+  group is expanded: it never flips a sidebar nobody can see. Linux and Windows keep the system title bar: no room, no drag area
   (`lib/tab-groups.ts` `stripChrome`). The sidebar toolbar starts with the
   **hide-sidebar** button (26px, `panel-left-close` 14px, `--text-4`, hover `--surface`).
 - **Window strip** (`TabWindowStrip.vue`): when no strip is on screen (no folder, the Folder View, a full-area
@@ -5147,9 +5162,13 @@ pane id is **ephemeral, per-worktree state** — never persisted to `helpers.jso
 **Expand to window** draws the active group over the other groups and hides the sidebar.
 The expanded island keeps the canvas frame and the `--float-gap` above the footer.
 
-- **Enter and exit.** Use the tab menu or bind `pane.expandToWindow` (no default chord).
-  The same action, Esc, or `⌘⇧M` (`pane.toggleMaximize`) exits. Esc belongs to a focused terminal,
-  text field, or overlay when it handles the press. Revealing the sidebar also exits expand.
+- **Enter and exit.** Use the tab menu or bind `pane.expandToWindow` (no default chord) to enter.
+  Ways out: the strip's **exit button** (§6 "Exit button"), the strip's **show-sidebar** button,
+  `view.toggleSidebar` (`⌘B`), a double click on the empty part of the strip, the same
+  `pane.expandToWindow` action, `⌘⇧M` (`pane.toggleMaximize`) and Esc. Esc belongs to a focused terminal,
+  text field, or overlay when it handles the press. Revealing the sidebar always exits expand.
+- **It says so.** The sidebar is gone, so the expanded strip carries the exit button and the show-sidebar
+  button without hover.
 - **State.** Expansion is per folder, in memory. It ends when the operator leaves the folder
   or closes the expanded group. The other groups stay mounted beneath it, and ending expand
   returns to the previous maximize or split state.

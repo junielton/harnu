@@ -710,6 +710,131 @@ describe('expanded layout', () => {
 
 /* ---------------------------------------------------------------------------------------------- */
 
+// BUG-334: the sidebar gestures, the strip's exit button and its empty part all lead out of the wide view.
+describe('the way out of an expanded or maximized group', () => {
+  const exits = (): HTMLElement[] => [
+    ...document.querySelectorAll<HTMLElement>('[data-strip-exit]')
+  ]
+  const inGroup = (groupId: string, selector: string): HTMLElement =>
+    groupEl(groupId).querySelector(selector) as HTMLElement
+
+  async function press(el: HTMLElement, type: 'click' | 'dblclick' = 'click'): Promise<void> {
+    el.dispatchEvent(new MouseEvent(type, { bubbles: true, detail: type === 'click' ? 1 : 2 }))
+    await settle()
+  }
+
+  for (const collapsed of [false, true]) {
+    const before = collapsed ? 'collapsed' : 'open'
+
+    it(`view.toggleSidebar leaves the expanded view and shows the sidebar (${before} before)`, async () => {
+      const { w } = await mountApp()
+      useLayoutStore().setSidebarCollapsed(collapsed)
+      await expandActiveGroup()
+
+      binding('view.toggleSidebar').handler()
+      await settle()
+
+      expect(useTabsStore().expandedGroupOf(FOLDER)).toBeNull()
+      expect(useLayoutStore().sidebarCollapsed).toBe(false)
+      expect(w.get('[data-app-shell]').attributes('data-expand')).toBeUndefined()
+      expect(w.get('sidebar-stub').classes()).not.toContain('lm-collapse-w')
+    })
+
+    it(`the expanded strip's show-sidebar button does the same (${before} before)`, async () => {
+      const { ids } = await mountApp()
+      useLayoutStore().setSidebarCollapsed(collapsed)
+      await expandActiveGroup()
+
+      await press(inGroup(groupOf(ids[1]), '[data-strip-show-sidebar]'))
+
+      expect(useTabsStore().expandedGroupOf(FOLDER)).toBeNull()
+      expect(useLayoutStore().sidebarCollapsed).toBe(false)
+    })
+  }
+
+  it('view.toggleSidebar still collapses and shows the sidebar when nothing is expanded', async () => {
+    await mountApp()
+    const layout = useLayoutStore()
+    binding('view.toggleSidebar').handler()
+    expect(layout.sidebarCollapsed).toBe(true)
+    binding('view.toggleSidebar').handler()
+    expect(layout.sidebarCollapsed).toBe(false)
+  })
+
+  it('only the expanded group has the exit button, and it returns to the split without a remount', async () => {
+    const { ids } = await mountApp()
+    const probe = (globalThis as unknown as { __probe: { mounted: number; unmounted: number } })
+      .__probe
+    const nodes = ids.map(paneEl)
+    const mounted = probe.mounted
+    expect(exits()).toHaveLength(0)
+
+    await expandActiveGroup()
+    expect(exits()).toHaveLength(1)
+    const exit = inGroup(groupOf(ids[1]), '[data-strip-exit]')
+    expect(exit.getAttribute('aria-label')).toBe('Exit expanded view')
+
+    await press(exit)
+
+    expect(useTabsStore().expandedGroupOf(FOLDER)).toBeNull()
+    expect(useTabsStore().maximizedGroupOf(FOLDER)).toBeNull()
+    expect(exits()).toHaveLength(0)
+    expect(ids.map(paneEl)).toEqual(nodes)
+    expect(probe.mounted).toBe(mounted)
+    expect(probe.unmounted).toBe(0)
+  })
+
+  it('a maximized group has the button too: expanded over it returns to it, then to the split', async () => {
+    const { ids } = await mountApp()
+    const tabs = useTabsStore()
+    const group = groupOf(ids[1])
+    tabs.toggleMaximize(FOLDER, group)
+    await settle()
+    expect(inGroup(group, '[data-strip-exit]').getAttribute('aria-label')).toBe('Restore group')
+    await expandActiveGroup()
+    expect(inGroup(group, '[data-strip-exit]').getAttribute('aria-label')).toBe(
+      'Exit expanded view'
+    )
+
+    await press(inGroup(group, '[data-strip-exit]'))
+    expect(tabs.expandedGroupOf(FOLDER)).toBeNull()
+    expect(tabs.maximizedGroupOf(FOLDER)).toBe(group)
+    expect(inGroup(group, '[data-strip-exit]').getAttribute('aria-label')).toBe('Restore group')
+
+    await press(inGroup(group, '[data-strip-exit]'))
+    expect(tabs.maximizedGroupOf(FOLDER)).toBeNull()
+    expect(exits()).toHaveLength(0)
+    expect((globalThis as unknown as { __probe: { unmounted: number } }).__probe.unmounted).toBe(0)
+  })
+
+  it('a double click on the empty strip leaves the expanded view', async () => {
+    const { ids } = await mountApp()
+    const tabs = useTabsStore()
+    const group = groupOf(ids[1])
+    await expandActiveGroup()
+
+    await press(inGroup(group, '[data-strip-drag]'), 'dblclick')
+
+    expect(tabs.expandedGroupOf(FOLDER)).toBeNull()
+    expect(tabs.maximizedGroupOf(FOLDER), 'it does not maximize on the way out').toBeNull()
+  })
+
+  it('a double click on an expanded strip over a maximized group goes back to the maximized one', async () => {
+    const { ids } = await mountApp()
+    const tabs = useTabsStore()
+    const group = groupOf(ids[1])
+    tabs.toggleMaximize(FOLDER, group)
+    await expandActiveGroup()
+
+    await press(inGroup(group, '[data-strip-drag]'), 'dblclick')
+
+    expect(tabs.expandedGroupOf(FOLDER)).toBeNull()
+    expect(tabs.maximizedGroupOf(FOLDER)).toBe(group)
+  })
+})
+
+/* ---------------------------------------------------------------------------------------------- */
+
 describe('no remount', () => {
   it('the expanded pane keeps its DOM node and its component instance across enter and exit', async () => {
     // Tabs shell S-6: "no remount" is now the same teleported pane node in the same group body across the group expand.

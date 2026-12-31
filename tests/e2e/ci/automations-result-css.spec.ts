@@ -644,7 +644,7 @@ test.describe('automation run-result block — layout guards (T312)', () => {
    *     margin case has never occurred here; the flush case is the one that
    *     shipped.
    */
-  test('the takeover does not end in a second bar above the status footer', async () => {
+  async function expectNoSecondBar(): Promise<void> {
     const read = await page.evaluate(() => {
       const view = document.querySelector(
         '[data-dsqa="automations-takeover"]'
@@ -770,6 +770,26 @@ test.describe('automation run-result block — layout guards (T312)', () => {
 
     // ...and the app is handed back exactly as found.
     expect(read!.restored.filter((el) => el.drawsABar)).toHaveLength(0)
+  }
+
+  test('the takeover does not end in a second bar above the status footer', async () => {
+    await expectNoSecondBar()
+  })
+
+  // BUG-334: the list screen ends in its own element (the caption), so the detail check says nothing about it.
+  test('the list screen does not end in a second bar above the status footer either', async () => {
+    const view = page.locator('[data-dsqa="automations-takeover"]')
+    await page.locator('#takeover-shell-actions [data-action="back"]').click()
+    await expect(view.locator('[data-dsqa-part="automation-row"]').first()).toBeVisible()
+    await expect(view.locator(RESULT_BLOCK)).toHaveCount(0)
+    try {
+      await expectNoSecondBar()
+    } finally {
+      // The tests after this one read the detail screen with its run open.
+      await view.locator('[data-dsqa-part="automation-row"]').first().click()
+      await view.locator('[data-dsqa-part="run-row"]').first().click()
+      await expect(page.locator(RESULT_BLOCK)).toBeVisible()
+    }
   })
 
   /**

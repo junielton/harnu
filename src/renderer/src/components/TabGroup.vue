@@ -69,6 +69,11 @@ const chrome = computed(() => {
     inset: macWindowControlsInset
   })
 })
+/** Why this group is drawn over the others, for the strip's exit button (BUG-334); null when it is not. */
+const wide = computed(() => {
+  if (!props.maximized) return null
+  return tabs.expandedGroupOf(props.folder) === props.groupId ? 'expanded' : 'maximized'
+})
 const shownSession = computed(() =>
   shownId.value ? sessions.findSessionById(shownId.value) : null
 )
@@ -209,6 +214,7 @@ function onSplit(down: boolean): void {
         :group-id="groupId"
         :active="active"
         :chrome="chrome"
+        :wide="wide"
         :covered="covered"
         @focus="(tabId) => focusTabOf(folder, tabId, { followFocus: true })"
         @show="onShow"

@@ -105,11 +105,11 @@ export function cornerGroupId(node: LayoutNode): string {
 }
 
 /**
- * The window's duties a group's strip takes (tabs shell S-10, AC-38). The corner (top-left) strip leaves `inset` px
- * for the macOS window buttons while the sidebar is out of the way, collapsed or hidden by an expanded view, and shows
- * the show-sidebar button when it is collapsed (an expanded view has its own way out). On macOS the empty part of
- * every top strip drags the window, but not a covered one: a maximized group is drawn over the others, which stay
- * laid out underneath, and their drag areas would win over its tabs.
+ * The window's duties a group's strip takes (tabs shell S-10, AC-38). While the sidebar is out of the way, collapsed
+ * or hidden by an expanded view, the corner (top-left) strip leaves `inset` px for the macOS window buttons and shows
+ * the show-sidebar button (BUG-334). On macOS the empty part of every top strip drags the window, but not a covered
+ * one: a maximized group is drawn over the others, which stay laid out underneath, and their drag areas would win
+ * over its tabs.
  */
 export function stripChrome(input: {
   corner: boolean
@@ -123,7 +123,7 @@ export function stripChrome(input: {
   const hidden = input.sidebarCollapsed || input.sidebarHiddenByExpand
   return {
     room: input.corner && hidden ? input.inset : 0,
-    showSidebar: input.corner && input.sidebarCollapsed,
+    showSidebar: input.corner && hidden,
     drag: input.mac && input.top && !input.covered
   }
 }
