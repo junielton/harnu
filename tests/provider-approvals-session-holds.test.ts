@@ -526,6 +526,8 @@ describe('a launch of a row beside the re-keyed process it once started, failing
       await expectNoneAnswerable('of the failed one', 'of the failed one, later')
       running.exit()
       expect(rows()).toEqual([])
+      // A re-keyed row's end goes out under the name it was started with.
+      expect(routed.at(-1)).toMatchObject({ address: row, event: { type: 'session.ended' } })
     }
   )
 
