@@ -491,3 +491,114 @@ describe('a session whose requests a model answers', () => {
     expect(h.changes.at(-1)).not.toHaveProperty('modelAnswers')
   })
 })
+
+// T545 stp-10: the row of a terminal that went on with another conversation, as the renderer reads it.
+describe('a warning when the row moves to another conversation', () => {
+  /** The renderer's flags per id, with the addressing of adapter-router-ipc.ts. */
+  function world() {
+    const flags = new Map<string, SessionSignalWire>()
+    let row = 'synthetic-1'
+    const m = createSignalMonitor({
+      deadlineMs: () => 1e6,
+      setTimer: () => 0,
+      clearTimer: () => {},
+      onChange(w) {
+        const at = w.harnuSessionId === 'synthetic-1' ? row : w.harnuSessionId
+        const { harnuSessionId: _h, nativeId: _n, ...rest } = w
+        for (const id of [at, w.nativeId]) {
+          if (id === undefined) continue
+          if (Object.values(rest).some(Boolean)) flags.set(id, w)
+          else flags.delete(id)
+        }
+      }
+    })
+    const route = (event: object): void =>
+      m.observe({ provider: 'codex', event } as Parameters<typeof m.observe>[0])
+    const start = (harnuSessionId: string, nativeId: string): void =>
+      route({
+        ref: { harnuSessionId, nativeId },
+        at: 1,
+        type: 'session.started',
+        provider: 'codex',
+        cwd: '/w'
+      })
+    let native = 'A'
+    start('synthetic-1', native)
+    row = 'A'
+    return {
+      marked: () => [...flags.keys()].sort(),
+      start,
+      says: (metadata: object, harnuSessionId = 'synthetic-1', nativeId = native) =>
+        route({
+          ref: { harnuSessionId, nativeId },
+          at: 1,
+          type: 'session.metadata.updated',
+          metadata
+        }),
+      moves(id: string) {
+        native = id
+        route({
+          ref: { harnuSessionId: 'synthetic-1', nativeId: id },
+          at: 1,
+          type: 'identity.bound',
+          harnuSessionId: 'synthetic-1',
+          nativeId: id
+        })
+      },
+      /** The conversation is listed: its row is the terminal's now, as `pty:rekey` says. */
+      listed(id: string) {
+        const from = row
+        row = id
+        m.noteRowMoved(from, id)
+      },
+      ends: () =>
+        route({
+          ref: { harnuSessionId: 'synthetic-1', nativeId: native },
+          at: 1,
+          type: 'session.ended'
+        })
+    }
+  }
+
+  it('goes with it as soon as the new row is there', () => {
+    const w = world()
+    w.says({ requestsAnsweredBy: 'model' })
+    w.moves('F')
+    // Until F is listed, the row of A is the terminal's.
+    expect(w.marked()).toEqual(['A', 'F'])
+    w.listed('F')
+    expect(w.marked()).toEqual(['F'])
+    w.says({ requestsAnsweredBy: 'operator' })
+    expect(w.marked()).toEqual([])
+  })
+
+  it('is not left on the one before when only the new one has it', () => {
+    const w = world()
+    w.moves('B')
+    w.says({ requestsAnsweredBy: 'model', readOnly: 'can-write' })
+    w.listed('B')
+    expect(w.marked()).toEqual(['B'])
+  })
+
+  it('leaves nothing on any of several, also when the session ends', () => {
+    const w = world()
+    w.says({ requestsAnsweredBy: 'model' })
+    w.moves('B')
+    w.moves('C')
+    w.listed('C')
+    expect(w.marked()).toEqual(['C'])
+    w.ends()
+    expect(w.marked()).toEqual([])
+  })
+
+  it('never clears the mark of a session that runs the old one again', () => {
+    const w = world()
+    w.moves('F')
+    w.listed('F')
+    w.start('A', 'A')
+    w.says({ requestsAnsweredBy: 'model' }, 'A', 'A')
+    w.says({ requestsAnsweredBy: 'model' })
+    w.says({ requestsAnsweredBy: 'operator' })
+    expect(w.marked()).toEqual(['A'])
+  })
+})
