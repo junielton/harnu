@@ -7316,8 +7316,39 @@ routing". `Delete`/`Backspace` removes the selection,
 all, `⌘/Ctrl-S` saves, `Esc` clears the selection. Every shortcut is gated on the focus
 being inside **this** pane, because several canvases can be open at once.
 
+**Copy, cut, paste and duplicate (canvas shapes S-4).** `⌘/Ctrl-C`, `-X`, `-V` answer the
+browser's own `copy`, `cut` and `paste` events, so the clipboard is the system's and the
+last copy made anywhere is the one pasted. Like `⌘/Ctrl-D`, they act on the board only
+while the pane has the focus and no text field is open; a field keeps its own clipboard.
+No menu, button or new token.
+
+- **What is taken.** Every selected shape but frames, and every arrow whose two ends are
+  both among them, selected or not. An image whose file cannot be read is left out (a cut
+  leaves it on the board) and a toast counts them. With no shape to take, the clipboard
+  keeps what it had and a cut does nothing.
+- **Cut** removes what it copied and every arrow that touches it.
+- **On the clipboard.** The shapes, for a board; and their names as text, top to bottom
+  then left to right, one per line, for everywhere else.
+- **Where a paste lands.** The middle of the smallest rectangle around the pasted shapes
+  goes to the point of the board under the pointer, or to the middle of the visible board
+  when the pointer is elsewhere. While the copy is the same and that point stays within
+  8px on screen of the first one, each further paste lands 24 more to the right and 24
+  more down from the first.
+- **Duplicate** keeps its 16 offset, takes unreadable images too, and leaves the
+  clipboard alone.
+- **The copies** are stamped `operator`, carry everything else along (an arrow's hand-made
+  path moves with them), sit above everything else in the order they had, are left
+  selected, and are **one undo step**.
+- **All or nothing.** A paste or duplicate that is refused adds nothing and shows one
+  `danger` toast: the shapes cannot be read; the board is full (2,000 shapes, 2,000
+  arrows, or the board's size on disk); more than 20 images would be written; an image
+  cannot be added. A left-out image is a `warning` toast.
+- **Images** go to the destination board's `assets/`. In the folder the copy came from,
+  the file already there is used again.
+
 **Paste and drop an image (U6).** `⌘/Ctrl-V` with an image on the clipboard, and a drag
-of an image file onto the board, are the SAME gesture with the same result: an `image`
+of an image file onto the board (a paste only when the clipboard holds no shapes, see
+"Copy, cut, paste and duplicate"), are the SAME gesture with the same result: an `image`
 node stamped `operator`, landing at the viewport centre (paste) or under the pointer
 (drop), sized to the picture's aspect ratio and clamped to **320px** on its long side so
 a 4K screenshot is a card rather than a wall, and floored at **48px** on either side so a
