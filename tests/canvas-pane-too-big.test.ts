@@ -17,10 +17,16 @@ import {
   waitFor
 } from './helpers/canvas-pane-harness'
 
+const counts = vi.hoisted(() => ({ labels: [] as string[], takes: 0 }))
 /** The count is `tests/canvas-work.test.ts`'s; here a board says whether it is over the limit. */
 vi.mock('../src/renderer/src/lib/canvas-work', () => ({
   CANVAS_WORK_LIMIT: 1,
-  canvasWork: (doc: CanvasDocument) => (doc.meta.title === 'big' ? 2 : 0)
+  canvasWork: (doc: CanvasDocument) => {
+    counts.labels.push(doc.nodes[0]?.label ?? '')
+    const until = performance.now() + counts.takes
+    while (performance.now() < until);
+    return doc.meta.title === 'big' ? 2 : 0
+  }
 }))
 const renders = vi.hoisted(() => ({ labels: [] as string[], takes: 0 }))
 vi.mock('../src/renderer/src/components/canvas/canvas-graph', async (original) => {
@@ -83,6 +89,8 @@ beforeEach(() => {
   setActivePinia(createPinia())
   renders.labels = []
   renders.takes = 0
+  counts.labels = []
+  counts.takes = 0
   read.mockClear()
   images.mockClear()
   ;(window as unknown as { api: unknown }).api = {
@@ -208,6 +216,38 @@ describe('a file rewritten again and again', () => {
     expect(renders.labels.length).toBeLessThan(10)
     await rested(400)
     expect(renders.labels.at(-1)).toBe('30')
+  })
+
+  it('rests after the count too, on a board that is not drawn', async () => {
+    onDisk = board('0', 'big')
+    const w = mountPane({ id: 'h-8' })
+    await waitFor('the notice', () => notice(w).exists())
+    await rested()
+    counts.labels = []
+    counts.takes = 100
+    for (let i = 1; i <= 30; i++) {
+      rewrite(board(String(i), 'big'))
+      await rested(10)
+    }
+    await waitFor('the last version', () => counts.labels.at(-1) === '30')
+    expect(counts.labels.length).toBeLessThan(10)
+  })
+
+  it('follows a file that comes back at once: a failed read leaves nothing to rest from', async () => {
+    onDisk = board('A')
+    const w = mountPane({ id: 'h-9' })
+    await waitFor('the board', () => nodeEl(w, 'a') !== null)
+    await rested()
+    read.mockResolvedValueOnce({ ok: false, code: 'not-found' } as never)
+    changed({ path: CANVAS_PANE.filePath })
+    await waitFor(
+      'the error',
+      () => w.text().includes("can't be found") || w.text().includes('not found')
+    )
+    await rested()
+    rewrite(board('back'))
+    await rested(300)
+    expect(renders.labels.at(-1)).toBe('back')
   })
 
   it('keeps an edit made while the new version was being read', async () => {
