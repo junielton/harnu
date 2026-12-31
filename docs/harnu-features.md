@@ -667,7 +667,8 @@ word with the operator, never "Scheduler" or "worker".
   confirms (naming folder, cadence and prompt) — the same class as `plan_mission`/`delete_card`.
   Each act run holds a credential of its own (every Harnu verb, naming the run, never
   `harnu.mcp.json`). A session it starts with `create_session` or a card its `submit_manifest`
-  stamps (`dispatchedBy`, which `update_card` refuses) gets no Harnu verbs, now or on resume, and
+  stamps (`dispatchedBy`, which `update_card` refuses) gets no Harnu verbs, now or on resume (one
+  started for a mission step holds that step's verbs), and
   neither it nor the turn the run's `message_session` causes fires a session trigger.
 - `timeoutSeconds` raises the 300s (5 min) default for a long chain (`create_worktree` →
   `npm ci` → `create_session`, which alone can block 60s).

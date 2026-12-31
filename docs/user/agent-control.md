@@ -477,14 +477,14 @@ When it asks, Codex offers **Allow**, **Allow for this session**, **Always allow
 **When a Codex session gets no verbs:**
 
 - an agent or a roadmap card started it, until Harnu restarts. It can only read [messages other sessions send it](#sessions-talking-to-each-other), with `message_read`; one started for a mission step gets the verbs of that step too, see below. As with Claude Code, a fork you make of it, and the session itself when you open it after a restart, do get the verbs;
-- an automation started it, itself or with a card it approved. It never gets more than that either, also not after a restart or when its first start failed and you start it again. A fork you make of it opens without them too, but counts as your own session: once you choose **Restart session** in that fork's right-click menu, it gets them;
+- an automation started it, itself or with a card it approved. It never gets more than that either, also not after a restart or when its first start failed and you start it again. A fork you make of it opens without them too, but counts as your own session: once you choose **Restart session** in that fork's right-click menu, it gets them. A session it started for a mission step is the exception: it gets the verbs of that step too, each time it starts (see below);
 - its folder is blocked for agents, or lies in a blocked one;
 - the control server, or **Auto-register in new sessions**, is off in Settings → Control server;
 - your own Codex settings already have an MCP server named `harnu`, also a switched-off one. Yours stays as it is. Rename it if you want Harnu's. When this happens to a session started for a mission step, Harnu tells the agent that started it, in the mission's Log and in a notice: the session works on, but reports nothing through Harnu and cannot be sent a message.
 
 Codex starts normally in each case. Harnu decides again each time the session starts, also with **Restart session**.
 
-**A Codex session can work a mission step.** Started for one by an agent or a card, it gets six verbs: read the mission, and on its own step log, link, raise a blocker and claim a criterion, and with `message_read` read the [messages sent to it](#sessions-talking-to-each-other). It keeps those, and only those, when it starts again. Codex asks you before each call here too, so look at its terminal when its dot says that it needs input.
+**A Codex session can work a mission step.** Started for one by an agent, a card or an automation, it gets six verbs: read the mission, and on its own step log, link, raise a blocker and claim a criterion, and with `message_read` read the [messages sent to it](#sessions-talking-to-each-other). It keeps those, and only those, when it starts again. Codex asks you before each call here too, so look at its terminal when its dot says that it needs input.
 
 After `/new` in its terminal, a command Codex runs there can read this session's key; the list below says where else it can be read. Until the session ends, that key opens those six verbs without Codex asking you: it can read this mission, write to this one step and read the messages sent to this one session. It opens no other verb, no other mission or step, and no other session's messages.
 
