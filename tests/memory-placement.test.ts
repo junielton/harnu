@@ -400,7 +400,8 @@ describe('the kept-sessions row', () => {
       await row(w).find(`[data-act="${act}"]`).trigger('click')
       await flushPromises()
     }
-    expect(row(w).exists()).toBe(false)
+    // The row says the word for a few seconds first.
+    await vi.waitFor(() => expect(row(w).exists()).toBe(false), { timeout: 8_000 })
     const live = [...w.element.querySelectorAll('[aria-live="polite"]')].map((e) => e.textContent)
     expect(live).toContain(en.memoryPane.kept.done)
   })

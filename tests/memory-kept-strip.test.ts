@@ -115,6 +115,12 @@ async function press(text: string, detail = 1): Promise<void> {
   await flushPromises()
 }
 
+/** The seconds the row says "Forgotten." before it goes. */
+async function saidIt(): Promise<void> {
+  await vi.advanceTimersByTimeAsync(4_000)
+  await flushPromises()
+}
+
 /** A call that answers when the test says so. */
 function held<T>(): { promise: Promise<T>; answer: (value: T) => void } {
   let answer!: (value: T) => void
@@ -190,7 +196,47 @@ describe('the kept-sessions row', () => {
   })
 })
 
+describe('the word of a Forget', () => {
+  beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }))
+  afterEach(() => vi.useRealTimers())
+
+  const word = () => wrapper!.find('[data-testid="memory-kept-done"]')
+
+  it('stands in the row in the place of the question, then the row goes', async () => {
+    await open()
+    await press('Forget')
+    await press('Forget')
+    expect(row()).toBe(true)
+    expect(word().text()).toBe('Forgotten.')
+    // Held, so nothing moves and nothing under it can be pressed.
+    expect(wrapper!.find('[data-testid="memory-kept-ask"]').classes()).toContain('invisible')
+    // The live region says it: the word on screen is not said twice.
+    expect(word().attributes('aria-hidden')).toBe('true')
+    expect(wrapper!.find('[aria-live="polite"]').text()).toBe('Forgotten.')
+    expect(focused()).toBe('Import older sessions')
+    await vi.advanceTimersByTimeAsync(3_900)
+    expect(row()).toBe(true)
+    await saidIt()
+    expect(row()).toBe(false)
+  })
+
+  it('is not carried to another folder', async () => {
+    await open()
+    await press('Forget')
+    await press('Forget')
+    await wrapper!.setProps({ folder: OTHER })
+    await flushPromises()
+    expect(word().exists()).toBe(false)
+    await press('Forget')
+    await saidIt()
+    expect(row()).toBe(true)
+  })
+})
+
 describe('Forget on the row', () => {
+  beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }))
+  afterEach(() => vi.useRealTimers())
+
   it('asks once, inline, before it calls, and says what is erased', async () => {
     await open()
     await press('Forget')
@@ -233,6 +279,7 @@ describe('Forget on the row', () => {
     expect(region.textContent).toBe("Couldn't forget. Try again.")
     await press('Forget')
     await press('Forget')
+    await saidIt()
     expect(row()).toBe(false)
     expect(region.isConnected).toBe(true)
     expect(region.textContent).toBe('Forgotten.')
@@ -297,6 +344,7 @@ describe('Forget on the row', () => {
 
     slow.answer({ ok: true, count: 3 })
     await flushPromises()
+    await saidIt()
     expect(row()).toBe(false)
     expect(focused()).toBe('Import older sessions')
   })
@@ -348,6 +396,7 @@ describe('Forget on the row', () => {
     expect(wrapper!.text()).toContain('erased for good')
     await press('Forget')
     expect(forget).toHaveBeenCalledTimes(3)
+    await saidIt()
     expect(row()).toBe(false)
   })
 
@@ -368,6 +417,7 @@ describe('Forget on the row', () => {
     await flushPromises()
     await press('Forget')
     await press('Forget')
+    await saidIt()
     expect(row()).toBe(false)
   })
 
@@ -456,6 +506,9 @@ describe('a Forget that has not answered', () => {
 })
 
 describe('a row mounted over a Forget that has run too long', () => {
+  beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }))
+  afterEach(() => vi.useRealTimers())
+
   /** The first answer is "still forgetting"; the second is held until the Forget ends. */
   async function mounted(): Promise<(value: Count) => void> {
     const end = held<Count>()
@@ -481,6 +534,7 @@ describe('a row mounted over a Forget that has run too long', () => {
     ;(button('Close').element as HTMLElement).focus()
     end({ ok: true, count: 0 })
     await flushPromises()
+    await saidIt()
     expect(row()).toBe(false)
     expect(focused()).toBe('Import older sessions')
     expect(wrapper!.find('[aria-live="polite"]').text()).toBe('Forgotten.')
@@ -673,6 +727,8 @@ describe('a count asked while a Forget runs', () => {
       expect(wrapper!.text()).toContain('Still forgetting.')
       expect(buttons()).toEqual(['Forget', 'Close'])
       end.done()
+      await vi.waitFor(() => expect(wrapper!.text()).toContain('Forgotten.'))
+      await saidIt()
       await vi.waitFor(() => expect(row()).toBe(false))
     })
   })
@@ -764,7 +820,8 @@ describe('the two calls behind the row', () => {
       )
       await press('Forget')
       await press('Forget')
-      await vi.waitFor(() => expect(row()).toBe(false))
+      // The row says "Forgotten." for a moment first.
+      await vi.waitFor(() => expect(row()).toBe(false), { timeout: 8_000 })
       expect((await index.search(repo, 'walrus', { build: false })).prompts).toBeUndefined()
 
       const api = window.api
@@ -782,30 +839,30 @@ describe('the two calls behind the row', () => {
       setPromptIndex(null)
     }
   })
-})
 
-it('answers that text may remain when a copy under userData cannot be erased', async () => {
-  const { createPromptIndex, setPromptIndex } = await import('../src/main/mcp/prompt-index')
-  const { registerMemoryReadHandlers } = await import('../src/main/memory-ipc')
-  registerMemoryReadHandlers()
-  const index = createPromptIndex({
-    dir: () => path.join(host.userData, 'prompt-index'),
-    sessions: async () => [],
-    refusal: async () => null,
-    switchStamp: async () => ''
-  })
-  setPromptIndex(index)
-  // Cards that no open store can rewrite.
-  await fs.writeFile(path.join(host.userData, 'your-move.json'), '{}')
-  try {
-    const ask = host.handlers.get('memory:kept:forget')!
-    await expect(Promise.resolve(ask({}, { folder: repo }))).resolves.toEqual({
-      ok: true,
-      count: null
+  it('answers that text may remain when a copy under userData cannot be erased', async () => {
+    const { createPromptIndex, setPromptIndex } = await import('../src/main/mcp/prompt-index')
+    const { registerMemoryReadHandlers } = await import('../src/main/memory-ipc')
+    registerMemoryReadHandlers()
+    const index = createPromptIndex({
+      dir: () => path.join(host.userData, 'prompt-index'),
+      sessions: async () => [],
+      refusal: async () => null,
+      switchStamp: async () => ''
     })
-  } finally {
-    index.close()
-    await index.settled()
-    setPromptIndex(null)
-  }
+    setPromptIndex(index)
+    // Cards that no open store can rewrite.
+    await fs.writeFile(path.join(host.userData, 'your-move.json'), '{}')
+    try {
+      const ask = host.handlers.get('memory:kept:forget')!
+      await expect(Promise.resolve(ask({}, { folder: repo }))).resolves.toEqual({
+        ok: true,
+        count: null
+      })
+    } finally {
+      index.close()
+      await index.settled()
+      setPromptIndex(null)
+    }
+  })
 })

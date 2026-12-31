@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Button from './ui/Button.vue'
 
@@ -7,7 +7,8 @@ import Button from './ui/Button.vue'
  * The kept-sessions row of the Memory pane's foot (design.md §6): of how many sessions deleted
  * text is still searchable, and Forget, which asks once in place. Nothing until a count says
  * something is kept, so the pane never waits for it. Its place is below the scroll body, which gives up the
- * room: nothing above the fold and nothing under the row moves when it arrives or leaves.
+ * room: nothing above the fold and nothing under the row moves when it arrives or leaves. A Forget
+ * that erased everything leaves its word in the row for a moment before the row goes.
  */
 const props = defineProps<{ folder: string }>()
 
@@ -19,12 +20,17 @@ const root = ref<HTMLElement | null>(null)
 type Step =
   'idle' | 'confirm' | 'busy' | 'slow' | 'failed' | 'promptsLeft' | 'commandsLeft' | 'partial'
 const SLOW_MS = 30_000
+/** How long the row says that it is done. */
+const DONE_MS = 4_000
 const step = ref<Step>('idle')
 const count = ref(0)
 /** The row was closed over a Forget that goes on. */
 const left = ref(false)
 /** A Forget erased everything: no row is there to say it, the live region does. */
 const done = ref(false)
+/** The row is saying so: what it held stays unseen, so that nothing moves. */
+const word = ref(false)
+let wordTimer: ReturnType<typeof setTimeout> | undefined
 /** Raised with each folder shown: an answer asked for under an older one is dropped. */
 let shown = 0
 
@@ -36,6 +42,8 @@ watch(
     step.value = 'idle'
     left.value = false
     done.value = false
+    word.value = false
+    clearTimeout(wordTimer)
     // A count that cannot be read shows no row: the row says only what is known to be kept.
     const answer = await window.api.memoryKeptCount(folder).catch(() => null)
     if (mine !== shown || !answer?.ok) return
@@ -88,10 +96,8 @@ async function waitOut(folder: string, mine: number): Promise<void> {
   const kept = answer?.ok && typeof answer.count === 'number' ? answer.count : 0
   if (!kept) {
     // A number that cannot be read takes the row away too, and claims nothing.
-    await removeRow(() => {
-      step.value = 'idle'
-      done.value = answer?.ok === true
-    })
+    if (answer?.ok) await finish()
+    else await removeRow(() => (step.value = 'idle'))
     return
   }
   const held = root.value?.contains(document.activeElement) ?? false
@@ -101,7 +107,7 @@ async function waitOut(folder: string, mine: number): Promise<void> {
   else step.value = 'idle'
 }
 
-/** Takes the row off the screen; the focus it held goes to {@link neighbour}. */
+/** Takes the row, or what it holds, off the screen; the focus it held goes to {@link neighbour}. */
 async function removeRow(change: () => void): Promise<void> {
   const held = root.value?.contains(document.activeElement) ?? false
   const next = held ? neighbour(root.value!) : null
@@ -110,7 +116,24 @@ async function removeRow(change: () => void): Promise<void> {
   next?.focus({ preventScroll: true })
 }
 
+/** Everything is erased: a row on the screen says it for {@link DONE_MS}, then goes. */
+async function finish(): Promise<void> {
+  done.value = true
+  const leave = (): void => {
+    word.value = false
+    count.value = 0
+    step.value = 'idle'
+  }
+  if (left.value) return leave()
+  // The buttons go out of reach at once, and so does the focus.
+  await removeRow(() => (word.value = true))
+  wordTimer = setTimeout(leave, DONE_MS)
+}
+
+onBeforeUnmount(() => clearTimeout(wordTimer))
+
 function cancel(): void {
+  if (word.value) return
   if (step.value === 'confirm') void go('idle', 'ask')
   // Leaving stops nothing, and the step stays: no second Forget is started beside the first.
   else if (step.value === 'slow') void removeRow(() => (left.value = true))
@@ -148,14 +171,7 @@ async function forget(): Promise<void> {
   clearTimeout(slow)
   if (mine !== shown) return
   const to: Step | null = !answer?.ok ? leftBy(error) : answer.count === null ? 'partial' : null
-  if (!to) {
-    await removeRow(() => {
-      count.value = 0
-      step.value = 'idle'
-      done.value = true
-    })
-    return
-  }
+  if (!to) return finish()
   // A row that was closed comes back to say it, and takes no focus.
   const held = root.value?.contains(document.activeElement) ?? false
   left.value = false
@@ -192,14 +208,29 @@ function dropSecondClick(event: MouseEvent): void {
   <div
     v-if="(count > 0 || step === 'slow') && !left"
     ref="root"
-    class="shrink-0 border-t border-border bg-surface"
+    class="relative shrink-0 border-t border-border bg-surface"
     style="padding: 6px 8px"
     data-testid="memory-kept"
     :data-step="step"
     @click.capture="dropSecondClick"
     @keydown.esc="onEsc"
   >
-    <div class="flex items-end" style="gap: 8px; min-height: 24px">
+    <!-- The live region above says it to a screen reader. -->
+    <div
+      v-if="word"
+      class="absolute text-text-3"
+      style="top: 6px; left: 8px; padding: 4px 0; font-size: 11px; line-height: 1.45"
+      data-testid="memory-kept-done"
+      aria-hidden="true"
+    >
+      {{ $t('memoryPane.kept.done') }}
+    </div>
+    <div
+      class="flex items-end"
+      :class="{ invisible: word }"
+      style="gap: 8px; min-height: 24px"
+      data-testid="memory-kept-ask"
+    >
       <div
         :id="textId"
         class="min-w-0 flex-1 text-text-3"

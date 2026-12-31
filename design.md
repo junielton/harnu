@@ -6943,11 +6943,14 @@ two erases failed, it says which is left and what to press: "The command output 
 replies are not. Press Forget to try again.", or "The prompts and Claude's replies are erased; the command output is
 not. Press Forget to try again." When not every
 file could be read, the row stays and says "Harnu couldn't read every file, so some text may remain. Try again." Once
-all is erased the row goes, and focus that was in it moves to the next button after it, else to the pane's scroll body.
+all is erased the row says **"Forgotten."** for 4 s where the question was, at the row's own height (what it held is
+`invisible`, so nothing moves and nothing under the word can be pressed), then the row goes. Focus that was in it moves
+at once to the next button after it, else to the pane's scroll body. A row closed with **Close** does not come back to
+say it, and another folder's row does not carry the word.
 It takes no second click of a double-click. Nothing shows while the count is read, or when it cannot be read, and a
 count asked while a Forget runs is answered after it, or after 30 s as still forgetting. One `sr-only` polite live
 region, outside the row so it outlives it, says "Forgetting…", the slow sentence, a failure, a partial answer and
-"Forgotten.". The component stays mounted on the tab with no row. No dialog. Keys: `memoryPane.kept.*`.
+"Forgotten." (the word in the row is `aria-hidden`). The component stays mounted on the tab with no row. No dialog. Keys: `memoryPane.kept.*`.
 
 **History view (`MemoryHistoryView.vue`).** Takes the place of the tab body; the header and the tabs stay. Top to
 bottom: a **Back** text button (returns to the tab that was open); a head row with **History** (13px / 600) and a
