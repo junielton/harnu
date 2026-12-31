@@ -5326,6 +5326,8 @@ none.
   its right edge on the seal's, 4px below it; at least 8px inside the window, so in a narrow terminal it
   keeps its width and extends to the left. `--surface-2`, 1px `--border-2`, `--radius-lg`, `--shadow-pop`,
   4px padding, `anim-fade-in-scale`.
+- **Every open reads the records again** (a worktree can go with no event), the rows already known on screen
+  meanwhile: nothing blanks, and the highlight and a typed search stay.
 - **Height:** follows the content up to 384px, and lowers that maximum to leave the bottom 56px of the
   terminal free, down to 200px; a shorter terminal is covered as needed. From the first key in the search or
   press of a kind filter the height is frozen, until the scope changes or the index is closed.
@@ -5355,7 +5357,8 @@ none.
   - **Kind icons** (12px, stroke 1.7): doc `file-text`, page `globe`, canvas `shapes`, walk `list-checks`,
     image `image`.
   - **Name** 12/18 `--text`; with a session name beside it, at most the button's width less 80px, so the
-    session's name (11px `--text-2`, 48 to 96px, at the right) is cut first.
+    session's name (11px `--text-2`, 48 to 96px, at the right) is cut first. The two fixed labels in that
+    place, "This session" and "Origin unknown", are never cut: they show whole and the name gives way.
   - **Archive mark:** `archive` 12px `--text-2`, "Worktree removed. Opens the kept copy".
   - **Slot:** the age (11px `--text-2`: `2m`, `3h`, `8d`; a row with no record takes it from the tab's `openedAt`, and shows none when that is unknown)
     right-aligned; on hover, highlight
@@ -5375,7 +5378,8 @@ none.
 - **Empty:** centred, `20px 12px`, 12px `--text-2`: "No artifact matches “‹q›”." or "No artifact matches this
   filter.", with "Search the project (‹n›)" in Session when the project has matches, else "Clear"; and, with
   nothing at all from the session, "Nothing from this session yet." with "See the ‹n› in this project".
-- **Keyboard** (only while the focus is inside): opening focuses the search; arrows move the highlight, Enter
+- **Keyboard** (only while the focus is inside): opening focuses the search; `Tab` and `Shift+Tab` cycle
+  inside it, as in the Mission dropdown (a `dialog`, not modal); arrows move the highlight, Enter
   opens it, a printable key typed anywhere in the panel goes to the search, `→` from a row (or from the end of
   the search) reaches its menu button and `←` returns; in the menu `↑` `↓` cycle and `Esc`, `Tab` or `←` close
   it onto the row. `Esc` closes the menu first, then the index, and returns the focus to the terminal. With the

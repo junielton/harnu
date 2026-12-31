@@ -285,8 +285,17 @@ async function type(text: string): Promise<void> {
   search().dispatchEvent(new Event('input', { bubbles: true }))
   await settle()
 }
-async function key(name: string, on: Element = document.activeElement!): Promise<KeyboardEvent> {
-  const event = new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true })
+async function key(
+  name: string,
+  on: Element = document.activeElement!,
+  init: KeyboardEventInit = {}
+): Promise<KeyboardEvent> {
+  const event = new KeyboardEvent('keydown', {
+    ...init,
+    key: name,
+    bubbles: true,
+    cancelable: true
+  })
   on.dispatchEvent(event)
   await settle()
   return event
@@ -601,6 +610,30 @@ describe('keyboard and focus', () => {
     expect(panel()).not.toBeNull()
   })
 
+  it('keeps Tab inside while it is open, so Esc still closes it', async () => {
+    await boot(two())
+    await openIndex()
+    const stops = (): HTMLElement[] => $$('button, input', panel()!)
+    // Between the two ends the browser moves the focus itself.
+    search().focus()
+    expect((await key('Tab')).defaultPrevented).toBe(false)
+
+    stops().at(-1)!.focus()
+    expect((await key('Tab')).defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(stops()[0])
+    const back = await key('Tab', document.activeElement!, { shiftKey: true })
+    expect(back.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(stops().at(-1))
+
+    // A press on an empty part of the popover leaves the focus on the popover, not on the page.
+    expect(panel()!.getAttribute('tabindex')).toBe('-1')
+    panel()!.focus()
+    await key('Tab', panel()!, { shiftKey: true })
+    expect(document.activeElement).toBe(stops().at(-1))
+    await key('Escape')
+    expect(panel()).toBeNull()
+  })
+
   it('takes no key while the focus is in the terminal', async () => {
     await boot(two())
     await openIndex()
@@ -628,6 +661,84 @@ describe('keyboard and focus', () => {
     document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
     await settle()
     expect(panel()).toBeNull()
+  })
+})
+
+describe('a removed worktree, which raises no event', () => {
+  const gone = (rec: ArtifactListItem): ArtifactListItem => ({
+    ...rec,
+    worktree: { ...rec.worktree, removed: true }
+  })
+  const kept = (name: string): HTMLElement | null => row(name).querySelector('[data-row-kept]')
+
+  it('marks the row, with its tooltip, the next time the index opens', async () => {
+    const rec = record('report.md')
+    await boot([rec])
+    await openIndex()
+    expect(kept('report.md')).toBeNull()
+    await openIndex()
+    expect(panel()).toBeNull()
+
+    records = [gone(rec)]
+    await openIndex()
+
+    const words = 'Worktree removed. Opens the kept copy'
+    expect(kept('report.md')!.getAttribute('title')).toBe(words)
+    expect(kept('report.md')!.getAttribute('aria-label')).toBe(words)
+  })
+
+  it('shows the known rows while it reads, and keeps the highlight and the search', async () => {
+    const first = record('first.md')
+    const second = record('second.md')
+    await boot([first, second])
+    let answer!: () => void
+    api.artifactsList!.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = () =>
+            resolve({
+              artifacts: [gone(first), gone(second)],
+              counts: { session: 0, project: 2 }
+            })
+        })
+    )
+    await openIndex()
+    expect(names()).toEqual(['first.md', 'second.md'])
+    await type('.md')
+    await key('ArrowDown')
+    const highlighted = search().getAttribute('aria-activedescendant')
+
+    answer()
+    await settle()
+
+    expect(kept('second.md')).not.toBeNull()
+    expect(names()).toEqual(['first.md', 'second.md'])
+    expect(search().value).toBe('.md')
+    expect(search().getAttribute('aria-activedescendant')).toBe(highlighted)
+    expect(document.activeElement).toBe(search())
+  })
+})
+
+describe('the owner column, by day', () => {
+  it('shows the fixed labels whole and lets the name give way', async () => {
+    await boot([
+      record('mine.md'),
+      record('lost.md', { sessionId: null, sessionName: null }),
+      record('theirs.md', { sessionId: 's2', sessionName: 'Session s2' })
+    ])
+    await openIndex()
+    await click(scope('project'))
+    await click($('[data-group="day"]', panel()!))
+    const who = (name: string): DOMTokenList => $('[data-row-who]', row(name)).classList
+    const label = (name: string): DOMTokenList => $('[data-row-name]', row(name)).classList
+    for (const name of ['mine.md', 'lost.md']) {
+      expect([...who(name)], name).toContain('shrink-0')
+      expect([...who(name)].join(' '), name).not.toMatch(/truncate|max-w-/)
+      expect([...label(name)], name).toContain('min-w-0')
+      expect([...label(name)], name).not.toContain('shrink-0')
+    }
+    // A session's own name is cut before the artifact's is.
+    expect([...who('theirs.md')]).toContain('truncate')
   })
 })
 

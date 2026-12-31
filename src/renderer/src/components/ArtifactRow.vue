@@ -16,6 +16,8 @@ const props = defineProps<{
   rowId: string
   /** The session's name, said on the row when the header does not say it. */
   who: string | null
+  /** `who` is one of the app's own labels: shown whole, and the name gives way. */
+  whoFixed: boolean
   /** Whose it is, for the accessible name. */
   from: string
   age: string | null
@@ -99,13 +101,14 @@ function onContext(e: MouseEvent): void {
       </span>
       <span
         class="min-w-0 truncate text-xs/[18px] text-text"
-        :class="who ? 'max-w-[calc(100%-80px)] shrink-0' : 'flex-1'"
+        :class="!who || whoFixed ? 'flex-1' : 'max-w-[calc(100%-80px)] shrink-0'"
         data-row-name
         >{{ row.name }}</span
       >
       <span
         v-if="who"
-        class="ml-auto max-w-24 min-w-12 shrink truncate text-[11px]/4 text-text-2"
+        class="ml-auto text-[11px]/4 text-text-2"
+        :class="whoFixed ? 'shrink-0 whitespace-nowrap' : 'max-w-24 min-w-12 shrink truncate'"
         data-row-who
         >{{ who }}</span
       >

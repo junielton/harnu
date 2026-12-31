@@ -96,6 +96,8 @@ const flat = computed(() => groups.value.flatMap((g) => g.rows))
 const indexOf = computed(() => new Map(flat.value.map((r, i) => [r.key, i])))
 const rowId = (row: IndexRow): string => `${uid}-row-${indexOf.value.get(row.key)}`
 
+/** "This session" and "Origin unknown": words the app owns, which the row never cuts. */
+const fixedWho = (row: IndexRow): boolean => row.owner === null || row.owner === props.sessionId
 const nameOf = (owner: string): string => sessionNameOf(owner, all.value, artifacts.liveName)
 const whoseRow = (row: IndexRow): string =>
   row.owner === null
@@ -187,6 +189,18 @@ function open(row: IndexRow): void {
 
 /* ---- Keys -------------------------------------------------------------------------------------- */
 
+/**
+ * Tab stays inside, so Esc always reaches the popover. Only the two ends wrap. It listens on the popover alone:
+ * with the focus in the terminal, Tab is the CLI's.
+ */
+function wrapTab(e: KeyboardEvent): void {
+  const stops = [...panelEl.value!.querySelectorAll<HTMLElement>('button, input')]
+  const [from, to] = e.shiftKey ? [stops[0], stops.at(-1)] : [stops.at(-1), stops[0]]
+  if (e.target !== from && !(e.shiftKey && e.target === panelEl.value)) return
+  e.preventDefault()
+  to!.focus()
+}
+
 function onKeydown(e: KeyboardEvent): void {
   const target = e.target as HTMLElement
   const onInput = target === inputEl.value
@@ -195,6 +209,8 @@ function onKeydown(e: KeyboardEvent): void {
     e.stopPropagation()
     if (menu.value) closeMenu(true)
     else emit('close', true)
+  } else if (e.key === 'Tab') {
+    wrapTab(e)
   } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault()
     if (!onInput) focusInput()
@@ -431,8 +447,9 @@ const MENU_ITEM =
     <div
       ref="panelEl"
       role="dialog"
+      tabindex="-1"
       :aria-label="$t('artifactsIndex.title')"
-      class="anim-fade-in-scale app-no-drag fixed z-40 flex w-[356px] flex-col rounded-lg border border-border-2 bg-surface-2 p-1 shadow-pop"
+      class="anim-fade-in-scale app-no-drag fixed z-40 flex w-[356px] flex-col rounded-lg border border-border-2 bg-surface-2 p-1 shadow-pop outline-none"
       :style="{
         left: `${place.left}px`,
         top: `${place.top}px`,
@@ -597,6 +614,7 @@ const MENU_ITEM =
             :row="row"
             :row-id="rowId(row)"
             :who="group.rowsNameSession ? whoseRow(row) : null"
+            :who-fixed="fixedWho(row)"
             :from="fromRow(row)"
             :age="ageOf(row)"
             :highlighted="highlighted === row.key"

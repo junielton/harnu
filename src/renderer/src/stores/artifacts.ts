@@ -170,8 +170,12 @@ export const useArtifactsStore = defineStore('artifacts', () => {
   /** How many seals each session has drawn. */
   const seals = new Map<string, number>()
 
-  /** It opens on Session every time. */
+  /**
+   * It opens on Session every time, and reads the records again: a worktree can be removed with no event. What is
+   * already known stays on screen until the answer comes.
+   */
   function openIndex(sessionId: string): void {
+    for (const folder of asked.keys()) void load(folder)
     view.value = {
       sessionId,
       scope: 'session',

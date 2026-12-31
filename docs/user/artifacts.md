@@ -26,7 +26,7 @@ While another session's artifact is on screen, the seal of the session you have 
 
 ## The index: everything your sessions showed you
 
-Click the seal to open the index. `Esc` closes it and hands the keyboard back to the terminal.
+Click the seal to open the index. `Tab` stays inside it while it is open, and `Esc` closes it and hands the keyboard back to the terminal.
 
 - **Session** lists what this session delivered: **Open** first, one row for each tab the seal counts, then **Earlier**. The index always opens here.
 - **Project** lists what every session of the project delivered, grouped by session or by day. A session's name in a group header takes you to it. Anything with no known session is under **Origin unknown**.
