@@ -759,6 +759,21 @@ export async function broughtBack(shelved: {
 }
 
 /**
+ * Whether the archive may hold work that is not in the checkout at the record's path as commits: changed,
+ * new or ignored files, stashes, or commits its HEAD does not have. A question git cannot answer counts as yes.
+ */
+export async function onlyInArchive(record: ShelveRecord): Promise<boolean> {
+  try {
+    if (record.ignored !== null || record.stashes.length > 0) return true
+    if ((await treeOfCommit(record.repoPath, record.headSha)) !== record.wipTree) return true
+    await git(record.worktreePath, ['merge-base', '--is-ancestor', record.headSha, 'HEAD'])
+    return false
+  } catch {
+    return true
+  }
+}
+
+/**
  * Takes the worktree this restore just added back out: it holds nothing that is not in the archive.
  * Only this worktree's own registration is dropped (never a repo-wide `worktree prune`), and git is
  * never asked to remove a worktree (it would delete the folder behind the repo's guards).

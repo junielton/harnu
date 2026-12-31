@@ -46,13 +46,14 @@ afterEach(() => {
 it('says "unread" at once until the store is read, and then names the bots in it', async () => {
   vi.resetModules()
   const shell = await import('../src/main/scheduler-shell')
-  const { readBotClaims } = await import('../src/main/gc/gc-bots')
+  const { botListLoaded, readBotClaims } = await import('../src/main/gc/gc-bots')
   shell.registerScheduler(() => null, {} as Parameters<typeof shell.registerScheduler>[1])
   stop = shell.stopSchedulerTicker
   // The store is still opening: an answer that waited for it would hold up a scan, and "none" would be a lie.
   expect(await readBotClaims()).toEqual({ claims: [], unread: true })
 
-  await shell.readBots()
+  // What may wait (a restore) waits for exactly that.
+  await botListLoaded()
   const { claims, unread } = await readBotClaims()
   expect(unread).toBe(false)
   expect(claims).toContainEqual(

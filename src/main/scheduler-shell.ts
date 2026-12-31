@@ -2601,7 +2601,7 @@ export function registerScheduler(
 ): void {
   bridgeRef = bridge
   setBotStore(readBots)
-  setBotSource(async () => (storeLoaded ? readBots() : null))
+  setBotSource(async () => (storeLoaded ? readBots() : null), whenSchedulerLoaded)
 
   // Every handler below awaits this FIRST. Without it, a `scheduler:save`
   // that lands while the store is still opening has nothing to write to and

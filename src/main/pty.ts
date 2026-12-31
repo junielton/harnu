@@ -292,6 +292,27 @@ export class ShelvedRestoreError extends Error {
   }
 }
 
+/** The way out of a failed restore, in two lines. ASCII only and no quotes: it goes into both notices as it is. */
+function restoreWayOut(reason: ShelvedRestoreFailure): [string, string] {
+  switch (reason) {
+    case 'bot':
+      return [
+        'Nothing was lost: the work is archived. Move that folder away yourself, then open Cleanup',
+        '(Shelved) and press Restore.'
+      ]
+    case 'bots-unread':
+      return [
+        'Nothing was lost: the work is archived. Try again in a moment. If it stays like this, move',
+        'the folder at that path away yourself, then open Cleanup (Shelved) and press Restore.'
+      ]
+    default:
+      return [
+        'Nothing was lost: the work is archived. Open Cleanup (Shelved), press Restore and try again,',
+        'or run `git worktree add` on the same path by hand.'
+      ]
+  }
+}
+
 /**
  * The POSIX notice for a shelved worktree that could not be restored. Same injection guard as
  * {@link buildPosixMissingDirNotice}: the (untrusted) cwd and the failure message reach printf
@@ -301,7 +322,8 @@ export class ShelvedRestoreError extends Error {
  */
 export function buildPosixRestoreFailedNotice(
   cwd: string,
-  message: string
+  message: string,
+  reason: ShelvedRestoreFailure
 ): { command: string; args: string[] } {
   const format = [
     '\\033[33mThis session\\047s worktree was shelved and could not be restored:\\033[0m',
@@ -309,8 +331,8 @@ export function buildPosixRestoreFailedNotice(
     '',
     '%s',
     '',
-    'Nothing was lost: the work is archived. Open Cleanup (Shelved), press Restore and try again,',
-    'or run `git worktree add` on the same path by hand. The session log is preserved at',
+    ...restoreWayOut(reason),
+    'The session log is preserved at',
     '\\033[2m~/.claude/projects/\\033[0m.',
     ''
   ].join('\\n')
@@ -326,7 +348,8 @@ export function buildPosixRestoreFailedNotice(
  */
 export function buildPowerShellRestoreFailedNotice(
   cwd: string,
-  message: string
+  message: string,
+  reason: ShelvedRestoreFailure
 ): { command: string; args: string[] } {
   const lines = [
     "This session's worktree was shelved and could not be restored:",
@@ -334,8 +357,7 @@ export function buildPowerShellRestoreFailedNotice(
     '',
     message,
     '',
-    'Nothing was lost: the work is archived. Open Cleanup (Shelved), press Restore and try again,',
-    'or run `git worktree add` on the same path by hand.',
+    ...restoreWayOut(reason),
     ''
   ]
   const body = lines
@@ -346,10 +368,11 @@ export function buildPowerShellRestoreFailedNotice(
 
 function buildRestoreFailedNotice(
   cwd: string,
-  message: string
+  message: string,
+  reason: ShelvedRestoreFailure
 ): { command: string; args: string[] } {
-  if (process.platform === 'win32') return buildPowerShellRestoreFailedNotice(cwd, message)
-  return buildPosixRestoreFailedNotice(cwd, message)
+  if (process.platform === 'win32') return buildPowerShellRestoreFailedNotice(cwd, message, reason)
+  return buildPosixRestoreFailedNotice(cwd, message, reason)
 }
 
 /**
@@ -2502,7 +2525,7 @@ async function createPtyUnguarded(
   if (botRefusal) tellRefused(botRefusal)
   if (noClaude) {
     const notice = restoreFailure
-      ? buildRestoreFailedNotice(opts.cwd ?? '', restoreFailure.message)
+      ? buildRestoreFailedNotice(opts.cwd ?? '', restoreFailure.message, restoreFailure.reason)
       : botRefusal && !wantedDirMissing
         ? buildBotRefusalNotice(refusalText(botRefusal))
         : buildMissingDirNotice(opts.cwd ?? '')
