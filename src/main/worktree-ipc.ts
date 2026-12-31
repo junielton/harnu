@@ -1805,6 +1805,11 @@ export function registerWorktreeHandlers(getWindow: () => BrowserWindow | null):
     ) => planWorktree(repoPath, branch, baseRef, ref)
   )
 
+  // The Remove dialog names the bots that need the folder: their notes would be deleted with it.
+  ipcMain.handle('worktree:bots', async (_e, worktreePath: string) =>
+    (await import('./gc/gc-bots')).botsAt(worktreePath)
+  )
+
   ipcMain.handle(
     'worktree:remove',
     (

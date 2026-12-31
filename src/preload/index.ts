@@ -3370,6 +3370,11 @@ const api = {
     /** T44 S2: preview a checkout of this existing ref instead of a new-branch create. */
     ref?: string
   }): Promise<WorktreePlanResult> => ipcRenderer.invoke('worktree:plan', args),
+  /** The bots that live in a worktree or have a routine there; `unread`: Harnu could not read its list. */
+  worktreeBots: (
+    worktreePath: string
+  ): Promise<{ bots: { id: string; name: string; notes: boolean }[]; unread: boolean }> =>
+    ipcRenderer.invoke('worktree:bots', worktreePath),
   worktreeRemove: (args: {
     repoPath: string
     worktreePath: string

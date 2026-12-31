@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, expect, it, vi, afterAll, beforeAll, describe } from 'vitest'
 import { promises as fs, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
+import { setBotSource } from '../src/main/gc/gc-bots'
 import { git, makeFixture, type Fixture } from './gc-shelve-fixture'
 import { snapshotDir } from './helpers/snapshot-dir'
 
@@ -29,6 +30,9 @@ import { createShelveRestorer, defaultShelveRestoreDeps } from '../src/main/gc/s
 import { readShelved } from '../src/main/gc/shelve-store'
 import { hideRemovedFolders } from '../src/main/gc/gc-removed-folders'
 import { addUserProject, detachFromSidebar, readUserProjects } from '../src/main/user-projects'
+
+// The Scheduler gives the list of bots; here nobody has one.
+setBotSource(async () => ({ bots: [], automations: [] }))
 
 // Real git: the 10 s hook default is too short on a loaded machine.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 })

@@ -2,7 +2,8 @@
 // `gc:snapshot` payload into regions, buckets, blocks, totals and the selection rules, and builds
 // the `gc:clean` payload. No DOM, no Vue, no i18n — unit-tested in tests/gc-model.test.ts.
 
-import type { Bucket, ReviewCode, WorktreeBundle } from '../../../main/gc/bundle-core'
+import type { BotInside, Bucket, ReviewCode, WorktreeBundle } from '../../../main/gc/bundle-core'
+import { botsBeyond } from '../../../main/gc/gc-bot-facts'
 import { removability, removabilityAll, type RemovalRefusal } from './gc-removability'
 import { remoteDeleteOffered, type RemotePolicy } from './gc-remote-delete'
 import type { RemoteFacts } from '../../../main/gc/gc-remote-delete'
@@ -413,11 +414,34 @@ export interface DialogRow {
   detachedAt: string | null
   /** Every untracked path in the folder, sorted: named in the confirm, archived in the wip ref. */
   untracked: string[]
+  /** The bots that need the folder, whatever its first reason is: named in the confirm. */
+  bots?: BotInside[]
+  /** The list of bots could not be read. */
+  botsUnread?: boolean
 }
 
 /** A worktree with no branch: its commit is archived by sha when it is removed. */
 export function isDetachedBlock(b: Pick<GcBlock, 'bundle'>): boolean {
   return b.bundle?.item.kind === 'detached-worktree'
+}
+
+/**
+ * In review for a bot alone: merged for real and read as clean, so no work in it is nowhere else. As in
+ * `bucketOf`, only a green `local-clean` shows that: a verdict of `harvestable` also covers a failed probe.
+ */
+function onlyBotHolds(b: GcBlock): boolean {
+  const x = b.bundle
+  const bot = ['bot-home', 'bot-routine', 'bots-unread'].includes(x?.reason?.code ?? '')
+  const clean = x?.item.checkpoints.find((c) => c.id === 'local-clean')?.state === 'green'
+  return (
+    bot && clean && x?.fate.fate === 'merged' && x.fate.strong && x.item.verdict === 'harvestable'
+  )
+}
+
+/** What the scan's list of bots says of a block, for the dialogs that remove it. */
+export function botFactsOf(b: GcBlock): { bots?: BotInside[]; botsUnread?: boolean } {
+  const { bots, botsUnread } = b.bundle ?? {}
+  return { ...(bots ? { bots } : {}), ...(botsUnread ? { botsUnread } : {}) }
 }
 
 export function dialogRows(
@@ -455,10 +479,11 @@ export function dialogRows(
       project: b.project,
       // Any review worktree may hold work no other branch has. The reasons that once read as safe
       // (an idle session, a shared stack) are refused outright now and never reach this dialog.
-      risk: b.kind === 'worktree' && b.bucket === 'review',
+      risk: b.kind === 'worktree' && b.bucket === 'review' && !onlyBotHolds(b),
       remoteEligible: remoteDeleteOffered(b, remotePolicy, remoteFacts[id]),
       detachedAt: isDetachedBlock(b) ? (b.bundle?.localTip ?? '').slice(0, 12) || null : null,
-      untracked: [...(b.bundle?.item.untracked ?? [])].sort()
+      untracked: [...(b.bundle?.item.untracked ?? [])].sort(),
+      ...botFactsOf(b)
     })
   }
   return rows
@@ -588,7 +613,9 @@ export function expectedFor(b: GcBlock): GcExpected {
     ownedVolumes: sorted(b.ownedVolumes),
     bytes: b.hasBytes ? b.bytes : null,
     path: b.bundle?.item.path ?? null,
-    workStamp: b.bundle?.item.workStamp ?? null
+    workStamp: b.bundle?.item.workStamp ?? null,
+    ...(b.bundle?.bots ? { bots: b.bundle.bots.map(({ id, notes }) => ({ id, notes })) } : {}),
+    ...(b.bundle?.botsUnread ? { botsUnread: true } : {})
   }
 }
 
@@ -686,7 +713,7 @@ function sameFacts(a: GcExpected, b: GcExpected): boolean {
   if (!sameList(a.stackIds, b.stackIds) || !sameList(a.ownedVolumes, b.ownedVolumes)) return false
   if (a.bucket === 'orphan-volume')
     return a.bytes === b.bytes && (a.project ?? null) === (b.project ?? null)
-  return pathKey(a.path) === pathKey(b.path)
+  return !botsBeyond(a, b) && !botsBeyond(b, a) && pathKey(a.path) === pathKey(b.path)
 }
 
 /**

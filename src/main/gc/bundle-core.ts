@@ -78,11 +78,21 @@ export type ReviewCode =
   | 'check-failed'
   | 'locked'
   | 'operation-in-progress'
+  | 'bot-home'
+  | 'bot-routine'
+  | 'bots-unread'
 
 /** `detail` is one English sentence with the concrete fact; the renderer translates by `code`. */
 export interface ReviewReason {
   code: ReviewCode
   detail: string
+}
+
+/** A bot that needs this worktree. `notes`: it lives here, so its own files go with the folder. */
+export interface BotInside {
+  id: string
+  name: string
+  notes: boolean
 }
 
 export interface BundleFacts {
@@ -140,6 +150,13 @@ export interface BundleFacts {
    * and absent means none; the reprobe looks again before any step.
    */
   operation?: 'rebase' | 'bisect' | 'am'
+  /**
+   * The operator's bots that live in this worktree, or have a routine set to run in it (`gc-bots.ts`).
+   * Never ready and never shelved with one, and every confirm names them. Absent means none.
+   */
+  bots?: BotInside[]
+  /** The list of bots could not be read, so nothing says that none is here. Absent means it was. */
+  botsUnread?: true
 }
 
 export interface WorktreeBundle extends BundleFacts {
@@ -299,6 +316,26 @@ const FATE_REVIEWS: Record<
   }
 }
 
+/** The review code for what the list of bots says of a worktree, or null when nothing needs it. */
+export function botCode(
+  f: Pick<BundleFacts, 'bots' | 'botsUnread'>
+): 'bot-home' | 'bot-routine' | 'bots-unread' | null {
+  if (f.bots?.some((b) => b.notes)) return 'bot-home'
+  if (f.bots?.length) return 'bot-routine'
+  return f.botsUnread === true ? 'bots-unread' : null
+}
+
+function botDetail(code: ReviewCode, bots: readonly BotInside[]): string {
+  if (code === 'bots-unread')
+    return 'Harnu could not read its list of bots, so it cannot tell whether one lives in this worktree.'
+  const names = bots.filter((b) => b.notes || code === 'bot-routine').map((b) => b.name)
+  const one = names.length === 1
+  const who = `${one ? 'bot' : 'bots'} ${names.join(', ')}`
+  return code === 'bot-home'
+    ? `The ${who} ${one ? 'lives' : 'live'} in this worktree, and ${one ? 'its' : 'their'} notes go with the folder.`
+    : `A routine of the ${who} is set to run in this worktree.`
+}
+
 /**
  * First matching rule wins (master plan rules 1–11). Anything that could be someone's live
  * work is `in-use`; anything uncertain is `review`; only a strongly merged, clean, idle
@@ -383,6 +420,9 @@ export function bucketOf(
       'A path tied to this worktree could not be resolved to its real location, so what uses it is unknown.'
     )
 
+  const bot = botCode(f)
+  if (bot) return review(bot, botDetail(bot, f.bots ?? []))
+
   if (f.fate.fate !== 'merged') {
     const d = FATE_REVIEWS[f.fate.fate]
     return review(d.code, d.detail)
@@ -466,6 +506,10 @@ export interface BuildBundlesInput {
   locked?: ReadonlySet<string>
   /** The rebase, bisect or git am in progress in each worktree, by item id; absent means none. */
   operations?: ReadonlyMap<string, 'rebase' | 'bisect' | 'am'>
+  /** The bots that need each worktree, by item id; absent means none. See `botsByItem`. */
+  bots?: ReadonlyMap<string, BotInside[]>
+  /** The list of bots could not be read: no worktree is proven free of one. */
+  botsUnread?: boolean
 }
 
 /** Merge time from the `pr-merged` checkpoint detail; anything that is not a date is ignored. */
@@ -721,7 +765,9 @@ export function buildBundles(input: BuildBundlesInput): WorktreeBundle[] {
       // refusalOf both fail closed on it.
       foreignCheckouts: input.foreignCheckouts.get(item.id) as string[],
       ...(input.locked?.has(item.id) ? { locked: true } : {}),
-      ...(input.operations?.has(item.id) ? { operation: input.operations.get(item.id) } : {})
+      ...(input.operations?.has(item.id) ? { operation: input.operations.get(item.id) } : {}),
+      ...(input.bots?.has(item.id) ? { bots: input.bots.get(item.id) } : {}),
+      ...(input.botsUnread === true ? { botsUnread: true as const } : {})
     }
     return { ...facts, ...bucketOf(facts, input.now, graceDays) }
   })

@@ -92,6 +92,13 @@ describe('the service wires the cycle behind its own switch', () => {
     expect(ipc).toMatch(/appendTombstone/)
     expect(ipc).toMatch(/withShelveDisabled/)
   })
+  it('tells the cycle and the closed-PR pass which worktrees are already on the Shelved list', () => {
+    const cycle = ipc.slice(ipc.indexOf('runShelveCycle('))
+    expect(cycle.slice(0, 1500)).toMatch(/shelvedIds:/)
+    expect(cycle.slice(0, 1500)).toContain('readShelvedForUpdate(')
+    const scan = read('main/gc/gc-scan-shell.ts')
+    expect(scan.slice(scan.indexOf('shelveBlocked: (b) =>')).slice(0, 400)).toMatch(/shelvedIds/)
+  })
   it('has its own acknowledgement channel, separate from the autopilot’s', () => {
     expect(ipc).toMatch(/'gc:shelve:ack'/)
     expect(ipc).toMatch(/withShelveAcknowledged/)

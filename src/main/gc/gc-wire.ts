@@ -3,6 +3,7 @@
 // renderer can read it without pulling in a main-process module.
 
 import type { WorktreeBundle } from './bundle-core'
+import type { BotRef } from './gc-bot-facts'
 import type { CycleMode } from './autopilot-core'
 import type { GcPrefs } from './gc-prefs'
 import type { GcItemResult } from './pipeline-core'
@@ -327,6 +328,10 @@ export interface GcExpected {
    * `'unknown'` means the scan's probe could not answer: the force path refuses it (`work-unreadable`).
    */
   workStamp?: string | null
+  /** The bots that were named (`bundle.bots`): more than that now makes the confirm stale (`botsBeyond`). */
+  bots?: BotRef[]
+  /** The dialog said that the list of bots could not be read. */
+  botsUnread?: true
   /** Orphan volumes only: the compose project shown with the volume. */
   project?: string | null
   /** Stack leftovers only: the networks that were shown (container ids ride in `stackIds`). */
@@ -480,4 +485,6 @@ export interface ShelveRestoreAck {
   movedAside?: string | null
   reason?: ShelvedRestoreFailure
   message?: string
+  /** Not restored, but the folder there is a checkout a bot uses: a session of it opens there as it is. */
+  usable?: true
 }

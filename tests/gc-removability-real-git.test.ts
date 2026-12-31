@@ -86,6 +86,7 @@ vi.mock('../src/main/gc/gc-shell', async (importOriginal) => {
   }
 })
 
+import { setBotSource } from '../src/main/gc/gc-bots'
 import { gatherGc } from '../src/main/gc/gc-scan-shell'
 import { createGcOps } from '../src/main/gc/gc-shell'
 import { createForcedGcOps } from '../src/main/gc/gc-forced-ops'
@@ -102,6 +103,9 @@ import {
 import { bundleRemovability } from '../src/renderer/src/lib/gc-removability'
 import { worldFor } from './helpers/gc-world'
 import { realTmpdir } from './helpers/tmp'
+
+// The Scheduler gives the list of bots; here nobody has one.
+setBotSource(async () => ({ bots: [], automations: [] }))
 
 vi.setConfig({ testTimeout: 30_000 })
 
