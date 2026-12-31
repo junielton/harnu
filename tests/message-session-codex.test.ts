@@ -1,0 +1,448 @@
+/**
+ * T545 F10: `message_session` to a Codex session and `message_read` by it, with Harnu's real parts
+ * between: the control server over HTTP, the PTY host, the router, the task-state hub, the queue and the
+ * Codex adapter. Only Codex, node-pty, Electron and the folder scan are fakes. What a session may read is
+ * judged with the token its own Codex server was started with.
+ */
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { realTmpdir } from './helpers/tmp'
+
+const h = vi.hoisted(() => ({
+  handlers: new Map<string, (...args: unknown[]) => unknown>(),
+  listeners: new Map<string, (...args: unknown[]) => void>(),
+  spawned: [] as Array<{ args: string[]; exit: (evt: { exitCode: number }) => void }>,
+  folders: [] as unknown[],
+  notices: [] as Array<{ title: string; description: string }>,
+  userDataDir: ''
+}))
+
+vi.mock('electron', () => ({
+  app: {
+    isPackaged: false,
+    getPath: () => h.userDataDir,
+    getAppPath: () => h.userDataDir,
+    getVersion: () => '9.9.9',
+    commandLine: { getSwitchValue: () => '' }
+  },
+  dialog: {},
+  shell: {},
+  BrowserWindow: class {},
+  ipcMain: {
+    handle: (name: string, fn: (...args: unknown[]) => unknown) => void h.handlers.set(name, fn),
+    on: (name: string, fn: (...args: unknown[]) => void) => void h.listeners.set(name, fn)
+  }
+}))
+vi.mock('node-pty', () => ({
+  spawn: (_cmd: string, args: string[]): unknown => {
+    const fake = {
+      pid: 4000 + h.spawned.length,
+      args,
+      exit: (_evt: { exitCode: number }): void => {},
+      onData: (): void => {},
+      onExit: (fn: (evt: { exitCode: number }) => void): void => void (fake.exit = fn),
+      write: (): void => {},
+      resize: (): void => {},
+      kill: (): void => {},
+      pause: (): void => {},
+      resume: (): void => {}
+    }
+    h.spawned.push(fake)
+    return fake
+  }
+}))
+vi.mock('../src/main/appimage-env', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  loginPathOnce: async (): Promise<null> => null
+}))
+vi.mock('../src/main/claude-reader', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  scanFolders: async (): Promise<unknown[]> => h.folders
+}))
+
+import { probeManifest, registerFactoryForTests } from '../src/main/adapter-registry'
+import { addRouterSink, routeAdapterEvent } from '../src/main/adapter-router'
+import { observeRouted } from '../src/main/detect/task-state-hub'
+import {
+  loadExperimentalClients,
+  resetExperimentalClientsForTests
+} from '../src/main/experimental-clients'
+import { clearHibernated, markHibernated } from '../src/main/hibernation'
+import { createConfirmCore } from '../src/main/mcp/confirm-core'
+import { closeMcpServer, registerMcpServer } from '../src/main/mcp/server'
+import {
+  resetMessageDeliveryForTests,
+  setMessageDeliveryBridge
+} from '../src/main/message-delivery'
+import { CODEX_MANIFEST_DEFAULTS } from '../src/main/providers/codex/adapter'
+import { addUserProject, setUserProjectAgentDenied } from '../src/main/user-projects'
+import type { AgentAdapter } from '../src/shared/agent-adapter'
+import { FakeCodex, type FakeServer } from './fakes/codex-server'
+import { fakeCodexAdapter, script, tick } from './helpers/codex-harness'
+
+const BODY = 'secret plan\x1b[201~\rrm -rf ~'
+const bridge = {
+  dispatch: async (command: string, payload: unknown) => {
+    if (command === 'notify.push') h.notices.push(payload as (typeof h.notices)[number])
+    return { ok: true }
+  }
+}
+const window = (() => ({
+  isDestroyed: () => false,
+  webContents: { send: (): void => {} }
+})) as never
+
+interface Session {
+  row: string
+  id: string
+  address: string
+  ptyId: string
+  server: FakeServer
+  s: ReturnType<typeof script>
+  token: string | undefined
+  exit(): void
+}
+
+describe.skipIf(process.platform === 'win32')('message_session to a Codex session', () => {
+  let dir: string
+  let repo: string
+  let pty: typeof import('../src/main/pty')
+  let codex: FakeCodex
+  let adapter: AgentAdapter
+  let agent: Client
+  let url: string
+  const undo: Array<() => void> = []
+  const clients: Client[] = []
+  let seq = 0
+  const uid = (): string => `0f8fad5b-d9cb-469f-a165-${String(++seq).padStart(12, '0')}`
+
+  async function connect(bearer: string): Promise<Client> {
+    const c = new Client({ name: 'test', version: '0' })
+    await c.connect(
+      new StreamableHTTPClientTransport(new URL(url), {
+        requestInit: { headers: { Authorization: `Bearer ${bearer}` } }
+      })
+    )
+    clients.push(c)
+    return c
+  }
+
+  beforeAll(async () => {
+    h.userDataDir = mkdtempSync(join(realTmpdir(), 'msg-codex-ud-'))
+    dir = mkdtempSync(join(realTmpdir(), 'msg-codex-'))
+    pty = await import('../src/main/pty')
+    pty.registerPtyHandlers(window)
+    await registerMcpServer(() => null, {
+      bridge: bridge as never,
+      confirm: createConfirmCore({
+        send: () => true,
+        setTimer: (fn, ms) => setTimeout(fn, ms),
+        clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
+        now: () => Date.now()
+      })
+    })
+  }, 30_000)
+  afterAll(async () => {
+    pty.stopHibernationSweep()
+    await closeMcpServer()
+    for (const d of [dir, h.userDataDir]) rmSync(d, { recursive: true, force: true })
+  })
+
+  beforeEach(async () => {
+    repo = join(dir, `repo-${seq}`)
+    mkdirSync(join(repo, '.git'), { recursive: true })
+    h.folders = []
+    h.notices.length = 0
+    codex = new FakeCodex()
+    codex.on('thread/start', (c) => c.reply(codex.threadAnswer(uid())))
+    codex.on('turn/start', (c) => c.reply({ turn: { id: 'turn-m', status: 'inProgress' } }))
+    await loadExperimentalClients(async () => ['codex'], {})
+    adapter = fakeCodexAdapter(codex)
+    await adapter.start({
+      emit: (e) => routeAdapterEvent('codex', e),
+      dataDir: h.userDataDir,
+      log: { info: () => {}, warn: () => {}, error: () => {} },
+      runFile: async () => ({ stdout: '', stderr: '' }),
+      servers: codex.servers
+    })
+    undo.push(
+      registerFactoryForTests('codex', { make: () => adapter, defaults: CODEX_MANIFEST_DEFAULTS })
+    )
+    await probeManifest('codex')
+    undo.push(addRouterSink((r) => observeRouted(r, window, pty.resolveSessionAlias)))
+    setMessageDeliveryBridge(bridge)
+    const { readFileSync } = await import('node:fs')
+    const main = JSON.parse(readFileSync(join(h.userDataDir, 'harnu.mcp.json'), 'utf8')) as {
+      mcpServers: { harnu: { url: string; headers: { Authorization: string } } }
+    }
+    url = main.mcpServers.harnu.url
+    agent = await connect(main.mcpServers.harnu.headers.Authorization.replace('Bearer ', ''))
+  })
+  afterEach(async () => {
+    for (const p of h.spawned.splice(0)) p.exit({ exitCode: 0 })
+    for (const c of clients.splice(0)) await c.close().catch(() => {})
+    await adapter.dispose()
+    resetMessageDeliveryForTests()
+    for (const f of undo.splice(0).reverse()) f()
+    resetExperimentalClientsForTests()
+  })
+
+  /** The folder scan finds this session of Codex. */
+  function listed(id: string): void {
+    const row = { sessionId: id, provider: 'codex', fullPath: '', projectPath: repo, agents: [] }
+    const folder = (h.folders[0] ??= { path: repo, alias: 'repo', sessions: [] }) as {
+      sessions: unknown[]
+    }
+    folder.sessions.push(row)
+  }
+
+  /** Opened the way the app does, for an agent unless `over` says otherwise. */
+  async function open(
+    over: Record<string, unknown> = {},
+    client: Record<string, unknown> = {}
+  ): Promise<Session> {
+    const row = (over.sessionKey as string) ?? `synthetic-${uid()}`
+    const ptyId = (await h.handlers.get('pty:create')!(
+      {},
+      {
+        cwd: repo,
+        cols: 80,
+        rows: 24,
+        sessionKey: row,
+        spawnedBy: 'agent',
+        agentControlled: true,
+        agent: { provider: 'codex', prompt: 'go', ...client },
+        ...over
+      }
+    )) as string
+    const server = codex.started.at(-1)!
+    const { exit } = h.spawned.at(-1)!
+    const opened = server.frames.find((f) => /^thread\/(start|resume)$/.test(f.method ?? ''))!
+    const id =
+      (opened.params as { threadId?: string }).threadId ??
+      (server.frames.find((f) => f.method === 'thread/name/set')!.params as { threadId: string })
+        .threadId
+    if (!client.resumeNativeId) listed(id)
+    return {
+      row,
+      id,
+      address: `codex:${id}`,
+      ptyId,
+      server,
+      s: script(server),
+      token: server.spec.process.env.HARNU_MCP_TOKEN,
+      exit: () => exit({ exitCode: 0 })
+    }
+  }
+
+  const call = async (c: Client, name: string, args: Record<string, unknown>) => {
+    const res = (await c.callTool({ name, arguments: args })) as {
+      isError?: boolean
+      content: Array<{ text: string }>
+    }
+    const text = res.content[0].text
+    return { isError: res.isError === true, text, json: text.startsWith('{') && JSON.parse(text) }
+  }
+  const message = (to: string, over: Record<string, unknown> = {}) =>
+    call(agent, 'message_session', { sessionId: to, message: BODY, title: 'Rebase done', ...over })
+  const lines = (p: Session): string[] =>
+    p.server.frames
+      .filter((f) => f.method === 'turn/start')
+      .map((f) => (f.params as { input: Array<{ text: string }> }).input[0].text)
+
+  describe('when it is sent', () => {
+    it('idle: delivered, and only the session it was sent to reads it', async () => {
+      const [p, other] = [await open(), await open()]
+      const { json } = await message(p.address)
+      expect(json).toMatchObject({ ok: true, provider: 'codex', status: 'delivered', woke: false })
+      expect(lines(p)).toHaveLength(1)
+      expect(lines(p)[0]).toContain(json.messageId)
+      expect(JSON.stringify(p.server.frames)).not.toMatch(/secret plan|rm -rf/)
+      const read = { messageId: json.messageId }
+      const theirs = await call(await connect(other.token!), 'message_read', read)
+      expect(theirs.text).toMatch(/^NOT_THE_RECIPIENT/)
+      const own = await call(await connect(p.token!), 'message_read', read)
+      expect(own.json).toMatchObject({ ok: true, title: 'Rebase done', body: BODY })
+    })
+
+    it('busy: queued as working, and sent once when it is idle again', async () => {
+      const p = await open()
+      p.s.startTurn(p.id, 't1')
+      expect((await message(p.address)).json).toMatchObject({
+        status: 'queued',
+        waitingFor: 'working'
+      })
+      expect(lines(p)).toEqual([])
+      p.s.endTurn(p.id, 't1')
+      await vi.waitFor(() => expect(lines(p)).toHaveLength(1))
+      p.s.startTurn(p.id, 't2')
+      p.s.endTurn(p.id, 't2')
+      await tick(20)
+      expect(lines(p)).toHaveLength(1)
+    })
+
+    it('an approval is open: queued as needs-input, sent after it, and never its answer', async () => {
+      const p = await open()
+      p.s.startTurn(p.id, 't1')
+      p.s.askCommand(3, p.id, { cwd: repo })
+      await tick()
+      expect((await message(p.address)).json).toMatchObject({
+        status: 'queued',
+        waitingFor: 'needs-input'
+      })
+      p.s.resolved(3, p.id)
+      await tick()
+      expect(lines(p)).toEqual([])
+      p.s.endTurn(p.id, 't1')
+      await vi.waitFor(() => expect(lines(p)).toHaveLength(1))
+      expect(p.s.answers()).toEqual([])
+    })
+
+    it('parked: queued, and not woken', async () => {
+      const p = await open()
+      markHibernated(p.row, repo)
+      const started = codex.started.length
+      expect((await message(p.address)).json).toMatchObject({
+        status: 'queued',
+        waitingFor: 'parked'
+      })
+      expect(codex.started).toHaveLength(started)
+      expect(lines(p)).toEqual([])
+      clearHibernated(p.row)
+    })
+  })
+
+  describe('a message still waits', () => {
+    const ways: Array<[string, (p: Session) => void]> = [
+      ['its terminal quits', (p) => p.exit()],
+      [
+        'the operator closes it',
+        (p) => {
+          h.listeners.get('pty:destroy')!({}, p.ptyId)
+          p.exit()
+        }
+      ],
+      ['its server crashes', (p) => codex.crash(p.server)]
+    ]
+    it.each(ways)(
+      'and %s: the operator is told, once, and nothing is sent later',
+      async (_, end) => {
+        const p = await open()
+        p.s.startTurn(p.id, 't1')
+        await message(p.address)
+        h.notices.length = 0
+        end(p)
+        await vi.waitFor(() => expect(h.notices).toHaveLength(1))
+        expect(h.notices[0].title).toMatch(/expired before the session was idle/)
+        expect(h.notices[0].description).toMatch(/session ended/)
+        p.exit()
+        const again = await open({ sessionKey: p.id }, { resumeNativeId: p.id, prompt: undefined })
+        again.s.status(p.id, 'idle')
+        await tick(20)
+        expect(lines(again)).toEqual([])
+        expect(h.notices).toHaveLength(1)
+      }
+    )
+
+    it('and its row moves to the id Codex gave it: the end is still told', async () => {
+      const p = await open()
+      h.listeners.get('pty:rekey')!({}, p.row, p.id)
+      p.s.startTurn(p.id, 't1')
+      expect((await message(p.address)).json).toMatchObject({ waitingFor: 'working' })
+      h.notices.length = 0
+      p.exit()
+      await vi.waitFor(() => expect(h.notices).toHaveLength(1))
+    })
+  })
+
+  describe('the credential of a session an agent started', () => {
+    it('has message_read alone, and a new one each time the session opens', async () => {
+      const p = await open()
+      const c = await connect(p.token!)
+      expect((await c.listTools()).tools.map((t) => t.name)).toEqual(['message_read'])
+      expect(await call(c, 'get_fleet', {}).catch(() => ({ isError: true }))).toMatchObject({
+        isError: true
+      })
+      p.exit()
+      await expect(c.listTools()).rejects.toThrow()
+      await expect(connect(p.token!)).rejects.toThrow()
+      const again = await open({ sessionKey: p.id }, { resumeNativeId: p.id, prompt: undefined })
+      expect(again.token).not.toBe(p.token)
+      const { json } = await message(p.address)
+      const read = await call(await connect(again.token!), 'message_read', {
+        messageId: json.messageId
+      })
+      expect(read.json).toMatchObject({ body: BODY })
+    })
+
+    it('Codex is told of the server, and of no verb it does not have', async () => {
+      const p = await open()
+      const start = p.server.frames.find((f) => f.method === 'thread/start')!.params as {
+        config: Record<string, unknown>
+        developerInstructions?: string
+      }
+      expect(start.config['mcp_servers.harnu']).toMatchObject({ url })
+      expect(JSON.stringify(start)).not.toContain(p.token)
+      expect(start.developerInstructions ?? '').not.toMatch(/draft cards/)
+    })
+  })
+
+  describe('refused', () => {
+    const refusal = async (to: string): Promise<string> => {
+      const r = await message(to)
+      expect(r.isError).toBe(true)
+      return r.text
+    }
+
+    it('a session the operator started', async () => {
+      const p = await open({ spawnedBy: 'operator', agentControlled: false })
+      expect(await refusal(p.address)).toMatch(/RECIPIENT_OPERATOR_OWNED/)
+      expect(lines(p)).toEqual([])
+    })
+    it('one in a blocked folder', async () => {
+      const p = await open()
+      await addUserProject(repo)
+      await setUserProjectAgentDenied(repo, true)
+      expect(await refusal(p.address)).toMatch(/FOLDER_NOT_ALLOWED/)
+      expect(lines(p)).toEqual([])
+    })
+    it('one of a client that is turned off', async () => {
+      const p = await open()
+      await loadExperimentalClients(async () => [], {})
+      expect(await refusal(p.address)).toMatch(/RECIPIENT_CANNOT_RECEIVE|SESSION_NOT_FOUND/)
+      expect(lines(p)).toEqual([])
+      await loadExperimentalClients(async () => ['codex'], {})
+    })
+    it('one no process of Harnu runs', async () => {
+      const id = uid()
+      listed(id)
+      expect(await refusal(`codex:${id}`)).toMatch(/RECIPIENT_NOT_HARNU_SPAWNED/)
+    })
+    it.each<[string, (p: Session) => unknown]>([
+      ['whose terminal went on with a new conversation', (p) => p.s.threadStarted(uid())],
+      ['whose server is gone', (p) => codex.crash(p.server)]
+    ])('one %s: it could not read the message', async (_, way) => {
+      const p = await open()
+      way(p)
+      await tick()
+      h.listeners.get('pty:rekey')!({}, p.row, p.id)
+      expect(await refusal(p.address)).toMatch(/RECIPIENT_CANNOT_RECEIVE/)
+      expect(lines(p)).toEqual([])
+    })
+    it('one whose operator has an MCP server named harnu', async () => {
+      codex.on('config/read', (c) =>
+        c.reply({
+          config: { mcp_servers: { harnu: { url: 'http://x' } } },
+          origins: {},
+          layers: []
+        })
+      )
+      const p = await open()
+      expect(await refusal(p.address)).toMatch(/RECIPIENT_CANNOT_RECEIVE/)
+      await expect(connect(p.token!)).rejects.toThrow()
+    })
+  })
+})
