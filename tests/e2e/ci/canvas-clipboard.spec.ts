@@ -14,6 +14,13 @@ import { basename, dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { realTmpdir } from '../../helpers/tmp'
 
+/** The Portuguese texts as the app ships them, so this file holds none of its own. */
+const ptBR = (
+  JSON.parse(
+    readFileSync(join(__dirname, '../../../src/renderer/src/i18n/pt-BR.json'), 'utf8')
+  ) as { diagramPane: { clipboard: Record<'broken' | 'image' | 'leftOut', string> } }
+).diagramPane.clipboard
+
 /**
  * Copy, cut, paste and duplicate on a board, in the BUILT app (spec
  * `docs/specs/2026-12-30-canvas-shapes/spec.md`, S-4). The clipboard is the system's, so run this
@@ -498,12 +505,12 @@ test.describe('canvas clipboard by hand (S-4)', () => {
       {
         entry: '{"version":1,',
         en: "These shapes can't be pasted.",
-        pt: 'Não é possível colar estas formas.'
+        pt: ptBR.broken
       },
       {
         entry: entry([picture(1, '../out.png')], { '../out.png': url }),
         en: "These shapes can't be pasted.",
-        pt: 'Não é possível colar estas formas.'
+        pt: ptBR.broken
       },
       {
         entry: entry(
@@ -525,7 +532,7 @@ test.describe('canvas clipboard by hand (S-4)', () => {
           'assets/bad.png': 'data:image/png;base64,bm90IGEgcG5n'
         }),
         en: "Couldn't add an image, so nothing was pasted.",
-        pt: 'Não foi possível adicionar uma imagem; nada foi colado.'
+        pt: ptBR.image
       }
     ]
 
@@ -560,7 +567,7 @@ test.describe('canvas clipboard by hand (S-4)', () => {
       const left =
         locale === 'en'
           ? "Images left out because they can't be read: 1"
-          : 'Imagens deixadas de fora porque não puderam ser lidas: 1'
+          : ptBR.leftOut.replace('{n}', '1')
       await expect(toast(left)).toBeVisible()
       expect(await clipboardText()).toBe('Alpha')
       // A cut leaves it on the board.

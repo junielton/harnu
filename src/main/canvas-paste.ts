@@ -139,7 +139,7 @@ function readEntry(text: string, board: CanvasDocument): Entry {
 
 // ── Images ──────────────────────────────────────────────────────────────────
 
-const PLAIN_NAME = /^[^/\\\u0000-\u001f]+$/
+const PLAIN_NAME = /^[^/\\\p{Cc}]+$/u
 
 const isPlainName = (name: string): boolean =>
   name !== '.' && name !== '..' && PLAIN_NAME.test(name)
@@ -232,7 +232,11 @@ async function newImages(entry: Entry, path: string): Promise<NewImage[]> {
 }
 
 /** Free names in the board's `assets/`, made from the board's own name. */
-async function* freeNames(path: string, ext: string, from: { index: number }) {
+async function* freeNames(
+  path: string,
+  ext: string,
+  from: { index: number }
+): AsyncGenerator<string> {
   const stem = canvasStem(basename(path)).replace(/[^A-Za-z0-9._-]/g, '-')
   for (let tries = 0; tries < 1000; tries++) {
     const name = buildCardAssetFilename(stem, from.index++, ext)
