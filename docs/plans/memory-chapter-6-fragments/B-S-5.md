@@ -88,9 +88,11 @@ record is quoted only when it still stands where it was found, and a prompt only
 still holds it at the end of the search.
 
 **What the first search lacks (B-S-5).** With no index yet, the log is read from its end back for
-1.5 s, so what there is no time for is the oldest commands, not the last days'. `memory_query` waits
+1.2 s (it was 1.5 s), so what there is no time for is the oldest commands, not the last days'. What
+was found by then is answered, and putting it into the answer may take until 1.9 s: past that the
+commands are given up, so that the prompts are still answered. `memory_query` waits
 2 s for past sessions: a search that takes longer answers with none of them, whatever was read first
-(3.3 s for a first search at 8,100 pages on a busy process). Either way `promptIndex` says the answer
+(3.2 s for a first search at 8,100 pages on a busy process). Either way `promptIndex` says the answer
 is in part. This window is the first search after the app starts, after 30 minutes without a search of
 past sessions, and after the log is rewritten (Forget, a switch change, the size trim, which on a
 full log comes once per 10 MB of new commands).

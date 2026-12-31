@@ -149,12 +149,15 @@ const REPLIES_MAX = 200
 /** How much of the replies is looked at between two pauses. */
 const REPLY_CHARS_PER_PAUSE = 1 << 15
 /**
- * How long into a search commands are still looked for. Under the time `memory_query` gives the
- * whole answer, and after the prompts, so a slow command log never costs them.
+ * How long into a search the command log is still read. What was found by then is answered, so the
+ * time to put it into the answer comes after this.
  */
-const COMMAND_BUDGET_MS = 1_500
-/** What a read that does not come back is given past that. */
-const COMMAND_GRACE_MS = 200
+const COMMAND_BUDGET_MS = 1_200
+/**
+ * Past that: the last piece of the log and the answer. Then the commands are given up. Together
+ * under the time `memory_query` gives past sessions, so a slow command log never costs the prompts.
+ */
+const COMMAND_GRACE_MS = 700
 /** A file of one repository: its index, a temporary copy, one set aside, or its lock. */
 const OWN_FILE = /^\.?([0-9a-f]{24})\./
 const LOCK_FILE = /\.lock(\.reclaim)?$/
