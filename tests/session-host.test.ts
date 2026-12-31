@@ -1224,7 +1224,10 @@ describe('a card’s launch on another client, waited for (T545 F7)', () => {
 
   it('refused: answers why, and its dead row goes away', async () => {
     const { host, sessions, id, refusal } = await dispatched()
-    env.api.ptyCreate.mockRejectedValue(new Error(REFUSED))
+    // The way an error of main reaches the window: the card's notice says main's own words only.
+    env.api.ptyCreate.mockRejectedValue(
+      new Error(`Error invoking remote method 'pty:create': Error: ${REFUSED}`)
+    )
     await host.showInHost('A', id)
     expect(await refusal).toBe(REFUSED)
     expect(sessions.findSessionById(id)).toBeNull()
