@@ -111,7 +111,8 @@ function summaryHandler(port: number, token: string): Handler {
  * The programs a hook of a bot's session may be: the system's own folders, which no bot can write. The session's
  * `PATH` may name a folder of the project.
  */
-export const SYSTEM_PATH = 'PATH=/usr/bin:/bin:/run/current-system/sw/bin'
+export const SYSTEM_FOLDERS = ['/usr/bin', '/bin', '/run/current-system/sw/bin'] as const
+export const SYSTEM_PATH = `PATH=${SYSTEM_FOLDERS.join(':')}`
 
 /**
  * The same handler for a bot's session (ADR-0030). Claude Code sends `http` hooks through the proxy of the sandbox,
@@ -149,8 +150,12 @@ export interface HookSettingsBlobOptions {
    * a run started: operator sessions keep the narrow set, so their hook traffic does not change.
    */
   runTools?: boolean
-  /** For a bot's session: every hook is a command ({@link throughCurl}). Any other session keeps the `http` ones. */
-  bot?: boolean
+  /**
+   * For a bot's session: every hook is a command ({@link throughCurl}). Any other session keeps the `http` ones.
+   * `'http'`: for one that runs no commands, so without a sandbox and its proxy, on a computer without `curl`. It
+   * keeps them too; what is a command in any session still takes nothing from the session's `PATH`.
+   */
+  bot?: boolean | 'http'
 }
 
 export function buildHookSettingsBlob(
@@ -197,6 +202,7 @@ export function buildHookSettingsBlob(
     for (const { hooks: handlers } of Object.values(hooks).flat())
       handlers.forEach((h, i) => {
         const { url, ...rest } = h
+        if (url !== undefined && opts.bot === 'http') return
         const command =
           typeof url === 'string'
             ? throughCurl(url, false)

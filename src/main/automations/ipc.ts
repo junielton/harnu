@@ -37,6 +37,8 @@ import {
   chooseFolder,
   movedFolders,
   refusalText as botRefusalText,
+  missingCurl,
+  onCurlChange,
   sandboxLine,
   sandboxText,
   type BotRefusal,
@@ -476,6 +478,7 @@ async function needsInput(): Promise<NeedsInput<StoredAutomation> & { now: numbe
     bots,
     proposals: botProposals,
     sandbox: sandboxAdvice(),
+    noCurl: await missingCurl(),
     watchdogs,
     unmigrated,
     now: Date.now()
@@ -736,5 +739,6 @@ export function registerAutomationsIpc(getWindow: () => BrowserWindow | null): v
   needsPublished = null
   needsSent = '[]'
   onAutomationsChange(refreshNeeds)
+  onCurlChange(refreshNeeds)
   refreshNeeds()
 }

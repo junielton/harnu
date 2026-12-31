@@ -195,9 +195,16 @@ Sometimes a bot is fine and one start fails. A routine then has a failed run in 
 
 **One case is left.** A bot can leave a program running after its session has ended. If that program keeps closing the folder, the other bots of that project, and of projects inside it, may not start, and the message says which folder Harnu could not read. End that program (Activity Monitor on a Mac shows it), and they start again. Bots of other projects are not affected.
 
-**On Linux, Harnu needs `curl` to follow a bot.** It must be in `/usr/bin` or `/bin` (on NixOS, installed for the whole system). Without it a bot still works and its rules hold, but Harnu does not see what it is doing: the dot does not change, nothing comes up in **Needs you**, and no notice says it has finished. Harnu does not warn you. Install it with your system's package manager, for example `sudo apt install curl`. macOS has it.
-
 What a bot may and may not do is in [Agent control](agent-control.md#what-a-bots-session-may-do). The short version: it can never change its own instructions, and neither can anything it starts. Bots do not run on Windows yet.
+
+### What bots need on Linux
+
+Install these with your system's package manager, for example `sudo apt-get install bubblewrap socat curl`:
+
+- **`bubblewrap` and `socat`**, the parts of the sandbox. Without them a routine that makes changes is paused, and a Talk opens read only.
+- **`curl`**, in `/usr/bin` or `/bin` (on NixOS, installed for the whole system). It tells Harnu what a bot that runs commands is doing. Without it the bot still works and its rules hold, but its dot does not change, its questions do not come up in **Needs you**, and no notice says it has finished. **Needs you** on the Automations screen says so when a bot starts, with the command that installs it. After you install it, press **Try again**; sessions that are already open and run commands show their state too. A bot that only reads does not need it.
+
+macOS has all it needs. On Ubuntu there can be one more step:
 
 ### Bots on Ubuntu
 

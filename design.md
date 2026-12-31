@@ -14866,17 +14866,18 @@ Section icon `hand` 14.
 Phase 4 rows, one per problem even across projects and automations, red before amber, then oldest
 first; at most 4 rows, then a "Show {n} more" row:
 
-| Cause                                | Dot               | Question (key)                                           | Buttons                            |
-| ------------------------------------ | ----------------- | -------------------------------------------------------- | ---------------------------------- |
-| Sign-in expired                      | `--color-red`     | `automations.needs.signIn` / `.signInMany`               | Open · **Copy command**            |
-| Paused after 3 failures              | `--color-red`     | `automations.needs.failures` / `.failuresMany`           | Open · **Try again**               |
-| Project folder not found             | `--color-warning` | `automations.needs.folderGone` / `.folderGoneLast`       | Remove it here · **Choose folder** |
-| Old watchdogs after update           | `--color-warning` | `automations.update.row` (phase 2, kept as `askKey`)     | Keep them · **Review**             |
-| Transient failure past 24 hours      | `--color-warning` | `automations.needs.transient` / `.transientMany`         | Open · **Try again**               |
-| Usage limit, reset over 5 hours away | `--color-warning` | `automations.needs.usageLimit` / `.usageLimitMany`       | Open · **Try again**               |
-| Old entries not moved                | `--color-red`     | `automations.needs.unmigrated` (source `.unmigratedWhy`) | Show file · **Remove**             |
+| Cause                                | Dot               | Question (key)                                                       | Buttons                            |
+| ------------------------------------ | ----------------- | -------------------------------------------------------------------- | ---------------------------------- |
+| Sign-in expired                      | `--color-red`     | `automations.needs.signIn` / `.signInMany`                           | Open · **Copy command**            |
+| Paused after 3 failures              | `--color-red`     | `automations.needs.failures` / `.failuresMany`                       | Open · **Try again**               |
+| Project folder not found             | `--color-warning` | `automations.needs.folderGone` / `.folderGoneLast`                   | Remove it here · **Choose folder** |
+| Old watchdogs after update           | `--color-warning` | `automations.update.row` (phase 2, kept as `askKey`)                 | Keep them · **Review**             |
+| Transient failure past 24 hours      | `--color-warning` | `automations.needs.transient` / `.transientMany`                     | Open · **Try again**               |
+| Usage limit, reset over 5 hours away | `--color-warning` | `automations.needs.usageLimit` / `.usageLimitMany`                   | Open · **Try again**               |
+| Old entries not moved                | `--color-red`     | `automations.needs.unmigrated` (source `.unmigratedWhy`)             | Show file · **Remove**             |
+| No `curl` for the hooks of a bot     | `--color-warning` | `automations.needs.noCurl` (source `automations.bot.noSandboxLinux`) | Copy command · **Try again**       |
 
-The last two rows (mission step stp-12, PRD §5.1 and §10) wait on the clock as well as the store: a
+The transient and usage-limit rows (mission step stp-12, PRD §5.1 and §10) wait on the clock as well as the store: a
 transient failure (no network, GitHub 5xx, the API overloaded) is Harnu's to retry for 24 hours and
 becomes a row after them, one per automation; a usage limit that gave a reset time is one row for every
 automation it holds while the reset is more than 5 hours away, and leaves once it is nearer. `{time}` is

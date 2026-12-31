@@ -1997,7 +1997,8 @@ async function botCommandLine(
     ...start,
     folder: cwd,
     sessionId: kind === 'claude-resume' ? from! : sessionId,
-    hookSettingsJson: hookSettingsProvider({ runTools: ofRun, bot: true })
+    hookSettingsJson: hookSettingsProvider({ runTools: ofRun, bot: true }),
+    httpHooksJson: hookSettingsProvider({ runTools: ofRun, bot: 'http' })
   })
   if (!ready.ok) return { refusal: ready }
   // Automations P8 S-10: macOS ends a terminal whose program does not run without a word.

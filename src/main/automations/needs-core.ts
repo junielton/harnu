@@ -23,6 +23,9 @@
  * Automations P8 S-3 adds `no-sandbox:<automationId>`: a bot's make-changes routine that this computer
  * cannot protect. Its second line says what to install; it leaves when a check of the sandbox passes.
  *
+ * `no-curl`: a bot started on a computer without `curl`, so Harnu hears nothing from the ones that run commands. One
+ * row, whatever the number of bots; it leaves when `curl` is there.
+ *
  * S-5 adds `proposals:<botId>`: one row per bot whose suggestions wait for an answer, with their number.
  *
  * {@link planNeedsAct} turns a row's button into what main must do. Choose folder and Remove it
@@ -48,6 +51,7 @@ export type NeedsKind =
   | 'unmigrated'
   | 'many-events'
   | 'no-sandbox'
+  | 'no-curl'
   | 'proposals'
 export type NeedsTone = 'red' | 'amber'
 /** A row's buttons. `open` and `review` are the window's own; main acts on the others. */
@@ -84,13 +88,13 @@ export interface NeedsRow {
   actions: NeedsAction[]
   /** The copy key and its parameters (`automations.needs.*`, `automations.update.row`). */
   text: { key: string; params: Record<string, string> }
-  /** No-sandbox only: what to do about it, the row's second line. */
+  /** No-sandbox and no-curl: what to do about it, the row's second line. */
   note?: { key: string; params: Record<string, string> }
   /** The English sentence of `text`, for a card's fallback. */
   ask: string
   /** Sign-in only. */
   service?: SignInService
-  /** Sign-in: the command that signs in again. No-sandbox: the one that installs what is missing. */
+  /** Sign-in: the command that signs in again. No-sandbox and no-curl: the one that installs what is missing. */
   command?: string
   /** Folder-gone only: the missing folder. */
   folder?: string
@@ -127,6 +131,8 @@ export interface NeedsInput<A extends Automation = Automation> {
   proposals?: readonly BotProposal[]
   /** What the last check of the sandbox said to do, in the operator's words and in English. */
   sandbox?: { note?: NonNullable<NeedsRow['note']>; english?: string; command?: string }
+  /** Since when a bot's start has found no `curl`, and how to install it. */
+  noCurl?: { since: number; command?: string } | null
   /** Epoch-ms the rows are judged at: the transient and usage-limit rows depend on it. Default now. */
   now?: number
 }
@@ -177,6 +183,9 @@ const ENGLISH: Readonly<Record<string, string>> = {
   'automations.needs.unmigrated': '{n} old entries could not be moved to Automations',
   'automations.needs.manyEvents': '{n} PRs at once. Run all, or only the newest 5?',
   'automations.needs.proposals': '{bot} suggests {n} changes',
+  'automations.needs.noCurl':
+    'Harnu cannot see what bots that run commands are doing, because curl is missing',
+  'automations.bot.noSandboxLinux': 'Install what is missing: {command}',
   'automations.bot.noSandbox':
     '{routine} is paused: this computer cannot protect the rules of {bot} while it runs commands',
   'automations.update.row': '{n} old delivery watchdogs are no longer needed'
@@ -354,6 +363,23 @@ export function needsRows<A extends Automation>(input: NeedsInput<A>): NeedsRow[
       text: said.text,
       ask: english ? `${said.ask}. ${english}` : said.ask,
       ...(note ? { note } : {}),
+      ...(command ? { command } : {})
+    })
+  }
+  if (input.noCurl && input.bots?.length) {
+    const { since, command } = input.noCurl
+    const said = text('automations.needs.noCurl', {})
+    const how = text('automations.bot.noSandboxLinux', { command: command ?? 'curl' })
+    rows.push({
+      id: 'no-curl',
+      kind: 'no-curl',
+      tone: 'amber',
+      since,
+      subjects: [],
+      actions: [...(command ? (['copyCommand'] as const) : []), 'tryAgain'],
+      text: said.text,
+      ask: `${said.ask}. ${how.ask}`,
+      note: how.text,
       ...(command ? { command } : {})
     })
   }

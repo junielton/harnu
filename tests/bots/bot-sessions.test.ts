@@ -25,7 +25,7 @@ import { promisify } from 'node:util'
 import type { AutomationsState } from '../../src/main/automations/store'
 import type { BotRefusal, BotRow, BotSaved } from '../../src/main/bots/ipc'
 import { LOOPBACK, type BotColumn } from '../../src/main/bots/gate-core'
-import type { SandboxCheck } from '../../src/main/bots/sandbox-probe'
+import type { CurlCheck, SandboxCheck } from '../../src/main/bots/sandbox-probe'
 import {
   buildHookSettingsBlob,
   buildHookSettingsBlobJson,
@@ -45,6 +45,7 @@ const h = vi.hoisted(() => ({
   runs: [] as Spawned[],
   children: [] as EventEmitter[],
   sandbox: { ok: true } as unknown,
+  curl: { ok: true } as unknown,
   /** The system refuses to start this program, with this error. */
   refuses: null as { command: string; error: Error } | null,
   /** Looking for Claude Code itself goes wrong, with this error. */
@@ -55,6 +56,8 @@ const h = vi.hoisted(() => ({
   says: [] as ((data: string) => void)[],
   /** What whoever waits for a session was told: its row, and why it does not start. */
   told: [] as string[][],
+  /** What the window is sent of the automations. */
+  window: [] as [string, unknown][],
   /** What the window is sent. */
   sent: [] as [string, Record<string, unknown>][],
   /** What each terminal does when its process ends. */
@@ -167,7 +170,8 @@ vi.mock('../../src/main/appimage-env', async (importOriginal) => ({
   loginPathOnce: async (): Promise<null> => null
 }))
 vi.mock('../../src/main/bots/sandbox-probe', () => ({
-  checkSandbox: async (): Promise<unknown> => (await h.onSandbox?.(), h.sandbox)
+  checkSandbox: async (): Promise<unknown> => (await h.onSandbox?.(), h.sandbox),
+  checkCurl: async (): Promise<unknown> => h.curl
 }))
 
 const realHome = process.env.HOME
@@ -203,6 +207,7 @@ async function boot(): Promise<void> {
   h.says = []
   h.told = []
   h.sent = []
+  h.window = []
   h.runs = []
   h.children = []
   shell = await import('../../src/main/scheduler-shell')
@@ -212,7 +217,13 @@ async function boot(): Promise<void> {
   const { registerAutomationsIpc } = await import('../../src/main/automations/ipc')
   shell.registerScheduler(() => null, { dispatch: async () => ({}) } as never)
   registerBotsIpc(() => null)
-  registerAutomationsIpc(() => null)
+  registerAutomationsIpc(
+    () =>
+      ({
+        isDestroyed: () => false,
+        webContents: { send: (...said: [string, unknown]): void => void h.window.push(said) }
+      }) as never
+  )
   pty.setMcpArgsProvider(() => ['--mcp-config', '/data/harnu.mcp.json'])
   pty.registerPtyHandlers(
     () =>
@@ -238,6 +249,7 @@ beforeEach(async () => {
   repo = path.join(root, 'work', 'portal')
   worktree = path.join(root, 'work', 'portal-w1')
   h.sandbox = { ok: true } satisfies SandboxCheck
+  h.curl = { ok: true } satisfies CurlCheck
   h.refuses = null
   h.lookup = null
   h.claude = '/usr/bin/true'
@@ -399,6 +411,10 @@ async function child(made: Made, sessionId: string, cwd = repo): Promise<Spawned
   startsNoted(s.args, sessionId, 'startup')
   return s
 }
+
+/** The Needs you rows the window was sent last. */
+const sentNeeds = (): unknown =>
+  h.window.filter(([c]) => c === 'automations:needsChanged').at(-1)?.[1]
 
 /** Look at the clock, `minutes` later. */
 async function beat(minutes = 0): Promise<void> {
@@ -743,6 +759,92 @@ describe('no bot no run: a routine', () => {
     await boot()
     await expectRowSays(rex.routine, 'storeUnread', {})
   })
+})
+
+describe('without the program that brings its hooks', () => {
+  const command = 'sudo apt-get install curl'
+  const NONE = { ok: false, command } satisfies CurlCheck
+  const needs = (): Promise<{ id: string; since: number }[]> => call('automations:needs')
+  const typesOf = ({ args }: Spawned): string[] =>
+    Object.values((JSON.parse(settingsText(args)) as HookSettingsBlob).hooks)
+      .flat()
+      .flatMap((g) => g.hooks)
+      .map((x) => String(x.type))
+
+  it('a bot starts, and Needs you says it once, until the program is there', async () => {
+    const rex = await bot({}, { mode: 'act' })
+    expect(await needs()).toEqual([])
+    h.curl = NONE
+    expectGate(await routineRun(120), 'make-changes', rex.home)
+    const [row, ...more] = await needs()
+    expect(more).toEqual([])
+    expect(row).toMatchObject({
+      id: 'no-curl',
+      kind: 'no-curl',
+      tone: 'amber',
+      subjects: [],
+      actions: ['copyCommand', 'tryAgain'],
+      text: { key: 'automations.needs.noCurl', params: {} },
+      note: { key: 'automations.bot.noSandboxLinux', params: { command } },
+      ask: `Harnu cannot see what bots that run commands are doing, because curl is missing. Install what is missing: ${command}`
+    })
+    // The window hears of it by itself.
+    await vi.waitFor(() => expect(sentNeeds()).toEqual([row]))
+    // Other starts add no row, and the row keeps its time.
+    expectGate(await child(rex, uuid(1)), 'child', rex.home)
+    expect(await needs()).toEqual([row])
+    expect(await call('automations:needsAct', { rowId: 'no-curl', action: 'copyCommand' })).toEqual(
+      { ok: true, command }
+    )
+    expect(h.copied).toEqual([command])
+    await call('automations:needsAct', { rowId: 'no-curl', action: 'tryAgain' })
+    expect(await needs()).toEqual([row])
+
+    h.curl = { ok: true }
+    await call('automations:needsAct', { rowId: 'no-curl', action: 'tryAgain' })
+    await vi.waitFor(() => expect(sentNeeds()).toEqual([]))
+    expect(await needs()).toEqual([])
+  })
+
+  it('a session without commands keeps the hooks Claude Code sends itself, and nothing from the PATH', async () => {
+    const bridge = await import('../../src/main/hook-bridge')
+    const pty = await import('../../src/main/pty')
+    await bridge.registerHookBridge(() => null)
+    onTestFinished(() => bridge.closeHookBridge())
+    pty.setHookSettingsProvider((opts) => bridge.hookSettingsBlobJson(opts))
+    const { port, token } = bridge.getHookBridgeEndpoint()!
+    const rex = await bot()
+    h.curl = NONE
+    const { sessionId } = (await call('bots:talk', rex.id)) as { sessionId: string }
+    const talk = await terminal({ claudeSessionId: sessionId })
+    const routine = await routineRun(120)
+    expectGate(routine, 'read-only', rex.home)
+    // With commands an `http` hook would not arrive: the sandbox's proxy refuses it.
+    expect(typesOf(talk)).not.toContain('http')
+    h.sandbox = { ok: false, why: 'missing' }
+    const again = await resume(sessionId)
+    expectGate(again, 'talk-no-sandbox', rex.home)
+    for (const [one, runTools] of [
+      [routine, true],
+      [again, false]
+    ] as const) {
+      const { hooks } = JSON.parse(settingsText(one.args)) as HookSettingsBlob
+      const plain = buildHookSettingsBlob(port, token, { runTools }).hooks
+      for (const [event, groups] of Object.entries(plain))
+        for (const [i, g] of groups.entries())
+          for (const [j, x] of g.hooks.entries())
+            if (x.type === 'http') expect(hooks[event][i].hooks[j], event).toEqual(x)
+      const commands = Object.values(hooks)
+        .flat()
+        .flatMap((g) => g.hooks)
+        .filter((x) => x.type === 'command')
+      expect(commands.length).toBeGreaterThan(0)
+      for (const x of commands) expect(x.command).toMatch(/^PATH=\/usr\/bin:\/bin:/)
+    }
+    // Back on the computer that has it, they are commands again.
+    h.curl = { ok: true }
+    expect(typesOf(await resume(sessionId))).not.toContain('http')
+  }, 30_000)
 })
 
 describe('pauses without a sandbox', () => {
