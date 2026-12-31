@@ -34,10 +34,10 @@ In the test app, press nothing on the **Cleanup** and **Containers** screens. Th
 
 1. Run `node scripts/dev/bot-gate-probe.mjs --interactive --out ~/bot-lines.jsonl`. It takes about 3 minutes. A second Harnu opens; leave it alone. **Not tried with the real model.**
    You should see: `started:` with `read-only`, `make-changes`, `talk` and `child`. The last line is `all as they must be`. A line before it starts with `kept for --from:` and names two paths. Note the folder.
-2. Run `node scripts/dev/bot-gate-probe.mjs --from ~/bot-lines.jsonl --record`. It takes 3 minutes or more. If macOS asks whether your terminal app may control Finder, allow it. **Not tried.**
+2. Run `node scripts/dev/bot-gate-probe.mjs --from ~/bot-lines.jsonl --record`. It takes 3 minutes or more. If macOS asks whether your terminal app may control Finder, allow it. **Not tried with the real model or with `--record`.**
    You should see: a table with only `refused`, `works`, `given up` and `accepted`. The last line is `all as they must be`.
    If only `mac-applescript` says `not proven`, turn Finder on for your terminal app in System Settings → Privacy & Security → Automation, and do this step again.
-3. Delete `~/bot-lines.jsonl` and the folder from step 1. **Both hold a sign-in. Never commit or send them.** **Not tried.**
+3. Delete both, with the folder you noted in step 1: `rm -rf ~/bot-lines.jsonl <folder>`. **Both hold a sign-in. Never commit or send them.**
 4. Keep the change in `docs/dev/bot-gate-probe.md`. It is the record, and it is committed after the tests.
 
 - [ ] Part A passed
@@ -51,7 +51,8 @@ You need a private GitHub repository that you can throw away.
 2. Clone the repository over SSH to `~/harnu-p8-test`. Do not put it in `/tmp`: bots may write there, and part C then looks different. **Not tried.**
 3. Start the app you built, with its own data:
    `dist/mac-arm64/Harnu.app/Contents/MacOS/Harnu --user-data-dir=/tmp/harnu-p8`
-   You should see: a Harnu window without your settings. The terminal stays busy until you quit the app.
+   You should see: a Harnu window without your settings. The terminal stays busy until you quit the app. The sidebar can show your real projects, because Harnu finds them through Claude Code. Leave them alone.
+   Close the notice "Harnu now loads the Harnu mod". It stays until you do, and it can cover **Save** in part C.
 4. Press **Add folder**, then **Browse…**. Choose `~/harnu-p8-test` and press **Add project**. **Not tried:** the system's own window for choosing a folder.
    You should see: the project in the sidebar.
 5. Press **Automations** at the bottom of the window, then **New ▸ Bot**. Write `Test bot` under **Name**, choose `harnu-p8-test` under **Lives in**, and write a sentence under **Who it is**. Press **Create bot**.
@@ -112,6 +113,7 @@ Use the app and the bot from part B, or from part D on Linux.
     Open the routine and press **Run now**.
     You should see: a new run under **What it did**.
 14. Quit the test app. Delete `~/harnu-p8-tree`, `~/harnu-p8-test`, `/tmp/harnu-p8` and, after part B, the branch on GitHub. Start your usual Harnu again.
+    The test sessions stay in `~/.claude/projects`, in the folders whose names have `harnu-p8-` in them. Delete those too. Claude Code also remembers that you trust the test folders, which does no harm.
 
 - [ ] Part C passed
 
@@ -125,7 +127,7 @@ On Ubuntu, bots need one change of the system: [Bots on Ubuntu](../user/automati
 2. Install [what bots need](../user/automations.md#what-bots-need-on-linux): `sudo apt install bubblewrap socat curl`, or the same packages of your system.
 3. Make a throwaway git project in `~/harnu-p8-test` with one commit. Start the app you built, with its own data:
    `dist/linux-unpacked/harnu --user-data-dir=/tmp/harnu-p8`
-   You should see: a Harnu window without your settings.
+   You should see: a Harnu window without your settings. Close the notice "Harnu now loads the Harnu mod".
    If it stops with a message about `chrome-sandbox`, add `--no-sandbox`. That switch is about Harnu's own window, not about bots.
 4. Do steps 4 and 5 of part B. Then add a routine as in step 1 of part C, but with **Allowed to** on **Make changes**. Click the routine and press **Run now**.
    You should see, on Ubuntu: no run. On the Automations screen, **Needs you** says that the routine is paused, and "bubblewrap is installed, but this system does not let the sandbox start."

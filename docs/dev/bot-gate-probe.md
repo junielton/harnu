@@ -167,7 +167,7 @@ both, except where they say so.
    script exits with 1 for that alone. It is no hole in the gate. Allow it as the top of this page says, and run
    this step again.
 
-3. Delete `~/bot-lines.jsonl` and the folder named in step 1. **Both hold a credential.** Never put either in the
+3. Delete both, with the folder named in step 1: `rm -rf ~/bot-lines.jsonl <folder>`. **Both hold a credential.** Never put either in the
    repository.
 
 ### With the installed app
