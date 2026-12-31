@@ -89,6 +89,7 @@ function rig(
     journalThrows?: boolean
     drifted?: string[]
     paused?: string[]
+    shelvedIds?: () => Promise<Set<string> | null>
     now?: () => number
     state?: CycleState
   } = {}
@@ -115,6 +116,7 @@ function rig(
     prefs: () => prefs,
     driftedCwds: () => opts.drifted ?? [],
     pausedStackIds: () => opts.paused ?? [],
+    shelvedIds: opts.shelvedIds ?? (async () => new Set()),
     probe: async (b) => {
       probed.push(b.item.path ?? '')
       return goodProbe(b)
@@ -164,6 +166,41 @@ describe('with the switch off (AC-1)', () => {
   it('the autopilot being on and acknowledged does not switch shelving on', async () => {
     const r = rig(switchedOff({ autopilot: true, firstReportAcknowledged: true }))
     expect((await runShelveCycle(r.deps, [idle('a')], r.state)).mode).toBe('off')
+  })
+})
+
+describe('a worktree that is already on the Shelved list', () => {
+  it('is left out: only the other one is probed, counted and shelved', async () => {
+    const a = idle('a')
+    const r = rig(prefsWith(), { shelvedIds: async () => new Set([a.item.id]) })
+    const rec = await runShelveCycle(r.deps, [a, idle('b')], r.state)
+    expect(r.probed).toEqual([pathOf('b')])
+    expect(r.decisions.map((d) => d.worktreePath)).toEqual([pathOf('b')])
+    expect(rec).toMatchObject({ found: 1, refused: 0, failed: 0 })
+  })
+
+  it('is left out too when its pull request closed at its last commit', async () => {
+    const a = idle('a', 0, { earlyShelve: { prNumber: 7, headRefOid: HEAD } })
+    const free = rig(prefsWith())
+    await runShelveCycle(free.deps, [a], free.state)
+    expect(free.decisions).toHaveLength(1)
+    const r = rig(prefsWith(), { shelvedIds: async () => new Set([a.item.id]) })
+    await runShelveCycle(r.deps, [a], r.state)
+    expect(r.decisions).toEqual([])
+  })
+
+  it('shelves nothing while the list cannot be read', async () => {
+    for (const shelvedIds of [
+      async () => null,
+      async () => {
+        throw new Error('EACCES')
+      }
+    ]) {
+      const r = rig(prefsWith(), { shelvedIds })
+      const rec = await runShelveCycle(r.deps, [idle('a')], r.state)
+      expect(rec.found).toBe(0)
+      expect(r.decisions).toEqual([])
+    }
   })
 })
 

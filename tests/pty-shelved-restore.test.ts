@@ -212,7 +212,7 @@ describe('buildPosixRestoreFailedNotice — injection guard', () => {
 
   it('hands the cwd and the message to the shell only as positional arguments', () => {
     for (const evil of MALICIOUS) {
-      const { command, args } = pty.buildPosixRestoreFailedNotice(evil, evil)
+      const { command, args } = pty.buildPosixRestoreFailedNotice(evil, evil, 'in-use')
       expect(command).toBe('/bin/sh')
       expect(args.slice(2)).toEqual(['sh', evil, evil])
       expect(args[1]).not.toContain(evil)
@@ -221,7 +221,7 @@ describe('buildPosixRestoreFailedNotice — injection guard', () => {
 
   it('prints both values verbatim and runs nothing', () => {
     const evil = '$(echo PWNED)'
-    const { command, args } = pty.buildPosixRestoreFailedNotice(evil, '`id`')
+    const { command, args } = pty.buildPosixRestoreFailedNotice(evil, '`id`', 'in-use')
     const out = execFileSync(command, args, { encoding: 'utf8' })
     expect(out).toContain(evil)
     expect(out).toContain('`id`')
@@ -234,16 +234,48 @@ describe('buildPowerShellRestoreFailedNotice — quoting', () => {
   const QUOTES = ["'", '\u2018', '\u2019', '\u201A', '\u201B']
 
   it('uses only ASCII quotes in its own static text', () => {
-    const { args } = pty.buildPowerShellRestoreFailedNotice('C:\\w', 'boom')
+    const { args } = pty.buildPowerShellRestoreFailedNotice('C:\\w', 'boom', 'in-use')
     for (const q of QUOTES.slice(1)) expect(args[2]).not.toContain(q)
   })
 
   it('doubles every single-quote character in the cwd and the message', () => {
     for (const q of QUOTES) {
-      const { args } = pty.buildPowerShellRestoreFailedNotice(`C:\\a${q}b`, `x${q}; calc${q}`)
+      const { args } = pty.buildPowerShellRestoreFailedNotice(
+        `C:\\a${q}b`,
+        `x${q}; calc${q}`,
+        'in-use'
+      )
       const body = args[2]
       expect(body).toContain(`C:\\a${q}${q}b`)
       expect(body).toContain(`x${q}${q}; calc${q}${q}`)
     }
+  })
+})
+
+describe('the way out in the notice fits the reason', () => {
+  const texts = (reason: 'bot' | 'bots-unread' | 'in-use'): string[] => [
+    pty.buildPosixRestoreFailedNotice('/w', 'why', reason).args[1]!.replace(/\\n/g, ' '),
+    pty
+      .buildPowerShellRestoreFailedNotice('/w', 'why', reason)
+      .args[2]!.replace(/'; Write-Host '/g, ' ')
+  ]
+
+  it('a bot in the way: the folder goes first, and only then Restore', () => {
+    for (const text of texts('bot')) {
+      expect(text).toMatch(/Move that folder away.*press Restore/)
+      expect(text).not.toContain('worktree add')
+    }
+  })
+
+  it('an unread list: try again, or move the folder', () => {
+    for (const text of texts('bots-unread')) {
+      expect(text).toMatch(/Try again in a moment/)
+      expect(text).not.toContain('worktree add')
+    }
+  })
+
+  it('any other reason: as before', () => {
+    for (const text of texts('in-use'))
+      expect(text).toMatch(/press Restore and try again.*worktree add/)
   })
 })

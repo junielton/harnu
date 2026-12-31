@@ -95,6 +95,7 @@ import {
   type BotReady,
   type BotRefusal
 } from './bots/bot-sessions'
+import { setBotSource } from './gc/gc-bots'
 import type { SandboxCheck } from './bots/sandbox-probe'
 import {
   openDayCounts,
@@ -2600,6 +2601,7 @@ export function registerScheduler(
 ): void {
   bridgeRef = bridge
   setBotStore(readBots)
+  setBotSource(async () => (storeLoaded ? readBots() : null), whenSchedulerLoaded)
 
   // Every handler below awaits this FIRST. Without it, a `scheduler:save`
   // that lands while the store is still opening has nothing to write to and

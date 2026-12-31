@@ -58,6 +58,7 @@ import {
 } from './dehydrate-shell'
 import { updateHydrationFile } from './hydration-store'
 import { defaultTrashEnv, recordTrash } from '../gc/trash-shell'
+import { botHold } from '../gc/gc-bots'
 import {
   probeWorktreeStatus,
   hasUnpushedCommits,
@@ -69,6 +70,19 @@ import { detachFromSidebar } from '../user-projects'
 import { runFile } from '../spawn-runner'
 
 const GIT_OPTS = { windowsHide: true, timeout: 30_000, maxBuffer: 1 << 20 } as const
+
+/**
+ * `reaper:clean` and `reaper:sweep` show no confirm that names a bot, so a folder one needs is refused.
+ * What reaches them is a hidden folder, which is never in Needs review: the text says how to get it there.
+ * Asked for each folder as its turn comes.
+ */
+async function heldByBot(path: string): Promise<string | null> {
+  const code = await botHold(path)
+  if (!code) return null
+  return code === 'bots-unread'
+    ? 'Harnu could not read its list of bots, so it cannot tell whether one lives here; try again in a moment, or unhide the folder in the sidebar to review it in Needs review'
+    : 'a bot lives here or has a routine here; unhide the folder in the sidebar to review it in Needs review, or copy the notes you want to keep and use Remove bot in Automations'
+}
 
 /** How long after registration the first background tick fires. */
 const INITIAL_DELAY_MS = 60_000
@@ -362,7 +376,11 @@ export function registerReaperHandlers(getWindow: () => BrowserWindow | null): R
       const effectiveDeleteRemote = currentPrefs.neverDeleteRemote ? false : deleteRemote
       // On the op chain: a clean never runs beside a workspace-GC job or a dehydrate.
       return runOp(async () => {
-        const result = await cleanItem(item, { deleteRemote: effectiveDeleteRemote }, deps)
+        const result = await cleanItem(
+          item,
+          { deleteRemote: effectiveDeleteRemote },
+          { ...deps, heldBy: heldByBot }
+        )
         await rescanAndPush([item.repoPath])
         return result
       })
@@ -390,7 +408,7 @@ export function registerReaperHandlers(getWindow: () => BrowserWindow | null): R
         const results = await sweep(
           items,
           { deleteRemote: effectiveDeleteRemote },
-          deps,
+          { ...deps, heldBy: heldByBot },
           pushProgress
         )
         await rescanAndPush(items.map((i) => i.repoPath))

@@ -354,6 +354,7 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | Cleanup hero button / progress chip (T443)          | `src/renderer/src/components/CleanupHeroButton.vue`                              |
 | Cleanup selection bar (T443)                        | `src/renderer/src/components/CleanupSelectionBar.vue`                            |
 | Cleanup bulk-clean confirm dialog (T443)            | `src/renderer/src/components/CleanupBulkConfirmDialog.vue`                       |
+| Bot in a worktree warning (three dialogs, §6)       | `src/renderer/src/components/BotInsideWarning.vue` + `src/main/gc/gc-bots.ts`    |
 | Cleanup guided dialog — "No dead ends" (unit B)     | `src/renderer/src/components/CleanupGuidedDialog.vue` + `lib/gc-guidance.ts`     |
 | Cleanup first-cycle banner (T443)                   | `src/renderer/src/components/CleanupFirstCycleBanner.vue`                        |
 | Cleanup interrupted-cleans notices (unit B)         | `src/renderer/src/components/CleanupRecoveryNotices.vue`                         |

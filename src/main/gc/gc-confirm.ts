@@ -7,6 +7,7 @@
 // Pure: no I/O, so every comparison is unit-tested in tests/gc-confirm.test.ts.
 
 import { canonicalPathKey, type WorktreeBundle } from './bundle-core'
+import { botsBeyond } from './gc-bot-facts'
 import type { OrphanVolumeItem } from './gc-housekeeping-input'
 import type { GcExpected } from './gc-wire'
 
@@ -22,7 +23,9 @@ export function expectedOf(b: WorktreeBundle): GcExpected {
     ownedVolumes: sorted(b.ownedVolumes),
     bytes: b.item.diskBytes ?? null,
     path: b.item.path ?? null,
-    workStamp: b.item.workStamp ?? null
+    workStamp: b.item.workStamp ?? null,
+    ...(b.bots ? { bots: b.bots.map(({ id, notes }) => ({ id, notes })) } : {}),
+    ...(b.botsUnread ? { botsUnread: true } : {})
   }
 }
 
@@ -41,7 +44,7 @@ export function orphanExpectedOf(v: OrphanVolumeItem): GcExpected {
 }
 
 export type ChangeKind =
-  'path' | 'bucket' | 'reason' | 'head' | 'stack' | 'volume' | 'size' | 'project'
+  'path' | 'bucket' | 'reason' | 'head' | 'stack' | 'volume' | 'bot' | 'size' | 'project'
 
 const addedTo = (fresh: readonly string[], seen: readonly string[]): boolean => {
   const known = new Set(seen)
@@ -63,6 +66,7 @@ export function bundleChangedSince(b: WorktreeBundle, seen: GcExpected): ChangeK
   if ((b.localTip ?? null) !== seen.headSha) return 'head'
   if (addedTo(b.stackIds, seen.stackIds)) return 'stack'
   if (addedTo(b.ownedVolumes, seen.ownedVolumes)) return 'volume'
+  if (botsBeyond(b, seen)) return 'bot'
   return null
 }
 

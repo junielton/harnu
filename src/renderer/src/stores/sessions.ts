@@ -4913,7 +4913,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     if (resumeSessionId) markLabel(true)
     try {
       const ack = await window.api.gcRestoreShelved(member.id)
-      if (!ack.ok) return failed(ack.message)
+      if (!ack.ok && !(ack.usable && resumeSessionId)) return failed(ack.message)
       markShelvedFolderPresent(member.worktreePath)
       await gc.refresh()
       revealCheckout(member.worktreePath)
