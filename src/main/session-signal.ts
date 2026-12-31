@@ -130,10 +130,12 @@ interface Entry {
   requestsSeen?: 'all' | 'not-all' | 'none'
   /** Native ids its terminal had before. A row can still show one of them. */
   left: Set<string>
+  /** The id its row has now, once the row left the one it was launched under (a conversation it opened). */
+  row?: string
 }
 
 const wireOf = (e: Entry): SessionSignalWire => ({
-  harnuSessionId: e.harnuSessionId,
+  harnuSessionId: e.row ?? e.harnuSessionId,
   ...(e.nativeId !== undefined ? { nativeId: e.nativeId } : {}),
   noSignal: e.noSignal,
   unknown: e.unknown,
@@ -174,7 +176,9 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
   const emit = (e: Entry): void => {
     // First the ids it left: the row may still be one of them, and what follows marks it again.
     for (const id of e.left) {
-      if (byRow.has(id) || (byNative.get(id) ?? e) !== e) continue
+      const launched = byRow.get(id)
+      if (launched && (launched !== e || e.row === undefined)) continue
+      if ((byNative.get(id) ?? e) !== e) continue
       send({ harnuSessionId: id, nativeId: id, noSignal: false, unknown: false })
     }
     send(wireOf(e))
@@ -382,7 +386,9 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
     },
     noteRowMoved(from, to) {
       const e = byNative.get(to)
-      if (e?.left.has(from) && flagged(e)) emit(e)
+      if (!e?.left.has(from)) return
+      if ((e.row ?? e.harnuSessionId) === from) e.row = to
+      if (flagged(e)) emit(e)
     },
     noteDropped(rows) {
       for (const row of rows) {
