@@ -70,13 +70,29 @@ const MAX_TITLE = 200
 
 const clip = (s: string): string => s.replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE)
 
+/* Every parser below reads a file's text in the main process, so each is linear in its input: `indexOf`,
+ * and patterns that are one literal or one character class, never one that can backtrack over a run. */
+
+const SPACES = /\s*/y
+
+/** Where the sticky `pattern` stops matching from `at`. */
+function skip(pattern: RegExp, text: string, at: number): number {
+  pattern.lastIndex = at
+  return pattern.test(text) ? pattern.lastIndex : at
+}
+
 /** The first `# ` heading of a Markdown text, outside code fences. */
 export function docTitle(text: string): string {
   let fenced = false
   for (const line of text.split('\n')) {
-    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced
-    const heading = !fenced && /^#\s+(.+?)\s*#*\s*$/.exec(line)
-    if (heading) return clip(heading[1]!)
+    if (/^\s*(?:```|~~~)/.test(line)) fenced = !fenced
+    if (fenced || line[0] !== '#' || !/\s/.test(line.charAt(1))) continue
+    const body = line.slice(1).trim()
+    if (!body) continue
+    let end = body.length
+    while (end > 0 && body[end - 1] === '#') end--
+    // A heading that is closing marks alone is its own title.
+    return clip(body.slice(0, end)) || '#'
   }
   return ''
 }
@@ -85,29 +101,133 @@ const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"'
 const unescapeHtml = (s: string): string =>
   s.replace(/&(amp|lt|gt|quot|#39);/g, (_, name: string) => ENTITIES[name]!)
 
+/** The text of the first `<title>` element that holds only text. */
 export function pageTitle(html: string): string {
-  const m = /<title[^>]*>([^<]*)<\/title>/i.exec(html)
-  return m ? clip(unescapeHtml(m[1]!)) : ''
+  const open = /<title/gi
+  while (open.exec(html)) {
+    const tagEnd = html.indexOf('>', open.lastIndex)
+    const next = tagEnd < 0 ? -1 : html.indexOf('<', tagEnd + 1)
+    if (next < 0) break
+    if (/^<\/title>/i.test(html.slice(next, next + 8))) {
+      return clip(unescapeHtml(html.slice(tagEnd + 1, next)))
+    }
+    // Every `<title` up to `tagEnd` shares that tag end, and fails as this one did.
+    open.lastIndex = tagEnd + 1
+  }
+  return ''
 }
 
 /* ---- What a file names ------------------------------------------------------------------------ */
 
-const ATTR = /(?<![\w-])(?:src|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>`]+))/gi
-const CSS_URL = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s"')]*))\s*\)/gi
-const CSS_IMPORT = /@import\s+(?:"([^"]*)"|'([^']*)')/gi
+/** `text` without each stretch from `open` to `close`. One left open stays as written. */
+function withoutComments(text: string, open: string, close: string): string {
+  let out = ''
+  let at = 0
+  for (;;) {
+    const start = text.indexOf(open, at)
+    const end = start < 0 ? -1 : text.indexOf(close, start + open.length)
+    if (end < 0) return out + text.slice(at)
+    out += text.slice(at, start)
+    at = end + close.length
+  }
+}
 
-function matches(text: string, pattern: RegExp): string[] {
-  return [...text.matchAll(pattern)].map((m) => m[1] ?? m[2] ?? m[3] ?? '')
+/** A page without what its scripts hold; the `<script>` tag itself stays, for its `src`. */
+function withoutScripts(html: string): string {
+  const open = /<script\b/gi
+  const close = /<\/script>/gi
+  let out = ''
+  let at = 0
+  while (open.exec(html)) {
+    const tagEnd = html.indexOf('>', open.lastIndex)
+    if (tagEnd < 0) break
+    close.lastIndex = tagEnd + 1
+    if (!close.exec(html)) break
+    out += html.slice(at, tagEnd + 1)
+    at = close.lastIndex
+    open.lastIndex = at
+  }
+  return out + html.slice(at)
+}
+
+const isQuote = (c: string | undefined): c is '"' | "'" => c === '"' || c === "'"
+
+/** The `src` and `href` values. */
+function attrRefs(markup: string): string[] {
+  const name = /(?<![\w-])(?:src|href)/gi
+  const bare = /[^\s"'>`]*/y
+  const out: string[] = []
+  while (name.exec(markup)) {
+    let at = skip(SPACES, markup, name.lastIndex)
+    if (markup[at] !== '=') continue
+    at = skip(SPACES, markup, at + 1)
+    const quote = markup[at]
+    if (isQuote(quote)) {
+      const end = markup.indexOf(quote, at + 1)
+      if (end < 0) continue
+      out.push(markup.slice(at + 1, end))
+      name.lastIndex = end + 1
+    } else {
+      const end = skip(bare, markup, at)
+      if (end === at) continue
+      out.push(markup.slice(at, end))
+      name.lastIndex = end
+    }
+  }
+  return out
+}
+
+/** The `url(…)` values. */
+function urlRefs(css: string): string[] {
+  const open = /url\(/gi
+  const bare = /[^\s"')]*/y
+  const out: string[] = []
+  while (open.exec(css)) {
+    const start = skip(SPACES, css, open.lastIndex)
+    const quote = css[start]
+    let value: string
+    let after: number
+    if (isQuote(quote)) {
+      const end = css.indexOf(quote, start + 1)
+      if (end < 0) continue
+      value = css.slice(start + 1, end)
+      after = end + 1
+    } else {
+      after = skip(bare, css, start)
+      value = css.slice(start, after)
+    }
+    const close = skip(SPACES, css, after)
+    if (css[close] === ')') {
+      out.push(value)
+      open.lastIndex = close + 1
+      // Every `url(` inside an unquoted value ends where it did, and fails as this one did.
+    } else if (!isQuote(quote)) open.lastIndex = Math.max(open.lastIndex, after)
+  }
+  return out
+}
+
+/** The `@import "…"` values. */
+function importRefs(css: string): string[] {
+  const open = /@import(?=\s)/gi
+  const out: string[] = []
+  while (open.exec(css)) {
+    const start = skip(SPACES, css, open.lastIndex)
+    const quote = css[start]
+    if (!isQuote(quote)) continue
+    const end = css.indexOf(quote, start + 1)
+    if (end < 0) continue
+    out.push(css.slice(start + 1, end))
+    open.lastIndex = end + 1
+  }
+  return out
 }
 
 /** The addresses a page or a stylesheet names, as written. What a script asks for is not read. */
 export function fileRefs(text: string, type: 'html' | 'css'): string[] {
-  const css = (s: string): string[] => [...matches(s, CSS_URL), ...matches(s, CSS_IMPORT)]
-  if (type === 'css') return css(text.replace(/\/\*[\s\S]*?\*\//g, ''))
-  const markup = text
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/(<script\b[^>]*>)[\s\S]*?<\/script>/gi, '$1')
-  return [...matches(markup, ATTR).map(unescapeHtml), ...css(markup)]
+  const css = (s: string): string[] => urlRefs(s).concat(importRefs(s))
+  if (type === 'css') return css(withoutComments(text, '/*', '*/'))
+  const markup = withoutScripts(withoutComments(text, '<!--', '-->'))
+  return attrRefs(markup).map(unescapeHtml).concat(css(markup))
 }
 
 /**
