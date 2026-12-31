@@ -1483,19 +1483,14 @@ export function wordSearch(
         (line) => countWhole(textAt(line).toLowerCase(), needle) > 0
       )
       const { title, headings } = scan.outline ?? entryOf(scan.page, textOf(scan))
-      const lacks = asWritten ? 0 : keys.length - bestPassage(scan.lines, headings, bits(scan.held))
-
+      // Only the words themselves make a passage lack nothing: a page that has them all only by
+      // forms is weighed among the incomplete, where its forms count.
+      const { at, mask, exact } = scan.lines
+      const lacks = asWritten
+        ? 0
+        : keys.length - bestPassage({ at, mask: exact ?? mask }, headings, bits(scan.heldExact))
       /** A word is held on this page only as a form of it. */
       const byForm = !asWritten && !!(scan.held & ~scan.heldExact)
-      // No passage lacks a word, but one does when only the words themselves count.
-      const { at, exact } = scan.lines
-      const formed =
-        !asWritten &&
-        !lacks &&
-        !!exact &&
-        // A word the page holds nowhere as itself is in no passage.
-        (bits(scan.heldExact) < keys.length ||
-          bestPassage({ at, mask: exact }, headings, keys.length) < keys.length)
 
       let weight = weigh(scan, title)
       if (longByPassage && scan.length > average()) {
@@ -1506,8 +1501,7 @@ export function wordSearch(
         ...(asWritten ? { asWritten: whole ? 'whole' : 'inside' } : {}),
         ...(missing.length ? { missing } : {}),
         ...(lacks ? { lacks } : {}),
-        ...(byForm ? { byForm } : {}),
-        ...(formed ? { formed } : {})
+        ...(byForm ? { byForm } : {})
       })
     }
     const pages: PageFound[] = []
