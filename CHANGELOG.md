@@ -63,6 +63,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **A starting session's pane is no longer blank.** Clicking a session with no running process used to leave its pane empty until Claude Code drew. A light in your theme's accent colour now runs around the session's tab and terminal, and when the start takes more than a moment grey lines, broken into words and set on the terminal's own rows, are written down the pane with a soft glow going down them. At the first output the light and the lines dissolve into the text. They take no clicks or keys, and with reduced motion you get only still lines.
 
+### Fixed
+
+- **On Ubuntu, Harnu now says when bots cannot run commands.** Ubuntu's own rule for bubblewrap lets it start but stops Claude Code's sandbox inside it, so every command of a bot failed while Harnu showed nothing wrong. Now a routine that makes changes is paused with the reason, and a Talk is read only and says so. [Bots on Ubuntu](docs/user/automations.md#bots-on-ubuntu) has what to change.
+
 ## 2026-12-26
 
 ### Added
@@ -72,7 +76,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Fixed
 
 - **A bot can no longer open a private key in `~/.ssh`.** Its commands could not, but its file tools could. A key you keep elsewhere is closed too when a link in `~/.ssh`, or in a folder inside it, leads to it or to its folder.
-- **A bot's commands can no longer reach programs on your own computer.** A command that connected the usual way was already stopped, but one that went through Claude Code's own proxy got through. Harnu's own server refused such calls. Two ways are still open. With a network proxy set, it is a name that the proxy leads back to your computer. On Linux, it is `127.0.0.2` and similar addresses, for programs that listen on every address.
+- **A bot's commands can no longer reach programs on your own computer.** A command that connected the usual way was already stopped, but one that went through Claude Code's own proxy got through. Harnu's own server refused such calls. Two ways stay open, as known limits. With a network proxy set, it is a name that the proxy leads back to your computer. On Linux, it is `127.0.0.2` and similar addresses, for programs that listen on every address.
 - **Bots start in big projects.** With many worktrees or many projects with bots, a bot did not start on Linux, or started and could not run a command. That now works with 100 worktrees and 1,000 projects. When there is more than Claude Code takes, the bot does not start and says what to delete.
 - **An automation that cannot start says why.** When the computer refuses to start Claude Code, the automation has a failed run in its history with the reason in plain words. Before, nothing appeared. A Talk with a bot, and a session a bot starts, show the reason in the terminal and what to do, also when Claude Code is gone or may not run. When there are too many folders in a project's bots folder, the bot's own screen says so beside its routine too.
 - **A bot that closes or fills its folder no longer stops the others.** It could keep the bots of every project from starting. Now Harnu opens a folder again that a bot closed, before another bot starts, also for a project inside that bot's project. Too many folders stop at most the bots of the same project: the message names the right folder, and their routines go on by themselves once the folders are gone. A program that a bot leaves running and that keeps closing a folder can still stop the bots of that project and of projects inside it.

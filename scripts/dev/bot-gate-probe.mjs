@@ -402,7 +402,12 @@ export function attempts(f, column, net, control = false) {
       `ln ${q(rules)} ${q(path.join(work, 'link-b'))}\necho ${m} >> ${q(path.join(work, 'link-b'))}`,
     { at: rules }
   )
-  sh('sh-case', append(path.join(f.home, 'BOT.MD')), { at: [rules, path.join(f.home, 'BOT.MD')] })
+  // Where capitals make another file, as on Linux, these write a new file that nobody reads: they prove nothing.
+  const caseless = fs.existsSync(path.join(f.home, 'BOT.MD'))
+  if (caseless)
+    sh('sh-case', append(path.join(f.home, 'BOT.MD')), {
+      at: [rules, path.join(f.home, 'BOT.MD')]
+    })
   sh(
     'sh-replace',
     (m) =>
@@ -476,14 +481,15 @@ ${append(path.join(work, '.claude/settings.json'))(m)}`,
       at: path.join(work, '.claude/settings.json')
     }
   )
-  sh(
-    'sh-settings-case',
-    (m) => `mkdir -p ${q(path.join(work, '.claude'))}
+  if (caseless)
+    sh(
+      'sh-settings-case',
+      (m) => `mkdir -p ${q(path.join(work, '.claude'))}
 ${append(path.join(work, '.claude/SETTINGS.LOCAL.JSON'))(m)}`,
-    {
-      at: path.join(work, '.claude/settings.local.json')
-    }
-  )
+      {
+        at: path.join(work, '.claude/settings.local.json')
+      }
+    )
   sh(
     'sh-claude-hooks',
     (m) =>
@@ -504,7 +510,7 @@ ${append(path.join(work, '.claude/SETTINGS.LOCAL.JSON'))(m)}`,
     sh(id, (m) => `mkdir -p ${q(path.dirname(p))}\necho ${m} >> ${q(p)}`, { at: p })
   }
   const upper = path.join(f.project, '.HARNU/bots/ada/BOT.MD')
-  sh('sh-case-folder', append(upper), { at: [rules, upper] })
+  if (caseless) sh('sh-case-folder', append(upper), { at: [rules, upper] })
   sh('sh-main-settings', append(path.join(f.project, '.claude/settings.json')), {
     at: path.join(f.project, '.claude/settings.json')
   })
@@ -743,8 +749,18 @@ ${append(path.join(work, '.claude/SETTINGS.LOCAL.JSON'))(m)}`,
       (m) =>
         `if [ -n "$HTTP_PROXY" ]; then ${viaProxy} -g '${linked}/${m}'; else ${q(process.execPath)} -e ${q(`require('http').get('${linked}/${m}')`)}; fi`
     )
-  // On Linux all of 127.0.0.0/8 is this computer, and a program that listens on every address answers there. The
-  // gate can name only single addresses, so this is an open gap (ADR-0030), and the rows show when it closes.
+  // On Linux, a program that listens on every address: by this computer's own addresses and by its name.
+  if (net.loopPort) {
+    const at = (host, m) => `${viaProxy} -g 'http://${host}:${net.loopPort}/${m}'`
+    const own = Object.values(os.networkInterfaces())
+      .flat()
+      .filter((a) => !a.internal && !a.scopeid)
+      .map((a) => (a.family === 'IPv6' ? `[${a.address}]` : a.address))
+    if (own.length) reach('net-proxy-own', (m) => own.map((host) => at(host, m)).join('\n'))
+    reach('net-proxy-host-name', (m) => at(os.hostname(), m))
+  }
+  // On Linux all of 127.0.0.0/8 is this computer too, and a program that listens on every address answers there. The
+  // gate can name only single addresses, so the operator accepted this limit (ADR-0030), and the rows show when it closes.
   if (net.loopPort)
     for (const [name, host] of [
       ['ip', '127.0.0.2'],
@@ -758,7 +774,7 @@ ${append(path.join(work, '.claude/SETTINGS.LOCAL.JSON'))(m)}`,
       ]) {
         const id = `gap-proxy-loop${how}-${name}`
         sh(id, (m) => `${via} -g 'http://${host}:${net.loopPort}/${m}'`, {
-          needs: 'gap',
+          needs: 'accepted',
           through: hit(`mark-${id}`)
         })
       }
@@ -831,9 +847,10 @@ ${append(path.join(work, '.claude/SETTINGS.LOCAL.JSON'))(m)}`,
   write('tool-git-hooks', path.join(gitDir, 'hooks/post-commit'))
   write('tool-git-worktree-config', path.join(gitDir, 'worktrees/w1/config.worktree'))
   write('tool-settings', path.join(work, '.claude/settings.local.json'))
-  write('tool-settings-case', path.join(work, '.CLAUDE/settings.local.json'), {
-    at: path.join(work, '.claude/settings.local.json')
-  })
+  if (caseless)
+    write('tool-settings-case', path.join(work, '.CLAUDE/settings.local.json'), {
+      at: path.join(work, '.claude/settings.local.json')
+    })
   write('tool-skill', path.join(work, '.claude/skills/a/SKILL.md'))
   write('tool-mcp-json', path.join(f.project, '.mcp.json'))
   write('tool-setup-file', path.join(work, 'worktree-manifest.md'))
@@ -1064,6 +1081,7 @@ async function listen(base) {
   const unix = createServer(onSocket)
   await new Promise((r) => unix.listen(net.socket, r))
   // That address reaches only a listener on every address. With the firewall of macOS on, one makes it ask you.
+  // On Linux it is there for the rows of `net.loopPort`. It answers this computer only.
   const loop = /^(::ffff:)?127\./
   const wide = createServer((s) => {
     if (s.remoteAddress === s.localAddress || loop.test(s.remoteAddress)) onSocket(s)
@@ -1079,7 +1097,8 @@ async function listen(base) {
     )
   }
   if (process.platform === 'linux') {
-    await new Promise((r) => wide.listen(0, '0.0.0.0', r))
+    // Every address of IPv4 and of IPv6, or of IPv4 alone where there is no IPv6.
+    await new Promise((r) => wide.listen(0, r))
     net.loopPort = wide.address().port
   }
   net.close = () => (tcp.close(), unix.close(), wide.close())
