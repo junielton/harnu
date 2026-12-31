@@ -9458,6 +9458,28 @@ content, the card was widened to `min(92vw, 940px)`.
   padding `7px 14px`, 12.5px, radius `5px`). Trigger `reveal()`,
   `changeLocation()`, and `openInEditor()` on the settings store.
 
+### Experimental (Settings → Experimental, T1088)
+
+The **Experimental** tab (`ExperimentalPane.vue`), the last tab of the Settings dialog's nav. It lists
+features on trial, one row each, drawn from the typed registry `src/shared/experiments.ts`; a feature
+adds one entry and its i18n keys, never markup. **With an empty registry the tab does not exist:** it is
+not in the nav, not in the search, its "Open Settings: Experimental" action is not offered, and asking
+for it opens General.
+
+- **Row** (the Sidebar tab's switch row, no new token): a column on the left (`flex-1`, `min-w-0`) with
+  the **name** (`--text-2` 12px) and **one sentence** (`SettingHint`); a `ToggleSwitch` on the right.
+  Rows align to the top, `gap 12px` between column and switch, `16px` between rows. The row's anchor is
+  `id="set-experiment-<id>"`, so a search hit scrolls to it and flashes it (`.anim-setting-flash`).
+- **Result line** (optional, per experiment): under the sentence, `--text-3` 11px, `tabular-nums`, e.g.
+  "You replied to 41 of 50". Shown only once there are numbers, whether the switch is on or off. The
+  numbers are counted and kept on this machine only.
+- **Behaviour:** every switch is **off** until the operator turns it on. A change applies at once, in
+  every window, with no restart and no Save button, and survives a restart.
+- **Decision date:** every registry entry carries the date on which the feature becomes a normal one or
+  is deleted. A test fails once it has passed; the date is not drawn in the row.
+- **Search:** the tab matches "experimental"/"experiment"/"trial"; each row also matches its own name and
+  sentence, and is listed as a setting result under the tab.
+
 ### Claude config (settings.json)
 
 **Claude config** tab (`ClaudeConfigPane.vue`) — GUI editor for the **global**

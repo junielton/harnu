@@ -1542,6 +1542,7 @@
       "containers": "Containers",
       "prStack": "PR Stack",
       "githubApi": "API do GitHub",
+      "experimental": "Experimental",
       "voice": "Voz"
     },
     "search": {
@@ -1845,6 +1846,7 @@
       "view_settings_containers": "Abrir Configurações: Containers",
       "view_settings_prStack": "Abrir Configurações: PR Stack",
       "view_settings_githubApi": "Abrir Configurações: API do GitHub",
+      "view_settings_experimental": "Abrir Configurações: Experimental",
       "nav_back": "Voltar à sessão anterior",
       "nav_forward": "Avançar para a próxima sessão",
       "pane_focusNext": "Focar o próximo painel",

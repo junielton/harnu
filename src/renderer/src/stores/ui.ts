@@ -133,6 +133,7 @@ export type SettingsTabId =
   | 'containers'
   | 'prStack'
   | 'githubApi'
+  | 'experimental'
 
 /**
  * Every `SettingsTabId`, in tab order (T486 §3.5). `App.vue` generates one
@@ -162,7 +163,8 @@ const SETTINGS_TABS: Record<SettingsTabId, true> = {
   cleanup: true,
   containers: true,
   prStack: true,
-  githubApi: true
+  githubApi: true,
+  experimental: true
 }
 export const SETTINGS_TAB_IDS = Object.keys(SETTINGS_TABS) as readonly SettingsTabId[]
 
