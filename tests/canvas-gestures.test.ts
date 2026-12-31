@@ -97,8 +97,10 @@ describe('the canvas composables', () => {
   it('leaves no listener behind when the pane goes away mid-gesture', async () => {
     // A store follows `storage` for as long as the app runs: not the pane's to remove.
     const onWindow = trackListeners(window, (type) => type !== 'storage')
-    // Only the keys on `document`: X6 listens there for the rest of its own drags.
-    const onDocument = trackListeners(document, (type) => type === 'keydown')
+    // Only the keys and the clipboard on `document`: X6 listens there for the rest of its own drags.
+    const onDocument = trackListeners(document, (type) =>
+      ['keydown', 'copy', 'cut', 'paste'].includes(type)
+    )
     const w = await mountPaneReady(['n-a'])
     focusPane(w)
     // A pan in flight, so the listeners a gesture adds are live as well.
@@ -108,7 +110,15 @@ describe('the canvas composables', () => {
     expect(onWindow()).toEqual(
       expect.arrayContaining(['blur', 'keydown', 'keyup', 'mousemove/capture', 'mouseup/capture'])
     )
-    expect(onDocument()).toEqual(['keydown/capture'])
+    expect(onDocument()).toEqual([
+      'copy/capture',
+      'cut/capture',
+      'keydown/capture',
+      'paste/capture'
+    ])
+    expect(onWindow()).toEqual(
+      expect.arrayContaining(['pointermove/capture', 'pointerout/capture'])
+    )
 
     w.unmount()
 
