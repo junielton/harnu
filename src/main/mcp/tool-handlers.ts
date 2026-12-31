@@ -3151,11 +3151,7 @@ const messageSessionHandler: Handler = async (args, ctx) => {
   const waits = recipient !== undefined && messageWaits(recipient)
   // A worker's replaced session is history: what is for the worker goes to the one it runs in.
   const target = recipient ? (currentSession(recipient)?.id ?? sessionId) : sessionId
-  // Never a bot's: no other session's text reaches a Talk but the operator's (ADR-0030).
-  const beside =
-    live !== undefined &&
-    inFolderOf(live.folder, target, ctx.folder) &&
-    !(await maybeOfBot(target, live.folder))
+  const beside = live !== undefined && inFolderOf(live.folder, target, ctx.folder)
 
   // 1. Known at all? The scan lists sessions with a transcript on disk; a
   //    live born-synthetic has none, so both in-flight registries are consulted
@@ -3170,6 +3166,10 @@ const messageSessionHandler: Handler = async (args, ctx) => {
     //    `hibernateSession` opens by removing the index entry before flagging.
     if (!sessionOwnedByHarnu(target)) {
       return steerError('RECIPIENT_NOT_HARNU_SPAWNED', ctx.folder)
+    }
+    // A worker's text reaches no session of a bot, a Talk or one it started (ADR-0030).
+    if (sender && !recipient && (await maybeOfBot(target, ctx.folder))) {
+      return steerError('RECIPIENT_OPERATOR_OWNED', ctx.folder)
     }
 
     // 4. The ownership marker (T215 DoD). `harnuOwnsSession` cannot tell an

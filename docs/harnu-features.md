@@ -1,4 +1,4 @@
-<!-- harnu-features v202 (2026-12-31) -->
+<!-- harnu-features v203 (2026-12-31) -->
 
 # You are running inside Harnu
 
@@ -579,8 +579,8 @@ commit and push, and end your turn; never wait or poll. Ask with `AskUserQuestio
 Commit only paths you changed yourself, by name; never `git add -A`, `git stash`,
 `git checkout --` or `git reset --hard` over changes that are not yours. On
 `· uncommitted changes · session <id>`, send that session one `message_session` (your reach
-includes a session the user opened, in your exact folder only) and end your turn: the answer wakes
-you. You cannot message yourself. At most 2 messages per wake (`WAKE_MESSAGE_LIMIT`) and one open question (`TALK_OPEN`). On
+includes a session the user opened, in your exact folder only, and never a bot's or one a bot
+started) and end your turn: the answer wakes you. You cannot message yourself. At most 2 messages per wake (`WAKE_MESSAGE_LIMIT`) and one open question (`TALK_OPEN`). On
 `already asked`, `no session to ask` or `no answer`, work around those changes; ask the user only
 when your fix needs those same files.
 `finish_worker({ workerId, summary })` is only for a `confirm` finish: it files "Is it done?" for
