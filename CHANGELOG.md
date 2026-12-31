@@ -20,6 +20,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **Ctrl** (or **⌘**) with **D** now duplicates the arrows between the selected shapes too.
 
+### Fixed
+
+- Pasting or dropping a picture on a canvas whose file name has a space or other punctuation works. It used to say the image couldn't be added.
+
 ## 2026-12-30
 
 ### Added

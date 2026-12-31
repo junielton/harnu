@@ -201,6 +201,12 @@ export async function copyCanvasAssets(
   return { ok: true, srcs }
 }
 
+/** The start of a written asset's file name: the board's own name, with what a file name of an
+ *  asset does not take replaced. */
+export function canvasAssetStem(base: string): string {
+  return canvasStem(base).replace(/[^A-Za-z0-9._-]/g, '-')
+}
+
 // ---- the pane's paste/drop entry point -------------------------------------
 
 /** What the renderer may hand `canvas:attachAssets`. Clipboard bytes carry a
@@ -278,8 +284,7 @@ export async function attachCanvasAssets(
   const folder = roots.find((r) => withinRoot(canvasPath, resolve(r)))
   if (!folder) return deny('outside-roots', 'refusing to write outside the known Harnu folders')
 
-  const base = basename(canvasPath)
-  const canvasName = canvasStem(base)
+  const canvasName = canvasAssetStem(basename(canvasPath))
 
   // Validate EVERY input before a single byte lands (§4.6). Path sources go
   // through U5's planner so the jail is one implementation, not two.

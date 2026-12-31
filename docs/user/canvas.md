@@ -287,7 +287,7 @@ Paste a screenshot (**Ctrl/⌘ + V**) or drag an image file onto the board and i
 A few consequences worth knowing:
 
 - **The image file is written the moment you paste**, before you save. It has to be — the picture only exists in the clipboard for that instant. The _node_ is still unsaved work like anything else, so if you never save, you are left with an unused file in a gitignored folder. Harnu does not delete it, on purpose: deleting a file you could still undo your way back to is worse than a few stale bytes.
-- **Names are Harnu's, not yours.** The copy is called `<canvas>-<n>.<ext>`, and a second paste never overwrites the first.
+- **Names are Harnu's, not yours.** The copy is called `<canvas>-<n>.<ext>` (spaces and punctuation in the board's name become dashes), and a second paste never overwrites the first.
 - **Six images per paste, 2 MB each.** Over either limit, the whole paste is refused rather than partly done — nothing is written.
 - **A dropped or pasted file that isn't an image is ignored.**
 - An image node whose file is missing shows a dashed placeholder with its name rather than a broken picture.
