@@ -310,6 +310,17 @@ describe('the create_session handler', () => {
     }
   })
 
+  it('T545 F7: Codex, off, is refused CLIENT_DISABLED and starts nothing', async () => {
+    h.enabled = []
+    const res = body(await createSession({ provider: 'codex', prePrompt: 'go' }, ctx()))
+    expect(res).toMatchObject({
+      error: 'CLIENT_DISABLED',
+      message:
+        'Codex CLI is an experimental client and is off. The operator turns it on in Settings → Clients and restarts Harnu'
+    })
+    expect(dispatch).not.toHaveBeenCalled()
+  })
+
   it('a refused client restores no shelved worktree', async () => {
     h.enabled = []
     h.restore.mockClear()
