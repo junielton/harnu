@@ -8,6 +8,8 @@
 //   - the per-repository lock the shelve cycle takes, so the two never run in the same repo at once;
 //   - a folder already standing at the path is never overwritten and never deleted: if it is the
 //     restored worktree it is accepted, otherwise it is moved aside to `<path>.leftover-<stamp>`;
+//   - one that a bot needs (`gc-bots.ts`) is never moved: its notes are in it, and the bot does not run
+//     without it. A checkout made there since the shelve is the worktree, back; anything else stays too;
 //   - the shelved entry is forgotten only after the folder is whole again.
 // Every effect is an injected dep, so the rules are unit-tested with fakes
 // (tests/gc-shelve-restore-shell.test.ts).
@@ -18,6 +20,7 @@ import { app } from 'electron'
 import { leftoverPathFor, shelvedEntryFor } from './shelve-restore-core'
 import type { ShelveRecord } from './shelve-core'
 import {
+  broughtBack,
   readShelveRecord,
   restoreWorktree,
   verifyPreservation,
@@ -38,12 +41,32 @@ import { sleep } from '../sleep'
 import type { ShelveRestoreAck } from './gc-wire'
 
 export type ShelvedRestoreFailure =
-  RestoreFailure | 'record-missing' | 'repo-busy' | 'in-use' | 'move-aside-failed' | 'linked-folder'
+  | RestoreFailure
+  | 'record-missing'
+  | 'repo-busy'
+  | 'in-use'
+  | 'move-aside-failed'
+  | 'linked-folder'
+  | 'bot'
+  | 'bots-unread'
 
 export type ShelvedRestoreOutcome =
   | { status: 'not-shelved' }
-  /** The folder was already whole (an earlier restore could not forget the entry); the entry is dropped. */
+  /**
+   * The folder was already back: whole (an earlier restore could not forget the entry), or a checkout of
+   * the same branch made by hand that a bot needs. The entry is dropped.
+   */
   | { status: 'present'; entry: ShelvedEntry }
+  /**
+   * A bot needs the folder there now, and it is a checkout of something else. It stays, what starts there
+   * may start, and the entry is kept: that branch is still shelved.
+   */
+  | {
+      status: 'occupied'
+      entry: ShelvedEntry
+      reason: 'bot' | 'bots-unread'
+      message: string
+    }
   | {
       status: 'restored'
       entry: ShelvedEntry
@@ -68,6 +91,10 @@ export interface ShelveRestoreDeps {
   exists(p: string): Promise<boolean>
   /** The link on the way to `p` that a bot can have put in place of a folder, or null. A throw stops the restore. */
   botLink(p: string): Promise<string | null>
+  /** Why a bot needs the folder now (`gc-bots.ts` `botHold`), or null. A throw counts as a list nobody could read. */
+  botHold(p: string): Promise<string | null>
+  /** Whether the folder is a checkout made there since the shelve, and of the shelved branch (`shelve-shell.ts`). */
+  broughtBack(entry: ShelvedEntry): Promise<'same' | 'other' | null>
   /** A session is, or may be, working in the folder. A throw counts as yes. */
   inUse(p: string): Promise<boolean>
   moveAside(from: string, to: string): Promise<void>
@@ -109,6 +136,23 @@ export function createShelveRestorer(deps: ShelveRestoreDeps): ShelveRestorer {
     }
   }
 
+  /** What becomes of a folder that stands in the way and that a bot needs, or may need: it stays. */
+  async function leaveForBot(entry: ShelvedEntry, hold: string): Promise<ShelvedRestoreOutcome> {
+    const back = await deps.broughtBack(entry)
+    if (back === 'same') {
+      await forgetQuietly(entry)
+      deps.changed(entry)
+      return { status: 'present', entry }
+    }
+    const unread = hold === 'bots-unread'
+    const why = unread
+      ? 'Harnu could not read its list of bots, so it cannot tell whether one lives in the folder at that path, and leaves it where it is; try again in a moment'
+      : 'a bot lives in the folder at that path, or has a routine set to run there, so Harnu leaves it where it is; move the folder yourself to restore the shelved one'
+    const reason = unread ? 'bots-unread' : 'bot'
+    if (back === 'other') return { status: 'occupied', entry, reason, message: why }
+    return failed(entry, reason, why)
+  }
+
   async function underLock(entry: ShelvedEntry): Promise<ShelvedRestoreOutcome> {
     const record = await deps.readRecord(entry.repoPath, entry.namespace)
     if (!record) {
@@ -134,7 +178,11 @@ export function createShelveRestorer(deps: ShelveRestoreDeps): ShelveRestorer {
         deps.changed(entry)
         return { status: 'present', entry }
       }
-      if (await deps.inUse(entry.worktreePath).catch(() => true)) {
+      const busy = await deps.inUse(entry.worktreePath).catch(() => true)
+      // Asked last, with the folder about to move.
+      const hold = await deps.botHold(entry.worktreePath).catch(() => 'bots-unread')
+      if (hold !== null) return leaveForBot(entry, hold)
+      if (busy) {
         return failed(
           entry,
           'in-use',
@@ -208,6 +256,7 @@ export function toRestoreAck(outcome: ShelvedRestoreOutcome): ShelveRestoreAck {
         attached: outcome.attached,
         movedAside: outcome.movedAside
       }
+    case 'occupied':
     case 'failed':
       return {
         ok: false,
@@ -243,6 +292,8 @@ export function defaultShelveRestoreDeps(over: Partial<ShelveRestoreDeps> = {}):
         () => false
       ),
     botLink: async (p) => (await import('../bots/bot-sessions')).newLinkOn(p),
+    botHold: async (p) => (await import('./gc-bots')).botHold(p),
+    broughtBack,
     inUse: async (p) => (await import('../reaper/scanner-shell')).isFolderInUse(p),
     moveAside: (from, to) => fs.rename(from, to),
     lock: (repoPath, work) => withRepoLock(repoPath, work),
