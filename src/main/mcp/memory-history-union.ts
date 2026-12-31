@@ -181,13 +181,15 @@ function writtenAgain(before: string, after: string): string | null {
   const brief = readBriefPage(before)
   if (brief.full || brief.before === null) return null
   const old = partsOf(before).entries.at(-1) ?? ''
-  const session = DIGEST_HEADER.exec(old)?.[1]
-  // With something under its `Evidence`: header lines alone are not a summary.
-  const there = partsOf(after).entries.some(
-    (e) => DIGEST_HEADER.exec(e)?.[1] === session && /^## Evidence\n\n(?!#)./m.test(e)
-  )
-  return session && there ? old : null
+  // The newest entry is again one Harnu wrote, for the same session: an edit breaks its stamp.
+  const newest = partsOf(after).entries.at(-1) ?? ''
+  const same = DIGEST_HEADER.exec(newest)?.[1] === DIGEST_HEADER.exec(old)?.[1]
+  return same && readBriefPage(after).before !== null ? old : null
 }
+
+/** A line of a week's block that is neither Harnu's heading, a row nor the stamp. */
+const isTyped = (line: string): boolean =>
+  !/^(>|# Rollup )/.test(line) && rollupLinks(line).length === 0
 
 /**
  * Whether an entry of `before` is gone from `after`, the two versions of `page` with `\n` breaks.
@@ -201,7 +203,14 @@ export function goneFrom(page: string, before: string, after: string): (entry: s
   let folded: string | undefined
   return (entry) => {
     const rows = page.startsWith('sessions/rollup-') ? rollupLinks(entry) : []
-    if (rows.length > 0) return !rows.every((row) => listed.has(row))
+    if (rows.length > 0) {
+      // Its rows by their links, and what a person typed beside them by its words.
+      const has = (folded ??= words(now))
+      return (
+        !rows.every((row) => listed.has(row)) ||
+        entry.split('\n').some((line) => isTyped(line) && !has.includes(words(line)))
+      )
+    }
     if (entry === again) return false
     const own = unmarked(entry)
     return !now.includes(own) && !(folded ??= words(now)).includes(words(own))

@@ -2724,29 +2724,100 @@ describe('the history does not take Harnu’s own rewrites for a loss', () => {
     expect(headers(page(name!))).toEqual(headers(whole))
   }, 60_000)
 
+  const fold = async (name: string): Promise<void> => {
+    const stem = name.slice(0, -3)
+    await updateRollupPage(memory(), '2026-W10', (existing) =>
+      mergeRollup(
+        existing,
+        '2026-W10',
+        [
+          {
+            file: `sessions/${name}`,
+            date: stem.slice(0, 10),
+            sessionShort: stem.slice(11),
+            title: 't'
+          }
+        ],
+        '2026-05-01'
+      )
+    )
+    mkdirSync(join(memory(), 'archive'), { recursive: true })
+    await archiveDigest(memory(), stem, stem)
+  }
+  const week = 'rollup-2026-W10.md'
+
+  /** A short session's page, one brief entry. */
+  async function briefPage(n: number): Promise<string> {
+    const before = pages()
+    const at = new Date(NOW - 7_200_000).toISOString()
+    transcript(sid(n), { turns: 1, typed: true, at })
+    await engine.digestNow(sid(n), 'ended')
+    const name = pages().find((p) => !before.includes(p))!
+    expect(page(name)).toContain(' · brief · ')
+    return name
+  }
+
+  it.each([
+    ['its last message', (text: string) => text.replace(/## Last message[\s\S]*?(?=\[harnu-)/, '')],
+    [
+      'all under Evidence',
+      (text: string) => text.replace(/(## Evidence\n\n)[\s\S]*?(?=> provenance:)/, '$1x\n\n')
+    ],
+    ['all but its header lines', gutted],
+    ['the word brief of its header', (text: string) => text.replace(' · brief', '')]
+  ])('still sees a brief page that lost %s', async (_what, cut) => {
+    const name = await briefPage(1)
+    await snap()
+    const whole = page(name)
+    write(name, cut(whole))
+    expect(page(name)).not.toBe(whole)
+    await snap()
+    expect(await held()).toEqual([`sessions/${name}`])
+  })
+
+  it('takes another session’s summary for no rewrite of this one', async () => {
+    const mine = await briefPage(1)
+    const other = await briefPage(2)
+    await snap()
+    write(mine, page(other))
+    await snap()
+    expect(await held()).toEqual([`sessions/${mine}`])
+  })
+
+  it('takes no rewrite for one of a page that had a full summary too', async () => {
+    const name = await briefPage(1)
+    const first = page(name)
+    resume(sid(1))
+    await engine.digestNow(sid(1), 'ended')
+    const again = page(name)
+    expect(again).not.toBe(first)
+    // A full entry above the brief one: Harnu rewrites no such page.
+    write(name, `${first.replace(' · brief', '')}\n${first}`)
+    await snap()
+    write(name, again)
+    await snap()
+    expect(await held()).toEqual([`sessions/${name}`])
+  })
+
+  it('holds a week’s page that lost a person’s note, and brings the note back', async () => {
+    await filledThenImported(2)
+    for (const name of pages()) await fold(name)
+    const note = 'The export was fixed this week.'
+    const noted = page(week).replace('\n> provenance:', `${note}\n\n> provenance:`)
+    write(week, noted)
+    await snap()
+    write(week, noted.replace(`${note}\n\n`, ''))
+    await snap()
+    expect(await held()).toEqual([`sessions/${week}`])
+    expect(await restoreMemory(memory())).toMatchObject({ ok: true })
+    expect(page(week)).toContain(note)
+    await snap()
+    expect(await held()).toEqual([])
+  }, 60_000)
+
   it('takes a week’s page that gained lines for no loss, and one that lost them for one', async () => {
     await filledThenImported(3)
     const names = pages()
-    const fold = async (name: string): Promise<void> => {
-      const stem = name.slice(0, -3)
-      await updateRollupPage(memory(), '2026-W10', (existing) =>
-        mergeRollup(
-          existing,
-          '2026-W10',
-          [
-            {
-              file: `sessions/${name}`,
-              date: stem.slice(0, 10),
-              sessionShort: stem.slice(11),
-              title: 't'
-            }
-          ],
-          '2026-05-01'
-        )
-      )
-      mkdirSync(join(memory(), 'archive'), { recursive: true })
-      await archiveDigest(memory(), stem, stem)
-    }
     await fold(names[0]!)
     await snap()
     await fold(names[1]!)
@@ -2754,7 +2825,6 @@ describe('the history does not take Harnu’s own rewrites for a loss', () => {
     await snap()
     expect(await held()).toEqual([])
 
-    const week = 'rollup-2026-W10.md'
     write(week, page(week).replace(/^- .*\n/m, ''))
     await snap()
     expect(await held()).toEqual([`sessions/${week}`])
