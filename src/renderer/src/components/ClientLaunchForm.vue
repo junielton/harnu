@@ -129,14 +129,12 @@ const fieldPlaceholder = computed(() => {
     : t('clientLaunch.unsetPlaceholder', { client: clientName.value })
 })
 
+const risksOf = (rows: LaunchRow[]): string[] =>
+  rows.flatMap((r) => riskOf(r, props.modelValue, props.inherited) ?? [])
 /** The risks of rows that are not shown, such as a posture before the client was probed. */
 const hiddenRisks = computed(() => {
   const shown = new Set(SECTIONS.value.flatMap((s) => s.rows).map((r) => r.key))
-  return catalog.value
-    ? catalogRows(catalog.value)
-        .filter((r) => !shown.has(r.key))
-        .flatMap((r) => riskOf(r, props.modelValue, props.inherited) ?? [])
-    : []
+  return catalog.value ? risksOf(catalogRows(catalog.value).filter((r) => !shown.has(r.key))) : []
 })
 
 // Inherited (effective-from-above) values, surfaced on un-overridden fields.
@@ -426,8 +424,9 @@ const eyebrowText = (k: string): string =>
             @update:model-value="setSelect(f.key, $event as string | undefined)"
           />
           <LaunchRisk
-            v-if="riskOf(f, modelValue, inherited)"
-            :risk-key="riskOf(f, modelValue, inherited)!"
+            v-for="risk in risksOf([f])"
+            :key="risk"
+            :risk-key="risk"
             :client="clientName"
             style="margin-top: 6px"
           />

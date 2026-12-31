@@ -72,7 +72,8 @@ const clientInherited = ref<ClientLaunchConfig>({})
 
 /**
  * What the session would start with that takes its client's limits away (T545 F8), whether or not the
- * client was probed already: the start waits for that and then has the choice.
+ * client was probed already: the start waits for that and then has the choice. With Advanced open, the
+ * form says it next to the choice.
  */
 const risks = computed(() => {
   const settings = clients.infoFor(provider.value)?.settings
@@ -259,16 +260,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
             }}
           </p>
 
-          <!-- With Advanced open, the form says it next to the choice. -->
-          <template v-if="!advancedOpen">
-            <LaunchRisk
-              v-for="risk in risks"
-              :key="risk"
-              :risk-key="risk"
-              :client="clientName"
-              style="margin-bottom: 14px"
-            />
-          </template>
+          <LaunchRisk
+            v-for="risk in advancedOpen ? [] : risks"
+            :key="risk"
+            :risk-key="risk"
+            :client="clientName"
+            style="margin-bottom: 14px"
+          />
 
           <!-- Advanced disclosure -->
           <button
