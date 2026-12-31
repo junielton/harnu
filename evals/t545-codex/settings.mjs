@@ -350,24 +350,49 @@ await firstTurn('n-chosen', chosen.nativeId).then((t) =>
   check('N a /permissions chosen before the first message stays', t.sandbox === 'read-only', t)
 )
 
-// `/new` in a Read only session, and nothing typed in the new one.
-const wasNew = await app.adapter.launch({ harnuSessionId: 'n-new', ...at(), posture: 'read-only' })
-await L.tuiStart('n-new', b, wasNew.spec.args)
-await L.tuiWait('n-new', /spike-mock/)
-await L.sleep(1000)
-await L.tuiSubmit('n-new', '/new')
-const newId = await until('the new conversation', () =>
-  app
-    .of('n-new')
-    .flatMap((e) => (e.type === 'identity.bound' ? [e.ref.nativeId] : []))
-    .find((n) => n !== wasNew.nativeId)
+// `/new`, and nothing typed in the new one. Then the config changes to allow everything.
+const notes = async () =>
+  JSON.parse(await fs.readFile(path.join(app.userData, 'codex', 'saved-settings.json'), 'utf8'))
+async function leftEmpty(row, posture) {
+  const { nativeId, spec } = await app.adapter.launch({ harnuSessionId: row, ...at(), posture })
+  await L.tuiStart(row, b, spec.args)
+  await L.tuiWait(row, /spike-mock/)
+  await L.sleep(1000)
+  await L.tuiSubmit(row, '/new')
+  const id = await until('the new conversation', () =>
+    app
+      .of(row)
+      .flatMap((e) => (e.type === 'identity.bound' ? [e.ref.nativeId] : []))
+      .find((n) => n !== nativeId)
+  )
+  await L.sleep(1500)
+  await L.tuiKill(row)
+  await close(row)
+  return id
+}
+const ASKS = FULL.replace('"never"', '"on-request"').replace(
+  '"danger-full-access"',
+  '"workspace-write"'
 )
-await L.sleep(1000)
-await L.tuiKill('n-new')
-await close('n-new')
-await firstTurn('n-new', newId).then((t) =>
-  check('N the conversation of /new in a Read only session opens again Read only', isReadOnly(t), t)
-)
+facts.newLeftEmpty = {}
+for (const [row, posture, now, sandbox, approval] of [
+  ['n-new', 'read-only', FULL, 'read-only', 'on-request'],
+  ['n-new-ask', 'ask', ASKS, 'workspace-write', 'on-request'],
+  ['n-new-plain', undefined, TIGHT, 'read-only', 'never']
+]) {
+  await fs.writeFile(config, now)
+  const id = await leftEmpty(row, posture)
+  await fs.writeFile(config, FULL)
+  await restart()
+  const known = Object.hasOwn(await notes(), id)
+  const t = await firstTurn(row, id)
+  facts.newLeftEmpty[posture ?? 'no posture'] = { known, ...t }
+  check(
+    `N the conversation of /new left empty keeps what it may do: ${posture ?? 'no posture'}`,
+    known && t.sandbox === sandbox && t.approval === approval,
+    { known, ...t }
+  )
+}
 
 // `/new` in a Read only session that was opened again, and one message, while the config allows everything.
 /** What the first turn of `/new` ran with, and whether its command wrote a file. */
