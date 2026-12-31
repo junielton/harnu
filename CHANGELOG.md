@@ -34,7 +34,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Changed
 
 - The Memory pane has five tabs: **now**, **decisions**, **sessions**, **graph** and **review**. **review** holds everything that waits for your yes, and **Needs you** shows it too. Consolidation can be turned on and off there.
-- The app says **session summaries** where it said "session digests". "Import older sessions" sits at the foot of the pane until you close it, and places where summaries are off have a **Turn on** button.
+- The app says **session summaries** where it said "session digests", in Cleanup too. "Import older sessions" sits at the foot of the pane until you close it, and places where summaries are off have a **Turn on** button.
 - Searching a large memory is much faster after the first time, and pages are ordered better: what you typed by name comes first, rare words count for more, and a long page is not buried for its length. A decision that replaced another is listed right before it, unless you searched the old page's exact title.
 - A search also finds what you typed after Claude Code removed the session's transcript, and keeps longer prompts. Turning session summaries off for a folder erases what was kept from it.
 - Agents read a long memory page in pieces, so a large `decisions` page no longer fills a session's context.
