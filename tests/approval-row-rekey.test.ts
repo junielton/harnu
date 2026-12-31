@@ -345,6 +345,16 @@ describe('a request that is open when its Codex row gets its id', () => {
 })
 
 describe('what else is open then', () => {
+  it('a request notifies once: Codex says itself that it waits', async () => {
+    const p = await open()
+    p.s.startTurn(p.thread, 't1')
+    await ask(p)
+    await vi.waitFor(() =>
+      expect(store.findSessionById(p.row)).toMatchObject({ taskState: 'needs-input' })
+    )
+    expect(notify.mock.calls.map(([n]) => n.sessionId)).toEqual([p.row])
+  })
+
   it('a file change, which Codex asks for with nothing to show', async () => {
     const p = await open()
     p.server.ask(3, 'item/fileChange/requestApproval', {
