@@ -279,6 +279,20 @@ describe('the words as typed come before their forms, also in weight', () => {
     expect(names(answer)[0]).toBe(id('long'))
   })
 
+  it('lets no page that lacks a word hold down a page that owes one to a form', async () => {
+    const others = Array.from({ length: 12 }, (_, i) => [id(`other-${i}`), long(40, [])])
+    const answer = await ask(
+      {
+        [id('owes')]: note('Short', `courier parcel refund webhooks ${filler(0)}`),
+        [id('long')]: long(4000, ['courier', 'parcel', 'refund', 'webhook']),
+        [id('two')]: note('Short', `courier parcel ${filler(1)}`),
+        ...Object.fromEntries(others)
+      },
+      'courier parcel refund webhook invoice'
+    )
+    expect(names(answer).indexOf(id('owes'))).toBeLessThan(names(answer).indexOf(id('two')))
+  })
+
   const VOCABULARY = ['harbor', 'lantern', 'meadow', 'violet', 'anchor', 'courier', 'parcel']
 
   /** Pages of several kinds and lengths, some linked, a third of the words written in the plural. */
@@ -291,7 +305,12 @@ describe('the words as typed come before their forms, also in weight', () => {
     const kinds = ['concept', 'decision', 'gotcha', 'rule']
     const count = 8 + pick(9)
     const names = Array.from({ length: count }, (_, i) => `pages/${kinds[pick(4)]}-p${i}`)
-    return Object.fromEntries(
+    // A long record with every word, each far from the others: no passage of it holds them all.
+    const record = Array.from(
+      { length: 700 + pick(900) },
+      (_, at) => (at % 90 === 0 && VOCABULARY[at / 90]) || filler(at)
+    )
+    const pages = Object.fromEntries(
       names.map((page, i) => {
         const word = (): string => VOCABULARY[pick(VOCABULARY.length)] + (pick(3) ? '' : 's')
         const lines = Array.from({ length: pick(3) ? 2 + pick(4) : 30 + pick(60) }, (_, at) =>
@@ -308,11 +327,12 @@ describe('the words as typed come before their forms, also in weight', () => {
         return [page, `---\n${front.join('\n')}\n---\n\n${note('Notes', ...lines)}`]
       })
     )
+    return { ...pages, 'pages/concept-record': note('Record', ...record) }
   }
 
-  it('puts no page that owes a word to a form above one with more words as typed', async () => {
+  it('puts no page that owes a word to a form above one with every word as typed', async () => {
     const wrong: string[] = []
-    let owing = 0
+    let compared = 0
     for (let round = 0; round < 60; round++) {
       const pages = made(100 + round)
       const dir = await memory(pages)
@@ -334,13 +354,13 @@ describe('the words as typed come before their forms, also in weight', () => {
           .map((each) => each.page)
         listed.forEach((page, at) => {
           if (!owes(page)) return
-          owing++
-          const under = listed.slice(at + 1).filter((other) => typed(other) > typed(page))
+          if (listed.some((other) => typed(other) === words.length)) compared++
+          const under = listed.slice(at + 1).filter((other) => typed(other) === words.length)
           if (under.length) wrong.push(`${round} "${query}": ${page} above ${under.join(' ')}`)
         })
       }
     }
-    expect(owing).toBeGreaterThan(1000)
+    expect(compared).toBeGreaterThan(200)
     expect(wrong.slice(0, 5)).toEqual([])
     expect(wrong).toHaveLength(0)
   }, 120_000)
