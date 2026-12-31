@@ -1579,8 +1579,11 @@ export const useSessionsStore = defineStore('sessions', () => {
    * session) and mutated locally by `toggleOrchestrator` alongside the
    * `arm`/`disarm` IPC call. Drives the SessionMenu toggle state, the
    * Sidebar badge, and the footer's orchestrator badge.
+   *
+   * T545 F6: another client's session is here by its address, as main sent it; {@link armedRows} has rows.
    */
   const orchestratorSessionIds = ref<Set<string>>(new Set())
+  const armedRows = computed(() => new Set([...orchestratorSessionIds.value].map(rowIdOf)))
 
   /**
    * Set of normalized absolute paths with "new sessions start as Orchestrator"
@@ -2183,7 +2186,7 @@ export const useSessionsStore = defineStore('sessions', () => {
    * it (T545 F6): a badge on a session whose writes go through would be wrong.
    */
   function isSessionOrchestratorOn(sessionId: string): boolean {
-    if (!orchestratorSessionIds.value.has(sessionId)) return false
+    if (!armedRows.value.has(sessionId)) return false
     const row = findSessionById(sessionId)
     return !row || gatesOf(row).orchestratorGuard.on
   }
@@ -2216,7 +2219,7 @@ export const useSessionsStore = defineStore('sessions', () => {
       await window.api.orchestratorDisarm(sessionId)
     }
 
-    const next = new Set(orchestratorSessionIds.value)
+    const next = new Set(armedRows.value)
     if (enabled) next.add(sessionId)
     else next.delete(sessionId)
     orchestratorSessionIds.value = next

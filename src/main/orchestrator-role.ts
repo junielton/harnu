@@ -10,6 +10,7 @@
 import { DEFAULT_SESSION_PROVIDER, parseSessionId } from '../shared/session-id'
 import type { ToolGateReading } from '../shared/agent-adapter'
 import { adapterFor, knownProviders } from './adapter-registry'
+import { rowKeyOf } from './adapter-router'
 import { canonicalIdOf } from './fleet-model-core'
 import type { FolderEntry } from './folder-model'
 import { arm, disarm, listArmedSessionIds } from './orchestrator-guard'
@@ -37,8 +38,6 @@ function addressOfRow(rowId: string, folders: FolderEntry[]): string {
   return row ? canonicalIdOf(row) : rowId
 }
 
-const rowIdOf = (address: string): string => parseSessionId(address)?.nativeId ?? address
-
 /** "Promote to orchestrator". Rejects with the reason when the session cannot be held to the guard. */
 export async function armRow(rowId: string, folder: string, folders: FolderEntry[]): Promise<void> {
   const address = addressOfRow(rowId, folders)
@@ -51,13 +50,8 @@ export async function armRow(rowId: string, folder: string, folders: FolderEntry
 export async function disarmRow(rowId: string, folders: FolderEntry[]): Promise<void> {
   const address = addressOfRow(rowId, folders)
   const armed = await listArmedSessionIds()
-  const ids = armed.includes(address) ? [address] : armed.filter((id) => rowIdOf(id) === rowId)
+  const ids = armed.includes(address) ? [address] : armed.filter((id) => rowKeyOf(id) === rowId)
   for (const id of ids) await disarm(id, 'demote')
-}
-
-/** The armed sessions, by the ids the sidebar has them under. */
-export async function armedRowIds(): Promise<string[]> {
-  return (await listArmedSessionIds()).map(rowIdOf)
 }
 
 /** Ask the row's client again, before its menu shows what the row can do. The answer comes as a signal. */

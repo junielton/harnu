@@ -243,3 +243,26 @@ describe('what is not a row by address', () => {
     expect(sessions.addressOf(STARTED)).toBe(STARTED)
   })
 })
+
+describe('an armed session (the guard’s list names it by address)', () => {
+  it.each(ROWS)('has its badge on %s, and can be demoted there', async (_name, row) => {
+    const sessions = withFleet(row)
+    sessions.orchestratorSessionIds = new Set([ADDRESS, CLAUDE])
+    // A badge shows only while the client asks Harnu about its calls.
+    expect(sessions.isSessionOrchestratorOn(row.sessionId)).toBe(false)
+    sessions.applySessionSignal({
+      harnuSessionId: STARTED,
+      nativeId: NATIVE,
+      noSignal: false,
+      unknown: false,
+      toolGate: true
+    })
+    expect(sessions.isSessionOrchestratorOn(row.sessionId)).toBe(true)
+    expect(sessions.isSessionOrchestratorOn(CLAUDE)).toBe(true)
+    if (row.synthetic) return
+    vi.stubGlobal('api', { ...window.api, orchestratorDisarm: async () => {} })
+    await sessions.toggleOrchestrator(row.sessionId, false).catch(() => {})
+    expect(sessions.isSessionOrchestratorOn(row.sessionId)).toBe(false)
+    expect(sessions.isSessionOrchestratorOn(CLAUDE)).toBe(true)
+  })
+})

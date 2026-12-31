@@ -30,13 +30,7 @@ import {
 } from '../src/main/mcp/inflight-session-registry'
 import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
 import { armedFolderOf, listArmedSessionIds, sweepOnBoot } from '../src/main/orchestrator-guard'
-import {
-  armRow,
-  armedRowIds,
-  disarmRow,
-  enforcedArmedIds,
-  refreshRowGate
-} from '../src/main/orchestrator-role'
+import { armRow, disarmRow, enforcedArmedIds, refreshRowGate } from '../src/main/orchestrator-role'
 import { installSignalMonitor, type SignalMonitor } from '../src/main/session-signal'
 import { ALL_OFF_MANIFEST } from '../src/shared/capability-gates'
 import type { AgentAdapter, ToolGateReading } from '../src/shared/agent-adapter'
@@ -168,7 +162,6 @@ describe('the menu', () => {
   it('names a row by its bare id, and arms the session it stands for', async () => {
     await armRow(ID, folder, folders())
     expect(await listArmedSessionIds()).toEqual([`fake:${ID}`])
-    expect(await armedRowIds()).toEqual([ID])
     await disarmRow(ID, folders())
     expect(await listArmedSessionIds()).toEqual([])
   })
@@ -182,6 +175,14 @@ describe('the menu', () => {
   it('a session whose row is gone can still be demoted', async () => {
     await armRow(ID, folder, folders())
     await disarmRow(ID, [])
+    expect(await listArmedSessionIds()).toEqual([])
+  })
+
+  it('so can one whose client has not listed it: its row has the id it was started under', async () => {
+    await armRow(ID, folder, folders())
+    const ref = { harnuSessionId: 'synthetic-3', nativeId: ID }
+    routeAdapterEvent('fake', { ref, at: 1, type: 'identity.bound', ...ref } as never)
+    await disarmRow('synthetic-3', [])
     expect(await listArmedSessionIds()).toEqual([])
   })
 
