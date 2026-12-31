@@ -4,11 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { Copy } from '@lucide/vue'
 import type { ClientInfo } from '../../../shared/agent-adapter'
 import { useClientsStore } from '../stores/clients'
-import {
-  BUILTIN_UNMANAGED_IDS,
-  clientDisplayName,
-  unmanagedClientsEnabled
-} from '../lib/unmanaged-clients'
+import { unmanagedClientList } from '../lib/unmanaged-clients'
 import { untestedMax } from '../lib/session-limits'
 import ClientMatrix from './ClientMatrix.vue'
 import UnmanagedBadge from './UnmanagedBadge.vue'
@@ -36,11 +32,7 @@ async function setEnabled(provider: string, on: boolean): Promise<void> {
   saveFailed.value = !(await clients.setEnabled(provider, on))
 }
 
-const unmanaged = computed(() =>
-  unmanagedClientsEnabled.value
-    ? BUILTIN_UNMANAGED_IDS.map((id) => ({ id, name: clientDisplayName(id, t) }))
-    : []
-)
+const unmanaged = computed(() => unmanagedClientList(clients.infos, t))
 
 /** The row's detail line; `untested` when it names the version Harnu was tested up to (T545 E6). */
 function detail(c: ClientInfo): { text: string; untested: boolean } {

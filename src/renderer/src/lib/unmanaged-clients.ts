@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import type { ClientInfo } from '../../../shared/agent-adapter'
 
 /**
  * The terminal-only tier (T544, spec docs/specs/2026-12-09-t544-terminal-only-tier/spec.md). A
@@ -37,8 +38,24 @@ export type Translate = (key: string, params?: Record<string, unknown>) => strin
 
 const BUILTIN_NAMES: Readonly<Record<string, string>> = { codex: 'Codex', aider: 'Aider' }
 
-/** The agent CLIs the screen detector names on its own (T545 D4, D-7: the client menu's Unmanaged group). */
-export const BUILTIN_UNMANAGED_IDS: readonly string[] = Object.keys(BUILTIN_NAMES)
+/** The agent CLIs the screen detector names on its own. */
+const BUILTIN_UNMANAGED_IDS: readonly string[] = Object.keys(BUILTIN_NAMES)
+
+/**
+ * The Unmanaged list of the client menu and Settings → Clients (T545 D4, D-7), empty while the setting
+ * is off. A client that is on has its own row there, so it is not listed again (F7).
+ */
+export function unmanagedClientList(
+  clients: readonly ClientInfo[],
+  t: Translate
+): Array<{ id: string; name: string }> {
+  if (!unmanagedClientsEnabled.value) return []
+  const on = new Set(clients.filter((c) => c.enabled).map((c) => c.provider))
+  return BUILTIN_UNMANAGED_IDS.filter((id) => !on.has(id)).map((id) => ({
+    id,
+    name: clientDisplayName(id, t)
+  }))
+}
 
 /** The name shown for a detected CLI: a builtin's product name, "Other CLI", or the raw id. */
 export function clientDisplayName(id: string, t: Translate): string {
