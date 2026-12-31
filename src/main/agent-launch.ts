@@ -330,9 +330,13 @@ export async function resolveAgentLaunch(
     // T545 E1: a client that returns its own id starts a new session under none; the row binds later.
     nativeId = opts.resumeNativeId ?? (mints ? randomUUID() : null)
     // T545 D7: the credential names the session, so it is written once the native id is known. A new
-    // session of a returned-id client has no address yet, so it starts without the tool.
+    // session of a returned-id client has no address yet, so it starts without the tool. A client that
+    // takes Harnu's server at launch reads with that server's key and gets no file (T545 F10).
     configPath =
-      nativeId !== null && opts.messageTool && (await deps.receivesMessages?.(opts.provider))
+      nativeId !== null &&
+      opts.messageTool &&
+      !deps.registersMcp?.(opts.provider) &&
+      (await deps.receivesMessages?.(opts.provider))
         ? await opts.messageTool(`${opts.provider}:${nativeId}`)
         : undefined
     const withTool = configPath ? { ...req, messageTool: { configPath } } : req

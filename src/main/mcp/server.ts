@@ -152,6 +152,8 @@ import { inFlightFolderFor } from './agent-inflight-registry'
 import { snapshotInheritOnce, addInheritOnce, closeInheritOnce } from './inherit-once-registry'
 import type { CommandBridge } from '../command-bridge'
 import { canonicalIdOf } from '../fleet-model-core'
+import { registersMcpAtLaunch } from '../adapter-registry'
+import { parseSessionId } from '../../shared/session-id'
 import type { FolderEntry } from '../folder-model'
 import { scanFolders } from '../claude-reader'
 import {
@@ -2095,6 +2097,16 @@ function readBody(
   })
 }
 
+/**
+ * T545 F10: a client that takes Harnu's server at launch reads its messages with that server's key. An
+ * earlier Harnu also wrote it a key file, whose key follows from the stored secret and so never ended.
+ */
+function isRetiredKey(scope: Scope): boolean {
+  if (scope.role !== 'recipient') return false
+  const provider = parseSessionId(scope.sessionId)?.provider
+  return provider !== undefined && registersMcpAtLaunch(provider)
+}
+
 /** The loopback request handler: guard → route to a (new or existing) transport. */
 async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const auth = req.headers.authorization
@@ -2102,7 +2114,8 @@ async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<vo
   // Missions v4 S-25: a session Harnu spawned presents `scp_<payload>.<mac>`, derived from the same
   // secret and checked the same way. What it proves is WHO is calling (the session id inside it) and
   // what that caller is bound to; both are enforced per call, not trusted from the arguments.
-  const scope = presented ? verifyScopedBearer(token, presented) : null
+  const proven = presented ? verifyScopedBearer(token, presented) : null
+  const scope = proven && !isRetiredKey(proven) ? proven : null
   // Automations P5 S-12: a run's credential is its own kind of caller, which no step or observer check
   // narrows: it holds every verb, and the verbs that start or reach a session read it.
   const client = presented && !scope ? sessionOfBearer(presented) : undefined
