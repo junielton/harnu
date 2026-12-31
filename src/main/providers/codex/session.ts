@@ -28,16 +28,28 @@ import type {
 import { CODEX_PROVIDER_ID } from './provider-id'
 import {
   CodexRpcError,
+  codexHandshake,
   createCodexRpcClient,
   type CodexNotification,
   type CodexRpcClient,
   type CodexSocket
 } from './rpc-client'
+import type { TrustQuestion } from './folder-trust'
+import type { CodexAsk } from './listing'
 import { codexServerKey, codexServerSpec } from './server-spec'
 import { createSessionApprovals } from './session-approvals'
 import { createThreadFold, type ThreadFold } from './thread-events'
 import { createThreadFollow, type OpenedThread } from './thread-follow'
-import { threadName, threadResumeParams, threadStartParams } from './thread-params'
+import {
+  besideOwn,
+  configReadParams,
+  nameIsFree,
+  threadForkParams,
+  threadName,
+  threadResumeParams,
+  threadStartParams,
+  type ThreadRequest
+} from './thread-params'
 
 export interface CodexSessionDeps {
   servers: ServerPort
@@ -45,6 +57,8 @@ export interface CodexSessionDeps {
   emit(event: AdapterEvent): void
   /** The terminal moved to this thread. False when another row runs it: the session stays. */
   moveThread(threadId: string): boolean
+  /** Rejects when a new thread here would make Codex trust the folder, with what to do about it. */
+  mayStart(question: TrustQuestion): Promise<void>
   /** Harnu's version, for Codex's own log of its clients. */
   clientVersion: string
   now?: () => number
@@ -59,11 +73,15 @@ export interface CodexSessionOpen {
   req: LaunchRequest
   /** Resume this thread instead of starting one. */
   resumeId?: string
+  /** Start with a copy of this thread. */
+  forkId?: string
 }
 
 export interface CodexSession {
   /** Resolves with the thread's id once its terminal can open it; rejects with a reason to act on. */
   readonly ready: Promise<string>
+  /** Ask its server something about any session. Undefined while it starts and once it is lost. */
+  readonly ask: CodexAsk | undefined
   /** Stop the turn that runs; nothing when none does. */
   interrupt(): Promise<void>
   /** Send the operator's answer to a request, unless it is settled or gone. */
@@ -96,6 +114,12 @@ const noTokensYet = (head: { ref: SessionRef; at: number }): AdapterEvent => ({
   telemetry: { sessionTokens: 0 }
 })
 
+/** Codex lets one server write a thread. The daemon of a plain `codex` keeps it after a quit (L7). */
+const HAS_A_WRITER = /already has an active writer/
+const OPEN_ELSEWHERE =
+  'Codex CLI has this session open in another terminal, or had it until about a minute ago. ' +
+  'Quit it there, wait a minute, and open it again.'
+
 const closedEarly = (): Error => new Error('The session was closed while it started.')
 
 /** Run one step; its failure says what did not work, in words for the operator. */
@@ -117,7 +141,7 @@ interface TurnsAnswer {
 
 export function openCodexSession(
   deps: CodexSessionDeps,
-  { bin, socketPath, req, resumeId }: CodexSessionOpen
+  { bin, socketPath, req, resumeId, forkId }: CodexSessionOpen
 ): CodexSession {
   const now = deps.now ?? Date.now
   const row = req.harnuSessionId
@@ -155,13 +179,7 @@ export function openCodexSession(
     ...(deps.requestTimeoutMs !== undefined ? { requestTimeoutMs: deps.requestTimeoutMs } : {}),
     ...(deps.reconnectDelaysMs ? { reconnectDelaysMs: deps.reconnectDelaysMs } : {}),
     log: deps.log,
-    handshake: async (c) => {
-      await c.request('initialize', {
-        clientInfo: { name: 'harnu', title: 'Harnu', version: deps.clientVersion },
-        capabilities: { experimentalApi: false }
-      })
-      c.notify('initialized')
-    },
+    handshake: codexHandshake(deps.clientVersion),
     onNotification: (n) => onceTold(() => heard(n)),
     onServerRequest: (r) => onceTold(() => void approvals.asked(r)),
     onLost() {
@@ -375,11 +393,68 @@ export function openCodexSession(
     return closing
   }
 
+  let configRead: Promise<unknown> | undefined
+  /** What Codex's own settings are here, asked once. */
+  const ownConfig = (): Promise<unknown> =>
+    (configRead ??= client.request('config/read', configReadParams(req)))
+
+  /**
+   * The request beside what the operator has in Codex's config: their instructions come before Harnu's,
+   * and their own MCP server keeps its name. What is not certain leaves Harnu's out.
+   */
+  async function keepingOwn(): Promise<ThreadRequest> {
+    if (!req.instructions && !req.mcp) return req
+    // Its error can quote a line of the config, and the config holds what is not Harnu's to log.
+    const config = await ownConfig().catch(() => undefined)
+    const registerMcp = req.mcp !== undefined && nameIsFree(config, req.mcp.name)
+    if (req.mcp && !registerMcp) {
+      deps.log.warn(
+        `[codex] left out Harnu’s MCP server: the operator has one named "${req.mcp.name}" in Codex’s config, or Codex could not say`
+      )
+      // The server has the key in its environment already, and a conversation could read it there.
+      req.mcp.leftOut?.()
+    }
+    const ours = [req.instructions, registerMcp && req.mcp?.instructions]
+      .filter(Boolean)
+      .join('\n\n')
+    const instructions = ours && besideOwn(config, ours)
+    if (instructions === undefined) {
+      deps.log.warn(
+        '[codex] left out Harnu’s instructions: the operator’s own in Codex’s config are not certain'
+      )
+    }
+    return { ...req, instructions, registerMcp }
+  }
+
+  /** A copy has turns and its source's name, so its terminal opens it as it is. */
+  async function forkThread(opened: ThreadRequest, fromNativeId: string): Promise<ThreadAnswer> {
+    const sentence = 'Codex CLI could not fork this session.'
+    const answer = await step(sentence, () =>
+      client.request<ThreadAnswer>('thread/fork', threadForkParams({ ...opened, fromNativeId }))
+    )
+    const id = answer?.thread?.id
+    if (typeof id !== 'string' || !id) throw new Error(`${sentence} (its answer has no id)`)
+    if (id === fromNativeId) throw new Error(`${sentence} (it answered with its source)`)
+    threadId = id
+    return answer
+  }
+
   async function openThread(): Promise<ThreadAnswer> {
+    const opened = await keepingOwn()
+    // Only a new thread saves trust. Last before the start, so little can change in between.
+    if (forkId === undefined && resumeId === undefined) {
+      await deps.mayStart({
+        cwd: req.cwd,
+        posture: req.posture,
+        config: ownConfig,
+        configOfUser: () => client.request('config/read', { cwd: '/', includeLayers: true })
+      })
+    }
+    if (forkId !== undefined) return forkThread(opened, forkId)
     if (resumeId === undefined) {
       const sentence = 'Codex CLI could not start a session.'
       const answer = await step(sentence, () =>
-        client.request<ThreadAnswer>('thread/start', threadStartParams(req))
+        client.request<ThreadAnswer>('thread/start', threadStartParams(opened))
       )
       const id = answer?.thread?.id
       if (typeof id !== 'string' || !id) throw new Error(`${sentence} (its answer has no id)`)
@@ -394,9 +469,11 @@ export function openCodexSession(
     const answer = await step(sentence, () =>
       client.request<ThreadAnswer>(
         'thread/resume',
-        threadResumeParams({ ...req, nativeId: resumeId })
+        threadResumeParams({ ...opened, nativeId: resumeId })
       )
-    )
+    ).catch((err: Error) => {
+      throw HAS_A_WRITER.test(err.message) ? new Error(OPEN_ELSEWHERE, { cause: err }) : err
+    })
     if (answer?.thread?.id !== resumeId) {
       throw new Error(`${sentence} (it answered with another session)`)
     }
@@ -405,7 +482,17 @@ export function openCodexSession(
   }
 
   async function start(): Promise<string> {
-    acquired = deps.servers.acquire(codexServerSpec({ bin, key, cwd: req.cwd, socketPath }), row)
+    const mcpToken = req.mcp?.headers.Authorization?.replace(/^Bearer /, '')
+    acquired = deps.servers.acquire(
+      codexServerSpec({
+        bin,
+        key,
+        cwd: req.cwd,
+        socketPath,
+        ...(mcpToken ? { mcpToken } : {})
+      }),
+      row
+    )
     await step(
       'Codex CLI could not start its server. Run "codex app-server" in a terminal to see why.',
       () => acquired
@@ -423,8 +510,8 @@ export function openCodexSession(
       { ...head, type: 'identity.bound', harnuSessionId: row, nativeId: id },
       ...threadFold.status(thread?.status),
       // A new thread has used nothing yet: its first turn is counted from here. Codex itself tells the
-      // count of a resumed one.
-      ...(resumeId === undefined ? [noTokensYet(head)] : [])
+      // count of a resumed one, and none of a copy before its first turn.
+      ...(resumeId === undefined && forkId === undefined ? [noTokensYet(head)] : [])
     ])
     fold = threadFold
     for (const run of held.splice(0)) run()
@@ -441,6 +528,9 @@ export function openCodexSession(
 
   return {
     ready,
+    get ask() {
+      return fold && !silent ? client.request : undefined
+    },
     async interrupt() {
       const turnId = fold?.activeTurn()
       if (silent || turnId === undefined) return

@@ -170,8 +170,8 @@ function fakeApi() {
       for (const cb of dataSubs.get(ptyId) ?? []) cb(data, 0)
     },
     /** A PTY ended on its own. */
-    exit(ptyId: string): void {
-      for (const cb of exitSubs.get(ptyId) ?? []) cb({ exitCode: 0 })
+    exit(ptyId: string, evt: { exitCode?: number; endsItsRow?: boolean } = {}): void {
+      for (const cb of exitSubs.get(ptyId) ?? []) cb({ exitCode: 0, ...evt })
     },
     /** Main parked a session. */
     park(sessionKey: string): void {
@@ -793,6 +793,135 @@ describe('a row that goes away while it starts (T545 F5)', () => {
     expect(host.livePtyIdFor(id)).toBeNull()
     expect(host.sessionInHost('A')).toBe('real-1')
     expect(env.api.ptyRekey).toHaveBeenCalledWith(id, 'real-1')
+    expect(env.api.ptyDestroy).not.toHaveBeenCalled()
+  })
+})
+
+describe('a session that ends after its row took another id (T545 F5)', () => {
+  /** A session opened as `s1`, whose row is `real-1` by now, as after `/new` in Codex. */
+  async function moved() {
+    const { host, sessions } = await load()
+    host.registerHost('A', hostEl(80, 24), { focusRegionId: 'main', primary: true })
+    await host.showInHost('A', 's1')
+    const row = sessions.findSessionById('s1')!
+    row.sessionId = 'real-1'
+    for (const fn of [...migrateHandlers]) fn('s1', 'real-1')
+    // The conversation it left has a row of its own.
+    sessions.folders[0].sessions.push({ ...row, sessionId: 's1', taskState: undefined })
+    sessions.applyTaskState('real-1', 'working')
+    return (id: string) => sessions.findSessionById(id)!.taskState
+  }
+
+  it('of a client without hooks: the row it has now ends, not the one it left', async () => {
+    const stateOf = await moved()
+    env.exit('pty-1', { endsItsRow: true })
+    expect([stateOf('real-1'), stateOf('s1')]).toEqual(['completed', undefined])
+  })
+
+  it('of a client with hooks: its hooks say so, and the row it has now is left to them', async () => {
+    const stateOf = await moved()
+    env.exit('pty-1')
+    expect(stateOf('real-1')).toBe('working')
+  })
+})
+
+// `/resume` in one terminal of a conversation another one had: both rows become that one.
+describe('two terminals whose rows become the same conversation (T545 F5)', () => {
+  const move = (from: string, to: string): void => {
+    for (const fn of [...migrateHandlers]) fn(from, to)
+  }
+  /** `s1` (pty-1) in host A and `s2` (pty-2) in host B. */
+  async function two() {
+    const { host, sessions } = await load()
+    const a = hostEl(80, 24)
+    const b = hostEl(80, 24)
+    host.registerHost('A', a, { focusRegionId: 'main', primary: true })
+    host.registerHost('B', b, { focusRegionId: 'side' })
+    await host.showInHost('A', 's1')
+    await host.showInHost('B', 's2')
+    const terminalsIn = (el: HTMLElement): string[] =>
+      [...el.querySelectorAll('.xterm')].map(
+        (x) => `pty-${fakes.FakeTerminal.all.findIndex((t) => t.element === x) + 1}`
+      )
+    return { host, sessions, terminalsIn, a, b }
+  }
+
+  it.each([
+    ['the running one was there first', ['s2', 's1']],
+    ['the ended one was there first', ['s1', 's2']]
+  ])('one ended: the running one is kept, when %s', async (_, order) => {
+    const { host, sessions, terminalsIn, a, b } = await two()
+    env.exit('pty-1')
+    for (const row of order) move(row, 'both')
+    // Host B asked last, so it has the terminal; the ended one is gone from the page.
+    expect(terminalsIn(b)).toEqual(['pty-2'])
+    expect(terminalsIn(a)).toEqual([])
+    expect(termOf('pty-1').disposed).toBe(true)
+    expect(termOf('pty-2').disposed).toBe(false)
+    expect(sessions.isSessionLive('both')).toBe(true)
+    // Nothing in main moves the ended one's key over the running one's.
+    expect(env.api.ptyRekey.mock.calls).toContainEqual(['s2', 'both'])
+    if (order[0] === 's2') expect(env.api.ptyRekey.mock.calls).toHaveLength(1)
+    // What is typed goes to the running one, and closing the row ends it.
+    expect(host.sessionInHost('B')).toBe('both')
+    sessions.closeSession('both')
+    expect(env.api.ptyDestroy.mock.calls.flat()).toContain('pty-2')
+  })
+
+  it('the host that showed the ended one shows the running one', async () => {
+    const { host, sessions, terminalsIn, a } = await two()
+    await host.showInHost('B', null)
+    env.exit('pty-1')
+    move('s2', 'both')
+    move('s1', 'both')
+    expect(terminalsIn(a)).toEqual(['pty-2'])
+    expect(sessions.isSessionLive('both')).toBe(true)
+  })
+
+  it('both ended: one of them stays, and the other is let go', async () => {
+    const { host, terminalsIn, a, b } = await two()
+    env.exit('pty-1')
+    env.exit('pty-2')
+    move('s1', 'both')
+    move('s2', 'both')
+    expect(termOf('pty-1').disposed).toBe(true)
+    expect(termOf('pty-2').disposed).toBe(false)
+    expect(terminalsIn(a)).toEqual([])
+    expect(terminalsIn(b)).toEqual(['pty-2'])
+    expect(host.sessionInHost('B')).toBe('both')
+  })
+
+  it('the group that shows the ended one shows the moved one at once', async () => {
+    const { host, terminalsIn, a } = await two()
+    await host.showInHost('B', null)
+    env.exit('pty-1')
+    move('s1', 'both')
+    move('s2', 'both')
+    expect(terminalsIn(a)).toEqual(['pty-2'])
+    expect(host.sessionInHost('A')).toBe('both')
+  })
+
+  it('both run: neither is ended by the move', async () => {
+    const { b, terminalsIn } = await two()
+    move('s1', 'both')
+    move('s2', 'both')
+    expect([termOf('pty-1').disposed, termOf('pty-2').disposed]).toEqual([false, false])
+    expect(terminalsIn(b)).toEqual(['pty-2'])
+    expect(env.api.ptyDestroy).not.toHaveBeenCalled()
+  })
+
+  it('in every other case the terminal moves as it did, ended or not', async () => {
+    const { host, terminalsIn, a, b } = await two()
+    env.exit('pty-1')
+    move('s1', 'real-1')
+    move('s2', 'real-2')
+    expect(env.api.ptyRekey.mock.calls).toEqual([
+      ['s1', 'real-1'],
+      ['s2', 'real-2']
+    ])
+    expect([host.sessionInHost('A'), host.sessionInHost('B')]).toEqual(['real-1', 'real-2'])
+    expect(terminalsIn(a)).toEqual(['pty-1'])
+    expect(terminalsIn(b)).toEqual(['pty-2'])
     expect(env.api.ptyDestroy).not.toHaveBeenCalled()
   })
 })

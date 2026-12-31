@@ -46,6 +46,11 @@ function outputsSinceUser(input) {
   return n
 }
 
+const marksIn = (where, text) =>
+  [...String(text || '').matchAll(/MARK-[A-Z0-9]+|harnu-features v\d+/g)].map(
+    (m) => `${where}:${m[0]}`
+  )
+
 const defsSeen = new Set()
 
 function lastUserText(input) {
@@ -111,7 +116,12 @@ const server = http.createServer((req, res) => {
             300
           )
         : undefined,
-      tools
+      tools,
+      // Where a marker of the listing check (listing.mjs) reached the model: `<role>:<marker>`.
+      marks: [
+        ...marksIn('instructions', j.instructions),
+        ...input.flatMap((it) => marksIn(it.role || it.type, textOf(it)))
+      ]
     })
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' })
     const respId = 'resp_' + k

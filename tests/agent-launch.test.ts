@@ -9,6 +9,7 @@ import { mkRealTmp } from './helpers/tmp'
 import type { AgentAdapter, LaunchRequest, Posture } from '../src/shared/agent-adapter'
 import { COPILOT_LAUNCH_CATALOG } from '../src/main/providers/copilot/launch-catalog'
 import { COPILOT_MANIFEST_DEFAULTS } from '../src/main/providers/copilot/adapter'
+import { injectsAtLaunch } from '../src/main/adapter-registry'
 import { capabilityGates } from '../src/shared/capability-gates'
 import type { ClientLaunchConfig } from '../src/shared/client-settings'
 import {
@@ -436,5 +437,92 @@ describe('resolveAgentLaunch: a failed launch with no `endsRow` (BUG-24)', () =>
     ).rejects.toThrow('the handshake failed')
     expect(cancelled).toEqual(['h'])
     expect(released).toEqual(['h'])
+  })
+})
+
+describe('forking a session of another client (T545 F5, task 4.2)', () => {
+  const opts = {
+    provider: 'copilot',
+    cwd: '/w',
+    harnuSessionId: 'h',
+    model: 'm',
+    forkFromNativeId: 'src-1'
+  }
+  const forking = (d: ReturnType<typeof deps>, result: { nativeId?: string } = {}): AgentAdapter =>
+    ({
+      ...fakeAdapter(d.calls),
+      fork: async (req: LaunchRequest) => {
+        d.calls.push({ op: 'fork', req })
+        return { spec: { command: 'c', args: [], cwd: '/w', env: {}, secretEnv: [] }, ...result }
+      }
+    }) as AgentAdapter
+
+  it('goes to the adapter with the source, and binds what a client that names its own returned', async () => {
+    const noted: string[] = []
+    const d = deps({ mintsSessionId: () => false, noteLaunch: (_p, row) => noted.push(row) })
+    d.adapterFor = () => forking(d, { nativeId: 'copy-1' })
+    expect((await resolveAgentLaunch(opts, d)).nativeId).toBe('copy-1')
+    expect(d.calls).toEqual([
+      { op: 'fork', req: { harnuSessionId: 'h', cwd: '/w', model: 'm', fromNativeId: 'src-1' } }
+    ])
+    expect(noted).toEqual(['h'])
+  })
+
+  it('a client whose ids Harnu mints gets one for the copy', async () => {
+    const d = deps()
+    d.adapterFor = () => forking(d)
+    const { nativeId } = await resolveAgentLaunch(opts, d)
+    expect(nativeId).toMatch(UUID)
+    expect(d.calls[0].req).toMatchObject({ fromNativeId: 'src-1', nativeId })
+  })
+
+  it('a client that cannot fork is told so; nothing is launched in its place', async () => {
+    const d = deps()
+    const err = await resolveAgentLaunch(opts, d).catch((e) => e)
+    expect(err.code).toBe('NO_FORK')
+    expect(d.calls).toEqual([])
+  })
+})
+
+describe('Harnu’s instructions for another client (T545 F5, task 4.3)', () => {
+  const opts = (asked: string[]) => ({
+    provider: 'copilot',
+    cwd: '/w',
+    harnuSessionId: 'h',
+    instructions: async () => {
+      asked.push('instructions')
+      return 'You run inside Harnu.'
+    }
+  })
+
+  it('reach a client that takes them, new and resumed', async () => {
+    const d = deps({ injects: () => ({ instructions: true, mcp: false }) })
+    await resolveAgentLaunch(opts([]), d)
+    await resolveAgentLaunch({ ...opts([]), resumeNativeId: 'n-1' }, d)
+    expect(d.calls.map((c) => [c.op, c.req.instructions])).toEqual([
+      ['launch', 'You run inside Harnu.'],
+      ['resume', 'You run inside Harnu.']
+    ])
+  })
+
+  it('a client that takes none is launched as before, and nobody composes them', async () => {
+    const asked: string[] = []
+    const d = deps({ injects: () => ({ instructions: false, mcp: false }) })
+    const { nativeId } = await resolveAgentLaunch(opts(asked), d)
+    expect(d.calls).toEqual([{ op: 'launch', req: { harnuSessionId: 'h', cwd: '/w', nativeId } }])
+    expect(asked).toEqual([])
+  })
+
+  it('switched off in Settings, there is nothing to send', async () => {
+    const d = deps({ injects: () => ({ instructions: true, mcp: false }) })
+    await resolveAgentLaunch({ ...opts([]), instructions: async () => '' }, d)
+    expect(d.calls[0].req).not.toHaveProperty('instructions')
+  })
+
+  it('only Codex takes them so far: Copilot and Antigravity launch as they did', () => {
+    expect(injectsAtLaunch('codex').instructions).toBe(true)
+    expect(injectsAtLaunch('copilot')).toEqual({ instructions: false, mcp: false })
+    expect(injectsAtLaunch('antigravity')).toEqual({ instructions: false, mcp: false })
+    expect(injectsAtLaunch('nobody')).toEqual({ instructions: false, mcp: false })
   })
 })

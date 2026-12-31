@@ -1,0 +1,2684 @@
+{
+  "date": "2026-12-31T01:21:36.276Z",
+  "codex": "codex-cli 0.180.0",
+  "checks": {
+    "trusted: repository starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 423,
+          "id": "01a2c98d-0a57-79c1-9d9e-f520f6e16160",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 264,
+          "id": "01a2c98d-171c-75b3-9206-43a00f07e31a",
+          "saved": false
+        }
+      ]
+    },
+    "trusted: subfolder starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 262,
+          "id": "01a2c98d-23de-7b00-bbcd-ec1c5b14f248",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 264,
+          "id": "01a2c98d-30a0-7fe2-a60e-f8da677b5ee6",
+          "saved": false
+        }
+      ]
+    },
+    "trusted: repository through a link starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 265,
+          "id": "01a2c98d-3d64-7ce1-94e6-3b87b18ec32d",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 264,
+          "id": "01a2c98d-4a27-7411-8c57-7855c7597a31",
+          "saved": false
+        }
+      ]
+    },
+    "trusted: worktree in .claude/worktrees starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 264,
+          "id": "01a2c98d-56e9-7d03-8a87-02745a02e7a5",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 263,
+          "id": "01a2c98d-63ab-70e2-9994-89f08d39ae56",
+          "saved": false
+        }
+      ]
+    },
+    "trusted: worktree outside starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 268,
+          "id": "01a2c98d-7071-7671-86a7-5b9cb48f261c",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 267,
+          "id": "01a2c98d-7d38-7bf0-9bb8-ddb159053d24",
+          "saved": false
+        }
+      ]
+    },
+    "trusted: worktree at a WORKTREE.md dir starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 266,
+          "id": "01a2c98d-89fb-7a91-ab6a-a0854b194409",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 264,
+          "id": "01a2c98d-96bf-7712-9fd7-5a8157e28420",
+          "saved": false
+        }
+      ]
+    },
+    "trusted: worktree with no branch starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 263,
+          "id": "01a2c98d-a380-7f22-a5c8-d1891396cba8",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 265,
+          "id": "01a2c98d-b045-7273-860c-4c8685571c04",
+          "saved": false
+        }
+      ]
+    },
+    "trusted: worktree made through a link starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 264,
+          "id": "01a2c98d-bd07-7110-be12-14f62e72b83a",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 267,
+          "id": "01a2c98d-c9cb-7ab0-943e-1ad56ef14599",
+          "saved": false
+        }
+      ]
+    },
+    "not trusted: repository is not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/unknown yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/unknown yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "not trusted: repository starts read-only": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 135,
+        "id": "01a2c98d-f03b-7041-b612-4ad906bdd141",
+        "saved": false
+      }
+    },
+    "not trusted: worktree of a repository is not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/unknown yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/unknown yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "not trusted: worktree of a repository starts read-only": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 136,
+        "id": "01a2c98e-15fc-79e2-b5dc-d078c9b0c8f5",
+        "saved": false
+      }
+    },
+    "not trusted: worktree with settings of its own is not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/with-own yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/with-own yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "not trusted: worktree with settings of its own starts read-only": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 137,
+        "id": "01a2c98e-3bb2-7d50-801a-f15494ee5c16",
+        "saved": false
+      }
+    },
+    "not trusted: worktree of a bare repository not named .git is not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/elsewhere/h yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/elsewhere/h yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "not trusted: worktree of a bare repository not named .git starts read-only": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 135,
+        "id": "01a2c98e-616f-7c83-b869-1c2a94d48b37",
+        "saved": false
+      }
+    },
+    "not trusted: repository with --separate-git-dir is not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/sep yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/sep yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "not trusted: repository with --separate-git-dir starts read-only": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 135,
+        "id": "01a2c98e-872b-7662-8d5a-341156cee0b3",
+        "saved": false
+      }
+    },
+    "not trusted: worktree of a repository with --separate-git-dir is not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/elsewhere/i yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/elsewhere/i yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "not trusted: worktree of a repository with --separate-git-dir starts read-only": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 145,
+        "id": "01a2c98e-ad9d-72e1-8986-b84e418cf85f",
+        "saved": false
+      }
+    },
+    "not trusted: submodule of a trusted repository is not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/known/module yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/known/module yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "not trusted: submodule of a trusted repository starts read-only": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 135,
+        "id": "01a2c98e-d35f-7f72-a01e-b7cb6fb17454",
+        "saved": false
+      }
+    },
+    "not trusted: worktree of a submodule is not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/elsewhere/j yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/elsewhere/j yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "not trusted: worktree of a submodule starts read-only": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 79,
+        "id": "01a2c98e-f8e4-7e52-9e23-80217fff7584",
+        "saved": false
+      }
+    },
+    "not trusted: no git, an empty .codex is not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/dot-only yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/dot-only yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "not trusted: no git, an empty .codex starts read-only": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 119,
+        "id": "01a2c98f-1e8c-7312-8bc7-423a60b3284e",
+        "saved": false
+      }
+    },
+    "not trusted: no git, a .codex, through a link is not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/dot-link yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/dot-link yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "not trusted: no git, a .codex, through a link starts read-only": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 122,
+        "id": "01a2c98f-4431-7083-8976-25e1c56ee324",
+        "saved": false
+      }
+    },
+    "trusting the folder it names is enough: repository": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 213,
+        "id": "01a2c98f-50b7-7d83-b61c-d1b4a3c38bea",
+        "saved": false
+      }
+    },
+    "trusting the folder it names is enough: worktree of a repository": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 266,
+        "id": "01a2c98f-5d7e-7c22-a623-6bd7e65c1f28",
+        "saved": false
+      }
+    },
+    "trusting the folder it names is enough: worktree with settings of its own": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 285,
+        "id": "01a2c98f-6a43-7cc2-9577-f46b39b51b09",
+        "saved": false
+      }
+    },
+    "trusting the folder it names is enough: worktree of a bare repository not named .git": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 263,
+        "id": "01a2c98f-7718-7100-a417-27d2278e7e1d",
+        "saved": false
+      }
+    },
+    "trusting the folder it names is enough: repository with --separate-git-dir": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 264,
+        "id": "01a2c98f-83dd-7271-988d-9361dece6389",
+        "saved": false
+      }
+    },
+    "trusting the folder it names is enough: worktree of a repository with --separate-git-dir": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 266,
+        "id": "01a2c98f-90a1-7dd3-b95f-3467288bc05e",
+        "saved": false
+      }
+    },
+    "trusting the folder it names is enough: submodule of a trusted repository": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 266,
+        "id": "01a2c98f-9d66-7dc3-baa7-9c8820f1e089",
+        "saved": false
+      }
+    },
+    "trusting the folder it names is enough: worktree of a submodule": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 264,
+        "id": "01a2c98f-aa2a-7301-a8f9-045e1ce26352",
+        "saved": false
+      }
+    },
+    "trusting the folder it names is enough: no git, an empty .codex": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 211,
+        "id": "01a2c98f-b6c3-7733-9bca-6409e4cdeb2c",
+        "saved": false
+      }
+    },
+    "trusting the folder it names is enough: no git, a .codex, through a link": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 199,
+        "id": "01a2c98f-c345-7032-bdcb-59ac45b7bba2",
+        "saved": false
+      }
+    },
+    "a second worktree of an ordinary repository: starts": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 212,
+        "id": "01a2c98f-cfed-7983-88a4-170c1c147e2a",
+        "saved": false
+      }
+    },
+    "a second worktree of a bare repository not named .git: named itself": {
+      "pass": true,
+      "detail": {
+        "said": "Codex CLI does not trust $SPIKE/w/elsewhere/second-store.bare yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+        "saved": false
+      }
+    },
+    "a second worktree of a repository with --separate-git-dir: named itself": {
+      "pass": true,
+      "detail": {
+        "said": "Codex CLI does not trust $SPIKE/w/elsewhere/second-sep yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+        "saved": false
+      }
+    },
+    "a second worktree of a submodule: named itself": {
+      "pass": true,
+      "detail": {
+        "said": "Codex CLI does not trust $SPIKE/w/elsewhere/second-module yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+        "saved": false
+      }
+    },
+    ".codex in the subfolder, only the subfolder trusted, in the root: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/parts-1s yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/parts-1s yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in the subfolder, only the subfolder trusted, in a: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 267,
+          "id": "01a2c990-1c99-7381-848a-3e3b016e4e12",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 265,
+          "id": "01a2c990-295d-78d2-8abe-8023d1e15337",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in the subfolder, only the subfolder trusted, in a/c: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/parts-1s yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/parts-1s yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in the subfolder, the subfolder trusted, the repository marked untrusted, in the root: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI's settings mark $SPIKE/w/parts-1s as untrusted, so Harnu did not start a session that can write there. To allow it, change that project's trust_level in Codex CLI's config.toml. A read-only session starts as it is.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI's settings mark $SPIKE/w/parts-1s as untrusted, so Harnu did not start a session that can write there. To allow it, change that project's trust_level in Codex CLI's config.toml. A read-only session starts as it is.",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in the subfolder, the subfolder trusted, the repository marked untrusted, in a: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 242,
+          "id": "01a2c990-6942-7950-8fc3-99941d3a9264",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 283,
+          "id": "01a2c990-7631-7870-b220-883454e86b83",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in the subfolder, the subfolder trusted, the repository marked untrusted, in a/c: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI's settings mark $SPIKE/w/parts-1s as untrusted, so Harnu did not start a session that can write there. To allow it, change that project's trust_level in Codex CLI's config.toml. A read-only session starts as it is.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI's settings mark $SPIKE/w/parts-1s as untrusted, so Harnu did not start a session that can write there. To allow it, change that project's trust_level in Codex CLI's config.toml. A read-only session starts as it is.",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in the subfolder, the repository trusted, in the root: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 263,
+          "id": "01a2c990-9c3d-76b3-82e7-bae6bdf3826c",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 264,
+          "id": "01a2c990-a901-7ad0-b8a2-5ef722d48f34",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in the subfolder, the repository trusted, in a: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 265,
+          "id": "01a2c990-b5c5-76e0-a3eb-81ca6b6df179",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 267,
+          "id": "01a2c990-c28a-7521-b34a-3b673fc6dfc6",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in the subfolder, the repository trusted, in a/c: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 266,
+          "id": "01a2c990-cf4f-7850-9f7c-c53f87e5f71d",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 266,
+          "id": "01a2c990-dc13-7f13-865e-52776275fb32",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in the subfolder, both trusted, in the root: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 263,
+          "id": "01a2c990-e8d6-7760-a1c6-a5bf1308cefa",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 262,
+          "id": "01a2c990-f598-7611-b971-61c845e514c0",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in the subfolder, both trusted, in a: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 279,
+          "id": "01a2c991-026a-72c1-8bb0-2afd0695e543",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 213,
+          "id": "01a2c991-0ef9-7480-8cfe-6e0274860d69",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in the subfolder, both trusted, in a/c: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 267,
+          "id": "01a2c991-1bc0-74a0-9138-d92fefc4d313",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 269,
+          "id": "01a2c991-2886-79e1-9c94-5d8e68f7a5d3",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in the subfolder: a worktree of the trusted repository starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 214,
+          "id": "01a2c991-3519-78f1-9e5c-07af7c6fb8e3",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 265,
+          "id": "01a2c991-41df-73c3-bae3-e44c62ccd6b4",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 217,
+          "id": "01a2c991-4e6c-75f2-a15f-a61819617aa5",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 273,
+          "id": "01a2c991-5b39-7532-aeea-611f7dbeba95",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 279,
+          "id": "01a2c991-67e7-72b3-9c2d-8572ceefaaaf",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 311,
+          "id": "01a2c991-74f0-70d3-b4c4-18a01dc716e3",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in the subfolder: a worktree trusted by itself starts, a folder below it does not": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 226,
+          "id": "01a2c991-8194-78b2-9615-e58ce40053b2",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/parts-1s yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in the root, only the subfolder trusted, in the root: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/parts-1r yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/parts-1r yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in the root, only the subfolder trusted, in a: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust every .codex folder that counts here, so Harnu did not start a session that can write. To start it, trust the rest too: in Codex CLI's config.toml, [projects.\"$SPIKE/w/parts-1r\"] needs trust_level = \"trusted\". A read-only session starts as it is.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust every .codex folder that counts here, so Harnu did not start a session that can write. To start it, trust the rest too: in Codex CLI's config.toml, [projects.\"$SPIKE/w/parts-1r\"] needs trust_level = \"trusted\". A read-only session starts as it is.",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in the root, only the subfolder trusted, in a/c: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/parts-1r yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/parts-1r yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in the root, the subfolder trusted, the repository marked untrusted, in the root: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI's settings mark $SPIKE/w/parts-1r as untrusted, so Harnu did not start a session that can write there. To allow it, change that project's trust_level in Codex CLI's config.toml. A read-only session starts as it is.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI's settings mark $SPIKE/w/parts-1r as untrusted, so Harnu did not start a session that can write there. To allow it, change that project's trust_level in Codex CLI's config.toml. A read-only session starts as it is.",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in the root, the subfolder trusted, the repository marked untrusted, in a: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust every .codex folder that counts here, so Harnu did not start a session that can write. To start it, trust the rest too: in Codex CLI's config.toml, [projects.\"$SPIKE/w/parts-1r\"] needs trust_level = \"trusted\". A read-only session starts as it is.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust every .codex folder that counts here, so Harnu did not start a session that can write. To start it, trust the rest too: in Codex CLI's config.toml, [projects.\"$SPIKE/w/parts-1r\"] needs trust_level = \"trusted\". A read-only session starts as it is.",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in the root, the subfolder trusted, the repository marked untrusted, in a/c: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI's settings mark $SPIKE/w/parts-1r as untrusted, so Harnu did not start a session that can write there. To allow it, change that project's trust_level in Codex CLI's config.toml. A read-only session starts as it is.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI's settings mark $SPIKE/w/parts-1r as untrusted, so Harnu did not start a session that can write there. To allow it, change that project's trust_level in Codex CLI's config.toml. A read-only session starts as it is.",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in the root, the repository trusted, in the root: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 266,
+          "id": "01a2c992-32dc-71c3-89ea-a639856edab0",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 263,
+          "id": "01a2c992-3fa2-7ee0-9e59-186300f07440",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in the root, the repository trusted, in a: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 267,
+          "id": "01a2c992-4c69-7d23-9ca1-f9a4ccec4e83",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 268,
+          "id": "01a2c992-592f-7553-b484-d4cd45c7c824",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in the root, the repository trusted, in a/c: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 263,
+          "id": "01a2c992-65f4-7b81-bfeb-b16ab2794572",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 268,
+          "id": "01a2c992-72ba-7b72-bb3f-8d8dd1a633f4",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in the root, both trusted, in the root: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 266,
+          "id": "01a2c992-7f7f-7851-86c4-201eb6ce6dbd",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 264,
+          "id": "01a2c992-8c42-7c20-8d5c-3049675c9738",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in the root, both trusted, in a: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 210,
+          "id": "01a2c992-98cf-7d52-ab69-1cab78f5214b",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 266,
+          "id": "01a2c992-a593-7283-b631-3e200da7913f",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in the root, both trusted, in a/c: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 215,
+          "id": "01a2c992-b224-7243-98d6-fe70741ca3d6",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 214,
+          "id": "01a2c992-beb4-7a51-8729-a96e1b7cf504",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in the root: a worktree of the trusted repository starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 269,
+          "id": "01a2c992-cb7d-7ef0-a169-c75d79200962",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 278,
+          "id": "01a2c992-d84f-7f81-87e8-9c0fd787e5c4",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 270,
+          "id": "01a2c992-e518-7ac3-b68e-c7ee51e405af",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 269,
+          "id": "01a2c992-f1df-7e00-b445-61898545807e",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 271,
+          "id": "01a2c992-feaa-7800-96b6-66e92074cc24",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 215,
+          "id": "01a2c993-0b3a-7452-851d-c2c034237f91",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in the root: a worktree trusted by itself starts, a folder below it does not": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 265,
+          "id": "01a2c993-1800-7191-ac20-e451847df46d",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/parts-1r yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in both, only the subfolder trusted, in the root: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/parts-2r yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/parts-2r yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in both, only the subfolder trusted, in a: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust every .codex folder that counts here, so Harnu did not start a session that can write. To start it, trust the rest too: in Codex CLI's config.toml, [projects.\"$SPIKE/w/parts-2r\"] needs trust_level = \"trusted\". A read-only session starts as it is.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust every .codex folder that counts here, so Harnu did not start a session that can write. To start it, trust the rest too: in Codex CLI's config.toml, [projects.\"$SPIKE/w/parts-2r\"] needs trust_level = \"trusted\". A read-only session starts as it is.",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in both, only the subfolder trusted, in a/c: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust every .codex folder that counts here, so Harnu did not start a session that can write. To start it, trust the rest too: in Codex CLI's config.toml, [projects.\"$SPIKE/w/parts-2r\"] needs trust_level = \"trusted\". A read-only session starts as it is.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust every .codex folder that counts here, so Harnu did not start a session that can write. To start it, trust the rest too: in Codex CLI's config.toml, [projects.\"$SPIKE/w/parts-2r\"] needs trust_level = \"trusted\". A read-only session starts as it is.",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in both, the subfolder trusted, the repository marked untrusted, in the root: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI's settings mark $SPIKE/w/parts-2r as untrusted, so Harnu did not start a session that can write there. To allow it, change that project's trust_level in Codex CLI's config.toml. A read-only session starts as it is.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI's settings mark $SPIKE/w/parts-2r as untrusted, so Harnu did not start a session that can write there. To allow it, change that project's trust_level in Codex CLI's config.toml. A read-only session starts as it is.",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in both, the subfolder trusted, the repository marked untrusted, in a: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust every .codex folder that counts here, so Harnu did not start a session that can write. To start it, trust the rest too: in Codex CLI's config.toml, [projects.\"$SPIKE/w/parts-2r\"] needs trust_level = \"trusted\". A read-only session starts as it is.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust every .codex folder that counts here, so Harnu did not start a session that can write. To start it, trust the rest too: in Codex CLI's config.toml, [projects.\"$SPIKE/w/parts-2r\"] needs trust_level = \"trusted\". A read-only session starts as it is.",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in both, the subfolder trusted, the repository marked untrusted, in a/c: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust every .codex folder that counts here, so Harnu did not start a session that can write. To start it, trust the rest too: in Codex CLI's config.toml, [projects.\"$SPIKE/w/parts-2r\"] needs trust_level = \"trusted\". A read-only session starts as it is.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust every .codex folder that counts here, so Harnu did not start a session that can write. To start it, trust the rest too: in Codex CLI's config.toml, [projects.\"$SPIKE/w/parts-2r\"] needs trust_level = \"trusted\". A read-only session starts as it is.",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in both, the repository trusted, in the root: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 284,
+          "id": "01a2c993-c9cd-7590-b2f2-3a61dcfe6e88",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 266,
+          "id": "01a2c993-d693-7743-b70b-b210fad59ab1",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in both, the repository trusted, in a: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 267,
+          "id": "01a2c993-e357-7482-8328-d8ffb92a8c6c",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 228,
+          "id": "01a2c993-efe8-7cf1-b258-1f97d9723d13",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in both, the repository trusted, in a/c: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 280,
+          "id": "01a2c993-fcbf-7bd0-b015-2d89b309ba4a",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 285,
+          "id": "01a2c994-0994-7d70-a692-21860f45a88e",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in both, both trusted, in the root: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 213,
+          "id": "01a2c994-1634-7ba0-b400-fc983bd7a1a5",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 265,
+          "id": "01a2c994-22f8-7752-8892-18e51d6e2372",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in both, both trusted, in a: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 269,
+          "id": "01a2c994-2fbe-7560-898e-a94d022e25aa",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 284,
+          "id": "01a2c994-3c87-79f0-8fb9-c02b40683ee5",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in both, both trusted, in a/c: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 266,
+          "id": "01a2c994-495b-7581-a4d4-75f91bb147e9",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 266,
+          "id": "01a2c994-5621-7a61-bbe1-eb412fbb60db",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in both: a worktree of the trusted repository starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 267,
+          "id": "01a2c994-62e8-7472-ba62-88ef55674ded",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 267,
+          "id": "01a2c994-6fb0-7a11-a4ae-ad83a628d701",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 286,
+          "id": "01a2c994-7c78-7f21-9242-ed442af96031",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 270,
+          "id": "01a2c994-8950-7472-886a-cb4080810c39",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 267,
+          "id": "01a2c994-9615-7a30-97c5-42e5bdd481ee",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 283,
+          "id": "01a2c994-a2de-7b41-8474-562aa98c97d2",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in both: a worktree trusted by itself starts, a folder below it does not": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 212,
+          "id": "01a2c994-af7c-77f1-8db7-953057acc6b9",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/parts-2r yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "a trusted subfolder's own settings make it write: not started": {
+      "pass": true,
+      "detail": {
+        "said": "Codex CLI does not trust $SPIKE/w/parts-1s yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+        "saved": false
+      }
+    },
+    "a trusted subfolder's own settings are read-only: starts": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 140,
+        "id": "01a2c994-d504-7272-9ee6-11df68831ca8",
+        "saved": false
+      }
+    },
+    "trusting the repository it names is enough": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 267,
+        "id": "01a2c994-e1d0-7fa0-aeac-43c9f5391951",
+        "saved": false
+      }
+    },
+    ".codex in both, the root left out: that entry is named, and it is enough": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust every .codex folder that counts here, so Harnu did not start a session that can write. To start it, trust the rest too: in Codex CLI's config.toml, [projects.\"$SPIKE/w/parts-2r\"] needs trust_level = \"trusted\". A read-only session starts as it is.",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 266,
+          "id": "01a2c994-fb4a-74a1-a58a-2cb468ad69f2",
+          "saved": false
+        }
+      ]
+    },
+    ".codex in both, the subfolder left out: that entry is named, and it is enough": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust every .codex folder that counts here, so Harnu did not start a session that can write. To start it, trust the rest too: in Codex CLI's config.toml, [projects.\"$SPIKE/w/parts-2r/a\"] needs trust_level = \"trusted\". A read-only session starts as it is.",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 269,
+          "id": "01a2c995-14c9-79a1-a2a8-32eb789392ea",
+          "saved": false
+        }
+      ]
+    },
+    "markers [\".git\", \".hg\"], no marker, no .codex: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 217,
+          "id": "01a2c995-2193-7bd1-b296-fdedf3127349",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 270,
+          "id": "01a2c995-2e5c-7dc3-8e89-634634c388dd",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 255,
+          "id": "01a2c995-3b27-7c40-8eee-ce8c546a8f23",
+          "saved": false
+        }
+      ]
+    },
+    "markers [\".git\", \".hg\"], a marker at the folder: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-hg yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-hg yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-hg yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "markers [\".git\", \".hg\"], a marker at the folder, trusted: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 266,
+          "id": "01a2c995-6e14-73a0-ac88-0dd0ac01eac9",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 268,
+          "id": "01a2c995-7ad6-7771-84c9-92fc1047c8a1",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 248,
+          "id": "01a2c995-8798-7a31-be8b-4633e79445a7",
+          "saved": false
+        }
+      ]
+    },
+    "markers [\".git\", \".hg\"], a marker above: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-hg/pkg yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE/w/marker-hg/pkg\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-hg/pkg yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE/w/marker-hg/pkg\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-hg/pkg yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE/w/marker-hg/pkg\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "markers [\".git\", \".hg\"], a marker above: the entries it names are enough": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 253,
+        "id": "01a2c995-ba4f-7412-9688-66560b9f8339",
+        "saved": false
+      }
+    },
+    "markers [\".git\", \".hg\"], a marker above, its folder trusted: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-hg/pkg yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE/w/marker-hg/pkg\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-hg/pkg yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE/w/marker-hg/pkg\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-hg/pkg yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE/w/marker-hg/pkg\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "markers [\".git\", \".hg\"], a marker above, its folder trusted: the entries it names are enough": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 200,
+        "id": "01a2c995-ed0b-7771-95c1-70994b663346",
+        "saved": false
+      }
+    },
+    "markers [\".git\", \".hg\"], a marker above, its folder marked untrusted: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-hg/pkg yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE/w/marker-hg/pkg\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-hg/pkg yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE/w/marker-hg/pkg\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-hg/pkg yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE/w/marker-hg/pkg\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "markers [\".git\", \".hg\"], a marker above, its folder marked untrusted: the entries it names are enough": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 253,
+        "id": "01a2c996-1ffb-7443-a247-a3f25c9e6452",
+        "saved": false
+      }
+    },
+    "markers [\".git\", \".hg\"], a marker two above, its folder trusted: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-hg/pkg/deep yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE/w/marker-hg/pkg/deep\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-hg/pkg/deep yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE/w/marker-hg/pkg/deep\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-hg/pkg/deep yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE/w/marker-hg/pkg/deep\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "markers [\".git\", \".hg\"], a marker two above, its folder trusted: the entries it names are enough": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 251,
+        "id": "01a2c996-52ec-7af3-9624-6ae3f1c47f64",
+        "saved": false
+      }
+    },
+    "markers [\".git\", \".hg\"], a marker above, the folder itself trusted: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 252,
+          "id": "01a2c996-5fa1-7fb2-92e0-015f9fa103c7",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 200,
+          "id": "01a2c996-6c23-7c10-9b32-cf3a14aa35ef",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 251,
+          "id": "01a2c996-78db-7262-b81b-462ffca97fcc",
+          "saved": false
+        }
+      ]
+    },
+    "markers [\".git\", \".hg\"], a marker and a .codex: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-own yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-own yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-own yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "markers [\".git\", \".hg\"], a marker and a .codex, trusted: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 251,
+          "id": "01a2c996-ab98-7170-b010-3ba16c862e8d",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 252,
+          "id": "01a2c996-b852-7181-a00d-eb756aba91a8",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 266,
+          "id": "01a2c996-c50c-79f0-b013-7c7cc16fbcb1",
+          "saved": false
+        }
+      ]
+    },
+    "markers [\".git\", \".hg\"], a marker and a .codex above: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-own/x yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE/w/marker-own/x\"] and [projects.\"$SPIKE/w/marker-own\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-own/x yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE/w/marker-own/x\"] and [projects.\"$SPIKE/w/marker-own\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-own/x yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE/w/marker-own/x\"] and [projects.\"$SPIKE/w/marker-own\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "markers [\".git\", \".hg\"], a marker and a .codex above: the entries it names are enough": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 253,
+        "id": "01a2c996-f801-75f3-8422-0c15c4d7f9a2",
+        "saved": false
+      }
+    },
+    "markers [\".git\", \".hg\"], a marker and a .codex above, trusted: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-own/x yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE/w/marker-own/x\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-own/x yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE/w/marker-own/x\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-own/x yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE/w/marker-own/x\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "markers [\".git\", \".hg\"], a marker and a .codex above, trusted: the entries it names are enough": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 253,
+        "id": "01a2c997-2aef-7660-b2ac-f62659699292",
+        "saved": false
+      }
+    },
+    "markers [\".git\", \".hg\"], a .codex, no marker: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/dot-only yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/dot-only yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/dot-only yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "markers [\".git\", \".hg\"], a .codex, no marker, trusted: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 270,
+          "id": "01a2c997-5de1-71c2-86ac-620c364950ca",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 256,
+          "id": "01a2c997-6aaa-71b3-9414-d44ba25645cb",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 225,
+          "id": "01a2c997-772d-7592-b624-51d54c0b56a1",
+          "saved": false
+        }
+      ]
+    },
+    "markers [\".git\", \".hg\"], inside git: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-git yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-git yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-git yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "markers [\".git\", \".hg\"], inside git, the repository trusted: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 261,
+          "id": "01a2c997-aa32-7833-90bb-401449f2ca98",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 264,
+          "id": "01a2c997-b6f3-73c2-853b-522a04c9bea5",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 264,
+          "id": "01a2c997-c3b9-7e71-8a18-a0a74a40514a",
+          "saved": false
+        }
+      ]
+    },
+    "markers [\".git\", \".hg\"], inside git, the marker trusted: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-git yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-git yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-git yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "markers [\".git\", \".hg\"], a .git that is no repository, above, trusted: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-broken/pkg yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-broken/pkg yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-broken/pkg yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "markers [\".git\", \".hg\"], a marker and a .git without a HEAD: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-half yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-half yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-half yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "markers [\".git\", \".hg\"], a marker and a .git without a HEAD, trusted: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 252,
+          "id": "01a2c998-42ee-7ac1-9c87-e9011ee719dc",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 251,
+          "id": "01a2c998-4fa7-7cb1-92b6-00de81fbe329",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 250,
+          "id": "01a2c998-5c5e-7a92-8e3a-d011deb4b159",
+          "saved": false
+        }
+      ]
+    },
+    "markers [\".git\", \".hg\"], a marker and a .git without a HEAD above: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-half/pkg yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE/w/marker-half/pkg\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-half/pkg yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE/w/marker-half/pkg\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-half/pkg yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE/w/marker-half/pkg\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "markers [\".git\", \".hg\"], a marker and a .git without a HEAD above: the entries it names are enough": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 252,
+        "id": "01a2c998-8f56-71d2-b454-15dcdac958f7",
+        "saved": false
+      }
+    },
+    "markers [\".git\", \".hg\"], only a .git without a HEAD: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 258,
+          "id": "01a2c998-9c16-7132-b291-d36099f64119",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 267,
+          "id": "01a2c998-a8dc-7f52-bd5e-484692fb69fc",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 260,
+          "id": "01a2c998-b59c-7de2-893e-9ae51efa6a15",
+          "saved": false
+        }
+      ]
+    },
+    "markers [], no .codex: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 259,
+          "id": "01a2c998-c251-7d00-95ab-5ea4822dc26a",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 270,
+          "id": "01a2c998-cf16-7bc2-9640-71ee0216d108",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 269,
+          "id": "01a2c998-dbdf-7cc1-ade1-417092b0bbbe",
+          "saved": false
+        }
+      ]
+    },
+    "markers [], a .codex: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/dot-only yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/dot-only yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/dot-only yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "markers [], a .codex, trusted: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 253,
+          "id": "01a2c999-0e97-7c70-bb8d-44423aab67a5",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 252,
+          "id": "01a2c999-1b4f-75c1-ada6-43dc3f133d5f",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 269,
+          "id": "01a2c999-2809-73e2-8691-784d404263c5",
+          "saved": false
+        }
+      ]
+    },
+    "markers [], inside git: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-git yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-git yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-git yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "markers [], inside git, trusted: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "ms": 261,
+          "id": "01a2c999-5b00-7181-94ee-171b5638571d",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 262,
+          "id": "01a2c999-67c1-7ae3-b87f-bfea854f7c5c",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 261,
+          "id": "01a2c999-7485-74a3-80c4-47ac21edbaa5",
+          "saved": false
+        }
+      ]
+    },
+    "the setting counts as it is at each start": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-hg yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 257,
+          "id": "01a2c999-8e0b-7273-874d-3c7d4123aeff",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-hg yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "a trusted project's own setting changes nothing": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE/w/marker-own/x yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE/w/marker-own/x\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "ms": 262,
+          "id": "01a2c999-b440-7111-abf2-974122b726da",
+          "saved": false
+        }
+      ]
+    },
+    "markers \".hg\": not started, and the message says that the settings cannot be read": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Harnu could not find out whether Codex CLI trusts this folder, because Codex CLI's settings cannot be read. Check its config.toml, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Harnu could not find out whether Codex CLI trusts this folder, because Codex CLI's settings cannot be read. Check its config.toml, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "markers [1]: not started, and the message says that the settings cannot be read": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Harnu could not find out whether Codex CLI trusts this folder, because Codex CLI's settings cannot be read. Check its config.toml, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Harnu could not find out whether Codex CLI trusts this folder, because Codex CLI's settings cannot be read. Check its config.toml, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "markers { a = 1 }: not started, and the message says that the settings cannot be read": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Harnu could not find out whether Codex CLI trusts this folder, because Codex CLI's settings cannot be read. Check its config.toml, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Harnu could not find out whether Codex CLI trusts this folder, because Codex CLI's settings cannot be read. Check its config.toml, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "markers [: not started, and the message says that the settings cannot be read": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Harnu could not find out whether Codex CLI trusts this folder, because Codex CLI's settings cannot be read. Check its config.toml, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Harnu could not find out whether Codex CLI trusts this folder, because Codex CLI's settings cannot be read. Check its config.toml, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "a trusted project's own settings, no TOML: not started, and the message names the file": {
+      "pass": true,
+      "detail": {
+        "said": "Harnu could not find out whether Codex CLI trusts this folder, because Codex CLI cannot read the settings of a project it trusts. Check $SPIKE/w/bad-own/sub/.codex/config.toml, then start the session again.",
+        "saved": false
+      }
+    },
+    "a trusted project's own settings, a wrong type: not started, and the message names the file": {
+      "pass": true,
+      "detail": {
+        "said": "Harnu could not find out whether Codex CLI trusts this folder, because Codex CLI cannot read the settings of a project it trusts. Check $SPIKE/w/bad-own/sub/.codex/config.toml and $SPIKE/w/bad-own/.codex/config.toml, then start the session again.",
+        "saved": false
+      }
+    },
+    "a project's own programs run in the operator's Codex and never in the second one": {
+      "pass": true,
+      "detail": ["$SPIKE/codex-home"]
+    },
+    "marked untrusted: repository is not started": {
+      "pass": true,
+      "detail": {
+        "said": "Codex CLI's settings mark $SPIKE/w/marked as untrusted, so Harnu did not start a session that can write there. To allow it, change that project's trust_level in Codex CLI's config.toml. A read-only session starts as it is.",
+        "saved": false
+      }
+    },
+    "marked untrusted: repository starts read-only": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 134,
+        "id": "01a2c99a-4634-7f73-ba82-11b4ccec2b4e",
+        "saved": false
+      }
+    },
+    "marked untrusted: worktree is not started": {
+      "pass": true,
+      "detail": {
+        "said": "Codex CLI's settings mark $SPIKE/w/marked as untrusted, so Harnu did not start a session that can write there. To allow it, change that project's trust_level in Codex CLI's config.toml. A read-only session starts as it is.",
+        "saved": false
+      }
+    },
+    "marked untrusted: worktree starts read-only": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 135,
+        "id": "01a2c99a-5f34-7841-8f16-d8b66136fbfb",
+        "saved": false
+      }
+    },
+    "no git, no .codex: starts (ask)": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 266,
+        "id": "01a2c99a-6bfe-73d0-849e-e7b8ff9575ab",
+        "saved": false
+      }
+    },
+    "no git, no .codex: starts (bypass)": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 252,
+        "id": "01a2c99a-78c1-7202-b37a-8f7e466f441e",
+        "saved": false
+      }
+    },
+    "a resume that may write starts where nothing is trusted": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 127,
+        "id": "01a2c99a-84ec-74e0-920c-daa94f8000b3",
+        "saved": false
+      }
+    },
+    "a fork too": {
+      "pass": true,
+      "detail": "started"
+    },
+    "a worktree: not started before the operator answers Codex": {
+      "pass": true,
+      "detail": {
+        "said": "Codex CLI does not trust $SPIKE/w/asked yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+        "saved": false
+      }
+    },
+    "a worktree: Codex saves the folder Harnu named": {
+      "pass": true
+    },
+    "a worktree: then the same start works, with Harnu still running": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 212,
+        "id": "01a2c99a-c6af-7800-b56c-b7ee4c6adf02",
+        "saved": false
+      }
+    },
+    "no git, a .codex: not started before the operator answers Codex": {
+      "pass": true,
+      "detail": {
+        "said": "Codex CLI does not trust $SPIKE/w/dot-asked yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+        "saved": false
+      }
+    },
+    "no git, a .codex: Codex saves the folder Harnu named": {
+      "pass": true
+    },
+    "no git, a .codex: then the same start works, with Harnu still running": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 200,
+        "id": "01a2c99a-e549-7d22-ab62-b23a7c24ff44",
+        "saved": false
+      }
+    },
+    "Codex's own settings, workspace-write: not started": {
+      "pass": true,
+      "detail": {
+        "said": "Codex CLI does not trust $SPIKE/w/fresh yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+        "saved": false
+      }
+    },
+    "Codex's own settings, danger-full-access: not started": {
+      "pass": true,
+      "detail": {
+        "said": "Codex CLI does not trust $SPIKE/w/fresh yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+        "saved": false
+      }
+    },
+    "Codex's own settings, :workspace: not started": {
+      "pass": true,
+      "detail": {
+        "said": "Codex CLI does not trust $SPIKE/w/fresh yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+        "saved": false
+      }
+    },
+    "Codex's own settings, read-only: starts": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 137,
+        "id": "01a2c99b-19c3-7551-84e2-315a8509801b",
+        "saved": false
+      }
+    },
+    "Codex's own settings, :read-only: starts": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 134,
+        "id": "01a2c99b-2608-79d0-b845-363c5bf2073d",
+        "saved": false
+      }
+    },
+    "Codex's own settings, nothing: starts": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 228,
+        "id": "01a2c99b-32a9-7360-8d94-dd0095463946",
+        "saved": false
+      }
+    },
+    "Codex's own settings, nothing: not started where it is marked untrusted": {
+      "pass": true,
+      "detail": {
+        "said": "Codex CLI's settings mark $SPIKE/w/marked as untrusted, so Harnu did not start a session that can write there. To allow it, change that project's trust_level in Codex CLI's config.toml. A read-only session starts as it is.",
+        "saved": false
+      }
+    },
+    "a read-only session, /new and /clear in its terminal: no trust saved, no file written": {
+      "pass": true
+    },
+    "after all of these, no folder and no process of a second Codex is left": {
+      "pass": true
+    },
+    "six starts at once each get their own answer": {
+      "pass": true,
+      "detail": [
+        "started",
+        "Codex CLI does not trust $SPIKE/w/never yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+        "started",
+        "Codex CLI does not trust $SPIKE/w/never yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+        "started",
+        "Codex CLI does not trust $SPIKE/w/never yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again."
+      ]
+    },
+    "six at once leave nothing": {
+      "pass": true
+    },
+    "no request reached a model": {
+      "pass": true
+    },
+    "a second Codex that dies stops the start": {
+      "pass": true,
+      "detail": "Harnu could not find out whether Codex CLI trusts this folder, so it did not start the session. Try again. A read-only session starts as it is."
+    },
+    "one that dies leaves nothing": {
+      "pass": true
+    },
+    "ten starts with the check stay below the 5 s deadline": {
+      "pass": true,
+      "detail": {
+        "withTheCheck": [209, 212, 263, 263, 264, 264, 265, 265, 266, 278],
+        "without": [75, 77, 77, 132, 133, 134, 134, 134, 136, 137],
+        "ownSettings": {
+          "withTheCheck": [264, 264, 265, 265, 266, 266, 266, 267, 279, 280],
+          "without": [77, 78, 131, 132, 132, 133, 134, 135, 135, 135],
+          "added": 134
+        },
+        "added": 131
+      }
+    },
+    "no path of the list is in a warning": {
+      "pass": true,
+      "detail": [
+        "[codex] could not tell whether a folder is trusted (Unreadable)",
+        "[codex] could not tell whether a folder is trusted (Unreadable)",
+        "[codex] could not tell whether a folder is trusted (Unreadable)",
+        "[codex] could not tell whether a folder is trusted (Unreadable)",
+        "[codex] could not tell whether a folder is trusted (Unreadable)",
+        "[codex] could not tell whether a folder is trusted (Unreadable)",
+        "[codex] could not tell whether a folder is trusted (Unreadable)",
+        "[codex] could not tell whether a folder is trusted (Unreadable)",
+        "[codex] could not tell whether a folder is trusted (Unreadable)",
+        "[codex] could not tell whether a folder is trusted (Unreadable)",
+        "[codex] could not tell whether a folder is trusted (ServerPortError)",
+        "[codex] could not tell whether a folder is trusted (ServerPortError)"
+      ]
+    },
+    "a quit stops the start": {
+      "pass": true,
+      "detail": "Harnu could not find out whether Codex CLI trusts this folder, so it did not start the session. Try again. A read-only session starts as it is."
+    },
+    "a quit leaves nothing": {
+      "pass": true
+    },
+    "the folder with Codex's own home, no git: starts": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "saved": false
+      }
+    },
+    "the folder with Codex's own home, a .git without a HEAD: starts": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "saved": false
+      }
+    },
+    "the folder with Codex's own home, a repository: not started": {
+      "pass": true,
+      "detail": {
+        "said": "Codex CLI does not trust $SPIKE_DIR/own-home/home yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+        "saved": false
+      }
+    },
+    "Codex's own home: no marker there, its folder starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "saved": false
+        }
+      ]
+    },
+    "Codex's own home: no marker there, a folder below starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "saved": false
+        }
+      ]
+    },
+    "Codex's own home: a marker, not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home/home yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home/home yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "Codex's own home: a marker, trusted, starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "saved": false
+        }
+      ]
+    },
+    "Codex's own home: a marker, an empty list, starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "saved": false
+        }
+      ]
+    },
+    "Codex's own home: a marker, a folder below: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home/home/x yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE_DIR/marked-home/home/x\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home/home/x yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE_DIR/marked-home/home/x\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "Codex's own home: a marker, trusted, a folder below: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home/home/x yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE_DIR/marked-home/home/x\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home/home/x yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE_DIR/marked-home/home/x\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "Codex's own home: a marker, a folder below, trusted: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "saved": false
+        }
+      ]
+    },
+    "Codex's own home: a marker, one with a .codex: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home/home/y yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE_DIR/marked-home/home/y\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home/home/y yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE_DIR/marked-home/home/y\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "Codex's own home: a marker, trusted, one with a .codex: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home/home/y yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE_DIR/marked-home/home/y\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home/home/y yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE_DIR/marked-home/home/y\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "Codex's own home: a marker, one with a .codex, trusted: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "saved": false
+        }
+      ]
+    },
+    "Codex's own home, which is a link: no marker there, its folder starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "saved": false
+        }
+      ]
+    },
+    "Codex's own home, which is a link: no marker there, a folder below starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "saved": false
+        }
+      ]
+    },
+    "Codex's own home, which is a link: a marker, not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home-link/home yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home-link/home yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "Codex's own home, which is a link: a marker, trusted, starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "saved": false
+        }
+      ]
+    },
+    "Codex's own home, which is a link: a marker, an empty list, starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "saved": false
+        }
+      ]
+    },
+    "Codex's own home, which is a link: a marker, a folder below: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home-link/home/x yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE_DIR/marked-home-link/home/x\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home-link/home/x yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE_DIR/marked-home-link/home/x\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "Codex's own home, which is a link: a marker, trusted, a folder below: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home-link/home/x yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE_DIR/marked-home-link/home/x\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home-link/home/x yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE_DIR/marked-home-link/home/x\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "Codex's own home, which is a link: a marker, a folder below, trusted: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "saved": false
+        }
+      ]
+    },
+    "Codex's own home, which is a link: a marker, one with a .codex: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home-link/home/y yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE_DIR/marked-home-link/home/y\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home-link/home/y yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE_DIR/marked-home-link/home/y\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "Codex's own home, which is a link: a marker, trusted, one with a .codex: not started": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home-link/home/y yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE_DIR/marked-home-link/home/y\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        },
+        {
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home-link/home/y yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE_DIR/marked-home-link/home/y\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "saved": false
+        }
+      ]
+    },
+    "Codex's own home, which is a link: a marker, one with a .codex, trusted: starts": {
+      "pass": true,
+      "detail": [
+        {
+          "said": "started",
+          "saved": false
+        },
+        {
+          "said": "started",
+          "saved": false
+        }
+      ]
+    },
+    "the home is a plain folder: 15 starts, each as a real Codex has it": {
+      "pass": true,
+      "detail": {
+        "starts": 15,
+        "started": 12
+      }
+    },
+    "the home is a plain folder: no program of anybody's settings ran for the question": {
+      "pass": true,
+      "detail": []
+    },
+    "the home is a repository: 45 starts, each as a real Codex has it": {
+      "pass": true,
+      "detail": {
+        "starts": 45,
+        "started": 30
+      }
+    },
+    "the home is a repository: no program of anybody's settings ran for the question": {
+      "pass": true,
+      "detail": []
+    },
+    "the home is a folder with an empty .git: 30 starts, each as a real Codex has it": {
+      "pass": true,
+      "detail": {
+        "starts": 30,
+        "started": 24
+      }
+    },
+    "the home is a folder with an empty .git: no program of anybody's settings ran for the question": {
+      "pass": true,
+      "detail": []
+    },
+    "the home is a worktree: 15 starts, each as a real Codex has it": {
+      "pass": true,
+      "detail": {
+        "starts": 15,
+        "started": 9
+      }
+    },
+    "the home is a worktree: no program of anybody's settings ran for the question": {
+      "pass": true,
+      "detail": []
+    },
+    "the home is a worktree of a repository that is gone: 30 starts, each as a real Codex has it": {
+      "pass": true,
+      "detail": {
+        "starts": 30,
+        "started": 18
+      }
+    },
+    "the home is a worktree of a repository that is gone: no program of anybody's settings ran for the question": {
+      "pass": true,
+      "detail": []
+    },
+    "the home is a bare repository: 15 starts, each as a real Codex has it": {
+      "pass": true,
+      "detail": {
+        "starts": 15,
+        "started": 12
+      }
+    },
+    "the home is a bare repository: no program of anybody's settings ran for the question": {
+      "pass": true,
+      "detail": []
+    },
+    "the home is a folder with a marker: 75 starts, each as a real Codex has it": {
+      "pass": true,
+      "detail": {
+        "starts": 75,
+        "started": 51
+      }
+    },
+    "the home is a folder with a marker: no program of anybody's settings ran for the question": {
+      "pass": true,
+      "detail": []
+    },
+    "the home is a repository, and its lib has a .codex: 30 starts, each as a real Codex has it": {
+      "pass": true,
+      "detail": {
+        "starts": 30,
+        "started": 20
+      }
+    },
+    "the home is a repository, and its lib has a .codex: no program of anybody's settings ran for the question": {
+      "pass": true,
+      "detail": []
+    },
+    "the home is a plain folder, and the data folder a repository: 15 starts, each as a real Codex has it": {
+      "pass": true,
+      "detail": {
+        "starts": 15,
+        "started": 12
+      }
+    },
+    "the home is a plain folder, and the data folder a repository: no program of anybody's settings ran for the question": {
+      "pass": true,
+      "detail": []
+    },
+    "the home is a repository, and the data folder a link to elsewhere: 15 starts, each as a real Codex has it": {
+      "pass": true,
+      "detail": {
+        "starts": 15,
+        "started": 10
+      }
+    },
+    "the home is a repository, and the data folder a link to elsewhere: no program of anybody's settings ran for the question": {
+      "pass": true,
+      "detail": []
+    },
+    "the home is a repository, and the data folder a link from elsewhere: 30 starts, each as a real Codex has it": {
+      "pass": true,
+      "detail": {
+        "starts": 30,
+        "started": 20
+      }
+    },
+    "the home is a repository, and the data folder a link from elsewhere: no program of anybody's settings ran for the question": {
+      "pass": true,
+      "detail": []
+    },
+    "settings of a trusted repository above Harnu's data do not reach the second Codex": {
+      "pass": true,
+      "detail": {
+        "withHarnusSettings": [],
+        "withNone": [
+          "api.github.com:443",
+          "api.openai.com:443",
+          "chatgpt.com:443",
+          "github.com:443"
+        ],
+        "above": [],
+        "aboveWithoutItsOwn": ["api.github.com:443", "chatgpt.com:443", "github.com:443"]
+      }
+    },
+    "the second Codex asks nothing of the network": {
+      "pass": true,
+      "detail": {
+        "withHarnusSettings": [],
+        "withNone": [
+          "api.github.com:443",
+          "api.openai.com:443",
+          "chatgpt.com:443",
+          "github.com:443"
+        ],
+        "above": [],
+        "aboveWithoutItsOwn": ["api.github.com:443", "chatgpt.com:443", "github.com:443"]
+      }
+    },
+    "without those settings it does, so this check can see it": {
+      "pass": true
+    }
+  },
+  "facts": {
+    "named": {
+      "repository": "$SPIKE/w/unknown",
+      "worktree of a repository": "$SPIKE/w/unknown",
+      "worktree with settings of its own": "$SPIKE/w/with-own",
+      "worktree of a bare repository not named .git": "$SPIKE/w/elsewhere/h",
+      "repository with --separate-git-dir": "$SPIKE/w/sep",
+      "worktree of a repository with --separate-git-dir": "$SPIKE/w/elsewhere/i",
+      "submodule of a trusted repository": "$SPIKE/w/known/module",
+      "worktree of a submodule": "$SPIKE/w/elsewhere/j",
+      "no git, an empty .codex": "$SPIKE/w/dot-only",
+      "no git, a .codex, through a link": "$SPIKE/w/dot-link"
+    },
+    "secondWorktree": {
+      "an ordinary repository": "starts",
+      "a bare repository not named .git": "asked about again",
+      "a repository with --separate-git-dir": "asked about again",
+      "a submodule": "asked about again"
+    },
+    "question": {
+      "a worktree": [
+        "Folder access",
+        "$SPIKE/w/elsewhere/l",
+        "Note: You’re in a subdirectory of a Git project. Trusting will apply to the repository root:",
+        "$SPIKE/w/asked",
+        "Trust this folder? Codex can read, edit, and run files here, subject to your permission settings. Folder settings can run code automatically, even without a",
+        "model request. Continue only if you trust these files. Your trust decision will be saved.",
+        "› 1. Trust and continue",
+        "2. Back to Agent Command Center"
+      ],
+      "no git, a .codex": [
+        "Folder access",
+        "$SPIKE/w/dot-asked",
+        "Trust this folder? Codex can read, edit, and run files here, subject to your permission settings. Folder settings can run code automatically, even without a",
+        "model request. Continue only if you trust these files. Your trust decision will be saved.",
+        "› 1. Trust and continue",
+        "2. Back to Agent Command Center",
+        "enter continue · esc back · ⌃c quit"
+      ]
+    },
+    "ms": {
+      "withTheCheck": [209, 212, 263, 263, 264, 264, 265, 265, 266, 278],
+      "without": [75, 77, 77, 132, 133, 134, 134, 134, 136, 137],
+      "ownSettings": {
+        "withTheCheck": [264, 264, 265, 265, 266, 266, 266, 267, 279, 280],
+        "without": [77, 78, 131, 132, 132, 133, 134, 135, 135, 135],
+        "added": 134
+      },
+      "added": 131
+    },
+    "network": {
+      "withHarnusSettings": [],
+      "withNone": ["api.github.com:443", "api.openai.com:443", "chatgpt.com:443", "github.com:443"],
+      "above": [],
+      "aboveWithoutItsOwn": ["api.github.com:443", "chatgpt.com:443", "github.com:443"]
+    }
+  }
+}

@@ -515,13 +515,18 @@ terminal's won. Both are the operator's own clicks.
 
 ### Task 4.3: Harnu's instructions and MCP server
 
+> **Decided by the operator on 2026-12-30:** the token is hidden from the commands Codex runs, and each session gets its
+> own, which stops working when the session ends. A conversation opened in Codex's terminal can still show it while the
+> session runs; the user docs say so. Nothing is allowed in advance.
+
 The part most likely to grow: no client gets either through the shared launch code today.
 
 **Produces:** `resolveAgentLaunch` fills `LaunchRequest.instructions` when the manifest says
 `instructionInjection: 'append'`, and `LaunchRequest.mcp` when it says `mcpRegistration: 'launch'`.
 
 - [ ] Instructions go to `developerInstructions` on `thread/start` and `thread/resume`; never `baseInstructions`, which
-      replaces Codex's own.
+      replaces Codex's own. (Found in review: `developerInstructions` replaces the operator's `developer_instructions`,
+      so Harnu reads those first with `config/read` and sends them before its own.)
 - [ ] The MCP server goes in `config['mcp_servers.harnu']` with its URL and `bearer_token_env_var`. The token is in the
       server's environment, named in `secretEnv`: never in the config, argv or a log.
 - [ ] A session gets the MCP server only where a Claude session would: one started by an agent, or in a blocked folder,

@@ -1,6 +1,7 @@
 /** T545 F5: what Harnu asks of Codex when it starts or resumes a thread. */
 import { describe, expect, it } from 'vitest'
 import {
+  threadForkParams,
   threadName,
   threadResumeParams,
   threadStartParams
@@ -82,5 +83,20 @@ describe('the thread’s name', () => {
     expect(threadName(req())).toBe('example-web')
     expect(threadName(req({ prompt: ' \n ' }))).toBe('example-web')
     expect(threadName(req({ cwd: '/' }))).toBe('/')
+  })
+})
+
+describe('Harnu’s instructions (task 4.3)', () => {
+  const told = req({ instructions: 'You run inside Harnu.' })
+  it.each([
+    ['thread/start', threadStartParams(told)],
+    ['thread/resume', threadResumeParams({ ...told, nativeId: 'thr-1' })],
+    ['thread/fork', threadForkParams({ ...told, fromNativeId: 'thr-1' })]
+  ])('go beside Codex’s own on %s, never in their place', (_, params) => {
+    expect(params).toMatchObject({ developerInstructions: 'You run inside Harnu.' })
+    expect(params).not.toHaveProperty('baseInstructions')
+  })
+  it('are left out when there are none', () => {
+    expect(threadStartParams(req({ instructions: '' }))).toEqual({ cwd: '/work/example-web' })
   })
 })

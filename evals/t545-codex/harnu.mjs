@@ -1,4 +1,4 @@
-// T545 F5: Harnu's own code for the live checks (adapter.mjs, approvals.mjs): its Codex adapter, its
+// T545 F5: Harnu's own code for the live checks (adapter.mjs, approvals.mjs, mcp.mjs, trust.mjs): its Codex adapter, its
 // server port and its token store, bundled from `src/main/`, over a connection the check can cut.
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -22,7 +22,8 @@ async function bundle(root, userData) {
       contents: `
         export { createCodexAdapter } from './providers/codex/adapter'
         export { createServerPort, realServerPortDeps } from './server-port'
-        export { createTelemetryStore } from './telemetry-store'`,
+        export { createTelemetryStore } from './telemetry-store'
+        export * as bearers from './mcp/session-bearers'`,
       resolveDir: SRC,
       loader: 'ts'
     },
@@ -125,7 +126,7 @@ export function checklist() {
 }
 
 /** Harnu's adapter, started in `d` as the app starts it, and what it says about each row. */
-export async function startHarnu(d) {
+export async function startHarnu(d, over = {}) {
   const userData = path.join(d.root, 'ud')
   const env = L.codexEnv(d)
   for (const k of Object.keys(process.env)) if (!(k in env)) delete process.env[k]
@@ -143,15 +144,20 @@ export async function startHarnu(d) {
   const adapter = h.createCodexAdapter({
     log: () => {},
     openSocket: line.openSocket,
-    reconnectDelaysMs: Array(200).fill(100)
+    reconnectDelaysMs: Array(200).fill(100),
+    ...over
   })
   const events = []
+  const warnings = []
   await adapter.start({
     dataDir: userData,
     servers: port,
     log: {
       info: () => undefined,
-      warn: (m) => console.log('  warn', m),
+      warn(m) {
+        warnings.push(m)
+        console.log('  warn', m)
+      },
       error: (m) => console.log('  error', m)
     },
     emit(e) {
@@ -163,9 +169,11 @@ export async function startHarnu(d) {
   const pids = new Set()
   return {
     adapter,
+    bearers: h.bearers,
     port,
     line,
     events,
+    warnings,
     userData,
     pids,
     of,

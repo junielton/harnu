@@ -129,6 +129,15 @@ describe('checkClient', () => {
     expect(out.error).toBe('CLIENT_NO_MCP')
   })
 
+  // T545 F5: a step's session is one an agent starts, and Harnu gives such a session no verbs there.
+  it('CLIENT_NO_MCP refuses one too on a client whose sessions get verbs only from the operator', () => {
+    expect(CLAUDE.mcpVerbs.on).toBe(true)
+    const out = refusal(
+      checkClient('copilot', { missionId: 'mnt-0a1b2c3d' }, deps({ gates: () => CLAUDE }))
+    )
+    expect(out.error).toBe('CLIENT_NO_MCP')
+  })
+
   it('PROMPT_TOO_LARGE refuses a first prompt another client could only get pasted after boot', () => {
     const long = 'x'.repeat(CLIENT_PROMPT_MAX_CHARS + 1)
     expect(refusal(checkClient('copilot', { prePrompt: long }, deps())).error).toBe(

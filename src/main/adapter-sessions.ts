@@ -33,7 +33,7 @@ export interface AdapterSourceDeps {
   list:
     | ((
         provider: ProviderId,
-        req: { cursor?: string; limit?: number }
+        req: { cursor?: string; limit?: number; fresh?: boolean }
       ) => Promise<{ sessions: SessionSummary[]; cursor: string }>)
     | undefined
   /** Native ids of the sessions Harnu launched for `provider` and still holds. */
@@ -82,7 +82,8 @@ export function summaryToEntry(provider: ProviderId, s: SessionSummary): FleetSe
  */
 export async function refreshProviderSessions(
   provider: ProviderId,
-  deps: AdapterSourceDeps
+  deps: AdapterSourceDeps,
+  fresh = false
 ): Promise<void> {
   const list = deps.list
   if (!list) return
@@ -90,7 +91,9 @@ export async function refreshProviderSessions(
   const summaries: SessionSummary[] = []
   try {
     manifest = await deps.manifest(provider)
-    summaries.push(...(await list(provider, { limit: MAX_SESSIONS })).sessions)
+    summaries.push(
+      ...(await list(provider, { limit: MAX_SESSIONS, ...(fresh ? { fresh } : {}) })).sessions
+    )
   } catch {
     return
   }
@@ -114,37 +117,44 @@ export async function refreshProviderSessions(
 
 let installed: AdapterSourceDeps | null = null
 const inFlight = new Map<ProviderId, Promise<void>>()
-const again = new Set<ProviderId>()
+/** Asked for during a refresh: one more pass after it, `fresh` when any of the askers wanted that. */
+const again = new Map<ProviderId, boolean>()
 
 /**
  * Refresh one provider now (single-flighted: a call during a refresh runs one more pass after it).
  * A no-op before {@link startAdapterSessionSource} or for a provider the source does not list.
+ * `fresh`: a client that reuses its last answer is asked again.
  */
-export function refreshAdapterSessions(provider: ProviderId): Promise<void> {
+export function refreshAdapterSessions(
+  provider: ProviderId,
+  { fresh = false }: { fresh?: boolean } = {}
+): Promise<void> {
   const deps = installed
   if (!deps || !sourceProviders(deps.providers()).includes(provider)) return Promise.resolve()
   const running = inFlight.get(provider)
   if (running) {
-    again.add(provider)
+    again.set(provider, fresh || again.get(provider) === true)
     return running
   }
   const run = (async () => {
-    do {
+    let next: boolean | undefined = fresh
+    while (next !== undefined) {
       again.delete(provider)
-      await refreshProviderSessions(provider, deps)
-    } while (again.has(provider))
+      await refreshProviderSessions(provider, deps, next)
+      next = again.get(provider)
+    }
   })().finally(() => inFlight.delete(provider))
   inFlight.set(provider, run)
   return run
 }
 
-/** Refresh every provider the source lists. */
-export function refreshAllAdapterSessions(): Promise<void> {
+/** Refresh every provider the source lists. Somebody asked for it, so `fresh` unless told otherwise. */
+export function refreshAllAdapterSessions(o: { fresh: boolean } = { fresh: true }): Promise<void> {
   const deps = installed
   if (!deps) return Promise.resolve()
-  return Promise.all(sourceProviders(deps.providers()).map(refreshAdapterSessions)).then(
-    () => undefined
-  )
+  return Promise.all(
+    sourceProviders(deps.providers()).map((p) => refreshAdapterSessions(p, o))
+  ).then(() => undefined)
 }
 
 /**
@@ -156,8 +166,9 @@ export function startAdapterSessionSource(
   intervalMs = ADAPTER_SESSIONS_INTERVAL_MS
 ): () => void {
   installed = deps
-  void refreshAllAdapterSessions()
-  const timer = setInterval(() => void refreshAllAdapterSessions(), intervalMs)
+  const pass = (): void => void refreshAllAdapterSessions({ fresh: false })
+  pass()
+  const timer = setInterval(pass, intervalMs)
   timer.unref?.()
   return () => {
     clearInterval(timer)

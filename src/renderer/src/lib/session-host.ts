@@ -494,11 +494,20 @@ function dropCreating(sessionId: string): boolean {
   return true
 }
 
-/** A synthetic got its real uuid (U-1.6): move the same live terminal under the new key. */
-function moveLiveTerminal(live: LiveTerminal, toId: string): void {
+/**
+ * A synthetic got its real uuid (U-1.6): move the same live terminal under the new key.
+ *
+ * T545 F5: that row can have a terminal already, when `/resume` opened its conversation in it. One that
+ * has ended makes way for the running one (of two, the moved one stays), and this returns true.
+ */
+function moveLiveTerminal(live: LiveTerminal, toId: string): boolean {
   const sessions = useSessionsStore()
   const fromId = live.sessionId
+  const there = toId === fromId ? undefined : liveTerminals.get(toId)
+  const goes = there?.dead ? there : there && live.dead ? live : undefined
+  if (goes) disposeLiveTerminal(goes)
   liveTerminals.delete(fromId)
+  if (goes === live) return true
   liveTerminals.set(toId, live)
   live.sessionId = toId
   sessions.unregisterLiveSession(fromId)
@@ -507,6 +516,7 @@ function moveLiveTerminal(live: LiveTerminal, toId: string): void {
   unregisterWriter(fromId)
   registerWriter(toId, (data) => window.api.ptyWrite(live.ptyId, data))
   window.api.ptyRekey(fromId, toId)
+  return goes !== undefined
 }
 
 /**
@@ -582,7 +592,7 @@ function wireLiveTerminal(sessionId: string, t: Terminal, ptyId: string, into: H
       sessions.unregisterLiveSession(live.sessionId)
       unregisterWriter(live.sessionId)
       if (shouldMarkExited(evt.reason)) {
-        sessions.markSessionExited(sessionId, evt.exitCode)
+        sessions.markSessionExited(evt.endsItsRow ? live.sessionId : sessionId, evt.exitCode)
       }
     })
   )
@@ -1265,7 +1275,8 @@ export function installSessionHost(): void {
   sessions.registerMigrateHandler((fromId: string, toId: string) => {
     const live = liveTerminals.get(fromId)
     const creating = creatingTerminals.get(fromId)
-    if (live) moveLiveTerminal(live, toId)
+    let madeWay = false
+    if (live) madeWay = moveLiveTerminal(live, toId)
     else if (creating && !creating.dropped) {
       // Moved once it is there: main still knows it by the id it was launched with.
       creating.movedTo = toId
@@ -1277,6 +1288,7 @@ export function installSessionHost(): void {
       host.want = toId
       publishView(host)
     }
+    if (madeWay) reconcile()
   })
 
   const mcp = getMcpApi()

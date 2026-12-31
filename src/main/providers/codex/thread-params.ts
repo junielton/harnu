@@ -1,9 +1,12 @@
 /**
  * What Harnu asks of Codex when it starts or resumes a thread (T545 F5). Only what the operator
- * chose is sent: a field left out keeps the value of Codex's own `config.toml`.
+ * chose is sent: a field left out keeps the value of Codex's own `config.toml`. Harnu's instructions
+ * leave Codex's base text alone (`baseInstructions`), but `developerInstructions` takes the place of
+ * the operator's own `developer_instructions`, so those go in it too: {@link besideOwn}.
  */
 import { basename } from 'node:path'
 import type { LaunchRequest, Posture } from '../../../shared/agent-adapter'
+import { MCP_TOKEN_ENV } from './server-spec'
 
 interface CodexPosture {
   approvalPolicy: 'on-request' | 'never'
@@ -26,21 +29,99 @@ function postureParams(posture: Posture): CodexPosture {
   return params
 }
 
-export function threadStartParams(req: LaunchRequest): Record<string, unknown> {
+/** What the config says for a session in this folder, and which of its layers Codex left out. */
+export const configReadParams = (req: LaunchRequest): Record<string, unknown> => ({
+  cwd: req.cwd,
+  includeLayers: true
+})
+
+interface ConfigLayer {
+  config?: { developer_instructions?: unknown; mcp_servers?: unknown } | null
+  disabledReason?: unknown
+}
+
+/**
+ * Harnu's instructions after the operator's own, from the answer to `config/read`. Undefined when
+ * nobody can say what the operator's are: then Harnu's are not sent, so theirs stay as they are.
+ *
+ * Codex leaves out the config of a project it does not trust yet, and may trust it when the session
+ * starts. If that config has instructions, which ones will count is not known before.
+ */
+export function besideOwn(answer: unknown, instructions: string): string | undefined {
+  const { config, layers } = (answer ?? {}) as { config?: unknown; layers?: unknown }
+  if (typeof config !== 'object' || config === null || !Array.isArray(layers)) return undefined
+  const mayChange = (layer: ConfigLayer | null): boolean =>
+    typeof layer !== 'object' ||
+    layer === null ||
+    (layer.disabledReason != null && layer.config?.developer_instructions != null)
+  if (layers.some(mayChange)) return undefined
+  const own = (config as { developer_instructions?: unknown }).developer_instructions ?? ''
+  if (typeof own !== 'string') return undefined
+  return own.trim() ? `${own}\n\n${instructions}` : instructions
+}
+
+const isTable = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v)
+
+/**
+ * Whether the operator has no MCP server of their own under Harnu's name, from the answer to
+ * `config/read`. One with a URL would be replaced without a word, and one with a command makes Codex
+ * refuse the session. False too when nobody can say: a layer Codex left out counts, since it may be
+ * switched on when the session starts.
+ */
+export function nameIsFree(answer: unknown, name: string): boolean {
+  const { config, layers } = (answer ?? {}) as { config?: unknown; layers?: unknown }
+  if (!isTable(config) || !Array.isArray(layers) || !layers.every(isTable)) return false
+  return [config, ...layers.map((l) => (l as ConfigLayer).config ?? {})].every((c) => {
+    const servers = (c as { mcp_servers?: unknown }).mcp_servers ?? {}
+    return isTable(servers) && !Object.hasOwn(servers, name)
+  })
+}
+
+/** What a thread is opened with: `registerMcp` is false when the operator's own server has the name. */
+export type ThreadRequest = LaunchRequest & { registerMcp?: boolean }
+
+/** Keys of `config.toml` for this thread alone; each one leaves its neighbours in the table alone. */
+function threadConfig(req: ThreadRequest): Record<string, unknown> {
+  return {
+    // The stable protocol has no effort field.
+    ...(req.effort ? { model_reasoning_effort: req.effort } : {}),
+    ...(req.mcp && req.registerMcp
+      ? {
+          [`mcp_servers.${req.mcp.name}`]: {
+            url: req.mcp.url,
+            bearer_token_env_var: MCP_TOKEN_ENV
+          }
+        }
+      : {}),
+    // The commands Codex runs inherit the server's environment, and the token is in it either way.
+    ...(req.mcp ? { [`shell_environment_policy.set.${MCP_TOKEN_ENV}`]: '' } : {})
+  }
+}
+
+export function threadStartParams(req: ThreadRequest): Record<string, unknown> {
+  const config = threadConfig(req)
   return {
     cwd: req.cwd,
     ...(req.posture ? postureParams(req.posture) : {}),
     ...(req.model ? { model: req.model } : {}),
-    // The stable protocol has no effort field; `config` takes any key of config.toml.
-    ...(req.effort ? { config: { model_reasoning_effort: req.effort } } : {})
+    ...(Object.keys(config).length ? { config } : {}),
+    ...(req.instructions ? { developerInstructions: req.instructions } : {})
   }
 }
 
 /** `excludeTurns`: Harnu reads no history, and Codex marks sending the whole of it as deprecated. */
 export function threadResumeParams(
-  req: LaunchRequest & { nativeId: string }
+  req: ThreadRequest & { nativeId: string }
 ): Record<string, unknown> {
   return { threadId: req.nativeId, excludeTurns: true, ...threadStartParams(req) }
+}
+
+/** The copy has its source's turns and name; the settings are this launch's. */
+export function threadForkParams(
+  req: ThreadRequest & { fromNativeId: string }
+): Record<string, unknown> {
+  return { threadId: req.fromNativeId, excludeTurns: true, ...threadStartParams(req) }
 }
 
 const NAME_MAX = 60

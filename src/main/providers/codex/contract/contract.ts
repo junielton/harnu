@@ -19,7 +19,7 @@
 import type { DeclaredCommand, DeclaredFlag, DeclaredHookEvent } from '../../contract/surface-core'
 
 /** A manifest capability a declared item gates. The probe switches it off when the item is gone. */
-export type CodexGate = 'resume' | 'answersApprovals' | 'launch.effort' | 'launch.postures'
+export type CodexGate = 'resume' | 'fork' | 'answersApprovals' | 'launch.effort' | 'launch.postures'
 
 /** The version `surface.json` and the fixtures were captured from. */
 export const CODEX_TESTED_VERSION = '0.180.0'
@@ -39,7 +39,11 @@ const RPC = 'providers/codex/rpc-client.ts, from the adapter'
 
 export const CODEX_DECLARED_FLAGS: readonly DeclaredFlag<CodexGate>[] = [
   // Harnu's settings go in the thread's parameters, never as `-c` on a command line.
-  { flag: '--remote', usedBy: `${SERVER}: the TUI attaches to Harnu's server`, gates: ['resume'] },
+  {
+    flag: '--remote',
+    usedBy: `${SERVER}: the TUI attaches to Harnu's server`,
+    gates: ['resume', 'fork']
+  },
   { flag: '--listen', usedBy: `${SERVER}: \`app-server --listen unix://…\`` },
   { flag: '--version', usedBy: 'providers/codex/probe.ts (version probe)' }
 ]
@@ -49,7 +53,7 @@ export const CODEX_DECLARED_COMMANDS: readonly DeclaredCommand<CodexGate>[] = [
   {
     command: 'resume',
     usedBy: `${SERVER}: the TUI opens a new or an old session`,
-    gates: ['resume']
+    gates: ['resume', 'fork']
   },
   {
     command: 'app-server generate-json-schema',
@@ -73,12 +77,17 @@ const f5 = (what: string): string => `${RPC} (T545 F5): ${what}`
 
 export const CODEX_DECLARED_CLIENT_REQUESTS: readonly DeclaredMethod[] = [
   { method: 'initialize', usedBy: f5('the handshake') },
+  {
+    method: 'config/read',
+    usedBy: f5('the operator’s own instructions, which Harnu’s follow, and the folders they trust')
+  },
   { method: 'thread/start', usedBy: f5('a new session') },
   {
     method: 'thread/name/set',
     usedBy: f5('a Harnu-started thread is resumable in the TUI only once it has a name')
   },
   { method: 'thread/resume', usedBy: f5('resume'), gates: ['resume'] },
+  { method: 'thread/fork', usedBy: f5('a copy of a session'), gates: ['fork'] },
   { method: 'thread/read', usedBy: f5('one thread') },
   { method: 'thread/list', usedBy: f5('the session listing') },
   { method: 'thread/loaded/list', usedBy: f5('the threads the server holds') },
@@ -136,6 +145,9 @@ const RECHECKED = 'docs/studies/T545-F5-codex-0.180-recheck.md (T545-F5, on 0.18
 const RECHECK = 'Run evals/t545-codex/run.sh against the new version.'
 const RECHECK_R =
   'Run evals/t545-codex/run.sh with SCENARIOS=recheck.mjs, then adapter.mjs, against the new version.'
+
+const RECHECK_T = 'Run evals/t545-codex/run.sh with SCENARIOS=trust.mjs against the new version.'
+const RECHECK_L = 'Run evals/t545-codex/run.sh with SCENARIOS=listing.mjs against the new version.'
 
 /** What Harnu relies on that neither the help nor the schema says. */
 export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
@@ -237,5 +249,61 @@ export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
       '`thread/resume` sends a pending request again with its item, also to a client that was still subscribed.',
     evidence: `${RECHECKED}, R6 and R9`,
     recheck: RECHECK_R
+  },
+  {
+    id: 'list-needs-a-turn',
+    claim:
+      'Any server of the same `CODEX_HOME` lists every thread that has a turn, and none without one.',
+    evidence: `${RECHECKED}, L1`,
+    recheck: RECHECK_L
+  },
+  {
+    id: 'fork-leaves-source',
+    claim:
+      '`thread/fork` from another server copies the turns and the name to a new id, and leaves the source as it was, also while a terminal has it open.',
+    evidence: `${RECHECKED}, L3`,
+    recheck: RECHECK_L
+  },
+  {
+    id: 'instructions-beside-codex',
+    claim:
+      '`developerInstructions` reaches a new thread beside Codex’s base instructions. A thread that already has turns takes it only after its next compaction, and a thread opened with `/new` never does.',
+    evidence: `${RECHECKED}, L2`,
+    recheck: RECHECK_L
+  },
+  {
+    id: 'own-instructions-replaced',
+    claim:
+      '`developerInstructions` takes the place of `developer_instructions` of the config. `config/read` with the session’s `cwd` returns the text that counts there, a trusted project’s own before the home config’s, and with `includeLayers` the projects it left out.',
+    evidence: `${RECHECKED}, L6`,
+    recheck: RECHECK_L
+  },
+  {
+    id: 'start-trusts-the-folder',
+    claim:
+      'A `thread/start` that may write in a folder Codex does not know marks the folder as trusted in `config.toml`, without a question, and uses the config of that project from then on. A read-only one does not.',
+    evidence: `${RECHECKED}, L6`,
+    recheck: RECHECK_L
+  },
+  {
+    id: 'trust-shows-in-a-start',
+    claim:
+      'A `thread/start` with no sandbox of its own answers with `workspaceWrite` and `on-request` where the config trusts the project, `workspaceWrite` and `untrusted` where it marks it untrusted, and `readOnly` and `on-request` where it says neither. One with `ephemeral: true` that may write saves the same trust entry as any other, and none where there is nothing to trust.',
+    evidence: `${RECHECKED}, T1`,
+    recheck: RECHECK_T
+  },
+  {
+    id: 'trust-shows-in-the-settings',
+    claim:
+      '`config/read` with `includeLayers` has a layer of type `project` for each `.codex` folder that counts for the `cwd`. Its `disabledReason` is null where the project is trusted, else a sentence with the folder to trust. Codex reads `config.toml` again for each request.',
+    evidence: `${RECHECKED}, T1`,
+    recheck: RECHECK_T
+  },
+  {
+    id: 'one-writer',
+    claim:
+      '`thread/resume` of a thread that another server runs fails with "already has an active writer". The daemon of a plain `codex` keeps a thread for about a minute after its terminal quit.',
+    evidence: `${RECHECKED}, L7`,
+    recheck: RECHECK_L
   }
 ]

@@ -139,6 +139,135 @@ without the first prompt. The numbers are in `evals/t545-codex/results/0.180.0/2
 **Found here:** after a reconnect Codex does not send a **subagent's** waiting request again. Its row is gone, and the
 terminal's prompt still answers it.
 
+## L1 to L7: past sessions, Harnu's settings and forks
+
+Added for pull request 4 (2026-12-30). `SCENARIOS=listing.mjs ./run.sh`, results in `2026-12-30-listing.json`. **All pass.**
+Like every check here, each ran in a scratch home with the mock model.
+
+| Check | What it asks                                                             | Result                                                                                                                                                                                                                                                 |
+| ----- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| L1    | Can a second server list the threads of a running one?                   | **Yes.** `thread/list` gives every thread with a turn, also one started in a plain terminal. A thread with no turn is not listed, and neither is one of `codex exec`. `thread/read` of an unknown id says `thread not loaded: <id>`.                   |
+| L2    | Do Harnu's instructions and an HTTP MCP server reach a thread?           | **Yes,** with `developerInstructions` and `config['mcp_servers.harnu']` (`url`, `bearer_token_env_var`). The token is in no file and no argument list. A server started without the token still runs turns.                                            |
+| L3    | Does `thread/fork` work from another server, with the source still open? | **Yes.** The copy has an id of its own, the history on screen, and the source's name. The source keeps its file, name, time and turns, and takes its next turn as before. The copy has no token count before its first turn.                           |
+| L4    | What does a thread started outside Harnu get when Harnu resumes it?      | **The MCP server at once, the instructions only after a compaction.** Codex writes a thread's instructions into its history once, so a thread that has turns keeps what it began with. A named thread with no turn takes them on its resume.           |
+| L5    | Can a command that Codex runs read the MCP token?                        | **Yes, unless told otherwise.** A command gets the server's environment. `config['shell_environment_policy.set.<NAME>'] = ''` empties that one variable and keeps the operator's own rules. **A thread opened with `/new` does not take the setting.** |
+
+- **L6, the operator's own instructions.** `developerInstructions` **replaces** `developer_instructions` of the config; it
+  is not added to it. `config/read { cwd, includeLayers: true }` gives the text that counts in that folder: a trusted
+  project's own, else the home config's. A project that is not trusted is in `layers` with a `disabledReason`, and its
+  text does not count yet. A worktree has the trust of its repository. So Harnu sends the operator's text, a blank
+  line, and its own, and sends nothing of its own when it cannot tell (`adapter.mjs`: on a start, a resume and a fork).
+- **L6 also found that Codex trusts a folder without asking.** A `thread/start` whose sandbox may write, from the
+  request or from the config, saves an unknown folder as `trusted` in `config.toml`, and that project's config counts at
+  once. Plain `codex` asks "Trust this folder?" first. A read-only start saves nothing. The operator decided that Harnu
+  must not cause it: see T1.
+- **L7, one writer for each conversation.** While a plain terminal has a conversation open, `thread/resume` elsewhere
+  fails with `thread <id> already has an active writer`. The daemon that a plain `codex` starts keeps it for about a
+  minute after the terminal quit (61 s here, 62 s in a second session's run). `thread/fork` works meanwhile.
+- A thread opened with `/new` in the terminal gets neither the instructions nor the MCP server, since Codex starts it
+  and not Harnu. It gets the MCP server when its row is opened again.
+- An MCP tool without `readOnlyHint` makes Codex's terminal ask before each call, under a policy that asks (next section).
+- **L5 decided how Harnu gives Codex its MCP server.** The operator chose to hide the token from the commands and to
+  give each session one of its own that ends with it. The checks below are of that.
+- **L6 leaves out one read.** Once in about 90 runs, the first turn of the very start that trusted the folder still had
+  the home config's text. The check no longer reads that turn.
+
+## Harnu's MCP server in a session
+
+`SCENARIOS=mcp.mjs ./run.sh`, results in `2026-12-30-mcp.json`: Harnu's own adapter and its own list of session tokens,
+with a server played by the check. **All pass.** The real server's side is in `tests/agent-session-mcp.test.ts`.
+
+| Conversation                                           | Harnu's tools | A command there reads the token |
+| ------------------------------------------------------ | ------------- | ------------------------------- |
+| The one Harnu starts or resumes, and its subagents     | Yes           | No                              |
+| One opened with `/fork`, `/clear`, `/new` or `/resume` | No            | **Yes**, while the session runs |
+| Any, when the operator has a server named `harnu`      | Theirs        | No, in the one Harnu starts     |
+
+- **The setting that hides it is per thread,** and Codex gives a thread it opens itself no part of Harnu's `config`. That
+  is the accepted gap of the second row. In those threads Codex also writes the token to
+  `<CODEX_HOME>/shell_snapshots/<thread>.sh` and removes the file when it stops. After a kill the file stays; the token
+  in it is worth nothing by then. The operator's own `notify` program gets the server's environment, so the token too.
+- **After the end the token is refused,** and a session opened again has another one.
+- **The operator's `shell_environment_policy` holds** beside Harnu's one line: `exclude`, `set` and `include_only`.
+- **An operator's `[mcp_servers.harnu]`** with a `url` would be replaced without a word, and one with a `command`, also a
+  switched-off one, makes `thread/start` fail. So Harnu reads `config/read` first and leaves its own out.
+- **The question before a tool** is `mcpServer/elicitation/request`, which Harnu does not answer. It is no row with
+  buttons in the Inbox; the session's state says that it waits. None of Harnu's verbs has a `readOnlyHint`, so
+  Codex asks before each of them, where its policy asks at all. A second session measured which do:
+
+| The thread runs with                                                    | A call to one of Harnu's verbs                                 |
+| ----------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Harnu's Ask or Read only; own `on-request` or `on-failure`, any sandbox | asks                                                           |
+| own granular policy with `mcp_elicitations = false`                     | asks                                                           |
+| **Harnu's Bypass; own `never` with `danger-full-access`**               | **runs with no question**                                      |
+| own `never` with `read-only` or `workspace-write`                       | never runs ("requires approval, but approval policy is never") |
+
+- **More places where the token can be read,** from the same run: a command in a `/side` or `/btw` chat; a command outside
+  the sandbox, with `ps eww` on Codex's server (on Linux `/proc/<pid>/environ` should give the same; not tested); a hook of
+  the operator's config that they trusted. Not: a plain or login-shell command, `!`, `/compact`, `/plan`, `/init`, `/review`,
+  `/rename`, or an MCP server of the operator's own.
+- **Harnu's main token is in no Codex process,** but `harnu.mcp.json` in Harnu's data folder has it, and a command can read that
+  file in the Ask sandbox too, as with every client. Without a network it cannot use it there.
+
+## T1: whether a folder is trusted, and what a start leaves behind
+
+Added on 2026-12-30. `SCENARIOS=trust.mjs ./run.sh`, results in `2026-12-30-trust.json`: Harnu's own adapter in a home that
+trusts nothing. **214 of 214 pass.** The proof is the operator's `config.toml`: no start added an entry, and trusting exactly the
+folder a message names was enough for the next start.
+
+- **What Harnu does.** Before a new thread that could write it starts a second Codex, in a home of its own whose config holds
+  only the operator's list of projects, and asks it there. `thread/start` with no wishes answers `workspaceWrite` and
+  `on-request` in a trusted folder, `workspaceWrite` and `untrusted` in one marked untrusted, and `readOnly` in an unknown one.
+  No document says so. Harnu therefore asks about a folder nobody trusts first, and starts nothing that writes when an answer is
+  not one of these.
+- **That folder must be a repository of its own.** Codex takes a `.git` folder for a repository only with a `HEAD` in it, else it
+  goes on up. With an empty `.git` the answer was about whatever lies above Harnu's data folder: a home folder under git, a
+  worktree, a marker. Then every session that writes was refused. So the folder has a `HEAD`, and the question goes without
+  the operator's markers. The second Codex also runs in it: started below a trusted repository whose settings turn plugins
+  on, it asked the network for them. Checked against a real Codex (`trust-above.mjs`): eleven kinds of home folder, each
+  trusted, marked untrusted or neither, also with a data folder that is a link or a repository itself.
+- **Which folder has to be trusted is Codex's answer too:** the repository for a worktree, wherever it is, and the folder itself
+  without git. **One answer does not cover every worktree** where git keeps the repository in a folder not named `.git`: a bare
+  repository such as `store.bare`, one made with `--separate-git-dir`, a submodule. There Codex names the worktree itself, and a
+  second worktree needs an answer of its own. Checked: worktrees inside and outside the repository, detached, through a link, with settings of
+  their own, of a bare repository, of one with `--separate-git-dir` and of a submodule; no git, with and without a `.codex`; the
+  home folder.
+- **A folder without git and without a `.codex` is never saved,** so it starts at once, unless `project_root_markers` (below)
+  says otherwise. A read-only start, a resume and a fork save nothing.
+- **A `.codex` and a start go by different trust.** Codex loads the settings of a `.codex` by the entry of the folder it is in,
+  then of the checkout, then of the repository. What a start saves goes by the start folder's own entry, then the
+  repository's. So in `Q/a/c`, with only `Q/a` trusted, Codex loads `Q/a/.codex` and saves `Q` as trusted; the same below a
+  worktree that has an entry of its own. Harnu took "every `.codex` here is trusted" for enough, and now asks about the
+  start folder too. That question may not load the settings, so the list goes in without any trust: each `trusted` as
+  `untrusted`, every other entry without a level, which still hides the one above it. "Untrusted" then means trusted.
+- **`project_root_markers`, outside git.** With a marker in the start folder or above it, a start that may write saves the
+  **start folder**, also when the folder with the marker is trusted or marked untrusted. Its trust is not handed down. With
+  no marker nothing is saved, and with an empty list only a folder that has a `.codex` itself. Plain `codex` below a marker
+  asks about the folder **with the marker**, or nothing at all once that is trusted, so there only an entry in `config.toml`
+  helps. In a repository the setting changes nothing about what is saved. A `.git` folder without a `HEAD`, as a failed clone
+  leaves it, is no repository: there the markers count. `config/read` shows the setting of a trusted project
+  too, but Codex ignores it for this: Harnu takes the highest layer that is not a project's. A value of the wrong type makes
+  `config/read` and every start fail. So does a trusted project's own `config.toml` that Codex cannot read, and only for
+  folders in that project; Codex names the file only when it is no TOML.
+- **Codex's own home is no project's `.codex`** to the operator's Codex, but it is to the second one. Without a marker or git
+  Codex saves nothing in the folder that holds it; with one it does.
+- **What the second Codex needs besides the list.** With an empty config it fetched plugins, read the login shell's
+  profile and opened a connection to its model. Five settings turn that off: with them no request left the machine,
+  without them it asked `api.github.com`, `api.openai.com`, `chatgpt.com` and `github.com`.
+- **Cost,** ten starts each: 209 to 278 ms with the check, 75 to 137 ms without, 131 ms more at the median. In a
+  repository with a `.codex` of its own, 134 ms more (264 to 280 ms).
+- **What is left:** the few milliseconds between the answer and the start. A computer whose `/etc/codex` settings set a sandbox
+  gives other answers; there Harnu starts no session that writes, and says so.
+
+## Ten cold launches
+
+The start deadline (`liveness.firstEventMs`), measured in an isolated Harnu window on 2026-12-30, one launch at a time,
+from `ptyCreate` to `identity.bound` in the window: 492, 240, 175, 294, 342, 292, 258, 270, 284 and 256 ms. The machine
+was busy (load average 65 to 83), and the first launch was the first ever in that Codex home. The slowest is taken as
+p99: 3 × 492 ms, rounded up to 5 s as for Antigravity, is **5 s**. Results: `2026-12-30-launches.json`. The clock starts
+when the adapter tells `session.started`, which is after Codex answered, so a hang at the start shows as a launch error
+and not as "no signal" (ADR-0028 §5).
+
 ## The operator's `~/.codex`
 
 Names, sizes and times only, 8,443 entries, before and after. No entry changed during S1 to S10. Over the R runs two did,
@@ -164,3 +293,20 @@ Dock. The login shell of the scratch home knows where `node` and `codex` are.
 | Open an ended row before any probe  | the same thread; its first prompt ran once                                                |
 | A second new session in the folder  | a new row, a thread and a server of its own                                               |
 | Close a row that is still starting  | its server and terminal go; the other sessions stay                                       |
+
+**On 2026-12-30** (pull request 4), again with a scratch `HOME` and `CODEX_HOME`, read back from the environment of the
+app's process:
+
+| Step                                       | Seen                                                                                                  |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| New session and a first turn               | the model is given Harnu's text once, beside Codex's base text                                        |
+| Allow, Deny, and an answer in the terminal | the file appears only after Allow or a yes in the terminal; the row leaves each time                  |
+| `/new`, then a turn                        | the row is the new conversation, and the one before has a row of its own; no conversation shows twice |
+| Harnu quits and starts again               | every conversation is listed; opening one shows its history                                           |
+| `/quit`                                    | the row stays and its server is gone                                                                  |
+| Fork session                               | the copy opens with the history and takes a turn                                                      |
+| A Codex started in a plain terminal        | its row shows by itself, about 25 s after its turn, while another Codex session ran in Harnu          |
+
+**Found here, not Codex's:** choosing **Fork session** while a terminal has the focus makes the row but leaves the old
+session on screen; click the new row to start it. Closing the menu hands the focus back to the terminal, which selects
+its tab again. The code is shared by every client and was there before.

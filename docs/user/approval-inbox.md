@@ -74,7 +74,8 @@ Some things can still mislead you, so read a command you did not expect with car
 
 **Line endings.** When you open a file edit whose lines all end the Windows way, the row says "Windows line endings (CRLF)"
 once above that text. If only some lines do, it shows each carriage return as `\u{D}` instead. An edit that changes only the
-line endings therefore looks different before and after. In a command, a carriage return is always written out. An
+line endings therefore looks different before and after. Codex is the exception: it sends such a patch without its changes,
+so its row says "empty". In a command, a carriage return is always written out. An
 Antigravity edit shows `\u{D}` at every such line end, unless its tool names the file as `path`.
 
 A double click answers one row only, never the row that takes its place.
@@ -162,8 +163,8 @@ character is written out here too, in the request, its folder and Codex's reason
   in the terminal.
 - **Only the conversation on screen asks here.** After `/new` or `/resume` in the terminal, a request of the
   conversation you left has no row until you return to it. Neither has one from a `/side` chat.
-- **Other questions stay in the terminal.** When Codex asks you to choose something, or an MCP server asks for input,
-  the row says the session needs your input, and a click opens it.
+- **Other questions stay in the terminal.** When Codex asks you to choose something, asks before it calls a tool of an
+  MCP server (Harnu's own verbs too; [with some permissions it does not ask](agent-control.md#harnus-verbs-in-a-codex-session-experimental)), or an MCP server asks for input, the row says the session needs your input, and a click opens it.
 
 If you click in Needs you and answer in the terminal at the very same instant, Codex takes the first answer and does
 not tell Harnu which one that was.

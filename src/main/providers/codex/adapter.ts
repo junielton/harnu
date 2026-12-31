@@ -23,8 +23,11 @@ import type {
   Posture
 } from '../../../shared/agent-adapter'
 import { providerProbeStore } from '../probe-store'
+import { createBorrowedServer, createServerLoan, type LoanDeps } from './borrowed-server'
 import { codexBinaryStamp, resolveCodexPath, runCodex } from './cli'
 import { CODEX_TESTED_RANGE } from './contract/contract'
+import { createFolderTrust, type FolderTrust } from './folder-trust'
+import { createCodexListing } from './listing'
 import { codexProbeHome } from './paths'
 import { createCodexProber, type CodexProbeDeps, type ManifestDefaults } from './probe'
 import { CODEX_PROVIDER_ID } from './provider-id'
@@ -54,20 +57,20 @@ export const CODEX_MANIFEST_DEFAULTS: ManifestDefaults = {
   withinTestedRange: true,
   mintsSessionId: false, // no id on thread/start's request; Harnu binds from its answer
   resume: true,
-  fork: false, // F5 tests it
+  fork: true,
   transcriptTruth: false,
   usage: 'live',
   toolRestriction: 'sandbox',
   toolRestrictionExact: false,
   toolCallGate: 'none', // 'per-call' after F6
-  instructionInjection: 'none', // 'append' after F5
-  mcpRegistration: 'none', // 'launch' after F5
+  instructionInjection: 'append', // developerInstructions, after the operator's own
+  mcpRegistration: 'launch', // for a session the operator starts, by a token of its own
   headless: false, // F9
   answersApprovals: true, // from the Inbox, once each; the terminal keeps its own prompt
-  externalSessions: 'none', // 'all' after F5 (D-7)
+  externalSessions: 'all', // also those started in a plain terminal (D-7)
   receivesMessages: false, // F10
   subagents: 'none',
-  liveness: { firstEventMs: 10_000, countsFrom: 'launch' }, // its first event comes with the launch
+  liveness: { firstEventMs: 5_000, countsFrom: 'launch' }, // ten cold launches, 492 ms at most
   launch: { models: 'free-text', effort: true, postures: CODEX_POSTURES },
   extensions: []
 }
@@ -83,6 +86,8 @@ export interface CodexAdapterDeps {
   handoverMs?: number
   /** Makes the sockets' folder, for the operator alone. */
   prepareSocketDir?: (dir: string) => Promise<void>
+  /** Says whether a new session may start in its folder. */
+  trust?: FolderTrust
 }
 
 /** Whoever can connect to a session's socket drives that session, so only the operator can reach it. */
@@ -120,14 +125,30 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter {
   )
   let ctx: AdapterContext | null = null
 
+  async function binary(): Promise<string> {
+    const bin = await probeDeps.resolveCommand()
+    if (bin) return bin
+    throw new Error(
+      `Harnu could not find Codex CLI. Install it with "${CODEX_CLIENT_STATICS.installCommand}", then try again.`
+    )
+  }
+
+  const loans: LoanDeps = {
+    host: () => ctx,
+    prepareSocketDir,
+    clientVersion: () => app.getVersion(),
+    ...(deps.openSocket ? { openSocket: deps.openSocket } : {}),
+    ...(deps.requestTimeoutMs !== undefined ? { requestTimeoutMs: deps.requestTimeoutMs } : {}),
+    ...(deps.reconnectDelaysMs ? { reconnectDelaysMs: deps.reconnectDelaysMs } : {})
+  }
+  const borrowed = createBorrowedServer({ ...loans, bin: binary })
+  const trust =
+    deps.trust ?? createFolderTrust({ host: () => ctx, bin: binary, lend: createServerLoan(loans) })
+  const listing = createCodexListing({ running: () => sessions.ask(), borrow: borrowed.borrow })
+
   /** The binary to run, or a throw that says what is missing, before anything starts. */
   async function check(req: LaunchRequest): Promise<string> {
-    const bin = await probeDeps.resolveCommand()
-    if (!bin) {
-      throw new Error(
-        `Harnu could not find Codex CLI. Install it with "${CODEX_CLIENT_STATICS.installCommand}", then try again.`
-      )
-    }
+    const bin = await binary()
     const manifest = await prober.probe(CODEX_MANIFEST_DEFAULTS)
     if (!manifest.resume) {
       // A new session needs it too: the terminal attaches to the thread Harnu started.
@@ -146,14 +167,19 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter {
     return bin
   }
 
-  async function open(req: LaunchRequest, resumeId?: string): Promise<LaunchResult> {
+  async function open(
+    req: LaunchRequest,
+    { resumeId, forkId }: { resumeId?: string; forkId?: string } = {}
+  ): Promise<LaunchResult> {
     const host = ctx
     const servers = host?.servers
     if (!host || !servers) throw new Error('Codex CLI sessions need a running Harnu.')
+    // What this session does is not in an earlier answer.
+    listing.forget()
     let terminal: { command: string; socketPath: string } | undefined
     const nativeId = await sessions.start(req.harnuSessionId, async (claim) => {
       const bin = await check(req)
-      await claim.replaceEarlier()
+      await claim.replaceEarlier(resumeId)
       if (resumeId !== undefined) await claim.thread(resumeId)
       // A new path each time: a socket a crash left behind is never in the way.
       const socketPath = codexSocketPath(host.dataDir, randomUUID())
@@ -165,6 +191,7 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter {
           log: host.log,
           emit: (event) => host.emit(event),
           moveThread: (id) => claim.move(id),
+          mayStart: (question) => trust.check(question),
           clientVersion: app.getVersion(),
           ...(deps.openSocket ? { openSocket: deps.openSocket } : {}),
           ...(deps.requestTimeoutMs !== undefined
@@ -172,7 +199,13 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter {
             : {}),
           ...(deps.reconnectDelaysMs ? { reconnectDelaysMs: deps.reconnectDelaysMs } : {})
         },
-        { bin, socketPath, req, ...(resumeId !== undefined ? { resumeId } : {}) }
+        {
+          bin,
+          socketPath,
+          req,
+          ...(resumeId !== undefined ? { resumeId } : {}),
+          ...(forkId !== undefined ? { forkId } : {})
+        }
       )
     })
     const { command, socketPath } = terminal!
@@ -200,20 +233,33 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter {
       return prober.probe(CODEX_MANIFEST_DEFAULTS)
     },
     async start(context): Promise<void> {
+      trust.clear(context.dataDir)
       ctx = context
     },
     async dispose(): Promise<void> {
       ctx = null
-      await sessions.releaseAll()
+      await Promise.all([sessions.releaseAll(), borrowed.stop(), trust.stop()])
     },
     launch: (req) => open(req),
-    resume: (req) => open(req, req.nativeId),
+    resume: (req) => open(req, { resumeId: req.nativeId }),
+    fork: (req) => open(req, { forkId: req.fromNativeId }),
     async interrupt(ref): Promise<void> {
       await sessions.find(ref)?.interrupt()
     },
     async answerApproval(ref, requestId, answer) {
       return sessions.find(ref)?.answer(requestId, answer) ?? 'expired'
     },
-    release: (ref) => sessions.release(ref)
+    async release(ref) {
+      try {
+        await sessions.release(ref)
+      } finally {
+        // An answer borrowed while it started knows nothing of what it did.
+        listing.forget()
+      }
+    },
+    // The whole list in one answer: there is no next page to ask for.
+    listSessions: async (req) => ({ sessions: await listing.list(req), cursor: '' }),
+    sessionExists: async ({ nativeId }) =>
+      nativeId === undefined ? 'unknown' : listing.exists(nativeId)
   }
 }

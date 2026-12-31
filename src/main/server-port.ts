@@ -72,6 +72,10 @@ const DEFAULT_READY_TIMEOUT_MS = 10_000
 const DEFAULT_POLL_MS = 50
 const DEFAULT_KILL_GRACE_MS = 3000
 
+/** The part of an environment that `ServerSpec.ownEnv` lets through. */
+const toFindPrograms = (env: Record<string, string>): Record<string, string> =>
+  Object.fromEntries(Object.entries(env).filter(([name]) => name === 'PATH' || name === 'TMPDIR'))
+
 interface Server {
   spec: ServerSpec
   holders: Set<string>
@@ -228,7 +232,8 @@ export function createServerPort(deps: ServerPortDeps): ServerPort & ServerPortC
   /** Check the path, spawn, and watch the child. The outcome arrives through `server.ready`. */
   async function start(server: Server): Promise<void> {
     const { key, process: proc, socketPath } = server.spec
-    const env = await deps.baseEnv()
+    const inherited = await deps.baseEnv()
+    const env = server.spec.ownEnv ? toFindPrograms(inherited) : inherited
     const taken = await deps.exists(socketPath)
     if (server.phase !== 'starting') return
     if (taken) {

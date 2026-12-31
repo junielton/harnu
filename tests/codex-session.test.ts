@@ -10,6 +10,7 @@ import { createTelemetryStore } from '../src/main/telemetry-store'
 import { createCodexAdapter } from '../src/main/providers/codex/adapter'
 import type { CodexProbeDeps } from '../src/main/providers/codex/probe'
 import type { AdapterEvent, AgentAdapter, LaunchRequest } from '../src/shared/agent-adapter'
+import { trustsAll } from './helpers/codex-harness'
 import { FakeCodex, type FakeCall, type FakeServer } from './fakes/codex-server'
 
 vi.mock('electron', () => ({ app: { getPath: () => '/ud', getVersion: () => '9.9.9' } }))
@@ -64,7 +65,8 @@ async function setup(
     reconnectDelaysMs: [1, 1],
     requestTimeoutMs: opts.requestTimeoutMs ?? 200,
     handoverMs: opts.handoverMs ?? 20,
-    prepareSocketDir: async (dir) => void dirs.push(dir)
+    prepareSocketDir: async (dir) => void dirs.push(dir),
+    trust: trustsAll
   })
   await adapter.start({
     emit: (e) => events.push(e),
@@ -429,6 +431,26 @@ describe('resume', () => {
     expect(await failure(resume('row-1', 'thr-9'))).toMatch(/--remote/)
     expect(await failure(adapter.launch(req('row-2')))).toMatch(/--remote/)
     expect(codex.started).toEqual([])
+  })
+})
+
+describe('a conversation that is open outside Harnu', () => {
+  // Codex lets one server write a conversation, and a plain terminal's daemon keeps it for a minute.
+  const refuse = (message: string): void => codex.on('thread/resume', (c) => c.fail(message))
+
+  it('is refused in words that say what to do', async () => {
+    refuse('thread thr-7 already has an active writer')
+    const message = await failure(resume('row-1', 'thr-7'))
+    expect(message).toBe(
+      'Codex CLI has this session open in another terminal, or had it until about a minute ago. Quit it there, wait a minute, and open it again.'
+    )
+  })
+
+  it('any other refusal keeps what Codex says', async () => {
+    refuse('no rollout found')
+    expect(await failure(resume('row-1', 'thr-7'))).toBe(
+      'Codex CLI could not resume this session. (no rollout found)'
+    )
   })
 })
 
@@ -879,7 +901,11 @@ describe('what stays private', () => {
     try {
       mkdirSync(join(dataDir, 'codex'))
       chmodSync(join(dataDir, 'codex'), 0o755)
-      const own = createCodexAdapter({ prober: prober(), openSocket: codex.openSocket })
+      const own = createCodexAdapter({
+        prober: prober(),
+        openSocket: codex.openSocket,
+        trust: trustsAll
+      })
       await own.start({
         emit: () => {},
         dataDir,
@@ -1049,5 +1075,306 @@ describe('release', () => {
     await tick()
     expect(codex.servers.servers()).toEqual([])
     expect(events).toEqual([])
+  })
+})
+
+describe('fork (task 4.2)', () => {
+  const fork = (row: string, fromNativeId: string, over: Partial<LaunchRequest> = {}) =>
+    adapter.fork!({ ...req(row, over), fromNativeId })
+
+  it('copies the thread on a server of its own, and opens the terminal on the copy', async () => {
+    const result = await fork('row-1', 'thr-9', {
+      model: 'gpt-6-sol',
+      effort: 'high',
+      posture: 'read-only'
+    })
+    const [server] = codex.started
+    // It has the source's name and turns, so its terminal opens it as it is.
+    expect(server.methods()).toEqual(['initialize', 'initialized', 'thread/fork'])
+    expect(server.frames[2].params).toEqual({
+      threadId: 'thr-9',
+      excludeTurns: true,
+      cwd: CWD,
+      model: 'gpt-6-sol',
+      approvalPolicy: 'on-request',
+      sandbox: 'read-only',
+      config: { model_reasoning_effort: 'high' }
+    })
+    expect(result.nativeId).toBe('fork-1')
+    expect(result.spec.args.slice(2)).toEqual(['resume', 'fork-1'])
+    expect(bound('row-1')).toMatchObject([{ nativeId: 'fork-1' }])
+  })
+
+  it('leaves the session it was made from open in its own row', async () => {
+    await resume('row-1', 'thr-9')
+    await fork('row-2', 'thr-9')
+    expect(codex.live().map((s) => s.spec.key)).toEqual(['codex:row-1', 'codex:row-2'])
+    expect(codex.started[0].methods()).toEqual(['initialize', 'initialized', 'thread/resume'])
+    expect(statesOf('row-1')).toEqual(['idle'])
+  })
+
+  it('does not count the tokens of its source as its first turn’s', async () => {
+    const store = createTelemetryStore({ emit: () => {}, now: () => 1 } as never)
+    await fork('row-1', 'thr-9')
+    const [server] = codex.started
+    const total = (n: number): void =>
+      server.notify('thread/tokenUsage/updated', {
+        threadId: 'fork-1',
+        turnId: 't',
+        tokenUsage: { total: { totalTokens: n }, last: { totalTokens: 1 } }
+      })
+    const turn = (id: string, n: number): void => {
+      server.notify(...statusNote('fork-1', 'active'))
+      server.notify('turn/started', { threadId: 'fork-1', turn: { id } })
+      total(n)
+      server.notify(...statusNote('fork-1', 'idle'))
+      server.notify('turn/completed', { threadId: 'fork-1', turn: { id, status: 'completed' } })
+    }
+    turn('t1', 9000)
+    await tick()
+    const shown = (): Array<number | undefined> => {
+      for (const e of events.splice(0)) store.ingestAdapter('row-1', e)
+      return store.getTelemetryPayload().perSession.map((t) => t.turnTokens)
+    }
+    expect(shown().filter((n) => n !== undefined && n > 0)).toEqual([])
+    turn('t2', 9500)
+    await tick()
+    expect(shown()).toEqual([500])
+  })
+
+  it('shows no count for the first turn of a copy, also when Codex tells more than one total in it', async () => {
+    const store = createTelemetryStore({ emit: () => {}, now: () => 1 } as never)
+    await fork('row-1', 'thr-9')
+    const [server] = codex.started
+    server.notify(...statusNote('fork-1', 'active'))
+    server.notify('turn/started', { threadId: 'fork-1', turn: { id: 't1' } })
+    for (const totalTokens of [9000, 9100]) {
+      server.notify('thread/tokenUsage/updated', {
+        threadId: 'fork-1',
+        turnId: 't1',
+        tokenUsage: { total: { totalTokens }, last: { totalTokens: 100 } }
+      })
+    }
+    await tick()
+    for (const e of events.splice(0)) store.ingestAdapter('row-1', e)
+    // 100 would be the second response alone, not the turn.
+    expect(store.getTelemetryPayload().perSession.map((t) => t.turnTokens)).toEqual([null])
+  })
+
+  it.each([
+    ['fails', (c: FakeCall) => c.fail('no rollout found'), /could not fork.*no rollout found/],
+    ['has no id', (c: FakeCall) => c.reply({ thread: {} }), /could not fork.*no id/],
+    [
+      'names the source',
+      (c: FakeCall) => c.reply(codex.threadAnswer('thr-9')),
+      /could not fork.*its source/
+    ]
+  ])('an answer that %s: a sentence, and nothing is left', async (_, answer, says) => {
+    codex.on('thread/fork', answer)
+    expect(await failure(fork('row-1', 'thr-9'))).toMatch(says)
+    await adapter.release({ harnuSessionId: 'row-1' }, 'stop')
+    expect(events).toEqual([])
+    expect(codex.servers.servers()).toEqual([])
+  })
+})
+
+/**
+ * Codex takes `developerInstructions` in place of `developer_instructions` of its config, so Harnu
+ * sends the operator's text with its own. What `config/read` says is as 0.180.0 answered (L6).
+ */
+describe('the operator’s own instructions', () => {
+  const OWN = 'Never touch the billing folder.'
+  const HARNU = 'You run inside Harnu.'
+  const BOTH = `${OWN}\n\n${HARNU}`
+  const layer = (type: string, text?: string, disabledReason?: string) => ({
+    name: { type },
+    config: text === undefined ? {} : { developer_instructions: text },
+    ...(disabledReason ? { disabledReason } : {})
+  })
+  const says = (text: unknown, layers: unknown = [layer('user')]): void =>
+    codex.on('config/read', (c) =>
+      c.reply({ config: { developer_instructions: text }, origins: {}, layers })
+    )
+  const told = { instructions: HARNU }
+  const opens = {
+    'thread/start': () => adapter.launch(req('row-1', told)),
+    'thread/resume': () => resume('row-1', 'thr-7', told),
+    'thread/fork': () => adapter.fork!({ ...req('row-1', told), fromNativeId: 'thr-7' })
+  }
+  const ways = Object.keys(opens) as Array<keyof typeof opens>
+  /** What the thread was opened with. */
+  const sent = (): unknown =>
+    codex.started.at(-1)!.frames.find((f) => (ways as string[]).includes(f.method ?? ''))!.params!
+      .developerInstructions
+  const reads = (): unknown[] =>
+    codex.started.at(-1)!.frames.flatMap((f) => (f.method === 'config/read' ? [f.params] : []))
+
+  it.each(ways)('come first on %s, and Harnu’s after them', async (way) => {
+    says(OWN)
+    await opens[way]()
+    expect(sent()).toBe(BOTH)
+    // Seen from the session's folder: a project's own text goes before the one of the home config.
+    expect(reads()).toEqual([{ cwd: CWD, includeLayers: true }])
+  })
+
+  it.each([undefined, null, '', ' \n'])('with none (%j), Harnu’s go alone', async (none) => {
+    says(none)
+    await opens['thread/start']()
+    expect(sent()).toBe(HARNU)
+  })
+
+  it('Harnu without any reads no config', async () => {
+    await adapter.launch(req('row-1'))
+    expect(reads()).toEqual([])
+  })
+
+  describe.each(ways)('on %s, when Harnu cannot tell what they are', (way) => {
+    const unreadable: Array<[string, () => void]> = [
+      ['the read fails', () => codex.on('config/read', (c) => c.fail(`bad line: ${OWN}`))],
+      ['the read is not answered', () => codex.on('config/read', () => {})],
+      ['the answer is empty', () => codex.on('config/read', (c) => c.reply(null))],
+      ['it has no config', () => codex.on('config/read', (c) => c.reply({ layers: [] }))],
+      ['the text is no text', () => says({ file: 'rules.md' })],
+      ['it names no layers', () => says(OWN, null)],
+      ['a layer is not one', () => says(OWN, [null])],
+      // Starting a session can switch such a layer on, and then its text is the one Codex uses.
+      [
+        'a project that is not trusted yet has its own',
+        () => says(OWN, [layer('project', 'Ask first.', 'not trusted'), layer('user', OWN)])
+      ],
+      [
+        'also an empty one',
+        () => says(OWN, [layer('project', '', 'not trusted'), layer('user', OWN)])
+      ]
+    ]
+    it.each(unreadable)('%s: Harnu’s are left out, and the session opens', async (_, script) => {
+      script()
+      await opens[way]()
+      expect(sent()).toBeUndefined()
+      expect(logged.join('\n')).toMatch(/instructions/)
+      expect(logged.join('\n')).not.toMatch(/billing|Ask first/)
+    })
+  })
+
+  it('a project that is not trusted and has none changes nothing', async () => {
+    says(OWN, [layer('project', undefined, 'not trusted'), layer('user', OWN)])
+    await opens['thread/start']()
+    expect(sent()).toBe(BOTH)
+  })
+
+  it('are in no log line and on no command line', async () => {
+    says(OWN)
+    const { spec } = await opens['thread/start']()
+    expect(logged.join('\n')).not.toContain('billing')
+    expect(JSON.stringify([spec, codex.started[0].spec])).not.toContain('billing')
+  })
+})
+
+describe('Harnu’s MCP server', () => {
+  const TOKEN = 'ses_only-for-this-test'
+  const URL = 'http://127.0.0.1:4100/mcp'
+  const mcp = { name: 'harnu', url: URL, headers: { Authorization: `Bearer ${TOKEN}` } }
+  const HIDDEN = { 'shell_environment_policy.set.HARNU_MCP_TOKEN': '' }
+  const REGISTERED = {
+    'mcp_servers.harnu': { url: URL, bearer_token_env_var: 'HARNU_MCP_TOKEN' },
+    ...HIDDEN
+  }
+  const says = (mcp_servers: unknown, layers: unknown = [{ config: {} }]): void =>
+    codex.on('config/read', (c) => c.reply({ config: { mcp_servers }, origins: {}, layers }))
+  const opens = {
+    'thread/start': (over = {}) => adapter.launch(req('row-1', { mcp, ...over })),
+    'thread/resume': (over = {}) => resume('row-1', 'thr-7', { mcp, ...over }),
+    'thread/fork': (over = {}) =>
+      adapter.fork!({ ...req('row-1', { mcp, ...over }), fromNativeId: 'thr-7' })
+  }
+  const ways = Object.keys(opens) as Array<keyof typeof opens>
+  const params = (): Record<string, unknown> =>
+    codex.started.at(-1)!.frames.find((f) => (ways as string[]).includes(f.method ?? ''))!.params!
+
+  it.each(ways)(
+    '%s: the server, by a token in the environment, hidden from commands',
+    async (way) => {
+      says({ mine: { command: 'node' } })
+      const leftOut = vi.fn()
+      await opens[way]({ effort: 'high', mcp: { ...mcp, leftOut } })
+      expect(leftOut).not.toHaveBeenCalled()
+      expect(params().config).toEqual({ model_reasoning_effort: 'high', ...REGISTERED })
+      expect(codex.started[0].spec.process).toMatchObject({
+        env: { HARNU_MCP_TOKEN: TOKEN },
+        secretEnv: ['HARNU_MCP_TOKEN']
+      })
+    }
+  )
+
+  it('the token is in no frame, on no command line, in no log line and in nothing told', async () => {
+    says({})
+    const { spec } = await opens['thread/start']()
+    const server = codex.started[0]
+    const { args, command } = server.spec.process
+    expect(JSON.stringify([server.frames, spec, args, command, logged, events])).not.toContain(
+      TOKEN
+    )
+  })
+
+  it('a session without it gets no token, and its commands’ environment stays the operator’s', async () => {
+    await adapter.launch(req('row-1', { effort: 'high' }))
+    expect(codex.started[0].spec.process).toMatchObject({ env: {}, secretEnv: [] })
+    expect(params().config).toEqual({ model_reasoning_effort: 'high' })
+  })
+
+  describe.each(ways)('on %s, an operator’s own server named harnu stays theirs', (way) => {
+    const theirs = { command: 'my-harnu', env: { KEY: 'theirs-not-ours' } }
+    const cases: Array<[string, () => void]> = [
+      ['in use', () => says({ harnu: theirs })],
+      ['switched off', () => says({ harnu: { ...theirs, enabled: false } })],
+      [
+        'in the config of a project that is not trusted yet',
+        () => says({}, [{ config: { mcp_servers: { harnu: theirs } }, disabledReason: 'no' }])
+      ],
+      ['when the read fails', () => codex.on('config/read', (c) => c.fail('theirs-not-ours'))],
+      ['when the read is not answered', () => codex.on('config/read', () => {})],
+      ['when the answer has no config', () => codex.on('config/read', (c) => c.reply(null))],
+      ['when it names no layers', () => says({}, null)],
+      ['when a layer is not one', () => says({}, [null])],
+      ['when its servers are no table', () => says('theirs-not-ours')]
+    ]
+    it.each(cases)(
+      '%s: Harnu’s is left out, the token stays hidden, it says so',
+      async (_, script) => {
+        script()
+        const leftOut = vi.fn(() => {
+          // Before a conversation is open: nothing in it can read a key that still works.
+          expect(codex.started[0].methods()).not.toContain(way)
+        })
+        await opens[way]({ mcp: { ...mcp, leftOut } })
+        expect(leftOut).toHaveBeenCalledTimes(1)
+        expect(params().config).toEqual(HIDDEN)
+        expect(logged.join('\n')).toMatch(/MCP server/)
+        expect(logged.join('\n')).not.toContain('theirs-not-ours')
+      }
+    )
+  })
+
+  it('what Harnu says of its verbs goes along only with the server', async () => {
+    const told = { ...mcp, instructions: 'Draft cards with create_card.' }
+    says({})
+    await opens['thread/start']({ mcp: told, instructions: 'You run inside Harnu.' })
+    expect(params().developerInstructions).toBe(
+      'You run inside Harnu.\n\nDraft cards with create_card.'
+    )
+    await adapter.release({ harnuSessionId: 'row-1' }, 'stop')
+    says({ harnu: { command: 'my-harnu' } })
+    await opens['thread/resume']({ mcp: told, instructions: 'You run inside Harnu.' })
+    expect(params().developerInstructions).toBe('You run inside Harnu.')
+  })
+
+  it('the config is read once for the instructions and the server', async () => {
+    says({})
+    await opens['thread/start']({ instructions: 'You run inside Harnu.' })
+    expect(codex.started[0].methods().filter((m) => m === 'config/read')).toHaveLength(1)
+    expect(params()).toMatchObject({
+      config: REGISTERED,
+      developerInstructions: 'You run inside Harnu.'
+    })
   })
 })

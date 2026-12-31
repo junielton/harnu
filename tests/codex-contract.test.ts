@@ -126,7 +126,15 @@ describe('Codex CLI contract', () => {
       'new-thread-source',
       'opened-thread-snapshot',
       'empty-thread-needs-name',
-      'pending-request-sent-again'
+      'pending-request-sent-again',
+      'list-needs-a-turn',
+      'fork-leaves-source',
+      'instructions-beside-codex',
+      'own-instructions-replaced',
+      'start-trusts-the-folder',
+      'trust-shows-in-a-start',
+      'trust-shows-in-the-settings',
+      'one-writer'
     ])
     // Every one was seen on the tested version, not only on the spike's.
     for (const pin of CODEX_BEHAVIOUR_PINS) expect(pin.evidence).toContain('T545-F5')
@@ -143,7 +151,7 @@ describe('Codex CLI contract', () => {
       .filter((f) => f.endsWith('.ts') && f !== 'rpc-client.ts') // its list is of what it drops
       .map((f) => readFileSync(join(dir, f), 'utf8'))
       .join('\n')
-    const named = [...code.matchAll(/'((?:thread|turn|item|serverRequest)\/[A-Za-z/]+)'/g)]
+    const named = [...code.matchAll(/'((?:config|thread|turn|item|serverRequest)\/[A-Za-z/]+)'/g)]
     const declared = [
       ...CODEX_DECLARED_CLIENT_REQUESTS,
       ...CODEX_DECLARED_SERVER_REQUESTS,

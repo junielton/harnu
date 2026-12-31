@@ -12,13 +12,26 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-30
 
+### Added
+
+- **Experimental: past Codex sessions are in the sidebar.** With the Codex client on, your Codex conversations show under their folder, also the ones you started in your own terminal and after you restart Harnu. Click one to go on with its history on screen. One that is open in a plain terminal can be opened about a minute after you quit it there. After `/new` or `/resume` in Codex the row is the conversation on screen, and the one you left gets its own row, which you can open once that Codex has quit.
+- **Experimental: fork a Codex session** from its row's right-click menu. You get a copy with the history; the original stays as it was.
+- **Experimental: Codex is told that it runs inside Harnu**, with the same description a Claude Code session gets, after your own `developer_instructions`.
+- **Experimental: Codex can use Harnu's agent verbs** in a session you start: open a file beside your work, read project memory, lead a mission and more. As a rule Codex asks you in its terminal before a call; with full access and approvals off (Bypass) it runs the call without asking. A session an automation started never gets the verbs. Each session has a key of its own, which stops working when the session ends. While it runs, the key can be read in some places, such as a conversation you open with `/new` in Codex, which has no verbs itself, or a command with full access; see the agent control page.
+
 ### Changed
 
+- **Experimental: Harnu never makes Codex trust a folder.** Before, a new Codex session in a folder Codex did not know saved it as trusted without a question. Now Harnu starts no session that could write there, and names the folder in which to run `codex` once and answer its question. Once per repository is enough, for all its worktrees too (a bare repository and a submodule need it per worktree). Trusting only a subfolder of a repository is not enough for the folders below it. With `project_root_markers` in your Codex settings the same holds outside git, and where answering `codex` would not help, Harnu names the entry to add to Codex's `config.toml`. If Codex cannot read its own settings or those of a project you trust, Harnu names the file. Read-only sessions, past conversations and forks open without it.
 - **Approval rows say once that a file has Windows line endings.** In an opened Copilot or Codex file edit whose lines all end in CRLF, the row says "Windows line endings (CRLF)" above the text. Text with mixed line endings shows each carriage return as `\u{D}`.
 
 ### Fixed
 
+- **Approval rows write out one more hidden carriage return**, the one right before "No newline at end of file" in a file edit with Windows line endings.
 - **A double click on Allow or Deny answers one agent confirm.** Before, its second click could answer the next confirm in **Needs you**, which had moved under the pointer.
+- Experimental Copilot and Antigravity sessions: **Needs you** names a past session by its own title and folder, and a session that ends before it is listed no longer shows twice.
+- Experimental Codex sessions: `/resume` into a conversation whose row has just quit moves the row at once, and its approval requests show at that row. Before, the row could stay on its old conversation and the request reached nobody.
+- Experimental Codex sessions: a new session that goes on with a conversation you started a moment ago no longer leaves two rows for it.
+- Experimental Copilot and Antigravity sessions: a new session keeps its state in the sidebar when it gets its listed row. Before, that state could stay behind with the row's first id.
 
 ## 2026-12-29
 

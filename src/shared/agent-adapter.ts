@@ -195,8 +195,19 @@ export interface LaunchRequest {
   posture?: Posture
   /** Harnu's environment doc; applied per `instructionInjection`. */
   instructions?: string
-  /** Harnu's MCP server; applied per `mcpRegistration`. */
-  mcp?: { name: string; url: string; headers: Record<string, string> }
+  /**
+   * Harnu's MCP server; applied per `mcpRegistration`. The headers hold a secret: it goes to the client
+   * in an environment named in `secretEnv`, never in a config, an argv or a log.
+   */
+  mcp?: {
+    name: string
+    url: string
+    headers: Record<string, string>
+    /** What only a session with these verbs is told: it follows `instructions`, or is left out with the server. */
+    instructions?: string
+    /** Call it when the session starts without this server: the secret is worth nothing from then on. */
+    leftOut?(): void
+  }
   /**
    * T545 D7: a config file that gives this session one Harnu tool, `message_read`, under a credential
    * that reads only its own messages. Set only when the manifest says `receivesMessages` and Harnu
@@ -420,6 +431,11 @@ export interface ServerSpec {
   socketPath: string
   /** Default 10 000. */
   readyTimeoutMs?: number
+  /**
+   * Start it with `process.env` and what a program needs to be found (`PATH`, `TMPDIR`), and with
+   * nothing else of the operator's environment, which can hold a key or name a folder of theirs.
+   */
+  ownEnv?: boolean
 }
 
 /** A holder's claim on a running server: where to connect. The protocol on the socket is the client's. */
@@ -501,6 +517,8 @@ export interface AgentAdapter {
     cursor?: string
     /** At most this many sessions in the page; the adapter's own default when absent. */
     limit?: number
+    /** Ask the client now: an adapter that keeps its last answer does not give that one (T545 F5). */
+    fresh?: boolean
   }): Promise<{ sessions: SessionSummary[]; cursor: string }>
   sessionExists?(ref: SessionRef): Promise<boolean | 'unknown'>
   /**

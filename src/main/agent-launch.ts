@@ -26,6 +26,7 @@ import {
   adapterExists,
   adapterFor,
   clientInfos,
+  injectsAtLaunch,
   launchCatalogFor,
   mintsSessionIdFor,
   probeManifest
@@ -43,7 +44,7 @@ import {
 } from '../shared/client-settings'
 import { capabilityGates, type CapabilityGates } from '../shared/capability-gates'
 
-export type AgentLaunchErrorCode = 'CLIENT_DISABLED' | 'UNKNOWN_PROVIDER' | 'NO_RESUME'
+export type AgentLaunchErrorCode = 'CLIENT_DISABLED' | 'UNKNOWN_PROVIDER' | 'NO_RESUME' | 'NO_FORK'
 
 export class AgentLaunchError extends Error {
   constructor(
@@ -61,6 +62,8 @@ export interface AgentLaunchOptions {
   harnuSessionId: string
   /** Resume this native session instead of starting a new one. */
   resumeNativeId?: string
+  /** T545 F5: start with a copy of this native session, which stays as it is. */
+  forkFromNativeId?: string
   model?: string
   effort?: string
   posture?: Posture
@@ -77,6 +80,10 @@ export interface AgentLaunchOptions {
    * Passed only for a session Harnu starts for an agent.
    */
   messageTool?: (address: string) => Promise<string | undefined>
+  /** T545 F5: composes Harnu's instructions ('' = none). Asked only for a client that takes them. */
+  instructions?: () => Promise<string>
+  /** T545 F5: Harnu's MCP server for this one session, or none. Asked only for a client that takes it. */
+  mcp?: () => Promise<LaunchRequest['mcp']>
   /**
    * BUG-24: asked once, if this launch fails: whether no other launch or live PTY holds the row. False
    * leaves what the adapter and the router hold for it, which is the other one's. Absent: true.
@@ -125,6 +132,8 @@ export interface AgentLaunchDeps {
   releaseLaunch?: (provider: ProviderId, harnuSessionId: string) => void
   /** T545 D7: whether the client's manifest (probed) says it can receive a message. */
   receivesMessages?: (provider: ProviderId) => boolean | Promise<boolean>
+  /** T545 F5: which of Harnu's own settings the client's manifest takes (absent: none). */
+  injects?: typeof injectsAtLaunch
   /** The client's saved launch defaults; absent or null = none. */
   launchDefaults?: (
     provider: ProviderId,
@@ -172,6 +181,7 @@ const DEFAULT_DEPS: AgentLaunchDeps = {
   releaseLaunch: (provider, harnuSessionId) =>
     releaseAdapterSession(provider, { harnuSessionId }, 'stop'),
   receivesMessages: manifestReceivesMessages,
+  injects: injectsAtLaunch,
   launchDefaults: savedLaunchDefaults
 }
 
@@ -261,13 +271,22 @@ export async function resolveAgentLaunch(
     const defaults = deps.launchDefaults
       ? await deps.launchDefaults(opts.provider, opts.cwd, opts.options)
       : null
+    const injects = deps.injects?.(opts.provider)
+    const instructions = injects?.instructions ? await opts.instructions?.() : undefined
+    const mcp = injects?.mcp ? await opts.mcp?.() : undefined
     const req = {
       harnuSessionId: opts.harnuSessionId,
       cwd: opts.cwd,
-      ...launchFields(opts, defaults)
+      ...launchFields(opts, defaults),
+      ...(instructions ? { instructions } : {}),
+      ...(mcp ? { mcp } : {})
     }
     if (opts.resumeNativeId && !adapter.resume) {
       throw new AgentLaunchError('NO_RESUME', `${adapter.displayName} cannot resume a session`)
+    }
+    const { forkFromNativeId } = opts
+    if (forkFromNativeId && !adapter.fork) {
+      throw new AgentLaunchError('NO_FORK', `${adapter.displayName} cannot fork a session`)
     }
     const mints = deps.mintsSessionId?.(opts.provider) ?? true
     // T545 E1: a client that returns its own id starts a new session under none; the row binds later.
@@ -291,11 +310,15 @@ export async function resolveAgentLaunch(
         armed = true
         deps.noteLaunch?.(opts.provider, opts.harnuSessionId)
       }
-      result = await adapter.launch({
+      const fresh = {
         ...withTool,
         ...(nativeId !== null ? { nativeId } : {}),
         ...(opts.prompt ? { prompt: opts.prompt } : {})
-      })
+      }
+      result =
+        forkFromNativeId && adapter.fork
+          ? await adapter.fork({ ...fresh, fromNativeId: forkFromNativeId })
+          : await adapter.launch(fresh)
     }
   } catch (err) {
     if (opts.endsRow?.() ?? true) {

@@ -90,7 +90,12 @@ describe('a text whose every line ends in CRLF', () => {
     ['a header in a text that is no diff', `${HEAD}a\r\n`, false],
     ['a diff that changes only the endings', `${HEAD}-a\r\n+a\n`, true],
     ['a changed line that looks like a header', `${HEAD}-a\r\n+@@ -1 +1 @@\n`, true],
-    ['a header after a carriage return', `${HEAD}-a\r@@ -1 +1 @@\n+a\r\n`, true]
+    ['a header after a carriage return', `${HEAD}-a\r@@ -1 +1 @@\n+a\r\n`, true],
+    [
+      'a last line that ends in a carriage return',
+      `${HEAD} a\r\n-b${NO_NEWLINE}+b\r${NO_NEWLINE}`,
+      true
+    ]
   ])('is not one with %s', (_, text, diff) => {
     expect(fromCrlf(text, diff)).toBeNull()
   })

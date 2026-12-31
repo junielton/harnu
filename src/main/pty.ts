@@ -1,7 +1,7 @@
 import { DEFAULT_SESSION_PROVIDER, isBareSessionUuid } from '../shared/session-id'
 import { spawn, IPty } from 'node-pty'
 import { randomUUID } from 'crypto'
-import type { Posture, ProviderId } from '../shared/agent-adapter'
+import type { LaunchRequest, Posture, ProviderId } from '../shared/agent-adapter'
 import { resolveAgentLaunch } from './agent-launch'
 import { ipcMain, BrowserWindow } from 'electron'
 import os from 'os'
@@ -66,7 +66,8 @@ import {
   setCompanionSpawnKindResolver
 } from './companion/host'
 import { pruneTaskState } from './hook-bridge'
-import { getTaskState } from './detect/task-state-hub'
+import { getTaskState, rekeyTaskState } from './detect/task-state-hub'
+import { rekeyAdapterTelemetry } from './telemetry-store'
 import type { TaskState } from './hook-state'
 import { RingBuffer } from './pty-ring-buffer'
 import { foregroundProcessName } from './detect/foreground-process'
@@ -125,12 +126,13 @@ import {
   setScreenModel
 } from './terminal-screen'
 import type { SpawnKind } from '../shared/spawn-kind'
-import { adapterFor } from './adapter-registry'
+import { adapterFor, knownProviders } from './adapter-registry'
 import {
   adapterBindings,
   addRouterSink,
   cancelAdapterLaunch,
   noteKnownSession,
+  readsHooks,
   releaseAdapterBinding,
   releaseAdapterSession,
   routeAdapterEvent,
@@ -510,6 +512,8 @@ export interface CreateOpts {
     provider: ProviderId
     /** Resume this native session instead of starting a new one. */
     resumeNativeId?: string
+    /** T545 F5: start with a copy of this native session. */
+    forkFromNativeId?: string
     model?: string
     effort?: string
     posture?: Posture
@@ -570,6 +574,8 @@ interface PtyRec {
    * `session.ended` under it.
    */
   endedKey?: string
+  /** T545 F5: Harnu's MCP server as this process holds it; its token ends with the process. */
+  mcp?: ClientMcp
   /** What this PTY is, so `pty:list` can hand it back for re-adoption. */
   kind: PtyKind
   /** Current grid size, kept fresh on resize so adoption spawns at parity. */
@@ -610,6 +616,8 @@ interface PtyRec {
    * first hook binds the row (`identity.bound`).
    */
   agent?: AgentPtyIdentity
+  /** T545 F5: the conversations its terminal was on before `agent.nativeId`. */
+  leftNativeIds?: Set<string>
   /**
    * T257: the `--session-id` a `claude-new` spawn was handed, which is the sid its mod binding
    * reports. Lets the review selection find the PTY of a companion that has no binding yet.
@@ -705,6 +713,54 @@ let recipientConfigWriter: ((scope: Scope) => Promise<string | undefined>) | nul
 /** Wire the recipient-config writer (called once by the MCP server's registration). */
 export function setRecipientConfigWriter(fn: (scope: Scope) => Promise<string | undefined>): void {
   recipientConfigWriter = fn
+}
+
+/** T545 F5: Harnu's MCP server for one launch of another client's session, and the end of its token. */
+export interface ClientMcp {
+  mcp: NonNullable<LaunchRequest['mcp']>
+  /** The session's address, once it is known: what its calls are recorded as. */
+  runsAs(address: string): void
+  /** The token is refused from here on, also on a connection that is open. */
+  end(): void
+}
+
+let clientMcpProvider: (cwd: string) => Promise<ClientMcp | undefined> = async () => undefined
+
+/** Wire the server that gives a client's session its credential (called once by the MCP server). */
+export function setClientMcpProvider(fn: (cwd: string) => Promise<ClientMcp | undefined>): void {
+  clientMcpProvider = fn
+}
+
+/** The credentials in use, by the row whose process holds each one. */
+const clientMcps = new Set<{ provider: ProviderId; row: string; end(): void }>()
+
+/**
+ * The server for a session, or undefined where a Claude session would not get the whole of it either:
+ * one an agent starts, a read-only one, one an automation's run started, or a copy of one.
+ */
+async function clientMcpFor(
+  opts: CreateOpts,
+  agent: NonNullable<CreateOpts['agent']>,
+  row: string
+): Promise<ClientMcp | undefined> {
+  if (opts.spawnedBy === 'agent' || opts.agentControlled || opts.readOnly) return undefined
+  await tickSessionsReady()
+  const native = [agent.resumeNativeId, agent.forkFromNativeId].filter((n) => n !== undefined)
+  const ids = [row, ...native, ...native.map((n) => sessionAddress(agent.provider, n))]
+  if (ids.some(isWithheldSession)) return undefined
+  const given = await clientMcpProvider(opts.cwd ?? os.homedir()).catch(() => undefined)
+  if (!given) return undefined
+  const held = {
+    provider: agent.provider,
+    row,
+    end() {
+      clientMcps.delete(held)
+      given.end()
+    }
+  }
+  clientMcps.add(held)
+  const mcp = { ...given.mcp, leftOut: () => held.end() }
+  return { ...given, mcp, end: () => held.end() }
 }
 
 export function setScopedMcpArgsProvider(fn: (scope: Scope) => Promise<string[]>): void {
@@ -907,7 +963,17 @@ addRouterSink(({ provider, event }) => {
       a.nativeId === null
         ? launchingResumes.has(sessionAddress(provider, event.nativeId))
         : launchingHolders.has(a.harnuSessionId)
-    if (!launching) a.nativeId = event.nativeId
+    if (launching || a.nativeId === event.nativeId) continue
+    if (a.nativeId !== null) (rec.leftNativeIds ??= new Set()).add(a.nativeId)
+    a.nativeId = event.nativeId
+  }
+})
+
+/** T545 F5: a session that lost its server runs no more, though its terminal may still be open. */
+addRouterSink(({ provider, event }) => {
+  if (event.type !== 'provider.error' || event.kind !== 'disconnected') return
+  for (const held of [...clientMcps]) {
+    if (held.provider === provider && held.row === event.ref.harnuSessionId) held.end()
   }
 })
 
@@ -1034,6 +1100,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     if (!ptyId) return
     const rec = ptys.get(ptyId)
     if (!rec) return
+    rec.mcp?.end()
     flushNow(ptyId)
     if (rec.flush.timer) clearTimeout(rec.flush.timer)
     // BUG-70 §3.1: tag BEFORE `.kill()` — `onExit` can fire on a later tick, and
@@ -1236,7 +1303,34 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // T545 C4: the row reached its transcript, so its `identity.bound` is spent. Dropped here so a
     // reloaded renderer never pulls it back and serves it ahead of a later claim for that id.
     releaseAdapterBinding(fromKey)
+    if (rec?.agent) rekeyAgentRow(rec.agent, fromKey, toKey, rec.leftNativeIds?.has(toKey) === true)
   })
+
+  /**
+   * T545 F5: an agent's row moved. What its adapter told of it moves too, now: the renderer asks
+   * `hooks:stateFor` right after. The router knows the row by the id it was launched with, which is
+   * not always the key it leaves. A terminal that went on with another conversation meanwhile is bound
+   * again, at the row's new key.
+   */
+  function rekeyAgentRow(
+    agent: AgentPtyIdentity,
+    fromKey: string,
+    toKey: string,
+    toOneItLeft: boolean
+  ): void {
+    rekeyTaskState(fromKey, toKey)
+    rekeyAdapterTelemetry(fromKey, toKey)
+    const { provider, harnuSessionId, nativeId } = agent
+    releaseAdapterBinding(harnuSessionId)
+    if (!toOneItLeft || nativeId === null || nativeId === toKey) return
+    routeAdapterEvent(provider, {
+      ref: { harnuSessionId, nativeId },
+      at: Date.now(),
+      type: 'identity.bound',
+      harnuSessionId,
+      nativeId
+    })
+  }
 
   /** The operator showed this session (T119). Feeds the LRU's focus axis. */
   ipcMain.on('pty:touchFocus', (_e, sessionKey: string) => {
@@ -1330,6 +1424,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
 }
 
 export function killAllPtys(): void {
+  for (const held of [...clientMcps]) held.end()
   for (const [id, rec] of ptys) {
     if (rec.flush.timer) clearTimeout(rec.flush.timer)
     try {
@@ -1551,6 +1646,7 @@ export function livePtyFolders(): string[] {
 function destroyPty(id: string, flushNow: (id: string) => void): string | undefined {
   const rec = ptys.get(id)
   if (!rec) return undefined
+  rec.mcp?.end()
   // Flush remaining buffer so callers don't lose data on rapid create/destroy.
   flushNow(id)
   if (rec.flush.timer) clearTimeout(rec.flush.timer)
@@ -1796,6 +1892,7 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
     if (launch.launchingHolder !== undefined) heldEnds.delete(launch.launchingHolder)
     return id
   } catch (err) {
+    launch.mcp?.end()
     const endsRow = failLaunch(launch)
     const row = launch.failedRow
     // T545 F5: the row was bound to a session that will not run: nothing else would let go of it.
@@ -1858,6 +1955,8 @@ interface LaunchGuard {
   /** BUG-24: {@link failLaunch}'s answer and its row, kept for its second caller. */
   endsRow?: boolean
   failedRow?: string
+  /** T545 F5: the MCP server this launch's session got. */
+  mcp?: ClientMcp
 }
 
 /**
@@ -2001,6 +2100,17 @@ async function createPtyUnguarded(
     const existing = sessionIndex.getPtyId(opts.sessionKey)
     if (existing && ptys.has(existing)) return existing
   }
+  const id = randomUUID()
+  // S-12, as for Claude below: a new session of another client that a run asked for. Its row is in the
+  // run set before anything here can fail, for the operator can start a failed row again much later;
+  // its own id goes there before its terminal starts.
+  if (opts.agent && (opts.agentControlled || opts.spawnedBy === 'agent') && !opts.readOnly) {
+    const { resumeNativeId, forkFromNativeId, prompt } = opts.agent
+    const claim = { agentControlled: !!opts.agentControlled, prompt }
+    if (!resumeNativeId && !forkFromNativeId && takeRunSpawn(opts.cwd ?? '', Date.now(), claim)) {
+      await noteRunSpawnedSession(opts.sessionKey ?? `synthetic-${id}`)
+    }
+  }
   // U2.3a (design C3): a session or terminal starting in a shelved worktree brings it back first.
   // Every spawn funnels through here (resume, new session, terminal, MCP `spawn_terminal`), so this
   // is the one place. A failed restore must never start anything in another folder (BUG-144 shape):
@@ -2020,7 +2130,6 @@ async function createPtyUnguarded(
   // parks nobody and lets the spawn through — when nothing is eligible (spec §3.5).
   if (opts.sessionKey) runPolicy('cap')
 
-  const id = randomUUID()
   const kind: PtyKind = opts.kind ?? 'shell'
 
   // Resolve binary + args per kind. `claude-*` paths surface a clear error
@@ -2328,6 +2437,8 @@ async function createPtyUnguarded(
       harnuSessionId: opts.sessionKey ?? `synthetic-${id}`,
       nativeId: null
     }
+    // T545 F5: a conversation its terminal left is opened by itself again: what is told of it is its own.
+    if (!rowIsHeld(agentRoute.harnuSessionId)) sessionIndex.forgetAlias(agentRoute.harnuSessionId)
     // BUG-24: a closed process's late end is not routed, so its binding can still be here, and a new
     // session of a returned-id client could not bind over it. A resume keeps it: if the resume fails,
     // the old end still finds that process's held call at the bound address.
@@ -2345,17 +2456,37 @@ async function createPtyUnguarded(
     launch.launchingProvider = agentRoute.provider
     count(launchingHolders, agentRoute.harnuSessionId)
     count(launchingProviders, agentRoute.provider)
+    const agentRow = agentRoute.harnuSessionId
     const agentLaunch = await resolveAgentLaunch({
       provider: opts.agent.provider,
       cwd: opts.cwd ?? os.homedir(),
       harnuSessionId: agentRoute.harnuSessionId,
       ...(opts.agent.resumeNativeId ? { resumeNativeId: opts.agent.resumeNativeId } : {}),
+      ...(opts.agent.forkFromNativeId ? { forkFromNativeId: opts.agent.forkFromNativeId } : {}),
       ...(opts.agent.model ? { model: opts.agent.model } : {}),
       ...(opts.agent.effort ? { effort: opts.agent.effort } : {}),
       ...(opts.agent.posture ? { posture: opts.agent.posture } : {}),
       ...(opts.agent.prompt ? { prompt: opts.agent.prompt } : {}),
       ...(opts.agent.options !== undefined ? { options: opts.agent.options } : {}),
       endsRow: () => failLaunch(launch),
+      // T545 F5: what a Claude session is told too, for a client whose manifest takes instructions.
+      instructions: async () => {
+        const doc = harnuPreambleProvider()
+        const mode = await resolveModeContract(opts.mode)
+        return [doc, mode].filter(Boolean).join('\n\n')
+      },
+      mcp: async () => {
+        launch.mcp = await clientMcpFor(opts, opts.agent!, agentRow)
+        if (opts.agent!.resumeNativeId) {
+          launch.mcp?.runsAs(sessionAddress(opts.agent!.provider, opts.agent!.resumeNativeId))
+        }
+        if (!launch.mcp) return undefined
+        // It asks for draft cards, which only a session with Harnu's verbs can make.
+        const board = harnuPreambleProvider()
+          ? autoOrganizeLine(await getUserProjectAutoOrganize(opts.cwd ?? ''))
+          : ''
+        return { ...launch.mcp.mcp, ...(board ? { instructions: board } : {}) }
+      },
       // T545 D7: a session Harnu starts for an agent can read the messages sent to it, never the
       // operator's own (message_session refuses those anyway).
       ...(opts.spawnedBy === 'agent' && !opts.readOnly && recipientConfigWriter
@@ -2371,6 +2502,11 @@ async function createPtyUnguarded(
     })
     messageToolLaunched = agentLaunch.messageTool
     agentRoute.nativeId = agentLaunch.nativeId
+    if (agentLaunch.nativeId !== null) {
+      const address = sessionAddress(agentRoute.provider, agentLaunch.nativeId)
+      launch.mcp?.runsAs(address)
+      if (isWithheldSession(agentRow)) await noteRunSpawnedSession(address)
+    }
     // The adapter announced `session.started`: a failure from here on routes the end.
     announceLaunch(launch, agentRoute.harnuSessionId)
     launch.announcedProvider = agentRoute.provider
@@ -2466,6 +2602,7 @@ async function createPtyUnguarded(
     cwd: runCwd,
     stageFolder: opts.cwd ?? '',
     ...(agentRoute ? { agent: agentRoute } : {}),
+    ...(launch.mcp ? { mcp: launch.mcp } : {}),
     ...(kind === 'claude-new' && opts.claudeSessionId
       ? { claudeSessionId: opts.claudeSessionId }
       : {})
@@ -2604,6 +2741,7 @@ async function createPtyUnguarded(
         }
       }
 
+      rec.mcp?.end()
       releaseCompanionSpawn(companionOwner, 'pty-exit')
       // After the sideload retry above, which respawns from the same argv.
       removeSpilledPromptFiles(id)
@@ -2623,11 +2761,16 @@ async function createPtyUnguarded(
         terminalRegistry.hasPty(id) ? tailSnapshot(ptys.get(id)?.ring.snapshot() ?? '') : undefined
       )
       if (terminalRec) scheduleScreenModelDrop(terminalRec.terminalId, TOMBSTONE_MS)
+      // T545 F5: with no hook to tell the end, the exit itself does.
+      const client = rec.agent?.provider
+      const endsItsRow =
+        client !== undefined && knownProviders().includes(client) && !readsHooks(client)
       getWindow()?.webContents.send('pty:exit', {
         id,
         exitCode: evt.exitCode,
         signal: evt.signal,
-        reason
+        reason,
+        ...(endsItsRow ? { endsItsRow } : {})
       })
       const r = ptys.get(id)
       if (r?.flush.timer) clearTimeout(r.flush.timer)

@@ -43,6 +43,16 @@ import {
 } from '../../src/main/automations/tick-sessions'
 import { sessionEvent } from '../../src/main/automations/events-core'
 import { tickSessions } from '../../src/main/automations/tick-sessions'
+import { registerFactoryForTests } from '../../src/main/adapter-registry'
+import {
+  loadExperimentalClients,
+  resetExperimentalClientsForTests
+} from '../../src/main/experimental-clients'
+import {
+  createServerShapedAdapter,
+  SERVER_SHAPED_MANIFEST,
+  SERVER_SHAPED_PROVIDER_ID as P
+} from '../fakes/server-shaped-adapter'
 import { realTmpdir } from '../helpers/tmp'
 
 /** The three session events AC-4 names, through the real rule and the real set. */
@@ -109,6 +119,26 @@ describe("create_session on a run's credential", () => {
     // AC-4: the child that stops, fails or needs input fires no session trigger; an operator's does.
     expect(firesFor(REAL)).toEqual([undefined, undefined, undefined])
     expect(firesFor(PEER)).toEqual(['stopped', 'failed', 'needs-input'])
+  })
+
+  it("notes another client's session by its address, which its events and a restart go by", async () => {
+    await loadExperimentalClients(async () => [P], {})
+    const undo = registerFactoryForTests(P, {
+      make: () => createServerShapedAdapter({ dir: repo }),
+      defaults: SERVER_SHAPED_MANIFEST
+    })
+    try {
+      const res = await handler('create_session')(
+        { folder: repo, provider: P, prePrompt: 'Add the search box' },
+        { folder: repo, folders: [], denyFolders: [], bridge: bridge([]), caller: runCaller() }
+      )
+      expect(res.isError, res.content[0]?.text).toBeFalsy()
+    } finally {
+      undo()
+      resetExperimentalClientsForTests()
+    }
+    expect(isWithheldSession(`${P}:${REAL}`)).toBe(true)
+    expect(firesFor(`${P}:${REAL}`)).toEqual([undefined, undefined, undefined])
   })
 
   it("an operator's or a session's create_session notes nothing", async () => {

@@ -100,8 +100,10 @@ export class FakeCodex {
   constructor(opts: FakeCodexOptions = {}) {
     this.stopped = opts.stopped ?? (() => Promise.resolve())
     this.on('initialize', (c) => c.reply({ userAgent: 'fake/0.180.0' }))
+    this.on('config/read', (c) => c.reply({ config: {}, origins: {}, layers: [] }))
     this.on('thread/start', (c) => c.reply(this.threadAnswer(`thr-${++this.threads}`)))
     this.on('thread/resume', (c) => c.reply(this.threadAnswer(String(c.params.threadId))))
+    this.on('thread/fork', (c) => c.reply(this.threadAnswer(`fork-${++this.threads}`)))
     this.on('thread/name/set', (c) => c.reply({}))
     this.on('turn/interrupt', (c) => c.reply({}))
     this.on('thread/turns/list', (c) =>
@@ -115,6 +117,11 @@ export class FakeCodex {
 
   on(method: string, fn: (call: FakeCall) => void): void {
     this.script.set(method, fn)
+  }
+
+  /** What answers a method now, to script around it. */
+  scripted(method: string): (call: FakeCall) => void {
+    return this.script.get(method) ?? ((c) => c.fail(`unknown method ${method}`, -32601))
   }
 
   receive(call: FakeCall): void {

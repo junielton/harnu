@@ -438,11 +438,17 @@ How this departs from the RFC's command list, and why:
 | OpenCode 2  | 10 s | The event stream is open before launch, and `session.created` arrived within milliseconds in the spike. A server Harnu starts was listening before the harness's fixed 3 s wait ended (the listen itself was not timed), so 10 s covers a cold server. |
 | Copilot     | 30 s | Provisional, hook-shaped like Claude. Set from a measurement in D1.                                                                                                                                                                                    |
 | Antigravity | 10 s | Measured (T545 E4, agy 1.5.30): ten cold launches, ptyCreate to the first hook, p99 2381 ms, so 3 × p99 rounded up to 5 s. The first event is the `SessionStart` hook, which fires on the first prompt (A6), so M counts from the first prompt.        |
+| Codex       | 5 s  | Measured (T545 F5, Codex 0.180.0): ten cold launches, ptyCreate to `identity.bound`, 492 ms at most, so 3 × that rounded up to 5 s. The first event is Codex's answer to `thread/start` or `thread/resume`, on Harnu's own connection.                 |
 
 Where M starts is declared too (`liveness.countsFrom`, added in T545 E5): `launch` (the default) or
 `first-prompt`. A `first-prompt` client is armed at the first Enter Harnu writes into its PTY, or at launch when
 its first prompt is on the command line, so an idle session nobody has prompted never shows "no signal". The clock
 stays in Harnu's signal monitor for every adapter; only its start moves.
+
+Codex's M is a formality today. Its adapter tells `session.started` only once Codex has answered, together with the
+thread's state, so the clock starts and stops at once. A Codex that hangs at its start ends in a launch error after the
+adapter's own time limits (10 s for the server, 30 s for a request), not in "no signal". M would show only for an
+answer whose state Harnu does not know.
 
 The rule for setting M: three times the measured cold-start p99 on the reference fleet (P8), rounded up to 5 s,
 floor 5 s, ceiling 60 s. The ceiling keeps "no signal" visible before `create_session`'s own deadline. Until C5
@@ -669,6 +675,30 @@ from the spike:
   §8 gives `TelemetryReading` a `sessionTokens` and a `turnTokensKnown`.
 - **2026-12-29, T545 F5 (Codex approvals):** §3 adds `sessionCwd` and `reason` to `approval.requested` and says how an
   adapter tells a subagent's request and a lost connection; §4 says when a running row moves to another session.
+- **2026-12-30, T545 F5 (Codex listing):** Codex lists its sessions through a server: a running one, or one started for
+  the question, whose answer then stands for 10 minutes. A row that moves to another session takes its state and tokens
+  along, and the session it left is listed by itself. `fork` is a way to launch (`fork` beside `launch` and `resume`), offered where the
+  manifest says so. `instructionInjection` decides whether a launch carries Harnu's instructions
+  (`LaunchRequest.instructions`), so Copilot and Antigravity launch as before. §5 has Codex's measured deadline.
+  Codex takes them in place of the operator's own `developer_instructions`, so its adapter reads those first and sends
+  both, or leaves Harnu's out when it cannot tell what the operator's are.
+  `mcpRegistration` is `launch` for Codex. A command it runs can read its server's environment
+  ([study](../studies/T545-F5-codex-0.180-recheck.md), L5), so Codex never gets Harnu's own token. Each launch gets a
+  random bearer that the control server knows only in memory and refuses once the session's process, terminal or
+  server is gone, or Harnu is. It grants what an ordinary client may do; the server fills in the session's own id and
+  records its calls under it. Codex's config hides the variable from commands, except in a thread its terminal opens. A command outside
+  the sandbox can also read it from the server's process, and so can the operator's own `notify` and hooks. A session
+  an automation's run started is kept without the server by its address (`codex:<id>`), also after a restart or
+  a first start that failed. A fork of it opens without the server too, and is the operator's own session once it is opened
+  again. `LaunchRequest.mcp.leftOut` is how an adapter says that a session starts without the server after all: the
+  bearer ends there.
+- **2026-12-30, T545 F5 (Codex folder trust):** a new Codex session that could write starts only where the operator
+  trusts the folder. Codex has no request that tells, so the adapter asks a second Codex, for a moment, in a home of
+  Harnu's own that holds only the operator's list and, outside git, their `project_root_markers`
+  ([study](../studies/T545-F5-codex-0.180-recheck.md), T1). It is first asked about a folder nobody trusts, a repository
+  of its own, so nothing above Harnu's data folder counts for the answer. It adds
+  131 ms at the median (134 ms where the project has a `.codex`); the 5 s of §5 stand. `ServerSpec.ownEnv` gives such a server none of the operator's
+  environment but what finds programs.
 
 ### 11. IPC: rename once, no alias layer
 

@@ -126,7 +126,7 @@ The **General** tab has a SIDEBAR section that controls how the folder/session l
 
 While "Show other agent CLIs as Unmanaged" is on, a second list names the CLIs Harnu recognizes in a terminal but does not run (Codex, Aider).
 
-Below them, **What each client can do** is a table with one row per Harnu feature and one column per client. A check means the feature works with that client. Otherwise the cell says what Harnu does instead: **Hidden**, **Refused**, **Not delivered**, **Not registered**, or **Unknown** while Harnu has not read the client's capabilities yet. Every cell comes from what the installed client reports, the same data the rest of the app reads, so the table never disagrees with what you see elsewhere. The **Approval Inbox** row reads **In the client** for Claude Code, whose permission prompts Harnu never answers, and a check for Copilot CLI and Antigravity CLI, whose tool calls wait for you in Needs you.
+Below them, **What each client can do** is a table with one row per Harnu feature and one column per client. A check means the feature works with that client. Otherwise the cell says what Harnu does instead: **Hidden**, **Refused**, **Not delivered**, **Not registered**, or **Unknown** while Harnu has not read the client's capabilities yet. Every cell comes from what the installed client reports, the same data the rest of the app reads, so the table never disagrees with what you see elsewhere. The **Approval Inbox** row reads **In the client** for Claude Code, whose permission prompts Harnu never answers, and a check for Copilot CLI, Antigravity CLI and Codex CLI, whose requests wait for you in Needs you.
 
 ## Experimental clients
 
@@ -176,6 +176,27 @@ for your Allow or Deny in Needs you (see
 [Antigravity CLI sessions](approval-inbox.md#antigravity-cli-sessions-experimental)). Harnu changes nothing else
 in that file. It removes the group when you turn the client off, or at the next start after you
 remove the key by hand, but only if Harnu wrote it there.
+
+**Codex CLI** (`codex`) is the third. Settings → Clients does not list it yet either: turn it on with
+`"experimentalClients": ["codex"]` or `HARNU_EXPERIMENTAL_CLIENTS=codex`, and restart Harnu. To have more than one
+client on, name them together, as in `["copilot", "codex"]`. Harnu then starts Codex sessions, answers their
+requests from Needs you and lists your past Codex conversations; see
+[Codex CLI sessions](sessions.md#codex-cli-sessions-experimental) for what works and what does not yet. Each session runs
+on a Codex server that Harnu starts and stops. It uses your own Codex sign-in and settings, and Harnu itself changes no
+Codex settings file. Your own `developer_instructions` stay, with Harnu's text after them. **Harnu never makes
+Codex trust a folder.** Codex would save a folder it does not know as trusted, without a question, when Harnu starts a
+session there that can write, and the settings in its `.codex` could then run code. So before such a start Harnu asks
+Codex which folders you trust, and starts nothing where Codex would save another one. (A folder with neither git nor a
+`.codex` starts at once, for Codex saves nothing there. If your Codex settings have `project_root_markers`, that is so
+only without one of those markers in the folder or above it.) It tells you to run `codex` there once and answer its
+question, or names the entry to add to Codex's `config.toml` where that question would not help: in a folder below such
+a marker, and where only a part of a project's `.codex` folders is trusted. **One exception:** a folder that you
+trust yourself is refused too while a `.codex` above it, up to the repository or the folder with the marker, is not trusted. Codex would save
+nothing there, but Harnu starts nothing until you add the entry it names. If Codex cannot read its own settings, or those of a
+project you trust, Harnu names the file and starts nothing that can write. **In a git repository your answer counts for the whole repository**, with all its folders and worktrees
+([one exception](sessions.md#codex-cli-sessions-experimental)). The check takes less than a fifth of a second. It runs a second Codex for that moment, in a folder of Harnu's own, without your
+sign-in and without a request to a model. If you take the trust away in the few milliseconds between the check and the
+start, Harnu does not notice. The conversations are saved where Codex always saves them.
 
 ## Quitting
 

@@ -187,6 +187,19 @@ export function mintsSessionIdFor(provider: ProviderId): boolean {
 }
 
 /**
+ * T545 F5: which of Harnu's own settings `provider`'s declared manifest takes at launch: the
+ * instructions, and the MCP server. Like {@link mintsSessionIdFor} it answers before any probe.
+ * Neither for an unknown provider.
+ */
+export function injectsAtLaunch(provider: ProviderId): { instructions: boolean; mcp: boolean } {
+  const d = factories.get(provider)?.defaults
+  return {
+    instructions: d?.instructionInjection === 'append',
+    mcp: d?.mcpRegistration === 'launch'
+  }
+}
+
+/**
  * T545 E5: where `provider`'s "no signal" deadline starts (ADR-0028 §5). Like {@link mintsSessionIdFor}
  * it is a fact about how the client starts, not its version, so the factory's declared value answers
  * from the first launch, before any probe. `launch` for an unknown provider.
