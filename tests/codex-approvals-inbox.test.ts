@@ -206,6 +206,16 @@ describe('the operator’s click', () => {
     expect((await shown(1))[0]).toMatchObject({ view: 'part', cwd: join(dir, 'other') })
   })
 
+  it('on a plain command: the row says it may run without the sandbox, with Allow at once', async () => {
+    const p = await open()
+    p.s.askCommand(3, p.thread, own())
+    expect((await shown(1))[0]).toMatchObject({
+      view: 'whole',
+      answers: ['allow', 'deny'],
+      mayLeaveSandbox: true
+    })
+  })
+
   // BUG-37: Allow gave the command network access that the row did not name.
   it('on a command that asks for more access: the row names it, and Allow is once', async () => {
     const p = await open()
@@ -217,6 +227,7 @@ describe('the operator’s click', () => {
       view: 'part',
       access: [{ kind: 'network' }, { kind: 'write', path: join(dir, 'other') }]
     })
+    expect(row).not.toHaveProperty('mayLeaveSandbox')
     expect(await click(row.requestId, 'allow')).toMatchObject({ ok: true })
     expect(p.s.answers()).toEqual([[3, { decision: 'accept' }]])
   })

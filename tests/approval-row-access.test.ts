@@ -101,3 +101,18 @@ describe('the access a call asks for', () => {
     expect(mountRow().find('[data-approval-access]').exists()).toBe(false)
   })
 })
+
+describe('a command that may run without the sandbox', () => {
+  const plain = { view: 'whole', toolInput: { command: 'ls', cwd: OWN } }
+  const line = (w: VueWrapper) => w.find('[data-approval-sandbox]')
+
+  it('says so, with Allow at once', () => {
+    const w = mountRow({ ...plain, mayLeaveSandbox: true })
+    expect(line(w).text()).toBe("If you allow it, it may run without codex's sandbox.")
+    expect(answers(w)).toEqual(['Allow', 'Deny'])
+  })
+
+  it('has no such line when Harnu does not know of it', () => {
+    expect(line(mountRow(plain)).exists()).toBe(false)
+  })
+})

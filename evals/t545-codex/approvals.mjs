@@ -43,6 +43,8 @@ const inProj = (f) => existsSync(path.join(d.proj, f))
 
 /** Harnu again, over a home with a Codex feature on (`access`). */
 let wide, wideHome
+/** And over one with a rule, for the commands that leave the sandbox (`sandbox`). */
+let loose, looseHome
 
 const scenarios = {
   async allow() {
@@ -167,6 +169,112 @@ const scenarios = {
       'a command that asks for nothing more is as with the feature off',
       plain.view === 'whole' && !('access' in plain) && plain.answers.join() === 'allow,deny',
       plain
+    )
+  },
+  // Which allowed commands leave Codex's sandbox. Codex's request has no field that says it.
+  async sandbox() {
+    looseHome = await L.makeHome('sandbox', {
+      extraToml: '\n[features]\nexec_permission_approvals = true\n'
+    })
+    await fs.mkdir(path.join(looseHome.codexHome, 'rules'), { recursive: true })
+    await fs.writeFile(
+      path.join(looseHome.codexHome, 'rules', 'default.rules'),
+      'prefix_rule(pattern = ["cp"], decision = "prompt")\n'
+    )
+    loose = await startHarnu(looseHome)
+    facts.sandbox = {}
+    const start = async (name, req) => {
+      const { spec } = await loose.open(name, req)
+      await L.tuiStart(name, looseHome, spec.args)
+      await L.tuiWait(name, /Ask Codex/, { what: 'the TUI' })
+      const asked = () => loose.of(name).filter((e) => e.type === 'approval.requested')
+      let seen = 0
+      const next = async () => {
+        const q = await until(`request ${++seen} of ${name}`, () => asked()[seen - 1])
+        const row = loose.rowOf(q)
+        return {
+          q,
+          row,
+          allow: () => loose.adapter.answerApproval(q.ref, q.requestId, 'allow-once')
+        }
+      }
+      let turns = 0
+      const ended = () => until(`the end of turn ${++turns}`, () => loose.ends(name)[turns - 1])
+      return { type: (text) => L.tuiSubmit(name, text), next, ended }
+    }
+    const out = (f) => path.join(OUTSIDE, f)
+    /** Allow each request of one command: what its rows said, and whether it wrote outside the sandbox. */
+    const run = async (s, what, file, text, times = 1) => {
+      await fs.rm(out(file), { force: true })
+      await s.type(text)
+      const rows = []
+      for (let i = 0; i < times; i++) {
+        const { row, allow } = await s.next()
+        rows.push({ says: row.mayLeaveSandbox === true, answers: row.answers, reason: row.reason })
+        await allow()
+      }
+      await s.ended()
+      const left = existsSync(out(file))
+      await fs.rm(out(file), { force: true })
+      facts.sandbox[what] = { rows, left }
+      return { says: rows.map((r) => r.says), left }
+    }
+    const tells = (what, r, says, left) =>
+      check(what, r.says.join() === says.join() && r.left === left, r)
+
+    const ask = await start('sb-ask', {})
+    tells(
+      'a command that asks to leave the sandbox leaves it, and its row says it may',
+      await run(ask, 'escalated', 'esc.txt', `ESC touch '${out('esc.txt')}'`),
+      [true],
+      true
+    )
+    tells(
+      'one that a rule asks about stays in it; Codex does not say so, and the row says it may leave',
+      await run(ask, 'rule', 'rule.txt', `SHELL cp notes.txt '${out('rule.txt')}'`),
+      [true],
+      false
+    )
+    const wider = {
+      cmd: `touch '${out('wider.txt')}'`,
+      sandbox_permissions: 'with_additional_permissions',
+      additional_permissions: { network: { enabled: true } },
+      justification: 'fetch notes'
+    }
+    const wide = `CALL exec_command ${JSON.stringify(wider)}`
+    tells(
+      'one that asks for more access stays in it, and its row does not say it may leave',
+      await run(ask, 'more access', 'wider.txt', wide),
+      [false],
+      false
+    )
+    tells(
+      'in a read-only session a command leaves it too',
+      await run(
+        await start('sb-read', { posture: 'read-only' }),
+        'read-only',
+        'read.txt',
+        `ESC touch '${out('read.txt')}'`
+      ),
+      [true],
+      true
+    )
+    // The granular policy is the one under which Codex asks a second time, after the sandbox stopped a command.
+    const toml = path.join(looseHome.codexHome, 'config.toml')
+    const granular =
+      '{ granular = { sandbox_approval = true, rules = true, mcp_elicitations = true, request_permissions = true, skill_approval = true } }'
+    await fs.writeFile(toml, (await fs.readFile(toml, 'utf8')).replace('"on-request"', granular))
+    tells(
+      'with a granular policy one that a rule asks about leaves it when Codex asks a second time',
+      await run(
+        await start('sb-twice', { posture: undefined }),
+        'asked twice',
+        'twice.txt',
+        `SHELL cp notes.txt '${out('twice.txt')}'`,
+        2
+      ),
+      [true, true],
+      true
     )
   },
   async deny() {
@@ -345,24 +453,28 @@ async function attempt(name) {
         .split('\n')
         .filter((l) => l.trim())
         .slice(-15),
-      events: (wide ?? harnu).of(name).slice(-8)
+      events: (loose ?? wide ?? harnu).events.slice(-8)
     })
   )
 }
-// Harnu reads the home from its environment, so the one with a home of its own comes last, alone.
-const { access, ...together } = scenarios
+// Harnu reads the home from its environment, so those with a home of their own come last, one at a time.
+const { access, sandbox, ...together } = scenarios
 await Promise.all(Object.keys(together).map(attempt))
 await harnu.stop()
 await attempt(access.name)
 await wide?.stop()
+await attempt(sandbox.name)
+await loose?.stop()
 await L.cleanup()
 await L.sleep(500)
 const left = [
   ...(await processesOf(d.root, pids)),
-  ...(wide ? await processesOf(wideHome.root, wide.pids) : [])
+  ...(wide ? await processesOf(wideHome.root, wide.pids) : []),
+  ...(loose ? await processesOf(looseHome.root, loose.pids) : [])
 ]
 check('no process is left', left.length === 0, left)
 await finish(d, 'approvals', checks, facts, [
   [OUTSIDE, '$OUTSIDE'],
-  ...(wide ? [[await fs.realpath(wideHome.root), '$ACCESS']] : [])
+  ...(wide ? [[await fs.realpath(wideHome.root), '$ACCESS']] : []),
+  ...(loose ? [[await fs.realpath(looseHome.root), '$SANDBOX']] : [])
 ])
