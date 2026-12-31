@@ -82,11 +82,12 @@ function pagePane(
 export type OpenPageResult = ({ ok: true; paneId: string; reused: boolean } & PageTarget) | Refused
 
 /**
- * The operator opens a page file in a tab of `folder` (Explorer, a path, a link). The pane is theirs: no
- * owner, no record, no part in the agent pane limit.
+ * The operator opens a page file in a tab of `folder` (Explorer, a path, a link, the artifacts index). The pane
+ * is theirs: no record and no part in the agent pane limit. The index names the session of the record as its owner,
+ * so what the page sends goes where it went before (S-4).
  */
 export async function openOperatorPage(
-  args: { folder: string; file: string },
+  args: { folder: string; file: string; ownerSessionId?: string | null },
   deps: OpenPageDeps
 ): Promise<OpenPageResult> {
   const target = await pageTarget(args.folder, args.file, deps)
@@ -99,7 +100,7 @@ export async function openOperatorPage(
     paneId,
     args.folder,
     target,
-    { openedBy: 'operator', partition: 'operator', ownerSessionId: null },
+    { openedBy: 'operator', partition: 'operator', ownerSessionId: args.ownerSessionId ?? null },
     deps.now()
   )
   deps.registry.add(rec)

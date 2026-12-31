@@ -1,0 +1,382 @@
+/**
+ * Artifacts S-4: reopening from the index, in main (docs/specs/2026-12-30-artifacts/spec.md, AC-19, AC-20, AC-27).
+ *
+ * Real git checkouts, the real store, the real page open and the real file readers; only the command bridge to the
+ * renderer and the page's native view are recorded. The renderer's half, and AC-13, are in `artifacts-reopen.test.ts`.
+ */
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { execFileSync } from 'node:child_process'
+import * as fs from 'node:fs'
+import { mkdirSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { mkRealTmp } from './helpers/tmp'
+
+const sidebar = vi.hoisted(() => ({ paths: [] as string[] }))
+vi.mock('../src/main/user-projects', async (orig) => ({
+  ...(await orig<typeof import('../src/main/user-projects')>()),
+  readUserProjects: async () => ({ projects: sidebar.paths.map((path) => ({ path })) })
+}))
+vi.mock('../src/main/claude-reader', async (orig) => ({
+  ...(await orig<typeof import('../src/main/claude-reader')>()),
+  scanFolders: async () => []
+}))
+
+import { readMarkdownFile } from '../src/main/markdown-read'
+import { readCanvasFile } from '../src/main/canvas-read'
+import { emptyCanvasDocument } from '../src/main/canvas-core'
+import {
+  createArtifactStore,
+  resetArtifactStores,
+  type RecordInput
+} from '../src/main/artifacts/store'
+import { listArtifacts } from '../src/main/artifacts/list'
+import { artifactFile, openArtifact, type OpenArtifactDeps } from '../src/main/artifacts/open'
+import { openOperatorPage } from '../src/main/browser/open-page'
+import { createBrowserAccess } from '../src/main/browser/access'
+import { createBrowserRegistry, MAX_AGENT_PANES_PER_FOLDER } from '../src/main/browser/registry'
+import { buildPageUrl, folderIdOf } from '../src/main/browser/page-url'
+import { createWalkStore } from '../src/main/walk/walk-store'
+import type { WalkScript } from '../src/shared/walk-schema'
+import type { ArtifactRecord } from '../src/shared/artifacts'
+
+const ONE = 'aaaaaaaa-1111-4111-8111-111111111111'
+const BOARD = JSON.stringify(emptyCanvasDocument('2026-12-01T10:00:00.000Z'))
+
+let base: string
+let repo: string
+let tick = Date.parse('2026-12-01T10:00:00Z')
+
+const git = (cwd: string, ...args: string[]): void => {
+  execFileSync('git', args, { cwd, stdio: 'pipe' })
+}
+
+function initRepo(dir: string): void {
+  mkdirSync(dir, { recursive: true })
+  git(dir, 'init', '-q', '-b', 'main')
+  git(dir, 'config', 'user.email', 'dev@example.com')
+  git(dir, 'config', 'user.name', 'Dev')
+  writeFileSync(join(dir, '.gitignore'), '.harnu/\n')
+  writeFileSync(join(dir, 'README.md'), '# Example web\n')
+  git(dir, 'add', '.')
+  git(dir, 'commit', '-qm', 'init')
+}
+
+function worktree(name: string): string {
+  const dir = join(base, name)
+  git(repo, 'worktree', 'add', '-q', '-b', name, dir)
+  return dir
+}
+
+function file(root: string, rel: string, body: string | Buffer): string {
+  const abs = join(root, rel)
+  mkdirSync(dirname(abs), { recursive: true })
+  writeFileSync(abs, body)
+  return abs
+}
+
+async function record(folder: string, target: RecordInput['target']): Promise<ArtifactRecord> {
+  const rec = await createArtifactStore(folder, { now: () => (tick += 1000) }).record({
+    worktree: folder,
+    via: 'open_file',
+    sessionId: ONE,
+    sessionName: 'Fix the queue',
+    target
+  })
+  return rec!
+}
+
+/** One of each kind, made in `tree`. */
+async function oneOfEach(tree: string): Promise<Record<string, ArtifactRecord>> {
+  const doc = await record(tree, { file: file(tree, '.harnu/out/notes.md', '# Notes\n') })
+  const image = await record(tree, {
+    file: file(tree, '.harnu/out/shot.png', Buffer.from('89504e470d0a1a0a', 'hex'))
+  })
+  const canvas = await record(tree, {
+    file: file(tree, '.harnu/out/canvas/flow.harnucanvas.json', BOARD)
+  })
+  const page = await record(tree, {
+    file: file(tree, '.harnu/out/panel.html', '<title>Panel</title><p>hi</p>')
+  })
+  const script = {
+    title: 'Replay checks',
+    purpose: 'check',
+    source: { kind: 'branch', branch: 'main' },
+    checks: [
+      {
+        id: 'one',
+        title: 'Open the list',
+        why: 'So the queue is visible.',
+        where: { text: 'The dashboard' },
+        do: [{ text: 'Open it', see: 'A list' }],
+        passes: 'A list shows.',
+        nothingFromHere: 'It needs eyes.'
+      }
+    ]
+  } as unknown as WalkScript
+  const walks = createWalkStore(tree)
+  const made = await walks.createWalk(script, { sessionId: ONE })
+  const walk = await record(tree, { walkId: made.walkId, title: script.title })
+  return { doc, image, canvas, page, walk }
+}
+
+interface Rig {
+  deps: OpenArtifactDeps
+  sent: Array<{ command: string; payload: Record<string, unknown> }>
+  created: Array<{ paneId: string; url: string }>
+  registry: ReturnType<typeof createBrowserRegistry>
+}
+
+function rig(): Rig {
+  const sent: Rig['sent'] = []
+  const created: Rig['created'] = []
+  let seq = 0
+  const registry = createBrowserRegistry(() => 1000)
+  const pages = {
+    folderFor: async (folder: string) => {
+      try {
+        return { folder, realFolder: realpathSync(folder) }
+      } catch {
+        return null
+      }
+    },
+    fs: fs.promises,
+    urlFor: (real: string, rel: string) => buildPageUrl(folderIdOf(real), rel)
+  }
+  const deps: OpenArtifactDeps = {
+    knownFolder: async (path) => sidebar.paths.includes(path),
+    dispatch: async (command, payload) => {
+      sent.push({ command, payload: payload as Record<string, unknown> })
+      const p = payload as Record<string, unknown>
+      return { paneId: (p.paneId as string) ?? `h-${++seq}` }
+    },
+    openPage: ({ folder, file: page, ownerSessionId }) =>
+      openOperatorPage({ folder, file: page, ownerSessionId }, {
+        now: () => 1000,
+        newPaneId: () => `bp-${++seq}`,
+        registry,
+        host: {
+          create: (a: { paneId: string; url: string }) => void created.push(a),
+          info: () => undefined,
+          publishFlag: () => {}
+        },
+        access: createBrowserAccess(() => 1000),
+        pages,
+        folderBlocked: () => false
+      } as never)
+  }
+  return { deps, sent, created, registry }
+}
+
+beforeEach(() => {
+  base = mkRealTmp('harnu-artifacts-open-')
+  repo = join(base, 'example-web')
+  initRepo(repo)
+  sidebar.paths = [repo]
+  resetArtifactStores()
+})
+afterEach(() => rmSync(base, { recursive: true, force: true }))
+
+describe('shows or reopens each kind', () => {
+  it.each(['doc', 'image', 'canvas'])(
+    'reopens a %s through pane.openMarkdown, in its own worktree',
+    async (kind) => {
+      const tree = worktree('feature-tree')
+      sidebar.paths = [repo, tree]
+      const made = await oneOfEach(tree)
+      const r = rig()
+      const rec = made[kind]!
+
+      const res = await openArtifact({ id: rec.id, folder: repo }, r.deps)
+
+      expect(res).toMatchObject({ ok: true, folder: tree })
+      expect(r.sent).toHaveLength(1)
+      expect(r.sent[0]!.command).toBe('pane.openMarkdown')
+      expect(r.sent[0]!.payload).toMatchObject({
+        worktreePath: tree,
+        cwd: tree,
+        filePath: join(tree, rec.source!.path),
+        ownerSessionId: ONE,
+        artifactId: rec.id,
+        reopen: true
+      })
+    }
+  )
+
+  it('reopens a page as a live panel, owned by its session, and loads it', async () => {
+    const made = await oneOfEach(repo)
+    const r = rig()
+
+    const res = await openArtifact({ id: made.page!.id, folder: repo }, r.deps)
+
+    expect(res).toMatchObject({ ok: true, folder: repo })
+    expect(r.created).toHaveLength(1)
+    expect(r.sent[0]!.command).toBe('pane.browser')
+    expect(r.sent[0]!.payload).toMatchObject({
+      worktreePath: repo,
+      paneId: r.created[0]!.paneId,
+      ownerSessionId: ONE,
+      artifactId: made.page!.id,
+      pagePath: '.harnu/out/panel.html',
+      reopen: true
+    })
+    // The page event route reads the owner from main's own record of the pane.
+    expect(r.registry.get(r.created[0]!.paneId)?.ownerSessionId).toBe(ONE)
+  })
+
+  it('reopens and loads a page with four agent panes already open', async () => {
+    const made = await oneOfEach(repo)
+    const r = rig()
+    for (let i = 0; i < MAX_AGENT_PANES_PER_FOLDER; i++) {
+      r.registry.add({
+        paneId: `bp-full-${i}`,
+        folder: repo,
+        openedBy: 'agent',
+        partition: 'agent',
+        ownerSessionId: ONE,
+        name: 'busy',
+        createdAt: i,
+        lastActiveAt: i,
+        seenHosts: new Set<string>(),
+        flagged: null
+      })
+    }
+
+    const res = await openArtifact({ id: made.page!.id, folder: repo }, r.deps)
+
+    expect(res.ok).toBe(true)
+    expect(r.created).toHaveLength(1)
+    // It does not count toward the agent's limit.
+    expect(r.registry.agentPanesIn(repo)).toHaveLength(MAX_AGENT_PANES_PER_FOLDER)
+  })
+
+  it('hands a walk back for the Walks list’s rule, with its owner', async () => {
+    const made = await oneOfEach(repo)
+    const r = rig()
+
+    const res = await openArtifact({ id: made.walk!.id, folder: repo }, r.deps)
+
+    expect(res).toEqual({
+      ok: true,
+      folder: repo,
+      walk: { walkId: made.walk!.walk!.walkId, ownerSessionId: ONE, artifactId: made.walk!.id }
+    })
+    expect(r.sent).toHaveLength(0)
+  })
+
+  it('targets the folder asked from when the artifact’s worktree is not in the sidebar', async () => {
+    const tree = worktree('feature-tree')
+    sidebar.paths = [repo]
+    const made = await oneOfEach(tree)
+    const r = rig()
+
+    const res = await openArtifact({ id: made.doc!.id, folder: repo }, r.deps)
+
+    expect(res).toMatchObject({ ok: true, folder: repo })
+    expect(r.sent[0]!.payload.worktreePath).toBe(repo)
+  })
+
+  it('refuses an id the repo does not have', async () => {
+    const r = rig()
+    expect(await openArtifact({ id: 'art-00000000', folder: repo }, r.deps)).toEqual({
+      ok: false,
+      error: 'NOT_FOUND'
+    })
+  })
+})
+
+describe('source preferred, snapshot as fallback', () => {
+  const snapshotOf = (rec: ArtifactRecord): string =>
+    join(createArtifactStore(repo).dir, rec.snapshot!)
+
+  it('opens the source while it exists, and refreshes the snapshot first when it changed', async () => {
+    const source = file(repo, '.harnu/out/notes.md', '# First\n')
+    const rec = await record(repo, { file: source })
+    writeFileSync(source, '# Second, and longer\n')
+    const r = rig()
+
+    await openArtifact({ id: rec.id, folder: repo }, r.deps)
+
+    expect(r.sent[0]!.payload.filePath).toBe(source)
+    expect(readFileSync(snapshotOf(rec), 'utf8')).toBe('# Second, and longer\n')
+    const after = (await createArtifactStore(repo).read())[0]!
+    expect(after.bytes).toBe('# Second, and longer\n'.length)
+    // A reopen is not a publish.
+    expect([after.rev, after.updatedAt]).toEqual([rec.rev, rec.updatedAt])
+  })
+
+  it('refreshes when only the mtime changed', async () => {
+    const source = file(repo, '.harnu/out/notes.md', '# Same size\n')
+    const rec = await record(repo, { file: source })
+    writeFileSync(source, '# Swap size\n')
+    const later = new Date(Date.parse(rec.sourceMtime!) + 60_000)
+    fs.utimesSync(source, later, later)
+
+    await openArtifact({ id: rec.id, folder: repo }, rig().deps)
+
+    expect(readFileSync(snapshotOf(rec), 'utf8')).toBe('# Swap size\n')
+  })
+
+  it('opens the snapshot once the source is gone', async () => {
+    const source = file(repo, '.harnu/out/notes.md', '# Kept\n')
+    const rec = await record(repo, { file: source })
+    unlinkSync(source)
+    const r = rig()
+
+    await openArtifact({ id: rec.id, folder: repo }, r.deps)
+
+    expect(r.sent[0]!.payload.filePath).toBe(snapshotOf(rec))
+    expect((await readMarkdownFile(snapshotOf(rec))).ok).toBe(true)
+  })
+
+  it('gives Show in files and Copy path the file it would open', async () => {
+    const source = file(repo, '.harnu/out/notes.md', '# Kept\n')
+    const rec = await record(repo, { file: source })
+    expect(await artifactFile({ id: rec.id, folder: repo })).toEqual({ ok: true, path: source })
+    unlinkSync(source)
+    expect(await artifactFile({ id: rec.id, folder: repo })).toEqual({
+      ok: true,
+      path: snapshotOf(rec)
+    })
+  })
+})
+
+describe('artifacts survive worktree cleanup and shelving', () => {
+  /** Cleaned: git forgets the worktree. Shelved: the folder goes, git keeps the branch and may list it still. */
+  const ways = {
+    cleaned: (tree: string): void => git(repo, 'worktree', 'remove', '--force', tree),
+    shelved: (tree: string): void => rmSync(tree, { recursive: true, force: true })
+  }
+
+  it.each(['cleaned', 'shelved'] as const)(
+    'lists them and opens each file kind from the snapshot after a worktree is %s',
+    async (way) => {
+      const tree = worktree('feature-tree')
+      const selected = worktree('other-tree')
+      // The main checkout is out of the sidebar: the selected folder is a linked worktree.
+      sidebar.paths = [selected, tree]
+      const made = await oneOfEach(tree)
+      ways[way](tree)
+      sidebar.paths = [selected]
+
+      const list = await listArtifacts({ folder: selected, scope: 'project' })
+      for (const kind of ['doc', 'image', 'canvas', 'page'] as const) {
+        const item = list.artifacts.find((a) => a.id === made[kind]!.id)
+        expect(item?.worktree.removed, kind).toBe(true)
+        const r = rig()
+        const res = await openArtifact({ id: made[kind]!.id, folder: selected }, r.deps)
+        expect(res, kind).toMatchObject({ ok: true, folder: selected })
+        const snapshot = join(createArtifactStore(selected).dir, made[kind]!.snapshot!)
+        if (kind === 'page') {
+          expect(r.created).toHaveLength(1)
+          expect(r.sent[0]!.payload.pageRoot).toBe(dirname(snapshot).split('/.harnu/out')[0])
+          continue
+        }
+        expect(r.sent[0]!.payload.filePath, kind).toBe(snapshot)
+        // The reader the pane uses accepts it, with the main checkout out of the sidebar.
+        const read =
+          kind === 'canvas' ? await readCanvasFile(snapshot) : await readMarkdownFile(snapshot)
+        expect(read.ok, kind).toBe(true)
+      }
+    }
+  )
+})
