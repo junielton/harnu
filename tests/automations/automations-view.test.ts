@@ -431,7 +431,8 @@ describe('a client no automation can run on (T545 F9)', () => {
     i18n.global.locale.value = 'pt-BR'
     try {
       const [line] = await lines([claude, codex])
-      expect(line).toMatch(/^O Codex CLI não roda automações\./)
+      expect(line).toBe(t('automations.clientNote', { client: 'Codex CLI' }))
+      expect(line).not.toBe(WHY)
     } finally {
       i18n.global.locale.value = 'en'
     }
