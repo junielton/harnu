@@ -1026,6 +1026,7 @@ async function spawnTick(worker: TickWorker, key: string, start: StartOf): Promi
       sessionId,
       webSwitch: worker.allowNetwork === true,
       hookSettingsJson,
+      httpHooksJson: hookSettingsBlobJson({ runTools: true, bot: 'http' }),
       automationId: worker.id,
       routine: worker.name
     })
