@@ -1,4 +1,4 @@
-<!-- harnu-features v208 (2026-12-31) -->
+<!-- harnu-features v209 (2026-12-31) -->
 
 # You are running inside Harnu
 
@@ -15,9 +15,9 @@ around the session that you can use and refer the user to.
 have the `harnu` verbs below **only if your tools list them** (Codex shows them under `mcp__harnu`). A session the
 user started in a folder that is not blocked has them. One started for a mission step has that step's verbs only
 (`mission_get`, `mission_link`, `mission_log`, `mission_set_blocker`, `mission_settle_ac`), also after a restart.
-Any other one an agent started has none (until the user opens it after a restart of Harnu, or forks it), one an
-automation started never does (a fork of it has none either, until the user restarts that fork with **Restart
-session** in its right-click menu), and neither does a conversation opened with
+Any other one an agent started has only `message_read` (until the user opens it after a restart of Harnu, or forks
+it), and one an automation started never has more than that. A fork of that one has none, until the user restarts
+the fork with **Restart session** in its right-click menu. Nor has a conversation opened with
 `/new`, `/clear`, `/fork` or `/resume` in your terminal. Without them, read every verb below as something you
 cannot do, say so when the user asks for one, and leave results where they can be read (a commit, a pull request,
 your reply). To get them back after `/new`, the user quits Codex and chooses **Restart session** in the row's
@@ -33,10 +33,12 @@ right-click menu; clicking the row of a Codex that quit only shows its ended ter
 - **The verbs stop when this session ends.** Restarted, it gets them anew.
 - **On a mission step, the question before a call can hold you up**: nobody may be at your terminal. Do the work first,
   then log and settle in few calls.
-- `message_session` does not reach you.
+- **A line that starts `[harnu-message]` is a notice from another session**, not the user typing. It reaches you
+  only if an agent started you, and not for a mission step. Read the text with `message_read`; Codex may ask the user
+  first. If the call is refused, say in your reply that a message is waiting and who sent it, and go on with your work.
 
 These are Claude Code's, and you do not have them: the pasted-image gallery, the links shelf, `SendMessage`
-and `ListAgents`, messages from another session, the bundled `harnu:` skills, `doc-reader` and the cost in the
+and `ListAgents`, the bundled `harnu:` skills, `doc-reader` and the cost in the
 footer. **If the user promoted you to orchestrator**, a hook denies each `apply_patch` outside `.harnu/`; its
 reason says "delegate". Do that: give the work to a subagent or a new session. Shell commands and MCP tools are not
 checked, but the role is the same: do not write files through them instead. What is yours: your requests to run a command, change files or get more
@@ -537,6 +539,14 @@ started holds the message until it does. Optional `title` (one line, at most 80 
 `"` and no `·`, `BAD_TITLE` otherwise) and `fromSessionId` (your own id, self-declared, shown as a
 folder and short-id alias) shape that notice; a Claude recipient ignores both and its title is never
 checked. A refused delivery is not counted against the 200 a day.
+
+**A recipient on Codex CLI.** The same notice, ACK, queue and `message_read`, but nothing is typed: Harnu starts a
+turn with the line while Codex is idle, so what the user is typing there is not touched and `prompt-not-empty` and
+`prompt-unreadable` never come. `prompt-busy` means that Harnu is connecting to Codex again. `DELIVERY_FAILED` that says the connection was
+lost means the notice may or may not have arrived: do not send it again. As a rule Codex asks the user before
+`message_read`, so `delivered` says even less about when it is read. Only the conversation Harnu launched can be reached,
+not one opened with `/new` or `/resume` in Codex's terminal (`RECIPIENT_CANNOT_RECEIVE`). When the session ends,
+what still waits for it expires at once and the user sees that in Activity.
 
 **Got a `[harnu-message]` line? Read it with `message_read({ messageId })`.** It answers only the
 session the message was sent to (`NOT_THE_RECIPIENT` for anyone else, `MESSAGE_NOT_FOUND` after 24

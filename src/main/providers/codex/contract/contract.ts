@@ -112,7 +112,10 @@ export const CODEX_DECLARED_CLIENT_REQUESTS: readonly DeclaredMethod[] = [
   { method: 'thread/list', usedBy: f5('the session listing') },
   { method: 'thread/loaded/list', usedBy: f5('the threads the server holds') },
   { method: 'thread/unsubscribe', usedBy: f5('letting a thread go') },
-  { method: 'thread/turns/list', usedBy: f5('the last turn, after a lost connection') },
+  {
+    method: 'thread/turns/list',
+    usedBy: `${f5('the last turn, after a lost connection')}; T545 F10: whether a message arrived`
+  },
   { method: 'turn/start', usedBy: `${RPC} (T545 F10): a message into a session` },
   { method: 'turn/interrupt', usedBy: f5('stopping a turn') },
   {
@@ -167,7 +170,10 @@ const STUDY =
   'docs/studies/T545-F5-codex-0.180-recheck.md (T545-F5, on 0.180.0)'
 const RECHECKED = 'docs/studies/T545-F5-codex-0.180-recheck.md (T545-F5, on 0.180.0)'
 const GUARDED = 'docs/studies/T545-F6-codex-guard.md (T545-F6, on 0.180.0)'
+const MESSAGES = 'evals/t545-codex/messages.mjs (T545-F10, on 0.180.0)'
 const RECHECK = 'Run evals/t545-codex/run.sh against the new version.'
+const RECHECK_MESSAGES =
+  'Run evals/t545-codex/run.sh with SCENARIOS=messages.mjs against the new version.'
 const RECHECK_R =
   'Run evals/t545-codex/run.sh with SCENARIOS=recheck.mjs, then adapter.mjs, against the new version.'
 
@@ -412,5 +418,19 @@ export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
       '`write_stdin`, which types into a command that still runs, runs no `PreToolUse` hook, and neither does a command the operator runs with `!`.',
     evidence: `${GUARDED}, "What Codex does not ask about"`,
     recheck: RECHECK_G
+  },
+  {
+    id: 'message-beside-draft',
+    claim:
+      'The terminal shows a turn another client started with `turn/start` as a user turn, and leaves the text in its composer as it is.',
+    evidence: MESSAGES,
+    recheck: RECHECK_MESSAGES
+  },
+  {
+    id: 'client-id-listed',
+    claim:
+      'The `clientUserMessageId` of `turn/start` is the `clientId` of that user message in `thread/turns/list` with `itemsView: "full"`.',
+    evidence: MESSAGES,
+    recheck: RECHECK_MESSAGES
   }
 ]

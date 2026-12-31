@@ -18,6 +18,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **Experimental: an agent, a manifest or a roadmap card can start a Codex session**, also for a mission step. A session for a step gets only that step's verbs, and Codex asks you in its terminal before it uses one.
 - **Experimental: Harnu says why Codex can't run automations.** Creating an automation on Codex CLI, or moving one there, is refused with the reason and nothing is saved: Codex has no exact list of read-only tools, and automations that make changes run on Claude Code only. While Codex is on, the Automations screen says so too.
 - **Experimental: a Codex session can be an orchestrator.** Trust Harnu's hook once in Codex (in a session Harnu started: `/hooks`, PreToolUse, the hook whose command has `harnu-hook.sh`, `t`; Settings → Clients says how) and **Promote to orchestrator** appears on its row. A promoted session is stopped before it patches a file outside `.harnu/`, also with approvals off, and when Harnu does not answer. As with a promoted Claude Code session, only its edit tool is held back: shell commands and tools of MCP servers go on, and Codex still asks you about them as before. Until you trust the hook, the menu item stays hidden and an agent that asks is told why. Harnu never trusts it for you, the hook only denies, and your trust stays when Harnu restarts or updates.
+- **Experimental: a session can message a Codex session** that an agent started. While Codex is idle, a one-line notice shows in its conversation at once; while it works or waits for your answer, the notice waits. What you are typing in Codex's terminal stays there and is not sent, and a message never answers a request of Codex. Codex reads the text itself with Harnu's `message_read`, and as a rule asks you first. A Codex session an agent started can use that one Harnu verb and no other.
 
 ### Fixed
 
@@ -28,6 +29,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - The guides say how to go on after Codex quits: **Restart session** in the row's right-click menu. Clicking the row only shows the ended terminal.
 - **Experimental: a card whose client refuses to start is no longer marked In progress.** When Codex does not trust the folder, the card stays where it was, the dead row closes, a worktree made for it is removed, and the reason is shown. While the session starts, the card can't be dispatched a second time. A card refused this way from a manifest is not tried again until you submit it again. An agent that starts a session this way now gets the reason at once.
 - **Experimental: a client you turned on is no longer listed a second time as Unmanaged** in Settings → Clients and the client menu.
+- A folder you blocked for agents now also refuses messages to the Copilot sessions in it, and an agent can no longer look up such a session by its id. Until now the block missed sessions of any client other than Claude Code there.
 
 ## 2026-12-30
 
