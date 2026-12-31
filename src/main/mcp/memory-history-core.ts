@@ -37,7 +37,7 @@ import {
   READY_FILE,
   STALE_LOCK_MS
 } from './memory-history-pack'
-import { isEntryPage, linesLost, partsOf, words } from './memory-history-union'
+import { goneFrom, isEntryPage, linesLost, partsOf } from './memory-history-union'
 import { DECISIONS_SEED, HOT_SEED } from './memory-store'
 
 export interface HeldPage {
@@ -648,7 +648,9 @@ function removalsOf(gone: [string, Entry][], added: string[]): [string, Entry][]
   })
 }
 
-const entriesIn = (text: string): string[] => partsOf(text.replace(/\r\n/g, '\n')).entries
+const lf = (text: string): string => text.replace(/\r\n/g, '\n')
+
+const entriesIn = (text: string): string[] => partsOf(lf(text)).entries
 
 /** A page of the memory: a board card is not one, nor is the index. */
 const isMemoryPage = (file: string): boolean =>
@@ -689,9 +691,7 @@ async function wasEmptied(dir: string, file: string, from: string, to: string): 
   // folded only when none is there as it is: an append leaves every one.
   if (!seed) {
     const had = entriesIn(before)
-    if (had.length === 0 || had.some((entry) => after.includes(entry))) return false
-    const has = words(after)
-    return !had.some((entry) => has.includes(words(entry)))
+    return had.length > 0 && had.every(goneFrom(file, lf(before), lf(after)))
   }
   if (Buffer.byteLength(after) * 2 < Buffer.byteLength(before)) return true
   // Decisions are only added to: the seed plus new entries, with little of the old, is a new page.
@@ -710,10 +710,8 @@ async function isBack(
   if (!isEntryPage(file)) return !hasNoText(after, SEEDS[file] ?? '')
   const before = await textOf(dir, held.oid)
   if (file === 'decisions.md') return linesLost(before, after, SEEDS[file]).lost === 0
-  let has: string | undefined
-  return entriesIn(before).every(
-    (entry) => after.includes(entry) || (has ??= words(after)).includes(words(entry))
-  )
+  const gone = goneFrom(file, lf(before), lf(after))
+  return !entriesIn(before).some(gone)
 }
 
 export const isFolder = async (dir: string): Promise<boolean> =>
