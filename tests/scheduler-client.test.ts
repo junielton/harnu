@@ -16,6 +16,7 @@ import {
 import { CLAUDE_MANIFEST_DEFAULTS } from '../src/main/providers/claude/adapter'
 import { COPILOT_MANIFEST_DEFAULTS } from '../src/main/providers/copilot/adapter'
 import { ANTIGRAVITY_MANIFEST_DEFAULTS } from '../src/main/providers/antigravity/adapter'
+import { CODEX_MANIFEST_DEFAULTS } from '../src/main/providers/codex/adapter'
 import { validateCopilotModel } from '../src/main/providers/copilot/headless-args'
 
 const claude: ClientForWorker = {
@@ -137,6 +138,47 @@ describe('workerClientRefusal', () => {
     expect(
       code(workerClientRefusal(w({ provider: 'copilot', model: 'auto' }), stale, CREATE))
     ).toBe('CLIENT_UNCHECKED')
+  })
+
+  it.each([
+    ['observe', 'OBSERVE_NOT_SUPPORTED', undefined],
+    ['observe', 'OBSERVE_NOT_SUPPORTED', 'not-installed'],
+    ['observe', 'OBSERVE_NOT_SUPPORTED', 'probe-failed'],
+    ['act', 'ACT_NOT_SUPPORTED', undefined],
+    ['act', 'ACT_NOT_SUPPORTED', 'not-installed']
+  ] as const)(
+    'a client with a sandbox instead of an allowlist runs no %s automation: %s (unchecked: %s) (T545 F9)',
+    (mode, want, unchecked) => {
+      const codex: ClientForWorker = {
+        displayName: 'Codex CLI',
+        enabled: true,
+        manifest: {
+          ...CODEX_MANIFEST_DEFAULTS,
+          cliVersion: '0.180.0',
+          ...(unchecked ? { unchecked } : {})
+        }
+      }
+      const r = workerClientRefusal(
+        w({ provider: 'codex', model: 'gpt-5.6-sol', mode }),
+        codex,
+        CREATE
+      )
+      expect(r?.code).toBe(want)
+      expect(r?.message).toContain('Leave provider out')
+      expect(r?.message).not.toContain('Install it')
+      expect(r?.message).not.toContain("Use mode: 'observe'")
+    }
+  )
+
+  it("Copilot's refusals read as before (T545 F9)", () => {
+    const loose = { ...copilot, manifest: { ...copilot.manifest, toolRestrictionExact: false } }
+    const worker = w({ provider: 'copilot', model: 'auto' })
+    expect(workerClientRefusal(worker, loose, CREATE)?.message).toBe(
+      'copilot has no exact tool allowlist, so it cannot run a read-only (observe) automation.'
+    )
+    expect(workerClientRefusal({ ...worker, mode: 'act' }, copilot, CREATE)?.message).toBe(
+      "act automations run on the default client only. Use mode: 'observe' on copilot."
+    )
   })
 
   it('ACT_NOT_SUPPORTED for act on any client but the default one (the actWorker gate off, spec §10 item 12)', () => {
