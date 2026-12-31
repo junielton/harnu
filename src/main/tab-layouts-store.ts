@@ -60,6 +60,8 @@ export interface TabLayoutsStore {
   /** Store a folder's layout and schedule the write; `false` (nothing stored) for a bad folder or layout. */
   set(folder: unknown, layout: unknown): boolean
   remove(folders: readonly string[]): void
+  /** The layouts that name an owner or hold a session tab: what a window needs from folders it has not read. */
+  ownedLayouts(): Array<{ folder: string; layout: Record<string, unknown> }>
   /** A session changed id: every saved tab is brought to its owner's current id, loaded or not. */
   rekeyOwners(): void
   /** Write now if anything changed since the last write. Never throws. */
@@ -218,6 +220,16 @@ export function createTabLayoutsStore(options: TabLayoutsStoreOptions): TabLayou
       schedule()
       return true
     },
+    ownedLayouts: () =>
+      [...state().byFolder]
+        .filter(
+          ([, layout]) =>
+            isRecord(layout.tabs) &&
+            Object.values(layout.tabs).some(
+              (t) => isRecord(t) && (typeof t.ownerSessionId === 'string' || t.kind === 'session')
+            )
+        )
+        .map(([folder, layout]) => ({ folder, layout })),
     rekeyOwners: () => {
       if (frozen) return
       const s = state()
@@ -385,6 +397,7 @@ export function registerTabLayoutsHandlers(): void {
   ipcMain.handle('tabLayouts:get', (_e, folder: unknown) =>
     isLayoutFolder(folder) ? tabLayoutsStore().get(folder) : null
   )
+  ipcMain.handle('tabLayouts:owned', () => tabLayoutsStore().ownedLayouts())
   ipcMain.on('tabLayouts:set', (_e, args: unknown) => {
     if (!isRecord(args)) return
     tabLayoutsStore().set(args.folder, args.layout)

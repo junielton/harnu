@@ -1972,6 +1972,9 @@ const api = {
   tabLayoutsGet: (folder: string): Promise<unknown> => ipcRenderer.invoke('tabLayouts:get', folder),
   tabLayoutsSet: (folder: string, layout: unknown): void =>
     ipcRenderer.send('tabLayouts:set', { folder, layout }),
+  // The saved layouts that name an owner or hold a session tab, for folders the window has not read.
+  tabLayoutsOwned: (): Promise<Array<{ folder: string; layout: unknown }>> =>
+    ipcRenderer.invoke('tabLayouts:owned'),
   // The folders whose layout main dropped (they left Harnu): the renderer forgets them too.
   onTabLayoutsRemoved: (cb: (folders: string[]) => void): (() => void) =>
     subscribe('tabLayouts:removed', cb),

@@ -6308,5 +6308,19 @@
     "unknown": "Origem desconhecida",
     "agentConnected": "Agente conectado.",
     "cannotResume": "Esta sessão está fechada e não pode ser retomada"
+  },
+  "terminalSeal": {
+    "open": "Nenhum artefato aberto nesta sessão | 1 artefato aberto nesta sessão | {n} artefatos abertos nesta sessão",
+    "viewing": "Vendo um artefato de {name}.",
+    "header": "{n} abertos · {name}",
+    "goTo": "Ir para {name}",
+    "empty": "Nenhum artefato aberto nesta sessão.",
+    "kind": {
+      "doc": "doc",
+      "image": "imagem",
+      "canvas": "canvas",
+      "page": "página",
+      "walk": "walk"
+    }
   }
 }

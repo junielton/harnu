@@ -6308,5 +6308,19 @@
     "unknown": "Origin unknown",
     "agentConnected": "Agent connected.",
     "cannotResume": "This session is closed and cannot be resumed"
+  },
+  "terminalSeal": {
+    "open": "No artifacts open in this session | 1 artifact open in this session | {n} artifacts open in this session",
+    "viewing": "Viewing {name}'s artifact.",
+    "header": "{n} open · {name}",
+    "goTo": "Go to {name}",
+    "empty": "No artifacts open in this session.",
+    "kind": {
+      "doc": "doc",
+      "image": "image",
+      "canvas": "canvas",
+      "page": "page",
+      "walk": "walk"
+    }
   }
 }
