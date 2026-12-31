@@ -3,6 +3,10 @@
 Harnu at app commit `87a802732` (version 0.4.0) against ai-memory 3.8.1 (commit `6e63c512`), on 41
 rows, at 3,600 pages, on reworded questions neither tool had seen.
 
+The branch has since been rebased onto a newer main: the app code measured as `87a802732` now stands
+as `6c1e82549`, with no difference under `src/`, and the other commit ids of this branch named below
+changed with it.
+
 **In plain words.** Harnu is **better** on 10 rows: it keeps what happened through a crash, a
 compaction and a short session, finds more of the history from before it was installed and more past
 sessions, starts the next session with the last one's content (against ai-memory's default: with its
@@ -158,7 +162,7 @@ At 3,600 pages neither run makes Harnu worse. **No run at 8,100 pages was made**
 ## Limits of this comparison
 
 - Every benchmark number except those on reworded questions comes from the public set, which the
-  chapter was built and fixed against (its floor test holds those numbers).
+  chapter was built and fixed against (its floor test holds the search, case, boot and secret results at 500 pages).
 - The secrets result covers only the 16 planted shapes, in the places where the set plants them.
 - R08 holds against ai-memory's default only; R19b depends on how many rule pages the store has.
 - The second session did not check ai-memory's source lines, its benchmark or a live app.
