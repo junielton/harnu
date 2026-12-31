@@ -9,10 +9,13 @@
  * file that does not parse is left as it is, and nothing is written through a link unless it leads
  * to the settings file of another checkout of the same list.
  */
+import { execFile } from 'node:child_process'
 import { lstat, mkdir, readFile, realpath, stat } from 'node:fs/promises'
 import * as path from 'node:path'
+import { promisify } from 'node:util'
 import type { CloudPublishGuardResult, CloudPublishGuardState } from '../../../shared/agent-adapter'
 import { withSettingsLock } from '../../claude-settings'
+import { appendExcludeRules } from '../../data-dir'
 import { atomicWriteFile } from '../../mcp/atomic-write'
 
 const SETTINGS_DIR = '.claude'
@@ -20,6 +23,10 @@ const SETTINGS_NAME = 'settings.local.json'
 const SETTINGS_FILE = path.join(SETTINGS_DIR, SETTINGS_NAME)
 const DENY = ['Artifact', 'mcp__claude-artifacts']
 const NEW_FILE_MODE = 0o644
+/** The settings file as git spells it, from the root of a checkout. */
+const SETTINGS_PATHSPEC = `${SETTINGS_DIR}/${SETTINGS_NAME}`
+
+const runFile = promisify(execFile)
 
 type Settings = Record<string, unknown>
 
@@ -146,6 +153,21 @@ async function inspect(checkouts: string[]): Promise<Checkout[]> {
   )
 }
 
+/**
+ * A file git neither ignores nor tracks makes a worktree look dirty, which stops its removal. Such a
+ * file goes to the repo's local exclude, never to a tracked `.gitignore`. Best effort.
+ */
+async function excludeFromGit(checkout: string): Promise<void> {
+  const answers = (...args: string[]): Promise<boolean> =>
+    runFile('git', ['-C', checkout, ...args], { windowsHide: true, timeout: 10_000 }).then(
+      () => true,
+      () => false
+    )
+  if (await answers('ls-files', '--error-unmatch', SETTINGS_PATHSPEC)) return
+  if (await answers('check-ignore', '-q', SETTINGS_PATHSPEC)) return
+  await appendExcludeRules(checkout, [`/${SETTINGS_PATHSPEC}`]).catch(() => undefined)
+}
+
 export async function readCloudPublishGuard(checkouts: string[]): Promise<CloudPublishGuardState> {
   const seen = await inspect(checkouts)
   const unreadable = seen.filter((c) => !c.loaded).map((c) => c.checkout)
@@ -166,6 +188,13 @@ export async function setCloudPublishGuard(
   const seen = await inspect(checkouts)
   const unreadable = seen.filter((c) => !c.loaded).map((c) => c.checkout)
   if (unreadable.length > 0) return { ok: false, reason: 'unreadable', failed: unreadable }
+
+  // Excluded before the file appears.
+  if (on) {
+    for (const c of seen) {
+      if (withGuard(c.loaded!.data, true)) await excludeFromGit(c.checkout)
+    }
+  }
 
   const failed: string[] = []
   for (const target of new Set(seen.map((c) => c.target as string))) {

@@ -462,4 +462,66 @@ describe('keep artifacts local', () => {
     expect((await toggle(missing, true)).ok).toBe(false)
     expect(await exists(missing)).toBe(false)
   })
+
+  it('the file it writes does not make a checkout look new', async () => {
+    // This machine may already ignore the file for every repo: read no global git config.
+    vi.stubEnv('GIT_CONFIG_GLOBAL', '/dev/null')
+    vi.stubEnv('XDG_CONFIG_HOME', await tmp('keeplocal-xdg-'))
+    const rule = '/.claude/settings.local.json'
+    const excludeFile = (main: string): string => path.join(main, '.git', 'info', 'exclude')
+    const rules = async (main: string): Promise<string[]> =>
+      (await fs.readFile(excludeFile(main), 'utf8').catch(() => ''))
+        .split('\n')
+        .filter((l) => l === rule)
+    const status = async (dir: string): Promise<string> =>
+      (
+        await run('git', ['-C', dir, 'status', '--porcelain', '--untracked-files=all'])
+      ).stdout.toString()
+
+    // Neither ignored nor tracked: excluded once, for every checkout, old and new.
+    const main = await repo()
+    const older = await plainWorktree(main, 'older')
+    expect(await toggle(main, true)).toEqual({ ok: true })
+    expect(await rules(main)).toHaveLength(1)
+    expect(await status(main)).toBe('')
+    expect(await status(older)).toBe('')
+    const added = await createWorktree(main, 'wave-2')
+    expect(await status(added.path)).toBe('')
+    // Turning it off leaves the line; turning it on again does not repeat it.
+    await toggle(main, false)
+    expect(await rules(main)).toHaveLength(1)
+    await toggle(main, true)
+    expect(await rules(main)).toHaveLength(1)
+    await expect(fs.stat(path.join(main, '.gitignore'))).rejects.toThrow()
+
+    // Already ignored: the exclude file is not touched.
+    const ignoring = await repo()
+    await fs.writeFile(path.join(ignoring, '.gitignore'), '.claude/settings.local.json\n')
+    await toggle(ignoring, true)
+    expect(await rules(ignoring)).toEqual([])
+
+    // Tracked: written all the same, shows as a change, no exclude line.
+    const tracking = await repo()
+    await writeSettings(tracking, { model: 'opus' })
+    await git(tracking, 'add', '-f', '.claude/settings.local.json')
+    await git(tracking, 'commit', '-qm', 'settings')
+    expect(await toggle(tracking, true)).toEqual({ ok: true })
+    expect(await settings(tracking)).toMatchObject(GUARDED)
+    expect(await rules(tracking)).toEqual([])
+    expect(await status(tracking)).toContain(' M .claude/settings.local.json')
+
+    // An exclude that cannot be written never stops the option.
+    const stuck = await repo()
+    await fs.rm(excludeFile(stuck), { force: true })
+    await fs.mkdir(excludeFile(stuck), { recursive: true })
+    expect(await toggle(stuck, true)).toEqual({ ok: true })
+    expect(await settings(stuck)).toEqual(GUARDED)
+
+    // Turning it off writes no exclude line.
+    const off = await repo()
+    await writeSettings(off, { model: 'opus', enableArtifact: false })
+    expect(await toggle(off, false)).toEqual({ ok: true })
+    expect(await settings(off)).toEqual({ model: 'opus' })
+    expect(await rules(off)).toEqual([])
+  })
 })
