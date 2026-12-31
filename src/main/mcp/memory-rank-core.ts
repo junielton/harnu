@@ -274,8 +274,6 @@ export interface Found {
   lacks?: number
   /** A word of the query stands on the page only as another form of it. */
   byForm?: boolean
-  /** Beside `byForm`: the page's weight on the words as typed alone. */
-  typedWeight?: () => number
   /** The lines whose sections' links are followed; every matching line when not said. */
   linkLines?: number[]
 }
@@ -497,27 +495,6 @@ export function budgetMatches(rows: readonly MatchRow[]): RankedMatch[] {
   return matches
 }
 
-/**
- * Among the pages that lack a word, a form never lifts a page over one that holds every word as
- * typed, and never puts a page lower than it would stand without its forms: a page that owes a word
- * to a form is brought just below the lowest of those, after kind and links have had their say, and
- * never below where the words as typed put it. A page that lacks a word holds none down, however
- * many it has typed.
- */
-function underWhole(rows: readonly { row: Placed; hits: Found }[]): void {
-  let lowest = Infinity
-  for (const { row, hits } of rows) {
-    if (!hits.byForm && !hits.missing) lowest = Math.min(lowest, row.key)
-  }
-  for (const { row, hits } of rows) {
-    if (!hits.byForm || row.key < lowest) continue
-    // A key is the page's weight times its factor, so this is its key on the words as typed.
-    const typed = (row.key * hits.typedWeight!()) / hits.weight
-    row.key = Math.max(typed, lowest * (1 - 1e-9 / (1 + row.key)))
-    row.score = Number(row.key.toFixed(4))
-  }
-}
-
 export function rankList(input: RankInput): RankedList {
   const exact = new Set(input.hits.filter((h) => isExact(input.query, h)).map((h) => h.page))
   // A page's group is asked once, not at every comparison.
@@ -547,7 +524,6 @@ export function rankList(input: RankInput): RankedList {
   }
 
   // What orders the pages. A row is made only for a page the answer keeps.
-  const weighed: { row: Placed; hits: Found }[] = []
   const all: Placed[] = keyed.map(({ hits, group }) => {
     const { page, kind } = hits
     // Pages that lack a word hold anything from one word of the query to all of them.
@@ -557,11 +533,8 @@ export function rankList(input: RankInput): RankedList {
     }
     const key =
       hits.weight * restFactor(kind, linked.has(page), !!input.ended?.(page), !!input.cold?.(page))
-    const row: Placed = { page, via: 'hit', group: 1, key, score: Number(key.toFixed(4)) }
-    weighed.push({ row, hits })
-    return row
+    return { page, via: 'hit', group: 1, key, score: Number(key.toFixed(4)) }
   })
-  underWhole(weighed)
   const claim = (page: string): number => {
     const hits = found.get(page)?.hits
     if (!hits) return 0
