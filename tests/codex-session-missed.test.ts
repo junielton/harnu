@@ -37,15 +37,11 @@ let s: ReturnType<typeof script>
 let open: Record<string, Thread>
 /** While true a connection is refused. */
 let down: boolean
-/** How far Harnu's clock is ahead, in ms. */
-let late: number
 
 beforeEach(async () => {
   open = {}
   down = false
-  late = 0
   h = await codexHarness({
-    now: () => Date.now() + late,
     reconnectDelaysMs: Array(500).fill(1),
     openSocket: (path) => {
       const socket = h.codex.openSocket(down ? '/nowhere' : path)
@@ -468,19 +464,27 @@ describe('when Harnu cannot see', () => {
   })
 
   it('a turn between two losses that Harnu never saw apart counts as missed', async () => {
-    await launch()
-    const at = Date.now() + 1000
-    const id = codexId(at)
-    const list = h.codex.scripted('thread/loaded/list')
-    let drops = 1
-    h.codex.on('thread/loaded/list', (c) => {
-      if (drops-- <= 0) return list(c)
-      // Long after the turn began, and before Harnu knew what it missed.
-      late = 60_000
-      server.dropConnections()
-    })
-    await gap(() => void (open[id] = { turnAt: at, reviewer: 'user' }))
-    await vi.waitFor(() => expect(boundTo()).toEqual(['thr-1', id]))
+    const real = Date.now
+    let late = 0
+    // The session takes its clock when it opens.
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => real() + late)
+    try {
+      await launch()
+      const at = real() + 1000
+      const id = codexId(at)
+      const list = h.codex.scripted('thread/loaded/list')
+      let drops = 1
+      h.codex.on('thread/loaded/list', (c) => {
+        if (drops-- <= 0) return list(c)
+        // Long after the turn began, and before Harnu knew what it missed.
+        late = 60_000
+        server.dropConnections()
+      })
+      await gap(() => void (open[id] = { turnAt: at, reviewer: 'user' }))
+      await vi.waitFor(() => expect(boundTo()).toEqual(['thr-1', id]))
+    } finally {
+      clock.mockRestore()
+    }
   })
 
   it('a conversation Codex does not describe is not touched, and the row is in doubt', async () => {
