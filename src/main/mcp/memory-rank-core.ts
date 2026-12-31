@@ -50,7 +50,7 @@ const TIERS: Readonly<Record<string, number>> = {
 const OTHER_TIER = 0.6
 
 /** The standing of a page whose best passage lacks a word of the query. */
-export const REST = 1
+const REST = 1
 
 /**
  * The most that kind, links and "ended" together move a page among those that lack a word: none of
@@ -76,7 +76,7 @@ const LINK_LAST = Number.MAX_SAFE_INTEGER
  * The standing of a page with no word of the query, above every match group of one with words:
  * one a link added from a full match, and every other.
  */
-export const LINKED = 2
+const LINKED = 2
 const WORDLESS = 3
 
 /** A digest of more than this many days ago is cold. */
@@ -181,7 +181,7 @@ export function digestDay(page: string, text: string | Buffer): string | undefin
  * page a link added (from {@link LINKED}) is no match, and goes down behind the fresh ones added as
  * it was. Pages that lack a word do not move: {@link restFactor} has weighed their age.
  */
-export function coldLast<T>(
+function coldLast<T>(
   items: readonly T[],
   groupOf: (item: T) => number,
   cold: (item: T) => boolean
@@ -430,11 +430,10 @@ function titleMatch(page: string, content: string, entry: PageEntry): MemoryMatc
 function keepPages<T extends Pick<RankedPage, 'via'>>(
   ranked: readonly T[],
   hits: number,
-  limit: number,
-  upTo = limit
+  limit: number
 ): T[] {
   let linkRoom = limit - Math.min(hits, limit - Math.floor(limit * LINK_SHARE))
-  return ranked.filter((page) => page.via === 'hit' || linkRoom-- > 0).slice(0, upTo)
+  return ranked.filter((page) => page.via === 'hit' || linkRoom-- > 0).slice(0, limit)
 }
 
 /** A page in its place, before its row is made. */
@@ -461,11 +460,6 @@ export interface RankedList {
    * path, or stands on it as written, and the lower the more so.
    */
   claim: (page: string) => number
-  /** Where the query's words put a page: {@link coldLast} moves pages by it. */
-  standing: (page: string) => number
-  cold: (page: string) => boolean
-  /** A page's place, from 1, before {@link coldLast} moved any: what a merge ranks it by. */
-  placeOf: (page: string) => number
   /** The lines a listed page can show, best first, before any budget. */
   linesOf: (page: RankedPage) => readonly MemoryMatch[]
 }
@@ -556,14 +550,7 @@ export function rankList(input: RankInput): RankedList {
   // An ended decision is half a step down its group, and still of it.
   const standingOf = ({ via, group }: Placed): number =>
     via === 'hit' ? Math.floor(group) : group === 0 ? LINKED : WORDLESS
-  // A table of them is made only for a merge, which asks by the page's name.
-  let standings: Map<string, number> | undefined
-  const standing = (page: string): number => {
-    standings ??= new Map(all.map((row) => [row.page, standingOf(row)]))
-    return standings.get(page) ?? WORDLESS
-  }
-  const cold = (page: string): boolean => !!input.cold?.(page)
-  const placed = coldLast(all, standingOf, (row) => cold(row.page))
+  const placed = coldLast(all, standingOf, (row) => !!input.cold?.(row.page))
   // After the cold ones sank: a replaced page follows its successor wherever that went.
   const ordered = afterSuccessors(placed, (row) => row.page, successor)
 
@@ -595,19 +582,7 @@ export function rankList(input: RankInput): RankedList {
       ...(missing.length ? { missing } : {})
     }
   }
-
-  const limit = input.limit ?? QUERY_LIMIT_DEFAULT
-  const pages = keepPages(ordered, lexical.length, limit).map(rowOf)
-  let places: Map<string, number> | undefined
-  const placeOf = (page: string): number => {
-    places ??= new Map(
-      keepPages(all, lexical.length, limit, placed === all ? limit : all.length).map((row, at) => [
-        row.page,
-        at + 1
-      ])
-    )
-    return places.get(page) ?? all.length
-  }
+  const pages = keepPages(ordered, lexical.length, input.limit ?? QUERY_LIMIT_DEFAULT).map(rowOf)
 
   return {
     pages,
@@ -615,9 +590,6 @@ export function rankList(input: RankInput): RankedList {
     hits: lexical,
     hitOf: (page) => found.get(page)?.hits,
     claim,
-    standing,
-    cold,
-    placeOf,
     linesOf: ({ page, via }) =>
       via === 'link'
         ? [titleMatch(page, input.contentOf(page) ?? '', input.index!.pages[page])]
