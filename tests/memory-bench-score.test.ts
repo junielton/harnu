@@ -1,4 +1,4 @@
-import { describe, it, expect, afterAll } from 'vitest'
+import { describe, it, expect, afterAll, vi } from 'vitest'
 import { execFileSync, spawn } from 'node:child_process'
 import {
   existsSync,
@@ -14,6 +14,9 @@ import { pathToFileURL } from 'node:url'
 import { lockPath, main } from '../scripts/memory-bench-parity.mjs'
 import { median } from '../scripts/memory-bench-score.mjs'
 import { mkRealTmp } from './helpers/tmp'
+
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
 
 /**
  * The runner and the scoring of the memory parity benchmark (spec

@@ -23,6 +23,9 @@ import { gitWindows, scanTranscriptLines } from '../src/main/mcp/digest-transcri
 import { foldPromptLines } from '../src/main/mcp/prompt-index-core'
 import { realTmpdir } from './helpers/tmp'
 
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
+
 /**
  * The parity corpus format (spec docs/specs/2026-12-29-memory-parity-proof/spec.md, S-1, AC-1 and
  * AC-2). `writeClaudeHome` refuses the real home, read from `os.userInfo()`; the mock below moves
