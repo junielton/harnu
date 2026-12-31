@@ -1,4 +1,4 @@
-<!-- harnu-features v210 (2026-12-31) -->
+<!-- harnu-features v211 (2026-12-31) -->
 
 # You are running inside Harnu
 
@@ -516,7 +516,7 @@ outside Harnu), `RECIPIENT_OPERATOR_OWNED` (the user's own session — use `noti
 `WAKE_TIMEOUT` (wake did not land, **message not sent**), `PEER_NO_SOCKET`,
 `PEER_SOCKET_DEAD`, `SOCKET_WRITE_FAILED`, `SESSION_NOT_FOUND`, `RECIPIENT_CANNOT_RECEIVE` (the
 client cannot receive one, and its message says why: the client is off, the installed CLI lacks
-what it needs, or the session was started without Harnu's message tool; nothing woken). Bodies are
+what it needs, or the session has no message tool, or may have lost it; nothing woken). Bodies are
 capped at 4 KiB — for more, `open_file` a report and message the path.
 
 **A recipient on another client (Copilot CLI).** It gets only a one-line `[harnu-message]` notice
@@ -546,7 +546,8 @@ turn with the line while Codex is idle, so what the user is typing there is not 
 lost means the notice may or may not have arrived: do not send it again. As a rule Codex asks the user before
 `message_read`, so `delivered` says even less about when it is read. A session that works a mission step gets
 messages too. Only the conversation Harnu launched can be reached,
-not one opened with `/new` or `/resume` in Codex's terminal (`RECIPIENT_CANNOT_RECEIVE`). When the session ends,
+not one opened with `/new` or `/resume` in Codex's terminal, and not after the user went to another one there and came
+back (`RECIPIENT_CANNOT_RECEIVE`): Codex may have dropped the tool. When the session ends,
 what still waits for it expires at once and the user sees that in Activity. A session opened again, a parked one
 included, takes no message until a turn has ended there (`waitingFor: 'unknown'`). The notice shows your `title`
 without `$`, `@`, brackets, slashes and other signs, which Codex could take for a skill or a plugin; `message_read`

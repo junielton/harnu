@@ -36,7 +36,7 @@ vi.mock('../src/main/pty', async (orig) => ({
   // As in production: a live index entry, or a parked session (`harnuOwnsSession`).
   sessionOwnedByHarnu: (key: string) => h.owned.has(key) || h.parked.has(key),
   spawnOriginForSession: () => h.origin,
-  launchedWithMessageTool: (key: string) => h.tool.has(key),
+  messageToolGap: (key: string) => (h.tool.has(key) ? undefined : 'no-tool'),
   waitForSessionReady: async () => true
 }))
 vi.mock('../src/main/hibernation', async (orig) => ({

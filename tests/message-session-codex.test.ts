@@ -280,6 +280,20 @@ describe.skipIf(process.platform === 'win32')('message_session to a Codex sessio
       .filter((f) => f.method === 'turn/start')
       .map((f) => (f.params as { input: Array<{ text: string }> }).input[0].text)
 
+  /** The terminal goes to a new conversation, and comes back to the one Harnu opened. */
+  async function thereAndBack(p: Session): Promise<void> {
+    codex.on('thread/read', (c) => {
+      const thread = { id: c.params.threadId, parentThreadId: null, ephemeral: false }
+      c.reply({ thread: { ...thread, status: { type: 'idle' } } })
+    })
+    const joined = (): number => p.server.methods().filter((m) => m === 'thread/resume').length
+    p.s.threadStarted(uid())
+    await vi.waitFor(() => expect(joined()).toBe(1))
+    p.s.opened(p.id)
+    await vi.waitFor(() => expect(joined()).toBe(2))
+    await tick()
+  }
+
   describe('when it is sent', () => {
     it('idle: delivered, and only the session it was sent to reads it', async () => {
       const [p, other] = [await open(), await open()]
@@ -436,6 +450,27 @@ describe.skipIf(process.platform === 'win32')('message_session to a Codex sessio
         other.s.endTurn(p.id, 't2')
         await vi.waitFor(() => expect(lines(other)).toHaveLength(1))
       })
+
+      it.each(['never', 'before /new', 'after the way back'])(
+        'and back: it does not go, for Codex may have dropped the tool (row re-keyed: %s)',
+        async (rekeyed) => {
+          const p = await open()
+          const rekey = (): void => h.listeners.get('pty:rekey')!({}, p.row, p.id)
+          if (rekeyed === 'before /new') rekey()
+          p.s.startTurn(p.id, 't1')
+          expect((await message(p.address)).json).toMatchObject({ status: 'queued' })
+          h.notices.length = 0
+          await thereAndBack(p)
+          if (rekeyed === 'after the way back') rekey()
+          p.s.startTurn(p.id, 't2')
+          p.s.endTurn(p.id, 't2')
+          await tick(50)
+          expect(lines(p)).toEqual([])
+          p.exit()
+          await vi.waitFor(() => expect(h.notices).toHaveLength(1))
+          expect(h.notices[0].description).toMatch(/session ended/)
+        }
+      )
 
       it('it waits out its hour: the operator is told the real reason', async () => {
         vi.useFakeTimers({
@@ -757,15 +792,29 @@ describe.skipIf(process.platform === 'win32')('message_session to a Codex sessio
       listed(id)
       expect(await refusal(`codex:${id}`)).toMatch(/RECIPIENT_NOT_HARNU_SPAWNED/)
     })
-    it.each<[string, (p: Session) => unknown]>([
-      ['whose terminal went on with a new conversation', (p) => p.s.threadStarted(uid())],
-      ['whose server is gone', (p) => codex.crash(p.server)]
-    ])('one %s: it could not read the message', async (_, way) => {
+    it.each<[string, (p: Session) => unknown, RegExp]>([
+      [
+        'whose terminal went on with a new conversation',
+        (p) => p.s.threadStarted(uid()),
+        /another conversation/
+      ],
+      [
+        'whose terminal went to a new conversation and back',
+        async (p) => {
+          await thereAndBack(p)
+        },
+        /another conversation/
+      ],
+      ['whose server is gone', (p) => codex.crash(p.server), /lost its connection/]
+    ])('one %s: it could not read the message', async (_, way, why) => {
       const p = await open()
-      way(p)
+      await way(p)
       await tick()
       h.listeners.get('pty:rekey')!({}, p.row, p.id)
-      expect(await refusal(p.address)).toMatch(/RECIPIENT_CANNOT_RECEIVE/)
+      const said = await refusal(p.address)
+      expect(said).toMatch(/RECIPIENT_CANNOT_RECEIVE/)
+      expect(said).toMatch(why)
+      expect(said).not.toMatch(/was started without/)
       expect(lines(p)).toEqual([])
     })
     it('one whose operator has an MCP server named harnu', async () => {

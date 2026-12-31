@@ -690,26 +690,28 @@ function cannotReceive(client: string, why: string, at: string): SteerableDenial
     'client-off': `${client} is turned off in Settings → Clients${at}, so its sessions cannot receive messages.`,
     'no-delivery': `${client} has no way to deliver a message${at}.`,
     'no-read': `${client} cannot read a message body through Harnu${at}: the installed CLI lacks what it needs.`,
-    'no-tool': `That ${client} session was started without Harnu's message tool${at}, so it could not read the message. Start a new session for it.`
+    'no-tool': `That ${client} session was started without Harnu's message tool${at}, so it could not read the message. Start a new session for it.`,
+    'tool-lost': `That ${client} session does not have Harnu's message tool${at}: ${client} did not take Harnu's server when it started, or Harnu has lost its connection to it.`,
+    moved: `The terminal of that ${client} session went to another conversation after Harnu opened it${at}, for example with /new. Harnu cannot tell whether it still has the message tool, also when the terminal went back.`
   }
+  const lost = why === 'no-tool' || why === 'tool-lost' || why === 'moved'
   return {
     error: 'RECIPIENT_CANNOT_RECEIVE',
     message: `${sentence[why] ?? `${client} sessions cannot receive messages${at}.`} Nothing was sent and nothing was woken.`,
-    nextActions:
-      why === 'no-tool'
+    nextActions: lost
+      ? [
+          {
+            do: 'Start the work in a new session with create_session, which launches it with that tool, or use notify.',
+            why: 'The tool is added when Harnu launches a session for an agent; a running session cannot gain it.'
+          }
+        ]
+      : why === 'client-off'
         ? [
             {
-              do: 'Start the work in a new session with create_session, which launches it with that tool, or use notify.',
-              why: 'The tool is added when Harnu launches a session for an agent; a running session cannot gain it.'
+              do: 'Ask the operator to turn the client on in Settings → Clients, or use notify.',
+              why: 'An off client has no Harnu features at all.'
             }
           ]
-        : why === 'client-off'
-          ? [
-              {
-                do: 'Ask the operator to turn the client on in Settings → Clients, or use notify.',
-                why: 'An off client has no Harnu features at all.'
-              }
-            ]
-          : [notify]
+        : [notify]
   }
 }

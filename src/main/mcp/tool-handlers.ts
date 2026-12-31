@@ -83,7 +83,7 @@ import {
   discardTerminalPty,
   ensureTerminalScreenModel,
   flushTerminalPty,
-  launchedWithMessageTool,
+  messageToolGap,
   liveSessionKeys,
   sessionOwnedByHarnu,
   spawnOriginForSession,
@@ -3160,9 +3160,10 @@ const messageSessionHandler: Handler = async (args, ctx) => {
 
   if (otherClient) {
     // 4b. D-4: a recipient that can read a body only through Harnu needs the tool it was launched with.
-    if (!launchedWithMessageTool(key)) {
+    const gap = messageToolGap(key)
+    if (gap) {
       return steerError(
-        `RECIPIENT_CANNOT_RECEIVE: ${clientNameForSessionId(sessionId)} | no-tool`,
+        `RECIPIENT_CANNOT_RECEIVE: ${clientNameForSessionId(sessionId)} | ${gap}`,
         ctx.folder
       )
     }

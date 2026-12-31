@@ -36,6 +36,7 @@ import { createMessageStore, type MessageStore } from './message-store'
 import { bodyHashPrefix } from './messaging-socket'
 import {
   livePtyIdForSession,
+  messageToolGap,
   operatorWritesTo,
   sessionOwnedByHarnu,
   sessionScreenFor,
@@ -504,7 +505,7 @@ export const messagePromptPort: PromptPort = {
 /** Why a message waited out its hour, from the last time Harnu tried to type its notice. */
 function expiredWhy(recipient: string): string {
   if (wasLeft(recipient))
-    return 'It waited 60 minutes while the terminal of the session was on another conversation.'
+    return 'It waited 60 minutes after the terminal of the session went to another conversation.'
   switch (noticeGuard.lastHold(recipient)) {
     case 'unreadable':
       return "Harnu could not find an empty prompt on the session's screen: a picker or dialog stayed open, the pane was too narrow to show the whole prompt, or this Copilot version draws it in a way Harnu does not read."
@@ -599,6 +600,8 @@ export function sharedMessageDelivery(): MessageDelivery {
       const recipient = ref.harnuSessionId ?? ''
       const reason = await noLongerAllowed(recipient, folder)
       if (reason !== undefined) return { outcome: 'refused', reason }
+      // Back in it or not, the session may not have the tool any more: it waits, as a new one is refused.
+      if (messageToolGap(recipientSessionKey(recipient)) === 'moved') return { outcome: 'queued' }
       const provider = parseSessionId(recipient)?.provider
       const adapter = provider ? adapterFor(provider) : undefined
       if (!adapter?.deliverMessage) return { outcome: 'refused', reason: 'no delivery path' }
