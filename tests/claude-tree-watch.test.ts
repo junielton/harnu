@@ -128,7 +128,8 @@ describe('createTreeWatchSource — one recursive watch over the transcript tree
     await fs.writeFile(join(root, 'slug', 'sentinel.jsonl'), 'x')
     await waitFor(() => has('add', join('slug', 'sentinel.jsonl')))
     await new Promise((r) => setTimeout(r, 200))
-    expect(seen.map((e) => e.rel)).toEqual([join('slug', 'sentinel.jsonl')])
+    // Paths, not events: one write is `add` on macOS and `add` then `change` on Linux.
+    expect([...new Set(seen.map((e) => e.rel))]).toEqual([join('slug', 'sentinel.jsonl')])
   }, 10000)
 
   it('reports an atomic replace (write a temp file, rename it over) as change', async () => {
