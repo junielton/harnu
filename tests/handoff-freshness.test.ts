@@ -438,4 +438,54 @@ describe('AC-17', () => {
       '/go the thing'
     ])
   })
+
+  /** A command with its words, as the CLI writes it. */
+  const typedCommand = (name: string, args: string): Row =>
+    prompt(`<command-name>${name}</command-name><command-args>${args}</command-args>`)
+  /** What the CLI answered itself: nothing went to the model. */
+  const answeredByCli: Row = {
+    type: 'user',
+    message: { role: 'user', content: '<local-command-stdout>Set.</local-command-stdout>' }
+  }
+
+  it.each([
+    ['/model', 'opus'],
+    ['/effort', 'high'],
+    ['/rename', 'x']
+  ])('passes over %s %s, a setting the CLI answered itself', async (name, args) => {
+    await open([prompt(TASK), say('Done.'), typedCommand(name, args), answeredByCli])
+    expect(asked(await start())).toBe(TASK)
+    // The other shape of the CLI's answer.
+    const system = {
+      type: 'system',
+      subtype: 'local_command',
+      content: '<local-command-stdout>Set.</local-command-stdout>'
+    }
+    await open([prompt(TASK), say('Done.'), typedCommand(name, args), system])
+    expect(asked(await start())).toBe(TASK)
+  })
+
+  it('counts a command that says what it asks', async () => {
+    await open([
+      prompt(TASK),
+      say('Done.'),
+      typedCommand('/spec', 'add pagination to the orders list')
+    ])
+    expect(asked(await start())).toBe('/spec add pagination to the orders list')
+  })
+
+  it('gives no text after a short command that may have been a request', async () => {
+    await open([
+      prompt(TASK),
+      say('Done.'),
+      typedCommand('/ship', '42'),
+      { type: 'user', isMeta: true, message: { role: 'user', content: 'Ship the pull request.' } },
+      say('Shipping.'),
+      typedCommand('/model', 'opus'),
+      answeredByCli
+    ])
+    const context = await start()
+    expect(line(context)).toMatch(/UTC\.$/)
+    expect(context).not.toContain(TASK)
+  })
 })
