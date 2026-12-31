@@ -147,6 +147,40 @@ describe('NewSessionDialog: Run with', () => {
     })
   })
 
+  describe('Codex’s Read only says what a saved answer still lets through (T545 F8)', () => {
+    const LINE = en.sessionLimits.readOnlyRules
+    const notes = (w: VueWrapper) => w.findAll('[data-test="launch-note"]').map((n) => n.text())
+    const codex = async () => {
+      const w = await open([CLAUDE, codexClientInfoForTests()])
+      await chip(w, 'Codex CLI')!.trigger('click')
+      await flushPromises()
+      return w
+    }
+
+    it('a saved one, without opening Advanced, and once when it is open', async () => {
+      saved = { posture: 'read-only' }
+      const w = await codex()
+      expect(notes(w)).toEqual([LINE])
+      await w.get('[data-test="new-session-advanced"]').trigger('click')
+      expect(notes(w)).toEqual([LINE])
+    })
+
+    it('one chosen here, as long as it is chosen', async () => {
+      const w = await codex()
+      expect(notes(w)).toEqual([])
+      await w.get('[data-test="new-session-advanced"]').trigger('click')
+      const pick = (label: string) =>
+        w
+          .findAll('[data-test="client-launch"] [role="radio"]')
+          .find((b) => b.text() === label)!
+          .trigger('click')
+      await pick('Read only')
+      expect(notes(w)).toEqual([LINE])
+      await pick('Ask')
+      expect(notes(w)).toEqual([])
+    })
+  })
+
   it('choosing Copilot shows its own launch form, no Claude-only row, and starts it on Copilot', async () => {
     const w = await open([CLAUDE, COPILOT])
     await chip(w, 'Copilot CLI')!.trigger('click')

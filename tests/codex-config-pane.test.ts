@@ -161,6 +161,37 @@ describe('a saved Bypass is seen', () => {
   })
 })
 
+describe('Read only says what a saved answer still lets through', () => {
+  async function note(props: object) {
+    await pane()
+    wrapper.unmount()
+    wrapper = mount(ClientLaunchForm, {
+      props: { provider: 'codex', modelValue: {}, scope: 'folder', ...props },
+      global: { plugins: [i18n] }
+    })
+    await flushPromises()
+    return wrapper.find('[data-test="launch-note"]')
+  }
+
+  it.each([
+    ['chosen here', { modelValue: { posture: 'read-only' } }],
+    ['inherited', { inherited: { posture: 'read-only' } }]
+  ])('%s: the sentence of the session’s card, as a fact and not a warning', async (_, props) => {
+    const line = await note(props)
+    expect(line.text()).toBe(en.sessionLimits.readOnlyRules)
+    expect(line.classes()).toContain('text-text-3')
+    expect(line.classes()).not.toContain('text-warning')
+    expect(line.find('svg').exists()).toBe(false)
+  })
+
+  it('no other choice does', async () => {
+    const inherited = { posture: 'read-only' }
+    expect((await note({ modelValue: { posture: 'ask' }, inherited })).exists()).toBe(false)
+    wrapper.unmount()
+    expect((await note({ modelValue: { posture: 'bypass' } })).exists()).toBe(false)
+  })
+})
+
 describe('Codex in the startup form', () => {
   it('has its own options, and no field that takes free arguments', async () => {
     await pane()
