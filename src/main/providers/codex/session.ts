@@ -43,7 +43,7 @@ import { codexGuardEntry, GUARD_OFF, readGuardTrust } from './guard-hook'
 import type { CodexAsk } from './listing'
 import { codexServerKey, codexServerSpec } from './server-spec'
 import { createSessionApprovals } from './session-approvals'
-import { createThreadFold, type ThreadFold } from './thread-events'
+import { createThreadFold, type ThreadFold, needsOperator } from './thread-events'
 import { createThreadFollow, type MissedThread, type OpenedThread } from './thread-follow'
 import { madeAt } from './thread-id'
 import {
@@ -255,6 +255,13 @@ export function openCodexSession(
   let busy = false
   /** It began while Harnu's settings were under way, and nobody looked yet who reviews it. */
   let beganEarly = false
+  /**
+   * Read-only by its posture, or, opened again or copied without one, by what Codex kept. What its
+   * terminal opens stays read-only then.
+   */
+  let readOnly = req.posture === 'read-only'
+  /** Other threads that wait for the operator. Codex sends a subagent's request once, not after a gap. */
+  const askingElsewhere = new Set<string>()
   /** Called when a turn of the thread the terminal opened begins: nothing waits for the settings then. */
   let turnBegan: () => void = () => {}
   /** What the row was last told. A session opens with the operator answering, in its own sandbox. */
@@ -291,7 +298,9 @@ export function openCodexSession(
     onNotification: (n) => onceTold(() => heard(n)),
     onServerRequest: (r) => onceTold(() => void approvals.asked(r)),
     onLost() {
-      lostAt ??= now()
+      // Before the session is told there is no terminal yet, so nothing is missed.
+      if (fold) lostAt ??= now()
+      askingElsewhere.clear()
       approvals.lost()
       follow.lost()
     },
@@ -323,8 +332,11 @@ export function openCodexSession(
 
   const follow = createThreadFollow({
     current: () => threadId as string,
-    read: async (id) =>
-      (await client.request<ThreadAnswer>('thread/read', { threadId: id }))?.thread,
+    async read(id) {
+      const thread = (await client.request<ThreadAnswer>('thread/read', { threadId: id }))?.thread
+      if (thread?.parentThreadId) noteAsking(id, thread.status)
+      return thread
+    },
     opened: (thread) => {
       waiting.clear()
       moveTo(thread)
@@ -336,7 +348,10 @@ export function openCodexSession(
     approvals.note(n)
     follow.note(n)
     const p = obj(n.params)
-    if (n.method === 'thread/status/changed' && isActive(p.status)) startsWork(p.threadId)
+    if (n.method === 'thread/status/changed') {
+      noteAsking(p.threadId, p.status)
+      if (isActive(p.status)) startsWork(p.threadId)
+    }
     if (p.threadId !== threadId) return
     if (n.method === 'turn/started') {
       turnBegan()
@@ -356,6 +371,12 @@ export function openCodexSession(
       nameByPrompt(obj(p.item).content)
     }
     if (n.method === 'turn/started' || n.method === 'turn/completed') void toolGate()
+  }
+
+  function noteAsking(id: unknown, status: unknown): void {
+    if (typeof id !== 'string') return
+    if (id !== threadId && needsOperator(status)) askingElsewhere.add(id)
+    else askingElsewhere.delete(id)
   }
 
   function tellGate(on: boolean): void {
@@ -408,6 +429,7 @@ export function openCodexSession(
       return
     }
     approvals.drop()
+    askingElsewhere.clear()
     // The hook is in the config of the thread Harnu opened, not of this one.
     tellGate(false)
     approvals.isRoot(threadId)
@@ -458,7 +480,11 @@ export function openCodexSession(
   function sendSettings(id: string): Given {
     const sent: Given = {
       state: 'sent',
-      done: updateThreadSettings({ ...deps, socketPath }, id, settingsOfNew(req.posture)).then(
+      done: updateThreadSettings(
+        { ...deps, socketPath },
+        id,
+        settingsOfNew(readOnly ? 'read-only' : req.posture)
+      ).then(
         () => void (sent.state = 'taken'),
         (err: unknown) => {
           sent.state = 'refused'
@@ -592,7 +618,7 @@ export function openCodexSession(
    */
   function readSettings(answer: ThreadAnswer, midTurn = false): void {
     const model = whoAnswers(answer) !== 'operator'
-    const wide = req.posture === 'read-only' && canWrite(answer)
+    const wide = readOnly && canWrite(answer)
     const keeps = midTurn && isWarned()
     if (!keeps || model || wide) {
       tellWhat({
@@ -699,7 +725,11 @@ export function openCodexSession(
 
   async function say(id: string, text: string, messageId: string): Promise<Said> {
     // A state of before a lost connection, or of a thread half heard, may hide an open approval.
-    if (rejoining || joined !== 'yes' || approvals.pending()) return 'not-now'
+    if (rejoining || joined !== 'yes' || approvals.pending() || askingElsewhere.size > 0) {
+      return 'not-now'
+    }
+    // The terminal may show another one, which it opened while the connection was down.
+    if (lostAt !== undefined || waiting.size > 0) return 'not-now'
     if (silent || id !== threadId || !fold?.isIdle()) return 'not-now'
     try {
       await client.request(
@@ -860,7 +890,12 @@ export function openCodexSession(
       throw new Error(`${sentence} ${why}${removed ? '' : maybeLeft}`)
     }
     threadId = id
+    keepsReadOnly(answer)
     return answer
+  }
+
+  function keepsReadOnly(answer: ThreadAnswer): void {
+    if (req.posture === undefined) readOnly = !canWrite(answer)
   }
 
   /**
@@ -927,6 +962,7 @@ export function openCodexSession(
     }
     mustAskOperator(sentence, answer)
     threadId = resumeId
+    keepsReadOnly(answer)
     return answer
   }
 
@@ -961,7 +997,7 @@ export function openCodexSession(
       // A new thread has used nothing yet: its first turn is counted from here. Codex itself tells the
       // count of a resumed one, and none of a copy before its first turn.
       ...(resumeId === undefined && forkId === undefined ? [noTokensYet(head)] : []),
-      ...(req.posture === 'read-only' ? [readOnlyHolds(head)] : [])
+      ...(readOnly ? [readOnlyHolds(head)] : [])
     ])
     fold = threadFold
     for (const run of held.splice(0)) run()
