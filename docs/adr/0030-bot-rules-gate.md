@@ -355,7 +355,7 @@ A sixth round, on 2026-12-31 with 2.1.358 on macOS, on Harnu's own hooks:
   stays visible.
 - **One bot cannot stop the bots of other projects** (2026-12-26). A folder that cannot be looked at is closed by its name. Links in a
   `bots` folder say nothing, unless the store or a session record names the home. More than 200 folders there that belong to no known bot stop only the
-  bots of that project; their routines wait, without a failed run, and go on by themselves when the folders are gone.
+  bots of that project; their routines wait, without a failed run, and go on by themselves when the folders are gone. The operator accepted that as a documented limit on 2026-12-26.
 - **Harnu gives itself back the right to open a folder another bot closed** (2026-12-26). A bot with a shell can take it away anywhere in its project,
   and so stop the other bots there, and those of a project inside it. Before a bot starts, and never when bots are only listed, Harnu looks at the folders from the
   outermost project a bot works in down to the starting bot's `.harnu/bots` and to the folder it works in, and opens the ones it cannot open. A folder above every such project, and the
@@ -369,11 +369,11 @@ A sixth round, on 2026-12-31 with 2.1.358 on macOS, on Harnu's own hooks:
     when the home cannot be read by its path: a denied `readattr` hides what is below a folder that still opens. Harnu tries to read the home and does not
     judge the list, so any other right that does the same is covered. Then every list on that way that hides itself goes, not only the one that did it.
     Measured on macOS 26: each of the 13 rights a folder has, and each pair of them, on every folder of the way and beside it, 1,274 starts, none stopped.
-  - **What is left, undecided:** Harnu opens the folders once, before a start. A program a bot leaves running after its session can close them again, over and
+  - **What is left, which the operator accepted as a documented limit on 2026-12-26:** Harnu opens the folders once, before a start. A program a bot leaves running after its session can close them again, over and
     over. Measured on macOS: with no pause between two closings, 0 of 40 starts worked, for the other bots of the project and for those of a project inside it
     alike; with a pause of 0.2 seconds, 36 and 38 of 40. The message names the folder Harnu could not read, not the cause, and bots of projects outside it are not reached. Nothing is built against
-    it here: whether Harnu should end what a bot's session leaves running is the operator's decision.
-  - **Also left:** a program of a bot can give a folder such a list and then lock it. The tools of macOS cannot undo that, so it still stops the other
+    it here: Harnu does not end what a bot's session leaves running.
+  - **Also left, and accepted the same day:** a program of a bot can give a folder such a list and then lock it. The tools of macOS cannot undo that, so it still stops the other
     bots there, and the message names the folder. A listing can show a bot as unreadable until its next start.
 - **A program that does not run is told before the terminal opens** (2026-12-26). The terminal library of macOS ends such a session without a word, so Harnu first looks
   whether Claude Code is there and may run. On Linux the library prints a line of its own, `execvp(3) failed.: …`; Harnu knows a session that said

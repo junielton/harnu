@@ -238,7 +238,7 @@ Sometimes a bot is fine and one start fails. A routine then has a failed run in 
 
 **A folder that a bot closed is opened again.** If a folder in a bot's project may not be opened, Harnu opens it before a bot in it, or in a project inside it, starts. That also undoes it when you closed the folder yourself. The folder's other rights stay. On a Mac, a list of rights (ACL) that hides itself is removed whole when the folder cannot be opened, when a session is to work in it or below it, or when it keeps Harnu from reading the bot's files.
 
-**One case is left.** A bot can leave a program running after its session has ended. If that program keeps closing the folder, the other bots of that project, and of projects inside it, may not start, and the message says which folder Harnu could not read. End that program (Activity Monitor on a Mac shows it), and they start again. Bots of other projects are not affected.
+**Two cases are left.** A bot can leave a program running after its session has ended. If that program keeps closing the folder, the other bots of that project, and of projects inside it, may not start, and the message says which folder Harnu could not read. End that program (Activity Monitor on a Mac shows it), and they start again. On a Mac, a bot's program can also give a folder a list of rights that hides itself and then lock the folder. Harnu cannot undo that; the message names the folder. Bots of other projects are not affected.
 
 What a bot may and may not do is in [Agent control](agent-control.md#what-a-bots-session-may-do). The short version: it can never change its own instructions, and neither can anything it starts. Bots do not run on Windows yet.
 
