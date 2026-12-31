@@ -70,3 +70,13 @@ node scripts/memory-bench-rows.mjs \
   --theirs-speed $F/ai-memory-p3600-speed.json --theirs-speed $F/ai-memory-p8100-speed.json \
   --verdicts $F/verdicts.json > $F/verdict-output.md
 ```
+
+## Added at TURN, before the first 8,100 number
+
+- **Start:** below load 10; if the load does not get there within 20 minutes, start anyway, record it
+  and say the computer was busy.
+- **Comparable load.** The watcher writes the 1-minute load once a minute; a run's load is the mean of
+  those lines. If one tool's run had a load more than twice the other's, that is said beside N4 and
+  Harnu's run (the short one) is repeated under the closer load. Both files are kept and both reported.
+  This is the only repeat allowed.
+- The commands above run as one detached script, so that the watcher outlives a foreground command.
