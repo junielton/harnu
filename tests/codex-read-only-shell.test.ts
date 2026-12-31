@@ -58,6 +58,10 @@ describe('is refused', () => {
     // It writes, or may.
     'touch a',
     'npm test',
+    'sh',
+    'bash -i',
+    'python3',
+    'node',
     'git commit -m x',
     'git push',
     'git checkout -- .',

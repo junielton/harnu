@@ -2574,7 +2574,9 @@ row: the hover preview is their only home. See [Session name](#session-name) for
 **Client icon (T545 D4).** A session that runs on a client other than Claude Code (Copilot CLI)
 draws lucide `bot` 12px, `--text-4` (`--text-2` when selected), stroke 1.6, in the trailing 14px icon
 slot, with the `title` and `aria-label` "{client} · Experimental" ("Copilot CLI · Experimental"). The
-slot otherwise holds the orchestrator crown, which such a row never gets. A generic glyph, never a
+slot otherwise holds the orchestrator crown. A promoted session of such a client (Codex CLI, T545 F6) shows
+the crown instead of the icon, titled with the crown's own text and then "{client} · Experimental": the role is what changes how
+the session behaves. A generic glyph, never a
 vendor logo. Claude Code rows are unchanged.
 
 Subagent and teammate disclosure moves to their **trailing count chips** (hover-only, as today),

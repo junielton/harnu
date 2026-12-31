@@ -6424,7 +6424,7 @@
       "versionUntested": "Installed · {version}, tested up to {max}",
       "unverifiedHere": "Not yet checked on this system. It may not work here.",
       "use": "Use {client}",
-      "trustHook": "To make a {client} session the orchestrator, trust Harnu's hook once: in a session Harnu started, type /hooks, open PreToolUse, select harnu-hook.sh and press t. The hook only denies calls, and your trust stays across restarts and updates.",
+      "trustHook": "To make a {client} session the orchestrator, trust Harnu's hook once: in a session Harnu started, type /hooks, open PreToolUse, select the hook whose command has harnu-hook.sh and press t. The hook only denies calls, and your trust stays across restarts and updates.",
       "unmanaged": "Unmanaged CLIs",
       "unmanagedHint": "Harnu recognizes these in a terminal, but does not run or manage them.",
       "saveFailed": "Couldn't save this. Check that Harnu's settings.json is valid JSON."

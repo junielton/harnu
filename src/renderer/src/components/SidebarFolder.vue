@@ -52,6 +52,9 @@ const clients = useClientsStore()
 function clientIcon(s: Session): string | null {
   return clientIconTitle(s.provider, clients.infoFor(s.provider), t)
 }
+/** The crown takes the client icon's place, so its title names the client as well (T545 F6). */
+const crownTitle = (s: Session): string =>
+  [t('sidebar.orchestratorBadge'), clientIcon(s)].filter(Boolean).join(' · ')
 const settings = useSettingsStore()
 const hoverPreview = useHoverPreview()
 const contextMenu = useContextMenu()
@@ -393,22 +396,22 @@ function onSelectTeammate(session: Session): void {
             data-dsqa-part="session-trailing-icon"
             class="flex h-3.5 w-3.5 shrink-0 items-center justify-center"
           >
+            <Crown
+              v-if="sessions.isSessionOrchestratorOn(s.sessionId)"
+              :size="12"
+              :stroke-width="1.6"
+              class="text-warning opacity-85"
+              :aria-label="crownTitle(s)"
+              :title="crownTitle(s)"
+            />
             <Bot
-              v-if="clientIcon(s)"
+              v-else-if="clientIcon(s)"
               data-client-icon
               :size="12"
               :stroke-width="1.6"
               :class="sessions.selectedId === s.sessionId ? 'text-text-2' : 'text-text-4'"
               :aria-label="clientIcon(s)!"
               :title="clientIcon(s)!"
-            />
-            <Crown
-              v-else-if="sessions.isSessionOrchestratorOn(s.sessionId)"
-              :size="12"
-              :stroke-width="1.6"
-              class="text-warning opacity-85"
-              :aria-label="$t('sidebar.orchestratorBadge')"
-              :title="$t('sidebar.orchestratorBadge')"
             />
           </span>
         </span>

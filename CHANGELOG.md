@@ -15,6 +15,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Added
 
 - **Experimental: Harnu says why Codex can't run automations.** Creating an automation on Codex CLI, or moving one there, is refused with the reason and nothing is saved: Codex has no exact list of read-only tools, and automations that make changes run on Claude Code only. While Codex is on, the Automations screen says so too.
+- **Experimental: a Codex session can be an orchestrator.** Trust Harnu's hook once in Codex (in a session Harnu started: `/hooks`, PreToolUse, the hook whose command has `harnu-hook.sh`, `t`; Settings → Clients says how) and **Promote to orchestrator** appears on its row. A promoted session is stopped before it changes a file outside `.harnu/`, by a patch, a shell command or a tool of another MCP server, also with approvals off. When Harnu does not answer, the call is denied. Until you trust the hook, the menu item stays hidden and an agent that asks is told why. Harnu never trusts it for you, the hook only denies, and your trust stays when Harnu restarts or updates.
 
 ### Fixed
 
