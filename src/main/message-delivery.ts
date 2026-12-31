@@ -19,7 +19,13 @@ import * as path from 'node:path'
 import type { DeliveryResult, PromptPort, SessionRef, SessionState } from '../shared/agent-adapter'
 import type { MessageEnvelope } from '../shared/message-envelope'
 import { parseSessionId } from '../shared/session-id'
-import { adapterBindings } from './adapter-router'
+import {
+  adapterBindings,
+  addRouterSink,
+  readsHooks,
+  sessionAddress,
+  type RoutedEvent
+} from './adapter-router'
 import { adapterFor } from './adapter-registry'
 import { addTaskEventObserver, getTaskState, type HookTaskEvent } from './detect/task-state-hub'
 import { isHibernated } from './hibernation'
@@ -141,6 +147,8 @@ export interface MessageDelivery {
   send(req: SendRequest): Promise<SendOutcome>
   /** A folded task-state edge from the hub. */
   onTaskEvent(ev: Pick<HookTaskEvent, 'sessionId' | 'taskState'>): void
+  /** The session is over, by another word than a task-state edge: what waits for it expires. */
+  onSessionEnd(recipient: string): void
   /** How many messages wait for `recipient`. */
   queued(recipient: string): number
   dispose(): void
@@ -240,6 +248,19 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
     }
   }
 
+  /** Nobody will read what waits for `recipient`: the operator is told now, not at its deadline. */
+  function sessionEnded(recipient: string): void {
+    if (queue.count(recipient) === 0) return
+    const retry = retries.get(recipient)
+    if (retry !== undefined) deps.clearTimer(retry)
+    retries.delete(recipient)
+    expired(
+      queue.clear(recipient).map((item) => ({ item })),
+      'session-ended'
+    )
+    arm()
+  }
+
   /** Deliver the oldest queued message of `recipient`, once. */
   async function flushOne(recipient: string): Promise<void> {
     if (busy.has(recipient)) return
@@ -332,19 +353,11 @@ export function createMessageDelivery(deps: MessageDeliveryDeps): MessageDeliver
 
     onTaskEvent(ev) {
       if (queue.count(ev.sessionId) === 0) return
-      if (ev.taskState === 'completed' || ev.taskState === 'stopped') {
-        const retry = retries.get(ev.sessionId)
-        if (retry !== undefined) deps.clearTimer(retry)
-        retries.delete(ev.sessionId)
-        expired(
-          queue.clear(ev.sessionId).map((item) => ({ item })),
-          'session-ended'
-        )
-        arm()
-        return
-      }
-      if (ev.taskState === 'idle') void flushOne(ev.sessionId)
+      if (ev.taskState === 'completed' || ev.taskState === 'stopped') sessionEnded(ev.sessionId)
+      else if (ev.taskState === 'idle') void flushOne(ev.sessionId)
     },
+
+    onSessionEnd: sessionEnded,
 
     queued: (recipient) => queue.count(recipient),
 
@@ -506,6 +519,28 @@ function reportNotice(n: DeliveryNotice): void {
 let delivery: MessageDelivery | null = null
 let unsubscribe: (() => void) | null = null
 
+/**
+ * T545 F10: a client with hooks says itself that its session ended, and the hub passes that on. For one
+ * without them (Codex) the end is Harnu's own: its process exited, or its server is lost for good. A
+ * parked session keeps what waits for it.
+ */
+function endsHooklessSession({ provider, event }: RoutedEvent): boolean {
+  const over =
+    (event.type === 'session.ended' && event.reason !== 'park') ||
+    (event.type === 'provider.error' && event.kind === 'disconnected')
+  return over && !readsHooks(provider)
+}
+
+/**
+ * Row → the address it was last bound to. The router forgets a binding once the row is re-keyed to its
+ * transcript, and names the end of its process by the row from then on (as `provider-approvals.ts`).
+ */
+const boundTo = new Map<string, string>()
+addRouterSink(({ provider, event }) => {
+  if (event.type !== 'identity.bound' || readsHooks(provider)) return
+  boundTo.set(event.harnuSessionId, sessionAddress(provider, event.nativeId))
+})
+
 /** The process-wide delivery, subscribed to the task-state hub on first use. */
 export function sharedMessageDelivery(): MessageDelivery {
   if (delivery) return delivery
@@ -525,7 +560,14 @@ export function sharedMessageDelivery(): MessageDelivery {
     setTimer: (fn, ms) => setTimeout(fn, ms),
     clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>)
   })
-  unsubscribe = addTaskEventObserver((ev) => d.onTaskEvent(ev))
+  const offStates = addTaskEventObserver((ev) => d.onTaskEvent(ev))
+  const offEnds = addRouterSink((routed) => {
+    if (endsHooklessSession(routed)) d.onSessionEnd(boundTo.get(routed.address) ?? routed.address)
+  })
+  unsubscribe = () => {
+    offStates()
+    offEnds()
+  }
   delivery = d
   return d
 }

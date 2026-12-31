@@ -1,7 +1,7 @@
 import { DEFAULT_SESSION_PROVIDER, isBareSessionUuid } from '../shared/session-id'
 import { randomUUID } from 'crypto'
 import type { LaunchRequest, Posture, ProviderId } from '../shared/agent-adapter'
-import { resolveAgentLaunch } from './agent-launch'
+import { manifestReceivesMessages, resolveAgentLaunch } from './agent-launch'
 import { app, ipcMain, BrowserWindow } from 'electron'
 import os from 'os'
 import { existsSync, readdirSync, rmSync } from 'fs'
@@ -49,6 +49,7 @@ import { orderMcpArgs } from './mcp/config-file'
 import {
   scopedSpawnLine,
   takePendingSpawn,
+  type ClientScope,
   type PendingSpawn,
   type Scope,
   type StepScope
@@ -610,7 +611,7 @@ interface PtyRec {
    */
   endedKey?: string
   /** T545 F5: Harnu's MCP server as this process holds it; its token ends with the process. */
-  mcp?: ClientMcp
+  mcp?: HeldMcp
   /** What this PTY is, so `pty:list` can hand it back for re-adoption. */
   kind: PtyKind
   /** Current grid size, kept fresh on resize so adoption spawns at parity. */
@@ -811,7 +812,15 @@ export interface ClientMcp {
   end(): void
 }
 
-type ClientMcpProvider = (cwd: string, step?: StepScope) => Promise<ClientMcp | undefined>
+/** A {@link ClientMcp} as the PTY host keeps it, for the row that holds it. */
+interface HeldMcp extends ClientMcp {
+  /** T545 F10: it opens the messages sent to the session, and nothing else. */
+  recipient: boolean
+  /** The token still works. */
+  live(): boolean
+}
+
+type ClientMcpProvider = (cwd: string, scope?: ClientScope) => Promise<ClientMcp | undefined>
 let clientMcpProvider: ClientMcpProvider = async () => undefined
 
 /** Wire the server that gives a client's session its credential (called once by the MCP server). */
@@ -823,25 +832,44 @@ export function setClientMcpProvider(fn: ClientMcpProvider): void {
 const clientMcps = new Set<{ provider: ProviderId; row: string; end(): void }>()
 
 /**
- * The server for a session, or undefined where a Claude session would not get the whole of it either:
- * one an agent starts, a read-only one, one an automation's run started, or a copy of one. A session
- * started for a mission `step` gets it narrowed to that step's verbs, as a Claude one does (T545 F7).
+ * What the key of another client's session opens, decided here alone. `none`: no key, where a Claude
+ * session would not get the whole of Harnu's server either (a read-only one, one an automation's run
+ * started, or a copy of one). `all`: what an ordinary client may do.
  */
+async function clientKeyFor(
+  opts: CreateOpts,
+  agent: NonNullable<CreateOpts['agent']>,
+  row: string,
+  step?: StepScope
+): Promise<ClientScope | 'all' | 'none'> {
+  if (opts.readOnly) return 'none'
+  // T545 F7: the verbs of its step. `message_read` is not among them, so no message reaches the session:
+  // the operator has not said yes to it. A yes starts here.
+  if (step) return step
+  // T545 F10: one an agent starts reads the messages sent to it, if its client receives them.
+  if (opts.spawnedBy === 'agent') {
+    const receives = await manifestReceivesMessages(agent.provider)
+    return receives ? { role: 'recipient', folder: opts.cwd ?? os.homedir() } : 'none'
+  }
+  if (opts.agentControlled) return 'none'
+  await tickSessionsReady()
+  const native = [agent.resumeNativeId, agent.forkFromNativeId].filter((n) => n !== undefined)
+  const ids = [row, ...native, ...native.map((n) => sessionAddress(agent.provider, n))]
+  return ids.some(isWithheldSession) ? 'none' : 'all'
+}
+
+/** Harnu's server for a session of another client, under a key of the session's own. */
 async function clientMcpFor(
   opts: CreateOpts,
   agent: NonNullable<CreateOpts['agent']>,
   row: string,
   step?: StepScope
-): Promise<ClientMcp | undefined> {
-  if (opts.readOnly) return undefined
-  if (!step) {
-    if (opts.spawnedBy === 'agent' || opts.agentControlled) return undefined
-    await tickSessionsReady()
-    const native = [agent.resumeNativeId, agent.forkFromNativeId].filter((n) => n !== undefined)
-    const ids = [row, ...native, ...native.map((n) => sessionAddress(agent.provider, n))]
-    if (ids.some(isWithheldSession)) return undefined
-  }
-  const given = await clientMcpProvider(opts.cwd ?? os.homedir(), step).catch(() => undefined)
+): Promise<HeldMcp | undefined> {
+  const key = await clientKeyFor(opts, agent, row, step)
+  if (key === 'none') return undefined
+  const scope = key === 'all' ? undefined : key
+  const recipient = scope?.role === 'recipient'
+  const given = await clientMcpProvider(opts.cwd ?? os.homedir(), scope).catch(() => undefined)
   if (!given) return undefined
   const held = {
     provider: agent.provider,
@@ -853,7 +881,7 @@ async function clientMcpFor(
   }
   clientMcps.add(held)
   const mcp = { ...given.mcp, leftOut: () => held.end() }
-  return { ...given, mcp, end: () => held.end() }
+  return { ...given, mcp, recipient, live: () => clientMcps.has(held), end: () => held.end() }
 }
 
 export function setScopedMcpArgsProvider(fn: (scope: Scope) => Promise<string[]>): void {
@@ -1012,9 +1040,15 @@ const sessionSpawnOrigins = new Map<string, SpawnOrigin>()
  */
 const sessionMessageTool = new Set<string>()
 
-/** Whether the live or last process of `sessionKey` was launched with Harnu's message tool. */
+/**
+ * Whether the live or last process of `sessionKey` was launched with Harnu's message tool. One that has
+ * it from its own server credential (T545 F10) loses it with that credential, and in a conversation
+ * its terminal opened itself, where its client registers none of Harnu's tools.
+ */
 export function launchedWithMessageTool(sessionKey: string): boolean {
-  return sessionMessageTool.has(sessionKey)
+  if (!sessionMessageTool.has(sessionKey)) return false
+  const rec = ptys.get(sessionIndex.getPtyId(sessionKey) ?? '')
+  return !rec?.mcp?.recipient || (rec.mcp.live() && !rec.leftNativeIds?.size)
 }
 
 /**
@@ -2213,7 +2247,7 @@ interface LaunchGuard {
   endsRow?: boolean
   failedRow?: string
   /** T545 F5: the MCP server this launch's session got. */
-  mcp?: ClientMcp
+  mcp?: HeldMcp
 }
 
 /** Every launch not yet settled, so a close or a quit can stop one before it spawns. */
@@ -2794,9 +2828,10 @@ async function createPtyUnguarded(
         if (!launch.mcp) return undefined
         if (agentStep) return { ...launch.mcp.mcp, instructions: scopedSpawnLine(agentStep) }
         // It asks for draft cards, which only a session with Harnu's verbs can make.
-        const board = harnuPreambleProvider()
-          ? autoOrganizeLine(await getUserProjectAutoOrganize(opts.cwd ?? ''))
-          : ''
+        const board =
+          !launch.mcp.recipient && harnuPreambleProvider()
+            ? autoOrganizeLine(await getUserProjectAutoOrganize(opts.cwd ?? ''))
+            : ''
         return { ...launch.mcp.mcp, ...(board ? { instructions: board } : {}) }
       },
       // T545 D7: a session Harnu starts for an agent can read the messages sent to it, never the
@@ -2983,8 +3018,10 @@ async function createPtyUnguarded(
     // Known live from this moment: the model finishes its row if only the head was read (C-5, AC-7).
     markSessionLive(opts.sessionKey)
     sessionSpawnOrigins.set(opts.sessionKey, rec.spawnedBy ?? 'operator')
+    if (messageToolLaunched || launch.mcp?.recipient) sessionMessageTool.add(opts.sessionKey)
+    else sessionMessageTool.delete(opts.sessionKey)
+    // Only a client whose notice is typed needs its screen read.
     if (messageToolLaunched) {
-      sessionMessageTool.add(opts.sessionKey)
       sessionScreens.set(
         id,
         sessionScreenHost.open(id, rec.cols, rec.rows, (over) => {
@@ -2992,7 +3029,7 @@ async function createPtyUnguarded(
           applyFlow(rec)
         })
       )
-    } else sessionMessageTool.delete(opts.sessionKey)
+    }
     // Announce session readiness on a single channel (payload carries the
     // sessionKey) so the renderer can blanket-subscribe (`onSessionReady`)
     // and gate agent-prompt injection without knowing keys ahead of time.

@@ -404,17 +404,26 @@ describe.skipIf(process.platform === 'win32')('message_session to a Codex sessio
     })
     it('one in a blocked folder', async () => {
       const p = await open()
-      await addUserProject(repo)
+      await addUserProject({
+        path: repo,
+        alias: 'repo',
+        addedAt: new Date(0).toISOString(),
+        worktrees: []
+      })
       await setUserProjectAgentDenied(repo, true)
       expect(await refusal(p.address)).toMatch(/FOLDER_NOT_ALLOWED/)
+      const read = await call(agent, 'get_session', { sessionId: p.address })
+      expect(read.text).toMatch(/FOLDER_NOT_ALLOWED/)
       expect(lines(p)).toEqual([])
     })
     it('one of a client that is turned off', async () => {
       const p = await open()
+      p.exit()
+      // The switch counts from the next start: no adapter is built then.
+      for (const f of undo.splice(0).reverse()) f()
       await loadExperimentalClients(async () => [], {})
-      expect(await refusal(p.address)).toMatch(/RECIPIENT_CANNOT_RECEIVE|SESSION_NOT_FOUND/)
+      expect(await refusal(p.address)).toMatch(/RECIPIENT_CANNOT_RECEIVE.*turned off/)
       expect(lines(p)).toEqual([])
-      await loadExperimentalClients(async () => ['codex'], {})
     })
     it('one no process of Harnu runs', async () => {
       const id = uid()

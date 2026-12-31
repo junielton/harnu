@@ -86,6 +86,12 @@ export interface RunScope {
 /** T545 F7: a step's scope before the session has an id, for a client that names its own sessions. */
 export type StepScope = Omit<Extract<Scope, { role: 'worker' | 'verifier' }>, 'sessionId'>
 
+/**
+ * T545 F7, F10: what narrows the key of another client's session, before the session has an id: the
+ * mission step it was started for, or the messages sent to it. One or the other, never both.
+ */
+export type ClientScope = StepScope | Omit<Extract<Scope, { role: 'recipient' }>, 'sessionId'>
+
 /** A step or observer credential: the roles the server narrows. */
 export type NarrowScope = Exclude<Scope, RunScope>
 

@@ -179,6 +179,8 @@ export function openCodexSession(
   let droppedRejoins = 0
   /** Whether Harnu hears all of the thread: its items, tokens and requests, not only its state. */
   let joined: 'yes' | 'no' | 'joining' = 'yes'
+  /** The connection is back, and what the thread does by now is not known yet. */
+  let rejoining = false
   /** The name Harnu gave a thread of `/new`, until its first prompt or the operator gives a better one. */
   let givenName: string | undefined
   let statusesHeard = 0
@@ -378,6 +380,8 @@ export function openCodexSession(
   }
 
   async function say(id: string, text: string, messageId: string): Promise<Said> {
+    // A state of before a lost connection, or of a thread half heard, may hide an open approval.
+    if (rejoining || joined !== 'yes') return 'not-now'
     if (silent || id !== threadId || !fold?.isIdle()) return 'not-now'
     try {
       await client.request(
@@ -426,16 +430,22 @@ export function openCodexSession(
     if (silent || !fold) return
     const of = fold
     const id = threadId as string
+    rejoining = true
     try {
       if (joined !== 'yes') await nameNew(id)
       const { thread } = await resumeThread(id)
       droppedRejoins = 0
+      rejoining = false
       if (fold !== of || silent) return
       joined = 'yes'
       tell(of.rejoined(thread?.status))
       void checkLastTurn(of, id)
     } catch (err) {
-      if (silent || fold !== of) return
+      if (silent) return
+      if (fold !== of) {
+        rejoining = false
+        return
+      }
       // Dropped again: the client is already reconnecting, and calls this once more or gives up.
       const dropped = err instanceof CodexRpcError && err.code === 'DISCONNECTED'
       if (dropped && ++droppedRejoins < MAX_REJOINS) return

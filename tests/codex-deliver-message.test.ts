@@ -123,6 +123,26 @@ describe('Codex deliverMessage', () => {
     expect(sent()).toHaveLength(1)
   })
 
+  it('back, but not told yet what the thread does: queued, for an approval may be open', async () => {
+    let answer = (): void => {}
+    h.codex.on('thread/resume', (c) => {
+      answer = () => {
+        const thread = {
+          id: 'thr-1',
+          status: { type: 'active', activeFlags: ['waitingOnApproval'] }
+        }
+        c.reply({ ...h.codex.threadAnswer('thr-1'), thread })
+      }
+    })
+    server.dropConnections()
+    await vi.waitFor(() => expect(server.methods()).toContain('thread/resume'))
+    expect(await deliver()).toEqual({ outcome: 'queued' })
+    answer()
+    await tick()
+    expect(await deliver()).toEqual({ outcome: 'queued' })
+    expect(sent()).toEqual([])
+  })
+
   describe('the connection is lost before Codex answers', () => {
     const lose = (c: FakeCall): void => c.server.dropConnections()
 
