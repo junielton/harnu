@@ -328,7 +328,10 @@ describe('the words as typed come before their forms, also in weight', () => {
               !new RegExp(`\\b${word}\\b`).test(pages[page]) &&
               new RegExp(`\\b${word}s\\b`).test(pages[page])
           )
-        const listed = names(await queryMemory(dir, query, { limit: 20 }))
+        // The pages that match: one only a link added stands after them all, by its links.
+        const listed = (await queryMemory(dir, query, { limit: 20 })).pages
+          .filter((each) => each.via === 'hit')
+          .map((each) => each.page)
         listed.forEach((page, at) => {
           if (!owes(page)) return
           owing++
