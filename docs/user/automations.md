@@ -184,7 +184,7 @@ A bot is a helper with a name, instructions of its own, a memory, and routines. 
 - **Who it is**: its instructions, in your words: what it does, how it writes, what to warn you about. Harnu saves them in a file called `bot.md`.
 - **Routines**: **Add** opens the automation dialog. A routine is an automation that belongs to the bot, and it runs where the bot lives. You can add more later, or have none and only talk to it.
 
-In a project, a bot's folder is `.harnu/bots/<name>`; a general bot's is `~/Harnu/bots/<name>`. Inside are `bot.md`, a `memory` folder with its notes and a `journal` folder with a page for each day. They are plain files: open and edit them like any other.
+In a project, a bot's folder is `.harnu/bots/<name>`, also when the project is a worktree: Cleanup then leaves [that worktree](cleanup.md#worktrees-a-bot-lives-in) to you; a general bot's is `~/Harnu/bots/<name>`. Inside are `bot.md`, a `memory` folder with its notes and a `journal` folder with a page for each day. They are plain files: open and edit them like any other.
 
 ### Its card
 
@@ -202,7 +202,7 @@ Each bot has a card with the last useful thing it did (and how long ago, when th
 - **Routines**: a switch for each, which saves at once. Click a routine to open it. **Add** makes a new one for this bot.
 - **Memory**: **Who it is** opens `bot.md`, **What it learned** opens the folder of its notes, and **Journal** opens the latest page. **Open folder** shows the bot's folder in your file manager.
 
-**Edit** opens the form, to change its name, who it is or its routines. In the form, switching a routine on or off, or editing one that exists, saves at once; the rest saves with **Save**. **Remove bot**, in the same form, turns its routines off and takes it off the list. Its folder and notes stay on disk.
+**Edit** opens the form, to change its name, who it is or its routines. In the form, switching a routine on or off, or editing one that exists, saves at once; the rest saves with **Save**. **Remove bot**, in the same form, turns its routines off and takes it off the list. Its folder and notes stay on disk. If it lived in a worktree, Cleanup can take that worktree from then on, notes included.
 
 ### When a bot suggests a change
 
