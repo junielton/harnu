@@ -26,10 +26,13 @@ const LONGEST_TEXT = 2000
 /** The lines of one text. Ordinary: 1, a few by hand. */
 const MOST_LINES = 100
 /**
- * Characters of one text that take no room, when they are also more than half of it. Ordinary: vowel
- * signs and tone marks, a quarter of a Thai or Burmese text and up to 42% in other scripts.
+ * Characters of one text that take no room. Those that join the letter before them count only when they
+ * are also more than half of the text. Ordinary: vowel signs, tone marks and the joiners of Persian and
+ * emoji, a quarter of a Thai or Burmese text and up to 42% in other scripts.
  */
 const MOST_WITHOUT_ROOM = 200
+/** Control and format characters that stand on their own, each measured alone. Ordinary: 0. */
+const ALONE = /(?![\t\n\r\u200c-\u200d\u{e0020}-\u{e007f}])[\p{Cc}\p{Cf}]/gu
 /** The width or height of a shape. Ordinary: 1,436, a frame round 60 steps. */
 const LONGEST_SIDE = 20_000
 /** The ids in all frames together: a file holds no more shapes. Ordinary: 60, every shape once. */
@@ -75,6 +78,7 @@ function charsIn(value: unknown): number {
 const oddText = (text: unknown): boolean =>
   typeof text === 'string' &&
   (text.length > LONGEST_TEXT ||
+    (text.match(ALONE) ?? []).length > MOST_WITHOUT_ROOM ||
     (text.match(/[\p{Mn}\p{Me}\p{Cf}]/gu) ?? []).length >
       Math.max(MOST_WITHOUT_ROOM, text.length / 2) ||
     text.split(/\r\n|\r|\n/).length > MOST_LINES)

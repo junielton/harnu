@@ -235,8 +235,18 @@ describe('what an ordinary board never has is not counted but refused', () => {
     ],
     [
       'a text of 1,000 characters, more than half of which take no room',
-      one({ label: `a${zero}`.repeat(500) }),
-      one({ label: `a${zero}`.repeat(500) + zero })
+      one({ label: 'a\u0301'.repeat(500) }),
+      one({ label: 'a\u0301'.repeat(500) + '\u0301' })
+    ],
+    [
+      'more than 200 characters that take no room and stand on their own',
+      one({ label: 'word' + zero.repeat(200) + 'word '.repeat(300) }),
+      one({ label: 'word' + zero.repeat(201) + 'word '.repeat(300) })
+    ],
+    [
+      'more than 200 control characters',
+      one({ label: 'word\u0001'.repeat(200) }),
+      one({ label: 'word\u0001'.repeat(201) })
     ],
     [
       'the same in an arrow, with accents',
@@ -279,7 +289,15 @@ describe('what an ordinary board never has is not counted but refused', () => {
     [
       'Vietnamese, each accent on its own',
       'Vui lòng kiểm tra lại mọi thông tin trước khi gửi.'.normalize('NFD')
-    ]
+    ],
+    [
+      'Persian, with its joiners',
+      'می\u200cخواهم این کتاب\u200cها را بخوانم، اما نمی\u200cدانم کجا هستند.'
+    ],
+    ['Persian, a joiner in every word', 'نمی\u200cخواسته\u200cام'],
+    ['a family of emoji', '👨\u200d👩\u200d👧\u200d👦'],
+    ['the flag of Scotland', '🏴\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}'],
+    ['tabs', '\t']
   ])('%s fills a text of 2,000 characters like any other writing', (_name, sentence) => {
     const label = `${sentence} `.repeat(100).slice(0, 2000)
     for (const use of ['pane', 'picture'] as const)
@@ -289,6 +307,15 @@ describe('what an ordinary board never has is not counted but refused', () => {
   it('ordinary writing is not mistaken for it: joined emoji, accents, Thai, Hindi, Arabic', () => {
     const label = '👩‍👩‍👧‍👦🏴󠁧󠁢󠁥󠁮󠁧󠁿 e\u0301\u0302 ที่นี่ผู้ใหญ่ हिन्दी में लिखा بِسْمِ اللَّهِ'
     expect(canvasWork(one({ label }), 'picture')).toBeLessThan(CANVAS_WORK_LIMIT / 100)
+  })
+
+  it.each([
+    ['almost half of it U+200B', `${zero.repeat(990)}${'W'.repeat(999)}`],
+    ['control characters', '\u0080'.repeat(1990)]
+  ])('383 boxes, each with a text of its own: %s', (_name, text) => {
+    const doc = board(grid(383, 20, (i) => ({ width: 132, height: 52, label: `${i} ${text}` })))
+    for (const use of ['pane', 'picture'] as const)
+      expect(canvasWork(doc, use)).toBeGreaterThan(CANVAS_WORK_LIMIT)
   })
 
   it('many shapes on one spot get no picture; the pane draws them', () => {
