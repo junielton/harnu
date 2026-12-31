@@ -156,24 +156,36 @@ time. Answer it in either place. It waits as long as you need: there is no time 
 - **Answered in the terminal, the row leaves.** A click that comes too late does nothing, and Harnu says so.
 - **The row names the folder the command runs in**, and Codex's reason for asking when it gives one.
 
-As for the other clients, **Allow appears only once you can see everything it would let through**. A hidden
-character is written out here too, in the request, its folder and Codex's reason, and such a request needs **Show full call** first:
+As for the other clients, **Allow appears only once you can see the whole request**: all that Codex tells Harnu
+about it. A hidden character is written out here too, in the request, its folder and Codex's reason, and such a
+request needs **Show full call** first:
 
-| Request                                                                                           | What the row offers                                                                                                                   |
-| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| A command in the session's own folder                                                             | **Allow** and **Deny** at once.                                                                                                       |
-| A command in another folder, or with anything more to it (such as a request for one network host) | **Show full call** and **Deny**. Allow appears after you open it.                                                                     |
-| A change to files                                                                                 | The line names the files. **Show full call** opens every file with its whole change. If Harnu cannot show the changes, **Deny** only. |
-| More permissions for the rest of the turn                                                         | The line names what is asked for, such as `network`. **Show full call** shows the details. Allow gives them for this turn only.       |
+| Request                                                                                             | What the row offers                                                                                                                                |
+| --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A command in the session's own folder                                                               | **Allow** and **Deny** at once.                                                                                                                    |
+| A command in another folder, or with anything more to it (such as text for a terminal that is open) | **Show full call** and **Deny**. Allow appears after you open it.                                                                                  |
+| A request for one network host                                                                      | **Deny** only, because Codex does not tell Harnu which command wants it. Its reason names the host. To let it through, answer in Codex's terminal. |
+| A change to files                                                                                   | The line names the files. **Show full call** opens every file with its whole change. If Harnu cannot show the changes, **Deny** only.              |
+| More permissions for the rest of the turn                                                           | The line names what is asked for, such as `network`. **Show full call** shows the details. Allow gives them for this turn only.                    |
+
+**"If you allow it, it may run without Codex CLI's sandbox."** Without the sandbox a command can write to any folder
+you can and use the network, also when the session is read-only. Codex asks about some commands because they want to
+leave the sandbox, and about others only because a rule in your Codex settings says so. It does not tell Harnu which
+of the two a request is, so the line is on both. A command that asks for more access, below, keeps the sandbox with
+that access added, so its row does not have the line.
 
 **A command can ask for more access than the session has**, when you turned on Codex's `exec_permission_approvals`
 feature (it is off by default, and Codex calls it under development). Allow gives the command that access too, so the
 row names each part of it on a line of its own:
 
 - "Also asks for network access"
-- "Also asks to write to /work/out", or "Also asks to read …". Where a link leads is what you see. `/` is the whole
-  disk, and a name that starts with a colon, such as `:tmpdir`, is Codex's own name for a folder.
+- "Also asks to write to /work/out", or "Also asks to read …". `/` is the whole disk,
+  and a name that starts with a colon, such as `:tmpdir`, is Codex's own name for a folder.
 - "Blocks reading …": a path the command is kept from.
+
+Harnu follows the links in these paths when the row appears and shows where they lead. It shows the path as Codex
+gave it when a link leads to something that does not exist yet, after a name that starts with a colon, and in a
+request for more permissions.
 
 **If Harnu cannot read all of the access**, because Codex names a permission or a folder Harnu does not know, or because
 Codex left out what it asks for, the row says so and has no Allow, also after you open it. Answer it in Codex's own

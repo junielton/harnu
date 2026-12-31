@@ -235,6 +235,18 @@ const scenarios = {
       [true],
       false
     )
+    tells(
+      'one that a rule asks about and that asks to leave it leaves it, with the same reason on its row',
+      await run(ask, 'rule and escalated', 'both.txt', `ESC cp notes.txt '${out('both.txt')}'`),
+      [true],
+      true
+    )
+    check(
+      'so the row cannot tell the two apart',
+      facts.sandbox['rule and escalated'].rows[0].reason ===
+        facts.sandbox.rule.rows[0].reason.replace('rule.txt', 'both.txt'),
+      facts.sandbox
+    )
     const wider = {
       cmd: `touch '${out('wider.txt')}'`,
       sandbox_permissions: 'with_additional_permissions',

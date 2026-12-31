@@ -2457,6 +2457,7 @@
       "deny": "Blocks reading {path}",
       "unreadable": "Harnu can't read all of the access this asks for, so it offers no Allow. Answer it in {client}'s own terminal."
     },
+    "mayLeaveSandbox": "If you allow it, it may run without {client}'s sandbox.",
     "allow": "Allow",
     "deny": "Deny",
     "expired": "That request already timed out. The client asked in its own prompt.",

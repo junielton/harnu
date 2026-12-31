@@ -10738,16 +10738,21 @@ the order toggle have nothing to act on. What the dock inherits is the row anato
   4. **the access it asks for** beyond its session's, only when it asks for some (Codex, BUG-37): one line
      each, `--warning` `11px` / `1.4`, `overflow-wrap: anywhere`, 1px apart, never clamped: "Also asks for
      network access", "Also asks to read /etc", "Also asks to write to /work/out", "Blocks reading /work/*.key".
-     A path shows where its links lead. The lines are the same open or closed, and such a call is always
+     A path shows where its links lead, as far as Harnu could follow them when the row came. The lines are the same open or closed, and such a call is always
      **part** (below). When the access could not be read in full, one sentence takes their place: "Harnu can't
      read all of the access this asks for, so it offers no Allow. Answer it in Codex CLI's own terminal." Show
      full call and Deny stay, and no Allow comes after opening. It also takes the place of the unreadable
      note, so a row never has both. A permission request names what it asks for in its call, so it has only
      that sentence, never the lines;
-  5. **the client's reason**, when it gives one (`--text-3` `11px` / `1.4`, wraps): "Codex CLI says: needs
+  5. **the sandbox line**, on a command whose Allow may run it without the client's sandbox (Codex, BUG-37;
+     `--text-3` `11px` / `1.4`): "If you allow it, it may run without Codex CLI's sandbox." Codex does not say
+     which command will, so the words say "may", the tone stays neutral, and the line changes nothing else:
+     Allow comes when it came before. It is left out where Harnu knows the command stays in the sandbox (it
+     asks for more access, item 4), on a row with no Allow, and on a file change or a permission request;
+  6. **the client's reason**, when it gives one (`--text-3` `11px` / `1.4`, wraps): "Codex CLI says: needs
      the network". The words are the client's, so they are always named as its own and never stand for the call;
-  6. **the full call**, only once opened (below);
-  7. the **actions** (`gap: 6px`): **Allow** and **Deny** (a row that is partial reads Show full call,
+  7. **the full call**, only once opened (below);
+  8. the **actions** (`gap: 6px`): **Allow** and **Deny** (a row that is partial reads Show full call,
      **Deny**, **Allow**: see below), left-aligned with the text, wrapping if the column is too narrow. Each carries an `aria-label` naming the call and the folder. An event row
      shows only what its client offers: both, one of them, or neither; with neither, only the body acts.
 

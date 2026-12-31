@@ -132,6 +132,14 @@ function commandAccess(p: Obj): ApprovalAsked['access'] {
   return leftOut(p) ? 'unreadable' : undefined
 }
 
+/**
+ * Whether Allow may run it without Codex's sandbox. The request has no field for it (0.180.0): a command
+ * that asked to leave the sandbox looks like one a rule asks about, which stays in it. Only a command that
+ * asks for more access is sure to stay. Input for a terminal is not: the terminal may be outside already.
+ */
+const mayLeaveSandbox = (p: Obj): boolean =>
+  p.additionalPermissions == null || (p.kind ?? 'command') !== 'command'
+
 /** The arguments of a row, in order. A name that is taken gets a number: none hides another. */
 function named(entries: Array<[string, unknown]>): Obj {
   const shown = new Map<string, unknown>()
@@ -202,7 +210,10 @@ export function approvalEvent(r: CodexServerRequest, items: ItemChanges): Approv
   })
   switch (r.method) {
     case COMMAND:
-      return asked('shell', commandInput(p), commandAccess(p))
+      return {
+        ...asked('shell', commandInput(p), commandAccess(p)),
+        ...(mayLeaveSandbox(p) ? { mayLeaveSandbox: true } : {})
+      }
     case FILE_CHANGE:
       return asked('apply_patch', fileChangeInput(p, items))
     case PERMISSIONS: {

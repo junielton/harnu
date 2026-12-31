@@ -189,6 +189,14 @@ export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
     recheck: 'Run evals/t545-codex/run.sh with SCENARIOS=modes.mjs against the new version.'
   },
   {
+    id: 'more-access-keeps-sandbox',
+    claim:
+      'An allowed command runs without the sandbox when it asked to, or after a second question once the sandbox stopped it. The request does not say which. One with `additionalPermissions` stays in it.',
+    evidence: 'docs/studies/T545-BUG37-codex-experimental-mode.md (BUG-37, on 0.180.0)',
+    recheck:
+      'Run evals/t545-codex/run.sh with SCENARIOS=approvals.mjs ONLY=sandbox against the new version.'
+  },
+  {
     id: 'thread-name-resume',
     claim:
       'A thread started over the app-server opens in `codex --remote … resume <id>` only after `thread/name/set`.',

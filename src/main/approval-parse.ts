@@ -67,6 +67,8 @@ export interface PendingApprovalWire {
   reason?: string
   /** BUG-37: the access the call asks for beyond its session's; `unreadable` takes no Allow. */
   access?: AskedAccess[] | 'unreadable'
+  /** BUG-37: allowed, the call may run without the client's sandbox. Only on a row that has an Allow. */
+  mayLeaveSandbox?: true
   /** The answers the row takes. Absent means both (every hook row Harnu can read). */
   answers?: Array<'allow' | 'deny'>
 }
@@ -86,6 +88,7 @@ export interface EventApprovalInput {
   sessionCwd?: string
   reason?: string
   access?: AskedAccess[] | 'unreadable'
+  mayLeaveSandbox?: true
 }
 
 interface ApprovalMeta {
@@ -174,6 +177,7 @@ export function parseEventApproval(
     ...(e.sessionCwd !== undefined ? { sessionCwd: e.sessionCwd } : {}),
     ...(e.reason !== undefined ? { reason: e.reason } : {}),
     ...(e.access !== undefined ? { access: e.access } : {}),
+    ...(e.mayLeaveSandbox && answers.includes('allow') ? { mayLeaveSandbox: true } : {}),
     answers
   }
 }

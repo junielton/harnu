@@ -116,6 +116,7 @@ describe('Codex CLI contract', () => {
     expect(CODEX_BEHAVIOUR_PINS.map((p) => p.id)).toEqual([
       'experimental-adds-only',
       'left-out-access-shows',
+      'more-access-keeps-sandbox',
       'thread-name-resume',
       'first-answer-wins',
       'late-answer-silent',

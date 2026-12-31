@@ -235,6 +235,14 @@ function openSession(): void {
         </li>
       </ul>
       <p
+        v-if="approval.mayLeaveSandbox"
+        data-approval-sandbox
+        class="text-text-3"
+        style="font-size: 11px; line-height: 1.4"
+      >
+        {{ $t('approvalInbox.mayLeaveSandbox', { client: clientName }) }}
+      </p>
+      <p
         v-if="approval.reason"
         data-approval-reason
         class="text-text-3 [overflow-wrap:anywhere]"

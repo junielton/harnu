@@ -151,6 +151,12 @@ export type AdapterEvent = { ref: SessionRef; at: number } & (
        * read in full, so the row offers no Allow.
        */
       access?: AskedAccess[] | 'unreadable'
+      /**
+       * BUG-37: allowed, the call may run without the client's sandbox, and the client does not say
+       * whether it will. The row says so; its Allow stays where it was. Absent: it will not, or it is not
+       * that kind of call.
+       */
+      mayLeaveSandbox?: true
     }
   | { type: 'approval.resolved'; requestId: string; by: ApprovalResolvedBy }
   | { type: 'turn.completed'; usage?: UsageReading }

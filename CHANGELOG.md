@@ -20,6 +20,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - Experimental Codex, Copilot and Antigravity sessions: a request that waits in **Needs you** keeps its folder and session name when a new session appears in the list, and after `/new` in Codex. The session no longer shows there a second time as "Needs your input".
 - **Experimental: a Codex command that asks for more access says so in Needs you.** With Codex's `exec_permission_approvals` feature on (it is off by default), a command can also ask for the network or for folders to read or write. The row looked like any other command, and **Allow** gave that access without a word. Now the row names it ("Also asks for network access", "Also asks to write to /work/out"), and **Allow** appears only after **Show full call**. If Harnu cannot read all of the access a command or a permission request asks for, there is no Allow and the row sends you to Codex's own terminal.
+- **Experimental: a Codex command in Needs you says when it may run without Codex's sandbox.** Some commands ask to leave the sandbox and, once allowed, can write anywhere you can and use the network. Codex does not tell Harnu which ones, so the row now says "If you allow it, it may run without Codex CLI's sandbox." The line is left out where Harnu knows the command stays in the sandbox. **Allow** and **Deny** are where they were.
 - The guides say how to go on after Codex quits: **Restart session** in the row's right-click menu. Clicking the row only shows the ended terminal.
 
 ## 2026-12-30

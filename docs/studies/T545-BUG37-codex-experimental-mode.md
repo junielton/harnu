@@ -51,7 +51,28 @@ In the stable mode a command that asks for more access still differs from a plai
 offers one. Harnu keeps that as a second guard: such a request without `additionalPermissions` has no Allow. It
 does not catch a command for which Codex proposes no rule, so it is a guard and not a replacement for the mode.
 
+## Which allowed commands run without the sandbox
+
+The request does not say. From the source of 0.180.0 (`core/src/tools/sandboxing.rs`, `orchestrator.rs`,
+`exec_policy.rs`), and live with `approvals.mjs` (`sandbox`), where every command tried to write outside the session's
+folders:
+
+| Request                                                                            | After Allow                                                    | Seen live       | Harnu's line |
+| ---------------------------------------------------------------------------------- | -------------------------------------------------------------- | --------------- | ------------ |
+| The command asked to leave the sandbox (`require_escalated`)                       | no sandbox                                                     | yes             | yes          |
+| The same in a read-only session                                                    | no sandbox                                                     | yes             | yes          |
+| A rule with `decision = "prompt"`, or a command Codex calls dangerous              | the sandbox stays                                              | the rule        | yes          |
+| Codex asks a second time, after the sandbox stopped the command (granular policy)  | no sandbox                                                     | yes             | yes          |
+| Text for an open terminal (`kind: writeStdin`)                                     | the terminal runs as it was started, maybe without the sandbox | no, from source | yes          |
+| The command asks for more access (`additionalPermissions`)                         | the sandbox stays, with that access                            | yes             | no           |
+| One network host (`networkApprovalContext`): no `command`, `cwd`, `commandActions` | that host opens                                                | no, from source | no Allow     |
+
+The first four look the same: Codex's reason can differ, but a command that a rule asks about may also have asked to
+leave the sandbox, and then has the rule's reason. So the row says "may" on all of them. With reads denied in the
+permission profile, Codex keeps a sandbox for the denied reads also after Allow; Harnu is not told that either.
+`approval_policy = "untrusted"` no longer exists: 0.180.0 does not start with it.
+
 ## When Codex changes
 
-The pin `experimental-adds-only` in the contract covers this page. Run `modes.mjs` and `approvals.mjs` against the new
+The pins `experimental-adds-only`, `left-out-access-shows` and `more-access-keeps-sandbox` in the contract cover this page. Run `modes.mjs` and `approvals.mjs` against the new
 version before the tested range is raised.
