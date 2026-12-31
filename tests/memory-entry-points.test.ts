@@ -68,6 +68,8 @@ interface World {
 
 let world: World
 let wrappers: VueWrapper[] = []
+/** The claims of the notice that went to the real files: `settle` waits for them. */
+let claims: Promise<boolean>[] = []
 
 function api() {
   const known: Record<string, unknown> = {
@@ -85,7 +87,11 @@ function api() {
       world.layouts.set(folder, JSON.parse(JSON.stringify(layout)))
     }),
     helpersGet: vi.fn(async () => null),
-    memoryClaimAnnouncement: vi.fn(() => claimMemoryAnnouncement(world.home)),
+    memoryClaimAnnouncement: vi.fn(() => {
+      const claim = claimMemoryAnnouncement(world.home)
+      claims.push(claim)
+      return claim
+    }),
     memoryFolderExists: vi.fn(async (path: string) => !world.gone.includes(path))
   }
   return new Proxy(known, {
@@ -106,11 +112,21 @@ async function start(): Promise<void> {
   installPaneTabSync()
 }
 
-async function settle(): Promise<void> {
+async function rounds(): Promise<void> {
   for (let i = 0; i < 6; i++) {
     await flushPromises()
     await new Promise((r) => setTimeout(r, 0))
   }
+}
+
+/**
+ * Lets the app catch up. The claim writes files, which takes as long as the disk does: a number of
+ * rounds does not cover it, so it is waited for, and what follows it gets rounds of its own.
+ */
+async function settle(): Promise<void> {
+  await rounds()
+  await Promise.allSettled(claims)
+  await rounds()
 }
 
 /** The repository whose memory the operator is looking at, or null when no memory pane is on screen. */
@@ -179,6 +195,7 @@ const TOP_ROW = '[role="menu"] > [data-menu-item="project-memory"]'
 
 beforeEach(async () => {
   localStorage.clear()
+  claims = []
   world = {
     disk: DISK,
     pinned: [],
