@@ -87,13 +87,21 @@ query that reads no past session, `prompts: false`, lets it go too); a
 record is quoted only when it still stands where it was found, and a prompt only when the kept file
 still holds it at the end of the search.
 
-**What the first search lacks (B-S-5).** With no index yet, commands are read for 1.5 s as before
-and `memory_query` waits 2 s for past sessions, so on a large log the first answer can be in part and
-says so.
+**What the first search lacks (B-S-5).** With no index yet, the log is read from its end back for
+1.5 s, so what there is no time for is the oldest commands, not the last days'. `memory_query` waits
+2 s for past sessions: a search that takes longer answers with none of them, whatever was read first
+(3.3 s for a first search at 8,100 pages on a busy process). Either way `promptIndex` says the answer
+is in part. This window is the first search after the app starts, after 30 minutes without a search of
+past sessions, and after the log is rewritten (Forget, a switch change, the size trim, which on a
+full log comes once per 10 MB of new commands).
+
+**AC-12 at 8,100 pages is a known limit, not a pass (B-S-5).** At 3,600 pages five phrasings add at
+most 163 ms (limit 500, met); at 8,100 they add about 600 to 715 ms, over the 500 the spec asks for,
+which names no page count. The pages leave the word index 10.8 MB there, so each query reads most of
+the log.
 
 **Limits left (B-S-5).** The reply quoted for a prompt asked over and over is looked for among its
 200 newest askings, so a word only an older reply holds brings the prompt without that reply. A
 command log that names thousands of folders, or a session-summaries switch just turned off and on
-again, adds up to 300 ms to the first query, with no stall. Out of time, the oldest lines of the log are read first, so the newest
-commands are the ones missing, with `promptIndex: 'unavailable'`. In a Windows path, a backslash
-before `n` or `t` reads as an escape: `C:\notes` is also found by `otes`.
+again, adds up to 300 ms to the first query, with no stall. In a Windows path, a backslash before
+`n` or `t` reads as an escape: `C:\notes` is also found by `otes`.
