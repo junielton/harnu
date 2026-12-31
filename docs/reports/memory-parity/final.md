@@ -29,7 +29,8 @@ and one is `unknown`. R14 and N3 (and with them R18) wait for the operator's ans
 
 ## The 41 rows
 
-The output of the verdict command, unchanged. It was run with the two judged result files; their
+The output of the verdict command (the formatter changed only the padding of its table). It was run
+with the two judged result files; their
 `commit` fields are commits of this branch that add only fixtures and reports to `87a802732`.
 
 Harnu side: tool harnu · version 0.4.0 · commit e26bcc379c057f21c2ff323ed0f87330213af813 · set public+holdout-final · pages 3600
