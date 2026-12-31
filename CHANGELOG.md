@@ -12,13 +12,6 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-31
 
-### Fixed
-
-- **An expanded or maximized tab group now says so, and has a button to leave.** A button beside the split button reads **Exit expanded view** or **Restore group** on hover, and one click goes back. While a group is expanded, `Cmd/Ctrl+B` and the show-sidebar button (now also on that strip) leave the expanded view and show the sidebar, instead of doing nothing you could see. A double click on the empty part of the strip leaves it too.
-- **Harnu no longer crashes a few moments after opening on a Mac with many past sessions.** Harnu kept one open file for every session transcript in `~/.claude/projects`. Past about 10,000 transcripts macOS refused to start any new process for it, so terminals, git and helper processes failed, the sidebar showed "Watcher: too many files", and the app quit. Harnu now watches the whole folder with a single open file, however many transcripts there are.
-
-## 2026-12-30
-
 ### Added
 
 - **Project memory** is two clicks away: in the dots (`…`) menu of a tab strip and in the folder's right-click menu. One notice at the first start says that Harnu keeps a memory of each project.
@@ -27,23 +20,24 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - A memory search finds what past commands printed, and can carry up to five other ways of asking in the same call, in other words and in the other language.
 - A decision can say when it ends or what it disagrees with. Harnu flags decisions that have expired, name code that is gone or may clash, shows them in the **review** tab, and tells your sessions.
 - Every project memory has a history on your computer. The Memory pane's **History** button restores a page or a whole memory, saves it to a backup file, restores from one and clears old versions.
-- List paths in `.harnu/capture-ignore` and project memory leaves them out.
-- **Settings → Memory** has **Capture sessions by default**: turn it off and only the folders you chose are captured, and what was kept from the others is erased.
+- List paths in `.harnu/capture-ignore`: project memory records no command that names them and leaves them out of its file lists. What you typed and what Claude answered can still name them.
+- **Settings → Memory** has **Capture sessions by default**: turn it off and only the folders you chose are captured, and the prompts, Claude's replies and command output kept from the others are erased. Summaries already written stay.
 - The Memory pane says from how many sessions deleted text is still searchable, and **Forget** erases it.
 
 ### Changed
 
 - The Memory pane has five tabs: **now**, **decisions**, **sessions**, **graph** and **review**. **review** holds everything that waits for your yes, and **Needs you** shows it too. Consolidation can be turned on and off there.
 - The app says **session summaries** where it said "session digests", in Cleanup too. "Import older sessions" sits at the foot of the pane until you close it, and places where summaries are off have a **Turn on** button.
-- Searching a large memory is much faster after the first time, and pages are ordered better: what you typed by name comes first, rare words count for more, and a long page is not buried for its length. A decision that replaced another is listed right before it, unless you searched the old page's exact title.
-- A memory search now finds what Claude answered in past sessions, not only what you asked: the quote carries the part of the reply that holds your words. Past prompts and past commands are ranked by how rare the words they hold are, so a result no longer needs most of your words, and one that only shares everyday words is left out. Commands come best match first (before: newest first), and both use the other ways of asking that a session sends with a search.
-- In a memory search, a session summary more than 90 days old, or a page whose end date has passed, now comes after the other pages that match just as well. When nothing newer answers, it is still the answer.
-- A search also finds what you typed after Claude Code removed the session's transcript, and keeps longer prompts. Turning session summaries off for a folder erases what was kept from it.
+- Searching a large memory is much faster after the first time, and pages are ordered better: what you typed by name comes first, rare words count for more, and a long page is not buried for its length. A decision that replaced another is listed right before it, unless you searched the old page's exact title or only the old one holds it as written.
+- A memory search now finds what Claude answered in past sessions, not only what you asked: the quote carries the part of the reply that holds your words. Past prompts and past commands are ranked by how rare the words they hold are, so a result no longer needs most of your words, and one that only shares everyday words is left out. Commands come best match first, and both use the other ways of asking that a session sends with a search.
+- In a memory search, a session summary more than 90 days old, or a page whose end date has passed, now comes after the other pages that match just as well (in a search with other phrasings, only among pages that hold every word). When nothing newer answers, it is still the answer.
+- A search also finds what you typed after Claude Code removed the session's transcript, and keeps longer prompts. Turning session summaries off for a folder erases the prompts, Claude's replies and command output kept from it; summaries already written stay.
 - Agents read a long memory page in pieces, so a large `decisions` page no longer fills a session's context.
 - A folder that is not a git repository now covers its subfolders for the summary switch.
 
 ### Fixed
 
+- **An expanded or maximized tab group now says so, and has a button to leave.** A button beside the split button reads **Exit expanded view** or **Restore group** on hover, and one click goes back. While a group is expanded, `Cmd/Ctrl+B` and the show-sidebar button (now also on that strip) leave the expanded view and show the sidebar, instead of doing nothing you could see. A double click on the empty part of the strip leaves it too.
 - **A worker no longer loses, repeats or misplaces a message.** A message that comes with a worker's new session goes to its inbox and never into its first prompt. If the inbox does not take it, it waits for the next wake and uses none of the 10. After a failed turn, a worker that has read a message is not sent it again.
 - **Stop on a worker holds.** What was already waiting no longer wakes it a moment later, not even when a question it asked another session gets no answer: it sleeps until something new happens, or until you send it a message, press **Wake now** or type in its session.
 - **A worker whose process crashed picks its work up again** after a short pause, instead of sleeping until the next event. The same goes for one that was lost because Harnu's terminal process crashed. It also recovers when Harnu could not save its state for a moment, such as on a full disk.
@@ -52,11 +46,17 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **Cleanup says when a worker is using a folder**, instead of saying it is on your never-clean list. If Harnu cannot read its list of workers, it leaves the folders and sessions of all workers alone.
 - **A worker's transcript stays off your Claude account when its folder uses a custom endpoint**, set in Harnu or as `ANTHROPIC_BASE_URL` in the Claude Code settings that apply there. A new session then starts from the plain facts instead of a written summary.
 - **Esc in the folder list of a dialog closes the list**, not the dialog.
+- **Harnu no longer crashes a few moments after opening on a Mac with many past sessions.** Harnu kept one open file for every session transcript in `~/.claude/projects`. Past about 10,000 transcripts macOS refused to start any new process for it, so terminals, git and helper processes failed, the sidebar showed "Watcher: too many files", and the app quit. Harnu now watches the whole folder with a single open file, however many transcripts there are.
 - The memory stays inside its project; a tracked link is not followed. Harnu says which link and what to do.
-- A session an agent started stays one after a restart: resuming or copying it no longer gives it your permission-bypass flags, your handoff or more Harnu tools. Activity says so if Harnu loses the record of which sessions agents started.
+- From this version on, a session an agent started stays one after a restart: resuming or copying it no longer gives it your permission-bypass flags, your handoff or more Harnu tools. Activity says so if Harnu loses the record of which sessions agents started.
 - Project memory hides secrets the same way everywhere, recognizes many more shapes, including a password typed inside a command, and hides fewer harmless lines. It goes by shape and cannot know every one.
 - A memory page is written whole or not at all, so a full disk or a crash no longer leaves an empty or half page.
 - **Import older sessions** shows the number it will really write, and the consolidation switch works from a linked worktree. Memory rows in **Needs you** open while the Automations screen is up, and opening Project memory with no session selected always shows the pane.
+
+## 2026-12-30
+
+### Fixed
+
 - **The caret stays put when the tab groups split or fold while you edit a file.** When an agent opened or closed a tab, your caret could jump to the start of the file on a busy computer, and what you typed next went in before the text already there. The caret and any selection now come back exactly where they were.
 - **The Usage dashboard chart keeps its scale in view when you scroll.** On ranges of 30 days or more, the y axis labels and the dashed lines moved away with the columns and ended up on top of the bars. The labels now have their own space to the right of the chart, and the lines always cover the part you are looking at. This applies to Cost, Tokens, Rate-limit % and Sessions.
 - **The tallest bars in the Usage dashboard chart are drawn at their real height.** They used to shrink to make room for their labels, so a $110 day and a $141 day could look the same. Every bar now starts at zero and lines up with the dashed lines, on every range, and long totals no longer run into the bars.
