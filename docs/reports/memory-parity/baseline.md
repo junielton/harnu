@@ -267,3 +267,10 @@ counts is measured in the second half.
 | `unitChars.max`          |    64,039 |        1,615 |        1,615 |              1,615 |
 | `agent.unitChars.median` |       446 |          387 |          387 |                387 |
 | `agent.unitChars.max`    |    64,039 |       64,039 |       64,039 |             64,039 |
+
+**The bench's clock.** Until it was repaired, the runner put Harnu's clock behind the seeded files at
+the next start, so Harnu read every page again on each search; before the bench's clock was repaired,
+Harnu's `ms.p50` at 3,600 was 314 ms as written and 272 ms as an agent asks (load 5.6 to 6.9). The floor
+(500 pages, load 6.3) now reads 10.3 and 16.3 ms; it read 35.5 and 21.8 before. ai-memory's side has no
+such handicap: its server is restarted after the pages are stored and searched after its store stops
+changing; its times have the cost of a no-op call taken off, which Harnu's, called in process, do not.
