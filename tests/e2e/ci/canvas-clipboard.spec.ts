@@ -365,6 +365,17 @@ test.describe('canvas clipboard by hand (S-4)', () => {
     await page.keyboard.press('Control+c')
     expect(await clipboardText()).toBe('Alpha\nCard two\nBeta')
 
+    await test.step('with nothing to take, the clipboard keeps what it had', async () => {
+      await app.evaluate(async ({ clipboard }) => await clipboard.writeText('kept'))
+      await page.keyboard.press('Escape')
+      await page.keyboard.press('Control+c')
+      await page.keyboard.press('Control+x')
+      expect(await clipboardText()).toBe('kept')
+      await expect(shapes()).toHaveCount(named.length)
+      await rubberband({ x: -30, y: -30 }, { x: 420, y: 260 })
+      await page.keyboard.press('Control+c')
+    })
+
     await test.step('an image copied outside after the shapes is what is pasted', async () => {
       await app.evaluate(async ({ clipboard, ClipboardItem }, data) => {
         const blob = new Blob([Buffer.from(data, 'base64')], { type: 'image/png' })
@@ -414,7 +425,8 @@ test.describe('canvas clipboard by hand (S-4)', () => {
     await test.step('with the icon popover open the board takes no paste', async () => {
       await clickShape('n-a')
       await page.keyboard.press('Control+c')
-      await pane().getByRole('button', { name: 'Icon', exact: true }).click()
+      await pane().getByTestId('canvas-content-icon').click()
+      await expect(pane().getByTestId('canvas-icon-picker')).toBeVisible()
       await page.keyboard.press('Control+v')
       await page.keyboard.press('Control+x')
       await page.waitForTimeout(300)
@@ -527,6 +539,14 @@ test.describe('canvas clipboard by hand (S-4)', () => {
       // A copy that has to leave an image out says so.
       const gone = picture(9, 'assets/gone.png') as Record<string, unknown>
       await showBoard(first, [...resting, { ...gone, x: 200 }], [])
+      // Only the unreadable image selected: there is nothing to take.
+      await app.evaluate(async ({ clipboard }) => await clipboard.writeText('kept'))
+      await clickShape('p-9')
+      await page.keyboard.press('Control+x')
+      expect(await clipboardText()).toBe('kept')
+      await expect(shapes()).toHaveCount(2)
+      await dismissToasts()
+      await page.keyboard.press('Escape')
       await rubberband({ x: -30, y: -30 }, { x: 320, y: 120 })
       await page.keyboard.press('Control+c')
       const left =
@@ -764,13 +784,13 @@ const shape = (id: string): Locator => pane().locator(`g.x6-node[data-cell-id="$
 
 async function clickShape(id: string): Promise<void> {
   const box = await boxOf(shape(id))
-  await page.mouse.click(box.x + 8, box.y + 8)
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
   await expect.poll(selectedShapes).toEqual([id])
 }
 
 async function openName(id: string): Promise<void> {
   const box = await boxOf(shape(id))
-  await page.mouse.dblclick(box.x + 6, box.y + box.height - 4)
+  await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2)
   await expect(pane().getByTestId('diagram-rename-input')).toBeFocused()
 }
 

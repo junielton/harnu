@@ -27,7 +27,6 @@ import {
   buildCanvasDocumentFromCells,
   canvasIdSet,
   takenCellIds,
-  duplicateOperatorNode,
   isDrawGesture,
   mintCanvasId,
   nodeDraftFromCell,
@@ -49,6 +48,7 @@ import {
   validateCanvasDocument,
   type CanvasDocument
 } from '../src/main/canvas-core'
+import { pasteIntoCanvas } from '../src/main/canvas-paste'
 import { i18n } from '@renderer/i18n'
 import { installJsdomSvgShim, svgHost } from './helpers/jsdom-svg'
 import { useUiStore } from '../src/renderer/src/stores/ui'
@@ -59,6 +59,8 @@ import { closeRegion } from '../src/renderer/src/composables/useTerminalFocus'
 const closeFromTab = (paneId: string): boolean => closeRegion(paneId)
 
 installJsdomSvgShim()
+
+vi.mock('electron', () => ({ ipcMain: { handle: (): void => {}, on: (): void => {} } }))
 
 /**
  * T218 U3 — the edit half of the canvas pane.
@@ -176,11 +178,21 @@ describe('U3-3 — every element the operator creates is stamped operator (§4.4
     g.dispose()
   })
 
-  it('duplicate: a copy of an AGENT node is stamped operator, not inherited', () => {
+  it('duplicate: a copy of an AGENT node is stamped operator, not inherited', async () => {
     const g = makeGraph()
-    const source = draftOf(g).nodes.find((n) => n.id === 'n-a')
+    const board = draftOf(g) as CanvasDocument
+    const source = board.nodes.find((n) => n.id === 'n-a')
     expect(source?.origin).toBe('agent')
-    const copy = duplicateOperatorNode(source!, canvasIdSet(DOC))
+    const made = await pasteIntoCanvas({
+      kind: 'duplicate',
+      board,
+      taken: [...canvasIdSet(DOC)],
+      nodes: [source!],
+      edges: [],
+      by: { x: 16, y: 16 }
+    })
+    if (!made.ok) throw new Error(made.reason)
+    const copy = made.nodes[0]
     g.addNode(toX6Node(copy, palette))
 
     const drafted = draftOf(g).nodes.find((n) => n.id === copy.id)
@@ -855,6 +867,7 @@ beforeEach(() => {
   canvasChangedCb = null
   const api = {
     canvasRead,
+    canvasPaste: pasteIntoCanvas,
     canvasWrite,
     markdownRead,
     canvasWatchStart: vi.fn(async () => undefined),

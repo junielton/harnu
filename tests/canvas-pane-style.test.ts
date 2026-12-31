@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import type { VueWrapper } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import type { CanvasDocument } from '../src/main/canvas-core'
+import { pasteIntoCanvas } from '../src/main/canvas-paste'
 import CanvasPropertiesPanel from '../src/renderer/src/components/CanvasPropertiesPanel.vue'
 import { stylePanelTop } from '../src/renderer/src/components/canvas/canvas-style'
 import { MOCKUP_CARD_SHAPE } from '../src/renderer/src/components/canvas/shapes/mockup-card'
@@ -25,6 +26,8 @@ import {
 } from './helpers/canvas-pane-harness'
 
 installJsdomSvgShim()
+
+vi.mock('electron', () => ({ ipcMain: { handle: (): void => {}, on: (): void => {} } }))
 
 /**
  * T536 U3 — the properties panel wired into the canvas pane: what it shows for a
@@ -133,6 +136,7 @@ beforeEach(() => {
   canvasRead.mockImplementation(async (p: string) => ({ ok: true, path: p, doc: DOC }))
   const api = {
     canvasRead,
+    canvasPaste: pasteIntoCanvas,
     canvasWrite,
     markdownRead: vi.fn(async () => ({ ok: false as const, code: 'not-found', error: 'x' })),
     canvasWatchStart: vi.fn(async () => undefined),
