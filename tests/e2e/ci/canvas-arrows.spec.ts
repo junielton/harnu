@@ -3075,6 +3075,48 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await nothingMade(1)
     })
 
+    await test.step('the ghost line is the arrow that gets made', async () => {
+      /** Points along a drawn path, on screen. */
+      const along = (drawn: Locator, count: number): Promise<Point[]> =>
+        drawn.evaluate((el, samples) => {
+          const path = el as unknown as SVGPathElement
+          const m = path.getScreenCTM()!
+          const total = path.getTotalLength()
+          return Array.from({ length: samples + 1 }, (_, i) => {
+            const p = path.getPointAtLength((total * i) / samples)
+            return { x: p.x * m.a + p.y * m.c + m.e, y: p.x * m.b + p.y * m.d + m.f }
+          })
+        }, count)
+      // Leftwards the board takes an arrow round; six to the right share a side.
+      for (const [key, times] of [
+        ['ArrowLeft', 1],
+        ['ArrowRight', 6],
+        ['ArrowDown', 3],
+        ['ArrowUp', 2]
+      ] as const) {
+        await showBoard(lone())
+        await select('n-a')
+        await page.keyboard.down('Control')
+        for (let i = 0; i < times; i++) await page.keyboard.press(key)
+        await expect(ghosts()).toHaveCount(times)
+        const shown: Point[][] = []
+        for (let i = 0; i < times; i++) {
+          shown.push(await along(pane().getByTestId('canvas-ghost-line').nth(i), 3000))
+        }
+        await page.keyboard.up('Control')
+        await expect(writer).toBeFocused()
+        await page.keyboard.press('Escape')
+        await settled()
+        for (const [i, edge] of (await boardNow()).edges.entries()) {
+          // The made line stops short of the shape, under its head: it lies on the ghost's.
+          for (const point of await along(linePath(edge.id), 100)) {
+            const off = Math.min(...shown[i].map((p) => distance(p, point)))
+            expect(off, `${key} × ${times}, arrow ${i}`).toBeLessThanOrEqual(2)
+          }
+        }
+      }
+    })
+
     await test.step('up to six, and another arrow key starts again', async () => {
       await showBoard(lone())
       await select('n-a')
