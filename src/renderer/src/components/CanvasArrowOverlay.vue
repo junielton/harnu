@@ -1,11 +1,19 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import type { ArrowOverlayData } from '../composables/useCanvasArrows'
 import type { GhostData } from '../composables/useCanvasNextStep'
+import type { LitLine } from '../composables/useCanvasMiddleStep'
 
 // design.md §6, "Editing arrows by hand". Draws what it is given over the board, in screen
 // pixels, so nothing here grows with the zoom and nothing here is part of the board.
-const props = defineProps<{ data: ArrowOverlayData; ghosts?: GhostData | null }>()
+const props = defineProps<{
+  data: ArrowOverlayData
+  ghosts?: GhostData | null
+  lit?: LitLine | null
+}>()
+
+/** Its own in each pane: two panes can be on screen at once. */
+const pillMask = useId()
 
 /** The circle behind the dot under the pointer stays where it last was, so it can fade out. */
 const halo = ref({ x: 0, y: 0 })
@@ -71,6 +79,36 @@ const STROKES = [
           />
         </g>
         <path data-testid="canvas-ghost-head" :d="ghost.head" />
+      </g>
+    </g>
+
+    <!-- The arrow a release would split. Over the shape being dragged, which would else hide
+         it, and never over the arrow's own text: black in the mask cuts the line there. -->
+    <g
+      v-if="lit"
+      data-testid="canvas-lit-arrow"
+      :data-edge="lit.edge"
+      :mask="lit.pill ? `url(#${pillMask})` : undefined"
+    >
+      <mask
+        v-if="lit.pill"
+        :id="pillMask"
+        maskUnits="userSpaceOnUse"
+        x="0"
+        y="0"
+        width="100%"
+        height="100%"
+      >
+        <rect width="100%" height="100%" fill="white" />
+        <rect v-bind="lit.pill" fill="black" />
+      </mask>
+      <g :transform="lit.transform">
+        <path
+          class="fill-none stroke-accent"
+          stroke-width="2.5"
+          vector-effect="non-scaling-stroke"
+          :d="lit.d"
+        />
       </g>
     </g>
 

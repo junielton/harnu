@@ -22,7 +22,12 @@ import {
 } from '../components/canvas/canvas-shape'
 import { shapeOf, textShare } from '../components/canvas/canvas-shape-board'
 import type { LinePath } from '../components/canvas/canvas-line'
-import { nearestOnLine, pointInRect, type EdgeEnds } from '../components/canvas/canvas-arrow'
+import {
+  nearestOnLine,
+  pathPoints,
+  pointInRect,
+  type EdgeEnds
+} from '../components/canvas/canvas-arrow'
 import {
   pressTakes,
   type ArrowEnd,
@@ -601,9 +606,9 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
       cancel()
       return
     }
-    // Measured on the path's own points: `getClosestPointRatio` is off on a curve. There is
-    // no path until X6 has drawn the arrow once.
-    const nearest = nearestOnLine(view.path?.toPoints()?.[0] ?? [], local(g, ev))
+    // Measured on points of our own: X6's are off on a curve. There is no path until X6 has
+    // drawn the arrow once.
+    const nearest = nearestOnLine(pathPoints(view.path?.segments ?? []), local(g, ev))
     if (!nearest) return
     gs.at = Math.round(nearest.share * 1e4) / 1e4
     gs.cell.setLabelAt(0, { ...gs.label, position: { distance: gs.at } }, DERIVED)

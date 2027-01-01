@@ -39,6 +39,7 @@ import { CANVAS_ICON_PATHS } from './canvas/canvas-icons'
 import { rowWords } from './canvas/canvas-row'
 import { useCanvasGestures } from '../composables/useCanvasGestures'
 import { useCanvasArrows } from '../composables/useCanvasArrows'
+import { useCanvasMiddleStep } from '../composables/useCanvasMiddleStep'
 import { useCanvasImages } from '../composables/useCanvasImages'
 import { useCanvasKeys } from '../composables/useCanvasKeys'
 import {
@@ -604,6 +605,9 @@ const arrows = useCanvasArrows({
 })
 const { overlay: arrowOverlay, cursor: arrowCursor } = arrows
 
+// A shape dragged onto an arrow becomes its middle step.
+const middle = useCanvasMiddleStep({ graph, hostEl, bodyEl, activeTool, palette: () => palette })
+
 const nextStep = useCanvasNextStep({
   graph,
   bodyEl,
@@ -707,10 +711,11 @@ useCanvasKeys({
   write: arrows.writeSelected,
   arrowDrag: arrows.inFlight,
   gestures: {
-    inFlight: () => gestures.inFlight() || arrows.inFlight(),
+    inFlight: () => gestures.inFlight() || arrows.inFlight() || middle.inFlight(),
     cancelGesture: () => {
       cancelGesture()
       arrows.cancel()
+      middle.cancel()
     },
     holdSpace: gestures.holdSpace
   }
@@ -1126,6 +1131,7 @@ async function handleCanvasChanged(payload: { path: string; writerId?: string })
   // The echo of this pane's own Save — it already holds exactly what it wrote.
   if (payload.writerId === writerId) return
   nextStep.discard()
+  middle.cancel()
   if (unsaved.value) {
     staleOnDisk.value = true
     return
@@ -1515,7 +1521,11 @@ useFocusRegion(props.pane.id, rootEl, {
       ></div>
 
       <!-- The dots of the selected arrow and what a dragged end is aimed at. -->
-      <CanvasArrowOverlay :data="arrowOverlay" :ghosts="nextStep.ghosts.value" />
+      <CanvasArrowOverlay
+        :data="arrowOverlay"
+        :ghosts="nextStep.ghosts.value"
+        :lit="middle.lit.value"
+      />
 
       <!-- Inline rename. Positioned over the node itself rather than in a
            dialog: renaming a box is a one-word edit, and moving the operator's
