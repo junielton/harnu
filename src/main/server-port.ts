@@ -23,6 +23,7 @@ import type {
   ServerSpec
 } from '../shared/agent-adapter'
 import { spawnEnvOnce } from './appimage-env'
+import { withOwner } from './monitor/stall-owner'
 import { spawnChild, type SpawnedChild } from './spawn-runner'
 
 export type ServerPortErrorCode =
@@ -246,12 +247,15 @@ export function createServerPort(deps: ServerPortDeps): ServerPort & ServerPortC
       stop(server, 'SIGKILL') // no child: nothing is signalled and the path is not touched
       return
     }
-    const child = deps.spawn(proc.command, proc.args, {
-      cwd: proc.cwd,
-      env: { ...env, ...proc.env },
-      stdio: ['ignore', 'pipe', 'pipe'],
-      group: true
-    })
+    const spawn = (): SpawnedChild =>
+      deps.spawn(proc.command, proc.args, {
+        cwd: proc.cwd,
+        env: { ...env, ...proc.env },
+        stdio: ['ignore', 'pipe', 'pipe'],
+        group: true
+      })
+    const { owner } = server.spec
+    const child = owner === undefined ? spawn() : withOwner(owner, 'job', spawn)
     server.child = child
     server.startedAt = deps.now()
     // Drained so the server never blocks on a full pipe, and dropped: it may print secrets.

@@ -533,6 +533,8 @@ export interface ServerSpec {
    * nothing else of the operator's environment, which can hold a key or name a folder of theirs.
    */
   ownEnv?: boolean
+  /** Who a stall while it is spawned is blamed on (`adapterOwner`, contract P9). */
+  owner?: string
   /** Told the process id as soon as the program runs, before it is ready. It leads its own group. */
   onSpawned?(pid: number): void
 }

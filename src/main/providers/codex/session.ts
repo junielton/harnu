@@ -30,6 +30,7 @@ import type {
   SessionRef,
   ToolGateReading
 } from '../../../shared/agent-adapter'
+import { adapterOwner, withOwner } from '../../monitor/stall-owner'
 import { CODEX_PROVIDER_ID } from './provider-id'
 import { noSuchReviewer, openedByHand, ownPolicy, reviewFailed, type AutoMode } from './auto-mode'
 import {
@@ -85,6 +86,9 @@ import {
   type SandboxToKeep,
   type SavedSettings
 } from './saved-settings'
+
+/** What holds Harnu up in a launch: the server's spawn, and the frame that carries the environment doc. */
+const LAUNCH_OWNER = adapterOwner(CODEX_PROVIDER_ID, 'launch')
 
 export interface CodexSessionDeps {
   servers: ServerPort
@@ -1604,7 +1608,9 @@ export function openCodexSession(
     if (resumeId === undefined) {
       const sentence = 'Codex CLI could not start a session.'
       const startWith = (settings: ThreadRequest): Promise<ThreadAnswer> =>
-        client.request<ThreadAnswer>('thread/start', threadStartParams(settings))
+        withOwner(LAUNCH_OWNER, 'job', () =>
+          client.request<ThreadAnswer>('thread/start', threadStartParams(settings))
+        )
       // An agent's prompt the operator started. Their own Ask keeps what their config adds to the folder.
       const ownFolderOnly = req.askedByAgent === true && req.posture === 'ask'
       const writes = mode || ownFolderOnly ? 'folder' : writesOf(req.posture)
@@ -1656,13 +1662,16 @@ export function openCodexSession(
   async function start(): Promise<string> {
     const mcpToken = req.mcp?.headers.Authorization?.replace(/^Bearer /, '')
     acquired = deps.servers.acquire(
-      codexServerSpec({
-        bin,
-        key,
-        cwd: req.cwd,
-        socketPath,
-        ...(mcpToken ? { mcpToken } : {})
-      }),
+      {
+        ...codexServerSpec({
+          bin,
+          key,
+          cwd: req.cwd,
+          socketPath,
+          ...(mcpToken ? { mcpToken } : {})
+        }),
+        owner: LAUNCH_OWNER
+      },
       row
     )
     await step(
