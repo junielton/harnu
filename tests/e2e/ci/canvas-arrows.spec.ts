@@ -3491,7 +3491,10 @@ test.describe('canvas arrows by hand (S-2)', () => {
     })
 
     await test.step('the Properties panel of a narrow pane', async () => {
-      await useSize(800, 600)
+      // Narrow enough for the panel to fold away into its button.
+      const narrow = await page.addStyleTag({
+        content: '[data-testid="diagram-pane"] { width: 320px !important; flex: none !important; }'
+      })
       await select()
       const toggle = pane().getByTestId('canvas-properties-toggle')
       await toggle.click()
@@ -3504,7 +3507,7 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await expect(ghosts(), 'closed again').toHaveCount(1)
       await page.keyboard.press('Escape')
       await page.keyboard.up('Control')
-      await useSize(WIDTH, HEIGHT)
+      await narrow.evaluate((el) => (el as HTMLElement).remove())
     })
   })
 

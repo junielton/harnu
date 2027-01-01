@@ -34,7 +34,7 @@ import type { CanvasNode } from '../../../main/canvas-core'
 export interface CanvasNextStepOptions {
   graph: ShallowRef<Graph | null>
   bodyEl: Ref<HTMLElement | null>
-  /** Is the board ready, in Select, with no field, popover or gesture of another kind? */
+  /** Is the board ready, in Select, with no field or gesture of another kind? */
   free: () => boolean
   selectedIds: Ref<string[]>
   kindOf: (node: Node) => string
@@ -87,6 +87,9 @@ export function useCanvasNextStep(options: CanvasNextStepOptions): {
   let pressing = false
 
   const pane = (): Element | null => bodyEl.value?.closest('[data-testid="diagram-pane"]') ?? null
+
+  /** A menu or a popover of the pane is open: whatever opened it says so. */
+  const popoverOpen = (): boolean => !!pane()?.querySelector('[aria-expanded="true"]')
 
   /** The one shape a next step can be made from. */
   function sourceOf(g: Graph): Node | null {
@@ -300,7 +303,7 @@ export function useCanvasNextStep(options: CanvasNextStepOptions): {
     const g = graph.value
     const here = !!root && root.contains(document.activeElement)
     if (direction && (ev.metaKey || ev.ctrlKey) && !ev.shiftKey && !ev.altKey) {
-      if (!here || isTextField(ev.target) || pressing || !options.free()) return
+      if (!here || isTextField(ev.target) || pressing || popoverOpen() || !options.free()) return
       if (!g || (!held && !sourceOf(g))) return
       ev.preventDefault()
       // A held key is one press.
