@@ -134,6 +134,7 @@ describe.skipIf(process.platform === 'win32')('Harnu’s MCP server for another 
   let ctx: AdapterContext
   let failLaunch = false
   let takesMcp = true
+  let readsMessages = false
   let main: Mcp
   const asked: LaunchRequest[] = []
   const clients: Client[] = []
@@ -163,6 +164,10 @@ describe.skipIf(process.platform === 'win32')('Harnu’s MCP server for another 
     }
     const adapter = {
       ...base,
+      environmentTopics: (kind: string) => [
+        { name: 'canvas', about: 'How to draw.', text: `CANVAS for ${kind}` },
+        ...(kind === 'all' ? [{ name: 'walks', about: 'How to walk.', text: 'WALKS' }] : [])
+      ],
       start: async (c: AdapterContext) => ((ctx = c), base.start(c)),
       launch: async (req: LaunchRequest) => (keep(req), base.launch(req)),
       resume: async (req: LaunchRequest & { nativeId: string }) => (keep(req), base.resume!(req)),
@@ -172,6 +177,9 @@ describe.skipIf(process.platform === 'win32')('Harnu’s MCP server for another 
       make: () => adapter,
       defaults: {
         ...SERVER_SHAPED_MANIFEST,
+        get receivesMessages() {
+          return readsMessages
+        },
         get mcpRegistration() {
           return takesMcp ? ('launch' as const) : ('none' as const)
         }
@@ -191,6 +199,7 @@ describe.skipIf(process.platform === 'win32')('Harnu’s MCP server for another 
   afterEach(async () => {
     failLaunch = false
     takesMcp = true
+    readsMessages = false
     h.failSpawn = false
     h.failRestore = false
     for (const p of h.spawned.splice(0)) p.exit({ exitCode: 0 })
@@ -306,6 +315,49 @@ describe.skipIf(process.platform === 'win32')('Harnu’s MCP server for another 
         .map((f) => readFileSync(join(f.parentPath, f.name), 'utf8'))
       expect(files.length).toBeGreaterThan(0)
       expect(files.filter((text) => text.includes(token))).toEqual([])
+    })
+  })
+
+  describe('the topics of its client’s guide (T545 T122)', () => {
+    const topics = async (c: Client): Promise<Array<[string, string | undefined]>> =>
+      (await c.listResources()).resources.map((r) => [r.uri, r.description])
+    const read = async (c: Client, uri: string): Promise<unknown> =>
+      (await c.readResource({ uri })).contents[0]
+
+    it('are resources of its server, read whole and without a verb', async () => {
+      const c = await connect((await open()).mcp)
+      expect(await topics(c)).toEqual([
+        ['harnu://guide/canvas', 'How to draw.'],
+        ['harnu://guide/walks', 'How to walk.']
+      ])
+      expect(await read(c, 'harnu://guide/canvas')).toEqual({
+        uri: 'harnu://guide/canvas',
+        mimeType: 'text/markdown',
+        text: 'CANVAS for all'
+      })
+      expect(await refused(c.readResource({ uri: 'harnu://guide/nothing' }))).toBe(true)
+      expect(getAuditLog()).toEqual([])
+    })
+
+    it('are those its key can use', async () => {
+      readsMessages = true
+      const c = await connect((await open({ spawnedBy: 'agent' })).mcp)
+      expect((await c.listTools()).tools.map((t) => t.name)).toEqual(['message_read'])
+      expect(await topics(c)).toEqual([['harnu://guide/canvas', 'How to draw.']])
+      expect(await read(c, 'harnu://guide/canvas')).toMatchObject({ text: 'CANVAS for messages' })
+      expect(await refused(c.readResource({ uri: 'harnu://guide/walks' }))).toBe(true)
+    })
+
+    it('are not read once the session has ended', async () => {
+      const { mcp, process } = await open()
+      const c = await connect(mcp)
+      process.exit({ exitCode: 0 })
+      expect(await refused(c.readResource({ uri: 'harnu://guide/canvas' }))).toBe(true)
+    })
+
+    it('an ordinary client is offered no resource, as before', async () => {
+      const c = await connect(main)
+      expect(c.getServerCapabilities()).not.toHaveProperty('resources')
     })
   })
 

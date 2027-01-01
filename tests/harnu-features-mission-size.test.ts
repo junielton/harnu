@@ -7,7 +7,7 @@
  *
  * **How this test separates the mission text from the verb index.** The section is cut from the
  * `## Missions` heading to the next `## ` heading. The verb index (the paragraph from "The core verbs
- * are available from the first turn:" to "Resources:", which `harnu-features-verb-roster.test.ts`
+ * are available from the first turn:" to its end, which `harnu-features-verb-roster.test.ts`
  * requires to name every catalog verb, campaign verbs included until they leave the catalog) sits in the
  * `**MCP verbs (when enabled).**` paragraph near the top of the file, outside the section, so it is
  * neither counted in the 2,000 words nor held to the wording rules.
@@ -24,7 +24,7 @@ import { describe, expect, it } from 'vitest'
 const DOC = readFileSync(join(__dirname, '..', 'docs', 'harnu-features.md'), 'utf8')
 
 const INDEX_START = 'The core verbs are available from the first turn:'
-const INDEX_END = 'Resources:'
+const INDEX_END = '\n\n'
 
 /** The sixteen verbs of the v4 model (the spec's fate table). */
 const V4_VERBS = [

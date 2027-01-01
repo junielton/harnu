@@ -269,6 +269,20 @@ describe('an experimental agent client in the PTY host', () => {
     pty.setHarnuPreambleProvider(() => '')
   })
 
+  it('T545 T122: a client with a text per kind of session gets the one for the verbs it has', async () => {
+    const pty = await import('../src/main/pty')
+    pty.setHarnuPreambleProvider((own) => own ?? 'ENVIRONMENT-DOC')
+    const told = async (over: Record<string, unknown> = {}): Promise<string> => {
+      await create({ agent: { provider: 'copilot' }, ...over })
+      const offered = h.launches.at(-1)!.instructions as (own: unknown) => Promise<string>
+      return offered((kind: string) => `TEXT-FOR-${kind}`)
+    }
+    expect(await told()).toBe('TEXT-FOR-all')
+    expect(await told({ spawnedBy: 'agent' })).toBe('TEXT-FOR-messages')
+    expect(await told({ readOnly: true })).toBe('TEXT-FOR-messages')
+    pty.setHarnuPreambleProvider(() => '')
+  })
+
   it("spawns the adapter's spec, with its env over the sanitized base", async () => {
     await create({ agent: { provider: 'copilot', model: 'gpt-5', posture: 'plan' } })
     expect(h.launches.at(-1)).toMatchObject({
@@ -679,6 +693,29 @@ describe('an experimental agent client in the PTY host', () => {
     h.armed.add('copilot:armed-1')
     expect(await told()).toContain(HARNU_ORCHESTRATOR_DOC)
     h.armed.clear()
+  })
+
+  it('T545 T122: a text per kind of session still takes the orchestrator contract and a mode’s', async () => {
+    const pty = await import('../src/main/pty')
+    const { HARNU_ORCHESTRATOR_DOC } = await import('../src/main/harnu-orchestrator')
+    const { HARNU_TEACHER_DOC } = await import('../src/main/harnu-teacher')
+    pty.setHarnuPreambleProvider((own) => own ?? 'ENVIRONMENT-DOC')
+    await create({
+      agent: { provider: 'copilot', resumeNativeId: 'armed-2' },
+      sessionKey: 'armed-kind',
+      mode: 'learning'
+    })
+    const offered = h.launches.at(-1)!.instructions as (own: unknown) => Promise<string>
+    const byKind = (): string => 'SHORT-TEXT'
+    expect(await offered(byKind)).toBe(`SHORT-TEXT\n\n${HARNU_TEACHER_DOC}`)
+    h.armed.add('copilot:armed-2')
+    expect(await offered(byKind)).toBe(
+      `SHORT-TEXT\n\n${HARNU_ORCHESTRATOR_DOC}\n\n${HARNU_TEACHER_DOC}`
+    )
+    // A client whose text is one for all (Antigravity) gets that and nothing else, as before.
+    expect(await offered('ITS-OWN')).toBe('ITS-OWN')
+    h.armed.clear()
+    pty.setHarnuPreambleProvider(() => '')
   })
 
   it('an agent may arm the session it started, by its address, and not the operator’s (T545 F6)', async () => {
