@@ -2470,6 +2470,12 @@ async function createPtyUnguarded(
   launch: LaunchGuard
 ): Promise<string> {
   const { getWindow, runPolicy } = deps
+  // Who a parked session belongs to is known here. A turn of the operator's (a walk, a comment) wakes one
+  // of theirs the way a message does, and the row may name no origin.
+  if (opts.wakeGesture === 'peer-message' && opts.sessionKey) {
+    const origin = spawnOriginForSession(opts.sessionKey)
+    if (origin) opts = { ...opts, spawnedBy: origin }
+  }
   if (opts.agent && (opts.kind ?? 'shell') !== 'shell') {
     throw new Error('An agent client launch takes no Claude kind')
   }
