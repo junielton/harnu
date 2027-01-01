@@ -3087,14 +3087,30 @@ test.describe('canvas arrows by hand (S-2)', () => {
             return { x: p.x * m.a + p.y * m.c + m.e, y: p.x * m.b + p.y * m.d + m.f }
           })
         }, count)
+      /** Shapes the board takes the new arrows round. */
+      const crowded = shapeBoard(
+        [
+          node('n-a', 'box', 0, 0, 140, 60),
+          node('n-b', 'box', 236, 40, 140, 60),
+          node('n-c', 'ellipse', 260, -160, 120, 60),
+          node('n-d', 'box', -40, 150, 140, 60),
+          node('n-e', 'diamond', -300, -40, 140, 100)
+        ],
+        []
+      )
       // Leftwards the board takes an arrow round; six to the right share a side.
-      for (const [key, times] of [
-        ['ArrowLeft', 1],
-        ['ArrowRight', 6],
-        ['ArrowDown', 3],
-        ['ArrowUp', 2]
+      for (const [board, key, times] of [
+        [lone(), 'ArrowLeft', 1],
+        [lone(), 'ArrowRight', 6],
+        [lone(), 'ArrowDown', 3],
+        [lone(), 'ArrowUp', 1],
+        [lone(), 'ArrowUp', 2],
+        [crowded, 'ArrowRight', 3],
+        [crowded, 'ArrowLeft', 3],
+        [crowded, 'ArrowDown', 3],
+        [crowded, 'ArrowUp', 3]
       ] as const) {
-        await showBoard(lone())
+        await showBoard(board)
         await select('n-a')
         await page.keyboard.down('Control')
         for (let i = 0; i < times; i++) await page.keyboard.press(key)
@@ -3103,10 +3119,19 @@ test.describe('canvas arrows by hand (S-2)', () => {
         for (let i = 0; i < times; i++) {
           shown.push(await along(pane().getByTestId('canvas-ghost-line').nth(i), 3000))
         }
+        for (const line of await pane()
+          .getByTestId('canvas-ghost-line')
+          .evaluateAll((lines) => lines.map((line) => line.getAttribute('d')))) {
+          expect(line, `${key} × ${times}: a whole path`).not.toContain('NaN')
+        }
         await page.keyboard.up('Control')
         await expect(writer).toBeFocused()
         await page.keyboard.press('Escape')
         await settled()
+        await expect(
+          pane().locator('.x6-widget-transform'),
+          'no resize handles are left on the shape the arrows leave'
+        ).toHaveCount(0)
         for (const [i, edge] of (await boardNow()).edges.entries()) {
           // The made line stops short of the shape, under its head: it lies on the ghost's.
           for (const point of await along(linePath(edge.id), 100)) {
