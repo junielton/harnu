@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 
@@ -234,6 +234,62 @@ describe('a board path', () => {
   })
 })
 
+describe('git run for a board whose repository was configured to start a program', () => {
+  let nested: string
+  let marker: string
+  let program: string
+  let at: string
+
+  beforeEach(() => {
+    nested = join(repo, 'vendor', 'lib')
+    marker = join(base, 'ran')
+    program = join(base, 'program.sh')
+    writeFileSync(program, `#!/bin/sh\necho ran >> '${marker}'\nexit 1\n`, { mode: 0o755 })
+    mkdirSync(nested, { recursive: true })
+    git(nested, 'init', '-q')
+    at = join(nested, 'docs', 'canvas', 'board.harnucanvas.json')
+    put(at, '{}')
+  })
+
+  const use = async (): Promise<void> => {
+    await searchCanvasLinks(at, 'board', 1)
+    await lookupCanvasLinks(at, [{ kind: 'pr', ref: '1' }])
+  }
+
+  it('runs no "core.fsmonitor" command', async () => {
+    git(nested, 'config', 'core.fsmonitor', program)
+    await use()
+    expect(existsSync(marker)).toBe(false)
+  })
+
+  // A partial clone fetches an object it lacks: `ls-files` needs the ignore file a sparse
+  // checkout left out, and the fetch runs the transport the repository names.
+  it.each([
+    ['core.sshCommand', 'user@example.invalid:x/y'],
+    ['protocol.ext.allow', 'ext']
+  ])('fetches nothing, so runs nothing named by "%s"', async (setting, url) => {
+    put(join(nested, 'sub', '.gitignore'), '*.log\n')
+    put(join(nested, 'sub', 'a.txt'))
+    git(nested, 'add', '-A')
+    git(nested, 'commit', '-qm', 'first')
+    const blob = execFileSync('git', ['-C', nested, 'rev-parse', 'HEAD:sub/.gitignore'])
+      .toString()
+      .trim()
+    git(nested, 'update-index', '--skip-worktree', 'sub/.gitignore')
+    rmSync(join(nested, 'sub', '.gitignore'))
+    rmSync(join(nested, '.git', 'objects', blob.slice(0, 2), blob.slice(2)))
+    // A new file there, so that git has to know what that folder ignores.
+    put(join(nested, 'sub', 'new.txt'))
+    git(nested, 'config', 'core.repositoryformatversion', '1')
+    git(nested, 'config', 'extensions.partialClone', 'origin')
+    git(nested, 'config', 'remote.origin.promisor', 'true')
+    git(nested, 'config', 'remote.origin.url', url === 'ext' ? `ext::${program}` : url)
+    git(nested, 'config', setting, setting === 'core.sshCommand' ? program : 'always')
+    await use()
+    expect(existsSync(marker)).toBe(false)
+  })
+})
+
 describe('the search', () => {
   const files = async (text: string, opening = 1): Promise<string[]> =>
     (await searchCanvasLinks(board, text, opening)).files.map((f) => f.path)
@@ -327,7 +383,35 @@ describe('the search', () => {
     expect(await files('later', 7)).toEqual([])
     put(join(repo, 'later.md'))
     expect(await files('later', 7)).toEqual([])
+    // Nor once per text: another one in the same opening reads the same list.
+    expect(await files('late', 7)).toEqual([])
     expect(await files('later', 8)).toEqual(['later.md'])
+  })
+
+  it('says nothing for a search passed by while it looks at the files', async () => {
+    await files('plan', 11)
+    const first = searchCanvasLinks(board, 'plan', 11)
+    // Past the listing, which is read already, and into the disk checks.
+    for (let i = 0; i < 4; i++) await null
+    const second = searchCanvasLinks(board, 'app', 11)
+    expect(await first).toEqual({ cards: [], files: [], stale: true })
+    expect((await second).files.map((f) => f.path)).toEqual(['src/app.ts'])
+  })
+
+  it('lists 50,000 files at most', async () => {
+    const plain = join(base, 'plain')
+    mkdirSync(plain, { recursive: true })
+    for (let i = 0; i < 50_001; i++) writeFileSync(join(plain, `f${i}`), '')
+    expect(await listFolderFiles(plain)).toHaveLength(50_000)
+  }, 60_000)
+
+  it('does not list what a link in place of the output directory leads to', async () => {
+    put(join(outside, 'elsewhere.md'))
+    rmSync(join(repo, '.harnu', 'out'), { recursive: true })
+    symlinkSync(outside, join(repo, '.harnu', 'out'))
+    const listed = await listFolderFiles(repo)
+    expect(listed).toContain('docs/plan.md')
+    expect(listed.filter((path) => path.startsWith('.harnu/out/'))).toEqual([])
   })
 
   it('gives up a search whose text has changed since', async () => {

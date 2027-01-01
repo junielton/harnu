@@ -97,13 +97,28 @@ async function boardFolder(boardPath: unknown): Promise<string | null> {
   return holding[0]
 }
 
+/**
+ * git in the board's folder, whose configuration is not trusted: a board may stand in a repository
+ * that came with the project. `core.fsmonitor` names a program, and a partial clone would fetch an
+ * object it lacks, over a command or a transport of its own. So neither, and no transport at all
+ * (the last for a git too old to know `GIT_NO_LAZY_FETCH`).
+ */
+async function git(
+  folder: string,
+  args: string[],
+  limits: { timeout: number; maxBuffer?: number }
+): Promise<string> {
+  const { stdout } = await runFile('git', ['-C', folder, '-c', 'core.fsmonitor=false', ...args], {
+    windowsHide: true,
+    ...limits,
+    env: { ...(await spawnEnvOnce()), GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none' }
+  })
+  return stdout
+}
+
 async function repoOf(folder: string): Promise<string | null> {
   try {
-    const { stdout } = await runFile('git', ['-C', folder, 'remote', 'get-url', 'origin'], {
-      windowsHide: true,
-      timeout: 5_000,
-      env: await spawnEnvOnce()
-    })
+    const stdout = await git(folder, ['remote', 'get-url', 'origin'], { timeout: 5_000 })
     const ref = githubRepoFromRemote(stdout)
     return ref ? `${ref.owner}/${ref.repo}` : null
   } catch {
@@ -203,11 +218,9 @@ async function walk(folder: string, at: string, into: Set<string>, max: number):
 }
 
 async function gitList(folder: string, args: string[]): Promise<string[]> {
-  const { stdout } = await runFile('git', ['-C', folder, 'ls-files', '-z', ...args], {
-    windowsHide: true,
+  const stdout = await git(folder, ['ls-files', '-z', ...args], {
     timeout: GIT_TIMEOUT_MS,
-    maxBuffer: GIT_MAX_BUFFER,
-    env: await spawnEnvOnce()
+    maxBuffer: GIT_MAX_BUFFER
   })
   return stdout.split('\0').filter((path) => path !== '')
 }
