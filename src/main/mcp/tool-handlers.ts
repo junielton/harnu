@@ -232,7 +232,7 @@ import { recordSpeakAttempt } from './speak-rate-registry'
 import { emptyCanvasDocument, type CanvasDocument } from '../canvas-core'
 import { canvasAssetStem, copyCanvasAssets } from '../canvas-assets'
 import { readCanvasFile } from '../canvas-read'
-import { writeCanvasFile } from '../canvas-write'
+import { withBoardFile, writeCanvasFile } from '../canvas-write'
 import {
   applyCanvasOps,
   canvasAssetsDir,
@@ -2101,61 +2101,68 @@ const drawCanvasHandler: Handler = async (args, ctx) => {
   // roots — belt + suspenders with the folder gate the call already passed.
   // `not-found` is the ordinary first-call case, not a failure: a fresh
   // worktree has no board until something draws on it.
-  const nowIso = new Date().toISOString()
-  let doc: CanvasDocument
-  const read = await readCanvasFile(target.path)
-  if (read.ok) {
-    doc = read.doc
-  } else if (read.code === 'not-found') {
-    doc = emptyCanvasDocument(nowIso)
-  } else {
-    return errorResult(`${canvasVerbCode(read.code)}: ${read.error}`)
-  }
-
-  // Images are validated (jail + extension + count) BEFORE any op is applied
-  // and before any byte is copied (§4.6, §8.3 rule 11).
-  const rawImages = Array.isArray(args.images) ? args.images : []
-  const planned = planCanvasAssets(
-    target.name,
-    rawImages,
-    os.homedir(),
-    folder,
-    claudeTmpRoot(os.tmpdir())
-  )
-  if (!planned.ok) return errorResult(`${planned.code}: ${planned.error}`)
-
-  const applied = applyCanvasOps({
-    doc,
-    // `ops` may be left out with `layout`, and a handler gets the caller's own arguments.
-    ops: args.ops ?? [],
-    layout: args.layout as 'auto' | 'rows' | 'down' | undefined,
-    // Opaque, short and collision-retried: `n-7f3a` / `e-91cc` (§4.3). Random
-    // rather than sequential so two concurrent sessions drawing on sibling
-    // worktrees never mint the same id for different nodes.
-    mintId: (prefix) => `${prefix}-${randomBytes(2).toString('hex')}`
-  })
-  if (!applied.ok) return errorResult(`${applied.code}: ${applied.error}`)
-
-  let assetSrcs: string[] = []
-  if (planned.assets.length > 0) {
-    // A board's own name can hold what an asset file name does not take (a space, an accent).
-    const stem = canvasAssetStem(path.basename(target.path))
-    const copied = await copyCanvasAssets(canvasAssetsDir(target.path), stem, planned.assets)
-    if (!copied.ok) return errorResult(`${copied.code}: ${copied.message}`)
-    assetSrcs = copied.srcs
-  }
-
-  const next: CanvasDocument = {
-    ...applied.doc,
-    meta: {
-      ...applied.doc.meta,
-      createdAt: applied.doc.meta.createdAt ?? nowIso,
-      updatedAt: nowIso
+  // From this read to the write below, no other write of this file: a second call, or a Save,
+  // waits and then works on what this one left.
+  const saved = await withBoardFile(target.path, async () => {
+    const nowIso = new Date().toISOString()
+    let doc: CanvasDocument
+    const read = await readCanvasFile(target.path)
+    if (read.ok) {
+      doc = read.doc
+    } else if (read.code === 'not-found') {
+      doc = emptyCanvasDocument(nowIso)
+    } else {
+      return errorResult(`${canvasVerbCode(read.code)}: ${read.error}`)
     }
-  }
-  // Not the pane's own Save (no `selfWrite`): an open pane must hear about this write.
-  const written = await writeCanvasFile(target.path, next)
-  if (!written.ok) return errorResult(`${canvasVerbCode(written.code)}: ${written.error}`)
+
+    // Images are validated (jail + extension + count) BEFORE any op is applied
+    // and before any byte is copied (§4.6, §8.3 rule 11).
+    const rawImages = Array.isArray(args.images) ? args.images : []
+    const planned = planCanvasAssets(
+      target.name,
+      rawImages,
+      os.homedir(),
+      folder,
+      claudeTmpRoot(os.tmpdir())
+    )
+    if (!planned.ok) return errorResult(`${planned.code}: ${planned.error}`)
+
+    const applied = applyCanvasOps({
+      doc,
+      // `ops` may be left out with `layout`, and a handler gets the caller's own arguments.
+      ops: args.ops ?? [],
+      layout: args.layout as 'auto' | 'rows' | 'down' | undefined,
+      // Opaque, short and collision-retried: `n-7f3a` / `e-91cc` (§4.3). Random
+      // rather than sequential so two concurrent sessions drawing on sibling
+      // worktrees never mint the same id for different nodes.
+      mintId: (prefix) => `${prefix}-${randomBytes(2).toString('hex')}`
+    })
+    if (!applied.ok) return errorResult(`${applied.code}: ${applied.error}`)
+
+    let assetSrcs: string[] = []
+    if (planned.assets.length > 0) {
+      // A board's own name can hold what an asset file name does not take (a space, an accent).
+      const stem = canvasAssetStem(path.basename(target.path))
+      const copied = await copyCanvasAssets(canvasAssetsDir(target.path), stem, planned.assets)
+      if (!copied.ok) return errorResult(`${copied.code}: ${copied.message}`)
+      assetSrcs = copied.srcs
+    }
+
+    const next: CanvasDocument = {
+      ...applied.doc,
+      meta: {
+        ...applied.doc.meta,
+        createdAt: applied.doc.meta.createdAt ?? nowIso,
+        updatedAt: nowIso
+      }
+    }
+    // Not the pane's own Save (no `selfWrite`): an open pane must hear about this write.
+    const written = await writeCanvasFile(target.path, next)
+    if (!written.ok) return errorResult(`${canvasVerbCode(written.code)}: ${written.error}`)
+    return { next, applied, assetSrcs }
+  })
+  if ('content' in saved) return saved
+  const { next, applied, assetSrcs } = saved
 
   // §6.3 path 3: the verb opens the pane the same way `open_file` does —
   // headlessly, in the CALLER's folder, never stealing the operator's focus.

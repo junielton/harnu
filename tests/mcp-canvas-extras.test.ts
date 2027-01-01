@@ -57,7 +57,7 @@ import {
   type CanvasEdge,
   type CanvasNode
 } from '../src/main/canvas-core'
-import { registerCanvasWriteHandlers } from '../src/main/canvas-write'
+import { registerCanvasWriteHandlers, withBoardFile } from '../src/main/canvas-write'
 import { __resetCanvasWatchStateForTests } from '../src/main/canvas-watch'
 import { leastRowWidth } from '../src/shared/canvas-box-extras'
 import { realTmpdir } from './helpers/tmp'
@@ -342,6 +342,25 @@ describe('keeps the operator’s words', () => {
     expect((await saving).ok).toBe(true)
     await call
     expect(bodies('agent-1')).toEqual(['after', 'saved'])
+  })
+
+  it('one file reached through a link is the same file', async () => {
+    const link = path.join(folder, 'link')
+    await fs.symlink(path.dirname(canvasPath), link, 'junction')
+    const order: string[] = []
+    let release!: () => void
+    const first = withBoardFile(canvasPath, async () => {
+      await new Promise<void>((resolve) => (release = resolve))
+      order.push('first')
+    })
+    const second = withBoardFile(path.join(link, path.basename(canvasPath)), async () => {
+      order.push('second')
+    })
+    await pause()
+    expect(order).toEqual([])
+    release()
+    await Promise.all([first, second])
+    expect(order).toEqual(['first', 'second'])
   })
 
   it('a write that fails lets the next one go', async () => {
