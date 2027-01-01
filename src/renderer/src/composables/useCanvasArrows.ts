@@ -125,6 +125,8 @@ export interface CanvasArrows {
   inFlight: () => boolean
   /** Drop the gesture in flight and put the board back as it was. */
   cancel: () => void
+  /** The tool that owns gestures changed, by choice or because Space borrows the hand. */
+  toolChanged: () => void
 }
 
 interface Point {
@@ -551,6 +553,14 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
   function cancel(): void {
     clicked = null
     if (gesture) end()
+  }
+
+  /**
+   * The tool that owns gestures changed. An arrow drawn click by click goes on while its own
+   * tool is still the chosen one: Space only borrows the hand.
+   */
+  function toolChanged(): void {
+    if (gesture?.kind !== 'clicks' || options.tool() !== 'arrow') cancel()
   }
 
   /** The shape a move would connect to at this pointer, or `null`. */
@@ -1053,11 +1063,6 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
     if (pane && !pane.contains(ev.relatedTarget as globalThis.Node | null)) cancel()
   }
 
-  // The chosen tool, not the effective one: Space held pans and keeps the arrow.
-  watch(options.tool, (tool) => {
-    if (tool !== 'arrow' && gesture?.kind === 'clicks') cancel()
-  })
-
   onMounted(() => {
     document.addEventListener('focusout', onFocusOut)
     if (hostEl.value) {
@@ -1087,6 +1092,7 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
     writeSelected,
     // A press that has not moved yet counts too: whatever drops it drops the drag to come.
     inFlight: () => gesture !== null,
-    cancel
+    cancel,
+    toolChanged
   }
 }

@@ -2387,6 +2387,36 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await givenUp()
     })
 
+    await test.step('Space moves the board and the arrow waits', async () => {
+      await start()
+      await click(first)
+      const before = await screenAt(a)
+      await page.keyboard.down('Space')
+      // A click with Space held belongs to the board too.
+      await click({ x: 330, y: 120 })
+      const from = await screenAt({ x: 330, y: 120 })
+      await drag(from, { x: from.x + 60, y: from.y + 40 })
+      await page.keyboard.up('Space')
+      expect(distance(await screenAt(a), before), 'the board moved').toBeGreaterThan(40)
+      await expect(draft).toHaveCount(1)
+      await page.waitForTimeout(450)
+      await click(second)
+      await click(b)
+      const saved = await saveAndRead()
+      expect(saved.edges).toHaveLength(1)
+      expect(saved.edges[0].props).toEqual({ path: { bends: [first, second] } })
+    })
+
+    await test.step('another tool chosen while Space is held gives it up', async () => {
+      await start()
+      await click(first)
+      await page.keyboard.down('Space')
+      // By the toolbar: a tool letter does nothing while Space is held.
+      await pane().getByTestId('canvas-tool-select').click()
+      await page.keyboard.up('Space')
+      await givenUp()
+    })
+
     await test.step('the pane losing focus', async () => {
       await start()
       await page.evaluate(() => {

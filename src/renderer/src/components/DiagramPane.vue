@@ -442,7 +442,7 @@ function setToolState(next: ToolState): void {
   toolState.value = next
   if (effectiveTool(next) !== before) {
     cancelGesture()
-    arrows.cancel()
+    arrows.toolChanged()
     applyToolToGraph()
   }
 }
