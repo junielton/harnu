@@ -7406,7 +7406,9 @@ work stands, on the chip and in the popover's row. A file and a page link say no
   same circle with a 1px line and the box's fill inside. It is never animated: the colours are those
   of the board's columns and of the PR stack, and the words are always there with them.
 - **The words.** They end the chip's tooltip and accessible name ("T102 · Ready"). In the popover's
-  row they stand at the right of the reference, 11px `--text-3`, and the reference gives way first.
+  row they stand at the right of the reference, 11px `--text-3`. A card's or a pull request's
+  reference is short and says which link the row is, so it is never cut: the words take the rest of
+  the row and wrap to a second line when they must.
 - **No state yet.** Until the main process has answered, a chip and a row are drawn as in S-3: no
   dot and no words.
 - **Only shown.** A change of state redraws the dot and the words and nothing else: no undo step, no
@@ -7420,9 +7422,10 @@ From the panel's "Links" button it stands beside the panel; from "+n" it opens 4
 the box, its left edge on the box's, and is moved to stay 12px inside the pane; the selection stays
 as it is. From top to bottom, 4px apart:
 
-- **The links.** One 24px row each (`CanvasLinkRow.vue`): a button that opens the link like its
-  chip (glyph 14px `--text-3` with its dot, the reference 11px `--text-2`, one line, `…`, whole in
-  the tooltip; the state's words; hover `bg-surface-2 text-text`), then a "Remove" button (11px `--text-3`, same hover).
+- **The links.** One row each, 24px high or more (`CanvasLinkRow.vue`): a button that opens the
+  link like its chip (glyph 14px `--text-3` with its dot, the reference 11px `--text-2`, one line,
+  `…` for a file or a page, whole in the tooltip; the state's words; hover
+  `bg-surface-2 text-text`), then a "Remove" button (11px `--text-3`, same hover).
 - **The field.** 24px high, 11px, `bg-bg`, `border-border`, radius `--radius-sm`, placeholder "Card,
   pull request, page or file". It is a combobox over the results below. With 12 links it says
   "This box has 12 links, the most it holds." under it and offers nothing.

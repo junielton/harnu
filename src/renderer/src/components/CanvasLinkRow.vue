@@ -16,11 +16,11 @@ const name = computed(() => linkLabel(props.link))
 </script>
 
 <template>
-  <div data-testid="canvas-link-row" class="flex h-6 shrink-0 items-center gap-1">
+  <div data-testid="canvas-link-row" class="flex min-h-6 shrink-0 items-center gap-1">
     <button
       data-testid="canvas-link-open"
       type="button"
-      class="flex h-6 min-w-0 flex-1 items-center gap-1 rounded-sm px-1 text-left text-caption text-text-2 transition-colors hover:bg-surface-2 hover:text-text"
+      class="flex min-h-6 min-w-0 flex-1 items-center gap-1 rounded-sm px-1 text-left text-caption text-text-2 transition-colors hover:bg-surface-2 hover:text-text"
       :title="state ? `${name} · ${state.words}` : name"
       :aria-label="
         t('diagramPane.links.openOne', { name: state ? `${name} · ${state.words}` : name })
@@ -38,8 +38,14 @@ const name = computed(() => linkLabel(props.link))
           :class="LINK_STATE_DOTS[state.state].html"
         />
       </span>
-      <span class="min-w-0 truncate">{{ name }}</span>
-      <span v-if="state" data-testid="canvas-link-state" class="ml-auto shrink-0 text-text-3">
+      <span data-testid="canvas-link-name" :class="state ? 'shrink-0' : 'min-w-0 truncate'">
+        {{ name }}
+      </span>
+      <span
+        v-if="state"
+        data-testid="canvas-link-state"
+        class="ml-auto min-w-0 text-right leading-tight text-text-3"
+      >
         {{ state.words }}
       </span>
     </button>

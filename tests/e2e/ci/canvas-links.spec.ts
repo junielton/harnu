@@ -786,7 +786,8 @@ test.describe('canvas box links on the board (links S-3)', () => {
 
   test('state in the list', async () => {
     test.setTimeout(300_000)
-    ghPrs([openPr(2)])
+    const failed = [{ __typename: 'CheckRun', status: 'COMPLETED', conclusion: 'FAILURE' }]
+    ghPrs([openPr(2), { ...openPr(1234567), statusCheckRollup: failed }])
     const many = [
       file('docs/plan.md'),
       card('T101'),
@@ -794,7 +795,8 @@ test.describe('canvas box links on the board (links S-3)', () => {
       url(pageUrl),
       card('BUG-7'),
       file('src/app.ts'),
-      pr('2')
+      pr('2'),
+      pr('1234567')
     ]
     await showBoard([box('n-list', 0, 0, 132, 80, 'Many', many)])
     expect(await chips('n-list').count()).toBeLessThan(3)
@@ -811,6 +813,15 @@ test.describe('canvas box links on the board (links S-3)', () => {
         'open'
       )
       for (const plain of [0, 3, 5]) await expect(rowState(plain)).toHaveCount(0)
+      // A short reference says which one the row is: long words never cut it.
+      await expect(rowState(7)).toHaveText('Open, checks failing')
+      for (const stated of [1, 2, 4, 6, 7]) {
+        const cut = await rows()
+          .nth(stated)
+          .getByTestId('canvas-link-name')
+          .evaluate((el) => el.scrollWidth - el.clientWidth)
+        expect(cut, `row ${stated}`).toBeLessThanOrEqual(0)
+      }
       await capture('list')
       await page.keyboard.press('Escape')
     })
