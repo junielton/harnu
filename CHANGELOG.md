@@ -21,6 +21,18 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - A double-click in the middle of a selected canvas arrow, on its filled dot, now writes the arrow's text. It used to do nothing.
 
+## 2027-01-01
+
+### Added
+
+- **Link a canvas box to a card, a file, a pull request or a page.** Select one box and press **Links** in the Properties panel: find a card by its id or title and a file by its path, or type `#743` or an address. Each link shows as a chip along the bottom of the box; press it to open what it names. Chips that do not fit are counted in **+n**, which opens the whole list. A box holds up to 12 links, those a session added included.
+- A link opens nothing outside the board's project: a file that leaves it, and an address that is not a web page, are refused with a message.
+
+### Fixed
+
+- A session reading a canvas board is no longer told what a link into a folder you blocked for agents leads to.
+- In the text sheet of a canvas box, a selection stays when an emptied part above it goes, dragging the sheet's scrollbar no longer ends the field you are writing in, and in a narrow box the count of characters left takes its own line.
+
 ## 2026-12-31
 
 ### Added

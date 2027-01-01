@@ -459,11 +459,38 @@ The pane refuses rather than guessing, and says which of these it is:
 | _This canvas is too large to open_           | Over 2 MB, or over 2,000 nodes or edges.                                                                                                             |
 | _Canvas file not found_                      | The file was moved or deleted.                                                                                                                       |
 
+## A box's links
+
+A box can link to a roadmap card, a file of the project, a pull request or a web page. Each link is a small chip in the row along the bottom of the box: its glyph says which kind it is, and holding the pointer over it shows the whole reference.
+
+**Adding.** Select one box and press **Links** in the Properties panel. Type in the field:
+
+- a card's id or words of its title;
+- words of a file's path (files that git ignores are not offered, except those under `.harnu/out`);
+- `#743` for a pull request of this project, or its address on GitHub;
+- the address of a web page, `http` or `https`.
+
+The arrow keys move through the results and **Enter** or a click adds one. **Remove** beside a link takes it off. Each link you add or remove is one **undo** step. A box that gains its first row grows if its content and the row do not fit.
+
+**Opening.** Press a chip, in **Select** or **Hand**. A drag that starts on a chip moves the box and opens nothing.
+
+| Link         | What opens                                                                                                |
+| ------------ | --------------------------------------------------------------------------------------------------------- |
+| Card         | Its detail, on the project's roadmap board.                                                               |
+| File         | The file, in the viewer; a canvas board, in a canvas pane.                                                |
+| Pull request | Its card on the PR Stack, when the stack lists it as open; otherwise its page on GitHub, in your browser. |
+| Web page     | A browser pane of the board's folder.                                                                     |
+
+**When a box is short of room.** Only whole chips are drawn. The others are counted in **+n**; press it to see the whole list under the box, and open or remove any of them there. A box holds up to 12 links.
+
+**What a link cannot do.** Anyone who can write the board file can put a link in it, a session included, so Harnu checks each one when you press it. A file link opens only a file inside the board's project, never one under `.git`, also when a symbolic link points out of it. A page address must be `http` or `https`, without a user name or a password. A link that fails these checks, or names a card or a file that is no longer there, shows a message and opens nothing. Opening a board loads no page and no file.
+
 ## What is not built yet
 
 - **There is one kind of card, and you cannot make new kinds yourself.** The card described above is the only component node Harnu ships; adding another is a code change, not a setting. That is the trade for the guarantee that no session can define how something on your board draws.
-- **Only boxes take a subtitle, an icon and a text**, and only the 30 icons in the list.
-- **Links and a planned model** that a session keeps in a box are not shown on the board yet.
+- **Only boxes take a subtitle, an icon, a text and links**, and only the 30 icons in the list.
+- **A planned model** that a session keeps in a box is not shown on the board yet.
+- **A link chip does not say whether its card or pull request is done**, and a link in a PNG or an SVG of the board cannot be pressed.
 - **You cannot draw a frame by hand**, and there is no button that lays the board out: only a session's drawing call does that.
 - **A very wide framed phase can read oddly.** A frame wider than a row folds onto a second line, and when two such phases run side by side an arrow from one to the other can point back.
 - **You cannot edit a card's fields in the pane.** Renaming sets its title; the subtitle, status and body come from the file — edit it directly, or ask the session that drew it.

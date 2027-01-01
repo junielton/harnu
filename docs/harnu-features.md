@@ -1,4 +1,4 @@
-<!-- harnu-features v204 (2027-01-01) -->
+<!-- harnu-features v205 (2027-01-01) -->
 
 # You are running inside Harnu
 
@@ -250,8 +250,9 @@ removes a key or all of it). A `card` ref is its id (`T1028`), a `pr` its number
 from the root of the board's folder, a `url` http or https. You may fill a box up to 16 parts of at
 most 4,000 characters each, 12,000 in all, and 8 links, the operator's counted. Such a box is 24
 higher, for a bottom row (and wider when that needs it; a size you give stays, and one under 24 high draws no row). The operator opens,
-reads and writes the text from that row; links and `run` are not drawn yet. A `props` replace leaves
-them alone.
+reads and writes the text from that row, and sees the links there as chips they open and remove, yours
+too; `run` is not drawn yet. A link opens only inside the board's project (a `file` that leaves it or
+sits in `.git` is refused on the press). A `props` replace leaves them alone.
 
 **What the operator wrote in a box stays.** `remove_node` on a box holding a part, a link or a `run`
 of theirs (or anything a newer Harnu wrote) is `OPERATOR_OWNED`, and so is a new `run` over theirs.
