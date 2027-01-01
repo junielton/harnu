@@ -448,7 +448,7 @@ textarea,
   height: 100%;
   background: linear-gradient(
     transparent,
-    color-mix(in srgb, var(--color-accent) 70%, var(--color-bg))
+    color-mix(in srgb, var(--color-accent) 50%, var(--color-bg))
   );
   animation: boot-lines-glow 1300ms linear infinite;
 }

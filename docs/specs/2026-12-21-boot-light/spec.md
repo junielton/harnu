@@ -201,14 +201,15 @@ height moves them with their rows and restarts nothing.
 
 ## Amendments · Deviations
 
-| date       | kind     | what changed                                                                                                         | by       |
-| ---------- | -------- | -------------------------------------------------------------------------------------------------------------------- | -------- |
-| 2026-12-22 | scope    | Added S-2: the skeleton behind the chevron, rejected on 2026-12-21, chosen by the operator over an empty pane (D-4). | operator |
-| 2026-12-22 | change   | The exit is one 140 ms fade of the whole layer; the chevron and the backdrop no longer go at once (D-5, AC-4).       | operator |
-| 2026-12-22 | decision | A pane is too small for the lines under a 320 by 260 px body, and rows added by a resize are drawn already written.  | agent    |
-| 2026-12-22 | decision | The end of the fade removes the layer, not a 140 ms timer, which the paint of the first output cut short (AC-17).    | agent    |
-| 2026-12-28 | change   | S-3: the chevron and the clear area around it are gone, and with them the smallest pane that had lines (D-6, AC-13). | operator |
-| 2026-12-28 | change   | The lines are denser, broken into words, one per terminal row at its real height (D-7, D-9, AC-11, AC-12, AC-18).    | operator |
-| 2026-12-28 | change   | A boot that showed the lines leaves over 600 ms with `ease-out`; a shorter one is unchanged (D-8, AC-4, AC-20).      | operator |
-| 2026-12-28 | decision | The last word of a row is cut at the row's end, so it can be shorter than 36 px, as the mockup draws it.             | agent    |
-| 2026-12-28 | decision | The fallback that removes a layer with no transition went from 600 to 1200 ms, past the new fade (AC-17).            | agent    |
+| date       | kind     | what changed                                                                                                                                                                                                                  | by       |
+| ---------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| 2026-12-22 | scope    | Added S-2: the skeleton behind the chevron, rejected on 2026-12-21, chosen by the operator over an empty pane (D-4).                                                                                                          | operator |
+| 2026-12-22 | change   | The exit is one 140 ms fade of the whole layer; the chevron and the backdrop no longer go at once (D-5, AC-4).                                                                                                                | operator |
+| 2026-12-22 | decision | A pane is too small for the lines under a 320 by 260 px body, and rows added by a resize are drawn already written.                                                                                                           | agent    |
+| 2026-12-22 | decision | The end of the fade removes the layer, not a 140 ms timer, which the paint of the first output cut short (AC-17).                                                                                                             | agent    |
+| 2026-12-28 | change   | S-3: the chevron and the clear area around it are gone, and with them the smallest pane that had lines (D-6, AC-13).                                                                                                          | operator |
+| 2026-12-28 | change   | The lines are denser, broken into words, one per terminal row at its real height (D-7, D-9, AC-11, AC-12, AC-18).                                                                                                             | operator |
+| 2026-12-28 | change   | A boot that showed the lines leaves over 600 ms with `ease-out`; a shorter one is unchanged (D-8, AC-4, AC-20).                                                                                                               | operator |
+| 2026-12-28 | decision | The last word of a row is cut at the row's end, so it can be shorter than 36 px, as the mockup draws it.                                                                                                                      | agent    |
+| 2026-12-28 | decision | The fallback that removes a layer with no transition went from 600 to 1200 ms, past the new fade (AC-17).                                                                                                                     | agent    |
+| 2026-12-29 | change   | The glow peaks at 50% of the accent over the background, not the 70% it was built with, in every theme: too strong on screen, most of all in Gruvbox Light. Chosen from a side-by-side mockup not in this repository (AC-15). | operator |
