@@ -207,7 +207,8 @@
       "explorer": "Explorador",
       "openInEditor": "Abrir no editor",
       "githubPulls": "Pull requests no GitHub",
-      "githubPullsNone": "O origin desta pasta não está no GitHub"
+      "githubPullsNone": "O origin desta pasta não está no GitHub",
+      "projectMemory": "Memória do projeto"
     },
     "terminal": "Terminal"
   },
@@ -275,6 +276,8 @@
     "viewMode": "Pré-visualizar",
     "save": "Salvar (⌘S)",
     "saved": "Salvo",
+    "readOnly": "Somente leitura",
+    "readOnlyHint": "Esta página fica fora das suas pastas, então abre apenas para leitura.",
     "copyFile": "Copiar arquivo",
     "copyFailed": "Não foi possível copiar para a área de transferência.",
     "unsaved": {
@@ -772,26 +775,487 @@
     "loading": "Carregando memória…",
     "error": "Não foi possível ler a memória deste repo.",
     "tab": {
-      "hot": "hot",
+      "hot": "agora",
       "decisions": "decisões",
-      "timeline": "timeline"
+      "timeline": "sessões",
+      "graph": "grafo",
+      "review": "revisão"
+    },
+    "closed": {
+      "title": "A memória do projeto está fechada",
+      "tracked": "{link} é um link que o git rastreia, e a memória fica dentro do projeto. Troque o link por um arquivo ou pasta real, ou pare de rastreá-lo no repositório que o contém.",
+      "trackedCommand": "{link} é um link que o git rastreia, e a memória fica dentro do projeto. Troque o link por um arquivo ou pasta real, ou pare de rastreá-lo: {command}",
+      "trackedElsewhere": "{link} é um link que o git rastreia em {folder}, e a memória fica dentro do projeto. Troque-o por um arquivo ou pasta real lá, ou pare de rastreá-lo naquele repositório.",
+      "unknown": "Não foi possível verificar {link}. Nada foi lido nem gravado. Recarregue para tentar de novo."
     },
     "empty": {
       "title": "Ainda sem memória de projeto",
-      "body": "O Harnu mantém uma memória compartilhada por repo — onde você parou, decisões e digests de sessão. Aparece aqui assim que uma sessão registrar algo."
+      "body": "O Harnu mantém uma memória compartilhada por repo — onde você parou, decisões e resumos de sessão. Aparece aqui assim que uma sessão registrar algo.",
+      "off": "Os resumos de sessão estão desligados nesta pasta, então nada está sendo escrito."
     },
-    "hotEmpty": "Ainda sem nota hot — é aqui que fica o “onde paramos”.",
+    "injection": {
+      "last": "Última injeção {time} · {source} · {chars} caracteres · sessão {session}",
+      "branch": " · branch {branch}",
+      "prompts": " + prompts",
+      "none": "Nada foi injetado ainda",
+      "hooksOff": "Nada é injetado: os hooks por sessão estão desligados.",
+      "digestsUnreadable": "Os resumos de sessão estão parados em todas as pastas: não dá para ler {file}. Corrija o arquivo se puder; removê-lo liga os resumos em todo lugar, também para sessões que já rodaram.",
+      "notGiven": "Nesta pasta, as sessões novas não recebem a nota de onde você parou.",
+      "bothOff": "Os resumos de sessão estão desligados nesta pasta, e as sessões novas não recebem a nota de onde você parou."
+    },
+    "hotEmpty": "Ainda não há nada aqui. É onde fica o “onde paramos”.",
     "decisionsEmpty": "Nenhuma decisão registrada ainda.",
-    "timelineEmpty": "Ainda sem digests de sessão — eles aparecem aqui conforme as sessões se encerram.",
+    "timelineEmpty": "Ainda sem resumos de sessão — eles aparecem aqui conforme as sessões se encerram.",
     "openSession": "Abrir sessão",
     "sessionNotFound": "Essa sessão não está carregada.",
+    "import": {
+      "open": "Importar sessões antigas",
+      "counting": "Contando sessões…",
+      "countingOf": "Contando sessões, {done} de {total}…",
+      "ready": "{count} sessão para importar, de {from}. | {count} sessões para importar, de {from} a {to}.",
+      "local": "Nada é enviado agora. Com a consolidação ligada, um modelo pode ler o que você importar.",
+      "gone": "{count} rodou em uma pasta que foi removida. | {count} rodaram em pastas que foram removidas.",
+      "beforeOn": "{count} rodou antes de os resumos serem religados, mesmo que tenha sido com eles desligados. | {count} rodaram antes de os resumos serem religados, inclusive as de quando estavam desligados.",
+      "run": "Importar",
+      "cancel": "Cancelar",
+      "writing": "Gravando {done} de {total}…",
+      "writingStarted": "Gravando o resumo de {total} sessão… | Gravando os resumos de {total} sessões…",
+      "stop": "Parar",
+      "written": "{count} resumo gravado. | {count} resumos gravados.",
+      "failed": "{count} falhou. | {count} falharam.",
+      "leftOut": "Ficaram de fora: {list}.",
+      "skip": {
+        "has-digest": "{count} já com resumo",
+        "running": "{count} rodando ou ativa nos últimos 5 minutos | {count} rodando ou ativas nos últimos 5 minutos",
+        "unchecked": "{count} que o git não conseguiu verificar (tente de novo)",
+        "too-short": "{count} curta demais | {count} curtas demais",
+        "off": "{count} com resumos desligados",
+        "busy": "{count} sendo registrada | {count} sendo registradas"
+      },
+      "stopped": {
+        "operator": "Parado. O que foi gravado fica.",
+        "off": "Parado: os resumos de sessão foram desligados."
+      },
+      "nothing": "Nada para importar.",
+      "off": "Os resumos de sessão estão desligados nesta pasta.",
+      "turnOn": "Ligar",
+      "error": {
+        "unsafe-root": "Esta pasta não guarda memória de projeto.",
+        "failed": "Não foi possível contar as sessões."
+      },
+      "close": "Fechar",
+      "offer": "Pode haver sessões antigas fora da memória.",
+      "dismiss": "Dispensar"
+    },
     "evidence": {
       "noCommits": "Sem commits",
       "noGit": "Sem git",
       "orphan": "Recuperado",
-      "noCommitsHint": "Escrito só a partir da conversa: a sessão não fez commits.",
-      "noGitHint": "Esta pasta não é um repositório git, então o digest não tem evidência de git.",
+      "noCommitsHint": "Escrito só a partir da conversa: nenhum commit é atribuído à sessão.",
+      "noGitHint": "Esta pasta não é um repositório git, então o resumo não tem evidência de git.",
       "orphanHint": "Recuperado do transcript de uma pasta removida antes de o Cleanup poder mandá-lo para a lixeira."
+    },
+    "sweep": {
+      "never": "Nenhuma varredura ainda. A primeira roda quando o repositório estiver parado.",
+      "rollupStuck": "Não foi possível mover resumos antigos. Verifique {path}; o Harnu tenta de novo no dia seguinte.",
+      "ok": "Sessão {session} consolidada: {proposed} propostas, {applied} aplicadas, {parked} esperando você",
+      "okRefused": "Sessão {session} consolidada: {proposed} propostas, {applied} aplicadas, {parked} esperando você, {refused} recusadas",
+      "error": "A sessão {session} não foi consolidada: a chamada falhou",
+      "timeout": "A sessão {session} não foi consolidada: a chamada demorou demais",
+      "stopped": "Parou na sessão {session}: alguém começou a trabalhar aqui",
+      "otherModel": "{n} sessão ficou de fora: a Anthropic não a respondeu diretamente, ou não foi possível ler o transcript | {n} sessões ficaram de fora: a Anthropic não as respondeu diretamente, ou não foi possível ler os transcripts",
+      "digestsOffIn": "Não rodou: os resumos de sessão estão desligados na pasta “{folder}”.",
+      "settingsUnreadableIn": "Não rodou: não foi possível ler um arquivo de configurações do Claude na pasta “{folder}”. Corrija o arquivo para a consolidação voltar a rodar.",
+      "transcriptsUnreadableIn": "Não rodou: o Harnu não consegue abrir a pasta “{folder}”, então não dá para saber quem respondeu nas sessões em espera. A consolidação aguarda até conseguir.",
+      "otherProviderIn": "Não rodou: a pasta “{folder}” usa outro provedor. Por enquanto, a consolidação só pode usar a conta em que o claude está conectado.",
+      "skipped": {
+        "nothing-new": "Nada novo para consolidar",
+        "repo-working": "Aguardando: há uma sessão trabalhando aqui",
+        "repo-recently-active": "Aguardando: este repositório teve atividade nos últimos 10 minutos",
+        "runner-busy": "Aguardando: outro repositório está sendo consolidado",
+        "daily-budget": "Pausado por hoje: o orçamento diário deste repositório acabou",
+        "global-budget": "Pausado por hoje: o orçamento diário de todos os repositórios acabou",
+        "consolidation-off": "A consolidação está desligada",
+        "digests-off": "Não rodou: os resumos de sessão estão desligados nesta pasta.",
+        "blocked": "Pausado: os agentes estão bloqueados nesta pasta",
+        "state-unreadable": "Pausado por hoje: não foi possível ler o estado salvo da consolidação",
+        "other-provider": "Não rodou: esta pasta usa outro provedor. Por enquanto, a consolidação só pode usar a conta em que o claude está conectado.",
+        "settings-unreadable": "Não rodou: não foi possível ler um arquivo de configurações do Claude. Corrija o arquivo para a consolidação voltar a rodar.",
+        "transcripts-unreadable": "Não rodou: o Harnu não consegue abrir uma pasta de transcripts do Claude. A consolidação aguarda até conseguir.",
+        "check-failed": "Não rodou: o Harnu não conseguiu ler o que precisa deste repositório",
+        "log-unreadable": "Pausado: não foi possível ler ou gravar o log de propostas"
+      },
+      "waiting": "Mais antiga na fila: hoje | Mais antiga na fila: 1 dia | Mais antiga na fila: {n} dias"
+    },
+    "proposed": {
+      "waiting": "Esperando você",
+      "unreadable": "O Harnu não consegue ler ou gravar {file} na memória deste projeto. Nada é consolidado e nenhuma proposta pode ser vista ou respondida até você corrigir ou mover esse item.",
+      "kind": {
+        "decision": "Decisão",
+        "gotcha": "Gotcha",
+        "rule": "Regra",
+        "concept": "Conceito"
+      },
+      "replaces": "Substitui “{title}”",
+      "wouldReplace": "Substituiria “{title}”",
+      "mayReplace": "Pode substituir “{title}”",
+      "replacedBy": "Substituída por “{title}”",
+      "reason": {
+        "approval-on": "Espera porque este projeto perguntava antes de gravar na memória.",
+        "tainted": "Cita saída de ferramenta, que pode trazer instruções de fora.",
+        "rule": "Uma regra sempre espera: ela muda o que as próximas sessões fazem.",
+        "risky-body": "Contém um link, um comando ou um bloco de código.",
+        "supersedes-human-or-agent": "Substituiria algo que uma pessoa ou uma sessão escreveu.",
+        "weak-match": "As duas têm só um assunto em comum, então podem tratar de coisas diferentes.",
+        "taken-back": "Você já descartou isto antes."
+      },
+      "duplicate": "Já existe uma página com este título e texto. Rejeite, ou edite antes.",
+      "targetGone": "O que ela substituiria não existe mais.",
+      "effect": {
+        "accept": "Aceitar grava a página.",
+        "acceptReplacing": "Aceitar grava a página e aposenta a que ela substitui.",
+        "weak": "Substituir aposenta a página antiga. Manter as duas grava esta ao lado.",
+        "acceptReplacingEntry": "Aceitar grava a página. A entrada substituída continua no decisions.md, marcada como substituída.",
+        "weakEntry": "Substituir marca a entrada antiga como substituída; ela continua no arquivo. Manter as duas grava esta ao lado.",
+        "beside": "Aceitar grava esta ao lado da página que já existe; nada é substituído."
+      },
+      "accept": "Aceitar",
+      "replace": "Substituir",
+      "keepBoth": "Manter as duas",
+      "edit": "Editar",
+      "reject": "Rejeitar",
+      "cancel": "Cancelar",
+      "revert": "Reverter",
+      "openPage": "Abrir página",
+      "back": "Voltar às propostas",
+      "titleLabel": "Título",
+      "bodyLabel": "Texto",
+      "source": "Resumo de origem {name}",
+      "digestMissing": "o arquivo não existe mais",
+      "pageGone": "Não foi possível ler essa página.",
+      "refused": {
+        "GONE": "Essa proposta já foi respondida.",
+        "CHANGED": "O que ela substituiria mudou. Leia a linha de novo.",
+        "DUPLICATE": "Já existe uma página com este título e texto. Rejeite, ou edite antes.",
+        "REPLACED": "Uma página mais nova substituiu esta. Reverta aquela primeiro.",
+        "SHARED_ID": "Duas linhas do log em .harnu/memory/proposals/ têm este id, então nada foi feito. Troque o id de uma delas no arquivo.",
+        "BAD_ENTRY": "O texto está vazio, longo demais ou contém um segredo. Edite e tente de novo.",
+        "FAILED": "Não deu certo. Tente de novo.",
+        "OLD_CHANGED": "O texto antigo mudou depois que esta linha foi lida. Leia de novo antes de aceitar.",
+        "FILE": "O Harnu não conseguiu gravar {file} na memória deste projeto. Nada foi feito."
+      }
+    },
+    "graph": {
+      "loading": "Desenhando o grafo…",
+      "error": "Não foi possível ler o grafo da memória.",
+      "empty": {
+        "title": "Nenhum link para desenhar",
+        "body": "Nenhuma página da memória aponta para outra ainda. Um link é escrito [[nome-da-pagina]]."
+      },
+      "truncated": "Mostrando {shown} de {total} páginas com link, as mais ligadas primeiro.",
+      "pageGone": "Essa página não existe mais",
+      "kind": {
+        "decision": "Decisão",
+        "gotcha": "Armadilha",
+        "rule": "Regra",
+        "concept": "Conceito",
+        "global-rule": "Regra global",
+        "global-gotcha": "Armadilha global",
+        "card": "Card",
+        "session": "Sessão",
+        "archive": "Arquivo",
+        "learning": "Lição",
+        "page": "Página"
+      }
+    },
+    "global": {
+      "unreadable": "Não foi possível ler a memória global em ~/.harnu/global.",
+      "from": "De {folder}",
+      "note": "Nota: {note}",
+      "anotherRepo": "outro repo",
+      "accept": "Aceitar",
+      "reject": "Rejeitar",
+      "retire": "Retirar",
+      "openPage": "Abrir página",
+      "uncleared": "A página foi gravada, mas não foi possível limpar a proposta. Aceite de novo quando der para gravar em ~/.harnu/global.",
+      "toast": {
+        "accepted": "Compartilhada com todos os projetos",
+        "rejected": "Proposta rejeitada",
+        "retired": "Página retirada"
+      },
+      "privacyKind": {
+        "secret": "um segredo",
+        "absolute-path": "um caminho completo de arquivo",
+        "tracker-key": "um código de ticket",
+        "card-id": "um id de card do Harnu",
+        "workspace-dir": "uma pasta de workspace",
+        "repo-path": "um caminho do repositório",
+        "remote-url": "um endereço de repositório",
+        "repo-link": "um link para uma página de repositório",
+        "denylist": "um nome da sua denylist",
+        "email": "um endereço de e-mail",
+        "internal-host": "o nome de um host interno"
+      },
+      "privacyField": {
+        "title": "título",
+        "file name": "nome do arquivo",
+        "text": "texto",
+        "note": "nota"
+      },
+      "refused": {
+        "PROMOTE_PRIVACY": "Não aceita: a página contém {kinds} ({where}). Edite a página de origem e proponha de novo, ou rejeite esta.",
+        "PROMOTE_NOT_PROMOTABLE": "Não aceita: a página de origem agora tem uma data de fim, que uma página compartilhada não guardaria. Tire a data e aceite de novo, ou rejeite esta e mantenha a regra neste projeto.",
+        "PROMOTE_UNCHECKED": "O Harnu não conseguiu verificar nomes privados nesta página, então nada foi gravado. Tente de novo.",
+        "PROPOSAL_CHANGED": "Esta proposta mudou depois de ser exibida. Agora está atualizada: leia e responda de novo.",
+        "PROPOSAL_NOT_FOUND": "Essa proposta já foi respondida.",
+        "PROPOSAL_UNREADABLE": "O arquivo desta proposta não é mais legível. Rejeite-a e proponha a página de novo.",
+        "PAGE_NOT_FOUND": "Essa página já não existe.",
+        "GLOBAL_WRITE_FAILED": "O Harnu não conseguiu gravar em ~/.harnu/global. Tente de novo.",
+        "FAILED": "Não funcionou. Tente de novo.",
+        "PROPOSAL_ACCEPTED": "Esta já foi aceita. Use Aceitar de novo para limpar esta cópia. Para tirar a página, abra Compartilhadas com todos os projetos e clique em Retirar."
+      }
+    },
+    "turnOn": "Ligar",
+    "turnOnFailed": "Não deu para ligar. Tente de novo.",
+    "announce": {
+      "title": "O Harnu guarda uma memória de cada projeto",
+      "body": "O que foi decidido e onde você parou.",
+      "open": "Abrir a memória"
+    },
+    "review": {
+      "off": "Desligada neste projeto. O Harnu pode ler sessões passadas e propor decisões e regras.",
+      "turnOn": "Ligar…",
+      "turnOff": "Desligar",
+      "turnFailed": "Não deu para ligar ou desligar. Tente de novo.",
+      "thisProject": "Este projeto",
+      "everyProject": "Todos os projetos · de {folder} · vai para {page}",
+      "nothing": "Nada esperando você.",
+      "appliedHere": "Aplicadas aqui",
+      "shared": "Compartilhadas com todos os projetos",
+      "appliedEmpty": "Nada aplicado aqui ainda.",
+      "sharedEmpty": "Nada compartilhado ainda.",
+      "tabCount": "{count} para revisar"
+    },
+    "checks": {
+      "count": "{count} entrada precisa de atenção | {count} entradas precisam de atenção",
+      "none": "Nenhuma entrada precisa de atenção.",
+      "noGit": "Código que sumiu não é verificado: o git não está instalado neste computador.",
+      "checking": "Verificando as entradas…",
+      "failed": "Não deu para verificar as entradas.",
+      "title": {
+        "clash": "Duas decisões podem se contradizer",
+        "clashEntries": "Duas entradas podem se contradizer",
+        "code-gone": "Algo citado sumiu",
+        "expired": "Passou da validade",
+        "badDate": "A data final não pode ser lida"
+      },
+      "chip": {
+        "clash": "Conflito",
+        "code-gone": "Código sumiu",
+        "expired": "Vencida",
+        "badDate": "Data inválida"
+      },
+      "older": "Antiga:",
+      "newer": "Nova:",
+      "movedTo": "Foi para {path}",
+      "expiredOn": "Venceu em {date}",
+      "open": "Abrir",
+      "dismiss": "Dispensar",
+      "dismissHint": "As sessões também deixam de ver este aviso",
+      "dismissFailed": "Não deu para dispensar o aviso. Tente de novo.",
+      "entryGone": "Essa entrada não existe mais.",
+      "retry": "Tentar de novo",
+      "badDate": "A data final não é uma data (AAAA-MM-DD), então a entrada nunca vence.",
+      "fixHint": "Para corrigir, peça a uma sessão."
+    },
+    "history": {
+      "title": "Histórico",
+      "buttonHeld": "Histórico: {count} página sumiu | Histórico: {count} páginas sumiram",
+      "buttonHeldMixed": "Histórico: {count} página sumiu ou perdeu quase todo o texto | Histórico: {count} páginas sumiram ou perderam quase todo o texto",
+      "buttonFailed": "Histórico: a última gravação falhou",
+      "back": "Voltar",
+      "scope": {
+        "label": "Histórico de",
+        "project": "Este projeto",
+        "global": "Todos os projetos"
+      },
+      "lastSaved": "Salvo pela última vez {when}.",
+      "neverSaved": "Ainda não foi salvo.",
+      "when": {
+        "today": "hoje às {time}",
+        "yesterday": "ontem às {time}",
+        "date": "em {date} às {time}"
+      },
+      "saveFailed": "A última gravação falhou: {reason}",
+      "leftOut": "Fora do histórico: {files}.",
+      "off": "O histórico está desligado: o git não está instalado neste computador.",
+      "loading": "Carregando o histórico…",
+      "error": "Não deu para ler o histórico.",
+      "empty": "Nenhuma mudança registrada ainda.",
+      "today": "Hoje",
+      "yesterday": "Ontem",
+      "change": {
+        "added": "criada",
+        "changed": "alterada",
+        "removed": "removida",
+        "restored": "restaurada"
+      },
+      "filter": "Mostrar só {page}",
+      "filtered": "Mostrando só {page}.",
+      "clearFilter": "Mostrar todas as páginas",
+      "filterEmpty": "Nenhuma mudança registrada em {page}.",
+      "more": "Mostrar mudanças mais antigas",
+      "restore": "Restaurar anterior",
+      "restoring": "Restaurando…",
+      "restored": "Restaurado: {page}",
+      "restoredAll": "{count} página restaurada | {count} páginas restauradas",
+      "restoredNone": "Nada para restaurar.",
+      "restoreFailed": "Não deu para terminar de restaurar. O histórico ainda tem o texto anterior.",
+      "confirm": {
+        "title": "Restaurar uma versão mais antiga?",
+        "body": "{count} linha do {page} atual vai sair. Ela fica no histórico, então dá para trazer de volta. | {count} linhas do {page} atual vão sair. Elas ficam no histórico, então dá para trazer de volta.",
+        "run": "Restaurar",
+        "cancel": "Cancelar",
+        "titleCheck": "Verifique antes de restaurar",
+        "changed": "Mudou desde a pergunta, então nada foi gravado.",
+        "otherProject": "Este histórico pode ser de outro projeto. Verifique antes de trazer para {project}.",
+        "nothing": "Nada do {page} atual vai sair.",
+        "would": "Estas páginas voltariam:",
+        "bring-back": "{page} volta",
+        "join": "{page} recebe de volta as entradas perdidas",
+        "version": "{page} volta a ficar como era antes da mudança feita {when}.",
+        "titleUndo": "Desfazer a restauração?",
+        "undo": "Desfazer restauração"
+      },
+      "held": "{count} página sumiu. Ela está guardada aqui. | {count} páginas sumiram. Elas estão guardadas aqui.",
+      "heldMixed": "{count} página sumiu ou perdeu quase todo o texto. Ela está guardada aqui. | {count} páginas sumiram ou perderam quase todo o texto. Elas estão guardadas aqui.",
+      "restoreAll": "Restaurar memória",
+      "acceptRemoval": "Aceitar a remoção de {count} página | Aceitar a remoção de {count} páginas",
+      "acceptRemovalHint": "O histórico passa a registrar estas páginas como estão agora. As versões antigas continuam.",
+      "acceptRemovalFailed": "Não deu para aceitar a remoção. Tente de novo.",
+      "emptyHolds": "O histórico guarda {count} página, salva pela última vez {when}. | O histórico guarda {count} páginas, salvas pela última vez {when}.",
+      "tryAgain": "Tentar de novo",
+      "dismiss": "Fechar",
+      "notFollowed": "A memória fica dentro do projeto; um link rastreado não é seguido: {link}.",
+      "notChecked": "Não deu para verificar o link {link}. Tente de novo.",
+      "writtenBefore": "Estas foram gravadas antes de parar.",
+      "accepted": "Remoção aceita.",
+      "acceptMissing": "A pasta da memória não está lá, então nada foi aceito. Restaure a memória antes.",
+      "leftSome": "{count} página ficou como está: | {count} páginas ficaram como estão:",
+      "showPages": "Páginas ({count})",
+      "cameBack": {
+        "decisions": "{count} decisão voltou | {count} decisões voltaram",
+        "entries": "{count} entrada voltou | {count} entradas voltaram"
+      },
+      "leftOutWhy": {
+        "too-big": "mais de 20 MB",
+        "nested-repo": "um repositório próprio",
+        "unreadable": "não dá para ler",
+        "not-a-file": "não é um arquivo",
+        "broken-link": "um link para o nada",
+        "outside": "leva para fora da memória",
+        "in-the-way": "está onde havia uma página guardada",
+        "link": "um link"
+      },
+      "why": {
+        "no-history": "Nada foi registrado ainda, então não há o que trazer de volta. Tente de novo depois que uma página for gravada.",
+        "no-git": "O histórico está desligado: o git não está instalado neste computador. Instale e tente de novo.",
+        "snapshot-failed": "O Harnu não conseguiu guardar o texto atual antes, então nada foi gravado.",
+        "busy": "O histórico está ocupado com outra gravação ou restauração. Se uma parou no meio, isso pode durar até 5 minutos. Tente de novo depois.",
+        "unknown-change": "Essa mudança não está mais no histórico. Escolha uma linha da lista atual.",
+        "no-earlier-version": "Essa mudança criou a página, então não há versão anterior. Escolha uma linha mais antiga.",
+        "left-out": "{page} não é guardada no histórico como está agora, então não foi sobrescrita. Deixe-a menor ou legível e tente de novo.",
+        "link": "{page}: um link não é seguido nem sobrescrito. Coloque um arquivo no lugar e tente de novo.",
+        "in-the-way": "{page}: há algo ali que não é um arquivo. Tire do caminho e tente de novo.",
+        "changed": "{page} mudou durante a restauração, então ficou como está. Tente de novo.",
+        "write-failed": "Não deu para gravar {page}, então ela ficou como estava. Verifique o disco e tente de novo.",
+        "unreadable": "Não deu para ler {page}, então ficou como está. Verifique as permissões e tente de novo.",
+        "too-many-versions": "{page} foi gravada a partir da versão guardada e das 500 mais novas. Pode faltar entradas antigas: veja as linhas dela no Histórico.",
+        "folder": "O Harnu não conhece mais esta pasta. Adicione-a de novo na barra lateral."
+      },
+      "buttonHeldGlobal": "Histórico: {count} página de todos os projetos sumiu | Histórico: {count} páginas de todos os projetos sumiram",
+      "buttonHeldGlobalMixed": "Histórico: {count} página de todos os projetos sumiu ou perdeu quase todo o texto | Histórico: {count} páginas de todos os projetos sumiram ou perderam quase todo o texto",
+      "restoreNamed": "Restaurar anterior: {page}, {when}",
+      "emptyRemoved": "O histórico tem páginas que foram removidas.",
+      "openHistory": "Abrir histórico",
+      "failedWhy": {
+        "permission": "sem permissão para gravar o histórico. Veja quem pode gravar em .harnu na sua pasta pessoal e tente de novo.",
+        "diskFull": "o disco está cheio. Libere espaço e tente de novo.",
+        "lock": "sobrou uma trava. Espere alguns minutos e tente de novo.",
+        "noGit": "o git não foi encontrado. Instale o git e tente de novo.",
+        "other": "{line}.",
+        "unknown": "não foi possível gravar o histórico."
+      },
+      "nothingWritten": "Nada foi gravado. Verifique o disco e tente de novo.",
+      "acceptChanged": "O que está guardado mudou, então nada foi aceito. Confira o número e aperte de novo."
+    },
+    "backup": {
+      "save": "Salvar backup…",
+      "restore": "Restaurar de um backup…",
+      "clear": "Limpar histórico…",
+      "clearBlocked": "Não dá para limpar enquanto faltar página ou texto: o histórico tem a única cópia.",
+      "saving": "Salvando o backup…",
+      "restoring": "Restaurando do backup…",
+      "clearing": "Limpando o histórico…",
+      "saveDialog": "Salvar backup da memória",
+      "openDialog": "Escolher um backup da memória",
+      "saved": "Backup salvo",
+      "leftOut": "Ficou fora do backup: {files}.",
+      "saveFailed": "Não deu para salvar o backup.",
+      "restored": "{count} página restaurada do backup | {count} páginas restauradas do backup",
+      "restoredNone": "Nenhuma página faltava, então nada foi gravado.",
+      "badFile": "Esse arquivo não é um backup da memória.",
+      "restoreFailed": "Não deu para terminar de restaurar. O histórico ainda tem o texto anterior.",
+      "confirm": {
+        "titleProject": "Limpar o histórico deste projeto?",
+        "titleGlobal": "Limpar o histórico do que todos os projetos compartilham?",
+        "body": "Isso apaga todas as versões anteriores: uma página que você excluiu não volta mais. As páginas de hoje ficam. Um backup que você salvou antes ainda guarda o texto antigo.",
+        "run": "Limpar histórico",
+        "cancel": "Cancelar",
+        "lost": "O histórico guarda {count} versão salva, de {when}. | O histórico guarda {count} versões salvas, a mais antiga de {when}.",
+        "unreadable": "{count} página não pode ser lida agora e não vai estar no novo histórico. | {count} páginas não podem ser lidas agora e não vão estar no novo histórico.",
+        "apart": "Um histórico mais antigo, guardado à parte, continua no disco, em {path}. | {count} históricos mais antigos, guardados à parte, continuam no disco, em {path}.",
+        "otherProject": "Este backup não é desta memória: pode ser de outro projeto. Verifique antes de trazer.",
+        "joins": "O histórico dele entra ao lado do que já está aqui."
+      },
+      "cleared": "Histórico limpo",
+      "clearFailed": "Não deu para limpar o histórico.",
+      "saveHint": "O arquivo guarda todas as versões: um texto que você tirou de uma página continua nele.",
+      "saveInside": "Não dá para salvar dentro da memória ou do histórico. Escolha outro lugar.",
+      "saveFull": "O disco está cheio. Libere espaço ou salve em outro lugar.",
+      "saveElsewhere": "Veja se você pode gravar ali ou escolha outro lugar.",
+      "saveTooBig": "Nenhum backup foi salvo: esta memória é grande demais para restaurar, então copie a pasta dela para guardá-la.",
+      "saveHistoryTooBig": "Nenhum backup foi salvo: as versões anteriores o fazem passar de 1 GB, e Limpar histórico as remove.",
+      "badFileNext": "Escolha um arquivo feito com “Salvar backup…”.",
+      "newer": "Um Harnu mais novo salvou este backup, então nada foi carregado. Atualize o Harnu e tente de novo.",
+      "otherFormat": "Este backup foi feito com outro formato do git e não pode ser juntado a este histórico.",
+      "otherFormatNext": "Ele só carrega onde esta memória ainda não tem histórico, com um git que conheça o formato. Ou escolha outro arquivo.",
+      "damaged": "Este backup está incompleto ou corrompido, então nada foi carregado. Copie de novo ou escolha outro arquivo.",
+      "tooBig": "Este backup é grande demais para restaurar.",
+      "unreadable": "Não deu para ler esse arquivo. Veja se ele ainda está lá e se você pode abri-lo.",
+      "loadFull": "O disco está cheio, então nada foi carregado. Libere espaço e tente de novo.",
+      "clearNext": "Verifique o disco e tente de novo.",
+      "why": {
+        "there": "{page}: há ali uma página com outro texto. Tire do caminho e restaure do arquivo de novo.",
+        "link": "{page}: um link não é criado a partir de um arquivo, nem sobrescrito.",
+        "name": "{page}: este computador não aceita esse nome, então fica no arquivo.",
+        "disk-full": "{page} não foi gravada: o disco está cheio. Libere espaço e tente de novo."
+      }
+    },
+    "kept": {
+      "row": "O texto apagado de {count} sessão ainda pode ser encontrado | O texto apagado de {count} sessões ainda pode ser encontrado",
+      "forget": "Esquecer",
+      "forgetHint": "Remover de vez o texto apagado que o Harnu guardou",
+      "confirm": "Esquecer? O texto apagado dessa sessão (prompts, respostas do Claude e saídas de comando) é removido de vez. Os resumos de sessão e o “Onde paramos” ficam, e podem citar uma resposta. | Esquecer? O texto apagado dessas sessões (prompts, respostas do Claude e saídas de comando) é removido de vez. Os resumos de sessão e o “Onde paramos” ficam, e podem citar uma resposta.",
+      "cancel": "Cancelar",
+      "close": "Fechar",
+      "forgetting": "Esquecendo…",
+      "slow": "Ainda esquecendo. Você pode fechar; continua sozinho.",
+      "done": "Esquecido.",
+      "failed": "Não deu para esquecer. Tente de novo.",
+      "promptsLeft": "A saída dos comandos foi apagada; os prompts e as respostas do Claude não. Clique em Esquecer para tentar de novo.",
+      "commandsLeft": "Os prompts e as respostas do Claude foram apagados; a saída dos comandos não. Clique em Esquecer para tentar de novo.",
+      "partial": "O Harnu não conseguiu ler todos os arquivos, então algum texto pode ter ficado. Tente de novo."
     }
   },
   "explorerPane": {
@@ -836,7 +1300,14 @@
     "hideHidden": "Ocultar de novo",
     "label": "Ações da pasta",
     "bootOptions": "Opções de inicialização…",
-    "projectMemory": "Memória do projeto…",
+    "projectMemory": "Memória do projeto",
+    "handoffInjectionOn": "Dar o último handoff às novas sessões",
+    "handoffInjectionOff": "Parar de dar o último handoff às novas sessões",
+    "sessionDigestsOn": "Escrever resumos de sessão",
+    "sessionDigestsOff": "Parar de escrever resumos de sessão",
+    "sessionDigestsStopped": "Os resumos de sessão estão parados",
+    "stateOn": "Ligado",
+    "stateOff": "Desligado",
     "memoryLocation": "Guardar memória em…",
     "newFolder": "Nova pasta…",
     "openSubfolder": "Abrir subpasta…",
@@ -880,7 +1351,15 @@
     },
     "blockAgent": "Bloquear controle do agente",
     "unblockAgent": "Desbloquear controle do agente",
-    "openFolder": "Abrir pasta"
+    "openFolder": "Abrir pasta",
+    "memoryConsolidationOn": "Ligar consolidação de memória…",
+    "memoryConsolidationOff": "Desligar consolidação de memória",
+    "memoryApprovalOn": "Perguntar antes de gravar na memória",
+    "memoryApprovalOff": "Gravar na memória sem perguntar",
+    "memoryConsolidationRollupDisclosure": "Também junta em páginas semanais os resumos de sessão com mais de 30 dias e move os originais para a pasta de arquivo dessa memória. Nada é apagado, e desligar não traz nada de volta. Essa parte não chama nenhum modelo, então também acontece com outro provedor, menos com os resumos que ainda esperam leitura.",
+    "memoryConsolidationTitle": "Ligar consolidação de memória",
+    "memoryConsolidationDisclosure": "O Harnu vai enviar à Anthropic, pelo seu CLI claude e o login dele (ou o que o próprio ambiente do Harnu definir): trechos de transcript e resumos das sessões deste repo, o nome da pasta e os títulos das decisões e páginas que já existem. Ele grava na memória do projeto o que as sessões decidiram. Se este repo estiver configurado para usar outro provedor, endpoint ou chave, a consolidação não roda. Fica desligado até você ligar. Para desligar, clique em Desligar na aba revisão da Memória do projeto.",
+    "memoryConsolidationConfirm": "Ligar"
   },
   "memoryLocation": {
     "intro": "Escolha onde o Harnu guarda a memória de projeto — dentro de cada repo, ou num lugar central fora dele (uma pasta do Google Drive, um vault do Obsidian, um HD externo). Os overrides ficam só na config do Harnu, nunca nos seus repos.",
@@ -919,7 +1398,17 @@
     "moveNothing": "Nada a mover — o local antigo estava vazio.",
     "moveSameLocation": "Já está nesse local.",
     "moveTargetExists": "O destino já tem memória — movimentação pulada para não sobrescrever.",
-    "moveFailed": "Falha ao mover: {detail}"
+    "moveFailed": "Falha ao mover: {detail}",
+    "capture": {
+      "eyebrow": "Captura",
+      "label": "Capturar sessões por padrão",
+      "hint": "Desligado: só são capturadas as pastas em que você escolheu “{item}”. Desligar também apaga os prompts, as respostas do Claude e as saídas de comando guardados de todas as outras pastas.",
+      "failed": "Não deu para mudar a captura. Tente de novo.",
+      "stays": "Os resumos de sessão já escritos continuam.",
+      "working": "Apagando o texto guardado…",
+      "eraseFailed": "A captura está desligada, mas parte do texto guardado não foi apagada. O Harnu tenta de novo na próxima abertura.",
+      "eraseAgain": "Apagar de novo"
+    }
   },
   "newFolder": {
     "title": "Nova pasta",
@@ -1239,7 +1728,8 @@
     "road": {
       "inProgress": "{n} em andamento",
       "ready": "{n} prontos",
-      "inReview": "{n} em revisão"
+      "inReview": "{n} em revisão",
+      "closed": "Não lido: a memória está fechada em {link}."
     }
   },
   "empty": {
@@ -1796,7 +2286,7 @@
       "folder_newFolderTerminal": "Novo terminal na pasta",
       "folder_toggleBranchAlias": "Usar a branch como nome / Usar o nome da pasta",
       "folder_bootOptions": "Opções de inicialização…",
-      "folder_projectMemory": "Memória do projeto…",
+      "folder_projectMemory": "Memória do projeto",
       "folder_memoryLocation": "Guardar memória em…",
       "folder_newSubfolder": "Nova pasta…",
       "folder_openSubfolder": "Abrir subpasta…",
@@ -2450,6 +2940,14 @@
     "question": {
       "fallback": "Precisa da sua resposta",
       "openAria": "Abrir {session}: {question}"
+    },
+    "memory": {
+      "text": "{count} proposta de memória espera você | {count} propostas de memória esperam você",
+      "open": "Abrir as propostas de memória de {alias}",
+      "lessons": "{count} lição para todos os projetos aguarda sua resposta | {count} lições para todos os projetos aguardam sua resposta",
+      "lessonsFrom": "de {folder}",
+      "openLessons": "Abrir as lições que aguardam você",
+      "noFolder": "Adicione uma pasta para revisá-las."
     }
   },
   "activityBell": {
@@ -3670,8 +4168,10 @@
         },
         "memory": "inclui notas de memória",
         "digest": {
-          "done": "Com digest",
-          "partial": "{n} sem digest"
+          "done": "Com resumo",
+          "partial": "{n} sem resumo",
+          "off": "{n} sem resumo · resumos desligados",
+          "beforeOn": "{n} sem resumo · rodou com resumos desligados"
         },
         "confirm": {
           "title": "Mover {n} pasta de transcrições para a lixeira? | Mover {n} pastas de transcrições para a lixeira?",
@@ -3681,11 +4181,13 @@
           "memory": "{n} delas também guarda notas de memória do Claude para essa pasta. | {n} delas também guardam notas de memória do Claude para essa pasta.",
           "total": "{n} pasta · {size} | {n} pastas · {size}",
           "undigested": {
-            "summary": "{n} sessão desta seleção ainda não tem digest. Ir para a lixeira perde o que ela fez. | {n} sessões desta seleção ainda não têm digest. Ir para a lixeira perde o que elas fizeram.",
-            "retry": "Cancele para mantê-las: o Harnu tenta o digest de novo na próxima varredura.",
-            "row": "{n} sem digest · os digests ficam em {home}",
-            "noHome": "Nenhum repositório foi encontrado para esta pasta, então não dá para escrever um digest.",
-            "ack": "Mover para a lixeira sem digest"
+            "summary": "{n} sessão desta seleção ainda não tem resumo. Ir para a lixeira perde o que ela fez. | {n} sessões desta seleção ainda não têm resumo. Ir para a lixeira perde o que elas fizeram.",
+            "retry": "Cancele para mantê-las: o Harnu tenta o resumo de novo na próxima varredura.",
+            "row": "{n} sem resumo · os resumos ficam em {home}",
+            "off": "{n} sem resumo · os resumos de sessão estão desligados para esta pasta",
+            "beforeOn": "{n} sem resumo · rodaram com os resumos de sessão desligados para esta pasta",
+            "noHome": "Nenhum repositório foi encontrado para esta pasta, então não dá para escrever um resumo.",
+            "ack": "Mover para a lixeira sem resumo"
           },
           "confirm": "Mover para a lixeira"
         }
@@ -3898,7 +4400,7 @@
         "needsConfirmation": "Precisa da sua confirmação antes. Selecione e escolha Remover.",
         "missingExpected": "A limpeza não conseguiu comparar com o que você viu. Revise e tente de novo.",
         "noLongerOrphan": "Este volume voltou a ser usado, então foi deixado como está.",
-        "needsUndigestedConfirmation": "Algumas sessões deste projeto ainda não têm digest, então ele foi deixado como está. Abra-o de novo e escolha Mover para a lixeira sem digest, ou espere a próxima varredura.",
+        "needsUndigestedConfirmation": "Algumas sessões deste projeto ainda não têm resumo, então ele foi deixado como está. Abra-o de novo e escolha Mover para a lixeira sem resumo, ou espere a próxima varredura.",
         "needsNotFoundConfirmation": "O Harnu não consegue confirmar que esta pasta realmente não existe mais, então ela foi deixada como está. Confira que não está em um disco desconectado, abra-a de novo e marque a confirmação.",
         "kept": "Você marcou como Manter, então foi deixado como está.",
         "neverClean": "Está na sua lista de nunca limpar, então foi deixado como está.",
@@ -5733,6 +6235,12 @@
       "pausedFailures": "Pausado após 3 execuções com falha seguidas. Corrija a causa e clique em Tentar de novo.",
       "pausedSignIn": "Pausado: {service} está sem login. Rode `{command}` em um terminal; a automação volta sozinha em até 5 minutos.",
       "transientLong": "Falhando há 24 horas por erros de rede, do GitHub ou de limite de uso. Ele continua tentando a cada hora.",
+      "memoryImportTitle": "Sessões antigas entraram na memória",
+      "memoryImportBody": "Sessões antigas de {folder} adicionadas à memória: {count}. Elas entraram só neste computador, nenhum modelo as leu. Abra Memória do projeto para lê-las.",
+      "recordsLostTitle": "O Harnu perdeu o registro de quais sessões os agentes abriram",
+      "recordsLost": "Sessões antigas agora são retomadas sem as ferramentas do Harnu e sem as flags de permissão. Uma sessão nova tem tudo.",
+      "recordsUnwrittenTitle": "O Harnu não consegue salvar quais sessões os agentes abriram",
+      "recordsUnwritten": "Sessões de agentes abertas desde que o salvamento falhou podem ser retomadas com os seus direitos depois de reiniciar. O Harnu continua tentando: verifique o espaço em disco e as permissões da pasta de dados dele.",
       "workerTitle": "Worker: {goal}",
       "workerFinished": "Concluído.",
       "workerClosed": "Concluído: o pull request foi fechado sem merge."

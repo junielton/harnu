@@ -11,6 +11,7 @@ import { readRemovedFolders } from './gc-removed-folders'
 import { digestOrphans, fsOrphanSessions, inspectOrphanTranscript } from './gc-orphan-digest'
 import type { OrphanTranscriptItem } from './gc-orphan-transcripts'
 import { runFile as runGit } from '../spawn-runner'
+import { branchTip } from '../mcp/digest-io'
 import { claudeProjectsRoot } from '../providers/claude/paths'
 
 export interface OrphanSourceContext {
@@ -45,9 +46,8 @@ async function withDigests(
 ): Promise<OrphanTranscriptItem[]> {
   if (items.length === 0) return items
   try {
-    const [{ digestOrphanTranscript, orphanHasDigest }] = await Promise.all([
-      import('../memory-digest')
-    ])
+    const [{ digestOrphanTranscript, heldBrief, orphanHasDigest, orphanWorth }, { digestRefusal }] =
+      await Promise.all([import('../memory-digest'), import('../session-digests')])
     return await digestOrphans(items, {
       repoPaths: ctx.repoPaths,
       probe: {
@@ -64,6 +64,10 @@ async function withDigests(
       sessionsOf: fsOrphanSessions(claudeProjectsRoot()),
       inspect: inspectOrphanTranscript,
       hasDigest: orphanHasDigest,
+      heldBrief,
+      worth: orphanWorth,
+      tip: branchTip,
+      refusal: digestRefusal,
       digest: digestOrphanTranscript
     })
   } catch (err) {

@@ -20,14 +20,28 @@ export const PT_MARKER =
  */
 export const ALLOWED_PATHS = [
   /^src\/renderer\/src\/i18n\/(?!en\.json$)[^/]+\.json$/,
+  // The fixed labels of the typed handoff, one file per app locale (memory U2, D-4).
+  /^src\/main\/handoff-labels\/(?!en\.json$)[^/]+\.json$/,
   /^docs\/lessons\/conventions\/001-english-lingua-franca\.md$/,
   /^docs\/lessons\/i18n\/002-vue-i18n-schema-parity\.md$/,
   // Bilingual search synonyms for the Settings search box (a pt-BR user types in pt-BR).
   /^src\/renderer\/src\/components\/SettingsDialog\.vue$/,
   // Fixtures that exercise locale, unicode or non-English input handling.
   /^tests\/push-relay\.test\.ts$/,
+  // Translated password labels that the mask must leave as they are (BUG-395).
+  /^tests\/capture-mask-commands\.test\.ts$/,
+  // Scans a Portuguese sample to prove only the pt-BR handoff labels are exempt (memory U2).
+  /^tests\/handoff-core\.test\.ts$/,
+  // Ordinary lessons in Portuguese that the global memory's privacy check must let through.
+  /^tests\/memory-global-accidents\.test\.ts$/,
+  // The same check's word lists are bilingual (lessons are written in English and Portuguese),
+  // and its rules test names the Portuguese function words one by one.
+  /^src\/main\/mcp\/memory-global-words\.ts$/,
+  /^tests\/memory-global-rules\.test\.ts$/,
   // Asserts the pt-BR name of the review bucket (D2): a locale fixture.
   /^tests\/cleanup-gc-i18n\.test\.ts$/,
+  // The pt-BR words of the Memory chapter: tab names and the on/off pair (memory chapter 6, F-S-1).
+  /^tests\/memory-chapter-copy-pt\.test\.ts$/,
   /^tests\/branch-slug\.test\.ts$/,
   /^tests\/claude-watcher\.test\.ts$/,
   /^tests\/pr-stack-format\.test\.ts$/,
@@ -43,6 +57,20 @@ export const ALLOWED_PATHS = [
   /^resources\/companion\/tests\/report-card\.test\.tsx$/,
   // Asserts that a bundled skill contains NO Portuguese, so it must name the words.
   /^tests\/bundled-report-skills\.test\.ts$/,
+  // The memory search's common words of both languages, and the test that asks in Portuguese.
+  /^src\/main\/mcp\/memory-common-words\.ts$/,
+  /^tests\/memory-words\.test\.ts$/,
+  // The invented memory behind the recorded search answers, in both languages.
+  /^tests\/fixtures\/memory-search\//,
+  // The invented pages the search's speed is measured on, in both languages.
+  /^scripts\/memory-query-speed\.mjs$/,
+  // Pairs of English and Portuguese word forms, the test data of the memory search's word forms.
+  /^tests\/memory-word-forms\.test\.ts$/,
+  // Searches in English and Portuguese for another form of a word.
+  /^tests\/memory-query-forms\.test\.ts$/,
+  // Portuguese prompts: found with and without their accents, and their secrets masked.
+  /^tests\/memory-prompt-index\.test\.ts$/,
+  /^tests\/memory-prompt-mask\.test\.ts$/,
   // This gate and its test.
   /^scripts\/ci\/english-gate(-core)?\.mjs$/,
   /^tests\/ci-english-gate\.test\.ts$/,

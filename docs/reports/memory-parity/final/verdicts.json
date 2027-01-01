@@ -1,0 +1,324 @@
+[
+  {
+    "row": "N1",
+    "harnu": {
+      "kind": "probe",
+      "text": "commit 87a802732: an agent-started session holds memory_read and memory_query over decisions and typed pages, and a brief of matching ones at start; no handoff, digest or prompts (tests: memory-reader-scope, pty-spawn-mcp-withholding, hook-settings-blob, handoff-brief)"
+    },
+    "theirs": {
+      "kind": "read",
+      "text": "ai-memory 3.8.1, commit 6e63c512: the client-wide hooks and MCP setup written by `ai-memory install-hooks` (crates/ai-memory-cli/src/cli.rs:286) apply to any session of that client, one an agent started included"
+    },
+    "verdict": "by-choice",
+    "decision": "docs/specs/2026-12-29-memory-every-session/spec.md#D-1"
+  },
+  {
+    "row": "N2",
+    "harnu": {
+      "kind": "probe",
+      "text": "commit 87a802732: two SessionStart hooks in the user settings give a claude typed outside Harnu the handoff while Harnu runs; not on Windows (tests: hook-installer \"global SessionStart hooks\", hook-bridge \"seam of the two SessionStart hooks\", handoff-global, handoff-unended)"
+    },
+    "theirs": {
+      "kind": "read",
+      "text": "ai-memory 3.8.1, commit 6e63c512: a `claude` in a plain terminal is the normal case: the hooks are in the client settings and the server runs as its own service (crates/ai-memory-cli/src/cli.rs:286, commands/setup.rs:1)"
+    },
+    "verdict": "equal"
+  },
+  {
+    "row": "R01",
+    "harnu": {
+      "kind": "probe",
+      "text": "commit 87a802732: capture at SessionEnd and PreCompact, after an idle time and by a later catch-up; a short session leaves a brief page (tests: digest-engine, hook-installer)"
+    },
+    "theirs": {
+      "kind": "probe",
+      "text": "ai-memory 3.8.1, commit 6e63c512: every hook event becomes an observation before any stop or end; with nothing else happening it can wait in the spool (30 s later only the session start was listed) (ai-memory-probes.log, block R01)"
+    },
+    "verdict": "equal"
+  },
+  {
+    "row": "R03",
+    "harnu": {
+      "kind": "probe",
+      "text": "commit 87a802732: a compaction and a session end, which a /clear fires, each write the digest; the next start of a /clear is given the handoff (tests: digest-engine \"a PreCompact hook event reaches the engine\", session-digests-live, hook-bridge)"
+    },
+    "theirs": {
+      "kind": "probe",
+      "text": "ai-memory 3.8.1, commit 6e63c512: PreCompact writes a checkpoint and a session page; a session end with reason clear closes the session and keeps its observations (ai-memory-probes.log, block R03)"
+    },
+    "verdict": "equal"
+  },
+  {
+    "row": "R06",
+    "harnu": {
+      "kind": "probe",
+      "text": "commit 87a802732: markdown files are the truth; a session reads the same with and without the index, which lives in a self-ignoring .index folder (tests: memory-links-store, mcp-memory-core)"
+    },
+    "theirs": {
+      "kind": "probe",
+      "text": "ai-memory 3.8.1, commit 6e63c512: markdown pages under git in /data/wiki, with an SQLite database beside them (ai-memory-probes.log, block R06)"
+    },
+    "verdict": "equal"
+  },
+  {
+    "row": "R09",
+    "harnu": {
+      "kind": "probe",
+      "text": "commit 87a802732: the start block is bounded at 8,000 characters and fenced, page text cannot close the fence, injection has a switch per folder, and a failed or slow answer leaves the start unchanged after one second (tests: handoff-boot-block, hook-bridge, handoff-injection, handoff-recap)"
+    },
+    "theirs": {
+      "kind": "probe",
+      "text": "ai-memory 3.8.1, commit 6e63c512: the start text is fenced as untrusted; a folder without the capture marker is given nothing (allowlist mode); the server can turn delivery off (crates/ai-memory-cli/src/config.rs:2225) (ai-memory-probes-2.log, block R09)"
+    },
+    "verdict": "equal"
+  },
+  {
+    "row": "R10",
+    "harnu": {
+      "kind": "probe",
+      "text": "commit 87a802732: SessionEnd and compaction write the digest and the handoff at once, a turn that only ends does after 5 quiet minutes; before that a new session started by the operator in Harnu is told at once what the newest other open session of the operator was last asked (one line, at most 200 characters, masked). Harnu says less than ai-memory, which gives the last prompt, in these cases: a claude started outside Harnu gets the line without the text; a session just closed or parked, with no process running, is not quoted by this line; no text when the newest request is a short slash command, words typed to reject a tool call, a queued line not delivered or an image alone; only one other session is named, never an agent's (tests: handoff-freshness, digest-engine; not seen in a live app). Harnu is behind here: right after a turn ends ai-memory gives the last prompt and in these cases Harnu does not. The gap is narrower for a session closed normally, whose handoff is written at once.. The operator accepted it on 2026-12-31: telling it would put the text of a request in front of any claude started in that project, scripts included"
+    },
+    "theirs": {
+      "kind": "probe",
+      "text": "ai-memory 3.8.1, commit 6e63c512: right after a turn ends and with no session end, the next start is given a recovery snapshot holding the last prompt (ai-memory-probes-2.log, block R10)"
+    },
+    "verdict": "by-choice",
+    "decision": "docs/specs/2026-12-29-memory-parity-proof/spec.md#D-6"
+  },
+  {
+    "row": "R12",
+    "harnu": {
+      "kind": "probe",
+      "text": "commit 87a802732: every worktree of a repository shares one memory; one handoff snapshot per branch (tests: memory-handoff, mcp-memory-core, memory-placement)"
+    },
+    "theirs": {
+      "kind": "probe",
+      "text": "ai-memory 3.8.1, commit 6e63c512: a linked worktree became a project of its own and was given nothing from the main checkout; sharing by repository is opt-in (project_strategy repo-root) (ai-memory-probes-2.log, block R12)"
+    },
+    "verdict": "equal"
+  },
+  {
+    "row": "R16",
+    "harnu": {
+      "kind": "probe",
+      "text": "commit 87a802732: wiki links are parsed and resolved, neighbours one hop out and back, a hand edit is picked up, and the graph is read (tests: memory-links-core, memory-links-store)"
+    },
+    "theirs": {
+      "kind": "probe",
+      "text": "ai-memory 3.8.1, commit 6e63c512: a wiki link is read back as link from one page and backlink from the other (ai-memory-probes.log, block R16)"
+    },
+    "verdict": "equal"
+  },
+  {
+    "row": "R17",
+    "verdict": "equal",
+    "harnu": {
+      "kind": "read",
+      "text": "commit 87a802732: search merges by rank with a weight per page kind, maintained pages above session records; src/main/mcp/memory-rank-core.ts:36"
+    },
+    "theirs": {
+      "kind": "read",
+      "text": "ai-memory 3.8.1, commit 6e63c512: authority tags read from the page frontmatter filter and weigh hits; crates/ai-memory-store/src/reader.rs:732, :777"
+    }
+  },
+  {
+    "row": "R18",
+    "verdict": "by-choice",
+    "harnu": {
+      "kind": "read",
+      "text": "commit 87a802732: no embedding model: the search is by words, forms and the phrasings the agent sends (src/main/mcp/memory-also-core.ts). Harnu is behind here: ai-memory has a local embedding model, and on reworded questions asked as written it was ahead beyond the margin. The operator accepted it for now on 2026-12-31"
+    },
+    "theirs": {
+      "kind": "read",
+      "text": "ai-memory 3.8.1, commit 6e63c512: a local model, all-MiniLM-L6-v2, is the default when no provider is set; crates/ai-memory-llm/src/local.rs:30, crates/ai-memory-cli/src/config.rs (embedder_config)"
+    },
+    "decision": "docs/specs/2026-12-29-memory-search-by-meaning/spec.md#D-1"
+  },
+  {
+    "row": "R19",
+    "verdict": "by-choice",
+    "decision": "docs/specs/2026-12-29-memory-parity-proof/spec.md#D-3",
+    "harnu": {
+      "kind": "read",
+      "text": "commit 87a802732: consolidation is off until turned on per repository (src/main/user-projects.ts:1093), runs hourly and only on a quiet repository (src/main/memory-runner/runtime.ts:107, idle.ts:15), through the operator's own claude (memory-runner/policy.ts:56)"
+    },
+    "theirs": {
+      "kind": "read",
+      "text": "ai-memory 3.8.1, commit 6e63c512: needs an LLM provider, none by default (crates/ai-memory-cli/src/config.rs:1924), consolidate on session end off (:1945), scheduler hourly (:2423)"
+    }
+  },
+  {
+    "row": "R20",
+    "harnu": {
+      "kind": "probe",
+      "text": "commit 87a802732: a log line per change, an approval switch (off by default) that parks everything, accept, edit, reject, and revert that restores the predecessor and deletes nothing (tests: memory-runner/proposals)"
+    },
+    "theirs": {
+      "kind": "probe",
+      "text": "ai-memory 3.8.1, commit 6e63c512: pending-writes with approve and reject for auto-improvement proposals, every write listed as a checkpoint, a page restored from one (ai-memory-probes.log, block R20)"
+    },
+    "verdict": "equal"
+  },
+  {
+    "row": "R23",
+    "harnu": {
+      "kind": "probe",
+      "text": "commit 87a802732: weekly rollup with no model moves digests into archive/ byte for byte, waits for a quiet repository, runs at most once a day; only with consolidation on (tests: memory-runner/rollup-store)"
+    },
+    "theirs": {
+      "kind": "probe",
+      "text": "ai-memory 3.8.1, commit 6e63c512: forget-sweep exists and has a dry run; compaction of cold session pages is off by default (crates/ai-memory-cli/src/config.rs:157) (ai-memory-probes-2.log, block R23)"
+    },
+    "verdict": "equal"
+  },
+  {
+    "row": "R24",
+    "verdict": "by-choice",
+    "decision": "docs/specs/2026-12-29-memory-parity-proof/spec.md#D-3",
+    "harnu": {
+      "kind": "read",
+      "text": "commit 87a802732: a rule reaches every project after the operator accepts it; its title is given at start (src/main/mcp/memory-global-core.ts:1064, src/main/handoff-injection.ts:424)"
+    },
+    "theirs": {
+      "kind": "read",
+      "text": "ai-memory 3.8.1, commit 6e63c512: a reserved _global scope is searched with every project query (crates/ai-memory-mcp/src/server.rs:4641); an automatic profile is injected when a project opts in (crates/ai-memory-hooks/src/router.rs:5138)"
+    }
+  },
+  {
+    "row": "R25",
+    "verdict": "by-choice",
+    "decision": "docs/specs/2026-12-29-memory-parity-proof/spec.md#D-3",
+    "harnu": {
+      "kind": "read",
+      "text": "commit 87a802732: capture and injection are Claude Code hooks only (src/main/hook-installer.ts:369)"
+    },
+    "theirs": {
+      "kind": "read",
+      "text": "ai-memory 3.8.1, commit 6e63c512: 32 agent clients listed; crates/ai-memory-cli/src/cli.rs:2724"
+    }
+  },
+  {
+    "row": "R26",
+    "verdict": "by-choice",
+    "decision": "docs/specs/2026-12-29-memory-parity-proof/spec.md#D-3",
+    "harnu": {
+      "kind": "read",
+      "text": "commit 87a802732: local files in the repository, ignored by git (src/main/mcp/memory-store.ts:1388); no server"
+    },
+    "theirs": {
+      "kind": "read",
+      "text": "ai-memory 3.8.1, commit 6e63c512: server, users and API keys; crates/ai-memory-cli/src/cli.rs:431, :435, :447"
+    }
+  },
+  {
+    "row": "R29",
+    "verdict": "equal",
+    "harnu": {
+      "kind": "read",
+      "text": "commit 87a802732: memory code makes no network call of its own; consolidation, which sends text to the operator's claude, is off until turned on (src/main/user-projects.ts:1093). The handoff goes to the provider the session already uses"
+    },
+    "theirs": {
+      "kind": "read",
+      "text": "ai-memory 3.8.1, commit 6e63c512: LLM provider none by default (crates/ai-memory-cli/src/config.rs:1924), local embeddings by default, one model download (crates/ai-memory-llm/src/local.rs:60)"
+    }
+  },
+  {
+    "row": "R30",
+    "harnu": {
+      "kind": "probe",
+      "text": "commit 87a802732: plain files: a second write is seen by the next search, new and removed pages are picked up, a change by hand is kept in history (tests: memory-links-store, memory-page-cache, memory-history)"
+    },
+    "theirs": {
+      "kind": "probe",
+      "text": "ai-memory 3.8.1, commit 6e63c512: a line added by hand to a page is found by search, and delete-page removes it (ai-memory-probes.log, block R30)"
+    },
+    "verdict": "equal"
+  },
+  {
+    "row": "R31",
+    "harnu": {
+      "kind": "probe",
+      "text": "commit 87a802732: every writer is kept in a local history, a removed or rewritten page is restored without losing the current one, and a backup file carries the history (tests: memory-history, memory-history-restore, memory-backup)"
+    },
+    "theirs": {
+      "kind": "probe",
+      "text": "ai-memory 3.8.1, commit 6e63c512: checkpoints of every write, restore-page brought the deleted page back, backup wrote a tarball and restore reads one (ai-memory-probes.log, block R31)"
+    },
+    "verdict": "equal"
+  },
+  {
+    "row": "R32",
+    "harnu": {
+      "kind": "probe",
+      "text": "commit 87a802732: a fresh clone at this commit (node_modules of the checkout linked in) ran `node scripts/memory-bench-parity.mjs --tool harnu --set public --pages 3600`; all 52 judged and units-only keys equal the committed baseline run, the 36 outside the reworded ones equal the judged run (harnu-p3600-fresh-clone.json)"
+    },
+    "theirs": {
+      "kind": "probe",
+      "text": "ai-memory 3.8.1, commit 6e63c512: the same runner and set measured it (ai-memory-p3600-judged.json); it also publishes its own benchmark questions per release"
+    },
+    "verdict": "equal"
+  },
+  {
+    "row": "R33",
+    "harnu": {
+      "kind": "probe",
+      "text": "commit 87a802732: injection fails open in one second, the hook outside Harnu gives up after a second, and the transcript stays the source a later catch-up reads (tests: hook-bridge, hook-installer)"
+    },
+    "theirs": {
+      "kind": "probe",
+      "text": "ai-memory 3.8.1, commit 6e63c512: with the server unreachable both hooks exit 0, the event is spooled and the session start says nothing was injected (ai-memory-probes-2.log, block R33)"
+    },
+    "verdict": "equal"
+  },
+  {
+    "row": "R34",
+    "harnu": {
+      "kind": "probe",
+      "text": "commit 87a802732: quoted text is fenced as context, cannot close the fence (invisible characters included), control characters are stripped and secrets masked (tests: handoff-boot-block, handoff-recap, secret-patterns)"
+    },
+    "theirs": {
+      "kind": "probe",
+      "text": "ai-memory 3.8.1, commit 6e63c512: a prompt that writes the closing fence marker is escaped, terminal control sequences are removed (ai-memory-probes-2.log, block R34)"
+    },
+    "verdict": "equal"
+  },
+  {
+    "row": "R35",
+    "verdict": "better",
+    "harnu": {
+      "kind": "read",
+      "text": "commit 87a802732: the app installs its own hooks (src/main/hook-installer.ts:369) and memory is on for a folder without a setup step (docs/user/project-memory.md, \"What happens by itself\"); not on Windows for claude started outside Harnu; it needs the Harnu desktop app running, so there is no headless use"
+    },
+    "theirs": {
+      "kind": "read",
+      "text": "ai-memory 3.8.1, commit 6e63c512: a binary and `ai-memory setup`: token, a user service, per-client wiring; crates/ai-memory-cli/src/commands/setup.rs:1"
+    }
+  },
+  {
+    "row": "R36",
+    "verdict": "better",
+    "harnu": {
+      "kind": "read",
+      "text": "commit 87a802732: the handoff is built from the mission step, the card and the pull request (src/main/mcp/handoff-core.ts:60, :93)"
+    },
+    "theirs": {
+      "kind": "read",
+      "text": "ai-memory 3.8.1, commit 6e63c512: no board, mission or pull request tool in its MCP surface (crates/ai-memory-mcp/src/server.rs); it has agent-to-agent messages (memory_message_send)"
+    }
+  },
+  {
+    "row": "R22",
+    "verdict": "by-choice",
+    "decision": "docs/specs/2026-12-29-memory-safe-store/spec.md#D-5"
+  },
+  {
+    "row": "R14",
+    "verdict": "by-choice",
+    "decision": "docs/specs/2026-12-29-memory-search-by-meaning/spec.md#D-1"
+  },
+  {
+    "row": "N3",
+    "verdict": "by-choice",
+    "decision": "docs/specs/2026-12-29-memory-search-by-meaning/spec.md#D-1"
+  }
+]

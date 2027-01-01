@@ -1,0 +1,39 @@
+{
+  "right.pages.plain": {
+    "of": 48,
+    "asWritten": 48,
+    "joined": 48,
+    "merged": 48,
+    "either": 48,
+    "both": 48
+  },
+  "right.pages.reworded": {
+    "of": 56,
+    "asWritten": 2,
+    "joined": 34,
+    "merged": 37,
+    "either": 42,
+    "both": 29
+  },
+  "right.reworded.en (pages)": {
+    "of": 24,
+    "asWritten": 2,
+    "joined": 17,
+    "merged": 17,
+    "either": 18,
+    "both": 16
+  },
+  "right.reworded.pt (pages)": {
+    "of": 32,
+    "asWritten": 0,
+    "joined": 17,
+    "merged": 20,
+    "either": 24,
+    "both": 13
+  },
+  "searchesWithAQuote": {
+    "asWritten": "0/163",
+    "joined": "0/163",
+    "merged": "0/163"
+  }
+}

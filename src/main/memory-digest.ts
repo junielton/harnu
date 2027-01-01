@@ -8,17 +8,19 @@
  *  - `resolveSession` over the fleet model (`scanFolders()`),
  *  - the whole-transcript reader, the transcript-truth recap and the git probe
  *    (`./mcp/digest-io`),
- *  - `writeDigest` / `writeHot` through the serialized memory write path
- *    (`appendMemoryEntry` — server-stamped provenance, multi-writer safe). The `hot.md`
- *    snapshot is applied immediately (BUG-26 removed the review gate) and recorded in the
- *    main-process log, so it stays auditable after the fact,
+ *  - `writeDigest` through the serialized memory write path (`appendMemoryEntry` —
+ *    server-stamped provenance, multi-writer safe),
+ *  - `writeHandoff`, the typed `hot.md` of `./memory-handoff` (memory U2), written without a
+ *    review gate and recorded in the main-process log, so it stays auditable after the fact,
  *  - the persisted state (`<userData>/memory-digest-state.json`, S-4): read once at
  *    registration, rewritten atomically after every successful digest,
  *  - the failure notice (S-8): a digest the memory write refused or threw on posts one
- *    "Memory digest failed" notice per folder per hour through `notify.push`, over the
+ *    "Session summary failed" notice per folder per hour through `notify.push`, over the
  *    command bridge `index.ts` hands in once it exists ({@link setDigestNoticeBridge}),
  *  - the catch-up sweep (S-4): 60 s after registration and every 30 minutes, the fleet model's
- *    sessions go to `engine.catchUp`, which digests the quiet ones no hook reached.
+ *    sessions go to `engine.catchUp`, which digests the quiet ones no hook reached,
+ *  - the prompt index (`./mcp/prompt-index`), brought up to date by that same sweep and by each
+ *    digest edge; a query that finds it old asks for it too.
  *
  * Fully main-side so it survives renderer reloads like the hook bridge itself.
  */
@@ -28,21 +30,34 @@ import { join } from 'node:path'
 import { app } from 'electron'
 import { scanFolders } from './claude-reader'
 import { addTaskEventObserver } from './hook-bridge'
-import { appendMemoryEntry, readMemoryPage, resolveMemoryLocation } from './mcp/memory-store'
-import { resolveMemoryCheckout } from './mcp/memory-core'
+import { maskCapture } from './mcp/prompt-mask-core'
+import { appendMemoryEntry, resolveMemoryLocation, refreshLinkIndex } from './mcp/memory-store'
+import { appLocale } from './app-locale'
+import { createHandoffWriter } from './memory-handoff'
+import { lastPrsOf } from './pr-stack'
+import {
+  formatMemoryDate,
+  renderProvenance,
+  resolveMemoryCheckout,
+  type Provenance
+} from './mcp/memory-core'
 import { probeGitMeta } from './git-probe'
-import { shortSessionId } from './mcp/digest-core'
 import {
   createDigestEngine,
   type CatchUpSession,
   type DigestEngine,
   type DigestEngineDeps,
-  type EngineSession
+  type EngineSession,
+  type ImportArgs,
+  type ImportOutcome,
+  type ImportStamp
 } from './mcp/digest-engine'
 import {
   commitFileStats,
   gatherGitEvidence,
+  findBriefEntry,
   hasSessionDigest,
+  replaceBriefEntry,
   listSubagentTranscripts,
   readTranscriptFacts,
   readTranscriptTruth
@@ -54,6 +69,17 @@ import {
   serializeDigestState,
   type DigestState
 } from './mcp/digest-state'
+import { captureByDefault, digestRefusal, sessionDigestsStamp } from './session-digests'
+import {
+  digestTriggerFor,
+  type DigestWorth,
+  type HasDigest,
+  type HeldBrief,
+  sealBriefEntry
+} from './mcp/digest-core'
+import { getFleetFolders } from './fleet-model'
+import { importSessions, keepsLocal, noteMemory } from './mcp/digest-import'
+import { createPromptIndex, setPromptIndex, type PromptIndex } from './mcp/prompt-index'
 
 export { LONG_IDLE_MS } from './mcp/digest-engine'
 
@@ -86,61 +112,67 @@ async function resolveSession(sessionId: string): Promise<EngineSession | null> 
   return null
 }
 
-/** Write a digest page through the memory write path. */
-async function writeDigest(
+/**
+ * Write a digest page through the memory write path. A page written after its session (import,
+ * orphan recovery) is stamped with that session's own date and branch, and its file carries that
+ * time too: the handoff orders one day's pages by it.
+ */
+export async function writeDigest(
   folder: string,
   page: string,
   entry: string,
-  sessionId: string
+  sessionId: string,
+  imported?: ImportStamp
 ): Promise<{ ok: boolean; error?: string; detail?: string }> {
   const loc = await resolveMemoryLocation(folder)
-  return appendMemoryEntry({
-    memoryDir: loc.memoryDir,
-    page,
-    entry,
+  // What the memory held before Harnu's first write to it is noted for good (capture gaps S-5).
+  try {
+    await noteMemory(loc, app.getPath('home'))
+  } catch (err) {
+    console.warn('[memory-digest] memory not noted', err)
+  }
+  const branch = imported ? imported.branch : loc.branch
+  // The stamp prints the branch: a secret in its name is redacted like the digest's (S-1b, D-5).
+  const stampBranch = branch ? maskCapture(branch) : undefined
+  const now = Date.now()
+  const provenance: Provenance = {
     author: 'agent',
-    ...(loc.branch ? { branch: loc.branch } : {}),
-    sessionId,
-    ...(loc.mode === 'central' ? { backlink: { sourcePath: loc.checkout } } : {}),
-    now: Date.now()
-  })
+    at: formatMemoryDate(imported?.at ?? now),
+    ...(stampBranch ? { branch: stampBranch } : {}),
+    sessionId
+  }
+  const sealed = sealBriefEntry(entry, renderProvenance(provenance))
+  // A short session's one entry is rewritten in place (capture gaps S-2); anything else is added.
+  const replaced = await replaceBriefEntry(loc.memoryDir, page, sealed, provenance)
+  if (replaced && !imported) await refreshLinkIndex(loc.memoryDir, Date.now())
+  const res = replaced
+    ? { ok: true as const }
+    : await appendMemoryEntry({
+        memoryDir: loc.memoryDir,
+        page,
+        entry: sealed,
+        author: 'agent',
+        ...(stampBranch ? { branch: stampBranch } : {}),
+        sessionId,
+        ...(loc.mode === 'central' ? { backlink: { sourcePath: loc.checkout } } : {}),
+        // Once a run (`indexImported`): the refresh lists every page, and a run writes hundreds.
+        ...(imported ? { stampAt: imported.at, linkIndex: 'later' as const } : {}),
+        now
+      })
+  if (res.ok && imported) {
+    const at = imported.at / 1000
+    // The page is written: a time that cannot be set is not a failed digest.
+    await fs.utimes(join(loc.memoryDir, `${page}.md`), at, at).catch((err) => {
+      console.warn('[memory-digest] page time not set', err)
+    })
+  }
+  return res
 }
 
-/**
- * Write the `hot.md` snapshot immediately (auto-accept — BUG-26) and record the outcome in the
- * main-process log. Write failures are logged and swallowed.
- */
-async function writeHot(
-  folder: string,
-  sessionId: string,
-  branch: string | undefined,
-  title: string,
-  hot: string
-): Promise<void> {
-  try {
-    const loc = await resolveMemoryLocation(folder)
-    const res = await appendMemoryEntry({
-      memoryDir: loc.memoryDir,
-      page: 'hot',
-      entry: hot,
-      author: 'agent',
-      // The stamp names the snapshot's branch (the engine passes it): a snapshot of another
-      // branch that was kept stays filed under that branch, not under the folder's.
-      ...(branch || loc.branch ? { branch: branch ?? loc.branch } : {}),
-      sessionId,
-      ...(loc.mode === 'central' ? { backlink: { sourcePath: loc.checkout } } : {}),
-      now: Date.now()
-    })
-    if (!res.ok) {
-      console.warn(`[memory-digest] hot write refused (${res.error}): ${res.detail}`)
-      return
-    }
-    console.info(
-      `[memory-digest] hot.md auto-updated — ${branch ?? title} (session ${shortSessionId(sessionId)})`
-    )
-  } catch (err) {
-    console.error('[memory-digest] hot write failed', err)
-  }
+/** Brings the link index up to date with the pages an import wrote. */
+export async function indexImported(folder: string): Promise<void> {
+  const { memoryDir } = await resolveMemoryLocation(folder)
+  await refreshLinkIndex(memoryDir, Date.now())
 }
 
 /**
@@ -149,30 +181,13 @@ async function writeHot(
  * copies a legacy `.capy/` into `.harnu/` for the checkout), so asking about an unsafe root
  * such as the home directory never writes there.
  */
-async function memoryCheckout(folder: string): Promise<string> {
+export async function memoryCheckout(folder: string): Promise<string> {
   const meta = await probeGitMeta(folder)
   return resolveMemoryCheckout(folder, meta.repoId)
 }
 
-/**
- * The folder's `hot.md` as it is on disk, or null when it has none. Any other failure throws,
- * so a hot.md that exists but cannot be read is never overwritten blind.
- */
-async function readHot(folder: string): Promise<string | null> {
-  const loc = await resolveMemoryLocation(folder)
-  const res = await readMemoryPage(loc.memoryDir, 'hot')
-  if (res.ok) return res.content
-  if (res.error === 'PAGE_NOT_FOUND') return null
-  throw new Error(res.detail)
-}
-
-/** The branch the folder is on now; undefined when detached or not a repo. */
-async function folderBranch(folder: string): Promise<string | undefined> {
-  return (await probeGitMeta(folder)).gitBranch
-}
-
 /** Whether the folder is still there; any answer but "it is missing" counts as there. */
-async function folderExists(folder: string): Promise<boolean> {
+export async function folderExists(folder: string): Promise<boolean> {
   try {
     await fs.stat(folder)
     return true
@@ -188,9 +203,15 @@ async function subagentTranscripts(sessionId: string): Promise<string[]> {
 }
 
 /** Whether the folder's memory dir already holds a digest of the session (the catch-up sweep). */
-async function hasDigest(folder: string, sessionId: string): Promise<boolean> {
+export async function hasDigest(folder: string, sessionId: string): Promise<HasDigest> {
   const loc = await resolveMemoryLocation(folder)
   return hasSessionDigest(loc.memoryDir, sessionId)
+}
+
+/** The folder's brief page of the session, for the digest to compare and rewrite. */
+export async function heldBrief(folder: string, sessionId: string): Promise<HeldBrief | null> {
+  const loc = await resolveMemoryLocation(folder)
+  return findBriefEntry(loc.memoryDir, sessionId)
 }
 
 // ---- Persisted state (S-4) ---------------------------------------------------
@@ -213,6 +234,9 @@ function loadState(): DigestState {
   return state
 }
 
+/** The last write failed, so the file may still hold what was taken out of memory. */
+let stateUnsaved = false
+
 /** Writes are chained, so the last snapshot always lands last; each is tmp-then-rename. */
 let stateWrite: Promise<void> = Promise.resolve()
 function saveState(state: DigestState): void {
@@ -223,7 +247,9 @@ function saveState(state: DigestState): void {
       await fs.mkdir(app.getPath('userData'), { recursive: true })
       await fs.writeFile(`${file}.tmp`, text, 'utf8')
       await fs.rename(`${file}.tmp`, file)
+      stateUnsaved = false
     } catch (err) {
+      stateUnsaved = true
       console.error('[memory-digest] state write failed', err)
     }
   })
@@ -247,19 +273,27 @@ export function setDigestNoticeBridge(bridge: DigestNoticeBridge | null): void {
   noticeBridge = bridge
 }
 
-/** Posts the "Memory digest failed" notice. Best-effort: a notice can never break a digest. */
+/** Posts the "Session summary failed" notice. Best-effort: a notice can never break a digest. */
 function notifyDigestFailure(folder: string, reason: string): void {
   const bridge = noticeBridge
   if (!bridge) return
   void Promise.resolve(
     bridge.dispatch('notify.push', {
       folderPath: folder,
-      title: 'Memory digest failed',
+      title: 'Session summary failed',
       description: reason,
       kind: 'warning'
     })
   ).catch(() => undefined)
 }
+
+const writeHandoff = createHandoffWriter({
+  now: () => Date.now(),
+  locale: appLocale,
+  prs: lastPrsOf,
+  log: (message) => console.info(message),
+  folderOfSession: async (id) => (await resolveSession(id))?.folder
+})
 
 const liveDeps: DigestEngineDeps = {
   resolveSession,
@@ -267,19 +301,65 @@ const liveDeps: DigestEngineDeps = {
   readTruth: readTranscriptTruth,
   gatherGit: gatherGitEvidence,
   writeDigest,
-  writeHot,
-  readHot,
-  folderBranch,
+  captureRefusal: digestRefusal,
+  writeHandoff,
+  keptLocal: (session) => keepsLocal(app.getPath('home'), session),
   memoryCheckout,
   folderExists,
   subagentTranscripts,
   commitFileStats,
   saveState,
   hasDigest,
+  heldBrief,
   notify: notifyDigestFailure,
   now: () => Date.now(),
   setTimer: (fn, ms) => setTimeout(fn, ms),
   clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>)
+}
+
+// ---- Past sessions of a new repository (capture gaps S-5) --------------------
+
+/** The fill starts this long after registration, well ahead of the first catch-up. */
+const FIRST_OPEN_MS = 5_000
+/** The bridge refuses until the renderer is up, so a notice is tried for a minute. */
+const NOTICE_TRIES = 30
+const NOTICE_RETRY_MS = 2_000
+
+type FirstOpenPass = (stopped: () => boolean) => Promise<unknown>
+
+let firstOpenPass: FirstOpenPass | null = null
+let firstOpenTimer: ReturnType<typeof setTimeout> | null = null
+
+/** The import shell hands over its pass before {@link registerDigestEngine} runs. */
+export function setFirstOpenPass(pass: FirstOpenPass): void {
+  firstOpenPass = pass
+}
+
+/** Runs the pass once; resolves when it is over, at once where there is none. */
+function fillNewMemories(stopped: () => boolean): Promise<void> {
+  const run = firstOpenPass
+  if (!run) return Promise.resolve()
+  return new Promise((resolve) => {
+    firstOpenTimer = setTimeout(() => {
+      void run(stopped)
+        .catch((err) => console.error('[memory-digest] past sessions not imported', err))
+        .then(() => resolve())
+    }, FIRST_OPEN_MS)
+  })
+}
+
+/** Posts a notice to Activity, waiting for the app to be able to show it: false when it could not. */
+export async function postMemoryNotice(notice: object): Promise<boolean> {
+  for (let i = 0; i < NOTICE_TRIES; i++) {
+    try {
+      if (!noticeBridge) return false
+      await noticeBridge.dispatch('notify.push', notice)
+      return true
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, NOTICE_RETRY_MS))
+    }
+  }
+  return false
 }
 
 // ---- Catch-up sweep (S-4) ----------------------------------------------------
@@ -324,7 +404,26 @@ async function sweep(e: DigestEngine): Promise<void> {
   }
 }
 
+// ---- Prompt index ------------------------------------------------------------
+
+const livePromptIndex = (): PromptIndex =>
+  createPromptIndex({
+    dir: () => join(app.getPath('userData'), 'prompt-index'),
+    // The fleet model the app already holds: a build lists nothing from disk on its own.
+    sessions: async () => importSessions(await getFleetFolders()).filter((s) => !s.sidechain),
+    refusal: digestRefusal,
+    switchStamp: sessionDigestsStamp,
+    captureByDefault
+  })
+
+/** A digest edge is when a session has something new to index. */
+async function indexPromptsOf(index: PromptIndex, sessionId: string): Promise<void> {
+  const session = importSessions(await getFleetFolders()).find((s) => s.sessionId === sessionId)
+  if (session) await index.refreshFolder(session.folder)
+}
+
 let engine: DigestEngine | null = null
+let promptIndex: PromptIndex | null = null
 let unsubscribe: (() => void) | null = null
 
 /**
@@ -335,13 +434,27 @@ let unsubscribe: (() => void) | null = null
 export function registerDigestEngine(): DigestEngineHandle {
   const e = createDigestEngine(liveDeps, { state: loadState() })
   engine = e
+  const index = livePromptIndex()
+  promptIndex = index
+  setPromptIndex(index)
   unsubscribe = addTaskEventObserver((ev) => {
     void e.onTaskEdge(ev)
+    const trigger = digestTriggerFor({ event: ev.event, taskState: ev.taskState })
+    if (trigger === 'none' || trigger === 'cancel-idle') return
+    indexPromptsOf(index, ev.sessionId).catch((err) => {
+      console.warn('[memory-digest] prompts not indexed', err)
+    })
   })
+  // The catch-up waits for the fill: it would write the same sessions, without `local only`.
+  const filled = fillNewMemories(() => engine !== e)
+  const pass = (): void => {
+    void filled.then(() => sweep(e))
+    void index.refresh()
+  }
   catchUpFirst = setTimeout(() => {
     catchUpFirst = null
-    void sweep(e)
-    catchUpEvery = setInterval(() => void sweep(e), CATCH_UP_EVERY_MS)
+    pass()
+    catchUpEvery = setInterval(pass, CATCH_UP_EVERY_MS)
   }, CATCH_UP_FIRST_MS)
   return { close: () => closeDigestEngine() }
 }
@@ -356,13 +469,34 @@ export async function digestOrphanTranscript(
   await engine?.digestTranscriptInto(args)
 }
 
+/** The operator's import of one older session; 'failed' while the engine is not registered. */
+export async function importOlderSession(args: ImportArgs): Promise<ImportOutcome> {
+  return (await engine?.importSession(args)) ?? 'failed'
+}
+
+/** What a session of a removed worktree is worth; with no engine, unknown: the gather guesses. */
+export function orphanWorth(
+  args: Parameters<DigestEngine['orphanWorth']>[0]
+): Promise<DigestWorth | null> {
+  return engine ? engine.orphanWorth(args) : Promise.reject(new Error('no digest engine'))
+}
+
 /** Whether `home`'s memory already holds a digest of the session (S-5's orphan gather). */
-export function orphanHasDigest(home: string, sessionId: string): Promise<boolean> {
+export function orphanHasDigest(home: string, sessionId: string): Promise<HasDigest> {
   return hasDigest(home, sessionId)
+}
+
+/** Forget, for the state file (S-4). Rejects when it could not be rewritten. */
+export async function forgetDigestText(gone: (sessionId: string) => boolean): Promise<void> {
+  engine?.forgetText(gone)
+  await stateWrite
+  if (stateUnsaved) throw new Error('the digest state could not be rewritten')
 }
 
 /** Teardown for `before-quit` — unsubscribe + clear timers. */
 export function closeDigestEngine(): void {
+  if (firstOpenTimer) clearTimeout(firstOpenTimer)
+  firstOpenTimer = null
   if (catchUpFirst) clearTimeout(catchUpFirst)
   if (catchUpEvery) clearInterval(catchUpEvery)
   catchUpFirst = null
@@ -374,5 +508,10 @@ export function closeDigestEngine(): void {
   if (engine) {
     engine.close()
     engine = null
+  }
+  if (promptIndex) {
+    promptIndex.close()
+    promptIndex = null
+    setPromptIndex(null)
   }
 }

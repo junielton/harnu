@@ -106,8 +106,15 @@ const linksOf = (step: StepV4, kind: MissionLink['kind']): MissionLink[] =>
 type PrRow = NonNullable<PrJoin['numbers'][number]>
 
 /** Merged beats open beats closed: the one pull request whose state stands for the step. */
-function pickPr(candidates: readonly PrRow[]): PrRow | undefined {
-  for (const state of ['MERGED', 'OPEN', 'CLOSED'] as const) {
+const PR_RANK: readonly PrRow['state'][] = ['MERGED', 'OPEN', 'CLOSED']
+/** The handoff's order: an open follow-up is work still to do, so it stands for the step. */
+const OPEN_WORK_RANK: readonly PrRow['state'][] = ['OPEN', 'MERGED', 'CLOSED']
+
+function pickPr<T extends Pick<PrRow, 'state' | 'number'>>(
+  candidates: readonly T[],
+  rank: readonly PrRow['state'][] = PR_RANK
+): T | undefined {
+  for (const state of rank) {
     const hit = candidates.filter((p) => p.state === state).sort((a, b) => b.number - a.number)[0]
     if (hit) return hit
   }
@@ -122,6 +129,49 @@ const PR_STATE: Record<PrRow['state'], Exclude<PrState, 'none'>> = {
 
 const ciFact = (ci: string | undefined): boolean | undefined =>
   ci === 'passing' ? true : ci === 'failing' ? false : undefined
+
+/** The pull requests of the list that the step's `pr` links name. */
+function linkedPrs<T extends Pick<PrRow, 'number'>>(step: StepV4, prs: readonly T[]): T[] {
+  const numbers = linksOf(step, 'pr').map((link) => prNumberOf(link.ref))
+  return prs.filter((p) => numbers.includes(p.number))
+}
+
+/**
+ * What the list says has landed of a step's linked pull requests: whether one merged, and after a
+ * merge the newest one still open.
+ */
+export function landedPrs(
+  step: StepV4,
+  prs: readonly Pick<PrRow, 'number' | 'state'>[]
+): { merged: boolean; followUp?: number } {
+  const linked = linkedPrs(step, prs)
+  const merged = linked.some((p) => p.state === 'MERGED')
+  const open = pickPr(linked, OPEN_WORK_RANK)
+  return merged && open?.state === 'OPEN' ? { merged, followUp: open.number } : { merged }
+}
+
+/**
+ * The step inputs a pull request list the caller already holds can answer, from the record's `pr`
+ * links alone: no `gh`, no board, no step memory. A step with no linked pull request in the list
+ * gets no input, so its facts stay unknown. Only the handoff reads this: unlike
+ * {@link gatherStepFacts}, an open linked pull request beats a merged one.
+ */
+export function cachedPrInputs(
+  record: Pick<MissionV4, 'steps'>,
+  prs: readonly Pick<PrRow, 'number' | 'state' | 'ci'>[]
+): Record<string, StepInput> {
+  const inputs: Record<string, StepInput> = {}
+  for (const step of record.steps) {
+    const hit = pickPr(linkedPrs(step, prs), OPEN_WORK_RANK)
+    if (!hit) continue
+    const ci = ciFact(hit.ci)
+    inputs[step.id] = {
+      pr: PR_STATE[hit.state],
+      ...(ci === undefined ? {} : { facts: { 'ci-green': ci } })
+    }
+  }
+  return inputs
+}
 
 /**
  * The board's step index, built once per board: a pass that gathers the facts of N records hands the

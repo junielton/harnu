@@ -84,7 +84,13 @@ import type { createPty as CreatePty } from '../src/main/pty'
 import { ACCUMULATE_SEP } from '../src/main/claude-args'
 import { autoOrganizeLine } from '../src/main/auto-organize-line'
 import { HARNU_ORCHESTRATOR_DOC } from '../src/main/harnu-orchestrator'
-import { registerPendingSpawn, scopedSpawnLine, type PendingSpawn } from '../src/main/mcp/scope'
+import {
+  READER_SPAWN_LINE,
+  registerPendingSpawn,
+  scopedSpawnLine,
+  type PendingSpawn
+} from '../src/main/mcp/scope'
+import { resetSessionRecordsForTest } from '../src/main/session-records'
 
 const RESUME_ID = '0b9d2f64-6c1e-4a52-9d0e-3f6a8c1b7e21'
 const MINTED_ID = '7c1a9e35-2b44-4d8f-a6e0-5d3b9f2c4a18'
@@ -160,6 +166,8 @@ beforeAll(async () => {
 beforeEach(() => {
   h.folderDefaultOn = false
   h.armed.clear()
+  // Who started a session is remembered, and cases here resume the same id both ways.
+  resetSessionRecordsForTest()
 })
 
 describe('default install: no boot config, no injector', () => {
@@ -296,7 +304,10 @@ describe('configured: a boot config and every injector', () => {
     ).toEqual(['--resume', RESUME_ID, ...BOOT('manual'), ...TAIL])
   })
 
+  // Memory chapter 6, S-2: a child with no step takes the reader's credential and one line naming it.
   it('claude-new (agent-controlled, minted id)', async () => {
+    const boot = BOOT('manual')
+    boot[7] = `${PREAMBLE_ON}\n\n${READER_SPAWN_LINE}${ACCUMULATE_SEP}USER APPEND`
     expect(
       (
         await spawnOf({
@@ -306,7 +317,7 @@ describe('configured: a boot config and every injector', () => {
           spawnedBy: 'agent'
         })
       ).args
-    ).toEqual(['--session-id', MINTED_ID, ...BOOT('manual'), ...TAIL])
+    ).toEqual([...SCOPED_MCP, '--session-id', MINTED_ID, ...boot, ...TAIL])
   })
 
   it('claude-new (agent-controlled, a mission step): the scoped credential first, the step line in the append', async () => {
@@ -384,5 +395,42 @@ describe('configured: a boot config and every injector', () => {
       args: ['-c', 'true'],
       cwd
     })
+  })
+})
+
+// Memory U2: the hook a spawn gets decides whether its session is handed the memory at its start.
+describe('what the hook settings provider is told about a spawn', () => {
+  const asked: unknown[] = []
+  beforeEach(async () => {
+    await writeBoot({})
+    wireInjectors(false)
+    asked.length = 0
+    pty.setHookSettingsProvider((opts) => {
+      asked.push(opts)
+      return null
+    })
+  })
+
+  it('a session the operator started may be given the memory', async () => {
+    await spawnOf({ kind: 'claude-new' })
+    await spawnOf({ kind: 'claude-resume', claudeSessionId: RESUME_ID })
+    expect(asked).toStrictEqual([
+      { role: 'inject', sid: expect.any(String) },
+      { role: 'inject', sid: RESUME_ID }
+    ])
+  })
+
+  it("an agent's session is not", async () => {
+    await spawnOf({ kind: 'claude-new', agentControlled: true, spawnedBy: 'agent' })
+    await spawnOf({ kind: 'claude-resume', claudeSessionId: RESUME_ID, spawnedBy: 'agent' })
+    expect(asked).toStrictEqual([
+      { role: 'brief', sid: expect.any(String) },
+      { role: 'brief', sid: RESUME_ID }
+    ])
+  })
+
+  it('a fork says which session it copied', async () => {
+    await spawnOf({ kind: 'claude-fork', claudeSessionId: RESUME_ID })
+    expect(asked).toStrictEqual([{ role: 'inject', forkOf: RESUME_ID, sid: expect.any(String) }])
   })
 })

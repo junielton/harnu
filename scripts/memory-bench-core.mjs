@@ -3,12 +3,13 @@
 // memory-bench.mjs reads the files and feeds them here, so every metric is unit-testable on
 // plain strings and numbers. The metric names are the contract later chapters cite.
 //
-// Two functions here MIRROR product code and must change with it (the AC-4 parity test in
+// One function here MIRRORS product code and must change with it (the AC-4 parity test in
 // tests/memory-bench-core.test.ts fails otherwise):
-//   - memoryReadDefaultBytes / listPageIds  ← memoryReadHandler + readMemoryOverview
-//     (src/main/mcp/tool-handlers.ts, src/main/mcp/memory-store.ts)
-//   - grepMemory / recall                     ← queryMemory + grepMemory
-//     (src/main/mcp/memory-store.ts, src/main/mcp/memory-core.ts)
+//   - memoryReadDefaultPayload / listPageIds ← memoryReadHandler + readMemoryDefault +
+//     buildMemoryReadAnswer (src/main/mcp/tool-handlers.ts, memory-store.ts, memory-core.ts):
+//     U2 D-6, the bench rebuilds the F-1 answer from the files
+// Recall has no mirror: the shell asks memory_query itself, on a copy of the memory
+// (collectAnswers), and the core scores what it answered.
 
 /** Every metric the scorecard prints, in output order. All are finite numbers. */
 export const METRIC_NAMES = [
@@ -44,17 +45,21 @@ export const METRIC_NAMES = [
   'orphan_transcripts'
 ]
 
-/** The memory_query cap on returned matches (MEMORY_QUERY_MAX_MATCHES). */
-export const QUERY_MAX_MATCHES = 50
 /** Sessions the hot-freshness median looks at (PRD M6). */
 export const HOT_WINDOW_SESSIONS = 30
 /** A counted session has at least this many operator turns (PRD §4 terms). */
 export const MIN_OPERATOR_TURNS = 3
 /** The memory subfolders memory_read lists, in its order. */
 export const PAGE_DIRS = ['roadmap', 'sessions', 'archive', 'learning']
+/** A typed page's file name under `pages/` (memory-pages-core.ts `typedPageKind`). */
+const TYPED_PAGE_FILE = /^(decision|gotcha|rule|concept)-[a-z0-9]+(?:-[a-z0-9]+)*\.md$/
 
 const DAY_MS = 86_400_000
 const DIGEST_NAME = /^(\d{4}-\d{2}-\d{2})-([A-Za-z0-9]+)\.md$/
+// In archive/ a digest whose own name was taken is stored as `-2`, `-3`…
+const ARCHIVED_DIGEST_NAME = /^\d{4}-\d{2}-\d{2}-([A-Za-z0-9]+)(?:-\d+)?\.md$/
+// MIRRORS memory-store.ts: a week's rollup page is not a session digest.
+const ROLLUP_PAGE = /^rollup-\d{4}-W\d{2}\.md$/
 const ENTRY_ID = /^e-[0-9a-f]{8}$/
 
 // ---- concurrency (CLAUDE.md CPU budget) -------------------------------------------------------
@@ -287,56 +292,193 @@ export function parseBlocks(content) {
   return out
 }
 
-// ---- the memory_read and memory_query mirrors -------------------------------------------------
+// ---- the memory_read mirror -------------------------------------------------------------------
 
 /**
- * The page ids memory_read lists, in its order: root pages, then each of PAGE_DIRS, every list
- * sorted by file name (`listMd` sorts). Input: `.md` file names per location.
+ * Every page of a memory: root pages, then the typed pages of `pages/`, then each of PAGE_DIRS,
+ * every list sorted by file name (`listMd` sorts). Input: `.md` file names per location.
  */
 export function listPageIds(names) {
   const strip = (n) => n.replace(/\.md$/, '')
   const md = (list) => (list ?? []).filter((n) => n.endsWith('.md')).sort()
   const ids = md(names.root).map(strip)
+  for (const n of typedNames(names)) ids.push(`pages/${strip(n)}`)
   for (const dir of PAGE_DIRS) for (const n of md(names[dir])) ids.push(`${dir}/${strip(n)}`)
   return ids
 }
 
-/** The text memory_read({ folder }) returns with no page; its UTF-8 byte length is M5. */
-export function memoryReadDefaultPayload({ hot, index, pages }) {
-  if (hot === null && index === null && pages.length === 0) {
-    return JSON.stringify({
-      ok: true,
-      memory: null,
-      message:
-        'No project memory yet for this repo. The first memory_append (e.g. page:decisions or page:hot) scaffolds `.harnu/memory/`.'
-    })
+const typedNames = (names) => (names?.pages ?? []).filter((n) => TYPED_PAGE_FILE.test(n)).sort()
+
+// The U2 F-1 constants, as memory-core.ts names them.
+export const MEMORY_READ_MAX_BYTES = 16_384
+export const READ_HOT_MAX_BYTES = 8_192
+export const READ_CARD_ROWS_MAX = 40
+export const READ_TITLE_MAX_CHARS = 120
+
+const STATUS_ORDER = ['ready', 'in-progress', 'review', 'backlog', 'done', 'dropped']
+
+const utf8Bytes = (text) => Buffer.byteLength(text, 'utf8')
+
+/** splitFrontmatter (memory-core.ts): the body after a leading `---` block, else the whole text. */
+function bodyAfterFrontmatter(content) {
+  const m = /^---\r?\n/.exec(content)
+  if (!m) return { frontmatter: '', body: content }
+  const afterOpen = content.slice(m[0].length)
+  const close = /\r?\n---[ \t]*(?:\r?\n|$)/.exec(afterOpen)
+  if (!close) return { frontmatter: '', body: content }
+  const end = m[0].length + close.index + close[0].length
+  return { frontmatter: content.slice(0, end), body: content.slice(end) }
+}
+
+/** parseCardMeta (memory-core.ts): the top-level `id`, `title`, `status`, `executedIn`. */
+function parseCardMeta(content) {
+  const { frontmatter } = bodyAfterFrontmatter(content)
+  const meta = {}
+  if (!frontmatter) return meta
+  for (const rawLine of frontmatter.split(/\r?\n/)) {
+    const m = /^([A-Za-z][A-Za-z0-9_-]*):[ \t]*(.*)$/.exec(rawLine)
+    if (!m) continue
+    const value = m[2].trim().replace(/^["']|["']$/g, '')
+    if (m[1] === 'id' && value) meta.id = value
+    else if (m[1] === 'title' && value) meta.title = value
+    else if (m[1] === 'status' && value) meta.status = value
+    else if (m[1] === 'executedIn' && value && value !== 'null') meta.executedIn = value
   }
-  return JSON.stringify({ ok: true, memory: { hot: hot ?? '', index: index ?? '', pages } })
+  return meta
+}
+
+const clipChars = (text, max) => {
+  const chars = Array.from(text)
+  return chars.length <= max ? text : chars.slice(0, max - 1).join('') + '…'
+}
+
+const statusOf = (c) => (c.status ?? 'no-status').trim() || 'no-status'
+const statusRank = (status) => {
+  const i = STATUS_ORDER.indexOf(status)
+  return i === -1 ? STATUS_ORDER.length : i
+}
+
+/** hotForRead (memory-core.ts): no frontmatter, no provenance stamp, trimmed. */
+function hotForRead(hot) {
+  return bodyAfterFrontmatter(hot)
+    .body.split(/\r?\n/)
+    .filter((l) => !l.trim().startsWith('> provenance:'))
+    .join('\n')
+    .trim()
+}
+
+/** UTF-8 bytes of `text` serialized as a JSON string, without its quotes (memory-core.ts). */
+const jsonBytes = (text) => utf8Bytes(JSON.stringify(text)) - 2
+
+/** cutToBytes (memory-core.ts): at most `maxBytes` serialized bytes, on a line boundary. */
+function cutToBytes(text, maxBytes) {
+  if (jsonBytes(text) <= maxBytes) return { text, cut: false }
+  const kept = []
+  let used = 0
+  for (const line of text.split('\n')) {
+    const next = used + jsonBytes(line) + (kept.length > 0 ? jsonBytes('\n') : 0)
+    if (next > maxBytes) break
+    kept.push(line)
+    used = next
+  }
+  if (kept.length === 0) {
+    let out = ''
+    for (const ch of text) {
+      if (jsonBytes(out + ch) > maxBytes) break
+      out += ch
+    }
+    return { text: out, cut: true }
+  }
+  return { text: kept.join('\n'), cut: true }
+}
+
+const NO_MEMORY_MESSAGE =
+  'No project memory yet for this repo. The first memory_append (e.g. page:decisions or page:hot) scaffolds `.harnu/memory/`.'
+
+/**
+ * The text memory_read({ folder }) returns with no page (U2 F-1); its UTF-8 byte length is M5.
+ * Rebuilt from the files: `hot` (text or null), `decisions` (text or null), `names` (.md names
+ * per location, as listPageIds takes them) and `cards` = `[{ page, content }]` for every
+ * roadmap file. Mirrors readMemoryDefault + buildMemoryReadAnswer, parity-tested.
+ */
+export function memoryReadDefaultPayload({ hot, decisions, names, cards }) {
+  const md = (list) => (list ?? []).filter((n) => n.endsWith('.md'))
+  const pages = typedNames(names).length
+  const pageCount =
+    pages + PAGE_DIRS.reduce((n, d) => n + md(names?.[d]).length, md(names?.root).length)
+  if (hot === null && pageCount === 0) {
+    return JSON.stringify({ ok: true, memory: null, message: NO_MEMORY_MESSAGE })
+  }
+
+  const metas = cards.map((c) => ({ ...parseCardMeta(c.content), page: c.page }))
+  const byPage = (status) =>
+    metas
+      .filter((c) => statusOf(c) === status)
+      .sort((a, b) => (a.page < b.page ? -1 : a.page > b.page ? 1 : 0))
+  const inProgressAll = byPage('in-progress')
+  const readyAll = byPage('ready')
+  const row = (c, withBranch) => {
+    const id = c.id ?? c.page.replace(/^roadmap\//, '')
+    const out = { id, title: clipChars(c.title ?? id, READ_TITLE_MAX_CHARS), page: c.page }
+    if (withBranch && c.executedIn) out.executedIn = c.executedIn
+    return out
+  }
+  let inProgress = inProgressAll.slice(0, READ_CARD_ROWS_MAX).map((c) => row(c, true))
+  let ready = readyAll.slice(0, READ_CARD_ROWS_MAX).map((c) => row(c, false))
+
+  const cardCounts = new Map()
+  for (const c of metas) cardCounts.set(statusOf(c), (cardCounts.get(statusOf(c)) ?? 0) + 1)
+  const counts = {
+    cards: Object.fromEntries(
+      [...cardCounts.entries()].sort(
+        (a, b) => statusRank(a[0]) - statusRank(b[0]) || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)
+      )
+    ),
+    sessions: md(names?.sessions).filter((n) => !ROLLUP_PAGE.test(n)).length,
+    decisions: decisions ? parseBlocks(decisions).filter((b) => b.entryId).length : 0,
+    archive: md(names?.archive).length,
+    learning: md(names?.learning).length,
+    ...(pages ? { pages } : {})
+  }
+  const more = {
+    cards: "memory_read({ folder, page: 'cards', status?, limit?, cursor? })",
+    sessions: "memory_read({ folder, page: 'sessions', limit?, cursor? })",
+    learning: "memory_read({ folder, page: 'learning', limit?, cursor? })",
+    page: "memory_read({ folder, page: '<page id>' })",
+    ...(pages ? { pages: "memory_read({ folder, page: 'pages', limit?, cursor? })" } : {})
+  }
+  const hotCut = cutToBytes(hotForRead(hot ?? ''), READ_HOT_MAX_BYTES)
+
+  const assemble = (bytes) => {
+    const omitted = inProgressAll.length - inProgress.length + (readyAll.length - ready.length)
+    const memory = {
+      hot: hotCut.text,
+      cards: { inProgress, ready },
+      counts,
+      more,
+      truncated: hotCut.cut || omitted > 0
+    }
+    if (omitted > 0) memory.cardsOmitted = omitted
+    memory.bytes = bytes
+    return { ok: true, memory }
+  }
+  const measure = () => utf8Bytes(JSON.stringify(assemble(MEMORY_READ_MAX_BYTES)))
+  while (measure() > MEMORY_READ_MAX_BYTES && (ready.length > 0 || inProgress.length > 0)) {
+    if (ready.length > 0) ready = ready.slice(0, -1)
+    else inProgress = inProgress.slice(0, -1)
+  }
+  let bytes = 0
+  for (let i = 0; i < 6; i++) {
+    const next = utf8Bytes(JSON.stringify(assemble(bytes)))
+    if (next === bytes) break
+    bytes = next
+  }
+  return JSON.stringify(assemble(bytes))
 }
 
 /** M5: byte length of {@link memoryReadDefaultPayload}. */
-export function memoryReadDefaultBytes(overview) {
-  return Buffer.byteLength(memoryReadDefaultPayload(overview), 'utf8')
-}
-
-/**
- * The memory_query matcher: a case-insensitive substring over every line of every page, pages
- * in memory_read order, capped at QUERY_MAX_MATCHES. `files` = `[{ page, content }]` in that
- * order. Returns `[{ page, line }]`.
- */
-export function grepMemory(files, query, max = QUERY_MAX_MATCHES) {
-  const needle = query.trim().toLowerCase()
-  const matches = []
-  if (!needle) return matches
-  for (const file of files) {
-    const lines = file.content.split(/\r?\n/)
-    for (let i = 0; i < lines.length; i++) {
-      if (!lines[i].toLowerCase().includes(needle)) continue
-      if (matches.length >= max) return matches
-      matches.push({ page: file.page, line: i + 1 })
-    }
-  }
-  return matches
+export function memoryReadDefaultBytes(input) {
+  return utf8Bytes(memoryReadDefaultPayload(input))
 }
 
 /** The first five distinct page ids of a match list. */
@@ -392,13 +534,12 @@ export function resolveGold(gold, files, blocksByPage) {
 }
 
 /**
- * Score one question (spec S-1 "The two mirrors"). `page`: some gold's page is among the first
- * five distinct pages memory_query returns — the PRD M3 definition. `strict`: as `page` for a
+ * Score one question from the `matches` memory_query answered. `page`: some gold's page is among
+ * the first five distinct pages of them — the PRD M3 definition. `strict`: as `page` for a
  * plain page id, but an entry id or section anchor only hits when one of the returned matches
  * on a top-five page lies inside it, so a 400 KB page that matches everything does not count.
  */
-export function recallHit(files, blocksByPage, searchText, expect) {
-  const matches = grepMemory(files, searchText)
+export function recallHit(matches, files, blocksByPage, expect) {
   const top = topPages(matches)
   let page = false
   let strict = false
@@ -414,6 +555,23 @@ export function recallHit(files, blocksByPage, searchText, expect) {
     }
   }
   return { page, strict }
+}
+
+/**
+ * Ask memory_query what each question's `query` and verbatim `question` return, one at a time.
+ * `search(text, opts)` answers `{ matches }`. With `graph: false` it is told not to follow links;
+ * otherwise nothing about links is passed, so memory_query's default holds. Returns a map from
+ * the searched text to its matches, for computeScorecard's `answers`.
+ */
+export async function collectAnswers(questions, search, { graph = true } = {}) {
+  const answers = new Map()
+  for (const q of questions) {
+    for (const text of [q.query, q.question]) {
+      if (answers.has(text)) continue
+      answers.set(text, (await search(text, graph ? {} : { graph: false })).matches)
+    }
+  }
+  return answers
 }
 
 /** Validate a parsed question set; throws with a message naming the bad entry. */
@@ -472,20 +630,25 @@ function median(values) {
  *   window: { since, until } (YYYY-MM-DD or null)
  *   memory: null when absent, else { hot, hotMtimeMs, index, decisions, names, files }
  *           names = { root, roadmap, sessions, archive, learning } (.md file names)
+ *           cards = [{ page, content }] for every roadmap file (the M5 mirror needs them)
  *           files = [{ page, content }] in memory_read order (only needed with questions)
  *   sessions: [{ sessionId, cwd, startMs, endMs, operatorTurns, bytes, cwdExists }]
  *   questions: validated question set or null
  *   boot: { startup?, resume?, compact? } texts, or null
  */
 export function computeScorecard(input) {
-  const { repo, roots, window, memory, questions, boot } = input
+  const { repo, roots, window, memory, questions, answers, boot } = input
   const sessions = [...input.sessions]
     .filter((s) => s.startMs !== null && inWindow(s.startMs, window))
     .sort((a, b) => (a.sessionId < b.sessionId ? -1 : a.sessionId > b.sessionId ? 1 : 0))
 
   const digestNames = (memory?.names.sessions ?? []).filter((n) => n.endsWith('.md')).sort()
   const digests = digestNames.map((n) => parseDigestName(n)).filter(Boolean)
-  const digestShorts = new Set(digests.map((d) => d.short))
+  // A weekly rollup moves an old digest to archive/: the session was captured all the same.
+  const archived = (memory?.names.archive ?? []).flatMap(
+    (n) => ARCHIVED_DIGEST_NAME.exec(n)?.[1].toLowerCase() ?? []
+  )
+  const digestShorts = new Set([...digests.map((d) => d.short), ...archived])
   const hasDigest = (s) => digestShorts.has(s.sessionId.slice(0, 8).toLowerCase())
 
   // M1 capture coverage.
@@ -521,12 +684,13 @@ export function computeScorecard(input) {
   const unresolved = []
   if (questions && memory) {
     const blocksByPage = new Map(memory.files.map((f) => [f.page, parseBlocks(f.content)]))
+    const score = (text, expect) => recallHit(answers.get(text), memory.files, blocksByPage, expect)
     for (const q of questions) {
-      const hit = recallHit(memory.files, blocksByPage, q.query, q.expect)
+      const hit = score(q.query, q.expect)
       if (hit.page) hits++
       if (hit.strict) strictHits++
       else misses.push(q.question)
-      if (recallHit(memory.files, blocksByPage, q.question, q.expect).page) verbatimHits++
+      if (score(q.question, q.expect).page) verbatimHits++
       for (const gold of q.expect) {
         if (!resolveGold(gold, memory.files, blocksByPage)) unresolved.push(gold)
       }
@@ -544,8 +708,13 @@ export function computeScorecard(input) {
 
   // M5 memory_read default payload.
   const overview = memory
-    ? { hot: memory.hot, index: memory.index, pages: listPageIds(memory.names) }
-    : { hot: null, index: null, pages: [] }
+    ? {
+        hot: memory.hot,
+        decisions: memory.decisions,
+        names: memory.names,
+        cards: memory.cards ?? []
+      }
+    : { hot: null, decisions: null, names: {}, cards: [] }
 
   // M6 hot freshness.
   const ended = sessions
@@ -645,11 +814,16 @@ const ROWS = [
     (m) => `${m.recall_questions} questions, gold page in the top five`
   ],
   [
+    'recall_hit_at_5_verbatim',
+    'M3',
+    '—',
+    () => 'the same questions, each asked in full, gold page in the top five'
+  ],
+  [
     'recall_hit_at_5_strict',
     'M3',
     '≥ 0.8',
-    (m) =>
-      `a returned match lies inside the gold entry or section; the verbatim question text scores ${m.recall_hit_at_5_verbatim}`
+    () => 'a returned match lies inside the gold entry or section'
   ],
   [
     'boot_handoff_chars',
@@ -658,7 +832,7 @@ const ROWS = [
     (m) =>
       m.boot_handoff_measured
         ? `${m.boot_handoff_tokens} tokens`
-        : 'not captured: nothing injects memory at start today'
+        : 'not captured: pass --boot <dir>'
   ],
   [
     'memory_read_default_bytes',

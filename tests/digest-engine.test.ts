@@ -1,5 +1,15 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { mkdtemp, rm } from 'node:fs/promises'
+import {
+  appendFile,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  utimes,
+  writeFile
+} from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
 import * as os from 'node:os'
 import { join } from 'node:path'
 import {
@@ -15,15 +25,37 @@ import {
   type CatchUpSession,
   type DigestEngineDeps
 } from '../src/main/mcp/digest-engine'
+import type { DigestState } from '../src/main/mcp/digest-state'
 import { emptyFacts, type TranscriptFacts } from '../src/main/mcp/digest-transcript'
 import {
+  sealBriefEntry,
   shouldNotifyDigestFailure,
   type DigestCommit,
   type GitEvidence
 } from '../src/main/mcp/digest-core'
-import { gatherGitEvidence } from '../src/main/mcp/digest-io'
+import {
+  gatherGitEvidence,
+  hasSessionDigest,
+  findBriefEntry,
+  holdsDigest,
+  readTranscriptFacts,
+  replaceBriefEntry
+} from '../src/main/mcp/digest-io'
+import { digestMark } from '../src/main/mcp/handoff-core'
+import { renderProvenance, memoryDirFor } from '../src/main/mcp/memory-core'
+import { digestOrphans, inspectOrphanTranscript } from '../src/main/gc/gc-orphan-digest'
+import type { OrphanTranscriptItem } from '../src/main/gc/gc-orphan-transcripts'
+import { createHandoffWriter } from '../src/main/memory-handoff'
 import { deriveTranscriptTruth } from '../src/main/transcript-truth'
-import { realTmpdir } from './helpers/tmp'
+import { mkRealTmpAsync, realTmpdir } from './helpers/tmp'
+
+/** Where the handoff writer looks for the app's settings. */
+const userData = vi.hoisted(() => ({ dir: '' }))
+vi.mock('electron', () => ({
+  app: { getPath: () => userData.dir, getVersion: () => '0.0.0', on: (): void => {} },
+  ipcMain: { handle: (): void => {}, on: (): void => {} },
+  BrowserWindow: { getAllWindows: (): unknown[] => [] }
+}))
 
 /**
  * Every `git` command `digest-io.ts` spawns, recorded by wrapping `execFile`'s promisified
@@ -85,7 +117,8 @@ function fakes(over: Partial<DigestEngineDeps> = {}): {
     readTruth: vi.fn(async () => deriveTranscriptTruth([])),
     gatherGit: vi.fn(async () => git),
     writeDigest: vi.fn(async () => ({ ok: true })),
-    writeHot: vi.fn(async () => undefined),
+    writeHandoff: vi.fn(async () => undefined),
+    captureRefusal: async () => null,
     memoryCheckout: vi.fn(async (folder: string) => folder),
     now: vi.fn(() => NOW),
     setTimer: vi.fn((fn: () => void, ms: number) => {
@@ -126,7 +159,7 @@ describe('createDigestEngine', () => {
       expect(page).toBe('sessions/2026-11-03-s1')
       expect(sessionId).toBe('s1')
       expect(entry).toContain(' · compacted · auto-digest · evidence: no-commits_')
-      expect(f.deps.writeHot).toHaveBeenCalledTimes(1)
+      expect(f.deps.writeHandoff).toHaveBeenCalledTimes(1)
       engine.close()
     }
 
@@ -217,7 +250,7 @@ describe('createDigestEngine', () => {
       })
       const engine = createDigestEngine(f.deps)
       gitCalls.length = 0
-      await engine.digestNow('s7', 'ended')
+      await engine.onTaskEdge(edge('s7', 'SessionEnd', 'completed'))
 
       // One probe, and no other git command after it.
       expect(gitCalls).toEqual([['-C', plain, 'rev-parse', '--is-inside-work-tree']])
@@ -234,7 +267,7 @@ describe('createDigestEngine', () => {
       expect(header).toBe('_Session `s7` · ended · auto-digest · evidence: no-git_')
       expect(header).not.toContain('branch')
       expect(entry).toContain('_Not a git repository: no git evidence._')
-      expect(f.deps.writeHot).toHaveBeenCalledTimes(1)
+      expect(f.deps.writeHandoff).toHaveBeenCalledTimes(1)
 
       // The digest is remembered: a second end with nothing new plans `unchanged`.
       await engine.digestNow('s7', 'ended')
@@ -370,7 +403,7 @@ describe('createDigestEngine', () => {
       // The first digest had no title source: `Session <id8>`.
       expect(f.deps.writeDigest.mock.calls[0][2].split('\n')[0]).toBe('# Session s8')
 
-      // A refused write logs and writes no hot.
+      // A refused write logs.
       const refused = fakes({
         writeDigest: vi.fn(async () => ({ ok: false, error: 'BAD_ENTRY', detail: 'too long' }))
       })
@@ -378,7 +411,6 @@ describe('createDigestEngine', () => {
       expect(warn).toHaveBeenCalledWith(
         '[memory-digest] digest write refused (BAD_ENTRY): too long'
       )
-      expect(refused.deps.writeHot).not.toHaveBeenCalled()
 
       // A throw is logged and swallowed, and the session is no longer in flight.
       const boom = fakes()
@@ -465,9 +497,6 @@ describe('createDigestEngine', () => {
     expect(entry).toContain(
       '_1 other commit landed on this checkout during the session (not attributed to it)._'
     )
-    // The hot snapshot lists the session's own commits only.
-    const hot = f.deps.writeHot.mock.calls[0][4] as string
-    expect(hot).not.toContain('other')
     // State is saved once, after the write, with what the digest saw.
     expect(saved).toHaveLength(1)
     expect(saved[0]).toEqual({
@@ -497,168 +526,21 @@ describe('createDigestEngine', () => {
     expect(bareEntry).not.toContain('**Files')
   })
 
-  it('merges hot.md with the snapshot on disk instead of overwriting it', async () => {
-    const onDisk = (branch: string | null): string =>
-      `**Now:**\n> Other branch work\n\nFull digest: [[sessions/2026-11-01-oooooooo]]\n\n> provenance: author=agent · at=2026-11-01${branch ? ` · branch=${branch}` : ''} · session=o1\n`
-    const withQuestions: TranscriptFacts = {
-      ...emptyFacts(),
-      userTurns: 3,
-      firstAt: '2026-11-03T10:00:00.000Z',
-      lastAt: '2026-11-03T11:00:00.000Z',
-      openQuestions: ['Should we migrate old entries?']
+  it('writes back the entries it loaded, not only the sessions digested since', async () => {
+    const loaded = {
+      lastDigestAt: NOW - 1000,
+      last: { head: HEAD, userTurns: 3 },
+      scan: { offset: 7, facts: { ...emptyFacts(), userTurns: 3 } }
     }
-    const truth = deriveTranscriptTruth([
-      { type: 'last-prompt', lastPrompt: 'a prompt the questions outrank' }
-    ])
-
-    // Another branch's snapshot is kept; the new one becomes a Parallel line, and the stamp
-    // written next names the branch the body belongs to.
-    {
-      const f = fakes({
-        readHot: vi.fn(async () => onDisk('feat/other')),
-        readFacts: vi.fn(async () => ({ facts: withQuestions, offset: 1 })),
-        readTruth: vi.fn(async () => truth)
-      })
-      await createDigestEngine(f.deps).digestNow('s30', 'ended')
-      expect(f.deps.readHot).toHaveBeenCalledWith('/repo')
-      expect(f.deps.writeHot).toHaveBeenCalledTimes(1)
-      const [folder, sessionId, stampBranch, , hot] = f.deps.writeHot.mock.calls[0] as string[]
-      expect([folder, sessionId, stampBranch]).toEqual(['/repo', 's30', 'feat/other'])
-      expect(hot).toContain('> Other branch work')
-      expect(hot).not.toContain('> provenance:')
-      expect(hot).toContain(
-        '**Parallel:**\n- `main` · 2026-11-03 · Session s30 → [[sessions/2026-11-03-s30]]'
-      )
-    }
-
-    // The same branch, no hot at all, a hot without a branch stamp and a deps without readHot all
-    // replace; the open questions are Next, and the stamp names the new snapshot's branch.
-    for (const readHot of [
-      vi.fn(async () => onDisk('main')),
-      vi.fn(async () => null),
-      vi.fn(async () => onDisk(null)),
-      undefined
-    ]) {
-      const f = fakes({
-        ...(readHot ? { readHot } : {}),
-        readFacts: vi.fn(async () => ({ facts: withQuestions, offset: 1 })),
-        readTruth: vi.fn(async () => truth)
-      })
-      await createDigestEngine(f.deps).digestNow('s31', 'ended')
-      const [, , stampBranch, , hot] = f.deps.writeHot.mock.calls[0] as string[]
-      expect(stampBranch).toBe('main')
-      expect(hot).not.toContain('Other branch work')
-      expect(hot).not.toContain('**Parallel:**')
-      expect(hot).toContain('**Next:**\n> - Should we migrate old entries?')
-      expect(hot).not.toContain('a prompt the questions outrank')
-    }
-
-    // A folder outside git is keyed by its path and its hot carries no branch stamp: it replaces,
-    // and the snapshot it writes gets no branch stamp of its own.
-    {
-      const f = fakes({
-        readHot: vi.fn(async () => onDisk(null)),
-        gatherGit: vi.fn(async () => ({ kind: 'not-a-repo' as const })),
-        resolveSession: vi.fn(async (id: string) => ({
-          transcriptPath: `/t/${id}.jsonl`,
-          folder: '/plain'
-        }))
-      })
-      await createDigestEngine(f.deps).digestNow('s32', 'ended')
-      const [, , stampBranch, , hot] = f.deps.writeHot.mock.calls[0] as unknown[]
-      expect(stampBranch).toBeUndefined()
-      expect(hot).not.toContain('Other branch work')
-      expect(hot).not.toContain('**Parallel:**')
-    }
-
-    // A hot.md that cannot be read is not overwritten blind: the digest stands, the hot waits.
-    {
-      const f = fakes({
-        readHot: vi.fn(async () => {
-          throw new Error('EIO')
-        })
-      })
-      const err = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-      try {
-        await createDigestEngine(f.deps).digestNow('s33', 'ended')
-      } finally {
-        err.mockRestore()
-      }
-      expect(f.deps.writeDigest).toHaveBeenCalledTimes(1)
-      expect(f.deps.writeHot).not.toHaveBeenCalled()
-    }
-  })
-
-  it('keys a git folder by its branch when the transcript names none', async () => {
-    const noBranch = (folder: string) => async (id: string) => ({
-      transcriptPath: `/t/${id}.jsonl`,
-      folder
+    const saved: { sessions: Record<string, unknown> }[] = []
+    const f = fakes({ saveState: vi.fn((s) => void saved.push(s)) })
+    const engine = createDigestEngine(f.deps, {
+      state: { version: 1, sessions: { before: loaded } }
     })
-    const hotOf = (branch: string | null, extra = ''): string =>
-      `**Now:**\n> Earlier work\n\nFull digest: [[sessions/2026-11-01-oooooooo]]\n${extra}\n> provenance: author=agent · at=2026-11-01${branch ? ` · branch=${branch}` : ''} · session=o1\n`
-
-    // The folder's own branch is the key: the same one replaces, whatever the transcript said.
-    {
-      const f = fakes({
-        resolveSession: vi.fn(noBranch('/repo')),
-        folderBranch: vi.fn(async () => 'feat/x'),
-        readHot: vi.fn(async () =>
-          hotOf('feat/x', '\n**Parallel:**\n- `feat/y` · 2026-11-01 · Y → [[sessions/y]]')
-        )
-      })
-      await createDigestEngine(f.deps).digestNow('s40', 'ended')
-      expect(f.deps.folderBranch).toHaveBeenCalledWith('/repo')
-      const [, , stampBranch, , hot] = f.deps.writeHot.mock.calls[0] as string[]
-      expect(stampBranch).toBe('feat/x')
-      expect(hot).not.toContain('Earlier work')
-      expect(hot).toContain('no new commits on `feat/x`')
-      // The other branch's parallel line survives a same-branch replace.
-      expect(hot).toContain('**Parallel:**\n- `feat/y` · 2026-11-01 · Y → [[sessions/y]]')
-    }
-
-    // Another branch's hot is kept, and the folder's branch (not its path) is the line's key.
-    {
-      const f = fakes({
-        resolveSession: vi.fn(noBranch('/repo')),
-        folderBranch: vi.fn(async () => 'feat/x'),
-        readHot: vi.fn(async () => hotOf('feat/other'))
-      })
-      await createDigestEngine(f.deps).digestNow('s41', 'ended')
-      const [, , stampBranch, , hot] = f.deps.writeHot.mock.calls[0] as string[]
-      expect(stampBranch).toBe('feat/other')
-      expect(hot).toContain('- `feat/x` · 2026-11-03 ·')
-      expect(hot).not.toContain('`/repo`')
-    }
-
-    // A transcript's own branch wins and the git probe is not asked; a folder outside git is
-    // keyed by its path and the probe is not asked either.
-    {
-      const named = fakes({ folderBranch: vi.fn(async () => 'never') })
-      await createDigestEngine(named.deps).digestNow('s42', 'ended')
-      expect(named.deps.folderBranch).not.toHaveBeenCalled()
-      expect((named.deps.writeHot.mock.calls[0] as string[])[2]).toBe('main')
-
-      const plain = fakes({
-        resolveSession: vi.fn(noBranch('/plain')),
-        gatherGit: vi.fn(async () => ({ kind: 'not-a-repo' as const })),
-        folderBranch: vi.fn(async () => 'never')
-      })
-      await createDigestEngine(plain.deps).digestNow('s43', 'ended')
-      expect(plain.deps.folderBranch).not.toHaveBeenCalled()
-      expect((plain.deps.writeHot.mock.calls[0] as unknown[])[2]).toBeUndefined()
-    }
-
-    // A probe that fails or finds no branch (detached HEAD) leaves the key a path: no stamp.
-    for (const folderBranch of [
-      vi.fn(async () => undefined),
-      vi.fn(async () => {
-        throw new Error('boom')
-      })
-    ]) {
-      const f = fakes({ resolveSession: vi.fn(noBranch('/repo')), folderBranch })
-      await createDigestEngine(f.deps).digestNow('s44', 'ended')
-      expect((f.deps.writeHot.mock.calls[0] as unknown[])[2]).toBeUndefined()
-    }
+    await engine.digestNow('s30', 'ended')
+    expect(Object.keys(saved.at(-1)!.sessions).sort()).toEqual(['before', 's30'])
+    expect(saved.at(-1)!.sessions.before).toEqual(loaded)
+    engine.close()
   })
 
   it('catches up quiet undigested sessions one after another', async () => {
@@ -734,6 +616,703 @@ describe('through the task-state hub', () => {
     } finally {
       off()
       engine.close()
+    }
+  })
+
+  it('a resumed session left idle writes no digest and leaves the handoff alone', async () => {
+    const f = fakes()
+    const engine = createDigestEngine(f.deps)
+    const off = addTaskEventObserver(engine.onTaskEdge)
+    try {
+      ingest({ sessionId: 's15', event: 'SessionStart', ts: NOW, source: 'hook' }, () => null)
+      // Let every timer the event armed elapse, and the ones those arm in turn.
+      for (let round = 0; round < 3; round++) {
+        for (const handle of [...f.timers.keys()]) await f.fire(handle)
+      }
+      expect(f.deps.writeDigest).not.toHaveBeenCalled()
+      expect(f.deps.writeHandoff).not.toHaveBeenCalled()
+    } finally {
+      off()
+      engine.close()
+    }
+  })
+})
+
+// ---- Brief pages (memory chapter 6, capture gaps S-2) --------------------------
+
+const sid = (n: number): string => `b${String(n).padStart(7, '0')}-0000-4000-8000-000000000000`
+const COMMIT_AT = '2026-11-03T10:30:00.000Z'
+
+interface Told {
+  /** What the person typed, one user line each. Default: one question. */
+  typed?: string[]
+  /** Whether each line was answered. Default: yes. */
+  answered?: boolean
+  /** A `git commit` call, with its commit in the repository. */
+  commit?: boolean
+  /** A `git commit` call that left no commit behind. */
+  ranGit?: true
+  /** Another git command, run with no commit behind it. */
+  command?: string
+  /** A further answer at the end, with no prompt before it. */
+  more?: string[]
+  /** A typed prompt at the end that has no answer yet. */
+  pending?: string
+  /** Fields of every user line, as a program's prompt carries them. */
+  by?: Record<string, unknown>
+  branch?: string
+  /** Minutes before now that the file last changed. */
+  quiet?: number
+}
+
+/** A repository, real transcripts and a memory on disk, over the engine's fake deps. */
+async function briefWorld(over: Partial<DigestEngineDeps> = {}) {
+  const root = await mkRealTmpAsync('brief-pages-')
+  userData.dir = join(root, 'userData')
+  const repo = join(root, 'repo')
+  const memory = memoryDirFor(repo)
+  const transcripts = join(root, 't')
+  await mkdir(repo)
+  await mkdir(transcripts)
+  const commits: DigestCommit[] = []
+  const branches = new Map<string, string>()
+  const file = (id: string): string => join(transcripts, `${id}.jsonl`)
+  const f = fakes({
+    resolveSession: vi.fn(async (id: string) => ({
+      transcriptPath: file(id),
+      folder: repo,
+      branch: branches.get(id) ?? 'main',
+      created: '2026-11-03T09:00:00.000Z'
+    })),
+    readFacts: vi.fn(readTranscriptFacts),
+    gatherGit: vi.fn(async () => ({
+      kind: 'repo' as const,
+      head: HEAD,
+      commits: [...commits],
+      fileStats: [],
+      dirtyCount: 0
+    })),
+    writeDigest: vi.fn(async (_folder: string, page: string, entry: string, id: string) => {
+      const branch = branches.get(id) ?? 'main'
+      const by = { author: 'agent' as const, at: '2026-11-03', branch, sessionId: id }
+      const stamp = renderProvenance(by)
+      const sealed = sealBriefEntry(entry, stamp)
+      if (await replaceBriefEntry(memory, page, sealed, by)) return { ok: true as const }
+      await mkdir(join(memory, 'sessions'), { recursive: true })
+      await appendFile(join(memory, `${page}.md`), `${sealed}\n${stamp}\n\n`)
+      return { ok: true as const }
+    }),
+    hasDigest: vi.fn((_folder: string, id: string) => hasSessionDigest(memory, id)),
+    heldBrief: vi.fn((_folder: string, id: string) => findBriefEntry(memory, id)),
+    ...over
+  })
+  const engine = createDigestEngine(f.deps)
+
+  /** Writes the session's transcript, and returns it as the catch-up is given it. */
+  async function session(id: string, told: Told = {}): Promise<CatchUpSession> {
+    const typed = told.typed ?? ['Where is the retry limit set?']
+    branches.set(id, told.branch ?? 'main')
+    const lines: unknown[] = []
+    const base = { sessionId: id, cwd: repo, gitBranch: told.branch ?? 'main' }
+    const at = (s: number): string => new Date(Date.parse(COMMIT_AT) + s * 1000).toISOString()
+    const push = (type: string, message: unknown, s: number): void => {
+      lines.push({ ...base, type, uuid: `${id}-${lines.length}`, timestamp: at(s), message })
+    }
+    typed.forEach((text, i) => {
+      push('user', { role: 'user', content: text }, i * 10)
+      Object.assign(lines.at(-1) as object, told.by)
+      if (told.answered === false) return
+      const answer = `Answer ${i} of ${id.slice(0, 8)}: it is set in the config.`
+      push('assistant', { id: `m${i}`, content: [{ type: 'text', text: answer }] }, i * 10 + 1)
+    })
+    if (told.commit || told.ranGit || told.command) {
+      const call = {
+        type: 'tool_use',
+        id: 'g1',
+        name: 'Bash',
+        input: { command: told.command ?? 'git commit -m x' }
+      }
+      push('assistant', { id: 'mg', content: [call] }, 0)
+      push('user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'g1' }] }, 0)
+    }
+    if (told.commit) {
+      commits.push({
+        hash: 'c'.repeat(40),
+        shortHash: 'ccccccc',
+        committedAt: Date.parse(COMMIT_AT) / 1000,
+        subject: 'fix: the limit'
+      })
+    }
+    for (const [i, text] of (told.more ?? []).entries()) {
+      push('assistant', { id: `more${i}`, content: [{ type: 'text', text }] }, 900 + i)
+    }
+    if (told.pending) push('user', { role: 'user', content: told.pending }, typed.length * 10)
+    await writeFile(file(id), lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
+    const mtimeMs = NOW - (told.quiet ?? 30) * 60_000
+    await utimes(file(id), mtimeMs / 1000, mtimeMs / 1000)
+    return { sessionId: id, transcriptPath: file(id), folder: repo, mtimeMs }
+  }
+
+  /** The session's digest page, or '' when it has none. */
+  async function page(id: string): Promise<string> {
+    const names = await readdir(join(memory, 'sessions')).catch((): string[] => [])
+    const name = names.find((n) => n.endsWith(`-${id.slice(0, 8)}.md`))
+    return name ? readFile(join(memory, 'sessions', name), 'utf8') : ''
+  }
+
+  const importIt = (s: CatchUpSession) =>
+    engine.importSession({
+      sessionId: s.sessionId,
+      transcriptPath: s.transcriptPath,
+      folder: repo,
+      memoryFolder: repo,
+      gone: false,
+      branch: 'main',
+      title: 'A question',
+      mtimeMs: s.mtimeMs
+    })
+
+  /** Cleanup's gather over sessions of a removed worktree. */
+  async function orphans(sessions: CatchUpSession[]) {
+    const item: OrphanTranscriptItem = {
+      id: 'transcripts:gone',
+      slug: 'gone',
+      folder: join(repo, '.claude', 'worktrees', 'gone'),
+      repoLabel: 'repo',
+      bytes: 1,
+      sessionCount: sessions.length,
+      proof: 'proven',
+      newestAt: null,
+      hasMemory: false
+    }
+    const [out] = await digestOrphans([item], {
+      repoPaths: [repo],
+      probe: { exists: async (p) => p === repo, isCheckout: async (p) => p === repo },
+      sessionsOf: async () => sessions,
+      inspect: inspectOrphanTranscript,
+      hasDigest: (home, id) => hasSessionDigest(memoryDirFor(home), id),
+      heldBrief: (home, id) => findBriefEntry(memoryDirFor(home), id),
+      digest: (a) => engine.digestTranscriptInto(a),
+      worth: (a) => engine.orphanWorth(a)
+    })
+    return out!.digest
+  }
+
+  return {
+    ...f,
+    root,
+    repo,
+    memory,
+    engine,
+    session,
+    page,
+    importIt,
+    orphans,
+    async done() {
+      engine.close()
+      await rm(root, { recursive: true, force: true })
+    }
+  }
+}
+
+const header = (page: string): string =>
+  page
+    .split('\n')
+    .filter((l) => l.startsWith('_Session '))
+    .at(-1) ?? ''
+
+describe('brief pages: a short session leaves a digest too', () => {
+  it('a short session leaves a brief page', async () => {
+    const w = await briefWorld()
+    try {
+      // The end edge.
+      await w.session(sid(1))
+      await w.engine.onTaskEdge(edge(sid(1), 'SessionEnd', 'completed'))
+      expect(header(await w.page(sid(1)))).toContain(' · brief · ended · auto-digest · ')
+      expect(await w.page(sid(1))).toContain('it is set in the config.')
+      // The catch-up.
+      const second = await w.session(sid(2))
+      expect(await w.engine.catchUp([second])).toEqual([sid(2)])
+      expect(header(await w.page(sid(2)))).toContain(' · brief · caught up · ')
+      // The import.
+      expect(await w.importIt(await w.session(sid(3)))).toBe('written')
+      expect(header(await w.page(sid(3)))).toContain(' · brief · imported, last active ')
+      // Cleanup's orphan digest.
+      expect(await w.orphans([await w.session(sid(4))])).toMatchObject({ done: 1, total: 1 })
+      expect(header(await w.page(sid(4)))).toContain(
+        ' · brief · recovered from a removed folder · '
+      )
+    } finally {
+      await w.done()
+    }
+
+    // With a commit: a full page.
+    const full = await briefWorld()
+    try {
+      await full.session(sid(5), { commit: true })
+      await full.engine.onTaskEdge(edge(sid(5), 'SessionEnd', 'completed'))
+      expect(header(await full.page(sid(5)))).toContain('evidence: commits')
+      expect(header(await full.page(sid(5)))).not.toContain('brief')
+      const caught = await full.session(sid(6), { commit: true })
+      expect(await full.engine.catchUp([caught])).toEqual([sid(6)])
+      expect(header(await full.page(sid(6)))).not.toContain('brief')
+    } finally {
+      await full.done()
+    }
+
+    // Nothing the operator typed, or no answer to it: nothing, by any path.
+    const none = await briefWorld()
+    try {
+      const cases: Told[] = [
+        { typed: ['<command-name>/clear</command-name>', '<bash-input>ls</bash-input>'] },
+        { by: { turnOrigin: 'sdk' } },
+        { by: { turnOrigin: 'scheduled' } },
+        { by: { origin: { kind: 'task-notification' } } },
+        { answered: false }
+      ]
+      for (const [i, told] of cases.entries()) {
+        const s = await none.session(sid(10 + i), told)
+        await none.engine.onTaskEdge(edge(s.sessionId, 'SessionEnd', 'completed'))
+        expect(await none.engine.catchUp([s])).toEqual([])
+        expect(await none.importIt(s)).toBe('too-short')
+        expect(await none.orphans([s])).toMatchObject({ done: 0, total: 0 })
+        expect(await none.page(s.sessionId)).toBe('')
+      }
+    } finally {
+      await none.done()
+    }
+  })
+
+  it('a brief page moves and sends nothing', async () => {
+    const write = createHandoffWriter({
+      now: () => NOW,
+      locale: () => 'en',
+      prs: async () => null,
+      log: () => undefined
+    })
+    const w = await briefWorld({ writeHandoff: vi.fn(write) })
+    try {
+      execFileSync('git', ['-C', w.repo, 'init', '-q', '-b', 'main'])
+      const hot = (): Promise<string> => readFile(join(w.memory, 'hot.md'), 'utf8')
+      await w.session(sid(1), { typed: ['One', 'Two', 'Three'] })
+      await w.engine.onTaskEdge(edge(sid(1), 'SessionEnd', 'completed'))
+      const before = await hot()
+      expect(before).toContain('of b0000001')
+
+      // A short session on another branch: a page, and hot.md byte for byte as it was.
+      await w.session(sid(2), { branch: 'feat/other' })
+      await w.engine.onTaskEdge(edge(sid(2), 'SessionEnd', 'completed'))
+      await w.engine.onTaskEdge(edge(sid(2), 'PreCompact', 'completed'))
+      // The mark consolidation reads to leave the page out (tests/memory-runner/runtime.test.ts).
+      expect(digestMark(await w.page(sid(2)))).toBe('brief')
+      expect(await hot()).toBe(before)
+      expect(w.deps.writeHandoff).toHaveBeenCalledTimes(1)
+
+      // A short session going idle leaves the write another session is waiting for.
+      await w.session(sid(3), { typed: ['One', 'Two', 'Three'] })
+      await w.engine.onTaskEdge(edge(sid(3), 'Stop', 'idle'))
+      for (const [handle, t] of [...w.timers]) if (t.ms === LONG_IDLE_MS) await w.fire(handle)
+      const waiting = [...w.timers.keys()]
+      expect(waiting).toHaveLength(1)
+      await w.session(sid(4))
+      await w.engine.onTaskEdge(edge(sid(4), 'Stop', 'idle'))
+      for (const [handle, t] of [...w.timers]) if (t.ms === LONG_IDLE_MS) await w.fire(handle)
+      expect([...w.timers.keys()]).toEqual(waiting)
+      await w.fire(waiting[0]!)
+      const third = await hot()
+      expect(third).toContain('of b0000003')
+
+      // A later handoff of another session quotes no brief page, nor lists its branch.
+      await w.session(sid(5), { typed: [] })
+      await w.engine.onTaskEdge(edge(sid(5), 'SessionEnd', 'completed'))
+      expect(await hot()).not.toMatch(/of b0000002|of b0000004|feat\/other/)
+    } finally {
+      await w.done()
+    }
+  })
+
+  it('full sessions are caught up first', async () => {
+    const w = await briefWorld()
+    try {
+      // Twelve short sessions, all older than the two full ones.
+      const short: CatchUpSession[] = []
+      for (let n = 1; n <= 12; n++) short.push(await w.session(sid(n), { quiet: 100 - n }))
+      const full = [
+        await w.session(sid(21), { typed: ['One', 'Two', 'Three'], quiet: 20 }),
+        await w.session(sid(22), { typed: ['One', 'Two', 'Three'], quiet: 10 })
+      ]
+      const taken = await w.engine.catchUp([...short, ...full])
+      expect(taken).toEqual([sid(21), sid(22), ...short.slice(0, 8).map((s) => s.sessionId)])
+    } finally {
+      await w.done()
+    }
+  })
+
+  it('a brief page does not block the full one', async () => {
+    const w = await briefWorld()
+    const saved: DigestState[] = []
+    w.deps.saveState = (state) => void saved.push(state)
+    try {
+      // By the catch-up: the state file remembers the brief digest.
+      await w.session(sid(1))
+      await w.engine.onTaskEdge(edge(sid(1), 'SessionEnd', 'completed'))
+      expect(header(await w.page(sid(1)))).toContain(' · brief · ')
+      // And a brief page an import wrote, which leaves no state entry.
+      expect(await w.importIt(await w.session(sid(2)))).toBe('written')
+      const unchanged = await w.page(sid(2))
+      // Nothing new: neither path writes it again.
+      expect(await w.importIt(await w.session(sid(2)))).toBe('has-digest')
+      expect(await w.page(sid(2))).toBe(unchanged)
+
+      // Harnu was closed, and both sessions went on to three turns.
+      const grown = { typed: ['Where is the retry limit set?', 'Two', 'Three'] }
+      const first = await w.session(sid(1), grown)
+      const second = await w.session(sid(2), grown)
+      const reopened = createDigestEngine(w.deps, { state: saved.at(-1) })
+      expect(await reopened.catchUp([{ ...first, mtimeMs: NOW - 10 * 60_000 }])).toEqual([sid(1)])
+      expect(header(await w.page(sid(1)))).not.toContain('brief')
+      expect(await w.importIt(second)).toBe('written')
+      expect(header(await w.page(sid(2)))).not.toContain('brief')
+      // A full page is never followed by a brief one, and is a digest the import counts.
+      expect(await w.importIt(second)).toBe('has-digest')
+      reopened.close()
+    } finally {
+      await w.done()
+    }
+  })
+
+  it('a catch-up pass asks again about a session whose git failed', async () => {
+    const w = await briefWorld()
+    try {
+      const real = w.deps.gatherGit
+      let fail = 1
+      const failed = {
+        kind: 'repo' as const,
+        head: HEAD,
+        commits: [],
+        fileStats: [],
+        dirtyCount: 0
+      }
+      w.deps.gatherGit = async (...args) =>
+        fail-- > 0 ? { ...failed, failed: true as const } : real(...args)
+      const s = await w.session(sid(1), { commit: true, by: { turnOrigin: 'scheduled' } })
+      expect(await w.engine.catchUp([s])).toEqual([])
+      expect(await w.engine.catchUp([s])).toEqual([sid(1)])
+    } finally {
+      await w.done()
+    }
+  })
+
+  it('the catch-up does not repeat a brief page an import wrote', async () => {
+    const w = await briefWorld()
+    try {
+      // A git call stands for a commit until git is read, so the catch-up picks the session.
+      const s = await w.session(sid(1), { ranGit: true })
+      expect(await w.importIt(s)).toBe('written')
+      const once = await w.page(sid(1))
+      expect(header(once)).toContain(' · brief · ')
+      await w.engine.catchUp([s])
+      expect(await w.page(sid(1))).toBe(once)
+    } finally {
+      await w.done()
+    }
+  })
+
+  const three = { typed: ['Where is the retry limit set?', 'Two', 'Three'] }
+  const entries = (page: string): number => page.match(/^_Session /gm)?.length ?? 0
+  /** Sessions a program prompted, which ran git and committed nothing: worth no page. */
+  const scheduled = { ranGit: true as const, by: { turnOrigin: 'scheduled' } }
+
+  it('one run comes back to a brief session that grew or committed', async () => {
+    const w = await briefWorld()
+    try {
+      const a = await w.session(sid(1), { quiet: 40 })
+      const b = await w.session(sid(2), { quiet: 39 })
+      expect(await w.engine.catchUp([a, b])).toEqual([sid(1), sid(2)])
+      expect(await w.engine.catchUp([a, b])).toEqual([])
+      const grown = await w.session(sid(1), { ...three, quiet: 10 })
+      const committed = await w.session(sid(2), { commit: true, quiet: 9 })
+      expect(await w.engine.catchUp([grown, committed])).toEqual([sid(1), sid(2)])
+      expect(header(await w.page(sid(1)))).not.toContain('brief')
+      expect(header(await w.page(sid(2)))).not.toContain('brief')
+    } finally {
+      await w.done()
+    }
+  })
+
+  it('places of a catch-up pass go to what a session will really get', async () => {
+    const w = await briefWorld()
+    try {
+      const list: CatchUpSession[] = []
+      // Older than the full one: ten that read git only, ten that are worth nothing.
+      for (let n = 1; n <= 10; n++) {
+        const command = 'git merge-base main HEAD'
+        list.push(await w.session(sid(n), { command, quiet: 300 - n }))
+      }
+      for (let n = 11; n <= 20; n++) {
+        list.push(await w.session(sid(n), { ...scheduled, quiet: 200 - n }))
+      }
+      list.push(await w.session(sid(30), { ...three, quiet: 20 }))
+      const nine = Array.from({ length: 9 }, (_, i) => sid(i + 1))
+      expect(await w.engine.catchUp(list)).toEqual([sid(30), ...nine])
+      expect(await w.engine.catchUp(list)).toEqual([sid(10)])
+      expect(await w.page(sid(11))).toBe('')
+    } finally {
+      await w.done()
+    }
+  })
+
+  it('Cleanup gives a session with nothing to write no place and no count', async () => {
+    const w = await briefWorld()
+    try {
+      const list: CatchUpSession[] = []
+      for (let n = 1; n <= 20; n++) {
+        list.push(await w.session(sid(n), { ...scheduled, quiet: 500 - n }))
+      }
+      list.push(await w.session(sid(30), { ...three, quiet: 20 }))
+      expect(await w.orphans(list)).toMatchObject({ done: 1, total: 1 })
+      expect(await w.page(sid(30))).not.toBe('')
+    } finally {
+      await w.done()
+    }
+  })
+
+  it('Cleanup writes the full page of a session that committed after its brief one', async () => {
+    const w = await briefWorld()
+    try {
+      await w.session(sid(1))
+      await w.engine.onTaskEdge(edge(sid(1), 'SessionEnd', 'completed'))
+      const grown = await w.session(sid(1), { commit: true })
+      expect(await w.orphans([grown])).toMatchObject({ done: 1, total: 1 })
+      expect(header(await w.page(sid(1)))).not.toContain('brief')
+    } finally {
+      await w.done()
+    }
+  })
+
+  it('a git call stands for a commit where the commit cannot be read', async () => {
+    const w = await briefWorld()
+    try {
+      // The removed worktree's branch no longer resolves.
+      w.deps.gatherGit = async () => ({
+        kind: 'repo',
+        head: null,
+        commits: [],
+        fileStats: [],
+        dirtyCount: 0
+      })
+      const s = await w.session(sid(1), scheduled)
+      expect(await w.orphans([s])).toMatchObject({ done: 1, total: 1 })
+      expect(header(await w.page(sid(1)))).not.toContain('brief')
+      // A command that only reads is no commit, read or not.
+      const read = await w.session(sid(2), { command: 'git merge-base main HEAD' })
+      expect(await w.orphans([read])).toMatchObject({ done: 1, total: 1 })
+      expect(header(await w.page(sid(2)))).toContain(' · brief · ')
+    } finally {
+      await w.done()
+    }
+  })
+
+  it('`!` lines alone leave nothing', async () => {
+    const w = await briefWorld()
+    try {
+      const bang = (c: string): string[] => [
+        `<bash-input>${c}</bash-input>`,
+        '<bash-stdout>ok</bash-stdout><bash-stderr></bash-stderr>'
+      ]
+      const typed = [...bang('ls'), ...bang('pwd'), ...bang('date')]
+      const s = await w.session(sid(1), { typed, answered: false })
+      await w.engine.onTaskEdge(edge(sid(1), 'SessionEnd', 'completed'))
+      expect(await w.engine.catchUp([s])).toEqual([])
+      expect(await w.importIt(s)).toBe('too-short')
+      expect(await w.orphans([s])).toMatchObject({ done: 0, total: 0 })
+      expect(await w.page(sid(1))).toBe('')
+    } finally {
+      await w.done()
+    }
+  })
+
+  it('a brief page holds one brief entry', async () => {
+    const w = await briefWorld()
+    try {
+      await w.session(sid(1))
+      await w.engine.onTaskEdge(edge(sid(1), 'SessionEnd', 'completed'))
+      // Others commit: HEAD moves, and nothing new was typed here.
+      w.deps.gatherGit = async () => ({
+        kind: 'repo',
+        head: 'd'.repeat(40),
+        commits: [],
+        fileStats: [],
+        dirtyCount: 0
+      })
+      await w.engine.onTaskEdge(edge(sid(1), 'SessionEnd', 'completed'))
+      expect(entries(await w.page(sid(1)))).toBe(1)
+    } finally {
+      await w.done()
+    }
+  })
+
+  it('a full page gets no brief entry on top', async () => {
+    const w = await briefWorld()
+    try {
+      await w.session(sid(1), three)
+      await w.engine.onTaskEdge(edge(sid(1), 'SessionEnd', 'completed'))
+      const full = await w.page(sid(1))
+      // An app whose state file is gone reads a transcript that looks short.
+      const fresh = createDigestEngine(w.deps)
+      await w.session(sid(1))
+      await fresh.onTaskEdge(edge(sid(1), 'SessionEnd', 'completed'))
+      expect(await w.page(sid(1))).toBe(full)
+      fresh.close()
+    } finally {
+      await w.done()
+    }
+  })
+
+  it('an unreadable page counts as a digest, and only brief pages as none', async () => {
+    const w = await briefWorld()
+    try {
+      expect(await holdsDigest(w.memory)).toBe(false)
+      await w.session(sid(1))
+      await w.engine.onTaskEdge(edge(sid(1), 'SessionEnd', 'completed'))
+      expect(await holdsDigest(w.memory)).toBe(false)
+      await mkdir(join(w.memory, 'sessions', '2026-11-03-b0000002.md'))
+      expect(await hasSessionDigest(w.memory, sid(2))).toBe(true)
+      expect(await holdsDigest(w.memory)).toBe(true)
+    } finally {
+      await w.done()
+    }
+  })
+
+  const second = 'Where is the second limit set?'
+  const two = { typed: ['Where is the retry limit set?', second] }
+
+  it('a brief page tells the session as it is now, by every path', async () => {
+    const w = await briefWorld()
+    try {
+      const edgeOf = (s: CatchUpSession, event: string, state: string) =>
+        w.engine.onTaskEdge(edge(s.sessionId, event, state))
+      const paths: [string, (s: CatchUpSession) => unknown][] = [
+        ['end', (s) => edgeOf(s, 'SessionEnd', 'completed')],
+        ['compaction', (s) => edgeOf(s, 'PreCompact', 'completed')],
+        [
+          'idle',
+          async (s) => {
+            await edgeOf(s, 'Stop', 'idle')
+            for (const [handle, t] of [...w.timers]) {
+              if (t.ms === LONG_IDLE_MS) await w.fire(handle)
+            }
+          }
+        ],
+        ['catch-up', (s) => w.engine.catchUp([s])],
+        ['import', (s) => w.importIt(s)],
+        ['Cleanup', (s) => w.orphans([s])]
+      ]
+      for (const [i, [name, write]] of paths.entries()) {
+        const id = sid(i + 1)
+        await edgeOf(await w.session(id), 'SessionEnd', 'completed')
+        const grown = await w.session(id, two)
+        await write(grown)
+        const page = await w.page(id)
+        expect(entries(page), name).toBe(1)
+        expect(page, name).toContain('Answer 1 of')
+        await write(grown)
+        expect(await w.page(id), name).toBe(page)
+      }
+    } finally {
+      await w.done()
+    }
+  })
+
+  it('a brief page is rewritten for a new prompt or answer, and for nothing else', async () => {
+    const w = await briefWorld()
+    try {
+      const end = () => w.engine.onTaskEdge(edge(sid(1), 'SessionEnd', 'completed'))
+      const files = () => readdir(join(w.memory, 'sessions'))
+      await w.session(sid(1))
+      await end()
+      const first = await w.page(sid(1))
+      await w.session(sid(1), { pending: second })
+      await end()
+      const asked = await w.page(sid(1))
+      expect(asked).not.toBe(first)
+      expect(entries(asked)).toBe(1)
+      await w.session(sid(1), two)
+      await end()
+      const answered = await w.page(sid(1))
+      expect(entries(answered)).toBe(1)
+      expect(answered).toContain('Answer 1 of')
+
+      // A day later: nothing new writes nothing, and something new stays on the same page.
+      w.deps.now = () => NOW + 24 * 3_600_000
+      await end()
+      expect(await w.page(sid(1))).toBe(answered)
+      await w.session(sid(1), { ...two, more: ['It moved to limits.ts.'] })
+      await end()
+      expect(await w.page(sid(1))).toContain('It moved to limits.ts.')
+      expect(entries(await w.page(sid(1)))).toBe(1)
+      expect(await files()).toHaveLength(1)
+    } finally {
+      await w.done()
+    }
+  })
+
+  it('a brief entry a person edited is kept, and the new one goes below', async () => {
+    const w = await briefWorld()
+    try {
+      const end = () => w.engine.onTaskEdge(edge(sid(1), 'SessionEnd', 'completed'))
+      const pageFile = async (): Promise<string> => {
+        const [name] = await readdir(join(w.memory, 'sessions'))
+        return join(w.memory, 'sessions', name!)
+      }
+      await w.session(sid(1))
+      await end()
+      const file = await pageFile()
+      const mine = (await readFile(file, 'utf8')).replace('set in the config', 'set in limits.ts')
+      await writeFile(file, mine)
+
+      await w.session(sid(1), two)
+      await end()
+      let page = await w.page(sid(1))
+      expect(entries(page)).toBe(2)
+      expect(page.startsWith(mine.trimEnd())).toBe(true)
+
+      // The entry added below is as Harnu wrote it, so it is the one rewritten.
+      await w.session(sid(1), { ...two, more: ['And it is three.'] })
+      await end()
+      page = await w.page(sid(1))
+      expect(entries(page)).toBe(2)
+      expect(page).toContain('set in limits.ts')
+      expect(page).toContain('And it is three.')
+
+      // A note a person wrote under it keeps it too.
+      await appendFile(await pageFile(), 'My own note.\n')
+      await w.session(sid(1), { ...two, more: ['And it is three.', 'And now four.'] })
+      await end()
+      page = await w.page(sid(1))
+      expect(entries(page)).toBe(3)
+      expect(page).toContain('My own note.')
+    } finally {
+      await w.done()
+    }
+  })
+
+  it('a page that holds a full entry is never rewritten', async () => {
+    const w = await briefWorld()
+    try {
+      const end = () => w.engine.onTaskEdge(edge(sid(1), 'SessionEnd', 'completed'))
+      await w.session(sid(1))
+      await end()
+      const [name] = await readdir(join(w.memory, 'sessions'))
+      const file = join(w.memory, 'sessions', name!)
+      const full = '_Session `b0000001` · ended · auto-digest · evidence: commits_'
+      const both = `# Before\n\n${full}\n\n${await readFile(file, 'utf8')}`
+      await writeFile(file, both)
+      await w.session(sid(1), two)
+      await end()
+      expect(await readFile(file, 'utf8')).toBe(both)
+    } finally {
+      await w.done()
     }
   })
 })

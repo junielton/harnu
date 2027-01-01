@@ -36,6 +36,9 @@ import type {
 } from '../main/browser/state-types'
 import type { TerminalChipState } from '../main/terminal-registry'
 import type { CardView } from '../main/your-move/core'
+import type { MemoryImportAction, MemoryImportResult } from '../main/memory-import-ipc'
+import type { ImportState as MemoryImportState } from '../main/mcp/digest-import'
+export type { MemoryImportResult, MemoryImportState }
 import type {
   InspectNowResult,
   YourMoveExitResult,
@@ -168,7 +171,42 @@ import type { CanvasAttachInput, CanvasAttachResult } from '../main/canvas-asset
 import type { CanvasReadResult } from '../main/canvas-read'
 import type { CanvasWriteResult } from '../main/canvas-write'
 import type { WorktreeMdProbeResult, WorktreeMdCreateResult } from '../main/worktree-md-ipc'
-import type { MemoryReadResult } from '../main/memory-ipc'
+import type {
+  ApprovalSetResult,
+  ConsolidationSetResult,
+  ConsolidationViewResult,
+  GlobalAcceptResult,
+  GlobalListResult,
+  GlobalRejectResult,
+  GlobalRetireResult,
+  HandoffInjectionResult,
+  KeptCountResult,
+  KeptForgetResult,
+  LastInjectionResult,
+  MemoryChecksDismissResult,
+  MemoryChecksResult,
+  MemoryGraphResult,
+  MemoryPageResult,
+  MemoryReadResult,
+  ProposalActionResult,
+  ProposalsResult,
+  SessionDigestsResult,
+  CaptureDefaultResult,
+  WaitingRepo
+} from '../main/memory-ipc'
+import type { CheckRow } from '../main/memory-checks'
+import type { Accept } from '../main/memory-runner/proposals'
+import type {
+  AcceptRemovalResult,
+  ClearHistoryResult,
+  LoadBackupResult,
+  SaveBackupResult,
+  HistoryListResult,
+  HistoryStatusResult,
+  MemoryScope,
+  RestoreMemoryResult,
+  RestorePageResult
+} from '../main/memory-history-ipc'
 import type {
   FolderMemoryLocationResult,
   SetGlobalResult,
@@ -187,6 +225,7 @@ import type {
 } from '../main/roadmap-core'
 import type {
   RoadmapLoadResult,
+  RoadmapMemoryEvent,
   RoadmapPeekResult,
   RoadmapWriteCode,
   RoadmapDispatchPlan,
@@ -377,7 +416,34 @@ export type {
 // Confined project-memory read result (T79 S3). The memory UI's wire shape: the
 // `{ ok, data }` bundle (hot/decisions/timeline) or a `{ ok:false, code }` steer.
 // `DigestMeta` is the timeline row; `MemoryPaneData` the bundle.
-export type { MemoryReadResult } from '../main/memory-ipc'
+export type { MemoryReadResult, MemoryGraphResult } from '../main/memory-ipc'
+export type { InjectionRecord } from '../main/handoff-injection'
+export type { CheckList, CheckRow } from '../main/memory-checks'
+export type { CaptureDefaultResult, SessionDigestsResult } from '../main/memory-ipc'
+export type {
+  AcceptRemovalResult,
+  ClearHistoryResult,
+  LoadBackupResult,
+  SaveBackupResult,
+  HistoryListResult,
+  HistoryStatusResult,
+  MemoryScope,
+  RestoreMemoryResult,
+  RestorePageResult
+} from '../main/memory-history-ipc'
+export type { BringBack, HistoryRow, LeftWhy, Written } from '../main/memory-history-restore'
+export type { HeldPage, HistoryStatus, LeftOutFile } from '../main/mcp/memory-history-core'
+export type { MemoryGraph, MemoryGraphNode } from '../main/mcp/memory-store'
+export type {
+  GlobalListResult,
+  GlobalAcceptResult,
+  GlobalRejectResult,
+  GlobalRetireResult
+} from '../main/memory-ipc'
+export type { AcceptedRow, PendingRow } from '../main/mcp/memory-global-store'
+export type { ConsolidationView, TickReport } from '../main/memory-runner/runtime'
+export type { LaneRow, Lane, ActionCode } from '../main/memory-runner/proposals'
+export type { WaitingRepo } from '../main/memory-ipc'
 export type { MemoryPaneData } from '../main/mcp/memory-store'
 export type { DigestMeta } from '../main/mcp/memory-core'
 // T89 configurable memory location: the config union + the IPC envelopes the
@@ -409,6 +475,7 @@ export type {
 } from '../main/roadmap-core'
 export type {
   RoadmapLoadResult,
+  RoadmapMemoryEvent,
   RoadmapPeekCard,
   RoadmapPeekResult,
   RoadmapWriteCode,
@@ -2108,6 +2175,130 @@ const api = {
   // Harnu folders. Reads never scaffold — an absent memory returns `exists:false`.
   memoryRead: (folder: string): Promise<MemoryReadResult> =>
     ipcRenderer.invoke('memory:read', { folder }),
+  // Memory safe store S-3: a memory's history, and bringing a page or all of it back.
+  memoryHistoryStatus: (scope: MemoryScope): Promise<HistoryStatusResult> =>
+    ipcRenderer.invoke('memoryHistory:status', scope),
+  memoryHistoryList: (
+    scope: MemoryScope,
+    opts: { page?: string; cursor?: string } = {}
+  ): Promise<HistoryListResult> => ipcRenderer.invoke('memoryHistory:list', { ...opts, ...scope }),
+  memoryHistoryRestorePage: (
+    scope: MemoryScope,
+    change: { commit: string; page: string; confirm?: string }
+  ): Promise<RestorePageResult> =>
+    ipcRenderer.invoke('memoryHistory:restorePage', { ...change, ...scope }),
+  memoryHistoryRestoreMemory: (
+    scope: MemoryScope,
+    confirm?: string
+  ): Promise<RestoreMemoryResult> =>
+    ipcRenderer.invoke('memoryHistory:restoreMemory', { ...scope, confirm }),
+  memoryHistoryAcceptRemoval: (scope: MemoryScope, token?: string): Promise<AcceptRemovalResult> =>
+    ipcRenderer.invoke('memoryHistory:acceptRemoval', { ...scope, token }),
+  // Memory safe store S-5: the history as one file, and Clear history. Main asks for the file;
+  // `title` is the dialog's, and `confirm` the token of the question that was shown.
+  memoryBackupSave: (scope: MemoryScope, title: string): Promise<SaveBackupResult> =>
+    ipcRenderer.invoke('memoryHistory:saveBackup', { ...scope, title }),
+  memoryBackupLoad: (
+    scope: MemoryScope,
+    title: string,
+    confirm?: string
+  ): Promise<LoadBackupResult> =>
+    ipcRenderer.invoke('memoryHistory:loadBackup', { ...scope, title, confirm }),
+  memoryHistoryClear: (scope: MemoryScope, confirm?: string): Promise<ClearHistoryResult> =>
+    ipcRenderer.invoke('memoryHistory:clear', { ...scope, confirm }),
+  // Memory U2: the newest boot injection of a folder's memory, and the folder's switch for it.
+  memoryLastInjection: (folder: string): Promise<LastInjectionResult> =>
+    ipcRenderer.invoke('memory:lastInjection', { folder }),
+  memoryHandoffInjectionGet: (folder: string): Promise<HandoffInjectionResult> =>
+    ipcRenderer.invoke('memory:handoffInjection:get', { folder }),
+  memoryHandoffInjectionSet: (folder: string, enabled: boolean): Promise<HandoffInjectionResult> =>
+    ipcRenderer.invoke('memory:handoffInjection:set', { folder, enabled }),
+  // Whether a folder with no switch of its own is captured (Settings → Memory). Off also erases
+  // what is kept of folders that are not on; `untilEnd` waits for a change still in the making.
+  memoryCaptureDefaultGet: (untilEnd?: boolean): Promise<CaptureDefaultResult> =>
+    ipcRenderer.invoke('memory:captureDefault:get', { untilEnd }),
+  memoryCaptureDefaultSet: (enabled: boolean): Promise<CaptureDefaultResult> =>
+    ipcRenderer.invoke('memory:captureDefault:set', { enabled }),
+  // The folder's switch for session digests.
+  memorySessionDigestsGet: (folder: string): Promise<SessionDigestsResult> =>
+    ipcRenderer.invoke('memory:sessionDigests:get', { folder }),
+  memorySessionDigestsSet: (folder: string, enabled: boolean): Promise<SessionDigestsResult> =>
+    ipcRenderer.invoke('memory:sessionDigests:set', { folder, enabled }),
+  // Prompts and replies kept from transcripts that are gone: how many sessions, and erasing them.
+  // A count over a Forget that runs long answers `forgetting`; `untilEnd` waits for the number.
+  memoryKeptCount: (folder: string, untilEnd?: boolean): Promise<KeptCountResult> =>
+    ipcRenderer.invoke('memory:kept:count', { folder, untilEnd }),
+  memoryKeptForget: (folder: string): Promise<KeptForgetResult> =>
+    ipcRenderer.invoke('memory:kept:forget', { folder }),
+  // The operator's import of digests for older sessions: count, run, stop; changes are pushed.
+  memoryImport: (folder: string, action: MemoryImportAction): Promise<MemoryImportResult> =>
+    ipcRenderer.invoke('memory:import', { folder, action }),
+  onMemoryImportChanged: (
+    cb: (change: { checkout: string; state: MemoryImportState }) => void
+  ): (() => void) => {
+    const listener = (_e: unknown, change: { checkout: string; state: MemoryImportState }): void =>
+      cb(change)
+    ipcRenderer.on('memory:import:changed', listener)
+    return () => ipcRenderer.removeListener('memory:import:changed', listener)
+  },
+  // Memory U4: the pages of a repo's memory that link to each other. `rebuild` reads them all again.
+  memoryGraph: (folder: string, rebuild: boolean): Promise<MemoryGraphResult> =>
+    ipcRenderer.invoke('memory:graph', { folder, rebuild }),
+  // Memory U3: a repo's consolidation switch (off by default) and what its last sweep did.
+  memoryConsolidationSet: (folder: string, on: boolean): Promise<ConsolidationSetResult> =>
+    ipcRenderer.invoke('memory:consolidation:set', { folder, on }),
+  memoryConsolidationView: (folder: string): Promise<ConsolidationViewResult> =>
+    ipcRenderer.invoke('memory:consolidation:view', { folder }),
+  // Memory U3: the approval switch, the proposals that wait and the ones that can be reverted.
+  memoryApprovalSet: (folder: string, on: boolean): Promise<ApprovalSetResult> =>
+    ipcRenderer.invoke('memory:approval:set', { folder, on }),
+  memoryProposals: (folder: string): Promise<ProposalsResult> =>
+    ipcRenderer.invoke('memory:proposals:list', { folder }),
+  memoryProposalAccept: (args: Accept & { folder: string }): Promise<ProposalActionResult> =>
+    ipcRenderer.invoke('memory:proposals:accept', args),
+  memoryProposalReject: (folder: string, id: string): Promise<ProposalActionResult> =>
+    ipcRenderer.invoke('memory:proposals:reject', { folder, id }),
+  memoryProposalRevert: (folder: string, id: string): Promise<ProposalActionResult> =>
+    ipcRenderer.invoke('memory:proposals:revert', { folder, id }),
+  memoryClaimAnnouncement: (): Promise<boolean> => ipcRenderer.invoke('memory:claimAnnouncement'),
+  memoryFolderExists: (folder: string): Promise<boolean> =>
+    ipcRenderer.invoke('memory:folderExists', folder),
+  memoryProposalsWaiting: (): Promise<{ ok: true; data: WaitingRepo[] }> =>
+    ipcRenderer.invoke('memory:proposals:waiting'),
+  onMemoryProposalsChanged: (cb: () => void): (() => void) => {
+    const handler = (): void => cb()
+    ipcRenderer.on('memory:proposals:changed', handler)
+    return () => ipcRenderer.removeListener('memory:proposals:changed', handler)
+  },
+  // Memory U4: the global memory and the operator's doors to it. No MCP verb does any of these.
+  memoryGlobalList: (): Promise<GlobalListResult> => ipcRenderer.invoke('memory:global:list'),
+  memoryGlobalAccept: (id: string, version: string): Promise<GlobalAcceptResult> =>
+    ipcRenderer.invoke('memory:global:accept', { id, version }),
+  memoryGlobalReject: (id: string): Promise<GlobalRejectResult> =>
+    ipcRenderer.invoke('memory:global:reject', { id }),
+  memoryGlobalRetire: (page: string): Promise<GlobalRetireResult> =>
+    ipcRenderer.invoke('memory:global:retire', { page }),
+  onMemoryGlobalChanged: (cb: () => void): (() => void) => {
+    const handler = (): void => cb()
+    ipcRenderer.on('memory:global:changed', handler)
+    return () => ipcRenderer.removeListener('memory:global:changed', handler)
+  },
+  // Safe store S-10: what of a repository's memory needs a look, and the operator's Dismiss.
+  memoryChecks: (folder: string): Promise<MemoryChecksResult> =>
+    ipcRenderer.invoke('memory:checks:list', { folder }),
+  memoryChecksDismiss: (
+    folder: string,
+    flag: CheckRow['flag']
+  ): Promise<MemoryChecksDismissResult> =>
+    ipcRenderer.invoke('memory:checks:dismiss', { folder, flag }),
+  onMemoryChecksChanged: (cb: (dir: string) => void): (() => void) => {
+    const handler = (_e: unknown, dir: string): void => cb(dir)
+    ipcRenderer.on('memory:checks:changed', handler)
+    return () => ipcRenderer.removeListener('memory:checks:changed', handler)
+  },
+  /** A typed page or a digest of the repository's memory. */
+  memoryPageRead: (folder: string, page: string): Promise<MemoryPageResult> =>
+    ipcRenderer.invoke('memory:page:read', { folder, page }),
   // T89: configurable memory location. The GLOBAL default (Settings → Memory):
   memoryLocationGetGlobal: (): Promise<MemoryLocationConfig> =>
     ipcRenderer.invoke('memoryLocation:getGlobal'),
@@ -2329,6 +2520,8 @@ const api = {
   ): (() => void) => subscribe('roadmap:card:added', cb),
   onRoadmapCardChanged: (cb: (payload: RoadmapCardEvent) => void): (() => void) =>
     subscribe('roadmap:card:changed', cb),
+  onRoadmapMemory: (cb: (payload: RoadmapMemoryEvent) => void): (() => void) =>
+    subscribe('roadmap:memory', cb),
   onRoadmapCardRemoved: (cb: (payload: RoadmapCardRemovedEvent) => void): (() => void) =>
     subscribe('roadmap:card:removed', cb),
   // T113: background manifest-drain progress (main-driven). The board renders

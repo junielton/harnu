@@ -1,4 +1,24 @@
-import { describe, it, expect } from 'vitest'
+import { randomUUID } from 'node:crypto'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { promises as fs } from 'node:fs'
+import * as path from 'node:path'
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
+
+// The wired memory verbs are driven through the real gate and handler below; Electron is the
+// only stub, and its `userData` is a temp dir so no real setting is read.
+const electron = vi.hoisted(() => ({ userData: '/nonexistent' }))
+vi.mock('electron', () => ({
+  app: {
+    isPackaged: false,
+    getPath: (): string => electron.userData,
+    getAppPath: (): string => process.cwd()
+  },
+  dialog: {},
+  shell: {},
+  BrowserWindow: class {},
+  ipcMain: { handle: (): void => {}, on: (): void => {} }
+}))
+
 import {
   buildMemoryIndex,
   buildMemoryWrite,
@@ -9,12 +29,12 @@ import {
   formatMemoryDate,
   grepMemory,
   hash8,
-  HOT_MAX_WORDS,
   lintSecrets,
   MEMORY_ENTRY_MAX_CHARS,
   memoryDirFor,
   parseCardMeta,
   parseMemoryPage,
+  parseProvenanceLine,
   renderProvenance,
   resolveMemoryCheckout,
   resolveMemoryDir,
@@ -25,6 +45,16 @@ import {
   type ParsedMemoryPage,
   type Provenance
 } from '../src/main/mcp/memory-core'
+import { parseTypedPage } from '../src/main/mcp/memory-pages-core'
+import { mintScopedBearer } from '../src/main/mcp/scope'
+import { appendMemoryEntry } from '../src/main/mcp/memory-store'
+import { WIRED_TOOLS, type ToolHandlerCtx } from '../src/main/mcp/tool-handlers'
+import { buildPlanInput } from '../src/main/mcp/plan-input'
+import { planToolCall } from '../src/main/mcp/plan-tool-call'
+import { realTmpdir } from './helpers/tmp'
+import { useFakeHome } from './helpers/fake-home'
+
+useFakeHome()
 
 /**
  * T79 S1 — the pure Project Memory core: storage keying, the page traversal
@@ -116,6 +146,16 @@ describe('configurable storage location (T89)', () => {
       expect(
         resolveMemoryDir('/home/u/repo', '/home/u/repo/.git', { mode: 'central', root: '  ' })
       ).toBe('/home/u/repo/.harnu/memory')
+    })
+
+    it.each([
+      ['no root at all', { mode: 'central' }],
+      ['a number for its root', { mode: 'central', root: 7 }]
+    ])('falls back to in-project for a central record with %s', (_, record) => {
+      const broken = record as unknown as MemoryLocationConfig
+      expect(resolveMemoryDir('/home/u/repo', '/home/u/repo/.git', broken)).toBe(
+        resolveMemoryDir('/home/u/repo', '/home/u/repo/.git')
+      )
     })
 
     it('a folder outside git + central still uses the folder-local checkout for the key', () => {
@@ -338,11 +378,11 @@ describe('validateEntry (caps + appendability + secrets)', () => {
     expect(validateEntry(page(), 'a'.repeat(MEMORY_ENTRY_MAX_CHARS + 1)).ok).toBe(false)
   })
 
-  it('refuses a hot (replace) snapshot over the word cap', () => {
-    const tooMany = Array.from({ length: HOT_MAX_WORDS + 1 }, (_, i) => `w${i}`).join(' ')
-    expect(validateEntry(page({ mode: 'replace' }), tooMany).ok).toBe(false)
-    const ok = Array.from({ length: HOT_MAX_WORDS }, (_, i) => `w${i}`).join(' ')
-    expect(validateEntry(page({ mode: 'replace' }), ok)).toEqual({ ok: true })
+  it('takes a hot (replace) entry as a note: 1,200 characters and no marker', () => {
+    const hot = page({ mode: 'replace' })
+    expect(validateEntry(hot, 'n'.repeat(1_200))).toEqual({ ok: true })
+    expect(validateEntry(hot, 'n'.repeat(1_201)).ok).toBe(false)
+    expect(validateEntry(hot, 'a <!-- harnu:notes:end --> b').ok).toBe(false)
   })
 
   it('refuses an entry that carries an obvious secret (naming the kind, not the value)', () => {
@@ -372,6 +412,29 @@ describe('lintSecrets', () => {
     expect(lintSecrets('We decided to use grep for v1; embeddings deferred to S5.')).toEqual({
       ok: true
     })
+  })
+})
+
+describe('lintSecrets refuses a Harnu bearer', () => {
+  // Minted at run time: a bearer is never a literal in the repo.
+  const bearer = mintScopedBearer(randomUUID(), { role: 'observer', folder: '/work/example-web' })
+
+  it('refuses a scoped-credential bearer wherever it sits in the text', () => {
+    for (const text of [bearer, `the call answered with ${bearer} in it`, `"${bearer}"`]) {
+      expect(lintSecrets(text)).toEqual({ ok: false, kind: 'harnu-scoped-bearer' })
+    }
+  })
+
+  it('refuses it through the entry check that guards a memory write', () => {
+    const page = parseMemoryPage('decisions')
+    if (!page.ok) throw new Error('decisions is a page')
+    expect(validateEntry(page.value, `the step used ${bearer}`).ok).toBe(false)
+  })
+
+  it('passes prose that only names the prefix', () => {
+    expect(
+      lintSecrets('A spawned session presents an scp_ bearer. See scp_<payload>.<mac>.')
+    ).toEqual({ ok: true })
   })
 })
 
@@ -477,7 +540,7 @@ describe('parseCardMeta', () => {
 })
 
 describe('buildMemoryIndex (deterministic)', () => {
-  it('groups cards by status in the canonical order', () => {
+  it('lists the in-progress cards before the ready ones and no other status', () => {
     const md = buildMemoryIndex({
       hasHot: true,
       hasDecisions: true,
@@ -492,15 +555,60 @@ describe('buildMemoryIndex (deterministic)', () => {
     })
     expect(md).toContain('# Harnu — memory index (auto-generated)')
     expect(md).toContain('updated 2026-07-06')
-    // ready before in-progress before backlog.
-    expect(md.indexOf('**ready**')).toBeLessThan(md.indexOf('**in-progress**'))
-    expect(md.indexOf('**in-progress**')).toBeLessThan(md.indexOf('**backlog**'))
+    expect(md.indexOf('## In progress')).toBeLessThan(md.indexOf('## Ready'))
     expect(md).toContain('[[roadmap/T74|T74: Markdown]]')
+    expect(md).toContain('[[roadmap/T67|T67: Fleet]]')
+    expect(md).not.toContain('T80')
+    expect(md).toContain('roadmap/** — cards (1 file = 1 item, `status` frontmatter). 3 cards.')
     expect(md).toContain('sessions/** — session digests. 1 files.')
     expect(md).toContain('archive/** — frozen, read-only history. 2 files.')
   })
 
-  it('handles a card with no status (trails under no-status)', () => {
+  it('index is capped and points at the cards view', () => {
+    const cards = Array.from({ length: 800 }, (_, i) => {
+      const status = i < 60 ? 'in-progress' : i < 120 ? 'ready' : i % 2 ? 'backlog' : 'done'
+      const id = `T${String(i + 1).padStart(4, '0')}`
+      return {
+        page: `roadmap/${id}-memory-ch-${(i % 9) + 1}-slice-${i + 1}-tiered-read-capped-index`,
+        id,
+        title: `Memory ch.${(i % 9) + 1} · slice ${i + 1} · tiered read, capped index and a long title`,
+        status
+      }
+    })
+    const input = {
+      hasHot: true,
+      hasDecisions: true,
+      cards,
+      sessions: Array.from(
+        { length: 1300 },
+        (_, i) => `2025-01-01-${String(i).padStart(8, '0')}.md`
+      ),
+      archive: ['a.md', 'b.md', 'c.md'],
+      generatedAt: '2026-11-09'
+    }
+    const md = buildMemoryIndex(input)
+    // D-1/F-3: at most 8,192 bytes, whatever the corpus.
+    expect(Buffer.byteLength(md, 'utf8')).toBeLessThanOrEqual(8_192)
+    // Layers with their counts survive.
+    expect(md).toContain('roadmap/** — cards (1 file = 1 item, `status` frontmatter). 800 cards.')
+    expect(md).toContain('sessions/** — session digests. 1300 files.')
+    expect(md).toContain('archive/** — frozen, read-only history. 3 files.')
+    // The active cards are listed in-progress first; the tail that does not fit is counted, and
+    // no other status group is listed.
+    const listed = md.match(/^- \[\[roadmap\//gm) ?? []
+    expect(md).toContain('[[roadmap/T0001-')
+    expect(listed.length).toBeGreaterThan(0)
+    expect(listed.length).toBeLessThan(120)
+    expect(md).toContain(`_${120 - listed.length} more active cards are not listed here._`)
+    expect(md).not.toContain('T0121:')
+    expect(md).not.toMatch(/\*\*(backlog|done|review)\*\*/)
+    // The rest is one call away.
+    expect(md).toContain("memory_read({ folder, page: 'cards' })")
+    // Deterministic: the same tree regenerates byte-identical.
+    expect(buildMemoryIndex(input)).toBe(md)
+  })
+
+  it('handles a card with no status (counted in the layers, not listed)', () => {
     const md = buildMemoryIndex({
       hasHot: false,
       hasDecisions: false,
@@ -509,7 +617,8 @@ describe('buildMemoryIndex (deterministic)', () => {
       archive: [],
       generatedAt: '2026-07-06'
     })
-    expect(md).toContain('**no-status**')
+    expect(md).toContain('1 cards.')
+    expect(md).not.toContain('T1')
     expect(md).not.toContain('hot.md** — where we left off')
   })
 
@@ -568,5 +677,209 @@ describe('grepMemory (v1 query)', () => {
 
   it('returns nothing for an empty query', () => {
     expect(grepMemory(files, '   ')).toEqual({ matches: [], truncated: false })
+  })
+})
+
+describe('pages are indexed, grepped and listed', () => {
+  let repo: string
+  let memoryDir: string
+
+  beforeEach(async () => {
+    repo = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-pages-mcp-'))
+    memoryDir = path.join(repo, '.harnu', 'memory')
+    electron.userData = path.join(repo, 'user-data')
+  })
+  afterEach(async () => {
+    await fs.rm(repo, { recursive: true, force: true })
+  })
+
+  /** The fields of the three verbs' answers that the assertions read. */
+  interface Body {
+    content?: string
+    page?: string
+    entryId?: string
+    nextCursor?: string
+    matches?: { supersededBy?: { page: string } }[]
+    memory?: { counts: { pages?: number }; more: { pages?: string } }
+    graph?: string
+    pages?: { page: string; via: string }[]
+    truncated?: boolean
+  }
+
+  /** One verb as an MCP session calls it: translator, gate, then the wired handler. */
+  async function call(
+    tool: 'memory_read' | 'memory_append' | 'memory_query',
+    args: Record<string, unknown>,
+    caller?: ToolHandlerCtx['caller']
+  ): Promise<{ refused?: string; body: Body }> {
+    const input = buildPlanInput(tool, { folder: repo, ...args }, repo)
+    const plan = planToolCall({
+      tool,
+      input,
+      policy: { serverEnabled: true, allowFolders: [repo], knownRoots: [repo] },
+      now: FIXED_NOW
+    })
+    if (plan.verdict === 'deny') return { refused: plan.auditRecord.result, body: {} }
+    const handler = WIRED_TOOLS.find((t) => t.op === tool)!.handler!
+    const res: CallToolResult = await handler({ folder: repo, ...args }, {
+      folder: repo,
+      folders: [],
+      denyFolders: [],
+      bridge: undefined,
+      ...(caller ? { caller } : {})
+    } as ToolHandlerCtx)
+    const text = (res.content[0] as { text: string }).text
+    return res.isError ? { refused: text, body: {} } : { body: JSON.parse(text) as Body }
+  }
+
+  const LINK = '[[sessions/2026-11-04-7d2ce4e5]]'
+  const typed = (title: string, extra: Record<string, unknown> = {}) => ({
+    page: 'pages/gotcha-x',
+    title,
+    entry: 'The watcher misses the first event after a rename.',
+    evidence: [LINK],
+    ...extra
+  })
+
+  it('memory_append from an MCP session writes a typed page with author: agent', async () => {
+    const res = await call('memory_append', typed('Watcher misses a rename', { author: 'human' }))
+    expect(res.body).toMatchObject({
+      ok: true,
+      op: 'memory_append',
+      page: 'pages/gotcha-watcher-misses-a-rename',
+      file: 'pages/gotcha-watcher-misses-a-rename.md',
+      entryId: expect.stringMatching(/^e-[0-9a-f]{8}$/)
+    })
+    const read = await call('memory_read', { page: res.body.page })
+    expect(parseTypedPage(read.body.content!)?.fields).toMatchObject({
+      author: 'agent',
+      title: 'Watcher misses a rename',
+      evidence: [LINK]
+    })
+  })
+
+  it('memory_append supersedes and watches through the gate on a typed page', async () => {
+    const old = await call('memory_append', typed('Old', { watches: ['src/main/watcher.ts'] }))
+    const next = await call('memory_append', typed('New', { supersedes: old.body.entryId }))
+    expect(next.body.ok).toBe(true)
+    const hits = await call('memory_query', { query: 'title: Old' })
+    expect(hits.body.matches![0].supersededBy).toMatchObject({ page: next.body.page })
+  })
+
+  it('refuses what the page gate and the store refuse', async () => {
+    const none = await call('memory_append', typed('No evidence', { evidence: undefined }))
+    expect(none.refused).toContain('BAD_ENTRY')
+    const token = 'ghp_' + 'a'.repeat(36)
+    const secret = await call('memory_append', typed(`Use ${token}`))
+    expect(secret.refused).toMatch(/^BAD_ARGS/)
+    expect(secret.refused).not.toContain(token)
+    for (const args of [{ title: 'x' }, { evidence: [LINK] }]) {
+      const res = await call('memory_append', { page: 'decisions', entry: 'x', ...args })
+      expect(res.refused).toContain('typed page')
+    }
+    await expect(fs.readdir(memoryDir)).rejects.toThrow()
+  })
+
+  it('memory_query greps a typed page', async () => {
+    await call('memory_append', typed('Watcher misses a rename'))
+    const res = await call('memory_query', { query: 'first event after a rename' })
+    // Pages holding only some of the words follow; one page holds them all.
+    expect(res.body.pages!.filter((p) => !p.missing).map((p) => p.page)).toEqual([
+      'pages/gotcha-watcher-misses-a-rename'
+    ])
+    expect(res.body.matches[0].page).toBe('pages/gotcha-watcher-misses-a-rename')
+  })
+
+  const linked = async (): Promise<void> => {
+    // Written by hand: `memory_append` never creates a card.
+    await fs.mkdir(path.join(memoryDir, 'roadmap'), { recursive: true })
+    await fs.writeFile(path.join(memoryDir, 'roadmap', 'T9-card.md'), '# The card\n')
+    await call('memory_append', { page: 'decisions', entry: 'Sleep parks them, [[T9-card]].' })
+    await fs.rm(path.join(memoryDir, '.index'), { recursive: true, force: true })
+  }
+
+  it('memory_query ranks, follows a link and keeps its old fields', async () => {
+    await linked()
+    const res = await call('memory_query', { query: 'sleep parks' })
+    expect(Object.keys(res.body)).toEqual(['ok', 'query', 'graph', 'pages', 'matches', 'truncated'])
+    expect(res.body).toMatchObject({ ok: true, graph: 'on', truncated: false })
+    expect(res.body.pages!.map((p) => [p.page, p.via])).toEqual([
+      ['decisions', 'hit'],
+      ['roadmap/T9-card', 'link']
+    ])
+
+    const off = await call('memory_query', { query: 'sleep parks', graph: false, limit: 1 })
+    expect(off.body.graph).toBe('off')
+    expect(off.body.pages!.map((p) => p.page)).toEqual(['decisions'])
+  })
+
+  it('memory_query from an observe run follows links and writes no file', async () => {
+    await linked()
+    const res = await call(
+      'memory_query',
+      { query: 'sleep parks' },
+      { kind: 'scoped', scope: { role: 'observer', folder: repo } }
+    )
+    expect(res.body.pages!.map((p) => p.page)).toEqual(['decisions', 'roadmap/T9-card'])
+    await expect(fs.lstat(path.join(memoryDir, '.index'))).rejects.toThrow()
+
+    await call('memory_query', { query: 'sleep parks' })
+    await expect(fs.lstat(path.join(memoryDir, '.index', 'links.json'))).resolves.toBeTruthy()
+  })
+
+  it('memory_read counts typed pages and lists their ids, a page at a time', async () => {
+    await call('memory_append', typed('Bravo'))
+    await call('memory_append', typed('Alpha', { page: 'pages/concept-x' }))
+    const def = await call('memory_read', {})
+    expect(def.body.memory!.counts.pages).toBe(2)
+    expect(def.body.memory!.more.pages).toContain("page: 'pages'")
+
+    const first = await call('memory_read', { page: 'pages', limit: 1 })
+    expect(first.body).toMatchObject({
+      page: 'pages',
+      total: 2,
+      items: [{ page: 'pages/concept-alpha', title: 'Alpha' }]
+    })
+    const second = await call('memory_read', {
+      page: 'pages',
+      limit: 1,
+      cursor: first.body.nextCursor
+    })
+    expect(second.body).toMatchObject({
+      items: [{ page: 'pages/gotcha-bravo', title: 'Bravo' }],
+      nextCursor: null
+    })
+  })
+
+  it('index.md counts typed pages', async () => {
+    await call('memory_append', typed('Bravo'))
+    await call('memory_append', typed('Alpha'))
+    const index = await fs.readFile(path.join(memoryDir, 'index.md'), 'utf8')
+    expect(index).toMatch(/- \*\*pages\/\*\* — .* 2 files\./)
+  })
+
+  it('a memory with no pages/ directory answers as before', async () => {
+    await call('memory_append', { page: 'decisions', entry: '## Chosen' })
+    const def = await call('memory_read', {})
+    expect(Object.keys(def.body.memory!.counts)).not.toContain('pages')
+    expect(Object.keys(def.body.memory!.more)).not.toContain('pages')
+    expect(await fs.readFile(path.join(memoryDir, 'index.md'), 'utf8')).not.toContain('pages/')
+    await expect(fs.readdir(path.join(memoryDir, 'pages'))).rejects.toThrow()
+  })
+
+  it('accepts the author worker, and reads it back', async () => {
+    const res = await appendMemoryEntry({
+      memoryDir,
+      page: 'pages/rule-x',
+      title: 'Workers cite evidence',
+      entry: 'Always.',
+      evidence: [LINK],
+      author: 'worker',
+      now: FIXED_NOW
+    })
+    if (!res.ok) throw new Error(res.detail)
+    const text = await fs.readFile(path.join(memoryDir, res.file), 'utf8')
+    expect(parseTypedPage(text)?.fields.author).toBe('worker')
+    expect(parseProvenanceLine(text).author).toBe('worker')
   })
 })

@@ -1,0 +1,11 @@
+{
+  "proposals": [
+    {
+      "kind": "decision",
+      "title": "Notes are kept forever and only archived",
+      "body": "Every note is kept. The nightly job moves old ones to the archive and removes none, whatever the earlier cleanup text said.",
+      "evidence": ["u2"],
+      "watches": ["nightly-job", "notes"]
+    }
+  ]
+}

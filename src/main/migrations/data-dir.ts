@@ -38,6 +38,8 @@ import {
   emitDataDirMigrated,
   ensureDataDirExcluded
 } from '../data-dir'
+import { memoryNotFollowed } from '../mcp/memory-folder-link'
+import { memoryClosedMessage, type NotFollowed } from '../../shared/memory-closed'
 
 /** `<target>/.migrated-from-<legacy name without its dot>` — present ⇒ "this copy is ours". */
 export const MIGRATED_MARKER_PREFIX = '.migrated-from-'
@@ -51,7 +53,8 @@ export type DataDirOutcome =
   | { outcome: 'copied'; from: string; rewrittenMd: number }
   /** Both dirs exist and the target is not our copy: left alone, the operator must resolve it. */
   | { outcome: 'conflict'; from: string }
-  | { outcome: 'error'; message: string }
+  /** `closed`: held back by a link, and tried again once that is gone. */
+  | { outcome: 'error'; message: string; closed?: NotFollowed }
 
 export interface MigrateDataDirOptions {
   /** The target dir name. Test seam — production uses {@link DATA_DIR}. */
@@ -130,6 +133,8 @@ async function migrate(
     if (!legacyName) return { outcome: 'noop', reason: 'no-legacy' }
 
     const targetPath = path.join(root, target)
+    // What is copied: the whole data dir, or the memory alone into a dir made meanwhile.
+    let part = ''
     if (await lstat(targetPath).catch(() => null)) {
       const ours = await Promise.any(
         legacyDirs.map((n) => lstat(path.join(targetPath, markerName(n))))
@@ -137,15 +142,28 @@ async function migrate(
         () => true,
         () => false
       )
-      return ours
-        ? { outcome: 'noop', reason: 'already-migrated' }
-        : { outcome: 'conflict', from: legacyName }
+      if (ours) return { outcome: 'noop', reason: 'already-migrated' }
+      // With no memory of its own, that dir must not be read as an empty one: the older
+      // memory is still owed to it, and the disk alone says so.
+      const there = (dir: string): Promise<boolean> =>
+        lstat(path.join(dir, 'memory')).then(
+          () => true,
+          () => false
+        )
+      if ((await there(targetPath)) || !(await there(source))) {
+        return { outcome: 'conflict', from: legacyName }
+      }
+      part = 'memory'
     }
+
+    // The memory stays inside its project; a tracked link is not followed, by the copy either.
+    const closed = await memoryNotFollowed(path.join(root, legacyName, 'memory'))
+    if (closed) return { outcome: 'error', message: memoryClosedMessage(closed), closed }
 
     // The temp sibling must never show up as untracked while it fills (best-effort).
     await ensureDataDirExcluded(root)
     await rm(tmp, { recursive: true, force: true }) // debris from a crashed earlier run
-    await cp(source, tmp, {
+    await cp(path.join(source, part), path.join(tmp, part), {
       recursive: true,
       preserveTimestamps: true,
       verbatimSymlinks: true,
@@ -154,18 +172,23 @@ async function migrate(
     const rewrittenMd = await rewriteMemoryMarkdown(path.join(tmp, 'memory'), legacyName, target)
     await carryOverDefaultBoard(tmp)
     const now = (opts.now ?? ((): Date => new Date()))()
+    const marker = markerName(legacyName)
     await writeFile(
-      path.join(tmp, markerName(legacyName)),
+      path.join(tmp, marker),
       `Copied from ${legacyName}/ on ${now.toISOString()} by app version ${opts.appVersion ?? dataDirAppVersion() ?? 'unknown'}.\n` +
         `The original ${legacyName}/ was left untouched; delete it by hand when you no longer need it.\n`
     )
-    await restoreTimes(source, tmp)
+    await restoreTimes(path.join(source, part), path.join(tmp, part))
     // Last look before the swap: someone may have created the target meanwhile.
-    if (await lstat(targetPath).catch(() => null)) {
+    if (await lstat(path.join(targetPath, part)).catch(() => null)) {
       await rm(tmp, { recursive: true, force: true })
       return { outcome: 'conflict', from: legacyName }
     }
-    await rename(tmp, targetPath)
+    await rename(path.join(tmp, part), path.join(targetPath, part))
+    if (part) {
+      await rename(path.join(tmp, marker), path.join(targetPath, marker))
+      await rm(tmp, { recursive: true, force: true })
+    }
     // The new dir must never show up as untracked (best-effort; never throws).
     await ensureDataDirExcluded(root)
     return { outcome: 'copied', from: legacyName, rewrittenMd }
@@ -183,6 +206,8 @@ async function migrate(
  */
 async function carryOverDefaultBoard(copy: string): Promise<void> {
   const dir = path.join(copy, 'out', 'canvas')
+  // The copy changes only files of the copy: a link on the way leads out of it.
+  if ((await isLink(path.dirname(dir))) || (await isLink(dir))) return
   const wanted = path.join(dir, `board${CANVAS_SUFFIX}`)
   if (await lstat(wanted).catch(() => null)) return
   for (const suffix of LEGACY_CANVAS_SUFFIXES) {
@@ -193,6 +218,9 @@ async function carryOverDefaultBoard(copy: string): Promise<void> {
     }
   }
 }
+
+const isLink = async (file: string): Promise<boolean> =>
+  (await lstat(file).catch(() => null))?.isSymbolicLink() === true
 
 function markerName(legacyName: string): string {
   return `${MIGRATED_MARKER_PREFIX}${legacyName.replace(/^\./, '')}`
@@ -212,6 +240,8 @@ async function rewriteMemoryMarkdown(
   const pattern = new RegExp(`(?<![A-Za-z0-9_])${escapeRegExp(legacyName)}/`, 'g')
   const roadmapDir = path.join(memoryDir, 'roadmap')
   let changed = 0
+  // A memory folder that is a link was copied as one: what is behind it is not the copy's.
+  if (await isLink(memoryDir)) return changed
   const walk = async (dir: string): Promise<void> => {
     const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
     for (const e of entries) {
@@ -273,6 +303,12 @@ async function restoreTimes(source: string, copy: string): Promise<void> {
     }
     const st = await lstat(src)
     await utimes(dst, st.atime, st.mtime)
+  }
+  // A link copied as one has no directory of the copy under it: only its own time is set.
+  if (await isLink(source)) {
+    const st = await lstat(source)
+    await lutimes(copy, st.atime, st.mtime).catch(() => {})
+    return
   }
   await walk(source, copy)
 }

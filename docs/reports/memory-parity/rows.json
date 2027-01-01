@@ -1,0 +1,308 @@
+[
+  {
+    "row": "R01",
+    "title": "capture triggers",
+    "owner": [],
+    "evidence": "probe"
+  },
+  {
+    "row": "R02",
+    "title": "crash, killed agent",
+    "owner": ["A"],
+    "evidence": "bench",
+    "keys": ["boot.crash"]
+  },
+  {
+    "row": "R03",
+    "title": "`/clear`, compaction capture",
+    "owner": [],
+    "evidence": "probe"
+  },
+  {
+    "row": "R04",
+    "title": "short sessions",
+    "owner": ["C"],
+    "evidence": "bench",
+    "keys": ["cases.short"]
+  },
+  {
+    "row": "R05",
+    "title": "raw evidence kept",
+    "owner": ["C"],
+    "evidence": "bench",
+    "keys": ["cases.toolOutput"]
+  },
+  {
+    "row": "R06",
+    "title": "form of the store",
+    "owner": [],
+    "evidence": "probe"
+  },
+  {
+    "row": "R07",
+    "title": "history from before install",
+    "owner": ["C", "F"],
+    "evidence": "bench",
+    "keys": ["cases.history"]
+  },
+  {
+    "row": "R08",
+    "title": "boot content from last session",
+    "owner": [],
+    "evidence": "bench",
+    "keys": ["boot.clean"]
+  },
+  {
+    "row": "R09",
+    "title": "boot size, fence, switch",
+    "owner": [],
+    "evidence": "probe"
+  },
+  {
+    "row": "R10",
+    "title": "freshness after turn end, `/clear`",
+    "owner": [],
+    "evidence": "probe",
+    "acceptedBy": {
+      "decision": "docs/specs/2026-12-29-memory-parity-proof/spec.md#D-6",
+      "option": "(a)"
+    }
+  },
+  {
+    "row": "R11",
+    "title": "compaction re-grounding",
+    "owner": ["A"],
+    "evidence": "bench",
+    "keys": ["boot.compact"]
+  },
+  {
+    "row": "R12",
+    "title": "many worktrees",
+    "owner": [],
+    "evidence": "probe"
+  },
+  {
+    "row": "R13",
+    "title": "read tiers and page size",
+    "owner": ["D"],
+    "evidence": "bench",
+    "keys": ["chars.readPage"]
+  },
+  {
+    "row": "R14",
+    "title": "full-text search and ranking",
+    "owner": ["B"],
+    "evidence": "bench",
+    "keys": ["right.pages.plain", "right.pages.reworded"],
+    "acceptedBy": {
+      "decision": "docs/specs/2026-12-29-memory-search-by-meaning/spec.md#D-1",
+      "option": "(a)"
+    }
+  },
+  {
+    "row": "R15",
+    "title": "search over raw sessions",
+    "owner": ["B"],
+    "evidence": "bench",
+    "keys": ["right.sessions.plain", "right.sessions.reworded"]
+  },
+  {
+    "row": "R16",
+    "title": "links and graph",
+    "owner": [],
+    "evidence": "probe"
+  },
+  {
+    "row": "R17",
+    "title": "authority ranking",
+    "owner": [],
+    "evidence": "read"
+  },
+  {
+    "row": "R18",
+    "title": "embeddings",
+    "owner": ["B"],
+    "evidence": "read",
+    "acceptedBy": {
+      "decision": "docs/specs/2026-12-29-memory-search-by-meaning/spec.md#D-1",
+      "option": "(a)"
+    }
+  },
+  {
+    "row": "R19",
+    "title": "consolidation model, schedule",
+    "owner": [],
+    "evidence": "read",
+    "acceptedBy": {
+      "decision": "docs/specs/2026-12-29-memory-parity-proof/spec.md#D-3",
+      "option": "(a)"
+    }
+  },
+  {
+    "row": "R19b",
+    "title": "cost per session",
+    "owner": ["E"],
+    "evidence": "bench",
+    "keys": ["chars.text"]
+  },
+  {
+    "row": "R20",
+    "title": "approval, audit, revert",
+    "owner": ["F"],
+    "evidence": "probe"
+  },
+  {
+    "row": "R21",
+    "title": "contradictions, stale pages",
+    "owner": ["D", "F"],
+    "evidence": "bench",
+    "keys": ["cases.conflicts", "cases.missingFile"],
+    "acceptedBy": {
+      "decision": "docs/specs/2026-12-29-memory-safe-store/spec.md#D-4",
+      "option": "(a)"
+    }
+  },
+  {
+    "row": "R22",
+    "title": "decay, expiry, forget",
+    "owner": ["D"],
+    "evidence": "bench",
+    "keys": ["cases.expired"],
+    "acceptedBy": {
+      "decision": "docs/specs/2026-12-29-memory-safe-store/spec.md#D-5",
+      "option": "(a)"
+    }
+  },
+  {
+    "row": "R23",
+    "title": "rolling up old sessions",
+    "owner": [],
+    "evidence": "probe"
+  },
+  {
+    "row": "R24",
+    "title": "rules across projects",
+    "owner": ["F"],
+    "evidence": "read",
+    "acceptedBy": {
+      "decision": "docs/specs/2026-12-29-memory-parity-proof/spec.md#D-3",
+      "option": "(a)"
+    }
+  },
+  {
+    "row": "R25",
+    "title": "other agents",
+    "owner": [],
+    "evidence": "read",
+    "acceptedBy": {
+      "decision": "docs/specs/2026-12-29-memory-parity-proof/spec.md#D-3",
+      "option": "(a)"
+    }
+  },
+  {
+    "row": "R26",
+    "title": "other machines, people",
+    "owner": [],
+    "evidence": "read",
+    "acceptedBy": {
+      "decision": "docs/specs/2026-12-29-memory-parity-proof/spec.md#D-3",
+      "option": "(a)"
+    }
+  },
+  {
+    "row": "R27",
+    "title": "secrets",
+    "owner": ["C"],
+    "evidence": "bench",
+    "keys": ["secrets.leaked"]
+  },
+  {
+    "row": "R28",
+    "title": "opt-out of capture",
+    "owner": ["C"],
+    "evidence": "bench",
+    "keys": ["cases.excluded"]
+  },
+  {
+    "row": "R29",
+    "title": "what leaves the machine",
+    "owner": [],
+    "evidence": "read"
+  },
+  {
+    "row": "R30",
+    "title": "you edit and delete",
+    "owner": [],
+    "evidence": "probe"
+  },
+  {
+    "row": "R31",
+    "title": "backup, history",
+    "owner": ["D", "F"],
+    "evidence": "probe"
+  },
+  {
+    "row": "R32",
+    "title": "measuring itself",
+    "owner": ["E"],
+    "evidence": "probe"
+  },
+  {
+    "row": "R33",
+    "title": "failure behaviour",
+    "owner": [],
+    "evidence": "probe"
+  },
+  {
+    "row": "R34",
+    "title": "injected text safety",
+    "owner": [],
+    "evidence": "probe"
+  },
+  {
+    "row": "R35",
+    "title": "setup",
+    "owner": [],
+    "evidence": "read"
+  },
+  {
+    "row": "R36",
+    "title": "tie to the structured record",
+    "owner": [],
+    "evidence": "read"
+  },
+  {
+    "row": "N1",
+    "title": "agent-started sessions",
+    "owner": ["A"],
+    "evidence": "probe",
+    "acceptedBy": {
+      "decision": "docs/specs/2026-12-29-memory-every-session/spec.md#D-1",
+      "option": "the brief"
+    }
+  },
+  {
+    "row": "N2",
+    "title": "`claude` outside Harnu",
+    "owner": ["A"],
+    "evidence": "probe"
+  },
+  {
+    "row": "N3",
+    "title": "reworded question",
+    "owner": ["B", "E"],
+    "evidence": "bench",
+    "keys": ["right.reworded.en", "right.reworded.pt"],
+    "acceptedBy": {
+      "decision": "docs/specs/2026-12-29-memory-search-by-meaning/spec.md#D-1",
+      "option": "(a)"
+    }
+  },
+  {
+    "row": "N4",
+    "title": "speed at size",
+    "owner": ["B"],
+    "evidence": "bench",
+    "keys": ["ms.p50"]
+  }
+]

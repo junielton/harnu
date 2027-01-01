@@ -21,6 +21,7 @@
 import * as path from 'node:path'
 import { z } from 'zod'
 import { compileUrlPattern } from '../browser/wait-for'
+import { WATCHES_MAX, WATCH_MAX_CHARS } from './memory-entries'
 import { DEVICE_PRESET_NAMES, type DevicePresetName } from '../../shared/browser-emulation'
 import { sanitizeAgentBootOverride, type AgentBootOverride } from './agent-boot'
 import { SAFE_GRANT_VERBS, toolByName, WorkerDealPatchSchema, type McpOp } from './tool-catalog'
@@ -28,7 +29,14 @@ import { MESSAGE_MAX_CHARS } from '../messaging-socket'
 import { MAX_KEYS, MAX_KEY_NAME_CHARS } from '../terminal-keys'
 import { IDLE_MAX_MS, IDLE_MIN_MS, TIMEOUT_MAX_MS, TIMEOUT_MIN_MS } from '../terminal-wait'
 import { SPEAK_MAX_CHARS } from '../speech-text'
-import { MEMORY_ENTRY_MAX_CHARS, parseMemoryPage, validateEntry } from './memory-core'
+import {
+  LIST_LIMIT_MAX,
+  lintSecrets,
+  MEMORY_ENTRY_MAX_CHARS,
+  parseMemoryPage,
+  validateEntry
+} from './memory-core'
+import { EVIDENCE_MAX, TYPED_TITLE_MAX } from './memory-pages-core'
 import { MAX_CANVAS_IMAGES_PER_CALL, MAX_CANVAS_OPS_PER_CALL } from './canvas-ops'
 import { isDayList } from '../automations/times-core'
 import { isProjectPath } from '../automations/events-core'
@@ -332,8 +340,14 @@ export function parseGetSession(input: unknown): ParseResult<GetSessionArgs> {
 export interface MemoryReadArgs {
   /** Absolute path of the folder/worktree whose repo memory to read. */
   folder: string
-  /** Optional page id (in-layout, traversal-safe). Omitted → the tiered top. */
+  /** Optional page id (in-layout, traversal-safe), or a list view (`cards` | `sessions`). Omitted → the tiered top. */
   page?: string
+  /** U2 F-2: only with `page: 'cards'` — list only the cards with this status. */
+  status?: string
+  /** U2 F-2: only with a list view — rows per page (1..200). */
+  limit?: number
+  /** U2 F-2: only with a list view — the `nextCursor` of the previous answer (opaque). */
+  cursor?: string
 }
 
 /** Validated args for the `memory_append` mutation tool. */
@@ -350,6 +364,10 @@ export interface MemoryAppendArgs {
   watches?: string[]
   /** Campaign ch.6: the `mnt-<hex>` mission this entry is recorded for (`provenance.mission`). */
   mission?: string
+  /** Memory U3, typed pages: the title the file is named after. */
+  title?: string
+  /** Memory U3, typed pages: 1..5 `[[<page id>]]` links. */
+  evidence?: string[]
 }
 
 /** Validated args for the `memory_query` read tool. */
@@ -358,28 +376,55 @@ export interface MemoryQueryArgs {
   folder: string
   /** Case-insensitive substring to grep for. */
   query: string
+  /** Which memories are searched; absent means `all`. */
+  scope?: 'repo' | 'global' | 'all'
 }
 
 const MemoryReadSchema = z.object({
   folder: absolutePathSchema,
-  page: z.string().min(1).optional()
+  page: z.string().min(1).optional(),
+  status: z.string().min(1).optional(),
+  limit: z.number().int().min(1).max(LIST_LIMIT_MAX).optional(),
+  cursor: z.string().min(1).optional()
 })
+
+/** U2 F-2: the reserved list ids, handled before the page gate (they never name a file). */
+const MEMORY_LIST_VIEWS: ReadonlySet<string> = new Set(['cards', 'sessions', 'learning', 'pages'])
 
 /**
  * Validate `memory_read` args. Requires an absolute `folder`; a `page`, when
- * present, must name an in-layout memory page ({@link parseMemoryPage} refuses
- * `..`/absolute/foreign-dir traversal at the gate).
+ * present, is either a list view (`cards` | `sessions` | `learning`, U2 F-2) or an in-layout
+ * memory page ({@link parseMemoryPage} refuses `..`/absolute/foreign-dir
+ * traversal at the gate). `limit` and `cursor` belong to a list view and
+ * `status` to `cards` only: given anywhere else they are refused, so a caller
+ * never believes a filter applied when it was ignored.
  */
 export function parseMemoryRead(input: unknown): ParseResult<MemoryReadArgs> {
   const parsed = MemoryReadSchema.safeParse(input)
   if (!parsed.success) return fromZod(parsed.error)
-  const { folder, page } = parsed.data
-  if (page !== undefined) {
+  const { folder, page, status, limit, cursor } = parsed.data
+  const listView = page !== undefined && MEMORY_LIST_VIEWS.has(page)
+  // A `global/…` id has its own gate, which the handler runs and answers BAD_PAGE with.
+  if (page !== undefined && !listView && !page.startsWith('global/')) {
     const pageResult = parseMemoryPage(page)
     if (!pageResult.ok) return { ok: false, error: 'BAD_ARGS', detail: pageResult.detail }
   }
+  if (status !== undefined && page !== 'cards') {
+    return { ok: false, error: 'BAD_ARGS', detail: "status is only accepted with page 'cards'" }
+  }
+  if (!listView && (limit !== undefined || cursor !== undefined)) {
+    return {
+      ok: false,
+      error: 'BAD_ARGS',
+      detail:
+        "limit and cursor are only accepted with page 'cards', 'sessions', 'learning' or 'pages'"
+    }
+  }
   const value: MemoryReadArgs = { folder }
   if (page !== undefined) value.page = page
+  if (status !== undefined) value.status = status
+  if (limit !== undefined) value.limit = limit
+  if (cursor !== undefined) value.cursor = cursor
   return { ok: true, value }
 }
 
@@ -391,11 +436,21 @@ const MemoryAppendSchema = z.object({
     .string()
     .regex(/^e-[0-9a-f]{8}$/, 'supersedes is an entry id like e-1a2b3c4d')
     .optional(),
-  watches: z.array(z.string().min(1).max(200)).max(20).optional(),
+  watches: z.array(z.string().min(1).max(WATCH_MAX_CHARS)).max(WATCHES_MAX).optional(),
   mission: z
     .string()
     .regex(/^mnt-[0-9a-f]{8}$/, 'mission is a mission id like mnt-1a2b3c4d')
-    .optional()
+    .optional(),
+  // Typed pages. The store's limits apply here too, so the operator is never asked to approve a
+  // write that must fail; what each link is, the store checks (`BAD_ENTRY`).
+  title: z
+    .string()
+    .refine(
+      (t) => t.trim().length <= TYPED_TITLE_MAX,
+      `a title is at most ${TYPED_TITLE_MAX} characters`
+    )
+    .optional(),
+  evidence: z.array(z.string().max(300)).max(EVIDENCE_MAX).optional()
 })
 
 /**
@@ -409,17 +464,36 @@ const MemoryAppendSchema = z.object({
 export function parseMemoryAppend(input: unknown): ParseResult<MemoryAppendArgs> {
   const parsed = MemoryAppendSchema.safeParse(input)
   if (!parsed.success) return fromZod(parsed.error)
-  const { folder, page, entry, supersedes, watches, mission } = parsed.data
+  const { folder, page, entry, supersedes, watches, mission, title, evidence } = parsed.data
   const pageResult = parseMemoryPage(page)
   if (!pageResult.ok) return { ok: false, error: 'BAD_ARGS', detail: pageResult.detail }
   const entryCheck = validateEntry(pageResult.value, entry)
   if (!entryCheck.ok) return { ok: false, error: 'BAD_ARGS', detail: entryCheck.detail }
-  // Entry ids and watches exist on `decisions` only; hot is a replaced snapshot, cards are bodies.
-  if ((supersedes || watches) && pageResult.value.page !== 'decisions') {
+  // Entry ids and watches exist on `decisions` and typed pages only; hot is a replaced snapshot,
+  // cards are bodies.
+  const typed = pageResult.value.page.startsWith('pages/')
+  if ((supersedes || watches) && !typed && pageResult.value.page !== 'decisions') {
     return {
       ok: false,
       error: 'BAD_ARGS',
-      detail: 'supersedes and watches apply to the decisions page only'
+      detail: 'supersedes and watches apply to the decisions page and to a typed page only'
+    }
+  }
+  if ((title !== undefined || evidence !== undefined) && !typed) {
+    return {
+      ok: false,
+      error: 'BAD_ARGS',
+      detail: 'title and evidence apply to a typed page (pages/<kind>-<slug>) only'
+    }
+  }
+  if (typed) {
+    const secret = lintSecrets([title ?? '', ...(evidence ?? []), ...(watches ?? [])].join('\n'))
+    if (!secret.ok) {
+      return {
+        ok: false,
+        error: 'BAD_ARGS',
+        detail: `the page looks like it contains a secret (${secret.kind}); memory is not a secret store`
+      }
     }
   }
   return {
@@ -430,21 +504,45 @@ export function parseMemoryAppend(input: unknown): ParseResult<MemoryAppendArgs>
       entry,
       ...(supersedes ? { supersedes } : {}),
       ...(watches ? { watches } : {}),
-      ...(mission ? { mission } : {})
+      ...(mission ? { mission } : {}),
+      ...(title !== undefined ? { title } : {}),
+      ...(evidence !== undefined ? { evidence } : {})
     }
   }
 }
 
 const MemoryQuerySchema = z.object({
   folder: absolutePathSchema,
-  query: z.string().min(1).max(500)
+  query: z.string().min(1).max(500),
+  scope: z.enum(['repo', 'global', 'all']).optional()
 })
 
 /** Validate `memory_query` args. Requires an absolute `folder` and a non-empty query. */
 export function parseMemoryQuery(input: unknown): ParseResult<MemoryQueryArgs> {
   const parsed = MemoryQuerySchema.safeParse(input)
   if (!parsed.success) return fromZod(parsed.error)
-  return { ok: true, value: { folder: parsed.data.folder, query: parsed.data.query } }
+  const { folder, query, scope } = parsed.data
+  return { ok: true, value: { folder, query, ...(scope ? { scope } : {}) } }
+}
+
+/** Validated args for `memory_promote`. */
+export interface MemoryPromoteArgs {
+  folder: string
+  page: string
+  note?: string
+}
+
+const MemoryPromoteSchema = z.object({
+  folder: absolutePathSchema,
+  page: z.string().min(1).max(200),
+  note: z.string().max(500).optional()
+})
+
+/** Validate `memory_promote` args. The store reads the page and judges it. */
+export function parseMemoryPromote(input: unknown): ParseResult<MemoryPromoteArgs> {
+  const parsed = MemoryPromoteSchema.safeParse(input)
+  if (!parsed.success) return fromZod(parsed.error)
+  return { ok: true, value: parsed.data }
 }
 
 /** Validated args for the `open_file` mutation tool (T74 S4; broadened by
@@ -2351,6 +2449,7 @@ const PARSERS: { [K in McpOp]: (input: unknown) => ParseResult<unknown> } = {
   memory_read: parseMemoryRead,
   memory_append: parseMemoryAppend,
   memory_query: parseMemoryQuery,
+  memory_promote: parseMemoryPromote,
   open_file: parseOpenFile,
   draw_canvas: parseDrawCanvas,
   view_canvas: parseViewCanvas,

@@ -157,7 +157,8 @@ describe('digest attribution', () => {
           sessionId,
           now: REPLAY
         }),
-      writeHot: async () => undefined,
+      writeHandoff: async () => undefined,
+      captureRefusal: async () => null,
       memoryCheckout: async (folder) =>
         resolveMemoryCheckout(folder, (await probeGitMeta(folder)).repoId),
       subagentTranscripts: async (sid) => listSubagentTranscripts(fx.transcriptOf(sid), sid),

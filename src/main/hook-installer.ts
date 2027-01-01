@@ -1,5 +1,8 @@
 import { copyFileSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { updateClaudeSettings, claudeSettingsPath } from './claude-settings'
+import { get as httpGet } from 'node:http'
+import { connect } from 'node:net'
+import { BOOT_HOOK_ENV } from './hook-settings-blob'
 
 /**
  * Installs/uninstalls Harnu's observer hooks into the user's global
@@ -13,8 +16,10 @@ import { updateClaudeSettings, claudeSettingsPath } from './claude-settings'
  * of `ECONNREFUSED` spam in later Claude sessions) and our own prior entry,
  * keeps LIVE peers + foreign hooks, and re-adds ours with the live port.
  *
- * The hooks are pure observers: the bridge always answers 200 with no decision
- * field, so they can never block or alter a session (spec §4.1).
+ * The observer hooks can never block or alter a session: the bridge always
+ * answers 200 with no decision field (spec §4.1). The two `SessionStart` hooks
+ * also give a session Harnu did not launch its memory handoff as context
+ * ({@link startEntries}).
  */
 
 export const SENTINEL = '_harnu'
@@ -24,6 +29,13 @@ export const SENTINEL = '_harnu'
 export const LEGACY_SENTINELS = ['_capy', '_om2tab'] as const
 const SENTINEL_VERSION = 'v1'
 const HOOK_TIMEOUT_S = 5
+/** Where the Hook Bridge says what it is, and all it says there: a fixed word, nothing of yours. */
+export const IDENTITY_PATH = '/harnu'
+export const IDENTITY_REPLY = 'harnu-hook-bridge'
+/** How long a port is given to answer, when the installer asks who holds it. */
+const PROBE_MS = 1_000
+/** A line of {@link startEntries}. */
+const START_COMMAND = /\/\/127\.0\.0\.1:\d+\/hook\/[^/]+\/(?:SessionStart|Recap)\/global(?![\w-])/
 
 export type Transport = 'http' | 'command'
 
@@ -49,7 +61,6 @@ const EVENT_SPECS: Array<{ event: string; settingsMatcher?: string; tag: string 
   { event: 'Stop', tag: '_' },
   { event: 'StopFailure', tag: '_' },
   { event: 'UserPromptSubmit', tag: '_' },
-  { event: 'SessionStart', tag: '_' },
   { event: 'SessionEnd', tag: '_' },
   { event: 'PreToolUse', settingsMatcher: '*', tag: '_' },
   { event: 'PermissionRequest', tag: '_' },
@@ -73,13 +84,38 @@ function makeHandler(
   return { ...base, timeout: HOOK_TIMEOUT_S, [SENTINEL]: SENTINEL_VERSION }
 }
 
+/**
+ * The two `SessionStart` hooks (memory chapter 6, S-4): the boot hook and the recap hook of a session
+ * Harnu did not launch, such as `claude` in your own terminal. They are `command` hooks on every
+ * transport, since the CLI skips `http` hooks there. What Harnu launches has {@link BOOT_HOOK_ENV} set
+ * and speaks through its own per-session hooks, so there these do nothing. With Harnu closed the start
+ * goes on and nothing is printed, and a Harnu that does not answer costs one second. `curl` reads no
+ * `.curlrc` (`-q`, which it only honours first) and prints nothing of an error answer (`-f`). The
+ * `cat` takes the input `curl` did not: a command that exits without reading it is reported as a
+ * failed hook. A line of a POSIX shell, so it is not written on Windows, where it would fail at every
+ * start.
+ */
+function startEntries(port: number, token: string): MatcherEntry[] {
+  const handler = (event: string): Handler => ({
+    type: 'command',
+    command: `[ -n "$${BOOT_HOOK_ENV}" ] || curl -qsf --noproxy 127.0.0.1 --max-time 1 -X POST --data-binary @- http://127.0.0.1:${port}/hook/${token}/${event}/global || true; cat >/dev/null || true`,
+    timeout: HOOK_TIMEOUT_S,
+    [SENTINEL]: SENTINEL_VERSION
+  })
+  return [
+    { hooks: [handler('SessionStart')] },
+    { matcher: 'startup|clear|compact', hooks: [handler('Recap')] }
+  ]
+}
+
 /** Build the `hooks` fragment Harnu owns: `{ [event]: [{ matcher?, hooks: [handler] }] }`. */
 export function buildHookConfig(
   port: number,
   token: string,
-  transport: Transport = 'http'
+  transport: Transport = 'http',
+  platform: NodeJS.Platform = process.platform
 ): HookConfig {
-  const cfg: HookConfig = {}
+  const cfg: HookConfig = platform === 'win32' ? {} : { SessionStart: startEntries(port, token) }
   for (const spec of EVENT_SPECS) {
     const entry: MatcherEntry = {
       ...(spec.settingsMatcher ? { matcher: spec.settingsMatcher } : {}),
@@ -163,6 +199,8 @@ export interface ReconcileOpts {
   ourToken?: string
   /** Remove our handlers whose port is in this set (stale peers from dead instances). */
   deadPorts?: ReadonlySet<number>
+  /** Ports no Harnu answers on but something listens on: remove only the start lines. */
+  takenPorts?: ReadonlySet<number>
 }
 
 /**
@@ -177,7 +215,7 @@ export function reconcileHooks(
   settings: Record<string, unknown>,
   opts: ReconcileOpts
 ): Record<string, unknown> {
-  const { add, ourToken, deadPorts } = opts
+  const { add, ourToken, deadPorts, takenPorts } = opts
   const src = settings.hooks as HookConfig | undefined
   const stale = (h: Handler): boolean => {
     if (!isOurs(h)) return false
@@ -187,7 +225,8 @@ export function reconcileHooks(
     if (isLegacyTagged(h)) return true
     if (ourToken != null && hookToken(h) === ourToken) return true
     const port = hookPort(h)
-    return port != null && !!deadPorts?.has(port)
+    if (port == null) return false
+    return !!deadPorts?.has(port) || (!!takenPorts?.has(port) && isStartLine(h))
   }
   const out: HookConfig = {}
   if (src) {
@@ -207,6 +246,69 @@ export function reconcileHooks(
   if (Object.keys(out).length > 0) result.hooks = out
   else delete result.hooks
   return result
+}
+
+const isStartLine = (h: Handler): boolean =>
+  h.type === 'command' && typeof h.command === 'string' && START_COMMAND.test(h.command)
+
+/** True if something accepts TCP connections on a loopback port. */
+function accepts(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const sock = connect({ host: '127.0.0.1', port })
+    const finish = (alive: boolean): void => {
+      sock.destroy()
+      resolve(alive)
+    }
+    sock.setTimeout(PROBE_MS)
+    sock.once('connect', () => finish(true))
+    sock.once('timeout', () => finish(false))
+    sock.once('error', () => finish(false))
+  })
+}
+
+/** True if what listens on a loopback port answers as a Hook Bridge, within {@link PROBE_MS}. */
+function answersAsHarnu(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const finish = (yes: boolean): void => {
+      clearTimeout(timer)
+      req.destroy()
+      resolve(yes)
+    }
+    const req = httpGet({ host: '127.0.0.1', port, path: IDENTITY_PATH, agent: false }, (res) => {
+      let body = ''
+      res.on('data', (c) => {
+        body += c
+        if (body.length > IDENTITY_REPLY.length) finish(false)
+      })
+      res.on('end', () => finish(res.statusCode === 200 && body === IDENTITY_REPLY))
+      res.on('error', () => finish(false))
+    })
+    const timer = setTimeout(() => finish(false), PROBE_MS)
+    req.on('error', () => finish(false))
+  })
+}
+
+/**
+ * The other instances' ports that no Harnu answers on, for {@link reconcileHooks}: `dead` where
+ * nothing listens, `taken` where something does. A program that took such a port would be heard at
+ * the start of every terminal session, so the start lines on it go. The rest of those entries stays:
+ * it may be a Harnu from before this reply, still running, and that one has no start line.
+ */
+export async function probeHookPorts(
+  settings: Record<string, unknown>,
+  currentPort: number
+): Promise<{ deadPorts: Set<number>; takenPorts: Set<number> }> {
+  const deadPorts = new Set<number>()
+  const takenPorts = new Set<number>()
+  await Promise.all(
+    harnuPorts(settings)
+      .filter((port) => port !== currentPort)
+      .map(async (port) => {
+        if (await answersAsHarnu(port)) return
+        ;((await accepts(port)) ? takenPorts : deadPorts).add(port)
+      })
+  )
+  return { deadPorts, takenPorts }
 }
 
 /** True if any sentinel-tagged handler is present in `settings.hooks`. */
@@ -254,6 +356,9 @@ export interface InstallOpts {
   transport?: Transport
   /** Stale peer ports to prune (probed by the bridge); defaults to none. */
   deadPorts?: ReadonlySet<number>
+  takenPorts?: ReadonlySet<number>
+  /** The system the hooks are written for; defaults to this one. */
+  platform?: NodeJS.Platform
 }
 
 /**
@@ -269,9 +374,10 @@ export async function installHooks(
   const path = opts.path ?? claudeSettingsPath()
   await updateClaudeSettings(path, (settings) =>
     reconcileHooks(settings, {
-      add: buildHookConfig(port, token, opts.transport),
+      add: buildHookConfig(port, token, opts.transport, opts.platform),
       ourToken: token,
-      deadPorts: opts.deadPorts ?? new Set()
+      deadPorts: opts.deadPorts,
+      takenPorts: opts.takenPorts
     })
   )
 }
@@ -284,10 +390,15 @@ export async function pruneHooks(opts: {
   path?: string
   ourToken?: string
   deadPorts?: ReadonlySet<number>
+  takenPorts?: ReadonlySet<number>
 }): Promise<void> {
   const path = opts.path ?? claudeSettingsPath()
   await updateClaudeSettings(path, (settings) =>
-    reconcileHooks(settings, { ourToken: opts.ourToken, deadPorts: opts.deadPorts })
+    reconcileHooks(settings, {
+      ourToken: opts.ourToken,
+      deadPorts: opts.deadPorts,
+      takenPorts: opts.takenPorts
+    })
   )
 }
 

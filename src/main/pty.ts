@@ -39,10 +39,30 @@ import {
   withReviewCorrective,
   type ReviewCorrective
 } from './review-corrective'
-import { injectHookSettings, type HookSettingsBlobOptions } from './hook-settings-blob'
+import {
+  BOOT_HOOK_ENV,
+  injectHookSettings,
+  sessionStartRole,
+  type HookSettingsBlobOptions
+} from './hook-settings-blob'
+import {
+  noteSessionEnded,
+  noteSessionResumed,
+  noteSessionStarted,
+  sessionOrigin,
+  sessionRecord,
+  sessionRecordsSettled,
+  type SessionOrigin
+} from './session-records'
 import { forceDowngradePermission } from './mcp/agent-boot'
 import { orderMcpArgs } from './mcp/config-file'
-import { scopedSpawnLine, takePendingSpawn, type PendingSpawn, type Scope } from './mcp/scope'
+import {
+  READER_SPAWN_LINE,
+  scopedSpawnLine,
+  takePendingSpawn,
+  type PendingSpawn,
+  type Scope
+} from './mcp/scope'
 import { rememberScopedSession, scopedSessionFor } from './mcp/scoped-sessions'
 import {
   isWithheldSession,
@@ -593,6 +613,8 @@ interface PtyRec {
    * reports. Lets the review selection find the PTY of a companion that has no binding yet.
    */
   claudeSessionId?: string
+  /** The session id this process is recorded under (`session-records.ts`); a shell has none. */
+  recordId?: string
   /**
    * T480: why the PTY is paused. Each is a hold of its own in the host, so a renderer that drained
    * its queue cannot un-pause a PTY whose screen model is still behind, and vice versa (spec §5.5).
@@ -1015,6 +1037,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // by then `sessionIndex.getSessionKey(ptyId)` returns undefined (the index
     // entry is removed below), so the ptyId is the only surviving identifier.
     markParking(ptyId)
+    noteEnd(rec)
     try {
       rec.pty.kill()
     } catch {
@@ -1337,10 +1360,17 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
  * first and sweeps from main when the host does not answer. Prunes the task state of the sessions it ended, after
  * the caller has read the working ones. Never rejects.
  */
+/** Harnu itself is ending this process: its session was seen to end (memory chapter 6). */
+function noteEnd(rec: { recordId?: string }): void {
+  if (rec.recordId) void noteSessionEnded(rec.recordId)
+}
+
 export async function quitPtys(): Promise<void> {
   const ended = [...ptys.keys()]
+  for (const rec of ptys.values()) noteEnd(rec)
   try {
     await cleanupPtys()
+    await sessionRecordsSettled()
   } finally {
     for (const id of ended) {
       const key = sessionIndex.getSessionKey(id)
@@ -1574,6 +1604,7 @@ function destroyPty(id: string): string | undefined {
   const closingTerminal = terminalRegistry.getByPtyId(id)?.terminalId
   if (closingTerminal) terminalLeases.revoke(closingTerminal)
   terminalRegistry.markClosing(id)
+  noteEnd(rec)
   try {
     rec.pty.kill()
   } catch {
@@ -1970,6 +2001,18 @@ async function createPtyUnguarded(
   // Automations P6: tells a worker's start that its process exists; `false` when it was given up.
   let workerSpawned: (() => boolean) | undefined
   let injectedDirs: string[] = []
+  // Memory chapter 6 (BUG-390): the stored origin of the conversation a resume or fork carries on.
+  // It wins over what this caller says, so an agent's session stays one after a restart.
+  const carried =
+    kind === 'claude-resume' || kind === 'claude-fork' ? opts.claudeSessionId : undefined
+  const stored: SessionOrigin = carried ? await sessionOrigin(carried) : 'yours'
+  const agentControlled = !!opts.agentControlled || stored === 'spawned'
+  /** The id this spawn is recorded under; a shell has none. */
+  let recordId: string | undefined
+  /** Set once this spawn is written down; only then does closing its process end the record. */
+  let recorded = false
+  // The operator's own `claude` whose `--settings` file keeps Harnu's hooks out.
+  let hooksKeptOut = false
   if (kind === 'claude-new' || kind === 'claude-resume' || kind === 'claude-fork') {
     const claudePath = await resolveClaudePath()
     if (!claudePath) {
@@ -2008,6 +2051,9 @@ async function createPtyUnguarded(
     /** Automations P6: this is a worker's own session, so it holds the credential of its job. */
     let workerJob: WorkerSessionRecord | undefined
     if (kind === 'claude-new') {
+      // "Retry boot" runs the same row again, after its one-shot notes were taken or ran out: what
+      // was written down for the row and for its first attempt still says what it holds.
+      const before = opts.sessionKey ? spawnedSessionId(opts.sessionKey) : undefined
       // A worker's start that was given up spawns nothing, however late its row boots; nor does the
       // row of one that already ran.
       const claimed = takeWorkerSpawn(
@@ -2031,6 +2077,7 @@ async function createPtyUnguarded(
         scopedSpawn = takePendingSpawn(opts.cwd ?? '', Date.now(), claim)
         run = takeRunSpawn(opts.cwd ?? '', Date.now(), claim)
       }
+      if (!scopedSpawn && before) scopedSpawn = (await scopedSessionFor(before))?.spawn
       // Automations P6: a session a worker started holds no Harnu verbs at all, a step card included,
       // so it can neither start a worker nor write as one.
       if (run?.startsWith('worker:')) scopedSpawn = undefined
@@ -2058,13 +2105,16 @@ async function createPtyUnguarded(
         else await noteRunSpawnedSession(minted)
         workerSpawned = () => workerStart.spawned(minted)
       }
-      if (run) {
-        runWithheld = true
-        effectiveClaudeSessionId = effectiveClaudeSessionId ?? randomUUID()
-        if (opts.sessionKey) noteSpawnedSessionId(opts.sessionKey, effectiveClaudeSessionId)
-        await noteRunSpawnedSession(effectiveClaudeSessionId)
-        // T90: its writes are the run's own.
-        linkRunSession(effectiveClaudeSessionId, run)
+      if ((opts.agentControlled || opts.spawnedBy === 'agent') && !opts.readOnly) {
+        const marked = [opts.sessionKey, before].some((k) => !!k && isWithheldSession(k))
+        if (run || marked) {
+          runWithheld = true
+          effectiveClaudeSessionId = effectiveClaudeSessionId ?? randomUUID()
+          if (opts.sessionKey) noteSpawnedSessionId(opts.sessionKey, effectiveClaudeSessionId)
+          await noteRunSpawnedSession(effectiveClaudeSessionId)
+          // T90: its writes are the run's own.
+          if (run) linkRunSession(effectiveClaudeSessionId, run)
+        }
       }
     } else if (kind === 'claude-resume' && opts.claudeSessionId && !opts.readOnly) {
       // BUG-6: a session Harnu started for a step comes back as a plain resume, whoever resumes it. It
@@ -2108,6 +2158,7 @@ async function createPtyUnguarded(
       // adapter binds this row to its session at launch: `identity.bound` replaces the guesswork
       // of the synthetic-to-real migration.
       effectiveClaudeSessionId = effectiveClaudeSessionId ?? randomUUID()
+      recordId = effectiveClaudeSessionId
       base = (await claudeAdapter.launch({ ...launchReq, nativeId: effectiveClaudeSessionId })).spec
         .args
       announceLaunch(launch, launchReq.harnuSessionId)
@@ -2116,6 +2167,7 @@ async function createPtyUnguarded(
         throw new Error('claudeSessionId is required when kind === "claude-resume"')
       }
       if (!claudeAdapter.resume) throw new Error('The Claude adapter cannot resume a session')
+      recordId = opts.claudeSessionId
       base = (await claudeAdapter.resume({ ...launchReq, nativeId: opts.claudeSessionId })).spec
         .args
       announceLaunch(launch, launchReq.harnuSessionId)
@@ -2128,11 +2180,12 @@ async function createPtyUnguarded(
       }
       if (!claudeAdapter.fork) throw new Error('The Claude adapter cannot fork a session')
       // T545 C4: the copy's id is minted here too (`--session-id`), so it binds at launch.
+      recordId = randomUUID()
       base = (
         await claudeAdapter.fork({
           ...launchReq,
           fromNativeId: opts.claudeSessionId,
-          nativeId: randomUUID()
+          nativeId: recordId
         })
       ).spec.args
       announceLaunch(launch, launchReq.harnuSessionId)
@@ -2162,12 +2215,48 @@ async function createPtyUnguarded(
     // as the orchestrator doc, now id-agnostic to whether the mode is
     // builtin or extension-contributed.
     const modeDoc = await resolveModeContract(opts.mode)
+    // Memory chapter 6, S-2. A step session's credential also reads memory, unless a run started it.
+    const stepScope =
+      scopedSpawn && effectiveClaudeSessionId
+        ? {
+            ...scopedSpawn,
+            sessionId: effectiveClaudeSessionId,
+            folder: scopedFolder ?? opts.cwd ?? '',
+            ...(runWithheld ? {} : { memory: true as const })
+          }
+        : undefined
+    const source = carried ? await sessionRecord(carried) : undefined
+    await tickSessionsReady()
+    // A session never comes back with more than it started with: one that held less than the full
+    // server keeps that in every copy of it. The step and run stores name those older than the record.
+    const capped =
+      !!(scopedSpawn || runWithheld || source?.capped || source?.reader) ||
+      (!!carried &&
+        !opts.readOnly &&
+        (isWithheldSession(carried) || !!(await scopedSessionFor(carried))))
+    // A `create_session` child with no step is a `reader` from its start, and its record carries
+    // that to a resume or a fork. A run's session is never one.
+    const reader =
+      !opts.readOnly &&
+      !scopedSpawn &&
+      !runWithheld &&
+      (kind === 'claude-new' ? !!opts.agentControlled : !!source?.reader)
+    const readerArgs =
+      reader && recordId
+        ? await scopedMcpArgsProvider({
+            role: 'reader',
+            sessionId: recordId,
+            folder: opts.cwd ?? ''
+          })
+        : []
     const harnuPreamble = [
       harnuPreambleBase,
       orchestratorArmed ? HARNU_ORCHESTRATOR_DOC : '',
       modeDoc,
       autoOrganizeAwareness,
-      scopedSpawn ? scopedSpawnLine(scopedSpawn) : ''
+      scopedSpawn ? scopedSpawnLine(scopedSpawn, !runWithheld) : '',
+      // Named only when the control server gave it the verbs.
+      readerArgs.length > 0 ? READER_SPAWN_LINE : ''
     ]
       .filter(Boolean)
       .join('\n\n')
@@ -2205,25 +2294,19 @@ async function createPtyUnguarded(
         sessionId: effectiveClaudeSessionId
       })
       let bootArgs = spawnCfg.args
-      if (opts.agentControlled) {
+      if (agentControlled) {
         const baseCfg = await getResolvedConfig(opts.cwd)
         const merged = opts.bootOverride ? mergeBootConfig(baseCfg, opts.bootOverride) : baseCfg
         bootArgs = buildClaudeArgs(base, forceDowngradePermission(merged), harnuPreamble)
       }
       args = orderMcpArgs(jobArgs, bootArgs)
-    } else if (scopedSpawn && !opts.agentControlled) {
+    } else if (scopedSpawn && !agentControlled) {
       // Missions v4 S-26: a card the drain or the board dispatches for a step. It is the operator's own
       // dispatch, so its boot config stands as it is, but it holds the scoped verbs of its step and not
       // the whole server: the app-managed --mcp-config is replaced by the credential of its role.
-      const scopedArgs = effectiveClaudeSessionId
-        ? await scopedMcpArgsProvider({
-            ...scopedSpawn,
-            sessionId: effectiveClaudeSessionId,
-            folder: scopedFolder ?? opts.cwd ?? ''
-          })
-        : []
+      const scopedArgs = stepScope ? await scopedMcpArgsProvider(stepScope) : []
       args = orderMcpArgs(scopedArgs, spawnCfg.args)
-    } else if (opts.agentControlled) {
+    } else if (agentControlled) {
       // MCP-spawned agent: untrusted. Re-resolve the merged boot cfg
       // (global ⊕ folder ⊕ override) and strip any permission-bypass flag the
       // user's own claude-boot.json may carry (forceDowngradePermission,
@@ -2234,14 +2317,8 @@ async function createPtyUnguarded(
       // Missions v4 S-25 (BUG-253): a session started for one step of a mission is the exception to
       // the withholding. It gets a config of its OWN (the scoped credential of its role, in a 0600 file;
       // argv carries the path only) and never the full server, so there is still no recursive Conductor.
-      const scopedArgs =
-        scopedSpawn && effectiveClaudeSessionId
-          ? await scopedMcpArgsProvider({
-              ...scopedSpawn,
-              sessionId: effectiveClaudeSessionId,
-              folder: scopedFolder ?? opts.cwd ?? ''
-            })
-          : []
+      // S-2: one with no step gets the reader's, two memory reads.
+      const scopedArgs = stepScope ? await scopedMcpArgsProvider(stepScope) : readerArgs
       args = orderMcpArgs(
         scopedArgs,
         buildClaudeArgs(base, forceDowngradePermission(merged), harnuPreamble)
@@ -2250,7 +2327,7 @@ async function createPtyUnguarded(
       // Prepend Harnu's app-managed --mcp-config (when the MCP server is enabled)
       // BEFORE the user's resolved Boot args so a user --mcp-config can't bury it.
       // S-12: never for a session a run started, whoever spawns or resumes it.
-      args = orderMcpArgs(runWithheld ? [] : mcpArgsProvider(), spawnCfg.args)
+      args = orderMcpArgs(capped ? readerArgs : mcpArgsProvider(), spawnCfg.args)
     }
     // Every argv injector runs INSIDE `withOptionArgs`, which hands them only the
     // OPTION portion and re-appends the bare `--` + positional pre-prompt tail
@@ -2260,16 +2337,38 @@ async function createPtyUnguarded(
     // was exactly this — a freshly spawned session got neither `--settings` nor
     // `--plugin-dir`, while resumed sessions (no pre-prompt, so no separator)
     // worked. Add the NEXT injector inside this callback, never after it.
+    const trust = trustFor({
+      readOnly: opts.readOnly,
+      agentControlled,
+      // A background wake with no origin of its own is an agent's doing, for what it may trust.
+      spawnedBy: opts.spawnedBy ?? (opts.wakeGesture === 'peer-message' ? 'agent' : undefined)
+    })
+    // Recorded before the process starts, so its first hook finds it. A read-only companion is
+    // nobody's session, unless it copies an agent's one: that copy stays an agent's.
+    if (recordId && (!opts.readOnly || (kind === 'claude-fork' && stored !== 'yours'))) {
+      recorded = true
+      // What THIS caller says, not what was stored: a resume keeps its record as it is.
+      // A session of a worker or of a run is never yours, whoever brings it back.
+      const asked: SessionOrigin = opts.agentControlled
+        ? 'spawned'
+        : opts.spawnedBy === 'agent' || workerJob || runWithheld
+          ? 'dispatched'
+          : 'yours'
+      const holdsLess = capped || reader
+      if (kind === 'claude-resume') void noteSessionResumed(recordId, asked, holdsLess)
+      // Anything else is new: a fork copies its source's origin, unless this caller is stricter.
+      else
+        void noteSessionStarted(
+          recordId,
+          stored === 'spawned' || asked === 'yours' ? stored : asked,
+          { reader, capped: holdsLess }
+        )
+    }
     companionPlan = await companionSpawnProvider({
       cwd: opts.cwd ?? '',
       kind,
       owner: { kind: 'pty', ptyId: id },
-      trust: trustFor({
-        readOnly: opts.readOnly,
-        agentControlled: opts.agentControlled,
-        // A background wake with no origin of its own is an agent's doing, for what it may trust.
-        spawnedBy: opts.spawnedBy ?? (opts.wakeGesture === 'peer-message' ? 'agent' : undefined)
-      })
+      trust
     })
     args = await withOptionArgs(args, async (optionArgs) => {
       const before = [...optionArgs]
@@ -2279,8 +2378,23 @@ async function createPtyUnguarded(
       // notifications. Composes with any user `--settings` without clobbering it.
       // Applied to agent + non-agent spawns alike; a `null` provider is a no-op.
       // T90 (A-1): a session a run started also reports its tool calls, for the run ledger.
-      const hookBlob = hookSettingsProvider(runWithheld ? { runTools: true } : undefined)
-      if (hookBlob) out = injectHookSettings(out, hookBlob)
+      // Memory U2: the role says what the start is given; only the operator's own gets the handoff.
+      const role = sessionStartRole({
+        trust,
+        scoped: !!scopedSpawn,
+        run: runWithheld,
+        origin: stored
+      })
+      const hookBlob = hookSettingsProvider({
+        ...(runWithheld ? { runTools: true } : {}),
+        role,
+        ...(kind === 'claude-fork' ? { forkOf: opts.claudeSessionId } : {}),
+        ...(recordId ? { sid: recordId } : {})
+      })
+      if (hookBlob) {
+        out = injectHookSettings(out, hookBlob)
+        hooksKeptOut = role === 'inject' && !out.some((a) => a.includes('/SessionStart/'))
+      }
       // T217: emit `--plugin-dir <staged>` for the bundled skills this FOLDER has
       // switched on. A skill that is off is never staged, so it is absent from the
       // session's catalog by construction; an empty enabled set emits nothing.
@@ -2316,6 +2430,11 @@ async function createPtyUnguarded(
     // Last so they win over any inherited Anthropic env from the parent.
     ...providerEnv
   }
+  // Harnu's own process carries `HARNU_BOOT_HOOK`, which keeps a global hook quiet. Where no
+  // per-session hook speaks for what runs here, it comes off: your shell panes (an agent's
+  // terminal keeps it) and your own session whose `--settings` file kept the hooks out.
+  if ((kind === 'shell' && opts.terminal?.origin !== 'agent') || hooksKeptOut)
+    delete env[BOOT_HOOK_ENV]
   // Restore the user's real toolchain on PATH. A GUI/AppImage launch never
   // sourced `.zshrc`/`mise activate`, so `node` (mise) and `rtk` (~/.local/bin)
   // are missing — spawned `claude` sessions then fail their `command` hooks
@@ -2390,6 +2509,7 @@ async function createPtyUnguarded(
       (opts.wakeGesture === 'peer-message' && opts.sessionKey
         ? sessionSpawnOrigins.get(opts.sessionKey)
         : undefined) ?? (opts.spawnedBy === 'agent' ? 'agent' : 'operator'),
+    ...(recorded ? { recordId } : {}),
     cwd: runCwd,
     stageFolder: opts.cwd ?? '',
     applied: { cols: opts.cols, rows: opts.rows },

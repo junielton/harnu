@@ -65,7 +65,7 @@ export function transcriptExpectedFor(item: OrphanTranscriptItem): GcExpected {
  * The `gc:clean` payload for these items: every id confirmed on its own, each with the facts shown.
  * A not-found folder also carries the stronger confirm, but only when the operator ticked "I checked".
  * Undigested items (sessions with no digest in the owning repo's memory) go in `confirmedUndigested`
- * only when the operator ticked "Trash without a digest"; main refuses them otherwise.
+ * only when the operator ticked "Trash without a summary"; main refuses them otherwise.
  */
 export function transcriptCleanRequest(
   items: readonly OrphanTranscriptItem[],
@@ -101,6 +101,23 @@ export function orphanDigestState(item: OrphanTranscriptItem): OrphanDigestState
   if (!d || d.total <= 0) return { kind: 'none', missing: 0 }
   if (d.done >= d.total) return { kind: 'digested', missing: 0 }
   return { kind: 'partial', missing: d.total - d.done }
+}
+
+/** The row chip's key and count when some session has no digest: it says why, when known. */
+export function orphanDigestChip(item: OrphanTranscriptItem): { key: string; n: number } {
+  const { missing } = orphanDigestState(item)
+  const refused = item.digest?.refused
+  // `unknown` says no more than that the digests are missing.
+  const key =
+    !refused || refused.why === 'unknown'
+      ? 'partial'
+      : refused.why === 'off'
+        ? 'off'
+        : // Sessions that ran while off are only part of what is missing: the chip counts them all.
+          refused.sessions < missing
+          ? 'partial'
+          : 'beforeOn'
+  return { key: `cleanup.gc.orphans.digest.${key}`, n: missing }
 }
 
 /** The items the operator must explicitly choose to trash without a digest. */

@@ -91,6 +91,17 @@ export interface UserProject {
    */
   aliasFromBranch?: boolean
   /**
+   * Memory U3 — this repository's memory is consolidated by the memory runner, which sends
+   * transcript excerpts of its sessions to the model. Optional and off: only an explicit `true`
+   * runs it. A linked worktree reads its repository's value.
+   */
+  memoryConsolidation?: boolean
+  /**
+   * Memory U3 — nothing the memory runner proposes for this repository is written before the
+   * operator accepts it. Optional and off. A linked worktree reads its repository's value.
+   */
+  memoryApproval?: boolean
+  /**
    * Persisted git metadata mirroring `GitMeta` (`folder-model.ts`). Optional and
    * additive: present only when the folder was probed at add time. Lets the
    * sidebar group a worktree under its repo before the live git probe runs.
@@ -134,6 +145,12 @@ export interface UserProject {
    * resolves via `canonicalWorktreeParentRepo`) rather than re-asking.
    */
   autoOrganizeCards?: boolean
+  /**
+   * "Give new sessions the last handoff" (memory U2): whether a session starting here is given the
+   * memory handoff at `SessionStart`. Absent = ON. Read from the folder's own record, then its
+   * main checkout's, like {@link autoOrganizeCards}.
+   */
+  handoffInjection?: boolean
   /**
    * BUG-197: the per-repo In Progress WIP ceiling the manifest drain and the
    * roadmap board both read (ADR-0021). Absent = the default
@@ -263,7 +280,7 @@ const TMP_SUFFIX = '.tmp'
  */
 const queues = new Map<string, Promise<unknown>>()
 
-function withFileLock<T>(filePath: string, fn: () => Promise<T>): Promise<T> {
+export function withFileLock<T>(filePath: string, fn: () => Promise<T>): Promise<T> {
   const prev = queues.get(filePath) ?? Promise.resolve()
   const next = prev.then(fn, fn)
   queues.set(
@@ -985,6 +1002,201 @@ export async function setUserProjectCleanOnPrMerge(
     const next: UserProjectsFile = {
       version: 1,
       projects: file.projects.map((p, i) => (i === idx ? { ...p, cleanOnPrMerge: enabled } : p)),
+      hiddenPaths: file.hiddenPaths ?? []
+    }
+    await writeUserProjects(next)
+    return next
+  })
+}
+
+/** `dir` and the folders above it up to its checkout's root; `dir` alone outside a checkout. */
+function upToCheckoutRoot(dir: string): string[] {
+  const chain: string[] = []
+  for (let at = dir; ; at = path.dirname(at)) {
+    chain.push(at)
+    if (existsSync(path.join(at, '.git'))) return chain
+    if (path.dirname(at) === at) return [dir]
+  }
+}
+
+/**
+ * The value a folder setting holds for `targetPath`: the folder's own or the nearest one above it in
+ * the same checkout, else the main checkout's. A hook names the session's current folder, which a
+ * `cd` moves below the folder it started in.
+ */
+export async function nearestFolderValue<T>(
+  targetPath: string,
+  valueOf: (dir: string) => T | undefined
+): Promise<T | undefined> {
+  const chain = upToCheckoutRoot(await normalizePath(targetPath))
+  for (const dir of chain) {
+    const own = valueOf(dir)
+    if (own !== undefined) return own
+  }
+  const parentRepo = canonicalWorktreeParentRepo(chain[chain.length - 1])
+  return parentRepo ? valueOf(await normalizePath(parentRepo)) : undefined
+}
+
+/**
+ * Whether a session in `targetPath` is given the memory handoff: the value of the folder or of the
+ * nearest one above it in the same checkout, else the main checkout's, else yes.
+ */
+export async function getUserProjectHandoffInjection(targetPath: string): Promise<boolean> {
+  const file = await readUserProjects()
+  const own = await nearestFolderValue(
+    targetPath,
+    (dir) => file.projects.find((p) => p.path === dir)?.handoffInjection
+  )
+  return own ?? true
+}
+
+/** Set the folder's own value, creating its record when it has none (the switch must survive). */
+export async function setUserProjectHandoffInjection(
+  targetPath: string,
+  enabled: boolean
+): Promise<UserProjectsFile> {
+  return withFileLock(userProjectsPath(), async () => {
+    const file = await readUserProjects()
+    const normalizedPath = await normalizePath(targetPath)
+    const idx = file.projects.findIndex((p) => p.path === normalizedPath)
+    if (idx !== -1 && file.projects[idx].handoffInjection === enabled) return file // unchanged
+    const projects =
+      idx === -1
+        ? [
+            ...file.projects,
+            {
+              path: normalizedPath,
+              alias: path.basename(normalizedPath),
+              addedAt: new Date().toISOString(),
+              worktrees: [],
+              handoffInjection: enabled
+            }
+          ]
+        : file.projects.map((p, i) => (i === idx ? { ...p, handoffInjection: enabled } : p))
+    const next: UserProjectsFile = {
+      version: 1,
+      projects,
+      hiddenPaths:
+        idx === -1
+          ? (file.hiddenPaths ?? []).filter((p) => p !== normalizedPath)
+          : (file.hiddenPaths ?? [])
+    }
+    await writeUserProjects(next)
+    return next
+  })
+}
+
+/**
+ * Whether `targetPath`'s repository is consolidated (memory U3): its own explicit value, else its
+ * parent repository's (canonical worktree), else OFF.
+ */
+export async function getUserProjectMemoryConsolidation(targetPath: string): Promise<boolean> {
+  const file = await readUserProjects()
+  const normalizedPath = await normalizePath(targetPath)
+  const own = file.projects.find((p) => p.path === normalizedPath)
+  if (typeof own?.memoryConsolidation === 'boolean') return own.memoryConsolidation
+
+  const parentRepo = canonicalWorktreeParentRepo(normalizedPath)
+  if (parentRepo) {
+    const normalizedParent = await normalizePath(parentRepo)
+    const main = file.projects.find((p) => p.path === normalizedParent)
+    if (typeof main?.memoryConsolidation === 'boolean') return main.memoryConsolidation
+  }
+  return false
+}
+
+/**
+ * Set the per-repository memory consolidation switch. A canonical worktree writes its PARENT's
+ * record. Off is the default, so switching off with no record writes nothing. Idempotent.
+ */
+export async function setUserProjectMemoryConsolidation(
+  targetPath: string,
+  enabled: boolean
+): Promise<UserProjectsFile> {
+  return withFileLock(userProjectsPath(), async () => {
+    const file = await readUserProjects()
+    const requested = await normalizePath(targetPath)
+    const parent = canonicalWorktreeParentRepo(requested)
+    const normalizedPath = parent ? await normalizePath(parent) : requested
+    const idx = file.projects.findIndex((p) => p.path === normalizedPath)
+    if (idx === -1 ? !enabled : (file.projects[idx].memoryConsolidation ?? false) === enabled) {
+      return file // unchanged
+    }
+    const projects =
+      idx === -1
+        ? [
+            ...file.projects,
+            {
+              path: normalizedPath,
+              alias: path.basename(normalizedPath),
+              addedAt: new Date().toISOString(),
+              worktrees: [],
+              memoryConsolidation: enabled
+            }
+          ]
+        : file.projects.map((p, i) => (i === idx ? { ...p, memoryConsolidation: enabled } : p))
+    const next: UserProjectsFile = {
+      version: 1,
+      projects,
+      hiddenPaths: file.hiddenPaths ?? []
+    }
+    await writeUserProjects(next)
+    return next
+  })
+}
+
+/**
+ * Whether `targetPath`'s repository asks the operator before any memory page is written (memory
+ * U3): its own explicit value, else its parent repository's (canonical worktree), else OFF.
+ */
+export async function getUserProjectMemoryApproval(targetPath: string): Promise<boolean> {
+  const file = await readUserProjects()
+  const normalizedPath = await normalizePath(targetPath)
+  const own = file.projects.find((p) => p.path === normalizedPath)
+  if (typeof own?.memoryApproval === 'boolean') return own.memoryApproval
+
+  const parentRepo = canonicalWorktreeParentRepo(normalizedPath)
+  if (parentRepo) {
+    const normalizedParent = await normalizePath(parentRepo)
+    const main = file.projects.find((p) => p.path === normalizedParent)
+    if (typeof main?.memoryApproval === 'boolean') return main.memoryApproval
+  }
+  return false
+}
+
+/**
+ * Set the per-repository memory approval switch. A canonical worktree writes its PARENT's record.
+ * Off is the default, so switching off with no record writes nothing. Idempotent.
+ */
+export async function setUserProjectMemoryApproval(
+  targetPath: string,
+  enabled: boolean
+): Promise<UserProjectsFile> {
+  return withFileLock(userProjectsPath(), async () => {
+    const file = await readUserProjects()
+    const requested = await normalizePath(targetPath)
+    const parent = canonicalWorktreeParentRepo(requested)
+    const normalizedPath = parent ? await normalizePath(parent) : requested
+    const idx = file.projects.findIndex((p) => p.path === normalizedPath)
+    if (idx === -1 ? !enabled : (file.projects[idx].memoryApproval ?? false) === enabled) {
+      return file // unchanged
+    }
+    const projects =
+      idx === -1
+        ? [
+            ...file.projects,
+            {
+              path: normalizedPath,
+              alias: path.basename(normalizedPath),
+              addedAt: new Date().toISOString(),
+              worktrees: [],
+              memoryApproval: enabled
+            }
+          ]
+        : file.projects.map((p, i) => (i === idx ? { ...p, memoryApproval: enabled } : p))
+    const next: UserProjectsFile = {
+      version: 1,
+      projects,
       hiddenPaths: file.hiddenPaths ?? []
     }
     await writeUserProjects(next)

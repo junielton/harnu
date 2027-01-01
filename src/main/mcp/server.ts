@@ -43,6 +43,7 @@
  */
 
 import { canonicalizeSessionIdArgs } from './session-id-args'
+import type { ZodObject, ZodRawShape, ZodType } from 'zod'
 import { app, ipcMain, type BrowserWindow } from 'electron'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { createHash, randomUUID } from 'node:crypto'
@@ -103,6 +104,8 @@ import { readOrCreateToken, readStoredPort, writeStore } from './token-store'
 import { buildHarnuMcpInstructions } from './instructions'
 import { appLocale } from '../app-locale'
 import { memoryLanguageLine } from '../memory-language'
+import { findMemoryEntry, resolveMemoryLocation } from './memory-store'
+import { MemoryNotFollowedError } from './memory-folder-link'
 import {
   CONFIRM_WINDOW_MS,
   type ConfirmCore,
@@ -130,8 +133,10 @@ import { listInflightSessions } from './inflight-session-registry'
 import { foldersForAutomationId, setObserverMcpConfigWriter } from '../scheduler-shell'
 import {
   mintScopedBearer,
-  SCOPED_VERBS,
   scopeCallRefusal,
+  narrowInstructions,
+  narrowVerbText,
+  verbsOf,
   isRunScope,
   isJobScope,
   scopedAllowedTools,
@@ -514,6 +519,16 @@ function resolveSessionGateFolder(folders: FolderEntry[], sessionId: string): st
   return inFlightFolderFor(sessionId)
 }
 
+/** The entry a `supersedes` names, as the confirm shows it: id, title and where it is. */
+async function replacedForConfirm(folder: string, id: string): Promise<string> {
+  const found = await resolveMemoryLocation(folder)
+    .then((location) => findMemoryEntry(location.memoryDir, id))
+    .catch(() => null)
+  return found
+    ? `${escapeForConfirm(id)} "${escapeForConfirm(found.title)}" (${found.page})`
+    : `${escapeForConfirm(id)} (not found in this memory)`
+}
+
 /**
  * Build the B2 disclosure the operator sees before approving an agent mutation:
  * the ACTUAL action + the verbatim agent-supplied prompt (the prompt-injection
@@ -701,11 +716,54 @@ async function buildConfirmDisclosure(
       // operator must see; provenance is stamped by Harnu, not the agent).
       const page = strField(args, 'page') ?? '(unnamed)'
       const entry = strField(args, 'entry') ?? ''
-      const mode = page === 'hot' ? 'REPLACE the hot snapshot' : 'append to the body'
+      // Memory U3: a typed page is a new file, and the operator approves its title and evidence
+      // too. Both are agent text on one line each, so invisible characters are spelled out.
+      const typed = page.trim().startsWith('pages/')
+      const mode =
+        page === 'hot'
+          ? "REPLACE the handoff's Notes block"
+          : typed
+            ? 'create a new page, its file named after the title'
+            : 'append to the body'
+      const evidence = Array.isArray(args.evidence) ? args.evidence.map(String) : []
+      const cited = evidence.length === 0 ? '(none)' : evidence.map(escapeForConfirm).join(', ')
+      const named = typed
+        ? [
+            `Title: "${escapeForConfirm(strField(args, 'title') ?? '')}"`,
+            `Evidence (${evidence.length}): ${cited}`
+          ]
+        : []
+      // What the write replaces and watches, on a typed page and on `decisions` alike.
+      const replaced = strField(args, 'supersedes')
+      if (replaced) named.push(`Replaces: ${await replacedForConfirm(folder, replaced)}`)
+      const disputed = strField(args, 'contradicts')
+      if (disputed) named.push(`Contradicts: ${await replacedForConfirm(folder, disputed)}`)
+      const expires = strField(args, 'expires')
+      if (expires) named.push(`Expires: ${escapeForConfirm(expires)}`)
+      const watches = Array.isArray(args.watches) ? args.watches.map(String) : []
+      if (watches.length > 0) named.push(`Watches: ${watches.map(escapeForConfirm).join(', ')}`)
+      const fields = named.length > 0 ? `${named.join('\n')}\n\n` : ''
+      // A write that replaces something does touch the older one (it gains `superseded_by`).
+      const stamp =
+        page === 'hot' ? 'a note carries no provenance stamp' : 'Harnu stamps provenance'
+      const promise = replaced ? `${stamp}.` : `Frontmatter/status is never touched; ${stamp}.`
       const prompt =
         `Write to this project's memory (${page}) in repo:\n  ${folder}\n\n` +
-        `Action: ${mode}. Frontmatter/status is never touched; Harnu stamps provenance.\n\n` +
+        `Action: ${mode}. ${promise}\n\n` +
+        fields +
         `Entry:\n\n${entry}`
+      return { prompt, permissionMode: 'default', nonDefaultFlags: [], commands: [] }
+    }
+    case 'memory_promote': {
+      // Memory U4: what is filed, and where it can go from there. The page itself is read in the
+      // review tab, before Accept.
+      const page = escapeForConfirm(strField(args, 'page') ?? '(unnamed)')
+      const note = strField(args, 'note')
+      const prompt =
+        `Propose a page for the GLOBAL memory from repo:\n  ${folder}\n\n` +
+        `Page: ${page}\n` +
+        (note ? `Note: "${escapeForConfirm(note)}"\n` : '') +
+        `\nThis files a proposal only. No project reads it until you accept it in the review tab.`
       return { prompt, permissionMode: 'default', nonDefaultFlags: [], commands: [] }
     }
     case 'open_file': {
@@ -1033,7 +1091,8 @@ export async function actuate(
   if (!def.handler) return errorResult('NO_HANDLER')
   // BUG-296: a step's session is born attached, even when it calls before its dispatch bound it.
   const proven = callerOfCall.getStore()
-  if (proven?.kind === 'scoped' && proven.scope.role !== 'observer') {
+  // Only a step's: an observer and a reader are on no mission.
+  if (proven?.kind === 'scoped' && 'missionId' in proven.scope) {
     await ensureScopedAttached(proven.scope)
   }
 
@@ -1089,7 +1148,13 @@ export async function actuate(
 
   const deadlineFlag = createDeadlineFlag()
   const caller = callerOfCall.getStore()
-  const work = def.handler(args, { ...ctx, deadlineFlag, ...(caller ? { caller } : {}) })
+  // A closed memory is an answer, not a crash: the call is over, so the same one can be made again.
+  const work = def
+    .handler(args, { ...ctx, deadlineFlag, ...(caller ? { caller } : {}) })
+    .catch((err: unknown) => {
+      if (err instanceof MemoryNotFollowedError) return errorResult(err.message)
+      throw err
+    })
   const raced = await withDeadline(
     work,
     TOOL_CALL_DEADLINE_MS,
@@ -1291,6 +1356,7 @@ const RUN_LEDGER_VERBS: ReadonlySet<string> = new Set([
   'move_card',
   'archive_card',
   'memory_append',
+  'memory_promote',
   'submit_manifest'
 ])
 
@@ -1971,18 +2037,29 @@ async function applyInheritDiscoveryScope(
 
 // ---- SDK server + transport wiring ------------------------------------------
 
+/** The same arguments, each of those named described anew. */
+function redescribed<S>(schema: S, params: Record<string, string>): S {
+  const object = schema as unknown as ZodObject<ZodRawShape>
+  const shape = Object.entries(params).map(
+    ([name, said]) => [name, (object.shape[name] as ZodType).describe(said)] as const
+  )
+  return object.extend(Object.fromEntries(shape)) as unknown as S
+}
+
 /** Register every catalog tool on a fresh {@link McpServer}. Dispatches through {@link WIRED_TOOLS} — the `handler`-enriched array — never the raw `MCP_TOOLS`. */
 function registerTools(server: McpServer, caller?: McpCaller): void {
   // Missions v4 S-25: a scoped session is offered the verbs of its role and no others, so the model
   // never sees (and never wastes a turn on) a verb the server would refuse.
-  const offered = caller?.kind === 'scoped' ? new Set(SCOPED_VERBS[caller.scope.role]) : undefined
+  const offered = caller?.kind === 'scoped' ? new Set(verbsOf(caller.scope)) : undefined
   for (const def of WIRED_TOOLS) {
     if (offered && !offered.has(def.op)) continue
+    // Memory S-2: a role that only reads is told of the two reads as they are for it.
+    const text = caller?.kind === 'scoped' ? narrowVerbText(caller.scope, def.op) : undefined
     server.registerTool(
       def.name,
       {
-        description: def.description,
-        inputSchema: def.inputSchema,
+        description: text?.description ?? def.description,
+        inputSchema: text ? redescribed(def.inputSchema, text.params) : def.inputSchema,
         // T93: opt a core verb out of `claude`'s default MCP-tool deferral so the
         // session sees it on turn 1 (no ToolSearch round-trip). The rest stay
         // deferred — the client reads this `_meta` key off the tools/list entry.
@@ -2017,7 +2094,11 @@ async function openSession(caller?: McpCaller): Promise<StreamableHTTPServerTran
   // resolved from the live Settings locale at initialize time.
   const server = new McpServerCtor(
     { name: MCP_SERVER_NAME, version: '1' },
-    { instructions: buildHarnuMcpInstructions(memoryLanguageLine(appLocale())) }
+    {
+      instructions:
+        (caller?.kind === 'scoped' ? narrowInstructions(caller.scope) : undefined) ??
+        buildHarnuMcpInstructions(memoryLanguageLine(appLocale()))
+    }
   )
   registerTools(server, caller)
   await server.connect(transport)

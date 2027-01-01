@@ -11,7 +11,8 @@ import {
   lstatSync,
   utimesSync,
   statSync,
-  readdirSync
+  readdirSync,
+  renameSync
 } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
@@ -250,6 +251,24 @@ describe('migrateDataDir — states that must not copy', () => {
     expect(existsSync(join(repo, '.capy/memory/hot.md'))).toBe(true)
   })
 
+  it('copies the memory alone into a new data folder that has none of its own', async () => {
+    const repo = tmpRepo()
+    seedLegacy(repo)
+    mkdirSync(join(repo, '.harnu/out'), { recursive: true })
+    writeFileSync(join(repo, '.harnu/out/mine.md'), 'made meanwhile')
+
+    expect((await migrateDataDir(repo, OPTS)).outcome).toBe('copied')
+
+    expect(readdirSync(join(repo, '.harnu')).sort()).toEqual([
+      '.migrated-from-capy',
+      'memory',
+      'out'
+    ])
+    expect(readFileSync(join(repo, '.harnu/memory/hot.md'), 'utf8')).toContain('.harnu/out/')
+    expect(readFileSync(join(repo, '.harnu/out/mine.md'), 'utf8')).toBe('made meanwhile')
+    expect((await migrateDataDir(repo, OPTS)).outcome).toBe('noop')
+  })
+
   it('is a quiet no-op on every boot after a successful copy (both dirs stay, marker present)', async () => {
     const repo = tmpRepo()
     seedLegacy(repo)
@@ -456,9 +475,60 @@ describe('git exclude after a copy', () => {
     const repo = tmpRepo()
     execFileSync('git', ['init', '-q', repo])
     seedLegacy(repo)
-    mkdirSync(join(repo, '.harnu'))
+    mkdirSync(join(repo, '.harnu', 'memory'), { recursive: true })
     const before = excludeText(repo)
     expect((await migrateDataDir(repo, OPTS)).outcome).toBe('conflict')
     expect(excludeText(repo)).toBe(before)
+  })
+})
+
+describe.skipIf(process.platform === 'win32')('the copy changes only files of the copy', () => {
+  /** Every name under `dir`, with its text and the time it was last changed. */
+  function state(dir: string): Record<string, string> {
+    const out: Record<string, string> = {}
+    for (const name of ['.', ...readdirSync(dir, { recursive: true, encoding: 'utf8' })]) {
+      const file = join(dir, name)
+      const st = statSync(file, { bigint: true })
+      out[name] = `${st.mtimeNs} ${st.isFile() ? readFileSync(file, 'utf8') : ''}`
+    }
+    return out
+  }
+
+  /** `rel` of the older folder moved to a folder of the person's, with a link left in its place. */
+  function linkOwn(repo: string, rel: string): string {
+    const own = join(tmpRepo(), 'own')
+    renameSync(join(repo, '.capy', rel), own)
+    symlinkSync(own, join(repo, '.capy', rel))
+    return own
+  }
+
+  it.each(['with no new data folder', 'into a new data folder already there'])(
+    'leaves the text behind a linked memory folder alone, %s',
+    async (when) => {
+      const repo = tmpRepo()
+      seedLegacy(repo)
+      const own = linkOwn(repo, 'memory')
+      mkdirSync(join(own, 'sub'))
+      writeFileSync(join(own, 'sub', 'note.md'), 'See .capy/out/report.md.\n')
+      if (when !== 'with no new data folder') mkdirSync(join(repo, '.harnu'))
+      const before = state(own)
+
+      expect((await migrateDataDir(repo, OPTS)).outcome).toBe('copied')
+
+      expect(state(own)).toEqual(before)
+      expect(readlinkSync(join(repo, '.harnu', 'memory'))).toBe(own)
+    }
+  )
+
+  it.each(['out', 'out/canvas'])('renames no board behind a link at %s', async (rel) => {
+    const repo = tmpRepo()
+    seedLegacy(repo)
+    const own = linkOwn(repo, rel)
+    const before = state(own)
+
+    expect((await migrateDataDir(repo, OPTS)).outcome).toBe('copied')
+
+    expect(state(own)).toEqual(before)
+    expect(readlinkSync(join(repo, '.harnu', rel))).toBe(own)
   })
 })

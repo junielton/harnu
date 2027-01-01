@@ -121,6 +121,12 @@ async function spawnArgv(opts: Record<string, unknown>): Promise<string[]> {
 }
 
 describe('pty:create — Harnu MCP withholding once mission_* exists (Review Focus #5)', () => {
+  // These are the two shapes with no scoped provider: a later group wires one, and may run first.
+  beforeAll(async () => {
+    const pty = await import('../src/main/pty')
+    pty.setScopedMcpArgsProvider(async () => [])
+  })
+
   it('precondition: the catalog the server registers really carries the mission_* verbs', async () => {
     const { WIRED_TOOLS } = await import('../src/main/mcp/tool-handlers')
     const missionOps = WIRED_TOOLS.filter((t) => t.op.startsWith('mission_'))
@@ -176,7 +182,7 @@ describe('pty:create — a session Harnu spawns for a step holds the scoped verb
   const STEP = { role: 'worker', missionId: 'mnt-aaaaaaaa', stepId: 'stp-1' } as const
   const seen: Array<Record<string, unknown>> = []
 
-  beforeAll(async () => {
+  const wireScoped = async (): Promise<void> => {
     const pty = await import('../src/main/pty')
     const { scopedAllowedTools } = await import('../src/main/mcp/scope')
     pty.setScopedMcpArgsProvider(async (scope) => {
@@ -184,7 +190,9 @@ describe('pty:create — a session Harnu spawns for a step holds the scoped verb
       // What the server does: write the bearer into a 0600 file and hand back its PATH, never the bearer.
       return ['--mcp-config', SCOPED_CONFIG, '--allowedTools', scopedAllowedTools(scope).join(',')]
     })
-  })
+  }
+
+  beforeAll(wireScoped)
 
   const pendingFor = async (spawn: Record<string, unknown>): Promise<void> => {
     const { registerPendingSpawn } = await import('../src/main/mcp/scope')
@@ -216,16 +224,29 @@ describe('pty:create — a session Harnu spawns for a step holds the scoped verb
     expect(argv.join('\n')).not.toContain('scp_')
   })
 
-  it('the credential is for one spawn: the next agent-controlled spawn in the folder gets nothing', async () => {
+  // Memory chapter 6, S-2: a `create_session` child with no step is a `reader` (two memory reads).
+  it('the credential is for one spawn: the next agent-controlled spawn in the folder is a reader', async () => {
     await pendingFor(STEP)
     await spawnArgv({ agentControlled: true, spawnedBy: 'agent' })
-    const next = await spawnArgv({ agentControlled: true, spawnedBy: 'agent' })
-    expect(next).not.toContain('--mcp-config')
+    seen.length = 0
+    await spawnArgv({ agentControlled: true, spawnedBy: 'agent' })
+    expect(seen.map((s) => s.role)).toEqual(['reader'])
+    expect(seen[0]).not.toHaveProperty('stepId')
   })
 
-  it('an agent-controlled spawn with no step stays withheld, as before', async () => {
+  it('an agent-controlled spawn with no step holds the two memory reads and no step verb', async () => {
     const argv = await spawnArgv({ agentControlled: true, spawnedBy: 'agent' })
-    expect(argv).not.toContain('--mcp-config')
+    expect(argv[argv.indexOf('--allowedTools') + 1]).toBe(
+      'mcp__harnu__memory_read,mcp__harnu__memory_query'
+    )
+    expect(argv).not.toContain(MCP_CONFIG)
+  })
+
+  it('a step session is granted the memory reads', async () => {
+    seen.length = 0
+    await pendingFor(STEP)
+    await spawnArgv({ agentControlled: true, spawnedBy: 'agent' })
+    expect(seen[0]).toMatchObject({ role: 'worker', memory: true })
   })
 
   it('a read-only companion never takes a credential, even when one is waiting in its folder', async () => {
@@ -244,13 +265,7 @@ describe('pty:create — a session Harnu spawns for a step holds the scoped verb
     await pendingFor(STEP)
     const argv = await spawnArgv({ agentControlled: true, spawnedBy: 'agent' })
     expect(argv).not.toContain('--mcp-config')
-    const { scopedAllowedTools } = await import('../src/main/mcp/scope')
-    pty.setScopedMcpArgsProvider(async (scope) => [
-      '--mcp-config',
-      SCOPED_CONFIG,
-      '--allowedTools',
-      scopedAllowedTools(scope).join(',')
-    ])
+    await wireScoped()
   })
 })
 
@@ -381,7 +396,8 @@ describe('pty:create — a step session that is resumed keeps its scoped verbs (
   it('a fork of a worker is a new session: it does not inherit the credential', async () => {
     const sid = await startWorker({ agentControlled: true, spawnedBy: 'agent' })
     const argv = await spawnArgv({ kind: 'claude-fork', claudeSessionId: sid })
-    expect(argv[argv.indexOf('--mcp-config') + 1]).toBe(MCP_CONFIG)
+    // It does inherit that an agent started it (BUG-390): no server at all.
+    expect(argv).not.toContain('--mcp-config')
   })
 
   it('a read-only companion resuming a worker transcript never takes its credential', async () => {
@@ -509,5 +525,103 @@ describe('pty:create — a session a run starts gets no harnu.mcp.json and is in
     const argv = await spawnArgv({ spawnedBy: 'operator' })
     expect(argv[argv.indexOf('--mcp-config') + 1]).toBe(MCP_CONFIG)
     expect(t.takeRunSpawn(cwd, Date.now(), { agentControlled: true })).toBe(RUN)
+  })
+})
+
+describe("pty:create — a worker's session and what it starts hold in memory what a run's do (P6)", () => {
+  const SCOPED_CONFIG = '/tmp/harnu-test/scoped-mcp/job.json'
+  const roles: string[] = []
+  const hooks: Array<{ role?: string; runTools?: boolean }> = []
+
+  beforeAll(async () => {
+    const pty = await import('../src/main/pty')
+    pty.setScopedMcpArgsProvider(async (scope) => {
+      roles.push(scope.role)
+      return ['--mcp-config', SCOPED_CONFIG]
+    })
+    pty.setHookSettingsProvider((opts) => {
+      hooks.push({ ...opts })
+      return null
+    })
+    h.onSpawn = null
+  })
+
+  const sessionOf = (argv: string[]): string => argv[argv.indexOf('--session-id') + 1]
+
+  const startWorker = async (prompt: string): Promise<string[]> => {
+    const { noteWorkerSpawn } = await import('../src/main/automations/tick-sessions')
+    noteWorkerSpawn(prompt, Date.now(), { workerId: 'wk-1', folder: cwd })
+    return spawnArgv({ spawnedBy: 'agent', bootOverride: { prePrompt: prompt } })
+  }
+
+  it("the worker's own session: its job's credential, no start text, never yours", async () => {
+    const records = await import('../src/main/session-records')
+    roles.length = 0
+    hooks.length = 0
+    const argv = await startWorker('Worker prompt one')
+    expect(roles).toEqual(['job'])
+    expect(argv).not.toContain(MCP_CONFIG)
+    expect(hooks.at(-1)).toMatchObject({ role: 'agent', runTools: true })
+    await records.sessionRecordsSettled()
+    expect(await records.sessionRecord(sessionOf(argv))).toMatchObject({
+      origin: 'dispatched',
+      capped: true
+    })
+  })
+
+  it('a worker session brought back with no record left is not written as yours', async () => {
+    const records = await import('../src/main/session-records')
+    const { noteWorkerSession } = await import('../src/main/automations/tick-sessions')
+    const sid = '66666666-6666-4666-8666-666666666666'
+    await noteWorkerSession(sid, { workerId: 'wk-2', folder: cwd })
+    roles.length = 0
+    await spawnArgv({ kind: 'claude-resume', claudeSessionId: sid })
+    await records.sessionRecordsSettled()
+    expect(roles).toEqual(['job'])
+    expect((await records.sessionRecord(sid))?.origin).not.toBe('yours')
+  })
+
+  it("its create_session child gets no verb, no memory and no start text, as a run's does", async () => {
+    const t = await import('../src/main/automations/tick-sessions')
+    for (const run of ['worker:wk-1', '55555555-5555-4555-8555-555555555555']) {
+      t.noteRunSpawn({ run, folder: cwd, agentOnly: true })
+      roles.length = 0
+      hooks.length = 0
+      const argv = await spawnArgv({ agentControlled: true, spawnedBy: 'agent' })
+      expect(argv, run).not.toContain('--mcp-config')
+      expect(roles, run).toEqual([])
+      expect(hooks.at(-1), run).toMatchObject({ role: 'agent', runTools: true })
+    }
+  })
+
+  it("with no record, a job's session resumed by the operator stays capped, as does a run's child", async () => {
+    const records = await import('../src/main/session-records')
+    const t = await import('../src/main/automations/tick-sessions')
+    const job = '77777777-7777-4777-8777-777777777777'
+    const run = '88888888-8888-4888-8888-888888888888'
+    await t.noteWorkerSession(job, { workerId: 'wk-3', folder: cwd })
+    await t.noteRunSpawnedSession(run)
+    const resume = async (sid: string): Promise<string[]> => {
+      const argv = await spawnArgv({ kind: 'claude-resume', claudeSessionId: sid })
+      await records.sessionRecordsSettled()
+      return argv
+    }
+    for (const sid of [job, run]) {
+      await resume(sid)
+      expect(await records.sessionRecord(sid), sid).toMatchObject({
+        origin: 'dispatched',
+        capped: true
+      })
+    }
+    // The store that names workers and runs is gone: the record alone holds them now. Neither is
+    // the operator's, so neither gets the start text.
+    t.resetTickSessionsForTests()
+    const pty = await import('../src/main/pty')
+    const roles: Array<string | undefined> = []
+    pty.setHookSettingsProvider((o) => (roles.push(o.role), null))
+    for (const sid of [run, job]) {
+      expect(await resume(sid), sid).not.toContain(MCP_CONFIG)
+      expect(roles.at(-1), sid).not.toBe('inject')
+    }
   })
 })

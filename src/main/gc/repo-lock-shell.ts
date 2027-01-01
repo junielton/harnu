@@ -34,6 +34,8 @@ export type RepoLockResult<T> =
 export interface RepoLockOpts {
   now?: () => number
   staleMs?: number
+  /** A lock that names no holder (its writer died in between) is stale this soon. */
+  emptyStaleMs?: number
   pid?: number
   /** Whether a process exists. Default: signal 0 (a permission error still means it exists). */
   alive?: (pid: number) => boolean
@@ -130,7 +132,13 @@ export async function withLockFile<T>(
       } finally {
         await fh.close()
       }
-      return true
+      // Frozen between the two, this holder was taken for a dead one: the lock may be another's.
+      const back = await fs.readFile(file, 'utf8').catch(async (err: NodeJS.ErrnoException) => {
+        // Unread, it cannot be shown to be ours: given up, so that nobody waits out its age.
+        if (err.code !== 'ENOENT') await fs.rm(file, { force: true })
+        return ''
+      })
+      return back.includes(token)
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'EEXIST') return false
       throw err
@@ -149,7 +157,8 @@ export async function withLockFile<T>(
     )
     if (mtime === 'absent') return { state: 'absent' }
     const since = holder?.at ?? mtime ?? now()
-    const stale = now() - since >= staleMs || (holder !== null && !alive(holder.pid))
+    const limit = holder ? staleMs : Math.min(staleMs, opts.emptyStaleMs ?? staleMs)
+    const stale = now() - since >= limit || (holder !== null && !alive(holder.pid))
     return { state: stale ? 'stale' : 'fresh', holder }
   }
 

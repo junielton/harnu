@@ -1,0 +1,25 @@
+/* Verbatim subset of :root[data-theme='light'] in src/renderer/src/styles/themes.css. */
+:root[data-theme='light'] {
+  --color-bg: #fafafa;
+  --color-sidebar: #ffffff;
+  --color-surface: #f4f4f5;
+  --color-surface-2: #ececef;
+  --color-border: #e4e4e7;
+  --color-border-2: #d4d4d8;
+  --color-text: #18181b;
+  --color-text-2: #3f3f46;
+  --color-text-3: #52525b;
+  --color-text-4: #696972;
+  --color-text-disabled: #d4d4d8;
+  --color-accent: #c2410c;
+  --color-accent-soft: rgba(194, 65, 12, 0.1);
+  --color-accent-line: rgba(194, 65, 12, 0.3);
+  --color-accent-ink: #fff7ed;
+  --color-red: #dc2626;
+  --color-red-soft: rgba(220, 38, 38, 0.1);
+  --color-red-line: rgba(220, 38, 38, 0.3);
+  --color-warning: #926100;
+  --color-warning-soft: rgba(146, 97, 0, 0.1);
+  --color-warning-line: rgba(146, 97, 0, 0.3);
+  --color-green: #16a34a;
+}

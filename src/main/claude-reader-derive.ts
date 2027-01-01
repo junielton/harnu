@@ -3,7 +3,11 @@
  * N1/N2/G1). No fs/electron deps so they are unit-testable in isolation.
  */
 
+import { maskFound } from './mcp/prompt-mask-core'
+
 const MAX_PROMPT_LEN = 120
+/** As far as a prompt that will be cut is read for secrets. */
+const CUT_WINDOW = 4_096
 const WORKTREE_MARKER = '/.claude/worktrees/'
 
 /** Pull the command id out of a `<command-name>…</command-name>` wrapper, or ''. */
@@ -39,6 +43,22 @@ export function stripMetaWrappers(raw: string): string {
 }
 
 /**
+ * What of `text` is read for secrets. It ends between words: half a token at the edge has no shape
+ * a rule knows, and a long mask before it can bring it into the title.
+ */
+function readWindow(text: string): string {
+  if (text.length <= CUT_WINDOW) return text
+  let end = CUT_WINDOW
+  while (end > CUT_WINDOW / 2 && !/\s/.test(text[end])) end--
+  // One run of half the window has no edge between words to stop at.
+  return text.slice(0, end > CUT_WINDOW / 2 ? end : CUT_WINDOW)
+}
+
+/** A cut can leave half of a secret that no rule knows, so what is cut is masked first. */
+const cutPrompt = (text: string): string =>
+  text.length <= MAX_PROMPT_LEN ? text : maskFound(readWindow(text)).slice(0, MAX_PROMPT_LEN)
+
+/**
  * The first meaningful user prompt across an ordered list of user-turn texts
  * (N1/N2). A slash-command turn resolves to its command name; otherwise the
  * turn's text minus meta wrappers is used. Skips turns that are pure meta.
@@ -47,9 +67,9 @@ export function stripMetaWrappers(raw: string): string {
 export function firstRealPrompt(userTexts: string[]): string {
   for (const raw of userTexts) {
     const cmd = extractCommandName(raw)
-    if (cmd) return cmd.slice(0, MAX_PROMPT_LEN)
+    if (cmd) return cutPrompt(cmd)
     const stripped = stripMetaWrappers(raw)
-    if (stripped) return stripped.slice(0, MAX_PROMPT_LEN)
+    if (stripped) return cutPrompt(stripped)
   }
   return ''
 }

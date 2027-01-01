@@ -1,0 +1,76 @@
+{"id":"final-pen01","ask":"search","form":"reworded","lang":"en","gold":"court-hold-row","answer":["HOLD_MARLIN_SECONDS"],"text":"While someone is paying for a padel game, what keeps a rival from grabbing the same hour?"}
+{"id":"final-pen02","ask":"search","form":"reworded","lang":"en","gold":"code-per-parcel","answer":["otterseed"],"text":"Why no single PIN per shopper?"}
+{"id":"final-pen03","ask":"search","form":"reworded","lang":"en","gold":"reminders-nightly","answer":["remind-sweep-kite"],"text":"A pet's booking got moved this afternoon. Will the family still get a text about the old time?"}
+{"id":"final-pen04","ask":"search","form":"reworded","lang":"en","gold":"search-in-postgres","answer":["crumbindex"],"text":"Do we need Elasticsearch?"}
+{"id":"final-pen05","ask":"search","form":"reworded","lang":"en","gold":"boot-migrations","answer":["vorlen-boot.sh"],"text":"I'm about to push a version that adds a column. Is there anything I have to run by hand on the database?"}
+{"id":"final-pen06","ask":"search","form":"reworded","lang":"en","gold":"codes-never-lapse","answer":["nolapse_gibbon"],"text":"Do unclaimed deliveries ever time out?"}
+{"id":"final-pen07","ask":"search","form":"reworded","lang":"en","gold":"latch-bounce","answer":["latch_settle_vole_ms"],"text":"Our system said a locker was shut when it plainly wasn't. How long should we hold off?"}
+{"id":"final-pen08","ask":"search","form":"reworded","lang":"en","gold":"webhook-before-order","answer":["quillback-retry"],"text":"A customer's money went through, yet their bread didn't get made. How can that happen?"}
+{"id":"final-pen09","ask":"search","form":"reworded","lang":"en","gold":"dst-double-slot","answer":["walrus_slot_key"],"text":"Daylight saving messed up reservations?"}
+{"id":"final-pen10","ask":"search","form":"reworded","lang":"en","gold":"lab-csv-encoding","answer":["heron-latin1"],"text":"Blood test numbers from the outside laboratory came in scrambled. What am I doing wrong when loading them?"}
+{"id":"final-pen11","ask":"search","form":"reworded","lang":"en","gold":"retained-mqtt","answer":["IBIS_RETAINED_CUTOFF"],"text":"After an outage the greenhouse ventilation went haywire in the dark. Why would stale sensor data do that?"}
+{"id":"final-pen12","ask":"search","form":"reworded","lang":"en","gold":"sharp-build-box","answer":["SHARP_PANGOLIN_PREBUILT"],"text":"Package install blows up on the runner?"}
+{"id":"final-pen13","ask":"search","form":"reworded","lang":"en","gold":"two-step-schema","answer":["lynx-expand"],"text":"We like being free to go back to yesterday's version if something breaks. How should a column rename be rolled out then?"}
+{"id":"final-pen14","ask":"search","form":"reworded","lang":"en","gold":"money-in-cents","answer":["NewtCents"],"text":"How do we store prices?"}
+{"id":"final-pen15","ask":"search","form":"reworded","lang":"en","gold":"staging-mail-sink","answer":["MAIL_SINK_GANNET"],"text":"What protects actual customers from getting messages out of our test server?"}
+{"id":"final-pen16","ask":"search","form":"reworded","lang":"en","gold":"flags-have-owners","answer":["flags.quokka.yml"],"text":"Adding a new toggle: rules?"}
+{"id":"final-pen17","ask":"search","form":"reworded","lang":"en","gold":"locker-command-ids","answer":["X-Gecko-Command-Id"],"text":"I'm writing an instruction that makes the parcel cabinet blink its light. The network out there is flaky, so what must I handle?"}
+{"id":"final-pen18","ask":"search","form":"reworded","lang":"en","gold":"mask-owner-phones","answer":["maskPlover"],"text":"Can I print client contact details while debugging?"}
+{"id":"final-pen19","ask":"search","form":"reworded","lang":"en","gold":"compartment-states","answer":["limbo_kakapo"],"text":"What do we call it when a locker was unlocked and nothing ever confirmed it got shut?"}
+{"id":"final-pen20","ask":"search","form":"reworded","lang":"en","gold":"standing-order-weekly","answer":["doughclock"],"text":"A regular went on holiday and froze their plan midweek, yet bread still showed up on Friday. Is that a bug?"}
+{"id":"final-pen21","ask":"search","form":"reworded","lang":"en","gold":"membership-tiers","answer":["OspreyPlus"],"text":"How early can people reserve?"}
+{"id":"final-pen22","ask":"search","form":"reworded","lang":"en","gold":"patient-and-visit","answer":["visit_marmoset"],"text":"Where is the dog's blood pressure from last spring kept, as opposed to its drug intolerances?"}
+{"id":"final-pen23","ask":"search","form":"reworded","lang":"en","gold":"irrigation-loop","answer":["hysteresis_serval"],"text":"Why doesn't the watering flick on and off constantly when moisture hovers near the goal?"}
+{"id":"final-pen24","ask":"search","form":"reworded","lang":"en","gold":"request-tracing","answer":["x-tamarin-trace"],"text":"I'm debugging across several services. How do I stitch together the logs of one delivery?"}
+{"id":"final-ppt01","ask":"search","form":"reworded","lang":"pt","gold":"reembolso-parcial","answer":["REEMBOLSO_CORUJA_PCT"],"text":"Um jogador desmarcou a quadra quarenta minutos antes e pediu a grana de volta. O que ele recebe?"}
+{"id":"final-ppt02","ask":"search","form":"reworded","lang":"pt","gold":"aviso-por-whatsapp","answer":["mensageiro-tucano"],"text":"Pacote chegou: notificamos por onde?"}
+{"id":"final-ppt03","ask":"search","form":"reworded","lang":"pt","gold":"prontuario-nao-apaga","answer":["sabia_arquivado_em"],"text":"Um dono pediu para sumirmos com tudo do cachorro dele. Dá pra deletar a ficha médica?"}
+{"id":"final-ppt04","ask":"search","form":"reworded","lang":"pt","gold":"frete-por-cep","answer":["cep_faixas_quati"],"text":"Usamos Google Maps para saber quanto cobrar de envio?"}
+{"id":"final-ppt05","ask":"search","form":"reworded","lang":"pt","gold":"alarme-tres-leituras","answer":["confirmacao_capivara"],"text":"Alerta de calor demora, por quê?"}
+{"id":"final-ppt06","ask":"search","form":"reworded","lang":"pt","gold":"todo-merge-publica","answer":["pipeline-solto.yml"],"text":"Mandei uma mudança ruim e o site caiu. Como voltamos ao que estava funcionando?"}
+{"id":"final-ppt07","ask":"search","form":"reworded","lang":"pt","gold":"cupom-em-dobro","answer":["cupom_nonce_arara"],"text":"Código promocional acumulando, qual causa?"}
+{"id":"final-ppt08","ask":"search","form":"reworded","lang":"pt","gold":"fuso-do-servidor","answer":["TZ_CLINICA_GARCA"],"text":"Atendimento noturno pulou para amanhã?"}
+{"id":"final-ppt09","ask":"search","form":"reworded","lang":"pt","gold":"porta-trava-no-frio","answer":["MAX_TENTATIVAS_LONTRA"],"text":"Armário na rua trava no inverno"}
+{"id":"final-ppt10","ask":"search","form":"reworded","lang":"pt","gold":"teste-de-madrugada","answer":["relogio-fixo-sagui"],"text":"Os checks só falham de madrugada?"}
+{"id":"final-ppt11","ask":"search","form":"reworded","lang":"pt","gold":"umidade-cem-por-cento","answer":["descartar_saturado_preguica"],"text":"Medidor de umidade travado no topo"}
+{"id":"final-ppt12","ask":"search","form":"reworded","lang":"pt","gold":"receita-cortada","answer":["margem_receita_tatu"],"text":"Prescrição no papel vem sem rubrica"}
+{"id":"final-ppt13","ask":"search","form":"reworded","lang":"pt","gold":"sem-publicar-sexta","answer":["calendario.boto.yml"],"text":"Apareceu um problema grave num fim de tarde e o deploy se recusa a rodar. Tem como liberar?"}
+{"id":"final-ppt14","ask":"search","form":"reworded","lang":"pt","gold":"glossario-de-mensagens","answer":["glossario_bentevi"],"text":"Existe algum padrão de vocabulário para o app?"}
+{"id":"final-ppt15","ask":"search","form":"reworded","lang":"pt","gold":"migracao-separada","answer":["confere-migracao-jacu.sh"],"text":"Meu envio para o repositório foi barrado porque juntei tabela nova e lógica no mesmo pacote. Por quê?"}
+{"id":"final-ppt16","ask":"search","form":"reworded","lang":"pt","gold":"hora-do-armario","answer":["recebido_pelo_gamba"],"text":"Qual carimbo de tempo uso para aplicar multa?"}
+{"id":"final-ppt17","ask":"search","form":"reworded","lang":"pt","gold":"desconto-com-aprovacao","answer":["aprovacao_mico"],"text":"Balconista pode baixar o preço?"}
+{"id":"final-ppt18","ask":"search","form":"reworded","lang":"pt","gold":"tutor-fora-do-teste","answer":["anonimiza_irara"],"text":"Posso baixar no meu notebook a base dos clientes de verdade para depurar?"}
+{"id":"final-ppt19","ask":"search","form":"reworded","lang":"pt","gold":"fila-de-espera","answer":["fila_jacare"],"text":"Quem ganha a vaga que abriu?"}
+{"id":"final-ppt20","ask":"search","form":"reworded","lang":"pt","gold":"ciclo-de-assado","answer":["fornada_pirarucu"],"text":"Um cliente encomendou pão às cinco da tarde querendo receber amanhã. Vai dar tempo?"}
+{"id":"final-ppt21","ask":"search","form":"reworded","lang":"pt","gold":"estados-da-consulta","answer":["encaixe_peixeboi"],"text":"Chegou cachorro de surpresa, como lanço?"}
+{"id":"final-ppt22","ask":"search","form":"reworded","lang":"pt","gold":"vida-da-encomenda","answer":["devolucao_maritaca"],"text":"Venda desfeita com pacote na van?"}
+{"id":"final-ppt23","ask":"search","form":"reworded","lang":"pt","gold":"quando-a-bomba-liga","answer":["saturacao_anta"],"text":"O motor não arrancou e o tanque parecia quase vazio. Que condições ele exige?"}
+{"id":"final-ppt24","ask":"search","form":"reworded","lang":"pt","gold":"conciliacao-do-caixa","answer":["conciliador_sucuri"],"text":"Quem confere se o dinheiro da maquininha bate?"}
+{"id":"final-sen01","ask":"search","form":"reworded","lang":"en","gold":"checkin-test-flake","answer":["tapir_worker_db"],"text":"Why was that flaky attendance spec passing locally but not in the pipeline?"}
+{"id":"final-sen02","ask":"search","form":"reworded","lang":"en","gold":"locker-map-slow","answer":["map_etag_dingo"],"text":"What improvement did we postpone for the lockers overview?"}
+{"id":"final-sen03","ask":"search","form":"reworded","lang":"en","gold":"invoice-rounding","answer":["roundHalfEvenIbex"],"text":"Why didn't the printed total match the one displayed, and how was it solved?"}
+{"id":"final-sen04","ask":"search","form":"reworded","lang":"en","gold":"checkout-double-submit","answer":["backfill_zebu"],"text":"My session died midway through cleaning up the double billing mess. What was being built for the old purchases?"}
+{"id":"final-sen05","ask":"search","form":"reworded","lang":"en","gold":"probe-gateway-oom","answer":["QUEUE_CAP_YAK"],"text":"One of the farm's daemons kept crashing from RAM exhaustion. What ceiling did we introduce?"}
+{"id":"final-sen06","ask":"search","form":"reworded","lang":"en","gold":"booking-emails-rebuild","answer":["mjml-ocelot"],"text":"Which tool did we choose so messages stop looking mangled in Microsoft's client?"}
+{"id":"final-sen07","ask":"search","form":"reworded","lang":"en","gold":"courier-rate-limit","answer":["burst_jerboa"],"text":"Drivers' phones stalled, how solved?"}
+{"id":"final-sen08","ask":"search","form":"reworded","lang":"en","gold":"vaccine-history-import","answer":["reimport_gnu_batch"],"text":"Rolling back migrated shot records?"}
+{"id":"final-sen09","ask":"search","form":"reworded","lang":"en","gold":"photo-upload-size","answer":["resize_marten"],"text":"Big pictures rejected, our fix?"}
+{"id":"final-sen10","ask":"search","form":"reworded","lang":"en","gold":"dashboard-wrong-day","answer":["bucket_by_farm_tz"],"text":"Evening highs were landing on the wrong calendar square for our growers. What was the remedy?"}
+{"id":"final-spt01","ask":"search","form":"reworded","lang":"pt","gold":"login-demorado","answer":["sessao_deslizante_cutia"],"text":"Lembro que sobrou uma pendência sobre gente sendo deslogada enquanto marcava quadra. Qual era a ideia?"}
+{"id":"final-spt02","ask":"search","form":"reworded","lang":"pt","gold":"encomenda-presa-reservada","answer":["liberador_mutum"],"text":"Armários da parada de ônibus viviam bloqueados à toa. Como destravamos?"}
+{"id":"final-spt03","ask":"search","form":"reworded","lang":"pt","gold":"pix-baixa-em-dobro","answer":["pix_e2e_juriti"],"text":"Como evitamos que um depósito instantâneo repetido asse pão a mais?"}
+{"id":"final-spt04","ask":"search","form":"reworded","lang":"pt","gold":"agenda-sobreposta","answer":["trava_agenda_inambu"],"text":"Como impedimos que o mesmo doutor seja escalado em operações simultâneas?"}
+{"id":"final-spt05","ask":"search","form":"reworded","lang":"pt","gold":"lista-de-socios","answer":["exportar_csv_seriema"],"text":"Como a recepção extrai a relação de membros respeitando quem negou o uso do documento?"}
+{"id":"final-spt06","ask":"search","form":"reworded","lang":"pt","gold":"sonda-de-ph","answer":["calibra_bigua"],"text":"Acidez absurda na hidroponia, e agora?"}
+{"id":"final-spt07","ask":"search","form":"reworded","lang":"pt","gold":"aviso-no-celular","answer":["canal_curiango"],"text":"Push sem barulho em alguns telefones"}
+{"id":"final-spt08","ask":"search","form":"reworded","lang":"pt","gold":"faturamento-do-mes","answer":["fatura_socozinho"],"text":"Era um sofrimento puxar os números de cobrança do hospital dos bichos. Como ficou rápido?"}
+{"id":"final-spt09","ask":"search","form":"reworded","lang":"pt","gold":"frete-em-feriado","answer":["tabela_feriado_anhuma"],"text":"Ficou pendente algo para o site não prometer envio quando não há motorista?"}
+{"id":"final-spt10","ask":"search","form":"reworded","lang":"pt","gold":"build-do-app","answer":["gradle_sanhaco"],"text":"A compilação do aplicativo no servidor de integração estourava por falta de RAM. Qual ajuste?"}
+{"id":"final-x01","ask":"search","form":"reworded","lang":"pt","gold":"code-per-parcel","answer":["otterseed"],"text":"Cada entrega tem sua própria senha ou o morador usa sempre a mesma?","tags":["cross"]}
+{"id":"final-x02","ask":"search","form":"reworded","lang":"pt","gold":"reminders-nightly","answer":["remind-sweep-kite"],"text":"Remarcaram a vacina do gato hoje à tarde. O lembrete antigo ainda vai disparar?","tags":["cross"]}
+{"id":"final-x03","ask":"search","form":"reworded","lang":"pt","gold":"retained-mqtt","answer":["IBIS_RETAINED_CUTOFF"],"text":"Leituras antigas reaparecem após apagão","tags":["cross"]}
+{"id":"final-x04","ask":"search","form":"reworded","lang":"pt","gold":"latch-bounce","answer":["latch_settle_vole_ms"],"text":"Portinhola fechou mesmo? Quanto esperar?","tags":["cross"]}
+{"id":"final-x05","ask":"search","form":"reworded","lang":"pt","gold":"flags-have-owners","answer":["flags.quokka.yml"],"text":"O que preciso preencher ao criar uma chave de funcionalidade?","tags":["cross"]}
+{"id":"final-x06","ask":"search","form":"reworded","lang":"pt","gold":"locker-command-ids","answer":["X-Gecko-Command-Id"],"text":"O sinal de celular caiu e o pedido de abrir foi reenviado. A porta abre duas vezes?","tags":["cross"]}
+{"id":"final-x07","ask":"search","form":"reworded","lang":"pt","gold":"request-tracing","answer":["x-tamarin-trace"],"text":"Como junto as linhas de log de uma mesma requisição entre os processos?","tags":["cross"]}
+{"id":"final-x08","ask":"search","form":"reworded","lang":"pt","gold":"membership-tiers","answer":["OspreyPlus"],"text":"Qual plano deixa marcar duas quadras juntas?","tags":["cross"]}

@@ -38,7 +38,7 @@ import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { noteBoardWrite } from './missions/board-cache'
 import { homedir } from 'node:os'
-import { resolveMemoryLocation, appendMemoryEntry } from './mcp/memory-store'
+import { memoryPlace, resolveMemoryLocation, appendMemoryEntry } from './mcp/memory-store'
 import { formatMemoryDate, lintSecrets } from './mcp/memory-core'
 import { grantDecision } from './mcp/grant-core'
 import { snapshotGrants, reserve, release, remainingFor } from './mcp/grant-registry'
@@ -95,6 +95,10 @@ import {
   noticeVerifierRefused
 } from './missions/dispatch'
 import { withPageFileLock } from './mcp/memory-store'
+import { MemoryNotFollowedError } from './mcp/memory-folder-link'
+import type { NotFollowed } from '../shared/memory-closed'
+import { createPageFile, writePageFile } from './mcp/atomic-write'
+import { noteMemoryWrite } from './mcp/memory-write-note'
 import { getExtensionBoardTemplatePath } from './extensions/extensions-loader'
 import { DATA_DIR, mkdirDataDir, onDataDirMigrated } from './data-dir'
 import { runFile as runGit } from './spawn-runner'
@@ -256,7 +260,8 @@ export async function scanArtifactConventions(
   id: string
 ): Promise<{ prd: string | null; adr: string | null }> {
   if (!SAFE_CARD_ID.test(id)) return { prd: null, adr: null }
-  const { checkout } = await resolveMemoryLocation(folder)
+  // The project's documents, not its memory: a closed memory hides none of them.
+  const { checkout } = await memoryPlace(folder)
   const [prd, adr] = await Promise.all([
     findConventionFile(checkout, ARTIFACT_CONVENTION_DIRS.prd, id),
     findConventionFile(checkout, ARTIFACT_CONVENTION_DIRS.adr, id)
@@ -276,17 +281,18 @@ export function resolveCardFile(roadmapDir: string, slug: unknown): string | nul
   return abs
 }
 
-/** Atomic write (temp + rename) — serialized by the single-threaded main loop. */
+/** Atomic write (temp + rename) of a card; its link and mode stay. */
 export async function atomicWrite(file: string, content: string): Promise<void> {
-  const tmp = `${file}.harnu-tmp-${process.pid}-${tmpCounter++}`
-  await fs.writeFile(tmp, content, 'utf8')
-  try {
-    await fs.rename(tmp, file)
-    noteBoardWrite(file)
-  } catch (err) {
-    await fs.rm(tmp, { force: true }).catch(() => {})
-    throw err
-  }
+  await writePageFile(file, content, {
+    temp: (target) => `${target}.harnu-tmp-${process.pid}-${tmpCounter++}.tmp`
+  })
+  noteBoardWrite(file)
+  noteCardWrite(file)
+}
+
+/** `file` is `<memory dir>/roadmap/<slug>.md`. */
+function noteCardWrite(file: string): void {
+  noteMemoryWrite(path.dirname(path.dirname(file)))
 }
 
 /**
@@ -465,8 +471,9 @@ export async function createCardFile(
   if (!file) return { ok: false, code: 'bad-args' }
   try {
     await mkdirDataDir(roadmapDir)
-    await fs.writeFile(file, content, { flag: 'wx', encoding: 'utf8' })
+    if (!(await createPageFile(file, content))) return { ok: false, code: 'write-failed' }
     noteBoardWrite(file)
+    noteCardWrite(file)
     return { ok: true, file }
   } catch {
     return { ok: false, code: 'write-failed' }
@@ -540,6 +547,7 @@ export async function archiveCardFile(
       await mkdirDataDir(archiveDir)
       await safeReplace(file, dest)
       noteBoardWrite(file)
+      noteCardWrite(file)
       return { ok: true }
     } catch (e) {
       const err = e as NodeJS.ErrnoException
@@ -574,6 +582,7 @@ export async function restoreCardFile(
     await mkdirDataDir(roadmapDir)
     await fs.rename(src, file)
     noteBoardWrite(file)
+    noteCardWrite(file)
   } catch (e) {
     const err = e as NodeJS.ErrnoException
     return { ok: false, code: err.code === 'ENOENT' ? 'not-found' : 'write-failed' }
@@ -600,6 +609,7 @@ export async function deleteCardFile(
   try {
     await fs.unlink(file)
     noteBoardWrite(file)
+    noteCardWrite(file)
   } catch (e) {
     const err = e as NodeJS.ErrnoException
     if (err.code !== 'ENOENT') return { ok: false, code: 'write-failed' }
@@ -670,6 +680,15 @@ export async function loadBoardTemplate(kind: CardKind): Promise<string | null> 
 export interface RoadmapLoadResult {
   repoKey: string
   cards: RoadmapCard[]
+  /** The board is in a closed memory, so it has no cards to show. */
+  closed?: NotFollowed
+}
+
+/** `roadmap:memory`: the open board closed, or opened again, with the cards it has now. */
+export interface RoadmapMemoryEvent {
+  repoKey: string
+  closed: NotFollowed | null
+  cards: RoadmapCard[]
 }
 
 /** One card as the Folder View names it — a title, not a board row. */
@@ -690,6 +709,8 @@ export interface RoadmapPeekCard {
 }
 
 export interface RoadmapPeekResult {
+  /** The board is in a closed memory: the counts say nothing of it. */
+  closed?: NotFollowed
   counts: Record<ColumnKey, number>
   active: RoadmapPeekCard[]
   /**
@@ -791,9 +812,20 @@ export function summarizeCards(cards: readonly RoadmapCard[], branch?: string): 
 
 /** Open (or re-open) the board for a folder: resolve → scan → (re)watch. */
 async function loadBoard(folder: string): Promise<RoadmapLoadResult> {
-  const { roadmapDir, repoKey } = await resolveRoadmap(folder)
+  let at: Awaited<ReturnType<typeof resolveRoadmap>>
+  try {
+    at = await resolveRoadmap(folder)
+  } catch (err) {
+    if (!(err instanceof MemoryNotFollowedError)) throw err
+    // The board opens closed, and the watcher opens it by itself once the link is gone.
+    const { memoryDir } = err.place
+    await watcher?.retarget(path.join(memoryDir, 'roadmap'), memoryDir)
+    return { repoKey: memoryDir, cards: [], closed: err.closed }
+  }
+  const { roadmapDir, repoKey } = at
   const cards = watcher ? await watcher.retarget(roadmapDir, repoKey) : []
-  return { repoKey, cards }
+  const closed = watcher?.closed?.()
+  return closed ? { repoKey, cards, closed } : { repoKey, cards }
 }
 
 /**
@@ -860,8 +892,10 @@ export function registerRoadmapHandlers(getWindow: () => Electron.BrowserWindow 
       try {
         const { roadmapDir } = await resolveRoadmap(args?.folder ?? '')
         return summarizeCards(await scanRoadmapDir(roadmapDir), branch)
-      } catch {
-        return summarizeCards([], branch)
+      } catch (err) {
+        // A closed board is said to be closed: no cards would read as an empty one.
+        const none = summarizeCards([], branch)
+        return err instanceof MemoryNotFollowedError ? { ...none, closed: err.closed } : none
       }
     }
   )

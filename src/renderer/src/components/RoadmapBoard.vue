@@ -51,6 +51,7 @@ import { useSessionsStore } from '../stores/sessions'
 import { useHelpersStore } from '../stores/helpers'
 import { useUiStore } from '../stores/ui'
 import { useViewMemoryStore, type BoardMemory, type NewCardDraft } from '../stores/view-memory'
+import { closedMemoryText } from '../lib/memory-closed-text'
 import { STANDALONE_VIEW_HEADER, VIEW_HEADER } from '../lib/view-tab-layout'
 import { useMissionGrants } from '../composables/useMissionGrants'
 import type { FleetState } from '../stores/fleet-state'
@@ -1226,7 +1227,7 @@ async function doClose(card: RoadmapCard): Promise<void> {
          the first one; the search/kind/group controls are harmless no-ops
          with zero cards. -->
   <RoadmapFilterBar
-    v-if="!roadmap.loading && !roadmap.error"
+    v-if="!roadmap.loading && !roadmap.error && !roadmap.closed"
     v-model:search="searchQuery"
     v-model:active-kinds="activeKinds"
     v-model:group="groupMode"
@@ -1244,10 +1245,11 @@ async function doClose(card: RoadmapCard): Promise<void> {
     {{ $t('roadmap.loading') }}
   </div>
   <div
-    v-else-if="roadmap.error"
-    class="flex flex-1 items-center justify-center px-6 text-center text-[12px] text-red"
+    v-else-if="roadmap.closed || roadmap.error"
+    class="flex flex-1 items-center justify-center px-6 text-center text-[12px] break-words text-red"
+    data-testid="roadmap-unavailable"
   >
-    {{ $t('roadmap.error') }}
+    {{ roadmap.closed ? closedMemoryText($t, roadmap.closed) : $t('roadmap.error') }}
   </div>
   <div
     v-else-if="roadmap.cards.length === 0"

@@ -29,7 +29,7 @@
  * characterization.test.ts` pins the result.
  */
 import { promises as fs } from 'node:fs'
-import { basename } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type {
   AdapterContext,
   AdapterEvent,
@@ -57,6 +57,8 @@ import { createClaudeProber, type ProbeStore } from './probe'
 import type { HookSource } from '../../hook-source'
 import { createClaudeHookFold } from './hook-events'
 import { claudeProjectsRoot } from './paths'
+import { listLiveClaudeSessions } from './live-sessions'
+import { encodePathToSlug } from '../../../shared/claude-slug'
 
 /** The Claude provider id: the provider a bare session id belongs to (`parseSessionId`). */
 export const CLAUDE_PROVIDER_ID = DEFAULT_SESSION_PROVIDER
@@ -265,6 +267,27 @@ async function runClaudeHelp(bin: string, args: string[]): Promise<string> {
  * every importer of the task-state hub loads it, often under a `claude-cli` mock that names only
  * what that importer uses.
  */
+/**
+ * The transcript of a session under `root`, from its id and folder only: the folder's own project
+ * directory, then those of every folder above it, up to the top, your home folder's included (a `cd`
+ * moves a session's folder, not its transcript). A project directory's name is not one folder's
+ * (`a-b` and `a/b` share it), so it may be another project's. Only the file named after the asked id
+ * is opened, and no sibling's or `..` path is looked at. A transcript that is not written yet gets
+ * the path it would have.
+ */
+async function claudeTranscriptPath(root: string, cwd: string, nativeId: string): Promise<string> {
+  const name = `${nativeId}.jsonl`
+  const of = (dir: string): string => join(root, encodePathToSlug(dir), name)
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    const found = await fs.access(of(dir)).then(
+      () => true,
+      () => false
+    )
+    if (found) return of(dir)
+    if (dirname(dir) === dir) return of(cwd)
+  }
+}
+
 const DEFAULT_DEPS: ClaudeAdapterDeps = {
   resolveCommand: () => resolveClaudePath(),
   resolveVersion: () => resolveClaudeVersion(),
@@ -374,6 +397,12 @@ export function createClaudeAdapter(
       const ids = await transcriptIds()
       return ids === null ? 'unknown' : ids.has(nativeId)
     },
+    async transcriptIds(): Promise<string[] | null> {
+      const ids = await transcriptIds()
+      return ids === null ? null : [...ids]
+    },
+    transcriptPath: (cwd, nativeId) => claudeTranscriptPath(projectsRoot(), cwd, nativeId),
+    liveSessionIds: listLiveClaudeSessions,
 
     async runHeadless(req: HeadlessRequest): Promise<ProcessSpec> {
       const args = headlessArgv({

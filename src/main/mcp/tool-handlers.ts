@@ -32,6 +32,10 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 
 import { MCP_TOOLS, type McpOp, type McpToolDef } from './tool-catalog'
 import { strField } from './plan-input'
+import { parseWindowArgs, WINDOW_DEFAULT_CHARS, windowPage } from './memory-window-core'
+import { checkMarks, hasDecisionRows, markDecisionRows } from './handoff-core'
+import type { MemoryFlag } from './memory-checks-core'
+import { flagsForRead } from '../memory-handoff'
 import { asRecord, dispatchSucceeded, errorResult, steerError, textResult } from './tool-result'
 import {
   runCreateSession,
@@ -220,12 +224,30 @@ import {
 } from '../user-projects'
 import {
   appendMemoryEntry,
+  listDurablePages,
   queryMemory,
-  readMemoryOverview,
+  readMemoryDefault,
+  readMemoryList,
   readMemoryPage,
   recallForScope,
-  resolveMemoryLocation
+  resolveMemoryLocation,
+  type MemoryQueryAnswer
 } from './memory-store'
+import { readAlso } from './memory-also-core'
+import {
+  globalRoot,
+  newestFirst,
+  proposeGlobalPage,
+  readGlobalPage,
+  readGlobalPages
+} from './memory-global-store'
+import {
+  MEMORY_READ_MAX_BYTES,
+  parseMemoryPage,
+  summarizeGlobalPages,
+  type GlobalSummary
+} from './memory-core'
+import { releasePastSearch, searchPromptIndex } from './prompt-index'
 import type { RecallHit, RecallQuery } from './memory-entries'
 import { checkMarkdownReadAllowed, markdownKnownRoots } from '../markdown-read'
 import { readAgentSpeechPrefs } from '../speech'
@@ -254,6 +276,7 @@ import { parsePlanMission } from './validate'
 import {
   claimsOnly,
   dropPendingSpawn,
+  readsDurableMemoryOnly,
   registerPendingSpawn,
   type PendingSpawn,
   type NarrowScope,
@@ -639,36 +662,216 @@ const getApprovalHandler: Handler = async (args) => {
   return { content: [...textResult(out).content, ...(rec.beside ?? [])] }
 }
 
-const memoryReadHandler: Handler = async (args) => {
+/** The accepted global pages for a page-less read; none when the global memory cannot be read. */
+async function summarizeGlobal(): Promise<GlobalSummary> {
+  try {
+    return summarizeGlobalPages(newestFirst(await readGlobalPages(globalRoot())))
+  } catch (err) {
+    console.warn('[memory] the global memory was not read:', (err as Error).message)
+    return summarizeGlobalPages([])
+  }
+}
+
+/** A `reader` or a step session: decisions and typed pages of this repository, nothing else. */
+const durableOnly = (ctx: ToolHandlerCtx): boolean =>
+  ctx.caller?.kind === 'scoped' && readsDurableMemoryOnly(ctx.caller.scope)
+
+// ---- Flags on what is read (memory chapter 6, S-9) ----------------------------
+
+/** The pages whose entries are checked. */
+const isCheckedPage = (page: string): boolean => page === 'decisions' || page.startsWith('pages/')
+
+/** `flags` for the flagged entries that lines `from` to `to` of `page` are in; nothing with none. */
+function flagsOn(
+  flags: readonly MemoryFlag[],
+  page: string,
+  from: number,
+  to: number
+): { flags?: Array<Pick<MemoryFlag, 'entryId' | 'kind' | 'detail' | 'other'>> } {
+  // A typed page is one entry from its first line to its last, so every window of it is inside.
+  const inside = flags
+    .filter((f) => f.page === page && f.startLine <= to && f.endLine >= from)
+    .map(({ entryId, kind, detail, other }) => ({ entryId, kind, detail, other }))
+  return inside.length > 0 ? { flags: inside } : {}
+}
+
+/** `page` of the handoff with its decision lines marked, as the boot handoff marks them. */
+async function markedHot(
+  memoryDir: string,
+  checkout: string,
+  page: string,
+  room: number
+): Promise<string> {
+  if (!hasDecisionRows(page)) return page
+  return markDecisionRows(page, checkMarks(await flagsForRead(memoryDir, checkout)), room)
+}
+
+/** The answer of a query, its matches and the successors they name carrying their entries' flags. */
+async function flaggedMatches(
+  answer: MemoryQueryAnswer,
+  memoryDir: string,
+  checkout: string,
+  readable?: ReadonlySet<string>
+): Promise<MemoryQueryAnswer> {
+  const checked = (at?: { page: string }): boolean => !!at && isCheckedPage(at.page)
+  if (!answer.matches.some((m) => checked(m) || checked(m.supersededBy))) return answer
+  const flags = await flagsForRead(memoryDir, checkout, { readable })
+  const on = (at: { page: string; line: number }): ReturnType<typeof flagsOn> =>
+    flagsOn(flags, at.page, at.line, at.line)
+  return {
+    ...answer,
+    matches: answer.matches.map((m) => ({
+      ...m,
+      ...(m.supersededBy && { supersededBy: { ...m.supersededBy, ...on(m.supersededBy) } }),
+      ...on(m)
+    }))
+  }
+}
+
+const memoryReadHandler: Handler = async (args, ctx) => {
   // T79: project-memory reads. Gated by the allowlist (like get_session — memory
   // discloses project content); the memory is resolved to the repo's main
   // checkout so every worktree reads the SAME spotlight.
   const folder = strField(args, 'folder') ?? ''
-  const { memoryDir } = await resolveMemoryLocation(folder)
+  const { memoryDir, checkout } = await resolveMemoryLocation(folder)
   const page = strField(args, 'page')
+  // U2: `cards`, `sessions`, `learning` and `pages` are reserved list views, handled before the
+  // page gate (they never collide with a page file: the gate accepts only hot | decisions | index
+  // at the root, and a `learning/<name>` or `pages/<name>` page has its directory prefix).
+  const listView =
+    page === 'cards' || page === 'sessions' || page === 'learning' || page === 'pages'
+  // Safe store S-6: a named page answers with a window of it. The app's own reads keep it whole.
+  const window = parseWindowArgs(args, page !== undefined && !listView)
+  if (!window.ok) return textResult({ ok: false, error: 'BAD_ARGS', detail: window.detail })
+  const pageAnswer = async (read: { page: string; content: string }): Promise<CallToolResult> => {
+    const view = windowPage(read.page, read.content, window.value)
+    if (read.page === 'hot') {
+      const max = window.value.maxChars ?? WINDOW_DEFAULT_CHARS
+      view.content = await markedHot(memoryDir, checkout, view.content, max)
+    }
+    const flags =
+      isCheckedPage(read.page) && view.content
+        ? flagsOn(
+            await flagsForRead(memoryDir, checkout, { readable: only }),
+            read.page,
+            view.startLine,
+            view.endLine
+          )
+        : {}
+    return textResult({ ok: true, page: read.page, ...view, ...flags })
+  }
+  // Which page forms a narrow role may name is judged before this (`scopeCallRefusal`); this holds it
+  // to the files those names stand for, so a page that is only a link is never followed.
+  const only = durableOnly(ctx) ? new Set(await listDurablePages(memoryDir)) : undefined
+  if (only && page && page !== 'pages') {
+    const parsed = parseMemoryPage(page)
+    if (parsed.ok && !only.has(parsed.value.page)) {
+      return textResult({
+        ok: false,
+        error: 'PAGE_NOT_FOUND',
+        detail: `page "${parsed.value.page}" does not exist yet`
+      })
+    }
+  }
+  // The global layer is its own root, read through its own gate, whatever the folder.
+  if (page?.startsWith('global/')) {
+    const read = await readGlobalPage(globalRoot(), page)
+    if (!read.ok) return textResult({ ok: false, error: read.error, detail: read.detail })
+    return pageAnswer(read)
+  }
+  if (listView) {
+    const limit = typeof args.limit === 'number' ? args.limit : undefined
+    const list = await readMemoryList(memoryDir, {
+      view: page,
+      status: strField(args, 'status'),
+      limit,
+      cursor: strField(args, 'cursor'),
+      only
+    })
+    return textResult(list)
+  }
   if (page) {
     const read = await readMemoryPage(memoryDir, page)
     if (!read.ok) return textResult({ ok: false, error: read.error, detail: read.detail })
-    return textResult({ ok: true, page: read.page, content: read.content })
+    return pageAnswer(read)
   }
-  const overview = await readMemoryOverview(memoryDir)
-  if (!overview) {
+  const global = await summarizeGlobal()
+  const answer = await readMemoryDefault(memoryDir, global)
+  if (!answer) {
     return textResult({
       ok: true,
       memory: null,
       message:
-        'No project memory yet for this repo. The first memory_append (e.g. page:decisions or page:hot) scaffolds `.harnu/memory/`.'
+        'No project memory yet for this repo. The first memory_append (e.g. page:decisions or page:hot) scaffolds `.harnu/memory/`.',
+      global
     })
   }
-  return textResult({ ok: true, memory: overview })
+  const { hot } = answer.memory
+  if (typeof hot === 'string') {
+    // Within the answer's own bound.
+    const room = MEMORY_READ_MAX_BYTES - Buffer.byteLength(JSON.stringify(answer))
+    const marked = await markedHot(memoryDir, checkout, hot, hot.length + room)
+    answer.memory.hot = marked
+    answer.memory.bytes = (answer.memory.bytes as number) + marked.length - hot.length
+  }
+  return textResult(answer)
 }
 
-const memoryQueryHandler: Handler = async (args) => {
+const memoryQueryHandler: Handler = async (args, ctx) => {
   const folder = strField(args, 'folder') ?? ''
   const query = strField(args, 'query') ?? ''
-  const { memoryDir } = await resolveMemoryLocation(folder)
-  const { matches, truncated } = await queryMemory(memoryDir, query)
-  return textResult({ ok: true, query, matches, truncated })
+  const { memoryDir, checkout } = await resolveMemoryLocation(folder)
+  // `graph`, `limit` and `prompts` are already what the tool's schema takes.
+  const { graph, limit, prompts, scope } = args as {
+    graph?: boolean
+    limit?: number
+    prompts?: boolean
+    scope?: 'repo' | 'global' | 'all'
+  }
+  const also = readAlso(query, args.also)
+  if (!also.ok) return textResult({ ok: false, error: 'BAD_ARGS', detail: also.detail })
+  const denied = (dir: string): boolean => isFolderDenied(dir, ctx.denyFolders)
+  // Prompts belong to one repository, so a search of the global memory alone has none.
+  const past = !durableOnly(ctx) && prompts !== false && scope !== 'global'
+  if (!past) await releasePastSearch()
+  if (durableOnly(ctx)) {
+    // No global memory, no prompts, no index written.
+    const only = new Set(await listDurablePages(memoryDir))
+    const own = await queryMemory(memoryDir, query, {
+      also: also.also,
+      graph,
+      limit,
+      persist: false,
+      scope: 'repo',
+      only,
+      folder: checkout,
+      denied
+    })
+    return textResult({
+      ok: true,
+      query,
+      ...(await flaggedMatches(own, memoryDir, checkout, only))
+    })
+  }
+  // An observe run may write nothing, so its search does not store the index it refreshes.
+  const persist = !(ctx.caller?.kind === 'scoped' && ctx.caller.scope.role === 'observer')
+  const answer = await queryMemory(memoryDir, query, {
+    also: also.also,
+    graph,
+    limit,
+    persist,
+    scope,
+    globalRoot: globalRoot(),
+    folder: checkout,
+    denied,
+    ...(past
+      ? {
+          prompts: () =>
+            searchPromptIndex(checkout, query, { also: also.also, build: persist, denied })
+        }
+      : {})
+  })
+  return textResult({ ok: true, query, ...(await flaggedMatches(answer, memoryDir, checkout)) })
 }
 
 const listWorktreesHandler: Handler = async (args, ctx) => {
@@ -2045,7 +2248,13 @@ const memoryAppendHandler: Handler = async (args, ctx) => {
     // The entry's chain and recall metadata (validated at the gate).
     ...(strField(args, 'supersedes') ? { supersedes: strField(args, 'supersedes') } : {}),
     ...(Array.isArray(args.watches) ? { watches: args.watches.map(String) } : {}),
+    // Safe store S-7: passed on as sent, so an empty string is refused rather than dropped.
+    ...(typeof args.expires === 'string' ? { expires: args.expires } : {}),
+    ...(typeof args.contradicts === 'string' ? { contradicts: args.contradicts } : {}),
     ...(strField(args, 'mission') ? { mission: strField(args, 'mission') } : {}),
+    // Memory U3: a typed page's title and evidence.
+    ...(strField(args, 'title') ? { title: strField(args, 'title') } : {}),
+    ...(Array.isArray(args.evidence) ? { evidence: args.evidence.map(String) } : {}),
     now: Date.now()
   })
   if (!res.ok) return errorResult(`${res.error}: ${res.detail}`)
@@ -2057,6 +2266,26 @@ const memoryAppendHandler: Handler = async (args, ctx) => {
     bytes: res.bytes,
     ...(res.entryId ? { entryId: res.entryId } : {})
   })
+}
+
+const memoryPromoteHandler: Handler = async (args, ctx) => {
+  // Memory U4: a proposal and nothing else. Only the operator's doors write a global page.
+  const page = strField(args, 'page')
+  if (!page) return errorResult('BAD_ARGS: page is required')
+  const { memoryDir, checkout } = await resolveMemoryLocation(ctx.folder)
+  const note = strField(args, 'note')
+  const res = await proposeGlobalPage(globalRoot(), {
+    memoryDir,
+    checkout,
+    folder: ctx.folder,
+    page,
+    ...(note ? { note } : {}),
+    // Who asked, from the transport the caller came in by, never from an argument.
+    proposedBy: ctx.caller ? 'worker' : 'agent',
+    now: new Date()
+  })
+  // A refusal keeps its fields (`kinds`, `where`, `existing`), so the caller can act on them.
+  return res.ok ? textResult(res) : { ...textResult(res), isError: true }
 }
 
 const openFileHandler: Handler = async (args, ctx) => {
@@ -4612,8 +4841,11 @@ function badSessionIdMessage(field: string, value: string): string {
  */
 async function recallFor(folder: string, query: RecallQuery): Promise<RecallHit[]> {
   try {
-    const { memoryDir } = await resolveMemoryLocation(folder)
-    return await recallForScope(memoryDir, query)
+    const { memoryDir, checkout } = await resolveMemoryLocation(folder)
+    const hits = await recallForScope(memoryDir, query)
+    if (hits.length === 0) return hits
+    const flags = await flagsForRead(memoryDir, checkout)
+    return hits.map((hit) => ({ ...hit, ...flagsOn(flags, hit.page, hit.line, hit.line) }))
   } catch (err) {
     console.warn('[recall] could not read memory:', err)
     return []
@@ -5407,6 +5639,7 @@ const TOOL_HANDLERS: Record<McpOp, Handler> = {
   plan_mission: planMissionHandler,
   memory_read: memoryReadHandler,
   memory_append: memoryAppendHandler,
+  memory_promote: memoryPromoteHandler,
   memory_query: memoryQueryHandler,
   open_file: openFileHandler,
   draw_canvas: drawCanvasHandler,

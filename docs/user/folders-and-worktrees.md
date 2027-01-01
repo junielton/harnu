@@ -211,7 +211,7 @@ Selecting a folder never stops a running session. Pressing **Enter** on a folder
 
 **Walks.** Choose **Walks** in the dots (`…`) menu at the right end of a tab strip to open the repo's saved [guided test walks](guided-test-walk.md#the-walks-library) in a pane. The walks belong to the repo, so every worktree of it shows the same list.
 
-**Folder actions don't need a session.** A strip's `+` and dots (`…`) menus act on that group's folder; on a folder's view, where there are no tabs yet, the thin strip above the view has the same `+` and dots, and what you open there shows up as a tab of that folder, and the folder's right-click menu (Open in your [editor](settings.md#editor), Open folder, All notes, Roadmap board) acts on the folder you clicked, so a folder with no sessions is never a dead end.
+**Folder actions don't need a session.** A strip's `+` and dots (`…`) menus act on that group's folder; on a folder's view, where there are no tabs yet, the thin strip above the view has the same `+` and dots, and what you open there shows up as a tab of that folder, and the folder's right-click menu (Open in your [editor](settings.md#editor), Open folder, All notes, Roadmap board, Project memory) acts on the folder you clicked, so a folder with no sessions is never a dead end.
 
 **Viewing a file from the Explorer.** Click a file row in the **Explorer** (its name or its **eye** icon; or **Browse files** on the folder's page) to open it as a tab next to your session.
 

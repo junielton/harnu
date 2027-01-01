@@ -207,7 +207,8 @@
       "explorer": "Explorer",
       "openInEditor": "Open in editor",
       "githubPulls": "Pull requests on GitHub",
-      "githubPullsNone": "This folder's origin is not on GitHub"
+      "githubPullsNone": "This folder's origin is not on GitHub",
+      "projectMemory": "Project memory"
     },
     "terminal": "Terminal"
   },
@@ -275,6 +276,8 @@
     "viewMode": "Preview",
     "save": "Save (⌘S)",
     "saved": "Saved",
+    "readOnly": "Read only",
+    "readOnlyHint": "This page is outside your folders, so it opens for reading only.",
     "copyFile": "Copy file",
     "copyFailed": "Couldn't copy to the clipboard.",
     "unsaved": {
@@ -772,26 +775,487 @@
     "loading": "Loading memory…",
     "error": "Couldn't read this repo's memory.",
     "tab": {
-      "hot": "hot",
+      "hot": "now",
       "decisions": "decisions",
-      "timeline": "timeline"
+      "timeline": "sessions",
+      "graph": "graph",
+      "review": "review"
+    },
+    "closed": {
+      "title": "Project memory is closed",
+      "tracked": "{link} is a link git tracks, and the memory stays inside its project. Replace the link with a real file or folder, or stop tracking it in the repository that holds it.",
+      "trackedCommand": "{link} is a link git tracks, and the memory stays inside its project. Replace the link with a real file or folder, or stop tracking it: {command}",
+      "trackedElsewhere": "{link} is a link git tracks in {folder}, and the memory stays inside its project. Replace it with a real file or folder there, or stop tracking it in that repository.",
+      "unknown": "Could not check {link}. Nothing was read or written. Reload to try again."
     },
     "empty": {
       "title": "No project memory yet",
-      "body": "Harnu keeps a shared memory per repo — where you left off, decisions, and session digests. It shows up here once a session records something."
+      "body": "Harnu keeps a shared memory per repo — where you left off, decisions, and session summaries. It shows up here once a session records something.",
+      "off": "Session summaries are off for this folder, so nothing is being written."
     },
-    "hotEmpty": "No hot note yet — this is where “where we left off” lives.",
+    "injection": {
+      "last": "Last injected {time} · {source} · {chars} chars · session {session}",
+      "branch": " · branch {branch}",
+      "prompts": " + prompts",
+      "none": "Not injected yet",
+      "hooksOff": "Nothing is injected: per-session hooks are switched off.",
+      "digestsUnreadable": "Session summaries are stopped for every folder: {file} cannot be read. Fix the file if you can; removing it turns summaries on everywhere, also for sessions that already ran.",
+      "notGiven": "New sessions in this folder are not given the “where we left off” note.",
+      "bothOff": "Session summaries are off for this folder, and new sessions are not given the “where we left off” note."
+    },
+    "hotEmpty": "Nothing here yet. This is where “where we left off” lives.",
     "decisionsEmpty": "No decisions recorded yet.",
-    "timelineEmpty": "No session digests yet — they appear here as sessions wrap up.",
+    "timelineEmpty": "No session summaries yet — they appear here as sessions wrap up.",
     "openSession": "Open session",
     "sessionNotFound": "That session isn't loaded.",
+    "import": {
+      "open": "Import older sessions",
+      "counting": "Counting sessions…",
+      "countingOf": "Counting sessions, {done} of {total}…",
+      "ready": "{count} session to import, from {from}. | {count} sessions to import, from {from} to {to}.",
+      "local": "Nothing is sent now. With consolidation on, a model may read what you import.",
+      "gone": "{count} ran in a folder that was removed. | {count} ran in folders that were removed.",
+      "beforeOn": "{count} ran before summaries were turned back on, including any from while they were off.",
+      "run": "Import",
+      "cancel": "Cancel",
+      "writing": "Writing {done} of {total}…",
+      "writingStarted": "Writing summaries for {total} session… | Writing summaries for {total} sessions…",
+      "stop": "Stop",
+      "written": "{count} summary written. | {count} summaries written.",
+      "failed": "{count} failed.",
+      "leftOut": "Left out: {list}.",
+      "skip": {
+        "has-digest": "{count} already summarized",
+        "running": "{count} running or active in the last 5 minutes",
+        "unchecked": "{count} git could not check (try again)",
+        "too-short": "{count} too short",
+        "off": "{count} with summaries off",
+        "busy": "{count} being summarized now"
+      },
+      "stopped": {
+        "operator": "Stopped. What was written stays.",
+        "off": "Stopped: session summaries were turned off."
+      },
+      "nothing": "Nothing to import.",
+      "off": "Session summaries are off for this folder.",
+      "turnOn": "Turn on",
+      "error": {
+        "unsafe-root": "This folder keeps no project memory.",
+        "failed": "Couldn't count the sessions."
+      },
+      "close": "Close",
+      "offer": "Older sessions may not be in memory.",
+      "dismiss": "Dismiss"
+    },
     "evidence": {
       "noCommits": "No commits",
       "noGit": "No git",
       "orphan": "Recovered",
-      "noCommitsHint": "Written from the conversation alone: the session made no commits.",
-      "noGitHint": "This folder is not a git repository, so the digest has no git evidence.",
+      "noCommitsHint": "Written from the conversation alone: no commit is attributed to the session.",
+      "noGitHint": "This folder is not a git repository, so the summary has no git evidence.",
       "orphanHint": "Recovered from a removed folder's transcript before Cleanup could trash it."
+    },
+    "sweep": {
+      "never": "No sweep yet. The first one runs when the repository is quiet.",
+      "rollupStuck": "Old summaries could not be moved. Check {path}; Harnu tries again the next day.",
+      "ok": "Consolidated session {session}: {proposed} proposed, {applied} applied, {parked} waiting for you",
+      "okRefused": "Consolidated session {session}: {proposed} proposed, {applied} applied, {parked} waiting for you, {refused} refused",
+      "error": "Session {session} was not consolidated: the call failed",
+      "timeout": "Session {session} was not consolidated: the call took too long",
+      "stopped": "Stopped on session {session}: someone started working here",
+      "otherModel": "{n} session left out: it was not answered by Anthropic directly, or its transcript could not be read | {n} sessions left out: they were not answered by Anthropic directly, or their transcripts could not be read",
+      "digestsOffIn": "Not run: session summaries are off in the folder “{folder}”.",
+      "settingsUnreadableIn": "Not run: a Claude settings file in the folder “{folder}” cannot be read. Fix it, and consolidation runs again.",
+      "transcriptsUnreadableIn": "Not run: Harnu cannot open the folder “{folder}”, so it cannot tell who answered in the sessions waiting. Consolidation waits until it can.",
+      "otherProviderIn": "Not run: the folder “{folder}” uses another provider. For now, consolidation can only use the account claude is signed in with.",
+      "skipped": {
+        "nothing-new": "Nothing new to consolidate",
+        "repo-working": "Waiting: a session is working here",
+        "repo-recently-active": "Waiting: this repository was active in the last 10 minutes",
+        "runner-busy": "Waiting: another repository is being consolidated",
+        "daily-budget": "Paused for today: this repository's daily budget is reached",
+        "global-budget": "Paused for today: the daily budget of all repositories is reached",
+        "consolidation-off": "Consolidation is off",
+        "digests-off": "Not run: session summaries are off for this folder.",
+        "blocked": "Paused: agents are blocked in this folder",
+        "state-unreadable": "Paused for today: the saved state of consolidation could not be read",
+        "other-provider": "Not run: this folder uses another provider. For now, consolidation can only use the account claude is signed in with.",
+        "settings-unreadable": "Not run: a Claude settings file cannot be read. Fix it, and consolidation runs again.",
+        "transcripts-unreadable": "Not run: Harnu cannot open a folder of Claude transcripts. Consolidation waits until it can.",
+        "check-failed": "Not run: Harnu could not read what it needs from this repository",
+        "log-unreadable": "Paused: the proposal log can't be read or written"
+      },
+      "waiting": "Oldest waiting: today | Oldest waiting: 1 day | Oldest waiting: {n} days"
+    },
+    "proposed": {
+      "waiting": "Waiting for you",
+      "unreadable": "Harnu can't read or write {file} in this project's memory. Nothing is consolidated and no proposal can be shown or answered until you fix or move it.",
+      "kind": {
+        "decision": "Decision",
+        "gotcha": "Gotcha",
+        "rule": "Rule",
+        "concept": "Concept"
+      },
+      "replaces": "Replaces “{title}”",
+      "wouldReplace": "Would replace “{title}”",
+      "mayReplace": "May replace “{title}”",
+      "replacedBy": "Replaced by “{title}”",
+      "reason": {
+        "approval-on": "It waits because this project asked before writing memory.",
+        "tainted": "It quotes tool output, which can carry instructions from outside.",
+        "rule": "A rule always waits: it changes what later sessions do.",
+        "risky-body": "It holds a link, a command or a code block.",
+        "supersedes-human-or-agent": "It would replace something a person or a session wrote.",
+        "weak-match": "The two share only one subject, so they may be about different things.",
+        "taken-back": "You took this back before."
+      },
+      "duplicate": "A page with this title and text already exists. Reject it, or edit it first.",
+      "targetGone": "What it would have replaced is gone.",
+      "effect": {
+        "accept": "Accept writes the page.",
+        "acceptReplacing": "Accept writes the page and retires the one it replaces.",
+        "weak": "Replace retires the old page. Keep both writes this one beside it.",
+        "acceptReplacingEntry": "Accept writes the page. The entry it replaces stays in decisions.md, marked as replaced.",
+        "weakEntry": "Replace marks the old entry as replaced; it stays in the file. Keep both writes this one beside it.",
+        "beside": "Accept writes it beside the page that already exists; nothing is replaced."
+      },
+      "accept": "Accept",
+      "replace": "Replace",
+      "keepBoth": "Keep both",
+      "edit": "Edit",
+      "reject": "Reject",
+      "cancel": "Cancel",
+      "revert": "Revert",
+      "openPage": "Open page",
+      "back": "Back to proposals",
+      "titleLabel": "Title",
+      "bodyLabel": "Text",
+      "source": "Source summary {name}",
+      "digestMissing": "the file is missing",
+      "pageGone": "That page could not be read.",
+      "refused": {
+        "GONE": "That proposal was already answered.",
+        "CHANGED": "What it would replace has changed. Read the row again.",
+        "DUPLICATE": "A page with this title and text already exists. Reject it, or edit it first.",
+        "REPLACED": "A newer page replaced this one. Revert that one first.",
+        "SHARED_ID": "Two rows of the log in .harnu/memory/proposals/ have this id, so nothing was done. Give one of them another id in the file.",
+        "BAD_ENTRY": "The text is empty, too long or holds a secret. Edit it and try again.",
+        "FAILED": "That didn't work. Try again.",
+        "OLD_CHANGED": "The old text changed since this row was read. Read it again before you accept.",
+        "FILE": "Harnu couldn't write {file} in this project's memory. Nothing was done."
+      }
+    },
+    "graph": {
+      "loading": "Drawing the graph…",
+      "error": "Could not read the memory graph.",
+      "empty": {
+        "title": "No links to draw",
+        "body": "No memory page links to another yet. A link is written [[page-name]]."
+      },
+      "truncated": "Showing {shown} of {total} linked pages, the most linked first.",
+      "pageGone": "That page no longer exists",
+      "kind": {
+        "decision": "Decision",
+        "gotcha": "Gotcha",
+        "rule": "Rule",
+        "concept": "Concept",
+        "global-rule": "Global rule",
+        "global-gotcha": "Global gotcha",
+        "card": "Card",
+        "session": "Session",
+        "archive": "Archive",
+        "learning": "Lesson",
+        "page": "Page"
+      }
+    },
+    "global": {
+      "unreadable": "The global memory in ~/.harnu/global could not be read.",
+      "from": "From {folder}",
+      "note": "Note: {note}",
+      "anotherRepo": "another repo",
+      "accept": "Accept",
+      "reject": "Reject",
+      "retire": "Retire",
+      "openPage": "Open page",
+      "uncleared": "The page was written, but the proposal could not be cleared. Press Accept again once ~/.harnu/global can be written.",
+      "toast": {
+        "accepted": "Shared with every project",
+        "rejected": "Proposal rejected",
+        "retired": "Page retired"
+      },
+      "privacyKind": {
+        "secret": "a secret",
+        "absolute-path": "a full file path",
+        "tracker-key": "a ticket key",
+        "card-id": "a Harnu card id",
+        "workspace-dir": "a workspace folder",
+        "repo-path": "a path in the repository",
+        "remote-url": "a repository address",
+        "repo-link": "a link to a repository page",
+        "denylist": "a name from your denylist",
+        "email": "an e-mail address",
+        "internal-host": "the name of an internal host"
+      },
+      "privacyField": {
+        "title": "title",
+        "file name": "file name",
+        "text": "text",
+        "note": "note"
+      },
+      "refused": {
+        "PROMOTE_PRIVACY": "Not accepted: the page holds {kinds} ({where}). Edit the source page and propose it again, or reject this one.",
+        "PROMOTE_NOT_PROMOTABLE": "Not accepted: the source page now has an end date, which a shared page would not keep. Take the date off and accept again, or reject this one and keep the rule in this project.",
+        "PROMOTE_UNCHECKED": "Harnu could not check this page for private names, so nothing was written. Try again.",
+        "PROPOSAL_CHANGED": "This proposal changed since it was shown. It is up to date now: read it, then answer again.",
+        "PROPOSAL_NOT_FOUND": "That proposal was already answered.",
+        "PROPOSAL_UNREADABLE": "This proposal's file no longer reads as one. Reject it, then propose the page again.",
+        "PAGE_NOT_FOUND": "That page is already gone.",
+        "GLOBAL_WRITE_FAILED": "Harnu couldn't write to ~/.harnu/global. Try again.",
+        "FAILED": "That didn't work. Try again.",
+        "PROPOSAL_ACCEPTED": "This one was already accepted. Press Accept again to clear this copy. To take its page away, open Shared with every project and press Retire."
+      }
+    },
+    "turnOn": "Turn on",
+    "turnOnFailed": "Couldn't turn it on. Try again.",
+    "announce": {
+      "title": "Harnu keeps a memory of each project",
+      "body": "What was decided and where you left off.",
+      "open": "Open memory"
+    },
+    "review": {
+      "off": "Off for this project. Harnu can read past sessions and propose decisions and rules.",
+      "turnOn": "Turn on…",
+      "turnOff": "Turn off",
+      "turnFailed": "Couldn't turn this on or off. Try again.",
+      "thisProject": "This project",
+      "everyProject": "Every project · from {folder} · saves as {page}",
+      "nothing": "Nothing waits for you.",
+      "appliedHere": "Applied here",
+      "shared": "Shared with every project",
+      "appliedEmpty": "Nothing applied here yet.",
+      "sharedEmpty": "Nothing shared yet.",
+      "tabCount": "{count} to review"
+    },
+    "checks": {
+      "count": "{count} entry needs a look | {count} entries need a look",
+      "none": "No entry needs a look.",
+      "noGit": "Missing code is not checked: git is not installed on this computer.",
+      "checking": "Checking entries…",
+      "failed": "Couldn't check the entries.",
+      "title": {
+        "clash": "Two decisions may disagree",
+        "clashEntries": "Two entries may disagree",
+        "code-gone": "Something it names is gone",
+        "expired": "Past its date",
+        "badDate": "Its end date cannot be read"
+      },
+      "chip": {
+        "clash": "Conflict",
+        "code-gone": "Code gone",
+        "expired": "Expired",
+        "badDate": "Bad date"
+      },
+      "older": "Older:",
+      "newer": "Newer:",
+      "movedTo": "Moved to {path}",
+      "expiredOn": "Expired on {date}",
+      "open": "Open",
+      "dismiss": "Dismiss",
+      "dismissHint": "Sessions stop seeing this flag too",
+      "dismissFailed": "Couldn't dismiss that flag. Try again.",
+      "entryGone": "That entry is gone.",
+      "retry": "Try again",
+      "badDate": "Its end date is not a date (YYYY-MM-DD), so it never ends.",
+      "fixHint": "To fix one, ask a session."
+    },
+    "history": {
+      "title": "History",
+      "buttonHeld": "History: {count} page disappeared | History: {count} pages disappeared",
+      "buttonHeldMixed": "History: {count} page disappeared or lost most of its text | History: {count} pages disappeared or lost most of their text",
+      "buttonFailed": "History: the last save failed",
+      "back": "Back",
+      "scope": {
+        "label": "History of",
+        "project": "This project",
+        "global": "Every project"
+      },
+      "lastSaved": "Last saved {when}.",
+      "neverSaved": "Not saved yet.",
+      "when": {
+        "today": "today at {time}",
+        "yesterday": "yesterday at {time}",
+        "date": "{date} at {time}"
+      },
+      "saveFailed": "The last save failed: {reason}",
+      "leftOut": "Not kept in history: {files}.",
+      "off": "History is off: git is not installed on this computer.",
+      "loading": "Loading history…",
+      "error": "Couldn't read the history.",
+      "empty": "No changes recorded yet.",
+      "today": "Today",
+      "yesterday": "Yesterday",
+      "change": {
+        "added": "added",
+        "changed": "changed",
+        "removed": "removed",
+        "restored": "restored"
+      },
+      "filter": "Show only {page}",
+      "filtered": "Showing {page} only.",
+      "clearFilter": "Show all pages",
+      "filterEmpty": "No changes to {page} recorded.",
+      "more": "Show older changes",
+      "restore": "Restore previous",
+      "restoring": "Restoring…",
+      "restored": "Restored {page}",
+      "restoredAll": "{count} page restored | {count} pages restored",
+      "restoredNone": "Nothing to restore.",
+      "restoreFailed": "Couldn't finish restoring. History still has the earlier text.",
+      "confirm": {
+        "title": "Restore an older version?",
+        "body": "{count} line of the current {page} would go. History keeps it, so you can bring it back. | {count} lines of the current {page} would go. History keeps them, so you can bring them back.",
+        "run": "Restore",
+        "cancel": "Cancel",
+        "titleCheck": "Check before restoring",
+        "changed": "It changed since you were asked, so nothing was written.",
+        "otherProject": "This history may be another project's. Check before you bring it into {project}.",
+        "nothing": "Nothing of the current {page} would go.",
+        "would": "These pages would come back:",
+        "bring-back": "{page} is brought back",
+        "join": "{page} gets its lost entries back",
+        "version": "{page} goes back to how it was before the change made {when}.",
+        "titleUndo": "Undo the restore?",
+        "undo": "Undo restore"
+      },
+      "held": "{count} page disappeared. It is kept here. | {count} pages disappeared. They are kept here.",
+      "heldMixed": "{count} page disappeared or lost most of its text. It is kept here. | {count} pages disappeared or lost most of their text. They are kept here.",
+      "restoreAll": "Restore memory",
+      "acceptRemoval": "Accept removal of {count} page | Accept removal of {count} pages",
+      "acceptRemovalHint": "History records these pages as they are now. Older versions stay.",
+      "acceptRemovalFailed": "Couldn't accept the removal. Try again.",
+      "emptyHolds": "The history holds {count} page, last saved {when}. | The history holds {count} pages, last saved {when}.",
+      "tryAgain": "Try again",
+      "dismiss": "Dismiss",
+      "notFollowed": "The memory stays inside its project; a tracked link is not followed: {link}.",
+      "notChecked": "Couldn't check the link {link}. Try again.",
+      "writtenBefore": "These were written before it stopped.",
+      "accepted": "Removal accepted.",
+      "acceptMissing": "The memory folder is missing, so nothing was accepted. Restore memory first.",
+      "leftSome": "{count} page was left as it is: | {count} pages were left as they are:",
+      "showPages": "Pages ({count})",
+      "cameBack": {
+        "decisions": "{count} decision came back | {count} decisions came back",
+        "entries": "{count} entry came back | {count} entries came back"
+      },
+      "leftOutWhy": {
+        "too-big": "over 20 MB",
+        "nested-repo": "a repository of its own",
+        "unreadable": "can't be read",
+        "not-a-file": "not a file",
+        "broken-link": "a link to nothing",
+        "outside": "leads out of the memory",
+        "in-the-way": "stands where a kept page was",
+        "link": "a link"
+      },
+      "why": {
+        "no-history": "Nothing is recorded yet, so there is nothing to bring back. Try again once a page is written.",
+        "no-git": "History is off: git is not installed on this computer. Install it, then try again.",
+        "snapshot-failed": "Harnu couldn't save the current text first, so nothing was written.",
+        "busy": "The history is busy with another save or restore. If one was stopped halfway, this can last up to 5 minutes. Try again then.",
+        "unknown-change": "That change is no longer in the history. Pick a row from the list as it is now.",
+        "no-earlier-version": "That change added the page, so there is no earlier version. Pick an older row.",
+        "left-out": "{page} is not kept in history as it is now, so it was not written over. Make it smaller or readable, then try again.",
+        "link": "{page}: a link is not followed or written over. Put a file there, then try again.",
+        "in-the-way": "{page}: something that is not a file stands there. Move it away, then try again.",
+        "changed": "{page} changed while it was being restored, so it was left as it is. Try again.",
+        "write-failed": "{page} couldn't be written, so it stands as it was. Check the disk, then try again.",
+        "unreadable": "{page} couldn't be read, so it was left as it is. Check its permissions, then try again.",
+        "too-many-versions": "{page} was written from its kept version and its newest 500. Older entries may be missing: check its rows in History.",
+        "folder": "Harnu doesn't know this folder anymore. Add it to the sidebar again."
+      },
+      "buttonHeldGlobal": "History: {count} page of every project disappeared | History: {count} pages of every project disappeared",
+      "buttonHeldGlobalMixed": "History: {count} page of every project disappeared or lost most of its text | History: {count} pages of every project disappeared or lost most of their text",
+      "restoreNamed": "Restore previous: {page}, {when}",
+      "emptyRemoved": "The history has pages that were removed.",
+      "openHistory": "Open history",
+      "failedWhy": {
+        "permission": "no permission to write the history. Check who may write to .harnu in your home folder, then try again.",
+        "diskFull": "the disk is full. Free some space, then try again.",
+        "lock": "a lock was left behind. Wait a few minutes, then try again.",
+        "noGit": "git was not found. Install it, then try again.",
+        "other": "{line}.",
+        "unknown": "the history could not be written."
+      },
+      "nothingWritten": "Nothing was written. Check the disk, then try again.",
+      "acceptChanged": "What is held changed, so nothing was accepted. Check the number and press again."
+    },
+    "backup": {
+      "save": "Save backup…",
+      "restore": "Restore from backup…",
+      "clear": "Clear history…",
+      "clearBlocked": "You can't clear it while pages are missing or cut short: history has the only copy of their text.",
+      "saving": "Saving backup…",
+      "restoring": "Restoring from backup…",
+      "clearing": "Clearing history…",
+      "saveDialog": "Save memory backup",
+      "openDialog": "Choose a memory backup",
+      "saved": "Backup saved",
+      "leftOut": "Left out of the backup: {files}.",
+      "saveFailed": "Couldn't save the backup.",
+      "restored": "{count} page brought back from the backup | {count} pages brought back from the backup",
+      "restoredNone": "No page was missing, so nothing was written.",
+      "badFile": "That file is not a memory backup.",
+      "restoreFailed": "Couldn't finish restoring. History still has the earlier text.",
+      "confirm": {
+        "titleProject": "Clear this project's history?",
+        "titleGlobal": "Clear the history of what every project shares?",
+        "body": "This removes every earlier version, so a page you deleted can no longer be brought back. Today's pages stay. A backup file you saved before still holds the old text.",
+        "run": "Clear history",
+        "cancel": "Cancel",
+        "lost": "History holds {count} saved version, from {when}. | History holds {count} saved versions, the oldest from {when}.",
+        "unreadable": "{count} page cannot be read now and will not be in the new history. | {count} pages cannot be read now and will not be in the new history.",
+        "apart": "An older history kept apart stays on disk, in {path}. | {count} older histories kept apart stay on disk, in {path}.",
+        "otherProject": "This backup is not from this memory: it may be another project's. Check before you bring it in.",
+        "joins": "Its history is added beside the one here."
+      },
+      "cleared": "History cleared",
+      "clearFailed": "Couldn't clear the history.",
+      "saveHint": "The file holds every kept version: text you took out of a page is still in it.",
+      "saveInside": "It can't be saved inside the memory or its history. Choose another place.",
+      "saveFull": "The disk is full. Free some space, or save it somewhere else.",
+      "saveElsewhere": "Check that you may write there, or choose another place.",
+      "saveTooBig": "No backup was saved: this memory is too big to restore, so copy its folder to keep it.",
+      "saveHistoryTooBig": "No backup was saved: the earlier versions make it over 1 GB, and Clear history removes them.",
+      "badFileNext": "Choose a file made with “Save backup…”.",
+      "newer": "A newer Harnu saved this backup, so nothing was loaded. Update Harnu, then try again.",
+      "otherFormat": "This backup was made with another git format and cannot be joined with this history.",
+      "otherFormatNext": "It loads only where this memory has no history yet, with a git that knows its format. Or choose another file.",
+      "damaged": "This backup is cut short or damaged, so nothing was loaded. Copy it again, or choose another file.",
+      "tooBig": "That backup is too big to restore.",
+      "unreadable": "That file couldn't be read. Check that it is still there and that you may open it.",
+      "loadFull": "The disk is full, so nothing was loaded. Free some space, then try again.",
+      "clearNext": "Check the disk, then try again.",
+      "why": {
+        "there": "{page}: a page with other text stands there. Move it away, then restore from the file again.",
+        "link": "{page}: a link is not made from a file, or written over.",
+        "name": "{page}: this computer can't hold that name, so it stays in the file.",
+        "disk-full": "{page} wasn't written: the disk is full. Free some space, then try again."
+      }
+    },
+    "kept": {
+      "row": "Deleted text from {count} session is still searchable | Deleted text from {count} sessions is still searchable",
+      "forget": "Forget",
+      "forgetHint": "Erase the deleted text Harnu kept",
+      "confirm": "Forget it? The deleted prompts, Claude's replies and command output from this session are erased for good. Session summaries and “Where we left off” stay, and can quote a reply. | Forget it? The deleted prompts, Claude's replies and command output from these sessions are erased for good. Session summaries and “Where we left off” stay, and can quote a reply.",
+      "cancel": "Cancel",
+      "close": "Close",
+      "forgetting": "Forgetting…",
+      "slow": "Still forgetting. You can close this; it goes on by itself.",
+      "done": "Forgotten.",
+      "failed": "Couldn't forget. Try again.",
+      "promptsLeft": "The command output is erased; the prompts and Claude's replies are not. Press Forget to try again.",
+      "commandsLeft": "The prompts and Claude's replies are erased; the command output is not. Press Forget to try again.",
+      "partial": "Harnu couldn't read every file, so some text may remain. Try again."
     }
   },
   "explorerPane": {
@@ -836,7 +1300,14 @@
     "hideHidden": "Hide them again",
     "label": "Folder actions",
     "bootOptions": "Startup options…",
-    "projectMemory": "Project memory…",
+    "projectMemory": "Project memory",
+    "handoffInjectionOn": "Give new sessions the last handoff",
+    "handoffInjectionOff": "Stop giving new sessions the last handoff",
+    "sessionDigestsOn": "Write session summaries",
+    "sessionDigestsOff": "Stop writing session summaries",
+    "sessionDigestsStopped": "Session summaries are stopped",
+    "stateOn": "On",
+    "stateOff": "Off",
     "memoryLocation": "Store memory in…",
     "newFolder": "New folder…",
     "openSubfolder": "Open subfolder…",
@@ -880,7 +1351,15 @@
     },
     "blockAgent": "Block agent control",
     "unblockAgent": "Unblock agent control",
-    "openFolder": "Open folder"
+    "openFolder": "Open folder",
+    "memoryConsolidationOn": "Turn on memory consolidation…",
+    "memoryConsolidationOff": "Turn off memory consolidation",
+    "memoryApprovalOn": "Ask before writing memory",
+    "memoryApprovalOff": "Write memory without asking",
+    "memoryConsolidationRollupDisclosure": "It also folds session summaries older than 30 days into weekly pages and moves the originals to the archive folder of that memory. Nothing is deleted, and turning it off moves nothing back. This part calls no model, so it also happens with another provider, except for summaries still waiting to be read.",
+    "memoryConsolidationTitle": "Turn on memory consolidation",
+    "memoryConsolidationDisclosure": "Harnu will send to Anthropic, through your claude CLI and its login (or what Harnu's own environment sets): transcript excerpts and summaries of this repo's sessions, the folder's name, and the titles of its existing decisions and pages. It writes what the sessions decided into the project memory. If this repo is set to use another provider, endpoint or key, it does not run. It stays off until you turn it on. To turn it off, press Turn off in the review tab of Project memory.",
+    "memoryConsolidationConfirm": "Turn on"
   },
   "memoryLocation": {
     "intro": "Choose where Harnu stores your project memory — inside each repo, or in one central place outside it (a Google Drive folder, an Obsidian vault, an external disk). Overrides live only in Harnu's config, never in your repos.",
@@ -919,7 +1398,17 @@
     "moveNothing": "Nothing to move — the old location was empty.",
     "moveSameLocation": "Already in that location.",
     "moveTargetExists": "The destination already holds memory — move skipped to avoid overwriting.",
-    "moveFailed": "Move failed: {detail}"
+    "moveFailed": "Move failed: {detail}",
+    "capture": {
+      "eyebrow": "Capture",
+      "label": "Capture sessions by default",
+      "hint": "Off: only folders where you chose “{item}” are captured. Turning it off also erases the prompts, Claude's replies and command output kept from every other folder.",
+      "failed": "Couldn't change the capture setting. Try again.",
+      "stays": "Session summaries already written stay.",
+      "working": "Erasing kept text…",
+      "eraseFailed": "Capture is off, but some kept text couldn't be erased. Harnu tries again at its next start.",
+      "eraseAgain": "Erase again"
+    }
   },
   "newFolder": {
     "title": "New folder",
@@ -1239,7 +1728,8 @@
     "road": {
       "inProgress": "{n} in progress",
       "ready": "{n} ready",
-      "inReview": "{n} in review"
+      "inReview": "{n} in review",
+      "closed": "Not read: the project memory is closed at {link}."
     }
   },
   "empty": {
@@ -1796,7 +2286,7 @@
       "folder_newFolderTerminal": "New terminal session in the folder",
       "folder_toggleBranchAlias": "Use branch as name / Use folder name",
       "folder_bootOptions": "Startup options…",
-      "folder_projectMemory": "Project memory…",
+      "folder_projectMemory": "Project memory",
       "folder_memoryLocation": "Store memory in…",
       "folder_newSubfolder": "New folder…",
       "folder_openSubfolder": "Open subfolder…",
@@ -2450,6 +2940,14 @@
     "question": {
       "fallback": "Needs your input",
       "openAria": "Open {session}: {question}"
+    },
+    "memory": {
+      "text": "{count} memory proposal waits for you | {count} memory proposals wait for you",
+      "open": "Open the memory proposals of {alias}",
+      "lessons": "{count} lesson to share with every project waits for you | {count} lessons to share with every project wait for you",
+      "lessonsFrom": "from {folder}",
+      "openLessons": "Open the lessons waiting for you",
+      "noFolder": "Add a folder to review them."
     }
   },
   "activityBell": {
@@ -3670,8 +4168,10 @@
         },
         "memory": "includes memory notes",
         "digest": {
-          "done": "Digested",
-          "partial": "{n} not digested"
+          "done": "Summarized",
+          "partial": "{n} not summarized",
+          "off": "{n} not summarized · summaries off",
+          "beforeOn": "{n} not summarized · ran with summaries off"
         },
         "confirm": {
           "title": "Move {n} transcript folder to the trash? | Move {n} transcript folders to the trash?",
@@ -3681,11 +4181,13 @@
           "memory": "{n} of them also holds Claude memory notes for that folder. | {n} of them also hold Claude memory notes for that folder.",
           "total": "{n} folder · {size} | {n} folders · {size}",
           "undigested": {
-            "summary": "{n} session in this selection has no digest yet. Trashing it loses what it did. | {n} sessions in this selection have no digest yet. Trashing them loses what they did.",
-            "retry": "Cancel to keep them: Harnu tries the digest again on the next scan.",
-            "row": "{n} not digested · digests are kept in {home}",
-            "noHome": "No repository was found for this folder, so no digest can be written.",
-            "ack": "Trash without a digest"
+            "summary": "{n} session in this selection has no summary yet. Trashing it loses what it did. | {n} sessions in this selection have no summary yet. Trashing them loses what they did.",
+            "retry": "Cancel to keep them: Harnu tries the summary again on the next scan.",
+            "row": "{n} not summarized · summaries are kept in {home}",
+            "off": "{n} not summarized · session summaries are off for this folder",
+            "beforeOn": "{n} not summarized · they ran while session summaries were off for this folder",
+            "noHome": "No repository was found for this folder, so no summary can be written.",
+            "ack": "Trash without a summary"
           },
           "confirm": "Move to trash"
         }
@@ -3898,7 +4400,7 @@
         "needsConfirmation": "Needs your confirmation first. Select it and choose Remove.",
         "missingExpected": "Cleanup could not check it against what you were shown. Review it and try again.",
         "noLongerOrphan": "This volume is in use again, so it was left alone.",
-        "needsUndigestedConfirmation": "Some sessions in this project have no digest yet, so it was left alone. Open it again and choose Trash without a digest, or wait for the next scan.",
+        "needsUndigestedConfirmation": "Some sessions in this project have no summary yet, so it was left alone. Open it again and choose Trash without a summary, or wait for the next scan.",
         "needsNotFoundConfirmation": "Harnu can't confirm this folder is really gone, so it was left alone. Check it is not on a drive that's unplugged, then open it again and tick the confirmation.",
         "kept": "You marked it Keep, so it was left alone.",
         "neverClean": "It is on your never-clean list, so it was left alone.",
@@ -5733,6 +6235,12 @@
       "pausedFailures": "Paused after 3 failed runs in a row. Fix the cause, then press Try again.",
       "pausedSignIn": "Paused: {service} is signed out. Run `{command}` in a terminal; the automation resumes by itself within 5 minutes.",
       "transientLong": "Has been failing for 24 hours on network, GitHub or usage-limit errors. It keeps trying every hour.",
+      "memoryImportTitle": "Past sessions added to memory",
+      "memoryImportBody": "Past sessions of {folder} added to its memory: {count}. They were added on this computer only, no model read them. Open Project memory to read them.",
+      "recordsLostTitle": "Harnu lost track of which sessions agents opened",
+      "recordsLost": "Older sessions now resume without Harnu's tools and without the permission flags. A new session has everything.",
+      "recordsUnwrittenTitle": "Harnu cannot save which sessions agents opened",
+      "recordsUnwritten": "Agent sessions opened since saving failed may resume with your rights after a restart. Harnu keeps trying: check the disk space and the permissions of its data folder.",
       "workerTitle": "Worker: {goal}",
       "workerFinished": "Finished.",
       "workerClosed": "Finished: the pull request was closed without merging."

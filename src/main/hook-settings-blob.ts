@@ -15,20 +15,24 @@
  * that may ALREADY carry a user `--settings` — the merge rule is the delicate part
  * (§ "Merge with a user-provided --settings" below).
  *
- * One handler is not an observer: the `command` hook on `SessionStart` (matcher `compact`) that fetches
- * the mission summary for the leader of a v4 mission after a compaction (`summaryHandler`).
+ * Two handlers are not observers, both `command` hooks on `SessionStart` (the CLI skips `http` hooks
+ * there): the boot hook, which posts the start and prints the memory handoff the bridge answers with
+ * (`bootHandler`), and the matcher `compact` one that fetches the mission summary for the leader of a
+ * v4 mission after a compaction (`summaryHandler`).
  *
  * Deliberately NARROW event set (spec §2): UserPromptSubmit → working · Stop →
  * idle (its payload natively carries `last_assistant_message`) · StopFailure → failed
  * (why a turn died, for Your move's death cards) · Notification →
  * needs-you / idle (routed by `notification_type`) · SessionStart / SessionEnd →
- * lifecycle. High-frequency PreToolUse/PostToolUse and the decision-carrying
+ * lifecycle · PreCompact → the handoff is written before the transcript is compacted. High-frequency PreToolUse/PostToolUse and the decision-carrying
  * PreToolUse/PermissionRequest are OMITTED on purpose — chatty events would spam
  * the bridge, and duplicating the global install's PermissionRequest here would
  * duplicate permission events. State observation only.
  */
 
 import { splitOptionArgs } from './claude-args'
+import { isBareSessionUuid } from '../shared/session-id'
+import type { SessionOrigin } from './session-records'
 
 /** Per-hook timeout (SECONDS). Mirrors `hook-installer.ts#HOOK_TIMEOUT_S` — a hung
  *  bridge must never stall Claude past this, so `5` stays well under CC's 10-min
@@ -86,11 +90,70 @@ function httpHandler(port: number, token: string, event: string, tag: string): H
 }
 
 /**
+ * Who is starting, as the two `SessionStart` hooks say it in their URL (memory chapter 6, S-1):
+ * `inject` the operator's own session, `brief` one an agent started, `global` a session Harnu did
+ * not launch (the global install's hook), `agent` everything else, which is given nothing.
+ */
+export type SessionStartRole = 'inject' | 'brief' | 'global' | 'agent'
+
+/** Set on Harnu's own process, so what it launches knows the per-session hook speaks for it. */
+export const BOOT_HOOK_ENV = 'HARNU_BOOT_HOOK'
+
+/**
+ * The role of a spawn. A read-only companion, an automation run and anything this does not know are
+ * `agent`; `create_session`, a dispatch (a step session included) and a resume or fork of either are
+ * `brief`; only what the operator started for themselves is `inject`.
+ */
+export function sessionStartRole(spawn: {
+  /** The spawn's trust class (`companion/spawn-inject.ts`). */
+  trust: string
+  scoped: boolean
+  run: boolean
+  /** Who started the session, as stored (`session-records.ts`). */
+  origin?: SessionOrigin
+}): SessionStartRole {
+  if (spawn.run || (spawn.trust !== 'operator' && spawn.trust !== 'agent')) return 'agent'
+  if (spawn.trust === 'agent' || spawn.scoped || (spawn.origin ?? 'yours') !== 'yours')
+    return 'brief'
+  return 'inject'
+}
+
+/**
+ * A `command` hook of `SessionStart`: the hook body goes to the bridge and Claude Code reads what the
+ * route prints. Fails open like the summary handler.
+ */
+function startHandler(url: string): Handler {
+  return {
+    type: 'command',
+    command: `curl -s --noproxy 127.0.0.1 --max-time 4 -X POST --data-binary @- ${url} || true`,
+    timeout: HOOK_TIMEOUT_S,
+    [HARNU_HOOK_MARKER]: 'v1'
+  }
+}
+
+/**
+ * The boot hook's URL: `…/SessionStart/<role>[/<forkOf or ->/<session id>]`. The id of the session
+ * the spawn is for stays the same across a `/clear`, which is how the new id inherits its origin.
+ * Both ids go into a shell command: only a bare session uuid may.
+ */
+function bootUrl(
+  port: number,
+  token: string,
+  role: SessionStartRole,
+  forkOf?: string,
+  sid?: string
+): string {
+  const source = role === 'inject' && forkOf && isBareSessionUuid(forkOf) ? forkOf : undefined
+  const tail =
+    sid && isBareSessionUuid(sid) ? `/${source ?? '-'}/${sid}` : source ? `/${source}` : ''
+  return `${bridgeUrl(port, token, 'SessionStart', role)}${tail}`
+}
+
+/**
  * The summary handler (Missions v4 S-16b, AC-41): a `command` hook on `SessionStart` with matcher
  * `compact`. After a compaction Claude Code runs it, `curl` posts the hook's body to the bridge's
  * `/mission/<token>/summary` route, and whatever the route prints (the mission summary, for the open
- * leader of an open v4 mission; nothing for anyone else) is added to the session's context. The one
- * handler here that is not an observer. `|| true`: Harnu down, a stale token or a slow bridge never
+ * leader of an open v4 mission; nothing for anyone else) is added to the session's context. `|| true`: Harnu down, a stale token or a slow bridge never
  * fails a session, and `--max-time` keeps it under the hook's own timeout. Nothing is written to disk:
  * the blob is rebuilt with the live port and token at every spawn.
  */
@@ -122,6 +185,12 @@ export interface HookSettingsBlobOptions {
    * a run started: operator sessions keep the narrow set, so their hook traffic does not change.
    */
   runTools?: boolean
+  /** The tag of this session's `SessionStart`. Defaults to `agent`, which injects nothing. */
+  role?: SessionStartRole
+  /** The session a fork spawn copies: its start cannot say, and its own file is not written yet. */
+  forkOf?: string
+  /** The session this spawn is for. */
+  sid?: string
 }
 
 export function buildHookSettingsBlob(
@@ -129,14 +198,22 @@ export function buildHookSettingsBlob(
   token: string,
   opts: HookSettingsBlobOptions = {}
 ): HookSettingsBlob {
+  const role = opts.role ?? 'agent'
   const hooks: Record<string, MatcherEntry[]> = {
     UserPromptSubmit: [{ hooks: [httpHandler(port, token, 'UserPromptSubmit', '_')] }],
     Stop: [{ hooks: [httpHandler(port, token, 'Stop', '_')] }],
     StopFailure: [{ hooks: [httpHandler(port, token, 'StopFailure', '_')] }],
     SessionStart: [
-      { hooks: [httpHandler(port, token, 'SessionStart', '_')] },
+      { hooks: [startHandler(bootUrl(port, token, role, opts.forkOf, opts.sid))] },
+      // The recap has a hook of its own, so each keeps its own room (both 8,000 characters arrive
+      // whole on CLI 2.1.358).
+      {
+        matcher: 'startup|clear|compact',
+        hooks: [startHandler(bridgeUrl(port, token, 'Recap', role))]
+      },
       { matcher: 'compact', hooks: [summaryHandler(port, token)] }
     ],
+    PreCompact: [{ hooks: [httpHandler(port, token, 'PreCompact', '_')] }],
     SessionEnd: [{ hooks: [httpHandler(port, token, 'SessionEnd', '_')] }],
     Notification: NOTIFICATION_TYPES.map((t) => ({
       matcher: t,

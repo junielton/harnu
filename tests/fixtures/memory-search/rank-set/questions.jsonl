@@ -1,0 +1,60 @@
+{"id":"seat-hold-window-plain","ask":"search","form":"plain","lang":"en","gold":"seat-hold-window","answer":["12 minutes"],"text":"How long do seat holds last before they expire?"}
+{"id":"seat-hold-window-reworded","ask":"search","form":"reworded","lang":"en","gold":"seat-hold-window","answer":["12 minutes"],"text":"For how much time is a sailing reserved while somebody has not paid?"}
+{"id":"seat-hold-window-cross","ask":"search","form":"reworded","lang":"pt","gold":"seat-hold-window","answer":["12 minutes"],"text":"Quanto tempo a passagem fica guardada enquanto ninguém paga?"}
+{"id":"vehicle-deck-weight-reworded","ask":"search","form":"reworded","lang":"en","gold":"vehicle-deck-weight","answer":["480 tonne"],"text":"Why does the car area look heavier than it really is when someone tows something?"}
+{"id":"vehicle-deck-weight-cross","ask":"search","form":"reworded","lang":"pt","gold":"vehicle-deck-weight","answer":["480 tonne"],"text":"Por que o peso do convés dos carros sai maior quando há reboque?"}
+{"id":"overdue-fines-plain","ask":"search","form":"plain","lang":"en","gold":"overdue-fines","answer":["40 days"],"text":"When are new loans blocked for a late child reader?"}
+{"id":"overdue-fines-reworded","ask":"search","form":"reworded","lang":"en","gold":"overdue-fines","answer":["40 days"],"text":"Does a young borrower owe money for bringing a book back after the date?"}
+{"id":"overdue-fines-cross","ask":"search","form":"reworded","lang":"pt","gold":"overdue-fines","answer":["40 days"],"text":"Criança paga multa quando devolve o livro atrasado?"}
+{"id":"interlibrary-barcode-reworded","ask":"search","form":"reworded","lang":"en","gold":"interlibrary-barcode","answer":["grey IL sticker"],"text":"Why does the reader device identify a visiting volume as someone else's property?"}
+{"id":"interlibrary-barcode-cross","ask":"search","form":"reworded","lang":"pt","gold":"interlibrary-barcode","answer":["grey IL sticker"],"text":"Como evitar que o leitor pegue a etiqueta antiga de um livro emprestado de outra biblioteca?"}
+{"id":"catalogue-reindex-plain","ask":"search","form":"plain","lang":"en","gold":"catalogue-reindex","answer":["02:30"],"text":"When does the full catalogue reindex run?"}
+{"id":"reading-room-quiet-reworded","ask":"search","form":"reworded","lang":"en","gold":"reading-room-quiet","answer":["20 minutes"],"text":"What happens if nobody shows up for the quiet space they asked for?"}
+{"id":"reading-room-quiet-cross","ask":"search","form":"reworded","lang":"pt","gold":"reading-room-quiet","answer":["20 minutes"],"text":"Se ninguém aparecer no espaço pedido, quando ele fica livre de novo?"}
+{"id":"seat-map-freeze-plain","ask":"search","form":"plain","lang":"en","gold":"seat-map-freeze","answer":["transfer of the buyers"],"text":"Can the seat map be edited after the first sale?"}
+{"id":"seat-map-freeze-cross","ask":"search","form":"reworded","lang":"pt","gold":"seat-map-freeze","answer":["transfer of the buyers"],"text":"Dá para mudar a planta do teatro depois que alguém comprou ingresso?"}
+{"id":"understudy-notice-reworded","ask":"search","form":"reworded","lang":"en","gold":"understudy-notice","answer":["17:00"],"text":"At what hour must the audience learn that a different actor will perform?"}
+{"id":"understudy-notice-cross","ask":"search","form":"reworded","lang":"pt","gold":"understudy-notice","answer":["17:00"],"text":"Até que horas o público precisa saber que o ator foi substituído?"}
+{"id":"lighting-desk-export-plain","ask":"search","form":"plain","lang":"en","gold":"lighting-desk-export","answer":["16 characters"],"text":"Why does the lighting desk export drop cue names?"}
+{"id":"lighting-desk-export-cross","ask":"search","form":"reworded","lang":"pt","gold":"lighting-desk-export","answer":["16 characters"],"text":"Por que os títulos das deixas de luz somem ao salvar o arquivo do espetáculo?"}
+{"id":"volunteer-ushers-reworded","ask":"search","form":"reworded","lang":"en","gold":"volunteer-ushers","answer":["incident book"],"text":"Which person responsible for the audience is on a salary?"}
+{"id":"hive-weight-sensor-plain","ask":"search","form":"plain","lang":"en","gold":"hive-weight-sensor","answer":["300 grams"],"text":"How much do hive scales drift on cold mornings?"}
+{"id":"hive-weight-sensor-reworded","ask":"search","form":"reworded","lang":"en","gold":"hive-weight-sensor","answer":["300 grams"],"text":"Why does a beehive seem to gain mass when the air is chilly?"}
+{"id":"hive-weight-sensor-cross","ask":"search","form":"reworded","lang":"pt","gold":"hive-weight-sensor","answer":["300 grams"],"text":"Por que a colmeia parece mais pesada quando faz frio?"}
+{"id":"varroa-threshold-cross","ask":"search","form":"reworded","lang":"pt","gold":"varroa-threshold","answer":["honey supers"],"text":"Em que situação não se pode tratar as abelhas contra o ácaro?"}
+{"id":"queen-marking-colour-plain","ask":"search","form":"plain","lang":"en","gold":"queen-marking-colour","answer":["last digit"],"text":"How is the queen marking colour chosen?"}
+{"id":"queen-marking-colour-cross","ask":"search","form":"reworded","lang":"pt","gold":"queen-marking-colour","answer":["last digit"],"text":"Como se sabe a idade da rainha só de olhar?"}
+{"id":"extraction-batches-reworded","ask":"search","form":"reworded","lang":"en","gold":"extraction-batches","answer":["APY-year-run"],"text":"How can a bad jar be linked to the meadow it came from?"}
+{"id":"extraction-batches-cross","ask":"search","form":"reworded","lang":"pt","gold":"extraction-batches","answer":["APY-year-run"],"text":"Se um pote der problema, como descobrir de que campo veio o mel?"}
+{"id":"truck-route-lock-plain","ask":"search","form":"plain","lang":"en","gold":"truck-route-lock","answer":["04:00"],"text":"What time do collection routes lock?"}
+{"id":"truck-route-lock-reworded","ask":"search","form":"reworded","lang":"en","gold":"truck-route-lock","answer":["04:00"],"text":"After what moment can a resident no longer squeeze a request into today's rubbish round?"}
+{"id":"glass-bin-colour-reworded","ask":"search","form":"reworded","lang":"en","gold":"glass-bin-colour","answer":["photograph the tag"],"text":"Why was a household's bag of bottles not taken, and how does the phone team know?"}
+{"id":"glass-bin-colour-cross","ask":"search","form":"reworded","lang":"pt","gold":"glass-bin-colour","answer":["photograph the tag"],"text":"Por que não levaram as garrafas e como o atendimento fica sabendo?"}
+{"id":"weighbridge-tare-plain","ask":"search","form":"plain","lang":"en","gold":"weighbridge-tare","answer":["tare-reset"],"text":"Which command clears the stale tare on the weighbridge?"}
+{"id":"weighbridge-tare-cross","ask":"search","form":"reworded","lang":"pt","gold":"weighbridge-tare","answer":["tare-reset"],"text":"O que fazer com a balança depois que o caminhão volta do conserto?"}
+{"id":"holiday-shift-reworded","ask":"search","form":"reworded","lang":"en","gold":"holiday-shift","answer":["November"],"text":"What becomes of the rubbish schedule in a week with a public day off?"}
+{"id":"holiday-shift-cross","ask":"search","form":"reworded","lang":"pt","gold":"holiday-shift","answer":["November"],"text":"Como fica a coleta numa semana com feriado?"}
+{"id":"belay-certification-plain","ask":"search","form":"plain","lang":"en","gold":"belay-certification","answer":["amber dot"],"text":"What does the front desk show before a belay certificate lapses?"}
+{"id":"belay-certification-reworded","ask":"search","form":"reworded","lang":"en","gold":"belay-certification","answer":["amber dot"],"text":"How is the staff warned that somebody's permission to hold the rope is about to run out?"}
+{"id":"belay-certification-cross","ask":"search","form":"reworded","lang":"pt","gold":"belay-certification","answer":["amber dot"],"text":"Como a recepção sabe que a habilitação para dar segurança vai vencer?"}
+{"id":"route-setting-night-reworded","ask":"search","form":"reworded","lang":"en","gold":"route-setting-night","answer":["eight weeks"],"text":"How long until all the climbing problems in the gym have been replaced?"}
+{"id":"autobelay-recall-plain","ask":"search","form":"plain","lang":"en","gold":"autobelay-recall","answer":["slow retraction"],"text":"What takes an auto belay line out of service?"}
+{"id":"loan-object-photos-plain","ask":"search","form":"plain","lang":"en","gold":"loan-object-photos","answer":["whatever the lender said"],"text":"Are loaned objects pictured in the public catalogue?"}
+{"id":"ticket-reentry-plain","ask":"search","form":"plain","lang":"en","gold":"ticket-reentry","answer":["shows red"],"text":"What happens at the third scan of a day ticket?"}
+{"id":"ferry-crew-rest-plain","ask":"search","form":"plain","lang":"en","gold":"ferry-crew-rest","answer":["eleven hours"],"text":"How much crew rest does the rota require between shifts?"}
+{"id":"rehearsal-calendar-plain","ask":"search","form":"plain","lang":"en","gold":"rehearsal-calendar","answer":["unique index"],"text":"What stops two bookings of a rehearsal room?"}
+{"id":"donation-receipts-plain","ask":"search","form":"plain","lang":"en","gold":"donation-receipts","answer":["stamped void"],"text":"What happens to a cancelled donation receipt?"}
+{"id":"caixa-fecha-sozinho-plain","ask":"search","form":"plain","lang":"pt","gold":"caixa-fecha-sozinho","answer":["23h50"],"text":"Antes de que horas fechar o caixa da bilheteria?"}
+{"id":"reserva-escolar-plain","ask":"search","form":"plain","lang":"pt","gold":"reserva-escolar","answer":["dez alunos"],"text":"Quantos dias antes os grupos escolares reservam?"}
+{"id":"reserva-escolar-reworded","ask":"search","form":"reworded","lang":"pt","gold":"reserva-escolar","answer":["dez alunos"],"text":"Quantos responsáveis precisam acompanhar as crianças do colégio no passeio?"}
+{"id":"rota-ladeira-plain","ask":"search","form":"plain","lang":"pt","gold":"rota-ladeira","answer":["utilitário pequeno"],"text":"Qual veículo atende as ruas do mirante?"}
+{"id":"rota-ladeira-reworded","ask":"search","form":"reworded","lang":"pt","gold":"rota-ladeira","answer":["utilitário pequeno"],"text":"Que carro recolhe o lixo na parte alta onde a manobra é apertada?"}
+{"id":"mel-cristalizado-plain","ask":"search","form":"plain","lang":"pt","gold":"mel-cristalizado","answer":["40 graus"],"text":"A que temperatura aquecer o mel cristalizado?"}
+{"id":"mel-cristalizado-reworded","ask":"search","form":"reworded","lang":"pt","gold":"mel-cristalizado","answer":["40 graus"],"text":"Como devolver a textura fluida a um pote que endureceu sem perder qualidade?"}
+{"id":"chave-reserva-reworded","ask":"search","form":"reworded","lang":"pt","gold":"chave-reserva","answer":["livro preto"],"text":"O que registrar quando alguém precisa da segunda via para abrir a academia?"}
+{"id":"etiqueta-acervo-reworded","ask":"search","form":"reworded","lang":"pt","gold":"etiqueta-acervo","answer":["resina"],"text":"Por que o código dos livros da estante iluminada sumiu depois de um mês?"}
+{"id":"ensaio-barulho-reworded","ask":"search","form":"reworded","lang":"pt","gold":"ensaio-barulho","answer":["porão"],"text":"Em que lugar os tambores podem praticar sem incomodar quem mora ao lado?"}
+{"id":"prazo-reembolso-barco-reworded","ask":"search","form":"reworded","lang":"pt","gold":"prazo-reembolso-barco","answer":["cinco dias úteis"],"text":"Se o barco não sair por causa de ventania, perco parte do que paguei e quando recebo?"}
+{"id":"inspecao-cordas-reworded","ask":"search","form":"reworded","lang":"pt","gold":"inspecao-cordas","answer":["três anos"],"text":"Quando um cabo de escalada deixa de poder ser usado?"}
+{"id":"doacao-livros-reworded","ask":"search","form":"reworded","lang":"pt","gold":"doacao-livros","answer":["sala fechada"],"text":"O que se faz com volumes recebidos de presente para não trazer pragas?"}
+{"id":"guia-grupo-grande-reworded","ask":"search","form":"reworded","lang":"pt","gold":"guia-grupo-grande","answer":["dez minutos"],"text":"Como organizar o passeio quando aparece muita gente de uma vez?"}

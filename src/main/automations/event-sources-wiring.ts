@@ -12,6 +12,8 @@ import * as path from 'node:path'
 import chokidar from 'chokidar'
 import { companionHost } from '../companion/host'
 import { addTaskEventObserver } from '../hook-bridge'
+import { MemoryNotFollowedError } from '../mcp/memory-folder-link'
+import { watchMemoryGate, type MemoryGate } from '../mcp/memory-gate'
 import { realFactsDeps } from '../mcp/tool-handlers'
 import { addStepStatesObserver } from '../mission-ipc'
 import { gatherStepInputs } from '../missions/facts'
@@ -64,10 +66,23 @@ function watchCards(
   let closed = false
   let watcher: ReturnType<typeof chokidar.watch> | null = null
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
-  void (async () => {
-    const { roadmapDir } = await resolveRoadmap(folder)
+  let gate: MemoryGate | null = null
+  /** Which watch is the current one: a slower, older one leaves nothing behind. */
+  let turn = 0
+  const stopWatching = (): void => {
+    turn++
+    for (const t of timers.values()) clearTimeout(t)
+    timers.clear()
+    void watcher?.close().catch(() => undefined)
+    watcher = null
+  }
+  /** Asked before a card is read. */
+  const mayRead = async (): Promise<boolean> => (await gate?.open()) === true
+  const begin = async (roadmapDir: string): Promise<void> => {
+    stopWatching()
+    const mine = turn
     const cards = await scanRoadmapDir(roadmapDir)
-    if (closed) return
+    if (closed || mine !== turn || !(await mayRead()) || mine !== turn) return
     handlers.seed(cards.map(lite))
     const read = (p: string): void => {
       const prev = timers.get(p)
@@ -77,6 +92,7 @@ function watchCards(
         setTimeout(() => {
           timers.delete(p)
           void (async () => {
+            if (!(await mayRead()) || mine !== turn) return
             const card = await readCardFile(roadmapDir, path.basename(p))
             if (!card || closed) return
             // The move's version (R-3): the card file's mtime.
@@ -97,7 +113,7 @@ function watchCards(
     // next move is the first event).
     const start = async (ignoreInitial: boolean): Promise<void> => {
       const base = await nearestExistingDir(root)
-      if (closed || base === null) return
+      if (closed || mine !== turn || base === null) return
       const onBoard = base === root
       let ready = false
       const w = chokidar.watch(base, {
@@ -131,12 +147,29 @@ function watchCards(
       w.on('error', () => undefined) // a watch error never crashes main
     }
     await start(true)
-  })().catch((err) => console.warn('[automations] the card source could not start', err))
+  }
+  const failed = (err: unknown): void =>
+    console.warn('[automations] the card source could not start', err)
+  void (async () => {
+    // A closed memory is waited for: the gate says when it opens.
+    const roadmapDir = await resolveRoadmap(folder).then(
+      (at) => at.roadmapDir,
+      (err) => {
+        if (!(err instanceof MemoryNotFollowedError)) throw err
+        return path.join(err.place.memoryDir, 'roadmap')
+      }
+    )
+    if (closed) return
+    gate = watchMemoryGate(path.dirname(roadmapDir), {
+      closed: stopWatching,
+      reopened: () => void begin(roadmapDir).catch(failed)
+    })
+    if (await gate.open()) await begin(roadmapDir)
+  })().catch(failed)
   return () => {
     closed = true
-    for (const t of timers.values()) clearTimeout(t)
-    timers.clear()
-    void watcher?.close().catch(() => undefined)
+    gate?.stop()
+    stopWatching()
   }
 }
 

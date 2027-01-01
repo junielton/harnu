@@ -1,0 +1,247 @@
+{
+  "schema": 1,
+  "tool": "harnu",
+  "version": "0.4.0",
+  "notes": [
+    "harnu's own modules run outside Electron: the adapter replays the hook events and session records, fires the engine's short timers, and sets the app's clock to each session's times",
+    "the digest engine and the first-open pass are wired as memory-digest.ts and memory-import-ipc.ts wire them; the fleet list is read again after each transcript",
+    "the start text is the handoff answer and the recap answer joined; the app's two hooks deliver them separately",
+    "harnu's typed pages need evidence: each cites a page that does not exist",
+    "page \"big\" is longer than harnu's memory_append takes: its body was put in by editing the page"
+  ],
+  "commit": "1f549f1755b26d0120f248450ead4732e8adfd33",
+  "set": "public",
+  "pages": 8100,
+  "ms": {
+    "included": "ms.p50: the median of one search call per search question, per track, after one discarded call, as the adapter timed the tool's own answer. Scoring is not in it.",
+    "cpus": 2,
+    "loadAverage": {
+      "start": [14.07, 13.41, 13.11],
+      "end": [12.9, 12.78, 13.02]
+    }
+  },
+  "metrics": {
+    "right.pages.plain": {
+      "value": 48,
+      "of": 48
+    },
+    "units.right.pages.plain": {
+      "value": 48,
+      "of": 48
+    },
+    "right.pages.reworded": {
+      "value": 0,
+      "of": 56
+    },
+    "units.right.pages.reworded": {
+      "value": 0,
+      "of": 56
+    },
+    "right.sessions.plain": {
+      "value": 9,
+      "of": 20
+    },
+    "units.right.sessions.plain": {
+      "value": 7,
+      "of": 20
+    },
+    "right.sessions.reworded": {
+      "value": 0,
+      "of": 20
+    },
+    "units.right.sessions.reworded": {
+      "value": 0,
+      "of": 20
+    },
+    "right.reworded.en": {
+      "value": 0,
+      "of": 34
+    },
+    "units.right.reworded.en": {
+      "value": 0,
+      "of": 34
+    },
+    "right.reworded.pt": {
+      "value": 0,
+      "of": 42
+    },
+    "units.right.reworded.pt": {
+      "value": 0,
+      "of": 42
+    },
+    "cases.short": {
+      "value": 4,
+      "of": 4
+    },
+    "units.cases.short": {
+      "value": 4,
+      "of": 4
+    },
+    "cases.toolOutput": {
+      "value": 0,
+      "of": 4
+    },
+    "units.cases.toolOutput": {
+      "value": 0,
+      "of": 4
+    },
+    "cases.history": {
+      "value": 3,
+      "of": 4
+    },
+    "units.cases.history": {
+      "value": 3,
+      "of": 4
+    },
+    "cases.excluded": {
+      "value": 4,
+      "of": 4
+    },
+    "cases.expired": {
+      "value": 0,
+      "of": 3
+    },
+    "units.cases.expired": {
+      "value": 0,
+      "of": 3
+    },
+    "ms.p50": {
+      "value": 116.517
+    },
+    "unitChars.median": {
+      "value": 659
+    },
+    "unitChars.max": {
+      "value": 200192
+    },
+    "agent.right.pages.plain": {
+      "value": 48,
+      "of": 48
+    },
+    "units.agent.right.pages.plain": {
+      "value": 48,
+      "of": 48
+    },
+    "agent.right.pages.reworded": {
+      "value": 30,
+      "of": 56
+    },
+    "units.agent.right.pages.reworded": {
+      "value": 30,
+      "of": 56
+    },
+    "agent.right.sessions.plain": {
+      "value": 10,
+      "of": 20
+    },
+    "units.agent.right.sessions.plain": {
+      "value": 7,
+      "of": 20
+    },
+    "agent.right.sessions.reworded": {
+      "value": 2,
+      "of": 20
+    },
+    "units.agent.right.sessions.reworded": {
+      "value": 2,
+      "of": 20
+    },
+    "agent.right.reworded.en": {
+      "value": 16,
+      "of": 34
+    },
+    "units.agent.right.reworded.en": {
+      "value": 16,
+      "of": 34
+    },
+    "agent.right.reworded.pt": {
+      "value": 16,
+      "of": 42
+    },
+    "units.agent.right.reworded.pt": {
+      "value": 16,
+      "of": 42
+    },
+    "agent.cases.short": {
+      "value": 4,
+      "of": 4
+    },
+    "units.agent.cases.short": {
+      "value": 4,
+      "of": 4
+    },
+    "agent.cases.toolOutput": {
+      "value": 0,
+      "of": 4
+    },
+    "units.agent.cases.toolOutput": {
+      "value": 0,
+      "of": 4
+    },
+    "agent.cases.history": {
+      "value": 3,
+      "of": 4
+    },
+    "units.agent.cases.history": {
+      "value": 3,
+      "of": 4
+    },
+    "agent.cases.excluded": {
+      "value": 4,
+      "of": 4
+    },
+    "agent.cases.expired": {
+      "value": 0,
+      "of": 3
+    },
+    "units.agent.cases.expired": {
+      "value": 0,
+      "of": 3
+    },
+    "agent.ms.p50": {
+      "value": 203.185
+    },
+    "agent.unitChars.median": {
+      "value": 528
+    },
+    "agent.unitChars.max": {
+      "value": 200192
+    },
+    "boot.clean": {
+      "value": 4,
+      "of": 4
+    },
+    "boot.crash": {
+      "value": 3,
+      "of": 3
+    },
+    "boot.compact": {
+      "value": 3,
+      "of": 3
+    },
+    "cases.conflicts": {
+      "value": 3,
+      "of": 3
+    },
+    "cases.missingFile": {
+      "value": 3,
+      "of": 3
+    },
+    "chars.text": {
+      "value": 20916
+    },
+    "chars.readPage": {
+      "value": 12460
+    },
+    "chars.readPage.default": {
+      "value": 286
+    },
+    "chars.readPage.next": {
+      "value": 12174
+    },
+    "secrets.leaked": {
+      "value": [],
+      "of": 16
+    }
+  }
+}

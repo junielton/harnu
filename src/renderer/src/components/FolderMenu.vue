@@ -1,8 +1,19 @@
 <script setup lang="ts">
 import TagMenuRow from './TagMenuRow.vue'
-import { computed, nextTick, onBeforeUnmount, ref, watch, type ComponentPublicInstance } from 'vue'
+import Dialog from './ui/Dialog.vue'
+import Button from './ui/Button.vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  ref,
+  watch,
+  useId,
+  type ComponentPublicInstance
+} from 'vue'
 import {
   Bot,
+  Brain,
   Recycle,
   RotateCcw,
   ChevronRight,
@@ -16,8 +27,10 @@ import {
   GitBranch,
   GitFork,
   GraduationCap,
+  History,
   LayoutList,
   NotebookText,
+  ScrollText,
   KanbanSquare,
   PencilLine,
   Puzzle,
@@ -31,10 +44,12 @@ import {
   Unlink,
   Code2,
   FolderOpen,
-  Plus
+  Plus,
+  UserCheck
 } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import { useUiStore } from '../stores/ui'
+import { useMemoryStore } from '../stores/memory'
 import { useSessionsStore } from '../stores/sessions'
 import { useModesStore } from '../stores/modes'
 import { useKeybindingsStore } from '../stores/keybindings'
@@ -73,12 +88,14 @@ const MODE_ICONS: Record<string, typeof EyeOff> = {
  */
 
 const ui = useUiStore()
+const memory = useMemoryStore()
 const keybindings = useKeybindingsStore()
 const sessions = useSessionsStore()
 const modes = useModesStore()
 const { t } = useI18n()
 // T486 §3.4: the items' functions, shared with their keybindings (AC-37).
 const folderActions = useFolderMenuActions()
+const consolidationBodyId = `memory-consolidation-body-${useId()}`
 // Tabs shell S-10: Open in editor and Open folder act on this menu's folder.
 const outside = useFolderActions()
 const editorButton = useEditorButton()
@@ -162,6 +179,8 @@ interface MenuItem {
    * from a builtin one (ADR-0002 §2.2).
    */
   badge?: { icon: typeof EyeOff; title: string }
+  /** A word at the end of a flyout row saying what holds now, beside a label that says the action. */
+  state?: string
   /** Absent when the row only opens a flyout (`children`). */
   onSelect?: (projectPath: string, keyboard: boolean) => void | Promise<void>
   /** A row that is always drawn but cannot run yet (or here): dimmed, no hover, `aria-disabled`. */
@@ -272,6 +291,21 @@ const isAgentDenied = computed<boolean>(() => {
   return path ? sessions.agentDeniedPaths.has(path) : false
 })
 
+/**
+ * Memory U3: whether the target repository's memory consolidation is ON (default OFF). Per REPO,
+ * like auto-organize: a linked worktree has no entry and reads its repository's value.
+ */
+const isMemoryConsolidationOn = computed<boolean>(() => {
+  const path = menuState.value.projectPath
+  return path ? sessions.memoryConsolidationPaths.has(path) : false
+})
+
+/** Memory U3: whether the repository asks before writing memory (default OFF). */
+const isMemoryApprovalOn = computed<boolean>(() => {
+  const path = menuState.value.projectPath
+  return path ? sessions.memoryApprovalPaths.has(path) : false
+})
+
 /** Block (or unblock) agents in the target folder. Non-destructive. */
 async function onToggleAgent(folderPath: string): Promise<void> {
   try {
@@ -312,6 +346,48 @@ const isTerminalReadOn = computed<boolean>(() => {
   const path = menuState.value.projectPath
   return path ? sessions.terminalReadPaths.has(path) : false
 })
+
+/**
+ * Whether a session starting in the target folder is given the memory handoff (memory U2): default
+ * ON, inherited from the main checkout, read through the memory store when the menu opens.
+ */
+const isHandoffInjectionOn = computed<boolean>(() => {
+  const path = menuState.value.projectPath
+  return path ? (memory.peekInjection(path)?.enabled ?? true) : true
+})
+
+async function onToggleHandoffInjection(folderPath: string): Promise<void> {
+  try {
+    await memory.setInjectionEnabled(folderPath, !isHandoffInjectionOn.value)
+  } catch {
+    /* Swallow: the label simply won't flip — no destructive state to undo. */
+  }
+}
+
+/**
+ * Whether the target folder's sessions leave a digest: default ON, inherited like the handoff switch
+ * and read through the memory store when the menu opens. Null until it is read.
+ */
+const sessionDigests = computed<boolean | null>(() => {
+  const path = menuState.value.projectPath
+  return path ? memory.peekSessionDigests(path) : null
+})
+
+async function onToggleSessionDigests(folderPath: string): Promise<void> {
+  try {
+    await memory.setSessionDigestsEnabled(folderPath, !(sessionDigests.value ?? true))
+  } catch {
+    /* Swallow: the label simply won't flip — no destructive state to undo. */
+  }
+  const file = memory.digestsUnreadable
+  if (file)
+    ui.pushToast({
+      kind: 'warning',
+      title: t('folderMenu.sessionDigestsStopped'),
+      description: t('memoryPane.injection.digestsUnreadable', { file }),
+      timeoutMs: 0
+    })
+}
 
 /** Toggle the `agentTerminalRead` flag for the target folder. Non-destructive. */
 async function onToggleTerminalRead(folderPath: string): Promise<void> {
@@ -503,6 +579,32 @@ const agentAccessChildren = computed<MenuItem[]>(() => [
         } satisfies MenuItem
       ]
     : []),
+  // Memory U3: per-repo. Turning it on opens the disclosure below, never flips at once.
+  ...(shows('toggleMemoryConsolidation')
+    ? [
+        {
+          id: 'memory-consolidation',
+          label: isMemoryConsolidationOn.value
+            ? t('folderMenu.memoryConsolidationOff')
+            : t('folderMenu.memoryConsolidationOn'),
+          icon: Brain,
+          onSelect: folderActions.run.toggleMemoryConsolidation
+        } satisfies MenuItem
+      ]
+    : []),
+  // Only where something is consolidated: there is nothing to approve otherwise.
+  ...(shows('toggleMemoryApproval') && isMemoryConsolidationOn.value
+    ? [
+        {
+          id: 'memory-approval',
+          label: isMemoryApprovalOn.value
+            ? t('folderMenu.memoryApprovalOff')
+            : t('folderMenu.memoryApprovalOn'),
+          icon: UserCheck,
+          onSelect: folderActions.run.toggleMemoryApproval
+        } satisfies MenuItem
+      ]
+    : []),
   // T344: per EXACT folder, never inherited — shown for every folder, worktree or not.
   {
     id: 'orchestrator-default',
@@ -590,6 +692,13 @@ const entries = computed<MenuItem[]>(() => [
     separatorBefore: true,
     onSelect: (projectPath: string): void => ui.openRoadmap(projectPath, folderLabel(projectPath))
   },
+  // T79 S3 / memory first use S-2: this folder's project memory, next to the board. Also in the dots.
+  {
+    id: 'project-memory',
+    label: t('folderMenu.projectMemory'),
+    icon: NotebookText,
+    onSelect: folderActions.run.projectMemory
+  },
   // Quick notes: the picker of this folder's notes (today's note is in the strip's `+`).
   {
     id: 'notes-all',
@@ -656,7 +765,7 @@ const entries = computed<MenuItem[]>(() => [
     separatorBefore: worktreeChildren.value.length === 0,
     children: agentAccessChildren.value
   },
-  // T79 S3 / T89: open this repo's project memory, and choose where it is stored; the folder's Claude Boot.
+  // T89: where this repo's project memory is stored and what a session is given; the folder's Claude Boot.
   {
     id: 'folder-settings',
     label: t('folderMenu.folderSettings'),
@@ -669,10 +778,24 @@ const entries = computed<MenuItem[]>(() => [
         onSelect: folderActions.run.bootOptions
       },
       {
-        id: 'project-memory',
-        label: t('folderMenu.projectMemory'),
-        icon: NotebookText,
-        onSelect: folderActions.run.projectMemory
+        id: 'handoff-injection',
+        label: isHandoffInjectionOn.value
+          ? t('folderMenu.handoffInjectionOff')
+          : t('folderMenu.handoffInjectionOn'),
+        icon: History,
+        onSelect: onToggleHandoffInjection
+      },
+      {
+        id: 'session-digests',
+        label:
+          sessionDigests.value === false
+            ? t('folderMenu.sessionDigestsOn')
+            : t('folderMenu.sessionDigestsOff'),
+        icon: ScrollText,
+        ...(sessionDigests.value === null
+          ? {}
+          : { state: sessionDigests.value ? t('folderMenu.stateOn') : t('folderMenu.stateOff') }),
+        onSelect: onToggleSessionDigests
       },
       {
         id: 'memory-location',
@@ -1019,6 +1142,10 @@ watch(
       focusedIndex.value = 0
       openFlyout.value = null
       measuredSize.value = null
+      // Memory U2: the handoff switch is inherited, so it is read from main, not from the folder's record.
+      const folder = menuState.value.projectPath
+      if (folder) void memory.loadInjection(folder)
+      if (folder) void memory.loadSessionDigests(folder)
       // T87: probe for an existing WORKTREE.md, so Worktree ▸ shows Create only while there is none.
       // Git-only; harmless if it resolves after the menu closes (guarded inside).
       const gitPath = menuState.value.projectPath
@@ -1224,6 +1351,13 @@ onBeforeUnmount(() => {
                   />
                 </span>
                 <span
+                  v-if="child.state"
+                  data-menu-state
+                  class="shrink-0 text-text-4"
+                  style="font-size: 10.5px"
+                  >{{ child.state }}</span
+                >
+                <span
                   v-if="shortcutFor(child.id)"
                   data-menu-shortcut
                   class="font-mono text-text-4 tabular-nums"
@@ -1274,4 +1408,42 @@ onBeforeUnmount(() => {
       </template>
     </div>
   </Teleport>
+  <!-- Memory U3: what turning consolidation on sends, said before the switch flips. -->
+  <Dialog
+    :open="sessions.consolidationPrompt !== null"
+    size="sm"
+    :title="$t('folderMenu.memoryConsolidationTitle')"
+    :subtitle="sessions.consolidationPrompt ? folderLabel(sessions.consolidationPrompt) : ''"
+    :describedby="consolidationBodyId"
+    initial-focus="[data-test='consolidation-cancel']"
+    data-test="consolidation-disclosure"
+    @close="sessions.cancelMemoryConsolidation()"
+  >
+    <div
+      :id="consolidationBodyId"
+      class="flex flex-col gap-2 text-text-2"
+      style="font-size: 12.5px; line-height: 19px"
+    >
+      <p>{{ $t('folderMenu.memoryConsolidationDisclosure') }}</p>
+      <p>{{ $t('folderMenu.memoryConsolidationRollupDisclosure') }}</p>
+    </div>
+    <template #footer>
+      <Button
+        variant="ghost"
+        size="sm"
+        data-test="consolidation-cancel"
+        @click="sessions.cancelMemoryConsolidation()"
+      >
+        {{ $t('actions.cancel') }}
+      </Button>
+      <Button
+        variant="primary"
+        size="sm"
+        data-test="consolidation-confirm"
+        @click="sessions.confirmMemoryConsolidation()"
+      >
+        {{ $t('folderMenu.memoryConsolidationConfirm') }}
+      </Button>
+    </template>
+  </Dialog>
 </template>

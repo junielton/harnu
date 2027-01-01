@@ -175,7 +175,11 @@ import { registerCanvasWriteHandlers } from './canvas-write'
 import { registerCanvasWatchHandlers, closeAllCanvasWatchers } from './canvas-watch'
 import { registerWorktreeMdHandlers } from './worktree-md-ipc'
 import { registerMemoryReadHandlers } from './memory-ipc'
+import { registerMemoryImportHandlers } from './memory-import-ipc'
 import { registerMemoryLocationHandlers } from './memory-location-ipc'
+import { quitMemoryHistory, registerMemoryHistory } from './memory-history'
+import { registerMemoryHistoryHandlers } from './memory-history-ipc'
+import { registerMemoryClosedNotice } from './memory-closed-notice'
 import { registerRoadmapHandlers, closeRoadmapWatcher } from './roadmap-ipc'
 import { registerHelpersHandlers } from './helpers-ipc'
 import {
@@ -207,8 +211,17 @@ import {
   hookSettingsBlobJson,
   getHookBridgeEndpoint,
   getTaskStates,
-  setMissionSummaryHandler
+  setMissionSummaryHandler,
+  setSessionStartHandler,
+  setRecapHandler
 } from './hook-bridge'
+import { createRecapInjection, createSessionStartInjection } from './handoff-injection'
+import { BOOT_HOOK_ENV } from './hook-settings-blob'
+import {
+  configureSessionRecords,
+  sessionRecordsNotice,
+  setSessionRecordsNotifier
+} from './session-records'
 import { registerCompanionHost, closeCompanionHost } from './companion/host'
 import {
   initTerminalLedger,
@@ -222,6 +235,11 @@ import {
   type SessionRegistryWatcherHandle
 } from './session-registry-watch'
 import { registerDigestEngine, closeDigestEngine, setDigestNoticeBridge } from './memory-digest'
+import {
+  startMemoryRunner,
+  closeMemoryRunner,
+  setMemoryRunnerNoticeBridge
+} from './memory-runner/runtime'
 import { bypassQuitConfirm, guardQuit, registerQuitConfirm } from './quit-confirm'
 import {
   registerOrchestratorGuard,
@@ -638,6 +656,10 @@ process.on('unhandledRejection', (reason) => {
 app.whenReady().then(async () => {
   electronApp.setAppUserModelId('dev.harnu.app')
 
+  // Memory chapter 6: every child inherits it, so a global `SessionStart` hook stays quiet for what
+  // Harnu launches (`pty.ts` takes it off where the per-session hook does not speak).
+  process.env[BOOT_HOOK_ENV] = '1'
+
   // T697: the stall monitor starts first so every IPC handler and interval registered after this
   // line names itself when it holds the main thread. `HARNU_STALL_MONITOR=off` switches it off.
   if (!isStallMonitorDisabled()) {
@@ -693,6 +715,8 @@ app.whenReady().then(async () => {
   void configureTickSessionStore(app.getPath('userData'), {
     transcriptGone: async (sid) => (await fleetTranscriptLocator().lookup(sid)).state === 'missing'
   })
+  // Who started each session (BUG-390), read back before any spawn is judged; a spawn awaits it.
+  void configureSessionRecords(app.getPath('userData'))
   // S-3b: every PTY runs in a utility process of its own, started here, before anything can ask for
   // one. With `HARNU_PTY_HOST` unset the process runs; `0` is a no-op here and the core stays in this process.
   startAppPtyHost(
@@ -808,6 +832,7 @@ app.whenReady().then(async () => {
   // Memory pane). Resolves a folder to the repo's shared `.harnu/memory/` and
   // returns hot/decisions/timeline, gated by the same known-folder containment.
   registerMemoryReadHandlers()
+  registerMemoryImportHandlers()
   // T198: PR Stack Canvas — the merge-chain graph of a repo's open PRs. Read
   // only: it shells `gh pr list` (adding `baseRefName`, the field the whole DAG
   // hangs on) plus a `git rev-list --count` per branch, and never writes to
@@ -829,6 +854,9 @@ app.whenReady().then(async () => {
   // per-project override (folder menu) + the assisted "move existing memory now"
   // migration. Folder-scoped verbs share the same known-folder gate.
   registerMemoryLocationHandlers()
+  // Memory safe store S-2: every memory has a history outside its folder.
+  void registerMemoryHistory().catch((err) => console.warn('[memory history] not started', err))
+  registerMemoryHistoryHandlers()
   // T80 S1: Roadmap Kanban board over `<repo>/.harnu/memory/roadmap/`. Owns the
   // per-repo roadmap watcher + the serialized, atomic frontmatter writes
   // (`roadmap:setStatus`/`bindSession`) that move a card between columns or bind
@@ -890,6 +918,9 @@ app.whenReady().then(async () => {
       // Missions v4 S-16b: the summary a `SessionStart` (compact) hook in every spawned session fetches
       // after a compaction. It prints something only for the open leader of an open v4 mission.
       setMissionSummaryHandler(answerMissionSummaryHook)
+      // Memory U2: what an operator session is given as context when it starts.
+      setSessionStartHandler(createSessionStartInjection())
+      setRecapHandler(createRecapInjection())
       // T5: a `gh pr create` in a dispatched session moves its card to Review at once.
       setPrCreateHandler((body) => handlePrCreateHook(body, defaultPrWatchDeps()))
       // T90: a run session's tool hooks feed the run ledger, so its own writes never restart it.
@@ -950,6 +981,8 @@ app.whenReady().then(async () => {
   // with the outcome recorded in the main-process log.
   // Fully main-side → survives renderer reloads.
   registerDigestEngine()
+  // Memory U3: the consolidation runner. It does nothing for a repository nobody turned it on for.
+  startMemoryRunner()
   // T109: Harnu-managed orchestrator guard — install/refresh the hook script into
   // userData, sweep armed.json entries orphaned by a crashed prior boot, and
   // disarm a session on the same in-main `SessionEnd` edge the digest engine
@@ -983,8 +1016,18 @@ app.whenReady().then(async () => {
   setMissionHandoffStarter(bridgeStarter(cmdBridge.bridge))
   // Automations P2 S-2: a stalled or parked mission step raises its one Activity notice over this bridge.
   setMissionWatchNotifier((notice) => cmdBridge.bridge.dispatch('notify.push', notice))
-  // The digest engine (registered above) posts its "Memory digest failed" notice over this bridge.
+  // Lost or unsaved session records take rights away from resumes: the operator is told in Activity.
+  setSessionRecordsNotifier(
+    sessionRecordsNotice(
+      (command, payload) => cmdBridge.bridge.dispatch(command, payload),
+      app.getPath('userData')
+    )
+  )
+  // The digest engine (registered above) posts its "Session summary failed" notice over this bridge.
   setDigestNoticeBridge(cmdBridge.bridge)
+  // One Activity notice for a project whose memory is closed, however many sessions meet it.
+  registerMemoryClosedNotice((notice) => cmdBridge.bridge.dispatch('notify.push', notice))
+  setMemoryRunnerNoticeBridge(cmdBridge.bridge)
   // T474: terminal lifecycle IPC. After the bridge, so its `renderer:ready` listener runs once
   // the bridge's own has opened the dispatch gate.
   registerTerminalIpc(cmdBridge.bridge, isRendererUrl)
@@ -1550,6 +1593,7 @@ const shutdownTransaction = createShutdown({
     (working) => recordShutdownSnapshot(working, Date.now()),
     // Tabs shell S-1: a layout changed just before quitting is written now, not after the save delay.
     () => quitTabLayouts(tabLayoutsStore(), { answers: drainTabLayoutWindows() }),
+    () => quitMemoryHistory(),
     () => stopServices(),
     () => closeWatchers(),
     () => closeServers()
@@ -1599,6 +1643,7 @@ function stopServices(): void {
   void closeHookBridge()
   void closeCompanionHost()
   closeDigestEngine()
+  void closeMemoryRunner()
   void sessionRegistryWatcher?.close()
   void closeRoadmapWatcher()
   closeScreenDetect()

@@ -156,6 +156,10 @@ const translateMemoryRead: Translator = (args, gateFolder) => {
   if (gateFolder) input.folder = gateFolder
   const page = strField(args, 'page')
   if (page) input.page = page
+  // U2 F-2: the list-view arguments pass through raw, so the gate judges their type and range.
+  if (args.status !== undefined) input.status = args.status
+  if (args.limit !== undefined) input.limit = args.limit
+  if (args.cursor !== undefined) input.cursor = args.cursor
   return input
 }
 
@@ -168,6 +172,17 @@ const translateMemoryAppend: Translator = (args, gateFolder) => {
   if (args.supersedes !== undefined) input.supersedes = args.supersedes
   if (args.watches !== undefined) input.watches = args.watches
   if (args.mission !== undefined) input.mission = args.mission
+  if (args.title !== undefined) input.title = args.title
+  if (args.evidence !== undefined) input.evidence = args.evidence
+  return input
+}
+
+const translateMemoryPromote: Translator = (args, gateFolder) => {
+  const input: Record<string, unknown> = {}
+  if (gateFolder) input.folder = gateFolder
+  const page = strField(args, 'page')
+  if (page) input.page = page
+  if (args.note !== undefined) input.note = args.note
   return input
 }
 
@@ -176,6 +191,7 @@ const translateMemoryQuery: Translator = (args, gateFolder) => {
   if (gateFolder) input.folder = gateFolder
   const query = strField(args, 'query')
   if (query) input.query = query
+  if (args.scope !== undefined) input.scope = args.scope
   return input
 }
 
@@ -558,6 +574,7 @@ const TRANSLATORS: { [K in McpOp]: Translator } = {
   memory_read: translateMemoryRead,
   memory_append: translateMemoryAppend,
   memory_query: translateMemoryQuery,
+  memory_promote: translateMemoryPromote,
   open_file: translateOpenFile,
   draw_canvas: translateDrawCanvas,
   view_canvas: translateViewCanvas,

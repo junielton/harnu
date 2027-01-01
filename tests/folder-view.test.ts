@@ -133,6 +133,20 @@ describe('FolderView', () => {
     expect(opened[0]).toMatch(/^roadmap \/repo\/alpha \{"folderPath":"\/repo\/alpha"/)
   })
 
+  it('says the board is closed, not that there is none', async () => {
+    mockApi({
+      roadmapPeek: vi.fn().mockResolvedValue({
+        ...EMPTY_PEEK,
+        closed: { link: '.harnu/memory', why: 'tracked' }
+      })
+    })
+    seed()
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.get('[data-test="folder-view-roadmap"]').text()).toContain('.harnu/memory')
+    expect(wrapper.find('[data-test="folder-view-open-roadmap"]').exists()).toBe(true)
+  })
+
   it('shows no roadmap line and no board button without a board', async () => {
     seed()
     const wrapper = mountView()

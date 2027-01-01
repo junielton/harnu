@@ -2,8 +2,8 @@
  * Pure core for the automatic session digest (T79 S2; memory U1, spec
  * `docs/specs/2026-11-04-memory-u1-capture/spec.md`): git-evidence parsing, the
  * hook-edge trigger ({@link digestTriggerFor}), the commit-or-turns planner
- * ({@link planDigest}), the digest body ({@link renderDigest}) and the `hot.md`
- * merge ({@link mergeHot}).
+ * ({@link planDigest}) and the digest body ({@link renderDigest}). `hot.md` is the typed handoff
+ * of `./handoff-core.ts` (memory U2).
  *
  * Framework-free + side-effect-free per ADR-0001 (pure-core / thin-shell): NO
  * `fs`, `child_process`, `electron`, or clock. The engine (`./digest-engine.ts`)
@@ -18,18 +18,20 @@
  *    verbatim and the recap is framed as self-report, never presented as fact.
  *  - The gate is a commit, or enough user turns ({@link DIGEST_GATE}), a single
  *    pinned config rather than a magic number.
- *  - The `hot` snapshot is written straight to `hot.md` by the shell, with a
- *    provenance stamp and a main-process log entry (BUG-26 removed the review gate). It is
- *    merged into the snapshot on disk, never laid over another branch's.
  *
  * Content is written in English by default (T85 rule — project-memory language
  * follows the app locale; `en` is the default). The shell does not translate;
  * the labels here are the persisted vocabulary.
  */
 
+import { createHash } from 'node:crypto'
 import * as path from 'node:path'
+import { isChainParticipant } from '../transcript-truth'
+import type { CaptureIgnore } from './capture-ignore'
 import { cutText, type TranscriptFacts } from './digest-transcript'
-import { HOT_MAX_WORDS, parseProvenanceLine, splitFrontmatter } from './memory-core'
+import { contentBlocks, isObj, type Obj } from './memory-typed-core'
+import { typedText } from './prompt-index-core'
+import { maskCapture } from './prompt-mask-core'
 
 // ---- Constants (all tunable knobs live here, pinned by tests) ----------------
 
@@ -141,6 +143,8 @@ export interface DigestFileStat {
   deleted: number
   /** The file path (a rename shows as `old => new`, kept verbatim). */
   file: string
+  /** git has no line counts for it: the zeros above are no measure. */
+  binary?: true
 }
 
 /**
@@ -161,7 +165,8 @@ export function parseNumstat(raw: string): DigestFileStat[] {
     out.push({
       added: Number.isFinite(added) ? added : 0,
       deleted: Number.isFinite(deleted) ? deleted : 0,
-      file
+      file,
+      ...(parts[0] === '-' && parts[1] === '-' ? { binary: true as const } : {})
     })
   }
   return out
@@ -229,7 +234,9 @@ function commitEvidenceLines(
   if (fileStats.length > 0) {
     const sum = summarizeStats(fileStats)
     lines.push('')
-    lines.push(`**Files (${sum.files}, +${sum.added}/−${sum.deleted})**`)
+    const counted = fileStats.some((s) => !s.binary)
+    const churn = counted ? `, +${sum.added}/−${sum.deleted}` : ''
+    lines.push(`**Files (${sum.files}${churn})**`)
     const shown = fileStats.slice(0, DIGEST_FILE_CAP).map((s) => `\`${s.file}\``)
     const hiddenFiles = fileStats.length - DIGEST_FILE_CAP
     const suffix = hiddenFiles > 0 ? ` _(+${hiddenFiles} more)_` : ''
@@ -243,195 +250,9 @@ function commitEvidenceLines(
   return lines
 }
 
-// ---- hot.md: the ≤500-word "where we left off" snapshot (memory U1 · S-7) -----
-
-/** Everything the `hot.md` builder needs — assembled by the engine. */
-export interface HotProposalInput {
-  /** `YYYY-MM-DD`. */
-  date: string
-  /** Session label. */
-  title: string
-  /** Git branch, when on one. */
-  branch?: string
-  /** Session commits (newest-first) — only the latest is named in the snapshot. */
-  commits: readonly DigestCommit[]
-  /** The freshest `last-prompt`, when present. */
-  lastPrompt?: string
-  /** Page id of the full digest this snapshot summarizes (`sessions/<slug>`). */
-  digestPage: string
-  /** The last assistant message's open questions (`facts.openQuestions`). */
-  openQuestions?: readonly string[]
-}
-
-/**
- * Every label Harnu writes in `hot.md`, in one table (D-8). English until a memory label set
- * exists for another locale; text copied from the transcript is never translated, it is a
- * verbatim block. A value is the label as the file shows it, without the markup around it.
- */
-export const MEMORY_LABELS = {
-  now: 'Now:',
-  /** Followed by ` (<date>):` in the file. */
-  last: 'Last',
-  next: 'Next:',
-  parallel: 'Parallel:',
-  lastPrompt: 'Last prompt (verbatim):',
-  fullDigest: 'Full digest:'
-} as const
-
-/** Max parallel lines kept in `hot.md`. */
-const HOT_PARALLEL_MAX = 5
-
-/** Code points of the title in the Now block and in a parallel line. */
-const HOT_TITLE_CHARS = 200
-const HOT_PARALLEL_TITLE_CHARS = 80
-
-/** How hard the Next block is cut, in order, until the whole fits the word cap. */
-const HOT_NEXT_LADDER = [
-  { question: 300, questions: 5, prompt: LINE_MAX_CHARS },
-  { question: 120, questions: 5, prompt: 120 },
-  { question: 40, questions: 2, prompt: 40 }
-] as const
-
-/** Whitespace-delimited words, as the `hot.md` cap counts them. */
-function wordCount(text: string): number {
-  const t = text.trim()
-  return t.length === 0 ? 0 : t.split(/\s+/).length
-}
-
-const bold = (label: string): string => `**${label}**`
-
-/** The Next block: the open questions, else the last prompt under its label, else a dash. */
-function hotNext(input: HotProposalInput, rung: (typeof HOT_NEXT_LADDER)[number] | null): string {
-  const dash = `${bold(MEMORY_LABELS.next)} —`
-  if (!rung) return dash
-  const questions = (input.openQuestions ?? [])
-    .map((q) => oneLine(q.trim()))
-    .filter((q) => q !== '')
-    .slice(-rung.questions)
-    .map((q) => `> - ${cutText(q, rung.question)}`)
-  if (questions.length > 0) return `${bold(MEMORY_LABELS.next)}\n${questions.join('\n')}`
-  const prompt = (input.lastPrompt ?? '').trim()
-  if (!prompt) return dash
-  return `${bold(MEMORY_LABELS.next)}\n${MEMORY_LABELS.lastPrompt}\n${quoteBlock(cutText(prompt, rung.prompt))}`
-}
-
-/** A fresh snapshot of one session. Never over the word cap: the Next block gives way first. */
-function hotSnapshot(input: HotProposalInput): string {
-  const title = cutText(input.title.trim() || 'Recent session', HOT_TITLE_CHARS)
-  const branchPart = input.branch ? ` on \`${input.branch}\`` : ''
-  const latest = input.commits[0]
-  const last = latest
-    ? `${input.commits.length} ${input.commits.length === 1 ? 'commit' : 'commits'}${branchPart} — latest \`${latest.shortHash}\` ${cutText(oneLine(latest.subject.trim()) || '(no subject)', HOT_TITLE_CHARS)}`
-    : `no new commits${branchPart}`
-  const build = (next: string): string =>
-    [
-      `${bold(MEMORY_LABELS.now)}\n${quoteBlock(title)}`,
-      `${bold(`${MEMORY_LABELS.last} (${input.date}):`)} ${last}`,
-      next,
-      `${MEMORY_LABELS.fullDigest} [[${input.digestPage}]]`
-    ].join('\n\n') + '\n'
-  for (const rung of HOT_NEXT_LADDER) {
-    const hot = build(hotNext(input, rung))
-    if (wordCount(hot) <= HOT_MAX_WORDS) return hot
-  }
-  return build(hotNext(input, null))
-}
-
-/** A body read back from `hot.md`: the text up to the Parallel list, and the list's lines. */
-function splitHot(current: string): { head: string; lines: string[] } {
-  const rows = splitFrontmatter(current).body.split(/\r?\n/)
-  // The write path ends the file with its stamp (and sometimes an entry line); both are
-  // regenerated by the next write, so they are not part of the body.
-  while (rows.length > 0) {
-    const row = rows[rows.length - 1].trim()
-    if (row === '' || row.startsWith('> provenance:') || row.startsWith('> entry:')) rows.pop()
-    else break
-  }
-  const label = rows.lastIndexOf(bold(MEMORY_LABELS.parallel))
-  const tail = label === -1 ? [] : rows.slice(label + 1)
-  const listed = label !== -1 && tail.every((r) => r.trim() === '' || r.startsWith('- '))
-  const head = (listed ? rows.slice(0, label) : rows).join('\n').trim()
-  return { head, lines: listed ? tail.filter((r) => r.startsWith('- ')) : [] }
-}
-
-/** The key a parallel line is filed under, or null when the line is not one of ours. */
-function parallelKey(line: string): string | null {
-  const m = /^- `([^`]*)` · /.exec(line)
-  return m ? m[1] : null
-}
-
-/** A body followed by its Parallel list; the oldest lines go while the whole is over the cap. */
-function withParallel(head: string, lines: readonly string[]): string {
-  const list = [...lines]
-  const render = (): string =>
-    list.length === 0
-      ? `${head}\n`
-      : `${head}\n\n${bold(MEMORY_LABELS.parallel)}\n${list.join('\n')}\n`
-  while (list.length > 0 && wordCount(render()) > HOT_MAX_WORDS) list.pop()
-  return render()
-}
-
-/**
- * The merge of a new snapshot into `hot.md` (spec S-7), with which snapshot the body is.
- * `kept: true` means the current body stands, so the next stamp must name `currentKey`.
- */
-export function mergeHotPlan(args: {
-  current: string | null
-  currentKey: string | null
-  next: HotProposalInput
-  nextKey: string
-}): { hot: string; kept: boolean } {
-  const { current, currentKey, next, nextKey } = args
-  if (current === null || currentKey === null) return { hot: hotSnapshot(next), kept: false }
-  const key = nextKey.replace(/`/g, "'")
-
-  // The same branch replaces its own body, but the other branches' lines stay (R-5).
-  if (currentKey === nextKey) {
-    const others = splitHot(current).lines.filter((l) => parallelKey(l) !== key)
-    return {
-      hot: withParallel(hotSnapshot(next).trimEnd(), others.slice(0, HOT_PARALLEL_MAX)),
-      kept: false
-    }
-  }
-
-  const { head, lines } = splitHot(current)
-  // Nothing to keep, or a body that fills the cap on its own: a snapshot of one's own it is.
-  if (head === '' || wordCount(head) > HOT_MAX_WORDS) return { hot: hotSnapshot(next), kept: false }
-
-  const title = cutText(oneLine(next.title.trim() || 'Recent session'), HOT_PARALLEL_TITLE_CHARS)
-  const line = `- \`${key}\` · ${next.date} · ${title} → [[${next.digestPage}]]`
-  const list = [line, ...lines.filter((l) => parallelKey(l) !== key)].slice(0, HOT_PARALLEL_MAX)
-  return { hot: withParallel(head, list), kept: true }
-}
-
-/**
- * Merge the new session's snapshot into the current `hot.md` (spec S-7, R-5). The key is the
- * branch, or the folder path for a folder outside git. No current hot or a current hot with no
- * key replaces it; the same key replaces the body but keeps the other branches' Parallel lines;
- * a different key keeps the current body and files the new snapshot as one line of the Parallel
- * list at its end (newest first, at most five, the oldest dropped while the whole is over the
- * word cap). Chapter 3 replaces all of this with the derived handoff.
- */
-export function mergeHot(args: {
-  current: string | null
-  currentKey: string | null
-  next: HotProposalInput
-  nextKey: string
-}): string {
-  return mergeHotPlan(args).hot
-}
-
-/**
- * The key of the snapshot a `hot.md` holds: the branch of the stamp the write path left at its
- * end. The last stamp line counts, so a prompt quoted in the body cannot name the key.
- */
-export function hotKeyOf(content: string): string | null {
-  const rows = content.split(/\r?\n/)
-  for (let i = rows.length - 1; i >= 0; i--) {
-    if (rows[i].trim().startsWith('> provenance:'))
-      return parseProvenanceLine(rows[i]).branch ?? null
-  }
-  return null
+/** A git evidence's commit subjects and file paths, made safe to quote (S-1b). */
+function sanitizeCommits(commits: readonly DigestCommit[]): DigestCommit[] {
+  return commits.map((c) => ({ ...c, subject: maskCapture(c.subject) }))
 }
 
 // ---- Memory U1 (S-1): shared types, trigger, planner, digest body ------------
@@ -444,12 +265,16 @@ export type GitEvidence =
       commits: DigestCommit[]
       fileStats: DigestFileStat[]
       dirtyCount: number
+      /** A query did not get git's answer: what is here may not be so. */
+      failed?: true
     }
-  | { kind: 'not-a-repo' }
+  | { kind: 'not-a-repo'; failed?: true }
   | { kind: 'unavailable' } // the folder is gone (orphan); S-5
+  | { kind: 'branch-gone' } // an import: the session's branch no longer resolves
+  | { kind: 'not-found' } // an import: it ran git, and its branch holds no commit of its own
 
 /** Why a digest is being written; picks the header verb. */
-export type DigestReason = 'ended' | 'idle' | 'compact' | 'catch-up' | 'orphan'
+export type DigestReason = 'ended' | 'idle' | 'compact' | 'catch-up' | 'orphan' | 'import'
 
 /** The relevance gate: a commit, or enough operator turns (D-1). */
 export interface DigestGate {
@@ -460,15 +285,140 @@ export interface DigestGate {
 /** The default gate: one commit, or three user turns (D-1, PRD §3.1). */
 export const DIGEST_GATE: DigestGate = { minCommits: 1, minUserTurns: 3 }
 
+export type DigestWorth = 'full' | 'brief'
+
+/** What a memory holds of a session: a digest (`true`), only a brief page, or nothing. */
+export type HasDigest = boolean | 'brief'
+
+/**
+ * What a session is worth, the one answer for every path that asks: the live edges, the catch-up,
+ * the import and Cleanup's orphan digest (capture gaps S-2). `committed` is a commit of its own,
+ * or, where commits are not read, a git call that could make one.
+ */
+export function digestWorth(
+  session: { committed: boolean; userTurns: number; answered?: boolean },
+  gate: DigestGate = DIGEST_GATE
+): DigestWorth | null {
+  if (session.committed || session.userTurns >= gate.minUserTurns) return 'full'
+  return session.answered ? 'brief' : null
+}
+
+// ---- The one entry of a brief page (capture gaps S-2) -------------------------
+
+/** The line a digest entry opens with, under its title. */
+const ENTRY_HEADER = /^_Session `[0-9a-f]+`.* · auto-digest · evidence: /
+
+/**
+ * The last line of a brief entry: what it was written from, a sum of its own text and, once sealed,
+ * one of its provenance line. A markdown link definition, so no reader draws it.
+ */
+const BRIEF_STAMP = /^\[harnu-brief\]: <> "([0-9a-f]{8})\.([0-9a-f]{8})(?:\.([0-9a-f]{8}))?"$/
+
+const sumOf = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 8)
+
+/** What a brief entry is written from: another value means the session has something new. */
+export function briefSource(facts: TranscriptFacts): string {
+  return sumOf(JSON.stringify([facts.userTurns, facts.lastAssistantText, facts.asked]))
+}
+
+/**
+ * Adds to a brief entry's stamp the sum of the provenance line it is about to be written with, so
+ * that an edit of that line shows too. Any other entry is returned as it is.
+ */
+export function sealBriefEntry(entry: string, provenanceLine: string): string {
+  return entry.replace(
+    /^(\[harnu-brief\]: <> "[0-9a-f]{8}\.[0-9a-f]{8})"$/m,
+    `$1.${sumOf(provenanceLine)}"`
+  )
+}
+
+export interface BriefPage {
+  /** What the newest entry was written from; null when its stamp is gone. */
+  from: string | null
+  /** The page holds a full entry too. */
+  full: boolean
+  /** The page above its newest entry, when that one is still as Harnu wrote it; null otherwise. */
+  before: string | null
+}
+
+/** A session's brief page, and its name; null when it was rolled into `archive/`. */
+export interface HeldBrief extends BriefPage {
+  page: string | null
+}
+
+/** Reads a digest page, or a brief entry before it is written, as far as rewriting it needs. */
+export function readBriefPage(content: string): BriefPage {
+  const lines = content.replace(/\r\n/g, '\n').split('\n')
+  const heads = lines.flatMap((l, i) => (ENTRY_HEADER.test(l) ? [i] : []))
+  const full = heads.some((i) => !lines[i]!.includes(' · brief · '))
+  const head = heads.at(-1) ?? lines.length
+  const at = lines.findIndex((l, i) => i > head && BRIEF_STAMP.test(l))
+  if (at === -1) return { from: null, full, before: null }
+  const [, from, text, seal] = BRIEF_STAMP.exec(lines[at]!)!
+  // The entry starts at its title, and only its provenance line, unchanged, may follow its stamp.
+  const start = head - 2
+  const after = lines.slice(at + 1).filter((l) => l.trim() !== '')
+  const written =
+    start >= 0 &&
+    lines[start]!.startsWith('# ') &&
+    sumOf(lines.slice(start, at).join('\n').trim()) === text &&
+    after.length === 1 &&
+    sumOf(after[0]!) === seal
+  return { from: from!, full, before: written ? lines.slice(0, start).join('\n') : null }
+}
+
+/**
+ * Whether a session committed, by what its git can say. A git call stands in only where the commit
+ * cannot be read: no repository, no folder, no branch. `not-found` was read and holds none.
+ */
+export function committedBy(git: GitEvidence, ranGit: boolean, gate = DIGEST_GATE): boolean {
+  if (git.kind === 'repo') return git.commits.length >= gate.minCommits
+  return git.kind !== 'not-found' && ranGit
+}
+
+/** Whether the line is the model answering: not a subagent, an error or a line the CLI made up. */
+function isAnswer(entry: Obj): boolean {
+  if (entry.type !== 'assistant' || !isChainParticipant(entry)) return false
+  if (entry.isSidechain === true || entry.isApiErrorMessage === true) return false
+  const message = entry.message
+  if (isObj(message) && message.model === '<synthetic>') return false
+  return contentBlocks(entry).some(
+    (b) => b.type === 'text' && typeof b.text === 'string' && b.text.trim() !== ''
+  )
+}
+
+/** Marks in `facts` a prompt the operator typed and an answer after it. */
+export function noteTypedAnswer(lines: Iterable<string>, facts: TranscriptFacts): void {
+  if (facts.answered) return
+  for (const raw of lines) {
+    let entry: unknown
+    try {
+      entry = JSON.parse(raw)
+    } catch {
+      continue
+    }
+    if (!isObj(entry)) continue
+    if (typedText(entry) !== null) facts.typed = true
+    else if (facts.typed && isAnswer(entry)) {
+      facts.answered = true
+      return
+    }
+  }
+}
+
 /** What a hook edge asks the digest engine to do. */
 export type DigestTrigger = 'digest-ended' | 'digest-compact' | 'arm-idle' | 'cancel-idle' | 'none'
 
 /**
- * Maps one hook edge to the engine's action, in a fixed order: `PreCompact` digests whatever the
+ * Maps one hook edge to the engine's action, in a fixed order: `SessionStart` does nothing whatever
+ * the task state; `PreCompact` digests whatever the
  * task state; `SessionEnd` and a completed turn digest as ended; a working or waiting session
  * cancels the idle timer; an idle one arms it; anything else does nothing.
  */
 export function digestTriggerFor(edge: { event: string; taskState: string }): DigestTrigger {
+  // Opening, resuming, clearing or compacting a session is not work it did. Armed on an idle
+  // SessionStart, the long-idle timer rewrote the handoff with a session that was only reopened.
+  if (edge.event === 'SessionStart') return 'none'
   if (edge.event === 'PreCompact') return 'digest-compact'
   if (edge.event === 'SessionEnd') return 'digest-ended'
   if (edge.taskState === 'completed') return 'digest-ended'
@@ -481,9 +431,11 @@ export interface DigestPlanInput {
   facts: TranscriptFacts
   git: GitEvidence
   /** What this session's previous digest saw. */
-  last: { head: string | null; userTurns: number } | null
+  last: { head: string | null; userTurns: number; brief?: true } | null
   /** True for a transcript whose folder is gone (S-5). */
   orphan?: boolean
+  /** The session, or a subagent of it, ran a git command that can change history. */
+  ranGit?: boolean
   gate?: DigestGate
 }
 
@@ -492,25 +444,33 @@ export type DigestPlan =
   | {
       action: 'write'
       evidence: 'commits' | 'no-commits' | 'no-git' | 'orphan'
-      relevance: 'commits' | 'turns'
+      relevance: 'commits' | 'turns' | 'answer'
+      /** A short session: its page says `brief` and stands for no digest. */
+      brief?: true
     }
 
 /**
- * Decides whether a session gets a digest, in the spec's fixed order: the gate (commits, else
- * user turns), then dedup against the previous digest (same head and same turn count), then the
- * evidence kind. Sees no MCP verb, no memory module and no file path.
+ * Decides whether a session gets a digest, in the spec's fixed order: what it is worth
+ * ({@link digestWorth}), then dedup against the previous digest (same head, turn count and mark),
+ * then the evidence kind. Sees no MCP verb, no memory module and no file path.
  */
 export function planDigest(input: DigestPlanInput): DigestPlan {
   const gate = input.gate ?? DIGEST_GATE
   const { git, facts, last } = input
   const n = git.kind === 'repo' ? git.commits.length : 0
-  let relevance: 'commits' | 'turns'
-  if (n >= gate.minCommits) relevance = 'commits'
-  else if (facts.userTurns >= gate.minUserTurns) relevance = 'turns'
-  else return { action: 'skip', reason: 'insufficient' }
+  const committed = committedBy(git, !!input.ranGit, gate)
+  const { userTurns, answered } = facts
+  const worth = digestWorth({ committed, userTurns, answered }, gate)
+  const brief = worth === 'brief'
+  // A full page is never followed by a brief entry: the newest entry decides the page's mark.
+  if (worth === null || (brief && last !== null && !last.brief)) {
+    return { action: 'skip', reason: 'insufficient' }
+  }
+  const relevance = committed ? 'commits' : brief ? 'answer' : 'turns'
 
   const head = git.kind === 'repo' ? git.head : null
-  if (last !== null && head === last.head && facts.userTurns === last.userTurns) {
+  // A brief entry is compared with what its page holds, not with this memory of the last one.
+  if (!brief && last && !last.brief && head === last.head && userTurns === last.userTurns) {
     return { action: 'skip', reason: 'unchanged' }
   }
 
@@ -518,7 +478,7 @@ export function planDigest(input: DigestPlanInput): DigestPlan {
   if (input.orphan === true || git.kind === 'unavailable') evidence = 'orphan'
   else if (git.kind === 'not-a-repo') evidence = 'no-git'
   else evidence = n >= 1 ? 'commits' : 'no-commits'
-  return { action: 'write', evidence, relevance }
+  return { action: 'write', evidence, relevance, ...(brief ? { brief } : {}) }
 }
 
 export interface DigestRenderInput {
@@ -538,6 +498,10 @@ export interface DigestRenderInput {
   lastPrompt?: string
   /** Commits on the checkout not attributed to this session (S-4). */
   otherCommits?: number
+  /** The page is marked so no consolidation sends it (capture gaps S-5). */
+  localOnly?: true
+  /** The paths the project leaves out, which its file list never names (capture gaps S-7). */
+  ignore?: Pick<CaptureIgnore, 'file' | 'broken'>
 }
 
 /**
@@ -550,10 +514,22 @@ export const DIGEST_MAX_CHARS = 8_000
 /** The digest title's cap (code points). */
 export const DIGEST_TITLE_MAX = 200
 
+/** What an over-long digest first shortens its `Last message` to, before dropping anything. */
+const LAST_MESSAGE_KEPT = 300
+
+/** `text` within `max` characters, cut after a whole word when there is one. */
+function headWords(text: string, max: number): string {
+  if (text.length <= max) return text
+  const head = text.slice(0, max)
+  const space = head.search(/\s+\S*$/)
+  const kept = space > 0 ? head.slice(0, space) : head.slice(0, max - 1)
+  return `${kept.replace(/[\uD800-\uDBFF]$/, '')}…`
+}
+
 /** The content a section is replaced with when the digest is over {@link DIGEST_MAX_CHARS}. */
 export const CUT_TO_FIT = '_…cut to fit_'
 
-const REASON_VERB: Record<DigestReason, string> = {
+const REASON_VERB: Record<Exclude<DigestReason, 'import'>, string> = {
   ended: 'ended',
   idle: 'went idle',
   compact: 'compacted',
@@ -585,6 +561,17 @@ function evidenceContent(input: DigestRenderInput): string {
     lines.push('_Not a git repository: no git evidence._')
   } else if (plan.evidence === 'orphan' && !repo) {
     lines.push('_The folder was removed; git evidence is not available._')
+  } else if (git.kind === 'branch-gone') {
+    // Not "none": nobody can say what the session committed.
+    lines.push("_The session's branch is gone or unknown: no commits are claimed._")
+  } else if (git.kind === 'not-found') {
+    // A rebase, a squash or a reused branch name all look like this long after the session.
+    lines.push(
+      '_The session ran git, but no commit of its own is on its branch: none are claimed._'
+    )
+  } else if (plan.evidence === 'no-commits' && input.reason === 'import' && input.otherCommits) {
+    // Made by a script, or pulled in later: long after the session nobody can say "none".
+    lines.push("_No commit is known to be the session's own: none are claimed._")
   } else if (plan.evidence === 'no-commits') {
     lines.push('**Commits (0)** — none in this session')
     if (repo && repo.dirtyCount > 0) lines.push('', dirtyLine(repo.dirtyCount))
@@ -594,6 +581,8 @@ function evidenceContent(input: DigestRenderInput): string {
       ...commitEvidenceLines(repo?.commits ?? [], repo?.fileStats ?? [], repo?.dirtyCount ?? 0)
     )
   }
+  // A list nobody can apply is said where the files would stand.
+  if (input.ignore?.broken) lines.push('', input.ignore.broken)
   const others = input.otherCommits ?? 0
   if (others > 0) {
     const noun = others === 1 ? 'commit' : 'commits'
@@ -605,20 +594,70 @@ function evidenceContent(input: DigestRenderInput): string {
   return lines.join('\n')
 }
 
+/** A string field sanitized when present. */
+function sanitizeOptional(text: string | undefined): string | undefined {
+  return text === undefined ? undefined : maskCapture(text)
+}
+
+/**
+ * The render input with every text copied from the session or from git sanitized (S-1b): the
+ * title, the recap sources, the last prompt, the asked-and-answered pairs, the open questions, the
+ * last message, the commit subjects and the file paths. Runs before any cut, so a token a cap
+ * would split is already a marker; whatever survives is refused by the memory write lint.
+ */
+function sanitizeRenderInput(input: DigestRenderInput): DigestRenderInput {
+  const { facts, git } = input
+  return {
+    ...input,
+    title: maskCapture(input.title),
+    branch: sanitizeOptional(input.branch),
+    awaySummary: sanitizeOptional(input.awaySummary),
+    taskSummary: sanitizeOptional(input.taskSummary),
+    lastPrompt: sanitizeOptional(input.lastPrompt),
+    facts: {
+      ...facts,
+      asked: facts.asked.map((p) => ({
+        question: maskCapture(p.question),
+        answer: maskCapture(p.answer)
+      })),
+      openQuestions: facts.openQuestions.map(maskCapture),
+      lastAssistantText: maskCapture(facts.lastAssistantText)
+    },
+    git:
+      git.kind === 'repo'
+        ? {
+            ...git,
+            commits: sanitizeCommits(git.commits),
+            fileStats: git.fileStats
+              .filter((f) => !input.ignore?.file(f.file))
+              .map((f) => ({ ...f, file: maskCapture(f.file) }))
+          }
+        : git
+  }
+}
+
 /**
  * Renders the digest body for `sessions/<date>-<id8>.md` (spec Formats, "The digest body"): the
  * title, the header line with its evidence token, Evidence, then the session's own words — the
  * asked-and-answered pairs, the open questions, the recap, where it left off and its last
  * message — each copied verbatim as a blockquote, never translated. Over
- * {@link DIGEST_MAX_CHARS} the sections are cut from the last one up to the pairs; the title,
- * header and Evidence never are. Pure: the same input gives the same bytes. Provenance is added
+ * {@link DIGEST_MAX_CHARS} the last message is shortened first, then `Left off` and `Recap` are
+ * cut, then the last message, then the open questions and the pairs: what the session concluded
+ * outlives what it can be rebuilt from. The title, header and Evidence never are cut. Pure: the same input gives the same bytes. Provenance is added
  * by the memory writer, not here.
  */
-export function renderDigest(input: DigestRenderInput): string {
+export function renderDigest(raw: DigestRenderInput): string {
+  const input = sanitizeRenderInput(raw)
   const title = cutText(input.title.trim() || `Session ${input.sessionShort}`, DIGEST_TITLE_MAX)
   const branchPart =
     input.branch && input.git.kind !== 'not-a-repo' ? ` · branch \`${input.branch}\`` : ''
-  const header = `_Session \`${input.sessionShort}\`${branchPart} · ${REASON_VERB[input.reason]} · auto-digest · evidence: ${input.plan.evidence}_`
+  // An imported page is read long after its session, so its heading says which day it is about.
+  const verb =
+    input.reason === 'import' ? `imported, last active ${input.date}` : REASON_VERB[input.reason]
+  // A short session's page says so in the header of its entry (S-2), and one that is never sent to
+  // a model says `local only` (S-5). `brief` goes first: it is the stronger of the two marks.
+  const mark = (input.plan.brief ? ' · brief' : '') + (input.localOnly ? ' · local only' : '')
+  const header = `_Session \`${input.sessionShort}\`${branchPart}${mark} · ${verb} · auto-digest · evidence: ${input.plan.evidence}_`
 
   // Sections 4 to 8 (index 0 to 4), each null when it has nothing to show.
   const { facts } = input
@@ -669,13 +708,30 @@ export function renderDigest(input: DigestRenderInput): string {
     return parts.join('\n\n') + '\n'
   }
 
+  const [asked, open, recap, leftOff, lastMessage] = sections
+  const drop = (section: (typeof sections)[number]) => (): void => {
+    if (section.content !== null) section.content = CUT_TO_FIT
+  }
+  const cuts = [
+    (): void => {
+      if (lastMessage.content !== null)
+        lastMessage.content = quoteBlock(headWords(lastText, LAST_MESSAGE_KEPT))
+    },
+    drop(leftOff),
+    drop(recap),
+    drop(lastMessage),
+    drop(open),
+    drop(asked)
+  ]
   let out = assemble()
-  for (let i = sections.length - 1; i >= 0 && out.length > DIGEST_MAX_CHARS; i--) {
-    if (sections[i].content === null) continue
-    sections[i].content = CUT_TO_FIT
+  for (const cut of cuts) {
+    if (out.length <= DIGEST_MAX_CHARS) break
+    cut()
     out = assemble()
   }
-  return out
+  if (!input.plan.brief) return out
+  // Summed from the facts as read, which is what a later read compares with.
+  return `${out}\n[harnu-brief]: <> "${briefSource(raw.facts)}.${sumOf(out.trim())}"\n`
 }
 
 // ---- The memory-root guard (S-3) --------------------------------------------
@@ -700,7 +756,7 @@ function isWithin(target: string, dir: string): boolean {
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel))
 }
 
-/** How often one folder may raise a "Memory digest failed" notice (spec S-8): once an hour. */
+/** How often one folder may raise a "Session summary failed" notice (spec S-8): once an hour. */
 export const DIGEST_FAILURE_NOTICE_MS = 3_600_000
 
 /**
@@ -713,4 +769,25 @@ export function shouldNotifyDigestFailure(
   nowMs: number
 ): boolean {
   return lastNoticeAt === undefined || nowMs - lastNoticeAt >= DIGEST_FAILURE_NOTICE_MS
+}
+
+/** Why no digest is written: the folder's digests are off, or the session ran before they went back on. */
+/** `unknown`: git cannot say whose the folder is. Nothing is written, and nothing is erased. */
+export type DigestRefusal = 'off' | 'before-on' | 'unknown'
+
+/** A session a digest would be written for. */
+export interface DigestSource {
+  /** The folder the session ran in. */
+  folder: string
+  /** The repository that takes over for a folder that is gone and has no value of its own. */
+  ownerRepo?: string
+  /** The session's last activity; null when the transcript does not say. */
+  lastAt: string | null
+  /**
+   * The operator asked for this digest by name (the import of older sessions): a session from
+   * before the switch went back on is not refused. A switch that is off still refuses.
+   */
+  requested?: true
+  /** `folder` is one the session only ran a command in, not one it ran in or under. */
+  elsewhere?: boolean
 }
