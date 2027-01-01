@@ -119,6 +119,15 @@ describe('Ctrl and an arrow key without one single shape selected', () => {
     ],
     ['a frame', ['n-f'], (w) => click(nodeEl(w, 'n-f'))],
     [
+      'an arrow',
+      ['e-1'],
+      async (w) => {
+        const arrow = svgOf(w).querySelector('[data-cell-id="e-1"] path') as Element
+        document.elementFromPoint = () => arrow
+        await click(arrow)
+      }
+    ],
+    [
       'everything, arrow and frame included',
       ['e-1', 'n-a', 'n-b', 'n-f'],
       async () => {
