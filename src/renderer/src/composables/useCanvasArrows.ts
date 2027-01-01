@@ -321,7 +321,7 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
   /** The last press was taken here: the click and double-click it makes are ours too. */
   let taken = false
   /** The last press on an arrow, and the double press whose release will write. */
-  let lastPress: { at: number; point: Point; cell: Cell } | null = null
+  let lastPress: { at: number; point: Point; cell: Cell; onDot: boolean } | null = null
   let writeNext: { edge: string; index?: number; start: Point } | null = null
   /** The shape lit now, the pointer it is lit for, and the dot under the pointer. */
   let lit: { node: string; at: Point } | null = null
@@ -948,9 +948,11 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
       ev.timeStamp - was.at <= DOUBLE_MS &&
       Math.hypot(point.x - was.point.x, point.y - was.point.y) <= DOUBLE_PX
     ) {
-      return { edge: take.edge, ...(take.kind === 'dot' ? { index: take.index } : {}) }
+      // A dot the first press brought up, by selecting the arrow, was not what was pressed.
+      const dot = take.kind === 'dot' && was.onDot
+      return { edge: take.edge, ...(dot ? { index: take.index } : {}) }
     }
-    lastPress = { at: ev.timeStamp, point, cell }
+    lastPress = { at: ev.timeStamp, point, cell, onDot: take.kind === 'dot' }
     return null
   }
 
