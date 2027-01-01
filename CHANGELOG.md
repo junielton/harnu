@@ -14,6 +14,8 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
+- **A session can keep a text, links and a planned model in a canvas box.** It adds to what is there and never changes or removes what is marked as yours: such a box cannot be removed by a session, and clearing the board keeps it. The board does not show them yet: a box that has them is only a little taller.
+- **A session can read a canvas board as text** with `read_canvas`: the shapes, the arrows, and the texts of the boxes it names. From a worktree that has no such board, it reads the one in the project's main folder and can draw on it there.
 - **Choose the line of a canvas arrow.** With arrows selected, the new **Line** group of the Properties panel offers **Automatic**, **Straight**, **Curve** and **Elbow**. The last three are fixed shapes that follow their two shapes as you move them and move no other arrow. **Automatic** gives the arrow back to Harnu, label place included, in one click.
 - A session can set `line` (`auto`, `straight`, `curve`, `elbow`) in an arrow's `style`.
 - **Copy, cut and paste on the canvas, also between boards.** **Ctrl** (or **⌘**) with **C**, **X** and **V** copies the selected shapes together with the arrows between them and pastes them under the pointer, on the same board or on a board of another folder, images included. The copies go on top, stay selected and are one undo step; pasting elsewhere gives the names of the shapes as text. A paste that would not fit, or that cannot be read, adds nothing and says why.
@@ -24,6 +26,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- A drawing call made while another one, or your Save, is writing the same board now waits for it, so neither loses the other's change.
 - Pasting or dropping a picture on a canvas whose file name has a space or other punctuation works. It used to say the image couldn't be added.
 - The same for a session: it can draw an image on a canvas whose file name has a space or an accent.
 - **This canvas is empty** follows what is on the board. It goes with the first shape you draw, paste or bring back with undo, and returns when the last one goes, saved or not.

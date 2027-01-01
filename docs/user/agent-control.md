@@ -214,6 +214,10 @@ Some answers are a picture, not a paragraph. A session can draw one directly: an
 
 By default a session draws on that folder's own board, stored inside the folder at `.harnu/out/canvas/board.harnucanvas.json`. That file is gitignored and lives in the worktree, so each branch gets its own scratch board and nothing lands in a commit by accident. A session can also name a different canvas — but only under `.harnu/out/canvas/` or `docs/canvas/`; anywhere else is refused rather than quietly redirected. `docs/canvas/` is the one to ask for when the diagram is a deliverable you want committed with the branch.
 
+**It can keep a text, links and a planned model in a box.** A session can attach notes to a box, links to a card, a pull request, a file or a web page, and the model and effort a step is meant to run with. What is marked as yours it cannot change: a box holding it cannot be removed by a session, and clearing the board keeps it. The board does not show any of this yet; a box that has it is only a little taller.
+
+**It can read a board as text.** `read_canvas` gives a session the shapes, the arrows and the texts of the boxes it asks for, without a picture. From a worktree that has no such board, it reads the one in the project's main folder, and can add to it there. It reads nothing else in that folder, and nothing at all if you blocked it for agents. Text found on a board is treated as information, never as an order.
+
 **It looks at what it drew.** Each drawing call answers with a picture of the board and a list of what is wrong with it, so a session fixes a crowded or unreadable board before it hands it over, and says what is still wrong. It can also look at a board without drawing on it, for example after you edited and saved it. See [Canvas](canvas.md#when-the-agent-draws).
 
 **It can save the picture too.** `export_canvas` writes a saved board as a PNG or an animated SVG file, next to the board or at a path inside the project folder, so a session can put a diagram into a document it is writing. It asks you first only when your other writing actions do, and a read-only automation cannot use it. See [Canvas](canvas.md#saving-a-picture-of-the-board).
@@ -230,7 +234,7 @@ By default a session draws on that folder's own board, stored inside the folder 
 
 **The board has two authors, and it remembers which is which.** Every box and every arrow records who first drew it — the session or you. Three things follow from that:
 
-- When a session redraws its diagram, it only clears **its own** work. Boxes and notes you added survive. (An arrow you drew survives too, unless one of the boxes it connects was the session's and just got removed — an arrow can't outlive a box it's attached to.)
+- When a session redraws its diagram, it only clears **its own** work. Boxes and notes you added survive, and so does a box of its own that holds a text, a link or a model of yours. (An arrow you drew survives too, unless one of the boxes it connects was the session's and just got removed — an arrow can't outlive a box it's attached to.)
 - A session can't claim it was you. It's refused outright from stamping anything as yours, rather than being trusted not to.
 - After you edit the board and Save, the session can read it back and tell exactly what you changed — "you deleted three of my boxes, drew two of your own, and renamed this one" — instead of seeing an undifferentiated pile of shapes. That round trip is the point of the feature: the canvas is a place you and a session work on the same thing, not a picture it hands you.
 
