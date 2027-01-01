@@ -6374,6 +6374,7 @@
     "requestsUnseen": "O Harnu perdeu a conexão com esta sessão e não vê mais os pedidos dela.",
     "readOnlyCanWrite": "Iniciada como somente leitura, mas esta conversa pode gravar arquivos.",
     "readOnlyMayHaveWritten": "Iniciada como somente leitura, mas pode ter gravado arquivos antes que o Harnu pudesse limitá-la.",
+    "readOnlyNotLimited": "Iniciada como somente leitura, mas o Harnu não consegue mais limitá-la: ela pode ter gravado arquivos, e a próxima conversa ali também pode.",
     "readOnlyRules": "Somente leitura, mas uma resposta \"não perguntar de novo\" salva ainda deixa o comando dela rodar fora desse limite."
   },
   "clients": {

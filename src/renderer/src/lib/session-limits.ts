@@ -63,6 +63,7 @@ export type SessionWarning =
   | 'requestsUnseen'
   | 'readOnlyCanWrite'
   | 'readOnlyMayHaveWritten'
+  | 'readOnlyNotLimited'
 
 /** The lines that warn about a session, in plain words. */
 export const warningLines = (

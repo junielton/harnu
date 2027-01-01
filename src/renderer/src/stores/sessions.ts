@@ -2374,7 +2374,8 @@ export const useSessionsStore = defineStore('sessions', () => {
     if (flags?.autoModeFailed) warnings.push('autoModeFailed')
     if (flags?.requestsUnseen) warnings.push('requestsUnseen')
     if (flags?.canWrite) warnings.push('readOnlyCanWrite')
-    else if (flags?.mayHaveWritten) warnings.push('readOnlyMayHaveWritten')
+    else if (flags?.mayHaveWritten)
+      warnings.push(flags.requestsUnseen ? 'readOnlyNotLimited' : 'readOnlyMayHaveWritten')
     return warnings
   }
 

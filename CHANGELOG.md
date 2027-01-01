@@ -35,6 +35,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **Experimental: after a lost connection, a Codex row goes to the conversation that runs.** When Codex could not say at once when that turn began, the row could go to one whose turn was over and stay there.
 - **Experimental: Settings → Client config shows two Codex switches as they are.** **Notifications** and **Check for updates** are on in Codex unless you turn them off, and Harnu showed them off.
 - **Experimental: the Posture option of Codex says what counts for an agent's session.** Only a saved **Read only** does. The hint named a saved Bypass alone, so a saved Ask looked as if you would be asked there.
+- **Experimental: a read-only Codex session says when Harnu can no longer limit it.** After Harnu gave up connecting to it, its row said only that it may have written files before. It now also says that the next conversation in its terminal can.
 
 ## 2026-12-31
 

@@ -158,7 +158,7 @@ describe('a read-only session', () => {
     const card = hover('plain')
     expect(card.findAll('[data-test="session-warning"]').map((l) => l.text())).toEqual([
       en.sessionLimits.requestsUnseen,
-      en.sessionLimits.readOnlyMayHaveWritten
+      en.sessionLimits.readOnlyNotLimited
     ])
     expect(card.find('[data-test="session-read-only"]').exists()).toBe(false)
   })
