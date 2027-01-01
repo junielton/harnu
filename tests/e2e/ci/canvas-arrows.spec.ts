@@ -3132,6 +3132,9 @@ test.describe('canvas arrows by hand (S-2)', () => {
           pane().locator('.x6-widget-transform'),
           'no resize handles are left on the shape the arrows leave'
         ).toHaveCount(0)
+        // On the crowded board some arrows are left to the library's search for a way round,
+        // which exists only once they are on the board: their ghosts are plain cornered lines.
+        if (board === crowded) continue
         for (const [i, edge] of (await boardNow()).edges.entries()) {
           // The made line stops short of the shape, under its head: it lies on the ghost's.
           for (const point of await along(linePath(edge.id), 100)) {
