@@ -430,6 +430,32 @@ describe('an experimental agent client in the PTY host', () => {
     expect(pty.operatorWritesTo(id)).toBe(2)
   })
 
+  // A walk or a comment of the operator's wakes a session the way a message does, and the row of a session
+  // opened from the list names no origin.
+  it.each([
+    [
+      'Copilot CLI',
+      { agent: { provider: 'copilot' } },
+      { agent: { provider: 'copilot', resumeNativeId: NATIVE } }
+    ],
+    ['Claude Code', { kind: 'claude-new' }, { kind: 'claude-resume', claudeSessionId: NATIVE }]
+  ])('a parked session that is woken stays whose it was: %s', async (client, launch, resume) => {
+    const pty = await import('../src/main/pty')
+    const ownerAfterWake = async (first: string | undefined): Promise<unknown> => {
+      const sessionKey = `synthetic-owner-${client}-${first}`
+      await create({ ...launch, sessionKey, ...(first ? { spawnedBy: first } : {}) })
+      h.handlers.get('pty:park')!({}, sessionKey)
+      h.spawned.at(-1)!.exit({ exitCode: 0 })
+      await create({ ...resume, sessionKey, wakeGesture: 'peer-message', spawnedBy: 'agent' })
+      const owner = pty.spawnOriginForSession(sessionKey)
+      h.spawned.at(-1)!.exit({ exitCode: 0 })
+      return owner
+    }
+    expect(await ownerAfterWake('operator')).toBe('operator')
+    expect(await ownerAfterWake(undefined)).toBe('operator')
+    expect(await ownerAfterWake('agent')).toBe('agent')
+  })
+
   it('an armed session of another client is resumed with the orchestrator contract (T545 F6)', async () => {
     const { HARNU_ORCHESTRATOR_DOC } = await import('../src/main/harnu-orchestrator')
     const told = async (): Promise<string> => {
