@@ -178,3 +178,58 @@ describe('"always allow this verb here" writes inside the settings lock', () => 
     expect((await fs.stat(settingsFile(h.folder))).mode & 0o777).toBe(0o600)
   })
 })
+
+/** One confirmed `memory_append` with "always allow" ticked, in `folder`. */
+async function alwaysAllow(folder: string): Promise<void> {
+  h.folder = folder
+  const def = WIRED_TOOLS.find((t) => t.op === 'memory_append')!
+  const seen = wires.length
+  const call = handleToolCall(def, { folder, page: 'decisions', entry: `Note ${seen}.` })
+  await vi.waitFor(() => expect(wires.length).toBe(seen + 1))
+  confirm.respond(wires[seen].id, 'allow', { alwaysAllow: true })
+  await call
+}
+
+describe('a settings file Harnu may not read or write is left as it is', () => {
+  const stale = JSON.stringify({
+    model: 'opus',
+    hooks: {
+      PreToolUse: [
+        {
+          matcher: 'Edit|Write|NotebookEdit',
+          hooks: [{ type: 'command', command: 'node "/old/Capy/orchestrator-guard/guard.mjs"' }]
+        }
+      ]
+    }
+  })
+  const writers: Array<[string, (folder: string) => Promise<void>]> = [
+    ['registers', ensureGuardHookRegistration],
+    ['refreshes', refreshGuardHookRegistration],
+    ['removes', removeGuardHookRegistration],
+    ['always allows', alwaysAllow]
+  ]
+
+  // Root reads and writes any mode: there is nothing to refuse.
+  const ordinary = process.getuid?.() !== 0
+
+  for (const mode of [0o000, 0o444]) {
+    it.runIf(ordinary).each(writers)(
+      `when it ${'%s'} over a file of mode ${mode.toString(8)}`,
+      async (_name, writer) => {
+        const dir = await checkout({})
+        await fs.writeFile(settingsFile(dir), stale)
+        await fs.chmod(settingsFile(dir), mode)
+        const ino = (await fs.stat(settingsFile(dir))).ino
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+        await writer(dir)
+        const said = logged.mock.calls.length
+        logged.mockRestore()
+        const info = await fs.stat(settingsFile(dir))
+        expect([info.ino, info.mode & 0o777]).toEqual([ino, mode])
+        await fs.chmod(settingsFile(dir), 0o600)
+        expect(await fs.readFile(settingsFile(dir), 'utf8')).toBe(stale)
+        expect(said).toBeGreaterThan(0)
+      }
+    )
+  }
+})

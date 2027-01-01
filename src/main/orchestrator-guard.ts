@@ -246,7 +246,8 @@ async function settingsLocalTarget(folder: string): Promise<string> {
 /**
  * Read, change and write a folder's `.claude/settings.local.json` inside the settings lock,
  * atomically and keeping its mode. `change` gets the parsed content (`undefined` when missing or
- * corrupt) and returns the next one, or `undefined` to write nothing.
+ * corrupt) and returns the next one, or `undefined` to write nothing. Throws, leaving the file as
+ * it is, when it cannot be read or is not writable: the atomic rename would replace it all the same.
  */
 export async function updateSettingsLocal(
   folder: string,
@@ -254,18 +255,25 @@ export async function updateSettingsLocal(
 ): Promise<void> {
   const target = await settingsLocalTarget(folder)
   await withSettingsLock(target, async () => {
+    let raw: string | undefined
+    try {
+      raw = await fs.readFile(target, 'utf8')
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
+    }
     let current: unknown
     try {
-      current = JSON.parse(await fs.readFile(target, 'utf8'))
+      current = raw === undefined ? undefined : JSON.parse(raw)
     } catch {
       current = undefined
     }
     const next = change(current)
     if (next === undefined) return
-    const mode = await fs.stat(target).then(
-      (info) => info.mode & 0o777,
-      () => 0o644
-    )
+    let mode = 0o644
+    if (raw !== undefined) {
+      await fs.access(target, fs.constants.W_OK)
+      mode = (await fs.stat(target)).mode & 0o777
+    }
     await fs.mkdir(path.dirname(target), { recursive: true })
     await atomicWriteFile(target, JSON.stringify(next, null, 2) + '\n', mode)
   })
