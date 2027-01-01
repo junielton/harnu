@@ -135,7 +135,7 @@ const FIELD =
     </div>
     <div
       data-canvas-sheet-scroll
-      class="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden overscroll-contain"
+      class="-m-1 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden overscroll-contain p-1"
     >
       <div
         v-for="(entry, index) in view.entries"
@@ -212,7 +212,7 @@ const FIELD =
 <style scoped>
 /* The parts are read in the size of the panel, not in a document's. */
 .canvas-sheet-prose.md-prose,
-.canvas-sheet-prose :deep(:is(h1, h2, h3, h4, h5, h6)) {
+.canvas-sheet-prose.md-prose :deep(:is(h1, h2, h3, h4, h5, h6, code, pre, th, td)) {
   font-size: var(--text-caption);
 }
 </style>
