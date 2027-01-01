@@ -1,0 +1,1426 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Artifacts index · final</title><link rel="icon" href="data:,"><style>:root{
+  /* core surfaces — Ink ramp (warm neutral) */
+  --color-bg: #17120e;
+  --color-sidebar: #211c18;
+  --color-surface: #251f1b;
+  --color-surface-2: #29231f;
+  --color-border: #302a25;
+  --color-border-2: #38312c;
+
+  /* text scale — Ink ramp (warm neutral) */
+  --color-text: #faf8f6;
+  --color-text-2: #ada59d;
+  --color-text-3: #948b80;
+  --color-text-4: #8e867e;
+  --color-text-disabled: #4a423c;
+
+  /* accent + semantic — Dusk accent, desaturated status hues */
+  --color-accent: #8090b4;
+  --color-accent-soft: rgba(128, 144, 180, 0.12);
+  --color-accent-line: rgba(128, 144, 180, 0.35);
+  --color-accent-ink: #17120e;
+  --color-green: #7a9455;
+  --color-green-soft: rgba(122, 148, 85, 0.18);
+  --color-red: #d1717c;
+  --color-red-soft: rgba(209, 113, 124, 0.1);
+  --color-warning: #c08a3e;
+  --color-green-line: rgba(122, 148, 85, 0.35);
+  --color-red-line: rgba(209, 113, 124, 0.3);
+  --color-warning-soft: rgba(192, 138, 62, 0.1);
+  --color-warning-line: rgba(192, 138, 62, 0.3);
+  --color-blue: #6f9fd0;
+  --color-blue-soft: rgba(111, 159, 208, 0.18);
+  --color-purple: #a98bc9;
+  --color-purple-soft: rgba(169, 139, 201, 0.18);
+
+  /* shape */
+  --radius-sm: 5px;
+  --radius: 7px;
+  --radius-lg: 10px;
+
+  /* Scroll cap of the lists inside the Cleanup confirm dialogs (design.md §9). The name predates the
+   * slim Folder View, where it started. Theme-invariant. */
+  --fv-rail-list-max-h: 280px;
+
+  /* Cleanup layout dimensions (design.md §4, "Workspace GC — unified Cleanup"). Theme-invariant. */
+  --gc-panel-w: 320px;
+  --gc-dialog-w: min(720px, 90vw);
+
+  /* Scheduler list: the open Stewards block scrolls inside this height (design.md §6 Scheduler →
+   * Stewards, §9). Theme-invariant; ≈ 6 rows. */
+
+  /* Dialog viewport cap (design.md §4 "Dialog — viewport cap"): every dialog card is at most this tall;
+   * its body scrolls, header and footer stay on screen. Theme-invariant. */
+  --dialog-max-h: 84vh;
+
+  /* Dialog shell tokens (design.md §6 "Dialog", T460): the scrim behind every modal card, the size
+   * scale a dialog picks from (width is always min(<size>, 90vw)) and the dialog z-layers. All
+   * theme-invariant — the scrim stays black at 0.55 in light themes. `--color-scrim-strong` is the
+   * Image lightbox's heavier scrim; `--z-palette` also carries the comboboxes' dropdown panels,
+   * which must float above a dialog. */
+  --color-scrim: rgba(0, 0, 0, 0.55);
+  --color-scrim-strong: rgba(0, 0, 0, 0.82);
+  --dialog-w-sm: 480px;
+  --dialog-w-md: 560px;
+  --dialog-w-lg: 720px;
+  --dialog-w-xl: 940px;
+  --z-dialog: 60;
+  --z-dialog-raised: 65;
+  --z-palette: 70;
+
+  /* motion */
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 100ms;
+  --dur: 140ms;
+  --dur-slow: 220ms;
+  --dur-slower: 360ms;
+  --dur-enter: 400ms;
+  --dur-boot-exit: 600ms;
+
+  /* shadow (popovers only) */
+  --shadow-pop:
+    0 1px 0 rgba(255, 255, 255, 0.02) inset, 0 12px 32px rgba(0, 0, 0, 0.45),
+    0 2px 8px rgba(0, 0, 0, 0.3);
+--font-sans:'Inter',system-ui,sans-serif;--font-mono:'JetBrainsMono Nerd Font Mono','JetBrains Mono',ui-monospace,monospace;--radius-xs:3px}
+:root{
+  --tag-red: #f27979;
+  --tag-orange: #efa46e;
+  --tag-yellow: #e6c453;
+  --tag-green: #87c984;
+  --tag-blue: #7fb1ff;
+  --tag-purple: #caa1f0;
+  --tag-min-lightness: 0.76;
+  --tag-max-lightness: 1;
+  --picker-white: #fff;
+  --picker-black: #000;
+  --picker-hues: #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. Kept here rather than in @theme for the same reason as the ANSI
+   * palette: they are consumed through the .diff-* / .t-* helper classes in
+   * main.css, not through Tailwind utilities. The LINE backgrounds reuse
+   * --color-green-soft/--color-red-soft; only the word marks need their own
+   * weight, since anything soft enough to be a line background disappears
+   * when painted on top of one. */
+  --diff-add-word: rgba(122, 148, 85, 0.34);
+  --diff-del-word: rgba(209, 113, 124, 0.26);
+
+  /* Floating panels (design.md §6 "Floating panels layout", §9).
+   * The canvas is derived from the theme's own --color-bg, which is right
+   * for every dark theme and for extension themes (they never define it); the four light
+   * themes override it below with a hand-picked value. */
+  --color-canvas: color-mix(in oklab, var(--color-bg) 62%, black);
+  --float-gap: 4px;
+  --float-radius: 4px;
+  --float-band: 42px;
+
+  /* Sidebar marks (design.md §6 "Row states" and "Group rail", §9). Derived from the theme's own
+   * green and accent, which is right for every dark theme and for extension themes (they never
+   * define them); the four light themes override them where the derived colour does not read. */
+  --color-rail-working: color-mix(in oklab, var(--color-green) 40%, transparent);
+  --color-bar-selected: var(--color-accent);
+
+  /* Syntax colours (design.md §9 "Syntax colours (code editor)"), read by
+   * lib/code-editor/highlight.ts. Kept out of @theme like the ANSI palette: Tailwind drops an
+   * @theme variable no utility class uses, and these are read only through var() in the editor. */
+  --color-syntax-comment: #8e867e;
+  --color-syntax-keyword: #a384a5;
+  --color-syntax-string: #7a9455;
+  --color-syntax-constant: #cf8e6a;
+  --color-syntax-function: #8090b4;
+  --color-syntax-type: #639c9f;
+  --color-syntax-property: #b7bfd6;
+  --color-syntax-tag: #d1717c;
+  --color-syntax-attribute: #ebb368;
+
+  /* Token-type colours (design.md §9 "Token-type colours (Usage Dashboard)"), read by the
+   * Usage Dashboard's token chart and Top models mix bar through var(). Kept out of @theme like
+   * the syntax colours: no utility class uses them. */
+  --color-tok-input: #8090b4;
+  --color-tok-output: #c9a26b;
+  --color-tok-cache-write: #7a9455;
+  --color-tok-cache-read: #4a423c;
+
+  --term-ansi-black: #302a25;
+  --term-ansi-red: #c6675a;
+  --term-ansi-green: #7a9455;
+  --term-ansi-yellow: #c08a3e;
+  --term-ansi-blue: #8090b4;
+  --term-ansi-magenta: #a384a5;
+  --term-ansi-cyan: #639c9f;
+  --term-ansi-white: #ada59d;
+  --term-ansi-bright-black: #5d554e;
+  --term-ansi-bright-red: #ef8c7d;
+  --term-ansi-bright-green: #a7c382;
+  --term-ansi-bright-yellow: #ebb368;
+  --term-ansi-bright-blue: #c3cadd;
+  --term-ansi-bright-magenta: #d3b2d5;
+  --term-ansi-bright-cyan: #91cbce;
+  --term-ansi-bright-white: #faf8f6;
+}
+:root[data-theme='light']{
+  --color-bg: #fafafa;
+  --color-sidebar: #ffffff;
+  --color-surface: #f4f4f5;
+  --color-surface-2: #ececef;
+  --color-border: #e4e4e7;
+  --color-border-2: #d4d4d8;
+  --color-canvas: #ececef; /* hand-picked: the dark-theme mix reads as a heavy slab on light */
+  --color-rail-working: #55a06c;
+  --color-bar-selected: #1d4ed8;
+
+  --color-text: #18181b;
+  --color-text-2: #3f3f46;
+  --color-text-3: #52525b;
+  --color-text-4: #696972;
+  --color-text-disabled: #d4d4d8;
+
+  --color-accent: #c2410c;
+  --color-accent-soft: rgba(194, 65, 12, 0.1);
+  --color-accent-line: rgba(194, 65, 12, 0.3);
+  --color-accent-ink: #fff7ed;
+
+  --color-green: #16a34a;
+  --color-green-soft: rgba(22, 163, 74, 0.15);
+  --color-red: #dc2626;
+  --color-red-soft: rgba(220, 38, 38, 0.1);
+  --color-warning: #926100;
+  --color-green-line: rgba(22, 163, 74, 0.35);
+  --color-red-line: rgba(220, 38, 38, 0.3);
+  --color-warning-soft: rgba(146, 97, 0, 0.1);
+  --color-warning-line: rgba(146, 97, 0, 0.3);
+  --color-blue: #2563eb;
+  --color-blue-soft: rgba(37, 99, 235, 0.12);
+  --color-purple: #9333ea;
+  --color-purple-soft: rgba(147, 51, 234, 0.12);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #71717a;
+  --color-syntax-keyword: #9333ea;
+  --color-syntax-string: #15803d;
+  --color-syntax-constant: #c2410c;
+  --color-syntax-function: #2563eb;
+  --color-syntax-type: #0e7490;
+  --color-syntax-property: #0369a1;
+  --color-syntax-tag: #dc2626;
+  --color-syntax-attribute: #a16207;
+
+  --color-tok-input: #2563eb;
+  --color-tok-output: #d97706;
+  --color-tok-cache-write: #16a34a;
+  --color-tok-cache-read: #a1a1aa;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(22, 163, 74, 0.3);
+  --diff-del-word: rgba(220, 38, 38, 0.22);
+
+  --term-ansi-black: #18181b;
+  --term-ansi-red: #dc2626;
+  --term-ansi-green: #16a34a;
+  --term-ansi-yellow: #ca8a04;
+  --term-ansi-blue: #2563eb;
+  --term-ansi-magenta: #9333ea;
+  --term-ansi-cyan: #0891b2;
+  --term-ansi-white: #71717a;
+  --term-ansi-bright-black: #3f3f46;
+  --term-ansi-bright-red: #ef4444;
+  --term-ansi-bright-green: #22c55e;
+  --term-ansi-bright-yellow: #eab308;
+  --term-ansi-bright-blue: #3b82f6;
+  --term-ansi-bright-magenta: #a855f7;
+  --term-ansi-bright-cyan: #06b6d4;
+  --term-ansi-bright-white: #18181b;
+}
+:root[data-theme='tokyo-night']{
+  --color-bg: #1a1b26;
+  --color-sidebar: #16161e;
+  --color-surface: #1f2335;
+  --color-surface-2: #24283b;
+  --color-border: #2f3349;
+  --color-border-2: #3b4261;
+
+  --color-text: #c0caf5;
+  --color-text-2: #9aa5ce;
+  --color-text-3: #565f89;
+  --color-text-4: #414868;
+  --color-text-disabled: #2f3349;
+
+  --color-accent: #7aa2f7;
+  --color-accent-soft: rgba(122, 162, 247, 0.12);
+  --color-accent-line: rgba(122, 162, 247, 0.35);
+  --color-accent-ink: #0b0e1a;
+
+  --color-green: #9ece6a;
+  --color-green-soft: rgba(158, 206, 106, 0.2);
+  --color-red: #f7768e;
+  --color-red-soft: rgba(247, 118, 142, 0.12);
+  --color-warning: #e0af68;
+  --color-green-line: rgba(158, 206, 106, 0.35);
+  --color-red-line: rgba(247, 118, 142, 0.3);
+  --color-warning-soft: rgba(224, 175, 104, 0.1);
+  --color-warning-line: rgba(224, 175, 104, 0.3);
+  --color-blue: #7dcfff;
+  --color-blue-soft: rgba(125, 207, 255, 0.18);
+  --color-purple: #bb9af7;
+  --color-purple-soft: rgba(187, 154, 247, 0.18);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #7a83ac;
+  --color-syntax-keyword: #bb9af7;
+  --color-syntax-string: #9ece6a;
+  --color-syntax-constant: #ff9e64;
+  --color-syntax-function: #7aa2f7;
+  --color-syntax-type: #2ac3de;
+  --color-syntax-property: #73daca;
+  --color-syntax-tag: #f7768e;
+  --color-syntax-attribute: #e0af68;
+
+  --color-tok-input: #7aa2f7;
+  --color-tok-output: #e0af68;
+  --color-tok-cache-write: #9ece6a;
+  --color-tok-cache-read: #414868;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(158, 206, 106, 0.34);
+  --diff-del-word: rgba(247, 118, 142, 0.26);
+
+  --term-ansi-black: #15161e;
+  --term-ansi-red: #f7768e;
+  --term-ansi-green: #9ece6a;
+  --term-ansi-yellow: #e0af68;
+  --term-ansi-blue: #7aa2f7;
+  --term-ansi-magenta: #bb9af7;
+  --term-ansi-cyan: #7dcfff;
+  --term-ansi-white: #a9b1d6;
+  --term-ansi-bright-black: #414868;
+  --term-ansi-bright-red: #f7768e;
+  --term-ansi-bright-green: #9ece6a;
+  --term-ansi-bright-yellow: #e0af68;
+  --term-ansi-bright-blue: #7aa2f7;
+  --term-ansi-bright-magenta: #bb9af7;
+  --term-ansi-bright-cyan: #7dcfff;
+  --term-ansi-bright-white: #c0caf5;
+}
+:root[data-theme='dracula']{
+  --color-bg: #282a36;
+  --color-sidebar: #21222c;
+  --color-surface: #343746;
+  --color-surface-2: #44475a;
+  --color-border: #44475a;
+  --color-border-2: #4f536a;
+
+  --color-text: #f8f8f2;
+  --color-text-2: #bd93f9;
+  --color-text-3: #6272a4;
+  --color-text-4: #4a526e;
+  --color-text-disabled: #3a4055;
+
+  --color-accent: #ff79c6;
+  --color-accent-soft: rgba(255, 121, 198, 0.12);
+  --color-accent-line: rgba(255, 121, 198, 0.35);
+  --color-accent-ink: #1f0a18;
+
+  --color-green: #50fa7b;
+  --color-green-soft: rgba(80, 250, 123, 0.2);
+  --color-red: #ff5555;
+  --color-red-soft: rgba(255, 85, 85, 0.12);
+  --color-warning: #f1fa8c;
+  --color-green-line: rgba(80, 250, 123, 0.35);
+  --color-red-line: rgba(255, 85, 85, 0.3);
+  --color-warning-soft: rgba(241, 250, 140, 0.1);
+  --color-warning-line: rgba(241, 250, 140, 0.3);
+  --color-blue: #8be9fd;
+  --color-blue-soft: rgba(139, 233, 253, 0.18);
+  --color-purple: #bd93f9;
+  --color-purple-soft: rgba(189, 147, 249, 0.18);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #8791c0;
+  --color-syntax-keyword: #ff79c6;
+  --color-syntax-string: #f1fa8c;
+  --color-syntax-constant: #bd93f9;
+  --color-syntax-function: #50fa7b;
+  --color-syntax-type: #8be9fd;
+  --color-syntax-property: #d6acff;
+  --color-syntax-tag: #ff6e6e;
+  --color-syntax-attribute: #ffb86c;
+
+  --color-tok-input: #8be9fd;
+  --color-tok-output: #ffb86c;
+  --color-tok-cache-write: #50fa7b;
+  --color-tok-cache-read: #6272a4;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(80, 250, 123, 0.34);
+  --diff-del-word: rgba(255, 85, 85, 0.26);
+
+  --term-ansi-black: #21222c;
+  --term-ansi-red: #ff5555;
+  --term-ansi-green: #50fa7b;
+  --term-ansi-yellow: #f1fa8c;
+  --term-ansi-blue: #bd93f9;
+  --term-ansi-magenta: #ff79c6;
+  --term-ansi-cyan: #8be9fd;
+  --term-ansi-white: #f8f8f2;
+  --term-ansi-bright-black: #6272a4;
+  --term-ansi-bright-red: #ff6e6e;
+  --term-ansi-bright-green: #69ff94;
+  --term-ansi-bright-yellow: #ffffa5;
+  --term-ansi-bright-blue: #d6acff;
+  --term-ansi-bright-magenta: #ff92df;
+  --term-ansi-bright-cyan: #a4ffff;
+  --term-ansi-bright-white: #ffffff;
+}
+:root[data-theme='catppuccin-mocha']{
+  --color-bg: #1e1e2e;
+  --color-sidebar: #181825;
+  --color-surface: #313244;
+  --color-surface-2: #45475a;
+  --color-border: #45475a;
+  --color-border-2: #585b70;
+
+  --color-text: #cdd6f4;
+  --color-text-2: #bac2de;
+  --color-text-3: #9399b2;
+  --color-text-4: #7f849c;
+  --color-text-disabled: #6c7086;
+
+  --color-accent: #fab387;
+  --color-accent-soft: rgba(250, 179, 135, 0.12);
+  --color-accent-line: rgba(250, 179, 135, 0.35);
+  --color-accent-ink: #1e1e2e;
+
+  --color-green: #a6e3a1;
+  --color-green-soft: rgba(166, 227, 161, 0.18);
+  --color-red: #f38ba8;
+  --color-red-soft: rgba(243, 139, 168, 0.1);
+  --color-warning: #f9e2af;
+  --color-green-line: rgba(166, 227, 161, 0.35);
+  --color-red-line: rgba(243, 139, 168, 0.3);
+  --color-warning-soft: rgba(249, 226, 175, 0.1);
+  --color-warning-line: rgba(249, 226, 175, 0.3);
+  --color-blue: #89b4fa;
+  --color-blue-soft: rgba(137, 180, 250, 0.18);
+  --color-purple: #cba6f7;
+  --color-purple-soft: rgba(203, 166, 247, 0.18);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #8a8fa8;
+  --color-syntax-keyword: #cba6f7;
+  --color-syntax-string: #a6e3a1;
+  --color-syntax-constant: #fab387;
+  --color-syntax-function: #89b4fa;
+  --color-syntax-type: #f9e2af;
+  --color-syntax-property: #94e2d5;
+  --color-syntax-tag: #f38ba8;
+  --color-syntax-attribute: #f5c2e7;
+
+  --color-tok-input: #89b4fa;
+  --color-tok-output: #f9e2af;
+  --color-tok-cache-write: #a6e3a1;
+  --color-tok-cache-read: #585b70;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(166, 227, 161, 0.34);
+  --diff-del-word: rgba(243, 139, 168, 0.26);
+
+  --term-ansi-black: #45475a;
+  --term-ansi-red: #f38ba8;
+  --term-ansi-green: #a6e3a1;
+  --term-ansi-yellow: #f9e2af;
+  --term-ansi-blue: #89b4fa;
+  --term-ansi-magenta: #f5c2e7;
+  --term-ansi-cyan: #94e2d5;
+  --term-ansi-white: #bac2de;
+  --term-ansi-bright-black: #585b70;
+  --term-ansi-bright-red: #f38ba8;
+  --term-ansi-bright-green: #a6e3a1;
+  --term-ansi-bright-yellow: #f9e2af;
+  --term-ansi-bright-blue: #89b4fa;
+  --term-ansi-bright-magenta: #f5c2e7;
+  --term-ansi-bright-cyan: #94e2d5;
+  --term-ansi-bright-white: #a6adc8;
+}
+:root[data-theme='catppuccin-latte']{
+  --color-bg: #eff1f5;
+  --color-sidebar: #e6e9ef;
+  --color-surface: #e6e9ef;
+  --color-surface-2: #dce0e8;
+  --color-border: #ccd0da;
+  --color-border-2: #bcc0cc;
+  --color-canvas: #d8dce5; /* hand-picked: the dark-theme mix reads as a heavy slab on light */
+  --color-rail-working: #5a8c50;
+  --color-bar-selected: #1e66f5;
+
+  --color-text: #4c4f69;
+  --color-text-2: #5c5f77;
+  --color-text-3: #5f627a;
+  --color-text-4: #626579;
+  --color-text-disabled: #9ca0b0;
+
+  --color-accent: #fe640b;
+  --color-accent-soft: rgba(254, 100, 11, 0.1);
+  --color-accent-line: rgba(254, 100, 11, 0.3);
+  --color-accent-ink: #eff1f5;
+
+  --color-green: #40a02b;
+  --color-green-soft: rgba(64, 160, 43, 0.15);
+  --color-red: #d20f39;
+  --color-red-soft: rgba(210, 15, 57, 0.1);
+  --color-warning: #845500;
+  --color-green-line: rgba(64, 160, 43, 0.35);
+  --color-red-line: rgba(210, 15, 57, 0.3);
+  --color-warning-soft: rgba(132, 85, 0, 0.1);
+  --color-warning-line: rgba(132, 85, 0, 0.3);
+  --color-blue: #1a5de0;
+  --color-blue-soft: rgba(26, 93, 224, 0.12);
+  --color-purple: #8839ef;
+  --color-purple-soft: rgba(136, 57, 239, 0.12);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #646779;
+  --color-syntax-keyword: #8839ef;
+  --color-syntax-string: #2f7a1f;
+  --color-syntax-constant: #b5470a;
+  --color-syntax-function: #1858d6;
+  --color-syntax-type: #8f5806;
+  --color-syntax-property: #0b7279;
+  --color-syntax-tag: #d20f39;
+  --color-syntax-attribute: #b0407f;
+
+  --color-tok-input: #1e66f5;
+  --color-tok-output: #df8e1d;
+  --color-tok-cache-write: #40a02b;
+  --color-tok-cache-read: #9ca0b0;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(64, 160, 43, 0.3);
+  --diff-del-word: rgba(210, 15, 57, 0.22);
+
+  --term-ansi-black: #5c5f77;
+  --term-ansi-red: #d20f39;
+  --term-ansi-green: #40a02b;
+  --term-ansi-yellow: #df8e1d;
+  --term-ansi-blue: #1e66f5;
+  --term-ansi-magenta: #ea76cb;
+  --term-ansi-cyan: #179299;
+  --term-ansi-white: #acb0be;
+  --term-ansi-bright-black: #6c6f85;
+  --term-ansi-bright-red: #d20f39;
+  --term-ansi-bright-green: #40a02b;
+  --term-ansi-bright-yellow: #df8e1d;
+  --term-ansi-bright-blue: #1e66f5;
+  --term-ansi-bright-magenta: #ea76cb;
+  --term-ansi-bright-cyan: #179299;
+  --term-ansi-bright-white: #bcc0cc;
+}
+:root[data-theme='one-dark']{
+  --color-bg: #282c34;
+  --color-sidebar: #21252b;
+  --color-surface: #2c313a;
+  --color-surface-2: #353b45;
+  --color-border: #3b4048;
+  --color-border-2: #4b5263;
+
+  --color-text: #abb2bf;
+  --color-text-2: #9da5b4;
+  --color-text-3: #7f848e;
+  --color-text-4: #5c6370;
+  --color-text-disabled: #4b5263;
+
+  --color-accent: #d19a66;
+  --color-accent-soft: rgba(209, 154, 102, 0.12);
+  --color-accent-line: rgba(209, 154, 102, 0.35);
+  --color-accent-ink: #282c34;
+
+  --color-green: #98c379;
+  --color-green-soft: rgba(152, 195, 121, 0.18);
+  --color-red: #e06c75;
+  --color-red-soft: rgba(224, 108, 117, 0.1);
+  --color-warning: #e5c07b;
+  --color-green-line: rgba(152, 195, 121, 0.35);
+  --color-red-line: rgba(224, 108, 117, 0.3);
+  --color-warning-soft: rgba(229, 192, 123, 0.1);
+  --color-warning-line: rgba(229, 192, 123, 0.3);
+  --color-blue: #61afef;
+  --color-blue-soft: rgba(97, 175, 239, 0.18);
+  --color-purple: #c678dd;
+  --color-purple-soft: rgba(198, 120, 221, 0.18);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #9097a4;
+  --color-syntax-keyword: #c678dd;
+  --color-syntax-string: #98c379;
+  --color-syntax-constant: #d19a66;
+  --color-syntax-function: #61afef;
+  --color-syntax-type: #e5c07b;
+  --color-syntax-property: #56b6c2;
+  --color-syntax-tag: #e8737d;
+  --color-syntax-attribute: #d19a66;
+
+  --color-tok-input: #61afef;
+  --color-tok-output: #e5c07b;
+  --color-tok-cache-write: #98c379;
+  --color-tok-cache-read: #5c6370;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(152, 195, 121, 0.34);
+  --diff-del-word: rgba(224, 108, 117, 0.26);
+
+  --term-ansi-black: #282c34;
+  --term-ansi-red: #e06c75;
+  --term-ansi-green: #98c379;
+  --term-ansi-yellow: #e5c07b;
+  --term-ansi-blue: #61afef;
+  --term-ansi-magenta: #c678dd;
+  --term-ansi-cyan: #56b6c2;
+  --term-ansi-white: #abb2bf;
+  --term-ansi-bright-black: #5c6370;
+  --term-ansi-bright-red: #e06c75;
+  --term-ansi-bright-green: #98c379;
+  --term-ansi-bright-yellow: #e5c07b;
+  --term-ansi-bright-blue: #61afef;
+  --term-ansi-bright-magenta: #c678dd;
+  --term-ansi-bright-cyan: #56b6c2;
+  --term-ansi-bright-white: #ffffff;
+}
+:root[data-theme='github-dark']{
+  --color-bg: #0d1117;
+  --color-sidebar: #010409;
+  --color-surface: #161b22;
+  --color-surface-2: #21262d;
+  --color-border: #30363d;
+  --color-border-2: #3d444d;
+
+  --color-text: #e6edf3;
+  --color-text-2: #c9d1d9;
+  --color-text-3: #8b949e;
+  --color-text-4: #6e7681;
+  --color-text-disabled: #484f58;
+
+  --color-accent: #58a6ff;
+  --color-accent-soft: rgba(88, 166, 255, 0.12);
+  --color-accent-line: rgba(88, 166, 255, 0.35);
+  --color-accent-ink: #0d1117;
+
+  --color-green: #3fb950;
+  --color-green-soft: rgba(63, 185, 80, 0.18);
+  --color-red: #f85149;
+  --color-red-soft: rgba(248, 81, 73, 0.1);
+  --color-warning: #d29922;
+  --color-green-line: rgba(63, 185, 80, 0.35);
+  --color-red-line: rgba(248, 81, 73, 0.3);
+  --color-warning-soft: rgba(210, 153, 34, 0.1);
+  --color-warning-line: rgba(210, 153, 34, 0.3);
+  --color-blue: #79c0ff;
+  --color-blue-soft: rgba(121, 192, 255, 0.18);
+  --color-purple: #bc8cff;
+  --color-purple-soft: rgba(188, 140, 255, 0.18);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #8b949e;
+  --color-syntax-keyword: #ff7b72;
+  --color-syntax-string: #a5d6ff;
+  --color-syntax-constant: #79c0ff;
+  --color-syntax-function: #d2a8ff;
+  --color-syntax-type: #ffa657;
+  --color-syntax-property: #79c0ff;
+  --color-syntax-tag: #7ee787;
+  --color-syntax-attribute: #ffa657;
+
+  --color-tok-input: #58a6ff;
+  --color-tok-output: #d29922;
+  --color-tok-cache-write: #3fb950;
+  --color-tok-cache-read: #484f58;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(63, 185, 80, 0.34);
+  --diff-del-word: rgba(248, 81, 73, 0.26);
+
+  --term-ansi-black: #484f58;
+  --term-ansi-red: #ff7b72;
+  --term-ansi-green: #3fb950;
+  --term-ansi-yellow: #d29922;
+  --term-ansi-blue: #58a6ff;
+  --term-ansi-magenta: #bc8cff;
+  --term-ansi-cyan: #39c5cf;
+  --term-ansi-white: #b1bac4;
+  --term-ansi-bright-black: #6e7681;
+  --term-ansi-bright-red: #ffa198;
+  --term-ansi-bright-green: #56d364;
+  --term-ansi-bright-yellow: #e3b341;
+  --term-ansi-bright-blue: #79c0ff;
+  --term-ansi-bright-magenta: #d2a8ff;
+  --term-ansi-bright-cyan: #56d4dd;
+  --term-ansi-bright-white: #f0f6fc;
+}
+:root[data-theme='github-light']{
+  --color-bg: #ffffff;
+  --color-sidebar: #f6f8fa;
+  --color-surface: #f6f8fa;
+  --color-surface-2: #eaeef2;
+  --color-border: #d0d7de;
+  --color-border-2: #afb8c1;
+  --color-canvas: #eaeef2; /* hand-picked: the dark-theme mix reads as a heavy slab on light */
+  --color-rail-working: #53966a;
+
+  --color-text: #1f2328;
+  --color-text-2: #424a53;
+  --color-text-3: #59636e;
+  --color-text-4: #646c75;
+  --color-text-disabled: #afb8c1;
+
+  --color-accent: #0969da;
+  --color-accent-soft: rgba(9, 105, 218, 0.1);
+  --color-accent-line: rgba(9, 105, 218, 0.3);
+  --color-accent-ink: #ffffff;
+
+  --color-green: #1a7f37;
+  --color-green-soft: rgba(26, 127, 55, 0.15);
+  --color-red: #cf222e;
+  --color-red-soft: rgba(207, 34, 46, 0.1);
+  --color-warning: #9a6700;
+  --color-green-line: rgba(26, 127, 55, 0.35);
+  --color-red-line: rgba(207, 34, 46, 0.3);
+  --color-warning-soft: rgba(154, 103, 0, 0.1);
+  --color-warning-line: rgba(154, 103, 0, 0.3);
+  --color-blue: #0a53a8;
+  --color-blue-soft: rgba(10, 83, 168, 0.12);
+  --color-purple: #8250df;
+  --color-purple-soft: rgba(130, 80, 223, 0.12);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #6e7781;
+  --color-syntax-keyword: #cf222e;
+  --color-syntax-string: #0a3069;
+  --color-syntax-constant: #0550ae;
+  --color-syntax-function: #8250df;
+  --color-syntax-type: #953800;
+  --color-syntax-property: #0550ae;
+  --color-syntax-tag: #116329;
+  --color-syntax-attribute: #953800;
+
+  --color-tok-input: #0969da;
+  --color-tok-output: #bf8700;
+  --color-tok-cache-write: #1a7f37;
+  --color-tok-cache-read: #afb8c1;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(26, 127, 55, 0.3);
+  --diff-del-word: rgba(207, 34, 46, 0.22);
+
+  --term-ansi-black: #24292f;
+  --term-ansi-red: #cf222e;
+  --term-ansi-green: #116329;
+  --term-ansi-yellow: #4d2d00;
+  --term-ansi-blue: #0969da;
+  --term-ansi-magenta: #8250df;
+  --term-ansi-cyan: #1b7c83;
+  --term-ansi-white: #6e7781;
+  --term-ansi-bright-black: #57606a;
+  --term-ansi-bright-red: #a40e26;
+  --term-ansi-bright-green: #1a7f37;
+  --term-ansi-bright-yellow: #633c01;
+  --term-ansi-bright-blue: #218bff;
+  --term-ansi-bright-magenta: #a475f9;
+  --term-ansi-bright-cyan: #3192aa;
+  --term-ansi-bright-white: #8c959f;
+}
+:root[data-theme='gruvbox-dark']{
+  --color-bg: #282828;
+  --color-sidebar: #1d2021;
+  --color-surface: #32302f;
+  --color-surface-2: #3c3836;
+  --color-border: #504945;
+  --color-border-2: #665c54;
+
+  --color-text: #ebdbb2;
+  --color-text-2: #d5c4a1;
+  --color-text-3: #bdae93;
+  --color-text-4: #a89984;
+  --color-text-disabled: #665c54;
+
+  --color-accent: #fe8019;
+  --color-accent-soft: rgba(254, 128, 25, 0.12);
+  --color-accent-line: rgba(254, 128, 25, 0.35);
+  --color-accent-ink: #282828;
+
+  --color-green: #b8bb26;
+  --color-green-soft: rgba(184, 187, 38, 0.18);
+  --color-red: #fb4934;
+  --color-red-soft: rgba(251, 73, 52, 0.1);
+  --color-warning: #fabd2f;
+  --color-green-line: rgba(184, 187, 38, 0.35);
+  --color-red-line: rgba(251, 73, 52, 0.3);
+  --color-warning-soft: rgba(250, 189, 47, 0.1);
+  --color-warning-line: rgba(250, 189, 47, 0.3);
+  --color-blue: #83a598;
+  --color-blue-soft: rgba(131, 165, 152, 0.18);
+  --color-purple: #d3869b;
+  --color-purple-soft: rgba(211, 134, 155, 0.18);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #a89984;
+  --color-syntax-keyword: #ff6a56;
+  --color-syntax-string: #b8bb26;
+  --color-syntax-constant: #d3869b;
+  --color-syntax-function: #8ec07c;
+  --color-syntax-type: #fabd2f;
+  --color-syntax-property: #83a598;
+  --color-syntax-tag: #ff6a56;
+  --color-syntax-attribute: #fe8019;
+
+  --color-tok-input: #83a598;
+  --color-tok-output: #fabd2f;
+  --color-tok-cache-write: #b8bb26;
+  --color-tok-cache-read: #665c54;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(184, 187, 38, 0.34);
+  --diff-del-word: rgba(251, 73, 52, 0.26);
+
+  --term-ansi-black: #282828;
+  --term-ansi-red: #cc241d;
+  --term-ansi-green: #98971a;
+  --term-ansi-yellow: #d79921;
+  --term-ansi-blue: #458588;
+  --term-ansi-magenta: #b16286;
+  --term-ansi-cyan: #689d6a;
+  --term-ansi-white: #a89984;
+  --term-ansi-bright-black: #928374;
+  --term-ansi-bright-red: #fb4934;
+  --term-ansi-bright-green: #b8bb26;
+  --term-ansi-bright-yellow: #fabd2f;
+  --term-ansi-bright-blue: #83a598;
+  --term-ansi-bright-magenta: #d3869b;
+  --term-ansi-bright-cyan: #8ec07c;
+  --term-ansi-bright-white: #ebdbb2;
+}
+:root[data-theme='gruvbox-light']{
+  --color-bg: #fbf1c7;
+  --color-sidebar: #f9f5d7;
+  --color-surface: #f2e5bc;
+  --color-surface-2: #ebdbb2;
+  --color-border: #d5c4a1;
+  --color-border-2: #bdae93;
+  --color-canvas: #ebdbb2; /* hand-picked: the dark-theme mix reads as a heavy slab on light */
+  --color-rail-working: #6f8c38;
+  --color-bar-selected: #458588;
+
+  --color-text: #3c3836;
+  --color-text-2: #504945;
+  --color-text-3: #665c54;
+  --color-text-4: #72665c;
+  --color-text-disabled: #a89984;
+
+  --color-accent: #d65d0e;
+  --color-accent-soft: rgba(214, 93, 14, 0.1);
+  --color-accent-line: rgba(214, 93, 14, 0.3);
+  --color-accent-ink: #fbf1c7;
+
+  --color-green: #79740e;
+  --color-green-soft: rgba(121, 116, 14, 0.15);
+  --color-red: #9d0006;
+  --color-red-soft: rgba(157, 0, 6, 0.1);
+  --color-warning: #955700;
+  --color-green-line: rgba(121, 116, 14, 0.35);
+  --color-red-line: rgba(157, 0, 6, 0.3);
+  --color-warning-soft: rgba(149, 87, 0, 0.1);
+  --color-warning-line: rgba(149, 87, 0, 0.3);
+  --color-blue: #076678;
+  --color-blue-soft: rgba(7, 102, 120, 0.12);
+  --color-purple: #8f3f71;
+  --color-purple-soft: rgba(143, 63, 113, 0.12);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #6b5f55;
+  --color-syntax-keyword: #9d0006;
+  --color-syntax-string: #6a650a;
+  --color-syntax-constant: #8f3f71;
+  --color-syntax-function: #386a4c;
+  --color-syntax-type: #8f5a0c;
+  --color-syntax-property: #076678;
+  --color-syntax-tag: #9d0006;
+  --color-syntax-attribute: #af3a03;
+
+  --color-tok-input: #076678;
+  --color-tok-output: #b57614;
+  --color-tok-cache-write: #79740e;
+  --color-tok-cache-read: #a89984;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(121, 116, 14, 0.3);
+  --diff-del-word: rgba(157, 0, 6, 0.22);
+
+  --term-ansi-black: #fbf1c7;
+  --term-ansi-red: #cc241d;
+  --term-ansi-green: #98971a;
+  --term-ansi-yellow: #d79921;
+  --term-ansi-blue: #458588;
+  --term-ansi-magenta: #b16286;
+  --term-ansi-cyan: #689d6a;
+  --term-ansi-white: #7c6f64;
+  --term-ansi-bright-black: #928374;
+  --term-ansi-bright-red: #9d0006;
+  --term-ansi-bright-green: #79740e;
+  --term-ansi-bright-yellow: #b57614;
+  --term-ansi-bright-blue: #076678;
+  --term-ansi-bright-magenta: #8f3f71;
+  --term-ansi-bright-cyan: #427b58;
+  --term-ansi-bright-white: #3c3836;
+}
+:root[data-theme='nord']{
+  --color-bg: #2e3440;
+  --color-sidebar: #272b35;
+  --color-surface: #3b4252;
+  --color-surface-2: #434c5e;
+  --color-border: #434c5e;
+  --color-border-2: #4c566a;
+
+  --color-text: #eceff4;
+  --color-text-2: #d8dee9;
+  --color-text-3: #97a0b5;
+  --color-text-4: #6e7790;
+  --color-text-disabled: #4c566a;
+
+  --color-accent: #88c0d0;
+  --color-accent-soft: rgba(136, 192, 208, 0.12);
+  --color-accent-line: rgba(136, 192, 208, 0.35);
+  --color-accent-ink: #2e3440;
+
+  --color-green: #a3be8c;
+  --color-green-soft: rgba(163, 190, 140, 0.18);
+  --color-red: #bf616a;
+  --color-red-soft: rgba(191, 97, 106, 0.1);
+  --color-warning: #ebcb8b;
+  --color-green-line: rgba(163, 190, 140, 0.35);
+  --color-red-line: rgba(191, 97, 106, 0.3);
+  --color-warning-soft: rgba(235, 203, 139, 0.1);
+  --color-warning-line: rgba(235, 203, 139, 0.3);
+  --color-blue: #81a1c1;
+  --color-blue-soft: rgba(129, 161, 193, 0.18);
+  --color-purple: #bd9ab7;
+  --color-purple-soft: rgba(189, 154, 183, 0.18);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #929cb2;
+  --color-syntax-keyword: #81a1c1;
+  --color-syntax-string: #a3be8c;
+  --color-syntax-constant: #bf98b8;
+  --color-syntax-function: #88c0d0;
+  --color-syntax-type: #8fbcbb;
+  --color-syntax-property: #d8dee9;
+  --color-syntax-tag: #81a1c1;
+  --color-syntax-attribute: #dc9680;
+
+  --color-tok-input: #81a1c1;
+  --color-tok-output: #ebcb8b;
+  --color-tok-cache-write: #a3be8c;
+  --color-tok-cache-read: #4c566a;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(163, 190, 140, 0.34);
+  --diff-del-word: rgba(191, 97, 106, 0.26);
+
+  --term-ansi-black: #3b4252;
+  --term-ansi-red: #bf616a;
+  --term-ansi-green: #a3be8c;
+  --term-ansi-yellow: #ebcb8b;
+  --term-ansi-blue: #81a1c1;
+  --term-ansi-magenta: #b48ead;
+  --term-ansi-cyan: #88c0d0;
+  --term-ansi-white: #e5e9f0;
+  --term-ansi-bright-black: #4c566a;
+  --term-ansi-bright-red: #bf616a;
+  --term-ansi-bright-green: #a3be8c;
+  --term-ansi-bright-yellow: #ebcb8b;
+  --term-ansi-bright-blue: #81a1c1;
+  --term-ansi-bright-magenta: #b48ead;
+  --term-ansi-bright-cyan: #8fbcbb;
+  --term-ansi-bright-white: #eceff4;
+}
+:root[data-theme='monospace']{
+  --color-bg: #0c0c0c;
+  --color-sidebar: #141414;
+  --color-surface: #1a1a1a;
+  --color-surface-2: #222222;
+  --color-border: #2a2a2a;
+  --color-border-2: #333333;
+
+  --color-text: #e8e8e8;
+  --color-text-2: #b4b4b4;
+  --color-text-3: #808080;
+  --color-text-4: #5a5a5a;
+  --color-text-disabled: #3a3a3a;
+
+  --color-accent: #cfcfcf;
+  --color-accent-soft: rgba(207, 207, 207, 0.1);
+  --color-accent-line: rgba(207, 207, 207, 0.3);
+  --color-accent-ink: #0c0c0c;
+
+  --color-green: #8faf8f;
+  --color-green-soft: rgba(143, 175, 143, 0.16);
+  --color-red: #c08f8f;
+  --color-red-soft: rgba(192, 143, 143, 0.1);
+  --color-warning: #c0b48f;
+  --color-green-line: rgba(143, 175, 143, 0.35);
+  --color-red-line: rgba(192, 143, 143, 0.3);
+  --color-warning-soft: rgba(192, 180, 143, 0.1);
+  --color-warning-line: rgba(192, 180, 143, 0.3);
+  --color-blue: #8f9fb8;
+  --color-blue-soft: rgba(143, 159, 184, 0.18);
+  --color-purple: #a99ab8;
+  --color-purple-soft: rgba(169, 154, 184, 0.18);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #7a7a7a;
+  --color-syntax-keyword: #b4b4b4;
+  --color-syntax-string: #8faf8f;
+  --color-syntax-constant: #bcb18f;
+  --color-syntax-function: #a0b2c8;
+  --color-syntax-type: #8fb0b0;
+  --color-syntax-property: #d0d0d0;
+  --color-syntax-tag: #b08a8a;
+  --color-syntax-attribute: #a89aae;
+
+  --color-tok-input: #a0b2c8;
+  --color-tok-output: #c0b48f;
+  --color-tok-cache-write: #8faf8f;
+  --color-tok-cache-read: #4a4a4a;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(143, 175, 143, 0.34);
+  --diff-del-word: rgba(192, 143, 143, 0.26);
+
+  --term-ansi-black: #1a1a1a;
+  --term-ansi-red: #b08a8a;
+  --term-ansi-green: #8faf8f;
+  --term-ansi-yellow: #bcb18f;
+  --term-ansi-blue: #8f9fb0;
+  --term-ansi-magenta: #a89aae;
+  --term-ansi-cyan: #8fb0b0;
+  --term-ansi-white: #b4b4b4;
+  --term-ansi-bright-black: #5a5a5a;
+  --term-ansi-bright-red: #c8a0a0;
+  --term-ansi-bright-green: #a4c2a4;
+  --term-ansi-bright-yellow: #d0c4a0;
+  --term-ansi-bright-blue: #a0b2c8;
+  --term-ansi-bright-magenta: #bcaebf;
+  --term-ansi-bright-cyan: #a0c8c8;
+  --term-ansi-bright-white: #e8e8e8;
+}
+:root{--link-mine:var(--color-accent);--link-other:var(--color-warning);--link-unknown:var(--color-text-3)}
+:root[data-theme='catppuccin-latte']{--link-mine:color-mix(in oklab,var(--color-accent) 70%,var(--color-text))}
+*{box-sizing:border-box}
+html{background:var(--color-canvas)}
+body{margin:0;font-family:var(--font-sans);color:var(--color-text);background:var(--color-canvas);font-size:13px;line-height:20px}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--color-accent);outline-offset:-2px}
+svg.i{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
+.wrap{max-width:1248px;margin:0 auto;padding:16px}
+h1{font-size:20px;line-height:28px;margin:0 0 4px}h2{font-size:15px;line-height:22px;margin:32px 0 4px}h3{font-size:13px;margin:16px 0 6px}
+p{color:var(--color-text-2);margin:2px 0 8px;max-width:980px}
+.switch{position:sticky;top:0;z-index:100;background:var(--color-bg);border:1px solid var(--color-border-2);border-radius:var(--radius);padding:8px;display:flex;flex-wrap:wrap;gap:8px 16px;box-shadow:var(--shadow-pop)}
+.seg{display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:11px;color:var(--color-text-3)}
+.seg button{border:1px solid var(--color-border);border-radius:var(--radius-sm);padding:0 8px;height:22px;color:var(--color-text-2);font-size:11px}
+.seg button[aria-pressed=true]{background:var(--color-accent-soft);border-color:var(--color-accent-line);color:var(--color-text)}
+
+.app{display:flex;flex-direction:column;height:430px;background:var(--color-canvas);border:1px solid var(--color-border);border-radius:var(--radius);padding:var(--float-gap);gap:var(--float-gap)}
+.cols{display:flex;gap:var(--float-gap);flex:1;min-height:0}
+.side{width:148px;flex:none;background:var(--color-sidebar);border:1px solid var(--color-border);border-radius:var(--float-radius);padding:6px 4px;font-size:12px}
+.side h4{margin:0 4px 4px;font-size:10.5px;line-height:14px;text-transform:uppercase;letter-spacing:.06em;color:var(--color-text-3);font-weight:500}
+.srow{display:flex;align-items:center;gap:6px;height:26px;padding:0 4px 0 6px;width:100%;color:var(--color-text-2);border-radius:var(--radius-sm)}
+.srow[aria-current=true]{background:var(--color-accent-soft);color:var(--color-text);box-shadow:inset 2px 0 var(--color-accent)}
+.group{display:flex;flex-direction:column;min-width:0;background:var(--color-bg);border:1px solid var(--color-border);border-radius:var(--float-radius);position:relative}
+.g-s,.g-a{flex:1 1 0}
+.narrow .g-a{flex:0 0 282px}.narrowT .g-s{flex:0 0 282px}
+.strip{height:30px;flex:none;display:flex;background:var(--color-sidebar);border-bottom:1px solid var(--color-border);font-size:12px;overflow:hidden}
+.tab{position:relative;display:flex;align-items:center;gap:6px;padding:0 5px 0 10px;border-right:1px solid var(--color-border);min-width:96px;flex:0 1 210px;color:var(--color-text-3);cursor:pointer}
+.tab:hover{color:var(--color-text)}
+.tab.on{background:var(--color-bg);color:var(--color-text);flex-shrink:0;max-width:210px}
+.tab.on.act::before{content:'';position:absolute;inset:0 0 auto;height:2px;background:var(--color-accent)}
+.g{width:12px;height:12px;display:grid;place-items:center;flex:none}
+.dot{width:6px;height:6px;border-radius:99px;background:var(--color-text-4)}.dot.work{background:var(--color-green)}
+.tt{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* the one trailing container: equal 16px cells, 4px gap */
+.cells{display:flex;align-items:center;gap:4px;flex:none}
+.cell{width:16px;height:16px;display:grid;place-items:center;flex:none;border-radius:var(--radius-xs);text-align:center}
+button.cell:hover{background:var(--color-surface-2);color:var(--color-text)}
+.tab .x{opacity:0;color:var(--color-text-3)}
+.tab.on .x,.tab:hover .x,.x:focus-visible{opacity:1}
+.ph{container-type:inline-size;height:24px;flex:none;display:flex;align-items:center;gap:6px;padding:0 8px;border-bottom:1px solid var(--color-border);background:var(--color-surface);font-size:11px;line-height:16px;color:var(--color-text-2)}
+.ph .file{flex:1 1 0;min-width:48px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pages{flex:1 1 0;min-width:96px;display:flex;align-self:stretch;overflow:hidden}
+.page{display:flex;align-items:center;gap:4px;padding:0 6px;border-right:1px solid var(--color-border);min-width:0;flex:0 1 96px}
+.page.on{background:var(--color-bg);color:var(--color-text)}
+.page span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.body{flex:1;min-height:0;position:relative;overflow:hidden}
+.md{padding:12px 16px;font-size:12.5px;line-height:19px;color:var(--color-text-2)}
+.md h5{font-size:15px;color:var(--color-text);margin:0 0 8px}.md p{margin:0 0 8px}
+.img{margin:16px;border:1px solid var(--color-border);border-radius:var(--radius);background:var(--color-surface);display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:12px}
+.img i{height:72px;background:var(--color-surface-2);border:1px solid var(--color-border-2);border-radius:var(--radius-sm)}
+.canvas{position:absolute;inset:0;background-image:radial-gradient(var(--color-border-2) 1px,transparent 1px);background-size:16px 16px}
+.node{position:absolute;border:1px solid var(--color-text-3);background:var(--color-bg);border-radius:var(--radius);padding:4px 10px;font-size:11px}
+.web{position:absolute;inset:0;background:var(--color-surface);padding:16px;font-size:12px;color:var(--color-text-2)}
+.web b{display:block;color:var(--color-text);font-size:15px}.web i{display:block;height:24px;margin:8px 0;background:var(--color-surface-2)}
+
+.term{position:absolute;inset:0;display:flex;flex-direction:column;font-family:var(--font-mono);font-size:11.5px;line-height:18px;color:var(--color-text-2)}
+.scroll{flex:1;min-height:0;overflow:hidden;padding:0 12px 0 8px;display:flex;flex-direction:column;justify-content:flex-end}
+.scroll div{white-space:pre;overflow:hidden;flex:none;height:18px}
+.prompt{flex:none;margin:4px 12px 6px 8px;border-top:1px solid var(--color-border-2);border-bottom:1px solid var(--color-border-2);padding:3px 0;color:var(--color-text)}
+.caret{display:inline-block;width:7px;height:13px;background:var(--color-accent);vertical-align:-2px}
+.sbar{position:absolute;right:2px;top:40%;bottom:8px;width:8px;background:var(--color-border-2);border-radius:99px}
+
+/* bubbles: overlays, so no state ever resizes the grid */
+.bub{position:absolute;z-index:20;background:var(--color-surface-2);border:1px solid var(--color-border-2);box-shadow:var(--shadow-pop);font:11px/16px var(--font-sans);color:var(--color-text-2);display:flex;align-items:center;transition:opacity var(--dur-fast) var(--ease)}
+.bub:hover{color:var(--color-text);border-color:var(--color-text-3)}
+.selecting .bub{opacity:.15;pointer-events:none}
+.seal{right:12px;top:6px;height:26px;gap:4px;padding:0 6px 0 4px;border-radius:var(--radius);max-width:min(240px,calc(100% - 20px));white-space:nowrap}
+.seal .nm{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.num{font-variant-numeric:tabular-nums}
+
+.pop-old{position:absolute;z-index:40;width:264px;max-width:calc(100% - 44px);background:var(--color-surface-2);border:1px solid var(--color-border-2);border-radius:var(--radius-lg);box-shadow:var(--shadow-pop);padding:6px;font-family:var(--font-sans)}
+.pop .h{font-size:11px;font-weight:600;padding:0 6px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--color-text)}
+.list-old{max-height:200px;overflow-y:auto;scrollbar-width:thin;scrollbar-gutter:stable}
+.row{display:grid;grid-template-columns:16px minmax(0,1fr) auto;gap:8px;align-items:center;width:100%;height:28px;padding:0 6px;border-radius:var(--radius-sm);font-size:12px;line-height:18px;color:var(--color-text)}
+.row:hover{background:var(--color-surface)}
+.row .n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.row .k{font-size:11px;color:var(--color-text-2)}
+.empty{font-size:12px;color:var(--color-text-3);padding:4px 6px}
+.footer{height:24px;flex:none;display:flex;align-items:center;gap:12px;padding:0 10px;background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--float-radius);font-size:11px;color:var(--color-text-2)}
+
+.close{display:grid;grid-template-columns:110px 440px 282px;gap:4px 16px;align-items:center;font-size:11px;color:var(--color-text-3)}
+.close .bar{border:1px solid var(--color-border);background:var(--color-bg)}
+.close .ph{border-bottom:0;height:24px}
+.scroller{overflow-x:auto}
+table{border-collapse:collapse;font-size:12px}td,th{border:1px solid var(--color-border-2);padding:2px 10px;text-align:left}
+.rec{border:1px solid var(--color-accent-line);background:var(--color-accent-soft);border-radius:var(--radius);padding:12px 16px;margin:32px 0}
+.rec h2{margin-top:0}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.ph.multi .owner{max-width:42cqw}
+.ph.multi .pages{min-width:128px}
+
+:root,.tk{--link-mine:var(--color-accent);--link-other:var(--color-warning);--link-unknown:var(--color-text-3)}
+/* ONE owner mark: top bar, owner tab, sidebar row and seal */
+.mark{width:16px;height:16px;flex:none;display:grid;place-items:center;border-radius:var(--radius-xs)}
+.mark>i{width:14px;height:14px;display:grid;place-items:center;border-radius:var(--radius-xs)}
+.mark svg.i{width:12px;height:12px;stroke-width:1.8}
+.mark.mine{color:var(--link-mine)}
+.mark.other{color:var(--color-bg)}.mark.other>i{background:var(--link-other)}.mark.other svg.i{width:10px;height:10px;stroke-width:2.2}
+.mark.unknown{color:var(--link-unknown)}
+.mark.bot>i{border-radius:99px}
+button.mark:hover>i{outline:1px solid var(--color-text);outline-offset:1px}
+.tip{position:fixed;z-index:200;max-width:300px;background:var(--color-surface);border:1px solid var(--color-border-2);border-radius:var(--radius);box-shadow:var(--shadow-pop);padding:4px 8px;font:11px/16px var(--font-sans);color:var(--color-text);pointer-events:none}
+.tip[hidden]{display:none}
+.themes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.tk{background:var(--color-bg);color:var(--color-text);border:1px solid var(--color-border-2);border-radius:var(--radius);padding:8px;display:flex;flex-direction:column;gap:6px;font-size:11px}
+.tk .ph{border:1px solid var(--color-border)}
+.tk .strip{border:1px solid var(--color-border)}
+.tk .bub{position:static;align-self:flex-start}
+.legend{display:flex;gap:24px;flex-wrap:wrap;color:var(--color-text-2);font-size:12px}
+.legend span{display:flex;align-items:center;gap:6px}
+@media(max-width:900px){.themes{grid-template-columns:1fr 1fr}}
+:root[data-theme='catppuccin-latte'],.tk.t-catppuccin-latte{--link-mine:color-mix(in oklab,var(--color-accent) 70%,var(--color-text))}
+:root[data-theme='tokyo-night'],:root[data-theme='dracula'],.tk.t-tokyo-night,.tk.t-dracula{--link-unknown:var(--color-text-2)}
+.pop .row.go{grid-template-columns:16px minmax(0,1fr)}
+.pop .sep{height:1px;background:var(--color-border-2);margin:4px 0}
+
+html{color-scheme:dark}html[data-theme=light]{color-scheme:light}
+.app{height:520px;position:relative}
+.scrollable::-webkit-scrollbar{width:8px;height:8px}
+.scrollable::-webkit-scrollbar-track{background:transparent}
+.scrollable::-webkit-scrollbar-button{display:none}
+.scrollable::-webkit-scrollbar-thumb{background:var(--color-border-2);border-radius:4px}
+.pop{position:absolute;z-index:40;right:12px;top:66px;width:356px;max-width:none;max-height:384px;display:flex;flex-direction:column;padding:4px;background:var(--color-surface-2);border:1px solid var(--color-border-2);border-radius:var(--radius-lg);box-shadow:var(--shadow-pop);font-family:var(--font-sans)}
+.top,.filters{display:flex;align-items:center;gap:4px;flex:none;height:28px;padding:0 2px}
+.q{flex:1;min-width:0;display:flex;align-items:center;gap:6px;height:24px;padding:0 6px;border:1px solid var(--color-border-2);border-radius:var(--radius-sm);background:var(--color-surface);color:var(--color-text-2)}
+.q input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--color-text);font:12px/16px var(--font-sans)}
+.q:focus-within{border-color:var(--color-accent)}
+.scope{display:flex;gap:1px;padding:1px;height:24px;border:1px solid var(--color-border-2);border-radius:var(--radius-sm);flex:none}
+.scope button{height:20px;padding:0 8px;border-radius:var(--radius-xs);font-size:11px;color:var(--color-text-2);text-align:center}
+.scope button[aria-pressed=true]{background:var(--color-accent-soft);color:var(--color-text);font-weight:600}
+.ib{width:24px;height:24px;flex:none;display:grid;place-items:center;border-radius:var(--radius-sm);color:var(--color-text-2);text-align:center}
+.ib:hover{background:var(--color-surface);color:var(--color-text)}
+.ib[aria-pressed=true]{background:var(--color-accent-soft);color:var(--color-text)}
+.ib svg.i{width:14px;height:14px}
+.chips{display:flex;gap:2px;flex:1;min-width:0}
+.chips button{height:20px;padding:0 6px;border-radius:999px;font-size:11px;line-height:16px;color:var(--color-text-2);text-align:center}
+.chips button:hover{color:var(--color-text);background:var(--color-surface)}
+.chips button[aria-pressed=true]{background:var(--color-accent-soft);color:var(--color-text);font-weight:600}
+/* reserved: empty in Session scope */
+.group{}.gby{width:44px;height:20px;flex:none;display:flex;gap:4px;justify-content:flex-end}
+.gby button{width:20px;height:20px;display:grid;place-items:center;border-radius:var(--radius-xs);color:var(--color-text-2);text-align:center}
+.gby button[aria-pressed=true]{background:var(--color-accent-soft);color:var(--color-text)}
+.list{flex:0 1 auto;min-height:0;overflow-y:auto;scrollbar-gutter:stable;margin-top:2px}
+.pop.locked .list{flex:1 1 0}
+.sec{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:8px;height:24px;width:100%;padding:0 4px 0 12px;background:var(--color-surface-2);font-size:11px;color:var(--color-text-2)}
+.sec .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button.sec:hover .t{color:var(--color-text);text-decoration:underline}
+.ar{scroll-margin-top:24px;display:flex;align-items:center;gap:4px;height:28px;padding-right:4px;border-radius:var(--radius-sm)}
+.ar.hl{background:var(--color-surface)}
+.ar .n:last-child{flex:1 1 0;max-width:none}
+.ar .open{display:flex;align-items:center;gap:8px;flex:1;min-width:0;height:28px;position:relative;padding-left:12px;border-radius:var(--radius-sm)}
+.ar .n{flex:0 0 auto;max-width:calc(100% - 80px);min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;line-height:18px;color:var(--color-text)}
+.ar .who{max-width:96px;flex:0 1 auto;min-width:48px;margin-left:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px;line-height:16px;color:var(--color-text-2)}
+.slot{position:relative;width:36px;height:16px;flex:none}
+.slot .age{position:absolute;inset:0;font-size:11px;line-height:16px;text-align:right;color:var(--color-text-2);white-space:nowrap}
+.slot .cells{position:absolute;inset:0;justify-content:flex-end;opacity:0;pointer-events:none}
+.ar.hl .slot .cells,.ar:hover .slot .cells,.ar:focus-within .slot .cells{opacity:1;pointer-events:auto}
+.ar.hl .slot .age,.ar:hover .slot .age,.ar:focus-within .slot .age{opacity:0}
+.fresh{width:6px;height:6px;border-radius:99px;background:var(--color-accent)}
+.none{padding:20px 12px;text-align:center;color:var(--color-text-2);font-size:12px;display:flex;flex-direction:column;gap:8px;align-items:center}
+.none button{color:var(--color-text);text-decoration:underline}
+/* preview: a sibling panel on the left, or docked under the list when there is no room */
+.pv{position:absolute;z-index:39;width:296px;height:320px;display:flex;flex-direction:column;background:var(--color-surface-2);border:1px solid var(--color-border-2);border-radius:var(--radius-lg);box-shadow:var(--shadow-pop);overflow:hidden;font-family:var(--font-sans)}
+.pop .pv{position:static;width:auto;height:144px;flex:none;box-shadow:none;border-radius:var(--radius);margin-top:4px}
+.pv .cap{flex:none;padding:4px 10px;border-bottom:1px solid var(--color-border-2);font-size:11px;line-height:16px;color:var(--color-text-2)}
+.pv .cap b,.pv .cap span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pv .cap b{color:var(--color-text);font-size:12px}
+.pop .pv .cap{display:flex;gap:8px}.pop .pv .cap b{flex:0 1 auto;min-width:0}.pop .pv .cap span{flex:1;min-width:0}
+.pv .art{flex:1;min-height:0;overflow:hidden;background:var(--color-bg);position:relative;font-size:11px;line-height:16px;color:var(--color-text-2)}
+.doc{padding:8px 12px}.doc h6{margin:0 0 4px;font-size:13px;line-height:18px;color:var(--color-text)}.doc p{margin:0 0 6px;font-size:11px}.doc ul{margin:0 0 6px;padding-left:16px}.doc code{font-family:var(--font-mono);background:var(--color-surface);padding:0 3px;border-radius:var(--radius-xs)}
+.art>svg{width:100%;height:100%;display:block}
+.walk{padding:8px 12px;display:flex;flex-direction:column;gap:4px}
+.walk .bar{height:4px;border-radius:99px;background:var(--color-border-2);overflow:hidden}.walk .bar i{display:block;height:100%;width:66%;background:var(--color-accent)}
+.walk div.st{display:flex;gap:6px;align-items:center}
+.site{margin:8px;border:1px solid var(--color-border-2);border-radius:var(--radius-sm);overflow:hidden;background:var(--color-surface);height:calc(100% - 16px)}
+.site header{height:14px;background:var(--color-surface-2);border-bottom:1px solid var(--color-border-2)}
+.site h6{margin:8px 10px 6px;color:var(--color-text);font-size:12px}
+.site .kp{display:flex;gap:6px;margin:0 10px}.site .kp span{flex:1;border:1px solid var(--color-border-2);border-radius:var(--radius-xs);padding:4px;font-size:10.5px;background:var(--color-bg)}
+.site .rows{margin:8px 10px}.site .rows i{display:block;height:8px;margin-bottom:6px;background:var(--color-surface-2);border-radius:var(--radius-xs)}
+.badge{position:absolute;left:8px;bottom:8px;padding:0 6px;border-radius:var(--radius-xs);background:var(--color-surface-2);border:1px solid var(--color-border-2);font-size:10.5px;line-height:16px;color:var(--color-text)}
+.nopv{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center;padding:0 16px}
+.keys{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--color-text-2)}
+kbd{font:11px/16px var(--font-mono);border:1px solid var(--color-border-2);border-radius:var(--radius-xs);padding:0 4px;background:var(--color-surface-2);color:var(--color-text)}
+li{color:var(--color-text-2);margin:2px 0;max-width:980px}
+.ar.menu-open{background:var(--color-surface)}
+.ar.menu-open .slot .cells{opacity:1;pointer-events:auto}.ar.menu-open .slot .age{opacity:0}
+.more{border-radius:var(--radius-xs)}.more:hover,.more[aria-expanded=true]{background:var(--color-surface-2);color:var(--color-text)}
+.menu{position:fixed;z-index:60;min-width:200px;padding:4px;background:var(--color-surface);border:1px solid var(--color-border-2);border-radius:7px;box-shadow:var(--shadow-pop);font-family:var(--font-sans)}
+.menu button{display:flex;align-items:center;gap:9px;width:100%;padding:6px 8px;font-size:12px;line-height:16px;border-radius:4px;color:var(--color-text-2);text-align:left;outline:none}
+.menu button:hover,.menu button:focus{background:var(--color-surface-2);color:var(--color-text)}
+.menu button.danger{color:var(--color-red)}.menu button.danger:hover,.menu button.danger:focus{background:var(--color-red-soft);color:var(--color-red)}
+.menu svg.i{width:13px;height:13px;stroke-width:1.6;flex:none}
+.menu .sep{height:1px;background:var(--color-border);margin:4px 2px}
+.ar .state{position:absolute;left:3px;top:11px;width:6px;height:6px;border-radius:99px}
+.ar .state.s-new{background:var(--color-accent)}.ar .state.s-open{background:var(--color-green)}
+</style></head><body><div class="wrap">
+<h1>Artifacts index, for approval</h1><p>A single popover, opened from the seal: search, Session | Project, kinds and an optional preview.</p>
+<div class="switch"><div class="seg" role="group" aria-label="Data">Data<button data-set="data:three">3 artifacts</button><button data-set="data:eleven">11</button><button data-set="data:full">48 in the project</button><button data-set="data:closed">None open</button><button data-set="data:search">Search with no results</button><button data-set="data:removed">Worktree removed</button></div><div class="seg" role="group" aria-label="Terminal">Terminal<button data-set="width:wide">Wide</button><button data-set="width:narrowT">280 px</button></div><div class="seg" role="group" aria-label="Theme">Theme<button data-set="theme:dark">Dark</button><button data-set="theme:light">Light</button></div></div>
+<p></p><div id="frame"></div>
+<p></p><div class="keys"><span><kbd>↑</kbd> <kbd>↓</kbd> choose</span><span><kbd>Enter</kbd> opens</span><span><kbd>Esc</kbd> closes</span><span><kbd>Alt</kbd>+<kbd>P</kbd> preview</span><span>typing goes to the search</span></div>
+<h2>How it behaves</h2><ul>
+<li><b>Session</b> splits Open and Earlier. <b>Project</b> groups by session (the current one first, then the most recent) or by day. The session name sits in the header, which stays in view while you scroll; clicking another session’s header takes you to it. By day, the name goes on the row itself, as text.</li>
+<li><b>Preview</b> is off by default and the choice is remembered. It opens on the left and does not move the list. It follows the pointer or the arrow keys after 150 ms and never takes the focus.</li>
+<li><b>No room on the left</b> (less than 280 px free in the window), the preview docks under the list, which gets shorter; the rows stay in place. The kinds stay the same: the popover keeps its width and goes over the sidebar.</li>
+<li><b>Page</b> shows as a still picture: a live page does not draw inside the popover. When the picture cannot be made, the preview says so and the row opens normally.</li>
+<li><b>Height</b> follows the content up to 384 px; while you type or filter it does not change.</li></ul>
+</div><script>const ICONS={"file":"<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\"/><path d=\"M14 2v5a1 1 0 0 0 1 1h5\"/><path d=\"M10 9H8\"/><path d=\"M16 13H8\"/><path d=\"M16 17H8\"/>","image":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" ry=\"2\"/><circle cx=\"9\" cy=\"9\" r=\"2\"/><path d=\"m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21\"/>","shapes":"<path d=\"M8.3 10a.7.7 0 0 1-.626-1.079L11.4 3a.7.7 0 0 1 1.198-.043L16.3 8.9a.7.7 0 0 1-.572 1.1Z\"/><rect x=\"3\" y=\"14\" width=\"7\" height=\"7\" rx=\"1\"/><circle cx=\"17.5\" cy=\"17.5\" r=\"3.5\"/>","globe":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20\"/><path d=\"M2 12h20\"/>","x":"<path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/>","layers":"<path d=\"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z\"/><path d=\"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12\"/><path d=\"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17\"/>","walk":"<path d=\"M13 5h8\"/><path d=\"M13 12h8\"/><path d=\"M13 19h8\"/><path d=\"m3 17 2 2 4-4\"/><path d=\"m3 7 2 2 4-4\"/>","search":"<path d=\"m21 21-4.34-4.34\"/><circle cx=\"11\" cy=\"11\" r=\"8\"/>","folder":"<path d=\"m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2\"/>","copy":"<rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\"/><path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\"/>","archive":"<rect width=\"20\" height=\"5\" x=\"2\" y=\"3\" rx=\"1\"/><path d=\"M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8\"/><path d=\"M10 12h4\"/>","panel":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M9 3v18\"/>","calendar":"<path d=\"M8 2v3\"/><path d=\"M16 2v3\"/><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"/><path d=\"M3 9h18\"/>","check":"<path d=\"M20 6 9 17l-5-5\"/>","trash":"<path d=\"M10 11v6\"/><path d=\"M14 11v6\"/><path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\"/><path d=\"M3 6h18\"/><path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\"/>","more":"<circle cx=\"12\" cy=\"12\" r=\"1\"/><circle cx=\"12\" cy=\"5\" r=\"1\"/><circle cx=\"12\" cy=\"19\" r=\"1\"/>"};
+const S={X:{t:'Refactor payment webhook retries and dead-letter handling',wt:'main',run:'work'},Y:{t:'Onboarding copy pass',wt:'feat/onboarding',run:'idle'},Z:{t:'Nightly import flake',wt:'fix/import',run:'idle'}};
+const KI={doc:'file',page:'globe',canvas:'shapes',walk:'walk',image:'image'};
+const DAYS=['Today','Yesterday','This week','Last week','Older'];
+const POOL={X:['retry-plan.md','retry-timeline.png','dead-letter-flow','Retry dashboard mockup','Replay checks','backoff-table.md','alerts.md','queue-depth.png','rollback-notes.md','error-budget.md','dispatch-sequence'],
+Y:['onboarding-copy.md','empty-state.png','First run flow','Welcome screen mockup','tone-guide.md','queue-retention-spec.md','step-illustrations.png','Copy review walk','headline-options.md','signup-funnel','invite-email.md','tour-checklist.md','avatar-set.png','plan-picker mockup','release-note.md','help-links.md','faq-draft.md','locale-gaps.md'],
+Z:['import-flake-report.md','failing-run.png','Fixture clock map','timezone-notes.md','Import checks','retry-window-spec.md','ci-log-excerpt.md','coverage-map','nightly-timing.png','fix-proposal.md','Import dashboard mockup','seed-data.md','parser-notes.md','utc-audit.md','runner-matrix','flake-history.png','lock-order.md','handoff.md','cron-table.md']};
+const kindOf=n=>/\.png$/.test(n)?'image':/\.md$/.test(n)?'doc':/mockup/.test(n)?'page':/walk|checks$/i.test(n)?'walk':'canvas';
+const st={data:'eleven',width:'wide'};
+let ITEMS=[];
+function build(){
+  const want={three:{X:[3,0]},eleven:{X:[3,7],Y:[2,6],Z:[0,4]},full:{X:[3,7],Y:[2,16],Z:[0,19]},closed:{X:[0,6],Y:[2,6],Z:[0,4]},search:{X:[3,7],Y:[2,16],Z:[0,19]},removed:{X:[3,7],Y:[2,16],Z:[0,19]}}[st.data];
+  ITEMS=[];
+  for(const[s,[o,c]]of Object.entries(want))for(let i=0;i<o+c;i++){const n=POOL[s][i];
+    let day=i<o?0:Math.min(4,1+Math.floor((i-o)/Math.max(1,c/3.5)));if(n==='queue-retention-spec.md')day=3;
+    ITEMS.push({id:s+i,n,s,k:kindOf(n),open:i<o,day,order:day*100+i,fresh:i===0&&o>0&&s==='X'||i===1&&s==='Y',nopic:n==='First run flow',gone:st.data==='removed'&&s==='Z'})}
+  if(['eleven','full','search','removed'].includes(st.data))ITEMS.push({id:'live',n:'localhost: retry dashboard',s:'X',k:'page',open:true,live:true,day:0,order:2});
+}
+const ic=n=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+const mark=s=>`<span class="mark ${s==='X'?'mine':'other'}"><i>${ic('layers')}</i></span>`;
+const FILL=['⏺ Bash(npm test -- webhooks/dispatch.spec.ts --reporter=verbose) · 41 passed, 1 skipped, 0 failed in 12.4s','  ⎿  ✓ retries a 503 response five times with exponential backoff and jitter, then dead-letters it','⏺ Update(src/webhooks/dispatch.ts) with 18 additions and 6 removals: the delay now doubles','  41      const delay = Math.min(BASE_MS * 2 ** attempt + jitter(), MAX_DELAY_MS)','⏺ The queue keeps the failure reason next to each event, so an operator can filter by status code.'];
+const pref=()=>localStorage.getItem('mock.artifacts.preview')==='1';
+let u,timer,menu=null;
+const fresh=()=>({open:true,scope:['full','removed','search'].includes(st.data)?'project':'session',q:st.data==='search'?'invoice':'',kind:'all',group:'session',hl:null,pick:null,shown:null,h:null,note:''});
+const age=a=>a.live?'live':['2m','1d','3d','8d','21d'][a.day];
+const match=a=>(!u.q||a.n.toLowerCase().includes(u.q.toLowerCase()))&&(u.kind==='all'||a.k===u.kind);
+const byTime=(a,b)=>b.open-a.open||a.order-b.order;
+function groups(){
+  const l=ITEMS.filter(a=>(u.scope==='project'||a.s==='X')&&match(a)).sort(byTime);
+  if(u.scope==='session')return[['Open',l.filter(a=>a.open)],['Earlier',l.filter(a=>!a.open)]].filter(g=>g[1].length).map(([t,x])=>({t,x}));
+  if(u.group==='day')return DAYS.map((t,d)=>({t,x:l.filter(a=>a.day===d).sort((a,b)=>b.open-a.open||a.order-b.order),who:true})).filter(g=>g.x.length);
+  const newest=s=>Math.min(...ITEMS.filter(a=>a.s===s).map(a=>a.order));
+  return Object.keys(S).sort((a,b)=>(b==='X')-(a==='X')||newest(a)-newest(b)).map(s=>({s,t:`${s==='X'?'This session':S[s].t} · ${S[s].wt}`,x:l.filter(a=>a.s===s)})).filter(g=>g.x.length);
+}
+const stateName=a=>a.fresh?(a.open?'New, open':'New'):a.open?'Open':'Closed';
+function row(a,who){
+  const tip=`${a.open?'Show the tab':'Reopen in a tab'}: ${a.n}`;
+  return`<div class="ar ${u.hl===a.id?'hl':''}" data-row="${a.id}"><button class="open" id="r-${a.id}" data-art="${a.id}" aria-label="${esc(`${tip}, from ${S[a.s].t}, ${age(a)}, ${stateName(a)}`)}" title="${esc(tip)}">${a.fresh||a.open?`<span class="state ${a.fresh?'s-new':'s-open'}" aria-hidden="true" title="${stateName(a)}"></span>`:''}<span class="cell">${ic(KI[a.k])}</span><span class="n">${a.n}</span>${who?`<span class="who">${a.s==='X'?'This session':S[a.s].t}</span>`:''}</button>
+  <span class="cells"><span class="cell">${a.gone?`<span role="img" aria-label="Worktree removed. Opens the kept copy" title="Worktree removed. Opens the kept copy">${ic('archive')}</span>`:''}</span></span>
+  <span class="slot"><span class="age">${age(a)}</span><span class="cells">${a.live?'':`<button class="cell more" data-more="${a.id}" title="More actions" aria-label="More actions" aria-haspopup="menu" aria-expanded="false" aria-describedby="r-${a.id}">${ic('more')}</button>`}</span></span></div>`}
+function listHTML(){
+  const g=groups();
+  if(!g.length){const n=ITEMS.filter(match).length;
+    if(u.q||u.kind!=='all')return`<div class="none">No artifact matches${u.q?` “${esc(u.q)}”`:' this filter'}.${u.scope==='session'&&n?`<button data-scope="project">Search the project (${n})</button>`:'<button data-clear>Clear</button>'}</div>`;
+    return`<div class="none">Nothing from this session yet.<button data-scope="project">See the ${ITEMS.length} in this project</button></div>`}
+  return g.map(x=>{const inner=`<span class="cell">${x.s==='X'?mark('X'):''}</span><span class="t">${x.t}</span><span class="num">${x.x.length}</span>`;
+    return`<div role="group" aria-label="${esc(x.t)}">${x.s&&x.s!=='X'?`<button class="sec" data-goto="${x.s}" title="Go to ${esc(S[x.s].t)}">${inner}</button>`:`<div class="sec">${x.s?inner:`<span class="t">${x.t}</span><span class="num">${x.x.length}</span>`}</div>`}${x.x.map(a=>row(a,x.who)).join('')}</div>`}).join('');
+}
+const flat=()=>groups().flatMap(g=>g.x);
+/* believable stills, one per kind */
+function art(a){
+  if(a.nopic)return`<div class="nopv">${ic(KI[a.k])}<b style="color:var(--color-text)">No preview</b><span>The picture could not be made. Open it to see it.</span></div>`;
+  const T='fill="var(--color-text-2)" font-size="10" font-family="var(--font-sans)"',box=(x,y,w,t)=>`<rect x="${x}" y="${y}" width="${w}" height="26" rx="5" fill="var(--color-surface)" stroke="var(--color-text-3)"/><text x="${x+w/2}" y="${y+17}" text-anchor="middle" ${T}>${t}</text>`;
+  let h='';
+  if(a.k==='doc')h=`<div class="doc"><h6>${a.n.replace(/\.md$/,'').replace(/-/g,' ').replace(/^./,c=>c.toUpperCase())}</h6><p>Failed events move to a dead-letter queue after <code>5</code> attempts, with exponential backoff.</p><ul><li>Replay one event or a time window</li><li>Keep the failure reason with each event</li><li>Alert above 50 queued events</li></ul><p>Open question: how long to keep them.</p></div>`;
+  if(a.k==='image')h=`<svg viewBox="0 0 296 220" role="img" aria-label="Chart image"><text x="16" y="20" ${T}>Queue depth, last 24 h</text><path d="M16 190H280M16 140H280M16 90H280M16 40H280" stroke="var(--color-border-2)"/>${[30,52,44,90,128,96,60,38,26,34].map((v,i)=>`<rect x="${24+i*26}" y="${190-v}" width="16" height="${v}" rx="2" fill="var(--color-accent)"/>`).join('')}</svg>`;
+  if(a.k==='canvas')h=`<svg viewBox="0 0 296 220" role="img" aria-label="Canvas picture"><path d="M94 49H122M172 62V98M172 124V160M122 173H94" stroke="var(--color-text-3)" fill="none"/>${box(14,36,80,'Webhook')}${box(122,36,100,'Dispatch')}${box(122,98,100,'Retry ×5')}${box(122,160,100,'Dead letter')}${box(14,160,80,'Replay')}</svg>`;
+  if(a.k==='walk')h=`<div class="walk"><span>4 of 6 checks done</span><div class="bar"><i></i></div>${['Open the dead-letter list','Filter by status code','Replay one event','Replay a time window','Raise the alert','Clear the queue'].map((t,i)=>`<div class="st"><span class="cell">${i<4?ic('check'):'·'}</span><span style="${i===4?'color:var(--color-text)':''}">${t}</span></div>`).join('')}</div>`;
+  if(a.k==='page')h=`<div class="site"><header></header><h6>Retry dashboard</h6><div class="kp"><span>Queued<br><b>12</b></span><span>Retried<br><b>340</b></span><span>Failed<br><b>3</b></span></div><div class="rows"><i></i><i></i><i></i><i></i><i></i></div></div><span class="badge">${a.live?'Last picture · open it for the live page':'Still picture, not the live page'}</span>`;
+  return h;
+}
+const pvInner=a=>a?`<div class="cap"><b>${a.n}</b><span>${a.s==='X'?'This session':S[a.s].t} · ${a.live?'live':age(a)+' ago'}${a.gone?' · kept copy, worktree removed':''}</span></div><div class="art">${art(a)}</div>`:'<div class="nopv" style="color:var(--color-text-2)">Nothing to preview.</div>';
+function popHTML(){
+  return`<div class="pop" role="dialog" aria-label="Artifacts">
+  <div class="top"><label class="q">${ic('search')}<input data-q value="${esc(u.q)}" placeholder="Search artifacts" aria-label="Search artifacts" aria-controls="alist" autocomplete="off"></label>
+   <span class="scope" role="group" aria-label="Scope">${['session','project'].map(v=>`<button data-scope="${v}" aria-pressed="${u.scope===v}" title="${v==='session'?'Only this session':'Every session in this project'}">${v[0].toUpperCase()+v.slice(1)}</button>`).join('')}</span>
+   <button class="ib" data-preview aria-pressed="${pref()}" title="Preview (Alt+P)" aria-label="Preview (Alt+P)">${ic('panel')}</button></div>
+  <div class="filters"><span class="chips" role="group" aria-label="Kind">${[['all','All'],['doc','Docs'],['page','Pages'],['canvas','Canvas'],['walk','Walks'],['image','Images']].map(([k,t])=>`<button data-kind="${k}" aria-pressed="${u.kind===k}">${t}</button>`).join('')}</span>
+   <span class="gby" role="group" aria-label="Group by">${u.scope==='project'?[['session','layers','Group by session'],['day','calendar','Group by day']].map(([v,i,t])=>`<button data-group="${v}" aria-pressed="${u.group===v}" title="${t}" aria-label="${t}">${ic(i)}</button>`).join(''):''}</span></div>
+  <div class="list scrollable" id="alist" data-list>${listHTML()}</div></div>`}
+const $=s=>document.querySelector('#frame '+s);
+function seal(){const open=ITEMS.filter(a=>a.s==='X'&&a.open).length;const t=open?`${open} artifacts open in this session`:'No artifact open. Show the index';
+  return ITEMS.length?`<button class="bub seal" data-seal aria-expanded="${u.open}" aria-label="${t}" title="${t}"><span class="cell">${ic('layers')}</span>${open?`<span class="num">${open}</span>`:''}</button>`:''}
+function shell(){
+  const p=ITEMS.find(a=>a.id===u.pick)||ITEMS.find(a=>a.s==='X'&&a.open);
+  return`<div class="app ${st.width}"><div class="cols"><nav class="side" aria-label="Sessions"><h4>Sessions</h4>${Object.keys(S).map(s=>`<span class="srow" aria-current="${s==='X'}" title="${S[s].t}"><span class="g"><span class="dot ${S[s].run}"></span></span><span class="tt">${S[s].t}</span></span>`).join('')}</nav>
+  <div class="group g-s"><div class="strip"><div class="tab on act"><span class="g"><span class="dot work"></span></span><span class="tt">${S.X.t}</span></div></div><div class="body"><div class="term"><div class="scroll">${Array.from({length:26},(_,n)=>`<div>${FILL[n%5]}</div>`).join('')}</div><div class="prompt">› <span class="caret"></span></div></div>${seal()}</div>${u.open?popHTML():''}</div>
+  <div class="group g-a"><div class="strip">${p?`<div class="tab on"><span class="g">${ic(KI[p.k])}</span><span class="tt">${p.n}</span><span class="cells"><button class="cell x" data-closetab="${p.id}" title="Close tab" aria-label="Close tab">${ic('x')}</button></span></div>`:''}</div>${p?`<div class="ph">${ic(KI[p.k])}<span class="file">${p.n}${p.gone?' · kept copy':''}</span><span class="cells">${mark(p.s)}</span></div>`:'<div class="ph"></div>'}<div class="body">${p?`<div style="position:absolute;inset:16px;font-size:12px">${art(p)}</div>`:'<div class="none">No artifact open.</div>'}</div></div></div></div>`}
+/* preview placement: left of the popover when 280px are free, else docked under the list */
+function place(){
+  document.querySelectorAll('#frame .pv').forEach(e=>e.remove());
+  const pop=$('.pop');if(!pop||!pref())return;
+  const app=$('.app'),a=app.getBoundingClientRect(),p=pop.getBoundingClientRect(),room=p.left-a.left-8;
+  const el=document.createElement('div');el.className='pv';el.setAttribute('role','region');el.setAttribute('aria-label','Preview');el.innerHTML=pvInner(ITEMS.find(x=>x.id===u.shown));
+  if(room>=280){const w=Math.min(296,room);el.style.cssText=`left:${p.left-a.left-4-w-1}px;top:${p.top-a.top-1}px;width:${w}px`;app.append(el)}else pop.append(el)}
+function paint(){
+  clearTimeout(timer);closeMenu();
+  const sc=$('[data-list]')?.scrollTop||0,had=document.activeElement?.matches?.('#frame input'),at=had?document.activeElement.selectionStart:null;
+  const list=flat();if(!list.some(a=>a.id===u.hl))u.hl=list[0]?.id??null;u.shown=u.hl;
+  document.getElementById('frame').innerHTML=shell();
+  const pop=$('.pop');if(!pop)return;
+  /* height follows the content, and is frozen while he types or filters */
+  if(u.h){pop.style.height=u.h+'px';pop.classList.add('locked')}
+  place();
+  /* a docked preview takes its room from the bottom of the list, so no row moves */
+  const l=$('[data-list]');l.scrollTop=sc;
+  const inp=$('input');if(had){inp.focus({preventScroll:true});inp.setSelectionRange(at,at)}
+  if(u.hl)inp.setAttribute('aria-activedescendant','r-'+u.hl);
+}
+const lock=()=>{if(!u.h){const p=$('.pop'),d=p.querySelector('.pv');u.h=p.offsetHeight-(d?d.offsetHeight+4:0)+(d?148:0)}};
+function render(){build();u=fresh();paint();
+  document.querySelectorAll('[data-set]').forEach(b=>{const[k,v]=b.dataset.set.split(':');const c=k==='theme'?(document.documentElement.dataset.theme||'dark'):st[k];b.setAttribute('aria-pressed',c===v)})}
+const focusInput=()=>$('input')?.focus({preventScroll:true});
+function removeArt(id){const l=flat(),i=l.findIndex(a=>a.id===id);ITEMS=ITEMS.filter(a=>a.id!==id);if(u.pick===id)u.pick=null;
+  if(!ITEMS.length){u.open=false;return paint()}
+  const n=flat(),next=n.length?n[Math.min(i,n.length-1)].id:null;u.hl=next;paint();next?$(`[id="r-${next}"]`).focus({preventScroll:true}):focusInput()}
+function openArt(id){const a=ITEMS.find(x=>x.id===id);a.open=true;a.fresh=false;u.pick=id;u.open=false;paint();$('[data-seal]').focus({preventScroll:true})}
+function toggle(open){u.open=open;if(open){u.h=null}paint();open?focusInput():$('[data-seal]').focus({preventScroll:true})}
+function togglePreview(){localStorage.setItem('mock.artifacts.preview',pref()?'0':'1');u.shown=u.hl;u.h=null;paint();focusInput()}
+function highlight(id,scroll){if(menu)return;u.hl=id;const inp=$('input');document.querySelectorAll('#frame .ar').forEach(r=>r.classList.toggle('hl',r.dataset.row===id));
+  inp?.setAttribute('aria-activedescendant','r-'+id);if(scroll)$(`[data-row="${id}"]`).scrollIntoView({block:'nearest'});
+  clearTimeout(timer);timer=setTimeout(()=>{u.shown=id;const e=$('.pv');if(e)e.innerHTML=pvInner(ITEMS.find(x=>x.id===id))},150)}
+document.addEventListener('click',e=>{const b=e.target.closest('button');
+  if(b?.dataset.set){const[k,v]=b.dataset.set.split(':');if(k==='theme'){v==='light'?document.documentElement.dataset.theme='light':delete document.documentElement.dataset.theme;document.querySelectorAll('[data-set^=theme]').forEach(x=>x.setAttribute('aria-pressed',x===b))}else{st[k]=v;render()}return}
+  if(!b||!b.closest('#frame'))return;const d=b.dataset;
+  if('seal'in d)return toggle(!u.open);
+  if(d.art)return openArt(d.art);
+  if(d.more)return openMenu(d.more,b);
+  if(d.closetab){ITEMS.find(a=>a.id===d.closetab).open=false;u.pick=null;return paint()}
+  if('preview'in d)return togglePreview();
+  if(d.scope){u.scope=d.scope;u.h=null;paint();return focusInput()}
+  if(d.group){u.group=d.group;paint();return focusInput()}
+  if(d.kind){lock();u.kind=d.kind;paint();return focusInput()}
+  if('clear'in d){u.q='';u.kind='all';paint();return focusInput()}
+  if(d.goto){u.open=false;paint();$('[data-seal]').focus({preventScroll:true})}});
+document.addEventListener('input',e=>{if(!e.target.matches('#frame input'))return;lock();u.q=e.target.value;paint()});
+document.addEventListener('mouseover',e=>{const r=e.target.closest&&e.target.closest('#frame [data-row]');if(r&&r.dataset.row!==u.hl)highlight(r.dataset.row)});
+document.addEventListener('focusin',e=>{const r=e.target.closest&&e.target.closest('#frame [data-row]');if(r)highlight(r.dataset.row)});
+document.addEventListener('keydown',e=>{if(!u.open||!e.target.closest('#frame'))return;
+  if(e.key==='Escape'){e.preventDefault();return toggle(false)}
+  if(e.altKey&&e.code==='KeyP'){e.preventDefault();return togglePreview()}
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const l=flat();if(!l.length)return;const i=l.findIndex(a=>a.id===u.hl);const n=l[Math.max(0,Math.min(l.length-1,i+(e.key==='ArrowDown'?1:-1)))].id;
+    if(!e.target.matches('input'))focusInput();return highlight(n,true)}
+  if(e.key==='Enter'&&e.target.matches('input')){e.preventDefault();if(u.hl)openArt(u.hl);return}
+  /* typing anywhere in the popover goes to the search */
+  if(e.key.length===1&&e.key!==' '&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&e.target.closest('.pop')&&!e.target.matches('input'))focusInput()});
+/* row menu: SessionMenu anatomy */
+function closeMenu(focusRow){if(!menu)return;const{el,id}=menu;menu=null;el.remove();
+  const r=document.querySelector(`#frame [data-row="${id}"]`);r?.classList.remove('menu-open');r?.querySelector('[data-more]')?.setAttribute('aria-expanded','false');
+  if(focusRow)r?.querySelector('.open').focus({preventScroll:true})}
+function openMenu(id,btn,pt){
+  closeMenu();clearTimeout(timer);
+  const r=$(`[data-row="${id}"]`),el=document.createElement('div');el.className='menu anim-fade-in-scale';el.setAttribute('role','menu');el.setAttribute('aria-label','More actions');
+  el.innerHTML=`<button role="menuitem" tabindex="-1" data-mi="files">${ic('folder')}<span>Show in files</span></button><button role="menuitem" tabindex="-1" data-mi="copy">${ic('copy')}<span>Copy path</span></button><div class="sep" role="separator"></div><button role="menuitem" tabindex="-1" data-mi="remove" class="danger" title="Remove (moves the copy to the trash)" aria-label="Remove (moves the copy to the trash)">${ic('trash')}<span>Remove</span></button>`;
+  document.body.append(el);menu={el,id};
+  r.classList.add('menu-open');r.querySelector('[data-more]').setAttribute('aria-expanded','true');
+  /* stay inside the app window: below the ⋮ (or at the pointer), flipped up when it does not fit */
+  const a=$('.app').getBoundingClientRect(),k=(btn||r.querySelector('[data-more]')).getBoundingClientRect();
+  const w=el.offsetWidth,h=el.offsetHeight,bottom=Math.min(a.bottom,innerHeight)-8,top=pt?pt.y:k.bottom+2;
+  const up=top+h>bottom;el.style.top=Math.max(8,up?(pt?pt.y:k.top-2)-h:top)+'px';
+  el.style.left=Math.max(a.left+8,Math.min(pt?pt.x:k.right-w,Math.min(a.right,innerWidth)-8-w))+'px';
+  el.style.transformOrigin=up?'bottom right':'top right';
+  el.querySelector('button').focus({preventScroll:true});
+}
+document.addEventListener('contextmenu',e=>{const r=e.target.closest&&e.target.closest('#frame [data-row]');if(menu&&menu.el.contains(e.target))return e.preventDefault();
+  if(!r||!r.querySelector('[data-more]')){closeMenu();return}
+  e.preventDefault();openMenu(r.dataset.row,null,e.button===2?{x:e.clientX,y:e.clientY}:null)});
+/* while open: a click outside only closes it, and nothing scrolls under it */
+document.addEventListener('click',e=>{if(!menu)return;const mi=e.target.closest('[data-mi]');
+  if(mi){e.stopPropagation();const id=menu.id;if(mi.dataset.mi==='remove'){closeMenu();return removeArt(id)}return closeMenu(true)}
+  if(!menu.el.contains(e.target)){e.stopPropagation();e.preventDefault();closeMenu(true)}},true);
+document.addEventListener('wheel',e=>{if(menu)e.preventDefault()},{passive:false,capture:true});
+window.addEventListener('resize',()=>closeMenu(true));
+document.addEventListener('keydown',e=>{
+  if(menu){const items=[...menu.el.querySelectorAll('button')],i=items.indexOf(document.activeElement);
+    if(e.key==='Escape'||e.key==='Tab'||e.key==='ArrowLeft'){e.preventDefault();e.stopImmediatePropagation();return closeMenu(true)}
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();e.stopImmediatePropagation();items[(i+(e.key==='ArrowDown'?1:-1)+items.length)%items.length].focus()}
+    return}
+  const t=e.target;if(!t.closest||!t.closest('#frame'))return;
+  if(e.key==='ArrowRight'){const id=t.matches('.open')?t.dataset.art:t.matches('input')&&t.selectionStart===t.value.length&&t.selectionEnd===t.value.length?u.hl:null;
+    const m=id&&$(`[data-row="${id}"] [data-more]`);if(m){e.preventDefault();m.focus({preventScroll:true})}}
+  else if(e.key==='ArrowLeft'&&t.matches('[data-more]')){e.preventDefault();t.closest('[data-row]').querySelector('.open').focus({preventScroll:true})}},true);
+render();focusInput();
+</script></body></html>
