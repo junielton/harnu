@@ -14,13 +14,15 @@ import { asRecord, textResult } from './tool-result'
 export const CANVAS_PICTURE_COMMAND = 'canvas.picture'
 /** The bridge has one deadline for every command; a picture has its own, shorter one. */
 export const CANVAS_PICTURE_TIMEOUT_MS = 10_000
+/** An export is drawn at up to 8192 px a side, far more than a session's picture. */
+export const CANVAS_EXPORT_TIMEOUT_MS = 60_000
 
 export type CanvasPictureCode = 'NO_WINDOW' | 'PICTURE_TIMEOUT' | 'PICTURE_FAILED' | 'EMPTY_BOARD'
 
 export type CanvasPicture =
   | {
       ok: true
-      /** The PNG, base64. */
+      /** The PNG, base64; or the SVG file's text. */
       data: string
       /** Image pixels, and image pixels per board unit. */
       size: { width: number; height: number; scale: number }
@@ -29,12 +31,18 @@ export type CanvasPicture =
   /** `reason`: what the window said went wrong, when it said anything. */
   | { ok: false; code: CanvasPictureCode; reason?: string }
 
-/** The picture of `doc`, the board saved at `path`, zoomed on `ids` when given. */
+/**
+ * The picture of `doc`, the board saved at `path`, zoomed on `ids` when given. With `size:
+ * 'export'` it is the exported image: 2 px per board unit, only the cells `ids` names, no problems;
+ * and with `format: 'svg'` that image as an SVG file, in board units.
+ */
 export async function requestCanvasPicture(
   bridge: CommandBridge | undefined,
   path: string,
   doc: CanvasDocument,
-  ids?: string[]
+  ids?: string[],
+  size?: 'export',
+  format?: 'svg'
 ): Promise<CanvasPicture> {
   if (doc.nodes.length === 0) return { ok: false, code: 'EMPTY_BOARD' }
   if (!bridge) return { ok: false, code: 'NO_WINDOW' }
@@ -42,8 +50,14 @@ export async function requestCanvasPicture(
   try {
     answer = await bridge.dispatch(
       CANVAS_PICTURE_COMMAND,
-      { doc, dir: dirname(path), ...(ids ? { ids } : {}) },
-      CANVAS_PICTURE_TIMEOUT_MS
+      {
+        doc,
+        dir: dirname(path),
+        ...(ids ? { ids } : {}),
+        ...(size ? { size } : {}),
+        ...(format ? { format } : {})
+      },
+      size ? CANVAS_EXPORT_TIMEOUT_MS : CANVAS_PICTURE_TIMEOUT_MS
     )
   } catch (err) {
     const code = err instanceof CommandBridgeError ? err.code : ''

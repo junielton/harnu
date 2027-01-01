@@ -325,7 +325,7 @@ function relativeInside(rootReal: string, candidate: string): string | null {
  * existing ancestor, and one that cannot be proven inside (it holds `..` and is not there, or it is a
  * dangling symlink) is null.
  */
-function resolveInsideRepo(root: string, ref: string): string | null {
+export function resolveInsideRepo(root: string, ref: string): string | null {
   let rootReal: string
   try {
     rootReal = realpathSync(root)
