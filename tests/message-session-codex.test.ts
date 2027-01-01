@@ -521,6 +521,14 @@ describe.skipIf(process.platform === 'win32')('message_session to a Codex sessio
           }
         )
 
+        it('another session goes on getting messages', async () => {
+          const [p, other] = [await open(), await open()]
+          await newInGap(p)
+          expect((await message(p.address)).isError).toBe(true)
+          expect((await message(other.address)).json).toMatchObject({ status: 'delivered' })
+          expect(lines(other)).toHaveLength(1)
+        })
+
         it('a message that waited does not go, and its notice says what brings them back', async () => {
           vi.useFakeTimers({
             toFake: ['setTimeout', 'clearTimeout', 'Date'],

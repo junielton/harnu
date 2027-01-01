@@ -257,6 +257,134 @@ describe('a read-only session, and what ran in a conversation of its before Harn
   })
 })
 
+describe('a Codex that refuses who answers', () => {
+  const MAY = { requestsSeen: 'not-all' }
+  const idAt = (ms: number, n = 0): string => codexId(Date.now() + ms, n)
+  /** Codex refuses the setting until the answer is called. */
+  const refusing = (): (() => void) => {
+    const answer = h.codex.scripted('thread/settings/update')
+    h.codex.on('thread/settings/update', (c) => c.fail('no'))
+    return () => h.codex.on('thread/settings/update', answer)
+  }
+
+  it('of a conversation found in a gap: the row says so before its first prompt', async () => {
+    await launch()
+    const id = idAt(1000)
+    refusing()
+    await gap(() => void (open[id] = {}))
+    expect(boundTo()).toEqual(['thr-1'])
+    await vi.waitFor(() => expect(told()).toEqual([['thr-1', MAY]]))
+    // Where the terminal is, is not in doubt.
+    expect(left()).toEqual(['thr-1'])
+  })
+
+  it('Harnu tries again by itself until Codex takes it, and then no more', async () => {
+    await h.adapter.dispose()
+    await setUp(5)
+    await launch()
+    const id = idAt(1000)
+    const takes = refusing()
+    await gap(() => void (open[id] = {}))
+    await vi.waitFor(() => expect(updates().length).toBeGreaterThan(3))
+    const warned = h.logged.length
+    await tick(30)
+    expect(h.logged).toHaveLength(warned)
+    expect(left()).toEqual(['thr-1'])
+    takes()
+    await vi.waitFor(() => expect(open[id].reviewer).toBe('user'))
+    await tick(20)
+    const sentBy = updates().length
+    await tick(40)
+    expect(updates()).toHaveLength(sentBy)
+    Object.assign(open[id], { status: ACTIVE, turnAt: Date.now() + 2000 })
+    s.startTurn(id, 'n1')
+    await vi.waitFor(() => expect(boundTo()).toEqual(['thr-1', id]))
+    await tick(20)
+    expect(JSON.stringify(told())).not.toContain('model')
+  })
+
+  it('also when it cannot describe the conversation', async () => {
+    await h.adapter.dispose()
+    await setUp(5)
+    await launch()
+    const id = idAt(1000)
+    const takes = refusing()
+    h.codex.on('thread/read', (c) => c.fail('no'))
+    await gap(() => void (open[id] = {}))
+    takes()
+    await vi.waitFor(() => expect(open[id].reviewer).toBe('user'))
+  })
+
+  it('of one the row does not go to, which worked in the gap: tried again too', async () => {
+    await h.adapter.dispose()
+    await setUp(5)
+    await launch()
+    const [a, b] = [idAt(1000, 1), idAt(2000, 2)]
+    const answer = h.codex.scripted('thread/settings/update')
+    let fails = true
+    h.codex.on('thread/settings/update', (c) =>
+      fails && c.params.threadId === a ? c.fail('no') : answer(c)
+    )
+    await gap(() => {
+      open[a] = { turnAt: Date.now() + 1000 }
+      open[b] = { turnAt: Date.now() + 4000 }
+    })
+    expect(boundTo()).toEqual(['thr-1', b])
+    await vi.waitFor(() =>
+      expect(updates().filter((u) => u.threadId === a).length).toBeGreaterThan(2)
+    )
+    fails = false
+    await vi.waitFor(() => expect(open[a].reviewer).toBe('user'))
+  })
+
+  it.each(['found in a gap', 'of an ordinary /new'])(
+    'at each turn of the one on the row, %s, until it is taken',
+    async (how) => {
+      await launch()
+      const id = idAt(1000)
+      const takes = refusing()
+      if (how === 'found in a gap') await gap(() => void (open[id] = {}))
+      else {
+        open[id] = {}
+        s.threadStarted(id)
+        await vi.waitFor(() => expect(told()).toEqual([[id, { requestsAnsweredBy: 'model' }]]))
+      }
+      for (const turn of ['n1', 'n2', 'n3']) {
+        const before = updates().length
+        Object.assign(open[id], { status: ACTIVE, turnAt: Date.now() + 2000 })
+        s.startTurn(id, turn)
+        await vi.waitFor(() => expect(updates().length).toBeGreaterThan(before))
+        await vi.waitFor(() => expect(told()).toContainEqual([id, { requestsAnsweredBy: 'model' }]))
+        open[id].status = IDLE
+        if (turn === 'n3') takes()
+        s.endTurn(id, turn)
+        await tick(20)
+      }
+      await vi.waitFor(() => expect(open[id].reviewer).toBe('user'))
+      await vi.waitFor(() =>
+        expect(told().at(-1)).toEqual([id, { requestsAnsweredBy: 'operator' }])
+      )
+      expect(told()).toContainEqual([expect.anything(), MAY])
+      const all = updates().length
+      s.startTurn(id, 'n4')
+      await tick(20)
+      expect(updates()).toHaveLength(all)
+    }
+  )
+
+  it('one that refuses does not hear it over and over between two turns', async () => {
+    await launch()
+    refusing()
+    open['new-1'] = {}
+    s.threadStarted('new-1')
+    await tick(20)
+    s.startTurn('new-1', 'n1')
+    s.endTurn('new-1', 'n1')
+    await tick(60)
+    expect(updates().length).toBeLessThanOrEqual(3)
+  })
+})
+
 describe('the settings of a /new that went with the connection', () => {
   const lostWith = async (posture: Posture, turnAt: (now: number) => number): Promise<string> => {
     await launch(posture)
@@ -276,6 +404,15 @@ describe('the settings of a /new that went with the connection', () => {
 
   it('a turn ran there in the gap: the row says what may have happened', async () => {
     const id = await lostWith('read-only', (now) => now + 1000)
+    expect(told()).toContainEqual([id, { requestsSeen: 'not-all', readOnlySoFar: 'maybe-not' }])
+  })
+
+  it('Codex cannot say whether one ran there: the row says what may have happened', async () => {
+    const turns = h.codex.scripted('thread/turns/list')
+    h.codex.on('thread/turns/list', (c) =>
+      server.frames.some((f) => f.method === 'thread/loaded/list') ? c.fail('no') : turns(c)
+    )
+    const id = await lostWith('read-only', (now) => now - 60_000)
     expect(told()).toContainEqual([id, { requestsSeen: 'not-all', readOnlySoFar: 'maybe-not' }])
   })
 
