@@ -2715,19 +2715,40 @@ test.describe('canvas arrows by hand (S-2)', () => {
     }
 
     await showBoard(board)
+    // Neither dot has anything to undo, so the double press is a press on the line: it writes.
     for (const [what, edge, dot] of [
-      ['a double-click on a filled dot', 'e-b', pathDot('e-b', 'add', 0)],
-      ['a double-click on a run nobody moved', 'e-r', pathDot('e-r', 'run', 1)]
+      ['a double-click on a filled dot writes', 'e-b', pathDot('e-b', 'add', 0)],
+      ['a double-click on a run nobody moved writes', 'e-r', pathDot('e-r', 'run', 1)]
     ] as const) {
       await test.step(what, async () => {
         await clickLine(edge)
         await page.waitForTimeout(450)
+        const was = await linePathD(edge)
         await page.mouse.dblclick(...xy(centre(await boxOf(dot))))
-        await page.waitForTimeout(450)
+        await expect(writer).toBeVisible()
+        await page.keyboard.press('Escape')
+        await expect.poll(() => linePathD(edge)).toBe(was)
         await untouched()
       })
     }
 
+    await test.step('the text written from the middle of a selected arrow is kept', async () => {
+      const straight: SavedEdge = { id: 'e-s', source: 'n-a', target: 'n-b', origin: 'agent' }
+      await showBoard(shapeBoard([node('n-a', 'box', 0, 0, 140, 60), far('n-b')], [straight]))
+      await clickLine('e-s')
+      await page.waitForTimeout(450)
+      const before = await boardNow()
+      await page.mouse.dblclick(...xy(centre(await boxOf(pathDot('e-s', 'add', 0)))))
+      await expect(writer).toBeVisible()
+      await page.keyboard.type('mid')
+      await page.keyboard.press('Enter')
+      await expect.poll(() => labelText('e-s')).toBe('mid')
+      const edge = (await saveAndRead()).edges[0]
+      expect([edge.label, edge.props?.path], 'the text, and no bend').toEqual(['mid', undefined])
+      await expectOneStep(before)
+    })
+
+    await showBoard(board)
     const host = await boxOf(pane().getByTestId('diagram-canvas-host'))
     const out = { x: host.x - 120, y: host.y + 200 }
     for (const [what, edge, dot] of [

@@ -7162,9 +7162,12 @@ none of it is saved or appears in a picture or an export.
   - _Bending._ Dragging a dot between two points adds a bend, dragging a bend moves it by as much
     as the pointer moves. A bend released within 6px of the straight line between its neighbours is
     removed, and so is a double-clicked one. At most 20; at the limit the dots between bends are
-    not shown. A double-click on a filled dot, or on the dot of a run that was not moved, does
-    nothing and opens no text. A dot is double-clicked only when it was
-    there for the first press: on an arrow that press selects, the double-click writes.
+    not shown.
+  - _Double-click on a dot._ On a dot with something to undo (a bend, or a moved run) it undoes
+    it. On any other dot along the line (a filled one, or the dot of a run nobody moved) it writes,
+    as a double-click beside the dot does; a drag from that dot still adds the bend or moves the
+    run. A bend or a moved run is undone only when its dot was there for the first press: on an
+    arrow that press selects, the double-click writes.
   - _Moving a run._ The run follows the pointer. An arrow with no runs first takes the ones it is
     drawn with, less the first and the last. Within 6px of the next run the same way it takes that
     place and the two become one. A double-click on the dot of a moved run takes it out; with no

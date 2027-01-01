@@ -278,7 +278,7 @@ Press **Automatic** to give the arrow back to Harnu. It is a full reset of the p
 
 Select one arrow and more dots appear along its line. A **filled** dot starts something new; a **hollow** one is something you already placed. You can also drag the line itself, away from any dot.
 
-- **Bends.** Drag a dot between two ends to add a bend there, and drag a bend to move it. Double-click a bend, or drag it back onto the straight line between its neighbours, to remove it. An arrow holds up to 20.
+- **Bends.** Drag a dot between two ends to add a bend there, and drag a bend to move it. Double-click a bend, or drag it back onto the straight line between its neighbours, to remove it. An arrow holds up to 20. A double-click on a filled dot has nothing to undo, so it writes on the arrow.
 - **Level and upright stretches.** On an arrow drawn with square turns, a drag moves one whole stretch sideways instead. Bring it close to the next stretch the same way and the two join into one. Double-click its hollow dot to give it back.
 - **Which you get.** An arrow with square turns (Elbow, or an Automatic arrow that has corners) moves stretches. A Straight or Curve arrow, and an Automatic one that is one straight or slanted line, takes bends. The panel then shows **Curve** for an arrow with bends and **Elbow** for one with moved stretches.
 - **Keeping it.** Each drag is one undo step, and letting go outside the pane puts the path back. The ends stay on their shapes, and the path is saved with the board. Move both shapes together and the path goes with them. Move an end to another shape and moved stretches are dropped, while bends stay.
@@ -294,7 +294,7 @@ To point one arrow the other way, select it alone and press **Reverse arrow** in
 
 ### Writing on an arrow, and moving its text
 
-**Double-click** an arrow or its label, in Select, Hand or Arrow, or select one arrow and press **Enter**. The text opens on the line, in the label's own tag, and widens as you type. A double-click a few pixels off the line counts too.
+**Double-click** an arrow or its label, in Select, Hand or Arrow, or select one arrow and press **Enter**. The text opens on the line, in the label's own tag, and widens as you type. A double-click a few pixels off the line counts too, and so does one on a filled dot of a selected arrow.
 
 - **Enter** or a click elsewhere keeps the text, **Esc** throws it away. An empty text (or only spaces) removes the label, and a spot you had chosen for it goes with it.
 - One line, up to 2000 characters. Each change is one undo step.

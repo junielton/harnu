@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2027-01-01
+
+### Changed
+
+- A double-click in the middle of a selected canvas arrow, on its filled dot, now writes the arrow's text. It used to do nothing.
+
 ## 2026-12-31
 
 ### Added
