@@ -327,7 +327,8 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter & 
       saved = undefined
       await Promise.all([sessions.releaseAll(), borrowed.stop(), trust.stop()])
     },
-    launch: (req) => open(req),
+    // An agent's prompt the operator started: they answer, whatever their config says of their own sessions.
+    launch: (req) => open(req.askedByAgent && !req.posture ? { ...req, posture: 'ask' } : req),
     resume: (req) => open(req, { resumeId: req.nativeId }),
     fork: (req) => open(req, { forkId: req.fromNativeId }),
     async interrupt(ref): Promise<void> {

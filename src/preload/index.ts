@@ -714,6 +714,8 @@ interface PtyCreateOpts {
    * treats it as `'operator'` (fail closed).
    */
   spawnedBy?: 'operator' | 'agent'
+  /** T545 stp-11: the ticket main sent with an agent's request, given back once with its start. */
+  agentStart?: string
   /**
    * T545 D1: launch an experimental agent client (one the `experimentalClients` flag turned on)
    * through its adapter. Only with the default `kind`; with a `sessionKey` (a sidebar row of that

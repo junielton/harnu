@@ -386,7 +386,7 @@ describe('resolveAgentLaunch', () => {
         expect(narrow.calls[0].req.posture).toBe('read-only')
       })
 
-      it('an agent’s session no person opened is told apart (T545 stp-11)', async () => {
+      it('the start Harnu makes for an agent is told apart (T545 stp-11)', async () => {
         const told = async (opts: object): Promise<unknown> => {
           const d = deps(CODEX({}))
           d.adapterFor = () => ({
@@ -397,12 +397,16 @@ describe('resolveAgentLaunch', () => {
             }
           })
           await resolveAgentLaunch({ ...row, ...opts }, d)
-          return d.calls[0].req.unattended
+          const { unattended, askedByAgent } = d.calls[0].req
+          return unattended ? 'a model' : askedByAgent ? 'the operator, for an agent' : undefined
         }
         const again = { resumeNativeId: 'thr-1' }
-        expect(await told({ startedByAgent: true })).toBe(true)
-        expect(await told({ startedByAgent: true, ...again })).toBeUndefined()
-        expect(await told({ startedByAgent: true, forkFromNativeId: 'thr-1' })).toBeUndefined()
+        const agents = { startedByAgent: true, unattended: true }
+        expect(await told(agents)).toBe('a model')
+        expect(await told({ startedByAgent: true })).toBe('the operator, for an agent')
+        expect(await told({ unattended: true })).toBeUndefined()
+        expect(await told({ ...agents, ...again })).toBeUndefined()
+        expect(await told({ ...agents, forkFromNativeId: 'thr-1' })).toBeUndefined()
         expect(await told({})).toBeUndefined()
         expect(await told(again)).toBeUndefined()
       })

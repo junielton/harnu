@@ -176,6 +176,19 @@ describe('a session an agent starts', () => {
     expect(sent('thread/start')).toEqual([{ cwd: CWD, approvalsReviewer: 'user' }])
   })
 
+  it('an agent’s prompt the operator starts asks the operator, whatever the config says', async () => {
+    config({ approval_policy: 'never', sandbox_mode: 'danger-full-access' })
+    await start({ unattended: undefined, askedByAgent: true })
+    expect(sent('thread/start')[0]).toMatchObject({ ...AUTO, approvalsReviewer: 'user' })
+    expect(told()).toEqual([])
+    expect(trusted).toEqual(['ask'])
+  })
+
+  it('and keeps a saved Read only', async () => {
+    await start({ unattended: undefined, askedByAgent: true, posture: 'read-only' })
+    expect(sent('thread/start')[0]).toMatchObject({ sandbox: 'read-only' })
+  })
+
   it('the operator’s own rules for the model reach it, a project’s do not', async () => {
     config({ auto_review: { policy: 'mine' } }, { auto_review: { policy: 'of the project' } })
     await start()

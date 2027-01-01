@@ -2,6 +2,7 @@ import { DEFAULT_SESSION_PROVIDER, isBareSessionUuid } from '../shared/session-i
 import { randomUUID } from 'crypto'
 import type { LaunchRequest, Posture, ProviderId } from '../shared/agent-adapter'
 import { manifestReceivesMessages, resolveAgentLaunch } from './agent-launch'
+import { takeAgentStart } from './agent-start'
 import { app, ipcMain, BrowserWindow } from 'electron'
 import os from 'os'
 import { existsSync, readdirSync, rmSync } from 'fs'
@@ -551,6 +552,8 @@ export interface CreateOpts {
    * operator's own session to agent traffic.
    */
   spawnedBy?: SpawnOrigin
+  /** T545 stp-11: main's own ticket for the one start it makes for an agent's request (`agent-start.ts`). */
+  agentStart?: string
   /**
    * T545 D1: launch an agent client other than Claude Code (an experimental one the flag turned
    * on), through its adapter. Only with `kind: 'shell'` (the default), so the PTY is never parked
@@ -2487,6 +2490,14 @@ async function createPtyUnguarded(
   ) {
     opts = { ...opts, spawnedBy: origin ?? 'operator' }
   }
+  // Spent here, whatever comes of this start.
+  const unattended =
+    opts.agent !== undefined &&
+    takeAgentStart(opts.agentStart, {
+      provider: opts.agent.provider,
+      folder: opts.cwd ?? '',
+      prompt: opts.agent.prompt
+    })
   if (opts.agent && (opts.kind ?? 'shell') !== 'shell') {
     throw new Error('An agent client launch takes no Claude kind')
   }
@@ -2873,6 +2884,7 @@ async function createPtyUnguarded(
       ...(opts.agent.prompt ? { prompt: opts.agent.prompt } : {}),
       ...(opts.agent.options !== undefined ? { options: opts.agent.options } : {}),
       startedByAgent: opts.agentControlled === true || opts.spawnedBy === 'agent',
+      unattended,
       endsRow: () => failLaunch(launch),
       // T545 E8, F5: read only for a client whose manifest takes instructions. One with a text of its
       // own gets that; the others are told what a Claude session is.

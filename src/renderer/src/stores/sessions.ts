@@ -1780,8 +1780,27 @@ export const useSessionsStore = defineStore('sessions', () => {
   // until its `immediate` drain watcher runs.
   const agentBootQueue = ref<string[]>([])
 
-  /** Enqueue a synthetic id for a guaranteed background boot (dedup, FIFO). */
-  function enqueueAgentBoot(syntheticId: string): void {
+  /**
+   * T545 stp-11: main's tickets for the starts it asked for, by row. They belong to the queued start and
+   * never to the row: whoever starts the row any other way has none. `shown`: the row was put on screen
+   * as it was made, so the start that comes from there is still the one main asked for.
+   */
+  const agentStarts = new Map<string, { ticket: string; shown: boolean }>()
+
+  /** The ticket of this start, once. A click on the row takes it away: the start is the operator's then. */
+  function takeAgentStart(syntheticId: string, by: 'queue' | 'screen'): string | undefined {
+    const start = agentStarts.get(syntheticId)
+    agentStarts.delete(syntheticId)
+    return start && (by === 'queue' || start.shown) ? start.ticket : undefined
+  }
+
+  /**
+   * Enqueue a synthetic id for a guaranteed background boot (dedup, FIFO). `agentStart`: main's ticket,
+   * when it asked for this start. A retry has none.
+   */
+  function enqueueAgentBoot(syntheticId: string, agentStart?: string): void {
+    if (agentStart) agentStarts.set(syntheticId, { ticket: agentStart, shown: false })
+    else agentStarts.delete(syntheticId)
     if (agentBootQueue.value.includes(syntheticId)) return
     agentBootQueue.value = [...agentBootQueue.value, syntheticId]
   }
@@ -1800,6 +1819,7 @@ export const useSessionsStore = defineStore('sessions', () => {
 
   /** Drop a synthetic id from the pending boot queue (e.g. it was dismissed). */
   function dequeueAgentBoot(syntheticId: string): void {
+    agentStarts.delete(syntheticId)
     if (!agentBootQueue.value.includes(syntheticId)) return
     agentBootQueue.value = agentBootQueue.value.filter((id) => id !== syntheticId)
   }
@@ -4333,13 +4353,15 @@ export const useSessionsStore = defineStore('sessions', () => {
     // Dedupe: surface the existing LIVE synthetic instead of spawning a second.
     // A dead one (completed/failed) is skipped — see doc comment above. A synthetic of another
     // client is never the answer to this one's ask (T545 D3). Neither is one whose client already named
-    // its session (T545 F5): it reads as new until the client lists it, but it is not blank.
+    // its session (T545 F5): it reads as new until the client lists it, but it is not blank. Nor is one an
+    // agent or a card made (T545 stp-11): it holds their prompt, and the operator's own choices would be lost.
     const existing = folder.sessions.find(
       (s) =>
         s.synthetic === true &&
         s.taskState !== 'completed' &&
         s.taskState !== 'failed' &&
         s.idFromClient !== true &&
+        s.spawnedBy !== 'agent' &&
         s.provider === provider
     )
     if (existing) {
@@ -4542,7 +4564,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     agent: AgentSession,
     prePrompt?: string,
     bootOverride?: { model?: string; effort?: string },
-    opts?: { provider?: ProviderId }
+    opts?: { provider?: ProviderId; agentStart?: string }
   ): void {
     const folder = findFolderByPath(agent.folderPath)
     if (!folder) return
@@ -4624,9 +4646,13 @@ export const useSessionsStore = defineStore('sessions', () => {
     // never unmounted, by whichever view is foreground — see App.vue's
     // `showTerminalForeground`), so this grab drains the queue regardless of
     // what the operator is currently looking at.
-    enqueueAgentBoot(agent.syntheticId)
+    enqueueAgentBoot(agent.syntheticId, opts?.agentStart)
     armAgentBootDeadline(agent.syntheticId)
-    if (selectedId.value === null) selectedId.value = agent.syntheticId
+    if (selectedId.value === null) {
+      selectedId.value = agent.syntheticId
+      const start = agentStarts.get(agent.syntheticId)
+      if (start) start.shown = true
+    }
   }
 
   /**
@@ -8147,6 +8173,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     armAgentBootDeadline,
     armAgentCorrelationForBoot,
     takeAgentBoots,
+    takeAgentStart,
     retrySyntheticBoot,
     markSyntheticBootFailed,
     // Injection watchdog escalation (docs/specs/2026-07-15-preprompt-injection-watchdog.md).

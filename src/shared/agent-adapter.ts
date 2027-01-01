@@ -286,10 +286,12 @@ export interface LaunchRequest {
   /** T545 D3: the session's first prompt, run as soon as it starts. Never on a resume. */
   prompt?: string
   /**
-   * T545 stp-11: a new session an agent starts, so nobody may be there to answer it. Never on a resume or
-   * a fork: a person does those, and who started the conversation may not be known.
+   * T545 stp-11: the one start Harnu makes for an agent's request, so nobody may be there to answer it.
+   * Never on a resume or a fork: a person does those, and who started the conversation may not be known.
    */
   unattended?: true
+  /** T545 stp-11: a new session with an agent's prompt that the operator started, so they answer it. */
+  askedByAgent?: true
 }
 
 export interface LaunchResult {

@@ -616,6 +616,25 @@ describe('an experimental agent client in the PTY host', () => {
     h.spawned.at(-1)!.exit({ exitCode: 0 })
   })
 
+  // `/clear` in a Claude Code session gives its row a new id, and the session stays whose it was.
+  it.each(['agent', 'operator'])(
+    'a Claude Code row takes its origin along to its new ids: %s',
+    async (whose) => {
+      const pty = await import('../src/main/pty')
+      const [row, first, cleared] = ['synthetic', 'first', 'cleared'].map((k) => `${k}-cl-${whose}`)
+      await create({ kind: 'claude-new', sessionKey: row, spawnedBy: whose })
+      for (const [from, to] of [
+        [row, first],
+        [first, cleared]
+      ]) {
+        h.listeners.get('pty:rekey')!({}, from, to)
+        expect(pty.spawnOriginForSession(to)).toBe(whose)
+        expect(pty.spawnOriginForSession(from)).toBeUndefined()
+      }
+      h.spawned.at(-1)!.exit({ exitCode: 0 })
+    }
+  )
+
   it('a Claude Code session woken after a restart is the operator’s too', async () => {
     const pty = await import('../src/main/pty')
     const resume = { kind: 'claude-resume', claudeSessionId: NATIVE, wakeGesture: 'peer-message' }

@@ -82,6 +82,8 @@ export interface AgentLaunchOptions {
   options?: unknown
   /** T545 F8: an agent asked for this session, so a saved choice that is the operator's alone stays out. */
   startedByAgent?: boolean
+  /** T545 stp-11: this is the one start Harnu makes for an agent's request (`agent-start.ts`). */
+  unattended?: boolean
   /**
    * T545 D7: write the config that lets this session read its own messages, for the session's address
    * (`provider:nativeId`), and return its path; undefined when it cannot (the control server is off).
@@ -361,16 +363,17 @@ export async function resolveAgentLaunch(
     const withheld =
       !takes && deps.declaresInjection?.(opts.provider) === true && (await compose()) !== ''
     const mcp = deps.registersMcp?.(opts.provider) ? await opts.mcp?.() : undefined
-    // T545 stp-11: an agent's own start. Opened again or copied, a session has a person there.
-    const unattended =
-      opts.startedByAgent === true &&
-      opts.resumeNativeId === undefined &&
-      opts.forkFromNativeId === undefined
+    // T545 stp-11: opened again or copied, a session has a person there. So has an agent's request that
+    // the operator starts with a click.
+    const fresh = opts.resumeNativeId === undefined && opts.forkFromNativeId === undefined
+    const unattended = fresh && opts.startedByAgent === true && opts.unattended === true
+    const askedByAgent = fresh && opts.startedByAgent === true && !unattended
     const req = {
       harnuSessionId: opts.harnuSessionId,
       cwd: opts.cwd,
       ...launchFields(opts, defaults, adapter.displayName),
       ...(unattended ? { unattended: true as const } : {}),
+      ...(askedByAgent ? { askedByAgent: true as const } : {}),
       ...(instructions ? { instructions } : {}),
       ...(withheld ? { instructionsWithheld: true as const } : {}),
       ...(mcp ? { mcp } : {})
@@ -408,15 +411,15 @@ export async function resolveAgentLaunch(
         armed = true
         deps.noteLaunch?.(opts.provider, opts.harnuSessionId)
       }
-      const fresh = {
+      const started = {
         ...withTool,
         ...(nativeId !== null ? { nativeId } : {}),
         ...(opts.prompt ? { prompt: opts.prompt } : {})
       }
       result =
         forkFromNativeId && adapter.fork
-          ? await adapter.fork({ ...fresh, fromNativeId: forkFromNativeId })
-          : await adapter.launch(fresh)
+          ? await adapter.fork({ ...started, fromNativeId: forkFromNativeId })
+          : await adapter.launch(started)
     }
   } catch (err) {
     if (opts.endsRow?.() ?? true) {

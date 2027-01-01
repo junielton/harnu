@@ -274,7 +274,7 @@ export function buildDispatchActions(): CommandRouterActions {
         ...(opts?.provider ? { provider: opts.provider } : {})
       })
       if (!result.ok) return null
-      sessions.enqueueAgentBoot(result.sessionId)
+      sessions.enqueueAgentBoot(result.sessionId, opts?.agentStart)
       sessions.armAgentBootDeadline(result.sessionId)
       if (!opts?.provider) return result.sessionId
       const { sessionId } = result

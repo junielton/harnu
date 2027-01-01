@@ -165,6 +165,8 @@ interface PendingCreate {
   launchedAs: string
   /** The id its row took while it started (T545 F5). */
   movedTo?: string
+  /** T545 stp-11: main's ticket, when this is the start it asked for. */
+  agentStart?: string
 }
 
 /** In-flight creates, keyed by session id, so two shows of one id never spawn two PTYs (I1). */
@@ -508,6 +510,11 @@ function createOnce(
   const prior = creatingTerminals.get(sessionId)
   if (prior && !prior.closed) return prior.done
   const state: Omit<PendingCreate, 'done'> = { closed: false, launchedAs: sessionId }
+  const agentStart = useSessionsStore().takeAgentStart(
+    sessionId,
+    wakeGesture === 'select' ? 'screen' : 'queue'
+  )
+  if (agentStart) state.agentStart = agentStart
   const start = (): Promise<LiveTerminal | undefined> =>
     createLiveTerminal(sessionId, into, state, wakeGesture)
   const pending: PendingCreate = Object.assign(state, {
@@ -616,6 +623,7 @@ async function buildLiveTerminal(
       // T215: who caused this session, as its row was made. A row that names nobody is the operator's,
       // also when it is woken: a walk or a comment of theirs does that too (T545 stp-11).
       spawnedBy: spec.spawnedBy ?? 'operator',
+      ...(pending.agentStart ? { agentStart: pending.agentStart } : {}),
       // BUG-70 §4: stamp the park ledger with the real gesture.
       ...(wakeGesture ? { wakeGesture } : {}),
       // T545 D2: another client's row launches through its adapter.

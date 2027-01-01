@@ -93,6 +93,7 @@ import {
   PtyHostDownError
 } from '../pty'
 import { PTY_HOST_DOWN } from '../pty-host/protocol'
+import { openAgentStart } from '../agent-start'
 import { ensureShelvedRestored } from '../gc/shelve-restore-shell'
 import {
   AGENT_TERMINAL_SIZE,
@@ -1341,16 +1342,24 @@ const createSessionHandler: Handler = async (args, ctx) => {
         }
       : {})
   }
+  // T545 stp-11: the session this call starts, and no other, may run with nobody there to answer it.
+  const start = client.provider
+    ? openAgentStart({
+        provider: client.provider,
+        folder,
+        ...(prePrompt ? { prompt: prePrompt } : {})
+      })
+    : undefined
   const res = await runCreateSession(
     folder,
-    payload,
+    start ? { ...payload, agentStart: start.ticket } : payload,
     {
       effectiveModel: resolvedBoot.effectiveModel,
       effectiveEffort: resolvedBoot.effectiveEffort,
       ...(client.provider ? { provider: client.provider } : {})
     },
     deps
-  )
+  ).finally(() => start?.end())
   // Campaign spec §3.2: the dispatch is a ledger event — written here, once, on success.
   const sessionId = createdSessionId(res)
   // S-12: the real id, once it materialized (`pty:create` noted it already; this is belt and braces).
