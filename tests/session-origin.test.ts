@@ -55,3 +55,54 @@ describe('who a row says started its session', () => {
     expect(resolveSpawnSpec(row, row.sessionId).spawnedBy).toBe(origin)
   })
 })
+
+describe('New session never hands over a row an agent made', () => {
+  type Store = ReturnType<typeof useSessionsStore>
+  const made: Array<[string, (s: Store, provider?: string) => unknown]> = [
+    [
+      'create_session',
+      (s, provider) =>
+        s.insertAgentSession(
+          { folderPath: A, syntheticId: 'synthetic-1' } as never,
+          'the agent’s prompt',
+          {},
+          provider ? { provider } : undefined
+        )
+    ],
+    [
+      'a card',
+      (s, provider) =>
+        s.dispatchCardSession(A, 'the card’s prompt', undefined, provider ? { provider } : {})
+    ]
+  ]
+  const clients = [undefined, 'codex', 'copilot', 'antigravity']
+  it.each(
+    made.flatMap(([how, make]) => clients.map((c) => [how, c ?? 'claude', make, c] as const))
+  )(
+    '%s, %s: the operator gets a row of their own, with their choice and no prompt',
+    (_how, _client, make, provider) => {
+      const s = useSessionsStore()
+      make(s, provider)
+      const theirs = s.allSessions.find((r) => r.synthetic === true)!
+      const options = { posture: 'ask' }
+      const id = s.createNewSession(
+        A,
+        undefined,
+        undefined,
+        provider ? { provider, options } : undefined
+      )!
+      expect(id).not.toBe(theirs.sessionId)
+      expect(s.selectedId).toBe(id)
+      const row = s.findSessionById(id)!
+      const spec = resolveSpawnSpec(row, id)
+      expect(spec.spawnedBy).toBe('operator')
+      expect(spec.agentControlled).toBeUndefined()
+      expect(JSON.stringify(spec)).not.toContain('prompt')
+      if (provider) expect(spec.agent).toMatchObject({ provider, options })
+      // Pressed again, it is their own blank row that comes back, as before.
+      expect(s.createNewSession(A, undefined, undefined, provider ? { provider } : undefined)).toBe(
+        id
+      )
+    }
+  )
+})

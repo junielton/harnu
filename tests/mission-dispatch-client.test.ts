@@ -920,6 +920,19 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
     await expectWorker(id, row)
   })
 
+  describe('a model answers only in the one start Harnu makes for an agent (T545 stp-11)', () => {
+    it('what the window says of a row never asks for it', async () => {
+      for (const said of [
+        { spawnedBy: 'agent' },
+        { spawnedBy: 'agent', agentControlled: true },
+        { agentControlled: true }
+      ]) {
+        await boot(said, { prompt: 'go' })
+        expect(asked.at(-1)!.unattended).toBeUndefined()
+      }
+    })
+  })
+
   describe('the credential of a step', () => {
     const start = async (): Promise<{ id: string; row: Row }> => {
       const id = await newMission(2)
