@@ -409,6 +409,27 @@ describe('costs nothing more', () => {
     expect(calls.length).toBeGreaterThanOrEqual(110)
   }, 120_000)
 
+  it('a board told of an earlier failure asks when that failure has aged, not a full age later', async () => {
+    fakeReader(ghError({ code: 1, stderr: 'HTTP 502: Bad Gateway' }))
+    await readCanvas()
+    expect(reads()).toBe(1)
+    await pass(40_000)
+    // The board is given the failure `read_canvas` met 40 s ago: 19 s of its age are left.
+    await watching('1:a', trees[0])
+    expect(reads()).toBe(1)
+    await pass(21_000)
+    await until('the failure has aged', () => reads() === 2)
+  }, 60_000)
+
+  it('a paused read is not held as a failed one: the next ask after the pause reads', async () => {
+    paused = true
+    expect(new Set(await readCanvas())).toEqual(new Set(['Status not known']))
+    expect(calls).toHaveLength(0)
+    paused = false
+    expect(await readCanvas()).toContain('Merged')
+    expect(calls).toHaveLength(2)
+  })
+
   it('leaves an open roadmap board getting its own changes', async () => {
     vi.useRealTimers()
     putCard('T1', 'backlog')
@@ -847,6 +868,24 @@ describe('the watch', () => {
     expect(sent).toEqual(['done', 'backlog'])
     status.closeAll()
   }, 20_000)
+
+  it('keeps the cards it knew when the project is gone and a board is shown again', async () => {
+    putCard('T1', 'ready')
+    const status = createLinkStatus(deps())
+    const sent: string[] = []
+    const hear = (changed: LinkStateEntry[]): void => void sent.push(...changed.map((c) => c.state))
+    await status.watch('1:a', 'x', one, hear)
+    await sleep(400)
+    rmSync(main, { recursive: true, force: true })
+    expect(await status.watch('1:a', 'x', one, hear)).toEqual([
+      { kind: 'card', ref: 'T1', state: 'ready' }
+    ])
+    // The same through an event of the folder.
+    change()
+    await sleep(400)
+    expect(sent).toEqual([])
+    status.closeAll()
+  })
 
   it('reads the cards once more when the watch is first opened, and not again', async () => {
     putCard('T1', 'ready')
