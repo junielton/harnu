@@ -7221,7 +7221,9 @@ a **row**: its bottom 24px (board units), with the measures of
 `shared/canvas-box-extras.ts`. One drawing (`canvas-cells.ts`) serves the pane, the picture, the
 PNG and the SVG; pictures and exports show it folded. The icon, the name and the subtitle take the
 rest of the box, by the rules above for a box 24px less high (a plain box's name stays weight
-400). A box with none of the three has no row.
+400). A box with none of the three has no row. Nor does a box lower than the row (24px): it draws
+as one with none, in the pane and in the pictures, and keeps what it holds; the panel's "Text"
+still opens it.
 
 | Part        | Treatment                                                                                                                                             |
 | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -7243,7 +7245,8 @@ and folding move, resize and re-route nothing and save nothing: what is open bel
 the board and its floating bars, in the board area of the pane.
 
 - **Size.** 360px wide, or the board area less 24px when narrower. As high as its content up to
-  420px, or the area less 24px, then it scrolls (the scroll never reaches the board).
+  420px, or the area less 24px, then it scrolls (the scroll never reaches the board). What is
+  wider than the sheet, such as a deep list or a table, scrolls sideways inside it.
 - **Place.** Left edge on the box's, top 4px under it. With no room under the box, 4px above it.
   Then moved to stay 12px inside the area, which may cover the box. It follows its box through
   scroll and zoom without being scaled, and is hidden while the box is out of view.
@@ -7251,26 +7254,37 @@ the board and its floating bars, in the board area of the pane.
   inside, 8px between parts, text 11px (the panel's caption size). No new colour or shadow.
 - **Content.** A head with the box's name (weight 600, one line, `…`) and a "Fold" button; the
   parts in order, drawn by the Markdown renderer with images as their alternative text (nothing is
-  fetched); a "Write below" button. An agent's part has a caption line "Added by an agent"
-  (eyebrow, `--text-4`) above it; the operator's have none.
+  fetched) and with line breaks as typed; a "Write below" button. An agent's part has a caption line "Added by an agent"
+  (eyebrow, `--text-4`) above it; the operator's have none. The words of a part can be selected and
+  copied.
 - **Folding.** "Fold", the box's button, `Esc`, opening another, deleting the box, an undo that
   takes the text away and a reload after which the box has none. A press on the board does not.
 - **Keyboard.** A dialog named after the box that does not trap the focus: "Fold", each part
   (focusable; `Enter` writes on it), its links, and "Write below", in that order. Opened from the
   keyboard it takes the focus; `Esc` gives it back to where it was opened from. With the focus in
-  the sheet no key acts on the board, except undo, redo and Save while no field is open.
+  the sheet no key acts on the board, except undo, redo and Save while no field is open. When an
+  undo, a redo, a session's write or a reload takes away what held the focus, it goes to the part
+  now in that place, or to "Write below".
+- **A part** that can be changed has the tooltip "Double-click to change"; a screen reader gets
+  "Press Enter to change" as its description.
 
 **Writing a part.** A double-click on a part, or `Enter` with the focus on it, turns it into a
 field with its Markdown source: monospace 11px, `bg-bg`, `border-border`, radius `--radius-sm`, as
 high as its text and never over 300px. "Write below" adds an empty field at the end.
 
 - `Enter` is a line break; `Ctrl`/`⌘`+`Enter` or a press outside the field keeps; `Esc` drops what
-  was typed and leaves the sheet open. A part of spaces only is removed.
+  was typed and leaves the sheet open. A part of spaces only is removed. `Ctrl`/`⌘`+`S` keeps the
+  part and saves the board, and the focus goes to the part kept.
+- **A press is never lost.** A press in the sheet keeps on its release, so that what was pressed
+  has not moved; it then also does what was pressed. The two presses of a double-click act on the
+  part under the first.
 - It is a **visit**: one undo step when kept and changed, none otherwise. Save, export, undo from
   outside and closing the pane end it and keep the text. An open field counts as unsaved, changed or
   not, so that no reload moves the parts under it.
-- The field stops at the limits of a part and of a box. With under 200 left it says "{n}
-  characters left" (caption, `--text-3`). On a full box "Write below" is disabled, tooltip "This
+- Under the open field, one caption line (`--text-3`) that never wraps: "Ctrl+Enter to keep, Esc
+  to discard" (`⌘` on macOS), ending in `…` where the sheet is too narrow for it.
+- The field stops at the limits of a part and of a box. With under 200 left the same line says "{n}
+  characters left" at its right end, and nothing under it moves. On a full box "Write below" is disabled, tooltip "This
   text is full".
 - What the operator writes, and an agent's part the operator changes, is the operator's.
 
