@@ -26,6 +26,7 @@ import {
   openTab,
   pinTab,
   rekeyTabOwners,
+  setTabArtifact,
   setTabOwner,
   type TabInput,
   type TabLayout
@@ -33,7 +34,9 @@ import {
 import { hostIdFor } from './tab-groups'
 import { placeAgentTab } from './agent-tabs'
 import { folderViewOnScreen } from './folder-view-hold'
+import type { ArtifactMatchAsk } from '../../../shared/artifacts'
 import {
+  artifactAskOf,
   dropTransientTabs,
   isPaneTab,
   openBeside,
@@ -271,7 +274,26 @@ async function loadPanes(folder: string): Promise<boolean> {
     .map((t) => paneOfTab(t, folder))
     .filter((p): p is AnyHelperPane => p !== null)
   useHelpersStore().restorePanes(folder, panes)
+  // Not waited for: a tab is usable without its record's id.
+  void matchArtifacts(folder)
   return true
+}
+
+/** The tabs with no artifact id (saved before it, or whose recording failed) are matched by their source. */
+async function matchArtifacts(folder: string): Promise<void> {
+  const tabs = useTabsStore()
+  const asks = Object.values(tabs.layoutOf(folder).tabs)
+    .map((t) => artifactAskOf(t, folder))
+    .filter((a): a is ArtifactMatchAsk => a !== null)
+  if (asks.length === 0) return
+  try {
+    const found = await window.api.artifactsMatch?.({ folder, tabs: asks })
+    for (const [tabId, artifactId] of Object.entries(found ?? {})) {
+      tabs.update(folder, (l) => setTabArtifact(l, tabId, artifactId))
+    }
+  } catch {
+    /* a tab without its record's id is usable, and is asked about again next run */
+  }
 }
 
 /** Load `folder`'s layout and rebuild its panes from it, once per run. Resolves `false` when it could not be read. */

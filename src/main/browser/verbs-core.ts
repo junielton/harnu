@@ -81,6 +81,8 @@ export interface BrowserHost {
     opts: { waitUntil: 'commit' | 'domcontentloaded' | 'load'; timeoutMs: number; hard: boolean },
     tabId?: string
   ): Promise<NavigateOutcome>
+  /** A pane added with every tab discarded: publish it, its pages load when seen. Absent = nothing to do. */
+  restoreDiscarded?(paneId: string): void
   /** Destroy the view and everything hanging off it. Idempotent. */
   destroy(paneId: string): void
   /** Tell the renderer the pane's flagged state changed. */
@@ -211,6 +213,11 @@ export interface BrowserVerbDeps {
   /** Whether Harnu knows this session id (attribution only). */
   sessionKnown(sessionId: string): boolean
   /** Ask the renderer to show/hide the pane in the folder's stack (`pane.browser` / `pane.closePane`). */
+  /**
+   * A project page file is about to be shown: what records it as an artifact (artifacts S-3). `dataFile`
+   * is where the pane keeps the page's saved data. Absent: nothing is recorded.
+   */
+  artifact?(file: string, dataFile: string): Promise<{ artifactId?: string; record(): void }>
   showPane(payload: {
     worktreePath: string
     paneId: string
@@ -222,6 +229,10 @@ export interface BrowserVerbDeps {
     partition: BrowserPartition
     /** A page pane's folder-relative file (T569 U2). */
     pagePath?: string
+    /** The directory that page is served from, when it is not the folder (artifacts S-3). */
+    pageRoot?: string
+    /** The record of what the pane shows, for the tab to keep. */
+    artifactId?: string
   }): Promise<boolean>
   hidePane(folder: string, paneId: string): Promise<boolean>
   /** Redact page-derived text (home path, secret shapes). Best-effort, not a security boundary. */
@@ -650,7 +661,8 @@ async function openTabVerb(
 export async function announceOwner(
   rec: BrowserPaneRecord,
   owner: string | null,
-  deps: BrowserVerbDeps
+  deps: BrowserVerbDeps,
+  artifactId?: string
 ): Promise<void> {
   rec.ownerSessionId = owner
   // Best-effort: the call already did its work, and a window that is not up has no tab to update.
@@ -663,7 +675,9 @@ export async function announceOwner(
       openedBy: rec.openedBy,
       ownerSessionId: owner,
       partition: rec.partition,
-      ...(rec.pagePath ? { pagePath: rec.pagePath } : {})
+      ...(rec.pagePath ? { pagePath: rec.pagePath } : {}),
+      ...(rec.pageRoot ? { pageRoot: rec.pageRoot } : {}),
+      ...(artifactId ? { artifactId } : {})
     })
     .catch(() => false)
   // The chip reads the pane's state: push it again with the new owner.

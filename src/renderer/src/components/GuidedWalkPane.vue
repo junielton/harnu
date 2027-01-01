@@ -38,6 +38,7 @@ import {
   type WalkData
 } from '../lib/walk-view'
 import { useHelpersStore, type AnyHelperPane } from '../stores/helpers'
+import { openFileTab } from '../lib/open-file-tab'
 import { useMissionsStore } from '../stores/missions'
 import { useSessionsStore } from '../stores/sessions'
 import { useSettingsStore } from '../stores/settings'
@@ -241,7 +242,10 @@ function openMission(): void {
 
 async function onOpenLink(l: LinkChip): Promise<void> {
   if (l.kind === 'file' && l.abs) {
-    helpers.addMarkdownHelper(folder.value, l.abs, folder.value)
+    const file = l.abs
+    await openFileTab(folder.value, file, () => {
+      helpers.addMarkdownHelper(folder.value, file, folder.value)
+    })
   } else if (l.kind === 'url') {
     await openUrl(l.target)
   } else if (l.kind === 'pr') {

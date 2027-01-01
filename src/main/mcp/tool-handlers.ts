@@ -14,6 +14,15 @@
  */
 
 import {
+  isArtifactPage,
+  prepareArtifact,
+  prepareOpenedFile,
+  type ArtifactAsk,
+  type ArtifactShow
+} from '../artifacts/record'
+import type { ArtifactVia } from '../../shared/artifacts'
+import { knownSessionTitle } from '../session-links'
+import {
   canonicalSessionId,
   DEFAULT_SESSION_PROVIDER,
   isProviderSessionId,
@@ -118,6 +127,7 @@ import {
 } from '../browser/read-verbs'
 import { closeVerb, listVerb, navigateVerb, openVerb } from '../browser/verbs-core'
 import { patchVerb, setDataVerb } from '../browser/page-verbs'
+import { openAgentPage } from '../browser/open-page'
 import { resolveTerminalGate } from '../terminal-gate'
 import { terminalLeases } from '../terminal-lease'
 import { scrubTerminalText } from '../scrub-terminal'
@@ -2070,6 +2080,27 @@ const memoryAppendHandler: Handler = async (args, ctx) => {
 const ownerOf = (ctx: ToolHandlerCtx): { ownerSessionId?: string } =>
   ctx.openerSessionId ? { ownerSessionId: ctx.openerSessionId } : {}
 
+/** Who a record is by (ADR-0031): the session the connection proves, else the one the call declared. */
+function artifactAsk(
+  ctx: ToolHandlerCtx,
+  via: ArtifactVia,
+  folder: string,
+  declared: string | null = null
+): ArtifactAsk {
+  const named = ctx.openerSessionId ?? declared
+  const sessionId = named ? canonicalSessionId(named) : null
+  return {
+    folder,
+    via,
+    sessionId,
+    sessionName: sessionId ? knownSessionTitle(ctx.folders, sessionId) : null
+  }
+}
+
+/** The record id an open command carries, so the tab can store it. */
+const artifactOf = (show: ArtifactShow): { artifactId?: string } =>
+  show.artifactId ? { artifactId: show.artifactId } : {}
+
 const openFileHandler: Handler = async (args, ctx) => {
   // T74 S4 (broadened by Cluster G to any text file). Two-layer containment:
   // (1) the `folder` gate anchor was already allowlist-checked by
@@ -2103,11 +2134,32 @@ const openFileHandler: Handler = async (args, ctx) => {
   // switches worktrees, so N grant-driven open_file calls can't yank the operator
   // (who may be in another session) around. dedup-by-filePath + the per-worktree
   // cap live in `addMarkdownHelper`, so grant×budget N never stacks N panes.
+  const show = await prepareOpenedFile(artifactAsk(ctx, 'open_file', targetFolder), filePath)
+  // An `.html` artifact is a page: it opens rendered, in the live panel. Anything that keeps the panel from
+  // showing it falls back to the text, so the call never fails for it.
+  if (await isArtifactPage(targetFolder, filePath)) {
+    const page = await openAgentPage(
+      {
+        folder: targetFolder,
+        file: filePath,
+        ownerSessionId: ctx.openerSessionId ?? null,
+        ...artifactOf(show)
+      },
+      browserDeps(ctx)
+    )
+    if (page.ok) {
+      show.record()
+      const result = { paneId: page.paneId }
+      return textResult({ ok: true, op: 'open_file', path: rawPath, result })
+    }
+  }
   const result = await ctx.bridge.dispatch('pane.openMarkdown', {
     worktreePath: targetFolder,
     filePath,
-    ...ownerOf(ctx)
+    ...ownerOf(ctx),
+    ...artifactOf(show)
   })
+  show.record()
   return textResult({ ok: true, op: 'open_file', path: rawPath, result })
 }
 
@@ -2188,6 +2240,10 @@ const drawCanvasHandler: Handler = async (args, ctx) => {
   const written = await writeCanvasFile(target.path, next)
   if (!written.ok) return errorResult(`${canvasVerbCode(written.code)}: ${written.error}`)
 
+  const show = await prepareArtifact(artifactAsk(ctx, 'draw_canvas', folder), {
+    file: target.path
+  })
+
   // §6.3 path 3: the verb opens the pane the same way `open_file` does —
   // headlessly, in the CALLER's folder, never stealing the operator's focus.
   // Best-effort: a drawing that landed on disk must not be reported as failed
@@ -2201,12 +2257,14 @@ const drawCanvasHandler: Handler = async (args, ctx) => {
         .dispatch('pane.openMarkdown', {
           worktreePath: paneFolder,
           filePath: target.path,
-          ...ownerOf(ctx)
+          ...ownerOf(ctx),
+          ...artifactOf(show)
         })
         .catch(() => ({ error: 'DISPATCH_FAILED' }))
       opened = dispatchSucceeded(res)
     }
   }
+  show.record()
 
   // Canvas map S-4: the session sees what it just drew, with no other call. A board that could
   // not be drawn is still written, so the answer stays ok and says why there is no picture.
@@ -4793,7 +4851,15 @@ const browserOpenHandler: Handler = async (args, ctx) => {
       // `paneId` adds a tab to that agent pane of the folder (browser-tabs S-6).
       ...(optStr(args, 'paneId') !== undefined ? { paneId: optStr(args, 'paneId') } : {})
     },
-    browserDeps(ctx)
+    {
+      ...browserDeps(ctx),
+      // A live panel is a deliverable; a `url` never reaches this (the page forms of the verb only).
+      artifact: (file, dataFile) =>
+        prepareArtifact(artifactAsk(ctx, 'browser_open', folder, optStr(args, 'ownerSessionId')), {
+          file,
+          dataFile
+        })
+    }
   )
   return browserResult({ op: 'browser_open', ...res })
 }
@@ -4988,7 +5054,12 @@ const walkOpenHandler: Handler = async (args, ctx) => {
   if (ctx.deadlineFlag?.fired) return errorResult('DEADLINE_FIRED')
   // ADR-0031: the session the connection proves owns the run, whatever id the call declares.
   const opened = ctx.openerSessionId ? { ...args, sessionId: ctx.openerSessionId } : args
-  return walkResult(await walkOpen(opened, walkEnvOf(ctx)))
+  const declared = typeof args.sessionId === 'string' && args.sessionId ? args.sessionId : null
+  const env: WalkVerbEnv = {
+    ...walkEnvOf(ctx),
+    artifact: (walk) => prepareArtifact(artifactAsk(ctx, 'walk_open', ctx.folder, declared), walk)
+  }
+  return walkResult(await walkOpen(opened, env))
 }
 const walkExtendHandler: Handler = async (args, ctx) => {
   if (ctx.deadlineFlag?.fired) return errorResult('DEADLINE_FIRED')

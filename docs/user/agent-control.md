@@ -85,6 +85,22 @@ The fill and the dot stay until you see the tab — it is the one its group show
 
 Limits stay the same: four files and four canvases per folder, and four terminals and four browsers a session opened. Past four files or canvases, the oldest one that has nothing unsaved and is not on screen makes room; when every one is unsaved or on screen, the new one opens anyway.
 
+## What Harnu keeps of what a session shows
+
+Harnu copies what a session shows you into one store per repository, `.harnu/artifacts/` in the main checkout. Every worktree of the repository shares it and git ignores it, so a report is still there after you delete the file it came from or remove the worktree. **There is no list of these copies in the app yet**; for now they are on disk.
+
+What is recorded:
+
+- every canvas a session draws and every guided walk it opens;
+- a browser panel it opens from a file or from HTML it wrote (never a web address);
+- a file it opens from a data folder (anything under `.harnu/`, except Harnu's own state such as `memory/` and `walks/`). A source file it only wants you to read is not copied.
+
+Showing the same file again updates its copy. A file a session opens is recorded only when the app can show it: a binary, a file over 2 MB or an HTML page over 8 MB is not recorded at all. A page is copied with the files it uses, up to 200 files and 5 MB; past that only the page itself is kept.
+
+Some things are never copied: secret files (`.env*`, `.npmrc`, `.netrc`, `*.pem`, `*.key`, anything named `id_*` and the like), whether shown or named by a page or a canvas; anything inside a folder you blocked; and anything a link brings from outside the project and the folders Harnu knows. The session still shows the file; it just leaves no copy.
+
+**An HTML artifact opens as a page.** An `.html` or `.htm` file from a data folder is shown rendered, in an offline browser pane, however it is opened: by a session, from Explorer, by Ctrl+click (Option on macOS) on its path, from a link in a document, a walk or a mission's evidence. When a session already has four browser panes open, the fifth page gets its tab and loads when you look at it. A tracked `.html` source file still opens as text. A link in a document to a page over 2 MB is refused, as that document's other links over 2 MB are.
+
 ## Unmanaged CLIs in the fleet
 
 When **Show other agent CLIs as Unmanaged** is on (Settings → General), a folder terminal running a CLI Harnu has no full support for (Codex, Aider, another CLI it recognizes) appears to agents in `get_fleet` and `get_session` with `unmanagedClient` naming that CLI (`codex`, `aider`, or `other`) and no `taskState`, so no agent reads a guess about it as the CLI's state. With the setting off, the row is as before.

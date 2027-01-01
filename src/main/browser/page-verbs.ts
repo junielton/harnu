@@ -14,6 +14,7 @@ import {
   type PatchMode
 } from './page-patch'
 import { jailVerbPath } from './page-url'
+import { sidecarPath } from './page-state'
 import { MAX_AGENT_PANES_PER_FOLDER, type BrowserPaneRecord } from './registry'
 import { classifyOrigin } from './origin-class'
 import {
@@ -230,11 +231,19 @@ export async function openPageFileVerb(
       : refuse('PATH_NOT_ALLOWED', { folder: args.folder, jailReason: verdict.reason })
   }
 
+  // The id of the artifact's record goes with the open; the record is written once the pane shows it.
+  const show = await deps.artifact?.(
+    path.join(folder.folder, verdict.relPath),
+    sidecarPath(folder.folder, verdict.relPath)
+  )
+  const artifactId = show?.artifactId
+
   // Page panes dedupe on the file (spec §2.2, §6.2): reuse the one that is already showing it.
   const existing = deps.registry.findPagePane(args.folder, verdict.relPath)
   if (existing) {
     deps.registry.touch(existing.paneId)
-    await announceOwner(existing, owner, deps)
+    await announceOwner(existing, owner, deps, artifactId)
+    show?.record()
     const live = deps.host.info(existing.paneId)
     return {
       ...ackBase(existing, live, originOf(existing, live, deps)),
@@ -282,9 +291,11 @@ export async function openPageFileVerb(
       openedBy: 'agent',
       ownerSessionId: owner,
       partition: rec.partition,
-      pagePath: verdict.relPath
+      pagePath: verdict.relPath,
+      ...(artifactId ? { artifactId } : {})
     })
     if (!shown) throw new Error('the renderer did not show the pane')
+    show?.record()
   } catch (err) {
     deps.host.destroy(paneId)
     deps.registry.remove(paneId)

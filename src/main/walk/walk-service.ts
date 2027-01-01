@@ -86,6 +86,12 @@ import {
 
 // ---- Runtime (what lives outside) -------------------------------------------------------------
 
+/** Records a walk a verb opened (artifacts S-3): the id goes to the pane, `record` runs after. */
+export type WalkArtifact = (walk: {
+  walkId: string
+  title: string
+}) => Promise<{ artifactId?: string; record(): void }>
+
 export interface WalkRuntime {
   /** Hand one turn to the user-turn route; `held` and `failed` leave it in the outbox. */
   deliver(turn: UserTurnPayload): Promise<DeliveryOutcome>
@@ -95,6 +101,8 @@ export interface WalkRuntime {
     walkId: string
     runId: string
     ownerSessionId?: string
+    /** The record of this walk in the artifacts store, for the tab. */
+    artifactId?: string
   }): Promise<boolean>
 }
 
@@ -276,7 +284,12 @@ export interface OperateArgs {
 export interface WalkService {
   readonly folder: string
   readonly store: WalkStore
-  open(a: { sessionId?: string; script: unknown; probe: WalkProbe }): Promise<
+  open(a: {
+    sessionId?: string
+    script: unknown
+    probe: WalkProbe
+    artifact?: WalkArtifact
+  }): Promise<
     Result<{
       walkId: string
       runId: string
@@ -518,7 +531,7 @@ export function createWalkService(folder: string, opts: WalkServiceOptions = {})
     folder,
     store,
 
-    async open({ sessionId, script, probe }) {
+    async open({ sessionId, script, probe, artifact }) {
       const v = validateWalkScript(script, probe)
       if (!v.ok)
         return {
@@ -554,6 +567,7 @@ export function createWalkService(folder: string, opts: WalkServiceOptions = {})
           `An image could not be copied into the walk: ${err instanceof Error ? err.message : String(err)}`
         )
       }
+      const show = await artifact?.({ walkId: created.walkId, title: v.script.title })
       const r = rt()
       const opened = r
         ? await r
@@ -561,10 +575,12 @@ export function createWalkService(folder: string, opts: WalkServiceOptions = {})
               folder,
               walkId: created.walkId,
               runId: created.runId,
-              ...(sessionId ? { ownerSessionId: sessionId } : {})
+              ...(sessionId ? { ownerSessionId: sessionId } : {}),
+              ...(show?.artifactId ? { artifactId: show.artifactId } : {})
             })
             .catch(() => false)
         : false
+      show?.record()
       return {
         ok: true,
         walkId: created.walkId,

@@ -48,6 +48,8 @@ import { useUiStore } from '../stores/ui'
 import { useSessionsStore } from '../stores/sessions'
 import { forgetDraft, setDraftDirty } from '../lib/unsaved-drafts'
 import MarkdownRenderer from './MarkdownRenderer.vue'
+import { openFileTab } from '../lib/open-file-tab'
+import { artifactKindOfFile } from '../../../shared/artifact-rule'
 import CodeEditor from './CodeEditor.vue'
 import { shouldWrap } from '../lib/code-editor'
 import UnsavedChangesDialog from './UnsavedChangesDialog.vue'
@@ -493,10 +495,17 @@ function withDiscardGuard(proceed: () => void): void {
 function onRelativeLink(href: string): void {
   const raw = href.split('#')[0]
   if (!raw) return
-  withDiscardGuard(async () => {
-    const res = await window.api.markdownRead(raw, fileDir.value)
-    if (res.ok) applyResult(res)
-    else ui.pushToast({ kind: 'warning', title: t('markdownPane.relativeSteer') })
+  const browse = (): void =>
+    withDiscardGuard(async () => {
+      const res = await window.api.markdownRead(raw, fileDir.value)
+      if (res.ok) applyResult(res)
+      else ui.pushToast({ kind: 'warning', title: t('markdownPane.relativeSteer') })
+    })
+  if (artifactKindOfFile(raw) !== 'page') return browse()
+  // An artifact page opens rendered, in its own tab; this pane and its unsaved edits stay.
+  void window.api.markdownRead(raw, fileDir.value).then((res) => {
+    if (res.ok) void openFileTab(props.worktreePath, res.path, browse)
+    else browse()
   })
 }
 

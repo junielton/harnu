@@ -34,6 +34,8 @@ export const HELPER_SPLIT_RATIO_DEFAULT = SPLIT_RATIO_DEFAULT
  * persisted on the pane itself. */
 export interface AddHelperOpts {
   origin?: 'agent'
+  /** The record of what an agent's open shows, stored on the tab (artifacts S-3). */
+  artifactId?: string
   /**
    * T474: main already spawned this shell's PTY (an agent terminal). The pane takes
    * `terminal.paneId` as its id and adopts `terminal.ptyId` instead of minting its own.
@@ -58,6 +60,7 @@ export interface AddHelperOpts {
 export interface PaneOwner {
   ownerSessionId?: string | null
   openedAt?: number
+  artifactId?: string
 }
 
 /**
@@ -262,6 +265,8 @@ export interface BrowserPanePayload {
   ownerSessionId: string | null
   /** The folder-relative page file this pane was opened on (T569 U2), or `null`. */
   pagePath?: string | null
+  /** The directory `pagePath` is served from, when it is not the tab's folder (artifacts S-3). */
+  pageRoot?: string | null
   /**
    * What a restart restores (T574, spec §10.3), kept current by main's pushes (`lib/browser-persist.ts`): the page
    * zoom, the emulation record, the page pane's network switch, the scroll position and the pins (draft and sent).
@@ -289,7 +294,8 @@ export function browserPayload(pane: AnyHelperPane): BrowserPanePayload {
     openedBy: p.openedBy === 'agent' ? 'agent' : 'operator',
     partition: p.partition === 'agent' ? 'agent' : 'operator',
     ownerSessionId: p.ownerSessionId ?? null,
-    pagePath: p.pagePath ?? null
+    pagePath: p.pagePath ?? null,
+    ...(p.pageRoot ? { pageRoot: p.pageRoot } : {})
   }
 }
 
@@ -403,6 +409,7 @@ export const useHelpersStore = defineStore('helpers', () => {
     owned.ownerSessionId =
       opts.ownerSessionId ?? (isAgentTerminalPane(pane) ? pane.ownerSessionId : null)
     owned.openedAt = Date.now()
+    if (opts.artifactId) owned.artifactId = opts.artifactId
   }
 
   function emitChanged(worktreePath: string, paneId: string): void {
@@ -1645,10 +1652,14 @@ export const useHelpersStore = defineStore('helpers', () => {
   // Guided walks S-3: a session opened a walk (`walk_open`). Show the pane in the background, as every agent open
   // does (it never selects the worktree), and tell main whether it landed: that is the `opened` the verb answers.
   if (typeof window !== 'undefined' && window.api?.onWalkOpen) {
-    window.api.onWalkOpen(({ reqId, folder, walkId, runId, ownerSessionId }) => {
+    window.api.onWalkOpen(({ reqId, folder, walkId, runId, ownerSessionId, artifactId }) => {
       void ensureLoaded(folder)
         .then(() => {
-          const paneId = addWalkHelper(folder, walkId, runId, { origin: 'agent', ownerSessionId })
+          const paneId = addWalkHelper(folder, walkId, runId, {
+            origin: 'agent',
+            ownerSessionId,
+            artifactId
+          })
           window.api.walkOpened({ reqId, paneId })
         })
         .catch(() => window.api.walkOpened({ reqId, paneId: null }))

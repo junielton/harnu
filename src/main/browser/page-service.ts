@@ -159,7 +159,11 @@ export function createPageService(deps: PageServiceDeps): PageService {
     const deny = projects.filter((p) => p.agentDenied === true).map((p) => p.path)
     lastDeny = deny
     const folders = new Set<string>(projects.map((p) => p.path))
-    for (const rec of deps.registry.list()) folders.add(rec.folder)
+    // A pane's page root is served beside its folder (artifacts S-3): another checkout, or a snapshot.
+    for (const rec of deps.registry.list()) {
+      folders.add(rec.folder)
+      if (rec.pageRoot) folders.add(rec.pageRoot)
+    }
     const byId = new Map<string, PageFolder>()
     for (const folder of folders) {
       const real = await realOf(folder)
@@ -174,11 +178,13 @@ export function createPageService(deps: PageServiceDeps): PageService {
     const hit = lastIndex.get(folderId)
     if (hit) return hit
     for (const rec of deps.registry.list()) {
-      try {
-        const real = fs.realpathSync(rec.folder)
-        if (folderIdOf(real) === folderId) return { folder: rec.folder, realFolder: real }
-      } catch {
-        /* a vanished folder */
+      for (const folder of rec.pageRoot ? [rec.folder, rec.pageRoot] : [rec.folder]) {
+        try {
+          const real = fs.realpathSync(folder)
+          if (folderIdOf(real) === folderId) return { folder, realFolder: real }
+        } catch {
+          /* a vanished folder */
+        }
       }
     }
     return null

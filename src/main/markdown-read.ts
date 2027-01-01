@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron'
 import { promises as fs } from 'node:fs'
-import { resolve } from 'node:path'
+import { join, resolve } from 'node:path'
+import { dataDirAt, repoRoot } from './data-dir'
 import { isPathAllowed } from './settings'
 import { keybindingsFilePath } from './keybindings'
 import { readUserProjects } from './user-projects'
@@ -183,7 +184,9 @@ function deny(code: MarkdownDenyCode): MarkdownReadErr {
 }
 
 /**
- * The live known-folder roots: pinned user folders + scanned roots. Same policy
+ * The live known-folder roots: pinned user folders + scanned roots, plus the
+ * artifact store of each one's repo (it lives in the main checkout, which the
+ * sidebar may not hold; only the store is added, not the checkout). Same policy
  * source as the MCP gate (`readUserProjects()` + `scanFolders()`), so a folder
  * the operator can see in the sidebar is exactly one the viewer can read from.
  * Exported so the confined WRITER (`markdown-write.ts`) and the `open_file` MCP
@@ -191,7 +194,9 @@ function deny(code: MarkdownDenyCode): MarkdownReadErr {
  */
 export async function markdownKnownRoots(): Promise<string[]> {
   const [projectsFile, folders] = await Promise.all([readUserProjects(), scanFolders()])
-  return [...projectsFile.projects.map((p) => p.path), ...folders.map((f) => f.path)]
+  const known = [...projectsFile.projects.map((p) => p.path), ...folders.map((f) => f.path)]
+  const stores = new Set(known.map((p) => join(dataDirAt(repoRoot(p)), 'artifacts')))
+  return [...known, ...stores]
 }
 
 /**

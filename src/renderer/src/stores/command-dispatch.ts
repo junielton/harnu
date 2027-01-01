@@ -156,18 +156,27 @@ export function buildDispatchActions(): CommandRouterActions {
     // canonicalizes the caller's folder against the known folders BEFORE it
     // ever becomes a routing key (`tool-handlers.ts`'s `resolvePaneFolder`),
     // so `worktreePath` here is always a real, rendered stack.
-    addMarkdownHelper: (worktreePath, filePath, cwd, ownerSessionId) =>
-      helpers.addMarkdownHelper(worktreePath, filePath, cwd, { origin: 'agent', ownerSessionId }),
+    addMarkdownHelper: (worktreePath, filePath, cwd, ownerSessionId, artifactId) =>
+      helpers.addMarkdownHelper(worktreePath, filePath, cwd, {
+        origin: 'agent',
+        ownerSessionId,
+        artifactId
+      }),
     // T218 U4: the `*.capycanvas.json` arm of the same `open_file` — the router
     // picks which of the two by suffix. Same `origin: 'agent'` stamp, so an
     // agent-opened board badges as unseen rather than stealing focus.
-    addCanvasHelper: (worktreePath, filePath, cwd, ownerSessionId) =>
-      helpers.addCanvasHelper(worktreePath, filePath, cwd, { origin: 'agent', ownerSessionId }),
+    addCanvasHelper: (worktreePath, filePath, cwd, ownerSessionId, artifactId) =>
+      helpers.addCanvasHelper(worktreePath, filePath, cwd, {
+        origin: 'agent',
+        ownerSessionId,
+        artifactId
+      }),
     // T564 U1: a browser pane main created for an agent; background and badged like every agent pane.
-    addBrowserHelper: (worktreePath, spec) =>
+    addBrowserHelper: (worktreePath, spec, artifactId) =>
       helpers.addBrowserHelper(worktreePath, spec, {
         origin: 'agent',
-        ownerSessionId: spec.ownerSessionId ?? undefined
+        ownerSessionId: spec.ownerSessionId ?? undefined,
+        artifactId
       }),
     // T569 U2 `session.userTurn`: a turn an artifact produced (a page event, a comment, a walk, a lesson result)
     // becomes a user turn in the session it names, else the folder's selected one. Pasted and submitted on

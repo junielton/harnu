@@ -124,9 +124,12 @@ import { useHelpersStore } from '../src/renderer/src/stores/helpers'
 import { useTabsStore } from '../src/renderer/src/stores/tabs'
 import { buildDispatchActions } from '../src/renderer/src/stores/command-dispatch'
 import { makeCommandRouter } from '../src/renderer/src/stores/command-router'
-import { installPaneTabSync } from '../src/renderer/src/lib/pane-tab-sync'
+import { ensurePanes, installPaneTabSync } from '../src/renderer/src/lib/pane-tab-sync'
 import { repairLayout, type Tab, type TabKind } from '../src/renderer/src/lib/tab-layout'
 import { replaceAll as replaceClaims } from '../src/renderer/src/lib/identity-claims'
+import { recordingIdle } from '../src/main/artifacts/record'
+import { registerArtifactTabHandlers } from '../src/main/artifacts/list'
+import { createArtifactStore, resetArtifactStores } from '../src/main/artifacts/store'
 import { encodePathToSlug } from '../src/shared/claude-slug'
 
 h.tabs.newTab = (paneId: string) => {
@@ -292,6 +295,7 @@ async function bootRenderer(): Promise<void> {
       return () => {}
     },
     walkOpened: (p: unknown) => h.handlers.get('walk:opened')!({}, p),
+    artifactsMatch: (p: unknown) => h.handlers.get('artifacts:match')!({}, p),
     ptyRekey: (from: string, to: string) => h.handlers.get('pty:rekey')!({}, from, to)
   }
   // A restart destroys the old window, so a reply still on its way never arrives. Delivered here, it would run a
@@ -372,6 +376,7 @@ beforeAll(async () => {
     })
   })
   registerPtyHandlers(() => null)
+  registerArtifactTabHandlers()
   const shared = JSON.parse(
     await fs.readFile(path.join(h.userDataDir, 'harnu.mcp.json'), 'utf8')
   ) as { mcpServers: { harnu: { url: string; headers: { Authorization: string } } } }
@@ -383,6 +388,8 @@ beforeEach(async () => {
   saved = {}
   turns.length = 0
   // The repo keeps its files; walks of an earlier test must not be "live" for this one.
+  // A verb does not wait for its artifact record: let those end before the store is removed.
+  await recordingIdle()
   await fs.rm(path.join(h.repo, '.harnu'), { recursive: true, force: true })
   for (const p of browserRegistry.list()) browserRegistry.remove(p.paneId)
   // And no terminal of an earlier test counts against the folder's cap.
@@ -391,6 +398,7 @@ beforeEach(async () => {
 })
 
 afterAll(async () => {
+  await recordingIdle()
   await Promise.all(open.map((c) => c.close().catch(() => {})))
   await closeMcpServer()
   await fs.rm(h.userDataDir, { recursive: true, force: true })
@@ -834,5 +842,145 @@ describe('same call from two sessions', () => {
     expect(browserRegistry.get(pane.paneId as string)!.tabs.map((t) => t.tabId)).toContain(
       two.tabId
     )
+  })
+})
+
+describe('tab and record', () => {
+  const records = async (): Promise<Array<{ id: string; source: string; walkId?: string }>> => {
+    await recordingIdle()
+    return (await createArtifactStore(h.repo).read()).map((r) => ({
+      id: r.id,
+      source: r.source ? path.join(r.source.worktree, r.source.path) : '',
+      walkId: r.walk?.walkId
+    }))
+  }
+  const idOf = async (rel: string): Promise<string> => {
+    const found = (await records()).find((r) => r.source === path.join(h.repo, rel))
+    expect(found, rel).toBeDefined()
+    return found!.id
+  }
+  const tabAt = (end: string): Tab & { artifactId?: string } => {
+    const tab = tabsOf().find((t) => (t.target ?? String(t.payload?.pagePath ?? '')).endsWith(end))
+    expect(tab, end).toBeDefined()
+    return tab!
+  }
+
+  /** A data-dir document, image and page, a board, a walk, a dev server and a source file. */
+  async function openArtifacts(c: Client): Promise<void> {
+    for (const rel of ['.harnu/out/report.md', '.harnu/out/shot.png', 'docs/source.md']) {
+      file(rel, rel.endsWith('.png') ? 'png' : '# Text\n')
+      await call(c, 'open_file', { path: path.join(h.repo, rel) })
+    }
+    file('.harnu/out/status.html', '<title>Status</title>')
+    await call(c, 'open_file', { path: path.join(h.repo, '.harnu/out/status.html') })
+    file('panel.html', '<title>Panel</title>')
+    await call(c, 'browser_open', { path: 'panel.html' })
+    await call(c, 'draw_canvas', { ops: [{ op: 'add_node', shape: 'box', label: 'Plan' }] })
+    await call(c, 'walk_open', { script: walkScript() })
+    await call(c, 'browser_open', { url: 'http://localhost:3000/' })
+    await settle()
+    // A walk's pane arrives on a message of its own, which a loaded machine delivers late.
+    await eventually(() => expect(tabsOf()).toHaveLength(8))
+  }
+
+  const eventually = <T>(check: () => T | Promise<T>): Promise<T> =>
+    vi.waitFor(check, { timeout: 10_000, interval: 50 })
+
+  const RECORDED = [
+    '.harnu/out/report.md',
+    '.harnu/out/shot.png',
+    '.harnu/out/status.html',
+    'panel.html',
+    '.harnu/out/canvas/board.harnucanvas.json'
+  ]
+
+  const expectIds = async (): Promise<void> => {
+    for (const rel of RECORDED) expect(tabAt(rel).artifactId, rel).toBe(await idOf(rel))
+    const walk = tabsOf().find((t) => t.kind === 'walk')!
+    expect(walk.artifactId).toBe((await records()).find((r) => r.walkId === walk.target)!.id)
+    expect(tabAt('source.md').artifactId).toBeUndefined()
+    const site = tabsOf().find((t) => t.kind === 'browser' && !t.payload?.pagePath)!
+    expect(site.artifactId).toBeUndefined()
+  }
+
+  /** The saved layout as a version before this one wrote it: no tab has an id. */
+  const forgetIds = (): void => {
+    const layout = saved[h.repo] as { tabs: Record<string, { artifactId?: string }> }
+    for (const tab of Object.values(layout.tabs)) delete tab.artifactId
+  }
+
+  it('a tab an agent opens on a recorded artifact stores the record’s id', async () => {
+    await openArtifacts((await session()).client)
+    await eventually(expectIds)
+  })
+
+  it('a tab saved without one is matched by its source path, and keeps it', async () => {
+    await openArtifacts((await session()).client)
+    forgetIds()
+    // Main still holds the panes; the window is new.
+    await bootRenderer()
+    await ensurePanes(h.repo)
+    await settle()
+
+    await eventually(expectIds)
+    const onDisk = Object.values(lastSavedLayout(record.tabLayoutsSet, h.repo)!.tabs)
+    expect(onDisk.filter((t) => 'artifactId' in t)).toHaveLength(RECORDED.length + 1)
+  })
+
+  it('a saved id comes back with the layout, not from matching again', async () => {
+    await openArtifacts((await session()).client)
+    await bootRenderer()
+    const api = window.api as unknown as { artifactsMatch: () => Promise<Record<string, string>> }
+    api.artifactsMatch = async () => ({})
+    await ensurePanes(h.repo)
+    await settle()
+
+    await eventually(expectIds)
+  })
+
+  it('a tab already open on the file takes the id when an agent shows it', async () => {
+    file('.harnu/out/held.md')
+    useHelpersStore().addMarkdownHelper(h.repo, path.join(h.repo, '.harnu/out/held.md'), h.repo)
+    await settle()
+    expect(tabAt('held.md').artifactId).toBeUndefined()
+
+    await call((await session()).client, 'open_file', {
+      path: path.join(h.repo, '.harnu/out/held.md')
+    })
+    await settle()
+
+    const held = await idOf('.harnu/out/held.md')
+    await eventually(() => expect(tabAt('held.md').artifactId).toBe(held))
+  })
+
+  it('a tab whose recording failed behaves as one without an id', async () => {
+    const a = await session()
+    // A file where the store's directory should be: the id goes out, the record is never written.
+    mkdirSync(path.join(h.repo, '.harnu'), { recursive: true })
+    writeFileSync(path.join(h.repo, '.harnu/artifacts'), 'blocked')
+    file('.harnu/out/lost.md')
+    await call(a.client, 'open_file', { path: path.join(h.repo, '.harnu/out/lost.md') })
+    await settle()
+    await recordingIdle()
+    const lost = await eventually(() => tabAt('lost.md'))
+    expect(lost.ownerSessionId).toBe(a.key)
+
+    // After a restart the store works again and the same file is recorded, under another id.
+    await fs.rm(path.join(h.repo, '.harnu/artifacts'))
+    resetArtifactStores()
+    await createArtifactStore(h.repo).record({
+      worktree: h.repo,
+      via: 'open_file',
+      sessionId: null,
+      sessionName: null,
+      target: { file: path.join(h.repo, '.harnu/out/lost.md') }
+    })
+    const id = await idOf('.harnu/out/lost.md')
+    expect(id).not.toBe(lost.artifactId)
+    await bootRenderer()
+    await ensurePanes(h.repo)
+    await settle()
+
+    await eventually(() => expect(tabAt('lost.md').artifactId).toBe(id))
   })
 })

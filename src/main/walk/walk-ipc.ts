@@ -581,6 +581,7 @@ export interface WalkIpc {
     walkId: string
     runId: string
     ownerSessionId?: string
+    artifactId?: string
   }): Promise<boolean>
 }
 

@@ -12,9 +12,11 @@
  */
 import type { WalkProbe } from '../../shared/walk-schema'
 import type { MissionFacts } from '../../shared/walk-source'
-import type { WalkService } from '../walk/walk-service'
+import type { WalkService, WalkArtifact } from '../walk/walk-service'
 
 export interface WalkVerbEnv {
+  /** Present for `walk_open` from a session: the walk is recorded as an artifact. */
+  artifact?: WalkArtifact
   service: WalkService
   /** The reads a script's source needs (the board, the mission record), made before validating. */
   probeFor(source: unknown): Promise<WalkProbe>
@@ -56,7 +58,8 @@ export async function walkOpen(
   const res = await env.service.open({
     ...(sessionId ? { sessionId } : {}),
     script: args.script,
-    probe
+    probe,
+    ...(env.artifact ? { artifact: env.artifact } : {})
   })
   return { ...res, op: 'walk_open' }
 }

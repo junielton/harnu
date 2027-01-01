@@ -8,6 +8,10 @@
  * folder the operator blocked for agents drops an agent-opened pane there but keeps an operator-opened one (the block
  * only limits agents, and page files of a blocked folder are refused by the jail anyway).
  */
+import * as path from 'node:path'
+import { snapshotRootOf } from '../artifacts/store'
+import { repoRoot } from '../data-dir'
+import { isDeniedPagePath, isInsideFolder } from './page-url'
 import { planRestore, type PersistedPaneInput, type RestoredPane } from './restore-plan'
 
 export interface RestoreProject {
@@ -94,8 +98,24 @@ export async function runRestore(deps: RestoreDeps): Promise<number> {
     if (!known.has(folder) && !deps.hasGit(folder)) return false
     return openedBy === 'operator' || !deps.isBlocked(folder, denied)
   }
+  // A saved page root (artifacts S-3): a checkout or a folder Harnu knows, or a snapshot's `files/` in the
+  // store of a known repo. Its repo is asked only when a pane names one.
+  const rootAllowed = (root: string, paneFolder: string): boolean => {
+    if (!path.isAbsolute(root) || !deps.isDirectory(root)) return false
+    if (isDeniedPagePath(root.split(path.sep))) return false
+    const folders = [...known, paneFolder]
+    if (folders.includes(root)) return true
+    const repos = new Set(folders.map(repoRoot))
+    // `<main checkout>/.harnu/artifacts/art-<id>/files`
+    if (snapshotRootOf(path.join(root, 'entry')) === root) {
+      return repos.has(path.resolve(root, '../../../..'))
+    }
+    if (deps.hasGit(root)) return repos.has(repoRoot(root))
+    // A file no checkout holds was served from its own directory, inside a folder Harnu knows.
+    return repoRoot(root) === root && folders.some((f) => isInsideFolder(f, root))
+  }
   let restored = 0
-  for (const r of planRestore(inputs, deps.now(), allowed)) {
+  for (const r of planRestore(inputs, deps.now(), allowed, rootAllowed)) {
     deps.apply(r)
     restored++
   }
