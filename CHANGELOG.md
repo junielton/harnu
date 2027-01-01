@@ -10,10 +10,46 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2027-01-01
+
+### Added
+
+- **Say which model a canvas box is planned for.** Select one box or several and press **Model** in the Properties panel to set a model and an effort, from the same list the roadmap board and the startup dialog offer. The box shows them at the right of its bottom row ("sonnet · high"), also in pictures and exports, and also when a session wrote them. It is a plan only: it starts no session, and what you choose a session cannot change.
+- **A canvas board shows how linked work is going.** The chip of a card or a pull request has a small dot (a red × when checks fail, a grey × when the pull request was closed unmerged), and holding the pointer over it says the state: the card's column on the board, or **Draft**, **Open**, **Merged** or **Closed**, with failing checks marked. The links list says it in words. It follows a card as it moves and a pull request as it merges while the board is on screen, without marking the board as changed. Any number of links and boards of a project share the one read of pull requests the other screens use, about once a minute. Pictures and exports show no state.
+- A session reading a board with `read_canvas` is told the same state of each linked card and pull request, in words.
+- **Read and write a text in a canvas box.** A box with a text shows a row along its bottom with a button that opens it over the board; **Text** in the Properties panel does the same, also for a box that has none yet. Write Markdown, with line breaks shown as you type them; keep it with **Ctrl** (or **⌘**) **+ Enter** or a click elsewhere, keep and save with **Ctrl** (or **⌘**) **+ S**, throw it away with **Esc**. Parts a session added are marked, and one you change is yours: a session no longer replaces it. Images in such a text are not loaded; their description is shown. A PNG or SVG of the board shows the row, not the text.
+- **A canvas selection in the look of the app.** Selected shapes are outlined with a thin line in the theme's accent colour, and the selection box, the box you drag and the resize handles follow the theme. An arrow selected together with other things now has a soft band under it, so you can see that it is selected.
+- **Select everything connected on the canvas.** Select a shape or an arrow and press **Select connected** in the **Actions** group of the Properties panel: every shape and arrow reachable along the arrows, in either direction, is selected, so you can move a whole flow at once, hand-made paths included.
+- **Take a step out of a canvas flow.** Select a shape with one arrow coming in and one going out and press **Delete** or **Backspace**: the shape goes and its neighbours stay joined, by the arrow that came in, with the end head of the one that left. One undo brings everything back. The Eraser and a cut delete as before, and so does a shape with any other arrows.
+- **Put a step in the middle of a canvas arrow.** Drag a shape that has no arrows, on its own, onto an arrow: the arrow lights up, and letting go there makes the shape its middle step, with one arrow coming in and one going out in the same style. One undo takes it all back. A drag with the right or middle button only moves the shape.
+- **Add the next step of a canvas flow from the keyboard.** Select a shape, hold **Ctrl** (**⌘** on macOS) and press an arrow key: a faint shape and its arrow show where the next one would be. Press again for more, up to six, and let go to make them and type the first name. **Esc** makes nothing. To the left the arrow is an elbow line, so the flow reads level.
+- **Link a canvas box to a card, a file, a pull request or a page.** Select one box and press **Links** in the Properties panel: find a card by its id or title and a file by its path, or type `#743` or an address. Each link shows as a chip along the bottom of the box; press it to open what it names. Chips that do not fit are counted in **+n**, which opens the whole list. A box holds up to 12 links, those a session added included.
+- A link opens nothing outside the board's project: a file that leaves it, and an address that is not a web page, are refused with a message. On a board of another repository than the folder it is shown in, a card says it is in another project instead of opening this one's roadmap, and a pull request opens its GitHub page.
+- An exported SVG holds of each link only the name drawn on its chip, never the whole address or path.
+
+### Changed
+
+- A double-click in the middle of a selected canvas arrow, on its filled dot, now writes the arrow's text. It used to do nothing.
+
+### Fixed
+
+- A session reading a canvas board is no longer told what a link into a folder you blocked for agents leads to.
+- Pressing the chip of a card written a moment before opens it, instead of saying it is not on the board.
+- In the text sheet of a canvas box, a selection stays when an emptied part above it goes, dragging the sheet's scrollbar no longer ends the field you are writing in, and in a narrow box the count of characters left takes its own line.
+- A canvas resize handle keeps its accent colour while you hold it, instead of flickering between two fills under the pointer.
+
 ## 2026-12-31
 
 ### Added
 
+- **Shape the path of a canvas arrow by hand.** A selected arrow now shows dots along its line. Drag one, or the line itself, to add a bend or to move one level or upright stretch of a cornered arrow; double-click a dot to give it back. **Automatic** in the Properties panel gives the whole path back to Harnu. Bends and moved stretches are saved with the board, and move with their shapes when you move both together.
+- **Draw an arrow click by click.** In the Arrow tool, click a shape, click on the board wherever the arrow should turn, then click the shape it goes to. **Esc** gives it up, and the whole arrow is one undo step.
+- A session can set and remove the bends of an arrow, and is told which arrows lost a hand-made path when it lays a board out again.
+- **A session can keep a text, links and a planned model in a canvas box.** It adds to what is there and never changes or removes what is marked as yours: such a box cannot be removed by a session, and clearing the board keeps it. The board does not show them yet: a box that has them is only a little taller.
+- **A session can read a canvas board as text** with `read_canvas`: the shapes, the arrows, and the texts of the boxes it names. From a worktree that has no such board, it reads the one in the project's main folder and can draw on it there.
+- **Choose the line of a canvas arrow.** With arrows selected, the new **Line** group of the Properties panel offers **Automatic**, **Straight**, **Curve** and **Elbow**. The last three are fixed shapes that follow their two shapes as you move them and move no other arrow. **Automatic** gives the arrow back to Harnu, label place included, in one click.
+- A session can set `line` (`auto`, `straight`, `curve`, `elbow`) in an arrow's `style`.
+- **Copy, cut and paste on the canvas, also between boards.** **Ctrl** (or **⌘**) with **C**, **X** and **V** copies the selected shapes together with the arrows between them and pastes them under the pointer, on the same board or on a board of another folder, images included. The copies go on top, stay selected and are one undo step; pasting elsewhere gives the names of the shapes as text. A paste that would not fit, or that cannot be read, adds nothing and says why.
 - **Keep a project's artifacts on this machine.** The folder menu's **Agent access** has a new switch, **Keep artifacts local**. While it is on, Claude Code cannot publish a page to claude.ai from that repository, in the main checkout or any worktree, including the ones you create later and shelved ones that come back. It does this by adding three values to each checkout's `.claude/settings.local.json`, keeping everything else in the file, and turning it off removes them. The file never makes a worktree look changed: if your repository does not ignore or track it, Harnu lists it in the local git exclude. A new worktree that could not get the values says so in a warning, whether you created it or a card dispatch did. It does not stop other connectors, a browser or a shell command from sending a file out.
 - **An agent can keep a report or a page with one call.** A session can save text or HTML, or a copy of a file, as an artifact: it is stored on your machine in the repository, listed in the artifacts index and opened in a tab, and the session can update it later. The answers of the existing calls that show something now name the artifact they recorded. A saved file too large for a tab to show is listed without opening one, and a call that shows something waits at most 2 seconds for its record to be written, though a very slow disk can still hold it longer.
 - **See an artifact before you open it.** A button at the top of the artifacts index, or `Alt+P`, shows a preview beside the list that follows the row you point at: a document, an image, a canvas, a page as a still picture, or a walk and its progress. It docks under the list when the window has no room on the left, is off until you ask for it and stays as you left it. Looking at a preview does not mark the artifact as seen.
@@ -23,12 +59,24 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Changed
 
+- **Ctrl** (or **⌘**) with **D** now duplicates the arrows between the selected shapes too.
 - **An HTML artifact opens as a page, not as code.** An `.html` or `.htm` file under a data folder is shown rendered, in an offline browser pane, whether a session opens it or you open it from Explorer, a path, a link in a document, a walk or a mission's evidence. A tracked `.html` source file still shows its text.
 - **An answer you give in an artifact goes to the session that owns it, never to an unrelated one.** A lesson's result goes to the session its file names, else to the session that opened the lesson, else to the selected one, and a resting session is woken to take it. When the session is gone or cannot be resumed, the answer is held: a lesson keeps your grade and offers **Copy result**, and a page's button, a comment or a walk answer waits as it already does.
 - **A walk check you try again now shows the expected result first.** After **Failed**, the check reads **You should see** and then the steps, the same order as the first time. Before, the steps came first and the expected text sat under them with no heading.
 
 ### Fixed
 
+- A canvas file with an arrow path of impossible numbers, or of thousands of stretches, no longer freezes the canvas: that path is not drawn, and stays in the file.
+- An arrow that ends close to the top or left of a shape is now drawn up to its edge: it could stop far inside the shape, with its head hidden. Boards with such an arrow draw it differently now; what is saved is the same.
+- A drawing call made while another one, or your Save, is writing the same board now waits for it, so neither loses the other's change.
+- Pasting or dropping a picture on a canvas whose file name has a space or other punctuation works. It used to say the image couldn't be added.
+- The same for a session: it can draw an image on a canvas whose file name has a space or an accent.
+- **This canvas is empty** follows what is on the board. It goes with the first shape you draw, paste or bring back with undo, and returns when the last one goes, saved or not.
+- On the canvas, **Esc** with the keyboard on an option of the Properties panel leaves it on the board, so **Ctrl** (or **⌘**) with **S** and the other keys keep working.
+- **Ctrl** (or **⌘**) with **S** saves the canvas while the icon picker or the head picker is open.
+- While you drag an arrow's end or its text, or draw a new arrow, **Ctrl** (or **⌘**) with **C**, **X**, **V** and **D** do nothing and the drag goes on.
+- Duplicating or pasting while you drag a shape leaves the drag one undo step.
+- The text field of a canvas arrow stays on its arrow when you scroll or zoom the board while writing.
 - **An expanded or maximized tab group now says so, and has a button to leave.** A button beside the split button reads **Exit expanded view** or **Restore group** on hover, and one click goes back. While a group is expanded, `Cmd/Ctrl+B` and the show-sidebar button (now also on that strip) leave the expanded view and show the sidebar, instead of doing nothing you could see. A double click on the empty part of the strip leaves it too.
 - **Harnu no longer crashes a few moments after opening on a Mac with many past sessions.** Harnu kept one open file for every session transcript in `~/.claude/projects`. Past about 10,000 transcripts macOS refused to start any new process for it, so terminals, git and helper processes failed, the sidebar showed "Watcher: too many files", and the app quit. Harnu now watches the whole folder with a single open file, however many transcripts there are.
 
@@ -38,13 +86,29 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-30
 
+### Added
+
+- **The border of a canvas shape can move.** Select boxes, ellipses or diamonds (with arrows too, if you like) and set **Motion** to **Flowing**: the outline turns into the moving dashes arrows have, going clockwise, to show what is in progress. At most eight things move on a board, arrows first. The animated SVG moves the same ones, everything stands still when your system asks for reduced motion, and a session can set it too.
+- **Scroll moves the canvas board.** The mouse wheel or two fingers on a touchpad move it, up, down and sideways (**Shift** with an ordinary wheel), also while you are dragging a shape, drawing an arrow or pulling a selection box. **Ctrl** (or **⌘**) with scroll still zooms.
+- **You can write a box's subtitle and choose its icon on the canvas.** Double-click the line under a box's name, or press **Tab** while renaming it, to write the subtitle. With one or more boxes selected, the Properties panel has a **Content** group with **Icon** (30 to choose from, or none) and **Subtitle**. A box that is too small for what you add grows to show it, and one undo takes it all back.
+- **Canvas arrows can be moved by hand.** A selected arrow shows a dot on each end; drag a dot onto another shape to move that end there. The shape lights up as you get close, the arrow keeps its label and style, and one undo puts it back. Letting go on empty board changes nothing.
+- A session can move an arrow's ends too, with `update_edge` taking `source` and `target`, instead of deleting the arrow and drawing another.
+- **Write on a canvas arrow.** Double-click the arrow or its label, or press **Enter** with one arrow selected, and type on the line itself. **Enter** or a click elsewhere keeps the text, **Esc** throws it away, and an empty text removes the label.
+- **Slide an arrow's label.** In Select, drag a label along its own line; it stays there when the shapes move and after you reopen the board. **Automatic text place**, in the new **Actions** group of the Properties panel, gives the spot back to Harnu.
+- A session can set where a label sits, with `path: { labelAt }` on `add_edge` and `update_edge`.
+- **Choose the head at each end of a canvas arrow.** With arrows selected, the new **Heads** group of the Properties panel offers none, arrow, outlined triangle, circle, diamond and bar, separately for the start and the end. Heads show in the pane, in the picture a session gets and in exported PNG and SVG files.
+- **Reverse a canvas arrow.** **Reverse arrow**, in the **Actions** group, turns the selected arrow round in one undo step; a label you placed stays put.
+- A session can set `startHead` and `endHead` in an arrow's `style`, and reverses an arrow by swapping its two ends in one `update_edge`.
+
 ### Changed
 
+- **Selecting and drawing canvas arrows.** A selected arrow no longer gets a box around it, a click anywhere within a few pixels of its line selects it, and the Arrow tool draws the real arrow while you drag, outlining the shape it will join.
 - **Harnu now knows which session opened each tab.** A file, image, board, browser page, walk or terminal that a session opens belongs to that session without it saying who it is, also after `/clear` and, for the tabs that come back, after a restart. A walk's answers and a page's buttons therefore reach the session that opened them, and the latest session to show something becomes its owner.
 - **A repeated "open" by a session does the obvious thing.** Opening a file or a panel again shows it again in the same tab; two sessions Harnu started that ask for the same thing no longer share one answer.
 
 ### Fixed
 
+- The percentage beside the canvas zoom buttons now follows a zoom made with **Ctrl** and scroll.
 - **A worker no longer loses, repeats or misplaces a message.** A message that comes with a worker's new session goes to its inbox and never into its first prompt. If the inbox does not take it, it waits for the next wake and uses none of the 10. After a failed turn, a worker that has read a message is not sent it again.
 - **Stop on a worker holds.** What was already waiting no longer wakes it a moment later, not even when a question it asked another session gets no answer: it sleeps until something new happens, or until you send it a message, press **Wake now** or type in its session.
 - **A worker whose process crashed picks its work up again** after a short pause, instead of sleeping until the next event. The same goes for one that was lost because Harnu's terminal process crashed. It also recovers when Harnu could not save its state for a moment, such as on a full disk.
@@ -80,6 +144,9 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
+- **Save a canvas board as an animated SVG.** **Export board → Save animated SVG…** writes one file that needs nothing else: arrows that move on the board still move when you put the file in a web page or a document that shows images, and stand still if the reader asked for less motion. Sessions can write the same file with `export_canvas` and `format: "svg"`
+- **Save or copy a canvas board as a PNG.** The canvas pane has a new **Export board** button with **Copy image** and **Save PNG…**. The picture is the whole board as you see it, unsaved edits included, in your theme, without the toolbar, selection or grid, and sharp enough for a document
+- **Sessions can write a board as a PNG** with the new `export_canvas` tool, next to the board or anywhere inside the folder
 - **A starting session's pane is no longer blank.** Clicking a session with no running process used to leave its pane empty until Claude Code drew. A light in your theme's accent colour now runs around the session's tab and terminal, and when the start takes more than a moment grey lines, broken into words and set on the terminal's own rows, are written down the pane with a soft glow going down them. At the first output the light and the lines dissolve into the text. They take no clicks or keys, and with reduced motion you get only still lines.
 
 ## 2026-12-24

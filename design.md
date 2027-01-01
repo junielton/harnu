@@ -573,6 +573,8 @@ fleet-wide like the sidebar itself.
 | `arrow-down-to-line`                     | Canvas properties panel → Layers: Send to back (T536 U4)                                                                                                                                                                                                               |
 | `arrow-down`                             | Canvas properties panel → Layers: Send backward (T536 U4)                                                                                                                                                                                                              |
 | `arrow-up`                               | Canvas properties panel → Layers: Bring forward (T536 U4)                                                                                                                                                                                                              |
+| `align-horizontal-justify-center`        | Canvas properties panel → Actions: Automatic text place (arrow labels)                                                                                                                                                                                                 |
+| `network`                                | Canvas properties panel → Actions: Select connected                                                                                                                                                                                                                    |
 | `arrow-up-to-line`                       | Canvas properties panel → Layers: Bring to front (T536 U4)                                                                                                                                                                                                             |
 | `list-checks`                            | Guided walk pane — the pane header glyph and the empty state (§6 "Guided test walk"). Lucide `ListChecks` · "Test it" and "Test the whole mission" in the Mission dropdown (§6 "Mission dropdown" → Test it)                                                           |
 | `library`                                | Guided walk — the close-out's "Saved in Walks" card, the walk pane's header door, the Walks pane header and the "Walks" items of the dots of a tab strip and of the folder menu (S-4). Lucide `Library`                                                                |
@@ -7008,12 +7010,50 @@ land, and the pane states what it is by showing a **read-only** badge until then
    that end);
 6. **save** button (`save` icon) — `--color-accent` when dirty, `--text-disabled` +
    `disabled` when clean, the Markdown pane's idiom exactly;
-7. **reload** button (`rotate-ccw`, 12px in an 18×18px target, `--text-3` → `--text` on
+7. **export** button (`image-down`, 12px in an 18×18px target, `--text-3` → `--text` on
+   `--surface-2`; `bg-surface-2 text-text` while its menu is open) — "Export board", opens
+   the menu below. `--text-disabled` + `disabled` when the board has no node, while it is
+   loading or failed to load. While an export is being drawn it looks the same and does
+   nothing, with `aria-disabled` rather than `disabled` so it keeps the focus. Neither state
+   changes its box, so no neighbour ever moves;
+8. **reload** button (`rotate-ccw`, 12px in an 18×18px target, `--text-3` → `--text` on
    `--surface-2`) — re-reads the file from disk;
-8. **maximize** button (inherited, unchanged);
-9. **close** button (inherited, unchanged).
+9. **maximize** button (inherited, unchanged);
+10. **close** button (inherited, unchanged).
 
 All header buttons `@mousedown.stop` so they never start a pane resize.
+
+**Export menu** (`CanvasExportMenu.vue`). The anatomy and the keyboard of the tab strip menus
+(§Tab strip menus): a `role="menu"` list teleported to `<body>`, `min-width: 200px`,
+`bg-surface`, 1px `--border-2`, `--radius`, `--shadow-pop`, 4px padding, rows 26px high with a
+13px `--text-3` icon and a 12px label, `bg-surface-2` on hover and focus. It opens 4px under the
+button, right edges aligned, and is held inside the window. Rows, in order:
+
+| Row                  | Icon         | Does                                                    |
+| -------------------- | ------------ | ------------------------------------------------------- |
+| `Copy image`         | `copy`       | puts the board's picture on the clipboard               |
+| `Save PNG…`          | `image-down` | opens the system's save dialog, proposing `<board>.png` |
+| `Save animated SVG…` | `image-play` | opens the system's save dialog, proposing `<board>.svg` |
+
+- **Keyboard.** `Enter`, `Space` or `ArrowDown` on the button opens it with the first row
+  focused; `ArrowUp` / `ArrowDown` wrap, `Home` / `End` jump, `Enter` or `Space` picks, `Esc`
+  and `Tab` close and give the focus back. The button never takes the focus on a mouse click.
+- **What is exported.** The whole board as the pane shows it, unsaved edits included, in the
+  current theme over its solid `--bg`, with no toolbar, selection, ports or dot grid, at 2 image
+  pixels per board unit (less only when a side would pass 8192px). A name being typed is
+  committed first. Exporting never writes the board file and never marks it dirty.
+- **The SVG.** The same board as the PNG, drawn from the same copy of the graph, as a file that
+  needs nothing else: `width`, `height` and `viewBox` in board units (scale 1), the solid `--bg`,
+  the theme's colours written as values (no `var()`), board images as data inside it, each drawn
+  again so nothing written inside the picture goes along (PNG, or JPEG from a JPEG; an SVG or GIF
+  image becomes a still PNG). The arrows and borders that move in the pane move in the file
+  (`canvas-flow`'s dashes, period and duration) and stand still under reduced motion; the PNG shows
+  their dashes still. Every line of canvas text is a `<text>`
+  of its own that carries its drawn width, so another font stays inside its shape; a card's text is HTML and wraps in the
+  card's own box.
+- **Result.** A success toast (`Image copied`, `PNG saved` or `SVG saved`, the last two with the
+  file name under it). A failure is a danger toast that says why. Cancelling the save dialog says
+  nothing.
 
 The **stale-on-disk banner** is the existing one (§Stale-on-disk banner):
 `bg-warning/10 text-warning` replacing the filename row, with a `Reload` action routed
@@ -7064,8 +7104,8 @@ pans nor scales — the anatomy the PR Stack canvas already established (§PR St
 → Floating controls): `bg-surface border-border`, `--shadow-pop`, `--radius`, 26px
 buttons. It holds **Fit** (`scan`), **zoom −** (`minus`), the current percentage
 (`--text-4`, tabular-nums, non-interactive), **zoom +** (`plus`). Zoom is clamped to
-**0.2–3**; the wheel zooms with `ctrl`/`meta` held and the canvas pans on drag, so a
-plain scroll gesture never fights the pane's own scrolling.
+**0.2–3**; the wheel zooms with `ctrl`/`meta` held, and the percentage shows every zoom,
+whoever asked for it. A plain scroll moves the board ("Scrolling the board").
 
 **Fit to view (canvas map S-1).** Runs on first open and on the Fit button. A board that opens
 behind another tab has no size yet: its first fit runs when the tab is first shown, once. It leaves **40px**
@@ -7096,8 +7136,9 @@ the zoom cluster: `bg-surface`, 1px `--border`, `--shadow-pop`, `--radius`.
   3px from its right edge (`bottom-px`, `right-[3px]`), so it clears the glyph.
 - Lock pressed: closed padlock, `text-accent`. Lock idle: open padlock.
 - **One muted hint line** under the bar for the active tool (`--text-4`, 11px), e.g.
-  Select: "Drag to select · Space+drag to pan". It hides once that tool has been used
-  successfully in the pane's lifetime.
+  Select: "Drag to select · Space+drag to pan · Ctrl+arrow adds the next step" (`⌘` on macOS,
+  see "Next step from the keyboard"). It hides once that tool has been used successfully in the
+  pane's lifetime.
 - **Narrow panes.** The canvas is a helper pane and can be ~320px wide. The bar never
   overlaps the zoom cluster and never clips: below the width where both fit on one row,
   the bar drops to a second row under the zoom cluster, left-aligned. Below the width where
@@ -7117,14 +7158,14 @@ the zoom cluster: `bg-surface`, 1px `--border`, `--shadow-pop`, `--radius`.
 **Per-tool gestures (T536 U1).** The pointer does what the active tool says. This table
 is the contract for the pane and for `canvas-tools.ts`:
 
-| Tool                              | Click blank                                     | Drag on blank                                                                                                                     | Press on a node                                                              | Drag on a node                                                                                                |
-| --------------------------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| **Select**                        | clear selection                                 | **rubberband select** (no modifier); `shift`+drag adds to the selection                                                           | select it; `shift`+click **or** `ctrl`/`⌘`+click toggles it in the selection | move it (and the rest of the selection)                                                                       |
-| **Hand**                          | nothing                                         | pan                                                                                                                               | nothing                                                                      | pan (nodes do not move)                                                                                       |
-| **Rectangle / Diamond / Ellipse** | place a default-size shape centred on the click | draw it to the drag's footprint (floored at 48×32)                                                                                | same as blank: shapes may overlap                                            | same as blank                                                                                                 |
-| **Arrow**                         | nothing                                         | nothing (no free arrows in v1; the hint reads "Drag from one shape to another")                                                   | start an arrow from that node                                                | rubber-band line follows the pointer; release on another node creates a bound edge, release elsewhere cancels |
-| **Text**                          | place a `text` node with the rename input open  | same as click (drag size ignored)                                                                                                 | if the node is a `text`, edit it; else place a new text on top               | —                                                                                                             |
-| **Eraser**                        | nothing                                         | every node and edge the pointer crosses is marked (dimmed); release deletes them all as **one** undo step; `Esc` mid-drag cancels | delete it                                                                    | as drag on blank                                                                                              |
+| Tool                              | Click blank                                     | Drag on blank                                                                                                                     | Press on a node                                                              | Drag on a node                                                                                       |
+| --------------------------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| **Select**                        | clear selection                                 | **rubberband select** (no modifier); `shift`+drag adds to the selection                                                           | select it; `shift`+click **or** `ctrl`/`⌘`+click toggles it in the selection | move it (and the rest of the selection)                                                              |
+| **Hand**                          | nothing                                         | pan                                                                                                                               | nothing                                                                      | pan (nodes do not move)                                                                              |
+| **Rectangle / Diamond / Ellipse** | place a default-size shape centred on the click | draw it to the drag's footprint (floored at 48×32)                                                                                | same as blank: shapes may overlap                                            | same as blank                                                                                        |
+| **Arrow**                         | nothing                                         | nothing (no free arrows in v1; the hint reads "Drag from one shape to another")                                                   | start an arrow from that shape, or from a shape within 24px                  | the arrow follows the pointer; release on a shape that takes it connects, release elsewhere drops it |
+| **Text**                          | place a `text` node with the rename input open  | same as click (drag size ignored)                                                                                                 | if the node is a `text`, edit it; else place a new text on top               | —                                                                                                    |
+| **Eraser**                        | nothing                                         | every node and edge the pointer crosses is marked (dimmed); release deletes them all as **one** undo step; `Esc` mid-drag cancels | delete it                                                                    | as drag on blank                                                                                     |
 
 - **Double-click blank** in Select places a text node (Excalidraw idiom).
 - **Double-click a node** renames it in Select, Hand and Arrow. In Rectangle, Diamond, Ellipse and
@@ -7133,28 +7174,73 @@ is the contract for the pane and for `canvas-tools.ts`:
   Eraser the first press deletes the node.
 - A newly created shape opens its rename input immediately; an empty commit on a **text**
   node removes it, on a framed shape keeps it unlabelled.
-- The Arrow tool starts from anywhere on a node, not only from the four ports. The hover
-  ports stay, and dragging from a port still creates an edge in Select mode.
-- **Arrow preview.** While an arrow is in flight, a 1.5px dashed `--accent-line` line runs
-  from the source node's centre to the pointer. It is an overlay above the board, never a
-  graph cell, so it never enters the undo history; it disappears on release, `Esc`, a
-  tool switch and a window blur. The edge a release creates is the same accent edge a
-  port drag creates in Select. A release on blank board, on the source node, or on a
-  node the source already points at creates nothing.
+- The Arrow tool starts from anywhere on a shape, or within 24px of one, not only from the
+  four ports. The hover ports stay, and dragging from a port still creates an edge in Select
+  mode, under the same rules.
+- **Drawing an arrow.** From the first move the arrow itself, with its head, follows the
+  pointer ("Editing arrows by hand"). It is never an undo step, never dirties the board and
+  never reaches a Save. Either way of drawing it adds one operator arrow, in one undo step.
+  - _Dragged_ (the Arrow tool, or a port in Select). It disappears on release, `Esc`, a tool
+    switch and a window blur. A release that connects adds the arrow; a release anywhere else
+    creates nothing.
+  - _Click by click_ (the Arrow tool only). A press on a shape that does not move starts it: the
+    arrow stays and follows the pointer with no button held. A click on blank board or on a line
+    adds a bend there, at most 20; a click on the first shape, on a shape that refuses, within 6px
+    of the last bend, or past the 20th adds nothing. A click on a shape that takes it ends the
+    arrow, with its bends. `Esc`, undo, redo, Save, another tool, a window blur, the focus leaving
+    the pane and a double-click on blank board give it up, and nothing is made. A double-click on
+    the first shape gives it up too and opens the shape's name; the second press of a double-click
+    that ended an arrow does nothing. Space moves the board and the arrow waits.
 - **Edges and resize handles outside Select.** In Hand, Rectangle, Text and Arrow, a press
   on an edge counts as a press on blank board and never selects the edge (the Eraser
   erases it). A selected node's resize handles show only in Select; switching to any
   other tool hides them.
-- Right-button drag pans in every tool; `ctrl`/`⌘` + wheel zooms (0.2–3), unchanged.
+- Right-button drag pans in every tool; `ctrl`/`⌘` + wheel zooms (0.2–3).
 - **Eraser mark (`.canvas-erase-mark`).** A node or edge the eraser has crossed but not yet
   deleted is drawn dimmed: the marked cell gets `opacity: 0.3`, no other change. It is
   removed when the stroke is cancelled and on release the marked cells are deleted. No new
   colour — the dimming is the whole treatment.
 
+**The selection.** What is selected is drawn in the tokens of the theme, never in the
+library's own colours, with no shadow. Lines are **screen pixels** at any zoom. The styles are
+in `main.css`: the elements are X6's.
+
+| What                                | Drawing                                                                 |
+| ----------------------------------- | ----------------------------------------------------------------------- |
+| Each selected shape                 | 1px solid `--accent`, 4px outside the shape                             |
+| The frame around them all           | 1px dashed `--accent-line`, 8px outside, no fill                        |
+| The box being dragged               | 1px solid `--accent-line`, `--accent-soft` fill                         |
+| Resize handles of one shape         | 10px, `--bg` fill, 1px `--accent`; hover `--surface-2`; held `--accent` |
+| An arrow selected with other things | its own line, unchanged, over a 6px band of `--accent-line`             |
+
+- The handles' own box draws no line: the shape's 1px line is the one line around it.
+- **The band** is a third path of every arrow (`.canvas-select-band`), first in its markup, so it
+  is under the line and the wide path that takes the pointer is untouched. It takes no pointer
+  and paints nothing until the class `.canvas-selected-arrow` is on the arrow's view. It is there with two or more
+  things selected. An arrow selected alone has its dots and no band. Like the Eraser's mark it is
+  not an edit: no undo step, and it is not in the file, a picture, an export or a copied image.
+
 Panning on a plain left drag is now the Hand tool's job (or `Space` held) rather than
 a held button; the right-button drag is kept so nobody loses the old habit.
 
-**Node styles (T536 U3).** A node carries an optional `style` of seven keys, written to the
+**Scrolling the board.** With the pointer over the board, the wheel, or two fingers on a
+touchpad, moves the board by the distance the system reports, on screen, on both axes at once,
+in the system's own direction. `Shift` with a wheel that only reports up and down moves it
+sideways. A device that reports lines counts 16px on screen for a line; one that reports pages
+counts the height of the pane for a page. It works in every tool, with or without the focus in
+the pane, and adds no undo step and no unsaved mark. There are no scroll bars.
+
+- **Over the board** is the board and what is drawn on it, resize handles included. A scroll,
+  with or without `ctrl`/`⌘`, over what floats on the board (the toolbar and its hint, the zoom
+  buttons, the panel, a menu, a popover, an open text field) neither moves nor zooms it. While
+  something is being dragged, the whole pane counts as the board.
+- **During a drag** (a shape, a resize, an arrow or its end, a new shape, a selection box) the
+  moving end stays under the pointer; the corner a new shape or a selection box started from
+  stays on its point of the board. A Hand, `Space` or right-button pan goes on from where the
+  scroll left it. The Eraser marks nothing from a scroll; the next move marks.
+- An open field stays open, and on its box.
+
+**Node styles (T536 U3).** A node carries an optional `style` of eight keys, written to the
 file as the spelling in the first column. A key that is absent renders as its default, so
 a canvas drawn before U3 gains no style (how it draws still follows "Label wrapping" and
 "Arrow routing" below). No new colour: every tone is an
@@ -7169,6 +7255,7 @@ existing token pair.
 | `fontSize`    | `s` `m` `l` `xl`                                                 | `m`       | 11 / 12 / 15 / 20 px (Caption, today's canvas 12, Subtitle, Title) |
 | `align`       | `left` `center` `right`                                          | `center`  | `textAnchor` start / middle / end, on the edge of the text area    |
 | `opacity`     | `25` `50` `75` `100` (JSON numbers)                              | `100`     | `opacity` 0.25 … 1 on body, label and image; ports unchanged       |
+| `motion`      | `none` `flow` (box, ellipse, diamond)                            | `none`    | `flow`: the border in moving dashes, see "Motion" below            |
 
 | Tone      | Stroke       | Fill             | Label      |
 | --------- | ------------ | ---------------- | ---------- |
@@ -7216,22 +7303,25 @@ as typed. Component: `canvas/canvas-text.ts` (the pure rules) and `canvas/canvas
   every zoom.
 - `text` nodes, image captions and `harnu/mockup-card` do not wrap.
 
-Which shapes take which keys: `box` all seven; `ellipse` and `diamond` all but `corners`;
+Which shapes take which keys: `box` all eight; `ellipse` and `diamond` all but `corners`;
 `text` `tone`, `fontSize`, `align` and `opacity`; `image` `opacity` only;
 `harnu/mockup-card` none; an unknown kind none (it keeps the dashed fallback and ignores
 any style).
 
-**Arrow styles (T536 U5).** An arrow carries an optional `style` of three keys, written to the
+**Arrow styles (T536 U5).** An arrow carries an optional `style` of six keys, written to the
 file as the spelling in the first column, in the edge's `props.style` (never a new
 top-level edge key). A key that is absent renders as its default, so a board drawn before U5
 gains no style (its arrows are still routed and labelled as in "Arrow routing" and "Arrow
 pills" below). Width stays 1.5px, except for `motion: flow` (2.5px, "Board look").
 
-| Key      | Values (file spelling)                                  | Default   | Renders as                                         |
-| -------- | ------------------------------------------------------- | --------- | -------------------------------------------------- |
-| `tone`   | `default` `green` `amber` `red` `blue` `purple` `muted` | `default` | line and arrowhead colour, table below             |
-| `stroke` | `solid` `dashed` `dotted`                               | `solid`   | `strokeDasharray`: none / `6 4` / `2 3` (as nodes) |
-| `motion` | `none` `flow`                                           | `none`    | `flow`: moving dashes, see "Motion" below          |
+| Key         | Values (file spelling)                                  | Default   | Renders as                                         |
+| ----------- | ------------------------------------------------------- | --------- | -------------------------------------------------- |
+| `tone`      | `default` `green` `amber` `red` `blue` `purple` `muted` | `default` | line and arrowhead colour, table below             |
+| `stroke`    | `solid` `dashed` `dotted`                               | `solid`   | `strokeDasharray`: none / `6 4` / `2 3` (as nodes) |
+| `motion`    | `none` `flow`                                           | `none`    | `flow`: moving dashes, see "Motion" below          |
+| `line`      | `auto` `straight` `curve` `elbow`                       | `auto`    | how the arrow runs, see "Arrow lines" below        |
+| `startHead` | `none` `arrow` `triangle` `circle` `diamond` `bar`      | `none`    | the head at the start, see "Arrow heads" below     |
+| `endHead`   | the same six                                            | `arrow`   | the head at the end                                |
 
 | Arrow tone | Line and arrowhead |
 | ---------- | ------------------ |
@@ -7245,10 +7335,230 @@ pills" below). Width stays 1.5px, except for `motion: flow` (2.5px, "Board look"
 
 `default` keeps the accent line an unstyled arrow always had. There is no `accent` value: it
 would draw exactly like `default`. `muted` uses `--text-3`, not the node `muted` stroke
-(`--border`), which is near-invisible as a 1.5px line on `--bg` in the dark themes. The
-arrowhead takes the line's colour and is never dashed. The label's pill takes the arrow's
-colour ("Arrow pills"). A **selected arrow** shows X6's edge selection box, the
-same treatment as a selected node.
+(`--border`), which is near-invisible as a 1.5px line on `--bg` in the dark themes. A
+head takes the line's colour and is never dashed. The label's pill takes the arrow's
+colour ("Arrow pills"). A **selected arrow** shows a dot on each end and no box ("Editing
+arrows by hand").
+
+**Arrow heads.** Each end of an arrow has a head of its own. Sizes are **board** units (they scale
+with the zoom), given as length along the arrow × width across it. The six are described once, as
+data, in `canvas/canvas-heads.ts`, which the board, the panel's button drawings and so the picture
+a session gets, the PNG and the SVG all read.
+
+| Value      | Drawing, in the arrow's colour                            |
+| ---------- | --------------------------------------------------------- |
+| `none`     | nothing: the line reaches the shape                       |
+| `arrow`    | a filled triangle, 8 × 6 (the head an unstyled arrow has) |
+| `triangle` | an outlined triangle, 10 × 9, filled with `--bg`          |
+| `circle`   | an outlined circle, radius 4, filled with `--bg`          |
+| `diamond`  | a filled diamond, 12 × 9                                  |
+| `bar`      | a line 14 across the arrow, 2 wide, 4 before the end      |
+
+A head touches the outline of its shape with its tip, or its far edge, and the line runs under it
+to the outline. An outline is as wide as the arrow's line. A head moves no arrow: routing does not
+look at it.
+
+**Arrow lines.** An arrow with no `line` is Harnu's to route ("Arrow routing"). The other three
+are chosen by hand or by a session, are drawn in **board** units, and avoid nothing. The maths is
+one pure function, `canvas/canvas-line.ts`, and every one is drawn by one connector of Harnu's, so
+the board, the picture a session gets, its `problems`, the PNG and the SVG read the same path.
+
+| `line`     | Path                                                                                       |
+| ---------- | ------------------------------------------------------------------------------------------ |
+| `auto`     | Harnu's router, or the library's when the arrow has a `router`; bends or runs, when it has |
+|            | them ("Shaping a path")                                                                    |
+| `straight` | on the line between the two centres, from outline to outline                               |
+| `curve`    | one cubic between the middles of the facing sides; each control point lies straight out of |
+|            | its side, half the distance between the two ends along that direction, at least 24 away    |
+| `elbow`    | level and upright runs between the middles of the facing sides, turning halfway, corners   |
+|            | rounded at 12, or at half the shorter run when that is less                                |
+
+- **Facing sides.** Left and right when the gap between the two shapes' rectangles is at least as
+  wide in x as in y, top and bottom otherwise; the gap is negative where they overlap. Each shape's
+  side follows from its centre; with the centres level on that axis, the first shape takes its right
+  or bottom side and the second its left or top. With both centres in one place, `straight` runs
+  between the middles of those sides.
+- A line other than `auto`, bends and runs win over `router`. Such an arrow follows its shapes
+  **while they are dragged**.
+- An arrow from a shape to itself is always drawn as `auto`, whatever its keys.
+- **No other arrow moves.** Harnu's router still counts the arrow as the automatic one it was and
+  leaves its own answer for it unused, so choosing a line changes no other arrow's path.
+- **Label.** At its stored place, or at the middle of its line when none is stored; the other pills
+  keep clear of it there.
+
+**Editing arrows by hand.** Every size, distance and dot below is in **screen pixels** and does
+not change with the zoom. It all works in Select, except where the Arrow tool is named.
+Component: `CanvasArrowOverlay.vue`, an SVG above the board that draws what it is given (the
+end dots, the dots of a path, the lit outline, the aim dot), over the pure
+`canvas/canvas-press.ts` (what a press takes), `canvas/canvas-aim.ts` (which shape takes an end)
+and `canvas/canvas-shape.ts` (what a drag makes of bends and runs). Nothing it draws is a cell, so
+none of it is saved or appears in a picture or an export.
+
+- **Selected arrow.** The line keeps its colour, width and motion. X6's box around it is hidden
+  with CSS; its element stays, because the selection is read from it. A hollow dot sits exactly
+  on each end, over the arrowhead: 8px across, `--bg` fill, 1.5px `--accent` stroke. With several
+  arrows selected each shows its end dots, and they cannot be dragged. With more
+  than one thing selected, each selected arrow also has the band of "The selection".
+- **Dot under the pointer.** An `--accent` circle 20px across at 35% opacity fades in behind it,
+  120ms `--ease`.
+- **What a press takes** (Select, left button), in this order: an end dot of the selected arrow,
+  within 10px; another of its dots, within 10px; an arrow's label, by its rectangle on the board, so also where a shape is drawn over
+  it, but there only up to 12px on screen inside the shape's outline (further in, the shape takes
+  the press); a resize handle of the selected shape; one of the four ports of
+  a shape; a shape, the topmost where two overlap; an arrow's line, within 8px on each side; a
+  frame's outline or name; blank board. Where two lines are in reach the nearest wins, and on a
+  tie the selected one. A press taken for an arrow never reaches the board, so near a line no
+  selection band starts and no text is placed. A click selects the arrow; `shift`, `ctrl` or `⌘`
+  click adds or removes it. Dragging a line shapes it ("Shaping a path"); dragging a label slides
+  it.
+- **Cursor.** `grab` over a dot or a label, `grabbing` while one of them is dragged, `pointer`
+  over a line.
+- **Writing.** A double press on an arrow's line or label (two presses within 400ms and 6px,
+  detected by Harnu), in Select, Hand or Arrow, or `Enter` with one arrow selected, puts the
+  cursor on the line itself. The input is the label's own pill: same height (24px at 100%), font
+  (11px), outline and text in the arrow's colour, `--bg` fill, scaled with the zoom, centred on
+  the label and widening as the text does. `Enter` or a press elsewhere keeps the text, `Esc`
+  throws it away, and a text of only spaces removes the label. One line, at most 2000
+  characters. On an arrow with no label the cursor is at the middle of the line; if the router
+  would then put the new text more than 2% of the line's length away, the place it was typed at
+  is stored. Each is one undo step.
+- **Sliding a label.** In Select, dragging a label moves it along its own line, to the point of
+  the line nearest the pointer, selected or not. It never leaves the line, moves no end and does
+  not select the arrow. The release stores the place as a share of the line's length
+  (`props.path.labelAt`, 0 to 1); `Esc`, a lost release and a window blur put it back.
+- **Shaping a path.** The one selected arrow also shows 8px dots along its line. Hollow (the end
+  dot's fill and stroke) at each bend and on each moved run; filled `--accent` where a drag would
+  start something new. Each has the halo of "Dot under the pointer".
+  - _Which kind._ An arrow that draws through bends, or is `straight` or `curve`, bends. One that
+    draws through runs, or is `elbow`, moves runs. An automatic arrow nobody shaped moves runs
+    when its drawn path is only level and upright runs with at least one corner, bends otherwise.
+  - _Where the dots are._ Bending: one at each bend and one halfway along the drawn line between
+    neighbours (ends and bends) at least 70px apart; with no bend, one at the middle, whatever the
+    length. Runs: one at the middle of each run of at least 24px. A dot within 10px of the label is
+    drawn at the nearest place along the line that is clear of it by as much, or 10px under the
+    label when there is none; only the dot moves. While an end is dragged only the end dots show.
+  - _Bending._ Dragging a dot between two points adds a bend, dragging a bend moves it by as much
+    as the pointer moves. A bend released within 6px of the straight line between its neighbours is
+    removed, and so is a double-clicked one. At most 20; at the limit the dots between bends are
+    not shown.
+  - _Double-click on a dot._ On a dot with something to undo (a bend, or a moved run) it undoes
+    it. On any other dot along the line (a filled one, or the dot of a run nobody moved) it writes,
+    as a double-click beside the dot does; a drag from that dot still adds the bend or moves the
+    run. A bend or a moved run is undone only when its dot was there for the first press: on an
+    arrow that press selects, the double-click writes.
+  - _Moving a run._ The run follows the pointer. An arrow with no runs first takes the ones it is
+    drawn with, less the first and the last. Within 6px of the next run the same way it takes that
+    place and the two become one. A double-click on the dot of a moved run takes it out; with no
+    moved run left, the arrow draws by its line again.
+  - _The line itself._ A drag away from any dot bends the pressed piece at that point, or moves the
+    pressed run. It never unbinds an end, and with 20 bends it does nothing.
+  - _The label_ stays at the share of the line where it was, and that share is stored (`labelAt`).
+    An arrow with no label stores none. Removing the last bend or run keeps it.
+  - _One undo step_ for each drag and each double-click. While it runs the arrow is a preview;
+    `Esc`, a lost release, a release outside the pane, a tool switch and a window blur put it
+    back. While a bend, a run or an end is dragged, or an arrow is drawn click by click,
+    `Enter`, `Delete`, `Backspace` and the clipboard keys do nothing and the gesture goes on.
+- **Aim.** While an end is dragged or an arrow is drawn, the shape that would take it lights its
+  outline: 2px `--accent` over an 8px band of `--accent` at 28% opacity. A shape is in reach under
+  the pointer and up to 24px outside its drawn outline (the empty corner of a diamond is outside
+  it). The shape under the pointer decides alone, even when it refuses; otherwise the nearest one
+  that accepts wins. Two shapes refuse and do not light: the one at the arrow's other end, and one
+  that would repeat an arrow already going the same way between the same two shapes. A frame is
+  never a shape here: its inside is blank board. Within 14px of the middle of a side, an
+  `--accent` dot 10px across shows there; it only helps aim, Harnu still chooses the side.
+- **Moving an end.** Over blank board the tip stays under the pointer and the arrow is one straight
+  line from the other shape's outline. Over a shape that accepts, the arrow is drawn as it will be
+  after the release, which connects it and keeps its id, label, style, bends and other end, in one
+  undo step; its runs go. While the end is over blank board, an arrow with bends keeps going through
+  them to the pointer. Released anywhere else (blank board, a frame's inside, a shape that refuses, the shape it
+  was on, outside the pane), or on `Esc`, the end goes back and there is nothing to undo.
+- **Drawing an arrow** (Arrow tool, or a port in Select) aims the same way. In the Arrow tool the
+  shape that would start the arrow also lights before the press.
+
+**A step in the middle of an arrow.** In Select, one shape with no arrows is dragged alone: it is
+the only thing that moves. Once the pointer has gone 8px, on screen, from where it was pressed,
+and while it is within 8px of an arrow's line as it is drawn, that line is **lit**. Released there
+with the left button, the shape stays where it was dropped and becomes the middle step of that
+arrow.
+The gesture is `composables/useCanvasMiddleStep.ts`, and which line is lit and what is written are
+pure (`canvas/canvas-middle-step.ts`).
+
+- _The lit line_ is the arrow's own path drawn again by `CanvasArrowOverlay.vue`: 2.5px `--accent`,
+  the same width at every zoom. It is over the dragged shape, which would else hide it, and it
+  breaks at the arrow's text. It changes nothing on the board: the line, its text and its heads do
+  not move when it lights or goes out. Of several lines in reach the nearest is lit; of two as
+  near, the one drawn on top.
+- _What never lights:_ a shape that has any arrow, a frame, several selected things dragged
+  together (whichever of them is pressed, by its body, its text or a corner, and also with an
+  arrow among them), a resize, a move by the keys, a paste and a move by a session. A shape
+  dragged while another one is selected does light: only that shape moves.
+- _What puts it out:_ leaving the line, a release, `Esc`, a lost pointer, a window blur, a tool
+  switch, a write to the file from outside, and `Delete`, `Backspace` or a cut of the held shape.
+  After any of these but the first, that drag only moves the shape. `Esc` does so at any moment of
+  the drag, lit or not yet.
+- _Other buttons:_ while a line is lit, the right and the middle button do nothing.
+- _What the release writes:_ the arrow keeps its id, text and style and ends at the shape; a new
+  arrow of the same style, with no text, goes from the shape to the old end. The start head stays
+  on the first, which takes the default end head; the end head goes to the second, which has no
+  start head. Bends, runs, the text's place and `router` are removed; a
+  key of `props.path` that this build does not know stays. The shape joins no frame.
+  The move and the two arrows are **one undo step**.
+
+**A step taken out of the middle.** `Delete` or `Backspace` on one shape, selected alone, with
+exactly one arrow in and one out, from one other shape and to another, deletes it and joins the two:
+the arrow in now ends where the arrow out ended. It is the opposite of the step put in the middle,
+and **one undo step**. The decision is pure (`stepOut`, `canvas/canvas-middle-step.ts`).
+
+- _The arrow that stays_ keeps its id, text, style, start head, origin and place in the file, and
+  takes the end head of the arrow out, the default one included. Its bends, runs, the text's place
+  and `router` are removed; a key of `props.path` that this build does not know stays. The arrow
+  out goes with the shape, its text too.
+- _Deleted as any other shape:_ any other count of arrows (a loop on the shape is one in and one
+  out, to itself), one neighbour on both sides, neighbours already joined that way (an arrow the
+  other way does not count), a frame, several selected things, the Eraser, a cut, and
+  `remove_node` from a session. An arrow to or from a frame counts as any other.
+- After it nothing is selected, as after any deletion.
+
+**Next step from the keyboard.** In Select, with exactly one shape selected (not a frame, not
+an arrow), `Ctrl` (`⌘` on macOS) and an arrow key shows a **ghost** of the next shape that way,
+already joined to it by an arrow. Releasing `Ctrl` makes it. It is the only gesture that makes a
+shape together with its arrow. The places are pure geometry (`canvas/canvas-next-step.ts`), the
+gesture is `composables/useCanvasNextStep.ts`, and `CanvasArrowOverlay.vue` draws the ghosts, so
+none of them is saved, marks the board unsaved or appears in a picture or an export.
+
+- **Ghost.** The new shape's outline, the line the board's router would give the new arrow
+  (`previewRoutes`, `canvas-routing.ts`) and a head of two strokes 9px long: 1.5px, `--text-3`,
+  the whole ghost at 55% opacity, no fill. The stroke and the head are screen pixels; place and
+  size are the board's and follow the zoom. The ghost's line is the one the arrow is made with,
+  with one exception: an automatic arrow for which the router finds no way that crosses neither a
+  shape nor a frame's name (the other new shapes count too) is left to the library's search,
+  whose path exists only once the arrow is on the board. Its ghost is a plain cornered line and
+  can differ from the arrow.
+- **Place**, in board units: 96 from the shape in the direction of travel, 40 between the ghosts
+  of a row, and the row centred on the shape, the first one topmost or leftmost.
+- **Count.** One press is one ghost, up to 6. The repeats of a held key are ignored. Another arrow
+  key starts again, with one, in that direction.
+- **Room.** A ghost never comes within 8 of a shape (by its box; a frame is not a shape, and the
+  one it leaves does not count). The row steps further out, as one, by its own size in the
+  direction of travel plus 40, up to 12 times. With no room the press changes nothing.
+- **The new shape** has the kind and size of a box or an ellipse; from anything else it is a box
+  of 160 × 56. No text, icon or style. Its arrow is a plain one, as if drawn by hand, except to
+  the left.
+- **To the left** the arrow takes the `elbow` line ("Arrow lines"), so that a flow reads level:
+  out of the left side, into the right side. One whose elbow would not, or would cross a shape
+  other than its two ends and the frames around them, stays automatic.
+- **Release.** The shapes, their arrows and the growth of a frame are one undo step; the first
+  new shape is selected and its name opens for typing. Every frame that names the source shape
+  names the new ones too and grows to hold them (18 around, 34 on top); it never shrinks. When
+  the first new shape would be out of sight (off the board, or under the toolbar, the zoom
+  buttons or the Properties panel), the board scrolls just enough to show it. Zoom is unchanged.
+- **Giving it up.** `Esc`, the pane or the window losing focus, a mouse press on the pane, any
+  other key, a redraw or a session's write throws the ghosts away and then does its own work.
+- **Not offered** in another tool, with a text field, a menu or a popover open, with the keyboard in the
+  open text of a box, while a mouse button is held or an arrow is being drawn, and with anything
+  but one shape selected: the keys then do what they did before, which on the board is nothing.
+- **Beside an open text** the gesture works once the keyboard is back on the board: the sheet
+  stays open, and the ghosts keep clear of shapes, not of the sheet floating over them.
 
 **Board look (canvas map S-2).** A board drawn by a session reads as a picture: boxes with an
 icon and a subtitle, frames around phases, arrows that go around things, labels in pills and a
@@ -7259,8 +7569,9 @@ alignment can still change how its nodes draw. Components: `canvas-cells.ts`
 `canvas-routing.ts` (which puts the routes on the graph).
 
 **Box icon and subtitle.** A `box` takes two more `props`, `icon` (one of 30 Lucide names,
-`canvas-icons.ts`) and `subtitle` (one line). A session sets them; renaming a box by hand keeps
-both.
+`canvas-icons.ts`) and `subtitle` (one line). A session or the operator sets them ("Writing
+a box's name and subtitle" and "Content" below); renaming a box by hand keeps both. A box with
+neither is a **plain** box.
 
 | Part      | Treatment                                                                                                                                                                                                                                                                                                                          |
 | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -7272,6 +7583,234 @@ both.
 The name and the subtitle are centred together in the text area. When space is short the name
 loses lines first; when only one line fits, the name keeps it and the subtitle is not drawn. A
 cut name, a cut subtitle or a missing one puts both in the tooltip.
+
+**Writing a box's name and subtitle (canvas shapes S-1).** In Select, Hand and Arrow, a
+double-click on the subtitle line of a box (the line's whole height, the whole width its text
+may take) opens the subtitle; anywhere else on the box it opens the name. Both are written in the
+rename input ("Other edit gestures").
+
+- **Keys.** `Tab` in the name of a box holds what was typed and opens the subtitle, also when
+  there is none; `Shift+Tab` in the subtitle goes back. `Tab` in the subtitle, `Shift+Tab` in the
+  name, and either key in the name of any other shape, do what `Enter` does. `Enter` and a press
+  elsewhere keep everything; `Esc` drops the open field's text and keeps what is held. A pasted
+  line break becomes a space. A subtitle of spaces only is removed.
+- **Visit.** From the first field opened until none is open. It is one undo step when it ends,
+  or none when nothing changed. Save, export, undo and closing the pane or its tab end it first,
+  as `Enter` does. While it holds something the board does not have, the pane counts as unsaved.
+- **Subtitle field.** On the subtitle's line, as wide as its text area, at the drawn font size,
+  colour (`--text-3`) and alignment at the current zoom, never under **48 × 20px** on screen.
+  Placeholder "Subtitle" (`--text-4`). On a box with none, the box is drawn as if it had one. In
+  a box too low for both lines the field sits **4px** on screen under the box.
+- **Name field.** On a box that is not plain it covers only the name's lines (one line above
+  the subtitle when the name is empty), as wide as the text area, in the name's alignment, so the
+  icon and the subtitle stay in sight. When the smallest size is taller than those lines (zoomed
+  out) the field grows upward, so the subtitle stays uncovered. Font size, smallest size and single line are the rename
+  input's. On a plain box it covers the box.
+- A field stays open, and on its box, while the board is zoomed or panned.
+
+**A box changes kind.** A plain box that gains an icon or a subtitle, and one that loses the
+last of them, is drawn at once as the other kind, with the same id, place, stacking, arrows,
+frame, style, origin and selection. Adding an icon writes no `align`; removing it removes a
+stored `align: center`, so the text does not move.
+
+**A box grows to fit.** Only acts by hand grow a box: choosing an icon, the end of a visit that
+opened the subtitle field and changed something (and left a subtitle), and keeping a part of a
+text, adding a link or choosing a model or an effort on a box that had no row or is narrower than
+its row needs. A box that shows its icon, whole
+name and whole subtitle above its row, and is wide enough for the row, keeps its size. Losing the
+last extra keeps it too. Otherwise, in whole units from its size
+rounded up, the first size that shows them: (1) its height, widths up to **316** (icon beside)
+or **280** (else), or only its own when already wider; (2) that limit (or its own wider width)
+and more height, where a subtitle ending in `…` counts as shown; (3) when (2) gave the size, the
+width goes back to the smallest one, from its own up, at which that height still shows the same
+(a subtitle ending in `…` keeps the limit). The top-left corner stays, no other shape moves, and
+the growth is part of the act's undo step.
+
+**The row of a box (canvas links S-2).** A `box` that holds a text, links or a planned model has
+a **row**: its bottom 24px (board units), with the measures of
+`shared/canvas-box-extras.ts`. One drawing (`canvas-cells.ts`) serves the pane, the picture, the
+PNG and the SVG; pictures and exports show it folded. The icon, the name and the subtitle take the
+rest of the box, by the rules above for a box 24px less high (a plain box's name stays weight
+400). A box with none of the three has no row. Nor does a box lower than the row (24px): it draws
+as one with none, in the pane and in the pictures, and keeps what it holds; the panel's "Text"
+still opens it.
+
+| Part        | Treatment                                                                                                                                             |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| line        | 1px across the whole box, at the top of the row, in the box's outline colour                                                                          |
+| text button | only on a box with a text. Hit area 30 × 20px, 10px from the left edge, centred in the row. Radius 4, `--surface-2` under the pointer, pointer cursor |
+| glyph       | 14px high: a chevron (points right; down while the text is open) and three lines, the last shorter. 1.5px stroke, round caps, `--text-3`              |
+
+The button is `role="button"` with the tooltip and accessible name "Open the text", or "Fold the
+text" while it is open. Like everything on the board it takes no keyboard focus. The row's right
+end is the planned model's place (below).
+
+**The link chips (canvas links S-3).** The box's links, in the order of the list, right of the text
+button (8px after it; 10px from the left edge on a box with no text).
+
+| Part    | Treatment                                                                                                                                                       |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| chip    | 16px high, centred in the row, radius 4, 1px `--border-2` outline, no fill, `--surface-2` under the pointer, pointer cursor. Inside: 4px, glyph, 4px, name, 4px |
+| glyph   | 12px: Lucide `square-kanban` (card), `git-pull-request`, `file-text` (file), `globe` (page), stroke 2.5 on the 24px grid, `--text-3`                            |
+| name    | the subtitle's size (11px), weight 400, `--text-2`: the card's id, `#743`, the file's name, or the page's host; past 14 characters, 13 and `…`                  |
+| "+n"    | the links that do not fit: one chip 28px wide, `+2` centred in it, the chip's outline, `--text-2`                                                               |
+| spacing | 8px between chips                                                                                                                                               |
+
+Only whole chips show: as many as fit before "+n", and never past 10px from the right edge. A box
+too narrow for "+n" alone draws none. One pure function decides (`fitChips` in
+`shared/canvas-box-extras.ts`), with the width of the planned model's words kept free at the
+right. A chip is `role="button"`; its tooltip and accessible name are the whole reference (`#743` for a pull
+request), followed on a card or pull request chip by " · " and its state in words (below), and "+n" is named "{n} more links". In an exported SVG a chip's title and name are the
+name drawn in it: a file holds only what is drawn. Like the text button it works in Select and Hand, a
+press and release under **4px** opens, more is a drag, the press selects nothing, and a
+double-click on the row never opens the name. A chip opens its link; "+n" opens the links popover.
+
+**The planned model (canvas links S-5).** At the right end of the row, ending 12px from the right
+edge, as a right-aligned name of the box does, and centred in the row, the box's planned model and
+effort in words, "sonnet · high", or the one of the two that is set: 11px (the subtitle's size),
+weight 400, `--text-3`. The row's left end stays 10px. A model's name past 14 characters is 13 and
+"…". The tooltip and accessible name are the whole words. A name over the 64 characters a session
+and the popover take, as only a hand-written file can hold, is cut there to 63 and "…"; the file
+is not changed by it. Every cut in the row counts what a person sees as one character, so an emoji
+or a letter with its accents is never split.
+
+- **Room.** The row's least width counts the words and their 12px right end, so a box grows for
+  them and the chips take what is left. In a box narrower than that, whoever made it so, the chips go into "+n" first;
+  then the words are cut with "…" to what the text button and "+n" leave, and "+n" stays. With no
+  room for "…" itself the words are not drawn.
+- **Not a button.** A press on the words is a press on the box. It is a plan and starts nothing.
+- **Pictures.** The picture, the PNG and the SVG draw the words as the pane does. In an exported
+  SVG their title is the words drawn: a file holds only what is drawn.
+
+**Opening a link.** A card opens its detail on the project's roadmap board. A pull request the PR
+stack holds as open is shown there, marked; any other opens on GitHub in the system browser. When the
+board is in another repository than the pane's folder (a worktree of one repository is the same), a
+card opens nothing and says "That card is in another project.", and a pull request opens on GitHub,
+never on the pane's PR stack. A file
+opens in the viewer, a board in a canvas pane. A page opens in a browser pane of the board's folder.
+What cannot be opened shows a warning toast and opens, reads and fetches nothing: "This link can't
+be opened.", "{name} does not exist any more.", "{id} is not on the board any more.", "This project
+has no GitHub repository." or "This file is outside the project."
+
+**How linked work is going (canvas links S-4).** A card link and a pull request link say where their
+work stands, on the chip and in the popover's row. A file and a page link say nothing.
+
+| Link | State                         | Mark                    | Words                                             |
+| ---- | ----------------------------- | ----------------------- | ------------------------------------------------- |
+| card | Backlog                       | `--color-text-4`        | the board's own column                            |
+| card | Ready                         | `--color-text-2`        | the board's own column                            |
+| card | In Progress                   | `--color-accent`        | the board's own column                            |
+| card | Review                        | `--color-warning`       | the board's own column                            |
+| card | Done                          | `--color-green`         | the board's own column                            |
+| card | archived, or not found        | empty, `--color-text-4` | "Not on the board"                                |
+| PR   | draft                         | `--color-text-3`        | "Draft"                                           |
+| PR   | open                          | `--color-green`         | "Open"                                            |
+| PR   | draft or open, a check failed | cross, `--color-red`    | "Draft, checks failing" or "Open, checks failing" |
+| PR   | merged                        | `--color-accent`        | "Merged"                                          |
+| PR   | closed, not merged            | cross, `--color-text-4` | "Closed"                                          |
+| PR   | not read, or in neither list  | empty, `--color-text-4` | "Status not known"                                |
+
+- **The dot.** 6px across, over the bottom-right corner of the chip's glyph (centre 3px in from the
+  glyph's right and bottom edges for a 14px glyph, 1px for the chip's 12px glyph), so no width
+  changes. A ring of the box's own fill, 0.5px to 1px, sets it off the glyph. An empty dot is the
+  same circle with a 1px line and the box's fill inside. It is never animated: the colours are those
+  of the board's columns and of the PR stack, and the words are always there with them.
+- **The cross.** Failed checks and a closed pull request are told by shape, never by colour alone:
+  a theme's accent can look like its red, and the greys like each other. It stands in the dot's
+  place, 6px by 6px on the same centre: two lines 1.8px thick with round ends, over the same two
+  lines 3.8px thick in the fill behind, which is the dot's ring. One drawing for the chip and the
+  row (`LINK_CROSS`).
+- **The words.** They end the chip's tooltip and accessible name ("T102 · Ready"). In the popover's
+  row they stand at the right of the reference, 11px `--text-3`. A card's or a pull request's
+  reference is short and says which link the row is, so it is never cut: the words take the rest of
+  the row and wrap to a second line when they must.
+- **No state yet.** Until the main process has answered, a chip and a row are drawn as in S-3: no
+  dot and no words.
+- **Only shown.** A change of state redraws the mark and the words and nothing else: no undo step, no
+  unsaved mark, no arrow routed again, nothing in the file. Pictures, the PNG and the SVG show chips
+  without a dot and without words.
+- **Only while seen.** A pane whose tab is not shown, or whose window is hidden or minimised, asks
+  for nothing; it asks once when it is seen again, and keeps what it showed meanwhile.
+
+**The links popover** (`CanvasLinksPopover.vue`). The popover of the panel (below), 240px wide.
+From the panel's "Links" button it stands beside the panel; from "+n" it opens 4px on screen under
+the box, its left edge on the box's, and is moved to stay 12px inside the pane; the selection stays
+as it is. From top to bottom, 4px apart:
+
+- **The links.** One row each, 24px high or more (`CanvasLinkRow.vue`): a button that opens the
+  link like its chip (glyph 14px `--text-3` with its dot, the reference 11px `--text-2`, one line,
+  `…` for a file or a page, whole in the tooltip; the state's words; hover
+  `bg-surface-2 text-text`), then a "Remove" button (11px `--text-3`, same hover).
+- **The field.** 24px high, 11px, `bg-bg`, `border-border`, radius `--radius-sm`, placeholder "Card,
+  pull request, page or file". It is a combobox over the results below. With 12 links it says
+  "This box has 12 links, the most it holds." under it and offers nothing.
+- **The results.** For `#743` or a pull request's address, one row; for another `http` or `https`
+  address, one row; else two groups headed by an Eyebrow, "Cards" and "Files", at most 8 rows each.
+  A row is 24px: glyph, the card's id (`--text-2`) and title (`--text-3`), or the file's path, one
+  line, `…`. The marked row is `bg-surface-2 text-text` and `aria-selected`; the pointer moves the
+  mark. "Nothing found." (`--text-3`) when words match nothing.
+- **Keys.** The focus starts in the field. `ArrowUp` / `ArrowDown` move the mark, `Enter` or a press
+  adds it. `Enter` while a search runs waits for the answer to the text in the field and adds its
+  first result, or nothing; any further key or `Esc` forgets the wait. `Tab` and `Shift+Tab` go round the field, the rows and their "Remove" buttons and never
+  close it. After "Remove" the focus goes to the next row, or to the field. `Esc` closes and gives
+  the focus back to the button, or to the board when "+n" opened it.
+- **Undo.** Each link added or removed is one undo step. A box that gains its first extra, or is
+  narrower than its row then needs, grows by the growth rule in the same step. Removing the last
+  link keeps the size.
+
+**Opening a text.** In Select and Hand, a press and release on the text button with under **4px**
+on screen between them opens the text, or folds it. More is a drag: of the box in Select, of the
+board in Hand, as anywhere else on the box; until then nothing moves. The press does not change the
+selection. A double-click on the row counts as its first press and never opens the name. Opening
+and folding move, resize and re-route nothing and save nothing: what is open belongs to the pane.
+
+**The text sheet** (`CanvasTextSheet.vue`, placed by `canvas-sheet-place.ts`). One at a time, over
+the board and its floating bars, in the board area of the pane.
+
+- **Size.** 360px wide, or the board area less 24px when narrower. As high as its content up to
+  420px, or the area less 24px, then it scrolls (the scroll never reaches the board). What is
+  wider than the sheet, such as a deep list or a table, scrolls sideways inside it.
+- **Place.** Left edge on the box's, top 4px under it. With no room under the box, 4px above it.
+  Then moved to stay 12px inside the area, which may cover the box. It follows its box through
+  scroll and zoom without being scaled, and is hidden while the box is out of view.
+- **Look.** As the panel's popovers: `bg-surface`, `border-border`, `rounded`, `shadow-pop`, 12px
+  inside, 8px between parts, text 11px (the panel's caption size). No new colour or shadow.
+- **Content.** A head with the box's name (weight 600, one line, `…`) and a "Fold" button; the
+  parts in order, drawn by the Markdown renderer with images as their alternative text (nothing is
+  fetched) and with line breaks as typed; a "Write below" button. An agent's part has a caption line "Added by an agent"
+  (eyebrow, `--text-4`) above it; the operator's have none. The words of a part can be selected and
+  copied.
+- **Folding.** "Fold", the box's button, `Esc`, opening another, deleting the box, an undo that
+  takes the text away and a reload after which the box has none. A press on the board does not.
+- **Keyboard.** A dialog named after the box that does not trap the focus: "Fold", each part
+  (focusable; `Enter` writes on it), its links, and "Write below", in that order. Opened from the
+  keyboard it takes the focus; `Esc` gives it back to where it was opened from. With the focus in
+  the sheet no key acts on the board, except undo, redo and Save while no field is open. When an
+  undo, a redo, a session's write or a reload takes away what held the focus, it goes to the part
+  now in that place, or to "Write below".
+- **A part** that can be changed has the tooltip "Double-click to change"; a screen reader gets
+  "Press Enter to change" as its description.
+
+**Writing a part.** A double-click on a part, or `Enter` with the focus on it, turns it into a
+field with its Markdown source: monospace 11px, `bg-bg`, `border-border`, radius `--radius-sm`, as
+high as its text and never over 300px. "Write below" adds an empty field at the end.
+
+- `Enter` is a line break; `Ctrl`/`⌘`+`Enter` or a press outside the field keeps; `Esc` drops what
+  was typed and leaves the sheet open. A part of spaces only is removed. `Ctrl`/`⌘`+`S` keeps the
+  part and saves the board, and the focus goes to the part kept.
+- **A press is never lost.** A press in the sheet keeps on its release, so that what was pressed
+  has not moved; it then also does what was pressed. The two presses of a double-click act on the
+  part under the first.
+- It is a **visit**: one undo step when kept and changed, none otherwise. Save, export, undo from
+  outside and closing the pane end it and keep the text. An open field counts as unsaved, changed or
+  not, so that no reload moves the parts under it.
+- Under the open field, one caption (`--text-3`): "Ctrl+Enter to keep, Esc to discard" (`⌘` on
+  macOS). It is one line, and takes a second where the system font is too wide; it is never cut.
+- The field stops at the limits of a part and of a box. With under 200 left the same line says "{n}
+  characters left" at its right end, whose room is kept before it shows, so nothing under it
+  moves. On a full box "Write below" is disabled, tooltip "This
+  text is full".
+- What the operator writes, and an agent's part the operator changes, is the operator's.
 
 **Frames.** A node of shape `frame` draws around the nodes it names (`props.around`). Harnu sizes
 it (their bounds plus 18px at the sides and bottom and 34px at the top); the pane draws the box
@@ -7331,12 +7870,24 @@ The shapes, costs and other numbers are the spec's S-2 and its amendments
 22px, fully round: `--bg` fill, a 1px outline and 11px text, both in the arrow's colour. Its place
 is one of seven spots along the arrow (0.5, 0.35, 0.65, 0.25, 0.75, 0.15, 0.85 of the length),
 chosen in this order: clear of nodes, then of frame names, then of other pills, then of the line of
-another arrow from the same node, then of frame edges and other arrows.
+another arrow from the same node, then of frame edges and other arrows. A stored place
+(`props.path.labelAt`) wins over the seven spots, after every routing pass, and the other pills
+keep clear of it as of any other pill; no other arrow's line moves. An arrow with a chosen `line`
+takes no spot: see "Arrow lines".
 
-**Motion.** `flow` draws the line 2.5px wide in dashes `10 14` that move one period from start to
-end every 1.1s; it wins over `stroke`. Under `prefers-reduced-motion` the dashes stand still.
-Only the first **8** `flow` arrows of the file move; the rest keep the same dashes, still. The
-animation is the `.canvas-flow` class in `main.css`.
+**Motion.** `flow` draws an arrow's line 2.5px wide, and a box's, an ellipse's or a diamond's
+border in its own colour and thickness, in dashes `10 14` that move one period every 1.1s: from
+start to end on an arrow, clockwise round a shape. While the border of a shape with no tone moves,
+it is drawn in `--color-accent`, the colour of an arrow with no tone, in the pane and the exports,
+also under reduced motion. It wins over `stroke`, whose group stays
+enabled. The shape, its text, its icon and its size do not change. Under `prefers-reduced-motion`
+the dashes stand still.
+
+At most **8** things move on a board: the first `flow` arrows of the file, then the first `flow`
+shapes of the file while there is room. Arrows and shapes not saved yet come after those of the
+file. The rest keep the same dashes, still. The count is made again after every change on the
+board (`canvas/canvas-motion.ts`, the one count for the pane and the SVG). The animation is the
+`.canvas-flow` class in `main.css`.
 
 **Properties panel (T536 U3).** A floating panel that edits the style of the selected
 nodes and arrows. Component: `CanvasPropertiesPanel.vue`, over the pure `canvas/canvas-style.ts`
@@ -7346,7 +7897,50 @@ module. Absolute to the viewport, so it neither pans nor zooms.
   below the toolbar when the toolbar has dropped to its own row.
 - **Surface.** The toolbar's: `bg-surface`, 1px `--border`, `--shadow-pop`, `--radius`.
   **184px wide**, 8px padding.
-- **Groups.** One group per key, each headed by an Eyebrow label (`.eyebrow`, `--text-4`).
+- **Height.** The panel ends at least **12px** above the bottom of the pane; when it would not,
+  it scrolls inside itself.
+- **Content (canvas shapes S-1).** When everything selected is a box, the first group, headed
+  "Content": a grid of two columns of 24px buttons with a word, each half the panel's width,
+  `text-text-2` 11px on a 1px `--border`, hover `bg-surface-2 text-text`; a last one alone takes
+  the left column. **Model** is the fifth: with one box or more it opens the model popover below
+  (`aria-haspopup="dialog"`, `aria-expanded`); when a selected box holds a `run` made by a newer
+  Harnu it is `aria-disabled`, tooltip "This content was made by a newer Harnu". **Links** is the
+  fourth: with one box it opens the links popover
+  (`aria-haspopup="dialog"`, `aria-expanded`); with more it is `aria-disabled`, tooltip "Select one
+  box to link it", and on a box whose links were made by a newer Harnu "This content was made by a
+  newer Harnu". **Text** is the third: with one box it opens that box's text sheet (on a box
+  with none, with an empty field) and folds it, and says so in its tooltip; with more boxes it is
+  `aria-disabled`, tooltip "Select one box to write its text", and on a box whose text was made by
+  a newer Harnu "This content was made by a newer Harnu". **Icon** shows the current icon (14px) before
+  the word when every selected box has the same one, and opens the popover below. **Subtitle**
+  opens the subtitle field; with more than one box it is `aria-disabled` (`--text-disabled`),
+  tooltip "Select one box to write its subtitle".
+- **Icon popover** (`CanvasIconPicker.vue`). The popover of the panel (below), 196px wide. A
+  "No icon" row (24px, full width), 4px, then the 30 icons in catalog order: **6 columns, 28px
+  cells, 16px glyphs, 2px gaps**. The current one is checked in the panel's checked look; none
+  when the boxes differ. Each cell has a tooltip and an accessible name (the catalog name, spaces
+  for hyphens, first letter capital). A choice applies to every selected box in one undo step and
+  closes it. Focus starts on the checked option or "No icon"; arrows move by row and stop at the
+  edges; `Enter`/`Space` choose; `Esc` and `Tab` close and the focus returns to the Icon button.
+- **Model popover** (`CanvasRunPicker.vue`, canvas links S-5). The popover of the panel
+  (below), 224px wide. Two groups headed by an Eyebrow, "Model" and "Effort": the options of
+  `lib/launch-options.ts`, the one list the roadmap board and the startup dialog offer too, each
+  a 24px button with its value as written, 11px monospace, wrapping to more rows.
+  - An option that every selected box has is pressed (`aria-pressed="true"`, `bg-accent-soft
+text-accent`); with different values none is. A model that is not in the list is shown first,
+    pressed, when the boxes share it, breaking to more lines when it must; past 64 characters it is
+    cut as the tooltip is, so the popover keeps its size, and pressing it still takes it away.
+  - Pressing an option sets it on every selected box; pressing a pressed one takes it away from
+    all of them. Each press is one undo step, which holds the growth of every box that needed it,
+    and the popover stays open so that both can be chosen. Either makes the box's whole `run` the
+    operator's, and taking both away removes it. What a press writes is the model, the effort and
+    whose it is, nothing else: a value that was not on the screen never comes back.
+  - Under the groups, 11px `--text-3`: "Planned only. It does not start a session."
+  - Focus starts on the first pressed option, or the first one. `ArrowLeft` / `ArrowRight` move
+    within a group, `ArrowUp` / `ArrowDown` go to the other one, and both stop at the edges.
+    `Enter`/`Space` press; `Esc` and `Tab` close and the focus returns to the Model button.
+- **Groups.** One group per key (the two head keys share one, "Heads"), each headed by an
+  Eyebrow label (`.eyebrow`, `--text-4`).
   Options are 24px buttons: active `bg-accent-soft text-accent` + `aria-checked="true"`,
   idle `text-text-3`, hover `bg-surface-2 text-text`.
 - **Option glyphs.** Tone swatches are 16px squares in the tone's own fill and stroke
@@ -7359,17 +7953,44 @@ module. Absolute to the viewport, so it neither pans nor zooms.
   the percentage. With **only arrows** selected, the Color options are 16px line glyphs in
   the tone's text utility (`text-accent`, `text-green`, `text-warning`, `text-red`,
   `text-blue`, `text-purple`, `text-text-3`) instead of fill swatches.
+- **Line.** With **only arrows** selected, a "Line" group comes first: four 24px options,
+  Automatic (`route`), Straight (`slash`), Curve (`spline`) and Elbow (`corner-down-right`), 16px.
+  A choice applies to every selected arrow, in one undo step. **Automatic** is an action, not only
+  a style: it removes `line`, `router` and the whole `props.path`, bends, runs and the label's
+  place included, even when it already shows as current. It shows as current only when the arrow
+  has none of `line`, `router`, bends and runs. An automatic arrow with bends shows Curve and one
+  with runs shows Elbow; otherwise an arrow drawn by its `router` shows no current line. Choosing
+  Straight or Curve keeps the bends and drops the runs; Elbow keeps the runs and drops the bends.
+- **Heads.** With **only arrows** selected, a "Heads" group comes next: two 24px buttons, "Start
+  of the arrow" and "End of the arrow", each with a 16px drawing of its current head on a short
+  line, pointing left for the start and right for the end. A button whose arrows disagree is empty.
+  A press opens a popover (below) with the six heads in two rows of three 24px options, named None,
+  Arrow, Outlined triangle, Circle, Diamond and Bar; the current one is checked. A choice applies
+  to every selected arrow, in one undo step. Components: `CanvasHeadPicker.vue`, once per end.
+- **Popover of the panel.** The one frame of every popover of the panel, icons and heads
+  (`CanvasPanelPopover.vue`): the panel's surface, 8px padding, 8px to the right of the panel and
+  level with its button, over the panel when there is no room at the right, moved up to stay
+  **12px** inside the pane and scrolling when the pane is lower than it. It follows a pane that
+  changes size. It closes on a choice, on a press anywhere else (which still does its job), on
+  `Esc` and on `Tab`; a choice and `Esc` give the focus back to the button. While open no key acts
+  on the board except `Ctrl/⌘+S`, and a wheel over it does not move the board. Opened, the focus is
+  on the checked option. Its button carries `aria-haspopup` and `aria-expanded`. In the heads'
+  popover `ArrowLeft` / `ArrowRight` move by one and `ArrowUp` / `ArrowDown` by one row, wrapping,
+  `Enter` or `Space` picks, and `Tab` moves on from the button.
 - **Visibility.** Only while the tool is Select (the chosen tool, so holding `Space` does
   not hide it) and the selection holds **at least one node or arrow**. The style groups
   show only the keys **and values** every selected element accepts: an arrow alone shows
-  Color (seven tones), Stroke and Motion; a box plus an arrow shows Color without `accent`, and
-  Stroke; a box plus an arrow plus a mockup card shows no style group. The Layers group
+  Line, Heads, Color (seven tones), Stroke and Motion; a box plus an arrow shows Color without `accent`,
+  Stroke and Motion; a box plus an arrow plus a mockup card shows no style group. The Layers group
   shows for any selection holding a node, every kind included, so a box plus a mockup
   card, or `Ctrl+A`, shows the Layers group alone; it acts on the selected nodes only, and
   an arrow-only selection shows no Layers.
 - **Mixed selection.** When the selected nodes disagree on a key, no option in that group
   is checked.
 - **Undo.** Each change is one undo step.
+- **Actions.** With exactly **one arrow or one shape** selected (a frame is not a shape), the
+  panel ends in an "Actions" group (see "Panel actions"): after the style groups of an arrow,
+  after Layers for a shape.
 - **Narrow panes.** Below 184 + 200 = **384px** the panel collapses to a single 28px
   `palette` button in the panel's slot (`aria-expanded`) that opens the panel in place.
 - Every control is `@mousedown.stop @pointerdown.stop`, so it never starts a canvas gesture
@@ -7400,17 +8021,73 @@ label, `--text-4`). Component: `CanvasPropertiesPanel.vue`, over the pure
   one stacks at 1, in file order.
 - Every control is `@mousedown.stop @pointerdown.stop`, like the rest of the panel.
 
+**Panel actions.** The last group of the Properties panel, headed "Actions" (Eyebrow label,
+`--text-4`), after the style groups of an arrow and after Layers for a shape. It is there with
+exactly one arrow or one shape selected (not a frame), never with several things selected.
+24px action buttons like those of Layers, taken as data by the panel. A button that would do
+nothing is **disabled**: `--text-disabled`, no hover, native `disabled`.
+
+- **Reverse arrow** (`arrow-left-right`): the arrow leaves the shape it reached and reaches the
+  one it left. The two heads stay with the start and the end, so a plain arrow then points the other
+  way. A stored label place `p` becomes `1 - p`, so the label does not move on a line that does not,
+  and an automatic arrow is routed again. Disabled when the opposite arrow exists, with the tooltip
+  "An arrow already goes the other way", and on an arrow that joins a shape to itself. One undo
+  step.
+- **Automatic text place** (`align-horizontal-justify-center`): gives the label back to the
+  router by removing its stored place. Disabled when no place is stored. One undo step.
+- **Select connected** (`network`): selects every shape and arrow that can be reached from the
+  selected one, following arrows both ways. A shape holds only this button; an arrow has it last,
+  and the walk starts at both its ends, the arrow included. A frame is never selected and the walk
+  does not go through it: an arrow between a reached shape and a frame is selected, what is beyond
+  the frame is not, and standing inside a frame connects nothing. On a shape with no arrows it is
+  disabled, in the same place, with the tooltip "This shape has no arrows". Selecting is no
+  change: no undo step, nothing to save, and the view does not move. No shortcut.
+
 **Other edit gestures.** Double-click a node to rename it in place (an inline input over
-the node itself, `--surface` on an `--accent-line` border; `Enter` commits, `Esc`
+the node itself (on a box with an icon or a subtitle, see "Writing a box's name and
+subtitle"), `--surface` on an `--accent-line` border; `Enter` commits, `Esc`
 cancels). Drag from a node's **port** — four 4px `--accent`-ringed dots on `--bg`,
 hidden until the pointer is on that node, and never present on a bare `text`
-annotation — to draw a bound edge, routed as "Arrow routing". `Delete`/`Backspace` removes the selection,
+annotation — to draw a bound edge, aimed as "Editing arrows by hand" and routed as "Arrow
+routing". `Delete`/`Backspace` removes the selection (a step in the middle of a flow is joined
+over, see "A step taken out of the middle"),
 `⌘/Ctrl-Z` / `⌘/Ctrl-Shift-Z` undo and redo, `⌘/Ctrl-D` duplicates, `⌘/Ctrl-A` selects
 all, `⌘/Ctrl-S` saves, `Esc` clears the selection. Every shortcut is gated on the focus
 being inside **this** pane, because several canvases can be open at once.
 
+**Copy, cut, paste and duplicate (canvas shapes S-4).** `⌘/Ctrl-C`, `-X`, `-V` answer the
+browser's own `copy`, `cut` and `paste` events, so the clipboard is the system's and the
+last copy made anywhere is the one pasted. Like `⌘/Ctrl-D`, they act on the board only
+while the pane has the focus and no text field is open; a field keeps its own clipboard.
+No menu, button or new token.
+
+- **What is taken.** Every selected shape but frames, and every arrow whose two ends are
+  both among them, selected or not. An image whose file cannot be read is left out (a cut
+  leaves it on the board) and a toast counts them. With no shape to take, the clipboard
+  keeps what it had and a cut does nothing.
+- **Cut** removes what it copied and every arrow that touches it.
+- **On the clipboard.** The shapes, for a board; and their names as text, top to bottom
+  then left to right, one per line, for everywhere else.
+- **Where a paste lands.** The middle of the smallest rectangle around the pasted shapes
+  goes to the point of the board under the pointer, or to the middle of the visible board
+  when the pointer is elsewhere. While the copy is the same and that point stays within
+  8px on screen of the first one, each further paste lands 24 more to the right and 24
+  more down from the first.
+- **Duplicate** keeps its 16 offset, takes unreadable images too, and leaves the
+  clipboard alone.
+- **The copies** are stamped `operator`, carry everything else along (an arrow's hand-made
+  path moves with them), sit above everything else in the order they had, are left
+  selected, and are **one undo step**.
+- **All or nothing.** A paste or duplicate that is refused adds nothing and shows one
+  `danger` toast: the shapes cannot be read; the board is full (2,000 shapes, 2,000
+  arrows, or the board's size on disk); more than 20 images would be written; an image
+  cannot be added. A left-out image is a `warning` toast.
+- **Images** go to the destination board's `assets/`. In the folder the copy came from,
+  the file already there is used again.
+
 **Paste and drop an image (U6).** `⌘/Ctrl-V` with an image on the clipboard, and a drag
-of an image file onto the board, are the SAME gesture with the same result: an `image`
+of an image file onto the board (a paste only when the clipboard holds no shapes, see
+"Copy, cut, paste and duplicate"), are the SAME gesture with the same result: an `image`
 node stamped `operator`, landing at the viewport centre (paste) or under the pointer
 (drop), sized to the picture's aspect ratio and clamped to **320px** on its long side so
 a 4K screenshot is a card rather than a wall, and floored at **48px** on either side so a
@@ -7479,7 +8156,8 @@ camera.
 **States.** `loading` (`diagramPane.loading`, `--text-3` 12px, centred), `error` (the
 reader's machine-readable deny code mapped to one localized line, centred `--text-3` —
 never a raw code), and **empty** (`diagramPane.empty` + `diagramPane.emptyHint` centred over the grid when
-the document parses but holds no nodes; the grid still shows, so the pane reads as "an
+the board holds no nodes, saved or not: it goes with the first shape drawn, pasted or brought
+back by undo and returns when the last one goes; the grid still shows, so the pane reads as "an
 empty board" rather than "a broken pane", and the hint says the two things an empty board
 cannot show — that a drag draws a box, and that an image can be pasted onto it).
 
