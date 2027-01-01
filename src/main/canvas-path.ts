@@ -9,6 +9,21 @@
 /** `MAX_CANVAS_LABEL_CHARS` of `canvas-core.ts`, mirrored for the renderer, which cannot load it. */
 export const MAX_ARROW_LABEL_CHARS = 2000
 
+/** A point the operator or a session put on an arrow's path, on the board. */
+export interface CanvasBend {
+  x: number
+  y: number
+}
+
+/** A level (`h`) or upright (`v`) stretch of a cornered path. */
+export interface CanvasRun {
+  axis: 'h' | 'v'
+  /** The y of a level run, the x of an upright one. */
+  at: number
+  /** The operator moved this one; the others only keep their place. */
+  moved: boolean
+}
+
 export interface CanvasPath {
   /** Where the label sits, as a share of the line's length. Absent: the router places it. */
   labelAt?: number

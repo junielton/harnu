@@ -10,7 +10,7 @@
 import type { CanvasDocument } from '../../../../main/canvas-core'
 import { Graph, type Edge, type Node } from '@antv/x6'
 import { readCanvasPath } from '../../../../main/canvas-path'
-import { CANVAS_DERIVED_CHANGE, FRAME_CELL_SHAPE } from './canvas-cells'
+import { BOX_RADIUS, CANVAS_DERIVED_CHANGE, FRAME_CELL_SHAPE } from './canvas-cells'
 import { measureWith } from './canvas-label'
 import { markMoving } from './canvas-motion'
 import {
@@ -190,12 +190,15 @@ function routeNodeOf(node: Node): RouteNode {
 }
 
 /** The two shapes an arrow joins; nothing for a loop, an arrow to a frame or one being drawn. */
-function shapesOf(graph: Graph, edge: Edge): [RouteNode, RouteNode] | null {
+function shapesOf(graph: Graph, edge: Edge): [LineNode, LineNode] | null {
   const ids = [edge.getSourceCellId(), edge.getTargetCellId()]
   if (ids[0] === ids[1]) return null
   const [source, target] = ids.map((id) => {
     const cell = id ? graph.getCellById(id) : null
-    return cell?.isNode() && cell.shape !== FRAME_CELL_SHAPE ? routeNodeOf(cell) : null
+    if (!cell?.isNode() || cell.shape === FRAME_CELL_SHAPE) return null
+    // `ellipse` and `diamond` have no corners; only a box can be given square ones.
+    const square = readCanvasStyle(dataOf(cell).props, 'box').corners === 'sharp'
+    return { ...routeNodeOf(cell), radius: square ? 0 : BOX_RADIUS }
   })
   return source && target ? [source, target] : null
 }
@@ -206,7 +209,10 @@ function lineOf(edge: Edge): LineKind | undefined {
   return LINE_KINDS.find((kind) => kind === line)
 }
 
-const lineShape = (node: RouteNode): LineShape => ({
+/** A shape a line leaves: how round its corners are decides where. */
+type LineNode = RouteNode & { radius: number }
+
+const lineShape = (node: LineNode): LineShape => ({
   ...node,
   outline: node.shape === 'ellipse' || node.shape === 'diamond' ? node.shape : 'rect'
 })
@@ -218,7 +224,7 @@ function placeLabel(edge: Edge, distance: number): void {
 }
 
 /** Draw `edge` as the line it was given, between its two shapes as they are now. */
-function applyLine(edge: Edge, line: LineKind, [source, target]: [RouteNode, RouteNode]): LinePath {
+function applyLine(edge: Edge, line: LineKind, [source, target]: [LineNode, LineNode]): LinePath {
   const path = arrowLine(lineShape(source), lineShape(target), { line })
   edge.setTerminal('source', pinned(source, path.start), undefined, DERIVED)
   edge.setTerminal('target', pinned(target, path.end), undefined, DERIVED)

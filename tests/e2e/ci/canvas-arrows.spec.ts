@@ -1812,6 +1812,30 @@ test.describe('canvas arrows by hand (S-2)', () => {
         ).toBeGreaterThan(0.75)
       }
     }
+
+    // A shape the curve bows into and the straight line between its two ends misses: only the
+    // path that is drawn can tell.
+    await showBoard({
+      ...BOARD,
+      nodes: [
+        node('n-a', 'box', 0, 0, 140, 60),
+        node('n-b', 'box', 540, 300, 140, 60),
+        node('n-y', 'box', 196, 28, 28, 16)
+      ],
+      edges: [
+        {
+          id: 'e-bow',
+          source: 'n-a',
+          target: 'n-b',
+          origin: 'agent',
+          props: { style: { line: 'curve' } }
+        }
+      ]
+    })
+    expect((await problemsNow()).map((p) => [p.kind, p.ids])).toContainEqual([
+      'arrow-crosses-node',
+      ['e-bow', 'n-y']
+    ])
   })
 })
 

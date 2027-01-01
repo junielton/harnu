@@ -226,7 +226,7 @@ const WIDTH_BY_STROKE_WIDTH: Readonly<Record<string, number>> = { thin: 1, regul
 /** `style.fontSize` → px: Caption, today's canvas 12, Subtitle, Title (`design.md` §3). */
 export const FONT_PX: Readonly<Record<string, number>> = { s: 11, m: 12, l: 15, xl: 20 }
 /** Corner radius of a rounded box, and so of `corners: "round"` (`--radius`). */
-const BOX_RADIUS = 7
+export const BOX_RADIUS = 7
 /** How far `align: left | right` sits from a `text` node's edge, in world units. A shape
  *  with a wrapped label aligns to its text area instead ({@link areaEdgeRef}). */
 const ALIGN_INSET = 8
