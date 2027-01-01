@@ -250,6 +250,11 @@ sign-in and without a request to a model. If you take the trust away in the few 
 start, Harnu does not notice. The conversations are saved where Codex always saves them.
 Codex cannot run an [automation](automations.md#automations-on-another-client-experimental), and the Automations screen says why.
 
+**Codex CLI does not run on Windows yet.** Harnu has no way to reach Codex's server there. On Windows its row says so and
+its switch stays off and grey, Harnu never runs `codex`, and a start that an agent or a roadmap card asks for is refused
+with that reason. If you turned Codex on in `settings.json` or with `HARNU_EXPERIMENTAL_CLIENTS`, it stays off there; Harnu
+keeps your choice in the file. You can still run `codex` yourself in a folder terminal. macOS and Linux are not affected.
+
 ## Quitting
 
 The **General** tab has a QUITTING section with one switch, **Confirm before quitting while agents are working** (on by default). While it is on, closing the window or quitting (Ctrl+Q, the app menu) shows a native prompt if any session is actively working at that moment, so you don't kill a turn by accident. See [Quitting Harnu](sessions.md#quitting-harnu) for what the prompt shows. The prompt's own **Don't ask again** checkbox turns this switch off; come back here to turn it on again. Unsaved Markdown files always prompt before quitting, whatever this switch says, and that prompt lists any working agents too. The choice survives restarts.

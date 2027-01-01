@@ -77,6 +77,7 @@ vi.mock('../src/main/adapter-registry', async () => {
   }
   return {
     adapterExists: (p: string) => p in adapters,
+    unsupportedReason: () => null,
     adapterFor: (p = 'claude') => {
       if (!(p in adapters) || (p === 'copilot' && !h.copilotEnabled))
         throw new Error(`No adapter for provider "${p}"`)

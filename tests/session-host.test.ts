@@ -8,6 +8,8 @@ import { BOOT_EXIT_FALLBACK_MS } from '../src/renderer/src/lib/boot-light'
  * faked: what is under test is which terminal lives in which host, which PTY each one talks
  * to, and that moving one between hosts never restarts it.
  */
+import ptBR from '../src/renderer/src/i18n/pt-BR.json'
+import { codexClientInfoForTests } from './helpers/client-infos'
 
 const fakes = vi.hoisted(() => {
   type Cb<T> = (v: T) => void
@@ -936,6 +938,28 @@ describe('the boot record (boot light)', () => {
     sessions.findSessionById('s3')!.resumable = false
     await pending
     expect(host.sessionBoot('s3')!.done).toBe(true)
+  })
+
+  it('BUG-43: a client that does not run here says so in the operator’s language', async () => {
+    const { host, sessions } = await mainHost()
+    const { useUiStore } = await import('../src/renderer/src/stores/ui')
+    const { useClientsStore } = await import('../src/renderer/src/stores/clients')
+    const { i18n } = await import('../src/renderer/src/i18n')
+    useClientsStore().infos = [{ ...codexClientInfoForTests(), unsupportedHere: 'Windows' }]
+    sessions.folders[0].sessions.push({ ...at('c-past'), provider: 'codex' } as never)
+    const before = i18n.global.locale.value
+    i18n.global.locale.value = 'pt-BR'
+    try {
+      env.api.ptyCreate.mockRejectedValueOnce(new Error('AgentLaunchError: in English'))
+      await host.showInHost('A', 'c-past')
+    } finally {
+      i18n.global.locale.value = before
+    }
+    const said = ptBR.clients.unsupportedHere
+      .replace('{client}', 'Codex CLI')
+      .replace('{system}', 'Windows')
+    expect(said).not.toBe('Codex CLI does not run on Windows yet.')
+    expect(useUiStore().toasts.map((t) => t.description)).toEqual([said])
   })
 
   it('nothing boots when there is nothing to wait for', async () => {

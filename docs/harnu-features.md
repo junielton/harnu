@@ -1,4 +1,4 @@
-<!-- harnu-features v217 (2027-01-01) -->
+<!-- harnu-features v218 (2027-01-01) -->
 
 # You are running inside Harnu
 
@@ -138,7 +138,8 @@ nested `result.error` you'd have to notice yourself.
 default, or an experimental client the operator turned on (`copilot`, `antigravity`). Refused before anything is
 reserved: `UNKNOWN_PROVIDER`, `CLIENT_DISABLED` (an experimental client that is off; the operator turns it
 on in Settings → Clients and restarts Harnu: the flag is read once at boot, so a retry before the restart is
-refused again), `CLIENT_NO_MCP` (with `missionId`: the client takes no Harnu verbs, so it
+refused again), `CLIENT_UNSUPPORTED_HERE` (the client does not run on this system yet, today Codex on Windows: no
+switch helps, so do not retry and do not ask the operator to turn it on), `CLIENT_NO_MCP` (with `missionId`: the client takes no Harnu verbs, so it
 cannot work a step; Claude Code and Codex can, Copilot and Antigravity cannot), `INVALID_BOOT_OVERRIDE` (an `effort` for a client that takes none; Copilot takes one and checks the level itself), `PROMPT_TOO_LARGE` (a
 `prePrompt` over 24,000 characters: the client takes its first prompt on its command line, with no paste
 after boot) and `FIRST_PROMPT_REQUIRED` (no `prePrompt`, or a blank one, for a client that names its own
@@ -724,7 +725,7 @@ needs `model` in the same `set` (`MODEL_REQUIRED` otherwise). It takes no `syste
 its ticks get no Harnu skills, companion mod or hooks, so every `/skill` mention comes back in
 the ACK's `warning`. Refusals, before
 anything is written and before any confirm (a call that cannot succeed never reaches the operator):
-`UNKNOWN_PROVIDER`, `CLIENT_DISABLED`, `HEADLESS_NOT_SUPPORTED`,
+`UNKNOWN_PROVIDER`, `CLIENT_UNSUPPORTED_HERE`, `CLIENT_DISABLED`, `HEADLESS_NOT_SUPPORTED`,
 `OBSERVE_NOT_SUPPORTED`, `CLIENT_UNCHECKED`, `ACT_NOT_SUPPORTED`, `MODEL_REQUIRED`,
 `MODEL_NOT_RECOGNIZED`, `SYSTEM_PROMPT_NOT_SUPPORTED`. `CLIENT_UNCHECKED`: Harnu has not
 checked the installed CLI (not installed, or its help pages did not answer), so it does not
@@ -1703,7 +1704,8 @@ so it is a strong hint, like `model`/`effort`.
 `create_card`, in `update_card`'s `set`, and on a `submit_manifest` entry (which overrides the card's
 and is written on it with the stamp). It defaults to `claude` and locks once a session is bound
 (`PROVIDER_LOCKED`); a client Harnu has none of is `UNKNOWN_PROVIDER`. A manifest whose entry asks
-for a client that is unknown, off (`CLIENT_DISABLED`) or, on a mission step, takes no Harnu verbs
+for a client that is unknown, off (`CLIENT_DISABLED`), not able to run on this system yet
+(`CLIENT_UNSUPPORTED_HERE`) or, on a mission step, takes no Harnu verbs
 (`CLIENT_NO_MCP`) is refused whole before anything is stamped, naming the slug. Another client skips
 the routing table: it launches with the entry's `model`/`effort` (written on the card with the stamp; a
 `model` that is not one token is `BAD_ARGS`), else its own defaults, recorded as

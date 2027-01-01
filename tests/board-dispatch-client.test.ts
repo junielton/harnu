@@ -6,6 +6,8 @@ import { i18n } from '@renderer/i18n'
 import RoadmapBoard from '../src/renderer/src/components/RoadmapBoard.vue'
 import { useSessionsStore } from '../src/renderer/src/stores/sessions'
 import { useUiStore } from '../src/renderer/src/stores/ui'
+import { useClientsStore } from '../src/renderer/src/stores/clients'
+import { codexClientInfoForTests } from './helpers/client-infos'
 import { stubTakeoverShellTargets } from './helpers/takeover-shell-stub'
 
 /**
@@ -125,6 +127,23 @@ describe('the board waits for another client’s launch (T545 F7)', () => {
     expect(pushed).toEqual([
       expect.objectContaining({ title: "Couldn't spawn the session.", description: WHY })
     ])
+    w.unmount()
+  })
+
+  it('BUG-43: a client that does not run here starts nothing, and the notice is translated', async () => {
+    setupToasts()
+    api.clientsList = vi.fn(async () => [
+      { ...codexClientInfoForTests(), unsupportedHere: 'Windows' }
+    ])
+    await useClientsStore().load()
+    api.roadmapPlanDispatch = vi.fn(async () => ({
+      ok: false,
+      code: 'client-refused',
+      message: 'CLIENT_UNSUPPORTED_HERE: card "fix" asks for codex'
+    }))
+    const { w } = await dispatchFromBoard()
+    expect(useSessionsStore().folders.flatMap((f) => f.sessions)).toEqual([])
+    expect(pushed.map((t) => t.description)).toEqual(['Codex CLI does not run on Windows yet.'])
     w.unmount()
   })
 

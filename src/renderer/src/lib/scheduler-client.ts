@@ -16,6 +16,7 @@ export function workerClientName(
 /** Main's worker-client refusal codes (scheduler-core `WorkerClientRefusalCode`). */
 export const WORKER_CLIENT_REFUSAL_CODES = [
   'UNKNOWN_PROVIDER',
+  'CLIENT_UNSUPPORTED_HERE',
   'CLIENT_DISABLED',
   'HEADLESS_NOT_SUPPORTED',
   'OBSERVE_NOT_SUPPORTED',

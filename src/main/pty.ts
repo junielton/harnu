@@ -1,7 +1,7 @@
 import { DEFAULT_SESSION_PROVIDER, isBareSessionUuid } from '../shared/session-id'
 import { randomUUID } from 'crypto'
 import type { LaunchRequest, Posture, ProviderId } from '../shared/agent-adapter'
-import { manifestReceivesMessages, resolveAgentLaunch } from './agent-launch'
+import { assertClientRunsHere, manifestReceivesMessages, resolveAgentLaunch } from './agent-launch'
 import { takeAgentStart } from './agent-start'
 import { app, ipcMain, BrowserWindow } from 'electron'
 import os from 'os'
@@ -2501,6 +2501,8 @@ async function createPtyUnguarded(
   if (opts.agent && (opts.kind ?? 'shell') !== 'shell') {
     throw new Error('An agent client launch takes no Claude kind')
   }
+  // BUG-43: before a shelved worktree is restored or a session is parked for it.
+  if (opts.agent) assertClientRunsHere(opts.agent.provider)
   // Dedup (I1): if this logical session already has a live PTY, reuse it
   // instead of spawning a duplicate `claude --resume`. This guard lives in
   // the main process, so it survives a renderer reload — the case that

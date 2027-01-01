@@ -1801,6 +1801,9 @@ export function manifestClientRefusal(
   if (code === 'UNKNOWN_PROVIDER') {
     return `UNKNOWN_PROVIDER: card "${slug}" asks for ${p}, which Harnu has no client for. Known: ${LIVE_CLIENT_CHECK_DEPS.known().join(', ')}`
   }
+  if (code === 'CLIENT_UNSUPPORTED_HERE') {
+    return `CLIENT_UNSUPPORTED_HERE: card "${slug}" asks for ${p}. ${LIVE_CLIENT_CHECK_DEPS.unsupportedHere(p)}`
+  }
   if (code === 'CLIENT_DISABLED') {
     return `CLIENT_DISABLED: card "${slug}" asks for ${p}, which is off. The operator turns it on in Settings → Clients and restarts Harnu`
   }

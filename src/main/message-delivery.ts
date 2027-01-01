@@ -26,7 +26,7 @@ import {
   sessionAddress,
   type RoutedEvent
 } from './adapter-router'
-import { adapterFor } from './adapter-registry'
+import { adapterFor, unsupportedReason } from './adapter-registry'
 import { addTaskEventObserver, getTaskState, type HookTaskEvent } from './detect/task-state-hub'
 import { isHibernated } from './hibernation'
 import { appendAudit } from './mcp/audit-log'
@@ -603,6 +603,8 @@ function wasLeft(address: string): boolean {
 async function noLongerAllowed(recipient: string, folder: string): Promise<string | undefined> {
   const provider = parseSessionId(recipient)?.provider ?? ''
   if (!isClientEnabled(provider)) return 'its client is turned off'
+  const unsupported = unsupportedReason(provider)
+  if (unsupported !== null) return unsupported
   return (await isBlockedForAgents(folder)) ? 'its folder is blocked for agents' : undefined
 }
 

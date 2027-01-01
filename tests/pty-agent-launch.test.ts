@@ -377,6 +377,26 @@ describe('an experimental agent client in the PTY host', () => {
     expect(h.spawned.length).toBe(before)
   })
 
+  it('BUG-43: Codex on Windows is refused before a shelved worktree comes back or a launch begins', async () => {
+    const restore = await import('../src/main/gc/shelve-restore-shell')
+    const restored = vi.spyOn(restore, 'ensureShelvedRestored')
+    const [spawned, launches] = [h.spawned.length, h.launches.length]
+    const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
+    try {
+      for (const extra of [{}, { resumeNativeId: NATIVE }, { forkFromNativeId: NATIVE }]) {
+        await expect(create({ agent: { provider: 'codex', ...extra } })).rejects.toThrow(
+          'Codex CLI does not run on Windows yet.'
+        )
+      }
+      expect(restored).not.toHaveBeenCalled()
+    } finally {
+      platform.mockRestore()
+      restored.mockRestore()
+    }
+    expect(h.spawned.length).toBe(spawned)
+    expect(h.launches.length).toBe(launches)
+  })
+
   it('a spawn that fails after the announcement routes session.ended failed under copilot', async () => {
     routed.length = 0
     h.failNextSpawn = true

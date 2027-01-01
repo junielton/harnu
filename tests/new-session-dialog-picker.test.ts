@@ -275,3 +275,28 @@ describe('the client menu', () => {
     expect(copy.attributes('aria-label')).toBe('Copy install command')
   })
 })
+
+// BUG-43: a client that does not run on this system is never offered, and the menu says why.
+describe('a client that does not run on this system yet', () => {
+  it('has no chip, is not preselected, and closes the menu with the reason', async () => {
+    localStorage.setItem(LAST_CLIENT_KEY, JSON.stringify({ [FOLDER]: 'codex' }))
+    const codex = {
+      ...codexClientInfoForTests(),
+      unsupportedHere: 'Windows',
+      enabled: false,
+      enabledAfterRestart: false,
+      installed: null,
+      cliVersion: null
+    }
+    const w = await open([CLAUDE, COPILOT, codex])
+    expect(chip(w, 'Codex CLI')).toBeUndefined()
+    expect(checked(w)).toEqual(['Claude Code'])
+    await w.get('[data-test="client-menu-open"]').trigger('click')
+    await flushPromises()
+    const menu = w.get('[data-test="client-menu"]')
+    expect(menu.find('[data-group="checking"]').exists()).toBe(false)
+    const group = menu.get('[data-group="unsupported"]')
+    expect(group.text()).toContain('Codex CLI does not run on Windows yet.')
+    expect(group.find('button').exists()).toBe(false)
+  })
+})

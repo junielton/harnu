@@ -48,6 +48,16 @@ export function isPickableClient(c: Pick<ClientInfo, 'provider' | 'installed'>):
   return c.installed === true
 }
 
+/** Why a client cannot start on this system (BUG-43), in the operator's language, or null. */
+export function unsupportedText(
+  c: Pick<ClientInfo, 'displayName' | 'unsupportedHere'> | undefined,
+  t: (key: string, params: Record<string, unknown>) => string
+): string | null {
+  return c?.unsupportedHere
+    ? t('clients.unsupportedHere', { client: c.displayName, system: c.unsupportedHere })
+    : null
+}
+
 /**
  * The clients no automation can run on by design (T545 F9): a sandbox holds back what a client's
  * commands do, but is no exact list of read-only tools, whatever a check of the installed CLI finds.
