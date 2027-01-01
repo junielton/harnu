@@ -18,7 +18,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Changed
 
-- **Experimental: the System Monitor names Codex when its work holds Harnu up.** A stall that comes from Codex's events, its session list or a launch now reads `adapter:codex` and the job, where it had no name or only that of a function.
+- **Experimental: the System Monitor names Codex when its work holds Harnu up.** A stall while Harnu handles what Codex sends, reads its session list or prepares a launch now reads `adapter:codex` and the job. Work that goes on after Harnu waited for an answer can still read as a function or have no name.
 
 ### Fixed
 

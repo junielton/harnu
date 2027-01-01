@@ -23,8 +23,10 @@ Nothing of the Codex client has run there, in CI either: its `windows` job runs 
 
 ## Before you start
 
-- [ ] Install Git for Windows, Node.js 22 and the Visual Studio Build Tools with "Desktop development with C++".
-- [ ] Open one PowerShell window and use it for every command below.
+- [ ] Install Git for Windows, Node.js 22, Python 3 and the Visual Studio Build Tools with "Desktop development with C++"
+      (`npm.cmd ci` builds the terminal module, which needs Python and a C++ compiler).
+- [ ] Open one PowerShell window and use it for every command below. They say `npm.cmd` because PowerShell can refuse
+      plain `npm`, which is a script there.
 - [ ] If you use Codex on this machine, quit it. Your own `.codex` folder is not used: W-2 points Codex elsewhere.
 
 ## The check
@@ -33,7 +35,7 @@ Nothing of the Codex client has run there, in CI either: its `windows` job runs 
 
 ```powershell
 cd $env:TEMP; git clone https://github.com/junielton/harnu.git hcx-src; cd hcx-src
-git checkout integration/T545-track-f; npm ci; npm run build:unpack
+git checkout integration/T545-track-f; npm.cmd ci; npm.cmd run build:unpack
 ```
 
 - [ ] You see `dist\win-unpacked\Harnu.exe`.
@@ -41,7 +43,7 @@ git checkout integration/T545-track-f; npm ci; npm run build:unpack
 **W-2 Get Codex 0.180.0 in a folder of its own** (about 300 MB; your global npm packages stay as they are).
 
 ```powershell
-npm install --prefix "$env:TEMP\hcx-npm" @openai/codex@0.180.0
+npm.cmd install --prefix "$env:TEMP\hcx-npm" @openai/codex@0.180.0
 $env:CODEX_HOME = "$env:TEMP\hcx-home"; mkdir $env:CODEX_HOME
 $codex = (Get-ChildItem "$env:TEMP\hcx-npm" -Recurse -Filter codex.exe | Select-Object -First 1).FullName; $codex
 ```
@@ -110,6 +112,8 @@ cd $env:TEMP; Remove-Item -Recurse -Force hcx-src, hcx-npm, hcx-home, hcx-data
 - [ ] Close the PowerShell window: the variables it set go with it.
 - [ ] Harnu adds its hooks to Claude Code's `settings.json` when it runs. If you do not use Harnu on this machine,
       take the entries that name `harnu` out of `%USERPROFILE%\.claude\settings.json`.
+- [ ] In the same file, look for a `statusLine` entry with a path in `hcx-data\statusline`, and take it out. Harnu removes it
+      when it quits; it stays only after a crash.
 
 ## Send back
 

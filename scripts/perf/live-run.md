@@ -110,7 +110,9 @@ node scripts/perf/live-run-codex.mjs work --folder "$FOLDER" --user-data "$UD" -
 
 It opens the sessions with Harnu's `create_session` and keeps each in a turn: 20 tool calls, a 400-delta answer, a
 patch and a command that prints 400 KB, in a circle. A stall no owner claims is named by its stack, so read those
-lines too: a frame that leads to `src/main/providers/codex` or `ws` is Codex's. Stop the fake model by its pid.
+lines too: a frame that leads to `src/main/providers/codex` or `ws` is Codex's. What goes on after an awaited answer is
+not under Codex's owner, and some of those stalls have no stack either: count the ones with no name as open, not as
+someone else's. Stop the fake model by its pid.
 
 ## Dry run, 2026-12-11
 

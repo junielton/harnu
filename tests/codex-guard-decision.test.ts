@@ -146,6 +146,13 @@ describe('apply_patch', () => {
     expect(await verdict('apply_patch', p, { cwd: undefined })).toBe(WRITE)
   })
 
+  it('is denied when its path is relative and the call names no folder, even where the root would make it fit', async () => {
+    const fromRoot = patch(`*** Add File: ${FOLDER.slice(1)}/.harnu/a.md`, '+x')
+    expect(await verdict('apply_patch', fromRoot, { cwd: undefined })).toBe(WRITE)
+    const absolute = patch(`*** Add File: ${FOLDER}/.harnu/a.md`, '+x')
+    expect(await verdict('apply_patch', absolute, { cwd: undefined })).toBeNull()
+  })
+
   it('is denied when it has no text, or writes on another machine', async () => {
     expect(await verdict('apply_patch', {})).toBe(WRITE)
     expect(
