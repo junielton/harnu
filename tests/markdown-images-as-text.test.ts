@@ -69,3 +69,29 @@ describe('images as text', () => {
     expect(markdownRead).toHaveBeenCalledOnce()
   })
 })
+
+describe('line breaks as typed (links S-2)', () => {
+  const typed = 'Goals\nship the API\nwrite the docs'
+
+  it('joins them unless asked', () => {
+    expect(renderMarkdown(typed)).toBe('<p>Goals\nship the API\nwrite the docs</p>\n')
+  })
+
+  it('shows one line break for one Enter when asked, code untouched', () => {
+    const html = renderMarkdown(`${typed}\n\n\`\`\`\na\nb\n\`\`\``, undefined, undefined, {
+      lineBreaks: true
+    })
+    expect(html).toContain('<p>Goals<br>\nship the API<br>\nwrite the docs</p>')
+    expect(html.match(/<br>/g)).toHaveLength(2)
+  })
+
+  it('is an option of the renderer component, off for every other user', () => {
+    const drawn = (props: Record<string, unknown>): number =>
+      mount(MarkdownRenderer, {
+        props: { source: typed, ...props },
+        global: { plugins: [i18n] }
+      }).findAll('br').length
+    expect(drawn({})).toBe(0)
+    expect(drawn({ lineBreaks: true })).toBe(2)
+  })
+})

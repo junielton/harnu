@@ -248,6 +248,15 @@ test.describe('canvas box text on the board (links S-2)', () => {
       const from = centre(await boxOf(textButton('n-short')))
       await page.mouse.move(from.x, from.y)
       await page.mouse.down()
+      await page.mouse.move(from.x + 2, from.y + 2)
+      await page.mouse.up()
+      await expect(sheet()).toBeVisible()
+      await settled()
+      expect(await boardAt(), 'a jitter does not pan').toEqual(view)
+      await press('n-short')
+      await expect(sheet()).toHaveCount(0)
+      await page.mouse.move(from.x, from.y)
+      await page.mouse.down()
       await page.mouse.move(from.x + 50, from.y + 30, { steps: 8 })
       await page.mouse.up()
       await expect.poll(boardAt).not.toEqual(view)
@@ -755,6 +764,298 @@ test.describe('canvas box text on the board (links S-2)', () => {
       })
     }
   })
+
+  test('a press made while writing is not lost', async () => {
+    test.setTimeout(240_000)
+    const link = 'https://example.invalid/docs'
+    const words = 'Third part with some words to select.'
+    const board = [
+      box('n-note', 0, 0, 200, 80, 'Notes', {
+        text: mine('First part.', `Second part, with [a link](${link}).`, words)
+      })
+    ]
+    const part = (at: number): Locator => sheet().locator(`[data-canvas-part="${at}"]`)
+    /** A new field with this many lines the kept text will not have. */
+    const writeAndGrow = async (extra: number): Promise<void> => {
+      await writeBelow().click()
+      await typeLines(['Being written.', ...Array<string>(extra).fill('')])
+    }
+    /** Move the view so that the box stands at the foot of the pane: its sheet then opens above. */
+    const toTheFoot = async (): Promise<void> => {
+      const host = await boxOf(pane().getByTestId('diagram-canvas-host'))
+      const at = await nodeBox('n-note')
+      const foot = host.y + host.height - 60
+      // Over a blank part of the board: a wheel on a floating bar moves nothing.
+      await page.mouse.move(host.x + 160, host.y + host.height / 2)
+      await page.mouse.wheel(0, -(foot - (at.y + at.height)))
+      await expect.poll(async () => (await nodeBox('n-note')).y).toBeGreaterThan(at.y + 100)
+      await settled()
+    }
+
+    for (const held of [0, 110, 400]) {
+      for (const extra of [1, 5]) {
+        await test.step(`"Write below", held ${held} ms, ${extra} lines`, async () => {
+          await showBoard(board)
+          await press('n-note')
+          await writeAndGrow(extra)
+          await pressHeld(writeBelow(), held)
+          await expect(parts()).toHaveCount(4)
+          await expect(textField()).toHaveValue('')
+          await expect(textField()).toBeFocused()
+          await page.keyboard.press('Escape')
+        })
+
+        await test.step(`"Fold" of a sheet above, held ${held} ms, ${extra} lines`, async () => {
+          await showBoard(board)
+          await toTheFoot()
+          await press('n-note')
+          // The sheet is placed once it knows how high it is.
+          await expect
+            .poll(async () => (await boxOf(sheet())).y)
+            .toBeLessThan((await nodeBox('n-note')).y)
+          await writeAndGrow(extra)
+          await pressHeld(fold(), held)
+          await expect(sheet()).toHaveCount(0)
+          expect(saved(await saveAndRead(), 'n-note').props?.text).toHaveLength(4)
+        })
+      }
+    }
+
+    for (const where of ['under', 'above']) {
+      await test.step(`a double-click on a later part, the sheet ${where} the box`, async () => {
+        await showBoard(board)
+        if (where === 'above') await toTheFoot()
+        await press('n-note')
+        await part(0).dblclick()
+        await expect(textField()).toHaveValue('First part.')
+        for (let i = 0; i < 5; i++) await page.keyboard.press('Enter')
+        await doubleClickByHand(part(2))
+        await expect(textField()).toHaveValue(words)
+        await expect(textField()).toBeFocused()
+        await expect(part(0)).toContainText('First part.')
+        await expect(pane().getByTestId('diagram-rename-input')).toHaveCount(0)
+        await page.keyboard.press('Escape')
+      })
+    }
+
+    await test.step('a press on another part keeps, and the focus goes to it', async () => {
+      await showBoard(board)
+      await press('n-note')
+      await writeAndGrow(5)
+      await pressHeld(part(1), 110)
+      await expect(textField()).toHaveCount(0)
+      await expect(part(1)).toBeFocused()
+      await expect(parts()).toHaveCount(4)
+    })
+
+    await test.step('a press on a link keeps and opens the link', async () => {
+      await app.evaluate(({ shell }) => {
+        const opened: string[] = []
+        Object.assign(globalThis, { harnuOpened: opened })
+        shell.openExternal = async (url) => {
+          opened.push(url)
+        }
+      })
+      await showBoard(board)
+      await press('n-note')
+      await part(0).dblclick()
+      for (let i = 0; i < 5; i++) await page.keyboard.press('Enter')
+      await pressHeld(sheet().getByRole('link', { name: 'a link' }), 110)
+      await expect(textField()).toHaveCount(0)
+      await expect
+        .poll(() => app.evaluate(() => (globalThis as { harnuOpened?: string[] }).harnuOpened))
+        .toEqual([link])
+    })
+
+    await test.step('a drag in another part selects words, and keeps', async () => {
+      await showBoard(board)
+      await press('n-note')
+      await writeAndGrow(5)
+      const text = await boxOf(part(2).locator('p'))
+      await page.mouse.move(text.x + 2, text.y + 6)
+      await page.mouse.down()
+      await page.mouse.move(text.x + 120, text.y + 6, { steps: 8 })
+      await page.mouse.up()
+      await expect(textField()).toHaveCount(0)
+      const selected = await page.evaluate(() => window.getSelection()?.toString() ?? '')
+      expect(selected).toContain('Third part')
+      await fold().click()
+    })
+  })
+
+  test('the keyboard stays in the sheet', async () => {
+    test.setTimeout(120_000)
+    await showBoard([box('n-keys', 0, 0, 200, 80, 'Keys', { text: mine('One.', 'Two.') })])
+
+    await test.step('an undo takes the focused part: undo, redo, Save and Esc go on', async () => {
+      await press('n-keys')
+      await writeBelow().click()
+      await page.keyboard.type('Three.')
+      await page.keyboard.press('Control+Enter')
+      await expect(parts().nth(2)).toBeFocused()
+      await page.keyboard.press('Control+z')
+      await expect(parts()).toHaveCount(2)
+      await expect(writeBelow()).toBeFocused()
+      await page.keyboard.press('Control+Shift+z')
+      await expect(parts()).toHaveCount(3)
+      await page.keyboard.press('Control+s')
+      await expect(pane().getByTestId('diagram-dirty-dot')).toHaveCount(0)
+      expect(saved(readBoard(), 'n-keys').props?.text).toHaveLength(3)
+      await page.keyboard.press('Escape')
+      await expect(sheet()).toHaveCount(0)
+    })
+
+    await test.step("a session's write takes the focused part", async () => {
+      await showBoard([box('n-keys', 0, 0, 200, 80, 'Keys', { text: theirs('One.', 'Two.') })])
+      await press('n-keys')
+      await parts().nth(1).focus()
+      await agentWrites({ replaceText: 'Only this now.' }, 'n-keys')
+      await expect(parts()).toHaveCount(1)
+      await expect(writeBelow()).toBeFocused()
+      await page.keyboard.press('Escape')
+      await expect(sheet()).toHaveCount(0)
+    })
+
+    await test.step('with another part in its place, the focus goes there', async () => {
+      await showBoard([
+        box('n-keys', 0, 0, 200, 80, 'Keys', {
+          text: [...theirs('Theirs.'), ...mine('Mine.')]
+        })
+      ])
+      await press('n-keys')
+      await parts().nth(0).focus()
+      await agentWrites({ replaceText: 'Said again.' }, 'n-keys')
+      await expect(parts().nth(0)).toHaveText('Mine.')
+      await expect(parts().nth(0)).toBeFocused()
+      await page.keyboard.press('Escape')
+      await expect(sheet()).toHaveCount(0)
+    })
+  })
+
+  test('Ctrl+S while writing keeps and saves', async () => {
+    test.setTimeout(120_000)
+    await showBoard([
+      box('n-text', 0, 0, 200, 80, 'Plan', { text: mine('Already here.') }),
+      box('n-move', 320, 0, 132, 52, 'Move')
+    ])
+    const was = saved(readBoard(), 'n-move')
+    const from = centre(await nodeBox('n-move'))
+    await page.mouse.move(from.x, from.y)
+    await page.mouse.down()
+    await page.mouse.move(from.x, from.y + 80, { steps: 8 })
+    await page.mouse.up()
+    await expect(pane().getByTestId('diagram-dirty-dot')).toBeVisible()
+    await press('n-text')
+    await writeBelow().click()
+    await page.keyboard.type('Saved by the keys.')
+    await page.keyboard.press('Control+s')
+    await expect(textField()).toHaveCount(0)
+    await expect(parts().nth(1)).toBeFocused()
+    await expect(pane().getByTestId('diagram-dirty-dot')).toHaveCount(0)
+    const doc = readBoard()
+    expect(saved(doc, 'n-text').props?.text).toEqual(mine('Already here.', 'Saved by the keys.'))
+    expect(saved(doc, 'n-move').y).toBeGreaterThan(was.y)
+
+    await writeBelow().click()
+    await page.keyboard.press('Control+s')
+    await expect(textField()).toHaveCount(0)
+    await expect(writeBelow()).toBeFocused()
+    await expect(parts()).toHaveCount(2)
+  })
+
+  test('says how it works and keeps line breaks', async () => {
+    test.setTimeout(120_000)
+    const hint = (): Locator => sheet().getByTestId('canvas-text-hint')
+    const counter = (): Locator => sheet().getByTestId('canvas-text-left')
+    await showBoard([box('n-how', 0, 0, 200, 80, 'How', { text: mine('Here already.') })])
+    await press('n-how')
+
+    await test.step('a part says how it is changed', async () => {
+      await expect.poll(() => tooltipOf(parts().nth(0))).toBe('Double-click to change')
+      await expect(parts().nth(0)).toHaveAccessibleDescription('Press Enter to change')
+    })
+
+    await test.step('the open field says how to keep and discard', async () => {
+      await expect(hint()).toHaveCount(0)
+      await writeBelow().click()
+      await expect(hint()).toHaveText('Ctrl+Enter to keep, Esc to discard')
+      await textField().fill('x'.repeat(3700))
+      await expect(counter()).toHaveCount(0)
+      const below = await laidOutAt(writeBelow())
+      await textField().fill('x'.repeat(3850))
+      await expect(counter()).toHaveText('150 characters left')
+      expect(await laidOutAt(writeBelow()), 'nothing below moves').toBe(below)
+      const line = await boxOf(hint())
+      expect(Math.abs((await boxOf(counter())).y - line.y), 'one line').toBeLessThan(1)
+      expect(line.height).toBeLessThan(20)
+      await setLocale('pt-BR')
+      await expect(hint()).toHaveText('Ctrl+Enter mantém, Esc descarta')
+      expect(await laidOutAt(writeBelow())).toBe(below)
+      expect(await hint().evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+      await setLocale('en')
+      await page.keyboard.press('Escape')
+    })
+
+    await test.step('one Enter is one line break, and the file keeps the source', async () => {
+      await writeBelow().click()
+      await typeLines(['Goals', 'ship the API', 'write the docs'])
+      await page.keyboard.press('Control+Enter')
+      expect(await parts().nth(1).innerText()).toBe('Goals\nship the API\nwrite the docs')
+      expect(saved(await saveAndRead(), 'n-how').props?.text?.[1].body).toBe(
+        'Goals\nship the API\nwrite the docs'
+      )
+    })
+
+    await test.step('an emptied part is removed, and the field opens on the one chosen', async () => {
+      await showBoard([box('n-how', 0, 0, 200, 80, 'How', { text: mine('one', 'two', 'three') })])
+      await press('n-how')
+      await parts().nth(0).dblclick()
+      await page.keyboard.press('Control+a')
+      await page.keyboard.press('Backspace')
+      await page.keyboard.press('Tab')
+      await page.keyboard.press('Enter')
+      await expect(textField()).toHaveValue('two')
+      await expect(parts()).toHaveCount(1)
+      await page.keyboard.press('Escape')
+    })
+  })
+
+  test('what is wide scrolls, and a low box draws no row', async () => {
+    test.setTimeout(120_000)
+    const deep = Array.from({ length: 40 }, (_, i) => `${'  '.repeat(i)}- level ${i}`).join('\n')
+
+    await test.step('a deep list scrolls sideways inside the sheet', async () => {
+      await showBoard([box('n-deep', 0, 0, 200, 80, 'Deep', { text: mine(deep) })])
+      await press('n-deep')
+      const scroller = sheet().locator('[data-canvas-sheet-scroll]')
+      expect(await scroller.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeGreaterThan(100)
+      const view = await boardAt()
+      await page.mouse.move(...xy(centre(await boxOf(sheet()))))
+      await page.mouse.wheel(600, 0)
+      await expect.poll(() => scroller.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0)
+      await settled()
+      expect(await boardAt()).toEqual(view)
+      await fold().click()
+    })
+
+    await test.step('a box lower than its row draws none, and "Text" still opens it', async () => {
+      await showBoard([
+        box('n-low', 0, 0, 200, 20, 'Tiny', { text: mine('Still here.') }),
+        box('n-ok', 0, 120, 200, 80, 'Plan', { text: mine('x') })
+      ])
+      await expect(textButton('n-ok')).toBeVisible()
+      await expect(textButton('n-low')).toBeHidden()
+      await expect(rowLine('n-low')).toBeHidden()
+      const svg = await exportSvg(join(folder, 'low.svg'))
+      const glyph = 'M6 9l3 3-3 3M14 6h10M14 12h10M14 18h6'
+      expect(svg.split(glyph).length - 1, 'one row is drawn, not two').toBe(1)
+      await select('n-low')
+      await panelText().click()
+      await expect(sheet()).toContainText('Still here.')
+      await fold().click()
+      await expectUntouched()
+    })
+  })
 })
 
 // ── What is on screen ─────────────────────────────────────────────────────────
@@ -849,6 +1150,36 @@ async function expectInset(): Promise<void> {
 async function expectUntouched(): Promise<void> {
   await expect(pane().getByTestId('diagram-dirty-dot')).toHaveCount(0)
   await expect(pane().getByTestId('diagram-undo')).toBeDisabled()
+}
+
+/** A real press and release on this, with the button held that long. */
+async function pressHeld(locator: Locator, ms: number): Promise<void> {
+  await sheetStill()
+  await page.mouse.move(...xy(centre(await boxOf(locator))))
+  await page.mouse.down()
+  if (ms) await page.waitForTimeout(ms)
+  await page.mouse.up()
+}
+
+/** Two frames: a sheet that just changed height has moved to its new place. */
+async function sheetStill(): Promise<void> {
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+  )
+}
+
+const laidOutAt = (locator: Locator): Promise<number> =>
+  locator.evaluate((el) => (el as HTMLElement).offsetTop)
+
+/** A double-click as a hand makes it: time passes between its two presses. */
+async function doubleClickByHand(locator: Locator): Promise<void> {
+  await sheetStill()
+  await page.mouse.move(...xy(centre(await boxOf(locator))))
+  await page.mouse.down()
+  await page.mouse.up()
+  await page.waitForTimeout(120)
+  await page.mouse.down({ clickCount: 2 })
+  await page.mouse.up({ clickCount: 2 })
 }
 
 async function typeLines(lines: readonly string[]): Promise<void> {

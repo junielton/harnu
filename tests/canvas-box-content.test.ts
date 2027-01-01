@@ -761,6 +761,18 @@ describe('a box with a row', () => {
     ).toEqual({ width: 200, height: 81 })
   })
 
+  it('lays out a box lower than its row as one with none', () => {
+    for (const height of [8, 20, 23]) {
+      expect(layout(height, { row: 50 })).toEqual(layout(height))
+    }
+  })
+
+  it('grows a box lower than its row when it gains one', () => {
+    const grown = grownBoxSize(content({ label: 'Plan', row: 50 }), { width: 200, height: 20 })
+    expect(grown.width).toBe(200)
+    expect(grown.height).toBeGreaterThanOrEqual(24 + 12 * 1.3)
+  })
+
   it('grows to the width its row needs', () => {
     expect(grownBoxSize(content({ label: '', row: 50 }), { width: 48, height: 80 })).toEqual({
       width: 50,
