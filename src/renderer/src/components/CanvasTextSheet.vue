@@ -7,15 +7,12 @@
  * A part's text was written by a session or a person and is not trusted: it is drawn by
  * `MarkdownRenderer` with images as their alternative text, so that nothing is fetched.
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref } from 'vue'
 import MarkdownRenderer from './MarkdownRenderer.vue'
+import CanvasTextField from './canvas/CanvasTextField.vue'
+import { CANVAS_POPOVER_SAVE } from './canvas/canvas-popover'
 import { placeSheet, sheetSize } from './canvas/canvas-sheet-place'
 import type { SheetField, SheetView } from '../composables/useCanvasSheet'
-
-/** The field grows with its text up to this. */
-const FIELD_TALLEST = 300
-/** From here on the field says how many characters are left. */
-const SAY_LEFT = 200
 
 const props = defineProps<{ view: SheetView; field: SheetField | null }>()
 const emit = defineEmits<{
@@ -52,36 +49,37 @@ onMounted(() => {
 })
 onBeforeUnmount(() => observer?.disconnect())
 
-const left = computed(() => (props.field ? props.field.max - props.field.value.length : SAY_LEFT))
+// ── The keyboard ──────────────────────────────────────────────────────────
+// An undo, a redo, a session's write or a reload may take away what held it.
+const writeEl = ref<HTMLButtonElement | null>(null)
+const entries = (): Element[] => [
+  ...(sheet.value?.querySelectorAll('[data-testid="canvas-text-entry"]') ?? [])
+]
+/** The entry that has the keyboard, -1 for a control outside them; `null`: nothing to give back. */
+let held: number | null = null
+onBeforeUpdate(() => {
+  // The sheet may be drawn twice before it is told it was: what the first draw took is kept.
+  if (held !== null) return
+  const at = document.activeElement
+  // A field leaves only when it is kept or discarded, and those say where the keyboard goes.
+  held =
+    at && at.tagName !== 'TEXTAREA' && sheet.value?.contains(at)
+      ? entries().findIndex((entry) => entry.contains(at))
+      : null
+})
+onUpdated(() => {
+  const was = held
+  held = null
+  if (was === null || sheet.value?.contains(document.activeElement)) return
+  const part = was < 0 ? null : entries()[was]?.querySelector<HTMLElement>('[data-canvas-part]')
+  ;(part ?? writeEl.value)?.focus()
+})
 
-// ── The field ─────────────────────────────────────────────────────────────
-const fieldEl = ref<HTMLTextAreaElement[] | HTMLTextAreaElement | null>(null)
-const theField = (): HTMLTextAreaElement | null =>
-  (Array.isArray(fieldEl.value) ? fieldEl.value[0] : fieldEl.value) ?? null
-
-function fit(el: HTMLTextAreaElement): void {
-  el.style.height = 'auto'
-  el.style.height = `${Math.min(FIELD_TALLEST, el.scrollHeight + 2)}px`
-}
-
-watch(
-  () => (props.field ? (props.field.at ?? 'new') : null),
-  async (at) => {
-    if (at === null) return
-    await nextTick()
-    const el = theField()
-    if (!el) return
-    fit(el)
-    el.focus()
-    el.setSelectionRange(el.value.length, el.value.length)
-  },
-  { immediate: true }
-)
-
-function onInput(ev: Event): void {
-  const el = ev.target as HTMLTextAreaElement
-  fit(el)
-  emit('type', el.value)
+const save = inject(CANVAS_POPOVER_SAVE, null)
+/** Keep the part first, so that the keyboard goes to it, and then save the board. */
+function saveHere(): void {
+  emit('keep')
+  save?.()
 }
 
 /**
@@ -102,8 +100,6 @@ function onFocusOut(ev: FocusEvent): void {
 const BUTTON =
   'shrink-0 rounded-sm border border-border px-2 py-0.5 text-caption text-text-2 transition-colors'
 const LIVE = 'hover:bg-surface-2 hover:text-text'
-const FIELD =
-  'w-full resize-none overflow-y-auto rounded-sm border border-border bg-bg px-2 py-1 font-mono text-caption text-text'
 </script>
 
 <template>
@@ -135,7 +131,7 @@ const FIELD =
     </div>
     <div
       data-canvas-sheet-scroll
-      class="-m-1 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden overscroll-contain p-1"
+      class="-m-1 flex min-h-0 flex-1 flex-col gap-2 overflow-auto overscroll-contain p-1"
     >
       <div
         v-for="(entry, index) in view.entries"
@@ -150,18 +146,13 @@ const FIELD =
         >
           {{ $t('diagramPane.text.agent') }}
         </p>
-        <textarea
+        <CanvasTextField
           v-if="field && field.at === entry.at"
-          ref="fieldEl"
-          data-testid="canvas-text-field"
-          rows="1"
-          :class="FIELD"
-          :value="field.value"
-          :maxlength="field.max"
-          :aria-label="$t('diagramPane.text.part', { n: index + 1 })"
-          @input="onInput"
-          @keydown.ctrl.enter.prevent="emit('keep')"
-          @keydown.meta.enter.prevent="emit('keep')"
+          :field="field"
+          :label="$t('diagramPane.text.part', { n: index + 1 })"
+          @type="(value: string) => emit('type', value)"
+          @keep="emit('keep')"
+          @save="saveHere"
         />
         <div
           v-else
@@ -169,32 +160,31 @@ const FIELD =
           :data-canvas-part="entry.at"
           role="group"
           tabindex="0"
-          class="min-w-0 rounded-sm [overflow-wrap:anywhere]"
+          class="min-w-0 select-text rounded-sm [overflow-wrap:anywhere]"
           :aria-label="$t('diagramPane.text.part', { n: index + 1 })"
+          :title="view.editable ? $t('diagramPane.text.partHint') : undefined"
+          :aria-description="view.editable ? $t('diagramPane.text.partKey') : undefined"
           @dblclick="emit('edit', entry.at)"
           @keydown.enter.self.prevent="emit('edit', entry.at)"
         >
-          <MarkdownRenderer class="canvas-sheet-prose" images-as-text :source="entry.part.body" />
+          <MarkdownRenderer
+            class="canvas-sheet-prose"
+            images-as-text
+            line-breaks
+            :source="entry.part.body"
+          />
         </div>
       </div>
-      <textarea
+      <CanvasTextField
         v-if="field && field.at === null"
-        ref="fieldEl"
-        data-testid="canvas-text-field"
-        rows="1"
-        class="shrink-0"
-        :class="FIELD"
-        :value="field.value"
-        :maxlength="field.max"
-        :aria-label="$t('diagramPane.text.part', { n: view.entries.length + 1 })"
-        @input="onInput"
-        @keydown.ctrl.enter.prevent="emit('keep')"
-        @keydown.meta.enter.prevent="emit('keep')"
+        :field="field"
+        :label="$t('diagramPane.text.part', { n: view.entries.length + 1 })"
+        @type="(value: string) => emit('type', value)"
+        @keep="emit('keep')"
+        @save="saveHere"
       />
-      <p v-if="left < 200" data-testid="canvas-text-left" class="shrink-0 text-text-3">
-        {{ $t('diagramPane.text.left', left) }}
-      </p>
       <button
+        ref="writeEl"
         type="button"
         data-testid="canvas-text-write"
         class="self-start"

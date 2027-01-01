@@ -22,6 +22,7 @@ import { ObjectExt, type Graph, type Node, type NodeView } from '@antv/x6'
 import {
   hasBoxRow,
   partRoom,
+  rowFits,
   ROW_HEIGHT,
   shownParts,
   textEntries,
@@ -55,6 +56,8 @@ export interface SheetView {
   name: string
   entries: { at: number; part: TextPart }[]
   full: boolean
+  /** A part can be written on: no content from a newer Harnu is among them. */
+  editable: boolean
   box: AreaRect
   area: { width: number; height: number }
   /** Where the board area starts in the pane. */
@@ -66,6 +69,8 @@ export interface SheetField {
   at: number | null
   value: string
   max: number
+  /** Which opening of a field this is: a new one takes the keyboard. */
+  visit: number
 }
 
 export interface CanvasSheet {
@@ -120,6 +125,13 @@ export function useCanvasSheet(options: {
   const pending = computed(() => field.value !== null)
   /** The graph is not reactive: this makes the sheet read its box again. */
   const revision = ref(0)
+  /** Counts the fields opened, so that a late keep never ends the one that replaced its own. */
+  let visits = 0
+  /** The part under a press that kept a field, for the second press of a double-click. */
+  let underFirstPress: number | null = null
+  let takeDoubleClick = false
+  /** Ends the wait for the release of a press in the sheet. */
+  let stopWaiting: (() => void) | null = null
   /** What had the keyboard when the panel opened the sheet. */
   const opener = shallowRef<HTMLElement | null>(null)
 
@@ -147,6 +159,7 @@ export function useCanvasSheet(options: {
       name: labelOfNode(node),
       entries: textEntries(props),
       full: textFull(props),
+      editable: !textIsForeign(props),
       box: { left: box.x, top: box.y, width: box.width, height: box.height },
       area: { width: host.clientWidth, height: host.clientHeight },
       origin: { left: body.offsetLeft, top: body.offsetTop }
@@ -179,17 +192,19 @@ export function useCanvasSheet(options: {
     if (!ObjectExt.isEqual(grown, size)) node.resize(grown.width, grown.height)
   }
 
-  function keep(): number | null {
+  /** Keep what is being written: where the part kept stands, and which one went. */
+  function commit(): { kept: number | null; removed: number | null } {
+    const nothing = { kept: null, removed: null }
     const written = field.value
-    if (!written) return null
+    if (!written) return nothing
     field.value = null
     const g = graph.value
     const node = openNode()
-    if (!g || !node) return null
+    if (!g || !node) return nothing
     const data = node.getData() as Record<string, unknown>
     const props = propsOfData(data)
     const next = writeOperatorPart(props, written.at, written.value)
-    if (next === props) return written.at
+    if (next === props) return { kept: written.at, removed: null }
     const gains = shownParts(props?.text).length === 0 && shownParts(next?.text).length > 0
     g.startBatch(TEXT_BATCH)
     try {
@@ -198,9 +213,15 @@ export function useCanvasSheet(options: {
     } finally {
       g.stopBatch(TEXT_BATCH)
     }
-    if (written.value.trim() === '') return null
-    return written.at ?? textEntries(next).at(-1)?.at ?? null
+    if (written.value.trim() === '') return { kept: null, removed: written.at }
+    return { kept: written.at ?? textEntries(next).at(-1)?.at ?? null, removed: null }
   }
+
+  const keep = (): number | null => commit().kept
+
+  /** Where the part at `at` stands once the one at `removed` is gone. */
+  const moved = (at: number, removed: number | null): number =>
+    removed !== null && removed < at ? at - 1 : at
 
   const partAt = (at: number | null): string =>
     at === null ? '[data-testid="canvas-text-write"]' : `[data-canvas-part="${at}"]`
@@ -213,19 +234,22 @@ export function useCanvasSheet(options: {
     field.value = null
   }
 
-  function edit(at: number): void {
-    keep()
+  function edit(chosen: number): void {
+    const at = moved(chosen, commit().removed)
     const node = openNode()
     if (!node || textIsForeign(propsNow(node))) return
     const entry = textEntries(propsNow(node)).find((e) => e.at === at)
-    if (entry) field.value = { at, value: entry.part.body, max: partRoom(propsNow(node), at) }
+    if (!entry) return
+    const max = partRoom(propsNow(node), at)
+    field.value = { at, value: entry.part.body, max, visit: ++visits }
   }
 
   function writeBelow(): void {
     keep()
     const node = openNode()
     if (!node || textIsForeign(propsNow(node)) || textFull(propsNow(node))) return
-    field.value = { at: null, value: '', max: partRoom(propsNow(node), null) }
+    const max = partRoom(propsNow(node), null)
+    field.value = { at: null, value: '', max, visit: ++visits }
   }
 
   function type(value: string): void {
@@ -327,6 +351,7 @@ export function useCanvasSheet(options: {
     const id = cellId(ev.target)
     const node = g && id !== null ? g.getCellById(id) : null
     if (!g || !node?.isNode() || !hasBoxRow(propsNow(node))) return
+    if (!rowFits(node.getSize().height)) return
     const at = g.clientToLocal(ev.clientX, ev.clientY)
     if (at.y >= node.getBBox().y + node.getSize().height - ROW_HEIGHT) ev.stopPropagation()
   }
@@ -345,12 +370,59 @@ export function useCanvasSheet(options: {
     return true
   }
 
-  /** A press anywhere but in the field keeps it. */
+  /**
+   * A press anywhere but in the field keeps it. One in the sheet keeps on its release: keeping
+   * redraws the sheet, and what was pressed would move from under the pointer.
+   */
   function onPointerDown(ev: PointerEvent): void {
     const target = ev.target
     if (!field.value) return
-    if (inSheet(target) && (target as Element).closest('textarea')) return
-    keep()
+    if (!inSheet(target)) return void keep()
+    const el = target as Element
+    const part = el.closest('[data-canvas-part]')?.getAttribute('data-canvas-part')
+    if (!el.closest('textarea')) keepOnRelease(part == null ? null : Number(part))
+  }
+
+  function keepOnRelease(part: number | null): void {
+    const visit = visits
+    const released = (): void => {
+      stopWaiting?.()
+      // After the click of this release: what was pressed may have kept the field itself.
+      setTimeout(() => {
+        if (visit !== visits || !field.value) return
+        const { removed } = commit()
+        if (part !== null) underFirstPress = moved(part, removed)
+      })
+    }
+    stopWaiting?.()
+    window.addEventListener('pointerup', released, true)
+    window.addEventListener('pointercancel', released, true)
+    stopWaiting = (): void => {
+      window.removeEventListener('pointerup', released, true)
+      window.removeEventListener('pointercancel', released, true)
+      stopWaiting = null
+    }
+  }
+
+  /**
+   * The second press of a double-click is for the part under the first, wherever keeping the
+   * field has put it.
+   */
+  function onMouseDown(ev: MouseEvent): void {
+    const at = underFirstPress
+    underFirstPress = null
+    if (ev.button !== 0 || ev.detail !== 2 || at === null) return
+    ev.preventDefault()
+    ev.stopPropagation()
+    takeDoubleClick = true
+    edit(at)
+  }
+
+  /** Its `dblclick` is spent: not on what now stands under the pointer. */
+  function onSecondClick(ev: MouseEvent): void {
+    if (!takeDoubleClick) return
+    takeDoubleClick = false
+    ev.stopPropagation()
   }
 
   // ── The board under it ────────────────────────────────────────────────────
@@ -368,15 +440,15 @@ export function useCanvasSheet(options: {
     (g) => {
       if (!g) return
       setRowState(g, () => ({ words: options.words(), open: openId.value }))
-      const moved = (): void => void (openId.value !== null && revision.value++)
-      for (const event of ['scale', 'translate', 'resize', 'node:change:*']) g.on(event, moved)
+      const again = (): void => void (openId.value !== null && revision.value++)
+      for (const event of ['scale', 'translate', 'resize', 'node:change:*']) g.on(event, again)
       // A redraw removes and adds every cell at once: only a box that stays gone folds its text.
       g.on('cell:removed', () =>
         queueMicrotask(() => {
           if (openId.value !== null && !openNode()) close()
         })
       )
-      g.on('cell:added', moved)
+      g.on('cell:added', again)
     },
     { immediate: true, flush: 'sync' }
   )
@@ -391,11 +463,16 @@ export function useCanvasSheet(options: {
     body?.addEventListener('mousedown', onPress, true)
     body?.addEventListener('dblclick', onDoubleClick, true)
     document.addEventListener('pointerdown', onPointerDown, true)
+    document.addEventListener('mousedown', onMouseDown, true)
+    document.addEventListener('dblclick', onSecondClick, true)
   })
   onBeforeUnmount(() => {
     body?.removeEventListener('mousedown', onPress, true)
     body?.removeEventListener('dblclick', onDoubleClick, true)
     document.removeEventListener('pointerdown', onPointerDown, true)
+    document.removeEventListener('mousedown', onMouseDown, true)
+    document.removeEventListener('dblclick', onSecondClick, true)
+    stopWaiting?.()
   })
 
   return {

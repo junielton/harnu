@@ -8,6 +8,7 @@
  */
 import { Registry, type Graph } from '@antv/x6'
 import {
+  rowFits,
   ROW_HEIGHT,
   ROW_PADDING,
   ROW_TEXT_BUTTON_WIDTH
@@ -70,6 +71,7 @@ export function rowAttrs(
       fill: line,
       stroke: 'none',
       'data-canvas-row-line': '',
+      harnuRow: true,
       ...opacity
     },
     ...(text
@@ -83,6 +85,7 @@ export function rowAttrs(
             role: 'button',
             cursor: 'pointer',
             harnuRowButton: true,
+            harnuRow: true,
             ...opacity
           },
           textHit: {
@@ -121,6 +124,16 @@ export function registerCanvasRowAttrs(): void {
       return set(state, state?.open === options.view.cell.id)
     }
   })
+  // Read at each draw, so that a box resized by hand loses and gains its row.
+  registry.register(
+    'harnuRow',
+    {
+      set(_value: unknown, options: { view: { cell: { getSize: () => { height: number } } } }) {
+        return { display: rowFits(options.view.cell.getSize().height) ? null : 'none' }
+      }
+    } as unknown as Registry.Attr.Definition,
+    true
+  )
   registry.register(
     'harnuRowButton',
     attr((state, open) => {

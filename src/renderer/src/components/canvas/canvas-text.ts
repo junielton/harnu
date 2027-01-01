@@ -7,7 +7,7 @@
  * a label, so a Save writes the label as typed.
  */
 import { PILL_PADDING } from '../../../../main/canvas-layout'
-import { ROW_HEIGHT } from '../../../../shared/canvas-box-extras'
+import { ROW_HEIGHT, rowFits } from '../../../../shared/canvas-box-extras'
 
 /** The shapes whose label wraps. An unknown kind draws as a box and wraps as one. */
 export type WrapKind = 'box' | 'ellipse' | 'diamond'
@@ -236,7 +236,7 @@ export interface BoxLayout {
 
 /** What a box of this height has for its icon, name and subtitle: its row takes the rest. */
 export function heightAboveRow(box: { height: number; row?: number }): number {
-  return box.row === undefined ? box.height : Math.max(0, box.height - ROW_HEIGHT)
+  return box.row === undefined || !rowFits(box.height) ? box.height : box.height - ROW_HEIGHT
 }
 
 /**

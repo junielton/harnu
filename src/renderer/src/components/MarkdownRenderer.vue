@@ -52,6 +52,8 @@ interface Props {
   linkBase?: string
   /** Draw an image as its alternative text, so that nothing is fetched. */
   imagesAsText?: boolean
+  /** Show a single line break as one. */
+  lineBreaks?: boolean
 }
 const props = defineProps<Props>()
 const emit = defineEmits<{ relativeLink: [href: string] }>()
@@ -71,7 +73,7 @@ const html = computed(() =>
       copied: t('markdownRenderer.copied')
     },
     idPrefix,
-    { imagesAsText: props.imagesAsText }
+    { imagesAsText: props.imagesAsText, lineBreaks: props.lineBreaks }
   )
 )
 

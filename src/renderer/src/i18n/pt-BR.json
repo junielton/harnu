@@ -401,6 +401,9 @@
       "left": "{n} caracteres restantes | {n} caractere restante | {n} caracteres restantes",
       "agent": "Adicionado por um agente",
       "part": "Parte {n} do texto",
+      "partHint": "Clique duas vezes para mudar",
+      "partKey": "Pressione Enter para mudar",
+      "hint": "{mod}+Enter mantém, Esc descarta",
       "many": "Selecione uma só caixa para escrever o texto dela",
       "foreign": "Este conteúdo foi criado por um Harnu mais novo"
     },

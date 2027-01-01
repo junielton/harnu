@@ -4,7 +4,7 @@
  * fields sit. No DOM, no X6: widths come in as `measure`, through `boxLayout`, so the answer is
  * the one the pane draws.
  */
-import { hasBoxRow, leastRowWidth } from '../../../../shared/canvas-box-extras'
+import { hasBoxRow, leastRowWidth, rowFits } from '../../../../shared/canvas-box-extras'
 import { FONT_PX } from './canvas-cells'
 import { CANVAS_ICON_PATHS } from './canvas-icons'
 import { mergeCanvasStyle, readCanvasStyle } from './canvas-style'
@@ -76,7 +76,7 @@ function shows(box: BoxContent, cutSubtitleCounts: boolean): boolean {
   const top = layout.name.y - nameHalf
   const bottom = layout.sub ? layout.sub.y + subHalf : layout.name.y + nameHalf
   const height = heightAboveRow(box)
-  if (box.row !== undefined && box.width < box.row) return false
+  if (box.row !== undefined && (box.width < box.row || !rowFits(box.height))) return false
   if (top < -0.01 || bottom > height + 0.01) return false
   if (layout.name.lines.some((line) => box.measure(line) > layout.area.width + 0.01)) return false
   const { icon } = layout

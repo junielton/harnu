@@ -401,6 +401,9 @@
       "left": "{n} characters left | {n} character left | {n} characters left",
       "agent": "Added by an agent",
       "part": "Text part {n}",
+      "partHint": "Double-click to change",
+      "partKey": "Press Enter to change",
+      "hint": "{mod}+Enter to keep, Esc to discard",
       "many": "Select one box to write its text",
       "foreign": "This content was made by a newer Harnu"
     },

@@ -111,6 +111,9 @@ export function shownRun(run: unknown): BoxRun | undefined {
   }
 }
 
+/** Is a box this high enough for a row? A lower one draws none, and keeps what it holds. */
+export const rowFits = (height: number): boolean => height >= ROW_HEIGHT
+
 /** Does the box have a row: is there anything to show in it? */
 export function hasBoxRow(props: Props | undefined): boolean {
   return (
