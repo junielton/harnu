@@ -1,5 +1,5 @@
 {
-  "date": "2027-01-01T01:28:06.331Z",
+  "date": "2027-01-01T04:14:23.617Z",
   "codex": "codex-cli 0.180.0",
   "checks": {
     "O a session with no option runs a turn": {
@@ -257,8 +257,6 @@
       "pass": true,
       "detail": {
         "args": ["--sandbox", "danger-full-access"],
-        "alternateScreen": false,
-        "turn": null,
         "ended": "1",
         "says": "Error: Permission overrides are not supported when resuming a remote task."
       }
@@ -267,6 +265,8 @@
       "pass": true,
       "detail": {
         "args": ["--ask-for-approval", "never"],
+        "alternateScreen": true,
+        "turn": null,
         "ended": "1",
         "says": "Error: Permission overrides are not supported when resuming a remote task."
       }
@@ -283,6 +283,8 @@
       "pass": true,
       "detail": {
         "args": ["--dangerously-bypass-approvals-and-sandbox"],
+        "alternateScreen": true,
+        "turn": null,
         "ended": "1",
         "says": "Error: Permission overrides are not supported when resuming a remote task."
       }
@@ -840,8 +842,8 @@
   },
   "facts": {
     "options": {
-      "search": {
-        "args": ["--search"],
+      "none": {
+        "args": [],
         "alternateScreen": true,
         "turn": {
           "cwd": "$HOME_O/proj",
@@ -864,8 +866,32 @@
           ]
         }
       },
-      "none": {
-        "args": [],
+      "profile": {
+        "args": ["--profile", "loud"],
+        "alternateScreen": true,
+        "turn": {
+          "cwd": "$HOME_O/proj",
+          "approval": "on-request",
+          "sandbox": "read-only",
+          "model": "spike-mock",
+          "effort": null
+        },
+        "request": {
+          "tools": [
+            "exec_command",
+            "write_stdin",
+            "message_user[request_user_input]",
+            "apply_patch",
+            "view_image",
+            "list_agent_models",
+            "multi_agent_v1[close_agent,resume_agent,send_input,spawn_agent,wait_agent]",
+            "goals[create_goal,get_goal,update_goal]",
+            "web_search"
+          ]
+        }
+      },
+      "search": {
+        "args": ["--search"],
         "alternateScreen": true,
         "turn": {
           "cwd": "$HOME_O/proj",
@@ -912,8 +938,8 @@
           ]
         }
       },
-      "profile": {
-        "args": ["--profile", "loud"],
+      "strict": {
+        "args": ["--strict-config"],
         "alternateScreen": true,
         "turn": {
           "cwd": "$HOME_O/proj",
@@ -936,8 +962,8 @@
           ]
         }
       },
-      "strict": {
-        "args": ["--strict-config"],
+      "model": {
+        "args": ["--model", "flag-model"],
         "alternateScreen": true,
         "turn": {
           "cwd": "$HOME_O/proj",
@@ -1008,37 +1034,13 @@
           ]
         }
       },
-      "model": {
-        "args": ["--model", "flag-model"],
-        "alternateScreen": true,
-        "turn": {
-          "cwd": "$HOME_O/proj",
-          "approval": "on-request",
-          "sandbox": "read-only",
-          "model": "spike-mock",
-          "effort": null
-        },
-        "request": {
-          "tools": [
-            "exec_command",
-            "write_stdin",
-            "message_user[request_user_input]",
-            "apply_patch",
-            "view_image",
-            "list_agent_models",
-            "multi_agent_v1[close_agent,resume_agent,send_input,spawn_agent,wait_agent]",
-            "goals[create_goal,get_goal,update_goal]",
-            "web_search"
-          ]
-        }
-      },
       "add-dir": {
         "args": ["--add-dir", "$HOME_O"],
         "ended": "1",
         "says": "Error: --add-dir is not supported with --remote. Configure additional workspace roots on the server."
       },
-      "approval": {
-        "args": ["--ask-for-approval", "never"],
+      "sandbox": {
+        "args": ["--sandbox", "danger-full-access"],
         "ended": "1",
         "says": "Error: Permission overrides are not supported when resuming a remote task."
       },
@@ -1066,8 +1068,25 @@
           ]
         }
       },
-      "bypass": {
-        "args": ["--dangerously-bypass-approvals-and-sandbox"],
+      "config-sandbox": {
+        "args": ["-c", "sandbox_mode=\"danger-full-access\""],
+        "ended": "1",
+        "says": "Error: Permission overrides are not supported when resuming a remote task."
+      },
+      "approve-for-me": {
+        "args": ["--approve-for-me"],
+        "ended": "1",
+        "says": "Error: Permission overrides are not supported when resuming a remote task."
+      },
+      "worktree": {
+        "args": ["--worktree"],
+        "ended": "1",
+        "says": "Error: `--worktree` supports new interactive sessions, `codex fork`, `codex exec`, and `codex exec fork`"
+      },
+      "approval": {
+        "args": ["--ask-for-approval", "never"],
+        "alternateScreen": true,
+        "turn": null,
         "ended": "1",
         "says": "Error: Permission overrides are not supported when resuming a remote task."
       },
@@ -1076,8 +1095,10 @@
         "ended": "1",
         "says": "ERROR: --no-daemon cannot be used with --remote."
       },
-      "approve-for-me": {
-        "args": ["--approve-for-me"],
+      "bypass": {
+        "args": ["--dangerously-bypass-approvals-and-sandbox"],
+        "alternateScreen": true,
+        "turn": null,
         "ended": "1",
         "says": "Error: Permission overrides are not supported when resuming a remote task."
       },
@@ -1085,23 +1106,6 @@
         "args": ["--an-option-codex-dropped"],
         "ended": "2",
         "says": "error: unexpected argument '--an-option-codex-dropped' found"
-      },
-      "worktree": {
-        "args": ["--worktree"],
-        "ended": "1",
-        "says": "Error: `--worktree` supports new interactive sessions, `codex fork`, `codex exec`, and `codex exec fork`"
-      },
-      "sandbox": {
-        "args": ["--sandbox", "danger-full-access"],
-        "alternateScreen": false,
-        "turn": null,
-        "ended": "1",
-        "says": "Error: Permission overrides are not supported when resuming a remote task."
-      },
-      "config-sandbox": {
-        "args": ["-c", "sandbox_mode=\"danger-full-access\""],
-        "ended": "1",
-        "says": "Error: Permission overrides are not supported when resuming a remote task."
       }
     },
     "writer": {

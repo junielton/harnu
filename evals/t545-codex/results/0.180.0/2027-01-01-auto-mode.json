@@ -1,5 +1,5 @@
 {
-  "date": "2027-01-01T01:50:07.733Z",
+  "date": "2027-01-01T04:11:26.989Z",
   "codex": "codex-cli 0.180.0",
   "checks": {
     "A started in auto mode, saved nothing": {
@@ -151,7 +151,7 @@
       "pass": true,
       "detail": ["auto", "auto-failed"]
     },
-    "C the config allows everything: auto mode again": {
+    "C the config allows everything: the operator answers, in the folder": {
       "pass": true,
       "detail": {
         "approval": "on-request",
@@ -162,46 +162,22 @@
           "excludeTmpdirEnvVar": false,
           "excludeSlashTmp": false
         },
-        "reviewer": "auto_review"
+        "reviewer": "user"
       }
     },
-    "C and the model answers": {
+    "C the config allows everything: a request comes to them": {
       "pass": true,
       "detail": {
-        "made": true,
-        "reviews": 1,
-        "asked": 0
+        "made": false,
+        "reviews": 0,
+        "asked": 1
       }
     },
-    "C the config is read-only: auto mode again": {
+    "C the config allows everything: its row says of no model that it answers": {
       "pass": true,
-      "detail": {
-        "approval": "on-request",
-        "sandbox": {
-          "type": "workspaceWrite",
-          "writableRoots": [],
-          "networkAccess": false,
-          "excludeTmpdirEnvVar": false,
-          "excludeSlashTmp": false
-        },
-        "reviewer": "auto_review"
-      }
+      "detail": []
     },
-    "C Full access was chosen in its terminal: auto mode again": {
-      "pass": true,
-      "detail": {
-        "approval": "on-request",
-        "sandbox": {
-          "type": "workspaceWrite",
-          "writableRoots": [],
-          "networkAccess": false,
-          "excludeTmpdirEnvVar": false,
-          "excludeSlashTmp": false
-        },
-        "reviewer": "auto_review"
-      }
-    },
-    "C Read only was chosen in its terminal: it stays": {
+    "C the config is read-only: the operator answers, read-only as the config": {
       "pass": true,
       "detail": {
         "approval": "on-request",
@@ -212,7 +188,19 @@
         "reviewer": "user"
       }
     },
-    "C one without a message: auto mode again": {
+    "C the config is read-only: a request comes to them": {
+      "pass": true,
+      "detail": {
+        "made": false,
+        "reviews": 0,
+        "asked": 1
+      }
+    },
+    "C the config is read-only: its row says of no model that it answers": {
+      "pass": true,
+      "detail": []
+    },
+    "C one without a message: the same": {
       "pass": true,
       "detail": {
         "approval": "on-request",
@@ -223,10 +211,10 @@
           "excludeTmpdirEnvVar": false,
           "excludeSlashTmp": false
         },
-        "reviewer": "auto_review"
+        "reviewer": "user"
       }
     },
-    "D a saved Read only stays, also woken": {
+    "D a saved Read only stays, also opened again": {
       "pass": true,
       "detail": {
         "roStart": {
@@ -327,7 +315,7 @@
         "reviewer": "user"
       }
     },
-    "F its own conversation, woken by a message: auto mode (config: full access)": {
+    "F and when its row is opened again (config: full access)": {
       "pass": true,
       "detail": {
         "approval": "on-request",
@@ -338,21 +326,7 @@
           "excludeTmpdirEnvVar": false,
           "excludeSlashTmp": false
         },
-        "reviewer": "auto_review"
-      }
-    },
-    "F /new, woken by a message: auto mode (config: full access)": {
-      "pass": true,
-      "detail": {
-        "approval": "on-request",
-        "sandbox": {
-          "type": "workspaceWrite",
-          "writableRoots": [],
-          "networkAccess": false,
-          "excludeTmpdirEnvVar": false,
-          "excludeSlashTmp": false
-        },
-        "reviewer": "auto_review"
+        "reviewer": "user"
       }
     },
     "F its own conversation has a model (config: read-only)": {
@@ -390,32 +364,15 @@
         "reviewer": "user"
       }
     },
-    "F its own conversation, woken by a message: auto mode (config: read-only)": {
+    "F and when its row is opened again (config: read-only)": {
       "pass": true,
       "detail": {
         "approval": "on-request",
         "sandbox": {
-          "type": "workspaceWrite",
-          "writableRoots": [],
-          "networkAccess": false,
-          "excludeTmpdirEnvVar": false,
-          "excludeSlashTmp": false
+          "type": "readOnly",
+          "networkAccess": false
         },
-        "reviewer": "auto_review"
-      }
-    },
-    "F /new, woken by a message: auto mode (config: read-only)": {
-      "pass": true,
-      "detail": {
-        "approval": "on-request",
-        "sandbox": {
-          "type": "workspaceWrite",
-          "writableRoots": [],
-          "networkAccess": false,
-          "excludeTmpdirEnvVar": false,
-          "excludeSlashTmp": false
-        },
-        "reviewer": "auto_review"
+        "reviewer": "user"
       }
     },
     "F /fork: the operator, same limits": {

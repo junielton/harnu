@@ -206,10 +206,10 @@ const RECHECK_T = 'Run evals/t545-codex/run.sh with SCENARIOS=trust.mjs against 
 const RECHECK_G = 'Run evals/t545-codex/run.sh with SCENARIOS=guard.mjs against the new version.'
 const RECHECK_L = 'Run evals/t545-codex/run.sh with SCENARIOS=listing.mjs against the new version.'
 const HEADLESS = 'evals/t545-codex/results/0.180.0/ (T545-F9, on 0.180.0): the headless run'
-const SETTINGS = 'evals/t545-codex/results/0.180.0/2026-12-31-settings.json (T545-F8, on 0.180.0)'
+const SETTINGS = 'evals/t545-codex/results/0.180.0/2027-01-01-settings.json (T545-F8, on 0.180.0)'
 const RECHECK_S = 'Run evals/t545-codex/run.sh with SCENARIOS=settings.mjs against the new version.'
 const AUTO_MODE =
-  'evals/t545-codex/results/0.180.0/2026-12-31-auto-mode.json (T545-stp-11, on 0.180.0)'
+  'evals/t545-codex/results/0.180.0/2027-01-01-auto-mode.json (T545-stp-11, on 0.180.0)'
 const RECHECK_A =
   'Run evals/t545-codex/run.sh with SCENARIOS=auto-mode.mjs against the new version.'
 const RECHECK_H = 'Run evals/t545-codex/run.sh with SCENARIOS=headless.mjs against the new version.'
