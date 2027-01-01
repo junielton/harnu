@@ -349,6 +349,31 @@ export function indexPlacement(at: {
   }
 }
 
+const PREVIEW_WIDTH = 296
+const PREVIEW_HEIGHT = 320
+/** With less than this between the window's left edge and the popover, the preview docks. */
+const PREVIEW_ROOM = 296
+const PREVIEW_GAP = 4
+/** The height of the docked preview, and what the popover needs to hold it. */
+export const PREVIEW_DOCK_HEIGHT = 144
+export const PREVIEW_DOCKED_MIN_HEIGHT = 320
+
+export type PreviewPlacement =
+  { docked: true } | { docked: false; left: number; top: number; width: number; height: number }
+
+/** To the left of the popover, its top on the popover's, inside the window; or inside the popover. */
+export function previewPlacement(at: {
+  popover: { left: number; top: number }
+  viewportHeight: number
+}): PreviewPlacement {
+  const { popover, viewportHeight } = at
+  if (popover.left < PREVIEW_ROOM) return { docked: true }
+  const width = Math.min(PREVIEW_WIDTH, popover.left - EDGE - PREVIEW_GAP)
+  const height = Math.min(PREVIEW_HEIGHT, viewportHeight - 2 * EDGE)
+  const top = Math.max(EDGE, Math.min(popover.top, viewportHeight - EDGE - height))
+  return { docked: false, left: popover.left - PREVIEW_GAP - width, top, width, height }
+}
+
 /** A context menu below its button, right-aligned to it, or at the pointer; flipped up when it does not fit. */
 export function menuPlacement(at: {
   anchor: { top: number; bottom: number; right: number }
@@ -366,4 +391,28 @@ export function menuPlacement(at: {
     top: Math.max(EDGE, Math.min(top, viewport.height - EDGE - size.height)),
     up
   }
+}
+
+/** Far more than the preview's panel can show, and small enough that no document holds the window up. */
+const HEAD_CHARS = 4096
+const HEAD_LINES = 60
+/** A table's columns are cells on every row: past this many pipes no more lines are taken. */
+const HEAD_PIPES = 160
+
+/** The head of a document that the preview draws: what fills its panel, cut at a line end. */
+export function previewHead(text: string): string {
+  let head = text
+  if (head.length > HEAD_CHARS) {
+    head = head.slice(0, HEAD_CHARS)
+    const end = head.lastIndexOf('\n')
+    if (end > 0) head = head.slice(0, end)
+  }
+  const lines = head.split('\n')
+  let keep = 0
+  let pipes = 0
+  for (; keep < Math.min(lines.length, HEAD_LINES); keep++) {
+    pipes += lines[keep]!.split('|').length - 1
+    if (keep > 0 && pipes > HEAD_PIPES) break
+  }
+  return keep < lines.length ? lines.slice(0, keep).join('\n') : head
 }

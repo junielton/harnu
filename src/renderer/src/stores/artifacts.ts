@@ -32,6 +32,9 @@ import { useWalkStore } from './walk'
 
 const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
 
+/** Whether the index shows its preview, kept on this machine. */
+const PREVIEW_KEY = 'om2tab.artifacts.preview'
+
 /** What the open popover shows. It lives here so a rebuilt terminal shows the popover as it was. */
 export interface IndexView {
   sessionId: string
@@ -71,7 +74,22 @@ export const useArtifactsStore = defineStore('artifacts', () => {
 
   const recordsOf = (folder: string): ArtifactListItem[] => byFolder.value.get(folder) ?? []
 
+  const previewOn = ref(localStorage.getItem(PREVIEW_KEY) === '1')
+  function togglePreview(): void {
+    previewOn.value = !previewOn.value
+    localStorage.setItem(PREVIEW_KEY, previewOn.value ? '1' : '0')
+  }
+  /** How many times main said each record changed, so an open preview asks for it again. */
+  const changes = ref<Record<string, number>>({})
+  const loadPreview = (
+    folder: string,
+    id: string
+  ): ReturnType<typeof window.api.artifactsPreview> => window.api.artifactsPreview({ folder, id })
+
   const listening = window.api.onArtifactsChanged?.((change) => {
+    changes.value = { ...changes.value, [change.id]: (changes.value[change.id] ?? 0) + 1 }
+    // A still picture is no part of the listing.
+    if (change.reason === 'picture') return
     // A re-publish is new again: tell main about it again if it is on screen.
     if (change.reason === 'recorded') {
       reported.delete(change.id)
@@ -334,6 +352,10 @@ export const useArtifactsStore = defineStore('artifacts', () => {
     remove,
     isUnsaved,
     showInFiles,
-    copyPath
+    copyPath,
+    previewOn,
+    togglePreview,
+    changes,
+    loadPreview
   }
 })

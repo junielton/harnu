@@ -6696,6 +6696,19 @@
     "openFailed": "Could not open the artifact",
     "removeFailed": "Could not remove the artifact",
     "fileGone": "Its file is gone",
-    "ownerStill": "From {name}"
+    "ownerStill": "From {name}",
+    "preview": {
+      "toggle": "Preview (Alt+P)",
+      "region": "Preview",
+      "nothing": "Nothing to preview.",
+      "none": "No preview",
+      "noPicture": "The picture could not be made. Open it to see it.",
+      "noFile": "There is nothing to show. Open it to see it.",
+      "still": "Still picture, not the live page",
+      "walkDone": "{done} of {total} checks done",
+      "ago": "{age} ago",
+      "live": "live",
+      "keptCopy": "kept copy, worktree removed"
+    }
   }
 }

@@ -88,6 +88,7 @@ import { registerBrowserIpc, closeBrowserIpc } from './browser/browser-ipc'
 import {
   bindBrowserBridge,
   openPageFromOperator,
+  previewPages,
   refreshBrowserTrustedHosts,
   restoreBrowserPanes
 } from './browser/browser-service'
@@ -167,6 +168,7 @@ import { registerSessionOpHandlers } from './session-ops'
 import { registerMarkdownReadHandlers } from './markdown-read'
 import { registerArtifactTabHandlers } from './artifacts/list'
 import { registerArtifactIpc } from './artifacts/ipc'
+import { startArtifactPreviews } from './artifacts/preview'
 import { registerMarkdownWriteHandlers } from './markdown-write'
 import { registerMarkdownAttachHandlers } from './markdown-attach'
 import { registerNotesHandlers } from './notes'
@@ -1074,6 +1076,8 @@ app.whenReady().then(async () => {
     send: (channel, payload) => mainWindow?.webContents.send(channel, payload),
     isTrusted: isRendererUrl
   })
+  // Artifacts S-5: the still pictures of a canvas and a page, made in the background after a recording.
+  startArtifactPreviews({ bridge: cmdBridge.bridge, pages: previewPages })
   // Guided walks (S-2): a `[harnu-walk]` turn rides the user-turn route (the `walk` source) and wakes a parked
   // session; one no session could take waits in the run's outbox on disk and is offered again here, a little
   // after the renderer announces itself, so a restart does not lose it.

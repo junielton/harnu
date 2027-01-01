@@ -5,6 +5,7 @@ import { createPreloadLink, type PreloadPort } from './pty-link'
 import { ptyHideEnabled, type RevealAnswer } from '../main/pty-host/protocol'
 import type { SessionEntry, SessionStatus } from '../main/claude-reader'
 import type { FolderEntry, GitMeta } from '../main/folder-model'
+import type { ArtifactPreview } from '../main/artifacts/preview'
 import type { EditorSetting } from '../main/editor-launch'
 import type { OpenInEditorResult } from '../main/external'
 import type {
@@ -3034,6 +3035,9 @@ const api = {
     folder: string
   }): Promise<{ ok: true; path: string } | { ok: false; error: string }> =>
     ipcRenderer.invoke('artifacts:file', payload),
+  /** What the index's preview shows for one record. */
+  artifactsPreview: (payload: { id: string; folder: string }): Promise<ArtifactPreview> =>
+    ipcRenderer.invoke('artifacts:preview', payload),
   artifactsSeen: (payload: { id: string; folder: string }): Promise<unknown> =>
     ipcRenderer.invoke('artifacts:seen', payload),
   /** Move the artifact's record and kept copy to the system trash. */

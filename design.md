@@ -5429,6 +5429,41 @@ none.
   focus in the terminal every key reaches the CLI. A press on nothing, in the popover or its row menu, keeps
   the focus inside. It opens on **Session** every time.
 
+#### Artifacts preview
+
+`ArtifactPreview.vue`, one component for both places: beside the list, or docked inside it. Spec S-5.
+
+- **Toggle:** third item of the index's top row, after **Session | Project** (until it, the search took that
+  room): a 24×24 icon button, `panel-left` 14px (stroke 1.7), `--radius-sm`, `--text-2`; hover `--surface` and
+  `--text`; pressed `--accent-soft` and `--text`. Tooltip and accessible name "Preview (Alt+P)",
+  `aria-pressed`. `Alt+P` presses it, and only while the focus is inside the index. Off by default; the choice
+  is kept on this machine (`om2tab.artifacts.preview`). Neither the list nor the toggle moves.
+- **It shows** the highlighted row (pointer, focus or arrows), 120ms after the highlight settles. It never
+  takes the focus (its art is `inert`, a press on it is cancelled) and never marks the artifact seen.
+- **Beside the list:** a `region` named "Preview", teleported to `<body>`: 296px wide (less, down to 280px,
+  when the window leaves less), 320px tall (less in a shorter window), 4px to the left of the popover, its top
+  on the popover's, 8px inside the window. `--surface-2`, 1px `--border-2`, `--radius-lg`, `--shadow-pop`.
+- **Docked:** with less than 296px between the window's left edge and the popover, it is the popover's last
+  child: 144px, 4px below the list, `--radius`, no shadow; the list scrolls in the rest and the popover is at
+  least 320px tall. The popover keeps its width.
+- **Caption** (`padding 4px 10px`, 1px `--border-2` below, 11/16 `--text-2`): the name (12px `--text`, 600) and
+  "‹session› · ‹age› ago" ("live" for a site), plus "· kept copy, worktree removed". Two lines beside the list,
+  one line docked; both cut with an ellipsis.
+- **Art** (the rest, `--color-bg`, clipped, 11/16 `--text-2`):
+  - **Doc:** the app's `MarkdownRenderer`, at a small scale (`padding 8px 12px`, body 11px, headings 13px
+    `--text`); any other text file as 10.5px `--font-mono`. Only the head that fills the panel is drawn, cut at
+    a line end (at most 60 lines and 4096 characters of the 64 KiB read). A picture it asks for that is remote,
+    missing or cannot be decoded shows its alternative text, or nothing without one, never a broken icon.
+  - **Image:** as it is, whole, centred.
+  - **Canvas and page:** the still `preview.png` kept beside the snapshot, whole, at the top. A page's carries
+    the badge "Still picture, not the live page" (bottom left, 10.5/16 `--text` on `--surface-2`, 1px
+    `--border-2`, `--radius-xs`).
+  - **Walk:** "‹done› of ‹total› checks done", a 4px `--accent` bar on `--border-2`, then the checks, each with
+    a 16px cell (`check` 12px when done, `·` otherwise).
+  - **Nothing to show** (an empty or white-space doc, a picture that was not made or fails to load): centred, the kind's icon, "No preview" (600, `--text`) and one line: "The picture could
+    not be made. Open it to see it." for a canvas or a page, else "There is nothing to show. Open it to see
+    it." With no row at all: "Nothing to preview." The panel keeps its size.
+
 #### Owner mark on a session tab
 
 While another session's agent-opened tab is **on screen** (the shown tab of a group), the tab of **that**

@@ -55,6 +55,9 @@ import { createPageService, type PageService } from './page-service'
 import { createOverlayBridge, type OverlayBridge } from './overlay-bridge'
 import type { BrowserVerbDeps } from './verbs-core'
 import type { BrowserPartition } from './guest-prefs'
+import type { PreviewPages, PageTab } from '../artifacts/preview'
+import { parsePageUrl } from './page-url'
+import { planScreenshot, SCREENSHOT_DEFAULT_JPEG_QUALITY } from './screenshot-plan'
 
 export const browserRegistry = createBrowserRegistry(() => Date.now())
 
@@ -225,6 +228,7 @@ export async function startServersFor(folder: string): Promise<LocalServerRow[]>
 
 let mainWindowGetter: (() => BrowserWindow | null) | null = null
 let host: BrowserViewHost | null = null
+const pageLoadedListeners = new Set<(tab: PageTab) => void>()
 let pages: PageService | null = null
 let overlay: OverlayBridge | null = null
 let mcpPort = 0
@@ -311,6 +315,10 @@ export function getBrowserHost(): BrowserViewHost {
     scrub: (text) => scrubTerminalText(text, os.homedir()),
     prefs: browserPrefs(),
     pageHooks: getPageService().hooks,
+    onPageLoaded: (paneId, tabId) => {
+      const tab = shownPages().find((t) => t.paneId === paneId && t.tabId === tabId)
+      if (tab) for (const listener of pageLoadedListeners) listener(tab)
+    },
     // A closed pane's pins go with it; a discarded one keeps them (spec §10.1).
     onPaneClosed: (paneId) => getOverlayBridge().forget(paneId),
     onViewDiscarded: (paneId) => getOverlayBridge().onViewDiscarded(paneId),
@@ -330,6 +338,38 @@ export function getBrowserHost(): BrowserViewHost {
   // A lease that starts or ends repaints the pane's chip (display only).
   browserLeases.onChange((paneId) => host?.refresh(paneId))
   return host
+}
+
+/** The live tabs that show a page from a file: a live panel still at the file it was opened with. */
+function shownPages(): PageTab[] {
+  return (host?.pageTabs() ?? []).flatMap(({ paneId, tabId, url, loading }) => {
+    const rec = browserRegistry.get(paneId)
+    if (!rec?.pagePath || parsePageUrl(url)?.relPath !== rec.pagePath) return []
+    const file = join(rec.pageRoot ?? rec.folder, rec.pagePath)
+    return [{ paneId, tabId, folder: rec.folder, file, loading }]
+  })
+}
+
+/** A preview's page picture is at most this wide: twice the preview's own width. */
+const PAGE_PICTURE_MAX_DIM = 592
+
+/** What the artifacts preview asks of the browser: which tabs show a page, and a picture of one. */
+export const previewPages: PreviewPages = {
+  showing: shownPages,
+  onLoaded: (listener) => {
+    pageLoadedListeners.add(listener)
+    return () => void pageLoadedListeners.delete(listener)
+  },
+  async capture(paneId, tabId) {
+    const mode = host?.viewMode(paneId, tabId)
+    if (!host || !mode) return null
+    const deviceMode = host.deviceMode(paneId)
+    const plan = planScreenshot({ mode, fullPage: false, element: false, deviceMode })
+    const quality = SCREENSHOT_DEFAULT_JPEG_QUALITY
+    const request = { plan, format: 'png' as const, quality, maxDim: PAGE_PICTURE_MAX_DIM }
+    const shot = await host.capture(paneId, request, tabId)
+    return Buffer.from(shot.data)
+  }
 }
 
 export function bindBrowserWindow(getWindow: () => BrowserWindow | null): void {
