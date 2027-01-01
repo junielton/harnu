@@ -879,7 +879,7 @@ textarea,
 }
 /* The selection in the tokens of the theme (design.md §6, "The selection"). X6 loads its own
    orange and blue at run time, so these name the host to win. The paddings keep each box's outer
-   edge, and with it the area that drags it, where the library's 2px line had it. */
+   edge where the library's 2px line had it. The boxes take no pointer. */
 [data-testid='diagram-canvas-host'] .x6-widget-selection-box {
   padding: 0 6px 6px 0;
   border: 1px solid var(--color-accent);
@@ -905,9 +905,11 @@ textarea,
 [data-testid='diagram-canvas-host'] .x6-widget-transform > div:hover {
   background-color: var(--color-surface-2);
 }
+/* Held, hovered or not: the `div` makes this as strong as the hover rule above, and it is
+   written after it. */
 [data-testid='diagram-canvas-host']
   .x6-widget-transform-active
-  > .x6-widget-transform-active-handle {
+  > div.x6-widget-transform-active-handle {
   background-color: var(--color-accent);
 }
 /* The band of an arrow selected with other things: the third path of the arrow, under its line. */

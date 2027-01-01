@@ -7248,6 +7248,21 @@ pure (`canvas/canvas-middle-step.ts`).
   key of `props.path` that this build does not know stays. The shape joins no frame.
   The move and the two arrows are **one undo step**.
 
+**A step taken out of the middle.** `Delete` or `Backspace` on one shape, selected alone, with
+exactly one arrow in and one out, from one other shape and to another, deletes it and joins the two:
+the arrow in now ends where the arrow out ended. It is the opposite of the step put in the middle,
+and **one undo step**. The decision is pure (`stepOut`, `canvas/canvas-middle-step.ts`).
+
+- _The arrow that stays_ keeps its id, text, style, start head, origin and place in the file, and
+  takes the end head of the arrow out, the default one included. Its bends, runs, the text's place
+  and `router` are removed; a key of `props.path` that this build does not know stays. The arrow
+  out goes with the shape, its text too.
+- _Deleted as any other shape:_ any other count of arrows (a loop on the shape is one in and one
+  out, to itself), one neighbour on both sides, neighbours already joined that way (an arrow the
+  other way does not count), a frame, several selected things, the Eraser, a cut, and
+  `remove_node` from a session. An arrow to or from a frame counts as any other.
+- After it nothing is selected, as after any deletion.
+
 **Next step from the keyboard.** In Select, with exactly one shape selected (not a frame, not
 an arrow), `Ctrl` (`⌘` on macOS) and an arrow key shows a **ghost** of the next shape that way,
 already joined to it by an arrow. Releasing `Ctrl` makes it. It is the only gesture that makes a
@@ -7778,7 +7793,8 @@ subtitle"), `--surface` on an `--accent-line` border; `Enter` commits, `Esc`
 cancels). Drag from a node's **port** — four 4px `--accent`-ringed dots on `--bg`,
 hidden until the pointer is on that node, and never present on a bare `text`
 annotation — to draw a bound edge, aimed as "Editing arrows by hand" and routed as "Arrow
-routing". `Delete`/`Backspace` removes the selection,
+routing". `Delete`/`Backspace` removes the selection (a step in the middle of a flow is joined
+over, see "A step taken out of the middle"),
 `⌘/Ctrl-Z` / `⌘/Ctrl-Shift-Z` undo and redo, `⌘/Ctrl-D` duplicates, `⌘/Ctrl-A` selects
 all, `⌘/Ctrl-S` saves, `Esc` clears the selection. Every shortcut is gated on the focus
 being inside **this** pane, because several canvases can be open at once.

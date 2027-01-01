@@ -6,11 +6,13 @@ import { toX6Edge } from '../components/canvas/canvas-cells'
 import type { CanvasPalette } from '../components/canvas/canvas-theme'
 import { mintCanvasId, takenCellIds } from '../components/canvas/canvas-edit'
 import { isCanvasFrame } from '../components/canvas/canvas-graph'
+import { asOneStep } from '../components/canvas/canvas-one-step'
 import {
   LIT_WITHIN,
   arrowUnder,
   createLineMeasure,
   stepInMiddle,
+  stepOut,
   takesStep,
   type BoardLine
 } from '../components/canvas/canvas-middle-step'
@@ -50,6 +52,39 @@ interface Held {
   node: ShapeNode
   /** The pointer's last event. */
   at: MouseEvent | null
+}
+
+/** An arrow of the board, as the file would hold it. */
+const arrowOf = (edge: Edge): CanvasEdge => ({
+  ...(edge.getData() as Omit<CanvasEdge, 'id' | 'source' | 'target'>),
+  id: edge.id,
+  source: edge.getSourceCellId(),
+  target: edge.getTargetCellId()
+})
+
+/** Write `arrow` on `edge`, whose end moves. */
+function retarget(edge: Edge, arrow: CanvasEdge): void {
+  const { id: _id, source: _source, target, ...data } = arrow
+  // The data first: the arrow is routed again on the new end, and reads it then.
+  edge.setData(data, { overwrite: true })
+  edge.setTarget({ cell: target })
+}
+
+/**
+ * Delete `node` and join its neighbours, as one undo step, where {@link stepOut} says so. Returns
+ * whether it did: where it did not, the board is untouched.
+ */
+export function takeStepOut(g: Graph, node: ShapeNode): boolean {
+  const kind = (node.getData() as { kind?: string } | undefined)?.kind ?? ''
+  const edges = g.getEdges().map(arrowOf)
+  const joined = stepOut({ nodes: [{ id: node.id, shape: kind }], edges }, node.id)
+  if (!joined) return false
+  asOneStep(g, 'harnu-step-out', () => {
+    retarget(g.getCellById(joined.id) as Edge, joined)
+    // The arrow that went out goes with its shape.
+    g.removeCells([node])
+  })
+  return true
 }
 
 /**
@@ -143,18 +178,9 @@ export function useCanvasMiddleStep(options: {
   /** Both writes land in the drag's own batch, so the move and the split are one undo step. */
   function split(g: Graph, id: string, shape: string): void {
     const edge = g.getCellById(id) as Edge
-    const arrow = {
-      ...(edge.getData() as Omit<CanvasEdge, 'id' | 'source' | 'target'>),
-      id,
-      source: edge.getSourceCellId(),
-      target: edge.getTargetCellId()
-    }
     const taken = takenCellIds(g.getCells())
-    const [first, second] = stepInMiddle(arrow, shape, mintCanvasId('e', taken))
-    const { id: _id, source: _source, target, ...data } = first
-    // The data first: the arrow is routed again on the new end, and reads it then.
-    edge.setData(data, { overwrite: true })
-    edge.setTarget({ cell: target })
+    const [first, second] = stepInMiddle(arrowOf(edge), shape, mintCanvasId('e', taken))
+    retarget(edge, first)
     g.addEdge(toX6Edge(second, options.palette()))
   }
 

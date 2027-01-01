@@ -1,11 +1,12 @@
 /**
  * A step in the middle of an arrow (`design.md` §6 "Editing arrows by hand"): which arrow is lit
- * under a dragged shape, and what a release on it writes.
+ * under a dragged shape, what a release on it writes, and what a deletion of such a step writes.
  */
 import type { CanvasEdge } from '../../../../main/canvas-core'
 import { mergeCanvasPath } from '../../../../main/canvas-path'
 import { nearestOnLine, pathPoints, type PathSegment } from './canvas-arrow'
-import { mergeCanvasStyle } from './canvas-style'
+import { FRAME_SHAPE } from './canvas-cells'
+import { mergeCanvasStyle, type CanvasStyleValue } from './canvas-style'
 import type { CanvasTool } from './canvas-tools'
 
 /** How near the pointer has to be to a line, in screen pixels, for the line to light. */
@@ -153,6 +154,16 @@ function withStyle(
 }
 
 /**
+ * `arrow` for new ends: bends, runs, the text's place and `router` were made for the ones it had,
+ * so they go.
+ */
+function unshaped({ props, router: _router, ...rest }: CanvasEdge): CanvasEdge {
+  // The keys S-6 ends a hand-made path by; one this build does not know stays.
+  const own = mergeCanvasPath(props, { labelAt: null, bends: null, runs: null })
+  return { ...rest, ...(own ? { props: own } : {}) }
+}
+
+/**
  * `arrow` with `shape` put in its middle: the arrow, now ending at the shape, and a new one of the
  * same style from the shape to the old end. The start head stays on the first and the end head
  * goes to the second; bends, runs, the text's place and `router` go.
@@ -162,11 +173,9 @@ export function stepInMiddle(
   shape: string,
   id: string
 ): [CanvasEdge, CanvasEdge] {
-  const { props, router: _router, ...rest } = arrow
-  // The keys S-6 ends a hand-made path by; one this build does not know stays.
-  const own = mergeCanvasPath(props, { labelAt: null, bends: null, runs: null })
+  const { props: own, ...rest } = unshaped(arrow)
   const first = withStyle(own, { endHead: null })
-  const style = props?.style as Record<string, unknown> | undefined
+  const style = arrow.props?.style as Record<string, unknown> | undefined
   const second = withStyle(style ? { style } : undefined, { startHead: null })
   return [
     { ...rest, target: shape, ...(first ? { props: first } : {}) },
@@ -178,4 +187,31 @@ export function stepInMiddle(
       ...(second ? { props: second } : {})
     }
   ]
+}
+
+/**
+ * Taking a step out of the middle, the opposite of {@link stepInMiddle}: the arrow that joins the
+ * neighbours of `shape` when it is deleted by hand, or `null` where it is deleted as any other.
+ * It is the arrow that came in, now ending where the arrow that went out ended, with that arrow's
+ * end head. A frame is not a step.
+ */
+export function stepOut(
+  board: {
+    nodes: readonly { id: string; shape: string }[]
+    edges: readonly CanvasEdge[]
+  },
+  shape: string
+): CanvasEdge | null {
+  const node = board.nodes.find((n) => n.id === shape)
+  if (!node || node.shape === FRAME_SHAPE) return null
+  const [into, otherIn] = board.edges.filter((e) => e.target === shape)
+  const [out, otherOut] = board.edges.filter((e) => e.source === shape)
+  if (!into || !out || otherIn || otherOut) return null
+  // A loop, and a way there and back to one neighbour, would join a shape to itself.
+  if (into.source === out.target) return null
+  if (board.edges.some((e) => e.source === into.source && e.target === out.target)) return null
+  const head = (out.props?.style as Record<string, unknown> | undefined)?.endHead
+  const { props: own, ...rest } = unshaped(into)
+  const props = withStyle(own, { endHead: (head as CanvasStyleValue | undefined) ?? null })
+  return { ...rest, target: out.target, ...(props ? { props } : {}) }
 }
