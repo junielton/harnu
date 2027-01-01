@@ -4343,6 +4343,180 @@ test.describe('canvas arrows by hand (S-2)', () => {
     expect(errors).toEqual([])
     page.off('pageerror', heard)
   })
+
+  test('selects what is connected', async () => {
+    const frame = {
+      id: 'n-f',
+      shape: 'frame',
+      x: 620,
+      y: 200,
+      width: 220,
+      height: 140,
+      label: 'Phase',
+      origin: 'agent',
+      props: { around: ['n-in'] }
+    }
+    const edge = (
+      id: string,
+      source: string,
+      target: string,
+      props?: Record<string, unknown>
+    ): SavedEdge => ({ id, source, target, origin: 'agent', ...(props ? { props } : {}) })
+    const shaped = (line: string, path: Record<string, unknown>): Record<string, unknown> => ({
+      style: { line },
+      path
+    })
+    // `n-a → n-b ← n-c` and `n-b → n-d`, so the walk has to follow arrows both ways. `n-d`
+    // reaches the frame, and the frame reaches `n-g`; `n-in` only stands inside the frame.
+    // `n-x → n-y` is a flow of its own.
+    const board = shapeBoard(
+      [
+        frame,
+        node('n-a', 'box', 0, 0, 140, 60),
+        node('n-b', 'box', 320, 0, 140, 60),
+        node('n-c', 'box', 640, 0, 140, 60),
+        node('n-d', 'box', 320, 220, 140, 60),
+        node('n-in', 'box', 660, 240, 140, 60),
+        node('n-g', 'box', 960, 240, 140, 60),
+        node('n-x', 'box', 0, 420, 140, 60),
+        node('n-y', 'box', 320, 420, 140, 60)
+      ],
+      [
+        edge('e-1', 'n-a', 'n-b', shaped('straight', { bends: [{ x: 230, y: -60 }] })),
+        edge('e-2', 'n-c', 'n-b', shaped('elbow', { runs: [{ axis: 'h', at: -90, moved: true }] })),
+        edge('e-3', 'n-b', 'n-d'),
+        edge('e-4', 'n-d', 'n-f'),
+        edge('e-5', 'n-f', 'n-g'),
+        edge('e-x', 'n-x', 'n-y', shaped('curve', { bends: [{ x: 230, y: 520 }] }))
+      ]
+    )
+    const FLOW = ['e-1', 'e-2', 'e-3', 'e-4', 'n-a', 'n-b', 'n-c', 'n-d']
+    const button = pane().getByTestId('canvas-action-select-connected')
+    const view = (): Promise<string | null> =>
+      pane().locator('.x6-graph-svg-viewport').getAttribute('transform')
+    const clickShape = async (id: string): Promise<void> => {
+      await focusPane()
+      await page.keyboard.press('Escape')
+      await page.mouse.click(...xy(centre(await nodeBox(id))))
+      await expect.poll(selectedIds).toEqual([id])
+    }
+    const clickArrow = async (id: string): Promise<void> => {
+      await focusPane()
+      await page.keyboard.press('Escape')
+      await clickLine(id)
+      await expect.poll(selectedIds).toEqual([id])
+    }
+
+    await showBoard(board)
+    const untouched = await boardNow()
+
+    await test.step('from a shape: both ways, and no further than a frame', async () => {
+      await clickShape('n-a')
+      await expect(button).toHaveAttribute('title', 'Select connected')
+      await expect(button).toHaveAttribute('aria-label', 'Select connected')
+      await expect(button).toBeEnabled()
+      const shown = await view()
+      await button.click()
+      await expect.poll(selectedIds).toEqual(FLOW)
+      await expect(button, 'several are selected').toHaveCount(0)
+      expect(await view(), 'the view does not move').toBe(shown)
+    })
+
+    await test.step('from an arrow, by the keyboard: the same flow', async () => {
+      await clickArrow('e-2')
+      await button.focus()
+      await page.keyboard.press('Enter')
+      await expect.poll(selectedIds).toEqual(FLOW)
+    })
+
+    await test.step('from the other side of the frame, and in a flow of its own', async () => {
+      await clickShape('n-g')
+      await button.click()
+      await expect.poll(selectedIds).toEqual(['e-5', 'n-g'])
+      await clickArrow('e-5')
+      await button.click()
+      await expect.poll(selectedIds).toEqual(['e-5', 'n-g'])
+      await clickShape('n-x')
+      await button.click()
+      await expect.poll(selectedIds).toEqual(['e-x', 'n-x', 'n-y'])
+    })
+
+    await test.step('selecting is not a change', async () => {
+      await expect(pane().getByTestId('diagram-dirty-dot')).toHaveCount(0)
+      await focusPane()
+      await page.keyboard.press('Control+z')
+      await expect(pane().getByTestId('diagram-dirty-dot')).toHaveCount(0)
+      expect(await boardNow()).toEqual(untouched)
+    })
+
+    await test.step('a shape with no arrows: disabled, says why, nothing moves', async () => {
+      await clickShape('n-a')
+      const connected = await boxOf(button)
+      const panel = await boxOf(pane().getByTestId('canvas-properties'))
+      await clickShape('n-in')
+      await expect(button).toBeDisabled()
+      await expect(button).toHaveAttribute('title', 'This shape has no arrows')
+      await expect(button).toHaveAttribute('aria-label', 'Select connected')
+      expect(await boxOf(button), 'the button stays put').toEqual(connected)
+      expect(await boxOf(pane().getByTestId('canvas-properties')), 'so does the panel').toEqual(
+        panel
+      )
+      await page.mouse.move(...xy(centre(connected)))
+      await expect(page.getByTestId('app-tooltip')).toHaveText('This shape has no arrows')
+      await page.mouse.click(...xy(centre(connected)))
+      expect(await selectedIds()).toEqual(['n-in'])
+    })
+
+    await test.step('no button for a frame, or for two shapes', async () => {
+      await focusPane()
+      await page.keyboard.press('Escape')
+      const outline = await nodeBox('n-f')
+      await page.mouse.click(outline.x + outline.width / 2, outline.y + outline.height - 1)
+      await expect.poll(selectedIds).toEqual(['n-f'])
+      await expect(button).toHaveCount(0)
+      await clickShape('n-a')
+      await page.keyboard.down('Shift')
+      await page.mouse.click(...xy(centre(await nodeBox('n-b'))))
+      await page.keyboard.up('Shift')
+      await expect.poll(selectedIds).toEqual(['n-a', 'n-b'])
+      await expect(button).toHaveCount(0)
+    })
+
+    await test.step('moving the selection moves its hand-made paths, in one step', async () => {
+      await showBoard(board)
+      const before = await boardNow()
+      await clickShape('n-a')
+      await button.click()
+      await expect.poll(selectedIds).toEqual(FLOW)
+      const from = centre(await nodeBox('n-a'))
+      await drag(from, { x: from.x + 90, y: from.y + 70 })
+      await settled()
+
+      const after = await boardNow()
+      const at = (doc: SavedDoc, id: string): Point =>
+        doc.nodes.find((n) => n.id === id) as unknown as Point
+      const moved = (id: string): Point => ({
+        x: at(after, id).x - at(before, id).x,
+        y: at(after, id).y - at(before, id).y
+      })
+      const by = moved('n-a')
+      expect(Math.hypot(by.x, by.y), 'it moved').toBeGreaterThan(40)
+      for (const id of ['n-b', 'n-c', 'n-d']) expect(moved(id), id).toEqual(by)
+      for (const id of ['n-f', 'n-in', 'n-g', 'n-x', 'n-y']) {
+        expect(moved(id), id).toEqual({ x: 0, y: 0 })
+      }
+      const path = (doc: SavedDoc, id: string): unknown =>
+        doc.edges.find((e) => e.id === id)?.props?.path
+      expect(path(after, 'e-1'), 'the bend moved').toEqual({
+        bends: [{ x: 230 + by.x, y: -60 + by.y }]
+      })
+      expect(path(after, 'e-2'), 'the run moved').toEqual({
+        runs: [{ axis: 'h', at: -90 + by.y, moved: true }]
+      })
+      expect(path(after, 'e-x'), 'the other flow is left alone').toEqual(path(before, 'e-x'))
+      await expectOneStep(before)
+    })
+  })
 })
 
 // ── The S-3 boards ────────────────────────────────────────────────────────────
