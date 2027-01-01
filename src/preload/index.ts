@@ -1802,7 +1802,14 @@ const api = {
     ipcRenderer.invoke('walk:export', a),
   /** A session opened a walk (`walk_open`): the renderer shows the pane, then answers with `walkOpened`. */
   onWalkOpen: (
-    cb: (p: { reqId: string; folder: string; walkId: string; runId: string }) => void
+    cb: (p: {
+      reqId: string
+      folder: string
+      walkId: string
+      runId: string
+      /** The session that opened the walk, when known. */
+      ownerSessionId?: string
+    }) => void
   ): (() => void) => subscribe('walk:open', cb),
   walkOpened: (p: { reqId: string; paneId: string | null }): void =>
     ipcRenderer.send('walk:opened', p),

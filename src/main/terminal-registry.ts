@@ -243,6 +243,10 @@ export class TerminalRegistry {
   private readonly oscCarry = new Map<string, string>()
   /** Agent-terminal slots promised to a spawn that has not registered yet, per folder. */
   private readonly pending = new Map<string, number>()
+  /** Others that hold an owner id (browser panes, walk runs) and follow {@link rekeyOwner}. */
+  private readonly rekeyListeners = new Set<(from: string, to: string) => void>()
+  /** Earlier session id → the one its terminal holds now. */
+  private readonly renamed = new Map<string, string>()
   /** Calls in flight that must learn of a Disconnect at once (spec §6.4). */
   private readonly disconnectListeners = new Map<string, Set<() => void>>()
   private readonly activityListeners = new Set<
@@ -515,12 +519,33 @@ export class TerminalRegistry {
     return true
   }
 
+  /** The id a session's terminal holds now: what arrives still naming an earlier one means this one. */
+  currentOwnerId(sessionId: string): string {
+    return this.renamed.get(sessionId) ?? sessionId
+  }
+
+  /** A terminal runs `sessionId` (again): it is a session of its own, no longer an earlier name of one. */
+  holdOwnerId(sessionId: string): void {
+    this.renamed.delete(sessionId)
+  }
+
+  /** Hear every session that changes id, to move an owner id held outside this registry. */
+  onOwnerRekey(listener: (from: string, to: string) => void): () => void {
+    this.rekeyListeners.add(listener)
+    return () => this.rekeyListeners.delete(listener)
+  }
+
   /**
    * A session key migrated from synthetic to real: every terminal that named the synthetic id
    * now names the real one, so the chip does not turn into "closed session" once the
    * transcript lands. The ONLY writer of `ownerSessionId` after register (spec §3.3).
    */
   rekeyOwner(fromSessionId: string, toSessionId: string): number {
+    this.holdOwnerId(toSessionId)
+    for (const [earlier, current] of this.renamed) {
+      if (current === fromSessionId) this.renamed.set(earlier, toSessionId)
+    }
+    if (fromSessionId !== toSessionId) this.renamed.set(fromSessionId, toSessionId)
     let n = 0
     for (const rec of this.byId.values()) {
       if (rec.ownerSessionId === fromSessionId) {
@@ -528,7 +553,25 @@ export class TerminalRegistry {
         n++
       }
     }
+    for (const listener of this.rekeyListeners) listener(fromSessionId, toSessionId)
     return n
+  }
+}
+
+/**
+ * A saved tab or side pane with every owner it names passed through `current`; the same object when none
+ * changes. A browser keeps a second copy in its payload, which is what a restart reads.
+ */
+export function withCurrentOwner<T>(holder: T, current: (sessionId: string) => string): T {
+  if (typeof holder !== 'object' || holder === null) return holder
+  const { ownerSessionId, payload } = holder as { ownerSessionId?: unknown; payload?: unknown }
+  const owner = typeof ownerSessionId === 'string' ? current(ownerSessionId) : ownerSessionId
+  const inPayload = payload === undefined ? payload : withCurrentOwner(payload, current)
+  if (owner === ownerSessionId && inPayload === payload) return holder
+  return {
+    ...holder,
+    ...(owner === ownerSessionId ? {} : { ownerSessionId: owner }),
+    ...(inPayload === payload ? {} : { payload: inPayload })
   }
 }
 

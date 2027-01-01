@@ -23,6 +23,11 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-30
 
+### Changed
+
+- **Harnu now knows which session opened each tab.** A file, image, board, browser page, walk or terminal that a session opens belongs to that session without it saying who it is, also after `/clear` and, for the tabs that come back, after a restart. A walk's answers and a page's buttons therefore reach the session that opened them, and the latest session to show something becomes its owner.
+- **A repeated "open" by a session does the obvious thing.** Opening a file or a panel again shows it again in the same tab; two sessions Harnu started that ask for the same thing no longer share one answer.
+
 ### Fixed
 
 - **A worker no longer loses, repeats or misplaces a message.** A message that comes with a worker's new session goes to its inbox and never into its first prompt. If the inbox does not take it, it waits for the next wake and uses none of the 10. After a failed turn, a worker that has read a message is not sent it again.

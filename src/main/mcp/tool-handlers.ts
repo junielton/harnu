@@ -404,6 +404,11 @@ export type HandlerCaller =
 
 /** Everything a handler may need beyond its own validated `input`. */
 export interface ToolHandlerCtx {
+  /**
+   * The session this connection PROVES is calling (ADR-0031), for naming the owner of what a call
+   * opens. Never `caller`: it adds no permission and takes none. Absent when nothing is proven.
+   */
+  openerSessionId?: string
   /** The resolved gate/target folder for a mutation; `''` if unresolved. */
   folder: string
   /** The full scanned folder list — the fan-out reads (get_fleet/get_session/list_worktrees) use this. */
@@ -1362,11 +1367,13 @@ const spawnTerminalHandler: Handler = async (args, ctx) => {
   if (!ctx.bridge) return errorResult('NO_BRIDGE')
   const targetFolder = resolvePaneFolder(ctx)
   if (!targetFolder) return steerError('PANE_FOLDER_UNKNOWN', ctx.folder)
-  const ownerSessionId = strField(args, 'ownerSessionId') ?? null
+  const declared = strField(args, 'ownerSessionId') ?? null
   // Attribution only (spec §3.3): any KNOWN session may be named, the operator's own included.
-  if (ownerSessionId !== null && !sessionKnown(ownerSessionId, ctx)) {
+  if (declared !== null && !sessionKnown(declared, ctx)) {
     return steerError('SESSION_NOT_FOUND', ctx.folder)
   }
+  // ADR-0031: the session the connection proves wins; the declared id is the fallback.
+  const ownerSessionId = ctx.openerSessionId ?? declared
   // BUG-33 AC5: the response already went out as TOOL_TIMEOUT — do not spawn a shell nobody
   // will ever be told about.
   if (ctx.deadlineFlag?.fired) return errorResult('DEADLINE_FIRED')
@@ -2059,6 +2066,10 @@ const memoryAppendHandler: Handler = async (args, ctx) => {
   })
 }
 
+/** What an open command tells the window about who opened the thing: nothing when nothing is proven. */
+const ownerOf = (ctx: ToolHandlerCtx): { ownerSessionId?: string } =>
+  ctx.openerSessionId ? { ownerSessionId: ctx.openerSessionId } : {}
+
 const openFileHandler: Handler = async (args, ctx) => {
   // T74 S4 (broadened by Cluster G to any text file). Two-layer containment:
   // (1) the `folder` gate anchor was already allowlist-checked by
@@ -2094,7 +2105,8 @@ const openFileHandler: Handler = async (args, ctx) => {
   // cap live in `addMarkdownHelper`, so grant×budget N never stacks N panes.
   const result = await ctx.bridge.dispatch('pane.openMarkdown', {
     worktreePath: targetFolder,
-    filePath
+    filePath,
+    ...ownerOf(ctx)
   })
   return textResult({ ok: true, op: 'open_file', path: rawPath, result })
 }
@@ -2186,7 +2198,11 @@ const drawCanvasHandler: Handler = async (args, ctx) => {
     const paneFolder = resolvePaneFolder(ctx)
     if (paneFolder) {
       const res = await ctx.bridge
-        .dispatch('pane.openMarkdown', { worktreePath: paneFolder, filePath: target.path })
+        .dispatch('pane.openMarkdown', {
+          worktreePath: paneFolder,
+          filePath: target.path,
+          ...ownerOf(ctx)
+        })
         .catch(() => ({ error: 'DISPATCH_FAILED' }))
       opened = dispatchSucceeded(res)
     }
@@ -4766,6 +4782,9 @@ const browserOpenHandler: Handler = async (args, ctx) => {
       ...(optStr(args, 'path') !== undefined ? { path: optStr(args, 'path') } : {}),
       ...(optStr(args, 'html') !== undefined ? { html: optStr(args, 'html') } : {}),
       ...(optStr(args, 'name') !== undefined ? { name: optStr(args, 'name') } : {}),
+      // ADR-0031: the connection's own session, which wins over a declared id and is never checked against
+      // the known sessions (its id may not have reached the disk yet).
+      ...(ctx.openerSessionId ? { openerSessionId: ctx.openerSessionId } : {}),
       ...(optStr(args, 'ownerSessionId') !== undefined
         ? { ownerSessionId: optStr(args, 'ownerSessionId') }
         : {}),
@@ -4967,7 +4986,9 @@ const walkEnvOf = (ctx: ToolHandlerCtx): WalkVerbEnv =>
 
 const walkOpenHandler: Handler = async (args, ctx) => {
   if (ctx.deadlineFlag?.fired) return errorResult('DEADLINE_FIRED')
-  return walkResult(await walkOpen(args, walkEnvOf(ctx)))
+  // ADR-0031: the session the connection proves owns the run, whatever id the call declares.
+  const opened = ctx.openerSessionId ? { ...args, sessionId: ctx.openerSessionId } : args
+  return walkResult(await walkOpen(opened, walkEnvOf(ctx)))
 }
 const walkExtendHandler: Handler = async (args, ctx) => {
   if (ctx.deadlineFlag?.fired) return errorResult('DEADLINE_FIRED')

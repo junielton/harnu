@@ -54,6 +54,16 @@ import type { BrowserVerbDeps } from './verbs-core'
 import type { BrowserPartition } from './guest-prefs'
 
 export const browserRegistry = createBrowserRegistry(() => Date.now())
+
+// Artifacts S-1: a pane's owner follows its terminal when the session changes id.
+terminalRegistry.onOwnerRekey((from, to) => {
+  for (const rec of browserRegistry.list()) {
+    if (rec.ownerSessionId !== from) continue
+    rec.ownerSessionId = to
+    // The chip reads the pane's state: push it again.
+    getBrowserHost().publishFlag(rec.paneId, rec.flagged)
+  }
+})
 export const browserAccess = createBrowserAccess(() => Date.now())
 browserRegistry.setDisconnectedProbe((paneId) => browserAccess.isDisconnected(paneId))
 export { browserLeases }

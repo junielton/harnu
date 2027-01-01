@@ -155,16 +155,19 @@ export function buildDispatchActions(): CommandRouterActions {
     // canonicalizes the caller's folder against the known folders BEFORE it
     // ever becomes a routing key (`tool-handlers.ts`'s `resolvePaneFolder`),
     // so `worktreePath` here is always a real, rendered stack.
-    addMarkdownHelper: (worktreePath, filePath, cwd) =>
-      helpers.addMarkdownHelper(worktreePath, filePath, cwd, { origin: 'agent' }),
+    addMarkdownHelper: (worktreePath, filePath, cwd, ownerSessionId) =>
+      helpers.addMarkdownHelper(worktreePath, filePath, cwd, { origin: 'agent', ownerSessionId }),
     // T218 U4: the `*.capycanvas.json` arm of the same `open_file` — the router
     // picks which of the two by suffix. Same `origin: 'agent'` stamp, so an
     // agent-opened board badges as unseen rather than stealing focus.
-    addCanvasHelper: (worktreePath, filePath, cwd) =>
-      helpers.addCanvasHelper(worktreePath, filePath, cwd, { origin: 'agent' }),
+    addCanvasHelper: (worktreePath, filePath, cwd, ownerSessionId) =>
+      helpers.addCanvasHelper(worktreePath, filePath, cwd, { origin: 'agent', ownerSessionId }),
     // T564 U1: a browser pane main created for an agent; background and badged like every agent pane.
     addBrowserHelper: (worktreePath, spec) =>
-      helpers.addBrowserHelper(worktreePath, spec, { origin: 'agent' }),
+      helpers.addBrowserHelper(worktreePath, spec, {
+        origin: 'agent',
+        ownerSessionId: spec.ownerSessionId ?? undefined
+      }),
     // T569 U2 `session.userTurn`: a page event (later a comment) becomes a user turn in the owner session, else
     // the folder's selected one. Same paste + quiescence-submit path as a lesson result (`MarkdownPane`).
     // A worker's wake (Automations P6) goes to its own session or nowhere, and says nothing: the engine

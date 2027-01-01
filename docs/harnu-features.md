@@ -1,4 +1,4 @@
-<!-- harnu-features v201 (2026-12-30) -->
+<!-- harnu-features v202 (2027-01-01) -->
 
 # You are running inside Harnu
 
@@ -131,7 +131,12 @@ call). Treat it as a stall: retry or escalate, don't keep waiting. **Retrying a 
 verb is safe** (`create_session`, `create_worktree`, `submit_manifest`, the board
 writers): an identical call is never applied twice. If the original is still running the
 retry returns `CALL_IN_FLIGHT` — wait a moment, then retry. If it already succeeded you get
-the SAME result back; if it failed, the retry re-actuates for real.
+the SAME result back; if it failed, the retry re-actuates for real. The verbs that show something
+differ: `open_file`, and `browser_open` with `path` or `html`, act every time and reuse the tab;
+`draw_canvas`, `walk_open` and `browser_open` with a `url` answer a repeat from memory. That is your
+own repeat where Harnu can tell which session calls; where it cannot (the shared credential), two
+sessions making the same `draw_canvas` or `walk_open` call share one answer, and every `url` call
+opens. A `url` answer is not replayed once that pane or tab was closed.
 
 **If the user turned on "Ask before agent actions"** (Settings → Control server, off
 by default), every mutating verb comes back as a confirm instead of running. That is
@@ -189,6 +194,14 @@ type into (`send_terminal`), drive (`browser_navigate`, the acting verbs) or wri
 with `create_session` while the operator has no session selected gets its tab the same way. Opening a
 file or board that is already open only marks its tab. The answers are unchanged: `paneId` is the tab's id. Tell
 the operator "it is in a tab beside your work", never that it is on screen in front of them.
+
+**Harnu knows which session opened a tab.** A session Harnu starts for you connects with a
+credential of its own, so what you open (file, image, canvas, browser page, walk, terminal) is owned
+by your session with no id passed, stays yours through `/clear`, and the latest session to show a
+target becomes its owner. An `ownerSessionId` (or `walk_open`'s `sessionId`) you declare is only the
+fallback, used when the connection proves nothing (a CLI started outside Harnu, a session started
+before this version); with neither, the owner is unknown. It grants no permission. Other verbs
+(`notify`, `speak`, `your_move`, `mission_*`) still read only the id you send.
 
 **Deliverable text goes in a pane, not in the transcript.** When you produce an ARTIFACT
 the operator will copy, keep, or read as a document — a drafted message / email / PR body /
@@ -914,9 +927,9 @@ and Disconnect are their decisions: say so, never route around them.
 
 `spawn_terminal({ folder, ownerSessionId? })` opens a shell pane as a tab of the folder (see "Where what you open lands"),
 in the background; Harnu starts the shell at the verb. ACK: `terminalId` (= `result.paneId`),
-`ownerSessionId`, `state: 'running'`, `size: { cols: 120, rows: 30 }`. Pass YOUR session id
-as `ownerSessionId` (attribution, not authorization; an unknown id is `SESSION_NOT_FOUND`, a
-still-spawning `synthetic-…` id is accepted). Never replayed from the 10-minute idempotency
+`ownerSessionId`, `state: 'running'`, `size: { cols: 120, rows: 30 }`. The owner is the session your
+connection proves; `ownerSessionId` is the fallback (attribution, not authorization; an unknown id
+is `SESSION_NOT_FOUND`, a still-spawning `synthetic-…` id is accepted). Never replayed from the 10-minute idempotency
 window: two calls open two terminals. At most **4** live agent terminals per folder; the 5th
 is `TERMINAL_LIMIT` (reuse one from `list_terminals`). If the pane cannot be shown, the shell
 is killed. A shell that ended while its pane opened is answered `state: 'exited'` with its `exit`.
@@ -1048,8 +1061,8 @@ and returns `paneId`, `url` (query string removed), `origin` (`local` for localh
 literal dev hosts, `external` otherwise), `state`, `flagged`, `openedBy: 'agent'`. Only
 `http`, `https` and `about:blank` open: `file:`, `chrome:`, `devtools:`, `view-source:` and
 `javascript:` are `URL_SCHEME_BLOCKED`. `device` (a preset, below) opens emulated; any other
-value is `BAD_ARGS`. `path`/`html` open a live panel (below). Pass `ownerSessionId`
-(attribution only). At most 4 agent-opened panes per folder (operator panes and panes you were
+value is `BAD_ARGS`. `path`/`html` open a live panel (below). `ownerSessionId` is only the
+fallback owner (attribution only). At most 4 agent-opened panes per folder (operator panes and panes you were
 disconnected from don't count): the fifth is `PANE_LIMIT`, before any confirm, with
 `nextActions` listing `paneId`s to reuse (a `path`/`html` open reusing that file's pane is
 not new).

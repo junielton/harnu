@@ -260,6 +260,11 @@ export interface AgentAdapter {
 
   /** Resolve the manifest. Cached per installed CLI version (P12); never per session or per tick. */
   probe(): Promise<CapabilityManifest>
+  /**
+   * The manifest for a caller that must not wait, such as a spawn (T200 §3.3): the last answer of
+   * {@link probe}, else what the adapter declares. Runs no CLI.
+   */
+  manifestNow(): CapabilityManifest
   /** Begin watching the provider's sources and emit through `ctx.emit`. */
   start(ctx: AdapterContext): Promise<void>
   dispose(): Promise<void>
@@ -313,6 +318,12 @@ export interface CapabilityManifest {
   toolCallGate: 'none' | 'rules' | 'per-call'
   instructionInjection: 'append' | 'replace' | 'none'
   mcpRegistration: 'launch' | 'none'
+  /**
+   * What a registered connection proves (ADR-0031). `session`: each process holds its own
+   * connection, so a credential per spawn names the calling session. `shared`: one server serves many
+   * sessions, so the connection keeps the shared credential and proves nothing.
+   */
+  mcpIdentity: 'session' | 'shared'
   headless: boolean
   /** Harnu can answer an approval out of band (hook or protocol). Was `hooksAnswerPermissions`. */
   answersApprovals: boolean

@@ -89,7 +89,13 @@ import {
 } from './prefs'
 import { appendAudit, getAuditLog, serializeForPersist, parseFromPersist } from './audit-log'
 import { withDeadline, TOOL_CALL_DEADLINE_MS, createDeadlineFlag } from './deadline'
-import { callIdFor, beginCall, completeCall, wasRecentlyFailed } from './idempotency-registry'
+import {
+  callIdFor,
+  beginCall,
+  completeCall,
+  forgetCall,
+  wasRecentlyFailed
+} from './idempotency-registry'
 import {
   MCP_SERVER_NAME,
   buildHarnuMcpConfig,
@@ -151,7 +157,16 @@ import {
   readUserProjects,
   setUserProjectInheritAgentControl
 } from '../user-projects'
-import { setMcpArgsProvider, setScopedMcpArgsProvider } from '../pty'
+import {
+  sessionKeyOfPty,
+  setMcpArgsProvider,
+  setScopedMcpArgsProvider,
+  setSessionMcpProvider
+} from '../pty'
+import { openerIdOf, sessionRegistration, verifySessionBearer } from './session-bearer'
+import { capabilityGates } from '../../shared/capability-gates'
+import type { CapabilityManifest, ProviderId } from '../../shared/agent-adapter'
+import { canonicalSessionId } from '../../shared/session-id'
 import { configureScopedSessionStore } from './scoped-sessions'
 import { gateTerminalOp, type TerminalGateState } from '../terminal-gate-core'
 import { resolveTerminalGate } from '../terminal-gate'
@@ -246,6 +261,9 @@ const callerKey = (caller?: McpCaller): string => (!caller ? '' : scopeKey(calle
  * the caller's actor from it, never from an argument. Absent = an ordinary client.
  */
 const callerOfCall = new AsyncLocalStorage<HandlerCaller>()
+
+/** The session the connection of the call in progress proves (ADR-0031), carried as `callerOfCall` is. */
+const openerOfCall = new AsyncLocalStorage<string | undefined>()
 
 /** The caller each open MCP session was opened by ('' = ordinary), so a session id cannot be borrowed. */
 const transportCallers = new Map<string, string>()
@@ -382,6 +400,71 @@ export async function writeScopedMcpConfig(scope: Scope): Promise<string | undef
 async function scopedMcpArgsFor(scope: Scope): Promise<string[]> {
   const file = await writeScopedMcpConfig(scope)
   return file ? [...mcpConfigArgs(file), '--allowedTools', scopedAllowedTools(scope).join(',')] : []
+}
+
+// ---- Session credentials (ADR-0031) ------------------------------------------------------------
+
+/** The spawns that hold a credential right now, by `ptyId`, with the provider each one runs. */
+const sessionSpawns = new Map<string, ProviderId>()
+
+function sessionConfigPath(ptyId: string): string {
+  return path.join(scopedDir(), `session-${ptyId}.json`)
+}
+
+/** The registration every ordinary spawn got before ADR-0031: one config, one secret, for all. */
+function sharedMcpArgs(): string[] {
+  return appManagedMcpArgs(
+    shouldInjectMcpConfig(running, autoRegisterEnabled, existsSync(configPath())),
+    configPath()
+  )
+}
+
+/**
+ * The MCP argv of one ordinary spawn: a config of its own when its provider's connection names the
+ * session, so the server can tell which one opened a thing. It grants what the shared config grants.
+ * Whatever goes wrong, the session still starts with the shared config and is merely unattributed.
+ */
+export async function sessionMcpArgs(
+  ptyId: string,
+  manifestOf: () => Promise<CapabilityManifest>
+): Promise<string[]> {
+  const shared = sharedMcpArgs()
+  if (shared.length === 0) return []
+  try {
+    const manifest = await manifestOf()
+    const gates = capabilityGates(manifest)
+    if (!gates.mcpVerbs.on) return []
+    if (!gates.openerProof.on) return shared
+    const { name, url, headers } = sessionRegistration(
+      { port: listeningPort, secret: token },
+      ptyId
+    )
+    const file = sessionConfigPath(ptyId)
+    await fs.mkdir(scopedDir(), { recursive: true, mode: 0o700 })
+    const doc = { mcpServers: { [name]: { type: 'http', url, headers } } }
+    await atomicWriteFile(file, JSON.stringify(doc, null, 2) + '\n', 0o600)
+    sessionSpawns.set(ptyId, manifest.provider)
+    return appManagedMcpArgs(true, file)
+  } catch {
+    return shared
+  }
+}
+
+/** The terminal ended: its credential stops working and its file goes. */
+export function releaseSessionMcp(ptyId: string): void {
+  if (!sessionSpawns.delete(ptyId)) return
+  void rawRm(sessionConfigPath(ptyId), { force: true }).catch(() => {})
+}
+
+/** The session a proven spawn's terminal holds now. */
+function openerOfSpawn(ptyId: string): string | undefined {
+  const provider = sessionSpawns.get(ptyId)
+  return provider ? openerIdOf(provider, sessionKeyOfPty(ptyId)) : undefined
+}
+
+/** What an MCP session id belongs to: a caller, or the one spawn whose credential opened it. */
+function bindingKey(caller: McpCaller | undefined, spawnId: string | undefined): string {
+  return spawnId ? `session:${spawnId}` : callerKey(caller)
 }
 
 // ---- Audit persistence ------------------------------------------------------
@@ -986,6 +1069,20 @@ function startedWorkerEnded(result: CallToolResult | undefined): boolean {
   return !!workerId && (engine.get(workerId)?.state ?? 'finished') === 'finished'
 }
 
+/** A remembered `browser_open` answer whose pane or tab is gone (closed by the agent or the operator). */
+function namesClosedPage(result: CallToolResult | undefined): boolean {
+  const first = result?.content[0]
+  if (first?.type !== 'text') return false
+  try {
+    const { paneId, tabId } = asRecord(JSON.parse(first.text))
+    if (typeof paneId !== 'string') return false
+    const pane = browserRegistry.get(paneId)
+    return !pane || (typeof tabId === 'string' && !pane.tabs.some((t) => t.tabId === tabId))
+  } catch {
+    return false
+  }
+}
+
 /**
  * T120: the ONE call site that runs a tool's actuation — `def.handler`, wired
  * onto every entry of {@link WIRED_TOOLS} by `tool-handlers.ts`. Replaces the
@@ -1041,7 +1138,7 @@ export async function actuate(
   // entirely — dedup only ever applies to a MUTATING verb's retry.
   // T474: a verb whose effect is "make another one" (`spawn_terminal`) opts out — a replay
   // would hand back the ACK of a terminal that may be long dead.
-  const callId = callIdFor(def, ctx.folder, args)
+  const callId = callIdFor(def, ctx.folder, args, openerOfCall.getStore())
   if (callId) {
     // Peek BEFORE beginCall — beginCall re-arms a live 'failed' entry to
     // 'in-flight' as a side effect, so the "this is a retry-after-failure"
@@ -1055,6 +1152,11 @@ export async function actuate(
       startedWorkerEnded(existing.result)
     ) {
       completeCall(callId, 'failed', existing.result!)
+      existing = beginCall(callId)
+    }
+    // A pane or tab remembered as opened may be closed since: its answer would hand out a dead id.
+    if (existing && def.op === 'browser_open' && namesClosedPage(existing.result)) {
+      forgetCall(callId)
       existing = beginCall(callId)
     }
     if (existing) {
@@ -1089,7 +1191,13 @@ export async function actuate(
 
   const deadlineFlag = createDeadlineFlag()
   const caller = callerOfCall.getStore()
-  const work = def.handler(args, { ...ctx, deadlineFlag, ...(caller ? { caller } : {}) })
+  const openerSessionId = openerOfCall.getStore()
+  const work = def.handler(args, {
+    ...ctx,
+    deadlineFlag,
+    ...(caller ? { caller } : {}),
+    ...(openerSessionId ? { openerSessionId } : {})
+  })
   const raced = await withDeadline(
     work,
     TOOL_CALL_DEADLINE_MS,
@@ -1237,7 +1345,8 @@ async function blockedOrFirst(
 export async function handleToolCall(
   def: McpToolDef,
   rawArgs: unknown,
-  caller?: McpCaller
+  caller?: McpCaller,
+  provenSessionId?: string
 ): Promise<CallToolResult> {
   // T545 C3: `claude:<uuid>` reads as the bare UUID in every session-id argument, before any gate,
   // queue or handler sees it (a qualified id is naming, not authentication: ADR-0013).
@@ -1273,9 +1382,17 @@ export async function handleToolCall(
       caller?.kind === 'run' && RUN_LEDGER_VERBS.has(def.op)
         ? `run:${caller.scope.sessionId}`
         : undefined
-    return await (caller
-      ? callerOfCall.run(caller, () => withRunInterval(run, () => runToolCall(def, args)))
-      : runToolCall(def, args))
+    // An automation run and a worker already hold a credential of their own: the opener is the
+    // session it names.
+    const opener =
+      caller?.kind === 'run' || caller?.kind === 'worker'
+        ? canonicalSessionId(caller.scope.sessionId)
+        : provenSessionId
+    return await openerOfCall.run(opener, () =>
+      caller
+        ? callerOfCall.run(caller, () => withRunInterval(run, () => runToolCall(def, args)))
+        : runToolCall(def, args)
+    )
   } finally {
     browserWriteQueue.drop(args)
     // A call that never reached the handler (refused, parked for a confirm) must not hold the
@@ -1972,7 +2089,7 @@ async function applyInheritDiscoveryScope(
 // ---- SDK server + transport wiring ------------------------------------------
 
 /** Register every catalog tool on a fresh {@link McpServer}. Dispatches through {@link WIRED_TOOLS} — the `handler`-enriched array — never the raw `MCP_TOOLS`. */
-function registerTools(server: McpServer, caller?: McpCaller): void {
+function registerTools(server: McpServer, caller?: McpCaller, spawnId?: string): void {
   // Missions v4 S-25: a scoped session is offered the verbs of its role and no others, so the model
   // never sees (and never wastes a turn on) a verb the server would refuse.
   const offered = caller?.kind === 'scoped' ? new Set(SCOPED_VERBS[caller.scope.role]) : undefined
@@ -1988,19 +2105,24 @@ function registerTools(server: McpServer, caller?: McpCaller): void {
         // deferred — the client reads this `_meta` key off the tools/list entry.
         ...(def.alwaysLoad ? { _meta: { 'anthropic/alwaysLoad': true } } : {})
       },
-      (rawArgs: unknown): Promise<CallToolResult> => handleToolCall(def, rawArgs, caller)
+      (rawArgs: unknown): Promise<CallToolResult> =>
+        // Resolved per call: the terminal's session changes while the connection lives.
+        handleToolCall(def, rawArgs, caller, spawnId ? openerOfSpawn(spawnId) : undefined)
     )
   }
 }
 
 /** Open a fresh MCP session: a transport + a tool-registered server, connected. */
-async function openSession(caller?: McpCaller): Promise<StreamableHTTPServerTransport> {
+async function openSession(
+  caller?: McpCaller,
+  spawnId?: string
+): Promise<StreamableHTTPServerTransport> {
   if (!TransportCtor || !McpServerCtor) throw new Error('mcp sdk not loaded')
   const transport: StreamableHTTPServerTransport = new TransportCtor({
     sessionIdGenerator: () => randomUUID(),
     onsessioninitialized: (sid: string) => {
       transports.set(sid, transport)
-      transportCallers.set(sid, callerKey(caller))
+      transportCallers.set(sid, bindingKey(caller, spawnId))
     }
   })
   transport.onclose = (): void => {
@@ -2019,7 +2141,7 @@ async function openSession(caller?: McpCaller): Promise<StreamableHTTPServerTran
     { name: MCP_SERVER_NAME, version: '1' },
     { instructions: buildHarnuMcpInstructions(memoryLanguageLine(appLocale())) }
   )
-  registerTools(server, caller)
+  registerTools(server, caller, spawnId)
   await server.connect(transport)
   return transport
 }
@@ -2080,10 +2202,15 @@ async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<vo
   // what that caller is bound to; both are enforced per call, not trusted from the arguments.
   const scope = presented ? verifyScopedBearer(token, presented) : null
   const caller = callerOfScope(scope)
+  // ADR-0031: an ordinary session's own credential. It names the spawn and nothing else, so it is no
+  // caller: the request is judged exactly as one with the shared credential. A terminal that ended
+  // has no credential any more, so its bearer is refused below.
+  const signed = presented && !scope ? verifySessionBearer(token, presented) : null
+  const spawnId = signed && sessionSpawns.has(signed) ? signed : undefined
   const guard = parseMcpRequest({
     method: req.method,
     url: req.url,
-    headers: caller ? { ...req.headers, authorization: `Bearer ${token}` } : req.headers,
+    headers: caller || spawnId ? { ...req.headers, authorization: `Bearer ${token}` } : req.headers,
     token,
     contentLength: contentLengthOf(req.headers['content-length'])
   })
@@ -2106,7 +2233,11 @@ async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<vo
   let transport = sessionId ? transports.get(sessionId) : undefined
   // A session belongs to the caller that opened it: a scoped bearer on the main client's session id
   // (or the reverse) inherits nothing.
-  if (transport && sessionId && (transportCallers.get(sessionId) ?? '') !== callerKey(caller)) {
+  if (
+    transport &&
+    sessionId &&
+    (transportCallers.get(sessionId) ?? '') !== bindingKey(caller, spawnId)
+  ) {
     res.writeHead(403)
     res.end()
     return
@@ -2123,7 +2254,7 @@ async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<vo
       )
       return
     }
-    transport = await openSession(caller)
+    transport = await openSession(caller, spawnId)
   }
   await transport.handleRequest(req, res, body)
 }
@@ -2274,12 +2405,11 @@ export async function registerMcpServer(
   // the file can still vanish between THIS `existsSync` call and the spawned
   // `claude` process's own read of `--mcp-config`; see `shouldInjectMcpConfig`'s
   // docstring in `config-file.ts` for that residual TOCTOU window.
-  setMcpArgsProvider(() =>
-    appManagedMcpArgs(
-      shouldInjectMcpConfig(running, autoRegisterEnabled, existsSync(configPath())),
-      configPath()
-    )
-  )
+  setMcpArgsProvider(sharedMcpArgs)
+  // ADR-0031: an ordinary spawn takes a credential of its own, so the server knows who opened what.
+  setSessionMcpProvider({ args: sessionMcpArgs, release: releaseSessionMcp })
+  // Credentials of an earlier run are dead weight, also when the server stays off this time.
+  await clearScopedConfigs()
   // Missions v4 S-25: the argv of a session Harnu spawns for one step (its own credential, never ours).
   setScopedMcpArgsProvider(scopedMcpArgsFor)
   // ...and the observe tick's: its observer credential, for its folder.

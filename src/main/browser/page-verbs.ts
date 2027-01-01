@@ -19,6 +19,7 @@ import { classifyOrigin } from './origin-class'
 import {
   BROWSER_NOTE,
   ackBase,
+  announceOwner,
   emptyLive,
   gate,
   originOf,
@@ -179,8 +180,9 @@ export async function openPageFileVerb(
   args: OpenArgs,
   deps: BrowserVerbDeps
 ): Promise<Record<string, unknown>> {
-  const owner = args.ownerSessionId ?? null
-  if (owner !== null && !deps.sessionKnown(owner)) return { ok: false, ...sessionNotFound() }
+  const declared = args.ownerSessionId ?? null
+  if (declared !== null && !deps.sessionKnown(declared)) return { ok: false, ...sessionNotFound() }
+  const owner = args.openerSessionId ?? declared
 
   const folder = await deps.pages.folderFor(args.folder)
   if (!folder)
@@ -232,6 +234,7 @@ export async function openPageFileVerb(
   const existing = deps.registry.findPagePane(args.folder, verdict.relPath)
   if (existing) {
     deps.registry.touch(existing.paneId)
+    await announceOwner(existing, owner, deps)
     const live = deps.host.info(existing.paneId)
     return {
       ...ackBase(existing, live, originOf(existing, live, deps)),

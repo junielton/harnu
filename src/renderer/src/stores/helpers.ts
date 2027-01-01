@@ -50,6 +50,14 @@ export interface AddHelperOpts {
    * preview showed. Without it, a file opens as a normal tab (and pins the preview tab of a file already open).
    */
   preview?: boolean
+  /** The session of an agent's open (ADR-0031). Absent: nobody is proven or declared. */
+  ownerSessionId?: string
+}
+
+/** Who an agent's open made the owner of a pane, and when: saved on its tab. */
+export interface PaneOwner {
+  ownerSessionId?: string | null
+  openedAt?: number
 }
 
 /**
@@ -226,6 +234,7 @@ export const TRANSIENT_PANE_FIELDS = [
   'terminalId',
   'ptyId',
   'ownerSessionId',
+  'openedAt',
   'spawnedAt',
   'exited',
   'initialMode'
@@ -382,6 +391,18 @@ export const useHelpersStore = defineStore('helpers', () => {
       // An agent's file never takes the operator's preview (T3): it opens as a normal tab.
       preview: !agent && opts?.preview === true
     })
+  }
+
+  /**
+   * Artifacts S-1: the latest agent to open a target owns it. An open that names nobody leaves the owner
+   * unknown; a terminal main spawned carries its owner on the pane already.
+   */
+  function stampOwner(pane: AnyHelperPane, opts?: AddHelperOpts): void {
+    if (opts?.origin !== 'agent') return
+    const owned = pane as PaneOwner
+    owned.ownerSessionId =
+      opts.ownerSessionId ?? (isAgentTerminalPane(pane) ? pane.ownerSessionId : null)
+    owned.openedAt = Date.now()
   }
 
   function emitChanged(worktreePath: string, paneId: string): void {
@@ -739,6 +760,7 @@ export const useHelpersStore = defineStore('helpers', () => {
       if (key !== undefined) {
         const dup = existing?.panes.find((p) => p.type === pane.type && entry.dedupKey!(p) === key)
         if (dup) {
+          stampOwner(dup, opts)
           emitOpened(worktreePath, dup, opts)
           return dup.id
         }
@@ -760,6 +782,8 @@ export const useHelpersStore = defineStore('helpers', () => {
       }
     }
 
+    // On the object itself, before the stack copies it (`rebalanceRatios`).
+    stampOwner(pane, opts)
     mutateWorktree(worktreePath, (s) => {
       const kept = recycleId ? s.panes.filter((p) => p.id !== recycleId) : [...s.panes]
       const updated = rebalanceRatios([...kept, pane]) as AnyHelperPane[]
@@ -930,7 +954,19 @@ export const useHelpersStore = defineStore('helpers', () => {
     opts?: AddHelperOpts
   ): string {
     const held = byWorktree.value.get(worktreePath)?.panes.find((p) => p.id === spec.paneId)
-    if (held) return held.id
+    if (held) {
+      // An agent showed something in a pane that exists: main tells us again, with the caller of now.
+      if (opts?.origin === 'agent') {
+        patchBrowserPayload(held.id, (saved) => ({
+          ...saved,
+          ownerSessionId: spec.ownerSessionId
+        }))
+        const now = byWorktree.value.get(worktreePath)!.panes.find((p) => p.id === held.id)!
+        stampOwner(now, opts)
+        emitOpened(worktreePath, now, opts)
+      }
+      return held.id
+    }
     const { paneId, ...payload } = spec
     const pane: HelperPane = {
       id: paneId,
@@ -1364,19 +1400,25 @@ export const useHelpersStore = defineStore('helpers', () => {
    * pane must follow it — otherwise the connection chip would read "Connected to a closed
    * session" the moment the migration happens. Main rekeys its own copy off `pty:rekey`.
    */
-  function rekeyAgentTerminalOwners(oldId: string, newId: string): void {
+  function rekeyPaneOwners(oldId: string, newId: string): void {
+    const ownedByOld = (p: AnyHelperPane): boolean => (p as PaneOwner).ownerSessionId === oldId
     let next: Map<string, InMemoryWorktreeState> | null = null
+    const browsers: string[] = []
     for (const [path, state] of byWorktree.value) {
-      if (!state.panes.some((p) => isAgentTerminalPane(p) && p.ownerSessionId === oldId)) continue
+      for (const p of state.panes) {
+        if (p.type === 'browser' && browserPayload(p).ownerSessionId === oldId) browsers.push(p.id)
+      }
+      if (!state.panes.some(ownedByOld)) continue
       next ??= new Map(byWorktree.value)
       next.set(path, {
         ...state,
-        panes: state.panes.map((p) =>
-          isAgentTerminalPane(p) && p.ownerSessionId === oldId ? { ...p, ownerSessionId: newId } : p
-        )
+        panes: state.panes.map((p) => (ownedByOld(p) ? { ...p, ownerSessionId: newId } : p))
       })
     }
     if (next) byWorktree.value = next
+    // A restart restores a browser pane's owner from its payload.
+    for (const id of browsers)
+      patchBrowserPayload(id, (saved) => ({ ...saved, ownerSessionId: newId }))
   }
 
   // ── Fork-pending resolution via R1's multi-sub migrate handler ────────
@@ -1385,7 +1427,7 @@ export const useHelpersStore = defineStore('helpers', () => {
   // with TerminalPane's own registration. The returned unregister fn is
   // not used here (Pinia stores are app-lifetime singletons).
   sessions.registerMigrateHandler((oldId, newId) => {
-    rekeyAgentTerminalOwners(oldId, newId)
+    rekeyPaneOwners(oldId, newId)
   })
 
   // ── Stale-session detection (best-effort toast) ──────────────────────
@@ -1603,10 +1645,10 @@ export const useHelpersStore = defineStore('helpers', () => {
   // Guided walks S-3: a session opened a walk (`walk_open`). Show the pane in the background, as every agent open
   // does (it never selects the worktree), and tell main whether it landed: that is the `opened` the verb answers.
   if (typeof window !== 'undefined' && window.api?.onWalkOpen) {
-    window.api.onWalkOpen(({ reqId, folder, walkId, runId }) => {
+    window.api.onWalkOpen(({ reqId, folder, walkId, runId, ownerSessionId }) => {
       void ensureLoaded(folder)
         .then(() => {
-          const paneId = addWalkHelper(folder, walkId, runId, { origin: 'agent' })
+          const paneId = addWalkHelper(folder, walkId, runId, { origin: 'agent', ownerSessionId })
           window.api.walkOpened({ reqId, paneId })
         })
         .catch(() => window.api.walkOpened({ reqId, paneId: null }))

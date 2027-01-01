@@ -36,6 +36,7 @@ export const BARE_MANIFEST: CapabilityManifest = {
   toolCallGate: 'none',
   instructionInjection: 'none',
   mcpRegistration: 'none',
+  mcpIdentity: 'shared',
   headless: false,
   answersApprovals: false,
   externalSessions: 'none',
@@ -79,6 +80,9 @@ export function createFakeAdapter(manifest: CapabilityManifest): FakeAdapter {
       ctx.emit(event)
     },
 
+    manifestNow() {
+      return structuredClone(manifest)
+    },
     async probe() {
       note('probe')
       return structuredClone(manifest)

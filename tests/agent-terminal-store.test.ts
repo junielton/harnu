@@ -329,9 +329,11 @@ describe('persistence (AC-B2-7)', () => {
     await settle()
     expect(api.tabLayoutsSet).toHaveBeenCalled()
     const json = JSON.stringify(api.tabLayoutsSet.mock.calls.map((c) => c[1]))
-    for (const key of ['origin', 'terminalId', 'ptyId', 'ownerSessionId', 'spawnedAt', 'exited']) {
+    for (const key of ['origin', 'terminalId', 'ptyId', 'spawnedAt', 'exited']) {
       expect(json).not.toContain(`"${key}"`)
     }
+    // The owner is the one field that is saved: it must survive a restart (Artifacts AC-54).
+    expect(json).toContain('"ownerSessionId":"sess-1"')
     expect(api.helpersSet).not.toHaveBeenCalled()
   })
 })
