@@ -262,6 +262,33 @@ describe('a session where the operator’s profile hides files', () => {
     expect(await said(start())).toBe('it opened')
   })
 
+  it('does not open when Harnu could not note what it may do', async () => {
+    hides('listed')
+    await start(AGENT)
+    await park()
+    const notes = join(ud, 'codex')
+    rmSync(notes, { recursive: true })
+    writeFileSync(notes, '') // no folder to write in
+    expect(await said(start(AGENT))).toMatch(/could not write down what this session may do/)
+    // Without a limit to forget, it does.
+    config({})
+    expect(await said(start({ posture: 'ask' }))).toBe('it opened')
+  })
+
+  it('is held after its first message too when Codex did not save its settings', async () => {
+    hides('listed')
+    codex.on('thread/settings/update', (c) => c.fail('busy'))
+    await start({ posture: 'read-only' })
+    await park()
+    await start(AGENT)
+    await park()
+    turns.add('thr-1').add('thr-2')
+    await again('thr-1')
+    await park()
+    await again('thr-2')
+    expect(sent('thread/resume').map(mineIn)).toEqual(sent('thread/start').map(mineIn))
+  })
+
   it('does not start Read only when Codex does not say what its settings are', async () => {
     codex.on('config/read', () => {})
     expect(await said(start({ posture: 'read-only' }))).toMatch(/did not say what its settings are/)

@@ -41,6 +41,15 @@ describe('the notes of Codex conversations', () => {
     expect(Object.keys(JSON.parse(readFileSync(file, 'utf8')))).toHaveLength(2001)
   })
 
+  it('of one Codex did not save the settings of count once it has a turn', async () => {
+    await notes().add('thr-1', ASK, { unsaved: true })
+    const known = notes()
+    expect(await known.of('thr-1', { blank: true })).toBeUndefined()
+    expect(await known.of('thr-1', { blank: false })).toEqual(ASK)
+    await known.add('thr-1', ASK)
+    expect(await known.of('thr-1', { blank: true })).toEqual(ASK)
+  })
+
   it('never drop a limit', async () => {
     const held = { type: 'profile', profile: 'mine', writes: 'none' }
     const all = Object.fromEntries(Array.from({ length: 2000 }, (_, i) => [`thr-${i}`, null]))

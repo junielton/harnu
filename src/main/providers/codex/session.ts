@@ -1248,23 +1248,34 @@ export function openCodexSession(
    */
   async function saveSettings(answer: ThreadAnswer, id: string): Promise<void> {
     const { approvalPolicy } = answer
+    let unsaved = false
     try {
       if (approvalPolicy == null) throw new Error('its answer names no approval policy')
       await updateThreadSettings({ ...deps, socketPath }, id, { approvalPolicy })
-      await note(answer, id)
     } catch (err) {
+      unsaved = true
       if (!silent) deps.log.warn(`[codex] could not save a thread's settings: ${reason(err)}`)
     }
+    await note(answer, id, unsaved)
   }
 
   /**
    * Harnu's own note of what a thread may do, for when it is opened again. One the terminal opened that has
    * the operator's whole profile keeps it: Codex saves its name.
    */
-  async function note(answer: ThreadAnswer, id: string): Promise<void> {
-    if (bound?.id === id) return void (await deps.saved.add(id, bound.to))
+  async function note(answer: ThreadAnswer, id: string, unsaved = false): Promise<void> {
+    if (bound?.id === id) return noteHeld(id, bound.to, unsaved)
     const whole = bound !== undefined && profileOf(answer) !== undefined
-    await deps.saved.add(id, chosen && !whole ? sandboxToKeep(answer) : null)
+    const noted = chosen && !whole ? sandboxToKeep(answer) : null
+    if (noted || !unsaved) await deps.saved.add(id, noted, { unsaved })
+  }
+
+  /** Codex saves the profile alone: without the note the session would come back with all it gives. */
+  async function noteHeld(id: string, to: HeldProfile, unsaved = false): Promise<void> {
+    if (await deps.saved.add(id, to, { unsaved })) return
+    throw new Error(
+      'Harnu could not write down what this session may do, and would forget it, so it did not open it. Check that the disk is not full, then open the session again.'
+    )
   }
 
   const limitHere = (): Promise<ReadLimit | undefined> =>
@@ -1325,7 +1336,7 @@ export function openCodexSession(
     const turn = await step(sentence, () => lastTurn(id))
     const blank = turn === undefined
     const last = turn?.id
-    const found = await deps.saved.of(id)
+    const found = await deps.saved.of(id, { blank })
     const noted = found === 'unreadable' ? undefined : found
     const sandbox = isHeldProfile(noted) ? sandboxToKeep({}) : noted
     const was: Was = { blank, last, sandbox }
@@ -1398,7 +1409,7 @@ export function openCodexSession(
     if (blank) await mayStart(canWrite(kept) ? 'ask' : 'read-only')
     if (bound) {
       bound.id = id
-      await deps.saved.add(id, bound.to)
+      await noteHeld(id, bound.to)
     } else if (blank || sandbox !== undefined) await deps.saved.add(id, sandbox ?? null)
     chosen = !!sandbox || bound !== undefined
     if (was.unknown) void tellUnknown(was.unknown)

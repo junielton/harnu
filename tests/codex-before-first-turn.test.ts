@@ -405,6 +405,37 @@ describe('an Ask session where the config allows everything', () => {
     expect(memory.live.get(id)).toEqual(to)
   })
 
+  it.each(['it was started', 'its terminal opened it with /new'])(
+    'keeps its sandbox too when Codex did not save its settings as %s',
+    async (when) => {
+      const isNew = when !== 'it was started'
+      if (isNew) memory.config = ASK
+      const update = codex.scripted('thread/settings/update')!
+      if (!isNew) codex.on('thread/settings/update', (c) => c.fail('busy'))
+      let id = await start({ posture: 'ask' })
+      if (isNew) {
+        id = 'new-1'
+        memory.live.set(id, ASK)
+        codex.on('thread/read', (c) => c.reply({ thread: { id: c.params.threadId } }))
+        // Who answers is taken; what would save the rest is not.
+        codex.on('thread/settings/update', (c) =>
+          c.params.approvalsReviewer ? update(c) : c.fail('busy')
+        )
+        script(codex.live()[0]).threadStarted(id)
+        await tick(20)
+      }
+      codex.on('thread/settings/update', update)
+      memory.turn(id)
+      memory.config = FULL
+      await adapter.dispose()
+      await harnu()
+      await reopen(id)
+      expect(memory.live.get(id)).toEqual(ASK)
+      expect(memory.policies.at(-1)).toEqual({ type: 'workspaceWrite', ...EXTRA })
+      expect(notices).toEqual([])
+    }
+  )
+
   it('is not opened when Codex will not take the sandbox back', async () => {
     const id = await start({ posture: 'ask' })
     codex.on('thread/settings/update', (c) => c.fail('unknown method'))
