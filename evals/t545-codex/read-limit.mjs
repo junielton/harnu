@@ -336,7 +336,35 @@ async function later() {
   const now = await has(chosen)
   check('B what the operator picked in the terminal since stays', now.profile === ':workspace', now)
   await park(chosen)
+  // Bypass is not taken for Read only when it is opened again. Beside a `deny` Codex itself opens it in the
+  // profile's sandbox, without Harnu too.
+  for (const name of ['a list', 'a deny']) {
+    await use(name)
+    const wide = await start(slug('b', name, 'bypass'), { posture: 'bypass' })
+    await turn(wide, 'SHELL true')
+    await park(wide)
+    const then = await again(wide)
+    const got = await has(then)
+    const type = name === 'a list' ? 'dangerFullAccess' : 'workspaceWrite'
+    check(`B ${name}: a Bypass session opens again as Codex has it`, got.type === type, got)
+    await park(then)
+  }
   // One from before the operator had the profile.
+  await fs.writeFile(toml, PLAIN)
+  const early = await start('b-early-ro', KINDS['Read only'])
+  await turn(early, 'SHELL true')
+  await park(early)
+  for (const name of ['a deny', 'a list']) {
+    await use(name)
+    const then = await again(early)
+    const got = await can(then)
+    check(
+      `B Read only from before the profile, beside a deny and then a list: ${name}`,
+      same(got, LIMITS(true)),
+      got
+    )
+    await park(then)
+  }
   await fs.writeFile(toml, PLAIN)
   const old = await start('b-old', KINDS['an agent’s'])
   const oldRead = await start('b-old-ro', KINDS['Read only'])
@@ -474,7 +502,16 @@ async function terminal() {
       ofCopy
     )
     await leave(plain)
+    // The profile gives more by now.
     await use(name)
+    const later = await again({ ...plain, id: copied.id })
+    const ofLater = await can(later)
+    check(
+      `D ${name}: and that copy has it still when its row is opened again`,
+      same(ofLater, LIMITS(false)),
+      ofLater
+    )
+    await park(later)
     // The Read only one of above, in the terminal of a session with no limits of its own.
     const ro = await start(slug('d', name, 'ro'), KINDS['Read only'])
     await turn(ro, 'SHELL true')
