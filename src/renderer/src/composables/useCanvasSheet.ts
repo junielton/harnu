@@ -370,6 +370,11 @@ export function useCanvasSheet(options: {
     return true
   }
 
+  /** A scrollbar is the strip of an element that scrolls, outside the box of its content. */
+  const onScrollbar = (el: HTMLElement, ev: MouseEvent): boolean =>
+    (el.scrollHeight > el.clientHeight && ev.offsetX >= el.clientWidth) ||
+    (el.scrollWidth > el.clientWidth && ev.offsetY >= el.clientHeight)
+
   /**
    * A press anywhere but in the field keeps it. One in the sheet keeps on its release: keeping
    * redraws the sheet, and what was pressed would move from under the pointer.
@@ -378,7 +383,9 @@ export function useCanvasSheet(options: {
     const target = ev.target
     if (!field.value) return
     if (!inSheet(target)) return void keep()
-    const el = target as Element
+    const el = target as HTMLElement
+    // Dragging a scrollbar of the sheet only scrolls it.
+    if (onScrollbar(el, ev)) return
     const part = el.closest('[data-canvas-part]')?.getAttribute('data-canvas-part')
     if (!el.closest('textarea')) keepOnRelease(part == null ? null : Number(part))
   }
@@ -413,6 +420,9 @@ export function useCanvasSheet(options: {
     underFirstPress = null
     // A `dblclick` that never came is not waited for past the next press.
     takeDoubleClick = false
+    // And the keyboard stays in the field, with its cursor, while a scrollbar is dragged.
+    const el = ev.target as HTMLElement
+    if (field.value && inSheet(el) && onScrollbar(el, ev)) return ev.preventDefault()
     if (ev.button !== 0 || ev.detail !== 2 || at === null) return
     ev.preventDefault()
     ev.stopPropagation()
