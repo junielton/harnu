@@ -305,15 +305,20 @@ It judges by your own `auto_review.policy` if your Codex settings have one, neve
   whatever your Codex settings say, until you open it again or open another conversation in its terminal. **New session** always gives you a session of your own, never the one an agent is starting.
 - **A start that waits too long asks you as well.** If an agent's session is still waiting to start when the agent's request has ended
   (after about a minute or less), it can start later by itself. Then you answer, and it works in its folder without the network as above.
-- **When you open the session again, you answer.** The model answers from the start the agent asked for until that Codex ends. After Harnu
-  parked the session or you restarted Harnu, a click on its row, **Done** in a walk or a comment on a page opens it, and its requests come
-  to you. It then uses the network and more folders if your Codex settings allow that. A message from another session
+- **When you open the session again, you answer.** The model answers from the start the agent asked for until that Codex ends. After you
+  restarted Harnu, a click on its row, **Done** in a walk or a comment on a page opens it; after Codex quit, **Restart session** in the
+  row's right-click menu does. Its requests then come to you. It then uses the network and more folders if your Codex settings allow that. A message from another session
   opens no Codex session: it waits until you do.
 - **You also answer in a conversation you open in its terminal** with `/new`, `/clear`, `/fork` or `/resume`. In a session an
   agent started, until you open it again, one of `/new` or `/clear` works in the folder without the network, plus any folders that
   `writable_roots` in your Codex settings names. In one you started, it has what your Codex settings say, or Read only if you chose that. `/fork` and `/resume` keep the sandbox
   the conversation had. What you send before Harnu has set a new conversation up follows your own Codex settings, and so does all you open
   there once Harnu [cannot connect again](#when-a-model-may-still-answer). The conversation is yours: other sessions cannot message it.
+- **It can read files your Codex settings hide.** If a permission profile of your own (`default_permissions`) limits what Codex may read,
+  a session an agent started does not keep that limit, with a saved Read only or when you start it with a click either. The limit counts
+  again once you open the session again. Until then, `/new` or `/clear` there can read those files too if the profile lists what may be
+  read; a file it denies stays hidden there. No setting in Harnu keeps the limit from the start, so do not count on the profile to hide a
+  file from such a session. Your own sessions with **Ask** or **Read only** [lose it as well](sessions.md#codex-cli-sessions-experimental).
 - **A saved "don't ask again" answer still counts**, see below: such a command runs outside the folder with no question, not even to the
   model. The hover card says so. So does a command that a hook you trusted allows.
 
