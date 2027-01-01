@@ -355,7 +355,11 @@ test.describe('the planned model of a canvas box (links S-5)', () => {
     await showBoard([
       node('n-grow', 0, 0, 132, 80, 'Grows', { text, links }),
       node('n-long', 0, 160, 280, 80, 'Long', { text, links, run: operator(LONG, 'high') }),
-      node('n-wide', 340, 0, 420, 80, 'Wide', { text, links, run: operator('sonnet', 'medium') })
+      node('n-wide', 340, 0, 420, 80, 'Wide', { text, links, run: operator('sonnet', 'medium') }),
+      node('n-end', 340, 160, 200, 80, 'End', {
+        run: operator('opus', 'max'),
+        style: { align: 'right' }
+      })
     ])
 
     await test.step('a box of 132 that gains a model grows until the words are whole', async () => {
@@ -377,6 +381,19 @@ test.describe('the planned model of a canvas box (links S-5)', () => {
       await redo()
       await redo()
       await expect(words('n-grow')).toHaveText('sonnet · medium')
+    })
+
+    await test.step('the words end where a right-aligned name ends, 12 in from the edge', async () => {
+      const scale = await viewScale()
+      const body = await nodeBox('n-end')
+      const from = async (locator: Locator): Promise<number> => {
+        const at = await boxOf(locator)
+        return (body.x + body.width - (at.x + at.width)) / scale
+      }
+      const ofWords = await from(words('n-end'))
+      const ofName = await from(cell('n-end').locator(':scope > text').first())
+      expect(ofWords, 'from the edge of the box').toBeGreaterThanOrEqual(11.5)
+      expect(Math.abs(ofWords - ofName), 'and in line with the name').toBeLessThan(1)
     })
 
     await test.step('made narrower by hand, it loses chips first, then words', async () => {

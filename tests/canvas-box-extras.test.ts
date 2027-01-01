@@ -201,12 +201,12 @@ describe('the measures of the row', () => {
     expect(runWords({ model: 'opus' })).toBe('opus')
   })
 
-  it('asks for 10 at each side, 8 between, and each thing it shows', () => {
+  it('asks for 10 at each side, 8 between, and each thing it shows; the words end 12 in', () => {
     expect(leastRowWidth(undefined, measure)).toBe(0)
     expect(leastRowWidth({ text: [part('agent', 'a')] }, measure)).toBe(10 + 30 + 10)
     expect(leastRowWidth({ links: [card('T1'), card('T2')] }, measure)).toBe(10 + 28 + 10)
     expect(leastRowWidth({ run: { model: 'sonnet', effort: 'high', by: 'agent' } }, measure)).toBe(
-      10 + measure('sonnet · high') + 10
+      10 + measure('sonnet · high') + 12
     )
     expect(
       leastRowWidth(
@@ -367,10 +367,28 @@ describe('the model the operator plans (S-5)', () => {
     expect(runIsForeign({ run: agent })).toBe(false)
   })
 
-  it('keeps what it does not know of a run', () => {
+  it('writes a clean run: the model, the effort, whose it is, nothing else', () => {
     expect(
       writeOperatorRun({ run: { ...agent, later: true, effort: 'ultra' } }, 'model', 'haiku')
-    ).toEqual({ run: { model: 'haiku', effort: 'ultra', later: true, by: 'operator' } })
+    ).toEqual({ run: { model: 'haiku', by: 'operator' } })
+    expect(writeOperatorRun({ run: { ...agent, model: 5 } }, 'effort', 'medium')).toEqual({
+      run: { effort: 'medium', by: 'operator' }
+    })
+    expect(writeOperatorRun({ run: { ...agent, model: '' } }, 'effort', 'max')).toEqual({
+      run: { effort: 'max', by: 'operator' }
+    })
+  })
+
+  it('never brings back, with a press, what a run without a valid author did not show', () => {
+    for (const by of [undefined, 'someone', 5]) {
+      const run = { model: 'opus', effort: 'low', ...(by === undefined ? {} : { by }) }
+      expect(writeOperatorRun({ run }, 'effort', 'medium'), json(run)).toEqual({
+        run: { effort: 'medium', by: 'operator' }
+      })
+      // Nothing of it was on the screen, so there is nothing to take away.
+      const props = { run }
+      expect(writeOperatorRun(props, 'model', undefined), json(run)).toBe(props)
+    }
   })
 
   it('names the whole run, no name cut', () => {
@@ -381,11 +399,40 @@ describe('the model the operator plans (S-5)', () => {
   })
 
   it('leaves the words what the text button and "+n" do not take', () => {
-    expect(runRoom(132, false, false)).toBe(132 - 20)
-    expect(runRoom(132, true, false)).toBe(132 - 20 - 38)
-    expect(runRoom(132, true, true)).toBe(132 - 20 - 38 - 36)
+    expect(runRoom(132, false, false)).toBe(132 - 22)
+    expect(runRoom(132, true, false)).toBe(132 - 22 - 38)
+    expect(runRoom(132, true, true)).toBe(132 - 22 - 38 - 36)
     expect(runRoom(40, true, true)).toBe(0)
     // With the words given all of it, "+n" still shows.
     expect(fitChips(132, [60, 60, 60], true, runRoom(132, true, true)).more?.hidden).toBe(3)
+  })
+})
+
+describe('what the row cuts (S-5 delta 1)', () => {
+  const rockets = `abcdefghijkl${'🚀'.repeat(3)}-model`
+  const accents = `abcdefghijkl${'e\u0301'.repeat(3)}-model`
+
+  it('counts what a person sees as one character, and splits none', () => {
+    expect(rowName(rockets)).toBe('abcdefghijkl🚀…')
+    expect(rowName(accents)).toBe(`abcdefghijkle\u0301…`)
+    // Fourteen seen characters are whole, however many units they are.
+    expect(rowName('🚀'.repeat(14))).toBe('🚀'.repeat(14))
+    expect(rowName('🚀'.repeat(15))).toBe(`${'🚀'.repeat(13)}…`)
+  })
+
+  it('cuts a model name over 64 in the tooltip, and only then', () => {
+    const most = 'm'.repeat(64)
+    expect(runTitle({ model: most, effort: 'low' })).toBe(`${most} · low`)
+    expect(runTitle({ model: 'm'.repeat(1_000_000) })).toBe(`${'m'.repeat(63)}…`)
+    expect(runTitle({ model: `${'m'.repeat(62)}🚀🚀` })).toBe(`${'m'.repeat(62)}…`)
+    // One seen character longer than the limit is not split either.
+    expect(runTitle({ model: `e${'\u0301'.repeat(500)}` })).toBe('…')
+  })
+
+  it('keeps 12 free right of the words for the chips too, and 10 without words', () => {
+    // 10 + 100 + 10: the one chip ends at the padding, and with words 8 before them.
+    expect(fitChips(120, [100], false)).toEqual({ at: [10], more: null })
+    expect(fitChips(170, [100], false, 40).at).toEqual([10])
+    expect(fitChips(169, [100], false, 40).at).toEqual([])
   })
 })

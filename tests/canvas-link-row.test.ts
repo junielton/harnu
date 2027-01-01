@@ -118,7 +118,7 @@ describe('the planned model in the row (S-5)', () => {
   const at = (spec: Record<string, unknown>, width: number): Record<string, unknown> =>
     drawn('harnuRun', attrsOf(spec).runWords.harnuRun, { width, height: 80 })
 
-  it('is drawn at the right end, with the whole words as its name', () => {
+  it('is drawn 12 in from the right end, as a right-aligned name, with the whole words as its name', () => {
     const attrs = attrsOf(withRun([]))
     expect(attrs.run['data-canvas-run']).toBe('')
     expect(attrs.run.title).toBe('sonnet · medium')
@@ -127,7 +127,7 @@ describe('the planned model in the row (S-5)', () => {
     expect(attrs.runWords.textAnchor).toBe('end')
     expect(at(withRun([]), 280)).toMatchObject({
       text: 'sonnet · medium',
-      transform: 'translate(270, 68)'
+      transform: 'translate(268, 68)'
     })
   })
 

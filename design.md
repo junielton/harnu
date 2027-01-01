@@ -7394,13 +7394,17 @@ name drawn in it: a file holds only what is drawn. Like the text button it works
 press and release under **4px** opens, more is a drag, the press selects nothing, and a
 double-click on the row never opens the name. A chip opens its link; "+n" opens the links popover.
 
-**The planned model (canvas links S-5).** At the right end of the row, ending 10px from the right
-edge and centred in the row, the box's planned model and effort in words, "sonnet · high", or the
-one of the two that is set: 11px (the subtitle's size), weight 400, `--text-3`. A model's name past
-14 characters is 13 and "…". The tooltip and accessible name are the whole words, no name cut.
+**The planned model (canvas links S-5).** At the right end of the row, ending 12px from the right
+edge, as a right-aligned name of the box does, and centred in the row, the box's planned model and
+effort in words, "sonnet · high", or the one of the two that is set: 11px (the subtitle's size),
+weight 400, `--text-3`. The row's left end stays 10px. A model's name past 14 characters is 13 and
+"…". The tooltip and accessible name are the whole words. A name over the 64 characters a session
+and the popover take, as only a hand-written file can hold, is cut there to 63 and "…"; the file
+is not changed by it. Every cut in the row counts what a person sees as one character, so an emoji
+or a letter with its accents is never split.
 
-- **Room.** The row's least width counts the words, so a box grows for them and the chips take
-  what is left. In a box narrower than that, whoever made it so, the chips go into "+n" first;
+- **Room.** The row's least width counts the words and their 12px right end, so a box grows for
+  them and the chips take what is left. In a box narrower than that, whoever made it so, the chips go into "+n" first;
   then the words are cut with "…" to what the text button and "+n" leave, and "+n" stays. With no
   room for "…" itself the words are not drawn.
 - **Not a button.** A press on the words is a press on the box. It is a plan and starts nothing.
@@ -7653,11 +7657,13 @@ module. Absolute to the viewport, so it neither pans nor zooms.
   a 24px button with its value as written, 11px monospace, wrapping to more rows.
   - An option that every selected box has is pressed (`aria-pressed="true"`, `bg-accent-soft
 text-accent`); with different values none is. A model that is not in the list is shown first,
-    pressed, when the boxes share it, breaking to more lines when it must.
+    pressed, when the boxes share it, breaking to more lines when it must; past 64 characters it is
+    cut as the tooltip is, so the popover keeps its size, and pressing it still takes it away.
   - Pressing an option sets it on every selected box; pressing a pressed one takes it away from
     all of them. Each press is one undo step, which holds the growth of every box that needed it,
     and the popover stays open so that both can be chosen. Either makes the box's whole `run` the
-    operator's, and taking both away removes it.
+    operator's, and taking both away removes it. What a press writes is the model, the effort and
+    whose it is, nothing else: a value that was not on the screen never comes back.
   - Under the groups, 11px `--text-3`: "Planned only. It does not start a session."
   - Focus starts on the first pressed option, or the first one. `ArrowLeft` / `ArrowRight` move
     within a group, `ArrowUp` / `ArrowDown` go to the other one, and both stop at the edges.
