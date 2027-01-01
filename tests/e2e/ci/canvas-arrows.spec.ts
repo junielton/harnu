@@ -2943,9 +2943,11 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await expect(outlines()).toHaveCount(places.length)
       const scale = await viewScale()
       for (const [i, place] of places.entries()) {
+        // The box the browser reports takes the 1.5 px line in: its centre does not move.
         const box = await boxOf(outlines().nth(i))
-        expectNear(box, await screenAt(place), 1, `${what}: ghost ${i}`)
-        expect(box.width, `${what}: its width`).toBeCloseTo(140 * scale, 0)
+        const middle = await screenAt({ x: place.x + 70, y: place.y + 30 })
+        expectNear(centre(box), middle, 1, `${what}: ghost ${i}`)
+        expect(box.width, `${what}: its width`).toBeCloseTo(140 * scale + 1.5, 0)
       }
     }
     const nothingMade = async (count: number): Promise<void> => {
@@ -3183,12 +3185,21 @@ test.describe('canvas arrows by hand (S-2)', () => {
         })
       await nothingMade(1)
 
+      const write = (y: number): Promise<unknown> =>
+        mcp.call('draw_canvas', { folder, ops: [{ op: 'add_node', shape: 'box', x: 0, y }] })
+      // With unsaved work the pane does not redraw: the ghosts go all the same.
       await focusPane()
       await oneGhost()
-      await mcp.call('draw_canvas', {
-        folder,
-        ops: [{ op: 'add_node', shape: 'box', x: 0, y: 200 }]
-      })
+      await write(200)
+      await expect(ghosts()).toHaveCount(0)
+      await nothingMade(1)
+
+      await showBoard(lone())
+      await expect(cells).toHaveCount(1)
+      await select('n-a')
+      await oneGhost()
+      // Another place: an identical call is not applied twice.
+      await write(260)
       await expect(cells).toHaveCount(2)
       await nothingMade(2)
     })
