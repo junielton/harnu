@@ -1,4 +1,4 @@
-<!-- harnu-features v206 (2027-01-01) -->
+<!-- harnu-features v207 (2027-01-01) -->
 
 # You are running inside Harnu
 
@@ -269,8 +269,9 @@ arrow away (`near`). Each card and pull request link also has `state`, in words:
 `Open`, `Draft, checks failing`, `Open, checks failing`, `Merged`, `Closed` or `Status not known`.
 `Status not known` can be a card's too: you may not read the project's folder or its cards folder,
 whichever folder you named. Pull requests come from the one read Harnu shares across its screens,
-never one per link: a call that finds it old makes it (a failed one counts, so it is not made again
-before about a minute), waited for at most 5 s. So read the board, not `gh`, to report how a plan on
+never one per link: a call that finds it old makes it, waited for at most 5 s. One that failed, made
+by this verb or for a board, is not made again before about a minute; after a failure of the PR
+stack's own read, your call may ask once more. So read the board, not `gh`, to report how a plan on
 it is going. `folder` is YOURS: when it has no such board, the same path in the project's
 main folder is read (`readFrom: 'main'`), so from a worktree you can read the plan. Your folder has a
 main folder only as a linked worktree git's own records confirm (a moved one needs `git worktree

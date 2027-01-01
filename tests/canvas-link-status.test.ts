@@ -421,6 +421,14 @@ describe('costs nothing more', () => {
     await until('the failure has aged', () => reads() === 2)
   }, 60_000)
 
+  it('after a failure of the PR stack’s own read, one read_canvas asks once more', async () => {
+    fakeReader(ghError({ code: 1, stderr: 'HTTP 502: Bad Gateway' }))
+    await loadPrStack(main, [], {})
+    expect(calls).toHaveLength(2)
+    for (let i = 0; i < 10; i++) await readCanvas()
+    expect(calls).toHaveLength(4)
+  })
+
   it('a paused read is not held as a failed one: the next ask after the pause reads', async () => {
     paused = true
     expect(new Set(await readCanvas())).toEqual(new Set(['Status not known']))
