@@ -133,7 +133,14 @@ describe('what a thread is held to', () => {
     }
     const sent = heldTo(answer(layer('user', user)), { profile: 'mine', writes, cwd })
     expect(Object.keys(sent)).toEqual(['permissions'])
-    return (sent.permissions as { mine: Held }).mine
+    const { mine } = sent.permissions as { mine: Held }
+    // Codex lays a table over a table, and anything else takes its place.
+    for (const [path, own] of Object.entries(filesystem)) {
+      if (typeof own === 'object' && mine.filesystem && path in mine.filesystem) {
+        expect(mine.filesystem[path], `the table of ${path}`).toBeTypeOf('object')
+      }
+    }
+    return mine
   }
   const keeps = (name: string): string => join(cwd, name)
   const GUARDED = (): object =>
@@ -184,6 +191,44 @@ describe('what a thread is held to', () => {
     // Unless the profile says something else of it.
     expect(held('folder', { [root]: 'write', [cwd]: 'read' }).filesystem).toEqual({
       [root]: 'read'
+    })
+  })
+
+  it('writes inside the table a profile has for a folder, where a string would undo what it hides', () => {
+    const hidden = { 'secret.txt': 'deny' }
+    const all = { ':root': 'write', [cwd]: hidden }
+    for (const writes of ['folder', 'ask'] as const) {
+      expect(held(writes, all).filesystem).toEqual({
+        ':root': 'read',
+        [cwd]: { '.': 'write' },
+        ...GUARDED()
+      })
+    }
+    expect(held('none', all).filesystem).toEqual({ ':root': 'read' })
+    const git = { [cwd]: 'write', [keeps('.git')]: hidden }
+    expect(held('folder', git).filesystem).toEqual({
+      ...GUARDED(),
+      [keeps('.git')]: { '.': 'read' }
+    })
+    const sandbox = { ...NO_TMP, writable_roots: [other] }
+    expect(
+      held('ask', { ':root': 'write', [other]: hidden }, { sandbox }).filesystem
+    ).toMatchObject({
+      [other]: { '.': 'write' }
+    })
+    // Also in the table of a profile it builds on, which Codex merges the same way.
+    const base = { filesystem: { [cwd]: hidden } }
+    const more = { extends: 'base' }
+    expect(
+      held('folder', { ':root': 'write' }, { more, permissions: { base } }).filesystem
+    ).toMatchObject({ [cwd]: { '.': 'write' } })
+  })
+
+  it.runIf(process.platform === 'darwin')('and inside that of a temporary folder', () => {
+    const files = { ':minimal': 'read', '/private/tmp': { 'secret.txt': 'deny' } }
+    expect(held('none', files).filesystem).toEqual({
+      '/private/tmp': { '.': 'read' },
+      '/private/var/tmp': 'read'
     })
   })
 

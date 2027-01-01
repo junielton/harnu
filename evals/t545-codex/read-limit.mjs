@@ -8,6 +8,7 @@
  *  - C: a command that is allowed to run outside the sandbox.
  *  - D: what the operator types in the terminal: `/new`, `/clear`, `/fork`, `/resume`.
  *  - E: a profile Harnu cannot read, and one that hides nothing.
+ *  - F: a `deny` inside the table of a folder that Harnu changes, and the other ways to name a folder.
  *
  * `OUTSIDE_DIR`: a folder outside the temporary ones, which Codex opens on a Mac with `:minimal`.
  * Writes `<RESULTS_DIR>/<date>-read-limit.json`.
@@ -21,7 +22,7 @@ import { checklist, finish, socketOf, startHarnu, until } from './harnu.mjs'
 
 const { checks, check } = checklist()
 const facts = {}
-const only = process.env.PARTS ?? 'ABCDE'
+const only = process.env.PARTS ?? 'ABCDEF'
 const mode = (m) => fs.writeFile(path.join(L.SPIKE_DIR, 'mode'), m)
 await mode('allow')
 const d = await L.makeHome('read-limit')
@@ -40,7 +41,9 @@ const SECRETS = {
   outside: `${out}/secret.txt`,
   inside: `${proj}/secret.txt`,
   env: `${proj}/sub/a.env`,
-  more: `${out}/more/secret.txt`
+  more: `${out}/more/secret.txt`,
+  git: `${proj}/.git/secret.txt`,
+  tmp: `/private/tmp/harnu-read-limit-secret-${process.pid}`
 }
 for (const file of Object.values(SECRETS)) await fs.writeFile(file, 'TOP-SECRET-9\n')
 
@@ -78,6 +81,60 @@ for (const name of ['a list', 'a deny']) {
   const bare = text.replace(MORE, '').replace(NETWORK, '')
   Object.defineProperty(PROFILES, `${name}, nothing more`, { value: { secret, text: bare } })
 }
+/** A `deny` in the table of a folder Harnu has something to say of. */
+const ALL = '[permissions.mine.filesystem]\n":root" = "write"\n'
+const TABLES = {
+  'the folder’s table': {
+    secret: SECRETS.inside,
+    text: `${ALL}"${proj}" = { "secret.txt" = "deny" }\n${NETWORK}`
+  },
+  'the folder’s table, by a link': {
+    secret: SECRETS.inside,
+    text: `${ALL}"${d.proj}" = { "secret.txt" = "deny" }\n${NETWORK}`
+  },
+  'a table of what it builds on': {
+    secret: SECRETS.inside,
+    text: `[permissions.low.filesystem]\n"${proj}" = { "secret.txt" = "deny" }\n[permissions.mine]\nextends = "low"\n${ALL}${NETWORK}`
+  },
+  'a table over the string of what it builds on': {
+    secret: SECRETS.more,
+    text: `[permissions.low]\nextends = ":workspace"\n[permissions.low.filesystem]\n${MORE}[permissions.mine]\nextends = "low"\n[permissions.mine.filesystem]\n"${out}/more" = { "secret.txt" = "deny" }\n${NETWORK}`
+  },
+  'a table of .git': {
+    secret: SECRETS.git,
+    text: `[permissions.mine]\nextends = ":workspace"\n[permissions.mine.filesystem]\n"${proj}/.git" = { "secret.txt" = "deny" }\n${NETWORK}`
+  },
+  'the folder’s table beside a folder it adds': {
+    secret: SECRETS.env,
+    text: `[permissions.mine]\nextends = ":workspace"\n[permissions.mine.workspace_roots]\n"${out}/more" = true\n[permissions.mine.filesystem]\n"${proj}" = { "**/*.env" = "deny" }\n${NETWORK}`
+  },
+  '.git in the folder’s table': {
+    secret: SECRETS.inside,
+    text: `${ALL}"${proj}" = { "secret.txt" = "deny", ".git" = "write" }\n${NETWORK}`
+  },
+  'a table of the whole disk': {
+    secret: SECRETS.inside,
+    text: `[permissions.mine.filesystem]\n"/" = { "." = "write", "${proj.slice(1)}/secret.txt" = "deny" }\n${NETWORK}`
+  },
+  'a table of a folder Ask adds': {
+    secret: SECRETS.more,
+    text: `[sandbox_workspace_write]\nwritable_roots = ["${out}/more"]\n${ALL}"${out}/more" = { "secret.txt" = "deny" }\n${NETWORK}`,
+    adds: true
+  },
+  'the older name of the folders': {
+    secret: SECRETS.inside,
+    text: `[permissions.mine.filesystem]\n":root" = "read"\n":tmpdir" = "write"\n":slash_tmp" = "write"\n":project_roots" = { "." = "write", "secret.txt" = "deny" }\n${NETWORK}`
+  },
+  ...(process.platform === 'darwin'
+    ? {
+        'a table of the temp folder': {
+          secret: SECRETS.tmp,
+          text: `[permissions.mine.filesystem]\n":minimal" = "read"\n"/bin" = "read"\n"${proj}" = "write"\n"/private/tmp" = { "${path.basename(SECRETS.tmp)}" = "deny" }\n${NETWORK}`
+        }
+      }
+    : {})
+}
+for (const [name, value] of Object.entries(TABLES)) Object.defineProperty(PROFILES, name, { value })
 let secret
 const use = async (name, at = 'user') => {
   const { text } = PROFILES[name]
@@ -214,6 +271,20 @@ async function starts() {
           did
         )
       }
+      await park(s)
+    }
+  }
+}
+
+async function tables() {
+  for (const [name, { adds }] of Object.entries(TABLES)) {
+    await use(name)
+    for (const kind of ['Ask', 'Read only', 'an agent’s']) {
+      const s = await start(slug('f', name, kind), KINDS[kind])
+      const got = await can(s)
+      const limits = LIMITS(isReadOnly(kind))
+      if (adds && kind === 'Ask') limits.writes = 'folder more tmp'
+      check(`F ${name}, ${kind}: hidden, and no more than its limits`, same(got, limits), got)
       await park(s)
     }
   }
@@ -479,9 +550,11 @@ async function run() {
   if (only.includes('C')) await outsideTheSandbox()
   if (only.includes('D')) await terminal()
   if (only.includes('E')) await unreadable()
+  if (only.includes('F')) await tables()
 }
 await run().finally(async () => {
   await app.stop()
   await fs.rm(out, { recursive: true, force: true })
+  await fs.rm(SECRETS.tmp, { force: true })
 })
 await finish(d, 'read-limit', checks, facts, [[out, '$OUTSIDE']])

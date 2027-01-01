@@ -298,7 +298,10 @@ export function heldTo(
     return e.access === 'write' && !stays ? { ...e, access: 'read' as const } : e
   })
   const files: Files = {}
-  const set = ({ path, below }: Entry, access: Access): void => {
+  const set = (e: Entry, access: Access): void => {
+    const { path } = e
+    // Instead of a table a string would take the place of all it says, and so of what it hides.
+    const below = e.below ?? (typeof own.files[path] === 'object' ? '.' : undefined)
     if (below === undefined) files[path] = access
     else {
       const scoped = files[path]
