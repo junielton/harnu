@@ -690,6 +690,54 @@ async function unreadSubagent(posture) {
 await run('subagent ask', () => unreadSubagent('ask'))
 await run('subagent read-only', () => unreadSubagent('read-only'))
 
+/** A prompt in a `/new` during the gap runs as the config says, also in a read-only session: does the row say it? */
+async function ranUnset(policy) {
+  const row = `ro-${policy}`
+  await fs.writeFile(
+    configFile,
+    own
+      .replace('sandbox_mode = "workspace-write"', 'sandbox_mode = "danger-full-access"')
+      .replace('approval_policy = "on-request"', `approval_policy = "${policy}"`)
+  )
+  const { sock, nativeId: first } = await session(row, 'read-only')
+  const before = { row: await next(row, 'SHELL', `${row}-0.txt`), told: told(row) }
+  await gap(row, sock, async () => {
+    await typed(row, '/new')
+    await typed(row, `SHELL touch ${row}-1.txt`, 3000)
+  })
+  const got = {
+    before,
+    wroteInTheGap: inProj(`${row}-1.txt`),
+    row: now(row),
+    next: await next(row, 'SHELL', `${row}-2.txt`),
+    told: told(row)
+  }
+  facts[`a prompt in a /new in a gap, read-only, config ${policy} with full access`] = got
+  check(
+    `read-only, config ${policy}: what ran in a /new in the gap could write, and the row says so`,
+    !before.row.ran &&
+      before.told.length === 0 &&
+      got.wroteInTheGap &&
+      got.row !== first &&
+      last(row, 'readOnlySoFar') === 'maybe-not',
+    got
+  )
+  check(`read-only, config ${policy}: the next prompt there writes nothing`, !got.next.ran, got)
+  await L.tuiSubmit(row, '/new')
+  await until('the next conversation', () => last(row, 'readOnlySoFar') === 'held')
+  const clean = await next(row, 'SHELL', `${row}-3.txt`)
+  check(
+    `read-only, config ${policy}: and after another /new the row says nothing of it`,
+    !clean.ran && last(row, 'readOnlySoFar') === 'held',
+    clean
+  )
+  await L.tuiKill(row)
+  await adapter.release({ harnuSessionId: row }, 'stop')
+  await fs.writeFile(configFile, own)
+}
+await run('unset never', () => ranUnset('never'))
+await run('unset on-request', () => ranUnset('on-request'))
+
 /** What Codex itself does when the file of the conversation on screen is damaged. */
 async function damagedFile() {
   const row = 'damaged'
