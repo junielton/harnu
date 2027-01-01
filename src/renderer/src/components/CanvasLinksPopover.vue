@@ -60,6 +60,8 @@ function offer(next: Offer[]): void {
 }
 
 let asked = 0
+/** The search `Enter` was pressed during: its first offer is added when it answers. 0 for none. */
+let awaited = 0
 
 watch([text, typed], async () => {
   const mine = ++asked
@@ -89,15 +91,19 @@ watch([text, typed], async () => {
       group: 'files' as const
     }))
   ])
+  if (awaited === mine) add(offers.value[0])
 })
 
 function add(chosen: Offer | undefined): void {
+  awaited = 0
   if (!chosen) return
   emit('add', chosen.link)
   text.value = ''
 }
 
 function onKeydown(event: KeyboardEvent): void {
+  // Any further key forgets a wait. `Esc` is caught by the frame, which closes: see `close`.
+  awaited = 0
   const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
   if (step !== 0) {
     event.preventDefault()
@@ -109,8 +115,15 @@ function onKeydown(event: KeyboardEvent): void {
     )
   } else if (event.key === 'Enter' && !event.isComposing) {
     event.preventDefault()
-    add(offers.value[marked.value])
+    // The offers shown may still be of the text before.
+    if (typed.value === 'search' && !answered.value) awaited = asked
+    else add(offers.value[marked.value])
   }
+}
+
+function close(giveBack: boolean): void {
+  awaited = 0
+  emit('close', giveBack)
 }
 
 const root = ref<HTMLElement | null>(null)
@@ -131,7 +144,7 @@ async function remove(at: number, row: number): Promise<void> {
     :anchor="anchor"
     :under="under"
     tab="cycle"
-    @close="(giveBack) => emit('close', giveBack)"
+    @close="close"
     @placed="field?.focus()"
   >
     <div
