@@ -280,6 +280,16 @@ describe('an experimental agent client in the PTY host', () => {
     expect(await told()).toBe('TEXT-FOR-all')
     expect(await told({ spawnedBy: 'agent' })).toBe('TEXT-FOR-messages')
     expect(await told({ readOnly: true })).toBe('TEXT-FOR-messages')
+    const { registerPendingSpawn } = await import('../src/main/mcp/scope')
+    const { rememberScopedSession } = await import('../src/main/mcp/scoped-sessions')
+    const step = { role: 'worker', missionId: 'mnt-0a1b2c3d', stepId: 'stp-1' } as const
+    registerPendingSpawn(cwd, step)
+    expect(await told({ spawnedBy: 'agent' })).toBe('TEXT-FOR-step')
+    // Opened again by the operator it is still that step's, as its key is.
+    await rememberScopedSession('copilot:step-1', step, cwd)
+    expect(await told({ agent: { provider: 'copilot', resumeNativeId: 'step-1' } })).toBe(
+      'TEXT-FOR-step'
+    )
     pty.setHarnuPreambleProvider(() => '')
   })
 

@@ -53,16 +53,17 @@ export const MORE = `
   export { autoOrganizeLine } from './auto-organize-line'
   export { CALLER_SESSION_OPS } from './mcp/session-id-args'
   export { verbsOf, scopedSpawnLine } from './mcp/scope'
+  export { codexEnvironmentDoc, codexTopics } from './providers/codex/guide'
   export { z } from 'zod'
   export { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
   export { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
   export { default as GUIDE } from '../../docs/harnu-features.md'`
 
 /**
- * Harnu's server with the tools `verbs` names (all when left out), registered as server.ts does, and
- * what `more` adds to it. Each request gets a server of its own.
+ * Harnu's server with the tools `verbs` names (all when left out) and the topics of that `kind` of
+ * session, registered as server.ts does, and what `more` adds to it. Each request gets a server of its own.
  */
-export async function serve(h, verbs, more = () => {}) {
+export async function serve(h, verbs, kind, more = () => {}) {
   const { MCP_TOOLS, McpServer, StreamableHTTPServerTransport, CALLER_SESSION_OPS, z } = h
   const listed = []
   const server = http.createServer(async (req, res) => {
@@ -88,6 +89,14 @@ export async function serve(h, verbs, more = () => {}) {
           return { content: [{ type: 'text', text: `${def.op} answered` }] }
         }
       )
+    }
+    for (const t of h.codexTopics(kind)) {
+      const uri = `harnu://guide/${t.name}`
+      const mimeType = 'text/markdown'
+      mcp.registerResource(t.name, uri, { description: t.about, mimeType }, () => {
+        listed.push({ called: uri })
+        return { contents: [{ uri, mimeType, text: t.text }] }
+      })
     }
     more(mcp, listed)
     const t = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined })

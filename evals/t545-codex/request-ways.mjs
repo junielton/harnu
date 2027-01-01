@@ -2,7 +2,7 @@
 // own catalog per run (MODEL). T: tools found and called on demand. G: where the guide is after a
 // compaction, a resume, a fork, in a subagent and after /new. R: ways to read a longer text when it is
 // needed (a file, an MCP resource, an MCP tool, a skill), in ask and read-only. P: the file and the resource
-// under a permission profile that limits what Codex reads. PARTS=T,G narrows it; P needs
+// under a permission profile that limits what Codex reads. R and P read every real topic of the guide too. PARTS=T,G narrows it; P needs
 // OUTSIDE_DIR, a folder outside /tmp and $TMPDIR. Same setup as
 // request-size.mjs; writes <RESULTS_DIR>/<date>-request-ways-<model>.json.
 import fs from 'node:fs/promises'
@@ -36,7 +36,17 @@ const file = path.join(d.root, 'harnu-guide.md')
 await fs.writeFile(file, TOPIC)
 await fs.writeFile(path.join(d.root, 'harnu-long.md'), LONG)
 
-const server = await serve(h, undefined, (mcp, listed) => {
+const topics = h.codexTopics('all')
+/** The letters and digits of a text, whatever JSON it went through. */
+const letters = (v) => v.replace(/\\+(?:[nrt]|u[0-9a-f]{4})/gi, '').replace(/[^A-Za-z0-9]/g, '')
+/** All of a topic came back, from its first letter to its last. */
+const whole = (t, says) => letters(says).includes(letters(t.text))
+const readTopic = (t, tail = '') =>
+  codeMode
+    ? `CODE text(await tools.read_mcp_resource({server: 'harnu', uri: 'harnu://guide/${t.name}'}))${tail && ` // ${tail}`}`
+    : `CALL read_mcp_resource {"server":"harnu",${tail && ' '}"uri":"harnu://guide/${t.name}"}`
+
+const server = await serve(h, undefined, 'all', (mcp, listed) => {
   const answer = (name) => async () => {
     listed.push({ called: name })
     return { content: [{ type: 'text', text: name === 'guide_long' ? LONG : TOPIC }] }
@@ -154,8 +164,19 @@ const tools = () =>
     } else {
       const found = Object.values(facts.search).filter((f) => f.found).length
       check('T: tool_search finds the tool that was meant', found === words.length, facts.search)
+      // The first text says that a verb is found by its name.
+      const lost = []
+      for (const { op } of h.MCP_TOOLS)
+        if (
+          !new RegExp(`"name":"(?:mcp__harnu__)?${op}"`).test(
+            JSON.stringify((await s.turn(`SEARCH ${op}`)).at(-1).input.at(-1))
+          )
+        )
+          lost.push(op)
+      check('T: and every Harnu tool by its name', lost.length === 0, lost)
     }
-    const before = server.calls.length
+    const reads = () => server.calls.filter((c) => c.called === 'guide_read').length
+    const before = reads()
     const call = codeMode
       ? `CODE text(await tools.mcp__harnu__guide_read({}))`
       : `CALL mcp__harnu/guide_read {}`
@@ -163,7 +184,7 @@ const tools = () =>
     facts.called = { answer: answerOf(last).chars, next: size(last.at(-1)) }
     check(
       'T: a deferred tool runs when it is called',
-      server.calls.length === before + 1,
+      reads() === before + 1,
       quick(answerOf(last).says)
     )
     await s.end()
@@ -171,9 +192,9 @@ const tools = () =>
     const c = codeMode
       ? `CODE text(await tools.mcp__harnu__guide_read({})) // at once`
       : `CALL mcp__harnu/guide_read {"a":1}`
-    const n = server.calls.length
+    const n = reads()
     const at = answerOf(await t.turn(c))
-    facts.withoutSearch = { ran: server.calls.length > n, says: quick(at.says) }
+    facts.withoutSearch = { ran: reads() > n, says: quick(at.says) }
     await t.end()
     for (const [name, more] of Object.entries({
       enabled_tools: { enabled_tools: ['get_fleet', 'memory_read'] },
@@ -310,6 +331,18 @@ const reading = (posture) =>
         ? `CODE text(await tools.mcp__harnu__guide_plain({}))`
         : `CALL mcp__harnu/guide_plain {}`
     }
+    // First: the tool without a hint, below, leaves its turn waiting for an answer.
+    const topicsRead = {}
+    for (const t of topics) {
+      const a = answerOf(await s.turn(readTopic(t)))
+      topicsRead[t.name] = { chars: a.chars, whole: whole(t, a.says), asked: [...s.asked] }
+    }
+    facts[`topics ${posture}`] = topicsRead
+    check(
+      `R ${posture}: each topic of the guide is read whole, with no question`,
+      Object.values(topicsRead).every((t) => t.whole && !t.asked.length),
+      topicsRead
+    )
     facts[`read ${posture}`] = {}
     for (const [name, script] of Object.entries(ways)) {
       const a = answerOf(await s.turn(script))
@@ -394,13 +427,20 @@ const limited = () =>
         ? `CODE text(await tools.read_mcp_resource({server: 'harnu', uri: 'harnu://guide/topic'})) // limited`
         : `CALL read_mcp_resource {"server":"harnu", "uri":"harnu://guide/topic"}`
     )
+    const cut = []
+    for (const t of topics) if (!whole(t, await ask(readTopic(t, 'limited')))) cut.push(t.name)
+    check('P: and each topic of the guide whole', cut.length === 0, cut)
     facts.limited = {
       own: quick(own),
       outside: quick(outside.replaceAll(away, '$OUTSIDE')),
       resource: resource.length
     }
     check('P: a limited profile reads its project', own.includes('hello'), quick(own))
-    check('P: and not a file of Harnu outside it', !outside.includes('TOPIC-END'), quick(outside))
+    check(
+      'P: and not a file of Harnu outside it',
+      !outside.includes('TOPIC-END'),
+      quick(outside.replaceAll(away, '$OUTSIDE'))
+    )
     check(
       'P: but it reads the same text as an MCP resource',
       resource.includes('TOPIC-END'),

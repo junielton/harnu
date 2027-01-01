@@ -20,7 +20,7 @@ If a session tells you it was refused, it hit #2 or #3 — those are the only th
 
 **Turning the server off and back on doesn't break sessions that were already running.** The credential a session uses to reach Harnu is stored on disk and reused across restarts, so a session that was working before you toggled the server keeps working after — no need to resume it just because you flipped the switch. The one thing that can still leave a session stranded is if Harnu has to bind a different network port on that restart (rare — it only happens if the port it used before got taken by something else in the meantime); in that case a session spawned before the restart can't reach the server anymore and does need to be resumed to reconnect.
 
-**The server's name is `harnu`.** Inside a session, its tools show up as `mcp__harnu__<verb>` (for example `mcp__harnu__create_session`), and its resources use `harnu://` addresses. If you wire the server into your own `claude` config by hand, **Settings → Control server → Copy config** gives you a snippet that registers it under the `harnu` key. Older notes, memory files and scripts may still say `mcp__capy__<verb>` or `capy://`; the rename changes the label, not what a verb does. Harnu still understands the old resource address, and you don't have to touch anything you've already set up.
+**The server's name is `harnu`.** Inside a session, its tools show up as `mcp__harnu__<verb>` (for example `mcp__harnu__create_session`). If you wire the server into your own `claude` config by hand, **Settings → Control server → Copy config** gives you a snippet that registers it under the `harnu` key. Older notes, memory files and scripts may still say `mcp__capy__<verb>`; the rename changes the label, not what a verb does. You don't have to touch anything you've already set up.
 
 **Your saved "always allow" choices keep working.** A rule you saved earlier, such as `mcp__capy__create_session` in a folder's `.claude/settings.local.json`, still lets that verb run without asking, so nothing re-prompts after the rename. New "always allow" choices are saved under the new `mcp__harnu__` name. Read-only automations stay as locked down as before: the list of verbs they may and may not call covers both names.
 
@@ -476,6 +476,11 @@ A [Codex CLI session](sessions.md#codex-cli-sessions-experimental) you start in 
 | A session an agent or an automation started, in auto mode                                                       | A model answers, not you       |
 
 When it asks, Codex offers **Allow**, **Allow for this session**, **Always allow** and **Cancel**. For Harnu's verbs, Codex 0.180.0 does not remember **Always allow** in the next session. The question does not come to **Needs you** as a row with buttons: the row there says that the session needs your input, and a click opens it.
+
+**What Harnu tells a Codex session is short, and it reads the rest when it needs it.** Codex sends the text a session starts with in every request, so a long one fills the conversation and uses your plan. A session you start gets about 1,200 to 1,700 tokens from Harnu, one an agent starts less. The rest of the guide is in topics, such as `browser`, `missions` or `terminals`, which Codex reads from Harnu without asking you.
+
+- **A conversation from before this change keeps the long text** (about 43,000 tokens in each request) until Codex compacts it. Type `/compact` in its terminal, or start a new session, to be rid of it sooner.
+- **With a model Codex does not know**, such as a local one, each request still holds the definition of every verb, about 180,000 characters. Codex loads them on demand only for the models it knows.
 
 **When a Codex session gets no verbs:**
 

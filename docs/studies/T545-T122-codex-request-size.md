@@ -96,8 +96,7 @@ cleanup 16,000, terminals 11,200, canvas 11,200, walks 11,100.
 | Risk                  | stays 20 times too big   | a model acts before it reads   | grows back most easily        |
 
 Ranges are gpt-6.1-sol and gpt-5.5. All three give each kind of session its own text, as Antigravity has. The drafts that
-were measured are in [`T545-T122/`](T545-T122/): with all verbs (5,240 characters), for a step (2,206), for messages only
-(1,288). C keeps sessions, messages and missions in the first text.
+were measured had 5,240 characters (all verbs), 2,206 (a step) and 1,288 (messages only). C keeps sessions, messages and missions in the first text.
 
 **I recommend B.** Its first text says how to find a verb, which topic to read before which family, what asks the user,
 which lines Harnu sends, and the safety rules. The topics are cut from the one guide, so there is no second copy to keep
@@ -121,13 +120,30 @@ call it, also when no topic was read.
 3. **With each new Codex version:** `request-size.mjs` on Codex's own catalog. It is to fail when Harnu adds more than
    8,500 characters, or when tool definitions are back in the request. CI has no Codex, so this one is run by hand.
 
+## 9. What was built (way B, 2027-01-01)
+
+The texts are `docs/harnu-features-codex.md`, `-step.md` and `-messages.md`. `src/main/providers/codex/guide.ts` cuts the
+topics from `docs/harnu-features.md`. Real Codex 0.180.0, the same measurement:
+
+| Harnu's part, tokens (characters) | gpt-6.1-sol   | gpt-5.5       | Target |
+| --------------------------------- | ------------- | ------------- | ------ |
+| A session you start               | 1,244 (5,635) | 1,675 (7,390) | 2,000  |
+| One an agent starts               | 519 (2,079)   | 950 (3,953)   | 1,500  |
+| One for a mission step            | 863 (3,429)   | 1,294 (5,303) | 1,500  |
+
+- All 15 topics come back whole with no question, in Ask, in Read only and under a profile that hides files. The longest
+  has 20,500 characters.
+- On gpt-5.5 `tool_search` finds each of Harnu's verbs by its name; on gpt-6.1-sol `ALL_TOOLS` lists them all.
+- A model Codex does not know still gets every definition: 179,500 characters for a session you start.
+- Results: `results/0.180.0/2027-01-01-request-built-*.json`. Not measured: whether a real model reads a topic first.
+
 ## Repeat it
 
 In `evals/t545-codex`, with a scratch folder `$S` outside `~/.codex`. Every Codex gets a throwaway home; no login is used.
 
 ```sh
 mkdir -p $S/bodies; export SPIKE_DIR=$S BODIES_DIR=$S/bodies
-MODELS=gpt-5.5 SCENARIOS=request-size.mjs ./run.sh       # also gpt-6.1-sol, spike-mock, a-local-model
+MODELS=gpt-5.5 SCENARIOS=request-size.mjs ./run.sh       # also gpt-6.1-sol, a-local-model
 MODEL=gpt-6.1-sol OUTSIDE_DIR=<a folder outside /tmp> SCENARIOS=request-ways.mjs ./run.sh   # also gpt-5.5
 CLAUDE_BIN=$(command -v claude) SCENARIOS=request-size-claude.mjs ./run.sh
 ```
