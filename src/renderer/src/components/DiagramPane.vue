@@ -39,6 +39,7 @@ import { CANVAS_ICON_PATHS } from './canvas/canvas-icons'
 import { rowWords } from './canvas/canvas-row'
 import { useCanvasGestures } from '../composables/useCanvasGestures'
 import { useCanvasArrows } from '../composables/useCanvasArrows'
+import { useCanvasMiddleStep } from '../composables/useCanvasMiddleStep'
 import { useCanvasImages } from '../composables/useCanvasImages'
 import { useCanvasKeys } from '../composables/useCanvasKeys'
 import {
@@ -604,6 +605,12 @@ const arrows = useCanvasArrows({
 })
 const { overlay: arrowOverlay, cursor: arrowCursor } = arrows
 
+// A shape dragged onto an arrow becomes its middle step.
+const middleStep = useCanvasMiddleStep({
+  ...{ graph, hostEl, bodyEl, activeTool, selectedIds: selection.selectedIds },
+  palette: () => palette
+})
+
 const nextStep = useCanvasNextStep({
   graph,
   bodyEl,
@@ -707,10 +714,11 @@ useCanvasKeys({
   write: arrows.writeSelected,
   arrowDrag: arrows.inFlight,
   gestures: {
-    inFlight: () => gestures.inFlight() || arrows.inFlight(),
+    inFlight: () => gestures.inFlight() || arrows.inFlight() || middleStep.inFlight(),
     cancelGesture: () => {
       cancelGesture()
       arrows.cancel()
+      middleStep.cancel()
     },
     holdSpace: gestures.holdSpace
   }
@@ -963,8 +971,9 @@ async function draw(source: CanvasDocument, fit = false): Promise<void> {
   // a Save.
   cancelErase()
   endPlaceTextBatch()
-  // Ghosts were placed around the shapes that were there.
+  // Ghosts were placed around the shapes that were there; a lit line was one of its arrows.
   nextStep.discard()
+  middleStep.cancel()
   // A render REPLACES every cell, so it must never reach dirty tracking or the
   // undo stack: rebuilding the board is the pane's own bookkeeping, not an edit
   // the operator made and could take back.
@@ -1126,6 +1135,7 @@ async function handleCanvasChanged(payload: { path: string; writerId?: string })
   // The echo of this pane's own Save — it already holds exactly what it wrote.
   if (payload.writerId === writerId) return
   nextStep.discard()
+  middleStep.cancel()
   if (unsaved.value) {
     staleOnDisk.value = true
     return
@@ -1515,7 +1525,11 @@ useFocusRegion(props.pane.id, rootEl, {
       ></div>
 
       <!-- The dots of the selected arrow and what a dragged end is aimed at. -->
-      <CanvasArrowOverlay :data="arrowOverlay" :ghosts="nextStep.ghosts.value" />
+      <CanvasArrowOverlay
+        :data="arrowOverlay"
+        :ghosts="nextStep.ghosts.value"
+        :lit="middleStep.lit.value"
+      />
 
       <!-- Inline rename. Positioned over the node itself rather than in a
            dialog: renaming a box is a one-word edit, and moving the operator's

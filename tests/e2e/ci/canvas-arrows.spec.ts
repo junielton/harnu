@@ -3805,7 +3805,7 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await onlyMoved(before, 'n-c')
     })
 
-    await test.step('a frame lights nothing', async () => {
+    await test.step('a frame lights nothing, and stays', async () => {
       await showBoard(
         shapeBoard(
           [
@@ -3823,7 +3823,9 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await page.mouse.move(...xy(await under(0)), { steps: 8 })
       await expect(light).toHaveCount(0)
       await page.mouse.up()
-      await onlyMoved(before, 'n-f')
+      // A drag never moves a frame.
+      await expect(light).toHaveCount(0)
+      expect(await boardNow()).toEqual(before)
     })
 
     await test.step('two shapes dragged together light nothing', async () => {
