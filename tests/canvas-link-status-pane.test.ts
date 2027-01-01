@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
+import type { Graph } from '@antv/x6'
 import { setActivePinia, createPinia } from 'pinia'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
@@ -280,5 +281,46 @@ describe('asks only while seen', () => {
     await pass(600_000)
     expect(asked).toEqual([])
     expect(reads).toBe(1)
+  }, 60_000)
+})
+
+describe('keeps what it says current', () => {
+  const chip = (w: VueWrapper, at: number): string =>
+    w.element.querySelectorAll('[data-canvas-link-chip]')[at]?.getAttribute('aria-label') ?? ''
+
+  it('in the words of the language the app changes to', async () => {
+    putBoard(LINKS, 1)
+    const w = await open(false)
+    const en = i18n.global.t('diagramPane.links.state.open')
+    await until('the state is drawn', () => chip(w, 1) === `#1 · ${en}`)
+    const before = i18n.global.locale.value
+    try {
+      i18n.global.locale.value = 'pt-BR'
+      const pt = i18n.global.t('diagramPane.links.state.open')
+      expect(pt).not.toBe(en)
+      await until('the words change', () => chip(w, 1) === `#1 · ${pt}`)
+    } finally {
+      i18n.global.locale.value = before
+    }
+  }, 60_000)
+
+  it('and asks again when a link is added or removed on the board', async () => {
+    putBoard([{ kind: 'card', ref: 'T1' }], 1)
+    const w = await open(false)
+    await until('it asks', () => asked.length === 1)
+    const node = (w.vm as unknown as { graph: Graph }).graph.getCellById('n0')
+    const withLinks = (links: { kind: string; ref: string }[]): void => {
+      const data = node.getData() as { props: Record<string, unknown> }
+      node.setData(
+        { ...data, props: { ...data.props, links: links.map((l) => ({ ...l, by: 'operator' })) } },
+        { overwrite: true }
+      )
+    }
+    withLinks(LINKS.slice(0, 2))
+    await until('it asks for both', () => asked.length === 2)
+    expect(asked[1]).toEqual(SET)
+    withLinks(LINKS.slice(1, 2))
+    await until('it asks for the one left', () => asked.length === 3)
+    expect(asked[2]).toEqual(['pr:1'])
   }, 60_000)
 })

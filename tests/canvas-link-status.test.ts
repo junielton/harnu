@@ -1,12 +1,14 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
+import { EventEmitter } from 'node:events'
 import { dirname, join } from 'node:path'
 
 const h = vi.hoisted(() => ({
   roots: [] as string[],
   /** Every `gh` call that did not go through the shared reader. */
-  direct: [] as string[][]
+  direct: [] as string[][],
+  handlers: new Map<string, (event: unknown, args: unknown) => unknown>()
 }))
 
 vi.mock('electron', () => ({
@@ -14,7 +16,12 @@ vi.mock('electron', () => ({
   dialog: {},
   shell: {},
   BrowserWindow: class {},
-  ipcMain: { handle: (): void => {}, on: (): void => {} }
+  ipcMain: {
+    handle: (channel: string, fn: (event: unknown, args: unknown) => unknown): void => {
+      h.handlers.set(channel, fn)
+    },
+    on: (): void => {}
+  }
 }))
 vi.mock('../src/main/markdown-read', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/main/markdown-read')>()
@@ -33,12 +40,14 @@ import {
   createLinkStatus,
   LINK_STATE_WORDS,
   prState,
+  watchDir,
   type LinkStateEntry,
   type LinkStatusDeps
 } from '../src/main/canvas-link-status'
 import {
   canvasLinkStatus,
   lookupCanvasLinks,
+  registerCanvasLinkHandlers,
   watchCanvasLinks,
   dropCanvasLinkPane
 } from '../src/main/canvas-links'
@@ -193,13 +202,14 @@ let calls: string[][]
 let throttle: ThrottleState
 let paused: boolean
 
-function fakeReader(): void {
+function fakeReader(fails?: () => Error): void {
   calls = []
   throttle = 'normal'
   paused = false
   reader = createGithubReader({
     runGh: async (args) => {
       calls.push([...args])
+      if (fails) throw fails()
       return { stdout: JSON.stringify(PRS), stderr: '' }
     },
     now: () => Date.now(),
@@ -230,6 +240,11 @@ async function hour(each?: (second: number) => Promise<void>): Promise<void> {
     await vi.advanceTimersByTimeAsync(1000)
     await each?.(second)
   }
+}
+
+/** Time passes under the faked clock, a second at a time. */
+async function pass(ms: number): Promise<void> {
+  for (let t = 0; t < ms; t += 1000) await vi.advanceTimersByTimeAsync(1000)
 }
 
 const watching = async (pane: string, folder: string): Promise<LinkStateEntry[]> => {
@@ -330,6 +345,68 @@ describe('costs nothing more', () => {
       { kind: 'pr', ref: '2', state: 'merged' }
     ])
     expect(h.direct).toEqual([])
+  }, 120_000)
+
+  const readCanvas = async (): Promise<string[]> => {
+    const res = await WIRED_TOOLS.find((t) => t.op === 'read_canvas')!.handler!(
+      { folder: trees[0], path: BOARD },
+      { folder: trees[0], folders: h.roots, denyFolders: [], bridge: undefined } as never
+    )
+    const text = (res.content[0] as { text: string }).text
+    const answer = JSON.parse(text) as { shapes: { links: { state: string }[] }[] }
+    return answer.shapes.flatMap((shape) => shape.links.map((link) => link.state))
+  }
+
+  const ghError =
+    (more: Record<string, unknown>): (() => Error) =>
+    () =>
+      Object.assign(new Error('gh failed'), more)
+
+  it.each([
+    ['a 502', ghError({ code: 1, stderr: 'HTTP 502: Bad Gateway' })],
+    ['a timeout', ghError({ killed: true, signal: 'SIGTERM', stderr: '' })],
+    [
+      'a repository that cannot be seen',
+      ghError({ code: 1, stderr: 'GraphQL: Could not resolve to a Repository with the name' })
+    ],
+    ['gh missing', ghError({ code: 'ENOENT' })]
+  ])(
+    'a failed read counts as a read: %s',
+    async (_name, fails) => {
+      fakeReader(fails)
+      for (let i = 0; i < 50; i++) {
+        expect(new Set(await readCanvas())).toEqual(new Set(['Status not known']))
+      }
+      expect(calls).toHaveLength(2)
+
+      // A board on screen and read_canvas share that one read, and the one after each age.
+      await watching('1:a', trees[0])
+      for (let i = 0; i < 50; i++) await readCanvas()
+      await pass(30_000)
+      expect(calls).toHaveLength(2)
+      await pass(30_000)
+      await until('the age has passed', () => reads() === 2)
+      for (let i = 0; i < 50; i++) await readCanvas()
+      expect(calls).toHaveLength(4)
+
+      // A refresh by hand in the PR stack still asks at once.
+      await loadPrStack(main, [], {})
+      expect(calls).toHaveLength(6)
+      await readCanvas()
+      expect(calls).toHaveLength(6)
+    },
+    120_000
+  )
+
+  it('an hour of a failing gh is no more calls than an hour of a good one', async () => {
+    fakeReader(ghError({ code: 1, stderr: 'HTTP 502: Bad Gateway' }))
+    await watching('1:a', trees[0])
+    await until('the first read', () => reads() === 1)
+    await hour(async (second) => {
+      if (second % 60 === 30) await readCanvas()
+    })
+    expect(calls.length).toBeLessThanOrEqual(124)
+    expect(calls.length).toBeGreaterThanOrEqual(110)
   }, 120_000)
 
   it('leaves an open roadmap board getting its own changes', async () => {
@@ -458,7 +535,7 @@ describe('what is watched', () => {
   it('with no watcher to give, the states are read when asked and nothing throws', async () => {
     putCard('T1', 'ready')
     const deps: LinkStatusDeps = {
-      locate: async () => ({ root: main, cardDir: cardDir(), repo: null }),
+      locate: async () => ({ root: main, top: main, cardDir: cardDir(), repo: null }),
       readPrs: async () => ({ status: 'failed', current: null, previous: null }),
       lastPrs: () => null,
       ageMs: () => 59_000,
@@ -541,4 +618,228 @@ describe('what is watched', () => {
     expect(calls).toEqual([])
     expect(canvasLinkStatus.open()).toMatchObject({ timers: 0 })
   })
+})
+
+// ---- a cards folder that is taken away ---------------------------------------
+
+const run = (file: string, args: string[], cwd: string): Promise<void> =>
+  new Promise((done, failedRun) => {
+    execFile(file, args, { cwd }, (error) => (error ? failedRun(error) : done()))
+  })
+
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
+describe('a cards folder that is taken away', () => {
+  const ONE = [{ kind: 'card', ref: 'T320' }]
+  let told: string[]
+  /** The state the pane was told last. */
+  const state = (): string => told[told.length - 1]
+  const becomes = async (want: string, what: string): Promise<void> => {
+    const deadline = Date.now() + 4000
+    while (state() !== want) {
+      if (Date.now() > deadline) throw new Error(`stale ${what}: ${state()}, not ${want}`)
+      await sleep(10)
+    }
+  }
+  const open = async (): Promise<void> => {
+    const answer = await watchCanvasLinks('1:a', join(trees[0], BOARD), ONE, (changed) =>
+      told.push(...changed.map((c) => c.state))
+    )
+    told.push(...answer.map((c) => c.state))
+  }
+
+  beforeEach(() => {
+    makeRepo()
+    fakeReader()
+    told = []
+  })
+  afterEach(() => {
+    canvasLinkStatus.closeAll()
+    usePrReaderForTest(null)
+    rmSync(base, { recursive: true, force: true })
+  })
+
+  it('is followed through fifty checkouts that remove and remake it', async () => {
+    const commit = (branch: string, name: string, status: string): void => {
+      git(main, 'checkout', '-q', '-b', branch, 'main')
+      put(join(cardDir(), name), cardText('T320', status))
+      git(main, 'add', '-f', cardDir())
+      git(main, 'commit', '-q', '-m', branch)
+      git(main, 'checkout', '-q', 'main')
+    }
+    commit('card-one', 'moving.md', 'ready')
+    commit('card-two', 'moved.md', 'review')
+    git(main, 'checkout', '-q', 'card-one')
+    await open()
+    expect(state()).toBe('ready')
+    for (let i = 1; i <= 50; i++) {
+      await run('git', ['checkout', '-q', 'card-two'], main)
+      await becomes('review', `after checkout ${i}`)
+      put(join(cardDir(), 'moved.md'), cardText('T320', 'done'))
+      await becomes('done', `after a write in checkout ${i}`)
+      await run('git', ['checkout', '-q', '-f', 'card-one'], main)
+      await becomes('ready', `after checkout back ${i}`)
+    }
+  }, 180_000)
+
+  it('is followed through rm -rf and mkdir from a shell', async () => {
+    const file = join(cardDir(), 'T320-made-up.md')
+    putCard('T320', 'ready')
+    await open()
+    for (let i = 1; i <= 50; i++) {
+      const status = i % 2 ? 'review' : 'in-progress'
+      await run('sh', ['-c', 'rm -rf "$1" && mkdir "$1"', 'sh', cardDir()], main)
+      await run('sh', ['-c', 'printf "%s" "$1" > "$2"', 'sh', cardText('T320', status), file], main)
+      await becomes(status, `after remake ${i}`)
+    }
+  }, 180_000)
+
+  it('goes with its project: nothing above it is watched, and the last state stays', async () => {
+    putCard('T320', 'review')
+    await open()
+    expect(canvasLinkStatus.open()).toMatchObject({ watchers: 1 })
+    rmSync(main, { recursive: true, force: true })
+    const deadline = Date.now() + 4000
+    while (canvasLinkStatus.open().watchers !== 0 && Date.now() < deadline) await sleep(20)
+    await sleep(1500)
+    expect(canvasLinkStatus.open()).toMatchObject({ panes: 1, watchers: 0 })
+    expect(told).toEqual(['review'])
+  }, 30_000)
+
+  it('is never looked for above its project', async () => {
+    let changes = 0
+    let gone = 0
+    const within = main
+    const watcher = watchDir(
+      cardDir(),
+      () => changes++,
+      () => gone++,
+      within
+    )
+    expect(watcher).not.toBeNull()
+    rmSync(main, { recursive: true, force: true })
+    await sleep(500)
+    expect(gone).toBe(1)
+    const seen = changes
+    writeFileSync(join(base, 'beside-it'), '')
+    await sleep(300)
+    expect(changes).toBe(seen)
+    watcher!.close()
+    expect(
+      watchDir(
+        cardDir(),
+        () => {},
+        () => {},
+        within
+      )
+    ).toBeNull()
+  }, 30_000)
+
+  it('is the one the cards were read from, the old .capy one too', async () => {
+    const old = join(main, '.capy', 'memory', 'roadmap', 'old.md')
+    rmSync(join(main, '.harnu', 'memory'), { recursive: true, force: true })
+    put(old, cardText('T320', 'ready'))
+    await open()
+    expect(state()).toBe('ready')
+    put(old, cardText('T320', 'done'))
+    await becomes('done', 'after a write in the old folder')
+    // The copy to the new folder is seen too, and the new folder is the one read from then on.
+    put(join(cardDir(), 'new.md'), cardText('T320', 'review'))
+    await becomes('review', 'after the new folder appeared')
+    put(join(cardDir(), 'new.md'), cardText('T320', 'in-progress'))
+    await becomes('in-progress', 'after a write in the new folder')
+  }, 30_000)
+})
+
+// ---- the watcher's own rules -------------------------------------------------
+
+describe('the watch', () => {
+  let opened: number
+  let closed: number
+  let change: () => void
+  const deps = (): LinkStatusDeps => ({
+    locate: async () => ({ root: main, top: main, cardDir: cardDir(), repo: null }),
+    readPrs: async () => ({ status: 'failed', current: null, previous: null }),
+    lastPrs: () => null,
+    ageMs: () => 59_000,
+    onRead: () => () => {},
+    now: () => Date.now(),
+    setTimeout: (fn, ms) => setTimeout(fn, ms),
+    clearTimeout: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
+    watchDir: (_dir, changed) => {
+      opened++
+      change = changed
+      return { close: () => void closed++ }
+    }
+  })
+  const one = [{ kind: 'card', ref: 'T1' }]
+  const nothing = (): void => {}
+
+  beforeEach(() => {
+    makeRepo()
+    fakeReader()
+    opened = 0
+    closed = 0
+  })
+  afterEach(() => {
+    canvasLinkStatus.closeAll()
+    usePrReaderForTest(null)
+    rmSync(base, { recursive: true, force: true })
+  })
+
+  it('is opened once, not again for each pane that comes or goes', async () => {
+    putCard('T1', 'ready')
+    const status = createLinkStatus(deps())
+    for (let i = 0; i < 10; i++) await status.watch(`1:p${i}`, 'x', one, nothing)
+    for (let i = 0; i < 9; i++) status.drop(`1:p${i}`)
+    expect([opened, closed]).toEqual([1, 0])
+    status.drop('1:p9')
+    expect([opened, closed]).toEqual([1, 1])
+  })
+
+  it('gathers events that come together, and never for more than a second', async () => {
+    putCard('T1', 'ready')
+    const status = createLinkStatus(deps())
+    const sent: string[] = []
+    await status.watch('1:a', 'x', one, (changed) => sent.push(...changed.map((c) => c.state)))
+
+    // Two writes 20 ms apart are read once, as they end up.
+    putCard('T1', 'review')
+    change()
+    await sleep(20)
+    putCard('T1', 'done')
+    change()
+    await sleep(400)
+    expect(sent).toEqual(['done'])
+
+    // Events that keep coming do not hold the read back.
+    putCard('T1', 'backlog')
+    const from = Date.now()
+    while (Date.now() - from < 1600) {
+      change()
+      await sleep(40)
+    }
+    expect(sent).toEqual(['done', 'backlog'])
+    status.closeAll()
+  }, 20_000)
+
+  it.each(['render-process-gone', 'did-navigate', 'destroyed'])(
+    'of a window is let go on %s',
+    async (event) => {
+      putCard('T1', 'ready')
+      registerCanvasLinkHandlers()
+      const sender = Object.assign(new EventEmitter(), {
+        id: Math.floor(Math.random() * 1e9),
+        isDestroyed: () => false,
+        send: () => {}
+      })
+      await h.handlers.get('canvas:links-watch')!(
+        { sender },
+        { path: join(main, BOARD), links: one, pane: 'p' }
+      )
+      expect(canvasLinkStatus.open()).toMatchObject({ panes: 1, watchers: 1 })
+      sender.emit(event)
+      expect(canvasLinkStatus.open()).toEqual({ panes: 0, watchers: 0, timers: 0 })
+    }
+  )
 })

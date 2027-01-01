@@ -954,6 +954,33 @@ describe('says how linked work is going', () => {
     }
   })
 
+  it('judges the folders the data is read from, not the one the caller named', async () => {
+    // The shared list is at hand, so a state of it could be answered without asking.
+    await read(main, { path: REL })
+    const asked = calls.length
+    const unknown = Array(6).fill('Status not known')
+
+    const sub = path.join(worktree, 'docs')
+    put(sub, REL, board)
+    known.roots = [main, worktree]
+    expect(states(await read(sub, { path: REL }, [main])).slice(0, 6)).toEqual(unknown)
+
+    const moved = `${worktree}-moved`
+    await fs.rename(worktree, moved)
+    known.roots = [main, moved]
+    clearRootCache()
+    put(moved, REL, board)
+    expect(states(await read(moved, { path: REL }, [main])).slice(0, 6)).toEqual(unknown)
+    expect(calls).toHaveLength(asked)
+  })
+
+  it('and says nothing when only the cards folder is blocked', async () => {
+    put(worktree, REL, board)
+    const a = await read(worktree, { path: REL }, [path.join(main, '.harnu', 'memory')])
+    expect(states(a).slice(0, 6)).toEqual(Array(6).fill('Status not known'))
+    expect(calls).toEqual([])
+  })
+
   it('says nothing of a project whose main folder is blocked, and reads nothing of it', async () => {
     put(worktree, REL, board)
     const a = await read(worktree, { path: REL }, [main])
