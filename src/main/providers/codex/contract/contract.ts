@@ -231,6 +231,14 @@ export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
       'Run evals/t545-codex/run.sh with SCENARIOS=approvals.mjs ONLY=sandbox against the new version.'
   },
   {
+    id: 'workspace-folder-in-every-root',
+    claim:
+      'A `project_roots` entry reaches the request as the model wrote it, `subpath` included. The answer to a request for more permissions names what it gives: that folder under every workspace root of the turn, an absolute `subpath` as that folder itself, `..` by the text, links not followed. The answer to `thread/resume` during the turn names its roots (`runtimeWorkspaceRoots`).',
+    evidence: 'docs/studies/T545-BUG37-codex-experimental-mode.md (BUG-37, on 0.180.0)',
+    recheck:
+      'Run evals/t545-codex/run.sh with SCENARIOS=approvals.mjs ONLY=access against the new version.'
+  },
+  {
     id: 'thread-name-resume',
     claim:
       'A thread started over the app-server opens in `codex --remote … resume <id>` only after `thread/name/set`.',
@@ -285,7 +293,7 @@ export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
   {
     id: 'reviewer-set-later',
     claim:
-      '`thread/settings/update` (experimental) with `approvalsReviewer: "user"`, from a second connection, holds for the next turns of an open thread, `/new` and `/clear` included, and is saved with the conversation. The answer to a later `thread/resume` says who reviews then.',
+      '`thread/settings/update` (experimental) with `approvalsReviewer: "user"`, from a second connection, holds for the next turns of an open thread, `/new`, `/clear` and one that `thread/read` cannot describe included, and is saved with the conversation. The answer to a later `thread/resume` says who reviews then.',
     evidence: `${RECHECKED}, R10`,
     recheck:
       'Run evals/t545-codex/run.sh with SCENARIOS=reviewer.mjs, then moves.mjs, against the new version.'

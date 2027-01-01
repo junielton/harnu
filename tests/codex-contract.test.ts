@@ -129,6 +129,7 @@ describe('Codex CLI contract', () => {
       'experimental-adds-only',
       'left-out-access-shows',
       'more-access-keeps-sandbox',
+      'workspace-folder-in-every-root',
       'thread-name-resume',
       'first-answer-wins',
       'late-answer-silent',

@@ -660,6 +660,8 @@ interface PtyRec {
   agent?: AgentPtyIdentity
   /** T545 F5: the conversations its terminal was on before `agent.nativeId`. */
   leftNativeIds?: Set<string>
+  /** T545 stp-10: its terminal went to another one that the row did not follow (`terminalLeft`). */
+  terminalLeft?: true
   /**
    * T257: the `--session-id` a `claude-new` spawn was handed, which is the sid its mod binding
    * reports. Lets the review selection find the PTY of a companion that has no binding yet.
@@ -1081,7 +1083,7 @@ export function messageToolGap(sessionKey: string): 'no-tool' | 'tool-lost' | 'm
   const rec = ptys.get(sessionIndex.getPtyId(sessionKey) ?? '')
   if (!rec?.mcp || !opensMessages(rec.mcp.scope)) return undefined
   if (!rec.mcp.live()) return 'tool-lost'
-  return rec.leftNativeIds?.size ? 'moved' : undefined
+  return rec.leftNativeIds?.size || rec.terminalLeft ? 'moved' : undefined
 }
 
 /** Whether it can. */
@@ -1174,6 +1176,17 @@ addRouterSink(({ provider, event }) => {
     if (launching || a.nativeId === event.nativeId) continue
     if (a.nativeId !== null) (rec.leftNativeIds ??= new Set()).add(a.nativeId)
     a.nativeId = event.nativeId
+  }
+})
+
+/** T545 stp-10: its terminal went to another conversation, and the row stays. For this process's life. */
+addRouterSink(({ provider, event }) => {
+  if (event.type !== 'session.metadata.updated' || !event.metadata.terminalLeft) return
+  for (const rec of ptys.values()) {
+    const a = rec.agent
+    if (a?.provider === provider && a.harnuSessionId === event.ref.harnuSessionId) {
+      rec.terminalLeft = true
+    }
   }
 })
 

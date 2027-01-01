@@ -16,6 +16,9 @@ function only(v: unknown, keys: readonly string[]): Obj | null {
   return Object.keys(v).every((k) => keys.includes(k)) ? (v as Obj) : null
 }
 
+/** What comes before a folder named by the workspace: Codex means it under every root of the turn. */
+export const IN_ROOTS = ':workspace_roots/'
+
 /** The names Codex's own terminal uses; `:root` is the whole disk. */
 const SPECIAL = new Map<unknown, string>([
   ['root', '/'],
@@ -32,7 +35,7 @@ function specialPath(v: unknown): string | null {
   const subpath = special.subpath ?? null
   if (subpath === null) return name
   const within = special.kind === 'project_roots' && typeof subpath === 'string' && subpath !== ''
-  return within ? `${name}/${subpath}` : null
+  return within ? `${IN_ROOTS}${subpath}` : null
 }
 
 const absolute = (v: unknown): string | null => (typeof v === 'string' && isAbsolute(v) ? v : null)

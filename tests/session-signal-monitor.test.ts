@@ -489,6 +489,22 @@ describe('a session whose requests a model answers', () => {
     ])
   })
 
+  it('that a read-only session may have written is told apart, and taken back', () => {
+    const h = harness()
+    h.route(started)
+    const says = (metadata: object): void =>
+      h.route({ ref, at: 1, type: 'session.metadata.updated', metadata } as AdapterEvent)
+    says({ readOnly: 'holds' })
+    says({ readOnlySoFar: 'maybe-not' })
+    expect(h.changes.at(-1)).toMatchObject({ readOnly: true, mayHaveWritten: true })
+    expect(h.changes.at(-1)).not.toHaveProperty('canWrite')
+    says({ readOnlySoFar: 'held' })
+    expect(h.changes.at(-1)).not.toHaveProperty('mayHaveWritten')
+    says({ readOnlySoFar: 'maybe-not' })
+    h.route({ ref, at: 1, type: 'session.ended' } as AdapterEvent)
+    expect(h.m.snapshot()).toEqual([])
+  })
+
   it('what Harnu could not see of the requests is told, and taken back', () => {
     const h = harness()
     h.route(started)
@@ -655,16 +671,18 @@ describe('a warning when the row moves to another conversation', () => {
       expect(w.marked()).toEqual(['C'])
     })
 
-    it.each([{ readOnly: 'holds' }, { requestsSeen: 'none' }, { requestsSeen: 'not-all' }])(
-      'and %o ends with the session',
-      (metadata) => {
-        const w = world(launched)
-        w.says(metadata)
-        expect(w.marked()).toEqual(['A'])
-        w.ends()
-        expect(w.marked()).toEqual([])
-      }
-    )
+    it.each([
+      { readOnly: 'holds' },
+      { readOnlySoFar: 'maybe-not' },
+      { requestsSeen: 'none' },
+      { requestsSeen: 'not-all' }
+    ])('and %o ends with the session', (metadata) => {
+      const w = world(launched)
+      w.says(metadata)
+      expect(w.marked()).toEqual(['A'])
+      w.ends()
+      expect(w.marked()).toEqual([])
+    })
   })
 
   it('never clears the mark of a session that runs the old one again', () => {

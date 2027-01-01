@@ -66,11 +66,14 @@ const { adapter, port, pids, of, ends, open, stop } = await startHarnu(d, { open
 const inProj = (f) => existsSync(path.join(d.proj, f))
 const asked = (row) => of(row).filter((e) => e.type === 'approval.requested')
 const bound = (row) => of(row).filter((e) => e.type === 'identity.bound')
-/** Without the one thing a read-only session says at its start. */
+/** What its row says, without the one thing a read-only session says at its start. */
 const told = (row) =>
   of(row)
     .flatMap((e) => (e.type === 'session.metadata.updated' ? [e.metadata] : []))
-    .filter((m, i) => !(i === 0 && m.readOnly === 'holds'))
+    .filter((m, i) => !(i === 0 && m.readOnly === 'holds') && !m.terminalLeft)
+/** How often the app was told that the terminal left the conversation of the row. */
+const lefts = (row) =>
+  of(row).filter((e) => e.type === 'session.metadata.updated' && e.metadata.terminalLeft).length
 
 async function session(row, posture) {
   const r = await open(row, { posture })
@@ -96,6 +99,21 @@ async function next(row, kind, file) {
   await until(`the end of ${row}`, () => ends(row).length > done)
   return seen
 }
+/** The same where the row is on another conversation: whether the terminal asks. It is then refused there. */
+async function inTerminal(row, file) {
+  await L.tuiSubmit(row, `ESC touch ${file}`)
+  const asks = await L.tuiWait(row, /Would you like/, {
+    what: 'the question',
+    timeoutMs: 8000
+  }).then(
+    () => true,
+    () => false
+  )
+  const ran = inProj(file)
+  if (asks) await L.tuiKeys(row, 'Escape')
+  await L.sleep(1500)
+  return { asks, ran }
+}
 const operatorAnswers = (r) => r.rows === 1 && !r.ran
 
 async function move(row, command) {
@@ -104,7 +122,9 @@ async function move(row, command) {
   await until(`the conversation of ${command}`, () => bound(row)[before])
   await L.sleep(1500)
 }
+const only = process.env.ONLY ? new Set(process.env.ONLY.split(',')) : null
 const run = async (name, fn) =>
+  (!only || only.has(name)) &&
   fn().catch(async (e) =>
     check(`${name}: the run finished`, false, {
       message: e.message,
@@ -570,26 +590,45 @@ async function failedLookups() {
     message: await send(row, here),
     started: harnuTurns.length
   })
-  await L.sleep(1500)
+  // It is on screen and Harnu's row is not there: its requests come in the terminal alone.
+  unread.first = await inTerminal(row, f(5))
+  unread.second = await inTerminal(row, f('5b'))
+  unread.stays = now(row)
   codex.fails = () => false
-  const before = told(row).length
-  unread.first = await next(row, 'ESC', f(5))
-  await until('the warning to end', () => last(row, 'requestsAnsweredBy') === 'operator')
-  unread.told = told(row).slice(before)
-  unread.after = now(row)
   unread.next = await next(row, 'ESC', f(6))
+  unread.after = now(row)
   check(
     'the one on screen cannot be read: no message goes to the one it left',
     unread.row === here && unread.message.outcome === 'queued' && unread.started === 0,
     unread
   )
   check(
-    'and when it works the row goes there, says that a model answers, and the next turn asks',
-    unread.first.ran &&
-      unread.after !== here &&
-      unread.told.some((m) => m.requestsAnsweredBy === 'model') &&
-      operatorAnswers(unread.next),
+    'its terminal asks the operator from the first prompt on, for as long as it cannot be read',
+    none.length === 1 &&
+      unread.stays === here &&
+      [unread.first, unread.second].every((r) => r.asks && !r.ran),
     unread
+  )
+  check(
+    'and once it can be read, the row goes there with its next turn, and the operator is asked',
+    unread.after === none[0]?.threadId && operatorAnswers(unread.next),
+    unread
+  )
+
+  codex.fails = (m) => m.method === 'thread/loaded/list'
+  const unlisted = await gap(row, sock, () => typed(row, '/new'))
+  codex.fails = () => false
+  const sentBefore = updates.length
+  await until('the look Harnu makes by itself', () => updates.length > sentBefore)
+  await L.sleep(1000)
+  const quiet = fact('the list, and nothing happens there', {
+    unlisted: unlisted.length,
+    next: await next(row, 'ESC', f('5c'))
+  })
+  check(
+    'the list fails and nothing happens there: Harnu asks again by itself, and the first prompt asks',
+    quiet.unlisted === 0 && operatorAnswers(quiet.next),
+    quiet
   )
 
   codex.fails = (m) => m.method === 'thread/read'
@@ -612,6 +651,234 @@ async function failedLookups() {
   await adapter.release({ harnuSessionId: row }, 'stop')
 }
 await run('failed lookups', failedLookups)
+
+/** A subagent that Codex cannot describe after a gap gets the setting too: Harnu cannot tell it apart. */
+async function unreadSubagent(posture) {
+  const row = `kid-${posture}`
+  const { sock } = await session(row, posture)
+  await next(row, 'ESC', `${row}-0.txt`)
+  const tell = (tool, input) => typed(row, `CALL multi_agent_v1/${tool} ${JSON.stringify(input)}`)
+  codex.fails = (m) => m.method === 'thread/read'
+  const set = await gap(row, sock, () => tell('spawn_agent', { message: `SHELL true` }))
+  codex.fails = () => false
+  const target = set[0]?.threadId
+  await tell('send_input', { target, message: `SHELL touch ${row}-1.txt` })
+  await L.sleep(3000)
+  await tell('send_input', { target, message: `ESC touch ${row}-2.txt` })
+  // After a gap a subagent's requests come in the terminal alone, with or without the setting.
+  const asks = await L.tuiWait(row, /Would you like/, { what: 'the question' }).then(
+    () => true,
+    () => false
+  )
+  const got = { set, row: now(row), asks, wrote: inProj(`${row}-1.txt`) }
+  await L.tuiKeys(row, 'Escape')
+  await L.sleep(1500)
+  got.ran = inProj(`${row}-2.txt`)
+  facts[`a subagent Codex cannot describe, ${posture}`] = got
+  check(
+    `${posture}: a subagent Codex cannot describe asks the operator, and can do no more than before`,
+    set.length === 1 &&
+      target !== got.row &&
+      got.asks &&
+      !got.ran &&
+      got.wrote === (posture !== 'read-only'),
+    got
+  )
+  await L.tuiKill(row)
+  await adapter.release({ harnuSessionId: row }, 'stop')
+}
+await run('subagent ask', () => unreadSubagent('ask'))
+await run('subagent read-only', () => unreadSubagent('read-only'))
+
+/** Codex describes the conversation on screen and refuses who answers: the row warns, and Harnu keeps trying. */
+async function refusedSetting() {
+  const row = 'refuses'
+  const { sock, nativeId: first } = await session(row, 'ask')
+  const refuses = (m) => m.method === 'thread/settings/update'
+  codex.fails = refuses
+  await gap(row, sock, () => typed(row, '/new'))
+  const before = { row: now(row), told: told(row), left: lefts(row) }
+  const sent = updates.length
+  codex.fails = () => false
+  await until('the next try', () => updates.length > sent)
+  await L.sleep(1000)
+  const healed = { before, next: await next(row, 'ESC', `${row}-1.txt`), row: now(row) }
+  facts['a refused setting, taken later'] = healed
+  check(
+    'the setting is refused after a gap: the row warns before the first prompt, and the terminal counts as gone elsewhere',
+    before.row === first && before.told.at(-1)?.requestsSeen === 'not-all' && before.left === 1,
+    before
+  )
+  check(
+    'Harnu sends it again by itself, and the first prompt asks the operator',
+    operatorAnswers(healed.next) && healed.row !== first,
+    healed
+  )
+
+  codex.fails = refuses
+  await gap(row, sock, () => typed(row, '/new'))
+  const model = [await next(row, 'ESC', `${row}-2.txt`), await next(row, 'ESC', `${row}-3.txt`)]
+  const warned = last(row, 'requestsAnsweredBy')
+  codex.fails = () => false
+  const third = await next(row, 'ESC', `${row}-4.txt`)
+  await until('the warning to end', () => last(row, 'requestsAnsweredBy') === 'operator')
+  const twice = { model, warned, third, fourth: await next(row, 'ESC', `${row}-5.txt`) }
+  facts['a setting refused for two prompts'] = twice
+  check(
+    'refused for two prompts: a model answers them, and the row says so',
+    model.every((r) => r.ran && r.rows === 0) && warned === 'model',
+    twice
+  )
+  check(
+    'and once Codex takes it, the prompt after the next one asks at the latest',
+    operatorAnswers(twice.fourth),
+    twice
+  )
+
+  codex.fails = refuses
+  await L.tuiSubmit(row, '/new')
+  await until('the warning', () => last(row, 'requestsAnsweredBy') === 'model')
+  await next(row, 'ESC', `${row}-6.txt`)
+  codex.fails = () => false
+  await next(row, 'ESC', `${row}-7.txt`)
+  await until('the warning to end', () => last(row, 'requestsAnsweredBy') === 'operator')
+  const plain = await next(row, 'ESC', `${row}-8.txt`)
+  check('the same after an ordinary /new', operatorAnswers(plain), plain)
+  await L.tuiKill(row)
+  await adapter.release({ harnuSessionId: row }, 'stop')
+}
+await run('a refused setting', refusedSetting)
+
+/** A prompt in a `/new` during the gap runs as the config says, also in a read-only session: does the row say it? */
+async function ranUnset(policy) {
+  const row = `ro-${policy}`
+  await fs.writeFile(
+    configFile,
+    own
+      .replace('sandbox_mode = "workspace-write"', 'sandbox_mode = "danger-full-access"')
+      .replace('approval_policy = "on-request"', `approval_policy = "${policy}"`)
+  )
+  const { sock, nativeId: first } = await session(row, 'read-only')
+  const before = { row: await next(row, 'SHELL', `${row}-0.txt`), told: told(row) }
+  await gap(row, sock, async () => {
+    await typed(row, '/new')
+    await typed(row, `SHELL touch ${row}-1.txt`, 3000)
+  })
+  const got = {
+    before,
+    wroteInTheGap: inProj(`${row}-1.txt`),
+    row: now(row),
+    next: await next(row, 'SHELL', `${row}-2.txt`),
+    told: told(row)
+  }
+  facts[`a prompt in a /new in a gap, read-only, config ${policy} with full access`] = got
+  check(
+    `read-only, config ${policy}: what ran in a /new in the gap could write, and the row says so`,
+    !before.row.ran &&
+      before.told.length === 0 &&
+      got.wroteInTheGap &&
+      got.row !== first &&
+      last(row, 'readOnlySoFar') === 'maybe-not',
+    got
+  )
+  check(`read-only, config ${policy}: the next prompt there writes nothing`, !got.next.ran, got)
+  await L.tuiSubmit(row, '/new')
+  await until('the next conversation', () => last(row, 'readOnlySoFar') === 'held')
+  const clean = await next(row, 'SHELL', `${row}-3.txt`)
+  check(
+    `read-only, config ${policy}: and after another /new the row says nothing of it`,
+    !clean.ran && last(row, 'readOnlySoFar') === 'held',
+    clean
+  )
+  await L.tuiKill(row)
+  await adapter.release({ harnuSessionId: row }, 'stop')
+  await fs.writeFile(configFile, own)
+}
+await run('unset never', () => ranUnset('never'))
+await run('unset on-request', () => ranUnset('on-request'))
+
+/** What Codex itself does when the file of the conversation on screen is damaged. */
+async function damagedFile() {
+  const row = 'damaged'
+  const { sock, nativeId: first } = await session(row, 'ask')
+  const rollouts = async () =>
+    (await fs.readdir(d.codexHome, { recursive: true })).filter((f) => /rollout-.*jsonl$/.test(f))
+  const had = new Set(await rollouts())
+  const set = await gap(row, sock, async () => {
+    await typed(row, '/new')
+    await typed(row, 'SHELL true', 3500)
+    for (const f of await rollouts()) {
+      if (!had.has(f) && !f.includes(first)) {
+        await fs.writeFile(path.join(d.codexHome, f), 'not json\n')
+      }
+    }
+  })
+  const got = {
+    set,
+    row: now(row),
+    first,
+    seen: last(row, 'requestsSeen'),
+    prompts: [await inTerminal(row, `${row}-1.txt`), await inTerminal(row, `${row}-2.txt`)]
+  }
+  facts['a damaged file'] = got
+  check(
+    'the file of the one on screen is damaged: the operator is asked all the same',
+    set.length === 1 && got.seen === 'not-all' && got.prompts.every((r) => r.asks && !r.ran),
+    got
+  )
+  await L.tuiKill(row)
+  await adapter.release({ harnuSessionId: row }, 'stop')
+}
+await run('a damaged file', damagedFile)
+
+// A `/new` in a gap that no prompt ever goes to: the first conversation gets no messages until it is opened again.
+async function unusedNew() {
+  const row = 'unused'
+  const { sock, nativeId: first } = await session(row, 'ask')
+  await next(row, 'ESC', 'unused-1.txt')
+  harnuTurns.length = 0
+  const before = { left: lefts(row), message: (await send(row, first)).outcome }
+  await until('the turn of the message', () => ends(row).length > 1)
+  await gap(row, sock, () => typed(row, '/new'))
+  const there = { left: lefts(row), row: now(row), message: (await send(row, first)).outcome }
+  await typed(row, `/resume ${first}`)
+  const works = await next(row, 'ESC', 'unused-2.txt')
+  await L.sleep(1000)
+  const back = { works, row: now(row), message: (await send(row, first)).outcome }
+  check(
+    'an unused /new in a gap: the row stays, and the app is told that the terminal left it',
+    before.left === 0 && there.left === 1 && there.row === first,
+    { before, there }
+  )
+  check(
+    'no message goes to the first conversation, also after /resume back and a turn there',
+    before.message === 'delivered' &&
+      there.message === 'queued' &&
+      back.message === 'queued' &&
+      operatorAnswers(back.works) &&
+      back.row === first &&
+      harnuTurns.length === 1,
+    { before, there, back, harnuTurns }
+  )
+
+  await L.tuiKill(row)
+  await adapter.release({ harnuSessionId: row }, 'stop')
+  const again = 'unused-again'
+  const { spec } = await open(again, { posture: 'ask' }, first)
+  await L.tuiStart(again, d, spec.args)
+  await L.tuiWait(again, /Ask Codex/, { what: 'the TUI' })
+  await L.sleep(1500)
+  const opened = { left: lefts(again), ...(await send(again, first)) }
+  facts['an unused /new in a gap'] = { before, there, back, opened }
+  check(
+    'and once it is opened again messages go there',
+    opened.left === 0 && opened.outcome === 'delivered' && harnuTurns.length === 2,
+    { opened, harnuTurns }
+  )
+  await L.tuiKill(again)
+  await adapter.release({ harnuSessionId: again }, 'stop')
+}
+await run('an unused /new', unusedNew)
 
 await stop()
 await L.cleanup()

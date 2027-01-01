@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-31T23:51:00.365Z",
+  "date": "2027-01-01T01:52:09.222Z",
   "codex": "codex-cli 0.180.0",
   "checks": {
     "ask, /new: the operator is asked": {
@@ -77,7 +77,7 @@
     "ask, /resume to one from outside: it gets the same settings": {
       "pass": true,
       "detail": {
-        "threadId": "01a2ce7f-27b5-7572-a4de-d369ffd34049",
+        "threadId": "01a2ceeb-c8d9-7c02-a9ba-de935e12c734",
         "approvalsReviewer": "user"
       }
     },
@@ -191,7 +191,7 @@
     "read-only, /resume to one from outside: it gets the same settings": {
       "pass": true,
       "detail": {
-        "threadId": "01a2ce7f-28a2-71f1-bf52-dd3543c7c8ef",
+        "threadId": "01a2ceeb-c9a0-79b0-bfef-4d7a1c1febd2",
         "approvalsReviewer": "user",
         "approvalPolicy": "on-request",
         "sandboxPolicy": {
@@ -238,35 +238,35 @@
       "pass": true,
       "detail": [
         {
-          "threadId": "01a2ce7f-2aa4-7c73-ba5a-81e9f30704aa",
+          "threadId": "01a2ceeb-cb55-7a23-b38d-5527a7119a52",
           "approvalPolicy": "on-request"
         },
         {
-          "threadId": "01a2ce7f-3135-77c3-a934-81f784387028",
+          "threadId": "01a2ceeb-d1f6-74a0-b417-c6d7fa286f32",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce7f-3135-77c3-a934-81f784387028",
+          "threadId": "01a2ceeb-d1f6-74a0-b417-c6d7fa286f32",
           "approvalPolicy": "on-request"
         },
         {
-          "threadId": "01a2ce7f-45ba-7201-9121-2bbd9eea3774",
+          "threadId": "01a2ceeb-e686-7881-9e71-54bf33fc78fe",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce7f-45ba-7201-9121-2bbd9eea3774",
+          "threadId": "01a2ceeb-e686-7881-9e71-54bf33fc78fe",
           "approvalPolicy": "on-request"
         },
         {
-          "threadId": "01a2ce7f-27b5-7572-a4de-d369ffd34049",
+          "threadId": "01a2ceeb-c8d9-7c02-a9ba-de935e12c734",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce7f-79e0-73b1-85de-9d03f70b712c",
+          "threadId": "01a2ceec-1b6f-77d1-9145-099f24cc3646",
           "approvalPolicy": "on-request"
         },
         {
-          "threadId": "01a2ce7f-8078-7a83-a9f3-00666f0205db",
+          "threadId": "01a2ceec-220d-76c3-9215-50192651f40e",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -274,11 +274,11 @@
           }
         },
         {
-          "threadId": "01a2ce7f-8078-7a83-a9f3-00666f0205db",
+          "threadId": "01a2ceec-220d-76c3-9215-50192651f40e",
           "approvalPolicy": "on-request"
         },
         {
-          "threadId": "01a2ce7f-9502-7501-a50b-fb0491f22886",
+          "threadId": "01a2ceec-36ea-7a52-ae2d-c7f0372b46fe",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -286,11 +286,11 @@
           }
         },
         {
-          "threadId": "01a2ce7f-9502-7501-a50b-fb0491f22886",
+          "threadId": "01a2ceec-36ea-7a52-ae2d-c7f0372b46fe",
           "approvalPolicy": "on-request"
         },
         {
-          "threadId": "01a2ce7f-28a2-71f1-bf52-dd3543c7c8ef",
+          "threadId": "01a2ceeb-c9a0-79b0-bfef-4d7a1c1febd2",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -298,11 +298,11 @@
           }
         },
         {
-          "threadId": "01a2ce7f-c980-7693-9967-814de758d6c2",
+          "threadId": "01a2ceec-6b26-7403-9086-f7a431e3958e",
           "approvalPolicy": "on-request"
         },
         {
-          "threadId": "01a2ce7f-e334-73f0-bc59-64818a27422c",
+          "threadId": "01a2ceec-84cf-72f1-b1e6-1e5f6fb662d4",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -310,15 +310,15 @@
           }
         },
         {
-          "threadId": "01a2ce7f-e334-73f0-bc59-64818a27422c",
+          "threadId": "01a2ceec-84cf-72f1-b1e6-1e5f6fb662d4",
           "approvalPolicy": "on-request"
         },
         {
-          "threadId": "01a2ce7f-ff4b-7e20-b744-ca4af107e889",
+          "threadId": "01a2ceec-a059-74b3-a0e4-959b04116ed7",
           "approvalPolicy": "on-request"
         },
         {
-          "threadId": "01a2ce80-05e6-77b2-a386-33f01942d3c1",
+          "threadId": "01a2ceec-a6f2-7522-8e30-48ee7ccb595f",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -326,75 +326,91 @@
           }
         },
         {
-          "threadId": "01a2ce80-0f41-7550-b828-4154fd3ef046",
+          "threadId": "01a2ceec-a6f2-7522-8e30-48ee7ccb595f",
+          "approvalsReviewer": "user",
+          "approvalPolicy": "on-request",
+          "sandboxPolicy": {
+            "type": "readOnly"
+          }
+        },
+        {
+          "threadId": "01a2ceec-a6f2-7522-8e30-48ee7ccb595f",
+          "approvalsReviewer": "user",
+          "approvalPolicy": "on-request",
+          "sandboxPolicy": {
+            "type": "readOnly"
+          }
+        },
+        {
+          "threadId": "01a2ceec-b087-7861-ae1f-099f999ccc24",
           "approvalPolicy": "on-request"
         },
         {
-          "threadId": "01a2ce80-1e35-7cc3-9f2b-9424f8bd15d0",
+          "threadId": "01a2ceec-bf76-7971-8b91-d022d32657d2",
           "approvalPolicy": "on-request"
         },
         {
-          "threadId": "01a2ce80-24b2-7f60-bd41-b85fb1be2353",
+          "threadId": "01a2ceec-c609-7462-ab18-2b76b8a0a4bf",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce80-39b8-7ae1-8776-754de053d028",
+          "threadId": "01a2ceec-db17-74a0-90cf-f08cd652abf2",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce80-39b8-7ae1-8776-754de053d028",
+          "threadId": "01a2ceec-db17-74a0-90cf-f08cd652abf2",
           "approvalPolicy": "on-request"
         },
         {
-          "threadId": "01a2ce80-4c76-75c3-acea-3f597024c74e",
+          "threadId": "01a2ceec-ed9f-7f11-9b19-192c83efa31f",
           "approvalPolicy": "on-request"
         },
         {
-          "threadId": "01a2ce80-5433-7362-9aea-8fbe06393a2c",
+          "threadId": "01a2ceec-f564-7410-bb3a-717203a34454",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce80-6f4c-7870-93d8-f6662370f08f",
+          "threadId": "01a2ceed-1068-7800-80b5-49c11ab0ebef",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce80-7787-75e0-b028-3105e54d255f",
+          "threadId": "01a2ceed-18b7-7892-a788-61e54277971f",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce80-7fd8-7330-b557-8dc6edf628a8",
+          "threadId": "01a2ceed-20ff-7630-a99c-6493355e2d2e",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce80-9716-78a1-aee3-3be9dc0e3a94",
+          "threadId": "01a2ceed-3842-7510-9e0e-0d8440a8f7f0",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce80-9716-78a1-aee3-3be9dc0e3a94",
+          "threadId": "01a2ceed-3842-7510-9e0e-0d8440a8f7f0",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce80-bbf9-7ac3-975c-5425b0452d59",
+          "threadId": "01a2ceed-5d35-7d00-9d9a-2d7b7625a7b3",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce80-e289-7bf3-a3b3-2d24971b0ff0",
+          "threadId": "01a2ceed-8408-71d1-9632-4315ef6d0ab2",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce81-0379-7930-a512-35fe21ec0345",
+          "threadId": "01a2ceed-a4fe-72f3-ab74-23f8656426d1",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce7f-27b5-7572-a4de-d369ffd34049",
+          "threadId": "01a2ceeb-c8d9-7c02-a9ba-de935e12c734",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce81-9e14-7000-947e-c0ca77b1f72e",
+          "threadId": "01a2ceee-3fa1-78b0-ac03-7f5ad473a4af",
           "approvalPolicy": "on-request"
         },
         {
-          "threadId": "01a2ce81-a5cd-76b2-80aa-550fad86b3b9",
+          "threadId": "01a2ceee-476f-7761-8d74-d2fb5193c29e",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -402,7 +418,7 @@
           }
         },
         {
-          "threadId": "01a2ce81-c09c-75b0-bff8-0347e76f8a8d",
+          "threadId": "01a2ceee-6252-7fa0-b41e-c57ce1c6a65f",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -410,7 +426,7 @@
           }
         },
         {
-          "threadId": "01a2ce81-d12f-7693-a43d-b358a9f56471",
+          "threadId": "01a2ceee-72ea-79c3-8213-bbcd8b254191",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -418,7 +434,7 @@
           }
         },
         {
-          "threadId": "01a2ce81-c8e9-7a80-ab17-761a295f95f7",
+          "threadId": "01a2ceee-6a98-7891-a4e3-89f0f276a061",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -426,7 +442,7 @@
           }
         },
         {
-          "threadId": "01a2ce81-e877-7ba1-9ac2-91808e26643b",
+          "threadId": "01a2ceee-89fc-7421-a6dc-76d88c554d72",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -434,7 +450,7 @@
           }
         },
         {
-          "threadId": "01a2ce81-e877-7ba1-9ac2-91808e26643b",
+          "threadId": "01a2ceee-89fc-7421-a6dc-76d88c554d72",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -442,7 +458,7 @@
           }
         },
         {
-          "threadId": "01a2ce82-0d2c-72b0-96f7-a087c830eed8",
+          "threadId": "01a2ceee-aee4-73d0-aff2-cded5f517d31",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -450,7 +466,7 @@
           }
         },
         {
-          "threadId": "01a2ce82-33bd-73a2-95ee-174b63380c33",
+          "threadId": "01a2ceee-d587-7702-a50f-0c27240d293f",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -458,7 +474,7 @@
           }
         },
         {
-          "threadId": "01a2ce82-54b1-7820-b0b4-7526648a5ea6",
+          "threadId": "01a2ceee-f66f-7a60-8a3d-ea225d80639f",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -466,7 +482,7 @@
           }
         },
         {
-          "threadId": "01a2ce7f-28a2-71f1-bf52-dd3543c7c8ef",
+          "threadId": "01a2ceeb-c9a0-79b0-bfef-4d7a1c1febd2",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -474,27 +490,130 @@
           }
         },
         {
-          "threadId": "01a2ce82-f09f-70a0-b1ea-9f74ae8fb996",
+          "threadId": "01a2ceef-927d-7bf2-b493-f215c23aa4e4",
           "approvalPolicy": "on-request"
         },
         {
-          "threadId": "01a2ce82-ef9b-7d23-acda-5ad93d77996c",
+          "threadId": "01a2ceef-917b-7b23-8a30-b2f0742dfd16",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce83-00b2-7ef0-bd96-8720cfe057dc",
+          "threadId": "01a2ceef-a289-7033-9af1-bbb7592748cc",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce83-21d5-7533-91db-b32d5ecae421",
+          "threadId": "01a2ceef-c36f-74b1-bcab-34d2a62ff6b0",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce83-42c2-7390-9591-39c3615627fd",
+          "threadId": "01a2ceef-e45a-7a80-bbbe-a51840122823",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce83-63ab-7740-b980-2e5bbda12526",
+          "threadId": "01a2cef0-1584-7191-930a-444c915afd3f",
+          "approvalsReviewer": "user"
+        },
+        {
+          "threadId": "01a2cef0-3d60-7af2-8a3a-b22db3bdf659",
+          "approvalsReviewer": "user"
+        },
+        {
+          "threadId": "01a2cef0-6491-7270-a57c-9a09eaa38e54",
+          "approvalPolicy": "on-request"
+        },
+        {
+          "threadId": "01a2cef0-7322-7b23-afe0-3dc299ad911e",
+          "approvalsReviewer": "user"
+        },
+        {
+          "threadId": "01a2cef0-af60-7e71-8c13-0c1e401be017",
+          "approvalPolicy": "on-request"
+        },
+        {
+          "threadId": "01a2cef0-bde7-75e0-b372-5fd755a7826c",
+          "approvalsReviewer": "user",
+          "sandboxPolicy": {
+            "type": "readOnly"
+          }
+        },
+        {
+          "threadId": "01a2cef0-fab0-7e73-8006-2c861b1fddad",
+          "approvalPolicy": "on-request"
+        },
+        {
+          "threadId": "01a2cef1-0277-7832-bbde-f294c723c347",
+          "approvalsReviewer": "user"
+        },
+        {
+          "threadId": "01a2cef1-2a5b-77b0-924b-0b08adc4f66c",
+          "approvalsReviewer": "user"
+        },
+        {
+          "threadId": "01a2cef1-49a3-7bd2-a7d8-9ce0fd9e4830",
+          "approvalsReviewer": "user"
+        },
+        {
+          "threadId": "01a2cef1-6252-7f03-a727-45ccdb3bf704",
+          "approvalPolicy": "on-request"
+        },
+        {
+          "threadId": "01a2cef1-6c8c-7370-b12f-3e9221fc4d3a",
+          "approvalsReviewer": "user",
+          "approvalPolicy": "on-request",
+          "sandboxPolicy": {
+            "type": "readOnly"
+          }
+        },
+        {
+          "threadId": "01a2cef1-8dda-7672-8585-e63b851f475e",
+          "approvalsReviewer": "user",
+          "approvalPolicy": "on-request",
+          "sandboxPolicy": {
+            "type": "readOnly"
+          }
+        },
+        {
+          "threadId": "01a2cef1-8dda-7672-8585-e63b851f475e",
+          "approvalPolicy": "on-request"
+        },
+        {
+          "threadId": "01a2cef1-9cc8-7f33-a40d-a746c4058696",
+          "approvalPolicy": "on-request"
+        },
+        {
+          "threadId": "01a2cef1-a75f-7453-bf3c-1bacdfa6a514",
+          "approvalsReviewer": "user",
+          "approvalPolicy": "on-request",
+          "sandboxPolicy": {
+            "type": "readOnly"
+          }
+        },
+        {
+          "threadId": "01a2cef1-c89b-7a53-9eb4-a65bde4c81bd",
+          "approvalsReviewer": "user",
+          "approvalPolicy": "on-request",
+          "sandboxPolicy": {
+            "type": "readOnly"
+          }
+        },
+        {
+          "threadId": "01a2cef1-c89b-7a53-9eb4-a65bde4c81bd",
+          "approvalPolicy": "on-request"
+        },
+        {
+          "threadId": "01a2cef1-d80d-70e2-86c2-4dc0a63dc528",
+          "approvalPolicy": "on-request"
+        },
+        {
+          "threadId": "01a2cef1-e04d-7803-8245-0a4c085eea20",
+          "approvalsReviewer": "user"
+        },
+        {
+          "threadId": "01a2cef2-245b-72c3-bdee-24d39985600f",
+          "approvalPolicy": "on-request"
+        },
+        {
+          "threadId": "01a2cef2-3317-7ed0-8b8b-98409d2b7926",
           "approvalsReviewer": "user"
         }
       ]
@@ -537,38 +656,38 @@
       "pass": true,
       "detail": {
         "before": [
-          "rollout-2026-12-31T20-46-09-01a2ce7f-27b5-7572-a4de-d369ffd34049.jsonl",
-          "rollout-2026-12-31T20-46-09-01a2ce7f-28a2-71f1-bf52-dd3543c7c8ef.jsonl",
-          "rollout-2026-12-31T20-46-10-01a2ce7f-2aa4-7c73-ba5a-81e9f30704aa.jsonl",
-          "rollout-2026-12-31T20-46-11-01a2ce7f-3135-77c3-a934-81f784387028.jsonl",
-          "rollout-2026-12-31T20-46-17-01a2ce7f-45ba-7201-9121-2bbd9eea3774.jsonl",
-          "rollout-2026-12-31T20-46-29-01a2ce7f-77d0-7580-9d2e-dcd05acef429.jsonl",
-          "rollout-2026-12-31T20-46-30-01a2ce7f-79e0-73b1-85de-9d03f70b712c.jsonl",
-          "rollout-2026-12-31T20-46-32-01a2ce7f-8078-7a83-a9f3-00666f0205db.jsonl",
-          "rollout-2026-12-31T20-46-37-01a2ce7f-9502-7501-a50b-fb0491f22886.jsonl",
-          "rollout-2026-12-31T20-46-50-01a2ce7f-c78f-7b73-9cbc-111df745c669.jsonl",
-          "rollout-2026-12-31T20-46-50-01a2ce7f-c980-7693-9967-814de758d6c2.jsonl",
-          "rollout-2026-12-31T20-46-57-01a2ce7f-e334-73f0-bc59-64818a27422c.jsonl",
-          "rollout-2026-12-31T20-47-04-01a2ce7f-ff4b-7e20-b744-ca4af107e889.jsonl",
-          "rollout-2026-12-31T20-47-06-01a2ce80-05e6-77b2-a386-33f01942d3c1.jsonl",
-          "rollout-2026-12-31T20-47-08-01a2ce80-0f41-7550-b828-4154fd3ef046.jsonl"
+          "rollout-2026-12-31T22-44-48-01a2ceeb-c8d9-7c02-a9ba-de935e12c734.jsonl",
+          "rollout-2026-12-31T22-44-48-01a2ceeb-c9a0-79b0-bfef-4d7a1c1febd2.jsonl",
+          "rollout-2026-12-31T22-44-49-01a2ceeb-cb55-7a23-b38d-5527a7119a52.jsonl",
+          "rollout-2026-12-31T22-44-50-01a2ceeb-d1f6-74a0-b417-c6d7fa286f32.jsonl",
+          "rollout-2026-12-31T22-44-56-01a2ceeb-e686-7881-9e71-54bf33fc78fe.jsonl",
+          "rollout-2026-12-31T22-45-09-01a2ceec-1979-7881-a93c-6643bf02e0e5.jsonl",
+          "rollout-2026-12-31T22-45-09-01a2ceec-1b6f-77d1-9145-099f24cc3646.jsonl",
+          "rollout-2026-12-31T22-45-11-01a2ceec-220d-76c3-9215-50192651f40e.jsonl",
+          "rollout-2026-12-31T22-45-16-01a2ceec-36ea-7a52-ae2d-c7f0372b46fe.jsonl",
+          "rollout-2026-12-31T22-45-29-01a2ceec-690d-7b40-8034-1b9b2e3a41e1.jsonl",
+          "rollout-2026-12-31T22-45-30-01a2ceec-6b26-7403-9086-f7a431e3958e.jsonl",
+          "rollout-2026-12-31T22-45-36-01a2ceec-84cf-72f1-b1e6-1e5f6fb662d4.jsonl",
+          "rollout-2026-12-31T22-45-43-01a2ceec-a059-74b3-a0e4-959b04116ed7.jsonl",
+          "rollout-2026-12-31T22-45-45-01a2ceec-a6f2-7522-8e30-48ee7ccb595f.jsonl",
+          "rollout-2026-12-31T22-45-47-01a2ceec-b087-7861-ae1f-099f999ccc24.jsonl"
         ],
         "after": [
-          "rollout-2026-12-31T20-46-09-01a2ce7f-27b5-7572-a4de-d369ffd34049.jsonl",
-          "rollout-2026-12-31T20-46-09-01a2ce7f-28a2-71f1-bf52-dd3543c7c8ef.jsonl",
-          "rollout-2026-12-31T20-46-10-01a2ce7f-2aa4-7c73-ba5a-81e9f30704aa.jsonl",
-          "rollout-2026-12-31T20-46-11-01a2ce7f-3135-77c3-a934-81f784387028.jsonl",
-          "rollout-2026-12-31T20-46-17-01a2ce7f-45ba-7201-9121-2bbd9eea3774.jsonl",
-          "rollout-2026-12-31T20-46-29-01a2ce7f-77d0-7580-9d2e-dcd05acef429.jsonl",
-          "rollout-2026-12-31T20-46-30-01a2ce7f-79e0-73b1-85de-9d03f70b712c.jsonl",
-          "rollout-2026-12-31T20-46-32-01a2ce7f-8078-7a83-a9f3-00666f0205db.jsonl",
-          "rollout-2026-12-31T20-46-37-01a2ce7f-9502-7501-a50b-fb0491f22886.jsonl",
-          "rollout-2026-12-31T20-46-50-01a2ce7f-c78f-7b73-9cbc-111df745c669.jsonl",
-          "rollout-2026-12-31T20-46-50-01a2ce7f-c980-7693-9967-814de758d6c2.jsonl",
-          "rollout-2026-12-31T20-46-57-01a2ce7f-e334-73f0-bc59-64818a27422c.jsonl",
-          "rollout-2026-12-31T20-47-04-01a2ce7f-ff4b-7e20-b744-ca4af107e889.jsonl",
-          "rollout-2026-12-31T20-47-06-01a2ce80-05e6-77b2-a386-33f01942d3c1.jsonl",
-          "rollout-2026-12-31T20-47-08-01a2ce80-0f41-7550-b828-4154fd3ef046.jsonl"
+          "rollout-2026-12-31T22-44-48-01a2ceeb-c8d9-7c02-a9ba-de935e12c734.jsonl",
+          "rollout-2026-12-31T22-44-48-01a2ceeb-c9a0-79b0-bfef-4d7a1c1febd2.jsonl",
+          "rollout-2026-12-31T22-44-49-01a2ceeb-cb55-7a23-b38d-5527a7119a52.jsonl",
+          "rollout-2026-12-31T22-44-50-01a2ceeb-d1f6-74a0-b417-c6d7fa286f32.jsonl",
+          "rollout-2026-12-31T22-44-56-01a2ceeb-e686-7881-9e71-54bf33fc78fe.jsonl",
+          "rollout-2026-12-31T22-45-09-01a2ceec-1979-7881-a93c-6643bf02e0e5.jsonl",
+          "rollout-2026-12-31T22-45-09-01a2ceec-1b6f-77d1-9145-099f24cc3646.jsonl",
+          "rollout-2026-12-31T22-45-11-01a2ceec-220d-76c3-9215-50192651f40e.jsonl",
+          "rollout-2026-12-31T22-45-16-01a2ceec-36ea-7a52-ae2d-c7f0372b46fe.jsonl",
+          "rollout-2026-12-31T22-45-29-01a2ceec-690d-7b40-8034-1b9b2e3a41e1.jsonl",
+          "rollout-2026-12-31T22-45-30-01a2ceec-6b26-7403-9086-f7a431e3958e.jsonl",
+          "rollout-2026-12-31T22-45-36-01a2ceec-84cf-72f1-b1e6-1e5f6fb662d4.jsonl",
+          "rollout-2026-12-31T22-45-43-01a2ceec-a059-74b3-a0e4-959b04116ed7.jsonl",
+          "rollout-2026-12-31T22-45-45-01a2ceec-a6f2-7522-8e30-48ee7ccb595f.jsonl",
+          "rollout-2026-12-31T22-45-47-01a2ceec-b087-7861-ae1f-099f999ccc24.jsonl"
         ]
       }
     },
@@ -650,7 +769,7 @@
       "pass": true,
       "detail": [
         {
-          "threadId": "01a2ce80-5433-7362-9aea-8fbe06393a2c",
+          "threadId": "01a2ceec-f564-7410-bb3a-717203a34454",
           "approvalsReviewer": "user"
         }
       ]
@@ -688,15 +807,15 @@
       "detail": {
         "many": [
           {
-            "threadId": "01a2ce80-6f4c-7870-93d8-f6662370f08f",
+            "threadId": "01a2ceed-1068-7800-80b5-49c11ab0ebef",
             "approvalsReviewer": "user"
           },
           {
-            "threadId": "01a2ce80-7787-75e0-b028-3105e54d255f",
+            "threadId": "01a2ceed-18b7-7892-a788-61e54277971f",
             "approvalsReviewer": "user"
           },
           {
-            "threadId": "01a2ce80-7fd8-7330-b557-8dc6edf628a8",
+            "threadId": "01a2ceed-20ff-7630-a99c-6493355e2d2e",
             "approvalsReviewer": "user"
           }
         ],
@@ -775,11 +894,11 @@
       "detail": {
         "kid": [
           {
-            "threadId": "01a2ce81-0379-7930-a512-35fe21ec0345",
+            "threadId": "01a2ceed-a4fe-72f3-ab74-23f8656426d1",
             "approvalsReviewer": "user"
           }
         ],
-        "now": "01a2ce81-0379-7930-a512-35fe21ec0345",
+        "now": "01a2ceed-a4fe-72f3-ab74-23f8656426d1",
         "k": {
           "rows": 1,
           "ran": false
@@ -791,7 +910,7 @@
       "detail": {
         "back": [
           {
-            "threadId": "01a2ce7f-27b5-7572-a4de-d369ffd34049",
+            "threadId": "01a2ceeb-c8d9-7c02-a9ba-de935e12c734",
             "approvalsReviewer": "user"
           }
         ],
@@ -808,7 +927,7 @@
       "pass": true,
       "detail": [
         {
-          "threadId": "01a2ce81-a5cd-76b2-80aa-550fad86b3b9",
+          "threadId": "01a2ceee-476f-7761-8d74-d2fb5193c29e",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -850,7 +969,7 @@
       "detail": {
         "many": [
           {
-            "threadId": "01a2ce81-c09c-75b0-bff8-0347e76f8a8d",
+            "threadId": "01a2ceee-6252-7fa0-b41e-c57ce1c6a65f",
             "approvalsReviewer": "user",
             "approvalPolicy": "on-request",
             "sandboxPolicy": {
@@ -858,7 +977,7 @@
             }
           },
           {
-            "threadId": "01a2ce81-d12f-7693-a43d-b358a9f56471",
+            "threadId": "01a2ceee-72ea-79c3-8213-bbcd8b254191",
             "approvalsReviewer": "user",
             "approvalPolicy": "on-request",
             "sandboxPolicy": {
@@ -866,7 +985,7 @@
             }
           },
           {
-            "threadId": "01a2ce81-c8e9-7a80-ab17-761a295f95f7",
+            "threadId": "01a2ceee-6a98-7891-a4e3-89f0f276a061",
             "approvalsReviewer": "user",
             "approvalPolicy": "on-request",
             "sandboxPolicy": {
@@ -927,7 +1046,8 @@
           "readOnly": "can-write"
         },
         {
-          "requestsSeen": "not-all"
+          "requestsSeen": "not-all",
+          "readOnlySoFar": "maybe-not"
         },
         {
           "requestsAnsweredBy": "operator",
@@ -955,7 +1075,7 @@
       "detail": {
         "kid": [
           {
-            "threadId": "01a2ce82-54b1-7820-b0b4-7526648a5ea6",
+            "threadId": "01a2ceee-f66f-7a60-8a3d-ea225d80639f",
             "approvalsReviewer": "user",
             "approvalPolicy": "on-request",
             "sandboxPolicy": {
@@ -963,7 +1083,7 @@
             }
           }
         ],
-        "now": "01a2ce82-54b1-7820-b0b4-7526648a5ea6",
+        "now": "01a2ceee-f66f-7a60-8a3d-ea225d80639f",
         "k": {
           "rows": 1,
           "ran": false
@@ -975,7 +1095,7 @@
       "detail": {
         "back": [
           {
-            "threadId": "01a2ce7f-28a2-71f1-bf52-dd3543c7c8ef",
+            "threadId": "01a2ceeb-c9a0-79b0-bfef-4d7a1c1febd2",
             "approvalsReviewer": "user",
             "approvalPolicy": "on-request",
             "sandboxPolicy": {
@@ -995,8 +1115,8 @@
     "the turns of an old conversation cannot be read: it and the one on screen get the settings, the row follows and the next turn asks": {
       "pass": true,
       "detail": {
-        "set": ["01a2ce82-ef9b-7d23-acda-5ad93d77996c", "01a2ce83-00b2-7ef0-bd96-8720cfe057dc"],
-        "row": "01a2ce83-00b2-7ef0-bd96-8720cfe057dc",
+        "set": ["01a2ceef-917b-7b23-8a30-b2f0742dfd16", "01a2ceef-a289-7033-9af1-bbb7592748cc"],
+        "row": "01a2ceef-a289-7033-9af1-bbb7592748cc",
         "told": [
           {
             "requestsSeen": "not-all"
@@ -1019,11 +1139,11 @@
       "detail": {
         "set": [
           {
-            "threadId": "01a2ce83-21d5-7533-91db-b32d5ecae421",
+            "threadId": "01a2ceef-c36f-74b1-bcab-34d2a62ff6b0",
             "approvalsReviewer": "user"
           }
         ],
-        "row": "01a2ce83-00b2-7ef0-bd96-8720cfe057dc",
+        "row": "01a2ceef-a289-7033-9af1-bbb7592748cc",
         "message": {
           "outcome": "queued"
         },
@@ -1032,7 +1152,7 @@
           "rows": 1,
           "ran": false
         },
-        "after": "01a2ce83-21d5-7533-91db-b32d5ecae421"
+        "after": "01a2ceef-c36f-74b1-bcab-34d2a62ff6b0"
       }
     },
     "and with its next turn the operator is asked and the row is there": {
@@ -1040,11 +1160,11 @@
       "detail": {
         "set": [
           {
-            "threadId": "01a2ce83-21d5-7533-91db-b32d5ecae421",
+            "threadId": "01a2ceef-c36f-74b1-bcab-34d2a62ff6b0",
             "approvalsReviewer": "user"
           }
         ],
-        "row": "01a2ce83-00b2-7ef0-bd96-8720cfe057dc",
+        "row": "01a2ceef-a289-7033-9af1-bbb7592748cc",
         "message": {
           "outcome": "queued"
         },
@@ -1053,59 +1173,103 @@
           "rows": 1,
           "ran": false
         },
-        "after": "01a2ce83-21d5-7533-91db-b32d5ecae421"
+        "after": "01a2ceef-c36f-74b1-bcab-34d2a62ff6b0"
       }
     },
     "the one on screen cannot be read: no message goes to the one it left": {
       "pass": true,
       "detail": {
-        "set": [],
-        "row": "01a2ce83-21d5-7533-91db-b32d5ecae421",
+        "set": [
+          {
+            "threadId": "01a2ceef-e45a-7a80-bbbe-a51840122823",
+            "approvalsReviewer": "user"
+          }
+        ],
+        "row": "01a2ceef-c36f-74b1-bcab-34d2a62ff6b0",
         "message": {
           "outcome": "queued"
         },
         "started": 0,
         "first": {
-          "rows": 0,
-          "ran": true
+          "asks": true,
+          "ran": false
         },
-        "told": [
-          {
-            "requestsAnsweredBy": "model"
-          },
-          {
-            "requestsAnsweredBy": "operator"
-          }
-        ],
-        "after": "01a2ce83-42c2-7390-9591-39c3615627fd",
+        "second": {
+          "asks": true,
+          "ran": false
+        },
+        "stays": "01a2ceef-c36f-74b1-bcab-34d2a62ff6b0",
         "next": {
           "rows": 1,
           "ran": false
-        }
+        },
+        "after": "01a2ceef-e45a-7a80-bbbe-a51840122823"
       }
     },
-    "and when it works the row goes there, says that a model answers, and the next turn asks": {
+    "its terminal asks the operator from the first prompt on, for as long as it cannot be read": {
       "pass": true,
       "detail": {
-        "set": [],
-        "row": "01a2ce83-21d5-7533-91db-b32d5ecae421",
+        "set": [
+          {
+            "threadId": "01a2ceef-e45a-7a80-bbbe-a51840122823",
+            "approvalsReviewer": "user"
+          }
+        ],
+        "row": "01a2ceef-c36f-74b1-bcab-34d2a62ff6b0",
         "message": {
           "outcome": "queued"
         },
         "started": 0,
         "first": {
-          "rows": 0,
-          "ran": true
+          "asks": true,
+          "ran": false
         },
-        "told": [
+        "second": {
+          "asks": true,
+          "ran": false
+        },
+        "stays": "01a2ceef-c36f-74b1-bcab-34d2a62ff6b0",
+        "next": {
+          "rows": 1,
+          "ran": false
+        },
+        "after": "01a2ceef-e45a-7a80-bbbe-a51840122823"
+      }
+    },
+    "and once it can be read, the row goes there with its next turn, and the operator is asked": {
+      "pass": true,
+      "detail": {
+        "set": [
           {
-            "requestsAnsweredBy": "model"
-          },
-          {
-            "requestsAnsweredBy": "operator"
+            "threadId": "01a2ceef-e45a-7a80-bbbe-a51840122823",
+            "approvalsReviewer": "user"
           }
         ],
-        "after": "01a2ce83-42c2-7390-9591-39c3615627fd",
+        "row": "01a2ceef-c36f-74b1-bcab-34d2a62ff6b0",
+        "message": {
+          "outcome": "queued"
+        },
+        "started": 0,
+        "first": {
+          "asks": true,
+          "ran": false
+        },
+        "second": {
+          "asks": true,
+          "ran": false
+        },
+        "stays": "01a2ceef-c36f-74b1-bcab-34d2a62ff6b0",
+        "next": {
+          "rows": 1,
+          "ran": false
+        },
+        "after": "01a2ceef-e45a-7a80-bbbe-a51840122823"
+      }
+    },
+    "the list fails and nothing happens there: Harnu asks again by itself, and the first prompt asks": {
+      "pass": true,
+      "detail": {
+        "unlisted": 0,
         "next": {
           "rows": 1,
           "ran": false
@@ -1123,6 +1287,338 @@
           "ran": false
         },
         "moved": true
+      }
+    },
+    "ask: a subagent Codex cannot describe asks the operator, and can do no more than before": {
+      "pass": true,
+      "detail": {
+        "set": [
+          {
+            "threadId": "01a2cef0-7322-7b23-afe0-3dc299ad911e",
+            "approvalsReviewer": "user"
+          }
+        ],
+        "row": "01a2cef0-6491-7270-a57c-9a09eaa38e54",
+        "asks": true,
+        "wrote": true,
+        "ran": false
+      }
+    },
+    "read-only: a subagent Codex cannot describe asks the operator, and can do no more than before": {
+      "pass": true,
+      "detail": {
+        "set": [
+          {
+            "threadId": "01a2cef0-bde7-75e0-b372-5fd755a7826c",
+            "approvalsReviewer": "user",
+            "sandboxPolicy": {
+              "type": "readOnly"
+            }
+          }
+        ],
+        "row": "01a2cef0-af60-7e71-8c13-0c1e401be017",
+        "asks": true,
+        "wrote": false,
+        "ran": false
+      }
+    },
+    "the setting is refused after a gap: the row warns before the first prompt, and the terminal counts as gone elsewhere": {
+      "pass": true,
+      "detail": {
+        "row": "01a2cef0-fab0-7e73-8006-2c861b1fddad",
+        "told": [
+          {
+            "requestsSeen": "not-all"
+          }
+        ],
+        "left": 1
+      }
+    },
+    "Harnu sends it again by itself, and the first prompt asks the operator": {
+      "pass": true,
+      "detail": {
+        "before": {
+          "row": "01a2cef0-fab0-7e73-8006-2c861b1fddad",
+          "told": [
+            {
+              "requestsSeen": "not-all"
+            }
+          ],
+          "left": 1
+        },
+        "next": {
+          "rows": 1,
+          "ran": false
+        },
+        "row": "01a2cef1-0277-7832-bbde-f294c723c347"
+      }
+    },
+    "refused for two prompts: a model answers them, and the row says so": {
+      "pass": true,
+      "detail": {
+        "model": [
+          {
+            "rows": 0,
+            "ran": true
+          },
+          {
+            "rows": 0,
+            "ran": true
+          }
+        ],
+        "warned": "model",
+        "third": {
+          "rows": 0,
+          "ran": true
+        },
+        "fourth": {
+          "rows": 1,
+          "ran": false
+        }
+      }
+    },
+    "and once Codex takes it, the prompt after the next one asks at the latest": {
+      "pass": true,
+      "detail": {
+        "model": [
+          {
+            "rows": 0,
+            "ran": true
+          },
+          {
+            "rows": 0,
+            "ran": true
+          }
+        ],
+        "warned": "model",
+        "third": {
+          "rows": 0,
+          "ran": true
+        },
+        "fourth": {
+          "rows": 1,
+          "ran": false
+        }
+      }
+    },
+    "the same after an ordinary /new": {
+      "pass": true,
+      "detail": {
+        "rows": 1,
+        "ran": false
+      }
+    },
+    "read-only, config never: what ran in a /new in the gap could write, and the row says so": {
+      "pass": true,
+      "detail": {
+        "before": {
+          "row": {
+            "rows": 0,
+            "ran": false
+          },
+          "told": []
+        },
+        "wroteInTheGap": true,
+        "row": "01a2cef1-6c8c-7370-b12f-3e9221fc4d3a",
+        "next": {
+          "rows": 0,
+          "ran": false
+        },
+        "told": [
+          {
+            "readOnly": "can-write"
+          },
+          {
+            "readOnlySoFar": "maybe-not"
+          },
+          {
+            "readOnly": "holds"
+          }
+        ]
+      }
+    },
+    "read-only, config never: the next prompt there writes nothing": {
+      "pass": true,
+      "detail": {
+        "before": {
+          "row": {
+            "rows": 0,
+            "ran": false
+          },
+          "told": []
+        },
+        "wroteInTheGap": true,
+        "row": "01a2cef1-6c8c-7370-b12f-3e9221fc4d3a",
+        "next": {
+          "rows": 0,
+          "ran": false
+        },
+        "told": [
+          {
+            "readOnly": "can-write"
+          },
+          {
+            "readOnlySoFar": "maybe-not"
+          },
+          {
+            "readOnly": "holds"
+          }
+        ]
+      }
+    },
+    "read-only, config never: and after another /new the row says nothing of it": {
+      "pass": true,
+      "detail": {
+        "rows": 0,
+        "ran": false
+      }
+    },
+    "read-only, config on-request: what ran in a /new in the gap could write, and the row says so": {
+      "pass": true,
+      "detail": {
+        "before": {
+          "row": {
+            "rows": 0,
+            "ran": false
+          },
+          "told": []
+        },
+        "wroteInTheGap": true,
+        "row": "01a2cef1-a75f-7453-bf3c-1bacdfa6a514",
+        "next": {
+          "rows": 0,
+          "ran": false
+        },
+        "told": [
+          {
+            "requestsAnsweredBy": "model",
+            "readOnly": "can-write"
+          },
+          {
+            "requestsSeen": "not-all",
+            "readOnlySoFar": "maybe-not"
+          },
+          {
+            "requestsAnsweredBy": "operator",
+            "readOnly": "holds"
+          }
+        ]
+      }
+    },
+    "read-only, config on-request: the next prompt there writes nothing": {
+      "pass": true,
+      "detail": {
+        "before": {
+          "row": {
+            "rows": 0,
+            "ran": false
+          },
+          "told": []
+        },
+        "wroteInTheGap": true,
+        "row": "01a2cef1-a75f-7453-bf3c-1bacdfa6a514",
+        "next": {
+          "rows": 0,
+          "ran": false
+        },
+        "told": [
+          {
+            "requestsAnsweredBy": "model",
+            "readOnly": "can-write"
+          },
+          {
+            "requestsSeen": "not-all",
+            "readOnlySoFar": "maybe-not"
+          },
+          {
+            "requestsAnsweredBy": "operator",
+            "readOnly": "holds"
+          }
+        ]
+      }
+    },
+    "read-only, config on-request: and after another /new the row says nothing of it": {
+      "pass": true,
+      "detail": {
+        "rows": 0,
+        "ran": false
+      }
+    },
+    "the file of the one on screen is damaged: the operator is asked all the same": {
+      "pass": true,
+      "detail": {
+        "set": [
+          {
+            "threadId": "01a2cef1-e04d-7803-8245-0a4c085eea20",
+            "approvalsReviewer": "user"
+          }
+        ],
+        "row": "01a2cef1-d80d-70e2-86c2-4dc0a63dc528",
+        "first": "01a2cef1-d80d-70e2-86c2-4dc0a63dc528",
+        "seen": "not-all",
+        "prompts": [
+          {
+            "asks": true,
+            "ran": false
+          },
+          {
+            "asks": true,
+            "ran": false
+          }
+        ]
+      }
+    },
+    "an unused /new in a gap: the row stays, and the app is told that the terminal left it": {
+      "pass": true,
+      "detail": {
+        "before": {
+          "left": 0,
+          "message": "delivered"
+        },
+        "there": {
+          "left": 1,
+          "row": "01a2cef2-245b-72c3-bdee-24d39985600f",
+          "message": "queued"
+        }
+      }
+    },
+    "no message goes to the first conversation, also after /resume back and a turn there": {
+      "pass": true,
+      "detail": {
+        "before": {
+          "left": 0,
+          "message": "delivered"
+        },
+        "there": {
+          "left": 1,
+          "row": "01a2cef2-245b-72c3-bdee-24d39985600f",
+          "message": "queued"
+        },
+        "back": {
+          "works": {
+            "rows": 1,
+            "ran": false
+          },
+          "row": "01a2cef2-245b-72c3-bdee-24d39985600f",
+          "message": "queued"
+        },
+        "harnuTurns": [
+          "01a2cef2-245b-72c3-bdee-24d39985600f",
+          "01a2cef2-245b-72c3-bdee-24d39985600f"
+        ]
+      }
+    },
+    "and once it is opened again messages go there": {
+      "pass": true,
+      "detail": {
+        "opened": {
+          "left": 0,
+          "outcome": "delivered"
+        },
+        "harnuTurns": [
+          "01a2cef2-245b-72c3-bdee-24d39985600f",
+          "01a2cef2-245b-72c3-bdee-24d39985600f"
+        ]
       }
     },
     "no process is left": {
@@ -1325,11 +1821,11 @@
     "ask, a subagent in the gap": {
       "kid": [
         {
-          "threadId": "01a2ce81-0379-7930-a512-35fe21ec0345",
+          "threadId": "01a2ceed-a4fe-72f3-ab74-23f8656426d1",
           "approvalsReviewer": "user"
         }
       ],
-      "now": "01a2ce81-0379-7930-a512-35fe21ec0345",
+      "now": "01a2ceed-a4fe-72f3-ab74-23f8656426d1",
       "k": {
         "rows": 1,
         "ran": false
@@ -1357,7 +1853,8 @@
           "readOnly": "can-write"
         },
         {
-          "requestsSeen": "not-all"
+          "requestsSeen": "not-all",
+          "readOnlySoFar": "maybe-not"
         },
         {
           "requestsAnsweredBy": "operator",
@@ -1372,7 +1869,7 @@
     "read-only, a subagent in the gap": {
       "kid": [
         {
-          "threadId": "01a2ce82-54b1-7820-b0b4-7526648a5ea6",
+          "threadId": "01a2ceee-f66f-7a60-8a3d-ea225d80639f",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -1380,15 +1877,15 @@
           }
         }
       ],
-      "now": "01a2ce82-54b1-7820-b0b4-7526648a5ea6",
+      "now": "01a2ceee-f66f-7a60-8a3d-ea225d80639f",
       "k": {
         "rows": 1,
         "ran": false
       }
     },
     "a failed lookup: the turns of another conversation": {
-      "set": ["01a2ce82-ef9b-7d23-acda-5ad93d77996c", "01a2ce83-00b2-7ef0-bd96-8720cfe057dc"],
-      "row": "01a2ce83-00b2-7ef0-bd96-8720cfe057dc",
+      "set": ["01a2ceef-917b-7b23-8a30-b2f0742dfd16", "01a2ceef-a289-7033-9af1-bbb7592748cc"],
+      "row": "01a2ceef-a289-7033-9af1-bbb7592748cc",
       "told": [
         {
           "requestsSeen": "not-all"
@@ -1408,11 +1905,11 @@
     "a failed lookup: the turns of the one on screen": {
       "set": [
         {
-          "threadId": "01a2ce83-21d5-7533-91db-b32d5ecae421",
+          "threadId": "01a2ceef-c36f-74b1-bcab-34d2a62ff6b0",
           "approvalsReviewer": "user"
         }
       ],
-      "row": "01a2ce83-00b2-7ef0-bd96-8720cfe057dc",
+      "row": "01a2ceef-a289-7033-9af1-bbb7592748cc",
       "message": {
         "outcome": "queued"
       },
@@ -1421,28 +1918,37 @@
         "rows": 1,
         "ran": false
       },
-      "after": "01a2ce83-21d5-7533-91db-b32d5ecae421"
+      "after": "01a2ceef-c36f-74b1-bcab-34d2a62ff6b0"
     },
     "a failed lookup: what the one on screen is": {
-      "set": [],
-      "row": "01a2ce83-21d5-7533-91db-b32d5ecae421",
+      "set": [
+        {
+          "threadId": "01a2ceef-e45a-7a80-bbbe-a51840122823",
+          "approvalsReviewer": "user"
+        }
+      ],
+      "row": "01a2ceef-c36f-74b1-bcab-34d2a62ff6b0",
       "message": {
         "outcome": "queued"
       },
       "started": 0,
       "first": {
-        "rows": 0,
-        "ran": true
+        "asks": true,
+        "ran": false
       },
-      "told": [
-        {
-          "requestsAnsweredBy": "model"
-        },
-        {
-          "requestsAnsweredBy": "operator"
-        }
-      ],
-      "after": "01a2ce83-42c2-7390-9591-39c3615627fd",
+      "second": {
+        "asks": true,
+        "ran": false
+      },
+      "stays": "01a2ceef-c36f-74b1-bcab-34d2a62ff6b0",
+      "next": {
+        "rows": 1,
+        "ran": false
+      },
+      "after": "01a2ceef-e45a-7a80-bbbe-a51840122823"
+    },
+    "a failed lookup: the list, and nothing happens there": {
+      "unlisted": 0,
       "next": {
         "rows": 1,
         "ran": false
@@ -1457,6 +1963,169 @@
         "ran": false
       },
       "moved": true
+    },
+    "a subagent Codex cannot describe, ask": {
+      "set": [
+        {
+          "threadId": "01a2cef0-7322-7b23-afe0-3dc299ad911e",
+          "approvalsReviewer": "user"
+        }
+      ],
+      "row": "01a2cef0-6491-7270-a57c-9a09eaa38e54",
+      "asks": true,
+      "wrote": true,
+      "ran": false
+    },
+    "a subagent Codex cannot describe, read-only": {
+      "set": [
+        {
+          "threadId": "01a2cef0-bde7-75e0-b372-5fd755a7826c",
+          "approvalsReviewer": "user",
+          "sandboxPolicy": {
+            "type": "readOnly"
+          }
+        }
+      ],
+      "row": "01a2cef0-af60-7e71-8c13-0c1e401be017",
+      "asks": true,
+      "wrote": false,
+      "ran": false
+    },
+    "a refused setting, taken later": {
+      "before": {
+        "row": "01a2cef0-fab0-7e73-8006-2c861b1fddad",
+        "told": [
+          {
+            "requestsSeen": "not-all"
+          }
+        ],
+        "left": 1
+      },
+      "next": {
+        "rows": 1,
+        "ran": false
+      },
+      "row": "01a2cef1-0277-7832-bbde-f294c723c347"
+    },
+    "a setting refused for two prompts": {
+      "model": [
+        {
+          "rows": 0,
+          "ran": true
+        },
+        {
+          "rows": 0,
+          "ran": true
+        }
+      ],
+      "warned": "model",
+      "third": {
+        "rows": 0,
+        "ran": true
+      },
+      "fourth": {
+        "rows": 1,
+        "ran": false
+      }
+    },
+    "a prompt in a /new in a gap, read-only, config never with full access": {
+      "before": {
+        "row": {
+          "rows": 0,
+          "ran": false
+        },
+        "told": []
+      },
+      "wroteInTheGap": true,
+      "row": "01a2cef1-6c8c-7370-b12f-3e9221fc4d3a",
+      "next": {
+        "rows": 0,
+        "ran": false
+      },
+      "told": [
+        {
+          "readOnly": "can-write"
+        },
+        {
+          "readOnlySoFar": "maybe-not"
+        },
+        {
+          "readOnly": "holds"
+        }
+      ]
+    },
+    "a prompt in a /new in a gap, read-only, config on-request with full access": {
+      "before": {
+        "row": {
+          "rows": 0,
+          "ran": false
+        },
+        "told": []
+      },
+      "wroteInTheGap": true,
+      "row": "01a2cef1-a75f-7453-bf3c-1bacdfa6a514",
+      "next": {
+        "rows": 0,
+        "ran": false
+      },
+      "told": [
+        {
+          "requestsAnsweredBy": "model",
+          "readOnly": "can-write"
+        },
+        {
+          "requestsSeen": "not-all",
+          "readOnlySoFar": "maybe-not"
+        },
+        {
+          "requestsAnsweredBy": "operator",
+          "readOnly": "holds"
+        }
+      ]
+    },
+    "a damaged file": {
+      "set": [
+        {
+          "threadId": "01a2cef1-e04d-7803-8245-0a4c085eea20",
+          "approvalsReviewer": "user"
+        }
+      ],
+      "row": "01a2cef1-d80d-70e2-86c2-4dc0a63dc528",
+      "first": "01a2cef1-d80d-70e2-86c2-4dc0a63dc528",
+      "seen": "not-all",
+      "prompts": [
+        {
+          "asks": true,
+          "ran": false
+        },
+        {
+          "asks": true,
+          "ran": false
+        }
+      ]
+    },
+    "an unused /new in a gap": {
+      "before": {
+        "left": 0,
+        "message": "delivered"
+      },
+      "there": {
+        "left": 1,
+        "row": "01a2cef2-245b-72c3-bdee-24d39985600f",
+        "message": "queued"
+      },
+      "back": {
+        "works": {
+          "rows": 1,
+          "ran": false
+        },
+        "row": "01a2cef2-245b-72c3-bdee-24d39985600f",
+        "message": "queued"
+      },
+      "opened": {
+        "left": 0,
+        "outcome": "delivered"
+      }
     }
   }
 }

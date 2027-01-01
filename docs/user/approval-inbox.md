@@ -180,7 +180,8 @@ row names each part of it on a line of its own:
 
 - "Also asks for network access"
 - "Also asks to write to /work/out", or "Also asks to read …". `/` is the whole disk,
-  and a name that starts with a colon, such as `:tmpdir`, is Codex's own name for a folder.
+  and a name that starts with a colon, such as `:tmpdir`, is Codex's own name for a folder. `:workspace_roots` is every
+  folder the session works in.
 - "Blocks reading …": a path the command is kept from.
 
 A line break, a tab, two spaces in a row or a space at the end of such a path is written out, so `/work/a\u{20}` is a
@@ -189,11 +190,14 @@ folder whose name ends in a space. The folder line and the names of changed file
 A request for more permissions has the same lines.
 
 Harnu follows the links in these paths when the row appears and shows where they lead. It shows the path as Codex
-gave it when a link leads to something that does not exist yet and after a name that starts with a colon. The full
-call always shows it as Codex gave it.
+gave it when a link leads to something that does not exist yet. The full call always shows it as Codex gave it.
 
-**If Harnu cannot read all of the access**, because Codex names a permission or a folder Harnu does not know, or because
-Codex left out what it asks for, the row says so and has no Allow, also after you open it. Answer it in Codex's own
+Codex can also name a folder inside every folder the session works in. The row then shows where that is in each of
+them, with links followed. When that is not certain, there is no Allow, as below: the path goes up with `..`, a link
+leads to something that does not exist, Codex does not say which folders the session works in, or a subagent asks.
+
+**If Harnu cannot read all of the access**, because Codex names a permission or a folder Harnu does not know or
+cannot place, or because Codex left out what it asks for, the row says so and has no Allow, also after you open it. Answer it in Codex's own
 terminal, or click Deny. The same goes for a request for more permissions.
 
 - **In the first seconds after Harnu starts** a request can show as "Needs your input" only. Its buttons come once Harnu
@@ -248,9 +252,15 @@ session's requests, not you." What ran in that time cannot be undone. The same l
 conversation was faster than Harnu. If Codex says that a model reviews that turn, the row says "A model answers this session's
 requests, not you." until the turn ends, and this line after it.
 
-If Harnu is back but Codex cannot say what its terminal has open, the row says this line too, and it can go on: a model may
-answer in a conversation Harnu could not look at. Harnu asks Codex again when a conversation starts to work there, and each time it
-tries to deliver a waiting message. From the turn after that, the conversation asks you.
+Sometimes Harnu is back but Codex cannot say everything its terminal has open, or refuses what Harnu sets. The row then says this
+line too, before your next prompt, and Harnu tries again every few seconds:
+
+- **Codex lists a conversation but cannot say what it is**, for example because its file is damaged. Harnu still has it ask
+  you, from its next prompt on. While Codex cannot say more, the row does not go there, so answer its requests in the terminal. In a
+  read-only session whose Codex settings never ask, such a conversation does not ask: a command that needs more is refused.
+- **Codex does not list what is open.** Until it does, a model may answer in a conversation Harnu does not know of.
+- **Codex refuses the setting itself.** Until it takes it, a model may answer there. Once you work in that conversation, Harnu
+  tries again with each prompt instead. It does so after an ordinary `/new` too.
 
 If Harnu cannot connect again, the row says "Harnu lost its connection to this session and no longer sees its requests." The
 conversation on screen still asks in its terminal, and a model may answer in the next one you open there. Quit that Codex and open the
@@ -288,6 +298,12 @@ with the conversation: one you made elsewhere stays read-only when you open it o
 row shows the warning triangle and "Started read-only, but this conversation can write files."
 
 This is also so for a past conversation that Codex kept as read-only, when you open it from the sidebar or fork it.
+
+**What runs in such a conversation before Harnu has set it follows your own Codex settings**, or for `/resume` what the
+conversation was saved with, so it can write if they let it. That is so for a prompt you send while Harnu has lost its
+connection to Codex, or one that is faster than Harnu. Harnu cannot prevent this. The row then says "Started read-only, but it
+may have written files before Harnu could limit it." until you open another conversation there. From the next prompt on the
+conversation is read-only. To rule it out for `/new` and `/clear`, make read-only the default in your own Codex settings.
 
 In any other session, `/new` and `/clear` start with the sandbox and the approvals of your own Codex settings, and `/resume` keeps
 those the conversation was saved with, as in a terminal outside Harnu.

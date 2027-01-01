@@ -159,6 +159,100 @@ describe('a request', () => {
     }
   })
 
+  describe('a folder Codex names by the workspace', () => {
+    let root: string
+    let roots: unknown
+    const at = (...p: string[]): string => join(root, ...p)
+    /** The row of a command that asks to write there, in the turn that runs. */
+    const asks = async (subpath: string, threadId = 'thr-1'): Promise<unknown> => {
+      const value = { kind: 'project_roots', subpath }
+      const entries = [{ access: 'write', path: { type: 'special', value } }]
+      s.startTurn('thr-1', 't1')
+      s.askCommand(0, threadId, { additionalPermissions: { fileSystem: { entries } } })
+      await asked()
+      return rows()[0].access
+    }
+    const writes = (...paths: string[]): unknown => paths.map((path) => ({ kind: 'write', path }))
+
+    beforeEach(() => {
+      root = mkdtempSync(join(realTmpdir(), 'codex-roots-'))
+      for (const d of ['own/docs', 'second', 'other/deep']) mkdirSync(at(d), { recursive: true })
+      symlinkSync(at('other'), at('own', 'link'))
+      symlinkSync(at('gone'), at('own', 'dangling'))
+      roots = [at('own')]
+      h.codex.on('thread/resume', (c) =>
+        c.reply({
+          ...h.codex.threadAnswer(String(c.params.threadId)),
+          runtimeWorkspaceRoots: roots
+        })
+      )
+    })
+    afterEach(() => rmSync(root, { recursive: true, force: true }))
+
+    it.each([
+      ['a folder of it', 'docs', ['own', 'docs']],
+      ['one that is not there yet', 'new/sub', ['own', 'new', 'sub']],
+      ['a link that leads outside', 'link', ['other']],
+      ['one below such a link', 'link/deep', ['other', 'deep']],
+      ['a new one below such a link', 'link/new', ['other', 'new']]
+    ])('%s: the row says where it is', async (_, subpath, there) => {
+      expect(await asks(subpath)).toEqual(writes(at(...there)))
+    })
+
+    it('the terminal went to another conversation, whose roots Codex has not said yet: no Allow', async () => {
+      await asks('docs')
+      // Harnu waits for this before it joins the new one.
+      h.codex.on('thread/settings/update', () => {})
+      s.threadStarted('new-1')
+      await vi.waitFor(() => expect(h.of('identity.bound').at(-1)!.nativeId).toBe('new-1'))
+      await tick(10)
+      const before = rows().length
+      const value = { kind: 'project_roots', subpath: 'docs' }
+      const entries = [{ access: 'write', path: { type: 'special', value } }]
+      s.askCommand(7, 'new-1', { additionalPermissions: { fileSystem: { entries } } })
+      await vi.waitFor(() => expect(rows().length).toBeGreaterThan(before))
+      expect(rows().at(-1)!.access).toBe('unreadable')
+    })
+
+    it('an absolute one is that folder, as Codex reads it', async () => {
+      expect(await asks(at('other'))).toEqual(writes(at('other')))
+    })
+
+    it('with several roots it is one folder in each', async () => {
+      roots = [at('own'), at('second')]
+      expect(await asks('link')).toEqual(writes(at('other'), at('second', 'link')))
+    })
+
+    it.each<[string, string, (() => void)?]>([
+      ['a link leads to something that is not there', 'dangling'],
+      ['a part of it is such a link', 'dangling/sub'],
+      ['it goes up', 'docs/../../other'],
+      ['it goes up after a link', 'link/..'],
+      ['Codex does not say the roots', 'docs', () => void (roots = undefined)],
+      ['it says none', 'docs', () => void (roots = [])],
+      ['one of them is not absolute', 'docs', () => void (roots = [at('own'), 'second'])],
+      ['Codex cannot answer', 'docs', () => h.codex.on('thread/resume', (c) => c.fail('no'))]
+    ])('%s: the row has no Allow', async (_, subpath, change) => {
+      change?.()
+      expect(await asks(subpath)).toBe('unreadable')
+    })
+
+    it('asked by a subagent, whose roots Harnu does not know: no Allow', async () => {
+      h.codex.on('thread/read', (c) =>
+        c.reply({ thread: { id: c.params.threadId, parentThreadId: 'thr-1' } })
+      )
+      expect(await asks('docs', 'thr-sub')).toBe('unreadable')
+    })
+
+    it('the roots are those of the turn that asks', async () => {
+      s.startTurn('thr-1', 't0')
+      await tick()
+      s.endTurn('thr-1', 't0')
+      roots = [at('own'), at('second')]
+      expect(await asks('docs')).toEqual(writes(at('own', 'docs'), at('second', 'docs')))
+    })
+  })
+
   it.each([['.'], ['src']])(
     'a folder that is not absolute (%s) stays as Codex said it',
     async (cwd) => {

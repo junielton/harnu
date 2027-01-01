@@ -2280,6 +2280,7 @@ export const useSessionsStore = defineStore('sessions', () => {
         requestsUnseen: boolean
         readOnly: boolean
         canWrite: boolean
+        mayHaveWritten: boolean
       }
     >
   >(new Map())
@@ -2297,6 +2298,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     requestsUnseen?: unknown
     readOnly?: unknown
     canWrite?: unknown
+    mayHaveWritten?: unknown
   }): void {
     const flags = {
       noSignal: w.noSignal === true,
@@ -2308,7 +2310,8 @@ export const useSessionsStore = defineStore('sessions', () => {
       modelMayHaveAnswered: w.modelMayHaveAnswered === true,
       requestsUnseen: w.requestsUnseen === true,
       readOnly: w.readOnly === true,
-      canWrite: w.canWrite === true
+      canWrite: w.canWrite === true,
+      mayHaveWritten: w.mayHaveWritten === true
     }
     const set = Object.values(flags).some(Boolean)
     for (const id of [w.harnuSessionId, w.nativeId]) {
@@ -2344,6 +2347,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     else if (flags?.modelMayHaveAnswered) warnings.push('modelMayHaveAnswered')
     if (flags?.requestsUnseen) warnings.push('requestsUnseen')
     if (flags?.canWrite) warnings.push('readOnlyCanWrite')
+    else if (flags?.mayHaveWritten) warnings.push('readOnlyMayHaveWritten')
     return warnings
   }
 

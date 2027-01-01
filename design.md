@@ -10619,6 +10619,10 @@ it), no new token:
   (`sessionLimits.requestsUnseen`): Harnu gave up connecting again; the client's terminal may go on.
 - **Started read-only, but this conversation can write files.** (`sessionLimits.readOnlyCanWrite`): a
   session started read-only is in a conversation whose sandbox is not.
+- **Started read-only, but it may have written files before Harnu could limit it.**
+  (`sessionLimits.readOnlyMayHaveWritten`): something ran, or may have run, in a conversation of its terminal
+  before Harnu's setting was there. It stays until the terminal opens another conversation. Not beside "can
+  write files".
 
 **Read-only line (T545 stp-10).** After the warnings, same size, in `--text-3`: a fact, so the row shows no
 triangle for it. **Read-only, but a saved "don't ask again" answer still lets its command run outside that

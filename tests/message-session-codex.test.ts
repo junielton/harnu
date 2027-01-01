@@ -99,7 +99,7 @@ import { CODEX_MANIFEST_DEFAULTS } from '../src/main/providers/codex/adapter'
 import { addUserProject, setUserProjectAgentDenied } from '../src/main/user-projects'
 import type { AgentAdapter } from '../src/shared/agent-adapter'
 import { FakeCodex, type FakeServer } from './fakes/codex-server'
-import { fakeCodexAdapter, script, tick } from './helpers/codex-harness'
+import { codexId, fakeCodexAdapter, script, tick } from './helpers/codex-harness'
 
 /** What brings messages back while the terminal is on another conversation. */
 const OWN_ROW =
@@ -309,6 +309,21 @@ describe.skipIf(process.platform === 'win32')('message_session to a Codex sessio
     await tick()
   }
 
+  /** The terminal goes to a new conversation while Harnu's connection is down. Codex lists it later. */
+  async function newInGap(p: Session): Promise<string> {
+    const next = codexId(Date.now() + 1000, ++seq)
+    codex.on('thread/loaded/list', (c) => c.reply({ data: [p.id, next], nextCursor: null }))
+    codex.on('thread/read', (c) => {
+      const thread = { id: c.params.threadId, parentThreadId: null, ephemeral: false, preview: '' }
+      c.reply({ thread: { ...thread, threadSource: 'user', status: { type: 'idle' } } })
+    })
+    const looks = (): number => p.server.frames.filter((f) => f.method === 'thread/read').length
+    p.server.dropConnections()
+    await vi.waitFor(() => expect(looks()).toBeGreaterThan(0))
+    await tick(30)
+    return next
+  }
+
   describe('when it is sent', () => {
     it('idle: delivered, and only the session it was sent to reads it', async () => {
       const [p, other] = [await open(), await open()]
@@ -487,15 +502,84 @@ describe.skipIf(process.platform === 'win32')('message_session to a Codex sessio
         }
       )
 
+      describe('while Harnu’s connection is down, and sends no prompt there', () => {
+        it.each(['stays there', 'comes back and works'])(
+          'and %s: the sender is refused at once, and hears why',
+          async (then) => {
+            const p = await open()
+            await newInGap(p)
+            if (then !== 'stays there') {
+              p.s.startTurn(p.id, 't2')
+              p.s.endTurn(p.id, 't2')
+              await tick(20)
+            }
+            const { isError, json } = await message(p.address)
+            expect(isError).toBe(true)
+            expect(json.error).toBe('RECIPIENT_CANNOT_RECEIVE')
+            expect(json.message).toMatch(/went to another conversation/)
+            expect(lines(p)).toEqual([])
+          }
+        )
+
+        it('another session goes on getting messages', async () => {
+          const [p, other] = [await open(), await open()]
+          await newInGap(p)
+          expect((await message(p.address)).isError).toBe(true)
+          expect((await message(other.address)).json).toMatchObject({ status: 'delivered' })
+          expect(lines(other)).toHaveLength(1)
+        })
+
+        it('a message that waited does not go, and its notice says what brings them back', async () => {
+          vi.useFakeTimers({
+            toFake: ['setTimeout', 'clearTimeout', 'Date'],
+            shouldAdvanceTime: true
+          })
+          try {
+            const p = await open()
+            p.s.startTurn(p.id, 't1')
+            expect((await message(p.address)).json).toMatchObject({ waitingFor: 'working' })
+            h.notices.length = 0
+            await newInGap(p)
+            p.s.endTurn(p.id, 't1')
+            await tick(20)
+            await vi.advanceTimersByTimeAsync(61 * 60_000)
+            await vi.waitFor(() => expect(h.notices).toHaveLength(1))
+            expect(h.notices[0].description).toMatch(
+              /went to another conversation.*may have come back.*quit it and choose Restart session/
+            )
+            expect(lines(p)).toEqual([])
+          } finally {
+            vi.useRealTimers()
+          }
+        })
+
+        it('and is opened again: messages go there', async () => {
+          const p = await open()
+          await newInGap(p)
+          expect((await message(p.address)).isError).toBe(true)
+          p.exit()
+          await tick()
+          const again = await open(
+            { sessionKey: p.id },
+            { resumeNativeId: p.id, prompt: undefined }
+          )
+          again.s.startTurn(p.id, 't2')
+          again.s.endTurn(p.id, 't2')
+          await tick(20)
+          expect((await message(p.address)).json).toMatchObject({ status: 'delivered' })
+          expect(lines(again)).toHaveLength(1)
+        })
+      })
+
       it.each([
         // Codex saves no conversation without a prompt: the row stays with the first one, and shows the
         // ended terminal until it is restarted. After a prompt the first one has a row of its own.
-        ['stays there, with no prompt', 'stays', OWN_ROW, /came back/],
-        ['stays there, with a prompt', 'prompt', OWN_ROW, /came back/],
+        ['stays there, with no prompt', 'stays', OWN_ROW, /come back/],
+        ['stays there, with a prompt', 'prompt', OWN_ROW, /come back/],
         [
           'comes back and is idle there',
           'back',
-          /came back.* choose Restart session/,
+          /come back.* choose Restart session/,
           /its own row/
         ]
       ])(

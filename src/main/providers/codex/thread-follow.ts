@@ -38,7 +38,7 @@ export interface ThreadFollow {
   lost(): void
   /**
    * Of the threads the server has open, the operator's that this session never heard of. `since`: when
-   * the connection was lost. `unsure`: Codex did not say what one of them is. Rejects when the
+   * the connection was lost. `unsaid`: those of which Codex did not say what they are. Rejects when the
    * connection is lost again. Each counts as heard of once it is claimed. `again`: claimed before, to
    * be told once more.
    */
@@ -46,7 +46,7 @@ export interface ThreadFollow {
     open: readonly string[],
     since: number,
     again: ReadonlySet<string>
-  ): Promise<{ threads: MissedThread[]; unsure: boolean }>
+  ): Promise<{ threads: MissedThread[]; unsaid: string[] }>
   /** The session has dealt with this thread. False when the terminal was seen on it meanwhile. */
   claim(threadId: string): boolean
 }
@@ -74,6 +74,8 @@ export function createThreadFollow(deps: {
   const own = new Map<string, number>()
   /** Every thread the terminal was seen on, or that the session claimed. */
   const known = new Set<string>()
+  /** Threads that are not the operator's: that never changes, so nothing is asked of them again. */
+  const others = new Set<string>()
 
   function tell(thread: OpenedThread): void {
     known.add(deps.current())
@@ -95,6 +97,7 @@ export function createThreadFollow(deps: {
   async function missedOne(id: string, since: number): Promise<MissedThread | undefined> {
     const thread = obj(await deps.read(id))
     const isNew = (madeAt(id) ?? 0) >= since
+    if (!isOperators(thread)) others.add(id)
     // Codex starts threads for itself too, and says so. One from before can have any source.
     if (!isOperators(thread) || (isNew && thread.threadSource !== 'user')) return undefined
     return {
@@ -111,7 +114,9 @@ export function createThreadFollow(deps: {
       if (method === 'thread/started') {
         const thread = obj(p.thread)
         const { id, status } = thread
-        if (typeof id !== 'string' || thread.threadSource !== 'user' || !isOperators(thread)) return
+        if (typeof id !== 'string') return
+        if (!isOperators(thread)) others.add(id)
+        if (thread.threadSource !== 'user' || !isOperators(thread)) return
         settled = ++heard
         tell({ id, kind: thread.forkedFromId ? 'forked' : 'new', status })
         return
@@ -135,19 +140,19 @@ export function createThreadFollow(deps: {
     },
     async missed(open, since, again) {
       known.add(deps.current())
-      let unsure = false
+      const unsaid: string[] = []
       const found = await Promise.all(
         open
-          .filter((id) => !known.has(id) || again.has(id))
+          .filter((id) => !others.has(id) && (!known.has(id) || again.has(id)))
           .map((id) =>
             missedOne(id, since).catch((err: unknown) => {
               if (wasDropped(err)) throw err
-              unsure = true
+              unsaid.push(id)
               return undefined
             })
           )
       )
-      return { threads: found.filter((t) => t !== undefined), unsure }
+      return { threads: found.filter((t) => t !== undefined), unsaid }
     },
     claim(threadId) {
       if (known.has(threadId)) return false
