@@ -16,17 +16,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **Read and write a text in a canvas box.** A box with a text shows a row along its bottom with a button that opens it over the board; **Text** in the Properties panel does the same, also for a box that has none yet. Write Markdown, with line breaks shown as you type them; keep it with **Ctrl** (or **⌘**) **+ Enter** or a click elsewhere, keep and save with **Ctrl** (or **⌘**) **+ S**, throw it away with **Esc**. Parts a session added are marked, and one you change is yours: a session no longer replaces it. Images in such a text are not loaded; their description is shown. A PNG or SVG of the board shows the row, not the text.
 - **Add the next step of a canvas flow from the keyboard.** Select a shape, hold **Ctrl** (**⌘** on macOS) and press an arrow key: a faint shape and its arrow show where the next one would be. Press again for more, up to six, and let go to make them and type the first name. **Esc** makes nothing. To the left the arrow is an elbow line, so the flow reads level.
+- **Link a canvas box to a card, a file, a pull request or a page.** Select one box and press **Links** in the Properties panel: find a card by its id or title and a file by its path, or type `#743` or an address. Each link shows as a chip along the bottom of the box; press it to open what it names. Chips that do not fit are counted in **+n**, which opens the whole list. A box holds up to 12 links, those a session added included.
+- A link opens nothing outside the board's project: a file that leaves it, and an address that is not a web page, are refused with a message.
 
 ### Changed
 
 - A double-click in the middle of a selected canvas arrow, on its filled dot, now writes the arrow's text. It used to do nothing.
-
-## 2027-01-01
-
-### Added
-
-- **Link a canvas box to a card, a file, a pull request or a page.** Select one box and press **Links** in the Properties panel: find a card by its id or title and a file by its path, or type `#743` or an address. Each link shows as a chip along the bottom of the box; press it to open what it names. Chips that do not fit are counted in **+n**, which opens the whole list. A box holds up to 12 links, those a session added included.
-- A link opens nothing outside the board's project: a file that leaves it, and an address that is not a web page, are refused with a message.
 
 ### Fixed
 
