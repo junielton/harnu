@@ -4,6 +4,7 @@ import type { VueWrapper } from '@vue/test-utils'
 import type { Graph } from '@antv/x6'
 import { setActivePinia, createPinia } from 'pinia'
 import type { CanvasDocument } from '../src/main/canvas-core'
+import { pasteIntoCanvas } from '../src/main/canvas-paste'
 import { MOCKUP_CARD_SHAPE } from '../src/renderer/src/components/canvas/shapes/mockup-card'
 import { useThemeStore } from '../src/renderer/src/stores/theme'
 import { installJsdomSvgShim } from './helpers/jsdom-svg'
@@ -22,6 +23,8 @@ import {
 } from './helpers/canvas-pane-harness'
 
 installJsdomSvgShim()
+
+vi.mock('electron', () => ({ ipcMain: { handle: (): void => {}, on: (): void => {} } }))
 
 /**
  * T536 U4 — the Layers group wired into the canvas pane: a move restacks the
@@ -99,6 +102,7 @@ beforeEach(() => {
   changed = null
   const api = {
     canvasRead,
+    canvasPaste: pasteIntoCanvas,
     canvasWrite,
     markdownRead: vi.fn(async () => ({ ok: false as const, code: 'not-found', error: 'x' })),
     canvasWatchStart: vi.fn(async () => undefined),
