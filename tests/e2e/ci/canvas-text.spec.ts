@@ -992,12 +992,28 @@ test.describe('canvas box text on the board (links S-2)', () => {
       })
       expect(await laidOutAt(writeBelow()), 'nothing below moves').toBe(below)
       const line = await boxOf(hint())
+      // Both start on one line. How many lines the words take is the system font's doing.
       expect(Math.abs((await boxOf(counter())).y - line.y), 'one line').toBeLessThan(1)
-      expect(line.height).toBeLessThan(20)
       await setLocale('pt-BR')
       await expect(hint()).toHaveText('Ctrl+Enter mantém, Esc descarta')
       expect(await laidOutAt(writeBelow())).toBe(below)
       expect(await hint().evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+      // A wider system font than this machine's: spaced letters stand in for one.
+      const wide = await page.addStyleTag({
+        content: '[data-testid="canvas-text-sheet"] p { letter-spacing: 1.5px; }'
+      })
+      await textField().fill('x'.repeat(3700))
+      await expect(counter()).toHaveCount(0)
+      const under = await laidOutAt(writeBelow())
+      await textField().fill('x'.repeat(3850))
+      await expect(counter()).toHaveText('150 caracteres restantes')
+      expect(await laidOutAt(writeBelow()), 'nothing below moves in a wide font').toBe(under)
+      expect(
+        await hint().evaluate((el) => el.scrollWidth <= el.clientWidth),
+        'the words are not cut'
+      ).toBe(true)
+      expect(Math.abs((await boxOf(counter())).y - (await boxOf(hint())).y)).toBeLessThan(1)
+      await wide.evaluate((el) => (el as unknown as Element).remove())
       await setLocale('en')
       await page.keyboard.press('Escape')
     })

@@ -89,12 +89,16 @@ function onKeydown(ev: KeyboardEvent): void {
       @input="onInput"
       @keydown="onKeydown"
     />
-    <p class="flex gap-2 text-text-3">
-      <span data-testid="canvas-text-hint" class="min-w-0 flex-1 truncate" :title="hint">
-        {{ hint }}
-      </span>
-      <span v-if="left < SAY_LEFT" data-testid="canvas-text-left" class="shrink-0">
-        {{ $t('diagramPane.text.left', left) }}
+    <p class="flex items-start gap-2 text-text-3">
+      <span data-testid="canvas-text-hint" class="min-w-0 flex-1">{{ hint }}</span>
+      <!-- The count's room is held before it shows, so nothing under the line ever moves. -->
+      <span class="grid shrink-0 justify-items-end tabular-nums">
+        <span class="invisible col-start-1 row-start-1" aria-hidden="true">
+          {{ $t('diagramPane.text.left', SAY_LEFT - 1) }}
+        </span>
+        <span v-if="left < SAY_LEFT" data-testid="canvas-text-left" class="col-start-1 row-start-1">
+          {{ $t('diagramPane.text.left', left) }}
+        </span>
       </span>
     </p>
   </div>
