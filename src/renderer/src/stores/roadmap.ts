@@ -366,6 +366,12 @@ export const useRoadmapStore = defineStore('roadmap', () => {
     useUiStore().openRoadmap(folder, label)
   }
 
+  /** Show a card's dossier on the board of `folder`: a toast's `Open card`, a canvas link. */
+  function openCard(folder: string, slug: string): void {
+    cardRequest.value = { folder, slug }
+    showBoard(folder)
+  }
+
   /** `Open card` (one card only) and `Open board`, bound to the board the toast was raised for. */
   function cardToastActions(folder: string, slug: string | null): ToastArtAction[] {
     const t = i18n.global.t
@@ -376,16 +382,13 @@ export const useRoadmapStore = defineStore('roadmap', () => {
       handler: () => showBoard(folder)
     }
     if (!slug) return [board]
-    const openCard: ToastArtAction = {
+    const card: ToastArtAction = {
       label: t('toast.actions.openCard'),
       variant: 'soft',
       icon: 'card',
-      handler: () => {
-        cardRequest.value = { folder, slug }
-        showBoard(folder)
-      }
+      handler: () => openCard(folder, slug)
     }
-    return [openCard, board]
+    return [card, board]
   }
 
   function cardToastTimeoutMs(art: CardToast['art']): number {
@@ -883,6 +886,7 @@ export const useRoadmapStore = defineStore('roadmap', () => {
   return {
     cardRequest,
     takeCardRequest,
+    openCard,
     cards,
     repoKey,
     folderPath,

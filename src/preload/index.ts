@@ -158,6 +158,7 @@ import type { NoteEntry, NotesErrorCode } from '../main/notes-core'
 import type { CanvasAttachInput, CanvasAttachResult } from '../main/canvas-assets'
 import type { CanvasExportCopyResult, CanvasExportSaveResult } from '../main/canvas-export-ipc'
 import type { CanvasReadResult } from '../main/canvas-read'
+import type { LinkLookup, LinkSearch } from '../main/canvas-links'
 import type { CanvasPasteRequest, CanvasPasteResult } from '../main/canvas-paste'
 import type { CanvasWriteResult } from '../main/canvas-write'
 import type { WorktreeMdProbeResult, WorktreeMdCreateResult } from '../main/worktree-md-ipc'
@@ -359,6 +360,7 @@ export type { NoteEntry, NotesErrorCode } from '../main/notes-core'
 // may import directly — it has no fs and no electron.
 export type { CanvasAttachInput, CanvasAttachResult } from '../main/canvas-assets'
 export type { CanvasReadResult } from '../main/canvas-read'
+export type { LinkAnswer, LinkLookup, LinkSearch } from '../main/canvas-links'
 export type { CanvasPasteRequest, CanvasPasteResult } from '../main/canvas-paste'
 export type { CanvasWriteResult } from '../main/canvas-write'
 export type {
@@ -2057,6 +2059,13 @@ const api = {
   // `{ ok:false, code, error }` steer — a bad path is REFUSED, never clamped.
   canvasRead: (path: string, base?: string): Promise<CanvasReadResult> =>
     ipcRenderer.invoke('canvas:read', { path, base }),
+  // Canvas links S-3: what the links of a board lead to, and what can be linked. Both take the
+  // board's path; main decides from it and the reference alone. `opening` names one opening of the
+  // popover, so that the folder is listed once for it.
+  canvasLinks: (path: string, links: { kind: string; ref: string }[]): Promise<LinkLookup> =>
+    ipcRenderer.invoke('canvas:links', { path, links }),
+  canvasLinkSearch: (path: string, text: string, opening: number): Promise<LinkSearch> =>
+    ipcRenderer.invoke('canvas:link-search', { path, text, opening }),
   // T218 U1: write a canvas document (the pane's explicit Save). Main validates
   // the payload again before any byte lands and writes atomically, so a Save
   // that fails validation writes nothing at all.
