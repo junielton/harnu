@@ -10,11 +10,21 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
-## 2026-12-31
+## 2027-01-01
 
 ### Added
 
 - **Experimental: a Codex session an agent, a card or an automation starts runs in auto mode.** It works in its folder without the network, whatever your Codex settings say, and a model answers when it wants more, so it no longer stops to wait for you. The model can allow something you would not have, and what it refuses stays refused. A saved **Read only** still holds, and there you answer. If no model can answer, you do from the next turn on, and the row and Activity say so. A conversation you open yourself in such a session asks you, and so does the session once you open it again, also after a restart of Harnu.
+
+### Fixed
+
+- **Experimental: a Codex session in Ask no longer comes back with full access after a message in a copy.** If you sent a message in a conversation from `/fork`, or in one from `/new` while Harnu had lost its connection, and your Codex settings changed to full access before you opened it again, it opened with full access.
+- **A session you started stays yours when a click in a walk or a comment on a page wakes it, also after a restart of Harnu.** Harnu then took it for one an agent had started, so other sessions could message it, and a Codex session could get other verbs.
+
+## 2026-12-31
+
+### Added
+
 - **Experimental: Codex sessions have startup options.** Settings → Startup, a folder's **Startup options…** and the New session dialog now offer a model, an effort, a posture (Ask, Read only or Bypass) and **Normal screen**, which keeps the terminal's scrollback. A conversation you open again keeps the model, effort and posture it had, also when you never sent it a message and after a restart of Harnu. An **Ask** session is the exception when your Codex settings name a permission profile of your own or a read-only sandbox: opened again it can then do more, or less, than before. One without a message opens Read only when Harnu does not know what it was started with, and a notice in Activity says so. The New session dialog and the startup options say so in yellow when a session would start with Bypass. Beside Read only they say that a command you once answered with "don't ask again" in Codex still runs outside that limit. A saved Bypass is not used for a session that an agent starts.
 - **Experimental: see your Codex settings in Settings → Client config.** Harnu shows 16 keys of Codex's `config.toml`, among them the model, the sandbox and the approval policy, and no other key, because those can hold tokens. The page is read only: Codex's own way of saving can change line endings and remove comments, so Harnu does not use it.
 - **Experimental: turn Codex CLI on in Settings → Clients.** Codex is now listed there while it is off, with its installed version and a switch. Once another experimental client is on, it is also in the client menu of the New session dialog. It stays off until you turn it on and restart Harnu.
@@ -25,8 +35,6 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
-- **Experimental: a Codex session in Ask no longer comes back with full access after a message in a copy.** If you sent a message in a conversation from `/fork`, or in one from `/new` while Harnu had lost its connection, and your Codex settings changed to full access before you opened it again, it opened with full access.
-- **A session you started stays yours when a click in a walk or a comment on a page wakes it, also after a restart of Harnu.** Harnu then took it for one an agent had started, so other sessions could message it, and a Codex session could get other verbs.
 - **Experimental: a Codex orchestrator keeps its guard when two Codex sessions open at once.** One of them could start without it and patch any file. If Harnu cannot write the guard at all, an orchestrator session you open again has its patches denied.
 - **Experimental: the key of a Codex session that an agent started ends with the session, also after you opened it again.** Harnu wrote a second key for it then, which Codex never used and which still opened the messages sent to that session after it ended. Harnu writes none for Codex now, and refuses the ones it made.
 - **Experimental: a message to a Codex session is refused with the right reason after `/new` in its terminal**, also once you went back with `/resume`: Harnu cannot tell whether Codex still has the tool that reads it. A message that already waited is no longer sent then either. To get messages again, quit Codex; then choose **Restart session** if you had gone back, or open the first conversation from its own row if you had not. If that row still shows the ended terminal, choose **Restart session** there.
