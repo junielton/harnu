@@ -6921,9 +6921,18 @@ is the contract for the pane and for `canvas-tools.ts`:
   mode, under the same rules.
 - **Drawing an arrow.** From the first move the arrow itself, with its head, follows the
   pointer ("Editing arrows by hand"). It is never an undo step, never dirties the board and
-  never reaches a Save; it disappears on release, `Esc`, a tool switch and a window blur. A
-  release that connects adds one operator arrow, in one undo step. A release anywhere else
-  creates nothing.
+  never reaches a Save. Either way of drawing it adds one operator arrow, in one undo step.
+  - _Dragged_ (the Arrow tool, or a port in Select). It disappears on release, `Esc`, a tool
+    switch and a window blur. A release that connects adds the arrow; a release anywhere else
+    creates nothing.
+  - _Click by click_ (the Arrow tool only). A press on a shape that does not move starts it: the
+    arrow stays and follows the pointer with no button held. A click on blank board or on a line
+    adds a bend there, at most 20; a click on the first shape, on a shape that refuses, within 6px
+    of the last bend, or past the 20th adds nothing. A click on a shape that takes it ends the
+    arrow, with its bends. `Esc`, undo, redo, Save, another tool, a window blur, the focus leaving
+    the pane and a double-click on blank board give it up, and nothing is made. A double-click on
+    the first shape gives it up too and opens the shape's name; the second press of a double-click
+    that ended an arrow does nothing. Space moves the board and the arrow waits.
 - **Edges and resize handles outside Select.** In Hand, Rectangle, Text and Arrow, a press
   on an edge counts as a press on blank board and never selects the edge (the Eraser
   erases it). A selected node's resize handles show only in Select; switching to any
@@ -7079,7 +7088,8 @@ the board, the picture a session gets, its `problems`, the PNG and the SVG read 
 
 | `line`     | Path                                                                                       |
 | ---------- | ------------------------------------------------------------------------------------------ |
-| `auto`     | Harnu's router, or the library's when the arrow has a `router`                             |
+| `auto`     | Harnu's router, or the library's when the arrow has a `router`; bends or runs, when it has |
+|            | them ("Shaping a path")                                                                    |
 | `straight` | on the line between the two centres, from outline to outline                               |
 | `curve`    | one cubic between the middles of the facing sides; each control point lies straight out of |
 |            | its side, half the distance between the two ends along that direction, at least 24 away    |
@@ -7091,7 +7101,8 @@ the board, the picture a session gets, its `problems`, the PNG and the SVG read 
   side follows from its centre; with the centres level on that axis, the first shape takes its right
   or bottom side and the second its left or top. With both centres in one place, `straight` runs
   between the middles of those sides.
-- A line other than `auto` wins over `router`. It follows its shapes **while they are dragged**.
+- A line other than `auto`, bends and runs win over `router`. Such an arrow follows its shapes
+  **while they are dragged**.
 - An arrow from a shape to itself is always drawn as `auto`, whatever its keys.
 - **No other arrow moves.** Harnu's router still counts the arrow as the automatic one it was and
   leaves its own answer for it unused, so choosing a line changes no other arrow's path.
@@ -7101,8 +7112,9 @@ the board, the picture a session gets, its `problems`, the PNG and the SVG read 
 **Editing arrows by hand.** Every size, distance and dot below is in **screen pixels** and does
 not change with the zoom. It all works in Select, except where the Arrow tool is named.
 Component: `CanvasArrowOverlay.vue`, an SVG above the board that draws what it is given (the
-end dots, the lit outline, the aim dot), over the pure `canvas/canvas-press.ts` (what a press
-takes) and `canvas/canvas-aim.ts` (which shape takes an end). Nothing it draws is a cell, so
+end dots, the dots of a path, the lit outline, the aim dot), over the pure
+`canvas/canvas-press.ts` (what a press takes), `canvas/canvas-aim.ts` (which shape takes an end)
+and `canvas/canvas-shape.ts` (what a drag makes of bends and runs). Nothing it draws is a cell, so
 none of it is saved or appears in a picture or an export.
 
 - **Selected arrow.** The line keeps its colour, width and motion. X6's box around it is hidden
@@ -7112,16 +7124,17 @@ none of it is saved or appears in a picture or an export.
 - **Dot under the pointer.** An `--accent` circle 20px across at 35% opacity fades in behind it,
   120ms `--ease`.
 - **What a press takes** (Select, left button), in this order: an end dot of the selected arrow,
-  within 10px; an arrow's label, by its rectangle on the board, so also where a shape is drawn over
+  within 10px; another of its dots, within 10px; an arrow's label, by its rectangle on the board, so also where a shape is drawn over
   it, but there only up to 12px on screen inside the shape's outline (further in, the shape takes
   the press); a resize handle of the selected shape; one of the four ports of
   a shape; a shape, the topmost where two overlap; an arrow's line, within 8px on each side; a
   frame's outline or name; blank board. Where two lines are in reach the nearest wins, and on a
   tie the selected one. A press taken for an arrow never reaches the board, so near a line no
   selection band starts and no text is placed. A click selects the arrow; `shift`, `ctrl` or `⌘`
-  click adds or removes it. Dragging a line does nothing; dragging a label slides it.
-- **Cursor.** `grab` over a dot or a label, `grabbing` while an end or a label is dragged,
-  `pointer` over a line.
+  click adds or removes it. Dragging a line shapes it ("Shaping a path"); dragging a label slides
+  it.
+- **Cursor.** `grab` over a dot or a label, `grabbing` while one of them is dragged, `pointer`
+  over a line.
 - **Writing.** A double press on an arrow's line or label (two presses within 400ms and 6px,
   detected by Harnu), in Select, Hand or Arrow, or `Enter` with one arrow selected, puts the
   cursor on the line itself. The input is the label's own pill: same height (24px at 100%), font
@@ -7135,6 +7148,35 @@ none of it is saved or appears in a picture or an export.
   the line nearest the pointer, selected or not. It never leaves the line, moves no end and does
   not select the arrow. The release stores the place as a share of the line's length
   (`props.path.labelAt`, 0 to 1); `Esc`, a lost release and a window blur put it back.
+- **Shaping a path.** The one selected arrow also shows 8px dots along its line. Hollow (the end
+  dot's fill and stroke) at each bend and on each moved run; filled `--accent` where a drag would
+  start something new. Each has the halo of "Dot under the pointer".
+  - _Which kind._ An arrow that draws through bends, or is `straight` or `curve`, bends. One that
+    draws through runs, or is `elbow`, moves runs. An automatic arrow nobody shaped moves runs
+    when its drawn path is only level and upright runs with at least one corner, bends otherwise.
+  - _Where the dots are._ Bending: one at each bend and one halfway along the drawn line between
+    neighbours (ends and bends) at least 70px apart; with no bend, one at the middle, whatever the
+    length. Runs: one at the middle of each run of at least 24px. A dot within 10px of the label is
+    drawn at the nearest place along the line that is clear of it by as much, or 10px under the
+    label when there is none; only the dot moves. While an end is dragged only the end dots show.
+  - _Bending._ Dragging a dot between two points adds a bend, dragging a bend moves it by as much
+    as the pointer moves. A bend released within 6px of the straight line between its neighbours is
+    removed, and so is a double-clicked one. At most 20; at the limit the dots between bends are
+    not shown. A double-click on a filled dot, or on the dot of a run that was not moved, does
+    nothing and opens no text. A dot is double-clicked only when it was
+    there for the first press: on an arrow that press selects, the double-click writes.
+  - _Moving a run._ The run follows the pointer. An arrow with no runs first takes the ones it is
+    drawn with, less the first and the last. Within 6px of the next run the same way it takes that
+    place and the two become one. A double-click on the dot of a moved run takes it out; with no
+    moved run left, the arrow draws by its line again.
+  - _The line itself._ A drag away from any dot bends the pressed piece at that point, or moves the
+    pressed run. It never unbinds an end, and with 20 bends it does nothing.
+  - _The label_ stays at the share of the line where it was, and that share is stored (`labelAt`).
+    An arrow with no label stores none. Removing the last bend or run keeps it.
+  - _One undo step_ for each drag and each double-click. While it runs the arrow is a preview;
+    `Esc`, a lost release, a release outside the pane, a tool switch and a window blur put it
+    back. While a bend, a run or an end is dragged, `Enter`, `Delete`, `Backspace` and the
+    clipboard keys do nothing and the drag goes on.
 - **Aim.** While an end is dragged or an arrow is drawn, the shape that would take it lights its
   outline: 2px `--accent` over an 8px band of `--accent` at 28% opacity. A shape is in reach under
   the pointer and up to 24px outside its drawn outline (the empty corner of a diamond is outside
@@ -7145,8 +7187,9 @@ none of it is saved or appears in a picture or an export.
   `--accent` dot 10px across shows there; it only helps aim, Harnu still chooses the side.
 - **Moving an end.** Over blank board the tip stays under the pointer and the arrow is one straight
   line from the other shape's outline. Over a shape that accepts, the arrow is drawn as it will be
-  after the release, which connects it and keeps its id, label, style and other end, in one undo
-  step. Released anywhere else (blank board, a frame's inside, a shape that refuses, the shape it
+  after the release, which connects it and keeps its id, label, style, bends and other end, in one
+  undo step; its runs go. While the end is over blank board, an arrow with bends keeps going through
+  them to the pointer. Released anywhere else (blank board, a frame's inside, a shape that refuses, the shape it
   was on, outside the pane), or on `Esc`, the end goes back and there is nothing to undo.
 - **Drawing an arrow** (Arrow tool, or a port in Select) aims the same way. In the Arrow tool the
   shape that would start the arrow also lights before the press.
@@ -7409,9 +7452,11 @@ module. Absolute to the viewport, so it neither pans nor zooms.
 - **Line.** With **only arrows** selected, a "Line" group comes first: four 24px options,
   Automatic (`route`), Straight (`slash`), Curve (`spline`) and Elbow (`corner-down-right`), 16px.
   A choice applies to every selected arrow, in one undo step. **Automatic** is an action, not only
-  a style: it removes `line`, `router` and the whole `props.path`, the label's place included, even
-  when it already shows as current. It shows as current only when the arrow has none of `line` and
-  `router`; an arrow drawn by its `router` shows no current line.
+  a style: it removes `line`, `router` and the whole `props.path`, bends, runs and the label's
+  place included, even when it already shows as current. It shows as current only when the arrow
+  has none of `line`, `router`, bends and runs. An automatic arrow with bends shows Curve and one
+  with runs shows Elbow; otherwise an arrow drawn by its `router` shows no current line. Choosing
+  Straight or Curve keeps the bends and drops the runs; Elbow keeps the runs and drops the bends.
 - **Heads.** With **only arrows** selected, a "Heads" group comes next: two 24px buttons, "Start
   of the arrow" and "End of the arrow", each with a 16px drawing of its current head on a short
   line, pointing left for the start and right for the end. A button whose arrows disagree is empty.

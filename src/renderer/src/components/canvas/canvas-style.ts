@@ -368,11 +368,15 @@ interface PanelCell {
   height?: number
   /** An arrow with a `router` of its own. */
   routed?: boolean
+  /** An arrow with no line, drawn like this one through its bends or runs. */
+  shaped?: CanvasStyleValue
 }
 
 /** What an absent key draws as on this node: beside a box's icon the text is left-aligned. */
 function drawnDefault(node: PanelCell, key: CanvasStyleKey): CanvasStyleValue {
-  // An arrow drawn by its own `router` is drawn by none of the lines.
+  // An arrow shaped by hand is drawn like a curve or an elbow; else one drawn by its own
+  // `router` is drawn by none of the lines.
+  if (key === 'line' && node.shaped) return node.shaped
   if (key === 'line' && node.routed) return MIXED
   const icon = node.props?.icon
   const beside =

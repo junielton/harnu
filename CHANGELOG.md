@@ -20,6 +20,9 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
+- **Shape the path of a canvas arrow by hand.** A selected arrow now shows dots along its line. Drag one, or the line itself, to add a bend or to move one level or upright stretch of a cornered arrow; double-click a dot to give it back. **Automatic** in the Properties panel gives the whole path back to Harnu. Bends and moved stretches are saved with the board, and move with their shapes when you move both together.
+- **Draw an arrow click by click.** In the Arrow tool, click a shape, click on the board wherever the arrow should turn, then click the shape it goes to. **Esc** gives it up, and the whole arrow is one undo step.
+- A session can set and remove the bends of an arrow, and is told which arrows lost a hand-made path when it lays a board out again.
 - **A session can keep a text, links and a planned model in a canvas box.** It adds to what is there and never changes or removes what is marked as yours: such a box cannot be removed by a session, and clearing the board keeps it. The board does not show them yet: a box that has them is only a little taller.
 - **A session can read a canvas board as text** with `read_canvas`: the shapes, the arrows, and the texts of the boxes it names. From a worktree that has no such board, it reads the one in the project's main folder and can draw on it there.
 - **Choose the line of a canvas arrow.** With arrows selected, the new **Line** group of the Properties panel offers **Automatic**, **Straight**, **Curve** and **Elbow**. The last three are fixed shapes that follow their two shapes as you move them and move no other arrow. **Automatic** gives the arrow back to Harnu, label place included, in one click.
@@ -32,6 +35,8 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- A canvas file with an arrow path of impossible numbers, or of thousands of stretches, no longer freezes the canvas: that path is not drawn, and stays in the file.
+- An arrow that ends close to the top or left of a shape is now drawn up to its edge: it could stop far inside the shape, with its head hidden. Boards with such an arrow draw it differently now; what is saved is the same.
 - A drawing call made while another one, or your Save, is writing the same board now waits for it, so neither loses the other's change.
 - Pasting or dropping a picture on a canvas whose file name has a space or other punctuation works. It used to say the image couldn't be added.
 - The same for a session: it can draw an image on a canvas whose file name has a space or an accent.

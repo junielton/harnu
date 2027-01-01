@@ -61,7 +61,7 @@ const STROKES = [
     </g>
 
     <circle
-      v-if="data.dots.length"
+      v-if="data.dots.length || data.path.length"
       data-testid="canvas-dot-halo"
       class="canvas-dot-halo fill-accent"
       :cx="halo.x"
@@ -77,6 +77,22 @@ const STROKES = [
       :data-edge="dot.edge"
       :data-end="dot.end"
       class="fill-bg stroke-accent"
+      :cx="dot.x"
+      :cy="dot.y"
+      r="3.25"
+      stroke-width="1.5"
+    />
+
+    <!-- Along the line: hollow where something was put, filled where a drag would start it. -->
+    <circle
+      v-for="dot in data.path"
+      :key="`${dot.edge}:${dot.kind}:${dot.at}`"
+      data-testid="canvas-path-dot"
+      :data-edge="dot.edge"
+      :data-kind="dot.kind"
+      :data-at="dot.at"
+      :data-kept="dot.kept"
+      :class="dot.kept ? 'fill-bg stroke-accent' : 'fill-accent stroke-accent'"
       :cx="dot.x"
       :cy="dot.y"
       r="3.25"

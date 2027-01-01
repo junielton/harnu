@@ -118,4 +118,19 @@ describe('a text that lies under a shape', () => {
     expect(pressTakes({ ...under(20), handle: true }).kind).toBe('handle')
     expect(pressTakes({ ...under(20), port: 'n-a' }).kind).toBe('port')
   })
+
+  it('takes another dot of the picked arrow after its end dots and before its text', () => {
+    const along = [
+      { edge: 'picked', index: 0, distance: 9 },
+      { edge: 'picked', index: 1, distance: 2 }
+    ]
+    expect(pressTakes({ ...everything, pathDots: along }).kind).toBe('end')
+    expect(pressTakes({ ...everything, dots: [], pathDots: along })).toEqual({
+      kind: 'dot',
+      edge: 'picked',
+      index: 1
+    })
+    const far = [{ edge: 'picked', index: 0, distance: 11 }]
+    expect(pressTakes({ ...everything, dots: [], pathDots: far }).kind).toBe('label')
+  })
 })

@@ -14,6 +14,7 @@ import {
   type CanvasEdge,
   type CanvasNode
 } from './canvas-core'
+import { MAX_BOARD_COORDINATE } from './canvas-path'
 import { canvasAssetsDir } from './mcp/canvas-ops'
 import { buildCardAssetFilename, resolveCardAssetDestination } from './roadmap-core'
 import { mkdirDataDir } from './data-dir'
@@ -38,7 +39,7 @@ export const MAX_PASTE_IMAGES = 20
  * be. A finite number is enough for a board file; far past this, moving it overflows and the
  * drawing breaks. It says nothing about which board files open.
  */
-export const MAX_COPY_EXTENT = 1_000_000
+export const MAX_COPY_EXTENT = MAX_BOARD_COORDINATE
 
 /** What a shape without a size takes up, to find the middle of a copy. */
 const UNSIZED = { width: 132, height: 52 }

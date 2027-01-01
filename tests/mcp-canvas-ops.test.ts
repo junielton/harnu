@@ -2749,3 +2749,277 @@ describe('a border that moves', () => {
     }
   })
 })
+
+// ── Arrows spec S-6: paths shaped by hand ───────────────────────────────────
+
+type PathProps = Record<string, unknown>
+
+const boxNode = (id: string, x: number, y: number): CanvasDocument['nodes'][number] => ({
+  id,
+  shape: 'box',
+  x,
+  y,
+  width: 120,
+  height: 60,
+  origin: 'agent'
+})
+
+const shapedEdge = (path: PathProps, extra: PathProps = {}): CanvasDocument['edges'][number] => ({
+  id: 'e-1',
+  source: 'n-a',
+  target: 'n-b',
+  label: 'yes',
+  origin: 'agent',
+  props: { path, ...extra }
+})
+
+const THREE = [boxNode('n-a', 0, 0), boxNode('n-b', 320, 0), boxNode('n-c', 0, 240)]
+
+function shapedAfter(doc: CanvasDocument, ops: unknown[], layout?: 'auto'): CanvasDocument {
+  const res = applyCanvasOps({ doc, ops, layout, mintId: counterMinter() })
+  if (!res.ok) throw new Error(res.error)
+  return res.doc
+}
+
+const pathOf = (doc: CanvasDocument, id = 'e-1'): PathProps | undefined =>
+  doc.edges.find((e) => e.id === id)?.props?.path as PathProps | undefined
+
+describe('path bends', () => {
+  const BENDS = [
+    { x: 200, y: 130 },
+    { x: 260, y: -40 }
+  ]
+  const RUNS = [{ axis: 'h', at: 120, moved: true }]
+  const plain = (): CanvasDocument => docWith(THREE, [shapedEdge({ labelAt: 0.3 })])
+
+  it('sets bends on a new arrow and on one that is there', () => {
+    const doc = shapedAfter(plain(), [
+      { op: 'add_edge', source: 'n-a', target: 'n-c', path: { bends: BENDS } },
+      { op: 'update_edge', id: 'e-1', path: { bends: BENDS } }
+    ])
+
+    expect(pathOf(doc, 'e-0')).toEqual({ bends: BENDS })
+    expect(pathOf(doc)).toEqual({ labelAt: 0.3, bends: BENDS })
+  })
+
+  it.each([null, []])('removes them with %j, and keeps the rest of the path', (bends) => {
+    const doc = shapedAfter(docWith(THREE, [shapedEdge({ labelAt: 0.3, bends: BENDS })]), [
+      { op: 'update_edge', id: 'e-1', path: { bends } }
+    ])
+
+    expect(pathOf(doc)).toEqual({ labelAt: 0.3 })
+  })
+
+  it('removes the runs of an arrow that is given bends', () => {
+    const doc = shapedAfter(docWith(THREE, [shapedEdge({ runs: RUNS })]), [
+      { op: 'update_edge', id: 'e-1', path: { bends: BENDS } }
+    ])
+
+    expect(pathOf(doc)).toEqual({ bends: BENDS })
+  })
+
+  it('takes 20 points', () => {
+    const many = Array.from({ length: 20 }, (_, i) => ({ x: i, y: -i }))
+
+    const doc = shapedAfter(plain(), [{ op: 'update_edge', id: 'e-1', path: { bends: many } }])
+
+    expect(pathOf(doc)!.bends).toEqual(many)
+  })
+
+  it.each([
+    ['21 points', Array.from({ length: 21 }, (_, i) => ({ x: i, y: i }))],
+    ['a number that is not finite', [{ x: Number.NaN, y: 0 }]],
+    ['a point too far to draw', [{ x: 1e308, y: -1e308 }]],
+    ['a point just past the limit', [{ x: 0, y: 1_000_001 }]],
+    ['an endless number', [{ x: 0, y: Number.POSITIVE_INFINITY }]],
+    ['a number in a string', [{ x: '1', y: 2 }]],
+    ['a point with one number', [{ x: 1 }]],
+    ['a point with more than x and y', [{ x: 1, y: 2, z: 3 }]],
+    ['pairs', [[1, 2]]],
+    ['one point that is not in a list', { x: 1, y: 2 }],
+    ['a word', 'above']
+  ])('refuses %s as BAD_PROPS and writes nothing', (_name, bends) => {
+    for (const op of [
+      { op: 'add_edge', source: 'n-a', target: 'n-c', path: { bends } },
+      { op: 'update_edge', id: 'e-1', path: { bends } }
+    ]) {
+      const res = applyCanvasOps({
+        doc: plain(),
+        ops: [{ op: 'add_node', shape: 'box', x: 600, y: 0 }, op],
+        mintId: counterMinter()
+      })
+
+      expect(res).toMatchObject({ ok: false, code: 'BAD_PROPS' })
+      expect(res).not.toHaveProperty('doc')
+    }
+  })
+
+  it('refuses runs: a session does not set them', () => {
+    const res = applyCanvasOps({
+      doc: plain(),
+      ops: [{ op: 'update_edge', id: 'e-1', path: { runs: RUNS } }],
+      mintId: counterMinter()
+    })
+
+    expect(res).toMatchObject({ ok: false, code: 'BAD_PROPS' })
+  })
+
+  it.each([
+    [
+      'a new elbow arrow',
+      [
+        {
+          op: 'add_edge',
+          source: 'n-a',
+          target: 'n-c',
+          style: { line: 'elbow' },
+          path: { bends: BENDS }
+        }
+      ]
+    ],
+    [
+      'an arrow made an elbow by the same op',
+      [{ op: 'update_edge', id: 'e-1', style: { line: 'elbow' }, path: { bends: BENDS } }]
+    ],
+    [
+      'an arrow that is an elbow',
+      [
+        { op: 'update_edge', id: 'e-1', style: { line: 'elbow' } },
+        { op: 'update_edge', id: 'e-1', path: { bends: BENDS } }
+      ]
+    ]
+  ])('refuses bends on %s as BAD_ARGS and writes nothing', (_name, ops) => {
+    const res = applyCanvasOps({ doc: plain(), ops, mintId: counterMinter() })
+
+    expect(res).toMatchObject({ ok: false, code: 'BAD_ARGS' })
+    expect(res).not.toHaveProperty('doc')
+  })
+
+  it('lets `line: auto` and bends in one op leave an automatic arrow with the bends', () => {
+    const old = [{ x: 1, y: 1 }]
+    const doc = shapedAfter(
+      docWith(THREE, [shapedEdge({ bends: old }, { style: { line: 'curve' } })]),
+      [{ op: 'update_edge', id: 'e-1', style: { line: 'auto' }, path: { bends: BENDS } }]
+    )
+
+    expect(doc.edges[0].props).toEqual({ path: { bends: BENDS } })
+  })
+
+  it('applies the ends before the bends', () => {
+    const doc = shapedAfter(docWith(THREE, [shapedEdge({ runs: RUNS })]), [
+      { op: 'update_edge', id: 'e-1', target: 'n-c', path: { bends: BENDS } }
+    ])
+
+    expect(doc.edges[0]).toMatchObject({ target: 'n-c', props: { path: { bends: BENDS } } })
+    expect(pathOf(doc)).toEqual({ bends: BENDS })
+  })
+})
+
+describe('paths when something else changes', () => {
+  const BENDS = [
+    { x: 200, y: 130 },
+    { x: 260, y: -40 }
+  ]
+  const RUNS = [
+    { axis: 'h', at: 120, moved: true },
+    { axis: 'v', at: 200, moved: false }
+  ]
+  type Bends = typeof BENDS
+  type Runs = typeof RUNS
+  const shiftBends = (x: number, y: number): Bends => BENDS.map((p) => ({ x: p.x + x, y: p.y + y }))
+  const shiftRuns = (x: number, y: number): Runs =>
+    RUNS.map((run) => ({ ...run, at: run.at + (run.axis === 'h' ? y : x) }))
+
+  const move = (id: string, x: number, y: number): PathProps => ({ op: 'update_node', id, x, y })
+  const edge = (change: PathProps): PathProps => ({ op: 'update_edge', id: 'e-1', ...change })
+
+  // The table of S-6, row by row. `null`: the key is removed.
+  const ROWS: [string, PathProps[], Bends | null, Runs | null][] = [
+    ['one end’s shape moves', [move('n-b', 360, 50)], BENDS, RUNS],
+    ['one end’s shape is resized', [{ op: 'update_node', id: 'n-b', width: 200 }], BENDS, RUNS],
+    [
+      'both ends’ shapes move by the same amount in one call',
+      [move('n-a', 10, 20), move('n-b', 330, 20)],
+      shiftBends(10, 20),
+      shiftRuns(10, 20)
+    ],
+    ['both move, by different amounts', [move('n-a', 10, 20), move('n-b', 320, 90)], BENDS, RUNS],
+    ['an end is moved to another shape', [edge({ target: 'n-c' })], BENDS, null],
+    [
+      'the arrow is reversed',
+      [edge({ source: 'n-b', target: 'n-a' })],
+      [...BENDS].reverse(),
+      [...RUNS].reverse()
+    ],
+    ['the line is set to straight', [edge({ style: { line: 'straight' } })], BENDS, null],
+    ['the line is set to curve', [edge({ style: { line: 'curve' } })], BENDS, null],
+    ['the line is set to elbow', [edge({ style: { line: 'elbow' } })], null, RUNS],
+    ['the line is set to auto', [edge({ style: { line: 'auto' } })], null, null],
+    ['the line is set to null', [edge({ style: { line: null } })], null, null]
+  ]
+
+  const after = (path: PathProps, ops: PathProps[], layout?: 'auto'): PathProps | undefined =>
+    pathOf(shapedAfter(docWith(THREE, [shapedEdge(path)]), ops, layout))
+
+  it.each(ROWS)('%s', (_name, ops, bends, runs) => {
+    expect(after({ labelAt: 0.3, bends: BENDS }, ops)).toEqual({
+      labelAt: _name === 'the arrow is reversed' ? 0.7 : 0.3,
+      ...(bends ? { bends } : {})
+    })
+    expect(after({ labelAt: 0.3, runs: RUNS }, ops)).toEqual({
+      labelAt: _name === 'the arrow is reversed' ? 0.7 : 0.3,
+      ...(runs ? { runs } : {})
+    })
+  })
+
+  it('`layout` removes the path of every arrow, and its label place with it', () => {
+    expect(after({ labelAt: 0.3, bends: BENDS }, [], 'auto')).toBeUndefined()
+    expect(after({ labelAt: 0.3, runs: RUNS }, [], 'auto')).toBeUndefined()
+    // An arrow that loses nothing keeps its label where it was put.
+    expect(after({ labelAt: 0.3 }, [], 'auto')).toEqual({ labelAt: 0.3 })
+  })
+
+  it('moves a path with its shapes when Harnu makes room for a new step', () => {
+    const board = (path: PathProps): CanvasDocument =>
+      docWith(
+        [
+          boxNode('n-t', 0, 0),
+          boxNode('n-u', 320, 0),
+          boxNode('n-a', 0, 100),
+          boxNode('n-b', 320, 100)
+        ],
+        [{ id: 'e-0', source: 'n-t', target: 'n-u', origin: 'agent' }, shapedEdge(path)]
+      )
+    // A step put in front of the first one: Harnu pushes the row along to make room for it.
+    const ops = [
+      { op: 'add_node', key: 'first', shape: 'box' },
+      { op: 'add_edge', source: 'first', target: 'n-a' }
+    ]
+
+    const doc = shapedAfter(board({ bends: BENDS }), ops)
+    const along = doc.nodes.find((n) => n.id === 'n-a')!.x
+
+    expect(along, 'Harnu moved the shapes of the arrow').toBeGreaterThan(0)
+    expect(doc.nodes.find((n) => n.id === 'n-b')!.x - 320).toBe(along)
+    expect(pathOf(doc)).toEqual({ bends: shiftBends(along, 0) })
+    expect(pathOf(shapedAfter(board({ runs: RUNS }), ops))).toEqual({ runs: shiftRuns(along, 0) })
+  })
+
+  it('leaves where they were put the bends a call sets while it moves both shapes', () => {
+    const doc = shapedAfter(docWith(THREE, [shapedEdge({ runs: RUNS })]), [
+      edge({ path: { bends: BENDS } }),
+      move('n-a', 10, 20),
+      move('n-b', 330, 20)
+    ])
+
+    expect(pathOf(doc)).toEqual({ bends: BENDS })
+  })
+
+  it('leaves a path it cannot read in the file', () => {
+    const odd = { bends: 'above', runs: [{ axis: 'x' }] }
+
+    expect(after(odd, [move('n-a', 10, 20), move('n-b', 330, 20)])).toEqual(odd)
+    expect(after(odd, [edge({ style: { line: 'auto' } })])).toEqual(odd)
+    expect(after(odd, [], 'auto')).toEqual(odd)
+  })
+})
