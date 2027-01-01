@@ -277,7 +277,7 @@ const cardNumber = (id: string): number => Number(id.match(/\d+$/)?.[0] ?? 0)
 
 interface Listing {
   key: string
-  read: Promise<{ files: string[]; cards: RoadmapCard[] } | null>
+  read: Promise<{ folder: string; files: string[]; cards: RoadmapCard[] } | null>
 }
 
 /** The folder as it was listed for the popover that is open: one listing, however many keys. */
@@ -292,7 +292,24 @@ async function readFolder(boardPath: unknown): Listing['read'] {
     listFolderFiles(folder),
     cardsOf(folder).then((all) => all.board)
   ])
-  return { files, cards }
+  return { folder, files, cards }
+}
+
+/**
+ * The first of these that a press would open. A listing holds symbolic links too, and one that
+ * leaves the folder or ends in a directory is not a file of it.
+ */
+async function firstThatOpen(
+  folder: string,
+  paths: readonly string[],
+  wanted: () => boolean
+): Promise<string[]> {
+  const out: string[] = []
+  for (const path of paths) {
+    if (out.length >= MAX_RESULTS || !wanted()) break
+    if ((await fileAt(folder, path)).status === 'ok') out.push(path)
+  }
+  return out
 }
 
 /**
@@ -322,14 +339,16 @@ export async function searchCanvasLinks(
     (a, b) => cardNumber(b.id) - cardNumber(a.id) || byText(a.id, b.id),
     MAX_RESULTS
   )
-  const files = rankLinkMatches(
+  const ranked = rankLinkMatches(
     read.files,
     words,
     (path) => path,
     (path) => basename(path).toLowerCase().startsWith(typed),
     byText,
-    MAX_RESULTS
+    read.files.length
   )
+  const files = await firstThatOpen(read.folder, ranked, () => mine === begun)
+  if (mine !== begun) return { ...nothing, stale: true }
   return {
     cards: cards.map((c) => ({ id: c.id, title: c.title, column: c.column })),
     files: files.map((path) => ({ path }))
