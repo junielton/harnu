@@ -123,8 +123,8 @@ describe('sidebar client icon', () => {
     await w.vm.$nextTick()
     expect(w.find('[data-session-warning]').exists()).toBe(false)
     expect(w.find('[data-client-icon]').exists()).toBe(true)
-    // Read-only is a fact for the hover card: the row warns of nothing.
-    useSessionsStore().applySessionSignal({ ...signal, readOnly: true })
+    // Read-only, and a model that is meant to answer, are facts for the hover card: the row warns of nothing.
+    useSessionsStore().applySessionSignal({ ...signal, readOnly: true, autoMode: true })
     await w.vm.$nextTick()
     expect(w.find('[data-session-warning]').exists()).toBe(false)
     w.unmount()

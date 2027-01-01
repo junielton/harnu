@@ -457,6 +457,33 @@ describe('a session whose requests a model answers', () => {
     expect(h.m.snapshot()).toEqual([])
   })
 
+  it('a model that answers as the session was started to is no warning, one that could not is (stp-11)', () => {
+    const h = harness()
+    h.route(started)
+    const says = (requestsAnsweredBy: string): void =>
+      h.route({
+        ref,
+        at: 1,
+        type: 'session.metadata.updated',
+        metadata: { requestsAnsweredBy }
+      } as AdapterEvent)
+    const marks = (): object => {
+      const { autoMode, autoModeFailed, modelAnswers } = h.m.snapshot()[0] ?? {}
+      return { autoMode, autoModeFailed, modelAnswers }
+    }
+    says('auto')
+    expect(marks()).toEqual({ autoMode: true })
+    says('auto-failed')
+    expect(marks()).toEqual({ autoModeFailed: true })
+    says('model')
+    expect(marks()).toEqual({ modelAnswers: true })
+    says('operator')
+    expect(h.m.snapshot()).toEqual([])
+    says('auto')
+    h.m.forget('synthetic-1')
+    expect(h.changes.at(-1)).not.toHaveProperty('autoMode')
+  })
+
   it('keeps the mark when the row moves to another conversation, until that one is known', () => {
     const h = harness()
     h.route(started)

@@ -7,10 +7,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import type { AdapterNotice, AgentAdapter, LaunchRequest } from '../src/shared/agent-adapter'
+import type {
+  AdapterEvent,
+  AdapterNotice,
+  AgentAdapter,
+  LaunchRequest
+} from '../src/shared/agent-adapter'
 import { realTmpdir } from './helpers/tmp'
-import { fakeCodexAdapter, tick, trustsAll } from './helpers/codex-harness'
+import { fakeCodexAdapter, script, tick, trustsAll } from './helpers/codex-harness'
 import { FakeCodex, type FakeCall } from './fakes/codex-server'
+
+type AnyObj = Record<string, unknown>
 
 vi.mock('electron', () => ({ app: { getPath: () => '/ud', getVersion: () => '9.9.9' } }))
 
@@ -41,6 +48,7 @@ let codex: FakeCodex
 let adapter: AgentAdapter
 let logged: string[]
 let notices: AdapterNotice[]
+let events: AdapterEvent[]
 let trusted: Array<string | undefined>
 let refusesToWrite: boolean
 
@@ -50,6 +58,7 @@ beforeEach(async () => {
   codex = new FakeCodex()
   logged = []
   notices = []
+  events = []
   trusted = []
   refusesToWrite = false
   const line = (m: string): void => void logged.push(m)
@@ -63,7 +72,7 @@ beforeEach(async () => {
     }
   })
   await adapter.start({
-    emit: () => {},
+    emit: (e) => void events.push(e),
     dataDir: ud,
     log: { info: line, warn: line, error: line },
     runFile: async () => ({ stdout: '', stderr: '' }),
@@ -115,6 +124,13 @@ const sent = (method: string): Array<Record<string, unknown>> =>
   codex.started.flatMap((s) =>
     s.frames.flatMap((f) => (f.method === method ? [f.params as Record<string, unknown>] : []))
   )
+/** What the row was told of who answers, in order. */
+const told = (): unknown[] =>
+  events.flatMap((e) =>
+    e.type === 'session.metadata.updated' && e.metadata.requestsAnsweredBy
+      ? [e.metadata.requestsAnsweredBy]
+      : []
+  )
 const said = (p: Promise<unknown>): Promise<string> =>
   p.then(
     () => 'it opened',
@@ -137,17 +153,39 @@ describe('a session an agent starts', () => {
     }
   )
 
+  it('its row says that a model answers, as the session was started to', async () => {
+    await start()
+    expect(told()).toEqual(['auto'])
+  })
+
+  // What the organization manages counts over what Harnu sends.
+  it('and that none does, where the organization puts the operator there', async () => {
+    codex.on('thread/start', (c) => {
+      codex.begun.add('thr-1')
+      answers(c, 'thr-1', CLOSED, { approvalsReviewer: 'user' })
+    })
+    await start()
+    expect(told()).toEqual(['auto-failed'])
+  })
+
+  it('does not start when Codex does not say who answers', async () => {
+    codex.on('thread/start', (c) => answers(c, 'thr-1', CLOSED, { approvalsReviewer: undefined }))
+    expect(await said(start())).toMatch(/did not say who answers/)
+  })
+
   it('with a saved Read only it is Read only, and no model answers it', async () => {
     await start({ posture: 'read-only' })
     const [params] = sent('thread/start')
     expect(params).toMatchObject({ approvalPolicy: 'on-request', sandbox: 'read-only' })
-    expect(params.approvalsReviewer).not.toBe('auto_review')
+    expect(params.approvalsReviewer).toBe('user')
     expect(params).not.toHaveProperty('config')
+    expect(told()).toEqual([])
     expect(trusted).toEqual(['read-only'])
   })
 
   it('one the operator starts is as before', async () => {
     await start({ unattended: undefined })
+    expect(told()).toEqual([])
     expect(sent('thread/start')).toEqual([{ cwd: CWD, approvalsReviewer: 'user' }])
   })
 
@@ -173,6 +211,7 @@ describe('a session an agent starts', () => {
     )
     await start()
     expect(sent('thread/start')[1]).toMatchObject({ ...AUTO, approvalsReviewer: 'user' })
+    expect(told()).toEqual(['auto-failed'])
   })
 
   it('another refusal is told as it is', async () => {
@@ -202,8 +241,10 @@ describe('one a message wakes', () => {
     await park()
     opensWith(sandbox, more)
     codex.on('thread/turns/list', (c) => c.reply({ data: [{ id: 't1' }] }))
+    events.length = 0
     await wake()
     expect(narrowed().at(-1)).toEqual({ threadId: 'thr-1', ...AUTO_AGAIN })
+    expect(told()).toEqual(['auto'])
   })
 
   // Codex 0.180.0 forgets a saved Read only when a resume's config names this table.
@@ -225,6 +266,7 @@ describe('one a message wakes', () => {
     expect(narrowed()).toEqual([])
     expect(sent('thread/resume')[0].approvalsReviewer).toBe('user')
     expect(toTheModel()).toEqual([])
+    expect(told()).toEqual([])
   })
 
   it('so does one the operator made Read only in its terminal', async () => {
@@ -281,6 +323,134 @@ describe('one a message wakes', () => {
   })
 })
 
+/** The reviewer and the sandbox each thread has now, as Codex would answer them. */
+const codexRemembers = (first: Record<string, object>): Record<string, Record<string, unknown>> => {
+  const has: Record<string, Record<string, unknown>> = {}
+  for (const [id, more] of Object.entries(first))
+    has[id] = { approvalPolicy: 'on-request', approvalsReviewer: 'user', sandbox: CLOSED, ...more }
+  codex.on('thread/read', (c) =>
+    c.reply({
+      thread: { id: c.params.threadId, parentThreadId: null, status: { type: 'idle' }, preview: '' }
+    })
+  )
+  codex.on('thread/resume', (c) => {
+    const id = String(c.params.threadId)
+    c.reply({ thread: { id, status: { type: 'idle' } }, activePermissionProfile: null, ...has[id] })
+    script(c.server).opened(id)
+  })
+  codex.on('thread/settings/update', (c) => {
+    const { threadId, sandboxPolicy, ...rest } = c.params
+    Object.assign(has[String(threadId)], rest, sandboxPolicy ? { sandbox: sandboxPolicy } : {})
+    c.reply({})
+  })
+  return has
+}
+const gotFor = (id: string): unknown[] =>
+  sent('thread/settings/update').filter((p) => p.threadId === id)
+
+describe('who answers in what the operator opens in its terminal', () => {
+  const MODEL = { approvalsReviewer: 'auto_review' }
+  const BY_HAND = { ...AUTO_AGAIN, approvalsReviewer: 'user' }
+
+  it('the operator, in a conversation of /new, which has the limits of the session', async () => {
+    const has = codexRemembers({
+      'thr-1': MODEL,
+      'new-1': { approvalPolicy: 'never', sandbox: FULL }
+    })
+    await start()
+    script(codex.live()[0]).threadStarted('new-1')
+    await vi.waitFor(() => expect(told()).toEqual(['auto', 'operator']))
+    expect(gotFor('new-1')[0]).toEqual({ threadId: 'new-1', ...BY_HAND })
+    expect(has['new-1']).toMatchObject({ approvalPolicy: 'on-request', sandbox: CLOSED })
+  })
+
+  it.each([
+    ['a copy of /fork', 'fork-1'],
+    ['one that was there', 'old-1']
+  ])('also in %s, which keeps the rest', async (_, id) => {
+    codexRemembers({ 'thr-1': MODEL, [id]: { ...MODEL, sandbox: READ_ONLY } })
+    await start()
+    const s = script(codex.live()[0])
+    if (id === 'fork-1') s.threadStarted(id, { forkedFromId: 'thr-1' })
+    else s.opened(id)
+    await vi.waitFor(() => expect(told()).toEqual(['auto', 'operator']))
+    expect(gotFor(id)).toContainEqual({ threadId: id, approvalsReviewer: 'user' })
+    expect(gotFor(id).filter((p) => (p as AnyObj).sandboxPolicy)).toEqual([])
+  })
+
+  it('also in the conversation the agent started, once they open it there again', async () => {
+    codexRemembers({ 'thr-1': MODEL, 'old-1': {} })
+    await start()
+    const s = script(codex.live()[0])
+    s.opened('old-1')
+    await vi.waitFor(() => expect(told()).toEqual(['auto', 'operator']))
+    s.opened('thr-1')
+    await vi.waitFor(() =>
+      expect(gotFor('thr-1')).toContainEqual({ threadId: 'thr-1', approvalsReviewer: 'user' })
+    )
+    await vi.waitFor(() => expect(told().at(-1)).toBe('operator'))
+  })
+
+  it('a Read only session keeps what it opens Read only', async () => {
+    codexRemembers({ 'thr-1': { sandbox: READ_ONLY }, 'new-1': { sandbox: FULL } })
+    await start({ posture: 'read-only' })
+    script(codex.live()[0]).threadStarted('new-1')
+    await vi.waitFor(() => expect(gotFor('new-1')).not.toEqual([]))
+    expect(gotFor('new-1')[0]).toMatchObject({ sandboxPolicy: { type: 'readOnly' } })
+  })
+
+  it('so does one that a message woke as Read only', async () => {
+    codexRemembers({ 'thr-1': { sandbox: READ_ONLY }, 'new-1': { sandbox: FULL } })
+    await wake()
+    script(codex.live()[0]).threadStarted('new-1')
+    await vi.waitFor(() => expect(gotFor('new-1')).not.toEqual([]))
+    expect(gotFor('new-1')[0]).toMatchObject({ sandboxPolicy: { type: 'readOnly' } })
+  })
+
+  it('a conversation of /new whose first turn is faster than Harnu is noted with the limits', async () => {
+    const has = codexRemembers({
+      'thr-1': MODEL,
+      'new-1': { approvalPolicy: 'never', sandbox: FULL }
+    })
+    await start()
+    const held: FakeCall[] = []
+    const take = codex.scripted('thread/settings/update')
+    codex.on('thread/settings/update', (c) => void held.push(c))
+    codex.on('thread/turns/list', (c) =>
+      c.reply({ data: c.params.threadId === 'new-1' ? [{ id: 'n1' }] : [] })
+    )
+    const s = script(codex.live()[0])
+    s.threadStarted('new-1')
+    s.startTurn('new-1', 'n1')
+    await vi.waitFor(() => expect(sent('thread/resume').map((p) => p.threadId)).toContain('new-1'))
+    await tick()
+    codex.on('thread/settings/update', take)
+    for (const c of held) take(c)
+    await vi.waitFor(() => expect(has['new-1'].sandbox).toEqual(CLOSED))
+    s.endTurn('new-1', 'n1')
+    await tick(20)
+    await park()
+    has['new-1'].sandbox = FULL // Codex forgets it
+    const before = gotFor('new-1').length
+    await wake({ unattended: undefined, nativeId: 'new-1' })
+    expect(gotFor('new-1').slice(before)).toContainEqual({
+      threadId: 'new-1',
+      sandboxPolicy: CLOSED
+    })
+  })
+
+  it('a reconnect changes nothing of it', async () => {
+    codexRemembers({ 'thr-1': MODEL })
+    await start()
+    const before = sent('thread/settings/update').length
+    codex.live()[0].dropConnections()
+    await vi.waitFor(() => expect(sent('thread/resume')).toHaveLength(1))
+    await tick()
+    expect(sent('thread/settings/update')).toHaveLength(before)
+    expect(told()).toEqual(['auto'])
+  })
+})
+
 describe('when the model cannot answer', () => {
   const reviewed = (
     review: { status: string; riskLevel?: string | null },
@@ -306,6 +476,7 @@ describe('when the model cannot answer', () => {
     await reviewed(review)
     expect(handedOver()).toEqual([{ threadId: 'thr-1', approvalsReviewer: 'user' }])
     for (const method of ['turn/start', 'turn/interrupt']) expect(sent(method)).toEqual([])
+    expect(told()).toEqual(['auto', 'auto-failed'])
   })
 
   it('and is told, once for the session', async () => {
@@ -350,6 +521,43 @@ describe('when the model cannot answer', () => {
     await start({ unattended: undefined })
     await reviewed({ status: 'denied' })
     expect(handedOver()).toEqual([])
+  })
+
+  it('the row says so until the session is opened again, also after a turn', async () => {
+    codexRemembers({ 'thr-1': { approvalsReviewer: 'auto_review' } })
+    await start()
+    await reviewed({ status: 'denied' })
+    const s = script(codex.live()[0])
+    s.startTurn('thr-1', 't2')
+    s.endTurn('thr-1', 't2')
+    await tick()
+    expect(told()).toEqual(['auto', 'auto-failed'])
+  })
+
+  it('a model the operator chose after that is theirs, and fails like the first', async () => {
+    const has = codexRemembers({ 'thr-1': { approvalsReviewer: 'auto_review' } })
+    await start()
+    await reviewed({ status: 'denied' })
+    has['thr-1'].approvalsReviewer = 'auto_review'
+    script(codex.live()[0]).startTurn('thr-1', 't2')
+    await vi.waitFor(() => expect(told().at(-1)).toBe('model'))
+    await reviewed({ status: 'denied' })
+    expect(handedOver()).toHaveLength(2)
+    expect(told().at(-1)).toBe('auto-failed')
+    expect(notices).toHaveLength(1)
+  })
+
+  it('nor does one in a conversation the operator opened and gave to a model', async () => {
+    const has = codexRemembers({ 'thr-1': { approvalsReviewer: 'auto_review' }, 'new-1': {} })
+    await start()
+    const s = script(codex.live()[0])
+    s.threadStarted('new-1')
+    await vi.waitFor(() => expect(told().at(-1)).toBe('operator'))
+    has['new-1'].approvalsReviewer = 'auto_review'
+    const before = handedOver().length
+    await reviewed({ status: 'denied' }, 'new-1')
+    expect(handedOver()).toHaveLength(before)
+    expect(notices).toEqual([])
   })
 
   it('a Codex that did not take it is asked again at the next failure', async () => {
