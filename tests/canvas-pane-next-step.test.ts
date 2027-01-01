@@ -199,6 +199,37 @@ describe('what keeps the gesture from being offered, or keeps its ghosts right',
     expect(ghosts(w)).toBe(0)
   })
 
+  it('offers nothing while the links list of another box is open', async () => {
+    const api = (window as unknown as { api: Record<string, unknown> }).api
+    const links = Array.from({ length: 12 }, (_, i) => ({
+      kind: 'pr',
+      ref: String(i + 1),
+      by: 'operator'
+    }))
+    const doc = structuredClone(DOC)
+    doc.nodes[2].props = { links }
+    ;(window as unknown as { api: unknown }).api = {
+      ...Object.fromEntries(
+        ['canvasWatchStart', 'canvasWatchStop'].map((k) => [k, async () => undefined])
+      ),
+      onCanvasChanged: () => () => {},
+      canvasRead: async (path: string) => ({ ok: true, path, doc: structuredClone(doc) }),
+      canvasLinks: async () => ({ repo: null, links: [] })
+    }
+    const w = await chosen()
+    // The "+n" of the box that is not selected: the list is its, the selection stays.
+    const more = nodeEl(w, 'n-b').querySelector('[data-canvas-link-more]') as Element
+    document.elementFromPoint = () => more
+    await click(more)
+    expect(document.querySelector('[data-testid="canvas-links-popover"]')).not.toBeNull()
+    expect(selected(w)).toEqual(['n-a'])
+    focusPane(w)
+    const ev = await ctrlRight()
+    expect(ev.defaultPrevented).toBe(false)
+    expect(ghosts(w)).toBe(0)
+    ;(window as unknown as { api: unknown }).api = api
+  })
+
   it('leaves the keys to a text field of the pane', async () => {
     const w = await chosen()
     // Whatever field it is: one the pane does not otherwise know is open.
