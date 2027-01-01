@@ -7204,15 +7204,75 @@ last of them, is drawn at once as the other kind, with the same id, place, stack
 frame, style, origin and selection. Adding an icon writes no `align`; removing it removes a
 stored `align: center`, so the text does not move.
 
-**A box grows to fit.** Only two acts grow a box: choosing an icon, and the end of a visit that
-opened the subtitle field and changed something (and left a subtitle). A box that shows its
-icon, whole name and whole subtitle keeps its size. Otherwise, in whole units from its size
+**A box grows to fit.** Only acts by hand grow a box: choosing an icon, the end of a visit that
+opened the subtitle field and changed something (and left a subtitle), and keeping a part of a
+text on a box that had no row or is narrower than its row needs. A box that shows its icon, whole
+name and whole subtitle above its row, and is wide enough for the row, keeps its size. Losing the
+last extra keeps it too. Otherwise, in whole units from its size
 rounded up, the first size that shows them: (1) its height, widths up to **316** (icon beside)
 or **280** (else), or only its own when already wider; (2) that limit (or its own wider width)
 and more height, where a subtitle ending in `…` counts as shown; (3) when (2) gave the size, the
 width goes back to the smallest one, from its own up, at which that height still shows the same
 (a subtitle ending in `…` keeps the limit). The top-left corner stays, no other shape moves, and
 the growth is part of the act's undo step.
+
+**The row of a box (canvas links S-2).** A `box` that holds a text, links or a planned model has
+a **row**: its bottom 24px (board units), with the measures of
+`shared/canvas-box-extras.ts`. One drawing (`canvas-cells.ts`) serves the pane, the picture, the
+PNG and the SVG; pictures and exports show it folded. The icon, the name and the subtitle take the
+rest of the box, by the rules above for a box 24px less high (a plain box's name stays weight
+400). A box with none of the three has no row.
+
+| Part        | Treatment                                                                                                                                             |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| line        | 1px across the whole box, at the top of the row, in the box's outline colour                                                                          |
+| text button | only on a box with a text. Hit area 30 × 20px, 10px from the left edge, centred in the row. Radius 4, `--surface-2` under the pointer, pointer cursor |
+| glyph       | 14px high: a chevron (points right; down while the text is open) and three lines, the last shorter. 1.5px stroke, round caps, `--text-3`              |
+
+The button is `role="button"` with the tooltip and accessible name "Open the text", or "Fold the
+text" while it is open. Like everything on the board it takes no keyboard focus. The row's other
+places (links right of the button, the model at the right end) draw nothing yet.
+
+**Opening a text.** In Select and Hand, a press and release on the text button with under **4px**
+on screen between them opens the text, or folds it. More is a drag: of the box in Select, of the
+board in Hand, as anywhere else on the box; until then nothing moves. The press does not change the
+selection. A double-click on the row counts as its first press and never opens the name. Opening
+and folding move, resize and re-route nothing and save nothing: what is open belongs to the pane.
+
+**The text sheet** (`CanvasTextSheet.vue`, placed by `canvas-sheet-place.ts`). One at a time, over
+the board and its floating bars, in the board area of the pane.
+
+- **Size.** 360px wide, or the board area less 24px when narrower. As high as its content up to
+  420px, or the area less 24px, then it scrolls (the scroll never reaches the board).
+- **Place.** Left edge on the box's, top 4px under it. With no room under the box, 4px above it.
+  Then moved to stay 12px inside the area, which may cover the box. It follows its box through
+  scroll and zoom without being scaled, and is hidden while the box is out of view.
+- **Look.** As the panel's popovers: `bg-surface`, `border-border`, `rounded`, `shadow-pop`, 12px
+  inside, 8px between parts, text 11px (the panel's caption size). No new colour or shadow.
+- **Content.** A head with the box's name (weight 600, one line, `…`) and a "Fold" button; the
+  parts in order, drawn by the Markdown renderer with images as their alternative text (nothing is
+  fetched); a "Write below" button. An agent's part has a caption line "Added by an agent"
+  (eyebrow, `--text-4`) above it; the operator's have none.
+- **Folding.** "Fold", the box's button, `Esc`, opening another, deleting the box, an undo that
+  takes the text away and a reload after which the box has none. A press on the board does not.
+- **Keyboard.** A dialog named after the box that does not trap the focus: "Fold", each part
+  (focusable; `Enter` writes on it), its links, and "Write below", in that order. Opened from the
+  keyboard it takes the focus; `Esc` gives it back to where it was opened from. With the focus in
+  the sheet no key acts on the board, except undo, redo and Save while no field is open.
+
+**Writing a part.** A double-click on a part, or `Enter` with the focus on it, turns it into a
+field with its Markdown source: monospace 11px, `bg-bg`, `border-border`, radius `--radius-sm`, as
+high as its text and never over 300px. "Write below" adds an empty field at the end.
+
+- `Enter` is a line break; `Ctrl`/`⌘`+`Enter` or a press outside the field keeps; `Esc` drops what
+  was typed and leaves the sheet open. A part of spaces only is removed.
+- It is a **visit**: one undo step when kept and changed, none otherwise. Save, export, undo from
+  outside and closing the pane end it and keep the text. An open field counts as unsaved, changed or
+  not, so that no reload moves the parts under it.
+- The field stops at the limits of a part and of a box. With under 200 left it says "{n}
+  characters left" (caption, `--text-3`). On a full box "Write below" is disabled, tooltip "This
+  text is full".
+- What the operator writes, and an agent's part the operator changes, is the operator's.
 
 **Frames.** A node of shape `frame` draws around the nodes it names (`props.around`). Harnu sizes
 it (their bounds plus 18px at the sides and bottom and 34px at the top); the pane draws the box
@@ -7302,8 +7362,12 @@ module. Absolute to the viewport, so it neither pans nor zooms.
 - **Height.** The panel ends at least **12px** above the bottom of the pane; when it would not,
   it scrolls inside itself.
 - **Content (canvas shapes S-1).** When everything selected is a box, the first group, headed
-  "Content": two 24px buttons side by side, each half the panel's width, `text-text-2` 11px on a
-  1px `--border`, hover `bg-surface-2 text-text`. **Icon** shows the current icon (14px) before
+  "Content": a grid of two columns of 24px buttons with a word, each half the panel's width,
+  `text-text-2` 11px on a 1px `--border`, hover `bg-surface-2 text-text`; a last one alone takes
+  the left column. **Text** is the third: with one box it opens that box's text sheet (on a box
+  with none, with an empty field) and folds it, and says so in its tooltip; with more boxes it is
+  `aria-disabled`, tooltip "Select one box to write its text", and on a box whose text was made by
+  a newer Harnu "This content was made by a newer Harnu". **Icon** shows the current icon (14px) before
   the word when every selected box has the same one, and opens the popover below. **Subtitle**
   opens the subtitle field; with more than one box it is `aria-disabled` (`--text-disabled`),
   tooltip "Select one box to write its subtitle".
