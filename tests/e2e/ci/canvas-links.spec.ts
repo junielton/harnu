@@ -250,6 +250,8 @@ test.describe('canvas box links on the board (links S-3)', () => {
       await undo()
       await save()
       expect([saved('n-small').width, saved('n-small').height]).toEqual([132, 40])
+      // One step took both: the link went with the growth.
+      expect(saved('n-small').props?.links).toBeUndefined()
       await redo()
       await select('n-small')
       await linksButton().click()
@@ -800,12 +802,15 @@ const exportSvg = async (to: string): Promise<string> =>
 const exportPng = async (to: string): Promise<string> =>
   (await exportWith('Save PNG…', 'PNG saved', to)).toString('base64')
 
-async function linksOnScreen(): Promise<number> {
-  const shown = await cell('n-a').locator('[data-canvas-link-chip]:visible').count()
-  const plus = cell('n-a').locator('[data-canvas-link-more]:visible')
-  const hidden = (await plus.count()) > 0 ? Number((await plus.textContent())!.replace('+', '')) : 0
-  return shown + hidden
-}
+/** The links of `n-a` as the board shows them: the chips, and what "+n" counts. One read, so that
+ *  a redraw cannot come between the two. */
+const linksOnScreen = (): Promise<number> =>
+  cell('n-a').evaluate((el) => {
+    const drawn = (selector: string): Element[] =>
+      [...el.querySelectorAll(selector)].filter((found) => found.getBoundingClientRect().width > 0)
+    const hidden = drawn('[data-canvas-link-more]')[0]?.textContent ?? ''
+    return drawn('[data-canvas-link-chip]').length + Number(hidden.replace('+', ''))
+  })
 
 async function undo(): Promise<void> {
   await undoButton().click()
