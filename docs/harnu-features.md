@@ -563,7 +563,8 @@ messages too. Only the conversation Harnu launched can be reached,
 not one opened with `/new` or `/resume` in Codex's terminal, and not after the user went to another one there and came
 back (`RECIPIENT_CANNOT_RECEIVE`): Codex may have dropped the tool. To write to it again, ask the user to quit Codex
 there and choose **Restart session** in the row's right-click menu: it keeps its context, which a new session does
-not have. If a prompt was sent in the other conversation, they open the first one from its own row instead. When the
+not have. If the terminal was still in the other conversation when they quit, they open the first one from its own row
+instead, and choose **Restart session** there if it still shows the ended terminal. When the
 session ends, what still waits for it expires at once and the user sees that in Activity. A session opened again
 takes no message until a turn has ended there (`waitingFor: 'unknown'`). The notice shows your `title`
 without `$`, `@`, brackets, slashes and other signs, which Codex could take for a skill or a plugin; `message_read`

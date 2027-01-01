@@ -128,8 +128,11 @@ describe('shapeDenial (T44 S1 — errors that steer)', () => {
       shapeDenial(`RECIPIENT_CANNOT_RECEIVE: Codex CLI | ${why}`)!.nextActions.map((a) => a.do)
     const [restart, ...others] = told('moved')
     expect(restart).toMatch(/ask the operator to quit Codex CLI .* Restart session/)
-    // Where a prompt went to the other conversation, its row opens that one.
-    expect(restart).toMatch(/open the first conversation from its own row/)
+    // After /fork or /resume the row moves with no prompt sent: where the terminal was at the end counts.
+    expect(restart).toMatch(
+      /If the terminal was still in the other conversation when they quit, they open the first conversation from its own row/
+    )
+    expect(restart).not.toMatch(/If a prompt was sent/)
     expect(others.join()).toMatch(/create_session.*notify/)
     for (const why of ['no-tool', 'tool-lost', 'no-read', 'no-delivery', 'client-off'])
       expect(told(why).join()).not.toMatch(/Restart session/)

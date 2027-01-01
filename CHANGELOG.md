@@ -38,6 +38,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **Experimental: a read-only Codex session says when Harnu can no longer limit it.** After Harnu gave up connecting to it, its row said only that it may have written files before. It now also says that the next conversation in its terminal can.
 - **Experimental: the System Monitor names Codex when starting its server holds Harnu up.** Only the last, short step of a launch had the name `adapter:codex.launch`. The start of the server and the message that opens the conversation have it too now.
 - **Experimental: a client that does not run on your system has a line above it in the client menu.** It looked like the last entry of **Installed** or **Not installed**.
+- **Experimental: an agent that cannot reach a Codex session passes on the right way back.** After `/fork` or `/resume` in its terminal the hint sent you to **Restart session**, which opened the other conversation. It now goes by where the terminal was when you quit.
 
 ## 2026-12-31
 
