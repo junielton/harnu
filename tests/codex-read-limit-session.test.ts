@@ -287,8 +287,53 @@ describe('a session where the operator’s profile hides files', () => {
     expect((mineIn(p)!.filesystem as Record<string, unknown>)['/work/more']).toBe('read')
     expect(mineIn(p)!.network).toEqual({ enabled: false })
     expect(p).not.toHaveProperty('sandbox')
-    // Nor is it written again: what Codex saved of a Read only one stays.
+    // What the operator picked in its terminal since stays.
     expect(p).not.toHaveProperty('permissions')
+  })
+
+  // Codex would open it with the read-only sandbox it saved, which writes in the temporary folders where
+  // the profile is a list (`read-limit.mjs`, B).
+  describe('a Read only one from before the profile', () => {
+    beforeEach(async () => {
+      await start({ posture: 'read-only' })
+      await park()
+      turns.add('thr-1')
+    })
+    const SAVED = {
+      sandbox: { type: 'readOnly', networkAccess: false },
+      activePermissionProfile: null
+    }
+
+    it('is put in it, where it is a list', async () => {
+      hides('listed')
+      await again()
+      const [p] = sent('thread/resume')
+      expect(p.permissions).toBe('mine')
+      expect(p).not.toHaveProperty('sandbox')
+      expect(mineIn(p)!.filesystem).toMatchObject({ '/work': 'read' })
+    })
+
+    it('and does not open when Codex does not do that', async () => {
+      hides('listed')
+      says = SAVED
+      expect(await said(again())).toMatch(/could not hold .*both/)
+    })
+
+    it('stays what Codex saved beside a deny, which holds there', async () => {
+      hides('denied')
+      says = SAVED
+      await again()
+      expect(sent('thread/resume')[0]).not.toHaveProperty('permissions')
+    })
+  })
+
+  it('one an agent started before the profile stays in what its terminal picked', async () => {
+    await start(AGENT)
+    await park()
+    hides('listed')
+    turns.add('thr-1')
+    await again()
+    expect(sent('thread/resume')[0]).not.toHaveProperty('permissions')
   })
 
   // What Ask adds to the folder is the operator's to give, and nobody read an agent's prompt.

@@ -157,6 +157,7 @@ export const CODEX_DECLARED_SERVER_REQUESTS: readonly DeclaredMethod[] = [
 export const CODEX_DECLARED_NOTIFICATIONS: readonly DeclaredMethod[] = [
   { method: 'thread/started', usedBy: f5('a thread appears') },
   { method: 'thread/status/changed', usedBy: f5('session state') },
+  { method: 'thread/archived', usedBy: f5('the terminal took its `/fork` back') },
   { method: 'thread/name/updated', usedBy: f5('the row name') },
   { method: 'turn/started', usedBy: f5('session state') },
   { method: 'turn/completed', usedBy: f5('session state') },

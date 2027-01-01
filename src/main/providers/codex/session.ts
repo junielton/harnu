@@ -271,6 +271,10 @@ const writesIn = ({ writableRoots, networkAccess }: NonNullable<SandboxToKeep>):
     ? 'ask'
     : 'folder'
 
+/** Such a note names no folder: Codex had another sandbox than the one that writes in them. */
+const startedReadOnly = (sandbox: NonNullable<SandboxToKeep>): boolean =>
+  Object.keys(sandbox).length === 1
+
 interface ThreadAnswer {
   thread?: { id?: unknown; status?: unknown; parentThreadId?: unknown; forkedFromId?: unknown }
   approvalPolicy?: unknown
@@ -331,6 +335,8 @@ export function openCodexSession(
   let getsSettings = false
   let openedAs: OpenedThread['kind'] = 'new'
   let given: Given | undefined
+  /** Where the terminal was before the copy it just made, and what that one got of Harnu. */
+  let copiedFrom: { id: string; given: Given } | undefined
   /** A turn of this thread began in a gap, and nobody looked yet who reviewed it. */
   let beganUnseen = false
   /** Whether a turn of this thread runs, as far as Harnu heard. */
@@ -460,6 +466,7 @@ export function openCodexSession(
     if (p.threadId !== threadId) return
     if (n.method === 'turn/started') {
       turnBegan()
+      copiedFrom = undefined
       if (joined === 'yes') void lookAtSettings().then(() => giveSettings(true))
     } else if (n.method === 'turn/completed') {
       busy = false
@@ -473,6 +480,10 @@ export function openCodexSession(
       busy = isActive(p.status)
       if (busy) turnBegan()
       if (busy && joined === 'no') void join()
+    } else if (n.method === 'thread/archived' && copiedFrom) {
+      // The terminal took its `/fork` back: the copy may do something else than its source. It stayed there.
+      const { id, given } = copiedFrom
+      moveTo({ id, kind: 'earlier', status: undefined }, { given })
     } else if (n.method === 'thread/name/updated') {
       if (p.threadName !== givenName) givenName = undefined
     } else if (n.method === 'item/started' && obj(p.item).type === 'userMessage') {
@@ -585,6 +596,8 @@ export function openCodexSession(
     tellGate(false)
     approvals.isRoot(threadId)
     approvals.isRoot(id)
+    const none: Given = { state: 'taken', done: Promise.resolve() }
+    copiedFrom = kind === 'forked' && !gap ? { id: threadId, given: given ?? none } : undefined
     threadId = id
     roots = undefined
     toldLeft = false
@@ -1250,6 +1263,12 @@ export function openCodexSession(
     await deps.saved.add(id, chosen && !whole ? sandboxToKeep(answer) : null)
   }
 
+  const limitHere = (): Promise<ReadLimit | undefined> =>
+    readLimitOf(ownConfig()).catch((err: unknown) => {
+      // It opens nothing either way, and says why.
+      throw wasDropped(err) ? noSettings() : err
+    })
+
   /**
    * The request with the operator's permission profile in place of a sandbox, where the profile hides files.
    * `select`: put the thread in it, since it may have been opened in another.
@@ -1260,10 +1279,7 @@ export function openCodexSession(
     { select = false } = {}
   ): Promise<ThreadRequest> {
     if (writes === undefined) return asked
-    const limit = await readLimitOf(ownConfig()).catch((err: unknown) => {
-      // It opens nothing either way, and says why.
-      throw wasDropped(err) ? noSettings() : err
-    })
+    const limit = await limitHere()
     if (!limit) return asked
     return holdTo(asked, { type: 'profile', profile: limit.profile, writes }, select)
   }
@@ -1313,8 +1329,11 @@ export function openCodexSession(
     }
     if (isHeldProfile(noted)) return { opened: await asNoted(asked, noted), was }
     if (sandbox) {
-      // It was started before the operator had the profile, or by a Harnu that did not know of it.
-      return { opened: await hold(asked, writesIn(sandbox)), was }
+      // It was started before the operator had the profile, or by a Harnu that did not know of it. Beside a
+      // list of what may be read, the read-only sandbox Codex saved still writes in the temporary folders.
+      // So a Read only one is put in the profile, whatever was picked in its terminal since.
+      const select = startedReadOnly(sandbox) && (await limitHere())?.hides === 'listed'
+      return { opened: await hold(asked, select ? 'none' : writesIn(sandbox), { select }), was }
     }
     if (!blank || sandbox !== undefined) return { opened: asked, was }
     return {
