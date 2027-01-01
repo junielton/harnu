@@ -6596,7 +6596,7 @@
         },
         "posture": {
           "label": "Postura",
-          "hint": "Perguntar trabalha na pasta e pergunta antes de sair do sandbox, Somente leitura não altera arquivos sem você permitir, Ignorar permissões executa tudo sem sandbox e sem perguntas. Um Ignorar permissões salvo não vale para uma sessão iniciada por um agente."
+          "hint": "Perguntar trabalha na pasta e pergunta antes de sair do sandbox, Somente leitura não altera arquivos sem você permitir, Ignorar permissões executa tudo sem sandbox e sem perguntas. Para uma sessão iniciada por um agente, só um Somente leitura salvo vale; nos outros casos, um modelo responde aos pedidos dela."
         },
         "noAltScreen": {
           "label": "Tela normal",

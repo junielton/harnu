@@ -6596,7 +6596,7 @@
         },
         "posture": {
           "label": "Posture",
-          "hint": "Ask works in the folder and asks before it leaves the sandbox, Read only changes no file unless you allow it, Bypass runs everything without a sandbox or a question. A saved Bypass is not used for a session an agent starts."
+          "hint": "Ask works in the folder and asks before it leaves the sandbox, Read only changes no file unless you allow it, Bypass runs everything without a sandbox or a question. For a session an agent starts, only a saved Read only counts; otherwise a model answers its requests."
         },
         "noAltScreen": {
           "label": "Normal screen",

@@ -34,6 +34,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **Experimental: a message waits while a subagent of a Codex session asks for your approval, however often the connection was lost.** After Harnu had lost its connection to Codex twice, it no longer saw the open request and sent the message.
 - **Experimental: after a lost connection, a Codex row goes to the conversation that runs.** When Codex could not say at once when that turn began, the row could go to one whose turn was over and stay there.
 - **Experimental: Settings → Client config shows two Codex switches as they are.** **Notifications** and **Check for updates** are on in Codex unless you turn them off, and Harnu showed them off.
+- **Experimental: the Posture option of Codex says what counts for an agent's session.** Only a saved **Read only** does. The hint named a saved Bypass alone, so a saved Ask looked as if you would be asked there.
 
 ## 2026-12-31
 
