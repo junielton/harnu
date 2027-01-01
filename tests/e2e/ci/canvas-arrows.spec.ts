@@ -2429,6 +2429,187 @@ test.describe('canvas arrows by hand (S-2)', () => {
     })
   })
 
+  test('an end is drawn on the outline', async () => {
+    test.setTimeout(150_000)
+    const kinds = ['box', 'ellipse', 'diamond', 'text', 'image'] as const
+    const [W, H, R] = [150, 90, 7]
+    const nodes: Record<string, unknown>[] = []
+    const add = (id: string, kind: string, x: number, y: number, extra = {}): void => {
+      const props = kind === 'image' ? { props: { src: 'assets/dot.png' } } : {}
+      nodes.push({ ...node(id, kind, x, y, W, H), ...props, ...extra })
+    }
+    /** Arrow id → the shapes of its two ends. */
+    const joins = new Map<string, [string, string]>()
+    const edges: SavedEdge[] = []
+    const link = (id: string, source: string, target: string, props: object = {}): void => {
+      const { style, path } = props as { style?: object; path?: object }
+      joins.set(id, [source, target])
+      edges.push({
+        id,
+        source,
+        target,
+        origin: 'agent',
+        props: { style: { endHead: 'none', ...style }, ...(path ? { path } : {}) }
+      })
+    }
+    kinds.forEach((kind, i) => {
+      const y = i * 600
+      // A pair almost level and one almost upright: their ends sit a fraction of a unit off a
+      // vertex of an ellipse or a diamond.
+      add(`s-${kind}`, kind, 0, y)
+      add(`t-${kind}`, kind, 360, y + 2)
+      add(`u-${kind}`, kind, 700, y)
+      add(`v-${kind}`, kind, 702, y + 260)
+      // Further off level, where the end on an ellipse falls in the same place.
+      add(`m-${kind}`, kind, 1100, y)
+      add(`n-${kind}`, kind, 1460, y + 18)
+      link(`off-${kind}`, `m-${kind}`, `n-${kind}`, { style: { line: 'straight' } })
+      const [cx, cy] = [360 + W / 2, y + 2 + H / 2]
+      const flat = (id: string, props?: object): void =>
+        link(`${id}-${kind}`, `s-${kind}`, `t-${kind}`, props)
+      flat('straight', { style: { line: 'straight' } })
+      flat('curve', { style: { line: 'curve' } })
+      flat('elbow', { style: { line: 'elbow' } })
+      flat('auto')
+      flat('bend', { style: { line: 'straight' }, path: { bends: [{ x: 300, y: cy - 1 }] } })
+      flat('spline', { style: { line: 'curve' }, path: { bends: [{ x: 300, y: cy - 1 }] } })
+      flat('run', { style: { line: 'elbow' }, path: { runs: [{ axis: 'h', at: cy + 1 }] } })
+      flat('corner-run', { style: { line: 'elbow' }, path: { runs: [{ axis: 'h', at: y + 7 }] } })
+      // A bend on the ray from the centre through a point half a unit in from a corner.
+      const through = (p: Point): { x: number; y: number } => ({
+        x: cx + 3 * (p.x - cx),
+        y: cy + 3 * (p.y - cy)
+      })
+      if (kind !== 'ellipse' && kind !== 'diamond') {
+        const in_ = kind === 'box' ? R - Math.sqrt(R * R - (R - 0.5) ** 2) : 0
+        flat('near-left', {
+          style: { line: 'straight' },
+          path: { bends: [through({ x: 360 + 0.5, y: y + 2 + in_ })] }
+        })
+        flat('near-top', {
+          style: { line: 'straight' },
+          path: { bends: [through({ x: 360 + in_, y: y + 2 + 0.5 })] }
+        })
+      }
+      const upright = (id: string, props?: object): void =>
+        link(`${id}-${kind}`, `u-${kind}`, `v-${kind}`, props)
+      upright('down', { style: { line: 'straight' } })
+      upright('down-bend', {
+        style: { line: 'straight' },
+        path: { bends: [{ x: 702 + W / 2 - 1, y: y + 200 }] }
+      })
+      upright('down-run', {
+        style: { line: 'elbow' },
+        path: { runs: [{ axis: 'v', at: 702 + W / 2 + 1 }] }
+      })
+    })
+    // A text wider than its shape does not move the place an end is measured from.
+    const long = 'a label that is much wider than the shape it is written in'
+    add('w-a', 'box', 0, 3000, { width: 60 })
+    add('w-b', 'box', 360, 3000, { width: 60, label: long })
+    link('wide', 'w-a', 'w-b', { style: { line: 'straight' } })
+
+    const assets = join(folder, '.harnu', 'out', 'canvas', 'assets')
+    mkdirSync(assets, { recursive: true })
+    writeFileSync(
+      join(assets, 'dot.png'),
+      Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+        'base64'
+      )
+    )
+    const board = { ...BOARD, nodes: nodes as never, edges }
+    await showBoard(board)
+
+    const outlineOf = (id: string): Point[] => {
+      const n = nodes.find((n) => n.id === id) as unknown as Box & { shape: string }
+      const [hw, hh] = [n.width / 2, n.height / 2]
+      const [x, y] = [n.x + hw, n.y + hh]
+      const turn = Array.from({ length: 2000 }, (_, i) => (i / 2000) * 2 * Math.PI)
+      return turn.map((a) => {
+        const [dx, dy] = [Math.cos(a), Math.sin(a)]
+        const r = n.shape === 'box' ? R : 0
+        if (n.shape === 'ellipse') return { x: x + hw * dx, y: y + hh * dy }
+        if (n.shape === 'diamond') {
+          const k = 1 / (Math.abs(dx) / hw + Math.abs(dy) / hh)
+          return { x: x + dx * k, y: y + dy * k }
+        }
+        // The rectangle, its corners rounded: out to the sharp edge, then back to the quarter.
+        const k = 1 / Math.max(Math.abs(dx) / hw, Math.abs(dy) / hh)
+        const [px, py] = [dx * k, dy * k]
+        const [fx, fy] = [hw - r, hh - r]
+        if (Math.abs(px) <= fx || Math.abs(py) <= fy) return { x: x + px, y: y + py }
+        const [qx, qy] = [Math.sign(px) * fx, Math.sign(py) * fy]
+        const [vx, vy] = [px - qx, py - qy]
+        const length = Math.hypot(vx, vy) || 1
+        return { x: x + qx + (vx / length) * r, y: y + qy + (vy / length) * r }
+      })
+    }
+    const endsOf = (d: string): [Point, Point] => {
+      const n = d.match(/-?[\d.]+(e-?\d+)?/g)!.map(Number)
+      return [
+        { x: n[0], y: n[1] },
+        { x: n[n.length - 2], y: n[n.length - 1] }
+      ]
+    }
+    const lines = new Map<string, string>()
+    const off: string[] = []
+    for (const [id, shapes] of joins) {
+      // An arrow with no head has no marker to find its line by: the second of its two paths.
+      const line = pane().locator(`g.x6-edge[data-cell-id="${id}"] path`).nth(1)
+      const d = (await line.getAttribute('d')) ?? ''
+      lines.set(id, d)
+      endsOf(d).forEach((point, end) => {
+        const far = Math.min(...outlineOf(shapes[end]).map((p) => distance(p, point)))
+        if (far > 1.5) off.push(`${id} ${end ? 'target' : 'source'} ${far.toFixed(1)}`)
+      })
+    }
+    expect(off, 'ends that are not on their outline').toEqual([])
+
+    const svg = await pictureOf('svg')
+    const inSvg = await page.evaluate((svg) => {
+      const doc = new DOMParser().parseFromString(svg.slice(svg.indexOf('<svg')), 'image/svg+xml')
+      return [...doc.querySelectorAll('path[marker-end], path')]
+        .map((el) => el.getAttribute('d')!)
+        .filter(Boolean)
+    }, svg)
+    for (const [id, d] of lines) expect(inSvg, `the SVG draws ${id} as the pane`).toContain(d)
+
+    // In the pictures a head that ends inside a shape is painted over: one arrow to each vertex.
+    const tips = kinds.flatMap((kind) => [`bend-${kind}`, `down-${kind}`])
+    const headed = edges
+      .filter((e) => tips.includes(e.id))
+      .map((e) => ({ ...e, props: { ...e.props, style: { line: 'straight' } } }))
+    await showBoard({ ...board, edges: headed })
+    const frame = (await pictureOf('svg'))
+      .match(/viewBox="([^"]+)"/)![1]
+      .split(' ')
+      .map(Number)
+    const ink = await rgb(await token('--color-accent'))
+    const heads = await Promise.all(
+      tips.map(async (id) => {
+        const [, tip] = endsOf(lines.get(id)!)
+        // A head reaches back from its tip, against the way the arrow goes.
+        return id.startsWith('down')
+          ? Array.from({ length: 6 }, (_, i) => ({ x: tip.x - 3, y: tip.y - 5 - i })).concat(
+              Array.from({ length: 6 }, (_, i) => ({ x: tip.x + 3, y: tip.y - 5 - i }))
+            )
+          : Array.from({ length: 6 }, (_, i) => ({ x: tip.x - 5 - i, y: tip.y - 3 })).concat(
+              Array.from({ length: 6 }, (_, i) => ({ x: tip.x - 5 - i, y: tip.y + 3 }))
+            )
+      })
+    )
+    for (const kind of ['session', 'png'] as const) {
+      const picture = await pictureOf(kind)
+      for (const [i, id] of tips.entries()) {
+        expect(
+          await inkAt(picture, frame, heads[i], ink),
+          `${kind}: the head of ${id} is in sight`
+        ).toBeGreaterThan(6)
+      }
+    }
+  })
+
   test('text and dots do not mix', async () => {
     test.setTimeout(240_000)
     const arrow: SavedEdge = {

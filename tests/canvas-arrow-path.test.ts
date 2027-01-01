@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import type { VueWrapper } from '@vue/test-utils'
+import { Graph } from '@antv/x6'
 import { setActivePinia, createPinia } from 'pinia'
 import {
   MAX_CANVAS_LABEL_CHARS,
@@ -18,6 +19,7 @@ import {
   type LineShape,
   type LineShaping
 } from '../src/renderer/src/components/canvas/canvas-line'
+import { pinned } from '../src/renderer/src/components/canvas/canvas-routing'
 import { installJsdomSvgShim } from './helpers/jsdom-svg'
 import {
   bodyOf,
@@ -1076,5 +1078,39 @@ describe('an arrow drawn click by click', () => {
     expect(removed).toEqual(expect.arrayContaining(added))
     add.mockRestore()
     remove.mockRestore()
+  })
+})
+
+// ── Where an end is drawn ──────────────────────────────────────────────────
+
+describe('an end is drawn where it is pinned', () => {
+  // The library reads an offset strictly between 0 and 1 as a share of the size.
+  const OFFSETS = [-40, -1, -0.5, -0.01, 0, 0.01, 0.5, 0.99, 1, 1.01, 60.5]
+
+  it.each(['box', 'ellipse', 'diamond', 'text', 'image'])('on a %s', (kind) => {
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const graph = new Graph({ container: host, width: 800, height: 600, async: false })
+    const at = { x: 100, y: 200, width: 150, height: 90 }
+    const node = { id: 'n', shape: kind, ...at }
+    graph.addNode({ id: node.id, ...at })
+    for (const dx of OFFSETS) {
+      for (const dy of OFFSETS) {
+        const point = { x: at.x + dx, y: at.y + dy }
+        const edge = graph.addEdge({
+          source: pinned(node, point),
+          target: pinned(node, { x: point.x + 7, y: point.y + 11 }),
+          attrs: { line: { targetMarker: null } }
+        })
+        const d = graph.findViewByCell(edge)!.container.querySelectorAll('path')[1]
+        expect(commands(d.getAttribute('d')!), `offset ${dx}, ${dy}`).toEqual([
+          ['M', Math.round(point.x * 10) / 10, Math.round(point.y * 10) / 10],
+          ['L', Math.round((point.x + 7) * 10) / 10, Math.round((point.y + 11) * 10) / 10]
+        ])
+        edge.remove()
+      }
+    }
+    graph.dispose()
+    host.remove()
   })
 })

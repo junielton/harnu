@@ -29,6 +29,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- An arrow that ends close to the top or left of a shape is now drawn up to its edge: it could stop far inside the shape, with its head hidden. Boards with such an arrow draw it differently now; what is saved is the same.
 - A drawing call made while another one, or your Save, is writing the same board now waits for it, so neither loses the other's change.
 - Pasting or dropping a picture on a canvas whose file name has a space or other punctuation works. It used to say the image couldn't be added.
 - The same for a session: it can draw an image on a canvas whose file name has a space or an accent.

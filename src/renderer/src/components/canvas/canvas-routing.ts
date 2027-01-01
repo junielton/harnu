@@ -8,7 +8,7 @@
  * touch). The one real write is `followPaths`: bends and runs that move with their shapes.
  */
 import type { CanvasDocument } from '../../../../main/canvas-core'
-import { Graph, ObjectExt, type Edge, type Node } from '@antv/x6'
+import { Graph, ObjectExt, Point, type Edge, type Node } from '@antv/x6'
 import { changePath, readCanvasPath } from '../../../../main/canvas-path'
 import { BOX_RADIUS, CANVAS_DERIVED_CHANGE, FRAME_CELL_SHAPE } from './canvas-cells'
 import { measureWith } from './canvas-label'
@@ -56,6 +56,22 @@ const LINE_CONNECTOR = 'harnu-line'
 Graph.registerConnector(
   LINE_CONNECTOR,
   (from, to, _via, args) => linePathData((args as { path: LinePath }).path, from, to),
+  true
+)
+
+/**
+ * The anchor of a pinned end: `dx`, `dy` board units from the corner of the shape's own box.
+ * The library's corner anchors read an offset between 0 and 1 as a share of the size, and
+ * measure from the drawn element, which a text wider than its shape makes bigger.
+ */
+const PINNED_ANCHOR = 'harnu-pinned'
+Graph.registerAnchor(
+  PINNED_ANCHOR,
+  (view, _magnet, _ref, args) => {
+    const { dx, dy } = args as unknown as { dx: number; dy: number }
+    const { x, y } = view.cell.getBBox()
+    return new Point(x + dx, y + dy)
+  },
   true
 )
 
@@ -133,10 +149,10 @@ const settings = new WeakMap<Graph, Settings>()
 const dragging = new WeakSet<Graph>()
 
 /** An end pinned to a point of its path, as an offset from its node's corner. */
-function pinned(node: RouteNode, end: LinePoint): Edge.TerminalCellData {
+export function pinned(node: RouteNode, end: LinePoint): Edge.TerminalCellData {
   return {
     cell: node.id,
-    anchor: { name: 'topLeft', args: { dx: end.x - node.x, dy: end.y - node.y } },
+    anchor: { name: PINNED_ANCHOR, args: { dx: end.x - node.x, dy: end.y - node.y } },
     connectionPoint: 'anchor'
   }
 }
@@ -190,6 +206,15 @@ function routeNodeOf(node: Node): RouteNode {
   return { id: node.id, shape: String(dataOf(node).kind ?? 'box'), x, y, width, height }
 }
 
+/**
+ * How round the corners are that a shape is painted with. A text and a picture have square ones,
+ * only a box can be given them, and `ellipse` and `diamond` never read this.
+ */
+function radiusOf(node: Node): number {
+  if (node.shape === 'image' || dataOf(node).kind === 'text') return 0
+  return readCanvasStyle(dataOf(node).props, 'box').corners === 'sharp' ? 0 : BOX_RADIUS
+}
+
 /** The two shapes an arrow joins; nothing for a loop, an arrow to a frame or one being drawn. */
 function shapesOf(graph: Graph, edge: Edge): [LineNode, LineNode] | null {
   const ids = [edge.getSourceCellId(), edge.getTargetCellId()]
@@ -197,9 +222,7 @@ function shapesOf(graph: Graph, edge: Edge): [LineNode, LineNode] | null {
   const [source, target] = ids.map((id) => {
     const cell = id ? graph.getCellById(id) : null
     if (!cell?.isNode() || cell.shape === FRAME_CELL_SHAPE) return null
-    // `ellipse` and `diamond` have no corners; only a box can be given square ones.
-    const square = readCanvasStyle(dataOf(cell).props, 'box').corners === 'sharp'
-    return { ...routeNodeOf(cell), radius: square ? 0 : BOX_RADIUS }
+    return { ...routeNodeOf(cell), radius: radiusOf(cell) }
   })
   return source && target ? [source, target] : null
 }
@@ -289,7 +312,7 @@ export function drawToPoint(
   const shaping = shapingOf(edge)
   const node = graph.getCellById(fixed)
   if (!shaping?.bends || shaping.line === 'elbow' || !node?.isNode()) return false
-  const held: LineNode = { ...routeNodeOf(node), radius: BOX_RADIUS }
+  const held: LineNode = { ...routeNodeOf(node), radius: radiusOf(node) }
   const pointer: LineShape = { ...point, width: 0, height: 0, outline: 'rect' }
   const path =
     end === 'source'
