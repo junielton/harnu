@@ -18,6 +18,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Changed
 
+- **Experimental: on Windows, Harnu now says that Codex CLI does not run there yet.** A session could never start: it failed after some seconds without a clear reason. Settings → Clients gives the reason and its switch stays off there, an agent or a card that asks for Codex is told the same, and Harnu no longer runs `codex` on Windows at all. macOS and Linux are unchanged.
 - **Experimental: the System Monitor names Codex when its work holds Harnu up.** A stall while Harnu handles what Codex sends, reads its session list or prepares a launch now reads `adapter:codex` and the job. Work that goes on after Harnu waited for an answer can still read as a function or have no name.
 
 ### Fixed

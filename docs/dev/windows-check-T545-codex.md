@@ -1,25 +1,36 @@
 # Windows check: Codex CLI in Harnu (T545 F11)
 
 For a real Windows 10 or 11 machine. About 30 minutes, most of it the build. It costs no model use: nobody signs in
-to Codex and no model is asked. Codex stays experimental on Windows until this has run and a session works there
-(plan `docs/plans/2026-12-12-T545-F-codex-adapter.md`, D-12).
+to Codex and no model is asked.
 
-**Expect Codex sessions to fail.** From the code, Harnu cannot reach Codex on Windows as it is today: why is in
-[the study](../studies/T545-F11-codex-measurement.md#windows). The check confirms that, and shows which other way in
-works, so that the fix is built on what a machine showed.
+**Harnu refuses Codex on Windows** (BUG-43): it says so, starts nothing and never runs `codex` there, because from the
+code it cannot reach Codex's server ([the study](../studies/T545-F11-codex-measurement.md#windows)). So the check has
+two parts, and neither starts a Codex session:
+
+- **The way in** (W-2 and W-3): which connection to Codex works on Windows. It does not need Harnu, and the support that
+  comes later (T144) is built on its answer.
+- **The refusal** (W-4 to W-7): that Harnu says it, and really leaves `codex` alone.
+
+Only the way in, in about 5 minutes and without Python or the Build Tools: in W-1, run
+`npm.cmd ci --ignore-scripts` in place of the last line, skip the build, do W-2 and W-3, then the undo.
 
 ## Not verified on Windows
 
-Nothing of the Codex client has run there, in CI either: its `windows` job runs no Codex test.
+Nothing of the Codex client has run there, in CI either: its `windows` job runs no Codex test. The refusal is tested on
+other systems with the platform set to Windows.
 
-1. That Harnu finds Codex. An npm install is expected to read **Not installed**.
-2. That `codex app-server` listens on a Unix socket, and that it refuses the folder Harnu makes for it.
-3. That Node cannot connect to that socket.
-4. That Codex's relay (`app-server proxy`) or a loopback port with a token works instead.
-5. What the operator sees when a session cannot start, and whether a `codex.exe` is left running.
-6. Everything after the connection: the terminal, approvals, messages, Codex's Windows sandbox.
-7. The orchestrator guard. Its script is for `/bin/sh`, so on Windows Harnu sends no hook and offers no
-   **Promote to orchestrator** on a Codex session.
+This check answers:
+
+1. That `codex app-server` listens on a Unix socket, and that it refuses a folder made the way Harnu makes it.
+2. That Node cannot connect to that socket.
+3. That Codex's relay (`app-server proxy`) or a loopback port with a token works instead.
+4. What the operator sees, and that Harnu runs no `codex`.
+
+It cannot answer these while Harnu refuses Codex there. They belong to the check of T144, which lifts the refusal:
+
+5. That Harnu finds Codex. An npm install is expected to read **Not installed**, for Harnu takes only an `.exe` on `PATH`.
+6. A session: the terminal, approvals, messages, Codex's Windows sandbox, and whether a `codex.exe` is left running after it.
+7. The orchestrator guard. Its script is for `/bin/sh`, so it needs one for PowerShell first.
 
 ## Before you start
 
@@ -62,39 +73,40 @@ node evals\t545-codex\windows-probe.mjs --codex $codex
 - [ ] Hoped for: `relayOverStdio.works` and `portWithToken.works` are `true`, and `portWithoutToken.works` is `false`.
 - [ ] Expected: `stillRunning` is empty.
 
-**W-4 See whether Harnu finds an npm install.**
+**W-4 Harnu says that Codex does not run here.** Both ways to install Codex are on `PATH`, so it could be found.
 
 ```powershell
-$env:PATH = "$env:TEMP\hcx-npm\node_modules\.bin;$env:PATH"; where.exe codex
+$env:PATH = "$(Split-Path $codex);$env:TEMP\hcx-npm\node_modules\.bin;$env:PATH"; where.exe codex
 .\dist\win-unpacked\Harnu.exe --user-data-dir="$env:TEMP\hcx-data"
 ```
 
-- [ ] Open **Settings → Clients**. Expected: **Codex CLI** says **Not installed**. Send a screenshot.
-- [ ] Quit Harnu.
+- [ ] Open **Settings → Clients**. Expected: **Codex CLI** says **Codex CLI does not run on Windows yet.**, with no version
+      and no install command. Send a screenshot.
+- [ ] Its switch is off and grey, and a click does nothing.
+- [ ] **What each client can do** has no column for Codex. Quit Harnu.
 
-**W-5 Give it the `.exe`, and turn Codex on.**
+**W-5 Turning it on another way changes nothing.**
 
 ```powershell
-$env:PATH = "$(Split-Path $codex);$env:PATH"
+$env:HARNU_EXPERIMENTAL_CLIENTS = "codex"
 .\dist\win-unpacked\Harnu.exe --user-data-dir="$env:TEMP\hcx-data"
 ```
 
-- [ ] In **Settings → Clients**, **Codex CLI** shows `0.180.0` and **Experimental**.
-- [ ] Turn its switch on, quit Harnu, and start it again with the last command.
+- [ ] **Settings → Clients** looks as in W-4, and nothing says **Applies after you restart Harnu.**
 
-**W-6 Start a session.**
+**W-6 No session is offered.**
 
-- [ ] Add the folder `hcx-src` in Harnu, press **+**, **New session**, pick **Codex CLI**, and start it.
-- [ ] Expected: no session starts. Write down what Harnu says and after how many seconds. Send a screenshot.
-- [ ] If Codex's terminal does open, stop here and say so: that is better than expected.
+- [ ] Add the folder `hcx-src` in Harnu, press **+**, **New session**. Expected: no **Run with** row, so Claude Code is the
+      only client. If you can pick **Codex CLI** anywhere, send a screenshot.
 
-**W-7 Look for what is left.** Leave Harnu open for two minutes, then quit it.
+**W-7 Harnu left `codex` alone.** Leave Harnu open for one minute more, then quit it.
 
 ```powershell
 Get-Process codex -ErrorAction SilentlyContinue | Select-Object Id, StartTime, Path
+Test-Path "$env:TEMP\hcx-data\codex"
 ```
 
-- [ ] You see nothing. If there are rows whose path is in `hcx-npm`, send them: Harnu left them running.
+- [ ] You see only `False`. A row whose path is in `hcx-npm`, or `True`, means that Harnu ran Codex: send it.
 
 **W-8 Claude Code still works.** Start Harnu once more.
 
@@ -102,7 +114,7 @@ Get-Process codex -ErrorAction SilentlyContinue | Select-Object Id, StartTime, P
 
 ## Undo
 
-- [ ] End each `codex.exe` that W-7 listed, by its id: `Stop-Process -Id <id>`.
+- [ ] End each `codex.exe` from `hcx-npm` that W-3 or W-7 listed, by its id: `Stop-Process -Id <id>`.
 - [ ] Delete what the check made:
 
 ```powershell
