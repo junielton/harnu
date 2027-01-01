@@ -3734,6 +3734,37 @@ test.describe('canvas arrows by hand (S-2)', () => {
       }
     })
 
+    await test.step('a curve lights where it is drawn, not across its ends', async () => {
+      const curve: SavedEdge = {
+        id: 'e-1',
+        source: 'n-a',
+        target: 'n-b',
+        origin: 'agent',
+        props: { style: { line: 'curve' } }
+      }
+      await showBoard(
+        shapeBoard(
+          [
+            node('n-a', 'box', 0, 0, 120, 60),
+            node('n-b', 'box', 440, 220, 120, 60),
+            node('n-s', 'box', 20, 300, 80, 40)
+          ],
+          [curve]
+        )
+      )
+      // A quarter along, the S is far from the straight line between its ends.
+      const onCurve = await lineAt('e-1', 0.25)
+      const [from, to] = [await lineAt('e-1', 0), await lineAt('e-1', 1)]
+      const onChord = { x: from.x + (to.x - from.x) / 4, y: from.y + (to.y - from.y) / 4 }
+      expect(distance(onCurve, onChord), 'the two are apart').toBeGreaterThan(20)
+      await hold('n-s', onChord)
+      await expect(light).toHaveCount(0)
+      await page.mouse.move(...xy(onCurve), { steps: 4 })
+      await expect(light).toHaveAttribute('data-edge', 'e-1')
+      await page.mouse.up()
+      await expect(pane().locator('g.x6-edge')).toHaveCount(2)
+    })
+
     await test.step('released off the line, the shape only moves', async () => {
       await showBoard(board)
       const before = await boardNow()
