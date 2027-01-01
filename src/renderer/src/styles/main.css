@@ -1000,8 +1000,11 @@ textarea,
   letter-spacing: 0 !important;
 }
 
-/* The text button in a box's row (design.md §6, "The row of a box"). */
-.x6-node [data-canvas-text-button]:hover > rect {
+/* The buttons in a box's row: the text button and the link chips (design.md §6, "The row of a
+   box"). */
+.x6-node [data-canvas-text-button]:hover > rect,
+.x6-node [data-canvas-link-chip]:hover > rect,
+.x6-node [data-canvas-link-more]:hover > rect {
   fill: var(--color-surface-2);
 }
 

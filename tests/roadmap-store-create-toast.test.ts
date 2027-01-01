@@ -146,6 +146,18 @@ describe('card-created toast from the roadmap store', () => {
     expect(labels(1)).toEqual(['Open card', 'Open board'])
   })
 
+  it('says that a card asked for is not on the board it was asked of', () => {
+    const ui = useUiStore()
+    vi.spyOn(ui, 'openRoadmap').mockImplementation(() => {})
+    const roadmap = useRoadmapStore()
+    roadmap.openCard(FOLDER, 'gone', 'T999')
+    expect(roadmap.takeCardRequest(FOLDER)).toBeNull()
+    expect(ui.toasts.map((t) => [t.kind, t.title])).toEqual([
+      ['warning', 'T999 is not on the board any more.']
+    ])
+    expect(roadmap.cardRequest).toBeNull()
+  })
+
   it('Open board opens the board of the toast folder; Open card also asks for its dossier', () => {
     const ui = useUiStore()
     const openRoadmap = vi.spyOn(ui, 'openRoadmap').mockImplementation(() => {})

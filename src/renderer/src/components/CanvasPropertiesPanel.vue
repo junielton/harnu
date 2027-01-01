@@ -65,11 +65,14 @@ const props = withDefaults(
       /** The one selected box, and whether its text is a newer Harnu's. */
       id?: string | null
       foreign?: boolean
+      foreignLinks?: boolean
     } | null
     /** The selected box's text is open. */
     textOpen?: boolean
     /** The icon popover is open. */
     iconsOpen?: boolean
+    /** The links popover the button opens is open. */
+    linksOpen?: boolean
     /** The room the panel has in its pane; past it the panel scrolls. */
     maxHeight?: number
   }>(),
@@ -80,6 +83,7 @@ const props = withDefaults(
     content: null,
     textOpen: false,
     iconsOpen: false,
+    linksOpen: false,
     maxHeight: undefined
   }
 )
@@ -94,6 +98,8 @@ const emit = defineEmits<{
   subtitle: []
   /** The Text button, which gets the focus back when the text is folded. */
   text: [button: HTMLElement]
+  /** The Links button, which its popover opens beside and gives the focus back to. */
+  links: [button: HTMLElement]
 }>()
 
 const { t } = useI18n()
@@ -103,6 +109,12 @@ const textTitle = computed(() => {
   if (!props.content?.single) return t('diagramPane.text.many')
   if (props.content.foreign) return t('diagramPane.text.foreign')
   return t(props.textOpen ? 'diagramPane.text.fold' : 'diagramPane.text.open')
+})
+
+const linksOff = computed(() => !props.content?.single || !!props.content.foreignLinks)
+const linksTitle = computed(() => {
+  if (!props.content?.single) return t('diagramPane.links.many')
+  return t(props.content.foreignLinks ? 'diagramPane.links.foreign' : 'diagramPane.links.title')
 })
 
 /** The two keys of an arrow's heads share one group, "Heads". */
@@ -281,6 +293,22 @@ const WIDE_IDLE = 'text-text-2 hover:bg-surface-2 hover:text-text'
             @click="textOff || emit('text', $event.currentTarget as HTMLElement)"
           >
             {{ $t('diagramPane.text.button') }}
+          </button>
+          <button
+            data-testid="canvas-content-links"
+            type="button"
+            :class="[
+              WIDE,
+              linksOff ? 'cursor-default text-text-disabled' : linksOpen ? ACTIVE : WIDE_IDLE
+            ]"
+            :title="linksTitle"
+            :aria-label="linksTitle"
+            :aria-disabled="linksOff"
+            aria-haspopup="dialog"
+            :aria-expanded="linksOpen && !linksOff"
+            @click="!linksOff && emit('links', $event.currentTarget as HTMLElement)"
+          >
+            {{ $t('diagramPane.links.button') }}
           </button>
         </div>
       </div>

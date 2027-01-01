@@ -602,6 +602,104 @@ describe('reads from a worktree', () => {
     })
   })
 
+  describe('a file swapped for a link while it is read', () => {
+    const OUTSIDE = 'text of a board outside'
+
+    afterEach(() => vi.restoreAllMocks())
+
+    // A board of the worktree, and the same board outside it with a text of its own.
+    const pair = (): { file: string; away: string } => {
+      const doc = structuredClone(BOARD)
+      doc.nodes[2].props!.text = [{ by: 'operator', body: OUTSIDE }]
+      return { file: put(worktree, REL), away: put(path.join(base, 'elsewhere'), REL, doc) }
+    }
+
+    // The swap, made once, right before the read of `file` opens it: after every check by name.
+    const swapAtTheRead = (file: string, away: string, then?: () => Promise<void>): void => {
+      const open = fs.open.bind(fs)
+      const readFile = fs.readFile.bind(fs)
+      let done = false
+      const swap = async (target: unknown): Promise<boolean> => {
+        if (done || target !== file) return false
+        done = true
+        await fs.rm(file)
+        await fs.symlink(away, file)
+        return true
+      }
+      vi.spyOn(fs, 'open').mockImplementation(async (...args) => {
+        const swapped = await swap(args[0])
+        const handle = await open(...args)
+        if (swapped) await then?.()
+        return handle
+      })
+      vi.spyOn(fs, 'readFile').mockImplementation((async (...args: Parameters<typeof readFile>) => {
+        await swap(args[0])
+        return readFile(...args)
+      }) as typeof fs.readFile)
+    }
+
+    const refused = async (): Promise<void> => {
+      const answer = await read(worktree, { path: REL, ids: ['n1'] })
+      expect(JSON.stringify(answer)).not.toContain(OUTSIDE)
+      expect(answer).toMatchObject({ ok: false, error: 'PATH_NOT_ALLOWED' })
+    }
+
+    it('gives no text of the file it leads to', async () => {
+      const { file, away } = pair()
+      swapAtTheRead(file, away)
+      await refused()
+    })
+
+    it('nor when the name is a file of the folder again by the time it is judged', async () => {
+      const { file, away } = pair()
+      const own = readFileSync(file, 'utf8')
+      swapAtTheRead(file, away, async () => {
+        await fs.rm(file)
+        await fs.writeFile(file, own, 'utf8')
+      })
+      const answer = await read(worktree, { path: REL, ids: ['n1'] })
+      expect(JSON.stringify(answer)).not.toContain(OUTSIDE)
+    })
+  })
+
+  describe('a link inside a blocked folder', () => {
+    const answers = async (folderWithLink: string): Promise<[Answer, Answer]> => {
+      const deny = [path.join(folderWithLink, 'docs')]
+      const absent = await read(worktree, { path: REL }, deny)
+      const from = path.join(folderWithLink, REL)
+      await fs.mkdir(path.dirname(from), { recursive: true })
+      await fs.symlink(put(path.join(base, 'elsewhere'), REL), from)
+      return [absent, await read(worktree, { path: REL }, deny)]
+    }
+
+    it.each([
+      ['the main folder', (): string => main],
+      ['the caller’s folder', (): string => worktree]
+    ])('of %s is answered like nothing there', async (_name, folder) => {
+      const [absent, linked] = await answers(folder())
+      expect(absent).toMatchObject({ ok: false, error: 'BOARD_NOT_FOUND' })
+      expect(linked).toEqual(absent)
+    })
+
+    it('by its absolute path too', async () => {
+      const deny = [path.join(worktree, 'docs')]
+      const file = path.join(worktree, REL)
+      const absent = await read(worktree, { path: file }, deny)
+      await fs.mkdir(path.dirname(file), { recursive: true })
+      await fs.symlink(put(path.join(base, 'elsewhere'), REL), file)
+      expect(await read(worktree, { path: file }, deny)).toEqual(absent)
+    })
+
+    it('that is a canvas folder, linked out, is answered like nothing there', async () => {
+      const deny = [path.join(main, 'docs')]
+      const absent = await read(worktree, { path: REL }, deny)
+      const away = put(path.join(base, 'elsewhere'), REL)
+      await fs.mkdir(path.join(main, 'docs'), { recursive: true })
+      await fs.symlink(path.dirname(away), path.join(main, 'docs', 'canvas'), 'junction')
+      expect(await read(worktree, { path: REL }, deny)).toEqual(absent)
+    })
+  })
+
   describe('a file that is no board', () => {
     const write = (text: string): void => {
       const file = path.join(worktree, REL)

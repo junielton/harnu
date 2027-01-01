@@ -1074,7 +1074,7 @@ watch(
 )
 function takeRequestedCard(): void {
   const slug = props.folderPath ? roadmap.takeCardRequest(props.folderPath) : null
-  if (!slug || slug === detailSlug.value || !roadmap.findCard(slug)) return
+  if (!slug || slug === detailSlug.value) return
   const show = (): void => {
     detailSlug.value = slug
   }

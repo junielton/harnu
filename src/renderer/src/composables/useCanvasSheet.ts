@@ -18,7 +18,7 @@ import {
   type Ref,
   type ShallowRef
 } from 'vue'
-import { ObjectExt, type Graph, type Node, type NodeView } from '@antv/x6'
+import { type Graph, type Node, type NodeView } from '@antv/x6'
 import {
   hasBoxRow,
   partRoom,
@@ -31,24 +31,17 @@ import {
   writeOperatorPart,
   type TextPart
 } from '../../../shared/canvas-box-extras'
-import { grownBoxSize } from '../components/canvas/canvas-box-content'
 import {
-  hideCanvasResizeHandles,
-  openCanvasResizeHandleId,
-  showCanvasResizeHandles
-} from '../components/canvas/canvas-graph'
-import {
-  contentOfNode,
+  growForRow,
   labelOfNode,
   propsOfData,
   withProps
 } from '../components/canvas/canvas-box-node'
 import { onTextButton, setRowState, type RowState } from '../components/canvas/canvas-row'
 import type { AreaRect } from '../components/canvas/canvas-sheet-place'
+import { cellIdOf, pressRowButton } from './useCanvasPress'
 
 const TEXT_BATCH = 'box-text'
-/** A press that moves this far on screen is a drag of the box, not a press on the button. */
-const PRESS_SLOP = 4
 
 /** What the sheet shows. The places are in the pixels of the board area. */
 export interface SheetView {
@@ -180,18 +173,6 @@ export function useCanvasSheet(options: {
 
   // ── Writing ───────────────────────────────────────────────────────────────
 
-  /**
-   * A box that gains its first text by hand grows when its content and the row do not fit, and a
-   * box that already had a row grows when it is narrower than the row then needs.
-   */
-  function grow(node: Node, props: Record<string, unknown>, hadRow: boolean): void {
-    const size = node.getSize()
-    const content = contentOfNode(node, labelOfNode(node), props)
-    if (hadRow && size.width >= (content.row ?? 0)) return
-    const grown = grownBoxSize(content, size)
-    if (!ObjectExt.isEqual(grown, size)) node.resize(grown.width, grown.height)
-  }
-
   /** Keep what is being written: where the part kept stands, and which one went. */
   function commit(): { kept: number | null; removed: number | null } {
     const nothing = { kept: null, removed: null }
@@ -209,7 +190,7 @@ export function useCanvasSheet(options: {
     g.startBatch(TEXT_BATCH)
     try {
       node.setData(withProps(data, next), { overwrite: true })
-      if (gains && next) grow(node, next, hasBoxRow(props))
+      if (gains && next) growForRow(node, next, hasBoxRow(props))
     } finally {
       g.stopBatch(TEXT_BATCH)
     }
@@ -302,53 +283,24 @@ export function useCanvasSheet(options: {
 
   // ── The button in the row ─────────────────────────────────────────────────
 
-  const cellId = (target: EventTarget | null): string | null =>
-    (target instanceof Element ? target.closest('.x6-node')?.getAttribute('data-cell-id') : null) ??
-    null
-
-  /**
-   * A press and release on a box's text button opens it. Until the pointer has gone
-   * {@link PRESS_SLOP}px nothing of the board may move, so the moves are held back from X6 and
-   * from the Hand's pan; past it, both take the press as any other.
-   */
+  /** A press and release on a box's text button opens it. */
   function onPress(ev: MouseEvent): void {
     if (ev.button !== 0 || !onTextButton(ev.target)) return
     if (options.tool() !== 'select' && options.tool() !== 'hand') return
-    const id = cellId(ev.target)
+    const id = cellIdOf(ev.target)
     const g = graph.value
     if (id === null || !g) return
-    const handles = openCanvasResizeHandleId(g)
-    let dragged = false
-    const far = (e: MouseEvent): boolean =>
-      Math.hypot(e.clientX - ev.clientX, e.clientY - ev.clientY) >= PRESS_SLOP
-    const move = (e: MouseEvent): void => {
-      dragged ||= far(e)
-      if (!dragged) e.stopImmediatePropagation()
-    }
-    const up = (e: MouseEvent): void => {
-      window.removeEventListener('mousemove', move, true)
-      window.removeEventListener('mouseup', up, true)
-      if (dragged || far(e)) return
-      options.keepSelection()
-      // X6 answers this release with resize handles on the pressed box: put back what was there.
-      setTimeout(() => {
-        hideCanvasResizeHandles(g)
-        if (handles !== null) showCanvasResizeHandles(g, handles)
-      })
-      // The second press of a double-click must not fold what the first opened.
-      if (ev.detail > 1) return
+    pressRowButton(ev, g, options.keepSelection, () => {
       opener.value = null
       if (openId.value === id) fold()
       else open(id)
-    }
-    window.addEventListener('mousemove', move, true)
-    window.addEventListener('mouseup', up, true)
+    })
   }
 
   /** A double-click on the row never opens the box's name. */
   function onDoubleClick(ev: MouseEvent): void {
     const g = graph.value
-    const id = cellId(ev.target)
+    const id = cellIdOf(ev.target)
     const node = g && id !== null ? g.getCellById(id) : null
     if (!g || !node?.isNode() || !hasBoxRow(propsNow(node))) return
     if (!rowFits(node.getSize().height)) return
@@ -370,6 +322,11 @@ export function useCanvasSheet(options: {
     return true
   }
 
+  /** A scrollbar is the strip of an element that scrolls, outside the box of its content. */
+  const onScrollbar = (el: HTMLElement, ev: MouseEvent): boolean =>
+    (el.scrollHeight > el.clientHeight && ev.offsetX >= el.clientWidth) ||
+    (el.scrollWidth > el.clientWidth && ev.offsetY >= el.clientHeight)
+
   /**
    * A press anywhere but in the field keeps it. One in the sheet keeps on its release: keeping
    * redraws the sheet, and what was pressed would move from under the pointer.
@@ -378,7 +335,9 @@ export function useCanvasSheet(options: {
     const target = ev.target
     if (!field.value) return
     if (!inSheet(target)) return void keep()
-    const el = target as Element
+    const el = target as HTMLElement
+    // Dragging a scrollbar of the sheet only scrolls it.
+    if (onScrollbar(el, ev)) return
     const part = el.closest('[data-canvas-part]')?.getAttribute('data-canvas-part')
     if (!el.closest('textarea')) keepOnRelease(part == null ? null : Number(part))
   }
@@ -413,6 +372,9 @@ export function useCanvasSheet(options: {
     underFirstPress = null
     // A `dblclick` that never came is not waited for past the next press.
     takeDoubleClick = false
+    // And the keyboard stays in the field, with its cursor, while a scrollbar is dragged.
+    const el = ev.target as HTMLElement
+    if (field.value && inSheet(el) && onScrollbar(el, ev)) return ev.preventDefault()
     if (ev.button !== 0 || ev.detail !== 2 || at === null) return
     ev.preventDefault()
     ev.stopPropagation()

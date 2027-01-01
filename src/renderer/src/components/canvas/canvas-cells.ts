@@ -1,5 +1,10 @@
-import { hasBoxRow, shownParts } from '../../../../shared/canvas-box-extras'
-import { rowAttrs, rowMarkup } from './canvas-row'
+import {
+  hasBoxRow,
+  shownLinks,
+  shownParts,
+  type BoxLink
+} from '../../../../shared/canvas-box-extras'
+import { rowAttrs, rowChips, rowMarkup } from './canvas-row'
 import type { CanvasDocument, CanvasEdge, CanvasNode } from '../../../../main/canvas-core'
 import type { CanvasPalette } from './canvas-theme'
 import { readCanvasPath } from '../../../../main/canvas-path'
@@ -305,18 +310,23 @@ interface BoxHolds {
   /** The box has a row at its bottom, and the row has the text button. */
   row: boolean
   text: boolean
+  /** The links that are drawn, as chips in the row. */
+  links: BoxLink[]
 }
 
 /** What a box holds beside its name, as far as this build can draw it. */
 function boxContent(node: CanvasNode): BoxHolds {
   // An unknown shape reads as a plain box: it does not get a box's own props.
-  if (node.shape !== 'box') return { subtitle: '', icon: null, row: false, text: false }
+  if (node.shape !== 'box') {
+    return { subtitle: '', icon: null, row: false, text: false, links: [] }
+  }
   const { subtitle, icon } = node.props ?? {}
   return {
     subtitle: typeof subtitle === 'string' ? subtitle : '',
     icon: typeof icon === 'string' && Object.hasOwn(CANVAS_ICON_PATHS, icon) ? icon : null,
     row: hasBoxRow(node.props),
-    text: shownParts(node.props?.text).length > 0
+    text: shownParts(node.props?.text).length > 0,
+    links: shownLinks(node.props?.links)
   }
 }
 
@@ -333,7 +343,8 @@ function contentBox(
   styled: Record<string, unknown>,
   palette: CanvasPalette
 ): X6CellSpec {
-  const { subtitle, icon, row, text } = content
+  const { subtitle, icon, row, text, links } = content
+  const chips = rowChips(links, text, palette.fontSans)
   const style = readCanvasStyle(node.props, node.shape)
   const align = style.align as BoxAlign | undefined
   const part = (name: BoxPart['part']): BoxPart => ({
@@ -377,7 +388,7 @@ function contentBox(
     shape: BOX_CELL_SHAPE,
     markup: [
       { tagName: 'rect', selector: 'body' },
-      ...(row ? rowMarkup(text) : []),
+      ...(row ? rowMarkup(text, chips) : []),
       ...iconMarkup,
       { tagName: 'text', selector: 'text' },
       ...(subtitle ? [{ tagName: 'text', selector: 'sub' }] : [])
@@ -390,7 +401,20 @@ function contentBox(
         ry: BOX_RADIUS,
         ...body
       },
-      ...(row ? rowAttrs(text, body.stroke, palette.text3, opacity) : {}),
+      ...(row
+        ? rowAttrs(
+            text,
+            body.stroke,
+            chips,
+            {
+              outline: palette.border2,
+              name: palette.text2,
+              glyph: palette.text3,
+              font: palette.fontSans
+            },
+            opacity
+          )
+        : {}),
       text: {
         text: label,
         fill: palette.text,

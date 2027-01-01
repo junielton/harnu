@@ -2,7 +2,7 @@
  * What the properties panel does to a box's content (canvas shapes S-1, design.md §6 "Diagram
  * pane → Content"): which icon the selected boxes share, the icon popover, and the one undo step
  * a choice writes, with the growth it brings. The subtitle button only opens the field of
- * `useCanvasRename`.
+ * `useCanvasRename`, and the Links button the list of `useCanvasLinks`.
  */
 import {
   computed,
@@ -14,7 +14,9 @@ import {
   type ShallowRef
 } from 'vue'
 import { ObjectExt, type Cell, type Graph, type Node } from '@antv/x6'
-import { textIsForeign } from '../../../shared/canvas-box-extras'
+import { linksAreForeign, textIsForeign } from '../../../shared/canvas-box-extras'
+import type { LinkBoard } from '../lib/canvas-link'
+import { useCanvasLinks } from './useCanvasLinks'
 import { boxIconOf, grownBoxSize, withBoxIcon } from '../components/canvas/canvas-box-content'
 import {
   contentOfNode,
@@ -33,6 +35,8 @@ export interface CanvasContentState {
   id: string | null
   /** That box's text is not a list: a newer Harnu made it. */
   foreign: boolean
+  /** Its links are not: a newer Harnu made them. */
+  foreignLinks: boolean
 }
 
 export function useCanvasContent(options: {
@@ -44,6 +48,11 @@ export function useCanvasContent(options: {
   endVisit: () => void
   focusBoard: () => void
   writeSubtitle: (nodeId: string) => void
+  /** For the links: see {@link useCanvasLinks}. */
+  bodyEl: Ref<HTMLElement | null>
+  tool: () => string
+  board: () => LinkBoard
+  keepSelection: () => void
 }): {
   /** `null` unless everything selected is a box. */
   content: ComputedRef<CanvasContentState | null>
@@ -55,8 +64,12 @@ export function useCanvasContent(options: {
   placeIcons: () => void
   chooseIcon: (icon: string | null) => void
   openSubtitle: () => void
+  links: ReturnType<typeof useCanvasLinks>
+  /** A popover of a box's content is open: the board's keys are its own. */
+  popoverOpen: () => boolean
 } {
   const { graph, cells, nodeKind } = options
+  const links = useCanvasLinks(options)
 
   const boxes = computed<Node[]>(() => {
     const selected = cells.value
@@ -73,7 +86,8 @@ export function useCanvasContent(options: {
       icon: icons.size === 1 ? [...icons][0] : undefined,
       single: only !== null,
       id: only?.id ?? null,
-      foreign: only !== null && textIsForeign(propsOfData(only.getData()))
+      foreign: only !== null && textIsForeign(propsOfData(only.getData())),
+      foreignLinks: only !== null && linksAreForeign(propsOfData(only.getData()))
     }
   })
 
@@ -92,6 +106,7 @@ export function useCanvasContent(options: {
   }
 
   function placeIcons(): void {
+    links.place()
     // The button went with the panel, which folded away.
     if (!iconPicker.value || iconPicker.value.isConnected) return
     closeIcons(false)
@@ -138,6 +153,8 @@ export function useCanvasContent(options: {
     closeIcons,
     placeIcons,
     chooseIcon,
-    openSubtitle
+    openSubtitle,
+    links,
+    popoverOpen: () => iconPicker.value !== null || links.openId.value !== null
   }
 }

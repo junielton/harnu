@@ -1,5 +1,6 @@
 import { ipcMain } from 'electron'
-import { lstatSync, promises as fs, readlinkSync } from 'node:fs'
+import { constants, lstatSync, promises as fs, readlinkSync } from 'node:fs'
+import type { FileHandle } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { checkMarkdownReadAllowed, markdownKnownRoots } from './markdown-read'
@@ -87,6 +88,39 @@ export function checkCanvasPathAllowed(
   return { ok: true }
 }
 
+// A pipe swapped in for the file must not hang the open.
+const OPEN_FLAGS = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0)
+/** Opens tried before a file that keeps changing under its name is given up. */
+const OPEN_TRIES = 3
+
+/**
+ * `file` opened, when what was opened is what `judge` accepts, else `null`. The open file is judged,
+ * not the name: a name can be swapped for a link between any two calls.
+ */
+async function openJudged(
+  file: string,
+  judge?: (real: string) => boolean
+): Promise<FileHandle | null> {
+  for (let attempt = 0; attempt < OPEN_TRIES; attempt++) {
+    const handle = await fs.open(file, OPEN_FLAGS)
+    if (!judge) return handle
+    try {
+      // Linux says where the open file is; elsewhere the name is followed, then compared.
+      const real = await fs.readlink(`/proc/self/fd/${handle.fd}`).catch(() => fs.realpath(file))
+      const [opened, named] = await Promise.all([handle.stat(), fs.lstat(real)])
+      if (opened.dev === named.dev && opened.ino === named.ino) {
+        if (judge(real)) return handle
+        await handle.close()
+        return null
+      }
+    } catch {
+      // Replaced under the open file: open it again.
+    }
+    await handle.close()
+  }
+  return null
+}
+
 /**
  * Read `rawPath` (optionally resolved against `base`) as a canvas document.
  * The FINAL resolved path is what gets confined, so a malicious `base` cannot
@@ -95,11 +129,13 @@ export function checkCanvasPathAllowed(
  * `extraRoots` are folders this one read may also open, beside the known ones: `read_canvas` names
  * the project's main folder there, and checks with {@link isBoardOfDirs} that the file is a board
  * of it. Never pass a value that came from a caller.
+ * With `judge`, the file is read only when the one that was opened, by where it really is, passes.
  */
 export async function readCanvasFile(
   rawPath: string,
   base?: string,
-  extraRoots: readonly string[] = []
+  extraRoots: readonly string[] = [],
+  judge?: (real: string) => boolean
 ): Promise<CanvasReadResult> {
   if (typeof rawPath !== 'string' || rawPath.length === 0)
     return deny('invalid-path', 'invalid path')
@@ -116,25 +152,35 @@ export async function readCanvasFile(
   // is merely still being brought across.
   await Promise.all(roots.filter((r) => isPathWithinRoot(resolved, r)).map((r) => dataDirReady(r)))
 
-  let size: number
   try {
-    const stat = await fs.stat(resolved)
-    if (!stat.isFile()) return deny('not-found')
-    size = stat.size
+    if (!(await fs.stat(resolved)).isFile()) return deny('not-found')
   } catch {
     return deny('not-found')
   }
-  // §4.7: exceeding a cap is a refusal, never a truncation — a partial canvas
-  // read as if it were whole is exactly the "confidently wrong" failure mode.
-  if (size > MAX_CANVAS_BYTES) {
-    return deny('too-large', `canvas file is ${size} bytes; the cap is ${MAX_CANVAS_BYTES}`)
+
+  let handle: FileHandle | null
+  try {
+    handle = await openJudged(resolved, judge)
+  } catch {
+    return deny('read-failed')
   }
+  if (!handle) return deny('outside-roots')
 
   let text: string
   try {
-    text = await fs.readFile(resolved, 'utf8')
+    // One open file from here on: its size and its text are the same file's.
+    const stat = await handle.stat()
+    if (!stat.isFile()) return deny('not-found')
+    // §4.7: exceeding a cap is a refusal, never a truncation — a partial canvas
+    // read as if it were whole is exactly the "confidently wrong" failure mode.
+    if (stat.size > MAX_CANVAS_BYTES) {
+      return deny('too-large', `canvas file is ${stat.size} bytes; the cap is ${MAX_CANVAS_BYTES}`)
+    }
+    text = await handle.readFile('utf8')
   } catch {
     return deny('read-failed')
+  } finally {
+    await handle.close()
   }
 
   const parsed = parseCanvasDocument(text)

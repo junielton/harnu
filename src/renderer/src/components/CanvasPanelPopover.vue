@@ -8,12 +8,15 @@ import { CANVAS_POPOVER_SAVE } from './canvas/canvas-popover'
 
 const props = withDefaults(
   defineProps<{
-    /** The button that opened it. */
+    /** The button that opened it, or the board when no button did: it takes the focus back. */
     anchor: HTMLElement
-    /** `Tab`: the focus moves on from the button, or stays on it as after `Esc`. */
-    tab?: 'move-on' | 'give-back'
+    /** `Tab`: the focus moves on from the button, stays on it as after `Esc`, or goes round the
+     *  popover's own controls. */
+    tab?: 'move-on' | 'give-back' | 'cycle'
+    /** Opened from the board: the popover goes under this place on screen, not beside a panel. */
+    under?: () => { left: number; bottom: number } | null
   }>(),
-  { tab: 'move-on' }
+  { tab: 'move-on', under: undefined }
 )
 const emit = defineEmits<{
   /** `giveBack`: the button takes the keyboard again. */
@@ -22,8 +25,10 @@ const emit = defineEmits<{
   placed: []
 }>()
 
-/** Between the panel and the popover, and the least it keeps from the pane's own edges. */
+/** Between the panel and the popover, between a box and the popover under it, and the least it
+ *  keeps from the pane's own edges. */
 const GAP = 8
+const UNDER_GAP = 4
 const EDGE = 12
 
 const save = inject(CANVAS_POPOVER_SAVE, undefined)
@@ -33,7 +38,8 @@ const place = ref<{ top: number; left: number } | null>(null)
 
 useNativeOverlay(`canvas-panel-popover-${useId()}`, el)
 
-/** To the right of the panel, level with the button, and inside the pane, scrolling past it. */
+/** To the right of the panel, level with the button, or under the box it was opened from; inside
+ *  the pane, scrolling past it. */
 function measure(): void {
   const box = el.value
   if (!box) return
@@ -49,10 +55,14 @@ function measure(): void {
     Math.max(from + EDGE, Math.min(at, to - EDGE))
   // Set here, not bound: the height below is read with it in force.
   box.style.maxHeight = `${Math.max(0, view.bottom - view.top - 2 * EDGE)}px`
+  const under = props.under?.()
+  const at = under
+    ? { left: under.left, top: under.bottom + UNDER_GAP }
+    : { left: panel.right + GAP, top: button.top }
   place.value = {
     // The laid-out size: the popover opens scaled down (`.anim-fade-in-scale`).
-    left: within(panel.right + GAP, view.left, view.right - box.offsetWidth),
-    top: within(button.top, view.top, view.bottom - box.offsetHeight)
+    left: within(at.left, view.left, view.right - box.offsetWidth),
+    top: within(at.top, view.top, view.bottom - box.offsetHeight)
   }
 }
 
@@ -63,8 +73,8 @@ let pane: HTMLElement | null = null
 
 function onPress(e: PointerEvent): void {
   const at = e.target as Node
-  // A press on its own button is the button's: it closes it itself.
-  if (el.value?.contains(at) || props.anchor.contains(at)) return
+  // A press on its own button is the button's: it closes it itself. The board is no button.
+  if (el.value?.contains(at) || (!props.under && props.anchor.contains(at))) return
   pressedAway = true
   emit('close', false)
 }
@@ -81,6 +91,12 @@ function onKey(e: KeyboardEvent): void {
     e.stopPropagation()
     emit('close', true)
   } else if (e.key === 'Tab') {
+    if (props.tab === 'cycle') {
+      e.preventDefault()
+      e.stopPropagation()
+      goRound(e.shiftKey ? -1 : 1)
+      return
+    }
     if (props.tab === 'give-back') {
       e.preventDefault()
       emit('close', true)
@@ -92,7 +108,19 @@ function onKey(e: KeyboardEvent): void {
   }
 }
 
-/** A pane that changes size moves the panel after it: place again on the next frame. */
+/** The focus to the next control of the popover, and from the last to the first. */
+function goRound(step: 1 | -1): void {
+  const stops = [
+    ...(el.value?.querySelectorAll<HTMLElement>('button:not([tabindex="-1"]), input') ?? [])
+  ]
+  const at = stops.indexOf(document.activeElement as HTMLElement)
+  const next =
+    at < 0 ? (step === 1 ? 0 : stops.length - 1) : (at + step + stops.length) % stops.length
+  stops[next]?.focus()
+}
+
+/** A pane that changes size moves the panel after it, and a popover that changes size must stay
+ *  inside it: place again on the next frame. */
 let resized: ResizeObserver | null = null
 
 onMounted(async () => {
@@ -100,9 +128,10 @@ onMounted(async () => {
   window.addEventListener('pointerdown', onPress, true)
   window.addEventListener('keydown', onKey, true)
   window.addEventListener('resize', measure)
-  if (pane && typeof ResizeObserver !== 'undefined') {
+  if (typeof ResizeObserver !== 'undefined') {
     resized = new ResizeObserver(() => requestAnimationFrame(measure))
-    resized.observe(pane)
+    if (pane) resized.observe(pane)
+    if (el.value) resized.observe(el.value)
   }
   await nextTick()
   measure()

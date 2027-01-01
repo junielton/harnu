@@ -33,8 +33,10 @@ import { useCanvasClipboard } from '../composables/useCanvasClipboard'
 import type { CanvasPasteRefusal } from '../../../main/canvas-paste'
 import { useCanvasContent } from '../composables/useCanvasContent'
 import CanvasIconPicker from './CanvasIconPicker.vue'
+import CanvasLinksPopover from './CanvasLinksPopover.vue'
 import { CANVAS_POPOVER_SAVE } from './canvas/canvas-popover'
 import { CANVAS_ICON_PATHS } from './canvas/canvas-icons'
+import { rowWords } from './canvas/canvas-row'
 import { useCanvasGestures } from '../composables/useCanvasGestures'
 import { useCanvasArrows } from '../composables/useCanvasArrows'
 import { useCanvasImages } from '../composables/useCanvasImages'
@@ -550,7 +552,7 @@ const boxText = useCanvasSheet({
   bodyEl,
   hostEl,
   tool: () => activeTool.value,
-  words: () => ({ open: t('diagramPane.text.open'), fold: t('diagramPane.text.fold') }),
+  words: () => rowWords(t),
   endVisit: commitName,
   keepSelection: selection.keepThroughRelease,
   focusBoard: focusBody,
@@ -609,7 +611,7 @@ const nextStep = useCanvasNextStep({
     state.value.status === 'ready' &&
     activeTool.value === 'select' &&
     rename.value === null &&
-    iconPicker.value === null &&
+    !boxContent.popoverOpen() &&
     // In the open text of a box the keys are the sheet's.
     !boxText.holdsFocus() &&
     !gestures.inFlight() &&
@@ -663,7 +665,7 @@ const clipboard = useCanvasClipboard({
   graph,
   rootEl,
   hostEl,
-  renaming: () => rename.value !== null || iconPicker.value !== null || boxText.holdsFocus(),
+  renaming: () => rename.value !== null || popoverOpen() || boxText.holdsFocus(),
   filePath: () => filePath.value,
   assets: () => assetsId,
   draft: (stack) =>
@@ -694,8 +696,8 @@ useCanvasKeys({
   bodyEl,
   toolState,
   setToolState,
-  // The icon popover keeps the board's keys to itself, as a field does.
-  renaming: () => rename.value !== null || iconPicker.value !== null,
+  // A popover of the panel keeps the board's keys to itself, as a field does.
+  renaming: () => rename.value !== null || popoverOpen(),
   escape: boxText.escape,
   save: () => void save(),
   undo: onUndo,
@@ -761,15 +763,22 @@ const panelCells = computed<Cell[]>(() => {
 const panelNodes = computed<Node[]>(() =>
   panelCells.value.filter((c): c is Node => c.isNode() && !isCanvasFrame(c))
 )
+const boxContent = useCanvasContent({
+  graph,
+  cells: panelCells,
+  nodeKind,
+  endVisit: commitRename,
+  focusBoard: focusBody,
+  writeSubtitle: (id) => startRename(id, 'sub'),
+  bodyEl,
+  tool: () => activeTool.value,
+  board: () => ({ path: filePath.value, folder: props.worktreePath }),
+  keepSelection: selection.keepThroughRelease
+})
 const { content, iconPicker, toggleIcons, closeIcons, placeIcons, chooseIcon, openSubtitle } =
-  useCanvasContent({
-    graph,
-    cells: panelCells,
-    nodeKind,
-    endVisit: commitRename,
-    focusBoard: focusBody,
-    writeSubtitle: (id) => startRename(id, 'sub')
-  })
+  boxContent
+const { links, popoverOpen } = boxContent
+const linksView = links.view
 /** What EVERY selected cell takes, per key (U3 Review Focus 4, U5 Review Focus 3). */
 const panelOptions = computed<StyleOptions>(() =>
   sharedStyleOptions(panelCells.value.map(cellKind))
@@ -1025,6 +1034,7 @@ async function load(path: string, fit: boolean): Promise<void> {
   // The board a field was open on is being replaced: nothing of it is written.
   dropRename()
   boxText.discard()
+  links.on.close(false)
   doc.value = res.doc
   assetsId = res.assets
   images.value = await resolveImages(res.doc, dirname(res.path))
@@ -1618,7 +1628,9 @@ useFocusRegion(props.pane.id, rootEl, {
           :icons-open="iconPicker !== null"
           :max-height="panelRoom"
           :text-open="boxText.openId.value === content?.id"
+          :links-open="links.openId.value === content?.id"
           @text="(button: HTMLElement) => boxText.toggle(content!.id!, button)"
+          @links="(button: HTMLElement) => links.toggle(content!.id!, button)"
           @icons="toggleIcons"
           @subtitle="openSubtitle"
           @change="applyStylePatch"
@@ -1635,6 +1647,7 @@ useFocusRegion(props.pane.id, rootEl, {
         @choose="chooseIcon"
         @close="closeIcons"
       />
+      <CanvasLinksPopover v-if="linksView" v-bind="linksView" v-on="links.on" />
     </div>
     <CanvasTextSheet
       v-if="boxText.view.value"

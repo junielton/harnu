@@ -7320,8 +7320,63 @@ still opens it.
 | glyph       | 14px high: a chevron (points right; down while the text is open) and three lines, the last shorter. 1.5px stroke, round caps, `--text-3`              |
 
 The button is `role="button"` with the tooltip and accessible name "Open the text", or "Fold the
-text" while it is open. Like everything on the board it takes no keyboard focus. The row's other
-places (links right of the button, the model at the right end) draw nothing yet.
+text" while it is open. Like everything on the board it takes no keyboard focus. The row's right
+end, the model's place, draws nothing yet.
+
+**The link chips (canvas links S-3).** The box's links, in the order of the list, right of the text
+button (8px after it; 10px from the left edge on a box with no text).
+
+| Part    | Treatment                                                                                                                                                       |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| chip    | 16px high, centred in the row, radius 4, 1px `--border-2` outline, no fill, `--surface-2` under the pointer, pointer cursor. Inside: 4px, glyph, 4px, name, 4px |
+| glyph   | 12px: Lucide `square-kanban` (card), `git-pull-request`, `file-text` (file), `globe` (page), stroke 2.5 on the 24px grid, `--text-3`                            |
+| name    | the subtitle's size (11px), weight 400, `--text-2`: the card's id, `#743`, the file's name, or the page's host; past 14 characters, 13 and `…`                  |
+| "+n"    | the links that do not fit: one chip 28px wide, `+2` centred in it, the chip's outline, `--text-2`                                                               |
+| spacing | 8px between chips                                                                                                                                               |
+
+Only whole chips show: as many as fit before "+n", and never past 10px from the right edge. A box
+too narrow for "+n" alone draws none. One pure function decides (`fitChips` in
+`shared/canvas-box-extras.ts`), with a width kept free at the right for later words, 0 today. A
+chip is `role="button"`; its tooltip and accessible name are the whole reference (`#743` for a pull
+request), and "+n" is named "{n} more links". In an exported SVG a chip's title and name are the
+name drawn in it: a file holds only what is drawn. Like the text button it works in Select and Hand, a
+press and release under **4px** opens, more is a drag, the press selects nothing, and a
+double-click on the row never opens the name. A chip opens its link; "+n" opens the links popover.
+
+**Opening a link.** A card opens its detail on the project's roadmap board. A pull request the PR
+stack holds as open is shown there, marked; any other opens on GitHub in the system browser. When the
+board is in another repository than the pane's folder (a worktree of one repository is the same), a
+card opens nothing and says "That card is in another project.", and a pull request opens on GitHub,
+never on the pane's PR stack. A file
+opens in the viewer, a board in a canvas pane. A page opens in a browser pane of the board's folder.
+What cannot be opened shows a warning toast and opens, reads and fetches nothing: "This link can't
+be opened.", "{name} does not exist any more.", "{id} is not on the board any more.", "This project
+has no GitHub repository." or "This file is outside the project."
+
+**The links popover** (`CanvasLinksPopover.vue`). The popover of the panel (below), 240px wide.
+From the panel's "Links" button it stands beside the panel; from "+n" it opens 4px on screen under
+the box, its left edge on the box's, and is moved to stay 12px inside the pane; the selection stays
+as it is. From top to bottom, 4px apart:
+
+- **The links.** One 24px row each (`CanvasLinkRow.vue`): a button that opens the link like its
+  chip (glyph 14px `--text-3`, the reference 11px `--text-2`, one line, `…`, whole in the tooltip;
+  hover `bg-surface-2 text-text`), then a "Remove" button (11px `--text-3`, same hover).
+- **The field.** 24px high, 11px, `bg-bg`, `border-border`, radius `--radius-sm`, placeholder "Card,
+  pull request, page or file". It is a combobox over the results below. With 12 links it says
+  "This box has 12 links, the most it holds." under it and offers nothing.
+- **The results.** For `#743` or a pull request's address, one row; for another `http` or `https`
+  address, one row; else two groups headed by an Eyebrow, "Cards" and "Files", at most 8 rows each.
+  A row is 24px: glyph, the card's id (`--text-2`) and title (`--text-3`), or the file's path, one
+  line, `…`. The marked row is `bg-surface-2 text-text` and `aria-selected`; the pointer moves the
+  mark. "Nothing found." (`--text-3`) when words match nothing.
+- **Keys.** The focus starts in the field. `ArrowUp` / `ArrowDown` move the mark, `Enter` or a press
+  adds it. `Enter` while a search runs waits for the answer to the text in the field and adds its
+  first result, or nothing; any further key or `Esc` forgets the wait. `Tab` and `Shift+Tab` go round the field, the rows and their "Remove" buttons and never
+  close it. After "Remove" the focus goes to the next row, or to the field. `Esc` closes and gives
+  the focus back to the button, or to the board when "+n" opened it.
+- **Undo.** Each link added or removed is one undo step. A box that gains its first extra, or is
+  narrower than its row then needs, grows by the growth rule in the same step. Removing the last
+  link keeps the size.
 
 **Opening a text.** In Select and Hand, a press and release on the text button with under **4px**
 on screen between them opens the text, or folds it. More is a drag: of the box in Select, of the
@@ -7467,7 +7522,10 @@ module. Absolute to the viewport, so it neither pans nor zooms.
 - **Content (canvas shapes S-1).** When everything selected is a box, the first group, headed
   "Content": a grid of two columns of 24px buttons with a word, each half the panel's width,
   `text-text-2` 11px on a 1px `--border`, hover `bg-surface-2 text-text`; a last one alone takes
-  the left column. **Text** is the third: with one box it opens that box's text sheet (on a box
+  the left column. **Links** is the fourth: with one box it opens the links popover
+  (`aria-haspopup="dialog"`, `aria-expanded`); with more it is `aria-disabled`, tooltip "Select one
+  box to link it", and on a box whose links were made by a newer Harnu "This content was made by a
+  newer Harnu". **Text** is the third: with one box it opens that box's text sheet (on a box
   with none, with an empty field) and folds it, and says so in its tooltip; with more boxes it is
   `aria-disabled`, tooltip "Select one box to write its text", and on a box whose text was made by
   a newer Harnu "This content was made by a newer Harnu". **Icon** shows the current icon (14px) before

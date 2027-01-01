@@ -529,6 +529,8 @@ test.describe('canvas box text on the board (links S-2)', () => {
       const without = await picture()
       await showBoard(board)
       await press('n-a')
+      // Said here, so that a press lost to a redraw does not read as an export that folds.
+      await expect(sheet()).toBeVisible()
       const withRow = await picture()
       expect(await darkAt(without, glyph), 'no glyph without a text').toBe(false)
       expect(await darkAt(withRow, glyph), 'the glyph is in the picture').toBe(true)
@@ -1039,6 +1041,100 @@ test.describe('canvas box text on the board (links S-2)', () => {
       await expect(parts()).toHaveCount(1)
       await page.keyboard.press('Escape')
     })
+  })
+
+  test('a selection made beside an emptied part stays', async () => {
+    await showBoard([
+      box('n-sel', 0, 0, 200, 80, 'Notes', {
+        text: mine('First part.', 'Second part.', 'Third part with some words to select.')
+      })
+    ])
+    await press('n-sel')
+    await parts().nth(0).dblclick()
+    await page.keyboard.press('Control+a')
+    await page.keyboard.press('Backspace')
+    const text = await boxOf(sheet().locator('[data-canvas-part="2"] p'))
+    await page.mouse.move(text.x + 2, text.y + 6)
+    await page.mouse.down()
+    await page.mouse.move(text.x + 120, text.y + 6, { steps: 8 })
+    await page.mouse.up()
+    await expect(textField()).toHaveCount(0)
+    await expect(parts()).toHaveCount(2)
+    await sheetStill()
+    const selected = await page.evaluate(() => window.getSelection()?.toString() ?? '')
+    expect(selected).toContain('Third part')
+    await fold().click()
+  })
+
+  test('the sheet scrollbar leaves the field open', async () => {
+    await showBoard([
+      box('n-bar', 0, 0, 200, 80, 'Long', {
+        text: mine(...Array.from({ length: 12 }, (_, i) => `${LONG[i]} ${LONG[i]}`))
+      })
+    ])
+    await press('n-bar')
+    await writeBelow().click()
+    await page.keyboard.type('Being written.')
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowLeft')
+    const caret = (): Promise<number> =>
+      textField().evaluate((el) => (el as unknown as HTMLTextAreaElement).selectionStart)
+    const at = await caret()
+    const scroller = sheet().locator('[data-canvas-sheet-scroll]')
+    await sheetStill()
+    const was = await scrollTopOfSheet()
+    const rect = await boxOf(scroller)
+    const bar = await scroller.evaluate((el) => {
+      const h = el as unknown as HTMLElement
+      return {
+        width: h.offsetWidth - h.clientWidth,
+        // Where the middle of the thumb stands, as a share of the track.
+        thumb: (h.scrollTop + h.clientHeight / 2) / h.scrollHeight
+      }
+    })
+    expect(bar.width, 'the sheet has a scrollbar to drag').toBeGreaterThan(0)
+    const x = rect.x + rect.width - bar.width / 2
+    const y = rect.y + rect.height * bar.thumb
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x, y - 60, { steps: 8 })
+    await page.mouse.up()
+    await expect.poll(scrollTopOfSheet, 'the drag was on the scrollbar').toBeLessThan(was)
+    await sheetStill()
+    await expect(textField()).toHaveValue('Being written.')
+    await expect(textField()).toBeFocused()
+    expect(await caret()).toBe(at)
+    await page.keyboard.press('Escape')
+    await fold().click()
+  })
+
+  test('in a narrow sheet the caption does not run under the count', async () => {
+    await showBoard([box('n-thin', 0, 0, 200, 80, 'Thin', { text: mine('x') })])
+    await press('n-thin')
+    await setLocale('pt-BR')
+    // A pane about 220 wide leaves the sheet 196.
+    const narrow = await page.addStyleTag({
+      content: '[data-testid="canvas-text-sheet"] { width: 196px !important; }'
+    })
+    await writeBelow().click()
+    const hint = sheet().getByTestId('canvas-text-hint')
+    await textField().fill('x'.repeat(3700))
+    const below = await laidOutAt(writeBelow())
+    await textField().fill('x'.repeat(3900))
+    const count = sheet().getByTestId('canvas-text-left')
+    await expect(count).toHaveText('100 caracteres restantes')
+    expect(
+      await hint.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      'no word sticks out'
+    ).toBe(true)
+    expect(await laidOutAt(writeBelow()), 'nothing below moves').toBe(below)
+    const words = await boxOf(hint)
+    const left = await boxOf(count)
+    const apart = left.y >= words.y + words.height - 1 || left.x >= words.x + words.width - 1
+    expect(apart, 'the count stands beside the words or under them').toBe(true)
+    await page.keyboard.press('Escape')
+    await narrow.evaluate((el) => (el as unknown as Element).remove())
+    await setLocale('en')
+    await fold().click()
   })
 
   test('what is wide scrolls, and a low box draws no row', async () => {

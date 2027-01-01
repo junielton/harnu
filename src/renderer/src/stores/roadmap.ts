@@ -347,16 +347,24 @@ export const useRoadmapStore = defineStore('roadmap', () => {
    * One card's dossier a toast asked to open. The board of `folder` takes it once it is loaded
    * ({@link takeCardRequest}); the board owns which dossier is open.
    */
-  const cardRequest = ref<{ folder: string; slug: string } | null>(null)
+  const cardRequest = ref<{ folder: string; slug: string; id?: string } | null>(null)
 
-  /** The requested card's slug, once, for the loaded board of `folder`; null otherwise. */
+  /**
+   * The requested card's slug, once, for the loaded board of `folder`; null otherwise. A card that
+   * board does not have is said, never dropped in silence.
+   */
   function takeCardRequest(folder: string): string | null {
     const request = cardRequest.value
     if (!request || request.folder !== folder || folderPath.value !== folder || loading.value) {
       return null
     }
     cardRequest.value = null
-    return request.slug
+    if (findCard(request.slug)) return request.slug
+    useUiStore().pushToast({
+      kind: 'warning',
+      title: i18n.global.t('diagramPane.links.noCard', { id: request.id ?? request.slug })
+    })
+    return null
   }
 
   /** Open (or focus) the folder's board tab. */
@@ -364,6 +372,12 @@ export const useRoadmapStore = defineStore('roadmap', () => {
     const known = useSessionsStore().findFolderByPath(folder)
     const label = known?.alias || folder.replace(/\/+$/, '').split('/').pop() || folder
     useUiStore().openRoadmap(folder, label)
+  }
+
+  /** Show a card's dossier on the board of `folder`: a toast's `Open card`, a canvas link. */
+  function openCard(folder: string, slug: string, id?: string): void {
+    cardRequest.value = { folder, slug, ...(id ? { id } : {}) }
+    showBoard(folder)
   }
 
   /** `Open card` (one card only) and `Open board`, bound to the board the toast was raised for. */
@@ -376,16 +390,13 @@ export const useRoadmapStore = defineStore('roadmap', () => {
       handler: () => showBoard(folder)
     }
     if (!slug) return [board]
-    const openCard: ToastArtAction = {
+    const card: ToastArtAction = {
       label: t('toast.actions.openCard'),
       variant: 'soft',
       icon: 'card',
-      handler: () => {
-        cardRequest.value = { folder, slug }
-        showBoard(folder)
-      }
+      handler: () => openCard(folder, slug)
     }
-    return [openCard, board]
+    return [card, board]
   }
 
   function cardToastTimeoutMs(art: CardToast['art']): number {
@@ -883,6 +894,7 @@ export const useRoadmapStore = defineStore('roadmap', () => {
   return {
     cardRequest,
     takeCardRequest,
+    openCard,
     cards,
     repoKey,
     folderPath,

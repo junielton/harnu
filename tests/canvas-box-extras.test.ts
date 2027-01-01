@@ -1,5 +1,14 @@
 import { describe, it, expect } from 'vitest'
 import {
+  addOperatorLink,
+  chipName,
+  fitChips,
+  linkEntries,
+  linkLabel,
+  linksAreForeign,
+  linksFull,
+  removeOperatorLink,
+  type BoxLink,
   hasBoxRow,
   holdsOperatorContent,
   leastRowWidth,
@@ -201,5 +210,111 @@ describe('the measures of the row', () => {
         measure
       )
     ).toBe(10 + 30 + 8 + 28 + 8 + measure('low') + 10)
+  })
+})
+
+// ---- the link chips and the operator's links (canvas links S-3) ------------
+
+describe('which chips fit', () => {
+  /** From the left edge: 10, the text button (30) and 8 when there is a text; 10 at the right. */
+  const fit = (width: number, chips: number[], text = false, reserved?: number) =>
+    fitChips(width, chips, text, reserved)
+
+  it('all of them, 8 apart, when they fit', () => {
+    expect(fit(132, [40, 40])).toEqual({ at: [10, 58], more: null })
+    expect(fit(132, [30, 40], true)).toEqual({ at: [48], more: { at: 86, hidden: 1 } })
+    expect(fit(132, [112])).toEqual({ at: [10], more: null })
+    expect(fit(132, [])).toEqual({ at: [], more: null })
+  })
+
+  it('else the whole ones that leave room for "+n", which counts the rest', () => {
+    expect(fit(132, [113])).toEqual({ at: [], more: { at: 10, hidden: 1 } })
+    expect(fit(280, Array(12).fill(50))).toEqual({
+      at: [10, 68, 126, 184],
+      more: { at: 242, hidden: 8 }
+    })
+    // The fifth would end at 290, past 270, and four with "+n" end exactly there.
+    for (const width of [132, 133, 200, 279, 280, 281, 500]) {
+      const got = fit(width, Array(12).fill(50), true)
+      const ends = got.more ? got.more.at + 28 : got.at.at(-1)! + 50
+      expect(ends).toBeLessThanOrEqual(width - 10)
+      expect(got.at.length + (got.more?.hidden ?? 0)).toBe(12)
+    }
+  })
+
+  it('none at all when "+n" alone does not fit', () => {
+    expect(fit(85, [60, 60], true)).toEqual({ at: [], more: null })
+    expect(fit(86, [60, 60], true)).toEqual({ at: [], more: { at: 48, hidden: 2 } })
+  })
+
+  it('keeps a width free at the right end for what comes there later', () => {
+    expect(fit(132, [30, 40], false, 30)).toEqual({ at: [10], more: { at: 48, hidden: 1 } })
+    expect(fit(132, [30, 40], false, 0)).toEqual({ at: [10, 48], more: null })
+  })
+})
+
+describe('the name of a link in the row', () => {
+  it('a card’s id, #743, a file’s name, a page’s host, cut past 14 characters', () => {
+    const names = (kind: string, ref: string): [string, string] => [
+      chipName({ kind, ref } as BoxLink),
+      linkLabel({ kind, ref } as BoxLink)
+    ]
+    expect(names('card', 'BUG-12')).toEqual(['BUG-12', 'BUG-12'])
+    expect(names('pr', '743')).toEqual(['#743', '#743'])
+    expect(names('file', 'docs/specs/plan.md')).toEqual(['plan.md', 'docs/specs/plan.md'])
+    expect(names('file', 'a-very-long-file-name.md')).toEqual([
+      'a-very-long-f…',
+      'a-very-long-file-name.md'
+    ])
+    expect(names('url', 'https://example.com/a/b?c=1')[0]).toBe('example.com')
+    // A reference that breaks its rule is still drawn, by what it says.
+    expect(names('url', 'javascript:x')[0]).toBe('javascript:x')
+    expect(names('file', 'docs/')[0]).toBe('docs')
+  })
+})
+
+describe('what the operator does with links', () => {
+  const agent = (ref: string): Record<string, unknown> => card(ref, 'agent')
+  const add = (props: Record<string, unknown> | undefined, ref: string) =>
+    addOperatorLink(props, { kind: 'card', ref })
+
+  it('adds after the operator’s own and before the agents’', () => {
+    expect(add(undefined, 'T1')).toEqual({ links: [card('T1')] })
+    const unknown = { kind: 'issue', ref: '9', by: 'agent' }
+    expect(add({ text: [], links: [card('T1'), unknown, agent('T2')] }, 'T3')).toEqual({
+      text: [],
+      links: [card('T1'), unknown, card('T3'), agent('T2')]
+    })
+  })
+
+  it('makes an agent’s link the operator’s, and changes nothing for one they have', () => {
+    const props = { links: [card('T1'), agent('T2'), agent('T3')] }
+    expect(add(props, 'T3')).toEqual({ links: [card('T1'), card('T3'), agent('T2')] })
+    expect(add(props, 'T1')).toBe(props)
+  })
+
+  it('takes no thirteenth, but still takes over an agent’s in a full list', () => {
+    const full = { links: [...Array.from({ length: 11 }, (_, i) => card(`T${i}`)), agent('T11')] }
+    expect(linksFull(full)).toBe(true)
+    expect(add(full, 'T99')).toBe(full)
+    expect((add(full, 'T11')!.links as unknown[]).at(-1)).toEqual(card('T11'))
+  })
+
+  it('removes the one at a place, whoever set it, and the key with the last', () => {
+    const props = { subtitle: 's', links: [card('T1'), agent('T2')] }
+    expect(removeOperatorLink(props, 1)).toEqual({ subtitle: 's', links: [card('T1')] })
+    expect(removeOperatorLink({ subtitle: 's', links: [card('T1')] }, 0)).toEqual({ subtitle: 's' })
+    expect(removeOperatorLink({ links: [card('T1')] }, 0)).toBeUndefined()
+    expect(removeOperatorLink(props, 5)).toBe(props)
+  })
+
+  it('reads the shown ones with their place, and writes nothing on a newer Harnu’s list', () => {
+    const props = { links: [{ kind: 'issue', ref: '9', by: 'agent' }, card('T1')] }
+    expect(linkEntries(props)).toEqual([{ at: 1, link: card('T1') }])
+    const foreign = { links: 'soon' }
+    expect(linksAreForeign(foreign)).toBe(true)
+    expect(add(foreign, 'T1')).toBe(foreign)
+    expect(removeOperatorLink(foreign, 0)).toBe(foreign)
+    expect(linkEntries(foreign)).toEqual([])
   })
 })

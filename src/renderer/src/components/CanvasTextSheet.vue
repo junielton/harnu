@@ -49,6 +49,20 @@ onMounted(() => {
 })
 onBeforeUnmount(() => observer?.disconnect())
 
+/**
+ * A part is drawn under what it says, not where it stands: removing one above it then leaves its
+ * elements, and a selection made in them, alone.
+ */
+const keys = computed(() => {
+  const seen = new Map<string, number>()
+  return props.view.entries.map(({ part }) => {
+    const said = `${part.by} ${part.body}`
+    const nth = seen.get(said) ?? 0
+    seen.set(said, nth + 1)
+    return `${nth} ${said}`
+  })
+})
+
 // ── The keyboard ──────────────────────────────────────────────────────────
 // An undo, a redo, a session's write or a reload may take away what held it.
 const writeEl = ref<HTMLButtonElement | null>(null)
@@ -135,7 +149,7 @@ const LIVE = 'hover:bg-surface-2 hover:text-text'
     >
       <div
         v-for="(entry, index) in view.entries"
-        :key="entry.at"
+        :key="keys[index]"
         data-testid="canvas-text-entry"
         class="shrink-0"
       >

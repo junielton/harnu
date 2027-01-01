@@ -1,20 +1,65 @@
 /**
  * The row at the bottom of a box that holds an extra (canvas links S-2, `design.md` §6 "The row
  * of a box"). It is drawn as part of the box's cell, so the pane, the picture and both exports
- * draw one thing. The places right of the text button (links, the planned model) draw nothing.
+ * draw one thing: the text button, then the box's links as chips (S-3). The model's place, at the
+ * right end, draws nothing yet.
  *
  * What the button says and which way its chevron points belong to the pane showing the board, so
- * they are read while X6 draws: a board drawn off screen has no pane and is drawn folded.
+ * they are read while X6 draws: a board drawn off screen has no pane and is drawn folded. Which
+ * chips have room is read at each draw too, from the box's size.
  */
 import { Registry, type Graph } from '@antv/x6'
 import {
+  chipName,
+  chipWidth,
+  fitChips,
+  linkLabel,
   rowFits,
+  ROW_CHIP_GLYPH,
+  ROW_CHIP_HEIGHT,
+  ROW_CHIP_PADDING,
   ROW_HEIGHT,
+  ROW_MORE_CHIP_WIDTH,
   ROW_PADDING,
-  ROW_TEXT_BUTTON_WIDTH
+  ROW_TEXT_BUTTON_WIDTH,
+  type BoxLink,
+  type LinkKind
 } from '../../../../shared/canvas-box-extras'
+import { measureWith } from './canvas-label'
+import { SUB_FONT_SIZE } from './canvas-text'
 
 export const TEXT_BUTTON = 'data-canvas-text-button'
+/** A link's chip; its value is the link's place among the box's shown links. */
+export const LINK_CHIP = 'data-canvas-link-chip'
+/** The "+n" chip. */
+export const LINK_MORE = 'data-canvas-link-more'
+
+/** The kinds' glyphs, as Lucide draws them on its 24 grid: square-kanban, git-pull-request,
+ *  file-text and globe. */
+const KIND_GLYPHS: Record<LinkKind, [string, Record<string, string>][]> = {
+  card: [
+    ['rect', { width: '18', height: '18', x: '3', y: '3', rx: '2' }],
+    ['path', { d: 'M8 7v7M12 7v4M16 7v9' }]
+  ],
+  pr: [
+    ['circle', { cx: '18', cy: '18', r: '3' }],
+    ['circle', { cx: '6', cy: '6', r: '3' }],
+    ['path', { d: 'M13 6h3a2 2 0 0 1 2 2v7M6 9v12' }]
+  ],
+  file: [
+    [
+      'path',
+      {
+        d: 'M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z'
+      }
+    ],
+    ['path', { d: 'M14 2v5a1 1 0 0 0 1 1h5M10 9H8M16 13H8M16 17H8' }]
+  ],
+  url: [
+    ['circle', { cx: '12', cy: '12', r: '10' }],
+    ['path', { d: 'M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20' }]
+  ]
+}
 
 /** The button is this high, in the middle of the row. */
 const BUTTON_HEIGHT = 20
@@ -24,7 +69,7 @@ export const ROW_GLYPH_FOLDED = `M6 9l3 3-3 3${LINES}`
 export const ROW_GLYPH_OPEN = `M4.5 10.5l3 3 3-3${LINES}`
 
 export interface RowState {
-  words: { open: string; fold: string }
+  words: { open: string; fold: string; more: (hidden: number) => string }
   /** The box whose text is open. */
   open: string | null
 }
@@ -41,8 +86,150 @@ export function onTextButton(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest(`[${TEXT_BUTTON}]`) !== null
 }
 
+/** What the row's buttons are called, in the words of `t`. */
+export function rowWords(t: (key: string, plural?: number) => string): RowState['words'] {
+  return {
+    open: t('diagramPane.text.open'),
+    fold: t('diagramPane.text.fold'),
+    more: (hidden) => t('diagramPane.links.more', hidden)
+  }
+}
+
+/** What a press on a box's chips landed on: the place of a link among those shown, or "+n". */
+export function chipUnder(target: EventTarget | null): number | 'more' | null {
+  if (!(target instanceof Element)) return null
+  if (target.closest(`[${LINK_MORE}]`)) return 'more'
+  const chip = target.closest(`[${LINK_CHIP}]`)
+  return chip ? Number(chip.getAttribute(LINK_CHIP)) : null
+}
+
+/** The chips of a box's row, measured. */
+export interface RowChips {
+  links: readonly BoxLink[]
+  /** The width of each chip. */
+  widths: number[]
+  /** The box has the text button, which the chips stand after. */
+  text: boolean
+}
+
+export function rowChips(links: readonly BoxLink[], text: boolean, font: string): RowChips {
+  // Where nothing is laid out, as in a unit test of the cells, the width is an estimate.
+  const measure =
+    typeof document === 'undefined'
+      ? (name: string): number => name.length * SUB_FONT_SIZE * 0.62
+      : measureWith(SUB_FONT_SIZE, font)
+  return { links, widths: links.map((l) => chipWidth(measure(chipName(l)))), text }
+}
+
+const chipsMarkup = (chips: RowChips): Record<string, unknown>[] =>
+  chips.links.length === 0
+    ? []
+    : [
+        ...chips.links.map((link, i) => ({
+          tagName: 'g',
+          selector: `linkChip${i}`,
+          children: [
+            { tagName: 'rect', selector: `linkHit${i}` },
+            {
+              tagName: 'g',
+              selector: `linkGlyph${i}`,
+              children: KIND_GLYPHS[link.kind].map(([tagName, attrs]) => ({
+                tagName,
+                attrs: { ...attrs }
+              }))
+            },
+            { tagName: 'text', selector: `linkName${i}` }
+          ]
+        })),
+        {
+          tagName: 'g',
+          selector: 'linkMore',
+          children: [
+            { tagName: 'rect', selector: 'linkMoreHit' },
+            { tagName: 'text', selector: 'linkMoreText' }
+          ]
+        }
+      ]
+
+/** What the chips are drawn with. */
+export interface ChipInk {
+  /** The chip's outline, the names' colour, the glyphs' colour, and the font. */
+  outline: string
+  name: string
+  glyph: string
+  font: string
+}
+
+function chipAttrs(
+  chips: RowChips,
+  ink: ChipInk,
+  opacity: { opacity?: unknown }
+): Record<string, Record<string, unknown>> {
+  if (chips.links.length === 0) return {}
+  const attrs: Record<string, Record<string, unknown>> = {}
+  const hit = (width: number): Record<string, unknown> => ({
+    x: 0,
+    y: 0,
+    width,
+    height: ROW_CHIP_HEIGHT,
+    rx: 4,
+    ry: 4,
+    fill: 'transparent',
+    stroke: ink.outline,
+    strokeWidth: 1
+  })
+  const words = {
+    y: ROW_CHIP_HEIGHT / 2,
+    fill: ink.name,
+    fontSize: SUB_FONT_SIZE,
+    fontFamily: ink.font,
+    textRendering: 'geometricPrecision',
+    textVerticalAnchor: 'middle'
+  }
+  const button = { role: 'button', cursor: 'pointer', ...opacity }
+  chips.links.forEach((link, i) => {
+    const label = linkLabel(link)
+    attrs[`linkChip${i}`] = {
+      [LINK_CHIP]: i,
+      ...button,
+      title: label,
+      'aria-label': label,
+      harnuChip: { index: i, widths: chips.widths, text: chips.text }
+    }
+    attrs[`linkHit${i}`] = hit(chips.widths[i])
+    attrs[`linkGlyph${i}`] = {
+      transform: `translate(${ROW_CHIP_PADDING}, ${(ROW_CHIP_HEIGHT - ROW_CHIP_GLYPH) / 2}) scale(${ROW_CHIP_GLYPH / 24})`,
+      fill: 'none',
+      stroke: ink.glyph,
+      strokeWidth: 2.5,
+      strokeLinecap: 'round',
+      strokeLinejoin: 'round'
+    }
+    attrs[`linkName${i}`] = {
+      ...words,
+      x: 2 * ROW_CHIP_PADDING + ROW_CHIP_GLYPH,
+      textAnchor: 'start',
+      text: chipName(link)
+    }
+  })
+  const more = { widths: chips.widths, text: chips.text }
+  attrs.linkMore = { [LINK_MORE]: '', ...button, harnuMore: more }
+  attrs.linkMoreHit = hit(ROW_MORE_CHIP_WIDTH)
+  // X6 centres a text by the lines it lays out itself; "+n" is written at each draw, so its
+  // baseline is set by hand.
+  const { textVerticalAnchor: _laidOut, ...written } = words
+  attrs.linkMoreText = {
+    ...written,
+    dy: '0.3em',
+    x: ROW_MORE_CHIP_WIDTH / 2,
+    textAnchor: 'middle',
+    harnuMoreText: more
+  }
+  return attrs
+}
+
 /** The row's own elements, under the box's body in its markup. */
-export function rowMarkup(text: boolean): Record<string, unknown>[] {
+export function rowMarkup(text: boolean, chips: RowChips): Record<string, unknown>[] {
   const button = {
     tagName: 'g',
     selector: 'textButton',
@@ -51,17 +238,24 @@ export function rowMarkup(text: boolean): Record<string, unknown>[] {
       { tagName: 'path', selector: 'textGlyph' }
     ]
   }
-  return [{ tagName: 'rect', selector: 'rowLine' }, ...(text ? [button] : [])]
+  return [
+    { tagName: 'rect', selector: 'rowLine' },
+    ...(text ? [button] : []),
+    ...chipsMarkup(chips)
+  ]
 }
 
 export function rowAttrs(
   text: boolean,
   /** The box's outline colour. */
   line: unknown,
-  glyph: string,
+  chips: RowChips,
+  ink: ChipInk,
   opacity: { opacity?: unknown }
 ): Record<string, Record<string, unknown>> {
+  const { glyph } = ink
   return {
+    ...chipAttrs(chips, ink, opacity),
     rowLine: {
       refWidth: '100%',
       height: 1,
@@ -130,6 +324,61 @@ export function registerCanvasRowAttrs(): void {
     {
       set(_value: unknown, options: { view: { cell: { getSize: () => { height: number } } } }) {
         return { display: rowFits(options.view.cell.getSize().height) ? null : 'none' }
+      }
+    } as unknown as Registry.Attr.Definition,
+    true
+  )
+  // Which chips have room is the box's size's to say, at each draw.
+  type Drawn = {
+    elem: Element
+    view: { graph: Graph; cell: { getSize: () => { width: number; height: number } } }
+  }
+  type Row = { widths: number[]; text: boolean }
+  const fitted = (
+    row: Row,
+    options: Drawn
+  ): { fit: ReturnType<typeof fitChips>; top: number | null } => {
+    const { width, height } = options.view.cell.getSize()
+    return {
+      fit: fitChips(width, row.widths, row.text),
+      top: rowFits(height) ? height - (ROW_HEIGHT + ROW_CHIP_HEIGHT) / 2 : null
+    }
+  }
+  const place = (x: number | undefined, top: number | null): Record<string, unknown> =>
+    x === undefined || top === null
+      ? { display: 'none' }
+      : { display: null, transform: `translate(${x}, ${top})` }
+  registry.register(
+    'harnuChip',
+    {
+      set(value: Row & { index: number }, options: Drawn) {
+        const { fit, top } = fitted(value, options)
+        return place(fit.at[value.index], top)
+      }
+    } as unknown as Registry.Attr.Definition,
+    true
+  )
+  registry.register(
+    'harnuMore',
+    {
+      set(value: Row, options: Drawn) {
+        const { fit, top } = fitted(value, options)
+        const name = fit.more ? panes.get(options.view.graph)?.().words.more(fit.more.hidden) : null
+        return {
+          ...place(fit.more?.at, top),
+          ...(name ? { title: name, 'aria-label': name } : {})
+        }
+      }
+    } as unknown as Registry.Attr.Definition,
+    true
+  )
+  registry.register(
+    'harnuMoreText',
+    {
+      set(value: Row, options: Drawn) {
+        const { fit } = fitted(value, options)
+        options.elem.textContent = fit.more ? `+${fit.more.hidden}` : ''
+        return {}
       }
     } as unknown as Registry.Attr.Definition,
     true
