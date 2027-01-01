@@ -1020,11 +1020,12 @@ describe('one lookup that fails after a gap', () => {
 
   it('Codex never says when a running one began: its next turn takes the row, a question of it does not', async () => {
     await launch()
-    const [first, works] = [idAt(NEW, 1), idAt(NEW, 2)]
+    const [first, works, quiet] = [idAt(NEW, 1), idAt(NEW, 2), idAt(NEW, 3)]
     failing('thread/turns/list', works)
     await gap(() => {
       open[first] = { status: ACTIVE, turnAt: Date.now() + 5 * NEW, reviewer: 'user' }
       open[works] = { status: ACTIVE, turnAt: Date.now() + NEW, reviewer: 'user' }
+      open[quiet] = { reviewer: 'user' }
     })
     s.status(works, 'active', ['waitingOnApproval'])
     await tick(20)
@@ -1043,6 +1044,12 @@ describe('one lookup that fails after a gap', () => {
     expect(boundTo()).toEqual(['thr-1', first, works])
     await tick(20)
     expect(boundTo()).toEqual(['thr-1', first, works])
+    // The terminal goes on to another: what the one it left does then moves nothing.
+    s.startTurn(quiet, 'n2')
+    s.endTurn(works, 'n1')
+    s.startTurn(works, 'n3')
+    await tick(20)
+    expect(boundTo()).toEqual(['thr-1', first, works, quiet])
   })
 
   describe('with a clock that stands still', () => {
