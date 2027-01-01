@@ -7324,10 +7324,11 @@ high as its text and never over 300px. "Write below" adds an empty field at the 
 - It is a **visit**: one undo step when kept and changed, none otherwise. Save, export, undo from
   outside and closing the pane end it and keep the text. An open field counts as unsaved, changed or
   not, so that no reload moves the parts under it.
-- Under the open field, one caption line (`--text-3`) that never wraps: "Ctrl+Enter to keep, Esc
-  to discard" (`⌘` on macOS), ending in `…` where the sheet is too narrow for it.
+- Under the open field, one caption (`--text-3`): "Ctrl+Enter to keep, Esc to discard" (`⌘` on
+  macOS). It is one line, and takes a second where the system font is too wide; it is never cut.
 - The field stops at the limits of a part and of a box. With under 200 left the same line says "{n}
-  characters left" at its right end, and nothing under it moves. On a full box "Write below" is disabled, tooltip "This
+  characters left" at its right end, whose room is kept before it shows, so nothing under it
+  moves. On a full box "Write below" is disabled, tooltip "This
   text is full".
 - What the operator writes, and an agent's part the operator changes, is the operator's.
 
