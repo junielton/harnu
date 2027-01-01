@@ -305,9 +305,9 @@ It judges by your own `auto_review.policy` if your Codex settings have one, neve
   whatever your Codex settings say, until you open it again or open another conversation in its terminal. **New session** always gives you a session of your own, never the one an agent is starting.
 - **A start that waits too long asks you as well.** If an agent's session is still waiting to start when the agent's request has ended
   (after about a minute or less), it can start later by itself. Then you answer, and it works in its folder without the network as above.
-- **When you open the session again, you answer.** The model answers from the start the agent asked for until that Codex ends. After Harnu
-  parked the session or you restarted Harnu, a click on its row, **Done** in a walk or a comment on a page opens it, and its requests come
-  to you. It then uses the network and more folders if your Codex settings allow that. A message from another session
+- **When you open the session again, you answer.** The model answers from the start the agent asked for until that Codex ends. After you
+  restarted Harnu, a click on its row, **Done** in a walk or a comment on a page opens it; after Codex quit, **Restart session** in the
+  row's right-click menu does. Its requests then come to you. It then uses the network and more folders if your Codex settings allow that. A message from another session
   opens no Codex session: it waits until you do.
 - **You also answer in a conversation you open in its terminal** with `/new`, `/clear`, `/fork` or `/resume`. In a session an
   agent started, until you open it again, one of `/new` or `/clear` works in the folder without the network, plus any folders that
