@@ -32,6 +32,11 @@ import {
 } from '../../../shared/canvas-box-extras'
 import { grownBoxSize } from '../components/canvas/canvas-box-content'
 import {
+  hideCanvasResizeHandles,
+  openCanvasResizeHandleId,
+  showCanvasResizeHandles
+} from '../components/canvas/canvas-graph'
+import {
   contentOfNode,
   labelOfNode,
   propsOfData,
@@ -286,7 +291,9 @@ export function useCanvasSheet(options: {
     if (ev.button !== 0 || !onTextButton(ev.target)) return
     if (options.tool() !== 'select' && options.tool() !== 'hand') return
     const id = cellId(ev.target)
-    if (id === null) return
+    const g = graph.value
+    if (id === null || !g) return
+    const handles = openCanvasResizeHandleId(g)
     let dragged = false
     const far = (e: MouseEvent): boolean =>
       Math.hypot(e.clientX - ev.clientX, e.clientY - ev.clientY) >= PRESS_SLOP
@@ -299,6 +306,11 @@ export function useCanvasSheet(options: {
       window.removeEventListener('mouseup', up, true)
       if (dragged || far(e)) return
       options.keepSelection()
+      // X6 answers this release with resize handles on the pressed box: put back what was there.
+      setTimeout(() => {
+        hideCanvasResizeHandles(g)
+        if (handles !== null) showCanvasResizeHandles(g, handles)
+      })
       // The second press of a double-click must not fold what the first opened.
       if (ev.detail > 1) return
       opener.value = null
