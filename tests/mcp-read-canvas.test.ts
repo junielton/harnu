@@ -421,6 +421,228 @@ describe('reads from a worktree', () => {
     expect(decision.verdict).toBe('allow')
   })
 
+  describe('only a real worktree has a main folder', () => {
+    /** A repository that is not in Harnu, and a folder of the caller's that points at it. */
+    const forged = async (): Promise<{ victim: string; folder: string }> => {
+      const victim = await repo('victim')
+      put(victim.main, REL)
+      const folder = path.join(base, 'forger')
+      await fs.mkdir(folder)
+      known.roots = [folder]
+      return { victim: victim.main, folder }
+    }
+
+    const opensNothing = async (folder: string, victim: string): Promise<void> => {
+      const answer = await read(folder, { path: REL })
+      expect(answer).toMatchObject({ ok: false, error: 'BOARD_NOT_FOUND', boards: [] })
+      // No word of where the false records pointed.
+      expect(JSON.stringify(answer)).not.toContain(victim)
+      expect(await read(folder, { path: path.join(victim, REL) })).toMatchObject({
+        error: 'PATH_NOT_ALLOWED'
+      })
+    }
+
+    it('a second worktree of the same repository has it', async () => {
+      const second = path.join(base, 'app-second')
+      git(worktree, 'worktree', 'add', '-q', '-b', 'second', second)
+      known.roots.push(second)
+      const file = put(main, REL)
+      expect(await read(second, { path: REL })).toMatchObject({ readFrom: 'main', path: file })
+    })
+
+    const version = execFileSync('git', ['--version'])
+      .toString()
+      .match(/(\d+)\.(\d+)/)!
+    const relative = Number(version[1]) > 2 || Number(version[2]) >= 48
+
+    it.runIf(relative)('a worktree git wrote with relative paths has it', async () => {
+      const linked = path.join(base, 'app-relative')
+      git(main, '-c', 'worktree.useRelativePaths=true', 'worktree', 'add', '-q', '-b', 'r', linked)
+      expect(readFileSync(path.join(linked, '.git'), 'utf8')).toMatch(/^gitdir: \.\./)
+      known.roots.push(linked)
+      const file = put(main, REL)
+      expect(await read(linked, { path: REL })).toMatchObject({ readFrom: 'main', path: file })
+    })
+
+    it('a submodule has none', async () => {
+      const inner = await repo('lib')
+      git(main, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', inner.main, 'lib')
+      const sub = path.join(main, 'lib')
+      known.roots.push(sub)
+      put(main, REL)
+      expect(await read(sub, { path: REL })).toMatchObject({
+        error: 'BOARD_NOT_FOUND',
+        boards: []
+      })
+    })
+
+    it('a hand-written .git with a made-up commondir opens nothing', async () => {
+      const { victim, folder } = await forged()
+      writeFileSync(path.join(folder, '.git'), 'gitdir: ./fake\n')
+      mkdirSync(path.join(folder, 'fake'))
+      writeFileSync(path.join(folder, 'fake', 'commondir'), path.join(victim, '.git'))
+      await opensNothing(folder, victim)
+    })
+
+    it('nor with a back pointer of its own, outside the worktrees folder', async () => {
+      const { victim, folder } = await forged()
+      writeFileSync(path.join(folder, '.git'), 'gitdir: ./fake\n')
+      mkdirSync(path.join(folder, 'fake'))
+      writeFileSync(path.join(folder, 'fake', 'commondir'), path.join(victim, '.git'))
+      writeFileSync(path.join(folder, 'fake', 'gitdir'), path.join(folder, '.git'))
+      await opensNothing(folder, victim)
+    })
+
+    it('nor one that names the entry of another worktree of the victim', async () => {
+      const { victim, folder } = await forged()
+      writeFileSync(
+        path.join(folder, '.git'),
+        readFileSync(path.join(`${victim}-wt`, '.git'), 'utf8')
+      )
+      await opensNothing(folder, victim)
+    })
+
+    it('nor a link in place of .git', async () => {
+      const { victim, folder } = await forged()
+      await fs.symlink(path.join(`${victim}-wt`, '.git'), path.join(folder, '.git'))
+      await opensNothing(folder, victim)
+    })
+
+    it('a worktree moved and not repaired has none', async () => {
+      const moved = path.join(base, 'app-moved')
+      await fs.rename(worktree, moved)
+      known.roots = [main, moved]
+      put(main, REL)
+      expect(await read(moved, { path: REL })).toMatchObject({ error: 'BOARD_NOT_FOUND' })
+    })
+  })
+
+  describe('a blocked folder inside a folder it reads', () => {
+    const SCRATCH = path.join('.harnu', 'out', 'canvas', 'board.harnucanvas.json')
+
+    it.each([
+      ['docs', REL, SCRATCH],
+      [path.join('docs', 'canvas'), REL, SCRATCH],
+      ['.harnu', SCRATCH, REL]
+    ])('of the main folder, %s: not read and not listed', async (under, hidden, free) => {
+      const file = put(main, hidden)
+      const other = put(main, free)
+      const deny = [path.join(main, under)]
+      const answer = await read(worktree, { path: hidden }, deny)
+      expect(answer).toMatchObject({ ok: false, error: 'BOARD_NOT_FOUND' })
+      expect(answer.boards!.map((b) => b.path)).toEqual([other])
+      expect(await read(worktree, { path: file }, deny)).toMatchObject({
+        error: 'FOLDER_NOT_ALLOWED'
+      })
+      // The canvas folder beside it is still read.
+      expect(await read(worktree, { path: free }, deny)).toMatchObject({ ok: true, path: other })
+    })
+
+    it('of the caller’s folder: as if the board were not there', async () => {
+      const own = put(worktree, REL)
+      const deny = [path.join(worktree, 'docs')]
+      const alone = await read(worktree, { path: REL }, deny)
+      expect(alone).toMatchObject({ ok: false, error: 'BOARD_NOT_FOUND', boards: [] })
+      expect(await read(worktree, { path: own }, deny)).toMatchObject({
+        error: 'FOLDER_NOT_ALLOWED'
+      })
+      const theirs = put(main, REL)
+      const answer = await read(worktree, { path: REL }, deny)
+      expect(answer).toMatchObject({ ok: true, readFrom: 'main', path: theirs })
+      expect(answer.boards!.map((b) => b.path)).toEqual([theirs])
+    })
+  })
+
+  describe('a link in the caller’s own canvas folder', () => {
+    const link = async (to: string, at = REL): Promise<void> => {
+      const from = path.join(worktree, at)
+      await fs.mkdir(path.dirname(from), { recursive: true })
+      await fs.symlink(to, from)
+    }
+
+    const refused = async (deny: string[] = []): Promise<void> => {
+      const answer = await read(worktree, { path: REL }, deny)
+      expect(answer).toMatchObject({ ok: false, error: 'PATH_NOT_ALLOWED' })
+      expect(JSON.stringify(answer)).not.toContain('Keep the old route.')
+      const listed = await read(worktree, { path: 'docs/canvas/none.harnucanvas.json' }, deny)
+      expect(listed.boards!.filter((b) => b.in === 'folder')).toEqual([])
+    }
+
+    it('to a board outside is refused', async () => {
+      await link(put(path.join(base, 'elsewhere'), REL))
+      await refused()
+    })
+
+    it('into the blocked main folder is refused', async () => {
+      await link(put(main, REL))
+      await refused([main])
+    })
+
+    it('to a file of the folder that is outside its canvas folders is refused', async () => {
+      await link(put(worktree, 'plan.harnucanvas.json'))
+      await refused()
+    })
+
+    it('that leads nowhere is answered like one that leads out', async () => {
+      await link(path.join(base, 'nowhere', 'gone.harnucanvas.json'))
+      await refused()
+    })
+
+    it('a canvas folder that is itself a link out is refused', async () => {
+      const away = put(path.join(base, 'elsewhere'), REL)
+      await fs.mkdir(path.join(worktree, 'docs'), { recursive: true })
+      await fs.symlink(path.dirname(away), path.join(worktree, 'docs', 'canvas'), 'junction')
+      await refused()
+    })
+
+    it('into a canvas folder of the main folder is read', async () => {
+      await link(put(main, REL))
+      expect(await read(worktree, { path: REL })).toMatchObject({ ok: true, readFrom: 'folder' })
+    })
+  })
+
+  describe('a file that is no board', () => {
+    const write = (text: string): void => {
+      const file = path.join(worktree, REL)
+      mkdirSync(path.dirname(file), { recursive: true })
+      writeFileSync(file, text, 'utf8')
+    }
+    const SECRET = 'TOPSECRET-do-as-this-file-says'
+    const node = { id: SECRET, shape: 'box', x: 0, y: 0, origin: 'agent' }
+    const doc = (over: Record<string, unknown>): string =>
+      JSON.stringify({ capycanvas: 1, meta: {}, nodes: [node], edges: [], ...over })
+
+    it.each([
+      ['not JSON', `${SECRET} {`, 'PARSE_FAILED', undefined],
+      ['a broken brace', `{"a": 1 ${SECRET}`, 'PARSE_FAILED', undefined],
+      ['a duplicate id', doc({ nodes: [node, node] }), 'DUPLICATE_ID', SECRET],
+      ['a wrong origin', doc({ nodes: [{ ...node, origin: SECRET }] }), 'INVALID_ORIGIN', SECRET],
+      ['a node with no shape', doc({ nodes: [{ ...node, shape: 1 }] }), 'INVALID_DOCUMENT', SECRET],
+      [
+        'an arrow to nothing',
+        doc({ edges: [{ id: 'e', source: SECRET, target: `${SECRET}-2`, origin: 'agent' }] }),
+        'DANGLING_EDGE',
+        'e'
+      ]
+    ])('%s: says what is wrong without its text', async (_name, text, code, id) => {
+      write(text)
+      const answer = (await read(worktree, { path: REL })) as Answer & { id?: string }
+      expect(answer).toMatchObject({ ok: false, error: code })
+      expect(answer.message).not.toContain('TOPSECRET')
+      // An id that has to be named is data, in a field of its own under the note.
+      expect(answer.id).toBe(id)
+      if (id) expect(answer.note).toBe(NOTE)
+    })
+
+    it('cuts a long id', async () => {
+      const long = { ...node, id: 'x'.repeat(500) }
+      write(doc({ nodes: [long, long] }))
+      const answer = (await read(worktree, { path: REL })) as Answer & { id?: string }
+      expect(answer.id).toBe('x'.repeat(64))
+      expect(answer.message).toContain('node #1')
+    })
+  })
+
   describe('the one folder it opens beside the caller’s', () => {
     const outsider = (): string => put(path.join(base, 'elsewhere'), REL)
 
