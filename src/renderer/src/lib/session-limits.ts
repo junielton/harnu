@@ -60,6 +60,7 @@ export type SessionWarning =
   | 'modelAnswers'
   | 'modelMayHaveAnswered'
   | 'autoModeFailed'
+  | 'noReviewer'
   | 'requestsUnseen'
   | 'readOnlyCanWrite'
   | 'readOnlyMayHaveWritten'

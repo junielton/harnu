@@ -152,7 +152,7 @@ describe('a session an agent starts', () => {
       answers(c, 'thr-1', CLOSED, { approvalsReviewer: 'user' })
     })
     await start()
-    expect(told()).toEqual(['auto-failed'])
+    expect(told()).toEqual(['no-reviewer'])
   })
 
   it('does not start when Codex does not say who answers', async () => {
@@ -245,7 +245,7 @@ describe('a session an agent starts', () => {
     )
     await start()
     expect(sent('thread/start')[1]).toMatchObject({ ...AUTO, approvalsReviewer: 'user' })
-    expect(told()).toEqual(['auto-failed'])
+    expect(told()).toEqual(['no-reviewer'])
   })
 
   it('and when Codex itself chose the operator, Activity says from the start that they answer', async () => {
@@ -253,7 +253,7 @@ describe('a session an agent starts', () => {
       answers(c, 'thr-1', { type: 'workspaceWrite' }, { approvalsReviewer: 'user' })
     )
     await start()
-    expect(told()).toEqual(['auto-failed'])
+    expect(told()).toEqual(['no-reviewer'])
     expect(notices).toEqual([
       {
         folderPath: CWD,

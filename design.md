@@ -10636,6 +10636,8 @@ it), no new token:
 - **No model could answer this session's requests, so you answer them from its next turn on.**
   (`sessionLimits.autoModeFailed`): an agent started the session, a model was to answer in it (Auto mode line,
   below), and it could not.
+- **No model can answer this session's requests, so you answer them.** (`sessionLimits.noReviewer`): in place of
+  the line above when Codex said so as the session started. The operator answers from the first request on.
 - **Harnu lost its connection to this session and no longer sees its requests.**
   (`sessionLimits.requestsUnseen`): Harnu gave up connecting again; the client's terminal may go on.
 - **Started read-only, but this conversation can write files.** (`sessionLimits.readOnlyCanWrite`): a

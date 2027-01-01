@@ -110,10 +110,10 @@ export interface SessionMetadata {
   toolCallGate?: 'per-call' | 'none'
   /**
    * T545 stp-10: who the client has answer the session's requests now. It can change while it runs. In a
-   * session an agent started (stp-11) a model is meant to: `auto`. `auto-failed`: it could not, so the
-   * operator does from the next turn on.
+   * session an agent started (stp-11) a model is meant to: `auto`. `no-reviewer`: there was none from the start, so
+   * the operator does from the first request on. `auto-failed`: it could not, so they do from the next turn on.
    */
-  requestsAnsweredBy?: 'operator' | 'model' | 'auto' | 'auto-failed'
+  requestsAnsweredBy?: 'operator' | 'model' | 'auto' | 'no-reviewer' | 'auto-failed'
   /** T545 stp-10: whether a session started read-only still is. It can change while it runs. */
   readOnly?: 'holds' | 'can-write'
   /**

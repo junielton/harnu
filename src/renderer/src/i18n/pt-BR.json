@@ -6370,6 +6370,7 @@
     "modelAnswers": "Um modelo responde aos pedidos desta sessão, não você.",
     "autoMode": "Um modelo responde aos pedidos desta sessão. Uma resposta \"não perguntar de novo\" salva ainda deixa o comando dela rodar fora da pasta, sem perguntar.",
     "autoModeFailed": "Nenhum modelo conseguiu responder aos pedidos desta sessão, então você responde a partir do próximo turno dela.",
+    "noReviewer": "Nenhum modelo pode responder aos pedidos desta sessão, então quem responde é você.",
     "modelMayHaveAnswered": "Um modelo pode ter respondido aos pedidos desta sessão, não você.",
     "requestsUnseen": "O Harnu perdeu a conexão com esta sessão e não vê mais os pedidos dela.",
     "readOnlyCanWrite": "Iniciada como somente leitura, mas esta conversa pode gravar arquivos.",

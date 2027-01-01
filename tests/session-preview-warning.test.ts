@@ -182,6 +182,12 @@ describe('a session an agent started (stp-11)', () => {
     await card.vm.$nextTick()
     expect(card.find('[data-test="session-auto-mode"]').exists()).toBe(false)
     expect(card.get('[data-test="session-warning"]').text()).toBe(en.sessionLimits.autoModeFailed)
+    // None from the start: the operator answers the first request too, not only from a next turn on.
+    sessions.applySessionSignal({ ...signal, noReviewer: true })
+    await card.vm.$nextTick()
+    expect(card.findAll('[data-test="session-warning"]').map((w) => w.text())).toEqual([
+      "No model can answer this session's requests, so you answer them."
+    ])
     sessions.applySessionSignal(signal)
     await card.vm.$nextTick()
     expect(card.find('[data-test="session-warning"]').exists()).toBe(false)

@@ -306,9 +306,10 @@ sandbox, so if your permission profile lists what Codex may read, that command c
   one, also one Harnu just made for a card. So an agent's session there starts in auto mode, and can write in the worktree. To keep agents'
   sessions read-only there too, save **Read only** for all folders, in Settings → Startup. Claude Code's saved options work the same way.
 - **If no model can answer**, for example without an OpenAI account or because your organization does not allow it, the session asks you.
-  Sometimes Codex says so as the session starts, and you answer from its first request on. Often Harnu learns it only when the model fails
-  for the first time: Codex refuses that one request, and you answer from the next turn on. Either way Harnu tells you once in Activity, and the row says "No model could answer this session's requests, so you answer them
-  from its next turn on." Harnu starts no turn for it, so if the session stopped over the refused request, tell it to go on. A
+  Sometimes Codex says so as the session starts: you answer from its first request on, and the row says "No model can answer this session's
+  requests, so you answer them." Often Harnu learns it only when the model fails for the first time: Codex refuses that one request, you
+  answer from the next turn on, and the row says "No model could answer this session's requests, so you answer them from its next turn on."
+  Either way Harnu tells you once in Activity. Harnu starts no turn for it, so if the session stopped over the refused request, tell it to go on. A
   subagent that was already running keeps the model until its turn ends.
 - **When you start it, you answer.** That is so with a card's **Dispatch** button, and with a click on the row of an agent's session
   that never started, for example because Codex did not trust its folder. The session still works in its folder without the network,

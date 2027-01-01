@@ -67,6 +67,8 @@ export interface SessionSignalWire {
   autoMode?: true
   /** T545 stp-11: no model could, so the operator answers from the next turn on. */
   autoModeFailed?: true
+  /** T545 stp-15: there was no model from the start, so the operator answers every request. */
+  noReviewer?: true
   /** T545 stp-10: started read-only. A fact, not a warning. */
   readOnly?: true
   /** T545 stp-10: started read-only, in a conversation that can write. */
@@ -152,6 +154,7 @@ const wireOf = (e: Entry): SessionSignalWire => ({
   ...(e.requestsAnsweredBy === 'model' ? { modelAnswers: true as const } : {}),
   ...(e.requestsAnsweredBy === 'auto' ? { autoMode: true as const } : {}),
   ...(e.requestsAnsweredBy === 'auto-failed' ? { autoModeFailed: true as const } : {}),
+  ...(e.requestsAnsweredBy === 'no-reviewer' ? { noReviewer: true as const } : {}),
   ...(e.readOnly ? { readOnly: true as const } : {}),
   ...(e.canWrite ? { canWrite: true as const } : {}),
   ...(e.mayHaveWritten ? { mayHaveWritten: true as const } : {}),

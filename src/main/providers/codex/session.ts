@@ -289,6 +289,12 @@ const FOLDER_ONLY: NonNullable<SandboxToKeep> = {
 const startedReadOnly = (sandbox: NonNullable<SandboxToKeep>): boolean =>
   Object.keys(sandbox).length === 1
 
+/** The conversation of an agent in which a model is to answer. `failed`: none does, from the start or since. */
+interface AgentsThread {
+  id: string
+  failed?: 'no-reviewer' | 'auto-failed'
+}
+
 interface ThreadAnswer {
   thread?: { id?: unknown; status?: unknown; parentThreadId?: unknown; forkedFromId?: unknown }
   approvalPolicy?: unknown
@@ -340,8 +346,7 @@ export function openCodexSession(
   /** The name Harnu gave a thread of `/new`, until its first prompt or the operator gives a better one. */
   let givenName: string | undefined
   let statusesHeard = 0
-  /** The conversation of an agent in which a model is to answer, and whether none could. */
-  let auto: { id: string; failed: boolean } | undefined
+  let auto: AgentsThread | undefined
   let handingOver = false
   /** What was last told of the guard hook. */
   let gated = false
@@ -523,14 +528,14 @@ export function openCodexSession(
   }
 
   /** The model could not answer: from the next turn on the operator does. */
-  async function handOver(of: { id: string; failed: boolean }): Promise<void> {
+  async function handOver(of: AgentsThread): Promise<void> {
     const { id } = of
     // After it failed there can be a model again only by the operator's choice.
     if (handingOver || (of.failed && told.requestsAnsweredBy !== 'model')) return
     handingOver = true
     try {
       await updateThreadSettings({ ...deps, socketPath }, id, ASKED)
-      of.failed = true
+      of.failed = 'auto-failed'
       if (fold && id === threadId) tellWhat({ requestsAnsweredBy: 'auto-failed' })
       if (silent || !deps.firstTime(id, 'review-failed')) return
       await deps.notice?.({
@@ -1056,9 +1061,9 @@ export function openCodexSession(
 
   /** In the conversation an agent started a model is meant to answer, until it fails. */
   function answeredBy(model: boolean): (typeof told)['requestsAnsweredBy'] {
-    const failed = auto && auto.id === threadId ? auto.failed : undefined
-    if (model) return failed === false ? 'auto' : 'model'
-    return failed ? 'auto-failed' : 'operator'
+    const here = auto?.id === threadId ? auto : undefined
+    if (model) return here && !here.failed ? 'auto' : 'model'
+    return here?.failed ?? 'operator'
   }
 
   function tellWhat(current: Partial<typeof told>): void {
@@ -1645,7 +1650,7 @@ export function openCodexSession(
       threadId = id
       if (mode) {
         chosen = true
-        auto = { id, failed: whoAnswers(answer) === 'operator' }
+        auto = { id, ...(whoAnswers(answer) === 'operator' ? { failed: 'no-reviewer' } : {}) }
       }
       // A thread Harnu starts opens in the terminal only once it has a name (F1 S1).
       await step('Codex CLI could not name the new session, so its terminal cannot open it.', () =>
@@ -1714,7 +1719,7 @@ export function openCodexSession(
       ...(readOnly ? [readOnlyHolds(head)] : [])
     ])
     fold = threadFold
-    if (auto) tellWhat({ requestsAnsweredBy: auto.failed ? 'auto-failed' : 'auto' })
+    if (auto) tellWhat({ requestsAnsweredBy: auto.failed ?? 'auto' })
     if (auto?.failed) void tellNoReviewer()
     for (const run of held.splice(0)) run()
     void toolGate()

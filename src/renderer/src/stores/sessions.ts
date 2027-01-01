@@ -2298,6 +2298,7 @@ export const useSessionsStore = defineStore('sessions', () => {
         modelAnswers: boolean
         autoMode: boolean
         autoModeFailed: boolean
+        noReviewer: boolean
         modelMayHaveAnswered: boolean
         requestsUnseen: boolean
         readOnly: boolean
@@ -2318,6 +2319,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     modelAnswers?: unknown
     autoMode?: unknown
     autoModeFailed?: unknown
+    noReviewer?: unknown
     modelMayHaveAnswered?: unknown
     requestsUnseen?: unknown
     readOnly?: unknown
@@ -2333,6 +2335,7 @@ export const useSessionsStore = defineStore('sessions', () => {
       modelAnswers: w.modelAnswers === true,
       autoMode: w.autoMode === true,
       autoModeFailed: w.autoModeFailed === true,
+      noReviewer: w.noReviewer === true,
       modelMayHaveAnswered: w.modelMayHaveAnswered === true,
       requestsUnseen: w.requestsUnseen === true,
       readOnly: w.readOnly === true,
@@ -2372,6 +2375,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     if (flags?.modelAnswers) warnings.push('modelAnswers')
     else if (flags?.modelMayHaveAnswered) warnings.push('modelMayHaveAnswered')
     if (flags?.autoModeFailed) warnings.push('autoModeFailed')
+    if (flags?.noReviewer) warnings.push('noReviewer')
     if (flags?.requestsUnseen) warnings.push('requestsUnseen')
     if (flags?.canWrite) warnings.push('readOnlyCanWrite')
     else if (flags?.mayHaveWritten)
