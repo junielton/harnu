@@ -3,6 +3,7 @@ import TagMenuRow from './TagMenuRow.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch, type ComponentPublicInstance } from 'vue'
 import {
   Bot,
+  CloudOff,
   Recycle,
   RotateCcw,
   ChevronRight,
@@ -34,6 +35,7 @@ import {
   Plus
 } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
+import type { KeepLocalState } from '../../../shared/agent-adapter'
 import { useUiStore } from '../stores/ui'
 import { useSessionsStore } from '../stores/sessions'
 import { useModesStore } from '../stores/modes'
@@ -102,6 +104,42 @@ async function probeWorktreeMd(folderPath: string): Promise<void> {
   } catch {
     worktreeMdState.value = null
   }
+}
+
+/**
+ * Artifacts S-7: "Keep artifacts local", as main reads it from the settings files of every checkout of the
+ * repo. `null` = not yet read, or no agent can do it: no row.
+ */
+const keepLocal = ref<KeepLocalState | null>(null)
+
+async function probeKeepLocal(folderPath: string): Promise<void> {
+  keepLocal.value = null
+  try {
+    const res = await window.api.artifactsKeepLocalRead({ folder: folderPath })
+    if (menuState.value.projectPath !== folderPath) return
+    keepLocal.value = res ?? null
+  } catch {
+    keepLocal.value = null
+  }
+}
+
+async function onToggleKeepLocal(folderPath: string): Promise<void> {
+  const on = !keepLocal.value?.on
+  const res = await window.api
+    .artifactsKeepLocalSet({ folder: folderPath, on })
+    .catch(() => ({ ok: false as const, reason: 'write-failed' as const, paths: [folderPath] }))
+  if (!res || res.ok) return
+  const message =
+    res.reason === 'unreadable'
+      ? 'folderMenu.keepLocalUnreadable'
+      : on
+        ? 'folderMenu.keepLocalNotOn'
+        : 'folderMenu.keepLocalNotOff'
+  ui.pushToast({
+    kind: 'danger',
+    title: t('folderMenu.keepLocalFailed'),
+    ...(res.paths.length > 0 ? { description: t(message, { paths: res.paths.join(', ') }) } : {})
+  })
 }
 
 /**
@@ -489,6 +527,18 @@ const agentAccessChildren = computed<MenuItem[]>(() => [
     icon: Bot,
     onSelect: onToggleAgent
   },
+  // Artifacts S-7: the whole repo, and only where an agent adapter can block publishing.
+  ...(keepLocal.value?.available
+    ? [
+        {
+          id: 'keep-local',
+          label: keepLocal.value.on ? t('folderMenu.keepLocalOff') : t('folderMenu.keepLocalOn'),
+          icon: CloudOff,
+          title: t('folderMenu.keepLocalHint', { clients: keepLocal.value.clients.join(', ') }),
+          onSelect: onToggleKeepLocal
+        } satisfies MenuItem
+      ]
+    : []),
   // T106 (D6): per-repo only — a linked worktree inherits its main worktree's
   // value server-side and never gets this entry (no re-asking per worktree).
   ...(shows('toggleAutoOrganize')
@@ -1019,6 +1069,8 @@ watch(
       focusedIndex.value = 0
       openFlyout.value = null
       measuredSize.value = null
+      // Artifacts S-7: the state lives in the settings files, so it is read on every open.
+      if (menuState.value.projectPath) void probeKeepLocal(menuState.value.projectPath)
       // T87: probe for an existing WORKTREE.md, so Worktree ▸ shows Create only while there is none.
       // Git-only; harmless if it resolves after the menu closes (guarded inside).
       const gitPath = menuState.value.projectPath
@@ -1200,6 +1252,7 @@ onBeforeUnmount(() => {
                 tabindex="-1"
                 :data-flyout-index="cidx"
                 :data-menu-item="child.id"
+                :title="child.title"
                 class="flex w-full items-center text-left text-text-2 transition hover:bg-surface-2 hover:text-text focus:bg-surface-2 focus:text-text focus:outline-none"
                 style="gap: 9px; padding: 6px 8px; font-size: 12px; border-radius: 4px"
                 @click="

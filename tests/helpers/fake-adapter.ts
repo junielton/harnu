@@ -5,7 +5,8 @@
  * commands exist only when that manifest says so: `resume` only with `resume: true`, `fork` only
  * with `fork: true`, `runHeadless` only with `headless: true`, `answerApproval` only with
  * `answersApprovals: true`, `applyToolPolicy` only with a `toolCallGate`, `deliverMessage` only with
- * `receivesMessages: true`. It records every command and lets a test emit events through the
+ * `receivesMessages: true`; the cloud publish guard is not a manifest flag, so it has its own
+ * option. It records every command and lets a test emit events through the
  * context it was started with. It never spawns anything.
  */
 import type {
@@ -64,7 +65,10 @@ function specFor(req: LaunchRequest, args: string[]): ProcessSpec {
   }
 }
 
-export function createFakeAdapter(manifest: CapabilityManifest): FakeAdapter {
+export function createFakeAdapter(
+  manifest: CapabilityManifest,
+  opts: { cloudPublishGuard?: boolean } = {}
+): FakeAdapter {
   const calls: FakeAdapter['calls'] = []
   let ctx: AdapterContext | null = null
   const note = (command: string, ...args: unknown[]): void => {
@@ -143,6 +147,16 @@ export function createFakeAdapter(manifest: CapabilityManifest): FakeAdapter {
     adapter.deliverMessage = async (ref, envelope) => {
       note('deliverMessage', ref, envelope)
       return { outcome: 'delivered' }
+    }
+  }
+  if (opts.cloudPublishGuard) {
+    adapter.readCloudPublishGuard = async (checkouts) => {
+      note('readCloudPublishGuard', checkouts)
+      return { on: false, missing: checkouts, unreadable: [], file: 'fake.json' }
+    }
+    adapter.setCloudPublishGuard = async (checkouts, on) => {
+      note('setCloudPublishGuard', checkouts, on)
+      return { ok: true }
     }
   }
   return adapter

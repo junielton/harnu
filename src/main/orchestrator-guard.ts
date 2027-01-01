@@ -41,6 +41,8 @@ import { homedir } from 'node:os'
 import * as path from 'node:path'
 import { addTaskEventObserver, type HookTaskEvent } from './hook-bridge'
 import { hasHookEntry, mergeHookEntry, removeHookEntry } from './mcp/settings-local'
+import { atomicWriteFile } from './mcp/atomic-write'
+import { withSettingsLock } from './claude-settings'
 import { adapterFor } from './adapter-registry'
 import type { AgentAdapter, ProviderId } from '../shared/agent-adapter'
 import { parseSessionId } from '../shared/session-id'
@@ -217,17 +219,64 @@ export async function listArmedSessionIds(): Promise<string[]> {
 
 // ---- Hook registration (spec §1.3, §3 uninstall) -------------------------------
 
-async function readFolderSettingsLocal(folder: string): Promise<unknown> {
+/**
+ * The file a folder's settings path leads to, whether or not it exists yet: what is locked and
+ * written, so a link stays a link and every writer of one file takes one lock.
+ */
+async function settingsLocalTarget(folder: string): Promise<string> {
+  const root = await fs.realpath(folder).catch(() => folder)
+  const own = settingsLocalPath(root)
   try {
-    return JSON.parse(await fs.readFile(settingsLocalPath(folder), 'utf8'))
+    return await fs.realpath(own)
   } catch {
-    return undefined
+    // Missing, or a link to nowhere.
+  }
+  try {
+    return path.resolve(path.dirname(own), await fs.readlink(own))
+  } catch {
+    // Not a link.
+  }
+  try {
+    return path.join(await fs.realpath(path.dirname(own)), path.basename(own))
+  } catch {
+    return own
   }
 }
 
-async function writeFolderSettingsLocal(folder: string, obj: unknown): Promise<void> {
-  await fs.mkdir(path.dirname(settingsLocalPath(folder)), { recursive: true })
-  await fs.writeFile(settingsLocalPath(folder), JSON.stringify(obj, null, 2) + '\n', 'utf8')
+/**
+ * Read, change and write a folder's `.claude/settings.local.json` inside the settings lock,
+ * atomically and keeping its mode. `change` gets the parsed content (`undefined` when missing or
+ * corrupt) and returns the next one, or `undefined` to write nothing. Throws, leaving the file as
+ * it is, when it cannot be read or is not writable: the atomic rename would replace it all the same.
+ */
+export async function updateSettingsLocal(
+  folder: string,
+  change: (current: unknown) => unknown
+): Promise<void> {
+  const target = await settingsLocalTarget(folder)
+  await withSettingsLock(target, async () => {
+    let raw: string | undefined
+    try {
+      raw = await fs.readFile(target, 'utf8')
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
+    }
+    let current: unknown
+    try {
+      current = raw === undefined ? undefined : JSON.parse(raw)
+    } catch {
+      current = undefined
+    }
+    const next = change(current)
+    if (next === undefined) return
+    let mode = 0o644
+    if (raw !== undefined) {
+      await fs.access(target, fs.constants.W_OK)
+      mode = (await fs.stat(target)).mode & 0o777
+    }
+    await fs.mkdir(path.dirname(target), { recursive: true })
+    await atomicWriteFile(target, JSON.stringify(next, null, 2) + '\n', mode)
+  })
 }
 
 /** The exact `command` string the guard registers — `node "<installed guard.mjs>"`. */
@@ -319,16 +368,13 @@ export function refreshGuardHookCommand(
 export async function ensureGuardHookRegistration(folder: string): Promise<void> {
   try {
     const command = guardHookCommand()
-    const { next, changed } = refreshGuardHookCommand(
-      await readFolderSettingsLocal(folder),
-      command
-    )
-    if (hasHookEntry(next, GUARD_HOOK_EVENT, GUARD_HOOK_MATCHER, command)) {
-      if (changed) await writeFolderSettingsLocal(folder, next)
-      return
-    }
-    const merged = mergeHookEntry(next, GUARD_HOOK_EVENT, GUARD_HOOK_MATCHER, command)
-    await writeFolderSettingsLocal(folder, merged)
+    await updateSettingsLocal(folder, (current) => {
+      const { next, changed } = refreshGuardHookCommand(current, command)
+      if (hasHookEntry(next, GUARD_HOOK_EVENT, GUARD_HOOK_MATCHER, command)) {
+        return changed ? next : undefined
+      }
+      return mergeHookEntry(next, GUARD_HOOK_EVENT, GUARD_HOOK_MATCHER, command)
+    })
   } catch (err) {
     console.error('[orchestrator-guard] hook registration failed', err)
   }
@@ -343,10 +389,11 @@ export async function ensureGuardHookRegistration(folder: string): Promise<void>
  */
 export async function refreshGuardHookRegistration(folder: string): Promise<void> {
   try {
-    const existing = await readFolderSettingsLocal(folder)
-    if (existing === undefined) return
-    const { next, changed } = refreshGuardHookCommand(existing, guardHookCommand())
-    if (changed) await writeFolderSettingsLocal(folder, next)
+    await updateSettingsLocal(folder, (current) => {
+      if (current === undefined) return undefined
+      const { next, changed } = refreshGuardHookCommand(current, guardHookCommand())
+      return changed ? next : undefined
+    })
   } catch (err) {
     console.error('[orchestrator-guard] hook refresh failed', err)
   }
@@ -359,9 +406,9 @@ export async function refreshGuardHookRegistration(folder: string): Promise<void
  */
 export async function removeGuardHookRegistration(folder: string): Promise<void> {
   try {
-    const existing = await readFolderSettingsLocal(folder)
-    const next = removeHookEntry(existing, GUARD_HOOK_EVENT, GUARD_HOOK_MATCHER, guardHookCommand())
-    await writeFolderSettingsLocal(folder, next)
+    await updateSettingsLocal(folder, (current) =>
+      removeHookEntry(current, GUARD_HOOK_EVENT, GUARD_HOOK_MATCHER, guardHookCommand())
+    )
   } catch (err) {
     console.error('[orchestrator-guard] hook removal failed', err)
   }

@@ -7543,7 +7543,7 @@ duplicates are named below). A new action goes in the menu whose job it is.
   2. Roadmap board, All notes…, Modes ▸, Subfolder ▸ (New subfolder…, Open subfolder…).
   3. Worktree ▸ (git only: New worktree…, Create WORKTREE.md while there is none, Ask an agent to write WORKTREE.md,
      Set parent folder ▸ when candidates exist, Clear parent folder when one is set), Agent access ▸ (Block agent
-     control, Auto-organize on the main checkout, New sessions start as Orchestrator, Let agents read terminals I
+     control, Keep artifacts local, Auto-organize on the main checkout, New sessions start as Orchestrator, Let agents read terminals I
      open, Let agents read browser panes I open, Trusted dev hosts…), Folder settings ▸
      (Startup options…, Project memory, Store memory in…).
   4. Rename repo, Reset name, Clean up (on a repo group header), Hide / Unhide.
@@ -7723,7 +7723,7 @@ Walks, Pull requests on GitHub and Open WORKTREE.md are no longer in this menu (
 - **Subfolder ▸** (icon `folder-plus`, T4) → New subfolder… and Open subfolder… (below).
 - **Worktree ▸** (icon `git-branch`, T4, git only) → New worktree…, Create WORKTREE.md, Ask an agent to write
   WORKTREE.md, Set parent folder ▸, Clear parent folder.
-- **Agent access ▸** (icon `bot`, T4) → the seven agent switches below, from Block agent control to Trusted dev
+- **Agent access ▸** (icon `bot`, T4) → the agent switches below, from Block agent control to Trusted dev
   hosts….
 - **Folder settings ▸** (icon `folder-cog`, T4) → Startup options…, Project memory, Store memory in….
 - **Modes ▸** (icon `graduation-cap`, T123) → opens the **Submenu** flyout
@@ -7795,6 +7795,15 @@ Walks, Pull requests on GitHub and Open WORKTREE.md are no longer in this menu (
   control" toggle. The block is absolute: no mission grant and no "always allow"
   can reach into a blocked folder. Same source as the Settings → Control server
   list (they mirror the same flag). Non-destructive, no `window.confirm`.
+
+- **Toggle "Keep artifacts local"** (icon `cloud-off`, artifacts S-7), right after Block / Unblock agent control.
+  It keeps every artifact of the project on this machine by blocking the agent CLI from publishing to its cloud,
+  for the whole repo: the main checkout and every worktree. It flips its label like the other flyout switches:
+  **"Keep artifacts local"** while off, **"Stop keeping artifacts local"** while on. The state is read from the
+  settings files each time the menu opens, and is "on" only while every checkout has it. The row's tooltip is one
+  sentence naming what it stops and in which clients. It shows only when an agent adapter can block publishing.
+  A change that could not be made is a `danger` toast naming the settings files or the checkouts.
+  Non-destructive, no `window.confirm`.
 
 - **Toggle "Auto-organize conversation into draft cards"** (icon `layout-list`,
   T106), right after Block / Unblock agent control — the per-repo switch for whether a
@@ -10359,7 +10368,11 @@ failure — the engine already rolled back (no partial worktree), so the app mar
 current stage as `failed`, shows `e.message` verbatim inline + a `danger` toast
 `Couldn't create worktree` and **keeps the dialog open**. Success → `success` toast
 `Worktree created` + closes (the engine emits `folders:adopted`, the store
-groups the new worktree on its own). The subscription is **always** torn down when the
+groups the new worktree on its own). A success that returns **warnings** shows one
+`warning` toast `Worktree created with warnings` instead, with the warnings as its
+text; it stays until dismissed, because a warning can mean the worktree lacks a
+protection the repo asked for. The Roadmap board's Dispatch, which cuts a worktree
+too, shows the same toast (`lib/worktree-warnings.ts`). The subscription is **always** torn down when the
 create settles (success or failure) and on close/unmount. **UI-only** channel.
 
 ### New folder

@@ -238,6 +238,39 @@ export interface AdapterLogger {
   error(message: string): void
 }
 
+/** What the settings of a set of checkouts say about publishing to the CLI's cloud ("Keep artifacts local"). */
+export interface CloudPublishGuardState {
+  /** True only while every checkout asked about blocks it. */
+  on: boolean
+  /** Checkouts whose settings are readable and do not block it. */
+  missing: string[]
+  /** Checkouts whose settings cannot be read or must not be written through. */
+  unreadable: string[]
+  /** The settings file, relative to a checkout, for a message that names it. */
+  file: string
+}
+
+export type CloudPublishGuardResult =
+  { ok: true } | { ok: false; reason: 'unreadable' | 'write-failed'; failed: string[] }
+
+/** The folder menu's "Keep artifacts local", as main reports it across the adapters that can do it. */
+export interface KeepLocalState {
+  /** False when no adapter has the two methods: the item does not show. */
+  available: boolean
+  on: boolean
+  /** The clients the option covers, by display name. */
+  clients: string[]
+}
+
+export type KeepLocalResult =
+  | { ok: true }
+  | {
+      ok: false
+      reason: 'unreadable' | 'write-failed' | 'unavailable'
+      /** The settings files that stopped it (`unreadable`), or the checkouts left out (`write-failed`). */
+      paths: string[]
+    }
+
 /**
  * What Harnu hands an adapter at `start`. `runFile` is the shared spawn runner's (P11), for probes.
  * The runner's `spawnChild` is left out until an adapter needs a long-lived child: its stream
@@ -293,6 +326,14 @@ export interface AgentAdapter {
   }): Promise<{ sessions: SessionSummary[]; cursor: string }>
   sessionExists?(ref: SessionRef): Promise<boolean | 'unknown'>
   deliverMessage?(ref: SessionRef, envelope: MessageEnvelope): Promise<DeliveryResult>
+
+  /**
+   * For a CLI that can publish a project's files to its own cloud: whether the settings of these
+   * checkouts block it. An adapter has both of these or neither.
+   */
+  readCloudPublishGuard?(checkouts: string[]): Promise<CloudPublishGuardState>
+  /** Block it in every checkout, or remove exactly what blocking added. Writes nothing if one is unreadable. */
+  setCloudPublishGuard?(checkouts: string[], on: boolean): Promise<CloudPublishGuardResult>
 }
 
 // ── §9 The capability manifest ────────────────────────────────────────────────────────────────────
