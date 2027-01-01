@@ -25,7 +25,6 @@ import type {
   AdapterNotice,
   ApprovalAnswer,
   LaunchRequest,
-  Posture,
   ServerPort,
   SessionMetadata,
   SessionRef,
@@ -246,7 +245,6 @@ interface ThreadAnswer {
   approvalPolicy?: unknown
   sandbox?: unknown
   runtimeWorkspaceRoots?: unknown
-  activePermissionProfile?: unknown
   approvalsReviewer?: unknown
 }
 

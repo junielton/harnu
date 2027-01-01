@@ -185,8 +185,7 @@ describe('Codex CLI contract', () => {
       'sandbox-table-forgets',
       'folders-stay-with-a-thread',
       'reviewer-reads-a-project',
-      'review-says-it-failed',
-      'chosen-profile-is-named'
+      'review-says-it-failed'
     ])
     // Every one was seen on the tested version, not only on the spike's.
     for (const pin of CODEX_BEHAVIOUR_PINS) {

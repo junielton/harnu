@@ -88,7 +88,6 @@ const answers = (c: FakeCall, id: string, sandbox: object, more: object = {}): v
     approvalPolicy: 'on-request',
     approvalsReviewer: c.params.approvalsReviewer,
     sandbox,
-    activePermissionProfile: null,
     ...more
   })
 const config = (user: object, project?: object): void =>
@@ -251,7 +250,7 @@ const codexRemembers = (first: Record<string, object>): Record<string, Record<st
   )
   codex.on('thread/resume', (c) => {
     const id = String(c.params.threadId)
-    c.reply({ thread: { id, status: { type: 'idle' } }, activePermissionProfile: null, ...has[id] })
+    c.reply({ thread: { id, status: { type: 'idle' } }, ...has[id] })
     script(c.server).opened(id)
   })
   codex.on('thread/settings/update', (c) => {

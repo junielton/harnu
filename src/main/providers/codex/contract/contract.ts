@@ -616,7 +616,7 @@ export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
   {
     id: 'folders-stay-with-a-thread',
     claim:
-      'The `writable_roots` of the config a thread was started under stay its `runtimeWorkspaceRoots`, and Codex adds them to any `workspace-write`. `thread/settings/update` cannot change them, nor can a `thread/resume` of an open thread; `runtimeWorkspaceRoots` on a `thread/resume` of one that is not open replaces them, and a saved read-only stays.',
+      'The `writable_roots` of the config a thread was started under stay its `runtimeWorkspaceRoots`, and Codex adds them to any `workspace-write`. `thread/settings/update` cannot change them.',
     evidence: AUTO_MODE,
     recheck: RECHECK_A
   },
@@ -631,13 +631,6 @@ export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
     id: 'review-says-it-failed',
     claim:
       '`item/autoApprovalReview/completed` has `status: "timedOut"`, or `"denied"` with `riskLevel: null`, when the model gave no answer; a refusal of its own names a risk. Codex refuses the command in both, asks no client and goes on.',
-    evidence: AUTO_MODE,
-    recheck: RECHECK_A
-  },
-  {
-    id: 'chosen-profile-is-named',
-    claim:
-      'After `/permissions` in the terminal, the answer to `thread/resume` names the choice in `activePermissionProfile`. It is null for what `thread/start` or the config set.',
     evidence: AUTO_MODE,
     recheck: RECHECK_A
   }

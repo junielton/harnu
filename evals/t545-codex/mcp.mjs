@@ -283,7 +283,7 @@ try {
 
   // ------------------------------------------------------------ stp-11: a model answers in an agent's
   const mode = (m) => fs.writeFile(path.join(L.SPIKE_DIR, 'mode'), m)
-  const unattended = { unattended: 'new' }
+  const unattended = { unattended: true }
   const acts = async (row, says) => {
     await mode(says)
     const before = calls.length

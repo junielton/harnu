@@ -6,7 +6,7 @@
  *
  *  - A: what such a session is started with, and what reaches the model.
  *  - B: a refusal is the model's; a model that cannot answer hands over to the operator.
- *  - C: parked and woken by a message, against what the config, Codex and the operator made of it.
+ *  - C: opened again, as after a restart of Harnu: the operator answers, whatever the config says.
  *  - D: a saved Read only, a folder nobody trusted, and what a rules file does.
  *  - E: what a resume's config does to a saved Read only, key by key.
  *  - F: what the operator opens in its terminal, and a lost connection.
@@ -64,11 +64,11 @@ const clientOf = async (r) => {
   return connect(sock)
 }
 const start = async (name, more = {}) => {
-  const r = await app.adapter.launch(row(name, { unattended: 'new', ...more }))
+  const r = await app.adapter.launch(row(name, { unattended: true, ...more }))
   return { id: r.nativeId, name, spec: r.spec, c: await clientOf(r) }
 }
-const again = async (s, more = { unattended: 'woken' }) => {
-  const r = await app.adapter.resume(row(s.name, { nativeId: s.id, ...more }))
+const again = async (s) => {
+  const r = await app.adapter.resume(row(s.name, { nativeId: s.id }))
   return { ...s, spec: r.spec, c: await clientOf(r) }
 }
 const park = (s) => app.adapter.release({ harnuSessionId: s.name }, 'park')
@@ -87,6 +87,11 @@ const AUTO = {
   },
   reviewer: 'auto_review'
 }
+const BY_HAND = { ...AUTO, reviewer: 'user' }
+/** Codex forgets a `workspace-write` for the config's sandbox, and Harnu takes back only what is wider. */
+const opened = (config) =>
+  config === TIGHT ? { ...BY_HAND, sandbox: { type: 'readOnly', networkAccess: false } } : BY_HAND
+const where = (config) => (config === TIGHT ? 'read-only as the config' : 'in the folder')
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 const reviews = async () =>
   (await L.readJsonl(path.join(L.SPIKE_DIR, 'mock-llm.log'))).filter((l) => l.reviewer)
@@ -173,39 +178,38 @@ async function run() {
   }
   await mode('allow')
 
-  // ---- C. Parked, and woken by a message.
+  // ---- C. Opened again. Only the operator does that, also with Done in a walk, and also after a restart.
   await park(a)
-  let w = await again(a)
-  let now = await has(w)
-  check('C the config allows everything: auto mode again', same(now, AUTO), now)
-  const wokenReach = await reach(w, 'c1')
-  check('C and the model answers', same(wokenReach, REVIEWED), wokenReach)
-  await park(w)
-  await fs.writeFile(toml, TIGHT)
-  w = await again(a)
-  now = await has(w)
-  check('C the config is read-only: auto mode again', same(now, AUTO), now)
+  for (const [config, text] of Object.entries({
+    'allows everything': FULL,
+    'is read-only': TIGHT
+  })) {
+    await fs.writeFile(toml, text)
+    const told = rowSays(a).length
+    const w = await again(a)
+    const now = await has(w)
+    check(
+      `C the config ${config}: the operator answers, ${where(text)}`,
+      same(now, opened(text)),
+      now
+    )
+    const byHand = await reach(w, `c-${text === FULL}`)
+    check(`C the config ${config}: a request comes to them`, same(byHand, OPERATOR), byHand)
+    check(
+      `C the config ${config}: its row says of no model that it answers`,
+      !rowSays(a)
+        .slice(told)
+        .some((who) => String(who).startsWith('auto') || who === 'model'),
+      rowSays(a).slice(told)
+    )
+    await park(w)
+  }
   await fs.writeFile(toml, FULL)
-  await w.c.request('thread/settings/update', {
-    threadId: a.id,
-    permissions: ':danger-full-access',
-    approvalPolicy: 'never'
-  })
-  await park(w)
-  w = await again(a)
-  now = await has(w)
-  check('C Full access was chosen in its terminal: auto mode again', same(now, AUTO), now)
-  await w.c.request('thread/settings/update', { threadId: a.id, permissions: ':read-only' })
-  await park(w)
-  w = await again(a)
-  now = await has(w)
-  check('C Read only was chosen in its terminal: it stays', now.sandbox.type === 'readOnly', now)
-  await park(w)
   const blank = await start('c-blank')
   await park(blank)
-  w = await again(blank)
-  now = await has(w)
-  check('C one without a message: auto mode again', same(now, AUTO), now)
+  const w = await again(blank)
+  let now = await has(w)
+  check('C one without a message: the same', same(now, BY_HAND), now)
   await park(w)
 
   // ---- D. Read only, trust and rules.
@@ -215,7 +219,7 @@ async function run() {
   await park(ro)
   const roAgain = await has(await again(ro))
   check(
-    'D a saved Read only stays, also woken',
+    'D a saved Read only stays, also opened again',
     roStart.sandbox.type === 'readOnly' && roAgain.sandbox.type === 'readOnly',
     { roStart, roAgain }
   )
@@ -229,7 +233,7 @@ async function run() {
   await pexec('git', ['init', '-q'], { cwd: strange })
   const before = await trusted()
   const there = await app.adapter
-    .launch({ harnuSessionId: 'd-strange', cwd: strange, unattended: 'new' })
+    .launch({ harnuSessionId: 'd-strange', cwd: strange, unattended: true })
     .then(
       () => 'it opened',
       (e) => e.message
@@ -273,7 +277,6 @@ async function run() {
     return { ...s, id }
   }
   const shared = path.join(await fs.realpath(d.root), 'shared')
-  const BY_HAND = { ...AUTO, reviewer: 'user' }
   const shut = async (s) => {
     await L.tuiKill(s.name)
     await park(s)
@@ -310,11 +313,9 @@ async function run() {
       now
     )
     await shut(s)
-    for (const [which, id] of Object.entries({ 'its own conversation': s.id, '/new': fresh.id })) {
-      now = await has(await again({ ...s, id }))
-      check(`F ${which}, woken by a message: auto mode (config: ${config})`, same(now, AUTO), now)
-      await park(s)
-    }
+    now = await has(await again(s))
+    check(`F and when its row is opened again (config: ${config})`, same(now, opened(text)), now)
+    await park(s)
   }
   // Codex refuses a /fork where its config says something else than the conversation has.
   await fs.writeFile(toml, PLAIN)
