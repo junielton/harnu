@@ -672,7 +672,7 @@ test.describe('canvas box text on the board (links S-2)', () => {
             '[run](javascript:window.__pwned=3) [data](data:text/html,<script>1</script>)',
             '```\nunclosed fence'
           ].join('\n\n'),
-          `${'w'.repeat(3000)}\n\nمرحبا بالعالم`
+          `${'w'.repeat(20_000)}\n\nمرحبا بالعالم`
         )
       })
     ])
