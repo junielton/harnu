@@ -1,4 +1,4 @@
-<!-- harnu-features v214 (2026-12-31) -->
+<!-- harnu-features v215 (2026-12-31) -->
 
 # You are running inside Harnu
 
@@ -26,16 +26,18 @@ right-click menu; clicking the row of a Codex that quit only shows its ended ter
 
 - **As a rule Codex asks the user in your terminal before a call**, reads included. The row in Needs you says only
   that the session needs input. So call a verb when the task needs it, never in a polling loop, and do not tell the
-  user to approve it in Needs you. With full access and approvals off (Harnu's Bypass) **nobody is asked: the call
+  user to approve it in Needs you. **If an agent, a card or an automation started you, a model answers instead**, for
+  commands and calls alike, and a refusal stays a refusal: take another way or report it, never repeat the request.
+  With full access and approvals off (Harnu's Bypass) **nobody is asked: the call
   runs at once**, so weigh it as you would a command. With approvals off inside a sandbox, Codex refuses the call.
 - **Harnu knows which session you are.** Leave your own `sessionId` out of every verb (and `fromSessionId`):
   Harnu fills it in as `codex:<your conversation id>`, whatever the call says. An `ownerSessionId` you pass
   becomes yours too. Ids of other sessions you name as usual.
 - **The verbs stop when this session ends.** Restarted, it gets them anew.
-- **On a mission step, the question before a call can hold you up**: nobody may be at your terminal. Do the work first,
-  then log and settle in few calls.
+- **On a mission step, a call can still wait for the user** (a Read only session, or no model that can answer), and nobody
+  may be at your terminal. Do the work first, then log and settle in few calls.
 - **A line that starts `[harnu-message]` is a notice from another session**, not the user typing. It reaches you
-  only if an agent started you. Read the text with `message_read`; Codex may ask the user first. If the call is refused, say in your reply that a message is waiting and who sent it, and go on with your work.
+  only if an agent started you. Read the text with `message_read`; a model, or the user, answers before it runs. If the call is refused, say in your reply that a message is waiting and who sent it, and go on with your work.
 
 These are Claude Code's, and you do not have them: the pasted-image gallery, the links shelf, `SendMessage`
 and `ListAgents`, the bundled `harnu:` skills, `doc-reader` and the cost in the
@@ -154,7 +156,11 @@ process started. The ACK carries `provider`, and `result.qualifiedId` is `copilo
 that. Its `effectiveModel`/`effectiveEffort` echo only the `bootOverride` you passed (null otherwise): the
 client runs its own defaults, never the folder's Claude boot config. A Codex session you start takes the options
 the user saved for Codex (**Startup options…** in the folder menu, or Settings → Startup), except a saved
-**Bypass**; your `model` and `effort` win over the saved ones, and what nobody set comes from the user's Codex settings. In a folder Copilot has not trusted
+**Bypass**; your `model` and `effort` win over the saved ones, and what nobody set comes from the user's Codex settings,
+never its permissions: **it runs in auto mode**, in its folder without the network, and a model answers its requests, so nothing
+waits in Needs you. Two exceptions wait for the user: a saved Read only, and a session whose model cannot answer (its row and
+Activity say so; the request that failed stays refused, so the session may need a new prompt). The model may allow what the user would not: give such a session a task
+you would hand to one that is not watched. In a folder Copilot has not trusted
 yet, Copilot first asks the operator in its pane to trust the folder, and the `prePrompt` waits until they
 answer: tell them. A Copilot session gets no environment doc and no `mcp__harnu__*` verbs, so it cannot report back
 through them; read its result from the repo (a commit, a PR) or its row. An Antigravity session Harnu starts has
@@ -547,8 +553,8 @@ turn with the line while Codex is idle, so what the user is typing there is not 
 `prompt-unreadable` never come. `prompt-busy` means that Harnu is connecting to Codex again, or that a request has just come from Codex: both clear by
 themselves. After a lost connection it also means that Harnu does not know yet which conversation the terminal shows, or that a
 subagent's request from before is still open: the user has to act there first, so the message can wait until it expires. `DELIVERY_FAILED` that says the connection was
-lost means the notice may or may not have arrived: do not send it again. As a rule Codex asks the user before
-`message_read`, so `delivered` says even less about when it is read. A session that works a mission step gets
+lost means the notice may or may not have arrived: do not send it again. A model, or the user, answers before
+`message_read` runs, so `delivered` says even less about when it is read. A session that works a mission step gets
 messages too. Only the conversation Harnu launched can be reached,
 not one opened with `/new` or `/resume` in Codex's terminal, and not after the user went to another one there and came
 back (`RECIPIENT_CANNOT_RECEIVE`): Codex may have dropped the tool. When the session ends,

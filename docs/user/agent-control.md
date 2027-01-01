@@ -456,7 +456,7 @@ Harnu refuses the call before anything starts, with a reason the agent can act o
 
 A Copilot session also gets no Harnu environment description and no Harnu agent verbs, so it cannot report back through Harnu. Its work shows up where Copilot leaves it: commits, a pull request, its own transcript.
 
-With Codex CLI turned on, `provider: codex` starts a Codex session. If Codex does not trust the folder yet, nothing starts and the agent is told which folder it is and what you need to do; see [Codex CLI sessions](sessions.md#codex-cli-sessions-experimental).
+With Codex CLI turned on, `provider: codex` starts a Codex session. Such a session works in its folder, and **a model answers its requests, not you**, unless you saved Read only for the folder; see [When a model answers for an agent's session](approval-inbox.md#when-a-model-answers-for-an-agents-session). If Codex does not trust the folder yet, nothing starts and the agent is told which folder it is and what you need to do; see [Codex CLI sessions](sessions.md#codex-cli-sessions-experimental).
 
 Cards work the same way: a card, or one entry of a manifest, can name the client its session runs on. See [the roadmap board](roadmap-board.md#a-cards-client).
 
@@ -471,6 +471,7 @@ A [Codex CLI session](sessions.md#codex-cli-sessions-experimental) you start in 
 | Ask or Read only in Harnu, or `approval_policy = "on-request"` in your Codex settings                           | Codex asks you                 |
 | **Bypass in Harnu, or `approval_policy = "never"` with `sandbox_mode = "danger-full-access"` in your settings** | **It runs without a question** |
 | `approval_policy = "never"` with a sandbox                                                                      | Codex refuses it               |
+| A session an agent, a card or an automation started, in auto mode                                               | A model answers, not you       |
 
 When it asks, Codex offers **Allow**, **Allow for this session**, **Always allow** and **Cancel**. For Harnu's verbs, Codex 0.180.0 does not remember **Always allow** in the next session. The question does not come to **Needs you** as a row with buttons: the row there says that the session needs your input, and a click opens it.
 
@@ -486,7 +487,7 @@ When one of the last three leaves a session started for a mission step without i
 
 Codex starts normally in each case. Harnu decides again each time the session starts, also with **Restart session**.
 
-**A Codex session can work a mission step.** Started for one by an agent, a card or an automation, it gets six verbs: read the mission, and on its own step log, link, raise a blocker and claim a criterion, and with `message_read` read the [messages sent to it](#sessions-talking-to-each-other). It keeps those, and only those, when it starts again. Codex asks you before each call here too, so look at its terminal when its dot says that it needs input.
+**A Codex session can work a mission step.** Started for one by an agent, a card or an automation, it gets six verbs: read the mission, and on its own step log, link, raise a blocker and claim a criterion, and with `message_read` read the [messages sent to it](#sessions-talking-to-each-other). It keeps those, and only those, when it starts again. [A model answers](approval-inbox.md#when-a-model-answers-for-an-agents-session) before each call. Where you answer instead (a saved Read only, no model that can, or a session you opened again), Codex asks in its terminal, so look there when its dot says that it needs input.
 
 After `/new` in its terminal, a command Codex runs there can read this session's key; the list below says where else it can be read. Until the session ends, that key opens those six verbs without Codex asking you: it can read this mission, write to this one step and read the messages sent to this one session. It opens no other verb, no other mission or step, and no other session's messages.
 
@@ -522,7 +523,7 @@ Claude Code has its own cross-session inbox — one session can send another a m
 
 - **While Codex is idle** the notice shows at once. After you open a session again, one that was parked included, it waits until a turn has ended there, as for Copilot. What you are typing in Codex's terminal stays there, and is not sent with it.
 - **While it works, or waits for your answer**, the notice waits until Codex is idle, for up to an hour and at most 10 per session. It never answers a request of Codex.
-- **Codex reads the text with `message_read`, and as a rule asks you first**, in its terminal, as before Harnu's other verbs ([the table above](#harnus-verbs-in-a-codex-session-experimental) says when it does not). Harnu allows nothing in advance. If you say no, or Codex runs with approvals off inside a sandbox and refuses the call, the text stays unread; it can be read for 24 hours, until Harnu restarts.
+- **Codex reads the text with `message_read`**, and here too a model answers first, or you do, in its terminal ([the table above](#harnus-verbs-in-a-codex-session-experimental) says when). Harnu allows nothing in advance. If the answer is no, or Codex runs with approvals off inside a sandbox and refuses the call, the text stays unread; it can be read for 24 hours, until Harnu restarts.
 - **If the connection to Codex drops while the notice goes out**, Harnu asks Codex whether it arrived. If Codex cannot say, the sender is told that it may have arrived, and Harnu does not send it again.
 - **When the session ends**, or its Codex server is gone, what still waits for it expires at once and Activity shows it, also when you went on with another conversation in its terminal meanwhile. When you quit Harnu, everything that still waits expires, for a parked session too, and you see it in Activity after the next start. If Harnu crashes, or has no window open when you quit it (on a Mac), the waiting list is lost without a word.
 - **If you block the folder while a message waits**, the message does not go, and Activity shows it. This is so for a Copilot session too.
