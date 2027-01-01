@@ -29,16 +29,27 @@ describe('the notes of Codex conversations', () => {
     expect(statSync(file).mode & 0o777).toBe(0o600)
   })
 
-  it('keep the 2,000 newest; one that is opened again is new', async () => {
+  it('keep the 2,000 newest with no limit; one that is opened again is new', async () => {
     const all = Object.fromEntries(Array.from({ length: 2000 }, (_, i) => [`thr-${i}`, null]))
     writeFileSync(file, JSON.stringify(all))
     const known = notes()
     await known.add('thr-0', ASK)
-    await known.add('thr-new', null)
+    for (const id of ['thr-new', 'thr-newer']) await known.add(id, null)
     expect(await known.of('thr-0')).toEqual(ASK)
     expect(await known.of('thr-1')).toBeUndefined()
     expect(await known.of('thr-2')).toBeNull()
-    expect(Object.keys(JSON.parse(readFileSync(file, 'utf8')))).toHaveLength(2000)
+    expect(Object.keys(JSON.parse(readFileSync(file, 'utf8')))).toHaveLength(2001)
+  })
+
+  it('never drop a limit', async () => {
+    const held = { type: 'profile', profile: 'mine', writes: 'none' }
+    const all = Object.fromEntries(Array.from({ length: 2000 }, (_, i) => [`thr-${i}`, null]))
+    writeFileSync(file, JSON.stringify({ old: held, older: ASK, ...all }))
+    const known = notes()
+    await known.add('thr-new', null)
+    expect(await known.of('old')).toEqual(held)
+    expect(await known.of('older')).toEqual(ASK)
+    expect(await known.of('thr-0')).toBeUndefined()
   })
 
   it('give back no sandbox but a workspace-write one', async () => {
@@ -61,13 +72,67 @@ describe('the notes of Codex conversations', () => {
     expect(await known.of('nameless')).toEqual(nameless)
   })
 
-  it('that cannot be read are in the log, without what they hold; none yet is not a fault', async () => {
+  it('that cannot be read are in the log once, without what they hold; none yet is not a fault', async () => {
     expect(await notes().of('thr-1')).toBeUndefined()
     expect(warned).toEqual([])
     writeFileSync(file, '{"thr-secret')
-    expect(await notes().of('thr-1')).toBeUndefined()
+    const known = notes()
+    for (const id of ['thr-1', 'thr-2']) expect(await known.of(id)).toBe('unreadable')
     expect(warned).toEqual([
-      '[codex] could not read what earlier sessions may do; one without a message opens Read only'
+      `[codex] could not read what earlier sessions may do, so they open Read only until ${file} can be read`
     ])
+  })
+
+  it.each([
+    ['is broken', '{"thr-1'],
+    ['is no table', '[]']
+  ])('a file that %s is left as it is, and what is noted meanwhile counts', async (_, text) => {
+    writeFileSync(file, text)
+    const known = notes()
+    await known.add('thr-2', ASK)
+    await known.add('thr-3', null)
+    expect(readFileSync(file, 'utf8')).toBe(text)
+    expect(await known.of('thr-2')).toEqual(ASK)
+    expect(await known.of('thr-3')).toBeNull()
+    expect(await known.of('thr-1')).toBe('unreadable')
+  })
+
+  it('a read that fails once loses nothing', async () => {
+    const before = { 'thr-1': ASK, 'thr-2': ASK }
+    rmSync(file, { force: true })
+    mkdirSync(file) // EISDIR
+    const known = notes()
+    await known.add('thr-2', null)
+    rmSync(file, { recursive: true })
+    writeFileSync(file, JSON.stringify(before))
+    const all = await Promise.all(['thr-1', 'thr-2'].map((id) => known.of(id)))
+    expect(all).toEqual([ASK, null])
+    await known.add('thr-3', null)
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
+      ...before,
+      'thr-2': null,
+      'thr-3': null
+    })
+  })
+
+  it('one that cannot be written is in the log, and is written with the next', async () => {
+    const known = notes()
+    expect(await known.add('thr-1', ASK)).toBe(true)
+    rmSync(join(dir, 'codex'), { recursive: true })
+    expect(await known.add('thr-2', ASK)).toBe(false)
+    expect(warned).toEqual([`[codex] could not write down what a session may do in ${file}`])
+    expect(await known.of('thr-2')).toEqual(ASK)
+    mkdirSync(join(dir, 'codex'))
+    expect(await known.add('thr-3', null)).toBe(true)
+    expect(Object.keys(JSON.parse(readFileSync(file, 'utf8')))).toEqual(['thr-1', 'thr-2', 'thr-3'])
+  })
+
+  it('one that is there already is not lost by a write that fails', async () => {
+    const known = notes()
+    await known.add('thr-1', ASK)
+    rmSync(join(dir, 'codex'), { recursive: true })
+    expect(await known.add('thr-1', ASK)).toBe(true)
+    // By now nobody can say what is in the file.
+    expect(await known.add('thr-1', ASK)).toBe(false)
   })
 })

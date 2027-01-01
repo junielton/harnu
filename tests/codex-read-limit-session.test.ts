@@ -5,7 +5,7 @@
  * the profile as the config says it, unless the config comes along.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type {
   AdapterEvent,
@@ -76,16 +76,8 @@ const opened = (c: FakeCall, id: string, more: object = {}): void => {
   })
 }
 
-beforeEach(async () => {
-  ud = mkdtempSync(join(realTmpdir(), 'codex-hidden-'))
-  mkdirSync(join(ud, 'codex'))
-  codex = new FakeCodex()
-  notices = []
-  events = []
-  logged = []
-  says = {}
-  own = {}
-  turns = new Set()
+/** Harnu, from its start. */
+async function harnu(): Promise<void> {
   const line = (m: string): void => void logged.push(m)
   adapter = fakeCodexAdapter(codex, { trust: trustsAll })
   await adapter.start({
@@ -96,6 +88,18 @@ beforeEach(async () => {
     notice: (n) => void notices.push(n),
     servers: codex.servers
   })
+}
+beforeEach(async () => {
+  ud = mkdtempSync(join(realTmpdir(), 'codex-hidden-'))
+  mkdirSync(join(ud, 'codex'))
+  codex = new FakeCodex()
+  notices = []
+  events = []
+  logged = []
+  says = {}
+  own = {}
+  turns = new Set()
+  await harnu()
   let n = 0
   codex.on('thread/start', (c) => {
     const id = `thr-${++n}`
@@ -187,6 +191,19 @@ describe('a session where the operator’s profile hides files', () => {
       expect(mineIn(sent('thread/resume')[0])).toEqual(mineIn(sent('thread/start')[0]))
       expect(events.filter((e) => e.type === 'session.started')).toHaveLength(2)
       expect(JSON.stringify(events)).toContain('"readOnly":"holds"')
+    })
+
+    it('Read only comes back so when Harnu cannot read its notes', async () => {
+      await start({ posture: 'read-only' })
+      turns.add('thr-1')
+      await adapter.dispose()
+      writeFileSync(join(ud, 'codex', 'saved-settings.json'), '{"thr')
+      await harnu()
+      await again()
+      const [p] = sent('thread/resume')
+      expect(p).toMatchObject({ permissions: 'mine' })
+      expect(mineIn(p)).toEqual(mineIn(sent('thread/start')[0]))
+      expect(notices).toMatchObject([{ kind: 'warning', sessionId: 'row-1' }])
     })
 
     it('a posture chosen for one that is opened again names the profile', async () => {
@@ -581,6 +598,15 @@ describe('a conversation the operator opens in the terminal', () => {
     await start()
     script(codex.live()[0]).opened('thr-1')
     await vi.waitFor(() => expect(gotFor('thr-1').some((p) => by in p)).toBe(true))
+  })
+
+  it('/resume of one in the profile, while Harnu cannot read its notes, keeps it from writing', async () => {
+    hides('listed')
+    writeFileSync(join(ud, 'codex', 'saved-settings.json'), '{"thr')
+    await start()
+    script(codex.live()[0]).opened('old-1')
+    await vi.waitFor(() => expect(gotFor('old-1')).not.toEqual([]))
+    expect(gotFor('old-1')[0]).toHaveProperty('environments', [])
   })
 
   it('/resume of one an agent started leaves it as it is, as before', async () => {

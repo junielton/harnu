@@ -11,15 +11,19 @@
  * A session held to a permission profile that hides files (BUG-55) has the profile noted instead: Codex
  * keeps its name, and not what Harnu took from it.
  *
- * One file in Harnu's data folder. A conversation that was not written, or fell off the end, is opened
- * as Codex has it, or read-only when it has no turn.
+ * One file in Harnu's data folder. A conversation that was not written is opened as Codex has it, or
+ * read-only when it has no turn. While the file cannot be read, nobody can say what the others were started
+ * with: Harnu opens them read-only and leaves the file as it is. Only a missing file is an empty one.
  */
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { atomicWriteFile } from '../../mcp/atomic-write'
 import type { HeldProfile } from './read-limit'
 
-/** The oldest go first; one that is opened again is the newest. */
+/**
+ * Of those with no limit to give back, the oldest go first; one that is opened again is the newest. A limit
+ * is never dropped: without its note the conversation would come back with more than it had.
+ */
 const CAP = 2000
 
 /** A `workspaceWrite` policy as Codex's answers have it. Null: nobody chose what the session may do. */
@@ -29,10 +33,13 @@ export type SandboxToKeep = { type: 'workspaceWrite'; [field: string]: unknown }
 export type Noted = SandboxToKeep | HeldProfile
 
 export interface SavedSettings {
-  /** Undefined for a conversation Harnu knows nothing of. */
-  of(threadId: string): Promise<Noted | undefined>
-  /** Never rejects: what cannot be written still counts while Harnu runs. */
-  add(threadId: string, noted: Noted): Promise<void>
+  /** Undefined for a conversation Harnu knows nothing of; `unreadable` when its note may be in a file that cannot be read. */
+  of(threadId: string): Promise<Noted | undefined | 'unreadable'>
+  /**
+   * Never rejects: what cannot be written still counts while Harnu runs, and is tried again with the next
+   * one. False when it would be forgotten after that.
+   */
+  add(threadId: string, noted: Noted): Promise<boolean>
 }
 
 const isPolicy = (v: unknown): v is NonNullable<SandboxToKeep> =>
@@ -56,38 +63,81 @@ export function createSavedSettings(
   warn: (line: string) => void = () => {}
 ): SavedSettings {
   const file = join(dataDir, 'codex', 'saved-settings.json')
-  let loaded: Promise<Map<string, Noted>> | undefined
-  let writing: Promise<void> = Promise.resolve()
+  let known: Map<string, Noted> | undefined
+  /** Noted while the file could not be read. */
+  const meanwhile = new Map<string, Noted>()
+  let loading: Promise<void> | undefined
+  let told = false
+  let writing: Promise<unknown> = Promise.resolve()
+  /** Whether the file has all that is known. */
+  let whole = true
 
-  const load = (): Promise<Map<string, Noted>> =>
-    (loaded ??= readFile(file, 'utf8')
-      .then((text) => {
-        const all = Object.entries((JSON.parse(text) ?? {}) as Record<string, unknown>)
-        return new Map(all.map(([id, v]) => [id, isPolicy(v) || isHeldProfile(v) ? v : null]))
+  async function read(): Promise<void> {
+    try {
+      const text = await readFile(file, 'utf8').catch((err: NodeJS.ErrnoException) => {
+        if (err.code === 'ENOENT') return '{}'
+        throw err
       })
-      .catch((err: NodeJS.ErrnoException) => {
-        if (err.code !== 'ENOENT') {
-          warn(
-            '[codex] could not read what earlier sessions may do; one without a message opens Read only'
-          )
+      const all: unknown = JSON.parse(text)
+      if (typeof all !== 'object' || all === null || Array.isArray(all)) throw new Error('no table')
+      const noted = Object.entries(all).map(
+        ([id, v]) => [id, isPolicy(v) || isHeldProfile(v) ? v : null] as const
+      )
+      known = new Map([...noted, ...meanwhile])
+      if (meanwhile.size > 0) void write(known)
+    } catch {
+      // What was wrong can quote the file.
+      if (!told) {
+        warn(
+          `[codex] could not read what earlier sessions may do, so they open Read only until ${file} can be read`
+        )
+      }
+      told = true
+    }
+  }
+
+  /** Undefined while the file cannot be read, which the next one tries again. */
+  async function load(): Promise<Map<string, Noted> | undefined> {
+    if (!known) await (loading ??= read().finally(() => (loading = undefined)))
+    return known
+  }
+
+  function write(all: Map<string, Noted>): Promise<boolean> {
+    const written = writing.then(() =>
+      atomicWriteFile(file, JSON.stringify(Object.fromEntries(all)), 0o600).then(
+        () => (whole = true),
+        () => {
+          warn(`[codex] could not write down what a session may do in ${file}`)
+          return (whole = false)
         }
-        return new Map<string, Noted>()
-      }))
+      )
+    )
+    writing = written
+    return written
+  }
 
   return {
-    of: async (threadId) => (await load()).get(threadId),
+    of: async (threadId) => {
+      const all = await load()
+      if (all || meanwhile.has(threadId)) return (all ?? meanwhile).get(threadId)
+      return 'unreadable'
+    },
     async add(threadId, noted) {
-      const known = await load()
-      known.delete(threadId)
-      known.set(threadId, noted)
-      for (const id of known.keys()) {
-        if (known.size <= CAP) break
-        known.delete(id)
+      const all = await load()
+      if (!all) {
+        // Until the file can be read, this one opens Read only after a restart, like all in it.
+        meanwhile.set(threadId, noted)
+        return true
       }
-      writing = writing.then(() =>
-        atomicWriteFile(file, JSON.stringify(Object.fromEntries(known)), 0o600).catch(() => {})
-      )
-      await writing
+      const there = whole && JSON.stringify(all.get(threadId)) === JSON.stringify(noted)
+      all.delete(threadId)
+      all.set(threadId, noted)
+      let more = [...all.values()].filter((n) => n === null).length - CAP
+      for (const [id, n] of all) {
+        if (more <= 0) break
+        if (n === null) more -= Number(all.delete(id))
+      }
+      return (await write(all)) || there
     }
   }
 }

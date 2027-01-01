@@ -6476,6 +6476,7 @@
       "unreadableHookDescription": "O Harnu foi testado até a {tested}. Qualquer tool call que o Harnu não consiga ler é perguntada no próprio {client}.",
       "openedReadOnlyTitle": "Uma sessão do {client} abriu como Somente leitura",
       "openedReadOnlyDescription": "Ela ainda não tem mensagens, e o Harnu não sabe com que opções foi iniciada. Mude isso no terminal dela com /permissions.",
+      "notesUnreadableDescription": "O Harnu não consegue ler suas anotações sobre o que as sessões anteriores podem fazer, então não sabe com que opções esta foi iniciada. Mude isso no terminal dela com /permissions.",
       "shutTitle": "{client} não executa nada em uma conversa aberta no terminal",
       "shutDescription": "Seu perfil de permissões lista o que {client} pode ler. Em uma sessão com limites, uma conversa aberta no terminal não consegue manter essa lista. Inicie uma Nova sessão.",
       "reviewFailedTitle": "O {client} não conseguiu avaliar o que uma sessão pediu",

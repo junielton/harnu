@@ -272,7 +272,7 @@ describe('when Harnu does not know what it was started with', () => {
   it('the operator is told, once', async () => {
     const id = await start({ posture: 'bypass' })
     await adapter.dispose()
-    writeFileSync(join(ud, 'codex', 'saved-settings.json'), '{"thr')
+    writeFileSync(join(ud, 'codex', 'saved-settings.json'), '{}')
     await harnu()
     for (let i = 0; i < 2; i++) {
       await reopen(id)
@@ -292,6 +292,27 @@ describe('when Harnu does not know what it was started with', () => {
         params: { client: 'Codex CLI' }
       }
     ])
+  })
+
+  it('with a turn too, while its notes cannot be read; the operator is told, and the file stays', async () => {
+    const notes = join(ud, 'codex', 'saved-settings.json')
+    const id = await start({ posture: 'ask' })
+    memory.turn(id)
+    await adapter.dispose()
+    writeFileSync(notes, '{"thr')
+    await harnu()
+    for (let i = 0; i < 2; i++) {
+      await reopen(id)
+      expect(memory.live.get(id)).toEqual(READ_ONLY)
+      await quit()
+    }
+    expect(notices).toMatchObject([
+      {
+        titleKey: 'clients.notice.openedReadOnlyTitle',
+        descriptionKey: 'clients.notice.notesUnreadableDescription'
+      }
+    ])
+    expect(readFileSync(notes, 'utf8')).toBe('{"thr')
   })
 
   it('a host that cannot show it does not stop the session', async () => {

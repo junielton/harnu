@@ -257,8 +257,8 @@ interface Was {
   /** Its last turn. */
   last: unknown
   sandbox: SandboxToKeep | undefined
-  /** Nobody can say what it may do, so it is opened read-only. */
-  unknown?: true
+  /** Nobody can say what it may do, so it is opened read-only. Why: it has no turn, or the notes cannot be read. */
+  unknown?: 'blank' | 'unreadable'
 }
 
 /** Where a session of this posture may write, when Harnu chose that. */
@@ -708,16 +708,20 @@ export function openCodexSession(
 
   /**
    * Whether Harnu held this one to read only by its profile. Codex saved it with the profile alone, which
-   * can write. Not when the operator gave it something else in a terminal since.
+   * can write. Not when the operator gave it something else in a terminal since. While the notes cannot be
+   * read, one in a profile may have been such a one.
    */
   async function wasReadOnly(id: string): Promise<boolean> {
     const noted = await deps.saved.of(id)
-    if (!isHeldProfile(noted) || noted.writes !== 'none') return false
+    const unreadable = noted === 'unreadable'
+    if (!unreadable && (!isHeldProfile(noted) || noted.writes !== 'none')) return false
     const answer = await resumeThread(id).catch((err: unknown) => {
       if (wasDropped(err)) throw err
       return undefined
     })
-    return !answer || (canWrite(answer) && profileOf(answer) === noted.profile)
+    if (!answer) return true
+    const profile = profileOf(answer)
+    return canWrite(answer) && (unreadable ? profile !== undefined : profile === noted.profile)
   }
 
   const readLimitOf = (config: Promise<unknown>): Promise<ReadLimit | undefined> =>
@@ -1258,7 +1262,7 @@ export function openCodexSession(
    * the operator's whole profile keeps it: Codex saves its name.
    */
   async function note(answer: ThreadAnswer, id: string): Promise<void> {
-    if (bound?.id === id) return deps.saved.add(id, bound.to)
+    if (bound?.id === id) return void (await deps.saved.add(id, bound.to))
     const whole = bound !== undefined && profileOf(answer) !== undefined
     await deps.saved.add(id, chosen && !whole ? sandboxToKeep(answer) : null)
   }
@@ -1310,7 +1314,8 @@ export function openCodexSession(
 
   /**
    * What is sent to open a thread again, or to copy it. One with a turn has its settings saved, and so has
-   * one Codex was made to save them of. Of any other nobody can say what it may do, so it may only read.
+   * one Codex was made to save them of. Of any other nobody can say what it may do, so it may only read, and
+   * so may each of which Harnu's note cannot be read.
    */
   async function asItWas(
     asked: ThreadRequest,
@@ -1320,7 +1325,8 @@ export function openCodexSession(
     const turn = await step(sentence, () => lastTurn(id))
     const blank = turn === undefined
     const last = turn?.id
-    const noted = await deps.saved.of(id)
+    const found = await deps.saved.of(id)
+    const noted = found === 'unreadable' ? undefined : found
     const sandbox = isHeldProfile(noted) ? sandboxToKeep({}) : noted
     const was: Was = { blank, last, sandbox }
     if (asked.posture !== undefined) {
@@ -1335,10 +1341,12 @@ export function openCodexSession(
       const select = startedReadOnly(sandbox) && (await limitHere())?.hides === 'listed'
       return { opened: await hold(asked, select ? 'none' : writesIn(sandbox), { select }), was }
     }
-    if (!blank || sandbox !== undefined) return { opened: asked, was }
+    const unknown =
+      found === 'unreadable' ? found : blank && noted === undefined ? 'blank' : undefined
+    if (!unknown) return { opened: asked, was }
     return {
       opened: await hold({ ...asked, posture: 'read-only' }, 'none', { select: true }),
-      was: { blank, last, sandbox: sandboxToKeep({}), unknown: true }
+      was: { ...was, sandbox: sandboxToKeep({}), unknown }
     }
   }
 
@@ -1393,22 +1401,32 @@ export function openCodexSession(
       await deps.saved.add(id, bound.to)
     } else if (blank || sandbox !== undefined) await deps.saved.add(id, sandbox ?? null)
     chosen = !!sandbox || bound !== undefined
-    if (was.unknown) void tellUnknown()
+    if (was.unknown) void tellUnknown(was.unknown)
     return kept
   }
 
-  /** Once for a conversation: from here on Harnu has a note of it. */
-  async function tellUnknown(): Promise<void> {
+  /** Once for a conversation while Harnu runs: from here on Harnu has a note of it. */
+  async function tellUnknown(why: NonNullable<Was['unknown']>): Promise<void> {
+    const words = {
+      blank: {
+        description:
+          'It has no message yet, and Harnu does not know what it was started with. Change it in its terminal with /permissions.',
+        descriptionKey: 'clients.notice.openedReadOnlyDescription'
+      },
+      unreadable: {
+        description:
+          'Harnu cannot read its notes of what earlier sessions may do, so it does not know what this one was started with. Change it in its terminal with /permissions.',
+        descriptionKey: 'clients.notice.notesUnreadableDescription'
+      }
+    }
     try {
       await deps.notice?.({
         folderPath: req.cwd,
         sessionId: row,
         kind: 'warning',
         title: 'A Codex CLI session opened Read only',
-        description:
-          'It has no message yet, and Harnu does not know what it was started with. Change it in its terminal with /permissions.',
         titleKey: 'clients.notice.openedReadOnlyTitle',
-        descriptionKey: 'clients.notice.openedReadOnlyDescription',
+        ...words[why],
         params: { client: 'Codex CLI' }
       })
     } catch (err) {
