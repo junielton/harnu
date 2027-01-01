@@ -55,6 +55,8 @@ export interface LinkSearch {
 /** The most files one folder is listed with. */
 export const MAX_LISTED_FILES = 50_000
 const MAX_RESULTS = 8
+/** The most files one step of a search looks at on disk: it bounds what holds the main process. */
+const MAX_LOOKS_AT_ONCE = 128
 const GIT_TIMEOUT_MS = 15_000
 const GIT_MAX_BUFFER = 64 * 1024 * 1024
 
@@ -281,30 +283,57 @@ export async function listFolderFiles(folder: string, max = MAX_LISTED_FILES): P
 }
 
 /**
- * The first `limit` of `items` whose text holds every word: those that `starts` first, then by
- * `compare`. The list is never sorted whole, so that one key costs one pass over it.
+ * The `items` whose text holds every word, best first: those that `starts`, then by `compare`. They
+ * come from a heap, one as it is asked for, so that a few cost one pass over the list and thousands
+ * never rank it again.
  */
-export function rankLinkMatches<T>(
+export function* linkMatches<T>(
   items: readonly T[],
   words: readonly string[],
   text: (item: T) => string,
   starts: (item: T) => boolean,
-  compare: (a: T, b: T) => number,
-  limit: number
-): T[] {
-  const best: { item: T; first: boolean }[] = []
-  const order = (a: { item: T; first: boolean }, b: { item: T; first: boolean }): number =>
-    Number(b.first) - Number(a.first) || compare(a.item, b.item)
-  for (const item of items) {
+  compare: (a: T, b: T) => number
+): Generator<T, void> {
+  type Entry = { item: T; first: boolean; at: number }
+  const heap: Entry[] = []
+  items.forEach((item, at) => {
     const hay = text(item).toLowerCase()
-    if (!words.every((word) => hay.includes(word))) continue
-    const entry = { item, first: starts(item) }
-    if (best.length === limit && order(entry, best[limit - 1]) >= 0) continue
-    const at = best.findIndex((other) => order(entry, other) < 0)
-    best.splice(at < 0 ? best.length : at, 0, entry)
-    if (best.length > limit) best.pop()
+    if (words.every((word) => hay.includes(word))) heap.push({ item, first: starts(item), at })
+  })
+  const before = (a: Entry, b: Entry): boolean =>
+    (Number(b.first) - Number(a.first) || compare(a.item, b.item) || a.at - b.at) < 0
+  const sink = (from: number): void => {
+    for (let at = from; ;) {
+      let best = at
+      for (const child of [2 * at + 1, 2 * at + 2]) {
+        if (child < heap.length && before(heap[child], heap[best])) best = child
+      }
+      if (best === at) return
+      ;[heap[at], heap[best]] = [heap[best], heap[at]]
+      at = best
+    }
   }
-  return best.map((entry) => entry.item)
+  for (let at = (heap.length >> 1) - 1; at >= 0; at--) sink(at)
+  while (heap.length > 0) {
+    const top = heap[0]
+    const last = heap.pop()!
+    if (heap.length > 0) {
+      heap[0] = last
+      sink(0)
+    }
+    yield top.item
+  }
+}
+
+/** The next `count` of `matches`, or all that are left. */
+function take<T>(matches: Generator<T, void>, count: number): T[] {
+  const taken: T[] = []
+  while (taken.length < count) {
+    const next = matches.next()
+    if (next.done) break
+    taken.push(next.value)
+  }
+  return taken
 }
 
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
@@ -331,24 +360,23 @@ async function readFolder(boardPath: unknown): Listing['read'] {
 }
 
 /**
- * The best {@link MAX_RESULTS} of the files that a press would open. A listing holds symbolic
- * links too, and one that leaves the folder or ends in a directory is not a file of it. Only the
- * best are looked at on disk: those refused are left out and the rest ranked again, which keeps the
- * ranking's list short whatever the folder holds.
+ * The first {@link MAX_RESULTS} of `matches` that a press would open. A listing holds symbolic
+ * links too, and one that leaves the folder or ends in a directory is not a file of it. They are
+ * looked at on disk in order, in batches that grow while too many are refused.
  */
 async function bestThatOpen(
   folder: string,
-  rank: (refused: ReadonlySet<string>) => string[],
+  matches: Generator<string, void>,
   wanted: () => boolean
 ): Promise<string[]> {
-  const refused = new Set<string>()
-  for (;;) {
-    const best = rank(refused)
-    const found = await Promise.all(best.map((path) => fileAt(folder, path)))
-    const bad = best.filter((_, i) => found[i].status !== 'ok')
-    if (bad.length === 0 || !wanted()) return best
-    for (const path of bad) refused.add(path)
+  const best: string[] = []
+  for (let size = MAX_RESULTS; best.length < MAX_RESULTS && wanted(); size *= 2) {
+    const batch = take(matches, Math.min(size, MAX_LOOKS_AT_ONCE))
+    if (batch.length === 0) break
+    const found = await Promise.all(batch.map((path) => fileAt(folder, path)))
+    best.push(...batch.filter((_, i) => found[i].status === 'ok'))
   }
+  return best.slice(0, MAX_RESULTS)
 }
 
 /**
@@ -370,25 +398,25 @@ export async function searchCanvasLinks(
   if (mine !== begun) return { ...nothing, stale: true }
   if (read === null || words.length === 0) return nothing
 
-  const cards = rankLinkMatches(
-    read.cards,
-    words,
-    (c) => `${c.id} ${c.title}`,
-    (c) => c.id.toLowerCase().startsWith(typed),
-    (a, b) => cardNumber(b.id) - cardNumber(a.id) || byText(a.id, b.id),
+  const cards = take(
+    linkMatches(
+      read.cards,
+      words,
+      (c) => `${c.id} ${c.title}`,
+      (c) => c.id.toLowerCase().startsWith(typed),
+      (a, b) => cardNumber(b.id) - cardNumber(a.id) || byText(a.id, b.id)
+    ),
     MAX_RESULTS
   )
   const files = await bestThatOpen(
     read.folder,
-    (refused) =>
-      rankLinkMatches(
-        refused.size === 0 ? read.files : read.files.filter((path) => !refused.has(path)),
-        words,
-        (path) => path,
-        (path) => basename(path).toLowerCase().startsWith(typed),
-        byText,
-        MAX_RESULTS
-      ),
+    linkMatches(
+      read.files,
+      words,
+      (path) => path,
+      (path) => basename(path).toLowerCase().startsWith(typed),
+      byText
+    ),
     () => mine === begun
   )
   if (mine !== begun) return { ...nothing, stale: true }

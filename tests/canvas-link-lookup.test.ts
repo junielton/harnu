@@ -21,7 +21,7 @@ vi.mock('../src/main/markdown-read', async (importOriginal) => {
 import {
   listFolderFiles,
   lookupCanvasLinks,
-  rankLinkMatches,
+  linkMatches,
   searchCanvasLinks,
   type LinkAnswer
 } from '../src/main/canvas-links'
@@ -457,17 +457,41 @@ describe('the search', () => {
     expect((await second).files.map((f) => f.path)).toEqual(['docs/plan.md'])
   })
 
+  it('passes thousands of entries that do not open in one key', async () => {
+    mkdirSync(join(repo, 'aa'))
+    mkdirSync(join(repo, 'zz'))
+    // Links to a directory rank before every file, and none of them opens.
+    for (let i = 0; i < 8_000; i++) symlinkSync(join(repo, 'docs'), join(repo, 'aa', `file-${i}`))
+    for (let i = 0; i < 30_000; i++) writeFileSync(join(repo, 'zz', `file-${i}`), '')
+    expect(await files('nothing-of-this-name', 12)).toEqual([])
+    let last = performance.now()
+    let stall = 0
+    const beat = setInterval(() => {
+      stall = Math.max(stall, performance.now() - last)
+      last = performance.now()
+    }, 2)
+    const started = performance.now()
+    const got = await files('file', 12)
+    const took = performance.now() - started
+    clearInterval(beat)
+    expect(got).toEqual([0, 1, 10, 100, 1000, 10000, 10001, 10002].map((i) => `zz/file-${i}`))
+    console.info(`searched in ${Math.round(took)} ms, longest stall ${Math.round(stall)} ms`)
+    // Measured well under both; the bounds are for a busy machine.
+    expect(took).toBeLessThan(4_000)
+    expect(stall).toBeLessThan(250)
+  }, 120_000)
+
   it('ranks 50,000 files without holding the window', () => {
     const many = Array.from({ length: 50_000 }, (_, i) => `src/module-${i % 500}/file-${i}.ts`)
     const started = performance.now()
-    const got = rankLinkMatches(
+    const matches = linkMatches(
       many,
       ['file'],
       (path) => path,
       (path) => path.split('/').pop()!.startsWith('file'),
-      (a, b) => (a < b ? -1 : a > b ? 1 : 0),
-      8
+      (a, b) => (a < b ? -1 : a > b ? 1 : 0)
     )
+    const got = Array.from({ length: 8 }, () => matches.next().value)
     const took = performance.now() - started
     expect(got).toHaveLength(8)
     expect(got[0]).toBe('src/module-0/file-0.ts')
