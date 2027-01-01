@@ -7344,7 +7344,8 @@ stored `align: center`, so the text does not move.
 
 **A box grows to fit.** Only acts by hand grow a box: choosing an icon, the end of a visit that
 opened the subtitle field and changed something (and left a subtitle), and keeping a part of a
-text on a box that had no row or is narrower than its row needs. A box that shows its icon, whole
+text, adding a link or choosing a model or an effort on a box that had no row or is narrower than
+its row needs. A box that shows its icon, whole
 name and whole subtitle above its row, and is wide enough for the row, keeps its size. Losing the
 last extra keeps it too. Otherwise, in whole units from its size
 rounded up, the first size that shows them: (1) its height, widths up to **316** (icon beside)
@@ -7371,7 +7372,7 @@ still opens it.
 
 The button is `role="button"` with the tooltip and accessible name "Open the text", or "Fold the
 text" while it is open. Like everything on the board it takes no keyboard focus. The row's right
-end, the model's place, draws nothing yet.
+end is the planned model's place (below).
 
 **The link chips (canvas links S-3).** The box's links, in the order of the list, right of the text
 button (8px after it; 10px from the left edge on a box with no text).
@@ -7386,12 +7387,29 @@ button (8px after it; 10px from the left edge on a box with no text).
 
 Only whole chips show: as many as fit before "+n", and never past 10px from the right edge. A box
 too narrow for "+n" alone draws none. One pure function decides (`fitChips` in
-`shared/canvas-box-extras.ts`), with a width kept free at the right for later words, 0 today. A
-chip is `role="button"`; its tooltip and accessible name are the whole reference (`#743` for a pull
+`shared/canvas-box-extras.ts`), with the width of the planned model's words kept free at the
+right. A chip is `role="button"`; its tooltip and accessible name are the whole reference (`#743` for a pull
 request), followed on a card or pull request chip by " · " and its state in words (below), and "+n" is named "{n} more links". In an exported SVG a chip's title and name are the
 name drawn in it: a file holds only what is drawn. Like the text button it works in Select and Hand, a
 press and release under **4px** opens, more is a drag, the press selects nothing, and a
 double-click on the row never opens the name. A chip opens its link; "+n" opens the links popover.
+
+**The planned model (canvas links S-5).** At the right end of the row, ending 12px from the right
+edge, as a right-aligned name of the box does, and centred in the row, the box's planned model and
+effort in words, "sonnet · high", or the one of the two that is set: 11px (the subtitle's size),
+weight 400, `--text-3`. The row's left end stays 10px. A model's name past 14 characters is 13 and
+"…". The tooltip and accessible name are the whole words. A name over the 64 characters a session
+and the popover take, as only a hand-written file can hold, is cut there to 63 and "…"; the file
+is not changed by it. Every cut in the row counts what a person sees as one character, so an emoji
+or a letter with its accents is never split.
+
+- **Room.** The row's least width counts the words and their 12px right end, so a box grows for
+  them and the chips take what is left. In a box narrower than that, whoever made it so, the chips go into "+n" first;
+  then the words are cut with "…" to what the text button and "+n" leave, and "+n" stays. With no
+  room for "…" itself the words are not drawn.
+- **Not a button.** A press on the words is a press on the box. It is a plan and starts nothing.
+- **Pictures.** The picture, the PNG and the SVG draw the words as the pane does. In an exported
+  SVG their title is the words drawn: a file holds only what is drawn.
 
 **Opening a link.** A card opens its detail on the project's roadmap board. A pull request the PR
 stack holds as open is shown there, marked; any other opens on GitHub in the system browser. When the
@@ -7613,7 +7631,10 @@ module. Absolute to the viewport, so it neither pans nor zooms.
 - **Content (canvas shapes S-1).** When everything selected is a box, the first group, headed
   "Content": a grid of two columns of 24px buttons with a word, each half the panel's width,
   `text-text-2` 11px on a 1px `--border`, hover `bg-surface-2 text-text`; a last one alone takes
-  the left column. **Links** is the fourth: with one box it opens the links popover
+  the left column. **Model** is the fifth: with one box or more it opens the model popover below
+  (`aria-haspopup="dialog"`, `aria-expanded`); when a selected box holds a `run` made by a newer
+  Harnu it is `aria-disabled`, tooltip "This content was made by a newer Harnu". **Links** is the
+  fourth: with one box it opens the links popover
   (`aria-haspopup="dialog"`, `aria-expanded`); with more it is `aria-disabled`, tooltip "Select one
   box to link it", and on a box whose links were made by a newer Harnu "This content was made by a
   newer Harnu". **Text** is the third: with one box it opens that box's text sheet (on a box
@@ -7630,6 +7651,23 @@ module. Absolute to the viewport, so it neither pans nor zooms.
   for hyphens, first letter capital). A choice applies to every selected box in one undo step and
   closes it. Focus starts on the checked option or "No icon"; arrows move by row and stop at the
   edges; `Enter`/`Space` choose; `Esc` and `Tab` close and the focus returns to the Icon button.
+- **Model popover** (`CanvasRunPicker.vue`, canvas links S-5). The popover of the panel
+  (below), 224px wide. Two groups headed by an Eyebrow, "Model" and "Effort": the options of
+  `lib/launch-options.ts`, the one list the roadmap board and the startup dialog offer too, each
+  a 24px button with its value as written, 11px monospace, wrapping to more rows.
+  - An option that every selected box has is pressed (`aria-pressed="true"`, `bg-accent-soft
+text-accent`); with different values none is. A model that is not in the list is shown first,
+    pressed, when the boxes share it, breaking to more lines when it must; past 64 characters it is
+    cut as the tooltip is, so the popover keeps its size, and pressing it still takes it away.
+  - Pressing an option sets it on every selected box; pressing a pressed one takes it away from
+    all of them. Each press is one undo step, which holds the growth of every box that needed it,
+    and the popover stays open so that both can be chosen. Either makes the box's whole `run` the
+    operator's, and taking both away removes it. What a press writes is the model, the effort and
+    whose it is, nothing else: a value that was not on the screen never comes back.
+  - Under the groups, 11px `--text-3`: "Planned only. It does not start a session."
+  - Focus starts on the first pressed option, or the first one. `ArrowLeft` / `ArrowRight` move
+    within a group, `ArrowUp` / `ArrowDown` go to the other one, and both stop at the edges.
+    `Enter`/`Space` press; `Esc` and `Tab` close and the focus returns to the Model button.
 - **Groups.** One group per key (the two head keys share one, "Heads"), each headed by an
   Eyebrow label (`.eyebrow`, `--text-4`).
   Options are 24px buttons: active `bg-accent-soft text-accent` + `aria-checked="true"`,

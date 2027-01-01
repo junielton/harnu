@@ -65,10 +65,7 @@ import type {
   ArtifactKey,
   GeneratorPromptLabels
 } from '../../../preload'
-
-/** Model/effort catalogs for the dispatch override picker — mirror `ClaudeBootForm`'s. */
-const MODEL_OPTIONS = ['opus', 'sonnet', 'haiku', 'fable']
-const EFFORT_OPTIONS = ['low', 'medium', 'high', 'xhigh', 'max']
+import { LAUNCH_EFFORTS, LAUNCH_MODELS } from '../lib/launch-options'
 
 /**
  * The `dispatched-with` audit line (T97 §10.1 Q13) — renderer-local mirror of
@@ -1619,13 +1616,13 @@ async function doClose(card: RoadmapCard): Promise<void> {
           <div class="flex flex-wrap items-center gap-3">
             <SegmentedControl
               v-model="dispatchConfirm.routing.model"
-              :options="MODEL_OPTIONS.map((m) => ({ value: m, label: m, mono: true }))"
+              :options="LAUNCH_MODELS.map((m) => ({ value: m, label: m, mono: true }))"
               size="sm"
               :aria-label="$t('roadmap.dispatch.routingModel')"
             />
             <SegmentedControl
               v-model="dispatchConfirm.routing.effort"
-              :options="EFFORT_OPTIONS.map((e) => ({ value: e, label: e, mono: true }))"
+              :options="LAUNCH_EFFORTS.map((e) => ({ value: e, label: e, mono: true }))"
               size="sm"
               :aria-label="$t('roadmap.dispatch.routingEffort')"
             />

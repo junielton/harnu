@@ -409,6 +409,35 @@ describe('costs nothing more', () => {
     expect(calls.length).toBeGreaterThanOrEqual(110)
   }, 120_000)
 
+  it('a board told of an earlier failure asks when that failure has aged, not a full age later', async () => {
+    fakeReader(ghError({ code: 1, stderr: 'HTTP 502: Bad Gateway' }))
+    await readCanvas()
+    expect(reads()).toBe(1)
+    await pass(40_000)
+    // The board is given the failure `read_canvas` met 40 s ago: 19 s of its age are left.
+    await watching('1:a', trees[0])
+    expect(reads()).toBe(1)
+    await pass(21_000)
+    await until('the failure has aged', () => reads() === 2)
+  }, 60_000)
+
+  it('after a failure of the PR stack’s own read, one read_canvas asks once more', async () => {
+    fakeReader(ghError({ code: 1, stderr: 'HTTP 502: Bad Gateway' }))
+    await loadPrStack(main, [], {})
+    expect(calls).toHaveLength(2)
+    for (let i = 0; i < 10; i++) await readCanvas()
+    expect(calls).toHaveLength(4)
+  })
+
+  it('a paused read is not held as a failed one: the next ask after the pause reads', async () => {
+    paused = true
+    expect(new Set(await readCanvas())).toEqual(new Set(['Status not known']))
+    expect(calls).toHaveLength(0)
+    paused = false
+    expect(await readCanvas()).toContain('Merged')
+    expect(calls).toHaveLength(2)
+  })
+
   it('leaves an open roadmap board getting its own changes', async () => {
     vi.useRealTimers()
     putCard('T1', 'backlog')
@@ -682,6 +711,31 @@ describe('a cards folder that is taken away', () => {
     }
   }, 180_000)
 
+  it('misses no card written during its first read: 1,000 cards, 20 tries', async () => {
+    for (let i = 0; i < 1000; i++) putCard(`T${2000 + i}`, 'backlog')
+    let stale = 0
+    for (let i = 0; i < 20; i++) {
+      canvasLinkStatus.closeAll()
+      told = []
+      // `T1-…` sorts before the thousand others, so it is the first one read.
+      putCard('T1', 'ready')
+      const opened = watchCanvasLinks(
+        '1:a',
+        join(trees[0], BOARD),
+        [{ kind: 'card', ref: 'T1' }],
+        (changed) => told.push(...changed.map((c) => c.state))
+      )
+      await sleep(3 + i * 2)
+      putCard('T1', 'done')
+      const answer = (await opened).map((c) => c.state)
+      const last = (): string => told[told.length - 1] ?? answer[0]
+      const deadline = Date.now() + 1500
+      while (last() !== 'done' && Date.now() < deadline) await sleep(10)
+      if (last() !== 'done') stale++
+    }
+    expect(stale).toBe(0)
+  }, 120_000)
+
   it('is followed through rm -rf and mkdir from a shell', async () => {
     const file = join(cardDir(), 'T320-made-up.md')
     putCard('T320', 'ready')
@@ -822,6 +876,55 @@ describe('the watch', () => {
     expect(sent).toEqual(['done', 'backlog'])
     status.closeAll()
   }, 20_000)
+
+  it('keeps the cards it knew when the project is gone and a board is shown again', async () => {
+    putCard('T1', 'ready')
+    const status = createLinkStatus(deps())
+    const sent: string[] = []
+    const hear = (changed: LinkStateEntry[]): void => void sent.push(...changed.map((c) => c.state))
+    await status.watch('1:a', 'x', one, hear)
+    await sleep(400)
+    rmSync(main, { recursive: true, force: true })
+    expect(await status.watch('1:a', 'x', one, hear)).toEqual([
+      { kind: 'card', ref: 'T1', state: 'ready' }
+    ])
+    // The same through an event of the folder.
+    change()
+    await sleep(400)
+    expect(sent).toEqual([])
+    status.closeAll()
+  })
+
+  it('reads the cards once more when the watch is first opened, and not again', async () => {
+    putCard('T1', 'ready')
+    const own = deps()
+    const status = createLinkStatus({
+      ...own,
+      // A write that lands between the first read and the watch: no event announces it.
+      watchDir: (dir, changed, gone, top) => {
+        const watcher = own.watchDir(dir, changed, gone, top)
+        putCard('T1', 'done')
+        return watcher
+      }
+    })
+    const sent: string[] = []
+    const hear = (changed: LinkStateEntry[]): void => void sent.push(...changed.map((c) => c.state))
+    expect(await status.watch('1:a', 'x', one, hear)).toEqual([
+      { kind: 'card', ref: 'T1', state: 'ready' }
+    ])
+    await sleep(500)
+    expect(sent).toEqual(['done'])
+
+    // A pane that joins a watch already open brings no read after its own.
+    putCard('T1', 'review')
+    expect(await status.watch('1:b', 'x', one, hear)).toEqual([
+      { kind: 'card', ref: 'T1', state: 'review' }
+    ])
+    putCard('T1', 'backlog')
+    await sleep(500)
+    expect(sent).toEqual(['done', 'review'])
+    status.closeAll()
+  })
 
   it.each(['render-process-gone', 'did-navigate', 'destroyed'])(
     'of a window is let go on %s',

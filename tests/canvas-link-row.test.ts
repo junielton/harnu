@@ -109,3 +109,46 @@ describe('the chips of a box', () => {
     expect(at('linkChip0', 'harnuChip', 280, 20).display).toBe('none')
   })
 })
+
+describe('the planned model in the row (S-5)', () => {
+  const run = { model: 'sonnet', effort: 'medium', by: 'operator' }
+  const withRun = (links: unknown[], over: Partial<CanvasNode> = {}): Record<string, unknown> =>
+    cell(links, { props: { links, run }, ...over })
+  const files = ['a.md', 'b.md', 'c.md'].map((ref) => link('file', ref))
+  const at = (spec: Record<string, unknown>, width: number): Record<string, unknown> =>
+    drawn('harnuRun', attrsOf(spec).runWords.harnuRun, { width, height: 80 })
+
+  it('is drawn 12 in from the right end, as a right-aligned name, with the whole words as its name', () => {
+    const attrs = attrsOf(withRun([]))
+    expect(attrs.run['data-canvas-run']).toBe('')
+    expect(attrs.run.title).toBe('sonnet · medium')
+    expect(attrs.run['aria-label']).toBe('sonnet · medium')
+    expect(attrs.run.role).toBeUndefined()
+    expect(attrs.runWords.textAnchor).toBe('end')
+    expect(at(withRun([]), 280)).toMatchObject({
+      text: 'sonnet · medium',
+      transform: 'translate(268, 68)'
+    })
+  })
+
+  it('is cut only when the box is too narrow for the words and "+n"', () => {
+    // 15 characters at the estimate of 11 × 0.62 are about 102 wide; with "+n" they need 158.
+    expect(at(withRun(files), 170).text).toBe('sonnet · medium')
+    const narrow = String(at(withRun(files), 132).text)
+    expect(narrow).toMatch(/^sonn?.*…$/)
+    expect(at(withRun(files), 60).text).toBe('')
+  })
+
+  it('has its width kept free of the chips', () => {
+    const spec = withRun(files)
+    const value = attrsOf(spec).linkMore.harnuMore
+    const fit = drawn('harnuMore', value, { width: 170, height: 80 })
+    expect(fit.transform).toBe('translate(10, 60)')
+  })
+
+  it('is not drawn on a box without a planned model, and hides with the row', () => {
+    expect(attrsOf(cell(files)).run).toBeUndefined()
+    expect(drawn('harnuRow', true, { width: 280, height: 20 }).display).toBe('none')
+    expect(attrsOf(withRun([])).run.harnuRow).toBe(true)
+  })
+})

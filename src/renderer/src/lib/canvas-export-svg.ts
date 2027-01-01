@@ -7,7 +7,7 @@
  * style.
  */
 
-import { LINK_CHIP } from '../components/canvas/canvas-row'
+import { LINK_CHIP, RUN_WORDS } from '../components/canvas/canvas-row'
 import { xmlSafe } from '../components/canvas/canvas-xml'
 
 /**
@@ -347,13 +347,14 @@ function prefixIds(root: Element): (prefix: string) => void {
 }
 
 /**
- * A link chip's title in the file is the name drawn in it. The pane's title is the whole address or
- * path, for its tooltip, and a file holds only what is drawn. "+n" says its count, as it is.
+ * A link chip's title in the file is the name drawn in it, and the planned model's is the words
+ * drawn. The pane's titles are the whole address, path or model name, for their tooltips, and a
+ * file holds only what is drawn. "+n" says its count, as it is.
  */
 function nameChipsAsDrawn(pairs: readonly (readonly [Element, Element])[]): void {
   for (const [from, to] of pairs) {
     const chip = from.localName === 'title' ? from.parentElement : null
-    if (!chip?.hasAttribute(LINK_CHIP)) continue
+    if (!chip?.hasAttribute(LINK_CHIP) && !chip?.hasAttribute(RUN_WORDS)) continue
     to.textContent = chip.querySelector('text')?.textContent ?? ''
   }
 }

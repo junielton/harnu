@@ -7,6 +7,7 @@ import { useClaudeBootStore } from '../stores/claudeBoot'
 import { useRoutingPolicyStore } from '../stores/routingPolicy'
 import { useFocusTrap } from '../composables/useFocusTrap'
 import ClaudeBootForm from './ClaudeBootForm.vue'
+import { LAUNCH_EFFORTS, LAUNCH_MODELS } from '../lib/launch-options'
 import SegmentedControl from './ui/SegmentedControl.vue'
 import type { ClaudeBootConfig, RoutingTable, RoutingEntry } from '../../../preload'
 import Button from './ui/Button.vue'
@@ -46,9 +47,6 @@ const HARDCODED_ROUTING_DEFAULTS: Record<RoutingKind, RoutingEntry> = {
   review: { model: 'opus', effort: 'high' },
   chore: { model: 'sonnet', effort: 'high' }
 }
-
-const ROUTING_MODEL_OPTIONS = ['opus', 'sonnet', 'haiku', 'fable']
-const ROUTING_EFFORT_OPTIONS = ['low', 'medium', 'high', 'xhigh', 'max']
 
 const routingTable = ref<RoutingTable>({})
 let routingSaveTimer: ReturnType<typeof setTimeout> | null = null
@@ -282,7 +280,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
                 {{ kind === 'default' ? t('routingPolicy.defaultRow') : kind }}
               </span>
               <SegmentedControl
-                :options="ROUTING_MODEL_OPTIONS.map((m) => ({ value: m, label: m, mono: true }))"
+                :options="LAUNCH_MODELS.map((m) => ({ value: m, label: m, mono: true }))"
                 :model-value="routingEntry(kind).model"
                 :inherited-value="
                   kind === 'default' ? undefined : HARDCODED_ROUTING_DEFAULTS[kind].model
@@ -294,7 +292,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
                 @update:model-value="setRoutingField(kind, 'model', $event as string | undefined)"
               />
               <SegmentedControl
-                :options="ROUTING_EFFORT_OPTIONS.map((e) => ({ value: e, label: e, mono: true }))"
+                :options="LAUNCH_EFFORTS.map((e) => ({ value: e, label: e, mono: true }))"
                 :model-value="routingEntry(kind).effort"
                 :inherited-value="
                   kind === 'default' ? undefined : HARDCODED_ROUTING_DEFAULTS[kind].effort

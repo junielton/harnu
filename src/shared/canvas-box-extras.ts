@@ -47,11 +47,15 @@ export const MAX_SESSION_LINKS = 8
 
 const MAX_FILE_REF_CHARS = 1000
 const MAX_URL_REF_CHARS = 2000
-const MODEL_RE = /^[A-Za-z0-9._:/[\]-]{1,64}$/
+/** The longest model name a session or the popover writes. */
+const MAX_MODEL_CHARS = 64
+const MODEL_RE = new RegExp(`^[A-Za-z0-9._:/[\\]-]{1,${MAX_MODEL_CHARS}}$`)
 
 /** The row at the bottom of a box that holds an extra, in board units. */
 export const ROW_HEIGHT = 24
 export const ROW_PADDING = 10
+/** Free right of the planned model's words: where a right-aligned name of a box ends. */
+export const ROW_WORDS_END = 12
 export const ROW_GAP = 8
 export const ROW_TEXT_BUTTON_WIDTH = 30
 /** The one "+n" chip the least width of a box with links counts. */
@@ -204,16 +208,53 @@ function canParse(url: string): boolean {
 
 // ---- the row ---------------------------------------------------------------
 
+/** What a reader calls characters, so that no cut splits an emoji or an accented letter. */
+const seen = new Intl.Segmenter()
+
 /** A name in the row, of a model or a link: past 14 characters, 13 and an ellipsis. */
 export function rowName(name: string): string {
-  return name.length > ROW_NAME_CHARS ? `${name.slice(0, ROW_NAME_CHARS - 1)}…` : name
+  if (name.length <= ROW_NAME_CHARS) return name
+  const kept: string[] = []
+  for (const { segment } of seen.segment(name)) {
+    if (kept.length === ROW_NAME_CHARS) return `${kept.slice(0, -1).join('')}…`
+    kept.push(segment)
+  }
+  return name
 }
 
-/** "sonnet · high", or the one of the two that is set. */
+/**
+ * A model's name where it is shown whole. Only a hand-written file holds one over the limit a
+ * session and the popover have, and that one is cut to the limit.
+ */
+export function shownModel(name: string): string {
+  if (name.length <= MAX_MODEL_CHARS) return name
+  let kept = ''
+  for (const { segment } of seen.segment(name)) {
+    if (kept.length + segment.length >= MAX_MODEL_CHARS) break
+    kept += segment
+  }
+  return `${kept}…`
+}
+
+const joinRun = (model: string | undefined, effort: string | undefined): string =>
+  [model, effort].filter((word) => word !== undefined).join(' · ')
+
+/** The planned model in words, as the tooltip of the row's words says it. */
+export function runTitle(run: { model?: string; effort?: string }): string {
+  return joinRun(run.model === undefined ? undefined : shownModel(run.model), run.effort)
+}
+
+/** "sonnet · high", or the one of the two that is set, as the row writes it. */
 export function runWords(run: { model?: string; effort?: string }): string {
-  return [run.model === undefined ? undefined : rowName(run.model), run.effort]
-    .filter((word) => word !== undefined)
-    .join(' · ')
+  const model = run.model === undefined ? undefined : rowName(shownModel(run.model))
+  return joinRun(model, run.effort)
+}
+
+/** The widest the model's words may be in a box `width` wide: what the text button and "+n" leave. */
+export function runRoom(width: number, text: boolean, links: boolean): number {
+  const taken =
+    (text ? ROW_TEXT_BUTTON_WIDTH + ROW_GAP : 0) + (links ? ROW_MORE_CHIP_WIDTH + ROW_GAP : 0)
+  return Math.max(0, width - ROW_PADDING - ROW_WORDS_END - taken)
 }
 
 /**
@@ -228,7 +269,8 @@ export function leastRowWidth(props: Props | undefined, measure: (text: string) 
   if (run) widths.push(measure(runWords(run)))
   if (widths.length === 0) return 0
   const between = ROW_GAP * (widths.length - 1)
-  return Math.ceil(widths.reduce((sum, w) => sum + w, 2 * ROW_PADDING + between))
+  const ends = ROW_PADDING + (run ? ROW_WORDS_END : ROW_PADDING)
+  return Math.ceil(widths.reduce((sum, w) => sum + w, ends + between))
 }
 
 // ---- the link chips --------------------------------------------------------
@@ -275,7 +317,7 @@ export function fitChips(
   reserved = 0
 ): ChipFit {
   const start = ROW_PADDING + (text ? ROW_TEXT_BUTTON_WIDTH + ROW_GAP : 0)
-  const end = width - ROW_PADDING - (reserved > 0 ? reserved + ROW_GAP : 0)
+  const end = width - (reserved > 0 ? ROW_WORDS_END + reserved + ROW_GAP : ROW_PADDING)
   const at: number[] = []
   let next = start
   for (const chip of chips) {
@@ -359,6 +401,41 @@ export function removeOperatorLink(
     props,
     linkList(props).filter((_, i) => i !== at)
   )
+}
+
+// ---- the model the operator plans ------------------------------------------
+
+/** Is `run` not an object: made by a newer Harnu, so that nothing here writes on it? */
+export function runIsForeign(props: Props | undefined): boolean {
+  return !hasKeyType('run', props?.run)
+}
+
+/**
+ * `props` with this half of the planned model set, or taken away (`undefined`), by the operator.
+ * What is written is the model, the effort and whose it is, from what was on the screen: nothing
+ * else of the old `run` survives. With neither half left it is removed. Nothing to take away, or a
+ * `run` this version cannot write on, gives back `props` itself.
+ */
+export function writeOperatorRun(
+  props: Record<string, unknown> | undefined,
+  field: 'model' | 'effort',
+  value: string | undefined
+): Record<string, unknown> | undefined {
+  if (runIsForeign(props)) return props
+  const shown = shownRun(props?.run)
+  if (value === undefined && shown?.[field] === undefined) return props
+  const model = field === 'model' ? value : shown?.model
+  const effort = field === 'effort' ? value : shown?.effort
+  const out: Record<string, unknown> = { ...props }
+  if (model === undefined && effort === undefined) delete out.run
+  else {
+    out.run = {
+      ...(model === undefined ? {} : { model }),
+      ...(effort === undefined ? {} : { effort }),
+      by: 'operator'
+    }
+  }
+  return Object.keys(out).length === 0 ? undefined : out
 }
 
 // ---- what the operator writes ----------------------------------------------

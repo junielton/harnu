@@ -135,6 +135,12 @@ function ellipsize(line: string, width: number, measure: (text: string) => numbe
   return kept + ELLIPSIS
 }
 
+/** `words` as they show in `room`: whole, cut with "…", or nothing when not even "…" fits. */
+export function cutToRoom(words: string, room: number, measure: (text: string) => number): string {
+  if (measure(words) <= room) return words
+  return measure(ELLIPSIS) <= room ? ellipsize(words, room, measure) : ''
+}
+
 /**
  * `label` as at most `maxLines` lines no wider than `width`. A line break already in the label
  * is kept, words wrap at spaces, and text that does not fit ends in an ellipsis.
