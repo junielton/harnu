@@ -36,6 +36,11 @@
   --color-red-soft: rgba(209, 113, 124, 0.1);
   --color-warning: #c08a3e;
   --color-green-line: rgba(122, 148, 85, 0.35);
+
+  /* artifact owner marks (design.md §6 "Artifact owner icon", §9): "belongs to the selected session" is the
+   * accent and "origin unknown" the muted text; a theme that falls under 3:1 overrides below. */
+  --color-artifact-own: var(--color-accent);
+  --color-artifact-unknown: var(--color-text-3);
   --color-red-line: rgba(209, 113, 124, 0.3);
   --color-warning-soft: rgba(192, 138, 62, 0.1);
   --color-warning-line: rgba(192, 138, 62, 0.3);
@@ -329,6 +334,9 @@
   --term-ansi-bright-magenta: #bb9af7;
   --term-ansi-bright-cyan: #7dcfff;
   --term-ansi-bright-white: #c0caf5;
+
+  /* 3:1 for the unknown owner mark (design.md §9). */
+  --color-artifact-unknown: var(--color-text-2);
 }
 
 :root[data-theme='dracula'] {
@@ -403,6 +411,9 @@
   --term-ansi-bright-magenta: #ff92df;
   --term-ansi-bright-cyan: #a4ffff;
   --term-ansi-bright-white: #ffffff;
+
+  /* 3:1 for the unknown owner mark (design.md §9). */
+  --color-artifact-unknown: var(--color-text-2);
 }
 
 :root[data-theme='catppuccin-mocha'] {
@@ -554,6 +565,9 @@
   --term-ansi-bright-magenta: #ea76cb;
   --term-ansi-bright-cyan: #179299;
   --term-ansi-bright-white: #bcc0cc;
+
+  /* 3:1 on the pane bar and the seal (design.md §9). */
+  --color-artifact-own: color-mix(in oklab, var(--color-accent), var(--color-text) 35%);
 }
 
 :root[data-theme='one-dark'] {
@@ -929,6 +943,9 @@
   --term-ansi-bright-magenta: #8f3f71;
   --term-ansi-bright-cyan: #427b58;
   --term-ansi-bright-white: #3c3836;
+
+  /* 3:1 on the pane bar and the seal (design.md §9). */
+  --color-artifact-own: color-mix(in oklab, var(--color-accent), var(--color-text) 10%);
 }
 
 :root[data-theme='nord'] {

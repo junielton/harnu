@@ -8,6 +8,7 @@ export { livePtyIdFor, shouldMarkExited } from '../lib/session-host'
 </script>
 
 <script setup lang="ts">
+import TerminalSeal from './TerminalSeal.vue'
 import { computed, ref, watch, onBeforeUnmount, onMounted, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useSessionsStore } from '../stores/sessions'
@@ -202,11 +203,14 @@ onBeforeUnmount(() => {
     ref="rootEl"
     class="relative h-full w-full"
     :data-focus-region="registerFocus ? hostId : undefined"
+    :data-terminal-session="shownId ?? undefined"
     @dragover="onDragOver"
     @dragleave="onDragLeave"
     @drop="onDrop"
   >
     <div ref="termEl" class="h-full w-full bg-bg" :style="padded ? terminalInsetStyle() : ''" />
+    <!-- Floats over the text: it takes no row and no column from the grid. -->
+    <TerminalSeal v-if="shownId" :key="shownId" :session-id="shownId" />
     <!-- Drop affordance (file-explorer Cluster B): ring + centered hint so the
          drag-a-file-onto-a-session capability is discoverable. `pointer-events-none`
          keeps the overlay out of the drag hit-testing so it never triggers a

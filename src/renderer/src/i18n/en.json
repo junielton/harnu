@@ -159,6 +159,7 @@
     }
   },
   "tabs": {
+    "ownerMark": "Owns the artifact on screen",
     "list": "Tabs of this group",
     "close": "Close tab",
     "closeNamed": "Close {name}",
@@ -300,8 +301,9 @@
       "openPlaceholder": "Your answer…",
       "openHint": "Graded by your teacher session, not by Harnu.",
       "explain": "Why",
-      "delivered": "Results sent to the session.",
-      "noSession": "No live session — results weren't delivered.",
+      "sent": "Lesson result sent to {session}",
+      "noSession": "The result was not delivered.",
+      "copy": "Copy result",
       "unanswered": "Answer at least one question first."
     },
     "error": {
@@ -6615,5 +6617,28 @@
   },
   "pty": {
     "hostDown": "Terminals are unavailable right now. Try again in a minute, or restart Harnu."
+  },
+  "artifactOwner": {
+    "own": "This session: {name}",
+    "other": "From {name}. Click to go to it.",
+    "parked": "Owner is parked.",
+    "closed": "Owner tab is closed.",
+    "unknown": "Origin unknown",
+    "agentConnected": "Agent connected.",
+    "cannotResume": "This session is closed and cannot be resumed"
+  },
+  "terminalSeal": {
+    "open": "No artifacts open in this session | 1 artifact open in this session | {n} artifacts open in this session",
+    "viewing": "Viewing {name}'s artifact.",
+    "header": "{n} open · {name}",
+    "goTo": "Go to {name}",
+    "empty": "No artifacts open in this session.",
+    "kind": {
+      "doc": "doc",
+      "image": "image",
+      "canvas": "canvas",
+      "page": "page",
+      "walk": "walk"
+    }
   }
 }

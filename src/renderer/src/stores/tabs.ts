@@ -7,12 +7,13 @@
  * The tab groups of the folder on screen draw it (S-5, `components/TabLayout.vue`).
  */
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import {
   createLayout,
   importHelperPanes as importPanes,
   repairLayout,
-  type TabLayout
+  type TabLayout,
+  rekeyTabOwners
 } from '../lib/tab-layout'
 import { isTransientTab } from '../lib/pane-tabs'
 
@@ -257,10 +258,42 @@ export const useTabsStore = defineStore('tabs', () => {
     delete expanded.value[folder]
   }
 
+  /* Artifacts S-2: the seal counts across every folder, and the window reads a folder's layout only when visited. */
+  const savedLayouts = ref<Record<string, TabLayout>>({})
+  let savedRead: Promise<void> | null = null
+
+  /** Ask main, once, for the saved layouts of folders not read yet. */
+  function loadSaved(): Promise<void> {
+    savedRead ??= Promise.resolve(window.api?.tabLayoutsOwned?.())
+      .then((all) => {
+        for (const { folder, layout } of all ?? []) {
+          savedLayouts.value[folder] = repairLayout(layout)
+        }
+      })
+      .catch(() => {
+        savedRead = null
+      })
+    return savedRead
+  }
+
+  /** Every folder's layout: the window's own copy once it is read, else as it was saved. */
+  const everyLayout = computed<Record<string, TabLayout>>(() => ({
+    ...savedLayouts.value,
+    ...layouts.value
+  }))
+
+  /** A session changed id: main rewrites its file, and these copies follow. */
+  function rekeySaved(fromId: string, toId: string): void {
+    for (const [folder, layout] of Object.entries(savedLayouts.value)) {
+      savedLayouts.value[folder] = rekeyTabOwners(layout, fromId, toId)
+    }
+  }
+
   /** Drop a folder's layout from memory (main drops it from the file when the folder leaves Harnu). */
   function forget(folder: string): void {
     delete expanded.value[folder]
     delete layouts.value[folder]
+    delete savedLayouts.value[folder]
     delete maximized.value[folder]
     delete heldFolderViews.value[folder]
     delete recentGroups[folder]
@@ -278,6 +311,9 @@ export const useTabsStore = defineStore('tabs', () => {
 
   return {
     layouts,
+    everyLayout,
+    loadSaved,
+    rekeySaved,
     layoutOf,
     tabCountOf,
     load,

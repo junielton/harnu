@@ -1990,6 +1990,9 @@ const api = {
   tabLayoutsGet: (folder: string): Promise<unknown> => ipcRenderer.invoke('tabLayouts:get', folder),
   tabLayoutsSet: (folder: string, layout: unknown): void =>
     ipcRenderer.send('tabLayouts:set', { folder, layout }),
+  // The saved layouts that name an owner or hold a session tab, for folders the window has not read.
+  tabLayoutsOwned: (): Promise<Array<{ folder: string; layout: unknown }>> =>
+    ipcRenderer.invoke('tabLayouts:owned'),
   // The folders whose layout main dropped (they left Harnu): the renderer forgets them too.
   onTabLayoutsRemoved: (cb: (folders: string[]) => void): (() => void) =>
     subscribe('tabLayouts:removed', cb),
@@ -2690,6 +2693,16 @@ const api = {
     subscribe('adapter:signal', cb),
   // Every session whose "no signal" or `unknown` is set now (re-hydrates on renderer reload).
   sessionSignals: (): Promise<SessionSignalWire[]> => ipcRenderer.invoke('adapter:signals'),
+  // A lesson's result as a user turn in the named session: woken if parked, held if nobody can take it.
+  lessonDeliver: (turn: {
+    sessionId: string
+    folder: string
+    text: string
+  }): Promise<{ status: 'delivered' | 'held' | 'failed' }> =>
+    ipcRenderer.invoke('lesson:deliver', turn),
+  // What each provider can do, from its adapter's capability manifest.
+  adaptersGates: (): Promise<Record<string, { resume: boolean }>> =>
+    ipcRenderer.invoke('adapters:gates'),
 
   // ---- OS notifications (os-notifications spec §6) --------------------------
   // The store decides whether/what to notify (`session-notify.ts`) and fires

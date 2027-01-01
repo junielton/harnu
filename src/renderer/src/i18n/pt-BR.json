@@ -159,6 +159,7 @@
     }
   },
   "tabs": {
+    "ownerMark": "Dona do artefato na tela",
     "list": "Abas deste grupo",
     "close": "Fechar aba",
     "closeNamed": "Fechar {name}",
@@ -300,8 +301,9 @@
       "openPlaceholder": "Sua resposta…",
       "openHint": "Corrigida pela sessão que te ensina, não pelo Harnu.",
       "explain": "Por quê",
-      "delivered": "Resultados enviados para a sessão.",
-      "noSession": "Nenhuma sessão viva — os resultados não foram entregues.",
+      "sent": "Resultado da lição enviado para {session}",
+      "noSession": "O resultado não foi entregue.",
+      "copy": "Copiar resultado",
       "unanswered": "Responda pelo menos uma questão antes."
     },
     "error": {
@@ -6615,5 +6617,28 @@
   },
   "pty": {
     "hostDown": "Os terminais estão indisponíveis no momento. Tente de novo em um minuto, ou reinicie o Harnu."
+  },
+  "artifactOwner": {
+    "own": "Esta sessão: {name}",
+    "other": "De {name}. Clique para ir até ela.",
+    "parked": "A dona está estacionada.",
+    "closed": "A aba da dona está fechada.",
+    "unknown": "Origem desconhecida",
+    "agentConnected": "Agente conectado.",
+    "cannotResume": "Esta sessão está fechada e não pode ser retomada"
+  },
+  "terminalSeal": {
+    "open": "Nenhum artefato aberto nesta sessão | 1 artefato aberto nesta sessão | {n} artefatos abertos nesta sessão",
+    "viewing": "Vendo um artefato de {name}.",
+    "header": "{n} abertos · {name}",
+    "goTo": "Ir para {name}",
+    "empty": "Nenhum artefato aberto nesta sessão.",
+    "kind": {
+      "doc": "doc",
+      "image": "imagem",
+      "canvas": "canvas",
+      "page": "página",
+      "walk": "walk"
+    }
   }
 }

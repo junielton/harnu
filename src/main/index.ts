@@ -112,6 +112,7 @@ import {
 import { registerModsAuditHandlers } from './mods-audit'
 import { registerAppLocaleHandlers } from './app-locale'
 import { registerAdapterRouter } from './adapter-router-ipc'
+import { registerLessonDeliver } from './artifacts/lesson-deliver'
 import { registerDialogHandlers } from './dialog'
 import { scanFolders } from './claude-reader'
 import {
@@ -1053,6 +1054,11 @@ app.whenReady().then(async () => {
   })
   // T564 U2: page events ride the command bridge to a session as a user turn.
   bindBrowserBridge(cmdBridge.bridge)
+  // Artifacts S-2: a lesson's result takes the same route to the session the viewer names.
+  registerLessonDeliver(
+    { dispatch: (c, p) => cmdBridge.bridge.dispatch(c, p), waitForSessionReady },
+    isRendererUrl
+  )
   // Guided walks (S-2): a `[harnu-walk]` turn rides the user-turn route (the `walk` source) and wakes a parked
   // session; one no session could take waits in the run's outbox on disk and is offered again here, a little
   // after the renderer announces itself, so a restart does not lose it.
