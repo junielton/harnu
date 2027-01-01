@@ -28,6 +28,8 @@ import type { LinkSearch } from '../../../main/canvas-links'
 import { growForRow, propsOfData, withProps } from '../components/canvas/canvas-box-node'
 import { chipUnder } from '../components/canvas/canvas-row'
 import { openBoardLink, type LinkBoard, type LinkRef } from '../lib/canvas-link'
+import type { ShownState } from '../components/canvas/canvas-link-state'
+import { useCanvasLinkStatus } from './useCanvasLinkStatus'
 import { cellIdOf, pressRowButton } from './useCanvasPress'
 
 const LINKS_BATCH = 'box-links'
@@ -42,6 +44,8 @@ export interface LinksView {
   anchor: HTMLElement
   under?: () => { left: number; bottom: number } | null
   find: (text: string) => Promise<LinkSearch | null>
+  /** How a link's work is going (S-4). */
+  stateOf: (link: BoxLink) => ShownState | null
 }
 
 export function useCanvasLinks(options: {
@@ -56,6 +60,9 @@ export function useCanvasLinks(options: {
   /** The press on a chip is not a selection. */
   keepSelection: () => void
   focusBoard: () => void
+  /** For the states: see {@link useCanvasLinkStatus}. */
+  paneId: () => string
+  shown: () => boolean
 }): {
   /** The box whose links are listed. */
   openId: Ref<string | null>
@@ -73,6 +80,7 @@ export function useCanvasLinks(options: {
   }
 } {
   const { graph, bodyEl } = options
+  const status = useCanvasLinkStatus(options)
 
   const openId = ref<string | null>(null)
   /** What opened the list: the panel's button, or `null` for the "+n" of the box. */
@@ -112,7 +120,8 @@ export function useCanvasLinks(options: {
       repo: repo.value,
       anchor,
       ...(button.value ? {} : { under: onScreen }),
-      find
+      find,
+      stateOf: status.of
     }
   })
 

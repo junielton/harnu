@@ -559,7 +559,7 @@ export function registerCanvasLinkHandlers(): void {
       const pane = String(args?.pane ?? '')
       dropWithSender(sender)
       return watchCanvasLinks(`${sender.id}:${pane}`, args?.path, args?.links, (states) => {
-        if (!sender.isDestroyed()) sender.send('canvas:links-changed', { pane, states })
+        if (!sender.isDestroyed()) sender.send('canvas:links-changed', { paneId: pane, states })
       })
     }
   )

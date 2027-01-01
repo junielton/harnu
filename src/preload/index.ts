@@ -159,6 +159,7 @@ import type { CanvasAttachInput, CanvasAttachResult } from '../main/canvas-asset
 import type { CanvasExportCopyResult, CanvasExportSaveResult } from '../main/canvas-export-ipc'
 import type { CanvasReadResult } from '../main/canvas-read'
 import type { LinkLookup, LinkSearch } from '../main/canvas-links'
+import type { LinkStateEntry } from '../main/canvas-link-status'
 import type { CanvasPasteRequest, CanvasPasteResult } from '../main/canvas-paste'
 import type { CanvasWriteResult } from '../main/canvas-write'
 import type { WorktreeMdProbeResult, WorktreeMdCreateResult } from '../main/worktree-md-ipc'
@@ -361,6 +362,7 @@ export type { NoteEntry, NotesErrorCode } from '../main/notes-core'
 export type { CanvasAttachInput, CanvasAttachResult } from '../main/canvas-assets'
 export type { CanvasReadResult } from '../main/canvas-read'
 export type { LinkAnswer, LinkLookup, LinkSearch } from '../main/canvas-links'
+export type { LinkState, LinkStateEntry } from '../main/canvas-link-status'
 export type { CanvasPasteRequest, CanvasPasteResult } from '../main/canvas-paste'
 export type { CanvasWriteResult } from '../main/canvas-write'
 export type {
@@ -2069,6 +2071,17 @@ const api = {
   ): Promise<LinkLookup> => ipcRenderer.invoke('canvas:links', { path, links, pane }),
   canvasLinkSearch: (path: string, text: string, opening: number): Promise<LinkSearch> =>
     ipcRenderer.invoke('canvas:link-search', { path, text, opening }),
+  // S-4: the card and pull request links a pane shows now (none: it is out of sight), answered with
+  // their states; those that change until the next call come on `canvas:links-changed`.
+  canvasLinksWatch: (
+    path: string,
+    links: { kind: string; ref: string }[],
+    paneId: string
+  ): Promise<LinkStateEntry[]> =>
+    ipcRenderer.invoke('canvas:links-watch', { path, links, pane: paneId }),
+  onCanvasLinksChanged: (
+    cb: (p: { paneId: string; states: LinkStateEntry[] }) => void
+  ): (() => void) => subscribe('canvas:links-changed', cb),
   // T218 U1: write a canvas document (the pane's explicit Save). Main validates
   // the payload again before any byte lands and writes atomically, so a Save
   // that fails validation writes nothing at all.

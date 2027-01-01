@@ -8,6 +8,7 @@ import CanvasPanelPopover from './CanvasPanelPopover.vue'
 import CanvasLinkRow from './CanvasLinkRow.vue'
 import { LINK_ICONS } from './canvas/canvas-link-icons'
 import { typedLink, type LinkRef } from '../lib/canvas-link'
+import type { ShownState } from './canvas/canvas-link-state'
 import type { BoxLink } from '../../../shared/canvas-box-extras'
 import type { LinkSearch } from '../../../main/canvas-links'
 
@@ -24,6 +25,8 @@ const props = defineProps<{
   under?: () => { left: number; bottom: number } | null
   /** The cards and files that `text` finds; `null` when a later search replaced this one. */
   find: (text: string) => Promise<LinkSearch | null>
+  /** How a link's work is going; `null` for a link that has no state. */
+  stateOf?: (link: BoxLink) => ShownState | null
 }>()
 
 const emit = defineEmits<{
@@ -158,6 +161,7 @@ async function remove(at: number, row: number): Promise<void> {
         v-for="(row, i) in rows"
         :key="row.at"
         :link="row.link"
+        :state="stateOf?.(row.link) ?? null"
         @open="emit('open', row.link)"
         @remove="remove(row.at, i)"
       />

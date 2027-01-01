@@ -26,6 +26,7 @@ import {
   type LinkKind
 } from '../../../../shared/canvas-box-extras'
 import { measureWith } from './canvas-label'
+import { LINK_STATE_DOTS, type ShownState } from './canvas-link-state'
 import { SUB_FONT_SIZE } from './canvas-text'
 
 export const TEXT_BUTTON = 'data-canvas-text-button'
@@ -33,6 +34,8 @@ export const TEXT_BUTTON = 'data-canvas-text-button'
 export const LINK_CHIP = 'data-canvas-link-chip'
 /** The "+n" chip. */
 export const LINK_MORE = 'data-canvas-link-more'
+/** The dot that says how a chip's card or pull request is going. */
+export const LINK_DOT = 'data-canvas-link-dot'
 
 /** The kinds' glyphs, as Lucide draws them on its 24 grid: square-kanban, git-pull-request,
  *  file-text and globe. */
@@ -80,6 +83,18 @@ const panes = new WeakMap<Graph, () => RowState>()
 export function setRowState(graph: Graph, read: () => RowState): void {
   panes.set(graph, read)
 }
+
+type StatedLink = Pick<BoxLink, 'kind' | 'ref'>
+type States = (link: StatedLink) => ShownState | null
+
+const linkStates = new WeakMap<Graph, States>()
+
+/** From here on `graph`'s chips show the states `read` answers (S-4): the pane's board only. */
+export function setLinkStates(graph: Graph, read: States): void {
+  linkStates.set(graph, read)
+}
+
+const isStated = (link: BoxLink): boolean => link.kind === 'card' || link.kind === 'pr'
 
 /** Did this press land on a box's text button? */
 export function onTextButton(target: EventTarget | null): boolean {
@@ -138,7 +153,8 @@ const chipsMarkup = (chips: RowChips): Record<string, unknown>[] =>
                 attrs: { ...attrs }
               }))
             },
-            { tagName: 'text', selector: `linkName${i}` }
+            { tagName: 'text', selector: `linkName${i}` },
+            ...(isStated(link) ? [{ tagName: 'circle', selector: `linkDot${i}` }] : [])
           ]
         })),
         {
@@ -158,6 +174,8 @@ export interface ChipInk {
   name: string
   glyph: string
   font: string
+  /** The box's own fill, which a dot stands on. */
+  ground: unknown
 }
 
 function chipAttrs(
@@ -194,7 +212,21 @@ function chipAttrs(
       ...button,
       title: label,
       'aria-label': label,
-      harnuChip: { index: i, widths: chips.widths, text: chips.text }
+      harnuChip: {
+        index: i,
+        widths: chips.widths,
+        text: chips.text,
+        link: { kind: link.kind, ref: link.ref },
+        label
+      }
+    }
+    if (isStated(link)) {
+      attrs[`linkDot${i}`] = {
+        [LINK_DOT]: '',
+        cx: ROW_CHIP_PADDING + ROW_CHIP_GLYPH - 1,
+        cy: (ROW_CHIP_HEIGHT + ROW_CHIP_GLYPH) / 2 - 1,
+        harnuDot: { link: { kind: link.kind, ref: link.ref }, ground: ink.ground }
+      }
     }
     attrs[`linkHit${i}`] = hit(chips.widths[i])
     attrs[`linkGlyph${i}`] = {
@@ -334,6 +366,8 @@ export function registerCanvasRowAttrs(): void {
     view: { graph: Graph; cell: { getSize: () => { width: number; height: number } } }
   }
   type Row = { widths: number[]; text: boolean }
+  const stateOf = (graph: Graph, link: StatedLink): ShownState | null =>
+    linkStates.get(graph)?.(link) ?? null
   const fitted = (
     row: Row,
     options: Drawn
@@ -351,9 +385,14 @@ export function registerCanvasRowAttrs(): void {
   registry.register(
     'harnuChip',
     {
-      set(value: Row & { index: number }, options: Drawn) {
+      set(value: Row & { index: number; link: StatedLink; label: string }, options: Drawn) {
         const { fit, top } = fitted(value, options)
-        return place(fit.at[value.index], top)
+        const shown = stateOf(options.view.graph, value.link)
+        const name = shown ? `${value.label} · ${shown.words}` : value.label
+        // X6 writes a title as a child of the chip, once for each new value of `title`.
+        const title = options.elem.querySelector(':scope > title')
+        if (title) title.textContent = name
+        return { ...place(fit.at[value.index], top), 'aria-label': name }
       }
     } as unknown as Registry.Attr.Definition,
     true
@@ -379,6 +418,30 @@ export function registerCanvasRowAttrs(): void {
         const { fit } = fitted(value, options)
         options.elem.textContent = fit.more ? `+${fit.more.hidden}` : ''
         return {}
+      }
+    } as unknown as Registry.Attr.Definition,
+    true
+  )
+  registry.register(
+    'harnuDot',
+    {
+      set(value: { link: StatedLink; ground: unknown }, options: Drawn) {
+        // A board drawn off screen has no states: its chips have no dot.
+        const shown = stateOf(options.view.graph, value.link)
+        if (!shown) {
+          options.elem.removeAttribute('data-state')
+          return { display: 'none' }
+        }
+        const dot = LINK_STATE_DOTS[shown.state]
+        return {
+          display: null,
+          'data-state': shown.state,
+          class: dot.svg,
+          // 6px across either way: a full dot has a ring of the box's fill, an empty one its line.
+          r: dot.empty ? 2.5 : 3.5,
+          'stroke-width': 1,
+          ...(dot.empty ? { fill: value.ground } : { stroke: value.ground })
+        }
       }
     } as unknown as Registry.Attr.Definition,
     true
