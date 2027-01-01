@@ -74,6 +74,7 @@ vi.mock('node-pty', () => ({
 // The client adapter is the slow part of a Copilot or Antigravity launch: the window in which a
 // session is "starting" and has no process yet.
 vi.mock('../src/main/agent-launch', () => ({
+  assertClientRunsHere: () => {},
   resolveAgentLaunch: async (): Promise<unknown> => {
     if (h.agentGate) await h.agentGate
     if (h.agentFails) throw new Error('the client did not start')
