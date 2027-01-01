@@ -27,7 +27,8 @@ right-click menu; clicking the row of a Codex that quit only shows its ended ter
 - **As a rule Codex asks the user in your terminal before a call**, reads included. The row in Needs you says only
   that the session needs input. So call a verb when the task needs it, never in a polling loop, and do not tell the
   user to approve it in Needs you. **If an agent, a card or an automation started you, a model answers instead**, for
-  commands and calls alike, and a refusal stays a refusal: take another way or report it, never repeat the request.
+  commands and calls alike, until the user opens your session again (after a park or a restart of Harnu): then they
+  answer. A refusal of the model stays a refusal: take another way or report it, never repeat the request.
   With full access and approvals off (Harnu's Bypass) **nobody is asked: the call
   runs at once**, so weigh it as you would a command. With approvals off inside a sandbox, Codex refuses the call.
 - **Harnu knows which session you are.** Leave your own `sessionId` out of every verb (and `fromSessionId`):
