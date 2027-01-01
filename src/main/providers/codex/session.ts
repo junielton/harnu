@@ -902,7 +902,7 @@ export function openCodexSession(
       // An answer from before Harnu's limits says what the config gave it.
       await early?.done
       const has = early?.state === 'taken' ? await resumeThread(id) : answer
-      if (fold !== of || silent || (readOnly && canWrite(has))) return
+      if (fold !== of || silent) return
       if (busy || last !== undefined) await note(has, id)
       else await saveSettings(has, id)
     } catch (err) {

@@ -465,6 +465,30 @@ describe('/new in a session', () => {
     expect(memory.live.get('new-1')).toEqual(READ_ONLY)
   })
 
+  it('of an agent’s Read only session, opened up in the terminal during its first turn: it keeps that, also under a config with full access', async () => {
+    memory.config = READ_ONLY
+    await start({ posture: 'read-only', unattended: true })
+    const held: FakeCall[] = []
+    const update = codex.scripted('thread/settings/update')!
+    codex.on('thread/settings/update', (c) => void held.push(c))
+    memory.live.set('new-1', READ_ONLY)
+    memory.turns.add('new-1')
+    codex.on('thread/read', (c) => c.reply({ thread: { id: c.params.threadId } }))
+    const s = script(codex.live()[0])
+    s.threadStarted('new-1')
+    await vi.waitFor(() => expect(held).toHaveLength(1))
+    s.startTurn('new-1', 't1')
+    await tick(20)
+    update(held[0])
+    codex.on('thread/settings/update', update)
+    memory.permissions('new-1', ASK)
+    await tick(20)
+    await quit()
+    memory.config = FULL
+    await reopen('new-1')
+    expect(memory.live.get('new-1')).toEqual(ASK)
+  })
+
   it('of another: it keeps what it had', async () => {
     memory.config = ASK
     await start({ posture: 'ask' })

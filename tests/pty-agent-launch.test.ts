@@ -576,6 +576,46 @@ describe('an experimental agent client in the PTY host', () => {
     }
   )
 
+  it('an agent’s conversation opened in another terminal stays the agent’s, also once that one goes on', async () => {
+    const pty = await import('../src/main/pty')
+    const { routeAdapterEvent } = await import('../src/main/adapter-router')
+    const rekey = (from: string, to: string): void => h.listeners.get('pty:rekey')!({}, from, to)
+    const starts = async (who: string): Promise<string> => {
+      h.returnedId = true // Codex makes the id, and its server tells it
+      try {
+        await create({
+          agent: { provider: 'codex' },
+          sessionKey: `synthetic-${who}`,
+          spawnedBy: who
+        })
+      } finally {
+        h.returnedId = false
+      }
+      const { harnuSessionId } = h.launches.at(-1)!
+      onScreen(harnuSessionId, `own-${who}`)
+      rekey(`synthetic-${who}`, `own-${who}`)
+      return harnuSessionId
+    }
+    const onScreen = (harnuSessionId: string, nativeId: string): void => {
+      const ref = { harnuSessionId, nativeId }
+      routeAdapterEvent('codex', { ref, at: 1, type: 'identity.bound', ...ref })
+    }
+    const [agents, own] = ['own-agent', 'own-operator']
+    await starts('agent')
+    h.spawned.at(-1)!.exit({ exitCode: 0 })
+    const row = await starts('operator')
+    for (const [from, to] of [
+      [own, agents],
+      [agents, own]
+    ]) {
+      onScreen(row, to)
+      rekey(from, to)
+      expect(pty.spawnOriginForSession(agents)).toBe('agent')
+      expect(pty.spawnOriginForSession(own)).toBe('operator')
+    }
+    h.spawned.at(-1)!.exit({ exitCode: 0 })
+  })
+
   it('a Claude Code session woken after a restart is the operator’s too', async () => {
     const pty = await import('../src/main/pty')
     const resume = { kind: 'claude-resume', claudeSessionId: NATIVE, wakeGesture: 'peer-message' }
