@@ -416,7 +416,10 @@ export function createLinkStatus(deps: LinkStatusDeps): LinkStatusWatch {
           () => stopWatcher(project, dir),
           top
         )
-        if (watcher) project.watchers.set(dir, watcher)
+        if (!watcher) continue
+        project.watchers.set(dir, watcher)
+        // A card written while the first read was made, before this watch, is announced to nobody.
+        cardsChanged(project)
       } catch {
         // No watcher to be had: the states are read when a board opens or comes back.
       }
