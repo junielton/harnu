@@ -314,11 +314,6 @@ It judges by your own `auto_review.policy` if your Codex settings have one, neve
   `writable_roots` in your Codex settings names. In one you started, it has what your Codex settings say, or Read only if you chose that. `/fork` and `/resume` keep the sandbox
   the conversation had. What you send before Harnu has set a new conversation up follows your own Codex settings, and so does all you open
   there once Harnu [cannot connect again](#when-a-model-may-still-answer). The conversation is yours: other sessions cannot message it.
-- **It can read files your Codex settings hide.** If a permission profile of your own (`default_permissions`) limits what Codex may read,
-  a session an agent started does not keep that limit, with a saved Read only or when you start it with a click either. The limit counts
-  again once you open the session again. Until then, `/new` or `/clear` there can read those files too if the profile lists what may be
-  read; a file it denies stays hidden there. No setting in Harnu keeps the limit from the start, so do not count on the profile to hide a
-  file from such a session. Your own sessions with **Ask** or **Read only** [lose it as well](sessions.md#codex-cli-sessions-experimental).
 - **A saved "don't ask again" answer still counts**, see below: such a command runs outside the folder with no question, not even to the
   model. The hover card says so. So does a command that a hook you trusted allows.
 
