@@ -268,6 +268,12 @@ describe('what a thread is held to', () => {
     })
   })
 
+  it('knows the older name of the folders', () => {
+    const files = { ':root': 'read', ':project_roots': { '.': 'write', 'secret.txt': 'deny' } }
+    expect(held('folder', files).filesystem).toEqual(GUARDED())
+    expect(held('none', files).filesystem).toEqual({ ':project_roots': { '.': 'read' } })
+  })
+
   it('goes by where a link leads', () => {
     symlinkSync(other, keeps('link'))
     symlinkSync(cwd, join(root, 'way'))

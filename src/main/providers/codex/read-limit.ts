@@ -253,6 +253,7 @@ function foldersOf({ path, below = '.' }: Entry, cwd: string, roots: string[]): 
     case ':root':
       return at('/')
     case ':workspace_roots':
+    case ':project_roots':
       return [cwd, ...roots].flatMap(at)
     case ':tmpdir':
       return at(tmpdir())
