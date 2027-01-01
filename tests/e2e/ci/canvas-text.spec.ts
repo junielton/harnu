@@ -967,7 +967,10 @@ test.describe('canvas box text on the board (links S-2)', () => {
     test.setTimeout(120_000)
     const hint = (): Locator => sheet().getByTestId('canvas-text-hint')
     const counter = (): Locator => sheet().getByTestId('canvas-text-left')
-    await showBoard([box('n-how', 0, 0, 200, 80, 'How', { text: mine('Here already.') })])
+    // Tall enough that a full field does not fit under it in the sheet's 420px.
+    await showBoard([
+      box('n-how', 0, 0, 200, 80, 'How', { text: mine('Here already.\n\nTwo.\n\nThree.') })
+    ])
     await press('n-how')
 
     await test.step('a part says how it is changed', async () => {
@@ -984,6 +987,9 @@ test.describe('canvas box text on the board (links S-2)', () => {
       const below = await laidOutAt(writeBelow())
       await textField().fill('x'.repeat(3850))
       await expect(counter()).toHaveText('150 characters left')
+      await expect(counter(), 'the line is not below the fold of the sheet').toBeInViewport({
+        ratio: 1
+      })
       expect(await laidOutAt(writeBelow()), 'nothing below moves').toBe(below)
       const line = await boxOf(hint())
       expect(Math.abs((await boxOf(counter())).y - line.y), 'one line').toBeLessThan(1)

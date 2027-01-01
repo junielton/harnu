@@ -33,6 +33,18 @@ function fit(area: HTMLTextAreaElement): void {
   area.style.height = `${Math.min(FIELD_TALLEST, area.scrollHeight + 2)}px`
 }
 
+const box = ref<HTMLElement | null>(null)
+/** Scroll the sheet to the line under the field, when the field and the line fit it together. */
+async function showLine(): Promise<void> {
+  await nextTick()
+  const here = box.value
+  const scroller = here?.closest('[data-canvas-sheet-scroll]')
+  if (!here || !scroller || here.offsetHeight > scroller.clientHeight) return
+  const under = here.getBoundingClientRect().bottom - scroller.getBoundingClientRect().bottom
+  // Only the sheet's own scroll: `scrollIntoView` would move the pane as well.
+  if (under > 0) scroller.scrollTop += under
+}
+
 /** Take the keyboard, with the caret after the last character. */
 async function take(): Promise<void> {
   await nextTick()
@@ -41,6 +53,7 @@ async function take(): Promise<void> {
   fit(area)
   area.focus()
   area.setSelectionRange(area.value.length, area.value.length)
+  void showLine()
 }
 onMounted(take)
 watch(() => props.field.visit, take)
@@ -49,6 +62,7 @@ function onInput(ev: Event): void {
   const area = ev.target as HTMLTextAreaElement
   fit(area)
   emit('type', area.value)
+  void showLine()
 }
 
 function onKeydown(ev: KeyboardEvent): void {
@@ -63,7 +77,7 @@ function onKeydown(ev: KeyboardEvent): void {
 </script>
 
 <template>
-  <div class="flex shrink-0 flex-col gap-1">
+  <div ref="box" class="flex shrink-0 flex-col gap-1">
     <textarea
       ref="el"
       data-testid="canvas-text-field"

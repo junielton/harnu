@@ -411,6 +411,8 @@ export function useCanvasSheet(options: {
   function onMouseDown(ev: MouseEvent): void {
     const at = underFirstPress
     underFirstPress = null
+    // A `dblclick` that never came is not waited for past the next press.
+    takeDoubleClick = false
     if (ev.button !== 0 || ev.detail !== 2 || at === null) return
     ev.preventDefault()
     ev.stopPropagation()
