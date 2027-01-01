@@ -366,6 +366,8 @@ export function openCodexSession(
   const ofAgent = req.unattended === true
   /** Other threads that wait for the operator. Codex sends a subagent's request once, not after a gap. */
   const askingElsewhere = new Set<string>()
+  /** thread → how often Codex told its status since the connection came: an answer asked for before is older. */
+  const statusesOf = new Map<unknown, number>()
   /** Called when a turn of the thread the terminal opened begins: nothing waits for the settings then. */
   let turnBegan: () => void = () => {}
   /** What the row was last told. A session opens with the operator answering, in its own sandbox. */
@@ -420,6 +422,7 @@ export function openCodexSession(
       if (fold) lostAt ??= now()
       inDoubt = false
       askingElsewhere.clear()
+      statusesOf.clear()
       approvals.lost()
       follow.lost()
     },
@@ -454,8 +457,9 @@ export function openCodexSession(
   const follow = createThreadFollow({
     current: () => threadId as string,
     async read(id) {
+      const before = statusesOf.get(id)
       const thread = (await client.request<ThreadAnswer>('thread/read', { threadId: id }))?.thread
-      if (thread?.parentThreadId) noteAsking(id, thread.status)
+      if (thread?.parentThreadId && statusesOf.get(id) === before) noteAsking(id, thread.status)
       return thread
     },
     opened: (thread) => {
@@ -478,6 +482,7 @@ export function openCodexSession(
       void handOver(auto)
     }
     if (n.method === 'thread/status/changed') {
+      statusesOf.set(p.threadId, (statusesOf.get(p.threadId) ?? 0) + 1)
       noteAsking(p.threadId, p.status)
       if (isActive(p.status)) startsWork(p.threadId)
     }

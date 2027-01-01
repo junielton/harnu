@@ -389,6 +389,25 @@ describe('Codex deliverMessage', () => {
       expect(await deliver()).toEqual({ outcome: 'delivered' })
     })
 
+    it.each([
+      ['it asks: queued', IDLE, ['waitingOnApproval'], 'queued'],
+      ['it was answered: the message goes', ASKS, [], 'delivered']
+    ] as const)(
+      'what a subagent does comes together with the older answer of Codex, and counts: %s',
+      async (_, answered, flags, outcome) => {
+        open['thr-sub'] = { parentThreadId: 'thr-1', status: { type: 'idle' } }
+        const read = h.codex.scripted('thread/read')
+        h.codex.on('thread/read', (c) => {
+          open['thr-sub'].status = answered as Open['status']
+          read(c)
+          say.status('thr-sub', 'active', [...flags])
+        })
+        server.dropConnections()
+        await lookedAgain()
+        expect(await deliver()).toEqual({ outcome })
+      }
+    )
+
     it('a second loss forgets a request whose subagent is gone', async () => {
       open['thr-sub'] = { parentThreadId: 'thr-1', status: ASKS }
       server.dropConnections()
