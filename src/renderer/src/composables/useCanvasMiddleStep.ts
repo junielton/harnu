@@ -8,6 +8,24 @@ import { mintCanvasId, takenCellIds } from '../components/canvas/canvas-edit'
 import { isCanvasFrame } from '../components/canvas/canvas-graph'
 import { arrowUnder, stepInMiddle } from '../components/canvas/canvas-middle-step'
 
+/** How far apart, in board units, the points a drawn line is measured by. */
+const SAMPLE = 2
+
+/**
+ * Points along a drawn line, from the browser's own geometry. X6's `toPoints` gives an S-shaped
+ * curve as its two ends: its middle is on the chord, so it passes for straight.
+ */
+function along(d: string): { x: number; y: number }[] {
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+  path.setAttribute('d', d)
+  const total = path.getTotalLength()
+  const steps = Math.ceil(total / SAMPLE) || 1
+  return Array.from({ length: steps + 1 }, (_, i) => {
+    const { x, y } = path.getPointAtLength((total * i) / steps)
+    return { x, y }
+  })
+}
+
 /** The lit line, as `CanvasArrowOverlay.vue` draws it. */
 export interface LitLine {
   edge: string
@@ -50,6 +68,8 @@ export function useCanvasMiddleStep(options: {
   const { graph, hostEl, bodyEl, activeTool } = options
   const lit = ref<LitLine | null>(null)
   let held: Held | null = null
+  /** The points of each line met in this drag, by its path: most lines hold still for all of it. */
+  const measured = new Map<string, { x: number; y: number }[]>()
 
   const edgeView = (g: Graph, edge: Edge): EdgeView | null =>
     g.findViewByCell(edge) as EdgeView | null
@@ -69,8 +89,11 @@ export function useCanvasMiddleStep(options: {
       .getEdges()
       .flatMap((edge) => {
         const view = edgeView(g, edge)
-        const points = view?.path?.toPoints()?.[0]
-        return view && points ? [{ id: edge.id, points, el: view.container }] : []
+        if (!view?.path) return []
+        const d = view.path.serialize()
+        const points = measured.get(d) ?? along(d)
+        measured.set(d, points)
+        return [{ id: edge.id, points, el: view.container }]
       })
       .sort((a, b) =>
         a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
@@ -140,6 +163,7 @@ export function useCanvasMiddleStep(options: {
   function wire(g: Graph): void {
     g.on('node:move', ({ node }) => {
       lit.value = null
+      measured.clear()
       held = takes(g, node) ? { node, from: node.getPosition(), at: null, declined: false } : null
     })
     g.on('node:moving', ({ node, e }) => {
