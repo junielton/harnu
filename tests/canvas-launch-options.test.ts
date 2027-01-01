@@ -137,6 +137,26 @@ async function offeredOnBoard(): Promise<{ models: string[][]; efforts: string[]
   }
 }
 
+/** The canvas pane's "Model" popover, for boxes that have no planned model. */
+async function offeredOnCanvas(): Promise<{ models: string[]; efforts: string[] }> {
+  const { default: CanvasRunPicker } =
+    await import('../src/renderer/src/components/CanvasRunPicker.vue')
+  const anchor = document.body.appendChild(document.createElement('button'))
+  const picker = mount(CanvasRunPicker, {
+    props: { anchor },
+    global: { plugins: [pinia, i18n] },
+    attachTo: document.body
+  })
+  mounted.push(picker)
+  await flushPromises()
+  const words = (field: string): string[] => [
+    ...[...document.querySelectorAll(`[data-canvas-run-field="${field}"] button`)].map((b) =>
+      b.textContent!.trim()
+    )
+  ]
+  return { models: words('model'), efforts: words('effort') }
+}
+
 /** Every choice of models and efforts in the dialog: the form's, then one per routing row. */
 async function offeredInStartup(): Promise<{ models: string[][]; efforts: string[][] }> {
   await openStartupDialog()
@@ -182,5 +202,13 @@ describe('three screens, one list', () => {
     expect(offered.efforts).toEqual(
       Array(ROUTING_KINDS.length + 2).fill([inherit, ...OTHER.efforts])
     )
+  })
+
+  it('the canvas popover offers today’s and follows the list too', async () => {
+    expect(await offeredOnCanvas()).toEqual({ models: MODELS, efforts: EFFORTS })
+    for (const w of mounted.splice(0)) w.unmount()
+    document.body.innerHTML = ''
+    h.other = OTHER
+    expect(await offeredOnCanvas()).toEqual(OTHER)
   })
 })
