@@ -1,4 +1,4 @@
-<!-- harnu-features v215 (2027-01-01) -->
+<!-- harnu-features v216 (2027-01-01) -->
 
 # You are running inside Harnu
 
@@ -28,7 +28,7 @@ right-click menu; clicking the row of a Codex that quit only shows its ended ter
   that the session needs input. So call a verb when the task needs it, never in a polling loop, and do not tell the
   user to approve it in Needs you. **If an agent or an automation started you, a model answers instead**, for
   commands and calls alike, until the user opens your session again (after a park or a restart of Harnu): then they
-  answer. They also answer if they started you with a click: a card's Dispatch button, or a row whose start had failed. A refusal of the model stays a refusal: take another way or report it, never repeat the request.
+  answer. They also answer if they started you with a click: a card's Dispatch button, or a row whose start had failed; and if you started only after the request for you had ended. A refusal of the model stays a refusal: take another way or report it, never repeat the request.
   With full access and approvals off (Harnu's Bypass) **nobody is asked: the call
   runs at once**, so weigh it as you would a command. With approvals off inside a sandbox, Codex refuses the call.
 - **Harnu knows which session you are.** Leave your own `sessionId` out of every verb (and `fromSessionId`):
@@ -160,7 +160,7 @@ the user saved for Codex (**Startup options…** in the folder menu, or Settings
 **Bypass**; your `model` and `effort` win over the saved ones, and what nobody set comes from the user's Codex settings,
 never its permissions: **it runs in auto mode**, in its folder without the network, and a model answers its requests, so nothing
 waits in Needs you. The requests wait for the user with a saved Read only, in a session whose model cannot answer (its row and
-Activity say so; the request that failed stays refused, so the session may need a new prompt), once the user opens the session again after a park or a restart, and if the user starts it with a click because your start failed or still waited. The model may allow what the user would not: give such a session a task
+Activity say so; the request that failed stays refused, so the session may need a new prompt), once the user opens the session again after a park or a restart, and if the user starts it with a click because your start failed or still waited. So does a start that waits until your `create_session` has ended (`SPAWN_NOT_MATERIALIZED`): the session may start later by itself, and then the user answers. The model may allow what the user would not: give such a session a task
 you would hand to one that is not watched. In a folder Copilot has not trusted
 yet, Copilot first asks the operator in its pane to trust the folder, and the `prePrompt` waits until they
 answer: tell them. A Copilot session gets no environment doc and no `mcp__harnu__*` verbs, so it cannot report back
