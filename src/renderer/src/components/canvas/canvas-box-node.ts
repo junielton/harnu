@@ -1,6 +1,6 @@
 /** What a box cell holds, read off the X6 node, for the two hand edits of its content. */
-import type { Node } from '@antv/x6'
-import { boxContentOf } from './canvas-box-content'
+import { ObjectExt, type Node } from '@antv/x6'
+import { boxContentOf, grownBoxSize } from './canvas-box-content'
 import { measureWith } from './canvas-label'
 import type { BoxContent } from './canvas-text'
 
@@ -26,4 +26,17 @@ export function contentOfNode(
 ): Omit<BoxContent, 'width' | 'height'> {
   const family = String(node.attr('text/fontFamily') ?? 'sans-serif')
   return boxContentOf(label, props, (size, weight) => measureWith(size, family, weight))
+}
+
+/**
+ * A box that gains its first row by hand grows when its content and the row do not fit, and a box
+ * that already had a row grows when it is narrower than the row then needs. The caller holds the
+ * undo step.
+ */
+export function growForRow(node: Node, props: Props, hadRow: boolean): void {
+  const size = node.getSize()
+  const content = contentOfNode(node, labelOfNode(node), props)
+  if (hadRow && size.width >= (content.row ?? 0)) return
+  const grown = grownBoxSize(content, size)
+  if (!ObjectExt.isEqual(grown, size)) node.resize(grown.width, grown.height)
 }
