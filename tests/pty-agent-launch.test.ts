@@ -456,25 +456,54 @@ describe('an experimental agent client in the PTY host', () => {
     expect(await ownerAfterWake('agent')).toBe('agent')
   })
 
-  // A click on the row and a message both open it again; only the message leaves nobody at the keyboard.
-  it('a parked session says whether a message woke it (T545 stp-11)', async () => {
-    const wake = async (first: string, how: object): Promise<unknown[]> => {
-      const sessionKey = `synthetic-s11-${h.launches.length}`
-      await create({ agent: { provider: 'copilot' }, sessionKey, spawnedBy: first })
-      h.handlers.get('pty:park')!({}, sessionKey)
-      h.spawned.at(-1)!.exit({ exitCode: 0 })
-      await create({ agent: { provider: 'copilot', resumeNativeId: NATIVE }, sessionKey, ...how })
-      const { startedByAgent, wokenByMessage } = h.launches.at(-1)!
-      h.spawned.at(-1)!.exit({ exitCode: 0 })
-      return [startedByAgent, wokenByMessage]
+  // After a restart main knows of no session who started it, and only a start an agent asked for says so.
+  it.each([
+    ['Copilot CLI', { provider: 'copilot' }],
+    ['Codex CLI', { provider: 'codex' }]
+  ])(
+    'a session nobody knows the origin of is the operator’s, on every path: %s',
+    async (_, agent) => {
+      const pty = await import('../src/main/pty')
+      const again = { ...agent, resumeNativeId: NATIVE }
+      const paths = {
+        'a start': { agent },
+        'a start with a prompt': { agent: { ...agent, prompt: 'hi' } },
+        'a copy': { agent: { ...agent, forkFromNativeId: NATIVE } },
+        'a click on its row': { agent: again, wakeGesture: 'select' },
+        'a restart of it': { agent: again, wakeGesture: 'restart' },
+        'a click on a notification': { agent: again, wakeGesture: 'notification-click' },
+        'a walk, a comment, a button of a page or a message': {
+          agent: again,
+          wakeGesture: 'peer-message'
+        },
+        'the same, where the window says an agent': {
+          agent: again,
+          wakeGesture: 'peer-message',
+          spawnedBy: 'agent'
+        }
+      }
+      const whose: Record<string, unknown> = {}
+      for (const [path, how] of Object.entries(paths)) {
+        const sessionKey = `synthetic-unknown-${agent.provider}-${path}`
+        await create({ ...how, sessionKey })
+        whose[path] = [h.launches.at(-1)!.startedByAgent, pty.spawnOriginForSession(sessionKey)]
+        h.spawned.at(-1)!.exit({ exitCode: 0 })
+      }
+      expect(whose).toEqual(
+        Object.fromEntries(Object.keys(paths).map((path) => [path, [false, 'operator']]))
+      )
     }
-    const message = { wakeGesture: 'peer-message', spawnedBy: 'agent' }
-    expect(await wake('operator', message)).toEqual([false, true])
-    expect(await wake('agent', message)).toEqual([true, true])
-    expect(await wake('agent', { wakeGesture: 'select', spawnedBy: 'agent' })).toEqual([
-      true,
-      false
-    ])
+  )
+
+  it('a Claude Code session woken after a restart is the operator’s too', async () => {
+    const pty = await import('../src/main/pty')
+    const resume = { kind: 'claude-resume', claudeSessionId: NATIVE, wakeGesture: 'peer-message' }
+    for (const said of [{}, { spawnedBy: 'agent' }]) {
+      const sessionKey = `unknown-${Object.keys(said).length}`
+      await create({ ...resume, sessionKey, ...said })
+      expect(pty.spawnOriginForSession(sessionKey)).toBe('operator')
+      h.spawned.at(-1)!.exit({ exitCode: 0 })
+    }
   })
 
   it('an armed session of another client is resumed with the orchestrator contract (T545 F6)', async () => {

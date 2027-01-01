@@ -431,6 +431,23 @@ describe('session host (AC-5)', () => {
   })
 })
 
+describe('who a session belongs to (T545 stp-11)', () => {
+  // A walk, a comment or a message opens it again without a click. Nothing in the window says who started it.
+  it('a row that names nobody is never said to be an agent’s, also when it is woken', async () => {
+    const { host, sessions } = await load()
+    const main = hostEl(100, 30)
+    host.registerHost('main', main, { focusRegionId: 'main', primary: true })
+    await host.showInHost('main', 's1')
+    sessions.enqueueSessionWake('s2')
+    await settle(50)
+    const spawns = env.api.ptyCreate.mock.calls as unknown as Array<[Record<string, unknown>]>
+    expect(spawns.map(([o]) => [o.sessionKey, o.wakeGesture, o.spawnedBy])).toEqual([
+      ['s1', 'select', 'operator'],
+      ['s2', 'peer-message', 'operator']
+    ])
+  })
+})
+
 describe('a session opened to the side (AC-6)', () => {
   /** Mount a side `claude` pane for `sessionId`, the way `HelperStack` does. */
   async function mountSidePane(sessionId: string) {

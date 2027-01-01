@@ -132,16 +132,13 @@ describe('what a thread opened again or copied never names', () => {
   const mcp = { name: 'harnu', url: 'http://127.0.0.1:1/mcp', headers: {} }
   const full = { harnuSessionId: 'h', cwd: '/w', model: 'm', effort: 'high', instructions: 'i' }
   const guard = [{ hooks: [{ type: 'command' as const, command: 'true' }] }]
-  const requests = ([undefined, 'ask', 'read-only', 'bypass'] as const).flatMap((posture) =>
-    [undefined, auto].map((a) => ({
-      ...full,
-      mcp,
-      registerMcp: true,
-      guard,
-      ...(posture ? { posture } : {}),
-      ...(a ? { auto: a } : {})
-    }))
-  ) as unknown as ThreadRequest[]
+  const requests = ([undefined, 'ask', 'read-only', 'bypass'] as const).map((posture) => ({
+    ...full,
+    mcp,
+    registerMcp: true,
+    guard,
+    ...(posture ? { posture } : {})
+  })) as unknown as ThreadRequest[]
   const names = (params: Record<string, unknown>): string[] =>
     Object.keys(params.config as object).filter((k) => k.startsWith('sandbox'))
 
@@ -150,6 +147,6 @@ describe('what a thread opened again or copied never names', () => {
       expect(names(threadResumeParams({ ...req, nativeId: 'thr-1' }))).toEqual([])
       expect(names(threadForkParams({ ...req, fromNativeId: 'thr-1' }))).toEqual([])
     }
-    expect(names(threadStartParams(requests[1]))).toEqual(['sandbox_workspace_write'])
+    expect(names(threadStartParams({ ...requests[0], auto }))).toEqual(['sandbox_workspace_write'])
   })
 })

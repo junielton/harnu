@@ -400,12 +400,11 @@ describe('resolveAgentLaunch', () => {
           return d.calls[0].req.unattended
         }
         const again = { resumeNativeId: 'thr-1' }
-        expect(await told({ startedByAgent: true })).toBe('new')
-        expect(await told({ startedByAgent: true, ...again, wokenByMessage: true })).toBe('woken')
+        expect(await told({ startedByAgent: true })).toBe(true)
         expect(await told({ startedByAgent: true, ...again })).toBeUndefined()
         expect(await told({ startedByAgent: true, forkFromNativeId: 'thr-1' })).toBeUndefined()
         expect(await told({})).toBeUndefined()
-        expect(await told({ ...again, wokenByMessage: true })).toBeUndefined()
+        expect(await told(again)).toBeUndefined()
       })
 
       it('the saved settings are read as an agent’s session has them (T545 stp-11)', async () => {

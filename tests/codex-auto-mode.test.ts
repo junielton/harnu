@@ -36,13 +36,6 @@ const CLOSED = {
 }
 const FULL = { type: 'dangerFullAccess' }
 const READ_ONLY = { type: 'readOnly', networkAccess: false }
-/** The same settings, as a change to an open thread names them. */
-const AUTO_AGAIN = {
-  approvalPolicy: 'on-request',
-  sandboxPolicy: CLOSED,
-  approvalsReviewer: 'auto_review'
-}
-
 let ud: string
 let codex: FakeCodex
 let adapter: AgentAdapter
@@ -110,16 +103,10 @@ const config = (user: object, project?: object): void =>
     })
   )
 const start = (over: Partial<LaunchRequest> = {}): Promise<unknown> =>
-  adapter.launch({ harnuSessionId: 'row-1', cwd: CWD, unattended: 'new', ...over })
+  adapter.launch({ harnuSessionId: 'row-1', cwd: CWD, unattended: true, ...over })
 const park = (): Promise<void> => adapter.release!({ harnuSessionId: 'row-1' }, 'park')
-const wake = (over: Partial<LaunchRequest> = {}): Promise<unknown> =>
-  adapter.resume!({
-    harnuSessionId: 'row-1',
-    cwd: CWD,
-    unattended: 'woken',
-    nativeId: 'thr-1',
-    ...over
-  })
+const again = (nativeId = 'thr-1'): Promise<unknown> =>
+  adapter.resume!({ harnuSessionId: 'row-1', cwd: CWD, nativeId })
 const sent = (method: string): Array<Record<string, unknown>> =>
   codex.started.flatMap((s) =>
     s.frames.flatMap((f) => (f.method === method ? [f.params as Record<string, unknown>] : []))
@@ -221,133 +208,34 @@ describe('a session an agent starts', () => {
   })
 })
 
-describe('one a message wakes', () => {
-  /** What Codex says it may do when it is opened again. */
+// Only the operator opens a Codex session again: with a click on its row, in a walk, or with a comment.
+describe('one that is opened again', () => {
+  /** What Codex says it may do then. */
   const opensWith = (sandbox: object, more: object = {}): void =>
     codex.on('thread/resume', (c) => answers(c, 'thr-1', sandbox, more))
-  const toTheModel = (): unknown[] =>
-    sent('thread/settings/update').filter((p) => p.approvalsReviewer === 'auto_review')
   const narrowed = (): unknown[] =>
     sent('thread/settings/update').filter((p) => p.sandboxPolicy !== undefined)
 
-  it.each([
-    ['the config’s full access', FULL, {}],
-    ['a config’s read-only', READ_ONLY, {}],
-    ['what the operator chose in its terminal', FULL, { approvalPolicy: 'never' }],
-    ['the operator as the one who answers', CLOSED, {}]
-  ])('is in auto mode again, and not with %s', async (_, sandbox, more) => {
+  it('has the operator, and the folder’s sandbox it was started with', async () => {
     await start()
-    codex.started[0].turns.push('t1')
     await park()
-    opensWith(sandbox, more)
-    codex.on('thread/turns/list', (c) => c.reply({ data: [{ id: 't1' }] }))
     events.length = 0
-    await wake()
-    expect(narrowed().at(-1)).toEqual({ threadId: 'thr-1', ...AUTO_AGAIN })
-    expect(told()).toEqual(['auto'])
-  })
-
-  // Codex 0.180.0 forgets a saved Read only when a resume's config names this table.
-  it('its resume names no sandbox, in the config neither', async () => {
-    await start()
-    await park()
-    opensWith(FULL)
-    await wake()
-    const [params] = sent('thread/resume')
-    expect(params.config).toEqual({ 'auto_review.policy': '' })
-    for (const key of ['sandbox', 'approvalPolicy']) expect(params).not.toHaveProperty(key)
-  })
-
-  // The folders a conversation of /new took from the config stay with it, whatever its sandbox names.
-  it('it has its own folder alone, and one the operator opens keeps its folders', async () => {
-    await start()
-    await park()
-    opensWith(FULL)
-    await wake()
-    await park()
-    await wake({ unattended: undefined })
-    const [woken, opened] = sent('thread/resume')
-    expect(woken.runtimeWorkspaceRoots).toEqual([CWD])
-    expect(opened).not.toHaveProperty('runtimeWorkspaceRoots')
+    opensWith(FULL) // Codex forgets a `workspace-write`
+    const before = narrowed().length
+    await again()
+    expect(sent('thread/resume')[0]).toMatchObject({ approvalsReviewer: 'user' })
+    expect(sent('thread/resume')[0]).not.toHaveProperty('config')
+    expect(narrowed().slice(before)).toEqual([{ threadId: 'thr-1', sandboxPolicy: CLOSED }])
+    expect(told()).toEqual([])
   })
 
   it('a Read only one stays Read only', async () => {
     await start({ posture: 'read-only' })
     await park()
     opensWith(READ_ONLY)
-    await wake()
+    await again()
     expect(narrowed()).toEqual([])
-    expect(sent('thread/resume')[0].approvalsReviewer).toBe('user')
-    expect(toTheModel()).toEqual([])
     expect(told()).toEqual([])
-  })
-
-  it('so does one the operator made Read only in its terminal', async () => {
-    await start()
-    await park()
-    opensWith(READ_ONLY, { activePermissionProfile: { id: ':read-only', extends: null } })
-    await wake()
-    expect(narrowed()).toEqual([])
-  })
-
-  it('one Harnu knows nothing of, and Codex opens Read only, stays so', async () => {
-    opensWith(READ_ONLY)
-    await wake()
-    expect(narrowed()).toEqual([])
-  })
-
-  it('it writes only where Codex trusts the folder', async () => {
-    await start()
-    await park()
-    opensWith(READ_ONLY)
-    refusesToWrite = true
-    expect(await said(wake())).toBe('not a trusted folder')
-    expect(narrowed()).toEqual([])
-  })
-
-  it('it is not opened when Codex does not take its settings', async () => {
-    await start()
-    await park()
-    opensWith(FULL)
-    codex.on('thread/settings/update', (c) =>
-      c.params.approvalsReviewer ? c.fail('no') : c.reply({})
-    )
-    expect(await said(wake())).toBe(
-      'Codex CLI did not take the limits of a session an agent started, so Harnu did not open it. (no)'
-    )
-  })
-
-  it('a Codex that has no such model asks the operator, and the row says so', async () => {
-    await start()
-    await park()
-    events.length = 0
-    opensWith(FULL)
-    codex.on('thread/settings/update', (c) =>
-      c.params.approvalsReviewer === 'auto_review'
-        ? c.fail('Invalid request: unknown variant `auto_review`, expected `user`')
-        : c.reply({})
-    )
-    await wake()
-    expect(narrowed().at(-1)).toMatchObject({ sandboxPolicy: CLOSED, approvalsReviewer: 'user' })
-    expect(told()).toEqual(['auto-failed'])
-  })
-
-  it('its sandbox is remembered, for when the operator opens it', async () => {
-    opensWith(FULL) // and Harnu has no note of it
-    await wake()
-    await park()
-    const before = narrowed().length
-    await wake({ unattended: undefined })
-    expect(narrowed().slice(before)).toEqual([{ threadId: 'thr-1', sandboxPolicy: CLOSED }])
-  })
-
-  it('one the operator opens again is left as Codex has it', async () => {
-    await start()
-    await park()
-    opensWith(CLOSED)
-    await wake({ unattended: undefined })
-    expect(narrowed()).toEqual([])
-    expect(sent('thread/resume')[0]).not.toHaveProperty('config')
   })
 })
 
@@ -378,7 +266,11 @@ const gotFor = (id: string): unknown[] =>
 
 describe('who answers in what the operator opens in its terminal', () => {
   const MODEL = { approvalsReviewer: 'auto_review' }
-  const BY_HAND = { ...AUTO_AGAIN, approvalsReviewer: 'user' }
+  const BY_HAND = {
+    approvalPolicy: 'on-request',
+    sandboxPolicy: CLOSED,
+    approvalsReviewer: 'user'
+  }
 
   it('the operator, in a conversation of /new, which has the limits of the session', async () => {
     const has = codexRemembers({
@@ -427,14 +319,6 @@ describe('who answers in what the operator opens in its terminal', () => {
     expect(gotFor('new-1')[0]).toMatchObject({ sandboxPolicy: { type: 'readOnly' } })
   })
 
-  it('so does one that a message woke as Read only', async () => {
-    codexRemembers({ 'thr-1': { sandbox: READ_ONLY }, 'new-1': { sandbox: FULL } })
-    await wake()
-    script(codex.live()[0]).threadStarted('new-1')
-    await vi.waitFor(() => expect(gotFor('new-1')).not.toEqual([]))
-    expect(gotFor('new-1')[0]).toMatchObject({ sandboxPolicy: { type: 'readOnly' } })
-  })
-
   it('a conversation of /new whose first turn is faster than Harnu is noted with the limits', async () => {
     const has = codexRemembers({
       'thr-1': MODEL,
@@ -460,7 +344,7 @@ describe('who answers in what the operator opens in its terminal', () => {
     await park()
     has['new-1'].sandbox = FULL // Codex forgets it
     const before = gotFor('new-1').length
-    await wake({ unattended: undefined, nativeId: 'new-1' })
+    await again('new-1')
     expect(gotFor('new-1').slice(before)).toContainEqual({
       threadId: 'new-1',
       sandboxPolicy: CLOSED
@@ -534,11 +418,7 @@ describe('when the model cannot answer', () => {
   it('and is told, once for the session', async () => {
     await start()
     for (let i = 0; i < 3; i++) await reviewed({ status: 'denied' })
-    await park()
-    codex.on('thread/resume', (c) => answers(c, 'thr-1', FULL))
-    await wake()
-    await reviewed({ status: 'denied' })
-    expect(handedOver()).toHaveLength(2) // it had another try after it was woken
+    expect(handedOver()).toHaveLength(1)
     expect(notices).toEqual([
       {
         folderPath: CWD,
