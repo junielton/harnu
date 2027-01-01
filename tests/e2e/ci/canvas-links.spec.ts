@@ -784,6 +784,60 @@ test.describe('canvas box links on the board (links S-3)', () => {
     expect(after).not.toMatch(/Backlog|Done|harnuDot|link-dot/)
   })
 
+  test('failed checks and closed are told by shape', async () => {
+    test.setTimeout(240_000)
+    const failed = [{ __typename: 'CheckRun', status: 'COMPLETED', conclusion: 'FAILURE' }]
+    ghPrs([
+      openPr(11),
+      { ...openPr(12), isDraft: true, statusCheckRollup: failed },
+      { ...openPr(13), statusCheckRollup: failed },
+      { ...openPr(14), state: 'CLOSED' }
+    ])
+    const marked = ['open', 'draft-failing', 'open-failing', 'closed', 'unknown']
+    const shapes = ['dot', 'cross', 'cross', 'cross', 'dot']
+    const colors = [null, '--color-red', '--color-red', '--color-text-4', null]
+    const refs = ['11', '12', '13', '14', '999']
+    // One box each, so that every chip is on the board.
+    await showBoard(
+      refs.map((ref, i) => box(`n-mark-${ref}`, i * 160, 0, 132, 60, marked[i], [pr(ref)]))
+    )
+    for (const [i, ref] of refs.entries()) await expectStates(`n-mark-${ref}`, [marked[i]])
+
+    await test.step('on the chip, in the place of the dot', async () => {
+      let place: { x: number; y: number } | null = null
+      for (const [i, ref] of refs.entries()) {
+        const mark = await markOf(dots(`n-mark-${ref}`))
+        expect(mark.shape, marked[i]).toBe(shapes[i])
+        if (colors[i]) expect(mark.color, marked[i]).toBe(await themeColor(colors[i]!))
+        const chip = await boxOf(chips(`n-mark-${ref}`).first())
+        const centre = { x: mark.x - chip.x, y: mark.y - chip.y }
+        place ??= centre
+        expect(centre.x, marked[i]).toBeCloseTo(place.x, 1)
+        expect(centre.y, marked[i]).toBeCloseTo(place.y, 1)
+        // 6 by 6, stroke and all, at this zoom.
+        expect(mark.size / (await viewScale()), marked[i]).toBeCloseTo(6, 0)
+      }
+    })
+
+    await test.step('and in the row of the list', async () => {
+      await showBoard([box('n-marks', 0, 0, 132, 60, 'Marks', refs.map(pr))])
+      await pressOn(more('n-marks'))
+      await expect(rows()).toHaveCount(refs.length)
+      for (const [i, state] of marked.entries()) {
+        const mark = rows().nth(i).getByTestId('canvas-link-dot')
+        await expect(mark).toHaveAttribute('data-state', state, { timeout: 90_000 })
+        await expect(mark.locator('svg')).toHaveCount(shapes[i] === 'cross' ? 1 : 0)
+        const size = await mark.evaluate((el) => el.getBoundingClientRect().width)
+        expect(size, state).toBeCloseTo(6, 0)
+        if (colors[i]) {
+          const color = await mark.evaluate((el) => getComputedStyle(el).color)
+          expect(color, state).toBe(await themeColor(colors[i]!))
+        }
+      }
+      await page.keyboard.press('Escape')
+    })
+  })
+
   test('state in the list', async () => {
     test.setTimeout(300_000)
     const failed = [{ __typename: 'CheckRun', status: 'COMPLETED', conclusion: 'FAILURE' }]
@@ -837,60 +891,6 @@ test.describe('canvas box links on the board (links S-3)', () => {
       await expect(rowState(6)).toHaveText('Open')
       await page.keyboard.press('Escape')
       ghFails(false)
-    })
-  })
-
-  test('failed checks and closed are told by shape', async () => {
-    test.setTimeout(240_000)
-    const failed = [{ __typename: 'CheckRun', status: 'COMPLETED', conclusion: 'FAILURE' }]
-    ghPrs([
-      openPr(11),
-      { ...openPr(12), isDraft: true, statusCheckRollup: failed },
-      { ...openPr(13), statusCheckRollup: failed },
-      { ...openPr(14), state: 'CLOSED' }
-    ])
-    const marked = ['open', 'draft-failing', 'open-failing', 'closed', 'unknown']
-    const shapes = ['dot', 'cross', 'cross', 'cross', 'dot']
-    const colors = [null, '--color-red', '--color-red', '--color-text-4', null]
-    const refs = ['11', '12', '13', '14', '999']
-    // One box each, so that every chip is on the board.
-    await showBoard(
-      refs.map((ref, i) => box(`n-mark-${ref}`, i * 160, 0, 132, 60, marked[i], [pr(ref)]))
-    )
-    for (const [i, ref] of refs.entries()) await expectStates(`n-mark-${ref}`, [marked[i]])
-
-    await test.step('on the chip, in the place of the dot', async () => {
-      let place: { x: number; y: number } | null = null
-      for (const [i, ref] of refs.entries()) {
-        const mark = await markOf(dots(`n-mark-${ref}`))
-        expect(mark.shape, marked[i]).toBe(shapes[i])
-        if (colors[i]) expect(mark.color, marked[i]).toBe(await themeColor(colors[i]!))
-        const chip = await boxOf(chips(`n-mark-${ref}`).first())
-        const centre = { x: mark.x - chip.x, y: mark.y - chip.y }
-        place ??= centre
-        expect(centre.x, marked[i]).toBeCloseTo(place.x, 1)
-        expect(centre.y, marked[i]).toBeCloseTo(place.y, 1)
-        // 6 by 6, stroke and all, at this zoom.
-        expect(mark.size / (await viewScale()), marked[i]).toBeCloseTo(6, 0)
-      }
-    })
-
-    await test.step('and in the row of the list', async () => {
-      await showBoard([box('n-marks', 0, 0, 132, 60, 'Marks', refs.map(pr))])
-      await pressOn(more('n-marks'))
-      await expect(rows()).toHaveCount(refs.length)
-      for (const [i, state] of marked.entries()) {
-        const mark = rows().nth(i).getByTestId('canvas-link-dot')
-        await expect(mark).toHaveAttribute('data-state', state, { timeout: 90_000 })
-        await expect(mark.locator('svg')).toHaveCount(shapes[i] === 'cross' ? 1 : 0)
-        const size = await mark.evaluate((el) => el.getBoundingClientRect().width)
-        expect(size, state).toBeCloseTo(6, 0)
-        if (colors[i]) {
-          const color = await mark.evaluate((el) => getComputedStyle(el).color)
-          expect(color, state).toBe(await themeColor(colors[i]!))
-        }
-      }
-      await page.keyboard.press('Escape')
     })
   })
 
