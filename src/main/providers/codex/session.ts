@@ -1264,10 +1264,12 @@ export function openCodexSession(
 
   /**
    * Harnu's own note of what a thread may do, for when it is opened again. One the terminal opened that has
-   * the operator's whole profile keeps it: Codex saves its name.
+   * the operator's whole profile keeps it: Codex saves its name. A copy made by `/fork` has its source's
+   * limits, which Codex does not save.
    */
   async function note(answer: ThreadAnswer, id: string, unsaved = false): Promise<void> {
-    if (bound?.id === id) return noteHeld(id, bound.to, unsaved)
+    const copied = openedAs === 'forked' && id === threadId
+    if (bound && (bound.id === id || copied)) return noteHeld(id, bound.to, unsaved)
     const whole = bound !== undefined && profileOf(answer) !== undefined
     const noted = chosen && !whole ? sandboxToKeep(answer) : null
     if (noted || !unsaved) await deps.saved.add(id, noted, { unsaved })

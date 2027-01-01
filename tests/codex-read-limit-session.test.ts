@@ -709,6 +709,18 @@ describe('a conversation the operator opens in the terminal', () => {
     expect(notices).toEqual([])
   })
 
+  it('a copy made by /fork is held to the same when it is opened again', async () => {
+    hides('listed')
+    await start(AGENT)
+    turns.add('fork-1')
+    script(codex.live()[0]).threadStarted('fork-1', { forkedFromId: 'thr-1' })
+    await vi.waitFor(() => expect(gotFor('fork-1')).not.toEqual([]))
+    await tick(30)
+    await park()
+    await again('fork-1')
+    expect(mineIn(sent('thread/resume').at(-1)!)).toEqual(mineIn(sent('thread/start')[0]))
+  })
+
   it('one that was shut for a profile Harnu could not read has the limits once it can', async () => {
     await start(AGENT)
     config({ default_permissions: 'corp' })
