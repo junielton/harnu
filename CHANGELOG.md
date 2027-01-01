@@ -35,6 +35,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - A session reading a canvas board is no longer told what a link into a folder you blocked for agents leads to.
 - Pressing the chip of a card written a moment before opens it, instead of saying it is not on the board.
 - In the text sheet of a canvas box, a selection stays when an emptied part above it goes, dragging the sheet's scrollbar no longer ends the field you are writing in, and in a narrow box the count of characters left takes its own line.
+- A canvas resize handle keeps its accent colour while you hold it, instead of flickering between two fills under the pointer.
 
 ## 2026-12-31
 

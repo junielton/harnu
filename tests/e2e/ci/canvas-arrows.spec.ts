@@ -4717,6 +4717,37 @@ test.describe('canvas arrows by hand (S-2)', () => {
     expect(await pictureOf('session'), 'nor does the picture a session gets').toBe(picture)
   })
 
+  test('keeps a held resize handle in the accent, hovered or not', async () => {
+    await showBoard(shapeBoard([node('n-a', 'box', 0, 0, 140, 60)], []))
+    await page.mouse.click(...xy(centre(await nodeBox('n-a'))))
+    await expect.poll(selectedIds).toEqual(['n-a'])
+    const handle = pane().locator('.x6-widget-transform-resize[data-position="bottom-right"]')
+    const accent = await rgb(await token('--color-accent'))
+    const hover = await rgb(await token('--color-surface-2'))
+
+    const at = centre(await boxOf(handle))
+    await page.mouse.move(...xy(at))
+    await expect(handle, 'under the pointer, not held').toHaveCSS('background-color', hover)
+
+    await page.mouse.down()
+    await expect(handle, 'held').toHaveCSS('background-color', accent)
+    await page.mouse.move(at.x + 60, at.y + 40, { steps: 6 })
+    // The size snaps to the grid, so the handle can sit a few pixels off the pointer.
+    await page.mouse.move(...xy(centre(await boxOf(handle))))
+    expect(await handle.evaluate((el) => el.matches(':hover')), 'still under the pointer').toBe(
+      true
+    )
+    await expect(handle, 'held and under the pointer').toHaveCSS('background-color', accent)
+
+    // Far past the smallest size the shape can take, the handle stays and the pointer leaves it.
+    await page.mouse.move(at.x - 400, at.y - 300, { steps: 6 })
+    // Past the other corner the library hands the hold to another handle.
+    const held = pane().locator('.x6-widget-transform-active-handle')
+    expect(await held.evaluate((el) => el.matches(':hover')), 'left behind').toBe(false)
+    await expect(held, 'held, the pointer elsewhere').toHaveCSS('background-color', accent)
+    await page.mouse.up()
+  })
+
   test('finds the right path of an arrow among its three', async () => {
     const board = shapeBoard(
       [
