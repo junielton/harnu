@@ -7,6 +7,7 @@
  * a label, so a Save writes the label as typed.
  */
 import { PILL_PADDING } from '../../../../main/canvas-layout'
+import { ROW_HEIGHT } from '../../../../shared/canvas-box-extras'
 
 /** The shapes whose label wraps. An unknown kind draws as a box and wraps as one. */
 export type WrapKind = 'box' | 'ellipse' | 'diamond'
@@ -199,6 +200,8 @@ export interface BoxPart {
   icon: boolean
   subtitle: string
   align?: BoxAlign
+  /** The box has a row at its bottom. */
+  row?: boolean
 }
 
 export interface BoxContent {
@@ -211,6 +214,8 @@ export interface BoxContent {
   subtitle: string
   /** The node's `align`, when the file sets one. */
   align: BoxAlign | undefined
+  /** The least width of the box's row; absent on a box with no row. */
+  row?: number
   measure: (text: string) => number
   measureSub: (text: string) => number
 }
@@ -229,13 +234,19 @@ export interface BoxLayout {
   truncated: boolean
 }
 
+/** What a box of this height has for its icon, name and subtitle: its row takes the rest. */
+export function heightAboveRow(box: { height: number; row?: number }): number {
+  return box.row === undefined ? box.height : Math.max(0, box.height - ROW_HEIGHT)
+}
+
 /**
  * Where a box's icon, name and subtitle go. The name and the subtitle are centred together in
  * the text area; when it is short the name loses lines first, and when only one line fits, the
  * name keeps it.
  */
 export function boxLayout(box: BoxContent): BoxLayout {
-  const { width, height, label, fontSize, subtitle } = box
+  const { width, label, fontSize, subtitle } = box
+  const height = heightAboveRow(box)
   const beside = box.icon && height < TALL_BOX
   const left = beside ? ICON_GAP + ICON_SIZE + ICON_GAP : BOX_PADDING
   const top = box.icon && !beside ? TEXT_BELOW_ICON : BOX_PADDING

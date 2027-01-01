@@ -4,11 +4,13 @@
  * fields sit. No DOM, no X6: widths come in as `measure`, through `boxLayout`, so the answer is
  * the one the pane draws.
  */
+import { hasBoxRow, leastRowWidth } from '../../../../shared/canvas-box-extras'
 import { FONT_PX } from './canvas-cells'
 import { CANVAS_ICON_PATHS } from './canvas-icons'
 import { mergeCanvasStyle, readCanvasStyle } from './canvas-style'
 import {
   boxLayout,
+  heightAboveRow,
   ICON_SIZE,
   LABEL_LINE_HEIGHT,
   SUB_FONT_SIZE,
@@ -73,15 +75,14 @@ function shows(box: BoxContent, cutSubtitleCounts: boolean): boolean {
   // A hundredth of slack: the line heights are not exact in binary.
   const top = layout.name.y - nameHalf
   const bottom = layout.sub ? layout.sub.y + subHalf : layout.name.y + nameHalf
-  if (top < -0.01 || bottom > box.height + 0.01) return false
+  const height = heightAboveRow(box)
+  if (box.row !== undefined && box.width < box.row) return false
+  if (top < -0.01 || bottom > height + 0.01) return false
   if (layout.name.lines.some((line) => box.measure(line) > layout.area.width + 0.01)) return false
   const { icon } = layout
   return (
     !icon ||
-    (icon.x >= 0 &&
-      icon.y >= 0 &&
-      icon.x + ICON_SIZE <= box.width &&
-      icon.y + ICON_SIZE <= box.height)
+    (icon.x >= 0 && icon.y >= 0 && icon.x + ICON_SIZE <= box.width && icon.y + ICON_SIZE <= height)
   )
 }
 
@@ -114,8 +115,9 @@ export function grownBoxSize(
 ): BoxSize {
   if (shows({ ...content, ...size }, false)) return size
   const own = { width: Math.ceil(size.width), height: Math.ceil(size.height) }
-  const limit = content.icon && own.height < TALL_BOX ? WIDEST_BESIDE : WIDEST
-  const widest = Math.max(limit, own.width)
+  const beside = content.icon && heightAboveRow({ ...content, ...own }) < TALL_BOX
+  const limit = beside ? WIDEST_BESIDE : WIDEST
+  const widest = Math.max(limit, own.width, content.row ?? 0)
   for (let width = own.width; width <= widest; width++) {
     if (shows({ ...content, width, height: own.height }, false)) {
       return { width, height: own.height }
@@ -217,13 +219,17 @@ export function boxContentOf(
 ): Omit<BoxContent, 'width' | 'height'> {
   const style = readCanvasStyle(props, 'box')
   const fontSize = style.fontSize ? FONT_PX[style.fontSize] : FONT_PX.m
+  const icon = boxIconOf(props) !== null
+  const subtitle = boxSubtitleOf(props)
   return {
     label,
     fontSize,
-    icon: boxIconOf(props) !== null,
-    subtitle: boxSubtitleOf(props),
+    icon,
+    subtitle,
     align: style.align as BoxContent['align'],
-    measure: measure(fontSize, 600),
-    measureSub: measure(SUB_FONT_SIZE, 400)
+    // A plain box's name is drawn at weight 400, also above a row.
+    measure: measure(fontSize, icon || subtitle !== '' ? 600 : 400),
+    measureSub: measure(SUB_FONT_SIZE, 400),
+    ...(hasBoxRow(props) ? { row: leastRowWidth(props, measure(SUB_FONT_SIZE, 400)) } : {})
   }
 }
