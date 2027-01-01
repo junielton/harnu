@@ -350,6 +350,45 @@ describe('Codex deliverMessage', () => {
       expect(await deliver()).toEqual({ outcome: 'delivered' })
     })
 
+    it('a second loss, and a third: the subagent’s request is still open, so it is still queued', async () => {
+      open['thr-sub'] = { parentThreadId: 'thr-1', status: ASKS }
+      for (const n of [1, 2, 3]) {
+        server.dropConnections()
+        await lookedAgain(n)
+        expect(await deliver()).toEqual({ outcome: 'queued' })
+      }
+      expect(sent()).toEqual([])
+      say.status('thr-sub', 'active')
+      await tick()
+      expect(await deliver()).toEqual({ outcome: 'delivered' })
+    })
+
+    it('the same of a subagent that Codex told of when it began', async () => {
+      const thread = { id: 'thr-sub', parentThreadId: 'thr-1', threadSource: 'subagent' }
+      server.notify('thread/started', { thread: { ...thread, status: IDLE } })
+      open['thr-sub'] = { parentThreadId: 'thr-1', status: ASKS }
+      server.dropConnections()
+      await lookedAgain()
+      expect(await deliver()).toEqual({ outcome: 'queued' })
+      expect(sent()).toEqual([])
+    })
+
+    it('after the second loss Codex cannot say what the subagent does: queued until it can', async () => {
+      open['thr-sub'] = { parentThreadId: 'thr-1', status: IDLE }
+      server.dropConnections()
+      await lookedAgain()
+      const read = h.codex.scripted('thread/read')
+      h.codex.on('thread/read', (c) => c.fail('no'))
+      server.dropConnections()
+      await lookedAgain(2)
+      expect(await deliver()).toEqual({ outcome: 'queued' })
+      await lookedAgain(3)
+      h.codex.on('thread/read', read)
+      expect(await deliver()).toEqual({ outcome: 'queued' })
+      await lookedAgain(4)
+      expect(await deliver()).toEqual({ outcome: 'delivered' })
+    })
+
     it('a second loss forgets a request whose subagent is gone', async () => {
       open['thr-sub'] = { parentThreadId: 'thr-1', status: ASKS }
       server.dropConnections()

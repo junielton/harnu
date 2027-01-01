@@ -31,6 +31,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **Experimental: a Codex session you open again keeps its token count after a lost connection.** If Harnu lost its connection to Codex before your first message, the footer showed no count for that turn, though nothing had been missed.
 - **Experimental: a Codex edit that also renames a Windows file is readable in Needs you.** The opened row showed `\u{D}` at the end of every line; now it says once that the lines end the Windows way, as for an edit without a rename.
 - **Promoting a session no longer drops your other orchestrators when Harnu cannot read its list of them.** If that file was damaged or unreadable, the next promote wrote a new list with only that session in it, and every other orchestrator could edit files again without a word. Now Harnu leaves the file as it is, refuses to promote or demote, and says which file it is and why. A new session in a folder that starts them as Orchestrator still starts, and Activity says that it is not guarded.
+- **Experimental: a message waits while a subagent of a Codex session asks for your approval, however often the connection was lost.** After Harnu had lost its connection to Codex twice, it no longer saw the open request and sent the message.
 
 ## 2026-12-31
 

@@ -807,7 +807,8 @@ export function openCodexSession(
       if (silent) return
       unsure ||= seen.unsaid.length > 0
       for (const id of seen.unsaid) {
-        if (approvals.isChild(id) || stillGiven(had.get(id)?.given ?? unread.get(id))) continue
+        if (approvals.isChild(id) || follow.isSubagent(id)) continue
+        if (stillGiven(had.get(id)?.given ?? unread.get(id))) continue
         unread.set(id, sendSettings(id, 'unread', { quiet }))
       }
       const found = await Promise.all(
