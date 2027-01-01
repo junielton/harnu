@@ -115,6 +115,8 @@ function facing(a: LineShape, b: LineShape): { from: Side; to: Side; level: bool
 /** Where the line from the centre of a shape towards `(dx, dy)` leaves its outline. */
 function outlineToward(shape: LineShape, dx: number, dy: number): LinePoint {
   const centre = centreOf(shape)
+  // A shape with no size is a point: the pointer, while an end is over blank board.
+  if (!shape.width || !shape.height) return centre
   const u = Math.abs(dx) / (shape.width / 2)
   const v = Math.abs(dy) / (shape.height / 2)
   const reach =

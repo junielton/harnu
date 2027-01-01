@@ -231,12 +231,18 @@ test.describe('canvas arrows by hand (S-2)', () => {
       expect(await selectedIds()).toEqual(['e-1'])
     })
 
-    await test.step('a drag from there does nothing: no selection band, nothing picked', async () => {
+    // Changed by S-6: a drag of the line shapes the arrow.
+    await test.step('a drag from there is the line’s: no selection band, nothing picked', async () => {
       await page.keyboard.press('Escape')
+      const before = await linePathD('e-1')
       await drag({ x: on.x, y: on.y + 7 }, { x: on.x + 60, y: on.y + 60 })
       await expect(pane().locator('.x6-widget-selection-rubberband')).toHaveCount(0)
       expect(await selectedIds()).toEqual([])
-      await expect(pane().getByTestId('diagram-dirty-dot')).toHaveCount(0)
+      await expect.poll(() => linePathD('e-1'), 'the line is bent').not.toBe(before)
+      await focusPane()
+      await page.keyboard.press('Control+z')
+      await expect.poll(() => linePathD('e-1'), 'and one undo takes it back').toBe(before)
+      await saveIfDirty()
     })
 
     // Changed by S-3: the input that opens here is now the arrow's own text.
@@ -1820,7 +1826,9 @@ test.describe('canvas arrows by hand (S-2)', () => {
       nodes: [
         node('n-a', 'box', 0, 0, 140, 60),
         node('n-b', 'box', 540, 300, 140, 60),
-        node('n-y', 'box', 196, 28, 28, 16)
+        node('n-y', 'box', 196, 28, 28, 16),
+        // `problemsNow` restacks it to get an answer; it is out of every arrow's way.
+        node('n-x', 'box', 0, 600, 50, 40)
       ],
       edges: [
         {
@@ -1836,6 +1844,463 @@ test.describe('canvas arrows by hand (S-2)', () => {
       'arrow-crosses-node',
       ['e-bow', 'n-y']
     ])
+  })
+
+  test('bends an arrow', async () => {
+    test.setTimeout(240_000)
+    const arrow: SavedEdge = { id: 'e-b', source: 'n-a', target: 'n-b', origin: 'agent' }
+    await showBoard(shapeBoard([node('n-a', 'box', 0, 0, 140, 60), far('n-b')], [arrow]))
+    await clickLine('e-b')
+    await expect(pathDot('e-b'), 'one dot to add a bend with').toHaveCount(1)
+    await expect(pathDot('e-b', 'add')).toHaveCount(1)
+    expectNear(centre(await boxOf(pathDot('e-b', 'add'))), await lineAt('e-b', 0.5), 1.5, 'middle')
+    expect(await cursorAt(centre(await boxOf(pathDot('e-b', 'add'))))).toBe('grab')
+
+    await test.step('from the middle dot', async () => {
+      const before = await boardNow()
+      await drag(centre(await boxOf(pathDot('e-b', 'add'))), await screenAt({ x: 200, y: 180 }))
+      await expectBends('e-b', [{ x: 200, y: 180 }])
+      await expect(pathDot('e-b', 'bend')).toHaveCount(1)
+      await expectOnLine('e-b', { x: 200, y: 180 })
+      await expectOneStep(before)
+    })
+
+    await test.step('from the line itself, away from any dot', async () => {
+      const before = await boardNow()
+      const press = await lineAt('e-b', 0.12)
+      for (const d of await pathDot('e-b').all()) {
+        expect(distance(centre(await boxOf(d)), press)).toBeGreaterThan(12)
+      }
+      await drag(press, await screenAt({ x: 140, y: 140 }))
+      await expectBends('e-b', [
+        { x: 140, y: 140 },
+        { x: 200, y: 180 }
+      ])
+      await expectOneStep(before)
+    })
+
+    await test.step('a press on the line that does not move only selects', async () => {
+      const before = await inFile('e-b')
+      const press = await lineAt('e-b', 0.9)
+      await page.mouse.click(press.x, press.y)
+      await expect(pane().getByTestId('diagram-dirty-dot')).toHaveCount(0)
+      expect(await inFile('e-b')).toEqual(before)
+    })
+
+    await test.step('a bend moves', async () => {
+      const before = await boardNow()
+      await drag(centre(await boxOf(pathDot('e-b', 'bend', 1))), await screenAt({ x: 300, y: 100 }))
+      await expectBends('e-b', [
+        { x: 140, y: 140 },
+        { x: 300, y: 100 }
+      ])
+      await expectOnLine('e-b', { x: 300, y: 100 })
+      await expectOneStep(before)
+    })
+
+    await test.step('a double-click removes one', async () => {
+      const before = await boardNow()
+      const at = centre(await boxOf(pathDot('e-b', 'bend', 0)))
+      await page.mouse.dblclick(at.x, at.y)
+      await expectBends('e-b', [{ x: 300, y: 100 }])
+      await expect(pane().getByTestId('diagram-rename-input')).toHaveCount(0)
+      await expectOneStep(before)
+    })
+
+    await test.step('after Save and reopen the path is the same', async () => {
+      await settled()
+      const drawn = await linePathD('e-b')
+      await reopen()
+      expect(await linePathD('e-b')).toBe(drawn)
+    })
+
+    await test.step('brought back to the straight line, the bend goes', async () => {
+      await showBoard(
+        shapeBoard(shown.nodes as never, [
+          { ...arrow, props: { path: { bends: [{ x: 300, y: 100 }] } } }
+        ])
+      )
+      await clickLine('e-b')
+      const before = await boardNow()
+      // The two ends of a straight line through one bend at the line between the centres.
+      const a = { x: 70, y: 30 }
+      const b = { x: 470, y: 270 }
+      // 4 px off that line: inside the 6 that count as back on it.
+      const length = distance(a, b)
+      const on = {
+        x: a.x + (b.x - a.x) * 0.6 - ((b.y - a.y) / length) * 4,
+        y: a.y + (b.y - a.y) * 0.6 + ((b.x - a.x) / length) * 4
+      }
+      await drag(centre(await boxOf(pathDot('e-b', 'bend', 0))), await screenAt(on))
+      await expect.poll(() => pathDot('e-b', 'bend').count()).toBe(0)
+      const saved = await saveAndRead()
+      const path = saved.edges[0].props?.path as { bends?: unknown } | undefined
+      expect(path?.bends, 'no bend left in the file').toBeUndefined()
+      await expectOneStep(before)
+    })
+
+    const edge = await inFile('e-b')
+    expect([edge.source, edge.target], 'no end moved').toEqual(['n-a', 'n-b'])
+  })
+
+  test('moves a run', async () => {
+    test.setTimeout(240_000)
+    await showBoard(runBoard())
+    const automatic = await linePathD('e-r')
+    expect(automatic, 'Harnu turns corners here').toMatch(/L.*L.*L/)
+    await clickLine('e-r')
+    // The first stretch is too short for a dot.
+    await expect(pathDot('e-r', 'run')).toHaveCount(3)
+    const level = (): Locator => pathDot('e-r', 'run', 2)
+    expectNear(
+      centre(await boxOf(level())),
+      await screenAt({ x: 333, y: 156 }),
+      2,
+      'middle of the level run'
+    )
+
+    await test.step('the run follows the pointer', async () => {
+      const before = await boardNow()
+      await drag(centre(await boxOf(level())), await screenAt({ x: 333, y: 110 }))
+      await expectRuns('e-r', [
+        { axis: 'v', at: 156, moved: false },
+        { axis: 'h', at: 110, moved: true }
+      ])
+      await expectOnLine('e-r', { x: 333, y: 110 })
+      await expect(level()).toHaveAttribute('data-kept', 'true')
+      await expectOneStep(before)
+    })
+
+    await test.step('a double-click gives it back', async () => {
+      const before = await boardNow()
+      const at = centre(await boxOf(level()))
+      await page.mouse.dblclick(at.x, at.y)
+      await expect.poll(() => linePathD('e-r')).toBe(automatic)
+      const saved = await saveAndRead()
+      expect(saved.edges[0].props?.path).toBeUndefined()
+      await expectOneStep(before)
+    })
+
+    await test.step('7 px from the next level run it stays apart', async () => {
+      await showBoard(runBoard())
+      await clickLine('e-r')
+      await drag(centre(await boxOf(level())), await screenAt({ x: 333, y: 37 }))
+      await expectRuns('e-r', [
+        { axis: 'v', at: 156, moved: false },
+        { axis: 'h', at: 37, moved: true }
+      ])
+    })
+
+    await test.step('5 px from it, the two become one', async () => {
+      await showBoard(runBoard())
+      await clickLine('e-r')
+      const before = await boardNow()
+      await drag(centre(await boxOf(level())), await screenAt({ x: 333, y: 35 }))
+      await expectRuns('e-r', [{ axis: 'h', at: 30, moved: true }])
+      await expectOneStep(before)
+    })
+
+    await test.step('the line itself moves the run that was pressed', async () => {
+      await showBoard(runBoard())
+      await clickLine('e-r')
+      await drag(await screenAt({ x: 156, y: 120 }), await screenAt({ x: 250, y: 120 }))
+      await expectRuns('e-r', [
+        { axis: 'v', at: 250, moved: true },
+        { axis: 'h', at: 156, moved: false }
+      ])
+      const drawn = await linePathD('e-r')
+      await reopen()
+      expect(await linePathD('e-r'), 'the same path after Save and reopen').toBe(drawn)
+    })
+  })
+
+  test('back to automatic', async () => {
+    test.setTimeout(180_000)
+    const bent: SavedEdge = {
+      id: 'e-b',
+      source: 'n-c',
+      target: 'n-e',
+      label: 'go',
+      origin: 'agent'
+    }
+    const run: SavedEdge = { id: 'e-r', source: 'n-a', target: 'n-b', label: 'on', origin: 'agent' }
+    const nodes = [
+      node('n-a', 'box', 0, 0, 140, 60),
+      node('n-x', 'box', 220, 0, 140, 60),
+      node('n-b', 'box', 440, 0, 140, 60),
+      node('n-c', 'box', 0, 300, 140, 60),
+      node('n-e', 'box', 440, 480, 140, 60)
+    ]
+    const ids = ['e-b', 'e-r']
+    const paths = (): Promise<string[]> => Promise.all(ids.map(linePathD))
+    // In board coordinates: the two boards are not fitted to the same place.
+    const textAt = async (id: string): Promise<Point> => onBoardAt(centre(await pillBox(id)))
+    const texts = (): Promise<Point[]> => Promise.all(ids.map(textAt))
+
+    await showBoard(shapeBoard(nodes, [bent, run]))
+    const harnu = await paths()
+    const harnuText = await texts()
+
+    await showBoard(
+      shapeBoard(nodes, [
+        { ...bent, props: { path: { bends: [{ x: 200, y: 520 }], labelAt: 0.2 } } },
+        { ...run, props: { path: { runs: [{ axis: 'h', at: -90, moved: true }], labelAt: 0.3 } } }
+      ])
+    )
+    const shaped = await paths()
+    expect(shaped[0]).not.toBe(harnu[0])
+    expect(shaped[1]).not.toBe(harnu[1])
+
+    const panel = pane().getByTestId('canvas-properties')
+    const automatic = panel.getByTestId('canvas-prop-line-auto')
+    const current = { 'e-b': 'curve', 'e-r': 'elbow' }
+    for (const [i, id] of ids.entries()) {
+      await clickLine(id)
+      await expect(automatic, `${id}: Automatic is not the current line`).toHaveAttribute(
+        'aria-checked',
+        'false'
+      )
+      await expect(panel.getByTestId(`canvas-prop-line-${current[id as 'e-b']}`)).toHaveAttribute(
+        'aria-checked',
+        'true'
+      )
+      const before = await boardNow()
+      await automatic.click()
+      await expect(automatic).toHaveAttribute('aria-checked', 'true')
+      await expect.poll(() => linePathD(id)).toBe(harnu[i])
+      await expect
+        .poll(async () => distance(await textAt(id), harnuText[i]), {
+          message: `${id}: the text's place`
+        })
+        .toBeLessThanOrEqual(1)
+      expect((await saveAndRead()).edges[i].props).toBeUndefined()
+      await expectOneStep(before)
+    }
+    expect(await paths()).toEqual(harnu)
+  })
+
+  test('when something else changes', async () => {
+    test.setTimeout(300_000)
+    const bends = [
+      { x: 180, y: 140 },
+      { x: 300, y: 200 }
+    ]
+    const runs = [
+      { axis: 'h', at: 120, moved: true },
+      { axis: 'v', at: 260, moved: true },
+      { axis: 'h', at: 170, moved: true }
+    ]
+    const board = (path: Record<string, unknown>, line?: string): typeof BOARD =>
+      shapeBoard(
+        [node('n-a', 'box', 0, 0, 140, 60), far('n-b'), node('n-c', 'box', 0, 300, 140, 60)],
+        [
+          {
+            id: 'e-s',
+            source: 'n-a',
+            target: 'n-b',
+            origin: 'agent',
+            props: { path, ...(line ? { style: { line } } : {}) }
+          }
+        ]
+      )
+    const panel = pane().getByTestId('canvas-properties')
+    /** Do `what` on a fresh board of each kind, and read the path it leaves. */
+    type Left = { bends: unknown; runs: unknown }
+    const row = async (
+      name: string,
+      what: () => Promise<void>,
+      after: Left | ((dx: number, dy: number) => Left),
+      line?: string
+    ): Promise<void> => {
+      for (const kind of ['bends', 'runs'] as const) {
+        await test.step(`${name}: ${kind}`, async () => {
+          await showBoard(board(kind === 'bends' ? { bends } : { runs }, line))
+          await clickLine('e-s')
+          const before = await boardNow()
+          await what()
+          // A drag may snap to another shape: ask the file how far the first shape went.
+          const [was, now] = [before.nodes[0], (await boardNow()).nodes[0]] as Point[]
+          const left = typeof after === 'function' ? after(now.x - was.x, now.y - was.y) : after
+          expect((await boardNow()).edges[0].props?.path).toEqual(left[kind])
+          await expectOneStep(before)
+        })
+      }
+    }
+    const pick = (line: string) => (): Promise<void> =>
+      panel.getByTestId(`canvas-prop-line-${line}`).click()
+    const moveShape = async (id: string, dx: number, dy: number): Promise<void> => {
+      const from = centre(await nodeBox(id))
+      await drag(from, { x: from.x + dx, y: from.y + dy })
+    }
+
+    await row('one end’s shape moves', () => moveShape('n-a', -40, 20), {
+      bends: { bends },
+      runs: { runs }
+    })
+    await row(
+      'one end’s shape is resized',
+      async () => {
+        const at = centre(await nodeBox('n-b'))
+        await page.mouse.click(at.x, at.y)
+        const handle = centre(
+          await boxOf(pane().locator('.x6-widget-transform-resize[data-position="bottom-right"]'))
+        )
+        await drag(handle, { x: handle.x + 40, y: handle.y + 30 })
+      },
+      { bends: { bends }, runs: { runs } }
+    )
+    await row(
+      'both ends’ shapes move together',
+      async () => {
+        const a = centre(await nodeBox('n-a'))
+        const b = centre(await nodeBox('n-b'))
+        await page.mouse.click(a.x, a.y)
+        await page.keyboard.down('Shift')
+        await page.mouse.click(b.x, b.y)
+        await page.keyboard.up('Shift')
+        await drag(a, { x: a.x + 50, y: a.y + 40 })
+        const moved = (await boardNow()).nodes as unknown as (Point & { id: string })[]
+        expect(moved[1].x - 400, 'both went the same way').toBeCloseTo(moved[0].x, 5)
+        expect(moved[1].y - 240, 'both went the same way').toBeCloseTo(moved[0].y, 5)
+        expect(moved[0].x, 'and they did move').toBeGreaterThan(20)
+      },
+      (dx, dy) => ({
+        bends: { bends: bends.map((p) => ({ x: p.x + dx, y: p.y + dy })) },
+        runs: { runs: runs.map((r) => ({ ...r, at: r.at + (r.axis === 'h' ? dy : dx) })) }
+      })
+    )
+    await row(
+      'an end is moved to another shape',
+      async () => drag(centre(await boxOf(dot('e-s', 'target'))), centre(await nodeBox('n-c'))),
+      { bends: { bends }, runs: undefined }
+    )
+    await row('the arrow is reversed', () => panel.getByTestId('canvas-action-reverse').click(), {
+      bends: { bends: [...bends].reverse() },
+      runs: { runs: [...runs].reverse() }
+    })
+    await row('the line is set to straight', pick('straight'), {
+      bends: { bends },
+      runs: undefined
+    })
+    // The button of the line an arrow already shows does nothing, so it starts straight.
+    await row(
+      'the line is set to curve',
+      pick('curve'),
+      { bends: { bends }, runs: undefined },
+      'straight'
+    )
+    await row(
+      'the line is set to elbow',
+      pick('elbow'),
+      { bends: undefined, runs: { runs } },
+      'straight'
+    )
+    await row('the line is set to automatic', pick('auto'), { bends: undefined, runs: undefined })
+
+    await test.step('an end over blank board: the arrow keeps going through its bends', async () => {
+      await showBoard(board({ bends }))
+      await clickLine('e-s')
+      const from = centre(await boxOf(dot('e-s', 'target')))
+      const to = await screenAt({ x: 300, y: 330 })
+      await page.mouse.move(from.x, from.y)
+      await page.mouse.down()
+      await page.mouse.move(to.x, to.y, { steps: 12 })
+      await expect(pathDot('e-s'), 'only the end dots show').toHaveCount(0)
+      await expectOnLine('e-s', bends[0])
+      await expectOnLine('e-s', bends[1])
+      expectNear(await lineEnd('e-s', 'target'), to, 6, 'the tip under the pointer')
+      await page.keyboard.press('Escape')
+      await page.mouse.up()
+      await expect(pane().getByTestId('diagram-dirty-dot')).toHaveCount(0)
+    })
+  })
+
+  test('text and dots do not mix', async () => {
+    test.setTimeout(240_000)
+    const arrow: SavedEdge = {
+      id: 'e-t',
+      source: 'n-a',
+      target: 'n-b',
+      label: 'send the order',
+      origin: 'agent'
+    }
+    const bare: SavedEdge = { id: 'e-w', source: 'n-c', target: 'n-d', origin: 'agent' }
+    const bend = { x: 300, y: 80 }
+    const board = shapeBoard(
+      [
+        node('n-a', 'box', 0, 0, 140, 60),
+        far('n-b'),
+        node('n-c', 'box', 0, 420, 140, 60),
+        node('n-d', 'box', 440, 420, 140, 60)
+      ],
+      [{ ...arrow, props: { path: { bends: [bend] } } }, bare]
+    )
+    await showBoard(board)
+    // The text is put on the bend itself.
+    const share = (await nearestShare('e-t', await screenAt(bend))).share
+    await showBoard({
+      ...board,
+      edges: [{ ...arrow, props: { path: { bends: [bend], labelAt: share } } }, bare]
+    })
+    await clickLine('e-t')
+    const clear = async (dot: Locator): Promise<void> => {
+      const at = centre(await boxOf(dot))
+      // The pill itself: Playwright's box also takes its outline in.
+      const pill = await label('e-t')
+        .locator('[data-canvas-pill]')
+        .evaluate((el) => el.getBoundingClientRect().toJSON() as Box)
+      expect(outsideBy(at, pill), 'the dot keeps 10 px from the text').toBeGreaterThanOrEqual(9.5)
+    }
+    await clear(pathDot('e-t', 'bend', 0))
+
+    await test.step('a press on the text slides it', async () => {
+      const at = centre(await pillBox('e-t'))
+      const to = await lineAt('e-t', 0.3)
+      await drag(at, to)
+      const saved = await saveAndRead()
+      const path = saved.edges[0].props?.path as { bends: unknown; labelAt: number }
+      expect(path.bends).toEqual([bend])
+      expect(path.labelAt).not.toBeCloseTo(share, 1)
+    })
+
+    await test.step('a press on the dot moves the bend, not the text', async () => {
+      const before = (await inFile('e-t')).props?.path as { labelAt: number }
+      const from = centre(await boxOf(pathDot('e-t', 'bend', 0)))
+      const scale = await viewScale()
+      await drag(from, { x: from.x + 30 * scale, y: from.y + 20 * scale })
+      const path = (await saveAndRead()).edges[0].props?.path
+      expect(path).toEqual({ bends: [{ x: 330, y: 100 }], labelAt: before.labelAt })
+    })
+
+    await test.step('bending an arrow with a text stores where the text was', async () => {
+      await showBoard(shapeBoard(board.nodes as never, [arrow, bare]))
+      await clickLine('e-t')
+      const was = await shareOf('e-t')
+      const add = centre(await boxOf(pathDot('e-t', 'add')))
+      await clear(pathDot('e-t', 'add'))
+      await drag(add, { x: add.x + 60, y: add.y - 70 })
+      const path = (await saveAndRead()).edges[0].props?.path as { labelAt: number }
+      expect(path.labelAt).toBeCloseTo(was, 1)
+      await expectLabelOnLine('e-t', path.labelAt)
+    })
+
+    await test.step('bend, write, Enter: the text stays where it was written', async () => {
+      await clickLine('e-w')
+      const add = centre(await boxOf(pathDot('e-w', 'add')))
+      await drag(add, { x: add.x + 40, y: add.y - 80 })
+      await expect(pathDot('e-w', 'bend')).toHaveCount(1)
+      const press = await lineAt('e-w', 0.2)
+      await page.mouse.dblclick(press.x, press.y)
+      const writer = pane().getByTestId('diagram-rename-input')
+      await expect(writer).toBeVisible()
+      const wrote = centre(await boxOf(writer))
+      await page.keyboard.type('paid')
+      await page.keyboard.press('Enter')
+      expectNear(centre(await pillBox('e-w')), wrote, 2, 'the text, after Enter')
+      await saveAndRead()
+      await reopen()
+      expectNear(centre(await pillBox('e-w')), wrote, 2, 'the text, after Save and reopen')
+    })
   })
 })
 
@@ -2107,6 +2572,125 @@ async function headInk(
     },
     [png, frame, ends, alongs, acrosses] as const
   )
+}
+
+// ── Shaping a path (arrows spec, S-6) ─────────────────────────────────────────
+
+const pathDot = (edge: string, kind?: 'bend' | 'add' | 'run', at?: number): Locator =>
+  pane().locator(
+    `[data-testid="canvas-path-dot"][data-edge="${edge}"]` +
+      (kind ? `[data-kind="${kind}"]` : '') +
+      (at === undefined ? '' : `[data-at="${at}"]`)
+  )
+
+const shapeBoard = (nodes: Record<string, unknown>[], edges: SavedEdge[]): typeof BOARD => ({
+  ...BOARD,
+  nodes: nodes as never,
+  edges
+})
+
+/** The box diagonal from one at the origin. */
+const far = (id: string): Record<string, unknown> => node(id, 'box', 400, 240, 140, 60)
+
+/** One cornered automatic arrow: right at y 30, down at x 156, right at y 156, down at x 510. */
+const runBoard = (): typeof BOARD =>
+  shapeBoard(
+    [
+      node('n-a', 'box', 0, 0, 140, 60),
+      node('n-x', 'box', 220, 0, 140, 60),
+      node('n-b', 'box', 440, 0, 140, 60),
+      node('n-c', 'box', 0, 200, 140, 60),
+      node('n-d', 'box', 220, 200, 140, 60),
+      node('n-e', 'box', 440, 200, 140, 60)
+    ],
+    [{ id: 'e-r', source: 'n-a', target: 'n-e', origin: 'agent' }]
+  )
+
+/** A point of the board, on screen. */
+async function screenAt(p: Point): Promise<Point> {
+  return pane()
+    .locator('.x6-graph-svg-viewport')
+    .evaluate((el, p) => {
+      const m = (el as SVGGraphicsElement).getScreenCTM()!
+      return { x: m.a * p.x + m.c * p.y + m.e, y: m.b * p.x + m.d * p.y + m.f }
+    }, p)
+}
+
+/** A point of the screen, on the board. */
+async function onBoardAt(p: Point): Promise<Point> {
+  const origin = await screenAt({ x: 0, y: 0 })
+  const scale = await viewScale()
+  return { x: (p.x - origin.x) / scale, y: (p.y - origin.y) / scale }
+}
+
+/** The drawn line goes through a point of the board. */
+async function expectOnLine(id: string, at: Point): Promise<void> {
+  const p = await screenAt(at)
+  await expect
+    .poll(async () => (await nearestShare(id, p)).off, `${id} through ${JSON.stringify(at)}`)
+    .toBeLessThanOrEqual(1.5)
+}
+
+/** The share of the drawn line nearest to a screen point, and how far off it is. */
+async function nearestShare(id: string, at: Point): Promise<{ share: number; off: number }> {
+  return linePath(id).evaluate((el, at) => {
+    const path = el as SVGPathElement
+    const m = path.getScreenCTM()!
+    const total = path.getTotalLength()
+    let best = { share: 0, off: Infinity }
+    for (let i = 0; i <= 2000; i++) {
+      const p = path.getPointAtLength((total * i) / 2000)
+      const off = Math.hypot(m.a * p.x + m.c * p.y + m.e - at.x, m.b * p.x + m.d * p.y + m.f - at.y)
+      if (off < best.off) best = { share: i / 2000, off }
+    }
+    return best
+  }, at)
+}
+
+/** The arrow as the file would hold it now: saved first when the board has changed. */
+async function inFile(id: string): Promise<SavedEdge> {
+  await saveIfDirty()
+  const edge = readBoard().edges.find((e) => e.id === id)
+  expect(edge, `${id} in the file`).toBeDefined()
+  return edge as SavedEdge
+}
+
+async function expectBends(id: string, bends: Point[]): Promise<void> {
+  await expect(pathDot(id, 'bend')).toHaveCount(bends.length)
+  const path = (await inFile(id)).props?.path as { bends: Point[] } | undefined
+  expect(path?.bends.length).toBe(bends.length)
+  // A pointer lands on a pixel: one unit of the board either way.
+  for (const [i, bend] of bends.entries()) expectNear(path!.bends[i], bend, 1.5, `bend ${i}`)
+}
+
+async function expectRuns(
+  id: string,
+  runs: { axis: 'h' | 'v'; at: number; moved: boolean }[]
+): Promise<void> {
+  await expect(pane().getByTestId('diagram-dirty-dot')).toBeVisible()
+  const path = (await inFile(id)).props?.path as { runs: typeof runs } | undefined
+  expect(path?.runs.map((r) => [r.axis, r.moved])).toEqual(runs.map((r) => [r.axis, r.moved]))
+  for (const [i, run] of runs.entries()) {
+    expect(Math.abs(path!.runs[i].at - run.at), `run ${i} at ${path!.runs[i].at}`).toBeLessThan(1.5)
+  }
+}
+
+/** What is on the board, as the file would hold it now; a Save also stamps `meta`. */
+async function boardNow(): Promise<SavedDoc> {
+  await saveIfDirty()
+  const { nodes, edges } = readBoard()
+  return { nodes, edges }
+}
+
+/** The gesture just made is one step: undo gives `before` back, redo what it made. */
+async function expectOneStep(before: SavedDoc): Promise<void> {
+  const after = await boardNow()
+  expect(after).not.toEqual(before)
+  await focusPane()
+  await page.keyboard.press('Control+z')
+  expect(await boardNow(), 'one undo takes it all back').toEqual(before)
+  await page.keyboard.press('Control+Shift+z')
+  expect(await boardNow(), 'one redo makes it again').toEqual(after)
 }
 
 // ── The pane ──────────────────────────────────────────────────────────────────
