@@ -4717,6 +4717,97 @@ test.describe('canvas arrows by hand (S-2)', () => {
     expect(await pictureOf('session'), 'nor does the picture a session gets').toBe(picture)
   })
 
+  test('finds the right path of an arrow among its three', async () => {
+    const board = shapeBoard(
+      [
+        node('n-a', 'box', 0, 0, 140, 60),
+        node('n-b', 'box', 320, 0, 140, 60),
+        node('n-c', 'box', 320, 190, 140, 60),
+        node('n-d', 'box', 0, 190, 140, 60)
+      ],
+      [
+        { id: 'e-1', source: 'n-a', target: 'n-b', label: 'yes', origin: 'agent' },
+        {
+          id: 'e-2',
+          source: 'n-a',
+          target: 'n-c',
+          origin: 'agent',
+          props: { style: { motion: 'flow' } }
+        },
+        {
+          id: 'e-3',
+          source: 'n-d',
+          target: 'n-c',
+          origin: 'agent',
+          props: { style: { stroke: 'dashed', tone: 'red' } }
+        }
+      ]
+    )
+    await showBoard(board)
+    const ids = ['e-1', 'e-2', 'e-3']
+    await focusPane()
+    await page.keyboard.press('Control+a')
+    await expect.poll(async () => (await selectedIds()).length).toBe(7)
+    const lines = await Promise.all(ids.map(linePathD))
+
+    await test.step('the moving line is the line', async () => {
+      const animated = await pane()
+        .locator('g.x6-edge[data-cell-id="e-2"] path')
+        .evaluateAll((all) => all.map((p) => getComputedStyle(p).animationName))
+      expect(animated).toEqual(['none', 'none', 'canvas-flow'])
+    })
+
+    await test.step('the exported SVG has the line of each arrow, once', async () => {
+      const inSvg = await page.evaluate(
+        ([svg, lines]) => {
+          const host = document.body.appendChild(document.createElement('div'))
+          host.innerHTML = svg as string
+          const all = [...host.querySelectorAll('path')].filter((p) => !p.closest('marker, defs'))
+          const result = {
+            perArrow: (lines as string[]).map(
+              (d) => all.filter((p) => p.getAttribute('d') === d).length
+            ),
+            unpainted: all.filter((p) => {
+              const s = getComputedStyle(p)
+              return s.stroke === 'none' && s.fill === 'none'
+            }).length,
+            moving: all
+              .filter((p) => p.classList.contains('harnu-flow'))
+              .map((p) => p.getAttribute('d'))
+          }
+          host.remove()
+          return result
+        },
+        [await pictureOf('svg'), lines] as const
+      )
+      expect(inSvg).toEqual({ perArrow: [1, 1, 1], unpainted: 0, moving: [lines[1]] })
+    })
+
+    await test.step('the pictures measure the line', async () => {
+      await page.evaluate(() => {
+        const proto = SVGGeometryElement.prototype
+        const real = proto.getTotalLength
+        const seen: string[] = []
+        Object.assign(window, { __measured: seen, __real: real })
+        proto.getTotalLength = function (this: SVGGeometryElement): number {
+          if (this.closest('.x6-edge')) {
+            const band = this.classList.contains('canvas-select-band')
+            const wide = this.getAttribute('stroke') === 'transparent'
+            seen.push(band ? 'band' : wide ? 'wide' : 'line')
+          }
+          return real.call(this)
+        }
+      })
+      await pictureOf('session')
+      const measured = await page.evaluate(() => {
+        const w = window as unknown as { __measured: string[]; __real: () => number }
+        SVGGeometryElement.prototype.getTotalLength = w.__real
+        return w.__measured
+      })
+      expect([...new Set(measured)]).toEqual(['line'])
+    })
+  })
+
   test('closes a pane in the middle of a drag and leaves nothing behind', async () => {
     const errors: string[] = []
     const heard = (e: Error): void => void errors.push(e.message)

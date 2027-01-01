@@ -5,7 +5,7 @@
  * Everything is in board units, so it reads the same at any pan and zoom.
  */
 
-import type { Graph } from '@antv/x6'
+import type { Graph, CellView } from '@antv/x6'
 import type { CanvasDocument } from '../../../../main/canvas-core'
 import { FRAME_SHAPE } from './canvas-cells'
 import type { BoardGeometry, MeasuredText } from './canvas-problems'
@@ -34,14 +34,17 @@ function cardCut(view: Element): boolean {
   )
 }
 
-const containerOf = (graph: Graph, id: string): Element | null => {
+const viewOf = (graph: Graph, id: string): CellView | null => {
   const cell = graph.getCellById(id)
-  return cell ? (graph.findViewByCell(cell)?.container ?? null) : null
+  return cell ? graph.findViewByCell(cell) : null
 }
 
-/** The line of an arrow: its third path, after the selection band and the wide one that takes clicks. */
+const containerOf = (graph: Graph, id: string): Element | null =>
+  viewOf(graph, id)?.container ?? null
+
+/** The line of an arrow, asked for by name: it is one of three paths. */
 const lineOf = (graph: Graph, id: string): SVGPathElement | null =>
-  containerOf(graph, id)?.querySelectorAll('path')[2] ?? null
+  (viewOf(graph, id)?.findOne('line') ?? null) as SVGPathElement | null
 
 /** Turns a screen rectangle of an element of this graph into board units. */
 function boardRects(graph: Graph): (el: Element) => RouteBox | null {

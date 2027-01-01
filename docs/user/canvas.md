@@ -334,7 +334,7 @@ To give the spot back to Harnu, select that arrow alone and press **Automatic te
 
 Select one shape or one arrow and press **Select connected** in the **Actions** group at the bottom of the Properties panel. It selects every shape and arrow you can reach from there along the arrows, in either direction, so a whole flow can be moved together: drag one of its shapes, and the paths you shaped by hand go with it. From an arrow it starts at both its ends.
 
-- A frame is never selected and nothing is reached through it: an arrow to a frame is selected, what lies beyond the frame is not, and being inside a frame connects nothing.
+- A frame is never selected and nothing is reached through it: an arrow to a frame is selected, what lies beyond the frame is not, and being inside a frame connects nothing. The frame stays where it is, so the bends you put in that arrow stay too when you drag the selection, and a cut or a copy leaves the arrow out of what you paste.
 - The button is greyed out on a shape with no arrows, and absent when several things are selected.
 - It only selects: nothing changes on the board, there is nothing to undo or save, and the view stays where it is.
 
