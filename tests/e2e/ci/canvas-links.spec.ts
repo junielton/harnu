@@ -2,7 +2,16 @@ import { test, expect, type ElectronApplication, type Locator, type Page } from 
 import { launchApp } from './fixtures/launch-app'
 import { connectMcp, type McpClient } from './fixtures/mcp-client'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync
+} from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { basename, dirname, join } from 'node:path'
@@ -59,6 +68,8 @@ let boardPath = ''
 let server: Server
 let pageUrl = ''
 let hits = 0
+/** The stand-in `gh`: what it answers, and every call made to it. */
+let ghDir = ''
 
 // ── Boards and links ──────────────────────────────────────────────────────────
 
@@ -122,7 +133,12 @@ test.describe('canvas box links on the board (links S-3)', () => {
     outside = mkdtempSync(join(realTmpdir(), 'harnu-ci-links-out-'))
     seedProject()
     seedTranscript(userData, folder)
-    app = await launchApp({ userData })
+    // No test of this file reaches GitHub: the app finds this `gh` first on its PATH.
+    ghDir = seedGh()
+    app = await launchApp({
+      userData,
+      env: { SHELL: '/bin/false', PATH: `${ghDir}:${process.env.PATH ?? ''}` }
+    })
     page = await app.firstWindow()
     await openPane()
     await watchTheMainProcess()
@@ -139,7 +155,7 @@ test.describe('canvas box links on the board (links S-3)', () => {
     server?.closeAllConnections()
     server?.close()
     await expect(() => {
-      for (const dir of [userData, folder, outside]) {
+      for (const dir of [userData, folder, outside, ghDir]) {
         if (dir) rmSync(dir, { recursive: true, force: true })
       }
     }).toPass({ timeout: 20_000 })
@@ -684,6 +700,152 @@ test.describe('canvas box links on the board (links S-3)', () => {
       expect(drawn.includes(title) || /^\d+ more links?$/.test(title), title).toBe(true)
     }
   })
+
+  // ── How linked work is going (links S-4) ────────────────────────────────────
+
+  test('follows the work', async () => {
+    test.setTimeout(300_000)
+    ghPrs([openPr(1)])
+    cardFile('roadmap', 'follow-me', 'T300', 'Follow me', 'backlog')
+    cardFile('roadmap', 'delete-me', 'T301', 'Delete me', 'review')
+    await showBoard([
+      box('n-work', 0, 0, 280, 80, 'Work', [card('T300'), pr('1'), pr('999')]),
+      box('n-gone', 320, 0, 280, 80, 'Gone', [card('T301'), card('T55'), card('T999')])
+    ])
+    const shape = await cell('n-work').elementHandle()
+
+    await test.step('each chip says how its work is going, and a dot says it too', async () => {
+      await expectStates('n-work', ['backlog', 'open', 'unknown'])
+      await expectStates('n-gone', ['review', 'not-on-board', 'not-on-board'])
+      await expect(chips('n-work').nth(0)).toHaveAccessibleName('T300 · Backlog')
+      await expect(chips('n-work').nth(1)).toHaveAccessibleName('#1 · Open')
+      await expect(chips('n-work').nth(2)).toHaveAccessibleName('#999 · Status not known')
+      await expect(chips('n-gone').nth(1)).toHaveAccessibleName('T55 · Not on the board')
+      await expect(chips('n-work').nth(0).locator('title')).toHaveText('T300 · Backlog')
+      await capture('states')
+    })
+
+    await test.step('a card that moves changes its dot, with no reload', async () => {
+      cardFile('roadmap', 'follow-me', 'T300', 'Follow me', 'in-progress')
+      await expectStates('n-work', ['in-progress', 'open', 'unknown'])
+      await expect(chips('n-work').nth(0)).toHaveAccessibleName('T300 · In Progress')
+    })
+
+    await test.step('an archived card and a deleted one are not on the board', async () => {
+      mkdirSync(join(folder, '.harnu', 'memory', 'roadmap-archive'), { recursive: true })
+      renameSync(
+        join(folder, '.harnu', 'memory', 'roadmap', 'follow-me.md'),
+        join(folder, '.harnu', 'memory', 'roadmap-archive', 'follow-me.md')
+      )
+      unlinkSync(join(folder, '.harnu', 'memory', 'roadmap', 'delete-me.md'))
+      await expectStates('n-work', ['not-on-board', 'open', 'unknown'])
+      await expectStates('n-gone', ['not-on-board', 'not-on-board', 'not-on-board'])
+    })
+
+    await test.step('a pull request that is merged changes its dot, with no other screen open', async () => {
+      ghPrs([{ ...openPr(1), state: 'MERGED' }])
+      await expect(dots('n-work').nth(1)).toHaveAttribute('data-state', 'merged', {
+        timeout: 150_000
+      })
+      await expect(chips('n-work').nth(1)).toHaveAccessibleName('#1 · Merged')
+    })
+
+    // The same drawing all along: nothing was loaded again.
+    expect(await shape!.evaluate((el) => el.isConnected)).toBe(true)
+    await expectUntouched()
+  })
+
+  test('a status is only shown', async () => {
+    test.setTimeout(180_000)
+    ghPrs([openPr(1)])
+    cardFile('roadmap', 'only-shown', 'T302', 'Only shown', 'backlog')
+    await showBoard(
+      [box('n-a', 0, 0, 280, 80, 'From', [card('T302')]), box('n-b', 420, 200, 200, 60, 'To')],
+      [{ id: 'e-1', source: 'n-a', target: 'n-b', origin: 'agent' }]
+    )
+    await expectStates('n-a', ['backlog'])
+    await settled()
+    const file = readFileSync(boardPath, 'utf8')
+    const route = await arrowPaths()
+    expect(route.length).toBeGreaterThan(0)
+    const before = await picture()
+    const svg = plainSvg(await exportSvg(join(outside, 'status-before.svg')))
+
+    cardFile('roadmap', 'only-shown', 'T302', 'Only shown', 'done')
+    await expectStates('n-a', ['done'])
+
+    await expectUntouched()
+    expect(readFileSync(boardPath, 'utf8')).toBe(file)
+    expect(await arrowPaths()).toEqual(route)
+    expect(await picture()).toBe(before)
+    const after = plainSvg(await exportSvg(join(outside, 'status-after.svg')))
+    expect(after).toBe(svg)
+    expect(after).not.toMatch(/Backlog|Done|harnuDot|link-dot/)
+  })
+
+  test('state in the list', async () => {
+    test.setTimeout(300_000)
+    ghPrs([openPr(2)])
+    const many = [
+      file('docs/plan.md'),
+      card('T101'),
+      card('T102'),
+      url(pageUrl),
+      card('BUG-7'),
+      file('src/app.ts'),
+      pr('2')
+    ]
+    await showBoard([box('n-list', 0, 0, 132, 80, 'Many', many)])
+    expect(await chips('n-list').count()).toBeLessThan(3)
+
+    await test.step('a link behind "+n" shows its state in the popover', async () => {
+      await pressOn(more('n-list'))
+      await expect(rows()).toHaveCount(many.length)
+      await expect(rowState(1)).toHaveText('Backlog')
+      await expect(rowState(2)).toHaveText('Ready')
+      await expect(rowState(4)).toHaveText('Review')
+      await expect(rowState(6)).toHaveText('Open', { timeout: 150_000 })
+      await expect(rows().nth(6).getByTestId('canvas-link-dot')).toHaveAttribute(
+        'data-state',
+        'open'
+      )
+      for (const plain of [0, 3, 5]) await expect(rowState(plain)).toHaveCount(0)
+      await capture('list')
+      await page.keyboard.press('Escape')
+    })
+
+    await test.step('with the read paused, what was read stays', async () => {
+      const asked = ghReads()
+      ghFails(true)
+      // The next read fails with GitHub's secondary limit, which pauses the reads.
+      await expect.poll(() => ghReads(), { timeout: 150_000 }).toBeGreaterThan(asked)
+      await page.waitForTimeout(2000)
+      await reload()
+      await pressOn(more('n-list'))
+      await expect(rowState(6)).toHaveText('Open')
+      await page.keyboard.press('Escape')
+      ghFails(false)
+    })
+  })
+
+  test('a card written a moment before opens', async () => {
+    test.setTimeout(120_000)
+    await showBoard([box('n-late', 0, 0, 280, 80, 'Late', [card('T102'), card('T304')])])
+    // The board of the project is open once, so that its list is loaded.
+    await pressOn(chips('n-late').nth(0))
+    const first = page.getByRole('dialog', { name: 'Add the search box' })
+    await expect(first).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(first).toHaveCount(0)
+    await backToBoard()
+
+    cardFile('roadmap', 'just-now', 'T304', 'Written just now', 'backlog')
+    await pressOn(chips('n-late').nth(1))
+    await expect(page.getByRole('dialog', { name: 'Written just now' })).toBeVisible()
+    await expect(page.getByText('T304 is not on the board any more.')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await backToBoard()
+  })
 })
 
 // ── What opens ────────────────────────────────────────────────────────────────
@@ -996,14 +1158,17 @@ async function reload(): Promise<void> {
   await page.keyboard.press('Escape')
 }
 
-async function showBoard(nodes: readonly Record<string, unknown>[]): Promise<void> {
+async function showBoard(
+  nodes: readonly Record<string, unknown>[],
+  edges: readonly Record<string, unknown>[] = []
+): Promise<void> {
   await focusPane()
   await page.keyboard.press('Escape')
   await page.keyboard.press('v')
   await save()
   writeFileSync(
     boardPath,
-    JSON.stringify({ capycanvas: 1, meta: { title: 'links' }, nodes, edges: [] }, null, 2)
+    JSON.stringify({ capycanvas: 1, meta: { title: 'links' }, nodes, edges }, null, 2)
   )
   await reload()
   await expect(pane().locator('g.x6-node')).toHaveCount(nodes.length)
@@ -1023,6 +1188,85 @@ async function viewScale(): Promise<number> {
     .locator('.x6-graph-svg-viewport')
     .evaluate((el) => (el as SVGGraphicsElement).getCTM()!.a)
 }
+
+// ── The stand-in for GitHub ───────────────────────────────────────────────────
+
+const openPr = (number: number): Record<string, unknown> => ({
+  number,
+  title: `Made up ${number}`,
+  state: 'OPEN',
+  isDraft: false,
+  headRefName: `card/${number}`,
+  baseRefName: 'main',
+  statusCheckRollup: []
+})
+
+function seedGh(): string {
+  const dir = mkdtempSync(join(realTmpdir(), 'harnu-ci-links-gh-'))
+  const reset = Math.floor(Date.now() / 1000) + 3600
+  const limit = { limit: 5000, remaining: 4999, used: 1, reset }
+  writeFileSync(
+    join(dir, 'rate.json'),
+    JSON.stringify({ resources: { core: limit, graphql: limit } })
+  )
+  writeFileSync(join(dir, 'open.json'), '[]')
+  writeFileSync(join(dir, 'all.json'), '[]')
+  writeFileSync(
+    join(dir, 'gh'),
+    [
+      '#!/bin/sh',
+      `d='${dir}'`,
+      'echo "$*" >> "$d/calls.log"',
+      'case "$*" in',
+      '  "api rate_limit"*) cat "$d/rate.json" ;;',
+      '  "pr list"*)',
+      '    if [ -f "$d/fail" ]; then echo "You have exceeded a secondary rate limit." >&2; exit 1; fi',
+      '    case "$*" in *"--state open"*) cat "$d/open.json" ;; *) cat "$d/all.json" ;; esac ;;',
+      "  *) echo '[]' ;;",
+      'esac',
+      ''
+    ].join('\n'),
+    { mode: 0o755 }
+  )
+  return dir
+}
+
+function ghPrs(prs: Record<string, unknown>[]): void {
+  ghFails(false)
+  writeFileSync(join(ghDir, 'open.json'), JSON.stringify(prs.filter((p) => p.state === 'OPEN')))
+  writeFileSync(join(ghDir, 'all.json'), JSON.stringify(prs))
+}
+
+function ghFails(fails: boolean): void {
+  if (fails) writeFileSync(join(ghDir, 'fail'), '')
+  else rmSync(join(ghDir, 'fail'), { force: true })
+}
+
+/** How many shared reads were asked of it. */
+const ghReads = (): number =>
+  readFileSync(join(ghDir, 'calls.log'), 'utf8')
+    .split('\n')
+    .filter((line) => line.startsWith('pr list --state open')).length
+
+const dots = (id: string): Locator => cell(id).locator('[data-canvas-link-dot]')
+const rowState = (i: number): Locator => rows().nth(i).getByTestId('canvas-link-state')
+
+async function expectStates(id: string, states: string[]): Promise<void> {
+  await expect
+    .poll(() => dots(id).evaluateAll((els) => els.map((el) => el.getAttribute('data-state'))), {
+      timeout: 30_000
+    })
+    .toEqual(states)
+}
+
+const arrowPaths = (): Promise<string[]> =>
+  pane()
+    .locator('g.x6-edge path')
+    .evaluateAll((paths) => paths.map((p) => p.getAttribute('d') ?? ''))
+
+/** An exported SVG without the ids that each export makes anew. */
+const plainSvg = (svg: string): string =>
+  svg.replace(/\b(id|href|xlink:href)="[^"]*"/g, '').replace(/url\(#[^)]*\)/g, '')
 
 // ── The project ───────────────────────────────────────────────────────────────
 
