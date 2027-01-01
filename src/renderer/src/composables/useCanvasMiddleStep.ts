@@ -6,25 +6,17 @@ import { toX6Edge } from '../components/canvas/canvas-cells'
 import type { CanvasPalette } from '../components/canvas/canvas-theme'
 import { mintCanvasId, takenCellIds } from '../components/canvas/canvas-edit'
 import { isCanvasFrame } from '../components/canvas/canvas-graph'
-import { arrowUnder, stepInMiddle } from '../components/canvas/canvas-middle-step'
+import {
+  LIT_WITHIN,
+  arrowUnder,
+  createLineMeasure,
+  stepInMiddle,
+  takesStep,
+  type BoardLine
+} from '../components/canvas/canvas-middle-step'
 
-/** How far apart, in board units, the points a drawn line is measured by. */
-const SAMPLE = 2
-
-/**
- * Points along a drawn line, from the browser's own geometry. X6's `toPoints` gives an S-shaped
- * curve as its two ends: its middle is on the chord, so it passes for straight.
- */
-function along(d: string): { x: number; y: number }[] {
-  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
-  path.setAttribute('d', d)
-  const total = path.getTotalLength()
-  const steps = Math.ceil(total / SAMPLE) || 1
-  return Array.from({ length: steps + 1 }, (_, i) => {
-    const { x, y } = path.getPointAtLength((total * i) / steps)
-    return { x, y }
-  })
-}
+/** How far the pointer goes, in screen pixels, before a press on a shape is a drag of it. */
+const DRAGGED = 8
 
 /** The lit line, as `CanvasArrowOverlay.vue` draws it. */
 export interface LitLine {
@@ -43,14 +35,21 @@ export interface CanvasMiddleStep {
   cancel: () => void
 }
 
+/** The press on a shape, up to the release. */
+interface Press {
+  x: number
+  y: number
+  /** `Esc`, a lost pointer or a change under it: this drag only moves the shape. */
+  declined: boolean
+  /** Has the pointer gone {@link DRAGGED} from where it was pressed? */
+  dragged: boolean
+}
+
 /** A shape being dragged alone, which could become the middle step of an arrow. */
 interface Held {
   node: ShapeNode
-  from: { x: number; y: number }
   /** The pointer's last event. */
   at: MouseEvent | null
-  /** `Esc`, a lost pointer or a change under it: this drag only moves the shape. */
-  declined: boolean
 }
 
 /**
@@ -67,47 +66,51 @@ export function useCanvasMiddleStep(options: {
 }): CanvasMiddleStep {
   const { graph, hostEl, bodyEl, activeTool } = options
   const lit = ref<LitLine | null>(null)
+  let press: Press | null = null
   let held: Held | null = null
-  /** The points of each line met in this drag, by its path: most lines hold still for all of it. */
-  const measured = new Map<string, { x: number; y: number }[]>()
+  const measure = createLineMeasure()
 
   const edgeView = (g: Graph, edge: Edge): EdgeView | null =>
     g.findViewByCell(edge) as EdgeView | null
 
-  /**
-   * Is `node` a shape with no arrows? Several selected shapes are dragged by their selection box,
-   * never as a node, so a node drag is always of one shape alone.
-   */
-  function takes(g: Graph, node: ShapeNode): boolean {
-    if (activeTool.value !== 'select' || isCanvasFrame(node)) return false
-    return !g.getConnectedEdges(node)?.length
-  }
+  const takes = (g: Graph, node: ShapeNode): boolean =>
+    takesStep({
+      tool: activeTool.value,
+      frame: isCanvasFrame(node),
+      arrows: g.getConnectedEdges(node)?.length ?? 0,
+      selected: g.isSelected(node),
+      selection: g.getSelectedCellCount()
+    })
 
   /** Every arrow's line as drawn, in drawing order: the one on top last. */
-  function drawn(g: Graph): { id: string; points: { x: number; y: number }[] }[] {
+  function lines(g: Graph): BoardLine[] {
     return g.getEdges().flatMap((edge) => {
       const view = edgeView(g, edge)
       if (!view?.path) return []
-      const d = view.path.serialize()
-      const points = measured.get(d) ?? along(d)
-      measured.set(d, points)
-      return [{ id: edge.id, points }]
+      const { segments } = view.path
+      return [{ id: edge.id, d: view.getConnectionPathData(), segments }]
     })
   }
 
   /** The arrow a release here would split, or `null` when it would only move the shape. */
   function aimed(g: Graph): string | null {
-    if (!held || held.declined || !held.at) return null
-    const { node, from, at } = held
+    if (!press?.dragged || press.declined || !held?.at) return null
+    const { node, at } = held
     // A board read again under the press: X6 drags on with a shape that is gone.
     if (g.getCellById(node.id) !== node) return null
     // Over a toolbar, a panel or outside the pane, the pointer is on no line.
     if (!hostEl.value?.contains(at.target as Node)) return null
-    const now = node.getPosition()
-    if (now.x === from.x && now.y === from.y) return null
     if (!takes(g, node)) return null
     const p = g.clientToLocal(at.clientX, at.clientY)
-    return arrowUnder(drawn(g), p, g.zoom())
+    const zoom = g.zoom()
+    return arrowUnder(measure.near(lines(g), p, (LIT_WITHIN + 1) / zoom), p, zoom)
+  }
+
+  /** The pointer moved, or came up: it is a drag once it has gone far enough. */
+  function follow(at: MouseEvent): void {
+    if (!held || !press) return
+    held.at = at
+    press.dragged ||= Math.hypot(at.clientX - press.x, at.clientY - press.y) >= DRAGGED
   }
 
   function litLine(g: Graph, id: string): LitLine | null {
@@ -133,7 +136,7 @@ export function useCanvasMiddleStep(options: {
 
   /** Put the line out. A drag in progress stays a drag, and no longer lights one. */
   function cancel(): void {
-    if (held) held.declined = true
+    if (press) press.declined = true
     lit.value = null
   }
 
@@ -156,38 +159,65 @@ export function useCanvasMiddleStep(options: {
   }
 
   function wire(g: Graph): void {
+    g.on('node:mousedown', ({ e }) => {
+      press = { x: e.clientX, y: e.clientY, declined: false, dragged: false }
+    })
+    // X6 says this once for every selected node when one of them is dragged.
     g.on('node:move', ({ node }) => {
       lit.value = null
-      measured.clear()
-      held = takes(g, node) ? { node, from: node.getPosition(), at: null, declined: false } : null
+      held = takes(g, node) ? { node, at: null } : null
     })
     g.on('node:moving', ({ node, e }) => {
       if (held?.node !== node) return
       const at = e as unknown as MouseEvent
       // The button came up where the pane could not hear it.
       if (at.buttons === 0) return cancel()
-      held.at = at
+      follow(at)
       light(g)
     })
     // Not `node:moved`: by then the drag's undo step is closed.
     g.on('cell:mouseup', ({ cell, e }) => {
       if (held?.node !== cell) return
-      held.at = e as unknown as MouseEvent
-      const id = aimed(g)
+      const at = e as unknown as MouseEvent
+      follow(at)
+      const id = at.button === 0 ? aimed(g) : null
       const { node } = held
+      press = null
       held = null
       lit.value = null
       if (id) split(g, id, node.id)
     })
-    // A zoom or a scroll under a still pointer.
+    // The held shape deleted or cut, and a zoom or a scroll under a still pointer.
+    g.on('cell:removed', () => light(g))
     g.on('scale', () => light(g))
     g.on('translate', () => light(g))
   }
 
+  /** `Esc` at any moment of a drag makes it only a move; what `Esc` does otherwise stays. */
+  function onEscape(ev: KeyboardEvent): void {
+    // The line itself is put out by the pane's Esc ladder, which asks what is in flight.
+    if (ev.key === 'Escape' && press) press.declined = true
+  }
+
+  /** While a line is lit another button does nothing: X6 would end the drag on its release. */
+  function onOtherButton(ev: MouseEvent): void {
+    if (ev.button === 0 || !lit.value) return
+    ev.preventDefault()
+    ev.stopPropagation()
+  }
+
+  const OTHER_BUTTON = ['mousedown', 'mouseup', 'contextmenu', 'auxclick'] as const
+
   watch(graph, (g) => g && wire(g), { immediate: true })
   watch(activeTool, cancel)
   window.addEventListener('blur', cancel)
-  onBeforeUnmount(() => window.removeEventListener('blur', cancel))
+  window.addEventListener('keydown', onEscape, true)
+  for (const type of OTHER_BUTTON) window.addEventListener(type, onOtherButton, true)
+  onBeforeUnmount(() => {
+    window.removeEventListener('blur', cancel)
+    window.removeEventListener('keydown', onEscape, true)
+    for (const type of OTHER_BUTTON) window.removeEventListener(type, onOtherButton, true)
+  })
 
   return { lit, inFlight: (): boolean => lit.value !== null, cancel }
 }
