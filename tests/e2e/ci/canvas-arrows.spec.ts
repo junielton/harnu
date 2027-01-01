@@ -2076,7 +2076,8 @@ test.describe('canvas arrows by hand (S-2)', () => {
       expect((await saveAndRead()).edges[i].props).toBeUndefined()
       await expectOneStep(before)
     }
-    expect(await paths()).toEqual(harnu)
+    // The last redo is still being drawn.
+    await expect.poll(paths).toEqual(harnu)
   })
 
   test('when something else changes', async () => {
@@ -2213,6 +2214,77 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await page.mouse.up()
       await expect(pane().getByTestId('diagram-dirty-dot')).toHaveCount(0)
     })
+  })
+
+  test('a clipboard key in the middle of a shaping drag does nothing', async () => {
+    test.setTimeout(240_000)
+    const arrow: SavedEdge = {
+      id: 'e-k',
+      source: 'n-a',
+      target: 'n-b',
+      label: 'reads',
+      origin: 'agent'
+    }
+    const board = shapeBoard(
+      [node('n-a', 'box', 0, 0, 140, 60), far('n-b'), node('n-c', 'box', 0, 300, 140, 60)],
+      [arrow]
+    )
+    const drags = [
+      {
+        // The key comes after the press and before the pointer has moved.
+        what: 'the text, not moved yet',
+        from: async () => centre(await pillBox('e-k')),
+        early: true,
+        to: () => lineAt('e-k', 0.8),
+        done: (path: { labelAt?: number; bends?: unknown[] }) =>
+          expect(path.labelAt).toBeCloseTo(0.8, 1)
+      },
+      {
+        what: 'a bend',
+        from: async () => centre(await boxOf(pathDot('e-k', 'add'))),
+        early: false,
+        to: () => screenAt({ x: 300, y: 80 }),
+        done: (path: { labelAt?: number; bends?: unknown[] }) => expect(path.bends).toHaveLength(1)
+      }
+    ]
+
+    for (const how of drags) {
+      // `undefined` is the control: the drag on its own.
+      for (const key of [
+        undefined,
+        'Control+c',
+        'Control+x',
+        'Control+v',
+        'Control+d',
+        'Control+Insert',
+        'Shift+Insert'
+      ]) {
+        await test.step(`${how.what}, ${key ?? 'no key'}`, async () => {
+          await showBoard(board)
+          // The clipboard holds a box, so that a paste has something to place.
+          const held = centre(await nodeBox('n-c'))
+          await page.mouse.click(held.x, held.y)
+          await page.keyboard.press('Control+c')
+          await page.keyboard.press('Escape')
+          await clickLine('e-k')
+          const from = await how.from()
+          const to = await how.to()
+          await page.mouse.move(from.x, from.y)
+          await page.mouse.down()
+          if (!how.early) {
+            await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 6 })
+          }
+          if (key) await page.keyboard.press(key)
+          await page.mouse.move(to.x, to.y, { steps: 6 })
+          await page.mouse.up()
+
+          const saved = await saveAndRead()
+          expect(saved.nodes, 'nothing pasted or cut').toHaveLength(3)
+          expect(saved.edges).toHaveLength(1)
+          how.done((saved.edges[0].props?.path ?? {}) as { labelAt?: number })
+        })
+      }
+    }
   })
 
   test('text and dots do not mix', async () => {
@@ -2900,9 +2972,12 @@ async function capture(name: string): Promise<void> {
 // ── What is on screen ─────────────────────────────────────────────────────────
 
 async function boxOf(locator: Locator): Promise<Box> {
-  const box = await locator.boundingBox()
-  expect(box, `${String(locator)} on screen`).not.toBeNull()
-  return box as Box
+  // It retries: a cell is missing for a moment while the pane draws it again.
+  let box: Box | null = null
+  await expect
+    .poll(async () => (box = await locator.boundingBox()), `${String(locator)} on screen`)
+    .not.toBeNull()
+  return box as unknown as Box
 }
 
 const nodeBox = (id: string): Promise<Box> =>

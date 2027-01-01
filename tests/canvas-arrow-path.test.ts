@@ -516,11 +516,14 @@ describe('line types', () => {
 
     // The end dot on `b`, carried over blank board and then onto `c`.
     down(svgOf(w), [320, 30])
+    // The library redraws on a timer of its own: wait for the line, not for ticks.
+    const names = (): (string | number)[] => commands(drawn(w, 'e')).map(([name]) => name)
+    const curve = JSON.stringify(commands(PATHS.diagonal.curve))
     move([520, 150])
-    await settle()
-    expect(commands(drawn(w, 'e')).map(([name]) => name)).toEqual(['M', 'L'])
+    await settleUntil(() => names().join() === 'M,L')
+    expect(names()).toEqual(['M', 'L'])
     move([380, 270])
-    await settle()
+    await settleUntil(() => JSON.stringify(commands(drawn(w, 'e'))) === curve)
     expect(commands(drawn(w, 'e'))).toEqual(commands(PATHS.diagonal.curve))
     up([380, 270])
     await settle()
@@ -979,6 +982,10 @@ describe('the line in the panel', () => {
     await settle()
   }
 
+  /** The library redraws on a timer of its own: wait for the line, not for ticks. */
+  const redrawn = (w: VueWrapper, done: (d: string) => boolean): Promise<void> =>
+    settleUntil(() => done(drawn(w, 'e')))
+
   it('is the first group, and draws the line that is picked, in one undo step', async () => {
     const w = await selectArrow(arrow('e', 'a', 'b'))
     const harnu = drawn(w, 'e')
@@ -988,11 +995,13 @@ describe('the line in the panel', () => {
     expect(current(w)).toEqual(['auto'])
 
     await choose(w, 'elbow')
+    await redrawn(w, (d) => d !== harnu)
     expect(current(w)).toEqual(['elbow'])
     expect(commands(drawn(w, 'e'))[0]).toEqual(['M', 120, 30])
     expect(drawn(w, 'e')).not.toBe(harnu)
 
     await undo(w)
+    await redrawn(w, (d) => d === harnu)
     expect(drawn(w, 'e')).toBe(harnu)
     expect(current(w)).toEqual(['auto'])
   })
@@ -1016,6 +1025,7 @@ describe('the line in the panel', () => {
       expect(current(w)).toEqual(shownBefore)
 
       await choose(w, 'auto')
+      await redrawn(w, (d) => d === harnu)
       expect(drawn(w, 'e')).toBe(harnu)
       if (harnuLabel) {
         await labelSettles(w, 'e', harnuLabel)
@@ -1028,6 +1038,7 @@ describe('the line in the panel', () => {
 
       // And back again: an arrow of its own router is drawn by it once more.
       await undo(w)
+      await redrawn(w, (d) => d === before)
       expect(drawn(w, 'e')).toBe(before)
     }
   )

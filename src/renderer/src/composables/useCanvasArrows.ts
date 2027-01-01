@@ -958,7 +958,8 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
     onDoubleClickCapture,
     onRelease,
     writeSelected,
-    inFlight: () => gesture !== null && gesture.kind !== 'take',
+    // A press that has not moved yet counts too: whatever drops it drops the drag to come.
+    inFlight: () => gesture !== null,
     cancel
   }
 }
