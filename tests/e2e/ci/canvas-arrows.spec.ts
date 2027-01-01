@@ -3882,6 +3882,25 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await page.mouse.up()
     })
 
+    await test.step('a board read again under the press takes no step', async () => {
+      await showBoard(board)
+      const grab = centre(await nodeBox('n-s'))
+      const line = await under(0)
+      await page.mouse.move(grab.x, grab.y)
+      await page.mouse.down()
+      // The board has no unsaved edit yet, so the pane reads the session's write at once.
+      await mcp.call('draw_canvas', {
+        folder,
+        ops: [{ op: 'add_node', shape: 'box', x: 0, y: 380 }]
+      })
+      await expect(pane().locator('g.x6-node')).toHaveCount(board.nodes.length + 1)
+      await settled()
+      await page.mouse.move(line.x, line.y, { steps: 8 })
+      await expect(light).toHaveCount(0)
+      await page.mouse.up()
+      await expect(pane().locator('g.x6-edge')).toHaveCount(2)
+    })
+
     await test.step('an arrow a session removed while the shape was held takes no step', async () => {
       await showBoard(board)
       const before = await boardNow()

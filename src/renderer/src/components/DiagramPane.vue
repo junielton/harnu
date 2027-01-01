@@ -971,9 +971,8 @@ async function draw(source: CanvasDocument, fit = false): Promise<void> {
   // a Save.
   cancelErase()
   endPlaceTextBatch()
-  // Ghosts were placed around the shapes that were there; a lit line was one of its arrows.
+  // Ghosts were placed around the shapes that were there.
   nextStep.discard()
-  middleStep.cancel()
   // A render REPLACES every cell, so it must never reach dirty tracking or the
   // undo stack: rebuilding the board is the pane's own bookkeeping, not an edit
   // the operator made and could take back.

@@ -84,6 +84,8 @@ export function useCanvasMiddleStep(options: {
   function aimed(g: Graph): string | null {
     if (!held || held.declined || !held.at) return null
     const { node, from, at } = held
+    // A board read again under the press: X6 drags on with a shape that is gone.
+    if (g.getCellById(node.id) !== node) return null
     // Over a toolbar, a panel or outside the pane, the pointer is on no line.
     if (!hostEl.value?.contains(at.target as Node)) return null
     const now = node.getPosition()
