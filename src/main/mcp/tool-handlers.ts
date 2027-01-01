@@ -2263,10 +2263,10 @@ const viewCanvasHandler: Handler = async (args, ctx) => {
 
 const MAX_LISTED_BOARDS = 50
 
-/** The board files of the caller's folder and of the main one, newest first. */
 /** How much of an id from a file that is no board an answer names. */
 const MAX_NAMED_ID_CHARS = 64
 
+/** The board files of the caller's folder and of the main one, newest first. */
 async function listBoards(
   folder: string,
   main: string | undefined,
@@ -2303,6 +2303,11 @@ const readCanvasHandler: Handler = async (args, ctx) => {
   const deny = ctx.denyFolders.map((d) => leadsTo(real(d)))
   // Judged where a path really leads, so no spelling and no link goes round a block.
   const isBlocked = (p: string): boolean => isFolderDenied(leadsTo(p), deny, home)
+  // A name in a blocked folder is answered like nothing there, wherever a link of it leads.
+  const sitsBlocked = (p: string): boolean => {
+    const up = path.dirname(p)
+    return up !== p && (isBlocked(up) || sitsBlocked(up))
+  }
   const open = main && !isBlocked(main) ? main : undefined
   const readable = (file: string): boolean =>
     [folder, ...(open ? [open] : [])].some((root) => isBoardOfDirs(root, file, CANVAS_WRITE_DIRS))
@@ -2318,7 +2323,7 @@ const readCanvasHandler: Handler = async (args, ctx) => {
   const target = own.ok || !named?.ok ? own : named
   if (!target.ok) return canvasRefused(target.code, target.error)
   const asked = target.path
-  if (rawPath && path.isAbsolute(rawPath) && isBlocked(asked)) {
+  if (rawPath && path.isAbsolute(rawPath) && (isBlocked(asked) || sitsBlocked(asked))) {
     return canvasRefused('FOLDER_NOT_ALLOWED', 'agents are blocked from that folder')
   }
 
@@ -2330,7 +2335,7 @@ const readCanvasHandler: Handler = async (args, ctx) => {
   const known = await markdownKnownRoots()
   let found: { path: string; from: 'folder' | 'main' } | undefined
   // A blocked board is answered like one that is not there.
-  if (own.ok) {
+  if (own.ok && !sitsBlocked(own.path)) {
     if (!readable(own.path)) return leadsOut()
     if (!isBlocked(own.path) && (await isFile(own.path))) {
       found = { path: own.path, from: 'folder' }
@@ -2338,16 +2343,20 @@ const readCanvasHandler: Handler = async (args, ctx) => {
   }
   if (!found && open) {
     const there = own.ok ? path.join(open, path.relative(folder, own.path)) : asked
-    if (!isBoardOfDirs(open, there, CANVAS_WRITE_DIRS)) return leadsOut()
-    if (!isBlocked(there)) {
-      // Only a folder in Harnu is brought across from the old data dir: a read writes nothing
-      // into any other.
-      if (known.some((r) => isWithinRoot(open, r))) await dataDirReady(open)
-      if (await isFile(there)) found = { path: there, from: 'main' }
+    if (!sitsBlocked(there)) {
+      if (!isBoardOfDirs(open, there, CANVAS_WRITE_DIRS)) return leadsOut()
+      if (!isBlocked(there)) {
+        // Only a folder in Harnu is brought across from the old data dir: a read writes nothing
+        // into any other.
+        if (known.some((r) => isWithinRoot(open, r))) await dataDirReady(open)
+        if (await isFile(there)) found = { path: there, from: 'main' }
+      }
     }
   }
 
-  const boards = await listBoards(folder, open, (file) => readable(file) && !isBlocked(file))
+  const mayRead = (file: string): boolean =>
+    !sitsBlocked(file) && readable(file) && !isBlocked(file)
+  const boards = await listBoards(folder, open, mayRead)
   if (!found) {
     const missing = {
       ok: false,
@@ -2358,8 +2367,11 @@ const readCanvasHandler: Handler = async (args, ctx) => {
     return { ...textResult(missing), isError: true }
   }
 
-  const read = await readCanvasFile(found.path, undefined, found.from === 'main' ? [open!] : [])
+  // Judged again on the file as it was opened: the name may be a link by now.
+  const roots = found.from === 'main' ? [open!] : []
+  const read = await readCanvasFile(found.path, undefined, roots, mayRead)
   if (!read.ok) {
+    if (read.code === 'outside-roots') return leadsOut()
     // No word of the file in the sentence. The one id it takes to find the fault is data, cut and
     // under the note like everything else a board says.
     const refused = {
