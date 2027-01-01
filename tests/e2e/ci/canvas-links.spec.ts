@@ -912,6 +912,50 @@ test.describe('canvas box links on the board (links S-3)', () => {
     await page.keyboard.press('Escape')
     await backToBoard()
   })
+
+  // Last in the file: it swaps the cards folder, and the roadmap board's own watcher, which is not
+  // this slice's, does not follow a folder that is removed and made again.
+  test('follows the cards through a checkout', async () => {
+    test.setTimeout(240_000)
+    // Only tracked cards in the folder, so that a checkout removes it and makes it again.
+    const roadmap = join(folder, '.harnu', 'memory', 'roadmap')
+    const kept = `${roadmap}-kept`
+    renameSync(roadmap, kept)
+    const git = (...args: string[]): void => {
+      const who = ['-c', 'user.name=t', '-c', 'user.email=t@example.test']
+      execFileSync('git', ['-C', folder, ...who, ...args], { stdio: 'ignore' })
+    }
+    const branch = (name: string, slug: string, column: string): void => {
+      git('checkout', '-q', '-b', name)
+      cardFile('roadmap', slug, 'T320', 'Switched', column)
+      git('add', '-f', roadmap)
+      git('commit', '-q', '-m', name)
+      git('checkout', '-q', '-')
+    }
+    try {
+      git('commit', '-q', '--allow-empty', '-m', 'seed')
+      branch('cards-one', 'moving', 'ready')
+      branch('cards-two', 'moved', 'review')
+      git('checkout', '-q', 'cards-one')
+      await showBoard([box('n-switch', 0, 0, 280, 80, 'Switch', [card('T320')])])
+      await expectStates('n-switch', ['ready'])
+
+      for (let i = 1; i <= 10; i++) {
+        await test.step(`checkout ${i}`, async () => {
+          git('checkout', '-q', 'cards-two')
+          await expectStates('n-switch', ['review'])
+          cardFile('roadmap', 'moved', 'T320', 'Switched', 'done')
+          await expectStates('n-switch', ['done'])
+          git('checkout', '-q', '-f', 'cards-one')
+          await expectStates('n-switch', ['ready'])
+        })
+      }
+      await expectUntouched()
+    } finally {
+      rmSync(roadmap, { recursive: true, force: true })
+      renameSync(kept, roadmap)
+    }
+  })
 })
 
 // ── What opens ────────────────────────────────────────────────────────────────
