@@ -686,6 +686,10 @@ function cannotReceive(client: string, why: string, at: string): SteerableDenial
     do: 'Use notify to tell the operator, who can type into that session.',
     why: 'Harnu has no way to put a message into that session between its turns.'
   }
+  const restart = {
+    do: `To go on with that session, ask the operator to quit ${client} there and choose Restart session in the row's right-click menu, then send the message again. If a prompt was sent in the other conversation, its row opens that one: they open the first conversation from its own row instead.`,
+    why: 'It keeps its context and is launched with the tool again. Only the operator can do it.'
+  }
   const sentence: Record<string, string> = {
     'client-off': `${client} is turned off in Settings → Clients${at}, so its sessions cannot receive messages.`,
     'no-delivery': `${client} has no way to deliver a message${at}.`,
@@ -700,6 +704,7 @@ function cannotReceive(client: string, why: string, at: string): SteerableDenial
     message: `${sentence[why] ?? `${client} sessions cannot receive messages${at}.`} Nothing was sent and nothing was woken.`,
     nextActions: lost
       ? [
+          ...(why === 'moved' ? [restart] : []),
           {
             do: 'Start the work in a new session with create_session, which launches it with that tool, or use notify.',
             why: 'The tool is added when Harnu launches a session for an agent; a running session cannot gain it.'
