@@ -15,8 +15,8 @@ import { useI18n } from 'vue-i18n'
 import { Minus, Plus, Redo2, RotateCcw, Save, Scan, Shapes, Undo2 } from '@lucide/vue'
 import { ObjectExt, type Cell, type Graph, type Node } from '@antv/x6'
 import CanvasToolbar from './CanvasToolbar.vue'
-import CanvasExportMenu, { type CanvasExportChoice } from './CanvasExportMenu.vue'
-import { drawBoardPicture } from '../lib/canvas-picture'
+import CanvasExportMenu from './CanvasExportMenu.vue'
+import { useCanvasExport } from '../composables/useCanvasExport'
 import CanvasPropertiesPanel from './CanvasPropertiesPanel.vue'
 import CanvasArrowOverlay from './CanvasArrowOverlay.vue'
 import { useHelpersStore, type AnyHelperPane } from '../stores/helpers'
@@ -211,7 +211,6 @@ const staleOnDisk = ref(false)
 const canUndo = ref(false)
 const canRedo = ref(false)
 const saving = ref(false)
-const exporting = ref(false)
 /** Nodes on the live graph, saved or not: a board with none has nothing to export. */
 const nodeCount = ref(0)
 
@@ -636,6 +635,15 @@ const clipboard = useCanvasClipboard({
   onRefused: (reason) => ui.pushToast({ kind: 'danger', title: t(PASTE_REFUSED[reason]) }),
   onLeftOut: (n) =>
     ui.pushToast({ kind: 'warning', title: t('diagramPane.clipboard.leftOut', { n }) })
+})
+
+const { exporting, exportBoard } = useCanvasExport({
+  commitRename,
+  board: () => (state.value.status === 'ready' ? doc.value : null),
+  draft: (base) => currentDraft(base, undefined, 'live') as CanvasDocument,
+  filePath: () => filePath.value,
+  boardDir: () => dirname(filePath.value),
+  fileName: basename
 })
 
 useCanvasKeys({
@@ -1200,61 +1208,6 @@ async function save(): Promise<void> {
 }
 
 provide(CANVAS_POPOVER_SAVE, () => void save())
-
-// ── Export (design.md §6 "Diagram pane → Export menu") ───────────────────
-
-/** What the toast says of each way out. */
-const EXPORT_SAID: Record<CanvasExportChoice, { done: string; failed: string }> = {
-  copy: { done: 'diagramPane.export.copied', failed: 'diagramPane.export.copyFailed' },
-  png: { done: 'diagramPane.export.saved', failed: 'diagramPane.export.saveFailed' },
-  svg: { done: 'diagramPane.export.svgSaved', failed: 'diagramPane.export.svgSaveFailed' }
-}
-
-/**
- * The board as the pane shows it, unsaved edits and a name being typed included, drawn off screen
- * and copied or saved. It never writes the board file and never marks it dirty.
- */
-async function exportBoard(choice: CanvasExportChoice): Promise<void> {
-  commitRename()
-  const base = doc.value
-  if (state.value.status !== 'ready' || !base || exporting.value) return
-  exporting.value = true
-  const path = filePath.value
-  const said = EXPORT_SAID[choice]
-  try {
-    const picture = await drawBoardPicture({
-      doc: currentDraft(base, undefined, 'live') as CanvasDocument,
-      dir: dirname(path),
-      size: 'export',
-      ...(choice === 'svg' ? { format: 'svg' as const } : {})
-    })
-    if (!picture.ok) throw new Error(picture.error)
-    if (choice === 'copy') {
-      const res = await window.api.canvasExportCopy(picture.data)
-      if (!res.ok) throw new Error(res.error)
-      ui.pushToast({ kind: 'success', title: t(said.done), timeoutMs: 2500 })
-    } else {
-      const res = await window.api.canvasExportSave(path, picture.data, choice)
-      if (!res.ok) throw new Error(res.error)
-      // A cancelled dialog says nothing.
-      if (res.saved === null) return
-      ui.pushToast({
-        kind: 'success',
-        title: t(said.done),
-        description: basename(res.saved),
-        timeoutMs: 2500
-      })
-    }
-  } catch (err) {
-    ui.pushToast({
-      kind: 'danger',
-      title: t(said.failed),
-      description: err instanceof Error ? err.message : String(err)
-    })
-  } finally {
-    exporting.value = false
-  }
-}
 
 // ── Toolbar placement (design.md §6 "Diagram pane → Toolbar") ────────────
 const clusterEl = ref<HTMLElement | null>(null)
