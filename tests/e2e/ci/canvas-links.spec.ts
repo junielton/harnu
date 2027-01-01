@@ -565,6 +565,47 @@ test.describe('canvas box links on the board (links S-3)', () => {
       }
     })
   })
+
+  test('no next step with the links list open, and a next step copies no links', async () => {
+    const ghosts = pane().getByTestId('canvas-ghost')
+    await showBoard([
+      box('n-a', 0, 0, 132, 52, 'Here', [card('T102')]),
+      box('n-b', 0, 160, 132, 80, 'There', twelve())
+    ])
+    const held = async (): Promise<void> => {
+      await page.keyboard.down('Control')
+      await page.keyboard.press('ArrowRight')
+    }
+
+    await select('n-a')
+    await linksButton().click()
+    await expect(popover()).toBeVisible()
+    await held()
+    await expect(ghosts).toHaveCount(0)
+    await page.keyboard.up('Control')
+    await page.keyboard.press('Escape')
+
+    // The list of another box: the selection stays where it was.
+    await pressOn(more('n-b'))
+    await expect(popover()).toBeVisible()
+    await held()
+    await expect(ghosts).toHaveCount(0)
+    await page.keyboard.up('Control')
+    await page.keyboard.press('Escape')
+    await expect(popover()).toHaveCount(0)
+
+    await held()
+    await expect(ghosts).toHaveCount(1)
+    await page.keyboard.up('Control')
+    await expect(ghosts).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await save()
+    const nodes = (JSON.parse(readFileSync(boardPath, 'utf8')) as { nodes: SavedNode[] }).nodes
+    const made = nodes.filter((n) => n.id !== 'n-a' && n.id !== 'n-b')
+    expect(made).toHaveLength(1)
+    expect(made[0].props?.links).toBeUndefined()
+    expect(saved('n-a').props?.links).toHaveLength(1)
+  })
 })
 
 // ── What opens ────────────────────────────────────────────────────────────────
