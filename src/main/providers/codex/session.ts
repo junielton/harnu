@@ -1068,10 +1068,13 @@ export function openCodexSession(
       threadId: id,
       excludeTurns: true
     })
-    roots = asked.then(
-      (answer) => answer?.runtimeWorkspaceRoots,
-      () => undefined
-    )
+    // Harnu also asks about threads the row is not on, whose folders are not the ones a request here names.
+    if (id === threadId) {
+      roots = asked.then(
+        (answer) => answer?.runtimeWorkspaceRoots,
+        () => undefined
+      )
+    }
     try {
       return (await asked) ?? {}
     } catch (err) {

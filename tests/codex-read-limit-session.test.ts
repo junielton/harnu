@@ -57,7 +57,7 @@ type Sent = Record<string, unknown> & {
 }
 const mineIn = (p: Sent): { network: { enabled: boolean }; filesystem: object } | undefined =>
   p.config?.permissions?.mine
-const opened = (c: FakeCall, id: string, more: object = {}): void => {
+const opened = (c: FakeCall, id: string, more: object = {}, over: object = {}): void => {
   const p = c.params as Sent
   const mine = mineIn(p)
   const files = Object.values({ ...own, ...mine?.filesystem })
@@ -72,7 +72,8 @@ const opened = (c: FakeCall, id: string, more: object = {}): void => {
     approvalsReviewer: c.params.approvalsReviewer,
     sandbox: { type, networkAccess: mine ? mine.network.enabled : !p.sandbox },
     activePermissionProfile: p.sandbox ? null : { id: 'mine', extends: null },
-    ...says
+    ...says,
+    ...over
   })
 }
 
@@ -707,6 +708,43 @@ describe('a conversation the operator opens in the terminal', () => {
     await opensNew('new-1')
     await vi.waitFor(() => expect(JSON.stringify(events)).toContain('can-write'))
     expect(notices).toEqual([])
+  })
+
+  it('Harnu asks about another conversation after a lost connection: a row still says its own folders', async () => {
+    hides('denied')
+    await start({ posture: 'read-only' })
+    turns.add('thr-1')
+    await park()
+    await start({ posture: 'ask' })
+    const read = codex.scripted('thread/read')
+    codex.on('thread/loaded/list', (c) => c.reply({ data: ['thr-2', 'thr-1'], nextCursor: null }))
+    codex.on('thread/read', (c) =>
+      c.params.threadId === 'thr-1'
+        ? c.reply({
+            thread: {
+              id: 'thr-1',
+              parentThreadId: null,
+              ephemeral: false,
+              status: { type: 'idle' }
+            }
+          })
+        : read(c)
+    )
+    codex.on('thread/resume', (c) => {
+      const id = String(c.params.threadId)
+      opened(c, id, {}, { runtimeWorkspaceRoots: [id === 'thr-1' ? '/work/other' : CWD] })
+    })
+    const live = codex.live()[0]
+    live.dropConnections()
+    const joins = (): unknown[] => sent('thread/resume').map((p) => p.threadId)
+    await vi.waitFor(() => expect(joins()).toContain('thr-1'))
+    await tick(30)
+    const path = { type: 'special', value: { kind: 'project_roots', subpath: 'docs' } }
+    const fileSystem = { entries: [{ access: 'write', path }] }
+    script(live).askCommand(0, 'thr-2', { additionalPermissions: { fileSystem } })
+    const row = (): unknown => events.find((e) => e.type === 'approval.requested')
+    await vi.waitFor(() => expect(row()).toBeDefined())
+    expect(row()).toMatchObject({ access: [{ kind: 'write', path: `${CWD}/docs` }] })
   })
 
   it('a copy made by /fork is held to the same when it is opened again', async () => {
