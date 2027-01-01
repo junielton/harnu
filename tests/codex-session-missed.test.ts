@@ -971,6 +971,53 @@ describe('one lookup that fails after a gap', () => {
     await vi.waitFor(() => expect(updates().map((u) => u.threadId)).toContain(left))
   })
 
+  it('the turns of one that works: the row goes there, not to one whose turn is over, and stays', async () => {
+    await launch()
+    const [over, works] = [idAt(NEW, 1), idAt(NEW, 2)]
+    const fails = failing('thread/turns/list', works)
+    await gap(() => {
+      open[over] = { turnAt: Date.now() + 5 * NEW, reviewer: 'user' }
+      open[works] = { status: ACTIVE, turnAt: Date.now() + NEW, reviewer: 'user' }
+    })
+    expect(boundTo()).toEqual(['thr-1', works])
+    fails.clear()
+    await deliver(works)
+    await tick(20)
+    expect(boundTo()).toEqual(['thr-1', works])
+    // The terminal may be on the other after all: its next turn says so.
+    open[over].status = ACTIVE
+    s.startTurn(over, 'n1')
+    await vi.waitFor(() => expect(boundTo()).toEqual(['thr-1', works, over]))
+  })
+
+  it.each([
+    ['began last, it gets the row', 9 * NEW, true],
+    ['began first, the row stays and was not left', NEW, false]
+  ])('the turns of one that works, asked again: %s', async (_, at, moves) => {
+    await launch()
+    const [first, works] = [idAt(NEW, 1), idAt(NEW, 2)]
+    const fails = failing('thread/turns/list', works)
+    await gap(() => {
+      open[first] = { status: ACTIVE, turnAt: Date.now() + 5 * NEW, reviewer: 'user' }
+      open[works] = { status: ACTIVE, turnAt: Date.now() + at, reviewer: 'user' }
+    })
+    const given = (): unknown[] => updates().filter((u) => u.threadId === works)
+    expect(boundTo()).toEqual(['thr-1', first])
+    // Codex still cannot say it.
+    await deliver(first)
+    await tick(20)
+    expect(boundTo()).toEqual(['thr-1', first])
+    fails.clear()
+    const before = sent('thread/loaded/list').length
+    await deliver(first)
+    await vi.waitFor(() => expect(sent('thread/loaded/list').length).toBeGreaterThan(before))
+    await tick(20)
+    expect(boundTo()).toEqual(['thr-1', first, ...(moves ? [works] : [])])
+    expect(left()).toEqual([])
+    // What the operator chose there meanwhile stays.
+    expect(given()).toHaveLength(1)
+  })
+
   it('the turns of the only one that works: the row goes there', async () => {
     await launch()
     const id = idAt(NEW)

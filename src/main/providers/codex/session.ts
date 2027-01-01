@@ -385,7 +385,9 @@ export function openCodexSession(
   /** When the terminal was last seen on the row's thread, in ms. */
   let seenAt = 0
   /** Threads opened in a gap, with Harnu's settings: the terminal may show one of them. */
-  const waiting = new Map<string, { thread: MissedThread; given: Given }>()
+  const waiting = new Map<string, { thread: MissedThread; given: Given; began?: number }>()
+  /** Running ones the row did not go to, as Codex did not say when their turn began: looked at again. */
+  const untimed = new Map<string, Given | undefined>()
   /** Threads heard to start work while Harnu looks for what it missed. */
   let startedMeanwhile: Set<string> | undefined
   let acquired: Promise<unknown> = Promise.resolve()
@@ -454,6 +456,8 @@ export function openCodexSession(
     },
     opened: (thread) => {
       waiting.clear()
+      for (const id of untimed.keys()) follow.claim(id)
+      untimed.clear()
       if (inDoubt) lostAt = undefined
       inDoubt = false
       moveTo(thread)
@@ -777,7 +781,8 @@ export function openCodexSession(
   /**
    * What the terminal opened while the connection was down. Every thread of the operator's gets Harnu's
    * settings; which one the terminal shows, Codex does not say. The one whose turn began last in the gap
-   * is taken for it, and otherwise the row stays until one of them starts to work. What Codex does not
+   * is taken for it, one that runs before one whose turn is over when Codex does not say when it began, and
+   * otherwise the row stays until one of them starts to work. What Codex does not
    * say of one keeps nothing from the others, and is asked again: {@link lookAgain}. Such a one still gets
    * the operator to answer, unless it is known to be a subagent. One that Codex refuses the settings for
    * is in doubt too, until it takes them: a model can answer there. `quiet`: a look nothing gave cause for.
@@ -808,13 +813,13 @@ export function openCodexSession(
       unsure ||= seen.unsaid.length > 0
       for (const id of seen.unsaid) {
         if (approvals.isChild(id) || follow.isSubagent(id)) continue
-        if (stillGiven(had.get(id)?.given ?? unread.get(id))) continue
+        if (stillGiven(had.get(id)?.given ?? untimed.get(id) ?? unread.get(id))) continue
         unread.set(id, sendSettings(id, 'unread', { quiet }))
       }
       const found = await Promise.all(
         seen.threads.map(async (thread) => {
           const { id } = thread
-          const before = stillGiven(had.get(id)?.given ?? unread.get(id))
+          const before = stillGiven(had.get(id)?.given ?? untimed.get(id) ?? unread.get(id))
           let timed = true
           const began = await beganSince(thread, since, active).catch((err: unknown) => {
             unsaid(err)
@@ -845,13 +850,17 @@ export function openCodexSession(
           // One whose turn is known to have begun in the gap comes before one of which Codex said nothing.
           (a, b) => (b.began as number) - (a.began as number) || Number(b.timed) - Number(a.timed)
         )
-      // The row's own thread can have worked since.
-      const isLater = (began = 0): boolean => began >= inSeconds(seenAt)
-      const last = stays && isLater(worked[0]?.began) ? worked.shift() : undefined
+      // One that runs, though nobody knows since when, comes before one whose turn is over.
+      const runs = worked.findIndex((f) => !f.timed && isActive(f.thread.status))
+      if (runs > 0 && !isActive(worked[0].thread.status)) worked.unshift(...worked.splice(runs, 1))
+      // The row's own thread can have worked since. What an earlier look weighed already says nothing new.
+      const isLater = ({ thread: { id }, began = 0, timed }: (typeof worked)[number]): boolean =>
+        began >= inSeconds(seenAt) && began !== had.get(id)?.began && (timed || !untimed.has(id))
+      const last = stays && worked[0] && isLater(worked[0]) ? worked.shift() : undefined
       if (last) {
         waiting.delete(last.thread.id)
-        moveTo(last.thread, { given: last.given, began: last.began })
-      } else if (stays && !unsure && missed.length > 0) {
+        moveTo(last.thread, { given: last.given, began: last.timed ? last.began : now() })
+      } else if (stays && !unsure && missed.some((f) => !untimed.has(f.thread.id))) {
         // The session may have lost Harnu's tools there. In doubt a message waits, so Harnu asks again.
         tellLeft()
       }
@@ -859,11 +868,18 @@ export function openCodexSession(
       for (const f of unasked) f.given = sendSettings(f.thread.id, f.thread.kind, { quiet })
       // Of a thread the row does not go to, nobody looks who answered.
       if (unsure || unasked.length > 0) tellUnseen()
+      for (const f of missed) untimed.delete(f.thread.id)
       if (!stays) return
-      for (const { thread, given: sent } of missed) {
+      for (const f of missed) {
+        const { thread, given: sent, timed } = f
+        if (f === last) continue
         // One that works while the row goes to a later one was left by the terminal.
-        if (thread !== last?.thread && sent && !isActive(thread.status)) {
-          waiting.set(thread.id, { thread, given: sent })
+        if (!isActive(thread.status)) {
+          const began = timed ? f.began : undefined
+          if (sent) waiting.set(thread.id, { thread, given: sent, began })
+        } else if (!timed) {
+          follow.unclaim(thread.id)
+          untimed.set(thread.id, sent)
         }
       }
       for (const id of active) goesOnIn(id)

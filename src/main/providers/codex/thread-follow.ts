@@ -49,6 +49,8 @@ export interface ThreadFollow {
   ): Promise<{ threads: MissedThread[]; unsaid: string[] }>
   /** The session has dealt with this thread. False when the terminal was seen on it meanwhile. */
   claim(threadId: string): boolean
+  /** It has not after all: the next look tells of it again. */
+  unclaim(threadId: string): void
   /** Codex said once that it is a subagent's, which never changes. */
   isSubagent(threadId: string): boolean
 }
@@ -168,6 +170,7 @@ export function createThreadFollow(deps: {
       known.add(threadId)
       return true
     },
+    unclaim: (threadId) => void known.delete(threadId),
     isSubagent: (threadId) => subagents.has(threadId)
   }
 }
