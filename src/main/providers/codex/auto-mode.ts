@@ -37,13 +37,20 @@ export const autoStart = ({ reviewer }: AutoMode): Record<string, unknown> => ({
 })
 
 /**
+ * The folder alone, as a new thread's config says it: for an agent's prompt, which nobody has read,
+ * whoever answers. Never on a resume or a fork: Codex then forgets that the thread was read-only.
+ */
+export const OWN_FOLDER_ONLY = {
+  sandbox_workspace_write: { writable_roots: [], network_access: false }
+} as const
+
+/**
  * What its config names. A project's rules for the model would reach it, so the operator's are named, also
- * when there are none. The sandbox's table is for a new thread alone: named on a resume, Codex forgets
- * that the thread was read-only.
+ * when there are none.
  */
 export const autoConfig = ({ policy }: AutoMode): Record<string, unknown> => ({
   'auto_review.policy': policy,
-  sandbox_workspace_write: { writable_roots: [], network_access: false }
+  ...OWN_FOLDER_ONLY
 })
 
 /**

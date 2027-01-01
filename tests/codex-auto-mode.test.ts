@@ -184,9 +184,34 @@ describe('a session an agent starts', () => {
     expect(trusted).toEqual(['ask'])
   })
 
+  // Nobody read the prompt: the network and the folders the config adds are not for it.
+  it.each([undefined, 'ask'] as const)(
+    'in its folder alone and without the network, at its start only (saved: %s)',
+    async (posture) => {
+      const table = { writable_roots: [], network_access: false }
+      const asked = { askedByAgent: true, ...(posture ? { posture } : {}) } as const
+      await start({ unattended: undefined, ...asked })
+      expect(sent('thread/start')[0].config).toEqual({ sandbox_workspace_write: table })
+      await park()
+      await adapter.resume!({ harnuSessionId: 'row-1', cwd: CWD, nativeId: 'thr-1', ...asked })
+      await adapter.fork!({ harnuSessionId: 'row-2', cwd: CWD, fromNativeId: 'thr-1', ...asked })
+      for (const again of [...sent('thread/resume'), ...sent('thread/fork')]) {
+        expect(JSON.stringify(again)).not.toContain('sandbox_workspace_write')
+      }
+      expect(sent('thread/resume')).toHaveLength(1)
+      expect(sent('thread/fork')).toHaveLength(1)
+    }
+  )
+
+  it('the operator’s own Ask keeps the network and the folders of their config', async () => {
+    await start({ unattended: undefined, posture: 'ask' })
+    expect(sent('thread/start')[0]).not.toHaveProperty('config')
+  })
+
   it('and keeps a saved Read only', async () => {
     await start({ unattended: undefined, askedByAgent: true, posture: 'read-only' })
     expect(sent('thread/start')[0]).toMatchObject({ sandbox: 'read-only' })
+    expect(sent('thread/start')[0]).not.toHaveProperty('config')
   })
 
   it('the operator’s own rules for the model reach it, a project’s do not', async () => {

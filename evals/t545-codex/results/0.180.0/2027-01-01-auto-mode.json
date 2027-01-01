@@ -1,5 +1,5 @@
 {
-  "date": "2027-01-01T04:11:26.989Z",
+  "date": "2027-01-01T07:09:52.303Z",
   "codex": "codex-cli 0.180.0",
   "checks": {
     "A started in auto mode, saved nothing": {
@@ -55,6 +55,112 @@
     "A and its row says so, saved bypass": {
       "pass": true,
       "detail": ["auto"]
+    },
+    "A started by the operator, saved nothing, config with full access: they answer, no network, no other folder": {
+      "pass": true,
+      "detail": {
+        "now": {
+          "approval": "on-request",
+          "sandbox": {
+            "type": "workspaceWrite",
+            "writableRoots": [],
+            "networkAccess": false,
+            "excludeTmpdirEnvVar": false,
+            "excludeSlashTmp": false
+          },
+          "reviewer": "user"
+        },
+        "told": []
+      }
+    },
+    "A started by the operator, saved ask, config with full access: they answer, no network, no other folder": {
+      "pass": true,
+      "detail": {
+        "now": {
+          "approval": "on-request",
+          "sandbox": {
+            "type": "workspaceWrite",
+            "writableRoots": [],
+            "networkAccess": false,
+            "excludeTmpdirEnvVar": false,
+            "excludeSlashTmp": false
+          },
+          "reviewer": "user"
+        },
+        "told": []
+      }
+    },
+    "A started by the operator, saved read-only, config with full access: they answer, no network, no other folder": {
+      "pass": true,
+      "detail": {
+        "now": {
+          "approval": "on-request",
+          "sandbox": {
+            "type": "readOnly",
+            "networkAccess": false
+          },
+          "reviewer": "user"
+        },
+        "told": []
+      }
+    },
+    "A started by the operator, saved nothing, config with a wider folder: they answer, no network, no other folder": {
+      "pass": true,
+      "detail": {
+        "now": {
+          "approval": "on-request",
+          "sandbox": {
+            "type": "workspaceWrite",
+            "writableRoots": [],
+            "networkAccess": false,
+            "excludeTmpdirEnvVar": false,
+            "excludeSlashTmp": false
+          },
+          "reviewer": "user"
+        },
+        "told": []
+      }
+    },
+    "A started by the operator, saved ask, config with a wider folder: they answer, no network, no other folder": {
+      "pass": true,
+      "detail": {
+        "now": {
+          "approval": "on-request",
+          "sandbox": {
+            "type": "workspaceWrite",
+            "writableRoots": [],
+            "networkAccess": false,
+            "excludeTmpdirEnvVar": false,
+            "excludeSlashTmp": false
+          },
+          "reviewer": "user"
+        },
+        "told": []
+      }
+    },
+    "A started by the operator, saved read-only, config with a wider folder: they answer, no network, no other folder": {
+      "pass": true,
+      "detail": {
+        "now": {
+          "approval": "on-request",
+          "sandbox": {
+            "type": "readOnly",
+            "networkAccess": false
+          },
+          "reviewer": "user"
+        },
+        "told": []
+      }
+    },
+    "A the operator’s own Ask keeps the network and the folders of their config": {
+      "pass": true,
+      "detail": {
+        "type": "workspaceWrite",
+        "writableRoots": ["$SPIKE/shared"],
+        "networkAccess": true,
+        "excludeTmpdirEnvVar": false,
+        "excludeSlashTmp": false
+      }
     },
     "A the model answers, and the operator is not asked": {
       "pass": true,

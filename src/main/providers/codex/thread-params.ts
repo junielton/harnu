@@ -7,7 +7,7 @@
  */
 import { basename } from 'node:path'
 import type { LaunchRequest, Posture } from '../../../shared/agent-adapter'
-import { autoConfig, autoStart, type AutoMode } from './auto-mode'
+import { autoConfig, autoStart, OWN_FOLDER_ONLY, type AutoMode } from './auto-mode'
 import type { CodexHookGroup } from './guard-hook'
 import { MCP_TOKEN_ENV } from './server-spec'
 
@@ -134,12 +134,14 @@ export function nameIsFree(answer: unknown, name: string): boolean {
 /**
  * What a thread is opened with: `registerMcp` is false when the operator's own server has the name, and
  * `guard` is Harnu's hook (T545 F6), which runs beside the operator's own. With `auto` a model answers its
- * requests (T545 stp-11), and no posture counts.
+ * requests (T545 stp-11), and no posture counts. `ownFolderOnly`: a new thread that works in its folder and
+ * without the network, whatever the config adds to that.
  */
 export type ThreadRequest = LaunchRequest & {
   registerMcp?: boolean
   guard?: CodexHookGroup[]
   auto?: AutoMode
+  ownFolderOnly?: boolean
 }
 
 /** Keys of `config.toml` for this thread alone; each one leaves its neighbours in the table alone. */
@@ -158,6 +160,7 @@ function threadConfig(req: ThreadRequest): Record<string, unknown> {
     // The commands Codex runs inherit the server's environment, and the token is in it either way.
     ...(req.mcp ? { [`shell_environment_policy.set.${MCP_TOKEN_ENV}`]: '' } : {}),
     ...(req.guard ? { 'hooks.PreToolUse': req.guard } : {}),
+    ...(req.ownFolderOnly ? OWN_FOLDER_ONLY : {}),
     ...(req.auto ? autoConfig(req.auto) : {})
   }
 }

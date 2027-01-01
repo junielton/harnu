@@ -1085,6 +1085,18 @@ describe.skipIf(process.platform === 'win32')('a mission step on another client'
       expect(who).toEqual(['the operator', 'a model', 'the operator, for an agent', 'a model'])
     })
 
+    it('a start without the ticket has none, also while the same request is open', async () => {
+      const request = openAgentStart({ provider: P, folder: repo, prompt: 'go' })
+      for (const agentStart of [undefined, '', 'made-up']) {
+        await boot({ ...agents, agentStart }, { prompt: 'go' })
+        expect(last(), String(agentStart)).toBe('the operator, for an agent')
+        ends()
+      }
+      // And it did not use up the one of the request.
+      await boot({ ...agents, agentStart: request.ticket }, { prompt: 'go' })
+      expect(last()).toBe('a model')
+    })
+
     it('covers only what the agent asked for, and only a new session', async () => {
       const asks = { provider: P, folder: repo, prompt: 'go' }
       const start = async (over: Launch, agent: Launch): Promise<unknown> => {
