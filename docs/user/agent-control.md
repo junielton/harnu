@@ -471,7 +471,7 @@ A [Codex CLI session](sessions.md#codex-cli-sessions-experimental) you start in 
 | Ask or Read only in Harnu, or `approval_policy = "on-request"` in your Codex settings                           | Codex asks you                 |
 | **Bypass in Harnu, or `approval_policy = "never"` with `sandbox_mode = "danger-full-access"` in your settings** | **It runs without a question** |
 | `approval_policy = "never"` with a sandbox                                                                      | Codex refuses it               |
-| A session an agent, a card or an automation started, in auto mode                                               | A model answers, not you       |
+| A session an agent or an automation started, in auto mode                                                       | A model answers, not you       |
 
 When it asks, Codex offers **Allow**, **Allow for this session**, **Always allow** and **Cancel**. For Harnu's verbs, Codex 0.180.0 does not remember **Always allow** in the next session. The question does not come to **Needs you** as a row with buttons: the row there says that the session needs your input, and a click opens it.
 
@@ -487,7 +487,7 @@ When one of the last three leaves a session started for a mission step without i
 
 Codex starts normally in each case. Harnu decides again each time the session starts, also with **Restart session**.
 
-**A Codex session can work a mission step.** Started for one by an agent, a card or an automation, it gets six verbs: read the mission, and on its own step log, link, raise a blocker and claim a criterion, and with `message_read` read the [messages sent to it](#sessions-talking-to-each-other). It keeps those, and only those, when it starts again. [A model answers](approval-inbox.md#when-a-model-answers-for-an-agents-session) before each call. Where you answer instead (a saved Read only, no model that can, or a session you opened again), Codex asks in its terminal, so look there when its dot says that it needs input.
+**A Codex session can work a mission step.** Started for one by an agent, a card or an automation, it gets six verbs: read the mission, and on its own step log, link, raise a blocker and claim a criterion, and with `message_read` read the [messages sent to it](#sessions-talking-to-each-other). It keeps those, and only those, when it starts again. [A model answers](approval-inbox.md#when-a-model-answers-for-an-agents-session) before each call. Where you answer instead (a saved Read only, no model that can, a card you dispatched yourself, or a session you opened again), Codex asks in its terminal, so look there when its dot says that it needs input.
 
 After `/new` in its terminal, a command Codex runs there can read this session's key; the list below says where else it can be read. Until the session ends, that key opens those six verbs without Codex asking you: it can read this mission, write to this one step and read the messages sent to this one session. It opens no other verb, no other mission or step, and no other session's messages.
 

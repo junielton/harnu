@@ -228,8 +228,8 @@ A conversation you open with `/new`, `/clear` or `/resume` in Codex's terminal a
 Codex then does not tell Harnu about the `/resume`. In a conversation made outside Harnu, a model can answer if that conversation or
 your Codex settings have it do so. Harnu shows neither a request nor a warning. Open such a conversation from Harnu's sidebar instead.
 
-**In a session an agent, a card or an automation starts, a model answers**, because you may not be there. See
-[below](#when-a-model-answers-for-an-agents-session).
+**In a session an agent or an automation starts, a model answers**, because you may not be there. A session you start
+with a click asks you, also one for a card. See [below](#when-a-model-answers-for-an-agents-session).
 
 **Codex saves who answers with the conversation**, also with one you made outside Harnu and opened here with `/resume`. A script that goes
 on with it (`codex exec resume`) has nobody to ask: Codex refuses the command, and the script still ends with exit code 0. To
@@ -284,8 +284,8 @@ Two things of your own can still answer for you, and Harnu shows neither:
 
 ### When a model answers for an agent's session
 
-A Codex session that an agent, a roadmap card or an automation starts runs in **auto mode**: it works in its folder without
-the network, and when it wants more, Codex has a model decide (Codex calls this "Approve for me"). Nothing waits in Needs you.
+A Codex session that an agent or an automation starts, also for a roadmap card in a batch an agent submitted, runs in **auto
+mode**: it works in its folder without the network, and when it wants more, Codex has a model decide (Codex calls this "Approve for me"). Nothing waits in Needs you.
 Your Codex settings, and those of a project you trust, change none of this, neither to allow more nor less. Point at the row and it
 says "A model answers this session's requests." There is no warning triangle, as this is how such a session is meant to run.
 
@@ -300,6 +300,9 @@ It judges by your own `auto_review.policy` if your Codex settings have one, neve
   turn on. Harnu tells you once in Activity, and the row says "No model could answer this session's requests, so you answer them
   from its next turn on." Harnu starts no turn for it, so if the session stopped over the refused request, tell it to go on. A
   subagent that was already running keeps the model until its turn ends.
+- **When you start it, you answer.** That is so with a card's **Dispatch** button, and with a click on the row of an agent's session
+  that never started, for example because Codex did not trust its folder. The session still works in its folder without the network,
+  whatever your Codex settings say. **New session** always gives you a session of your own, never the one an agent is starting.
 - **When you open the session again, you answer.** The model answers from the start the agent asked for until that Codex ends. After Harnu
   parked the session or you restarted Harnu, a click on its row, **Done** in a walk or a comment on a page opens it, and its requests come
   to you. It then uses the network and more folders if your Codex settings allow that. A message from another session

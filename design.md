@@ -10633,7 +10633,7 @@ limit.** (`sessionLimits.readOnlyRules`), for a session that says it was started
 "can write files", which says more, nor after Harnu gave up connecting: nothing limits its next conversation. A form that offers read-only for such a client shows the same sentence.
 
 **Auto mode line (T545 stp-11).** In the same place, size and colour as the read-only line (`--text-3`, `11px`,
-`margin-bottom: 6px`), for a session an agent started in which a model is meant to answer: **A model answers this
+`margin-bottom: 6px`), for a session Harnu started for an agent, in which a model is meant to answer: **A model answers this
 session's requests. A saved "don't ask again" answer still lets its command run outside the folder, without
 asking.** (`sessionLimits.autoMode`). Expected there, so a fact: the row shows no triangle for it. Not beside
 "Harnu lost its connection", as Harnu no longer sees who answers. Where the operator did not expect a model, the
