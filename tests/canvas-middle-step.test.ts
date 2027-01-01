@@ -63,7 +63,7 @@ describe('stepInMiddle', () => {
     props: {
       kept: 1,
       style: { tone: 'green', motion: 'flow', startHead: 'circle', endHead: 'diamond' },
-      path: { labelAt: 0.25, bends: [[10, 20]], runs: [{ axis: 'x', at: 5 }] }
+      path: { labelAt: 0.25, bends: [{ x: 10, y: 20 }], runs: [{ axis: 'v', at: 5 }] }
     }
   }
 

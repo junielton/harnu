@@ -83,21 +83,16 @@ export function useCanvasMiddleStep(options: {
     return !g.getConnectedEdges(node)?.length
   }
 
-  /** Every arrow's line as drawn, the one on top last. */
+  /** Every arrow's line as drawn, in drawing order: the one on top last. */
   function drawn(g: Graph): { id: string; points: { x: number; y: number }[] }[] {
-    return g
-      .getEdges()
-      .flatMap((edge) => {
-        const view = edgeView(g, edge)
-        if (!view?.path) return []
-        const d = view.path.serialize()
-        const points = measured.get(d) ?? along(d)
-        measured.set(d, points)
-        return [{ id: edge.id, points, el: view.container }]
-      })
-      .sort((a, b) =>
-        a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
-      )
+    return g.getEdges().flatMap((edge) => {
+      const view = edgeView(g, edge)
+      if (!view?.path) return []
+      const d = view.path.serialize()
+      const points = measured.get(d) ?? along(d)
+      measured.set(d, points)
+      return [{ id: edge.id, points }]
+    })
   }
 
   /** The arrow a release here would split, or `null` when it would only move the shape. */
