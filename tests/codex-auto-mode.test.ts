@@ -14,7 +14,7 @@ import type {
   LaunchRequest
 } from '../src/shared/agent-adapter'
 import { realTmpdir } from './helpers/tmp'
-import { fakeCodexAdapter, script, tick, trustsAll } from './helpers/codex-harness'
+import { codexId, fakeCodexAdapter, script, tick, trustsAll } from './helpers/codex-harness'
 import { FakeCodex, type FakeCall } from './fakes/codex-server'
 
 type AnyObj = Record<string, unknown>
@@ -317,6 +317,21 @@ describe('one a message wakes', () => {
     )
   })
 
+  it('a Codex that has no such model asks the operator, and the row says so', async () => {
+    await start()
+    await park()
+    events.length = 0
+    opensWith(FULL)
+    codex.on('thread/settings/update', (c) =>
+      c.params.approvalsReviewer === 'auto_review'
+        ? c.fail('Invalid request: unknown variant `auto_review`, expected `user`')
+        : c.reply({})
+    )
+    await wake()
+    expect(narrowed().at(-1)).toMatchObject({ sandboxPolicy: CLOSED, approvalsReviewer: 'user' })
+    expect(told()).toEqual(['auto-failed'])
+  })
+
   it('its sandbox is remembered, for when the operator opens it', async () => {
     opensWith(FULL) // and Harnu has no note of it
     await wake()
@@ -452,6 +467,30 @@ describe('who answers in what the operator opens in its terminal', () => {
     })
   })
 
+  it('the same for what they opened while the connection was down', async () => {
+    const at = Date.now() + 1000
+    const [idle, worked, last] = [codexId(at, 1), codexId(at, 2), codexId(at, 3)]
+    const wide = { approvalPolicy: 'never', sandbox: FULL }
+    codexRemembers({ 'thr-1': MODEL, [idle]: wide, [worked]: wide, [last]: wide })
+    const turns: Record<string, number> = { [worked]: at / 1000 + 1, [last]: at / 1000 + 2 }
+    codex.on('thread/read', (c) => {
+      const id = String(c.params.threadId)
+      const preview = turns[id] ? 'hi' : ''
+      const thread = { id, parentThreadId: null, threadSource: 'user', status: { type: 'idle' } }
+      c.reply({ thread: { ...thread, preview } })
+    })
+    codex.on('thread/turns/list', (c) => {
+      const startedAt = turns[String(c.params.threadId)]
+      c.reply({ data: startedAt ? [{ id: 't', startedAt }] : [] })
+    })
+    codex.on('thread/loaded/list', (c) => c.reply({ data: ['thr-1', idle, worked, last] }))
+    await start()
+    codex.live()[0].dropConnections()
+    for (const id of [idle, worked, last]) {
+      await vi.waitFor(() => expect(gotFor(id)).toContainEqual({ threadId: id, ...BY_HAND }))
+    }
+  })
+
   it('a reconnect changes nothing of it', async () => {
     codexRemembers({ 'thr-1': MODEL })
     await start()
@@ -558,6 +597,27 @@ describe('when the model cannot answer', () => {
     expect(handedOver()).toHaveLength(2)
     expect(told().at(-1)).toBe('auto-failed')
     expect(notices).toHaveLength(1)
+  })
+
+  it('in the one the terminal left, its row does not say so of the one it shows', async () => {
+    codexRemembers({ 'thr-1': { approvalsReviewer: 'auto_review' }, 'new-1': {} })
+    await start()
+    script(codex.live()[0]).threadStarted('new-1')
+    await vi.waitFor(() => expect(told()).toEqual(['auto', 'operator']))
+    await reviewed({ status: 'denied' })
+    expect(handedOver()).toContainEqual({ threadId: 'thr-1', approvalsReviewer: 'user' })
+    expect(told()).toEqual(['auto', 'operator'])
+  })
+
+  it('the operator can take it back in the terminal, and the row says so after the turn', async () => {
+    const has = codexRemembers({ 'thr-1': { approvalsReviewer: 'auto_review' } })
+    await start()
+    const s = script(codex.live()[0])
+    s.startTurn('thr-1', 't1')
+    await tick()
+    has['thr-1'].approvalsReviewer = 'user'
+    s.endTurn('thr-1', 't1')
+    await vi.waitFor(() => expect(told()).toEqual(['auto', 'operator']))
   })
 
   it('nor does one in a conversation the operator opened and gave to a model', async () => {
