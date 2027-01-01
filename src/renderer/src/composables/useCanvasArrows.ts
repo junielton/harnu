@@ -681,17 +681,16 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
     if (!same) setPath(gs.cell, patchOf(gs, kept))
   }
 
-  /** A double press on a bend or a moved run takes it away; says whether it was on one. */
-  function removeDot(g: Graph, edgeId: string, index: number): boolean {
+  /** A double press on a bend or a moved run takes it away; on any other dot it does nothing. */
+  function removeDot(g: Graph, edgeId: string, index: number): void {
     const cell = g.getCellById(edgeId)
-    if (!cell?.isEdge()) return false
+    if (!cell?.isEdge()) return
     const shape = shapeOf(g, cell)
     const dot = shape?.dots[index]
     const left = shape && dot ? removed(shape.drawn, dot) : null
-    if (!left) return false
+    if (!left) return
     const labelAt = textShare(cell)
     setPath(cell, { ...left, ...(labelAt === undefined ? {} : { labelAt }) })
-    return true
   }
 
   /** A drag that began on a label, in Select, is a slide from here on. */
@@ -759,10 +758,14 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
       return
     }
     const p = local(g, ev)
-    // On a shape that refuses, or with no room for another bend: nothing.
-    if (aim(g, p, () => false) || gs.bends.length >= MAX_ARROW_BENDS) return
-    gs.bends = [...gs.bends, { x: Math.round(p.x), y: Math.round(p.y) }]
+    // On a shape that refuses: nothing.
+    if (aim(g, p, () => false)) return
     clicked = { ...release, on: 'board' }
+    // Nor where the last bend already is, nor with no room for another.
+    const last = gs.bends.at(-1)
+    const again = !!last && Math.hypot(p.x - last.x, p.y - last.y) * g.zoom() <= DOUBLE_PX
+    if (again || gs.bends.length >= MAX_ARROW_BENDS) return
+    gs.bends = [...gs.bends, { x: Math.round(p.x), y: Math.round(p.y) }]
     previewDraft(g, gs.source, gs.bends, ev)
     refresh()
   }
@@ -784,7 +787,7 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
     // A double one: on the first shape it opens its name, as it did; elsewhere it is nothing.
     if (second) {
       cancel()
-      swallowDouble = second !== 'shape'
+      swallowDouble = second === 'end'
     } else if (gesture?.kind === 'clicks') {
       // With Space held the press pans the board, and the arrow waits.
       if (activeTool.value !== 'arrow') return false
@@ -888,7 +891,8 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
     ) {
       finishTake(g, gs, ev)
     } else if (gs.kind === 'shape') {
-      shapeDone(g, gs)
+      // Let go outside the pane it goes back, as an end does.
+      if (inPane(ev)) shapeDone(g, gs)
     } else if (gs.kind === 'move') {
       const edge = g.getCellById(gs.edge)
       const was = (gs.look[gs.end] as { cell?: string }).cell
@@ -955,7 +959,8 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
     writeNext = null
     const g = graph.value
     if (!g || !next || ev.button !== 0 || dragged(g, next.start, ev)) return
-    if (next.index === undefined || !removeDot(g, next.edge, next.index)) options.write(next.edge)
+    if (next.index === undefined) options.write(next.edge)
+    else removeDot(g, next.edge, next.index)
   }
 
   function writeSelected(): boolean {

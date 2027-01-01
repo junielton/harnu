@@ -649,11 +649,7 @@ useCanvasKeys({
   undo: onUndo,
   redo: onRedo,
   duplicate: clipboard.duplicate,
-  remove: () => {
-    // Removed mid-drag, the arrow would come back by undo as its preview.
-    arrows.cancel()
-    deleteSelection()
-  },
+  remove: deleteSelection,
   write: arrows.writeSelected,
   arrowDrag: arrows.inFlight,
   gestures: {

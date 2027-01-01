@@ -6921,9 +6921,18 @@ is the contract for the pane and for `canvas-tools.ts`:
   mode, under the same rules.
 - **Drawing an arrow.** From the first move the arrow itself, with its head, follows the
   pointer ("Editing arrows by hand"). It is never an undo step, never dirties the board and
-  never reaches a Save; it disappears on release, `Esc`, a tool switch and a window blur. A
-  release that connects adds one operator arrow, in one undo step. A release anywhere else
-  creates nothing.
+  never reaches a Save. Either way of drawing it adds one operator arrow, in one undo step.
+  - _Dragged_ (the Arrow tool, or a port in Select). It disappears on release, `Esc`, a tool
+    switch and a window blur. A release that connects adds the arrow; a release anywhere else
+    creates nothing.
+  - _Click by click_ (the Arrow tool only). A press on a shape that does not move starts it: the
+    arrow stays and follows the pointer with no button held. A click on blank board or on a line
+    adds a bend there, at most 20; a click on the first shape, on a shape that refuses, within 6px
+    of the last bend, or past the 20th adds nothing. A click on a shape that takes it ends the
+    arrow, with its bends. `Esc`, undo, redo, Save, another tool, a window blur, the focus leaving
+    the pane and a double-click on blank board give it up, and nothing is made. A double-click on
+    the first shape gives it up too and opens the shape's name; the second press of a double-click
+    that ended an arrow does nothing. Space moves the board and the arrow waits.
 - **Edges and resize handles outside Select.** In Hand, Rectangle, Text and Arrow, a press
   on an edge counts as a press on blank board and never selects the edge (the Eraser
   erases it). A selected node's resize handles show only in Select; switching to any
@@ -7153,7 +7162,8 @@ none of it is saved or appears in a picture or an export.
   - _Bending._ Dragging a dot between two points adds a bend, dragging a bend moves it by as much
     as the pointer moves. A bend released within 6px of the straight line between its neighbours is
     removed, and so is a double-clicked one. At most 20; at the limit the dots between bends are
-    not shown.
+    not shown. A double-click on a filled dot, or on the dot of a run that was not moved, does
+    nothing and opens no text.
   - _Moving a run._ The run follows the pointer. An arrow with no runs first takes the ones it is
     drawn with, less the first and the last. Within 6px of the next run the same way it takes that
     place and the two become one. A double-click on the dot of a moved run takes it out; with no
@@ -7163,7 +7173,9 @@ none of it is saved or appears in a picture or an export.
   - _The label_ stays at the share of the line where it was, and that share is stored (`labelAt`).
     An arrow with no label stores none. Removing the last bend or run keeps it.
   - _One undo step_ for each drag and each double-click. While it runs the arrow is a preview;
-    `Esc`, a lost release, a tool switch and a window blur put it back.
+    `Esc`, a lost release, a release outside the pane, a tool switch and a window blur put it
+    back. While a bend, a run or an end is dragged, `Enter`, `Delete`, `Backspace` and the
+    clipboard keys do nothing and the drag goes on.
 - **Aim.** While an end is dragged or an arrow is drawn, the shape that would take it lights its
   outline: 2px `--accent` over an 8px band of `--accent` at 28% opacity. A shape is in reach under
   the pointer and up to 24px outside its drawn outline (the empty corner of a diamond is outside

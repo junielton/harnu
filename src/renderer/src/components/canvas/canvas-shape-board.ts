@@ -39,11 +39,13 @@ export function shapeOf(g: Graph, edge: Edge): BoardShape | null {
   })
   const zoom = g.zoom()
   const text = textBox(g, edge)
+  // X6's points of a curve are too far apart for a dot moved along them to sit on it.
+  const walked = drawn.by === 'bends' ? drawn.gaps.flat() : line
   return {
     drawn,
     dots: shapeDots(drawn, zoom).map((dot) => ({
       ...dot,
-      shown: clearOfLabel(dot, text, line, zoom)
+      shown: clearOfLabel(dot, text, walked, zoom)
     }))
   }
 }
