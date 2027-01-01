@@ -142,6 +142,35 @@ async function run() {
     )
     await park(s)
   }
+  // An agent's prompt that the operator starts: they answer, and the rest is as in auto mode.
+  const workspace = withSandbox('workspace-write', 'never')
+  for (const [config, text] of Object.entries({
+    'full access': FULL,
+    'a wider folder': workspace
+  })) {
+    await fs.writeFile(toml, text)
+    for (const posture of [undefined, 'ask', 'read-only']) {
+      const more = { unattended: undefined, askedByAgent: true, ...(posture ? { posture } : {}) }
+      const s = await start(`a-late-${posture}-${config}`, more)
+      const now = await has(s)
+      const readOnly = { ...BY_HAND, sandbox: { type: 'readOnly', networkAccess: false } }
+      check(
+        `A started by the operator, saved ${posture ?? 'nothing'}, config with ${config}: they answer, no network, no other folder`,
+        same(now, posture === 'read-only' ? readOnly : BY_HAND) && rowSays(s).length === 0,
+        { now, told: rowSays(s) }
+      )
+      await park(s)
+    }
+  }
+  const own = await start('a-own', { unattended: undefined, posture: 'ask' })
+  const { sandbox } = await has(own)
+  check(
+    'A the operator’s own Ask keeps the network and the folders of their config',
+    sandbox.networkAccess === true && sandbox.writableRoots.length === 1,
+    sandbox
+  )
+  await park(own)
+  await fs.writeFile(toml, FULL)
   const a = await start('a')
   const first = await reach(a, 'a1')
   check('A the model answers, and the operator is not asked', same(first, REVIEWED), first)
