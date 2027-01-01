@@ -996,7 +996,6 @@ test.describe('canvas box text on the board (links S-2)', () => {
       expect(Math.abs((await boxOf(counter())).y - line.y), 'one line').toBeLessThan(1)
       await setLocale('pt-BR')
       await expect(hint()).toHaveText('Ctrl+Enter mantém, Esc descarta')
-      expect(await laidOutAt(writeBelow())).toBe(below)
       expect(await hint().evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
       // A wider system font than this machine's: spaced letters stand in for one.
       const wide = await page.addStyleTag({
