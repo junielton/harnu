@@ -1062,3 +1062,19 @@ describe('the line in the panel', () => {
     expect(saved).not.toHaveProperty('router')
   })
 })
+
+describe('an arrow drawn click by click', () => {
+  it('takes its focus listener with it', async () => {
+    const add = vi.spyOn(document, 'addEventListener')
+    const remove = vi.spyOn(document, 'removeEventListener')
+    await mountBoard(board([shape('a', 0, 0)], []))
+    const added = add.mock.calls.filter(([type]) => type === 'focusout').map(([, fn]) => fn)
+    expect(added).not.toHaveLength(0)
+
+    unmountPanes()
+    const removed = remove.mock.calls.filter(([type]) => type === 'focusout').map(([, fn]) => fn)
+    expect(removed).toEqual(expect.arrayContaining(added))
+    add.mockRestore()
+    remove.mockRestore()
+  })
+})

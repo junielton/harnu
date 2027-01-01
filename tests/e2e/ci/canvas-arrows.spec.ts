@@ -2287,6 +2287,148 @@ test.describe('canvas arrows by hand (S-2)', () => {
     }
   })
 
+  test('draws click by click', async () => {
+    test.setTimeout(240_000)
+    const board = shapeBoard(
+      [node('n-a', 'box', 0, 0, 140, 60), far('n-b'), node('n-c', 'box', 0, 300, 140, 60)],
+      []
+    )
+    const draft = linePath('harnu-draft-arrow')
+    const tool = pane().getByTestId('canvas-tool-arrow')
+    const dirty = pane().getByTestId('diagram-dirty-dot')
+    const writer = pane().getByTestId('diagram-rename-input')
+    const click = async (at: Point): Promise<void> => {
+      await page.mouse.click(...xy(await screenAt(at)))
+      // Two presses on purpose, not one double one.
+      await page.waitForTimeout(450)
+    }
+    const hover = async (at: Point): Promise<void> =>
+      page.mouse.move(...xy(await screenAt(at)), { steps: 4 })
+    const a = { x: 70, y: 30 }
+    const b = { x: 470, y: 270 }
+    const first = { x: 260, y: 40 }
+    const second = { x: 260, y: 200 }
+
+    /** Nothing was made, and a click on blank board adds nothing either. */
+    const givenUp = async (): Promise<void> => {
+      await expect(draft).toHaveCount(0)
+      await hover({ x: 320, y: 120 })
+      await expect(draft).toHaveCount(0)
+      await expect(pane().locator('g.x6-edge')).toHaveCount(0)
+      await expect(pane().locator('g.x6-node')).toHaveCount(3)
+      await expect(dirty).toHaveCount(0)
+    }
+
+    await showBoard(board)
+    await tool.click()
+
+    await test.step('a shape, two clicks on blank board and another shape', async () => {
+      const before = await boardNow()
+      await click(a)
+      await hover(first)
+      await expect(draft, 'the arrow follows the pointer').toHaveCount(1)
+      await click(first)
+      await click(second)
+      await hover({ x: 330, y: 150 })
+      await expectOnLine('harnu-draft-arrow', first)
+      await expectOnLine('harnu-draft-arrow', second)
+      expect(await boardNow(), 'nothing is on the board yet').toEqual(before)
+      await click(b)
+      await expect(draft).toHaveCount(0)
+      const saved = await saveAndRead()
+      expect(saved.edges).toHaveLength(1)
+      expect(saved.edges[0]).toMatchObject({
+        source: 'n-a',
+        target: 'n-b',
+        origin: 'operator',
+        props: { path: { bends: [first, second] } }
+      })
+      await expectOnLine(saved.edges[0].id, first)
+      await expectOnLine(saved.edges[0].id, second)
+      expect(await selectedIds()).toEqual([saved.edges[0].id])
+      await expectOneStep(before)
+    })
+
+    const start = async (): Promise<void> => {
+      await showBoard(board)
+      await tool.click()
+      await click(a)
+    }
+
+    await test.step('Esc after the second click', async () => {
+      await start()
+      await click(first)
+      await page.keyboard.press('Escape')
+      await givenUp()
+      await expect(tool).toHaveAttribute('aria-pressed', 'true')
+    })
+
+    await test.step('a double-click on the first shape opens its name', async () => {
+      await showBoard(board)
+      await tool.click()
+      await page.mouse.dblclick(...xy(await screenAt(a)))
+      await expect(writer).toHaveValue('n-a')
+      await page.keyboard.press('Escape')
+      await givenUp()
+    })
+
+    await test.step('a double-click on blank board, with no text placed', async () => {
+      await start()
+      await click(first)
+      await page.mouse.dblclick(...xy(await screenAt(second)))
+      await expect(writer).toHaveCount(0)
+      await givenUp()
+    })
+
+    await test.step('a switch of tool', async () => {
+      await start()
+      await click(first)
+      await pane().getByTestId('canvas-tool-select').click()
+      await givenUp()
+    })
+
+    await test.step('the pane losing focus', async () => {
+      await start()
+      await page.evaluate(() => {
+        const field = document.body.appendChild(document.createElement('input'))
+        field.focus()
+        field.remove()
+      })
+      await givenUp()
+    })
+
+    await test.step('the first shape refuses, a line takes a bend, and 20 is the most', async () => {
+      await start()
+      await click({ x: 100, y: 40 })
+      await click(b)
+      const one = (await saveAndRead()).edges[0]
+      expect(one.props, 'a click on the first shape added no bend').toBeUndefined()
+
+      await tool.click()
+      await click({ x: 70, y: 330 })
+      // A point of the arrow already there.
+      const line = await onBoardAt(await lineAt(one.id, 0.5))
+      await click(line)
+      const more = Array.from({ length: 19 }, (_, i) => ({ x: 200 + i * 12, y: 340 }))
+      for (const at of [...more, { x: 300, y: 380 }]) await click(at)
+      await click(b)
+      const saved = await saveAndRead()
+      const path = saved.edges[1].props?.path as { bends: Point[] }
+      expect(path.bends).toHaveLength(20)
+      expect(distance(path.bends[0], line)).toBeLessThanOrEqual(2)
+      expect(path.bends.at(-1)).toEqual(more.at(-1))
+    })
+
+    await test.step('an arrow the same way refuses', async () => {
+      await tool.click()
+      await click(a)
+      await click(b)
+      await expect(draft, 'still drawing').toHaveCount(1)
+      await page.keyboard.press('Escape')
+      await expect(pane().locator('g.x6-edge')).toHaveCount(2)
+    })
+  })
+
   test('text and dots do not mix', async () => {
     test.setTimeout(240_000)
     const arrow: SavedEdge = {

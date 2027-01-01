@@ -1,6 +1,11 @@
 import { onBeforeUnmount, onMounted, ref, watch, type Ref, type ShallowRef } from 'vue'
 import type { Cell, Edge, Graph, Node } from '@antv/x6'
-import { changePath, mergeCanvasPath, readCanvasPath } from '../../../main/canvas-path'
+import {
+  changePath,
+  MAX_ARROW_BENDS,
+  mergeCanvasPath,
+  readCanvasPath
+} from '../../../main/canvas-path'
 import { isCanvasFrame, operatorEdgeSpec } from '../components/canvas/canvas-graph'
 import { CANVAS_DERIVED_CHANGE } from '../components/canvas/canvas-cells'
 import { drawPreview, drawToPoint, routeCanvasNow } from '../components/canvas/canvas-routing'
@@ -57,6 +62,8 @@ export interface CanvasArrowsOptions {
   /** The palette in force now. */
   palette: () => CanvasPalette
   /** The tool that owns gestures now. */
+  /** The tool chosen in the toolbar, whatever Space makes of it for a moment. */
+  tool: () => CanvasTool
   activeTool: Ref<CanvasTool>
   selection: Pick<CanvasSelection, 'selectedIds' | 'selectOnly' | 'selectMade'>
   toolDone: (tool: CanvasTool) => void
@@ -148,7 +155,15 @@ type Gesture =
       /** A modifier held: a click takes the arrow out of the selection, a drag still moves. */
       toggle: boolean
     }
-  | { kind: 'draw'; source: string; start: Point }
+  /** `byTool`: started in the Arrow tool, so a press that does not move starts a click-by-click. */
+  | { kind: 'draw'; source: string; start: Point; byTool: boolean }
+  | {
+      /** An arrow being drawn click by click. `pressed`: the press whose release is awaited. */
+      kind: 'clicks'
+      source: string
+      bends: Point[]
+      pressed: Point | null
+    }
   | {
       /** A press on a line or a label: a click selects. A drag slides a label or shapes a line. */
       kind: 'take'
@@ -297,6 +312,10 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
   const cursor = ref<ArrowCursor | null>(null)
 
   let gesture: Gesture | null = null
+  /** The last click of an arrow drawn click by click: a press right after it makes a double one. */
+  let clicked: { at: number; point: Point; on: 'shape' | 'board' | 'end' } | null = null
+  /** The double-click to come is part of that drawing: nothing else answers it. */
+  let swallowDouble = false
   /** The last press was taken here: the click and double-click it makes are ours too. */
   let taken = false
   /** The last press on an arrow, and the double press whose release will write. */
@@ -521,7 +540,7 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
     } else if (done.kind === 'move' && g.getCellById(done.edge) === done.cell) {
       restore(done.cell, done.look)
       routeCanvasNow(g)
-    } else if (done.kind === 'draw' && g.getCellById(DRAFT_ID)) {
+    } else if ((done.kind === 'draw' || done.kind === 'clicks') && g.getCellById(DRAFT_ID)) {
       g.removeCell(DRAFT_ID, DERIVED)
       routeCanvasNow(g)
     }
@@ -530,6 +549,7 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
   }
 
   function cancel(): void {
+    clicked = null
     if (gesture) end()
   }
 
@@ -676,10 +696,108 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
     return label ? { kind: 'slide', edge: gs.edge, cell, label, at: 0 } : null
   }
 
+  /** What a new arrow holds: the operator's, through the bends clicked so far. */
+  function newData(bends: Point[]): Record<string, unknown> {
+    const data = operatorEdgeSpec(options.palette()).data as Record<string, unknown>
+    if (bends.length === 0) return data
+    return { ...data, props: { path: { bends } } }
+  }
+
+  /** The draft as it will be after a release here: on a shape, or through its bends to here. */
+  function previewDraft(g: Graph, source: string, bends: Point[], ev: MouseEvent): void {
+    const p = local(g, ev)
+    const node = drawTarget(g, source, ev)
+    lit = node ? { node, at: p } : null
+    const edge = draft(g, source)
+    previewData(edge, newData(bends))
+    if (node) previewOnNode(g, edge, 'target', node, source)
+    else {
+      routeCanvasNow(g)
+      previewToPoint(g, edge, 'target', source, p)
+    }
+  }
+
+  function addArrow(g: Graph, source: string, target: string, bends: Point[]): void {
+    const edge = g.addEdge({
+      ...operatorEdgeSpec(options.palette()),
+      data: newData(bends),
+      source: { cell: source },
+      target: { cell: target }
+    })
+    // Drawn with the tool, it is selected like a new shape, so Delete takes a mistake back.
+    if (activeTool.value === 'arrow') {
+      selection.selectMade(g, edge)
+      options.toolDone('arrow')
+    }
+  }
+
+  /** A click of an arrow drawn click by click: it ends it, adds a bend, or does nothing. */
+  function clickOn(g: Graph, gs: Extract<Gesture, { kind: 'clicks' }>, ev: MouseEvent): void {
+    const pressed = gs.pressed
+    gs.pressed = null
+    if (!pressed || !inPane(ev)) return
+    if (!g.getCellById(gs.source)) {
+      cancel()
+      return
+    }
+    const release = { at: ev.timeStamp, point: { x: ev.clientX, y: ev.clientY } }
+    const node = drawTarget(g, gs.source, ev)
+    if (node) {
+      end()
+      addArrow(g, gs.source, node, gs.bends)
+      clicked = { ...release, on: 'end' }
+      return
+    }
+    const p = local(g, ev)
+    // On a shape that refuses, or with no room for another bend: nothing.
+    if (aim(g, p, () => false) || gs.bends.length >= MAX_ARROW_BENDS) return
+    gs.bends = [...gs.bends, { x: Math.round(p.x), y: Math.round(p.y) }]
+    clicked = { ...release, on: 'board' }
+    previewDraft(g, gs.source, gs.bends, ev)
+    refresh()
+  }
+
+  /** What the last click landed on, when this press makes a double one with it. */
+  function secondPress(ev: MouseEvent): 'shape' | 'board' | 'end' | null {
+    const was = clicked
+    clicked = null
+    const double =
+      was &&
+      ev.timeStamp - was.at <= DOUBLE_MS &&
+      Math.hypot(ev.clientX - was.point.x, ev.clientY - was.point.y) <= DOUBLE_PX
+    return double ? was.on : null
+  }
+
+  /** A press that belongs to an arrow drawn click by click. */
+  function takeClick(ev: MouseEvent): boolean {
+    const second = secondPress(ev)
+    // A double one: on the first shape it opens its name, as it did; elsewhere it is nothing.
+    if (second) {
+      cancel()
+      swallowDouble = second !== 'shape'
+    } else if (gesture?.kind === 'clicks') {
+      // With Space held the press pans the board, and the arrow waits.
+      if (activeTool.value !== 'arrow') return false
+      gesture.pressed = { x: ev.clientX, y: ev.clientY }
+    } else return false
+    taken = true
+    ev.stopPropagation()
+    ev.preventDefault()
+    return true
+  }
+
   function onMove(ev: MouseEvent): void {
     const g = graph.value
     let gs = gesture
     if (!g || !gs) return
+    if (gs.kind === 'clicks') {
+      if (!g.getCellById(gs.source)) cancel()
+      else if (inPane(ev)) {
+        previewDraft(g, gs.source, gs.bends, ev)
+        refresh()
+      }
+      return
+    }
     // No button held: the release landed somewhere the pane never heard about.
     if (ev.buttons === 0) {
       cancel()
@@ -730,14 +848,7 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
         cancel()
         return
       }
-      const node = drawTarget(g, gs.source, ev)
-      lit = node ? { node, at: p } : null
-      const edge = draft(g, gs.source)
-      if (node) previewOnNode(g, edge, 'target', node, gs.source)
-      else {
-        routeCanvasNow(g)
-        previewToPoint(g, edge, 'target', gs.source, p)
-      }
+      previewDraft(g, gs.source, [], ev)
     }
     refresh()
   }
@@ -746,6 +857,10 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
     const g = graph.value
     const gs = gesture
     if (!g || !gs || ev.button !== 0) return
+    if (gs.kind === 'clicks') {
+      clickOn(g, gs, ev)
+      return
+    }
     // A click changes nothing: with the reach, its release could find a shape the press did not.
     let node: string | null = null
     if ((gs.kind === 'move' || gs.kind === 'draw') && dragged(g, gs.start, ev)) {
@@ -768,17 +883,11 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
       const edge = g.getCellById(gs.edge)
       const was = (gs.look[gs.end] as { cell?: string }).cell
       if (node && node !== was && edge?.isEdge()) moveEnd(edge, gs.end, node)
+    } else if (gs.byTool && !dragged(g, gs.start, ev)) {
+      begin({ kind: 'clicks', source: gs.source, bends: [], pressed: null })
+      clicked = { at: ev.timeStamp, point: gs.start, on: 'shape' }
     } else if (node && g.getCellById(gs.source)) {
-      const edge = g.addEdge({
-        ...operatorEdgeSpec(options.palette()),
-        source: { cell: gs.source },
-        target: { cell: node }
-      })
-      // Drawn with the tool, it is selected like a new shape, so Delete takes a mistake back.
-      if (activeTool.value === 'arrow') {
-        selection.selectMade(g, edge)
-        options.toolDone('arrow')
-      }
+      addArrow(g, gs.source, node, [])
     }
   }
 
@@ -852,16 +961,18 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
   function onPress(ev: MouseEvent): void {
     taken = false
     writeNext = null
+    swallowDouble = false
     const g = graph.value
     const target = onBoard(ev)
     if (!g || !target || ev.button !== 0) return
+    if (takeClick(ev)) return
     const start = { x: ev.clientX, y: ev.clientY }
     const double = doublePress(g, target, ev)
     if (double) writeNext = { ...double, start }
     let next: Gesture | null = null
     if (activeTool.value === 'arrow') {
       const source = aim(g, local(g, ev), () => false)
-      if (source) next = { kind: 'draw', source, start }
+      if (source) next = { kind: 'draw', source, start, byTool: true }
     } else if (activeTool.value === 'select') {
       const take = takeAt(g, target, ev)
       const toggle = ev.shiftKey || ev.ctrlKey || ev.metaKey
@@ -874,7 +985,7 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
       } else if (take.kind === 'label' || take.kind === 'line') {
         next = { kind: 'take', edge: take.edge, start, toggle, onLabel: take.kind === 'label' }
       } else if (take.kind === 'port') {
-        next = { kind: 'draw', source: take.node, start }
+        next = { kind: 'draw', source: take.node, start, byTool: false }
       }
     }
     if (!next) return
@@ -925,15 +1036,30 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
   function onDoubleClickCapture(ev: MouseEvent): void {
     const g = graph.value
     const target = onBoard(ev)
+    const swallow = swallowDouble
+    swallowDouble = false
     if (!g || !target || !WRITING_TOOLS.includes(activeTool.value)) return
-    if (isArrowTake(takeAt(g, target, ev))) ev.stopPropagation()
+    if (swallow || isArrowTake(takeAt(g, target, ev))) ev.stopPropagation()
   }
 
   // ── Following the board ───────────────────────────────────────────────────
   // X6 draws after the model changes, and pans and zooms without changing it: the overlay
   // follows what is on screen.
   const observer = new MutationObserver(() => refresh())
+  /** The focus leaving the pane gives up an arrow drawn click by click. */
+  function onFocusOut(ev: FocusEvent): void {
+    if (gesture?.kind !== 'clicks') return
+    const pane = bodyEl.value?.closest('[data-testid="diagram-pane"]')
+    if (pane && !pane.contains(ev.relatedTarget as globalThis.Node | null)) cancel()
+  }
+
+  // The chosen tool, not the effective one: Space held pans and keeps the arrow.
+  watch(options.tool, (tool) => {
+    if (tool !== 'arrow' && gesture?.kind === 'clicks') cancel()
+  })
+
   onMounted(() => {
+    document.addEventListener('focusout', onFocusOut)
     if (hostEl.value) {
       observer.observe(hostEl.value, { subtree: true, childList: true, attributes: true })
     }
@@ -944,6 +1070,7 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
   // Registered before the pane's own unmount hook, so the graph is still there to put back.
   onBeforeUnmount(() => {
     observer.disconnect()
+    document.removeEventListener('focusout', onFocusOut)
     window.removeEventListener('blur', cancel)
     cancel()
   })

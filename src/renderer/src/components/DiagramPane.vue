@@ -567,6 +567,7 @@ const arrows = useCanvasArrows({
   bodyEl,
   hostEl,
   palette: () => palette,
+  tool: () => toolState.value.tool,
   activeTool,
   selection,
   toolDone,
