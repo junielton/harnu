@@ -4190,6 +4190,8 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await showBoard(board)
       await hold('n-s', await under(0))
       await expect(light).toHaveCount(1)
+      const mask = await light.locator('mask').getAttribute('id')
+      await expect(light).toHaveAttribute('mask', `url(#${mask})`)
       const cut = light.locator('mask rect[fill="black"]')
       // The mask is in the overlay's own pixels.
       const body = await light.evaluate((el) => {
