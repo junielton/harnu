@@ -2,7 +2,9 @@ import { ipcMain } from 'electron'
 import { promises as fs } from 'node:fs'
 import { resolve } from 'node:path'
 import { isPathAllowed } from './settings'
+import { findBotFile, linkedInHome, readHomeFile, type BotFile } from './bots/files'
 import { keybindingsFilePath } from './keybindings'
+import { openPlain } from './plain-file'
 import { readUserProjects } from './user-projects'
 import { scanFolders } from './claude-reader'
 import {
@@ -126,20 +128,37 @@ export async function isExactPathSymlink(
   }
 }
 
+let botHomes: () => Promise<string[]> = async () => []
+
+/** Automations P8: where the bots live. A general bot's home is under no known root. */
+export function setBotHomes(read: () => Promise<string[]>): void {
+  botHomes = read
+}
+
 /**
  * The full gate the renderer-facing read / write / watch channels share: known-roots
  * containment (plus the `allowExact` exception), widened to admit Quick-notes files
  * (`<main checkout>/.harnu/notes/YYYY-MM-DD.md`) when only a worktree of that repo
  * is a known root. Symlinks are refused (`allowExact` file; a note file or its
- * notes dir). Computed per call, nothing stored. The MCP `open_file` validator does
- * NOT use this — it keeps calling `checkMarkdownReadAllowed` directly.
+ * notes dir). A bot's home is admitted too, and nothing in one is reached through a link, also when
+ * the home is inside a known root: the bot writes there. For a file in one the answer has `bot`, and
+ * the caller must open it through `bots/files.ts`, since a link can appear after this look. Computed
+ * per call, nothing stored. The MCP `open_file` validator does NOT use this — it keeps calling
+ * `checkMarkdownReadAllowed` directly.
  */
 export async function markdownGate(
   resolved: string,
   allowExact?: string | null
 ): Promise<
-  { ok: true } | { ok: false; code: Extract<MarkdownDenyCode, 'outside-roots' | 'symlink'> }
+  | { ok: true; bot?: BotFile }
+  | { ok: false; code: Extract<MarkdownDenyCode, 'outside-roots' | 'symlink'> }
 > {
+  const bot = await findBotFile(resolved, await botHomes())
+  if (bot) {
+    return (await linkedInHome(bot.home, bot.file))
+      ? { ok: false, code: 'symlink' }
+      : { ok: true, bot }
+  }
   const roots = await markdownKnownRoots()
   const notes = isNotesFilePath(resolved, roots)
   if (!checkMarkdownReadAllowed(resolved, roots, allowExact).ok && !notes) {
@@ -218,21 +237,30 @@ export async function readMarkdownFile(
   const gate = await markdownReadGate(resolved, allowExact)
   if (!gate.ok) return deny(gate.code)
 
-  let size: number
-  try {
-    const stat = await fs.stat(resolved)
-    if (!stat.isFile()) return deny('not-found')
-    size = stat.size
-  } catch {
-    return deny('not-found')
-  }
-  if (size > MAX_MARKDOWN_BYTES) return deny('too-large')
-
   let buf: Buffer
-  try {
-    buf = await fs.readFile(resolved)
-  } catch {
-    return deny('read-failed')
+  if (gate.bot) {
+    const got = await readHomeFile(gate.bot, MAX_MARKDOWN_BYTES)
+    if (typeof got === 'string') return deny(got)
+    buf = got
+  } else {
+    // Judged by what was opened: a bot can swap the file for a named pipe after a look, and a plain
+    // read of one waits for ever.
+    let handle: Awaited<ReturnType<typeof openPlain>>
+    try {
+      handle = await openPlain(resolved)
+    } catch (e) {
+      const gone = ['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException).code ?? '')
+      return deny(gone ? 'not-found' : 'read-failed')
+    }
+    if (!handle) return deny('not-found')
+    try {
+      if ((await handle.stat()).size > MAX_MARKDOWN_BYTES) return deny('too-large')
+      buf = await handle.readFile()
+    } catch {
+      return deny('read-failed')
+    } finally {
+      await handle.close()
+    }
   }
   const kind = classifyFileKind(resolved, buf.subarray(0, Math.min(buf.length, BINARY_SNIFF_BYTES)))
   if (kind === 'binary') return deny('binary')

@@ -20,6 +20,14 @@
  * every run but the 5 newest waits. **Run all** releases them, **Only the newest 5** drops them; the
  * engine keeps running the 5 newest meanwhile (`engine-core.ts#answerManyEvents`).
  *
+ * Automations P8 S-3 adds `no-sandbox:<automationId>`: a bot's make-changes routine that this computer
+ * cannot protect. Its second line says what to install; it leaves when a check of the sandbox passes.
+ *
+ * `no-curl`: a bot that runs commands started on a computer without `curl`, so Harnu hears nothing from it. One
+ * row, whatever the number of bots; it leaves when `curl` is there.
+ *
+ * S-5 adds `proposals:<botId>`: one row per bot whose suggestions wait for an answer, with their number.
+ *
  * {@link planNeedsAct} turns a row's button into what main must do. Choose folder and Remove it
  * here are planned here as the rewritten automations, so the shell only writes what was decided.
  *
@@ -42,7 +50,7 @@ import {
 import { answerManyEvents } from './engine-core'
 import { currentSession } from './jobs-core'
 import type { WorkerJob } from './jobs-types'
-import type { Automation, FolderState } from './types'
+import type { Automation, Bot, BotProposal, FolderState } from './types'
 
 export type NeedsKind =
   | 'signin'
@@ -59,6 +67,9 @@ export type NeedsKind =
   | 'worker-stopped'
   | 'worker-confirm'
   | 'worker-transient'
+  | 'no-sandbox'
+  | 'no-curl'
+  | 'proposals'
 export type NeedsTone = 'red' | 'amber'
 /**
  * A row's buttons. `open`, `review`, `answer` and `reviewPrompt` are the window's own; main acts on
@@ -112,11 +123,13 @@ export interface NeedsRow {
   actions: NeedsAction[]
   /** The copy key and its parameters (`automations.needs.*`, `automations.update.row`). */
   text: { key: string; params: Record<string, string> }
+  /** No-sandbox and no-curl: what to do about it, the row's second line. */
+  note?: { key: string; params: Record<string, string> }
   /** The English sentence of `text`, for a card's fallback. */
   ask: string
   /** Sign-in only. */
   service?: SignInService
-  /** Sign-in only: the command that signs in again. */
+  /** Sign-in: the command that signs in again. No-sandbox and no-curl: the one that installs what is missing. */
   command?: string
   /** Folder-gone only: the missing folder. */
   folder?: string
@@ -156,6 +169,14 @@ export interface NeedsInput<A extends Automation = Automation> {
   unmigrated?: UnmigratedNeed | null
   /** The workers as `workers.json` holds them. */
   workers?: readonly WorkerJob[]
+  /** Automations P8: the bots, by whose name a routine without a sandbox is told. */
+  bots?: readonly Pick<Bot, 'id' | 'name'>[]
+  /** Automations P8: every stored suggestion of a bot, answered ones too. */
+  proposals?: readonly BotProposal[]
+  /** What the last check of the sandbox said to do, in the operator's words and in English. */
+  sandbox?: { note?: NonNullable<NeedsRow['note']>; english?: string; command?: string }
+  /** Since when a bot that runs commands has started without `curl`, and how to install it. */
+  noCurl?: { since: number; command?: string } | null
   /** Epoch-ms the rows are judged at: the transient and usage-limit rows depend on it. Default now. */
   now?: number
 }
@@ -212,6 +233,12 @@ const ENGLISH: Readonly<Record<string, string>> = {
     'Usage limit reached, so {n} automations and workers wait until {time}',
   'automations.needs.unmigrated': '{n} old entries could not be moved to Automations',
   'automations.needs.manyEvents': '{n} PRs at once. Run all, or only the newest 5?',
+  'automations.needs.proposals': '{bot} suggests {n} changes',
+  'automations.needs.noCurl':
+    'Harnu cannot see what bots that run commands are doing, because curl is missing',
+  'automations.bot.noSandboxLinux': 'Install what is missing: {command}',
+  'automations.bot.noSandbox':
+    '{routine} is paused: this computer cannot protect the rules of {bot} while it runs commands',
   'automations.update.row': '{n} old delivery watchdogs are no longer needed',
   'automations.needs.workerQuestion': '{text}',
   'automations.needs.workerPlan': 'It has a plan waiting for your approval',
@@ -408,6 +435,7 @@ export function needsRows<A extends Automation>(input: NeedsInput<A>): NeedsRow[
   const transient = new Map<string, Bucket>()
   const limited = new Map<string, Bucket>()
   const many = new Map<string, Bucket>()
+  const unprotected = new Map<string, Bucket>()
   /** The queued runs of each automation's held projects: the `{n}` of its row. */
   const manyQueued = new Map<string, number>()
   let resetAt = 0
@@ -428,6 +456,7 @@ export function needsRows<A extends Automation>(input: NeedsInput<A>): NeedsRow[
       else if (paused.why === 'sign-in')
         add(signIn, paused.service ?? 'claude', a, folder, paused.since)
       else if (paused.why === 'failures') add(failures, a.id, a, folder, paused.since)
+      else if (paused.why === 'no-sandbox') add(unprotected, a.id, a, folder, paused.since)
       else {
         const cause = clockCause(paused, now)
         if (cause?.row === 'transient') add(transient, a.id, a, folder, paused.since)
@@ -481,6 +510,44 @@ export function needsRows<A extends Automation>(input: NeedsInput<A>): NeedsRow[
             name: subject.name,
             n: String(subject.folders.length)
           }))
+    })
+  }
+  for (const [id, b] of unprotected) {
+    const [subject] = subjectsOf(b)
+    const owner = input.automations.find((a) => a.id === id)?.ownerBot
+    const { note, english, command } = input.sandbox ?? {}
+    const said = text('automations.bot.noSandbox', {
+      routine: subject.name,
+      bot: input.bots?.find((x) => x.id === owner)?.name ?? ''
+    })
+    rows.push({
+      id: `no-sandbox:${id}`,
+      kind: 'no-sandbox',
+      tone: 'red',
+      since: b.since,
+      subjects: [subject],
+      actions: [...(command ? (['copyCommand'] as const) : []), 'tryAgain'],
+      text: said.text,
+      ask: english ? `${said.ask}. ${english}` : said.ask,
+      ...(note ? { note } : {}),
+      ...(command ? { command } : {})
+    })
+  }
+  if (input.noCurl && input.bots?.length) {
+    const { since, command } = input.noCurl
+    const said = text('automations.needs.noCurl', {})
+    const how = text('automations.bot.noSandboxLinux', { command: command ?? 'curl' })
+    rows.push({
+      id: 'no-curl',
+      kind: 'no-curl',
+      tone: 'amber',
+      since,
+      subjects: [],
+      actions: [...(command ? (['copyCommand'] as const) : []), 'tryAgain'],
+      text: said.text,
+      ask: `${said.ask}. ${how.ask}`,
+      note: how.text,
+      ...(command ? { command } : {})
     })
   }
   for (const [folder, b] of gone) {
@@ -593,6 +660,23 @@ export function needsRows<A extends Automation>(input: NeedsInput<A>): NeedsRow[
           ? '1 old entry could not be moved to Automations'
           : fill(ENGLISH['automations.needs.unmigrated'], { n }),
       ...(folders.length > 0 ? { cardFolders: folders } : {})
+    })
+  }
+  for (const bot of input.bots ?? []) {
+    const waiting = (input.proposals ?? []).filter(
+      (p) => p.botId === bot.id && ['open', 'moved', 'unfit'].includes(p.state)
+    )
+    if (waiting.length === 0) continue
+    const said = text('automations.needs.proposals', { bot: bot.name, n: String(waiting.length) })
+    rows.push({
+      id: `proposals:${bot.id}`,
+      kind: 'proposals',
+      tone: 'amber',
+      since: Math.min(...waiting.map((p) => p.readAt)),
+      subjects: [],
+      actions: ['review'],
+      ...said,
+      ...(waiting.length === 1 ? { ask: `${bot.name} suggests 1 change` } : {})
     })
   }
   if (input.watchdogs) {

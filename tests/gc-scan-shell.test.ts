@@ -16,7 +16,9 @@ const h = vi.hoisted(() => ({
   /** When set, the foreign-checkout walk rejects with it (a folder the process cannot read). */
   walkError: null as null | NodeJS.ErrnoException,
   /** Docker CLI present, daemon not answering. False with `dockerIsUnavailable` true = no CLI at all. */
-  daemonDown: false
+  daemonDown: false,
+  /** Read symlinks through the real resolver; by default every path is taken as it is given. */
+  realPaths: false
 }))
 
 vi.mock('electron', () => ({
@@ -58,7 +60,7 @@ vi.mock('../src/main/containers/containers-journal', () => ({
   journalFile: () => '/nonexistent/journal',
   readJournal: async () => []
 }))
-vi.mock('../src/main/gc/gc-shell', async () => {
+vi.mock('../src/main/gc/gc-shell', async (importOriginal) => {
   const { AS_GIVEN } = await import('../src/main/gc/bundle-core')
   return {
     presenceFromSets: () => 'none',
@@ -71,14 +73,25 @@ vi.mock('../src/main/gc/gc-shell', async () => {
       await promises.readdir(p)
       return []
     },
-    resolveRealPaths: async () => AS_GIVEN
+    resolveRealPaths: async (
+      ...args: Parameters<typeof import('../src/main/gc/gc-shell').resolveRealPaths>
+    ) =>
+      h.realPaths
+        ? (await importOriginal<typeof import('../src/main/gc/gc-shell')>()).resolveRealPaths(
+            ...args
+          )
+        : AS_GIVEN
   }
 })
 
+import { setBotSource } from '../src/main/gc/gc-bots'
 import { gatherGc } from '../src/main/gc/gc-scan-shell'
 import { defaultGcPrefs, type GcPrefs } from '../src/main/gc/gc-prefs'
 import type { BranchFacts, ReapItem } from '../src/main/reaper/reaper-core'
 import { realTmpdir } from './helpers/tmp'
+
+// The Scheduler gives the list of bots; here nobody has one, until a test says so.
+beforeEach(() => setBotSource(async () => ({ bots: [], automations: [] })))
 
 // Each test runs real gathers (fs stats, realpaths); coverage instrumentation can slow them.
 vi.setConfig({ testTimeout: 30_000 })
@@ -162,6 +175,7 @@ beforeEach(() => {
   h.fateInputs = new Map()
   h.walkError = null
   h.daemonDown = false
+  h.realPaths = false
 })
 
 afterEach(() => {
@@ -202,6 +216,37 @@ describe('gatherGc: a release mark reaches the bundle builder (G3)', () => {
     scanWithWorktree()
     const g = await gatherGc({ ...released({}, 'b'.repeat(40)), graceDays: 2 }, NOW)
     expect(g.staleReleases).toEqual([item().id])
+  })
+})
+
+describe('gatherGc: a bot in a worktree reaches its bundle', () => {
+  const gathered = async (): Promise<unknown> => {
+    mkdirSync(wt, { recursive: true })
+    h.snapshot = { repos: [{ repoPath: repo, items: [item()] }] }
+    h.fateInputs = new Map([[item().id, { facts: facts(), localTip: TIP }]])
+    return (await gatherGc({ ...released(), graceDays: 2 }, NOW)).bundles[0]
+  }
+  const ada = (folder: string): void =>
+    setBotSource(async () => ({ bots: [{ id: 'b1', name: 'Ada', folder }], automations: [] }))
+  const named = { bots: [{ id: 'b1', name: 'Ada', notes: true }], reason: { code: 'bot-home' } }
+
+  it('one that lives in it', async () => {
+    expect(await gathered()).toMatchObject({ bucket: 'ready' })
+    ada(wt)
+    expect(await gathered()).toMatchObject({ bucket: 'review', ...named })
+  })
+
+  it('one whose folder is a link to it', async () => {
+    h.realPaths = true
+    const link = path.join(root, 'link')
+    symlinkSync(wt, link)
+    ada(link)
+    expect(await gathered()).toMatchObject({ bucket: 'review', ...named })
+  })
+
+  it('a list that cannot be read', async () => {
+    setBotSource(async () => null)
+    expect(await gathered()).toMatchObject({ botsUnread: true, reason: { code: 'bots-unread' } })
   })
 })
 

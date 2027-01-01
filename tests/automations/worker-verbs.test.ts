@@ -220,6 +220,7 @@ afterEach(() => {
 interface Options {
   window?: boolean
   startSession?: JobEngineDeps['startSession']
+  ofBot?: JobEngineDeps['ofBot']
 }
 
 let ids = 0
@@ -248,6 +249,7 @@ async function engine(over: Options = {}): Promise<JobEngine> {
     transcriptSize: async () => null,
     readTranscript: async () => null,
     mayReadTranscript: async () => true,
+    ...(over.ofBot ? { ofBot: over.ofBot } : {}),
     contextPercent: () => undefined,
     notify: () => {},
     schedule: () => {},
@@ -699,6 +701,16 @@ describe('start_worker, after review', () => {
     scan(repo)
     const made = await call('start_worker', deal({ sessionId: SRC }))
     expect(e.get(made.workerId as string)!.sourceSessionId).toBe(SRC)
+  })
+
+  it("refuses to go on from a bot's session, and writes and adopts nothing", async () => {
+    const e = await engine({ ofBot: async (id) => id === SID })
+    const no = await run('start_worker', deal({ sessionId: SID }))
+    expect(no.isError).toBe(true)
+    expect(no.error).toMatch(/^BOT_SESSION: .*without the bot's rules/)
+    expect(e.list()).toEqual([])
+    expect(h.adopted).toEqual([])
+    expect((await run('start_worker', deal({ sessionId: WORKER_SID }))).ok).toBe(true)
   })
 
   it('adopts no folder for a start it refuses', async () => {

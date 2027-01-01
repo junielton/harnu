@@ -4,6 +4,7 @@ import type {
   AutomationRun,
   AutomationsChange,
   AutomationView,
+  LinkedProjects,
   NeedsAction,
   NeedsActResult,
   NeedsRow
@@ -16,9 +17,12 @@ export const GROUPING_KEY = 'om2tab.automations.grouping'
 /** The search filters this long after the last key (design.md "First use, quiet, search"). */
 export const SEARCH_DEBOUNCE_MS = 80
 
-/** Where the takeover is: the main screen, or one automation, project or worker (`{ view, id }`). */
+/** Where the takeover is: the main screen, or one automation, project, worker or bot (`{ view, id }`). */
 export type AutomationsNav =
-  { view: 'main' } | { view: 'automation' | 'project' | 'worker'; id: string }
+  | { view: 'main' }
+  /** `bot`: it was opened from that bot's screen, and going back returns there. */
+  | { view: 'automation'; id: string; bot?: string }
+  | { view: 'project' | 'worker' | 'bot'; id: string }
 
 /** The project detail reads this many local days of runs (design.md "Project detail"). */
 export const PROJECT_RUN_DAYS = 7
@@ -254,12 +258,18 @@ export const useAutomationsStore = defineStore('automations', () => {
     appliedQuery.value = ''
   }
 
-  function open(view: 'automation' | 'project' | 'worker', id: string): void {
+  function open(view: 'automation' | 'project' | 'worker' | 'bot', id: string): void {
     nav.value = { view, id }
   }
 
+  /** One of a bot's routines, from the bot's screen. */
+  function openRoutine(id: string, bot: string): void {
+    nav.value = { view: 'automation', id, bot }
+  }
+
   function back(): void {
-    nav.value = { view: 'main' }
+    const from = nav.value.view === 'automation' ? nav.value.bot : undefined
+    nav.value = from === undefined ? { view: 'main' } : { view: 'bot', id: from }
   }
 
   /** **New** and **Create an automation**: the dialog, never while the store is read-only. */
@@ -303,12 +313,16 @@ export const useAutomationsStore = defineStore('automations', () => {
   }
 
   /** Save a draft (`automations:save`); the list follows with the next push. */
-  async function save(draft: Partial<AutomationView>): Promise<AutomationView> {
+  /** Null when it is saved; else the projects that are links and where they lead, for the operator to say yes to. */
+  async function save(
+    draft: Partial<AutomationView> & Partial<LinkedProjects>
+  ): Promise<LinkedProjects['links'] | null> {
     // The draft holds the dialog's reactive arrays; IPC structured-clones its argument and refuses a
     // Vue proxy ("An object could not be cloned"), so main gets a plain copy.
     const saved = await window.api.automationsSave(JSON.parse(JSON.stringify(draft)))
+    if ('links' in saved) return saved.links
     applyChange({ items: [saved], removed: [] })
-    return saved
+    return null
   }
 
   /**
@@ -324,7 +338,7 @@ export const useAutomationsStore = defineStore('automations', () => {
       return
     }
     applyChange({ items: [], removed: [id] })
-    if (nav.value.view === 'automation' && nav.value.id === id) nav.value = { view: 'main' }
+    if (nav.value.view === 'automation' && nav.value.id === id) back()
   }
 
   // ── The detail screens (slice S-6) ───────────────────────────────────────────────────────
@@ -432,6 +446,7 @@ export const useAutomationsStore = defineStore('automations', () => {
     setQuery,
     clearQuery,
     open,
+    openRoutine,
     back,
     openNew,
     closeDialog,

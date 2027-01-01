@@ -104,6 +104,11 @@ export interface ExecutorDeps {
     worktreePath: string,
     opts?: { assumeUnlocked?: boolean }
   ): Promise<boolean>
+  /**
+   * Why this folder must stay although its verdict says clean (a bot needs it), or null. Asked first and
+   * once more right before the trash: archiving and measuring take time.
+   */
+  heldBy?(path: string): Promise<string | null>
   appendTombstone(t: Tombstone): Promise<void>
   now(): number
 }
@@ -137,6 +142,15 @@ export function matchAdminDir(
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
+}
+
+/** `heldBy`, where a look that fails keeps the folder. */
+async function heldNow(path: string, deps: ExecutorDeps): Promise<string | null> {
+  try {
+    return (await deps.heldBy?.(path)) ?? null
+  } catch (err) {
+    return `could not check who needs this folder: ${errorMessage(err)}`
+  }
 }
 
 export async function cleanItem(
@@ -177,6 +191,11 @@ export async function cleanItem(
   }
 
   if (hasFolder && item.path) {
+    const held = await heldNow(item.path, deps)
+    if (held) {
+      steps.push({ id: 'guard', ok: false, skipped: false, error: held })
+      return { itemId: item.id, ok: false, steps }
+    }
     // Re-probes hit Git and can fail (error/timeout); a throw here would escape
     // and abort the whole sweep. Contain it as a failed guard for this item.
     let status: WorktreeStatus
@@ -346,6 +365,8 @@ export async function cleanItem(
     } catch {
       // The size is a report, not a guard: an unreadable folder is trashed all the same.
     }
+    const held = await heldNow(item.path!, deps)
+    if (held) throw new Error(held)
     const moved = await deps.trash(item.path!)
     trashed.entry = moved?.trashEntry ?? null
     trashed.path = item.path!

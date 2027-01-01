@@ -14,7 +14,7 @@ Nothing carries over from one run to the next. An automation has no memory of it
 
 The footer pill on the right says **Automations** when nothing is happening, **{n} running** in green while runs are in progress, **{n} working** in green while a [worker](#workers) is working (that one wins over running), and **{n} need you** in amber when something needs you (that one wins over both). Click it from any state to open the screen, and click it again to close it. The shortcut is listed under **Toggle Automations** in Settings → Keyboard Shortcuts. The × in the header, Esc, or selecting a session in the sidebar closes it too.
 
-The header has the screen's name, a short summary ("2 running · 1 working · 1 needs you", or "All quiet"), a **Find** field and **New**. Under it are up to three sections: **Needs you**, shown only when it has a row, then **Workers**, then **Automations**. The line at the bottom reminds you that these run on the clock. **Find** looks through names, projects, branches, prompts, briefs and goals, and shows only the sections with a hit.
+The header has the screen's name, a short summary ("2 running · 1 working · 1 needs you", or "All quiet"), a **Find** field and **New**. Under it are up to four sections: **Needs you** and **Bots**, each shown only when it has something in it, then **Workers**, then **Automations**. **New** asks what to make: an **Automation**, a [**Worker**](#workers) or a **Bot** (no bots on Windows). The line at the bottom reminds you that these run on the clock. **Find** looks through names, projects, branches, prompts, briefs and goals, and shows only the sections with a hit.
 
 **The whole screen works from the keyboard.** `/` jumps to the Find field. Tab stops once on each worker card, card header and automation row, then on the buttons. ↑ and ↓ move between the rows of a list, and ← and → switch between **By project** and **By subject**. Enter opens what has the focus. Esc steps back one layer at a time: the search text, then an automation's page (back to the list, with the focus on the row you opened), then the screen itself.
 
@@ -56,7 +56,9 @@ Your automations in cards, **By project** (the default) or **By subject**; the s
 
 Each row is one automation: its name, when it runs ("Weekdays at 08:30", "Every 30 minutes"), and in By subject where it runs, then 14 small bars for the last 14 days (today last; the taller the bar, the more useful runs that day; a red bar is a day with a failure) and on the right how long ago it last did something useful ("3h", "4d"). That last slot becomes a word only when something is not normal: **Running** (green dot), **Paused** (red) or **Off**. Automations that are off sit last in their card, dimmed. Click a row, or press Enter on it, to open the automation.
 
-**Find** filters as you type, by name, project and prompt text. The first Esc clears the text; the next one closes the screen.
+An automation that belongs to a bot carries the bot's initial in a small circle; point at it to read "Owned by" and the name.
+
+**Find** filters as you type, by name, project and prompt text; for a bot, by its name, its place and the last thing it did. The first Esc clears the text; the next one closes the screen.
 
 With nothing automated yet, the screen shows one card with **Create an automation** instead.
 
@@ -70,7 +72,7 @@ The header gets a **‹ Automations** crumb to go back, and the actions **Run no
 - **The rule** says, in sentences, when it runs, the only-if window, what it does, whether it may make changes, when it tells you, and what it runs on.
 - **In {n} projects** lists each project with its runs this week, or **Paused**.
 
-Clicking a project's card header opens that **project**: its automations in one card, what happened there in the last 7 days, and **New here**, which opens the dialog with that project already filled in. Going back returns you to where you were.
+Clicking a project's card header opens that **project**: its automations in one card, what happened there in the last 7 days, and **New here**, which offers an automation or a bot with that project already filled in. Going back returns you to where you were.
 
 ## Workers
 
@@ -78,7 +80,7 @@ A [worker](agent-control.md#handing-work-to-a-worker) is one job: a session that
 
 **Starting one.** Two ways, both opening the **New worker** form:
 
-- Right-click a session and choose **Hand off to a worker…**. The form is already filled in: the goal ("Take #412 to merge" when the branch has a pull request, else the session's title), the project, how it ends and, a little later, a brief written from the session by Claude Haiku. You can press **Start worker** without waiting for the brief; Harnu then writes one when the worker first starts. Whatever you type is never replaced. The session you hand off stays open. The entry is missing on a terminal, on a session with nothing on disk yet, on a worker's own session and in a folder where agents are blocked.
+- Right-click a session and choose **Hand off to a worker…**. The form is already filled in: the goal ("Take #412 to merge" when the branch has a pull request, else the session's title), the project, how it ends and, a little later, a brief written from the session by Claude Haiku. You can press **Start worker** without waiting for the brief; Harnu then writes one when the worker first starts. Whatever you type is never replaced. The session you hand off stays open. The entry is missing on a terminal, on a session with nothing on disk yet, on a worker's own session and in a folder where agents are blocked. **A bot's session cannot be handed off**: a worker runs without the bot's rules, so the form says so and **Start worker** stays off. For a separate job, use **New → Worker**.
 - **New → Worker** in this screen's header, or **New worker** on the empty Workers line.
 
 The form asks for:
@@ -112,7 +114,7 @@ A project's page lists its workers above its automations, with the jobs finished
 
 ## Creating an automation
 
-**New** opens a menu: **Automation** or [**Worker**](#workers). **Automation** opens the automation dialog. **Create automation** stays refused, with the reason under the field, until it has a name, at least one trigger, a prompt and at least one project. When Harnu cannot save a change, it says **Not saved.** and why; a save never fails in silence. If the list itself cannot be read, the screen says **Could not load your automations.** and why, with **Try again**.
+**New ▸ Automation** opens the automation dialog. **Create automation** stays refused, with the reason under the field, until it has a name, at least one trigger, a prompt and at least one project. When Harnu cannot save a change, it says **Not saved.** and why; a save never fails in silence. If the list itself cannot be read, the screen says **Could not load your automations.** and why, with **Try again**.
 
 **A new automation is on as soon as you create it.** An interval starts on its next beat rather than waiting out a whole cadence; an automation on days and times waits for its next time, so creating one, or changing its times, never runs a time that has already passed today.
 
@@ -169,6 +171,211 @@ Under the field there is one chip per name you used. A name nothing on this mach
 
 A Claude session working inside Harnu can create an automation itself, without asking you first, the same way it can start another session. It arrives fully formed and on, and shows up on this screen like one you made. A read-only one is created directly; one that may make changes always stops and asks you first, naming the folder, the schedule and the prompt, because it would be a second body acting with nobody watching. If its prompt names a skill that resolves to nothing here, the session is told so, and the chip reads **not found** when you open it. A session can also list, edit and delete automations; [Agent control](agent-control.md#creating-an-automation) has the details.
 
+## Bots
+
+A bot is a helper with a name, instructions of its own, a memory, and routines. A plain automation starts from nothing every time; a bot reads its notes first and can write new ones.
+
+### Making one
+
+**New ▸ Bot** opens the form:
+
+- **Name**: up to 40 characters.
+- **Lives in**: where its files are. Choose one of your projects, or **General**, which is `~/Harnu/bots`. You cannot change this later.
+- **Who it is**: its instructions, in your words: what it does, how it writes, what to warn you about. Harnu saves them in a file called `bot.md`.
+- **Routines**: **Add** opens the automation dialog. A routine is an automation that belongs to the bot, and it runs where the bot lives. You can add more later, or have none and only talk to it.
+
+In a project, a bot's folder is `.harnu/bots/<name>`, also when the project is a worktree: Cleanup then leaves [that worktree](cleanup.md#worktrees-a-bot-lives-in) to you; a general bot's is `~/Harnu/bots/<name>`. Inside are `bot.md`, a `memory` folder with its notes and a `journal` folder with a page for each day. They are plain files: open and edit them like any other.
+
+### Its card
+
+Each bot has a card with the last useful thing it did (and how long ago, when that was not today), where it lives and when it runs next. The line of points is its day: a full point ran, a full red point with **Failed** ran and failed, a pulsing ring with **Running** runs now, the ring in the bot's colour is next, a grey ring is later, and a red ring with **Did not run** did not run at its time. At most five points show. **+3** at the end means three more to come today; **+3** at the start means three earlier ones. A bot with nothing planned says so.
+
+- **Talk** opens a session with the bot where it lives. The first time in a new folder, Claude Code asks whether you trust it. If your computer has no sandbox, or does not let it start, the bot can only read there, and Harnu tells you. In the sidebar the session is called "Talk with" and the bot's name, until your first message gives it a name of its own.
+- **Click the card** to open the bot's own screen.
+
+### Its screen
+
+**Edit** and **Talk** are at the top. Below are four parts:
+
+- **Today**: each routine of the day, with its time and what came of it. **Read** opens the whole result of a run, under the row. A run that failed says why, one that did not run says so, and one still to come says in how long.
+- **Suggested changes**: what the bot would like to change in its instructions or its routines. It is there only when there is something to answer. See below.
+- **Routines**: a switch for each, which saves at once. Click a routine to open it. **Add** makes a new one for this bot.
+- **Memory**: **Who it is** opens `bot.md`, **What it learned** opens the folder of its notes, and **Journal** opens the latest page. **Open folder** shows the bot's folder in your file manager.
+
+**Edit** opens the form, to change its name, who it is or its routines. In the form, switching a routine on or off, or editing one that exists, saves at once; the rest saves with **Save**. **Remove bot**, in the same form, turns its routines off and takes it off the list. Its folder and notes stay on disk. If it lived in a worktree, Cleanup can take that worktree from then on, notes included.
+
+### When a bot suggests a change
+
+A bot cannot change its own instructions or routines. It can suggest a change, and nothing happens until you accept. **Needs you** says so, and **Review** there takes you to the suggestions.
+
+- **Click a suggestion** to see what would change: the text as it is now, and as it would be. Harnu works this out itself from the files, so read it rather than the title, which the bot wrote.
+- **Accept** on a closed suggestion opens it first. Press it again to apply the change.
+- **Go by the line under the title, not by the title.** The bot writes the title. Harnu writes the line under it: which routine changes, by its real name, and what in it, or `bot.md`. It stays beside **Accept** while you read.
+- **All of a change must have been on your screen before Accept applies it.** Harnu cuts the change into small parts, and each one has to stay in view for a second. While some are left, **Accept** takes you to the next one, and a line says how many there are still to see. You can scroll through it yourself instead. A very long change takes long to accept; there is no way around that. If the text is too small to read, Harnu asks you to zoom in. Harnu knows what was on the screen, not whether you read it.
+- **A press right after something changed does nothing.** Holding a key or a double click cannot answer a suggestion you did not see. Wait a moment and press again.
+- **No** removes the suggestion and changes nothing. If the bot makes the same suggestion again in the next 30 days, Harnu ignores it.
+- **Signs in the text.** `·` is a space, `→` a tab and `↵` a line end, where the change adds or removes them. A code such as `U+0430` stands for a hidden character, or for a letter of another alphabet inside an English word, which can look the same as an English one. A word written wholly in another alphabet gets no code, so read unusual words with care.
+- **Characters you could not see** appear as a code, such as `U+200B`. They can make a text look different from what it is.
+- **If the text or the routine changed after the bot suggested it**, Harnu does not apply it. It says so and shows the change against what is there now, and you can accept that. If the suggestion no longer fits at all, only **No** is left.
+- **"2 suggestions could not be read"** counts the files Harnu refused, for example because they are damaged or hold hidden characters. They are in the `proposals` folder of the bot.
+
+### When a bot does not run
+
+The card says why, in amber, in place of the last thing it did.
+
+- **Its files are missing.** Click the card, then **Edit**, write **Who it is** again and press **Save**. Harnu makes the missing files again. Without those instructions there is nothing to save.
+- **Its folder is a link to another place, or cannot be read.** Harnu does not touch it. Put the folder right on disk; until then the form lets you remove the bot but not save it.
+- **Its folder is not the one you chose any more.** Harnu keeps where a folder really is when you choose it for a bot or its routine. If a link leads somewhere else later, nothing runs there: another bot, or a commit you pulled, could have put it there. The message names the folder and where it leads now. Put the folder back, and routines go on by themselves. If you moved it yourself, choose it again: for the bot's own project, open the bot, click **Edit**, then **Choose the folder it leads to now** and **Save**; for a routine of a bot with its own folder, edit the routine, remove the project and add it again. Your own links work when you choose a folder through them: Harnu first shows where the link leads, and saves when you click **Yes, save**. In **Needs you**, **Choose folder** takes no link; choose the real folder there. A link inside a project where a bot has worked is refused, and so is one to a folder that holds your `~/.ssh`.
+- **Look at where a link leads before you say yes.** The bot can work in that folder from then on. If you keep SSH keys outside `~/.ssh` and link to them, do not choose a folder that such a key, or a link on the way to it, lies in. When the key lies deeper in a folder that `~/.ssh` links to, that bot can read it. When a second link of yours inside the chosen folder leads to the key, every bot can read it, and that stays so after you take the project out of the routine.
+- **A folder has too many folders that are no bot's.** The bots folder of a project may hold 200 besides your bots. The message names it; delete the ones you do not need, and the bot's routines go on by themselves. Bots of other projects still run.
+- **A routine that makes changes is paused because there is no sandbox, or it cannot start.** When something is missing on Linux, **Needs you** shows the command that installs it. When everything is installed, it can say "bubblewrap is installed, but this system does not let the sandbox start.": see [Bots on Ubuntu](#bots-on-ubuntu).
+
+Sometimes a bot is fine and one start fails. A routine then has a failed run in its history with the reason, and a Talk shows it in its terminal:
+
+- **Harnu must close more places to it than Claude Code takes.** Harnu closes each worktree of the project and each folder with bots by name. It takes about a thousand projects with bots, or, on Linux, about 270 worktrees. Delete worktrees and bot folders you do not need.
+- **Its instructions, its memory or the prompt is too long.** Make them shorter. This is a limit of Linux.
+- **The computer did not let Claude Code start**, for example because the program is gone, may not run, or there is too little memory. The message gives the reason. Close what you do not need, or restart Harnu, and try again. On a Mac there are rare cases Harnu cannot see: the session then only says that it ended.
+
+**A folder that a bot closed is opened again.** If a folder in a bot's project may not be opened, Harnu opens it before a bot in it, or in a project inside it, starts. That also undoes it when you closed the folder yourself. The folder's other rights stay. On a Mac, a list of rights (ACL) that hides itself is removed whole when the folder cannot be opened, when a session is to work in it or below it, or when it keeps Harnu from reading the bot's files.
+
+**Two cases are left.** A bot can leave a program running after its session has ended. If that program keeps closing the folder, the other bots of that project, and of projects inside it, may not start, and the message says which folder Harnu could not read. End that program (Activity Monitor on a Mac shows it), and they start again. On a Mac, a bot's program can also give a folder a list of rights that hides itself and then lock the folder. Harnu cannot undo that; the message names the folder. Bots of other projects are not affected.
+
+What a bot may and may not do is in [Agent control](agent-control.md#what-a-bots-session-may-do). The short version: it can never change its own instructions, and neither can anything it starts. Bots do not run on Windows yet.
+
+### What bots need on Linux
+
+Install these with your system's package manager, for example `sudo apt-get install bubblewrap socat curl`:
+
+- **`bubblewrap` and `socat`**, the parts of the sandbox. Without them a routine that makes changes is paused, and a Talk opens read only.
+- **`curl`**, in `/usr/bin` or `/bin` (on NixOS, installed for the whole system). It tells Harnu what a bot that runs commands is doing. Without it the bot still works and its rules hold, but its dot does not change, its questions do not come up in **Needs you**, and no notice says it has finished. **Needs you** on the Automations screen says so when such a bot starts, with the command that installs it. After you install it, press **Try again**; sessions that are already open and run commands show their state too. A bot that only reads does not need it.
+
+macOS has all it needs. On Ubuntu there can be one more step:
+
+### Bots on Ubuntu
+
+On Ubuntu 26.04 a bot cannot run commands until one system rule changes. Ubuntu has an AppArmor rule for bubblewrap, `bwrap-userns-restrict`. Under it, the programs that bubblewrap starts hold no capability. Claude Code's sandbox needs one inside bubblewrap, so every command of a bot ends with `apply-seccomp: write /proc/self/setgroups (nested userns is capability-restricted; caller must provide CAP_SYS_ADMIN)`.
+
+Harnu checks for this before a bot starts. A routine that makes changes is paused, and **Needs you** says "bubblewrap is installed, but this system does not let the sandbox start." A Talk opens read only.
+
+To see whether your computer has this, run:
+
+```bash
+bwrap --ro-bind / / --dev /dev --proc /proc --unshare-user --unshare-pid --unshare-net unshare --user --map-root-user --pid --fork true
+```
+
+It prints nothing when the sandbox can start, and `unshare failed: Operation not permitted` when the rule stops it.
+
+To let bots run commands, turn that rule off, then press **Try again**:
+
+```bash
+sudo ln -s /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/disable/
+sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
+```
+
+This changes your whole system, not only Harnu: the programs that bubblewrap starts, such as Flatpak apps, are no longer held by that rule. It was measured on one computer, where Ubuntu's other limit on user namespaces was already off (`sysctl kernel.apparmor_restrict_unprivileged_userns` prints `0`). Where it prints `1`, this has not been measured. To put the rule back:
+
+```bash
+sudo rm /etc/apparmor.d/disable/bwrap-userns-restrict
+sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+```
+
+### What a bot can and cannot read
+
+A bot can never open these, from its first start, whether it is a routine, a Talk or a session it started:
+
+- **The notes and instructions of your other bots**, also of bots you removed.
+- **Claude Code's private files**: your sign-in, also when it is a key in an environment variable such as `ANTHROPIC_API_KEY`, your settings (they can hold keys), the saved sessions of all your projects, your prompt history, pasted text, plans and tasks.
+- **Your SSH keys** in `~/.ssh`. A bot's commands can still read your list of known servers and your public keys, which hold no secret.
+- **Your macOS keychain**, with every password in it, because Claude Code keeps your sign-in there.
+- **Harnu's own data**, except the skills Harnu gives to bots.
+
+Harnu looks up where these are each time a bot's session starts, resumes or is forked. If it cannot, the session does not start, and Harnu says which place it could not read.
+
+**It can still read your other files**, on the whole computer: documents, and keys such as the ones in `~/.netrc`. A private key somewhere else than `~/.ssh` is one of them, unless a link in `~/.ssh` leads to it or to its folder ([more on links](#links-in-your-ssh-folder)). A hard link that you made elsewhere to a key of `~/.ssh` can be read too. So give a bot only work you would trust it with, above all one that reads web pages. Some of what stays readable is easy to miss:
+
+- **Images you pasted into a session.** Claude Code keeps them in its temporary folder, which a bot can read.
+- **The rest of `~/.claude`**: your `CLAUDE.md`, rules, skills, agents, commands and plugins, and `shell-snapshots`, a copy of your shell's setup.
+- **Notes of another bot that you committed to git.** They can be read from the project's history.
+- **Other keys in environment variables**, such as `NPM_TOKEN`. A bot's commands see them, because your project may need them.
+- **Notes of a bot you removed, after you move its project** to a place Harnu does not know. Add the project to Harnu again, or delete the notes.
+- **A bot you make while another bot's session is open.** That session may read the new bot's notes until it ends.
+
+**On a Mac, a bot cannot push over HTTPS with a password from your keychain**, which is where Git on a Mac usually keeps it. It can push over SSH instead.
+
+### Pushing over SSH
+
+**On a Mac, a bot that may run commands can push over SSH with a key your SSH agent holds.** The SSH agent is the program that keeps your keys ready after you add them with `ssh-add`. It works when all of this is true:
+
+- the project's remote is an SSH address, such as `git@github.com:you/project.git`;
+- `ssh-add -l` lists the key;
+- you have connected to that server from this Mac before, so it is in your list of known servers, `~/.ssh/known_hosts`. That must be a plain file: when it is a link to another place, a bot cannot read it, and the push stops with "Host key verification failed". Your public keys must be plain files too if a bot should sign its commits with a key from the agent;
+- Harnu uses the same agent as your terminal, and the agent's socket is not inside a folder that Harnu knows as a project (see below);
+- no network proxy is set. With one (`HTTPS_PROXY` and similar, common in company networks) the agent stays closed to bots, and **a push over SSH fails**. Push the bot's branch yourself then.
+
+A bot cannot read your `~/.ssh/config`, so a short server name you made up there does not work for it. **On Linux, bots cannot use the SSH agent**, because the protection there can only open every such connection or none.
+
+**If a push fails, ask the bot in a Talk to run `ssh-add -l`** and look at the answer:
+
+- **It lists your key:** the agent works, and the reason is one of the others above.
+- **"The agent has no identities":** Harnu uses another agent than your terminal, or an empty one. That can happen when you open Harnu from the Dock and your terminal sets up its own agent. Run `echo $SSH_AUTH_SOCK` in your terminal, and have the bot run it too. If you set `SSH_AUTH_SOCK` in `~/.zshenv`, this comparison does not help: the bot's shell reads that file and shows your terminal's agent, while Harnu may use another. If the answers differ, or you set it there, quit Harnu and start it from that terminal with `/Applications/Harnu.app/Contents/MacOS/Harnu`.
+- **"Could not open a connection to your authentication agent":** Harnu has no agent at all. Start Harnu from a terminal where `ssh-add -l` lists your key, as above.
+- **"Error connecting to agent":** the agent is closed to bots. If you set `SSH_AUTH_SOCK` in `~/.zshenv`, start Harnu from a terminal first, as above. Otherwise, either a network proxy is set, or the agent's socket, the path that `echo $SSH_AUTH_SOCK` shows, lies inside a folder Harnu knows as a project. Harnu keeps it closed there because a bot could put something else in its place. This happens most when your home folder is one of the projects, because some password managers keep their socket under it. Removing the folder from the sidebar is not enough if it ever had a Claude Code session, so use an agent whose socket is elsewhere, such as the one macOS starts by itself.
+
+**What a bot can do with your keys.** It cannot read or copy a key. But while its session runs it can use **every** key the agent holds, for anything that key opens: push to any of your repositories, or sign in to your servers and run commands there. It can also lend the keys to a server it signs in to, for as long as it is connected, and it can add keys to the agent, lock it, or remove your keys from it. Then you have to unlock it or add your keys again.
+
+**To limit that:**
+
+- Keep only the keys a bot may use in the agent. `ssh-add -d` with the path of a key takes that one out, and `ssh-add -D` takes out all. With no key in the agent, bots have none.
+- Limit a key to one server when you add it, for example `ssh-add -h github.com ~/.ssh/id_ed25519`. The agent then refuses to use it anywhere else. Some password managers have an agent of their own that may not support this.
+- Protect the branches that matter on GitHub, so that a push there needs a review.
+- Do not start your agent with `ssh-agent -P '*'`. A bot could then run a program outside its protection.
+
+**A bot's commands cannot reach your own computer**: no program that listens on it, and no signing in to it over SSH. There are gaps you should know about:
+
+- **On Linux, a bot can still reach programs that listen on every address** of the computer (`0.0.0.0` or `[::]`), as many development servers and published Docker ports do, through `127.0.0.2` and similar addresses. Claude Code's protection takes exact addresses, and Linux answers on all of `127.x.x.x` (measured on Ubuntu 26.04). Harnu found no setting that closes only these. A program that listens only on `127.0.0.1` is not reached, so have your development servers and databases listen there only. Bots cannot use the SSH agent on Linux, so no key in your agent reaches an SSH server on your computer this way. A private key a bot can read as a file still could: see [What a bot can and cannot read](#what-a-bot-can-and-cannot-read).
+- If Harnu cannot read all addresses of your computer, which is rare, a bot still starts, without the SSH agent. It can then reach programs through an address Harnu does not know.
+- An address your computer gets while a session is open, for example on another Wi-Fi, is not blocked until that bot's next session.
+- A bot could sign in to another computer, and from there back to your computer, if both accept a key from your agent.
+- With a network proxy set, a bot's commands can reach programs on your computer through a name that the proxy leads back to it.
+- `WebFetch`, the tool a bot reads web pages with, can open an encrypted (TLS) connection to a program on your computer. Plain HTTP does not get through. A local HTTPS service with a certificate that Claude Code trusts might be readable; that was not tested.
+
+On a Mac, to close the ways back over SSH, keep **Remote Login** off (System Settings → General → Sharing), or do not accept the agent's keys on your Mac: leave them out of `~/.ssh/authorized_keys`.
+
+### Links in your SSH folder
+
+Harnu follows the links in `~/.ssh` and in the folders inside it, and closes what they lead to: a file, or a whole folder with everything in it.
+
+- **A linked folder is closed for everything, not only for keys.** If you link your dotfiles folder and your real `.gitconfig` is in it too, a bot's commits fail with "unable to access '.gitconfig'". That is so too when your `~/.gitconfig` is a link into that folder. Link the key files one by one, or keep the keys in a folder of their own and link that.
+- **A folder the bot needs stays open.** That is a folder that is, or holds, its project, its notes, your home folder, Claude Code's settings or its temporary files in `/tmp`. Only the private keys directly in it are closed. A key in a folder inside it, or one that another link in it leads to, can be read. So can a key that is not a text file, such as a `.p12`, or that comes after the first 64 KB of a file.
+- **Such a folder with more than 10,000 files directly in it stops the bot.** The message names the folder and the link in `~/.ssh` that leads to it. A bot can cause this too, by making that many files, but only where a link of yours leads: in a project, it stops all bots of that project and of projects inside it; in Claude Code's temporary folder in `/tmp`, all bots. Remove the link from `~/.ssh`, or delete the files.
+- **A second link on the way is not followed when it lies where a bot can write**: in a project where a bot has worked, in a bot's folder, or in the temporary files in `/tmp`. A bot could have made it. If a bot has worked in your home folder itself, that is every link in it. The key it leads to can then be read. Link straight to where the key really is.
+- **A link to something that is not there yet**, such as a USB stick you plug in later, closes it only from the bot's next session.
+- **Do not let a link in `~/.ssh` lead to something missing in a project.** A bot of that project can put a folder there and swap it while another bot works. The other bot can then lose its programs, such as `cat`, until its next session.
+- **Keep `~/.ssh` itself out of your projects.** If it is a link to a folder in a project that is not there, a bot that was already running when you made the link can fill that place.
+
+### Other effects
+
+**If the folders of your bots are committed in a project**, `git status` and commits work for a bot, with warnings about the folders it cannot open. Commands that rewrite those files, such as `git stash`, can fail.
+
+Because of this, a bot cannot look up its own earlier sessions. What it should remember belongs in its notes.
+
+### Limits to know about
+
+- **A bot that runs commands can change files that git ignores, and no review shows them.** This is about files in the project it works in. Two kinds matter most: commit hooks that a tool such as Husky keeps in `.husky/_`, and packages in `node_modules`. They run without the bot's protection when you, or a session that is not the bot's, commit, start or test the project in that folder. Harnu does not block this, because a bot could then not install packages. To lower the risk:
+  - **Give the bot a worktree of its own.** Make the worktree first, then choose it under **Lives in** when you make the bot. The bot's commands cannot write in your main checkout or in your other worktrees then. A bot that lives in the main checkout can write in the worktrees inside it.
+  - **Review the bot's work from another worktree, and commit, start and test it there.** Ask the bot to commit first, since uncommitted changes don't show there, then run `git switch --detach <the bot's branch>`. Install the packages there yourself.
+  - **This is not a wall.** A bot can ask Harnu to start a session in any worktree of the project, your main checkout too, and that session can change such files there. To rule that out, review and run the work in a separate clone, outside the project's folder.
+- **A repository inside a project where a bot has worked shows no branch, status or diff in Harnu.** That is a clone, a bare repository or a submodule inside the project, not the project's own repository or its worktrees. It stays that way after you delete the bot. Git in your own terminal is not affected.
+- **In a project where a bot has worked, Harnu shows plain changes.** It does not start a diff program that your git config names (`diff.external`, `textconv`). Cleanup also does not delete a branch on a remote that is a folder inside such a project.
+- **A bot that works in a submodule, or in a project whose git folder you keep elsewhere (`git init --separate-git-dir`), cannot commit.** It can edit files and read the history. For the project that holds the submodule, Harnu does not show changes inside its submodules that are not committed, and Cleanup cannot save its uncommitted work.
+- **If Harnu's record of a bot's session is gone, that old session loses its protection.** Harnu keeps a small record of each session a bot had, and that is how it knows to protect the session when you resume it. While Harnu runs, it refuses to resume a session whose record disappeared. After a restart it no longer knows the session was a bot's, and resumes it like any other.
+- **If a record is damaged but still there, old sessions cannot be resumed**, in one project or in all of them, because Harnu cannot tell which were the bot's. New sessions and new Talks work, unless the record is of a bot Harnu no longer knows: then no bot starts, because Harnu cannot tell where that bot's notes are, and the message names the record's folder. This lasts until you delete the damaged files by hand:
+  1. Quit Harnu.
+  2. Open Harnu's data folder: `~/Library/Application Support/harnu` on macOS, `~/.config/harnu` on Linux. Inside it, open `bot-sessions`.
+  3. There is one folder for each bot. In it, each record is up to three files with the same name, ending in `.json`, `.starts` and `.turns`. A record is damaged when its `.json` or its `.starts` is missing, empty, cut short or cannot be opened; a missing `.turns` is normal. A bot's folder with no record in it counts as damaged too.
+  4. Delete all the files with that name. If nothing else is left in the bot's folder, delete the folder too. Leave the other records alone.
+  5. Start Harnu again. The sessions of the record you deleted can then be resumed, without the protection.
+
 ## `observe` vs `act`: read this before you flip the switch
 
 In the dialog these are **Read only** (`observe`) and **Make changes** (`act`).
@@ -196,7 +403,7 @@ Every run is a real model call, not a cheap poll. An automation every 5 minutes 
 
 - **Harnu has to be open.** Quit it, or let the computer sleep, and nothing runs until it is open again; there is no cloud fallback. What happens to a missed time is the **If missed** setting. Automations you had before this version run once; intervals created since wait for their next time.
 - **Your own hooks do not run inside a run**, and Harnu's only observe it (see above).
-- **At most two runs at once.** A third that comes due waits and starts when one ends. Only one run per automation waits: if its next time comes while it is still waiting, that one is recorded as `skipped`. An automation never overlaps itself. Those with **Run on boot** are the exception: they all start with the app, a few seconds apart.
+- **At most two runs at once.** A third that comes due waits and starts when one ends. Only one run per automation waits: if its next time comes while it is still waiting, that one is recorded as `skipped`. An automation never overlaps itself. A bot's routine also waits while a worker works in the same folder, unless you press **Run now**. Its row, its page and its bot say which worker it waits for. A worker that has just started and stands at a question such as "Trust this folder?" holds the routine too, with no time limit: it is in **Needs you**, the routine says so, and it runs once you answer the worker or end it. Those with **Run on boot** are the exception: they all start with the app, a few seconds apart.
 
 **Skill not found.** When a prompt names a skill (`/name`) that Harnu could not find in a project at its last run, the run still starts, and the automation's row says **Skill not found: /name** in amber instead of when and where it runs. Fix the name in the prompt, or add the skill, and the mark goes away: at once if you remove the name from the prompt, at the next run otherwise. A skill that was found but refused (for example, one that declares hooks in a read-only automation) is not listed here; the run's history says why it was left out.
 

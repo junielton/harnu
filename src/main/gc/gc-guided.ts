@@ -6,9 +6,10 @@
 //
 // Every effect is injected; the real wiring is `defaultGuidedDeps` in gc-guided-shell.ts.
 
-import { readFile, stat } from 'node:fs/promises'
+import { stat } from 'node:fs/promises'
 import { basename, join as joinPath } from 'node:path'
 import { findAdminDir } from '../reaper/worktree-admin-shell'
+import { readPlain } from '../plain-file'
 import {
   canonicalPathKey,
   containerFolderPaths,
@@ -507,11 +508,11 @@ export function createGitGuided(
       )
       if (admin) {
         try {
-          const raw = await readFile(joinPath(admin, 'locked'), 'utf8')
+          const raw = await readPlain(joinPath(admin, 'locked'))
           const reason = raw.endsWith('\n') ? raw.slice(0, -1) : raw
           return reason === '' ? null : reason
         } catch {
-          return undefined // no `locked` file: not locked
+          return undefined // no `locked` file, or none git wrote: not locked
         }
       }
       // No unique admin directory to read: the porcelain listing is the best that is left.
@@ -528,7 +529,7 @@ export function createGitGuided(
       try {
         const [st, gitdir, head] = await Promise.all([
           stat(admin),
-          readFile(joinPath(admin, 'gitdir'), 'utf8'),
+          readPlain(joinPath(admin, 'gitdir')),
           git(path, ['rev-parse', 'HEAD']).then(
             (h) => h.trim() || null,
             () => null

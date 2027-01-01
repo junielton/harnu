@@ -6901,6 +6901,24 @@ buttons. It holds **Fit** (`scan`), **zoom −** (`minus`), the current percenta
 **0.2–3**; the wheel zooms with `ctrl`/`meta` held and the canvas pans on drag, so a
 plain scroll gesture never fights the pane's own scrolling.
 
+**A board too big to draw at once.** Before anything of a board is measured, routed or drawn, its
+work is counted from the file (`lib/canvas-work.ts`: shapes, texts, arrows and how they meet). Over
+the limit, about a second of a busy window, the pane draws nothing and shows a notice in the place
+of the board. What no ordinary board has is not weighed but capped, each far above the largest
+ordinary value: characters and lines of one text, a text that is mostly characters without width,
+the side of a shape, the ids in frames, and copies inside an SVG image; for a picture also shapes on
+one spot. The count is an estimate: an oddly built board can pass it and still hold the window for a
+while. The notice sits the way the error state does: centred, 12px, `--text-3`, at most 420px wide,
+no icon and no colour, because nothing is wrong. One sentence with both counts
+(`diagramPane.tooBig.title`: "This canvas is too big to draw without holding up Harnu (shapes: 400,
+arrows: 800).") and, 12px under it, one **Soft** `Button` size `sm`, **Draw anyway**
+(`diagramPane.tooBig.draw`). No toolbar, no zoom cluster and no grid until the board is drawn. The
+choice holds for that pane and file while the pane is open, never after a restart. A clean board on
+screen that is rewritten past the limit gives way to the notice; one with unsaved edits keeps them
+and raises the stale-on-disk banner, as for any write. What the operator adds to a drawn board is
+never counted: it stays drawn. After each drawing the pane rests for as long as the drawing took
+before it follows the file again, and then draws the last version.
+
 **Fit to view (canvas map S-1).** Runs on first open and on the Fit button. A board that opens
 behind another tab has no size yet: its first fit runs when the tab is first shown, once. It leaves **40px**
 on every side, and at the top 40px below the lowest edge of the toolbar and its hint line, as
@@ -10056,6 +10074,11 @@ exclusively existing tokens** — no new color, radius, or size.
 - **Body:**
   - Confirmation sentence naming the worktree's basename (bold, `--text`) and the
     `branch` (mono `--text-2` chip).
+  - **A bot inside** (`BotInsideWarning.vue`, the Cleanup dialog's callout: `--warning-soft` /
+    `--warning-line`, `triangle-alert`): the same lines, saying that the notes are **deleted**, since this
+    Remove does not use the trash. The dialog asks when it opens (`worktree:bots`) and again on each click on
+    **Remove**. When the new answer holds anything the dialog does not show yet (another bot, notes where only a routine
+    was named, a list that no longer reads), the click removes nothing: the lines change and a second click is needed. An answer that cannot be had shows the "could not read" line.
   - Toggle **`Also delete branch {branch}`** (`ToggleSwitch`, **default OFF**) — the
     canonical boolean control, never a homemade checkbox.
   - **Force** (`ToggleSwitch`, default OFF) + the blocking message stay
@@ -12715,6 +12738,17 @@ volume), size right.
   orphan volume adds _Volumes cannot be restored_ in `--warning`. Remove-selected variant: each row also carries its
   one-sentence reason and, when it has one, its **opinion chip** with the evidence line under it; a stronger line names how many picked worktrees hold work that no other branch has,
   and says their code stays recoverable from archive refs and the OS trash.
+- **A bot inside is named (`BotInsideWarning.vue`).** When a picked worktree is a bot's home, or one of its
+  routines is set to run there, the callout says so before anything else, in `--warning` 600 weight, one
+  line per case: _The bot {names} lives here. Its notes go to the OS trash with the folder, and the archive refs
+  hold no file that git ignores. Copy the notes you want to keep to another folder first, then use Remove bot in
+  Automations: it leaves them here._ · _A routine of the bot {names} is set to
+  run here, and it cannot run without this folder. …_ · _Harnu could not read its list of bots. …_ Two bots
+  of one name are both named (_Ada, Ada_). The names
+  come from the row's facts, not from its reason, so they show whatever the first reason is, and in the guided
+  dialog as well. It is a warning, never a refusal: the confirm stays enabled.
+  A merged worktree that was read as clean and that only a bot keeps in review does not count as holding work that
+  no other branch has. When its state could not be read, it does.
 - **Footer:** total (12.5px/500) left, reading **"{n} ready · {size}"** for the ready dialog and
   **"{n} selected · {size}"** for remove-selected; **Cancel** (Ghost) and the confirm, which carries a leading
   icon (`Recycle` on Success, `Trash2` on Danger). Confirm is **Success** for proven-ready items (positive
@@ -14786,14 +14820,15 @@ An **automation** runs one prompt in 1 to 20 projects, on days and times or ever
 without opening a session, and starts fresh each run. Phase 4 builds only what can be filled today:
 **Needs you** and **Automations** on the main screen, the automation and project details, the
 automation dialog and the footer pill. Phase 6 adds **Workers** ("Workers section", "Worker card and
-progress path", "Worker detail" below; drawn in `overview.html` and `worker.html`). Ideas (phase 7)
-and Bots (phase 8) arrive later and **leave no gap**: no header, no empty slot, no disabled control stands for them. **New**
-opens the New menu ("New menu" below), which opens the automation or the worker dialog.
+progress path", "Worker detail" below; drawn in `overview.html` and `worker.html`) and phase 8 **Bots**.
+Ideas (phase 7) arrive later and **leave no gap**: no header, no empty slot, no menu item, no disabled
+control stands for them. **New** opens the New menu ("New menu" below).
 
 **Files.** `AutomationsView.vue` (frame, sections, caption, search, states, width steps, detail
 navigation), `AutomationsNeedsYou.vue`, `AutomationGroup.vue` + `AutomationRow.vue`,
 `AutomationDetail.vue`, `AutomationsProject.vue`, `AutomationDialog.vue` + `TriggerPicker.vue`,
-`ui/DayBars.vue`; state in `stores/automations.ts`, pure logic in `lib/automations-view.ts` (sections,
+`ui/DayBars.vue`, `AutomationsNewMenu.vue`, `BotCard.vue`, `BotDetail.vue`, `BotDialog.vue`, `ui/FinishPath.vue`; state in
+`stores/automations.ts` and `stores/bots.ts`, pure logic in `lib/bots-view.ts` (the bots' own part) and in `lib/automations-view.ts` (sections,
 grouping, order, summary, right slot, search, the rule's sentences) and `lib/automation-form.ts`.
 Workers: `WorkersSection.vue` (the section, on the main and project screens), `WorkerCard.vue` (card and
 finished row), `WorkerStatePill.vue`, `WorkerPath.vue`, `WorkerDetail.vue`, state in
@@ -14882,10 +14917,10 @@ many). **The bottom caption is a caption, not a bar**: no background, no top bor
 exactly one bar at its bottom, and it belongs to the status footer (BUG-120); an element that ends
 where the footer begins never carries both a top border and the footer's background.
 
-**Order of the main screen:** Needs you → Workers → Automations. Each section shows only when it has
-something (no header with nothing under it), and is a named region (`aria-label` = its name). The one
+**Order of the main screen:** Needs you → Bots → Workers → Automations. Each section shows only when it
+has something (no header with nothing under it), and is a named region (`aria-label` = its name). The one
 exception is Workers: once anything exists on the screen it is always there, and with no job in
-progress it shows its empty line. First use shows only with no automation, no worker shown and no
+progress it shows its empty line. First use shows only with no bot, no automation, no worker shown and no
 Needs-you row.
 
 **Width steps** (container query on W):
@@ -14893,7 +14928,7 @@ Needs-you row.
 | W              | What changes                                                                                                                                                                                |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | over 1000      | As drawn at 1232                                                                                                                                                                            |
-| 1000 and under | Detail screens become one column                                                                                                                                                            |
+| 1000 and under | Detail screens become one column. A bot card's day track takes its own row under the rest                                                                                                   |
 | 760 and under  | Section definitions and the header summary hide. Needs-you buttons go to a second line, aligned with the text. The run list's project name and the detail's big figure and 14-day bars hide |
 
 Automation groups fill a grid by themselves: min 400 wide, gap 12. Worker cards fill their own grid:
@@ -14916,17 +14951,18 @@ Section icon `hand` 14.
 Phase 4 rows, one per problem even across projects and automations, red before amber, then oldest
 first; at most 4 rows, then a "Show {n} more" row:
 
-| Cause                                | Dot               | Question (key)                                           | Buttons                            |
-| ------------------------------------ | ----------------- | -------------------------------------------------------- | ---------------------------------- |
-| Sign-in expired                      | `--color-red`     | `automations.needs.signIn` / `.signInMany`               | Open · **Copy command**            |
-| Paused after 3 failures              | `--color-red`     | `automations.needs.failures` / `.failuresMany`           | Open · **Try again**               |
-| Project folder not found             | `--color-warning` | `automations.needs.folderGone` / `.folderGoneLast`       | Remove it here · **Choose folder** |
-| Old watchdogs after update           | `--color-warning` | `automations.update.row` (phase 2, kept as `askKey`)     | Keep them · **Review**             |
-| Transient failure past 24 hours      | `--color-warning` | `automations.needs.transient` / `.transientMany`         | Open · **Try again**               |
-| Usage limit, reset over 5 hours away | `--color-warning` | `automations.needs.usageLimit` / `.usageLimitMany`       | Open · **Try again**               |
-| Old entries not moved                | `--color-red`     | `automations.needs.unmigrated` (source `.unmigratedWhy`) | Show file · **Remove**             |
+| Cause                                | Dot               | Question (key)                                                       | Buttons                            |
+| ------------------------------------ | ----------------- | -------------------------------------------------------------------- | ---------------------------------- |
+| Sign-in expired                      | `--color-red`     | `automations.needs.signIn` / `.signInMany`                           | Open · **Copy command**            |
+| Paused after 3 failures              | `--color-red`     | `automations.needs.failures` / `.failuresMany`                       | Open · **Try again**               |
+| Project folder not found             | `--color-warning` | `automations.needs.folderGone` / `.folderGoneLast`                   | Remove it here · **Choose folder** |
+| Old watchdogs after update           | `--color-warning` | `automations.update.row` (phase 2, kept as `askKey`)                 | Keep them · **Review**             |
+| Transient failure past 24 hours      | `--color-warning` | `automations.needs.transient` / `.transientMany`                     | Open · **Try again**               |
+| Usage limit, reset over 5 hours away | `--color-warning` | `automations.needs.usageLimit` / `.usageLimitMany`                   | Open · **Try again**               |
+| Old entries not moved                | `--color-red`     | `automations.needs.unmigrated` (source `.unmigratedWhy`)             | Show file · **Remove**             |
+| No `curl` for the hooks of a bot     | `--color-warning` | `automations.needs.noCurl` (source `automations.bot.noSandboxLinux`) | Copy command · **Try again**       |
 
-The last two rows (mission step stp-12, PRD §5.1 and §10) wait on the clock as well as the store: a
+The transient and usage-limit rows (mission step stp-12, PRD §5.1 and §10) wait on the clock as well as the store: a
 transient failure (no network, GitHub 5xx, the API overloaded) is Harnu's to retry for 24 hours and
 becomes a row after them, one per automation; a usage limit that gave a reset time is one row for every
 automation it holds while the reset is more than 5 hours away, and leaves once it is nearer. `{time}` is
@@ -14964,7 +15000,7 @@ the permission prompt is waiting; the answer is given there.
 
 **No dismiss, ever**: a row leaves when its cause is gone. The section has no accent button (New is
 the only accent of the screen, and the position already says "first"). It is a **polite live
-region**: a new row is announced once. **Review** opens the existing `WatchdogReviewDialog.vue`
+region**: a new row is announced once. **Review** on a bot's suggestions opens the bot's screen at Suggested changes; on the old watchdogs it opens the existing `WatchdogReviewDialog.vue`
 ("Old watchdogs review dialog" below) over this takeover.
 
 #### Workers section
@@ -15095,6 +15131,159 @@ answered in the session.
   summary."
 
 Bottom caption (`radio` 12): `automations.worker.caption`.
+
+#### New menu
+
+`AutomationsNewMenu.vue` (`data-dsqa-part=new-menu`): what **New** and a project's **New here** open. The
+button keeps its place and look (`primary` `xs`) and gains `aria-haspopup="menu"` and `aria-expanded`. The
+menu is 300 wide, 2 under the button with their right edges aligned, held 8 inside the window: padding 4,
+`--color-surface`, 1 px `--color-border-2`, radius `--radius`, `--shadow-pop`, `anim-fade-in-scale`.
+
+| Item       | Icon (16, `--color-text-2`) | Caption (`automations.menu.*`)         | Opens                 |
+| ---------- | --------------------------- | -------------------------------------- | --------------------- |
+| Automation | `repeat`                    | A rule that runs again and again       | The automation dialog |
+| Worker     | `target`                    | One job that ends when its goal is met | The worker dialog     |
+| Bot        | `user-round`                | A helper with a memory and routines    | The bot form          |
+
+An item is at least 48 high, padding 4 10, gap 10, radius `--radius-sm`: its name (12.5 / 18 / 500) over its
+caption, which wraps and is never cut; hover and focus fill `--color-surface-2`. The items are a list, so a
+later kind adds one line to it. An item whose file is read-only is disabled, with the reason as its title. From
+**New here** each opens with that project filled in. On Windows there is no Bot item: a bot does not run there.
+`role="menu"`; opening puts the focus on the first item, ↑ ↓ Home End move, Enter picks, Esc and Tab close it.
+Esc gives the focus back to the button and closes nothing else.
+The Workers section's empty line ends in a **New worker** button (`soft`, `xs`, `plus` 12).
+
+#### Bots
+
+Between Needs you and Workers, only when there is a bot (and, while searching, one that matches: the
+search reads a bot's name, its place and its last line). Section icon `user-round` 14, name
+`automations.bots.title`, count, definition `automations.bots.def`. One full-width card per bot
+(`BotCard.vue`, `data-dsqa-part=bot-card`), gap 12, by name.
+
+| Part      | Spec                                                                                                                                                |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Card      | `--color-sidebar`, 1 px `--color-border`, radius `--radius-lg`. Grid 44 · 1fr · 360 · auto, column gap 16, padding 14 / 16, min 82 high             |
+| Avatar    | 44 round, the bot's initial 18 / 700, in the colour of its folder (18% behind it)                                                                   |
+| Text      | Name (Name role) · the last useful line (Body) · "{place} · next at {time}" (Caption). Each one line, ellipsis. No line while there is none to show |
+| Day track | "Path" below, 360 wide, `aria-label` "Today". With nothing today: "Nothing planned today." (Caption, centred)                                       |
+| Talk      | `Button` `sm` (28) `soft`, `message-circle` 13                                                                                                      |
+
+The place is the project's name, or `~/Harnu/bots/<slug>` for a general bot. A blocked bot's reason takes the
+place of the last useful line and wraps instead of being cut, and its caption promises no next time. A **blocked** bot (its home or
+`bot.md` is missing, a link, or cannot be read) says why in the middle line, in `--color-warning`, whole in its
+tooltip, and its border is `--color-warning-line`. The whole card opens the bot, Talk does not; the card is one
+tab stop (its name is the button, the focus ring is the card's), then Talk. Opening a bot
+opens its screen ("Bot detail" below). A last useful line that is not from today has its age after it (Caption,
+`automations.ago`), which is never cut. At 1000 and under the grid is 44 · 1fr · auto with a row gap of 14, and the day
+track is its second row, full width.
+
+**A routine's row** in the Automations section has its bot's avatar after the name: 18 round, the initial
+10 / 700, `title` and `aria-label` "Owned by {bot}" (`automations.ownedBy`).
+
+#### Path
+
+`ui/FinishPath.vue`: a line of points that says how far along something is. Size `md` is the only one so far. An
+`<ol>` of equal columns; each point is a node over its label over its time, centred, gap 4. The caller sets the
+folder's colour (`fh-*`).
+
+| State   | Node (10, round, border 2)                                                                                                            | Time line     |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| Passed  | Filled in the folder's colour; the line to it is 55% of it                                                                            | The time      |
+| Failed  | Filled in `--color-red`                                                                                                               | A word for it |
+| Running | As Current, with a halo in the folder's colour (55%) that passes the ring by 4 and never tints it or its inside. The label as Current | A word for it |
+| Current | Ring in the folder's colour, 18% fill. The label is 500, `text`                                                                       | The time      |
+| Later   | Ring in `--color-border-2`                                                                                                            | The time      |
+| Asks    | Ring in `--color-warning`, `--color-warning-soft` fill                                                                                | The time      |
+| Stopped | Ring in `--color-red`, `--color-red-soft` fill                                                                                        | A word for it |
+
+Line 2 thick, `--color-border-2`, between the nodes. Label 11 / 16 `--color-text-2`, one line, ellipsis; time
+10.5 / 14 mono, tabular, `--color-text-4`. The current point has `aria-current="step"`. Every point says its
+state as a word too, in its tooltip and for a screen reader; where the word stands under the point, the time is
+there instead. Points that do not fit become "+{n}" (Number role): at the start those that are past (tooltip
+"{n} earlier today"), at the end those still to come ("{n} more today"). Colour changes in `--dur-slow`; only the
+running halo moves, and with reduced motion it does not: the word "Running" stays.
+
+A bot's day track shows today's rows: done is passed, a run that failed is failed ("Failed"), running is running
+("Running"), next is current (`aria-current` is on the running one, else the next), later is later, and a time that
+passed without a run is stopped ("Did not run"). A blocked bot runs nothing: its next one is drawn as later. With more than five: the two before the next one, the next one and the two after it, and
+"+{n}". With more than five and nothing next: the last five, and "+{n}".
+
+#### Bot detail
+
+`BotDetail.vue`, inside the takeover's own state (`{ view: 'bot', id }`), opened by a bot's card and by **Review**
+in Needs you. Opening a bot or a
+routine puts the focus on the back crumb. Header: back crumb · name · Edit (`ghost` `xs`, `pencil`, opens "Bot form") · Talk (`primary` `xs`,
+`message-circle`) · close. States drawn: `default`, `first-day`, `proposal-open`. The caption at the bottom is
+`automations.bot.caption`.
+
+| Part              | Spec                                                                                                                                                            |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Title block       | Avatar 44 round · name (Title) over the first line of `bot.md` (Body, `text-2`, ellipsis) and "Lives in {place}.", which is never cut                           |
+| Strip             | Only when it is blocked: the reason, whole, on `--color-warning-soft` / `--color-warning-line`                                                                  |
+| Columns           | As "Automation detail": 1fr / 340, gap 16; one at 1000 and under                                                                                                |
+| Today             | Rows 48: time (mono) · icon 14 · routine (Body, 500) over one line (Caption) · **Read** (`ghost` `xs`, `file-text`) when there is a result                      |
+| Suggested changes | Only when some wait or could not be read. Border `--color-warning-line`. Rows 56: the bot's title (Body, 500) over its reason (Caption) · No (`ghost`) · Accept |
+| Routines          | **Add** (`ghost` `xs`). Rows 44: subject icon · name over its times · `ToggleSwitch`. The name opens the automation; back returns here                          |
+| Memory            | **Open folder** (`ghost` `xs`). Three pairs as in "The rule": Who it is, What it learned, Journal                                                               |
+
+A routine that could not start says why in place of its times: Caption in `--color-warning`, whole, wrapped. When the
+strip is there it says it, and the row keeps its times.
+
+**A routine that waits for a worker's turn** in its folder says so in the same places: "Waiting for the worker
+“{worker}”" in `text-3`, or, when that worker itself is in Needs you, "Waiting until you answer the worker “{worker}”
+in Needs you" in `--color-warning`. On an automation row it stands in place of the caption, with the same text as its
+tooltip; on the bot's card in place of "next at {time}"; in Today as the line of the time that waits; in the
+automation's detail as a row of _What it did_ under those that run, `clock` in place of the time, with no button.
+
+**Today.** Done: `check` in `--color-green` and what it said. Failed: `triangle-alert` in `--color-red`, "Failed ·
+{why}". Did not run: `circle-slash` in `--color-red`. Running: the green dot with its halo. Next and later: `clock` in
+`text-3`, "in 4 hours", and "its first time" for a routine made in the last 14 days that never ran. Of a blocked bot,
+"Later". Read opens the whole result under its row, in the block of "Automation detail"; one at a time. When the
+last useful line is not from today, it stands under the rows with its age (Caption).
+
+**An open suggestion.** The row's text opens it; one at a time. Accept on a closed row opens it too and applies
+nothing. The row gets a second line that names what is changed and which fields of it, "Change bot.md" or "Change Day
+plan · On or off" (11 / 16, `--color-text`; a name longer than 3 lines scrolls there; in a window under 420 high it
+shows 1 line at a time). Under the row: **Now** and **Suggested** (72 · 1fr, one column in a pane under 420 wide, gap
+6 / 10, padding 10 / 12, `--color-surface-2`, radius `--radius-sm`, mono 11.5 / 17). Harnu writes both from the real
+change; the bot's title and reason are only its words. For `bot.md` they are the whole lines the change touches; for a
+routine, one pair for each field it changes. Values are never shortened and never scroll on their own. The part that
+differs has `--color-accent-soft` behind it.
+
+- **What is changed is a part too.** That line is the first part, and each field name over a pair is one. It is in the
+  row that stays at the top, so it is there with the change whenever Accept is, and it also describes Accept. The
+  bot's title can say anything; this line cannot.
+- **Every part, then Accept.** The change is cut into parts of at most 4 lines and about 160 characters, Now and
+  Suggested alike. Accept applies only when every part has been on the screen since the suggestion was opened. A part
+  counts when each of its lines was in view for 1 second without a break, at most 40 lines at a time, and only while
+  the window is in front, nothing covers the line, and the zoom is 75% or more (0.5% less is still 75%, for the
+  window rounds its width). What the operator scrolls to counts too,
+  in any order. Opening goes to the start of the change and counts from nothing; so does any change of either side.
+- **While parts are left**, Accept goes to the first one that was not shown, never past it. With more than 5 parts a
+  caption in the row says how many are left, "38 of 40 parts still to see. Accept goes to the next one.", then "All
+  40 parts were on the screen. Accept applies the change." (role `status`; it also describes Accept, as "Check N of M"
+  does in a walk). The row stays at the top of the view with both lines. Under 75% the caption asks to zoom in.
+- **A press must be a new one.** Accept and No ignore a repeated key, the second click of a double click, and a press
+  that began within 0.7 seconds of a change on the screen: the list drawn, a suggestion opened or changed, a part
+  gone to, a row moved. It is the same for Enter, Space, mouse, touch and assistive technology.
+- **What this cannot see.** Harnu looks 5 times a second, so it knows what was on the screen, not what was read. A
+  window of another app that covers a part, or a layer that lets clicks through, is not noticed.
+- **Where it cannot be reached.** In the smallest window (800 × 500) at 200% too little of the change fits under the
+  row. Settings stops at 150%, where it works.
+- **White space.** In the part that differs, a tab shows as `→`, and spaces at an edge or in a row and a line end at
+  the end as `·` and `↵`. When only white space differs, every one has its sign.
+- **Hidden characters** in a title, a reason or a value (controls, joiners and selectors outside an emoji, direction
+  marks, blanks that are not a space, unassigned ones, marks piled on a letter) are drawn as their code, "U+200B", in a
+  chip: mono 10, `--color-warning` on `--color-warning-soft`, with a tooltip. So is a letter of Cyrillic, Greek,
+  Armenian, Cherokee, Coptic or Lisu in a word with Latin letters. A word wholly in another alphabet has no sign.
+- **One direction.** Values run left to right. Whatever Unicode keeps for writing from right to left is isolated, each
+  run on its own: letters, digits, punctuation and signs. So it never moves the text or the numbers beside it. No text of a bot is ever HTML.
+- **Not applied.** When the target changed, a caption in `--color-warning` says so and the values show what is there
+  now. One that no longer fits offers only No.
+- **Could not be read.** "{n} suggestions could not be read." (Caption) at the end of the card.
+
+After an answer the focus goes to the next suggestion, else to the name. Going back from a bot returns to its card
+or to the Needs you row. After Remove bot the list shows, with the focus on the next card, or on New.
 
 #### Automations section
 
@@ -15268,7 +15457,7 @@ them by time what its workers did (time · `target` 14 in `--color-text-3` · "A
 {what}"; the end is `circle-check` in `--color-green` and `--color-text`: "Worker finished: #{pr} was
 merged"; going back to sleep is left out). A folder with workers and no automations has a By project
 card too (no "on" count, no rows), and its subtitle has the workers part only. **New here**
-(`xs`) opens the automation dialog with the project filled in. Back returns the scroll position and
+(`xs`) opens the New menu, and what it opens has the project filled in. Back returns the scroll position and
 the focus to the card that opened the detail.
 
 #### Automation dialog
@@ -15298,6 +15487,11 @@ one project."), the control takes `border-red-line` and
 field that does not read as `HH:MM` (or hours that start and end at the same time) refuses Save
 too, with the reason it already shows under it (`scheduler.settings.timeInvalid`, `hoursSame`):
 such a value never reaches the draft, so saving would keep the old one without a word.
+
+A project of a bot's routine that leads somewhere else than the operator chose has a line under the chips, in the style
+of a refusal (`movedProject`): "{path} is not the folder you chose any more: it leads to {real} now. Put the folder
+back, or remove it here and add it again." It does not stop Save, which keeps the folder as it was chosen. The line
+leaves when the project is removed and added again.
 
 **When editor** (`data-dsqa-part=when-editor`). A trigger row's edit button opens its small form in
 place, under the row (states `automation:p4-edit-interval` and `p4-edit-times`, PRD Appendix A
@@ -15402,6 +15596,49 @@ effort, never lists them. Choosing another option replaces the value, and saving
 field keeps it. _Runs on_ says "extra high effort" and "max effort" (`rule.effort.xhigh`,
 `rule.effort.max`).
 
+**A bot's routine** in this dialog. A new one is under Personal (`subject`), not Upkeep, unless the operator
+picks another in More. Opened from the bot form for a new routine, it has no _In_ field (the bot's place decides
+it) and its main button gives the routine back to the form, which saves it with the bot. The _In_ field of a
+repo bot's routine is fixed: its project's chip, with no remove and no Add project.
+
+#### Bot form
+
+`BotDialog.vue` on the shared `Dialog`, `size="md"` (560); title "New bot" or "Edit bot". Same fields, inputs
+and refusals as the automation dialog (label 92, gap 12, 16 between). In order:
+
+| Field     | Spec                                                                                                                                                                                                                                                                     |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Name      | The bot's avatar 30 round, then the input, at most 40 characters                                                                                                                                                                                                         |
+| Lives in  | `FolderCombobox`: "General, in ~/Harnu/bots" first, then the projects. Hint `livesInHint`. In Edit it is fixed: the same 32 px box, not a button                                                                                                                         |
+| Who it is | Text area 84, at most 32 KiB, placeholder `whoHint`                                                                                                                                                                                                                      |
+| Routines  | Rows 34 high, 1 px `--color-border` between: subject icon 14 `--color-text-3` · "{name} · {when}" (a button that opens the automation dialog) · switch. A routine not saved yet also has a remove 22 after the switch. Hint `routinesHint`, then **Add** (`xs`, `ghost`) |
+
+Footer: **Remove bot** at the left (Edit only, `ghost`, `--color-red` text) · Cancel (`ghost`) · Create bot / Save
+(`primary`). A save that cannot be written says "Not saved." and the cause in the strip under the fields, without
+the name of a temporary file. A switch or an edit of a routine that exists is saved at once, as anywhere else; new routines are
+saved with the bot. Name and Who it is are required. Main's refusal shows under its field.
+
+**A blocked bot** says why in a strip on top of the fields (radius 5, padding 9 / 10, 11.5 / 17,
+`bg-warning-soft`, `border-warning-line`, `triangle-alert` 13). With its files missing (`homeGone`), Who it is is
+empty and saving with it makes the files again; saving without it is refused. When its folder leads somewhere else
+than the operator chose (`linkedFolder`), a `soft` `xs` button stands 6 below the reason: "Choose the folder it leads
+to now" (`chooseAgain`), with that folder in its tooltip. It changes the strip to "When you save, {bot} works in
+{path}." (`choosesAgain`), turns the fields and Save on and puts the focus on Save; only Save keeps the choice. The button is not there when
+that folder is no choice. With any other reason a save cannot help: Who it is and Save are disabled, and Remove bot
+still works.
+
+**A folder that is a link.** When a link is on the way to a folder the operator chooses, Save saves nothing yet. The
+field ("Lives in" here, "In" in the automation dialog) shows the strip of a blocked bot 6 below, scrolled into view
+and read out (`role="alert"`): "This folder is a link to {path}." (`linkedAsk`), and 6 below that a `soft` `xs` button "Yes,
+save" (`linkedYes`), which saves with that folder; when the form stays open, the focus is on Save then. In the automation dialog the strip stands
+under the chips; each such project has a line of its own there, with its name first, and one button is for all. Save
+itself asks again, and so does "Yes, save" when the folder leads somewhere else by then. The strip leaves with the next
+save, and when the folders, or the name or the instructions of the bot, change.
+
+**Remove bot** asks first, in a second `md` dialog on top: "Remove {bot}?", `removeBody`, Cancel (focus starts
+here) and Remove bot (`danger`). The focus is never lost: after Remove bot it goes to the next card, or to New; after
+removing a routine not saved yet, to the next such row, or to Add.
+
 #### Trigger list
 
 `TriggerPicker.vue` opens over the form, aligned with the fields, under "Add another" (`--color-sidebar`,
@@ -15454,7 +15691,7 @@ element's box changes when the pointer enters a card, row or button.
 - Tab order is the reading order. Cards and rows are one stop each, then the buttons inside them.
 - Enter opens a card or row. ↑ and ↓ move between rows of a list, ← and → between the two options of
   the grouping control.
-- `/` or the Find shortcut focuses the search. Esc closes one layer: trigger list, dialog, search
+- `/` or the Find shortcut focuses the search. Esc closes one layer: menu, trigger list, dialog, search
   text, detail screen (back to main), takeover.
 - Focus ring: 2 px `--color-accent`, offset 2.
 - Going back from a detail returns the scroll position and the focus to the card that opened it.
@@ -15543,23 +15780,6 @@ the primary signal: the pill has already said it.
 untranslated; every state word, hint and button label goes through `$t()` from
 `automations.*` (PRD §7.15 lists every key and the phase that adds it).
 
-#### New menu
-
-**New** in the takeover's header opens a menu instead of a dialog: 300 wide, padding 4, radius 7,
-`--shadow-pop`, 2 under the button, right edges aligned, `role="menu"`. Items are at
-least 48 high (padding 4 above and below), `role="menuitem"`: icon 16 · name (12.5) over its
-definition (caption), which wraps and is never cut.
-
-| Item       | Icon     | Definition                               | Opens             |
-| ---------- | -------- | ---------------------------------------- | ----------------- |
-| Automation | `repeat` | "A rule that runs again and again"       | Automation dialog |
-| Worker     | `target` | "One job that ends when its goal is met" | Worker dialog     |
-
-Opening focuses the first item; up and down move; Esc (one layer, before the takeover) and a press
-outside close it, and Esc returns focus to **New**. An item whose file is read-only is disabled with
-the reason as its title. The Workers section's empty line ends in a **New worker** button (`soft`,
-`xs`, `plus` 12).
-
 #### Worker dialog
 
 `WorkerDialog.vue` on the shared `Dialog`, `size="lg"`, title "New worker". Mounted once at the App
@@ -15586,6 +15806,11 @@ A PR that already has a live worker shows a warning note under the target, "PR #
 worker.", with **Open its worker** (text button); Start is refused. The same note shows, and the dialog
 stays open, when the engine refuses a Start for that reason. A started worker closes the dialog
 and opens its detail in the takeover.
+
+**A bot's session** (a Talk, a routine's or one a bot started) is not handed over: a worker runs without the
+bot's rules. The menu row stays, so that the dialog can say why: a red line above the footer
+(`automations.worker.form.botSession`, `role="alert"`), and **Start worker** is disabled. Another project makes it
+an ordinary new worker, and the line goes.
 
 ### Old watchdogs review dialog (WatchdogReviewDialog.vue)
 

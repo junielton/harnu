@@ -216,6 +216,17 @@ describe('view_canvas with no picture', () => {
     })
   })
 
+  it('BOARD_TOO_BIG when the window judged the board too much work for a picture', async () => {
+    const reply = { ok: false, code: 'BOARD_TOO_BIG', error: 'too big' }
+    const res = await viewCanvas({}, wired({ window: 'up', reply: () => reply }).bridge)
+    expect(res.isError).toBe(true)
+    expect(JSON.parse(text(res))).toEqual({
+      ok: false,
+      error: 'BOARD_TOO_BIG',
+      message: 'the board is too big for a picture; split it into smaller boards to see it'
+    })
+  })
+
   it('refuses an empty board, an unknown id, a missing file and a path outside the canvas folders', async () => {
     board(doc([]), 'empty')
     const bridge = wired({ window: 'up' }).bridge

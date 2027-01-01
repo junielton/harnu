@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { X, Trash2 } from '@lucide/vue'
+import { X, Trash2, TriangleAlert } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import { useUiStore } from '../stores/ui'
 import { useFocusTrap } from '../composables/useFocusTrap'
 import ToggleSwitch from './ui/ToggleSwitch.vue'
 import Button from './ui/Button.vue'
+import BotInsideWarning from './BotInsideWarning.vue'
+import type { BotInside } from '../../../main/gc/bundle-core'
+import { botsBeyond, type BotFactsSeen } from '../../../main/gc/gc-bot-facts'
 
 /**
  * "Remove worktree" confirm dialog — a destructive `Dialog` variant
@@ -70,6 +73,22 @@ const blockedReason = ref<string | null>(null)
 /** In-flight guard so a double-click can't fire two removes. */
 const removing = ref(false)
 
+/** The bots that need this folder (`worktree:bots`) as the dialog shows them, or null before the first answer. */
+const bots = ref<{ bots: BotInside[]; unread: boolean } | null>(null)
+const warned = computed(() => !!bots.value && (bots.value.bots.length > 0 || bots.value.unread))
+let lookedAt = 0
+/** Asks main and shows the answer. True when it is one this dialog may act on: nothing it did not show yet. */
+async function askBots(path: string): Promise<boolean> {
+  const look = ++lookedAt
+  const found = await window.api.worktreeBots(path).catch(() => ({ bots: [], unread: true }))
+  // A newer look, or another worktree: this answer is not what the dialog is about any more.
+  if (look !== lookedAt || target.value?.path !== path) return false
+  const facts = (x: typeof found | null): BotFactsSeen => ({ bots: x?.bots, botsUnread: x?.unread })
+  const more = botsBeyond(facts(found), facts(bots.value))
+  bots.value = found
+  return !more
+}
+
 function resetState(): void {
   deleteBranch.value = false
   force.value = false
@@ -83,6 +102,11 @@ async function remove(): Promise<void> {
   const tgt = ui.removeWorktreeTarget
   if (!tgt || removing.value) return
   removing.value = true
+  // Asked again on the click: a bot the dialog has not named yet is read first, and needs a second click.
+  if (!(await askBots(tgt.path))) {
+    removing.value = false
+    return
+  }
   try {
     // repoPath === worktreePath: git resolves the shared common-dir from the
     // worktree itself, so `git -C <worktree> worktree remove <worktree>` removes
@@ -149,6 +173,8 @@ function onKeydown(e: KeyboardEvent): void {
 watch(isOpen, (open) => {
   if (open) {
     resetState()
+    bots.value = null
+    if (target.value) void askBots(target.value.path)
     window.addEventListener('keydown', onKeydown, true)
   } else {
     window.removeEventListener('keydown', onKeydown, true)
@@ -223,6 +249,24 @@ onBeforeUnmount(() => {
             </template>
           </i18n-t>
 
+          <div
+            v-if="bots && warned"
+            class="mt-3 flex items-start gap-2.5 rounded-sm border border-warning-line bg-warning-soft px-3 py-2.5"
+          >
+            <TriangleAlert
+              :size="14"
+              :stroke-width="1.6"
+              class="mt-0.5 shrink-0 text-warning"
+              aria-hidden="true"
+            />
+            <BotInsideWarning
+              class="min-w-0 text-ui"
+              :bots="bots.bots"
+              :unread="bots.unread"
+              for-good
+            />
+          </div>
+
           <!-- Also delete branch (default OFF) -->
           <label
             class="flex cursor-pointer items-center justify-between"
@@ -277,6 +321,7 @@ onBeforeUnmount(() => {
             size="sm"
             ref="confirmButton"
             :disabled="removing"
+            data-testid="remove-worktree-confirm"
             @click="remove()"
           >
             <Trash2 :size="13" :stroke-width="1.8" />

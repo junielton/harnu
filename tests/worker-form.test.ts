@@ -161,6 +161,7 @@ describe('hand-off prefill', () => {
             brief = resolve
           })
       ),
+      workersHandOffRefusal: vi.fn(async (): Promise<string | null> => null),
       workersStart: vi.fn(async () => ({ ok: true, worker: worker() }))
     }
     ;(window as unknown as { api: unknown }).api = api
@@ -175,8 +176,12 @@ describe('hand-off prefill', () => {
     }
   })
 
-  async function open(component: Component = WorkerDialog): Promise<ReturnType<typeof stubApi>> {
+  async function open(
+    component: Component = WorkerDialog,
+    refusal: string | null = null
+  ): Promise<ReturnType<typeof stubApi>> {
     const api = stubApi()
+    api.workersHandOffRefusal.mockResolvedValue(refusal)
     const sessions = useSessionsStore()
     sessions.folders = [
       {
@@ -239,12 +244,17 @@ describe('hand-off prefill', () => {
 
   it('New leaves the focus on its button, so the dialog can give it back', async () => {
     const menu = mount(AutomationsNewMenu, {
-      props: { open: true },
+      props: { label: 'New' },
+      attrs: { 'data-dsqa-part': 'new-button' },
       global: { plugins: [i18n] },
       attachTo: document.body
     })
-    menu.get<HTMLElement>('[data-new=worker]').element.focus()
-    await menu.get('[data-new=worker]').trigger('click')
+    await menu.get('[data-dsqa-part=new-button]').trigger('click')
+    await flushPromises()
+    const worker = document.querySelector<HTMLElement>('[data-menu-item=worker]')!
+    worker.focus()
+    worker.click()
+    expect(menu.emitted('pick')).toEqual([['worker']])
     expect(document.activeElement).toBe(menu.get('[data-dsqa-part=new-button]').element)
     menu.unmount()
   })
@@ -409,6 +419,35 @@ describe('hand-off prefill', () => {
     await flushPromises()
     expect(body().text()).toContain('Agents are blocked in this project.')
     expect(useWorkersStore().dialog).not.toBeNull()
+  })
+
+  it.each([
+    ['en', "A worker runs without the bot's rules"],
+    ['pt-BR', 'Um worker roda sem as regras do bot']
+  ] as const)(
+    "a bot's session is not handed over, and the dialog says why (%s)",
+    async (locale, why) => {
+      const was = i18n.global.locale.value
+      i18n.global.locale.value = locale
+      try {
+        const api = await open(WorkerDialog, 'BOT_SESSION')
+        expect(api.workersHandOffRefusal).toHaveBeenCalledWith({ sessionId: 's-1', folder: FOLDER })
+        expect(body().get('[data-test=of-bot]').text()).toContain(why)
+        expect(body().get('[data-test=start]').attributes('disabled')).toBeDefined()
+        expect(api.workersStart).not.toHaveBeenCalled()
+      } finally {
+        i18n.global.locale.value = was
+      }
+    }
+  )
+
+  it('a Start that main refuses for that reason says the same', async () => {
+    const api = await open()
+    expect(body().find('[data-test=of-bot]').exists()).toBe(false)
+    api.workersStart.mockResolvedValue({ ok: false, code: 'BOT_SESSION', error: 'x' } as never)
+    await body().get('[data-test=start]').trigger('click')
+    await flushPromises()
+    expect(body().get('[data-test=of-bot]').text()).toContain("without the bot's rules")
   })
 
   it('a refused Start keeps the form, and says why', async () => {

@@ -99,6 +99,8 @@ import { pageSchemeEntry } from './browser/page-service'
 import { registerMonitorHandlers, stopHeartbeat, stopFullSamplerForced } from './monitor/sampler'
 import { isStallMonitorDisabled, startStallMonitor } from './monitor/stall-monitor'
 import { fromUtilityProcess, startSpawnRunner } from './spawn-runner'
+import { installGitGuard } from './bots/git-guard'
+import { ordinaryStarts } from './bots/bot-sessions'
 import { getStallMonitor, setStallMonitor } from './monitor/stall-registry'
 import type { IpcMainLike } from './monitor/stall-owner'
 import { registerHarnuFeaturesHandlers, harnuPreamble } from './harnu-features'
@@ -189,6 +191,7 @@ import { registerYourMove, closeYourMove } from './your-move/ipc'
 import { registerWatchdogReview } from './scheduler-ipc'
 import { registerAutomationsIpc } from './automations/ipc'
 import { registerWorkers } from './automations/jobs-ipc'
+import { registerBotsIpc } from './bots/ipc'
 import { startAutomationEventSources } from './automations/event-sources-wiring'
 import { configureTickSessionStore } from './automations/tick-sessions'
 import { handleRunToolHook } from './automations/run-ledger'
@@ -663,6 +666,9 @@ app.whenReady().then(async () => {
     )
   }
 
+  // Automations P8 S-3: before the first git, because a bot of an earlier run may have left one a trap.
+  installGitGuard(app.getPath('userData'))
+
   // Per-repo data dir copy (legacy `.capy/` → `.harnu/`), AFTER the userData migration
   // above and BEFORE any memory/roadmap/mission watcher below binds. Capped by a time
   // ceiling: past it boot carries on and the copy finishes in the background.
@@ -927,7 +933,7 @@ app.whenReady().then(async () => {
   // T616: drop the staged skill dirs of folders that are gone (and what piled up before this
   // existed). Never fails boot; the Cleanup cycle repeats it.
   void pruneStagedSkillsLive().catch(() => {})
-  setBundledSkillsArgsProvider((args, cwd) => injectBundledSkillArgs(args, cwd))
+  setBundledSkillsArgsProvider(injectBundledSkillArgs)
   // T389: the companion mod — the second, unconditional `--plugin-dir` plus a spawn token. The
   // provider answers null (spawn exactly as before) unless the mode is on, the CLI version is
   // known and supported, and staging worked. A spawn token in Harnu's OWN env came from a parent
@@ -980,7 +986,7 @@ app.whenReady().then(async () => {
   onSpawnFailures(cmdBridge.spawnFailures)
   // Missions v4 S-16b: the hand-off door starts its session the way the operator's own dispatch does
   // (`session.dispatchCard` over this bridge, never the agent-controlled `session.create`).
-  setMissionHandoffStarter(bridgeStarter(cmdBridge.bridge))
+  setMissionHandoffStarter(bridgeStarter(ordinaryStarts(cmdBridge.bridge)))
   // Automations P2 S-2: a stalled or parked mission step raises its one Activity notice over this bridge.
   setMissionWatchNotifier((notice) => cmdBridge.bridge.dispatch('notify.push', notice))
   // The digest engine (registered above) posts its "Memory digest failed" notice over this bridge.
@@ -1018,6 +1024,7 @@ app.whenReady().then(async () => {
   registerAutomationsIpc(() => mainWindow)
   // Automations P6: the workers. After the bridge (their sessions start and wake over it) and the hub.
   stopWorkers = registerWorkers(() => mainWindow, cmdBridge.bridge)
+  registerBotsIpc(() => mainWindow)
   // Automations P5 S-2: session, mission, card and file events, live only while a trigger needs them.
   stopAutomationEvents = startAutomationEventSources()
   // Automations P5 S-3: PR and issue events from the shared GitHub reader, polled only for live triggers.
@@ -1062,7 +1069,7 @@ app.whenReady().then(async () => {
   // hand-off does (the operator's own dispatch, never the agent-controlled `session.create`).
   const walkIpc = registerWalkIpc(() => mainWindow, {
     deliver: (turn) => walkBridgeRuntime.deliver(turn),
-    startSession: bridgeStarter(cmdBridge.bridge)
+    startSession: bridgeStarter(ordinaryStarts(cmdBridge.bridge))
   })
   configureWalkRuntime({
     ...walkBridgeRuntime,

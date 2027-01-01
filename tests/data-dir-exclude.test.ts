@@ -1,5 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
+import { promises as fs } from 'node:fs'
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
@@ -8,6 +9,7 @@ import {
   mkdirDataDir,
   resetDataDirExcludeCache
 } from '../src/main/data-dir'
+import { endsWith, makePipe } from './helpers/pipe'
 import { realTmpdir } from './helpers/tmp'
 
 const git = (cwd: string, ...args: string[]): string =>
@@ -68,6 +70,30 @@ describe('ensureDataDirExcluded', () => {
     await writeFile(join(linked, '.harnu', 'out', 'x.md'), 'x')
     expect(git(linked, 'status', '--porcelain')).toBe('')
     expect(git(main, 'status', '--porcelain')).toBe('')
+  })
+
+  it('a named pipe in the place of the file holds nothing up, also one that comes after the look', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const file = excludeFile()
+    const open = fs.open.bind(fs)
+    let opened = 0
+    const spy = vi.spyOn(fs, 'open').mockImplementation(async (p, ...more) => {
+      if (p === file && ++opened === 2) await makePipe(file)
+      return open(p, ...more)
+    })
+    try {
+      const opens = ensureDataDirExcluded(main).then(() => opened)
+      expect(await endsWith(opens, [file])).toBe(2)
+      expect((await stat(file)).isFIFO()).toBe(true)
+      // Now it is there from the start, and the next caller asks again.
+      expect(await endsWith(ensureDataDirExcluded(linked), [file])).not.toBe('hangs')
+      await rm(file)
+      await ensureDataDirExcluded(main)
+      expect(lines(await readFile(file, 'utf8'))).toContain('/.harnu/')
+    } finally {
+      spy.mockRestore()
+      warn.mockRestore()
+    }
   })
 
   it('is idempotent: a second call adds nothing', async () => {

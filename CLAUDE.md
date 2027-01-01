@@ -354,6 +354,7 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | Cleanup hero button / progress chip (T443)          | `src/renderer/src/components/CleanupHeroButton.vue`                              |
 | Cleanup selection bar (T443)                        | `src/renderer/src/components/CleanupSelectionBar.vue`                            |
 | Cleanup bulk-clean confirm dialog (T443)            | `src/renderer/src/components/CleanupBulkConfirmDialog.vue`                       |
+| Bot in a worktree warning (three dialogs, §6)       | `src/renderer/src/components/BotInsideWarning.vue` + `src/main/gc/gc-bots.ts`    |
 | Cleanup guided dialog — "No dead ends" (unit B)     | `src/renderer/src/components/CleanupGuidedDialog.vue` + `lib/gc-guidance.ts`     |
 | Cleanup first-cycle banner (T443)                   | `src/renderer/src/components/CleanupFirstCycleBanner.vue`                        |
 | Cleanup interrupted-cleans notices (unit B)         | `src/renderer/src/components/CleanupRecoveryNotices.vue`                         |
@@ -393,10 +394,13 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | Worker card, finished row, state pill (P6 S-7)      | `WorkerCard.vue` + `WorkerStatePill.vue`                                         |
 | Worker progress path (P6 S-7)                       | `src/renderer/src/components/WorkerPath.vue`                                     |
 | Worker detail (P6 S-7)                              | `src/renderer/src/components/WorkerDetail.vue`                                   |
-| Automations New menu (P6 S-8)                       | `src/renderer/src/components/AutomationsNewMenu.vue`                             |
 | Worker dialog — New worker, hand off (P6 S-8)       | `src/renderer/src/components/WorkerDialog.vue` + `lib/worker-form.ts`            |
 | Automation dialog + trigger list (P4 S-7)           | `AutomationDialog.vue` + `TriggerPicker.vue` + `lib/automation-form.ts`          |
 | Automation dialog — Only if (P5 S-6)                | `AutomationConditions.vue` + `lib/automation-form.ts`                            |
+| Automations New menu (P6 S-8, P8 S-6)               | `src/renderer/src/components/AutomationsNewMenu.vue`                             |
+| Bot card and form (P8 S-6)                          | `BotCard.vue` + `BotDialog.vue` + `stores/bots.ts` + `lib/bots-view.ts`          |
+| Bot detail (P8 S-7)                                 | `src/renderer/src/components/BotDetail.vue` + `lib/bot-changes.ts`               |
+| Path of points, a bot's day track (P8 S-6)          | `src/renderer/src/components/ui/FinishPath.vue`                                  |
 | Automation prompt field (skill mentions, T305)      | `src/renderer/src/components/SchedulerPromptField.vue` + `scheduler-mentions.ts` |
 | Roadmap WIP chip + limit stepper (§6 — BUG-197)     | `src/renderer/src/components/RoadmapWipChip.vue`                                 |
 | Mission pill (in the session tab, §6 — T370, S-10)  | `src/renderer/src/components/MissionPill.vue` + `lib/mission-anchor.ts`          |

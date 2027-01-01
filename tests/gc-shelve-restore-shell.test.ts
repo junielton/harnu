@@ -1,3 +1,4 @@
+import * as path from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createShelveRestorer, type ShelveRestoreDeps } from '../src/main/gc/shelve-restore-shell'
 import type { ShelveRecord } from '../src/main/gc/shelve-core'
@@ -73,6 +74,11 @@ function harness(over: Partial<ShelveRestoreDeps> = {}): Harness {
     restore,
     verifyLive: async () => verify.value,
     exists: async () => exists.value,
+    botLink: async () => null,
+    botHold: async () => null,
+    broughtBack: async () => null,
+    onlyInArchive: async () => false,
+    botsLoaded: async () => undefined,
     inUse: async () => inUse.value,
     moveAside,
     lock: async <T>(_repo: string, work: () => Promise<T>): Promise<RepoLockResult<T>> => {
@@ -147,6 +153,35 @@ describe('createShelveRestorer.ensure', () => {
     expect(h.restore).not.toHaveBeenCalled()
   })
 
+  it('asks for a bot with the folder about to move, and a look that fails counts as one', async () => {
+    let asked = 0
+    const h = harness({
+      inUse: async () => {
+        expect(asked).toBe(0)
+        return false
+      },
+      botHold: async () => {
+        asked++
+        throw new Error('x')
+      }
+    })
+    h.exists.value = true
+    h.verify.value = { ok: false, reason: 'worktree-changed', message: 'differs' }
+    const out = await createShelveRestorer(h.deps).ensure('/t/feat-x')
+    expect(out).toMatchObject({ status: 'failed', reason: 'bots-unread' })
+    expect(asked).toBe(1)
+    expect(h.moveAside).not.toHaveBeenCalled()
+    expect(h.forget).not.toHaveBeenCalled()
+  })
+
+  it('a session at work in the folder a bot needs does not stop another from starting there', async () => {
+    const h = harness({ botHold: async () => 'bot-home', broughtBack: async () => 'same' })
+    h.exists.value = true
+    h.inUse.value = true
+    h.verify.value = { ok: false, reason: 'worktree-changed', message: 'differs' }
+    expect((await createShelveRestorer(h.deps).ensure('/t/feat-x')).status).toBe('present')
+  })
+
   it('moves a folder in the way aside, never deletes it, then restores', async () => {
     h.exists.value = true
     h.verify.value = { ok: false, reason: 'worktree-changed', message: 'differs' }
@@ -185,6 +220,18 @@ describe('createShelveRestorer.ensure', () => {
       '/t/feat-x'
     )
     expect(out).toMatchObject({ status: 'failed', reason: 'record-missing' })
+  })
+
+  it('moves and restores nothing when a bot can have put a link on the way', async () => {
+    const h = harness({ botLink: async (p) => path.join(p, 'link') })
+    h.exists.value = true
+    h.verify.value = { ok: false, reason: 'head-moved', message: 'x' }
+    const out = await createShelveRestorer(h.deps).ensure(entry.worktreePath)
+    const link = path.join(path.dirname(entry.worktreePath), 'link')
+    expect(out).toMatchObject({ status: 'failed', reason: 'linked-folder' })
+    expect(out).toHaveProperty('message', expect.stringContaining(`${link} is a link that a bot`))
+    expect(h.calls).toEqual(['lock'])
+    expect(h.store.file.entries).toHaveLength(1)
   })
 
   it('reports the engine reason and keeps the entry when restoreWorktree refuses', async () => {

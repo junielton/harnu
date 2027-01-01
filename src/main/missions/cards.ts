@@ -379,5 +379,5 @@ export function moveStepCard(content: string, to: string): StepCardMove {
   const card = parseCard(content, '')
   if (planCardMove({ from: card.status, to }).ok === false)
     return { ok: false, code: 'CARD_CLOSED' }
-  return { ok: true, content: updateFrontmatterFields(content, { status: to }) }
+  return { ok: true, content: updateFrontmatterFields(content, { status: to, botMoved: null }) }
 }

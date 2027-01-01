@@ -34,6 +34,14 @@ export function failureKey(reason: ShelvedRestoreFailure | string | undefined): 
       return 'moveAsideFailed'
     case 'path-exists':
       return 'pathExists'
+    case 'linked-folder':
+      return 'linkedFolder'
+    case 'bot':
+      return 'bot'
+    case 'bots-unread':
+      return 'botsUnread'
+    case 'work-in-archive':
+      return 'workInArchive'
     default:
       return 'other'
   }
@@ -41,5 +49,14 @@ export function failureKey(reason: ShelvedRestoreFailure | string | undefined): 
 
 /** Failures where the command above is the way out; the others are "try again" or "move the folder". */
 export function offersFreshWorktree(reason: ShelvedRestoreFailure | string | undefined): boolean {
-  return !['repo-busy', 'in-use', 'move-aside-failed', 'path-exists'].includes(reason ?? '')
+  return ![
+    'repo-busy',
+    'in-use',
+    'move-aside-failed',
+    'path-exists',
+    'linked-folder',
+    'bot',
+    'bots-unread',
+    'work-in-archive'
+  ].includes(reason ?? '')
 }

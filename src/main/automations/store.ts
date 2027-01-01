@@ -8,16 +8,21 @@
  */
 
 import { promises as fs } from 'node:fs'
-import { dirname } from 'node:path'
+import { dirname, isAbsolute } from 'node:path'
+import { parseProposal } from '../bots/bots-core'
+import { generalHome } from '../bots/files'
 import { atomicWriteFile } from '../mcp/atomic-write'
 import { normalizePause } from '../scheduler-failure-core'
 import type { NetworkLossNotice } from '../scheduler-store'
 import type {
   Automation,
   AutomationsFile,
+  Bot,
+  BotProposal,
   FolderState,
   OwnProbe,
   QueuedRun,
+  RemovedBot,
   SeenKey,
   UnmigratedEntry
 } from './types'
@@ -27,6 +32,8 @@ export type StoredAutomation = Automation & { extraReadCommands?: string[] }
 
 export type AutomationsState = Omit<AutomationsFile, 'automations'> & {
   automations: StoredAutomation[]
+  /** Entries of `botProposals` that do not read: written back as they were, and shown nowhere. */
+  unreadProposals?: unknown[]
 }
 
 export class AutomationsReadOnlyError extends Error {
@@ -187,6 +194,7 @@ function readAutomation(raw: unknown): StoredAutomation | string {
     perFolder
   }
   if (!(typeof out.pinnedAt === 'number' && Number.isFinite(out.pinnedAt))) delete out.pinnedAt
+  if (!Number.isFinite(out.createdAt)) delete out.createdAt
   return out
 }
 
@@ -198,6 +206,45 @@ function readNotices(raw: unknown): NetworkLossNotice[] {
       : []
   )
 }
+
+const isBot = (v: unknown): v is Bot =>
+  isObject(v) &&
+  typeof v.id === 'string' &&
+  v.id.length > 0 &&
+  typeof v.name === 'string' &&
+  (v.home === 'general' || v.home === 'repo') &&
+  typeof v.folder === 'string' &&
+  isAbsolute(v.folder) &&
+  typeof v.slug === 'string' &&
+  // It names a folder.
+  /^[a-z0-9-]+$/.test(v.slug) &&
+  // The file viewer opens everything in it.
+  (v.home === 'repo' || v.folder === generalHome(v.slug)) &&
+  isStrings(v.connectors)
+
+const isRemovedBot = (v: unknown): v is RemovedBot =>
+  isObject(v) &&
+  typeof v.id === 'string' &&
+  v.id.length > 0 &&
+  typeof v.home === 'string' &&
+  isAbsolute(v.home)
+
+const isBotProposal = (v: unknown): v is BotProposal =>
+  isObject(v) &&
+  [v.id, v.botId, v.file, v.targetHash].every((x) => typeof x === 'string') &&
+  Number.isFinite(v.readAt) &&
+  (['open', 'moved', 'unfit'].includes(v.state as string) ||
+    (['accepted', 'refused'].includes(v.state as string) && Number.isFinite(v.answeredAt))) &&
+  isObject(v.change) &&
+  // The rules its file had to keep.
+  parseProposal(JSON.stringify({ ...v.change, title: v.title, reason: v.reason })) !== null
+
+const every = (list: unknown, is: (v: unknown) => boolean): boolean =>
+  list === undefined || (Array.isArray(list) && list.every(is))
+
+/** Whether every bot of the file reads, removed ones too. One that does not would be left out of the others' gates. */
+const botsRead = (doc: Record<string, unknown>): boolean =>
+  every(doc.bots, isBot) && every(doc.removedBots, isRemovedBot)
 
 /** The entries that read, and the ones that do not (kept as they were, never dropped). */
 function readContents(doc: Record<string, unknown>): AutomationsState {
@@ -213,9 +260,18 @@ function readContents(doc: Record<string, unknown>): AutomationsState {
   }
   const kept = [...unmigrated, ...unreadable]
   const notices = readNotices(doc.pendingNetworkNotice)
+  const bots = Array.isArray(doc.bots) ? doc.bots.filter(isBot) : []
+  const removedBots = Array.isArray(doc.removedBots) ? doc.removedBots.filter(isRemovedBot) : []
+  const stored: unknown[] = Array.isArray(doc.botProposals) ? doc.botProposals : []
+  const proposals = stored.filter(isBotProposal)
+  const unreadProposals = stored.filter((p) => !isBotProposal(p))
   return {
-    version: 1,
+    version: doc.version === 2 ? 2 : 1,
     automations,
+    ...(bots.length > 0 ? { bots } : {}),
+    ...(removedBots.length > 0 ? { removedBots } : {}),
+    ...(proposals.length > 0 ? { botProposals: proposals } : {}),
+    ...(unreadProposals.length > 0 ? { unreadProposals } : {}),
     ...(kept.length > 0 ? { unmigrated: kept } : {}),
     ...(notices.length > 0 ? { pendingNetworkNotice: notices } : {})
   }
@@ -233,7 +289,7 @@ export function parseAutomationsFile(text: string): { state: AutomationsState; r
   if (!isObject(doc)) {
     return { state: empty(), readOnly: `automations.json has an unexpected shape. ${UNTOUCHED}` }
   }
-  if (doc.version !== 1) {
+  if (doc.version !== 1 && doc.version !== 2) {
     return {
       state: readContents(doc),
       readOnly:
@@ -244,10 +300,27 @@ export function parseAutomationsFile(text: string): { state: AutomationsState; r
   if (!Array.isArray(doc.automations)) {
     return { state: empty(), readOnly: `automations.json has no list of automations. ${UNTOUCHED}` }
   }
+  if (!botsRead(doc)) {
+    return {
+      state: readContents(doc),
+      readOnly: `automations.json has a bot that could not be read. ${UNTOUCHED}`
+    }
+  }
   return { state: readContents(doc) }
 }
 
-const serialize = (s: AutomationsState): string => JSON.stringify(s, null, 2) + '\n'
+/** Version 2 from the first bot on, and never back: an older Harnu would drop the bots on a save. */
+const versioned = (prev: AutomationsState, next: AutomationsState): AutomationsState => {
+  const version = prev.version === 2 || (next.bots ?? []).length > 0 ? 2 : next.version
+  return version === next.version ? next : { ...next, version }
+}
+
+function serialize({ unreadProposals, ...s }: AutomationsState): string {
+  const file = unreadProposals
+    ? { ...s, botProposals: [...(s.botProposals ?? []), ...unreadProposals] }
+    : s
+  return JSON.stringify(file, null, 2) + '\n'
+}
 
 async function write(filePath: string, body: string): Promise<void> {
   await fs.mkdir(dirname(filePath), { recursive: true })
@@ -297,7 +370,8 @@ export async function openAutomationsStore(
     transact: (decide) => {
       const job = async (): Promise<ReturnType<typeof decide>['result']> => {
         if (readOnly) throw new AutomationsReadOnlyError(readOnly)
-        const { next, result } = decide(state)
+        const { next: decided, result } = decide(state)
+        const next = versioned(state, decided)
         if (next !== state) {
           const body = serialize(next)
           if (body !== serialize(state)) {

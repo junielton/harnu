@@ -535,6 +535,10 @@ export async function registerGcHandlers(
           driftedCwds: () => gatherer.cached()?.driftedCwds ?? [],
           // A stack Cleanup Paused is down and holds no bind mount: it no longer blocks shelving.
           pausedStackIds: () => pausedStackIds(),
+          shelvedIds: async () => {
+            const list = await readShelvedForUpdate(path.join(userData, SHELVED_FILE))
+            return new Set(list.entries.map((e) => e.id))
+          },
           probe: (b) => probeShelve(b),
           shelve: (d) => shelveWorktree(d, shelveExec),
           lock: withRepoLock,

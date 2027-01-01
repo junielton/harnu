@@ -6,6 +6,9 @@
  * the one first-use card with no search and no caption; opening reads no run file (R-13).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { promises as fs } from 'node:fs'
+import { homedir } from 'node:os'
+import * as path from 'node:path'
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import AutomationsView from '../../src/renderer/src/components/AutomationsView.vue'
@@ -14,6 +17,9 @@ import { SEARCH_DEBOUNCE_MS, useAutomationsStore } from '../../src/renderer/src/
 import { useUiStore } from '../../src/renderer/src/stores/ui'
 import { filterAutomations } from '../../src/renderer/src/lib/automations-view'
 import type { AutomationView, NeedsRow } from '../../src/preload'
+import { openAutomationsStore, type AutomationsState } from '../../src/main/automations/store'
+import type { Bot, BotProposal } from '../../src/main/automations/types'
+import { mkRealTmp } from '../helpers/tmp'
 
 function auto(over: Partial<AutomationView> & { id: string }): AutomationView {
   const folders = over.folders ?? ['/work/api-gateway']
@@ -240,7 +246,7 @@ describe('search and open', () => {
     const w = await open()
     const store = useAutomationsStore()
     await actions().get('[data-dsqa-part=new-button]').trigger('click')
-    await actions().get('[data-new=automation]').trigger('click')
+    document.querySelector<HTMLElement>('[data-menu-item=automation]')!.click()
     expect(store.dialog).toEqual({ kind: 'new' })
     await w.get('[data-automation-id=deps]').trigger('click')
     expect(store.nav).toEqual({ view: 'automation', id: 'deps' })
@@ -327,5 +333,148 @@ describe('loading, and closing the takeover (review of #539)', () => {
     w.unmount()
     mounted.splice(mounted.indexOf(w), 1)
     expect(store.dialog).toBeNull()
+  })
+})
+
+/** Automations P8 S-2 (AC-6): the file behind that store, `<userData>/automations.json`. */
+describe('keeps bots', () => {
+  const bot: Bot = {
+    id: 'b-1',
+    name: 'Ada',
+    home: 'general',
+    folder: path.join(homedir(), 'Harnu', 'bots', 'ada'),
+    slug: 'ada',
+    connectors: []
+  }
+  const proposal: BotProposal = {
+    id: 'p-1',
+    botId: 'b-1',
+    file: 'later.json',
+    title: 'Later',
+    reason: 'You were asleep',
+    change: { target: 'routine', routineId: 'r-1', set: { at: ['09:00'] } },
+    targetHash: 'abc',
+    state: 'open',
+    readAt: 1
+  }
+  let file = ''
+  const { projects: _p, days: _d, usefulThisWeek: _u, ...one } = auto({ id: 'a-1' })
+  void [_p, _d, _u]
+  const onDisk = async (): Promise<Record<string, unknown>> =>
+    JSON.parse(await fs.readFile(file, 'utf8'))
+  const change = async (f: (s: AutomationsState) => AutomationsState): Promise<void> => {
+    const store = await openAutomationsStore(file)
+    await store.transact((s) => ({ next: f(s), result: null }))
+  }
+
+  beforeEach(() => {
+    file = path.join(mkRealTmp('harnu-bots-store-'), 'automations.json')
+  })
+
+  it('a store without bots loads and saves as before, in version 1', async () => {
+    await fs.writeFile(file, JSON.stringify({ version: 1, automations: [one] }))
+    const store = await openAutomationsStore(file)
+    expect(store.readOnly).toBeUndefined()
+    expect(store.state().bots).toBeUndefined()
+    await change((s) => ({ ...s, automations: [{ ...one, name: 'x' }] }))
+    const doc = await onDisk()
+    expect(doc.version).toBe(1)
+    expect(Object.keys(doc)).toEqual(['version', 'automations'])
+  })
+
+  it('keeps a suggestion it cannot read as it was, and does not show it', async () => {
+    const odd = [
+      { ...proposal, id: 'p-2', state: 'later' },
+      { ...proposal, id: 'p-3', change: { ...proposal.change, set: { mode: 'act' } } },
+      { ...proposal, id: 'p-4', readAt: 'now' },
+      { ...proposal, id: 'p-5', state: 'refused' },
+      { from: 'a newer Harnu', nested: { a: [1, null] } },
+      'text',
+      null
+    ]
+    const doc = { version: 2, automations: [one], bots: [bot], botProposals: [...odd, proposal] }
+    await fs.writeFile(file, JSON.stringify(doc))
+    const store = await openAutomationsStore(file)
+    expect(store.readOnly).toBeUndefined()
+    expect(store.state().botProposals).toEqual([proposal])
+    // Nor as an old entry of Needs you.
+    expect(store.state().unmigrated).toBeUndefined()
+
+    const saved = async (): Promise<unknown[]> => (await onDisk()).botProposals as unknown[]
+    for (const name of ['once', 'twice']) {
+      await store.transact((s) => ({
+        next: { ...s, automations: [{ ...one, name }] },
+        result: null
+      }))
+      expect(await saved()).toHaveLength(odd.length + 1)
+      expect(await saved()).toEqual(expect.arrayContaining([...odd, proposal]))
+    }
+    await change((s) => ({ ...s, botProposals: [] }))
+    expect(await saved()).toEqual(odd)
+    expect(Object.keys(await onDisk())).toEqual(['version', 'automations', 'bots', 'botProposals'])
+  })
+
+  it('the first bot makes it version 2, and every later save keeps the bots', async () => {
+    await change((s) => ({ ...s, automations: [one] }))
+    expect((await onDisk()).version).toBe(1)
+    await change((s) => ({ ...s, bots: [bot], botProposals: [proposal] }))
+    expect(await onDisk()).toMatchObject({ version: 2, bots: [bot], botProposals: [proposal] })
+
+    await change((s) => ({ ...s, automations: [{ ...one, name: 'renamed' }] }))
+    await change((s) => ({ ...s, automations: [] }))
+    const store = await openAutomationsStore(file)
+    expect(store.readOnly).toBeUndefined()
+    expect(store.state()).toEqual({
+      version: 2,
+      automations: [],
+      bots: [bot],
+      botProposals: [proposal]
+    })
+  })
+
+  it('stays version 2 after the last bot is removed, whatever a save writes', async () => {
+    await change((s) => ({ ...s, bots: [bot] }))
+    await change((s) => ({ ...s, bots: [] }))
+    expect((await onDisk()).version).toBe(2)
+    await change(() => ({ version: 1, automations: [one] }))
+    expect((await onDisk()).version).toBe(2)
+  })
+
+  it('keeps the homes of removed bots, and one it cannot read makes the store read-only', async () => {
+    const gone = { id: 'b-9', home: '/w/portal/.harnu/bots/eve' }
+    await change((s) => ({ ...s, bots: [bot] }))
+    await change((s) => ({ ...s, removedBots: [gone] }))
+    await change((s) => ({ ...s, bots: [], automations: [one] }))
+    expect((await openAutomationsStore(file)).state().removedBots).toEqual([gone])
+    for (const bad of [[{ id: 'b-9' }], [{ ...gone, home: 'eve' }], [gone, null], 'text']) {
+      const body = JSON.stringify({ version: 2, automations: [one], removedBots: bad })
+      await fs.writeFile(file, body)
+      expect((await openAutomationsStore(file)).readOnly, JSON.stringify(bad)).toMatch(/bot/)
+      expect(await fs.readFile(file, 'utf8')).toBe(body)
+    }
+  })
+
+  it('a bot that cannot be read makes the store read-only, and the file is not touched', async () => {
+    const bots = path.dirname(bot.folder)
+    for (const bad of [
+      {},
+      { ...bot, slug: '../..' },
+      { ...bot, folder: 'here' },
+      { ...bot, folder: '/' },
+      { ...bot, folder: bots },
+      { ...bot, folder: path.join(bots, 'ada', 'memory') },
+      { ...bot, folder: path.join(bots, 'eve') },
+      null
+    ]) {
+      const body = JSON.stringify({ version: 2, automations: [one], bots: [bot, bad] })
+      await fs.writeFile(file, body)
+      const store = await openAutomationsStore(file)
+      expect(store.readOnly).toMatch(/bot/)
+      expect(store.state().automations).toHaveLength(1)
+      await expect(store.transact((s) => ({ next: s, result: null }))).rejects.toMatchObject({
+        code: 'AUTOMATIONS_READ_ONLY'
+      })
+      expect(await fs.readFile(file, 'utf8')).toBe(body)
+    }
   })
 })

@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import type { GitMeta } from './folder-model'
+import { readPlain } from './plain-file'
 import { runFile } from './spawn-runner'
 
 /**
@@ -199,20 +200,20 @@ async function readDotGit(
 ): Promise<GitIdentity> {
   let gitDir = dotGit
   if (!isDirectory) {
-    gitDir = resolveGitdir(await counted(fs.readFile(dotGit, 'utf8')), dir, path)
+    gitDir = resolveGitdir(await counted(readPlain(dotGit)), dir, path)
     if (!gitDir || !(await orAbsent(fs.stat(gitDir)))) {
       return { kind: 'unknown', reason: 'gitdir-missing' }
     }
   }
-  const commondir = await orAbsent(fs.readFile(path.join(gitDir, 'commondir'), 'utf8'))
+  const commondir = await orAbsent(readPlain(path.join(gitDir, 'commondir')))
   const commonDir =
     commondir === null ? gitDir : path.resolve(gitDir, commondir.replace(/[\r\n]+$/, ''))
-  const head = await counted(fs.readFile(path.join(gitDir, 'HEAD'), 'utf8'))
+  const head = await counted(readPlain(path.join(gitDir, 'HEAD')))
   const repoId = await counted(fs.realpath(commonDir))
 
   // git writes `core.worktree` into every submodule, pointing back at its own folder; only one that
   // points elsewhere makes the files and git disagree.
-  const config = await orAbsent(fs.readFile(path.join(repoId, 'config'), 'utf8'))
+  const config = await orAbsent(readPlain(path.join(repoId, 'config')))
   const workTree = config === null ? undefined : coreWorktreeOf(config)
   if (workTree !== undefined) {
     const target = await orAbsent(fs.realpath(path.resolve(repoId, workTree)))

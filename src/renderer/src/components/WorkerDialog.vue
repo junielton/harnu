@@ -108,6 +108,21 @@ const attempted = ref(false)
 const saving = ref(false)
 const startError = ref<string | null>(null)
 
+/** The session is a bot's: a worker would not be held by its rules (ADR-0030). */
+const refusedSource = ref<string | null>(null)
+const ofBot = computed(
+  () => refusedSource.value !== null && refusedSource.value === form.value.sourceSessionId
+)
+
+async function askHandOff(): Promise<void> {
+  const { sourceSessionId: sessionId, folder } = form.value
+  if (!sessionId) return
+  // Main judges Start again, so a read that fails refuses nothing here.
+  const no = await quietly(() => window.api.workersHandOffRefusal({ sessionId, folder }))
+  if (no === 'BOT_SESSION') refusedSource.value = sessionId
+}
+void askHandOff()
+
 let alive = true
 let prTimer: ReturnType<typeof setTimeout> | undefined
 onBeforeUnmount(() => {
@@ -466,7 +481,7 @@ async function onStart(): Promise<void> {
   attempted.value = true
   startError.value = null
   const draft = draftOf(form.value, prs.value)
-  if (saving.value || unresolved.value) return
+  if (saving.value || unresolved.value || ofBot.value) return
   if (found.value.length > 0 || !draft) return focusRefused()
   saving.value = true
   const answer = await workers.start(draft)
@@ -479,7 +494,8 @@ async function onStart(): Promise<void> {
     existing.value = { id: answer.workerId, pr: prKey(draft.pr), number: draft.pr.number }
   } else if (answer.code === 'FOLDER_NOT_ALLOWED') {
     startError.value = t('automations.worker.form.blocked')
-  } else startError.value = answer.error ?? answer.code
+  } else if (answer.code === 'BOT_SESSION') refusedSource.value = draft.sourceSessionId ?? null
+  else startError.value = answer.error ?? answer.code
 }
 
 const INPUT =
@@ -832,6 +848,9 @@ const REFUSAL = 'mt-1.5 text-[11px] leading-4 text-red'
         </div>
       </div>
 
+      <p v-if="ofBot" role="alert" data-test="of-bot" :class="REFUSAL">
+        {{ t('automations.worker.form.botSession') }}
+      </p>
       <p v-if="workers.readOnly || startError" role="alert" :class="REFUSAL">
         {{ startError ?? workers.readOnly }}
       </p>
@@ -849,7 +868,7 @@ const REFUSAL = 'mt-1.5 text-[11px] leading-4 text-red'
       <Button
         variant="primary"
         data-test="start"
-        :disabled="saving || unresolved || !!workers.readOnly"
+        :disabled="saving || unresolved || ofBot || !!workers.readOnly"
         @click="onStart"
         >{{ t('automations.worker.start') }}</Button
       >

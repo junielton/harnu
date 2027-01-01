@@ -181,7 +181,7 @@ describe('in the app: events start runs', () => {
   it('a store this Harnu may not write does not keep an event: the bus answers false', async () => {
     await fs.writeFile(
       file(),
-      JSON.stringify({ version: 2, automations: [automation({ folders: [folder] })] })
+      JSON.stringify({ version: 3, automations: [automation({ folders: [folder] })] })
     )
     const app = await bootApp(T0)
     expect(await app.publish(prEv(folder, 418, '4be1c02'))).toBe(false)
@@ -272,8 +272,8 @@ describe('in the app: T90, a run never starts its own automation again', () => {
     const events = await import('../../src/main/automations/events-core')
     await app.beat()
     expect(h.spawn).toHaveBeenCalledTimes(1)
-    // The run asks for the run ledger's tool hooks.
-    expect(h.hooks).toHaveBeenCalledWith({ runTools: true })
+    // The run asks for the run ledger's tool hooks, and not for those of a bot's session.
+    expect(h.hooks).toHaveBeenCalledWith({ runTools: true, bot: false })
 
     // The run writes the file its automation watches; its Write hook reaches the ledger.
     const notes = path.join(folder, 'notes.md')

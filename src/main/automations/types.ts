@@ -156,6 +156,11 @@ export interface Automation {
     | { kind: 'worker'; goal: string; brief: string; finish: FinishKind; limits: Limits }
   /** 1 to 20 projects. */
   folders: string[]
+  /**
+   * A bot's routine: the real path each project led to when the operator chose it, by its name in `folders`. A start
+   * needs it to lead there still, so only a new choice changes it (`keepChosen`). One without it has none kept.
+   */
+  realFolders?: Record<string, string>
   mode: 'observe' | 'act'
   model: string
   effort: Effort
@@ -169,6 +174,8 @@ export interface Automation {
   notifyOn: 'silent' | 'failure' | 'found' | 'every'
   ownerBot?: string
   pinnedAt?: number
+  /** Automations P8: when it was first saved. Absent on one from before that was stored. */
+  createdAt?: number
   /** Keyed by the project folder, as listed in `folders`. */
   perFolder: Record<string, FolderState>
 }
@@ -180,10 +187,70 @@ export interface UnmigratedEntry {
   reason: string
 }
 
+/** Automations P8: a folder of notes plus the automations it owns (`ownerBot`), its routines. */
+export interface Bot {
+  id: string
+  /** 1 to 40 characters after trim. */
+  name: string
+  home: 'general' | 'repo'
+  /** general: `~/Harnu/bots/<slug>`; repo: the project's folder (`botHome` gives the home). */
+  folder: string
+  /**
+   * The real path `folder` led to when the operator chose it. A start needs it to lead there still, so only a new
+   * choice changes it. One that was made before Harnu kept it has none.
+   */
+  real?: string
+  /** From the name when the bot is created, and never changed. */
+  slug: string
+  hue?: string
+  /** Always empty until connectors ship. */
+  connectors: string[]
+}
+
+/** What a suggestion may set on a routine, and nothing else. */
+export interface RoutineSet {
+  days?: number[]
+  at?: string[]
+  everyMinutes?: number
+  prompt?: string
+  enabled?: boolean
+}
+
+export type Change =
+  | { target: 'bot.md'; find: string; replace: string }
+  | { target: 'routine'; routineId: string; set: RoutineSet }
+
+/** Automations P8: a change a bot suggested, as Harnu copied it when it first read the file. */
+export interface BotProposal {
+  id: string
+  botId: string
+  /** Its name in `proposals/`: how Harnu knows it read it. */
+  file: string
+  title: string
+  reason: string
+  change: Change
+  /** sha256 of what it would change, as it was. */
+  targetHash: string
+  state: 'open' | 'moved' | 'unfit' | 'accepted' | 'refused'
+  readAt: number
+  answeredAt?: number
+}
+
+export interface RemovedBot {
+  id: string
+  /** Real path of its home, when that could be asked. */
+  home: string
+}
+
 /** `<userData>/automations.json`. */
 export interface AutomationsFile {
-  version: 1
+  /** 2 from the save that adds the first bot, and never 1 again: an older Harnu opens it read-only. */
+  version: 1 | 2
   automations: Automation[]
+  bots?: Bot[]
+  /** Each bot that was removed: its folder and its notes stay, and no other bot may read them. */
+  removedBots?: RemovedBot[]
+  botProposals?: BotProposal[]
   unmigrated?: UnmigratedEntry[]
   /** The notice owed by the BUG-166 heal, carried over from `schedulers.json`. */
   pendingNetworkNotice?: NetworkLossNotice[]
@@ -192,10 +259,23 @@ export interface AutomationsFile {
 /** Why a run was skipped. `own-run` (T90): the event was a change its own automation's run made. */
 export type SkipReason = 'condition' | 'queued' | 'own-run'
 
+/**
+ * Automations P8: what started a run. `at` is the planned time it is for, also when it was made up
+ * later, or the moment Run now was pressed. `boot` is Run when Harnu starts.
+ */
+export type StartedBy =
+  | { by: 'time'; at: number }
+  | { by: 'interval' }
+  | { by: 'event' }
+  | { by: 'boot' }
+  | { by: 'now'; at: number }
+
 /** One line of a run history: today's fields plus optional ones, so old lines still read. */
 export interface Run extends SchedulerRun {
   folder?: string
   trigger?: { key: string; line: string; also?: string[] }
+  /** Absent on a skip, and on runs from before it was stored. */
+  startedBy?: StartedBy
   /**
    * Only on a `skipped` run: a condition did not hold, one run was already waiting, or (T90) the
    * automation's own run made the change.

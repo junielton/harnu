@@ -81,6 +81,10 @@ describe('CleanupShelvedCard', () => {
       'archive-unverified',
       'move-aside-failed',
       'path-exists',
+      'linked-folder',
+      'bot',
+      'bots-unread',
+      'work-in-archive',
       'worktree-add-failed',
       'apply-failed',
       'snapshot-failed',
@@ -92,6 +96,24 @@ describe('CleanupShelvedCard', () => {
       expect(text.length, reason).toBeGreaterThan(20)
       expect(text, reason).not.toMatch(/^cleanup\./)
     }
+  })
+
+  it('a link on the way has a reason of its own, and offers no worktree through it', () => {
+    const w = mountCard({
+      failures: new Map([[entry().id, { reason: 'linked-folder', message: 'm' }]])
+    })
+    expect(w.get('[data-testid="shelved-failure"]').text()).toContain('a link that a bot can have')
+    expect(w.find('[data-testid="shelved-copy-command"]').exists()).toBe(false)
+  })
+
+  it.each([
+    ['bot', 'A bot lives in the folder at that path'],
+    ['bots-unread', 'could not read its list of bots'],
+    ['work-in-archive', 'is still in the archive']
+  ])('%s: says why the folder stays, and offers no worktree over it', (reason, says) => {
+    const w = mountCard({ failures: new Map([[entry().id, { reason, message: 'm' }]]) })
+    expect(w.get('[data-testid="shelved-failure"]').text()).toContain(says)
+    expect(w.find('[data-testid="shelved-copy-command"]').exists()).toBe(false)
   })
 
   it('a lost record still offers the command that makes a fresh worktree on the kept branch', async () => {

@@ -6,7 +6,13 @@
 // a fact that is missing is a refusal, never a pass.
 
 import { isInside } from '../containers/containers-core'
-import { AS_GIVEN, canonicalPathKey, type CanonicalPath, type WorktreeBundle } from './bundle-core'
+import {
+  AS_GIVEN,
+  botCode,
+  canonicalPathKey,
+  type CanonicalPath,
+  type WorktreeBundle
+} from './bundle-core'
 import { isProtectedNow } from './autopilot-core'
 import type { GcPrefs } from './gc-prefs'
 
@@ -34,6 +40,8 @@ export type ShelveRefusal =
   | 'stack'
   | 'blind'
   | 'operation'
+  | 'bot'
+  | 'shelved'
   | 'locked'
   | 'nested'
   | 'unresolved'
@@ -52,6 +60,11 @@ export interface ShelveContext {
    * no bind mount, so it does not block shelving; a running one still does. Absent = none.
    */
   pausedStackIds?: readonly string[]
+  /**
+   * Ids on the Shelved list; null when the list cannot be read. A checkout can stand where a shelved
+   * one was. Shelving it too would replace that entry, and with it what protects the first archive.
+   */
+  shelvedIds: ReadonlySet<string> | null
   canonical?: CanonicalPath
 }
 
@@ -75,6 +88,9 @@ export function shelveCandidate(b: WorktreeBundle, ctx: ShelveContext): ShelveRe
   if ([...b.stackIds, ...b.sharedStackIds].some((id) => !paused.has(id))) return 'stack'
   if (b.dockerBlind === true) return 'blind'
   if (b.operation !== undefined) return 'operation'
+  // Its notes would come back only with a restore, and the bot cannot run until then.
+  if (botCode(b)) return 'bot'
+  if (ctx.shelvedIds?.has(b.item.id) !== false) return 'shelved'
   if (b.locked === true) return 'locked'
   // Something living inside the folder goes with it. A list that is missing was never checked.
   if (!Array.isArray(b.nestedWorktrees) || b.nestedWorktrees.length > 0) return 'nested'

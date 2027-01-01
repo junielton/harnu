@@ -74,6 +74,7 @@ import type {
   AutomationList,
   AutomationsChange,
   AutomationView,
+  LinkedProjects,
   NeedsActResult
 } from '../main/automations/ipc'
 import type {
@@ -84,6 +85,15 @@ import type {
   WorkersList
 } from '../main/automations/jobs-ipc'
 import type { NeedsActRequest, NeedsRow } from '../main/automations/needs-core'
+import type {
+  BotAnswered,
+  BotDraft,
+  BotRefusal,
+  BotRow,
+  BotSaved,
+  BotTalk,
+  TalkNotice
+} from '../main/bots/ipc'
 import type { CollaboratorsRead } from '../main/automations/github-reader'
 import type { Run as AutomationRun } from '../main/automations/types'
 import type { WatchdogRow } from '../main/your-move/source-watchdogs'
@@ -611,6 +621,7 @@ export type {
   AutomationProject,
   AutomationsChange,
   AutomationView,
+  LinkedProjects,
   NeedsActResult
 } from '../main/automations/ipc'
 export type { NeedsAction, NeedsActRequest, NeedsRow } from '../main/automations/needs-core'
@@ -623,6 +634,16 @@ export type {
   WorkersList,
   WorkerView
 } from '../main/automations/jobs-ipc'
+export type {
+  BotAnswered,
+  BotDraft,
+  BotField,
+  BotRefusal,
+  BotRow,
+  BotSaved,
+  BotTalk,
+  RoutineDraft
+} from '../main/bots/ipc'
 /** Automations P4: one run as a run file holds it, with its project and what it counted as. */
 export type { Run as AutomationRun } from '../main/automations/types'
 export type { WatchdogRow } from '../main/your-move/source-watchdogs'
@@ -723,6 +744,8 @@ interface PtyCreateOpts {
    * treats it as `'operator'` (fail closed).
    */
   spawnedBy?: 'operator' | 'agent'
+  /** The id main gave this start, passed back as it came. */
+  startId?: string
   /**
    * T481: the operator's shell pane naming itself, so main's terminal registry knows it and an
    * agent may read it once the folder opts in. Only honored for `kind === 'shell'` with a `cwd`;
@@ -1495,6 +1518,8 @@ function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
 }
 
 const api = {
+  /** The id of a session the window itself starts as an agent's; `ptyCreate` names it. */
+  ptyStartId: (): Promise<string> => ipcRenderer.invoke('pty:startId'),
   ptyCreate: async (opts: PtyCreateOpts): Promise<string> => {
     ptyCreates++
     let id: string | undefined
@@ -2237,6 +2262,13 @@ const api = {
     artifact: ArtifactKey
     labels: GeneratorPromptLabels
   }): Promise<RoadmapDispatchPlan> => ipcRenderer.invoke('roadmap:planGenerate', args),
+  // The operator confirmed Dispatch or Generate: what a bot wrote on the card is theirs from here on.
+  roadmapConfirmDispatch: (args: {
+    folder: string
+    slug: string
+    startId: string
+    generate?: boolean
+  }): Promise<{ ok: true }> => ipcRenderer.invoke('roadmap:confirmDispatch', args),
   // Refund a grant unit reserved by planDispatch when the spawn failed (§3.4).
   roadmapReleaseDispatch: (grantId: string): Promise<{ ok: true }> =>
     ipcRenderer.invoke('roadmap:releaseDispatch', { grantId }),
@@ -3359,6 +3391,11 @@ const api = {
     /** T44 S2: preview a checkout of this existing ref instead of a new-branch create. */
     ref?: string
   }): Promise<WorktreePlanResult> => ipcRenderer.invoke('worktree:plan', args),
+  /** The bots that live in a worktree or have a routine there; `unread`: Harnu could not read its list. */
+  worktreeBots: (
+    worktreePath: string
+  ): Promise<{ bots: { id: string; name: string; notes: boolean }[]; unread: boolean }> =>
+    ipcRenderer.invoke('worktree:bots', worktreePath),
   worktreeRemove: (args: {
     repoPath: string
     worktreePath: string
@@ -3822,7 +3859,8 @@ const api = {
   automationsList: (): Promise<AutomationList> => ipcRenderer.invoke('automations:list'),
   automationsGet: (id: string): Promise<AutomationView | null> =>
     ipcRenderer.invoke('automations:get', id),
-  automationsSave: (draft: Partial<AutomationView>): Promise<AutomationView> =>
+  /** `links`: nothing was saved, and the form has to show where these projects lead first. */
+  automationsSave: (draft: Partial<AutomationView>): Promise<AutomationView | LinkedProjects> =>
     ipcRenderer.invoke('automations:save', draft),
   automationsDelete: (id: string): Promise<void> => ipcRenderer.invoke('automations:delete', id),
   automationsSetEnabled: (id: string, enabled: boolean): Promise<AutomationView> =>
@@ -3863,6 +3901,11 @@ const api = {
     ipcRenderer.invoke('workers:start', draft),
   // Haiku over the session's transcript: up to 60 s, so ask after the form is open.
   workersBrief: (req: HandOffBrief): Promise<string> => ipcRenderer.invoke('workers:brief', req),
+  /** `BOT_SESSION`: a bot's session is not handed to a worker, which its rules would not hold. */
+  workersHandOffRefusal: (req: {
+    sessionId: string
+    folder: string
+  }): Promise<'BOT_SESSION' | null> => ipcRenderer.invoke('workers:handOffRefusal', req),
   /** End it: stops the process and writes nothing to git or GitHub. */
   workersEnd: (id: string): Promise<WorkerAnswer> => ipcRenderer.invoke('workers:end', id),
   /** Stop: cuts the turn in progress; the worker stays and sleeps. */
@@ -3878,6 +3921,31 @@ const api = {
   /** At most one every 250 ms, with every worker, when one changed. */
   onWorkersChanged: (cb: (list: WorkersList) => void): (() => void) =>
     subscribe('workers:changed', cb),
+  // ---- Bots (Automations P8) -----------------------------------------------------------------
+  botsList: (): Promise<BotRow[]> => ipcRenderer.invoke('bots:list'),
+  /** `who` is the text of `bot.md`. */
+  botsGet: (id: string): Promise<{ row: BotRow; who: string } | BotRefusal> =>
+    ipcRenderer.invoke('bots:get', id),
+  /** Creates a bot, or changes one when `id` is given; its new routines are saved in the same write. */
+  botsSave: (draft: BotDraft): Promise<BotSaved | BotRefusal> =>
+    ipcRenderer.invoke('bots:save', draft),
+  /** Turns its routines off and takes it off the list; its folder stays. */
+  botsRemove: (id: string): Promise<{ ok: true } | BotRefusal> =>
+    ipcRenderer.invoke('bots:remove', id),
+  /** Open a session with a bot: the window then starts a new one with the id this answers. */
+  botsTalk: (id: string): Promise<BotTalk | BotRefusal> => ipcRenderer.invoke('bots:talk', id),
+  /**
+   * The operator's answer to a suggestion. `seenHash` is the `targetHash` of the one on the screen: when it
+   * is no longer the current one nothing is applied, and the suggestion comes back as it is now.
+   */
+  botsProposal: (d: {
+    id: string
+    answer: 'accept' | 'refuse'
+    seenHash: string
+  }): Promise<BotAnswered | BotRefusal> => ipcRenderer.invoke('bots:proposal', d),
+  /** A Talk has started, or was resumed, read only: this computer has no sandbox for it. */
+  onBotReadOnly: (cb: (n: TalkNotice) => void): (() => void) => subscribe('bots:readOnly', cb),
+  onBotsChanged: (cb: () => void): (() => void) => subscribe('bots:changed', cb),
   /** Harnu mod host snapshot (T389): listener state, totals and bindings. Token-free. */
   companionDiagnostics: (): Promise<CompanionDiagnostics> =>
     ipcRenderer.invoke('companion:diagnostics'),

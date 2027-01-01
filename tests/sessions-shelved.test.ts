@@ -321,6 +321,20 @@ describe('sessions store — shelved worktrees in the sidebar (U2.3b)', () => {
       expect(openCleanup).toHaveBeenCalledWith(REPO)
     })
 
+    it('a folder that stays because a bot uses it opens the clicked session as it is', async () => {
+      const store = await boot()
+      const member = groups(store)[0].shelved![0] as never
+      const held = { ok: false, status: 'failed', reason: 'work-in-archive', usable: true }
+      gcRestoreShelved.mockResolvedValue({ ...held, message: 'still in the archive' })
+      gcSnapshot.mockResolvedValue(snapshotWith([shelvedEntry()]))
+      expect(await store.restoreShelvedWorktree(member, 'a1')).toBe(true)
+      expect(store.selectedId).toBe('a1')
+      expect(useUiStore().toasts).toHaveLength(0)
+      // Restore itself opens nothing, so there it is what the operator is told.
+      expect(await store.restoreShelvedWorktree(member, null)).toBe(false)
+      expect(useUiStore().toasts.at(-1)?.description).toBe('still in the archive')
+    })
+
     it('an IPC error is a failure too, never an unhandled rejection', async () => {
       const store = await boot()
       const member = groups(store)[0].shelved![0] as never

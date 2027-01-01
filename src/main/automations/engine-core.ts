@@ -15,7 +15,7 @@
  */
 
 import { MAX_CONCURRENT_TICKS } from '../scheduler-core'
-import { pauseGate } from '../scheduler-failure-core'
+import { holdsRuns, pauseGate } from '../scheduler-failure-core'
 import {
   evaluateConditions,
   needsPeople,
@@ -38,6 +38,7 @@ import type {
   QueuedRun,
   SeenKey,
   SkipReason,
+  StartedBy,
   Trigger
 } from './types'
 
@@ -59,6 +60,11 @@ export interface EngineState {
   events?: readonly AutomationEvent[]
   /** T90: the run ledger's answers. Without it no event is held or judged the run's own. */
   guard?: OwnRunGuard
+  /**
+   * P8: a worker has its turn in this folder. A bot's routine waits for the end of it, as a worker waits for
+   * the bot's. At boot no worker has one yet, so a run on boot does not ask.
+   */
+  workerIn?(folder: string): boolean
 }
 
 /**
@@ -83,8 +89,15 @@ export interface RunTrigger {
   also?: string[]
 }
 
-/** A run to start. An event run names its subject and trigger; a clock run has neither. */
-export type PlannedStart = ProjectRef & { subject?: string; trigger?: RunTrigger }
+/**
+ * A run to start. An event run names its subject and trigger; a clock run has neither. Without
+ * `startedBy` it tries the project's last run again, and is for what that one was for.
+ */
+export type PlannedStart = ProjectRef & {
+  subject?: string
+  trigger?: RunTrigger
+  startedBy?: StartedBy
+}
 
 export type PlannedSkip = ProjectRef & {
   skipReason: SkipReason
@@ -211,6 +224,13 @@ export function settleEdit(
     perFolder[f] = withoutPause(perFolder[f])
     changed = true
   }
+  // Read only needs no sandbox; back to Make changes, the next check says.
+  if (prev && prev.mode !== next.mode) {
+    for (const f of next.folders.filter((f) => perFolder[f]?.paused?.why === 'no-sandbox')) {
+      perFolder[f] = withoutPause(perFolder[f])
+      changed = true
+    }
+  }
   const timesOf = (a: StoredAutomation | undefined): string =>
     JSON.stringify(a?.triggers.filter((t) => t.kind === 'times') ?? [])
   if (next.enabled && next.triggers.some((t) => t.kind === 'times')) {
@@ -268,7 +288,16 @@ interface DueRun {
   line: 'interval' | 'times'
 }
 
-/** The instants `triggers` hold for one project: the run owed, and the latest instant consumed. */
+/** What a waiting run, or one that would wait, is for. */
+export function causeOf(p: NonNullable<FolderState['pending']>): StartedBy {
+  if (p.key === 'manual') return { by: 'now', at: p.at }
+  return p.line === 'times' ? { by: 'time', at: p.at } : { by: 'interval' }
+}
+
+/**
+ * The instants `triggers` hold for one project: the run owed, and the latest instant consumed. A time
+ * that is due together with an interval is what the run is for.
+ */
 function evaluate(
   triggers: Trigger[],
   lastRunAt: number | undefined,
@@ -283,14 +312,34 @@ function evaluate(
     const owed = owedBy(t, lastRunAt, ifMissed, now, tz, look)
     const at = owed.due ?? owed.missed
     if (at !== undefined) consumed.push(at)
-    if (owed.due !== undefined && owed.due >= (due?.at ?? 0)) {
-      due = { at: owed.due, line: t.kind === 'times' ? 'times' : 'interval' }
+    if (owed.due === undefined) continue
+    const line = t.kind === 'times' ? 'times' : 'interval'
+    if (!due || (line === due.line ? owed.due >= due.at : line === 'times')) {
+      due = { at: owed.due, line }
     }
   }
   // First sight of a project with days and times only: remember it, so a later one can be missed.
   const timesOnly = triggers.length > 0 && !triggers.some((t) => t.kind === 'interval')
   if (consumed.length === 0 && lastRunAt === undefined && timesOnly) consumed.push(now)
   return { due, lastRunAt: consumed.length > 0 ? Math.max(...consumed) : lastRunAt }
+}
+
+/**
+ * The planned time a project still has to run, as the run that would wait for it: one that waits
+ * already, or one that is due and that no look at the clock has taken yet.
+ */
+export function owedTime(
+  a: StoredAutomation,
+  state: FolderState,
+  now: number,
+  tz: string
+): NonNullable<FolderState['pending']> | undefined {
+  if (!a.enabled) return undefined
+  if (state.pending?.line === 'times') return state.pending
+  const times = a.triggers.filter((t) => t.kind === 'times')
+  const look: Look = { onBeat: false, slept: false }
+  const { due } = evaluate(times, state.lastRunAt, a.ifMissed, now, tz, look)
+  return due && { key: `time:${due.at}`, ...due }
 }
 
 /** A project that may start in this look. */
@@ -306,6 +355,8 @@ interface Candidate {
   boot?: boolean
   /** An event run whose join has closed (R-4). */
   event?: QueuedRun
+  /** The time a run on boot or a retry serves, when one was owed. */
+  owed?: FolderState['pending']
 }
 
 function withoutPending(s: FolderState): FolderState {
@@ -381,7 +432,7 @@ function matchesIn(
     runnableOf(a) &&
     ev.folder === folder &&
     a.folders.includes(folder) &&
-    !state?.paused &&
+    !holdsRuns(state?.paused) &&
     a.triggers.some((t) => triggerMatches(t, ev) && trusted(a, t))
   )
 }
@@ -620,7 +671,7 @@ export function plan(
         // Only a beat says a folder is gone: at boot or on waking a drive may still be mounting.
         // A pause only someone can lift stays: the folder coming back must not lift it.
         const says = state.reason === 'beat' && a.enabled
-        if (says && (!prev.paused || prev.paused.why === 'transient')) {
+        if (says && (!holdsRuns(prev.paused) || prev.paused.why === 'transient')) {
           out.gone.push(project)
           entry.state = { ...prev, paused: { why: 'folder-gone', since: now } }
         }
@@ -681,9 +732,10 @@ export function plan(
       }
 
       // A project that runs on boot is not checked again by If missed, so one boot starts one run.
-      if (state.reason === 'boot' && a.enabled && a.runOnBoot && !entry.state.paused) {
+      if (state.reason === 'boot' && a.enabled && a.runOnBoot && !holdsRuns(entry.state.paused)) {
+        const owed = owedTime(a, entry.state, now, tz)
         entry.state = { ...withoutPending(entry.state), lastRunAt: now }
-        if (holds(a)) candidates.push({ a, project, state: entry.state, boot: true })
+        if (holds(a)) candidates.push({ a, project, state: entry.state, boot: true, owed })
         else out.skip.push({ ...project, skipReason: 'condition' })
         continue
       }
@@ -699,8 +751,9 @@ export function plan(
       if (gate.due) {
         // A transient retry whose time has come runs even when no trigger is due.
         if (!queued && state.reason === 'beat') {
+          const owed = owedTime(a, entry.state, now, tz)
           entry.state = { ...entry.state, lastRunAt: now }
-          candidates.push({ a, project, state: entry.state })
+          candidates.push({ a, project, state: entry.state, owed })
         }
         continue
       }
@@ -734,6 +787,7 @@ export function plan(
   let free = MAX_CONCURRENT_TICKS - running.length
   for (const c of ordered) {
     const entry = looked.find((l) => l.project === c.project)!
+    const waits = c.a.ownerBot !== undefined && state.workerIn?.(c.project.folder) === true
     if (c.event) {
       const q = c.event
       const trigger = triggerOf(q)
@@ -753,10 +807,16 @@ export function plan(
         out.skip.push({ ...c.project, skipReason: 'condition', trigger })
       } else if (
         free > 0 &&
+        !waits &&
         !running.includes(runKey(c.project.automationId, c.project.folder, q.subject))
       ) {
         served()
-        out.start.push({ ...c.project, subject: q.subject, trigger })
+        out.start.push({
+          ...c.project,
+          subject: q.subject,
+          trigger,
+          startedBy: { by: 'event' }
+        })
         free--
       } else {
         out.pending.push(c.project)
@@ -764,14 +824,16 @@ export function plan(
       continue
     }
     const key = projectKey(c.project.automationId, c.project.folder)
-    if ((free > 0 || c.boot) && !running.includes(key)) {
+    if (((free > 0 && !waits) || c.boot) && !running.includes(key)) {
       const manual = entry.state.pending?.key === 'manual'
       if (c.waiting && !manual && !holds(c.a)) {
         out.skip.push({ ...c.project, skipReason: 'condition' })
         entry.state = withoutPending(entry.state)
         continue
       }
-      out.start.push(c.project)
+      const wanted = c.waiting ? entry.state.pending : (c.keep ?? c.owed)
+      const startedBy = wanted ? causeOf(wanted) : c.boot && { by: 'boot' as const }
+      out.start.push({ ...c.project, ...(startedBy ? { startedBy } : {}) })
       free--
       if (c.waiting) {
         entry.state = withoutPending(entry.state)

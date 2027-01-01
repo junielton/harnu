@@ -566,6 +566,7 @@ async function buildLiveTerminal(
       // T215: who caused this spawn. The entry's own origin wins. A background wake of a session
       // with none says nothing: main keeps the origin it recorded, so a wake opens nothing.
       spawnedBy: spec.spawnedBy ?? (wakeGesture === 'peer-message' ? undefined : 'operator'),
+      ...(spec.startId ? { startId: spec.startId } : {}),
       // BUG-70 §4: stamp the park ledger with the real gesture.
       ...(wakeGesture ? { wakeGesture } : {})
     })

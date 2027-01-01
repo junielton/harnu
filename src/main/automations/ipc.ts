@@ -14,20 +14,39 @@ import { randomUUID } from 'node:crypto'
 import {
   automationDays,
   automationProjectState,
+  workerWaitedFor,
+  checkBotSandbox,
   deleteAutomation,
   dropAutomationDays,
+  lastSandboxCheck,
   moveAutomationDays,
   onAutomationsChange,
   putAutomation,
   readAutomations,
+  readBots,
   removeUnmigrated,
   rewriteAutomations,
+  routineRefusals,
   runAutomationNow,
   stopAutomationRun,
   tryAgain,
   unmigratedNeed,
   WorkerNotFoundError
 } from '../scheduler-shell'
+import {
+  choiceChanged,
+  chooseFolder,
+  movedFolders,
+  refusalText as botRefusalText,
+  missingCurl,
+  onCurlChange,
+  sandboxLine,
+  sandboxText,
+  type BotRefusal,
+  type BotRefusalKey,
+  type Place
+} from '../bots/bot-sessions'
+import type { Choice } from '../bots/bots-core'
 import { loadRuns } from '../scheduler-store'
 import { isProjectPath, needsPeople } from './events-core'
 import { githubReader, type CollaboratorsRead } from './github-reader'
@@ -45,7 +64,7 @@ import {
   type WorkerNeedsOp
 } from './needs-core'
 import type { StoredAutomation } from './store'
-import type { Run as AutomationRun } from './types'
+import type { Bot, Run as AutomationRun } from './types'
 import type { WorkerJob } from './jobs-types'
 import { HHMM, isDayList, MAX_TIMES, storedInterval } from './times-core'
 import { stillNamed } from './skills-core'
@@ -63,6 +82,11 @@ export interface AutomationProject {
   usefulThisWeek?: number
   /** stp-12: the skills the prompt names that did not stage here last time. Absent when none. */
   missingSkills?: string[]
+  /**
+   * Automations P8: the goal of the worker whose turn this routine of a bot waits for. `needsYou`: that worker
+   * itself waits for an answer of the operator.
+   */
+  waitsFor?: { worker: string; needsYou: boolean }
 }
 
 /**
@@ -76,6 +100,10 @@ export type AutomationView = StoredAutomation & {
    */
   offAt?: number
   projects: AutomationProject[]
+  /** Automations P8: a bot's routine that does not start, and why, as a key of `automations.bot.*`. */
+  blocked?: { key: BotRefusalKey; params: Record<string, string> }
+  /** A bot's routine: its projects that are no longer the folder the operator chose, and where each leads. */
+  moved?: Record<string, string>
   days: DaySummary['days']
   lastUsefulAt?: number
   usefulThisWeek: number
@@ -95,20 +123,28 @@ export interface AutomationsChange {
 
 const PUSH_EVERY_MS = 250
 
-function view(a: StoredAutomation): AutomationView {
+function view(
+  a: StoredAutomation,
+  no?: BotRefusal,
+  moved: Record<string, string> = {}
+): AutomationView {
   const counted = automationDays(a.id)
   return {
     ...a,
     projects: a.folders.map((folder) => {
       const missingSkills =
         a.do.kind === 'prompt' ? stillNamed(a.do.prompt, a.perFolder[folder]?.missingSkills) : []
+      const turn = workerWaitedFor(a, folder)
       return {
         folder,
         ...automationProjectState(a, folder),
+        ...(turn ? { waitsFor: { worker: turn.goal, needsYou: turn.needsYou } } : {}),
         usefulThisWeek: counted.projects[folder]?.usefulThisWeek ?? 0,
         ...(missingSkills.length > 0 ? { missingSkills } : {})
       }
     }),
+    ...(no ? { blocked: { key: no.key, params: no.params } } : {}),
+    ...(Object.keys(moved).length > 0 ? { moved } : {}),
     days: counted.days,
     ...(counted.lastUsefulAt !== undefined ? { lastUsefulAt: counted.lastUsefulAt } : {}),
     usefulThisWeek: counted.usefulThisWeek
@@ -116,8 +152,11 @@ function view(a: StoredAutomation): AutomationView {
 }
 
 async function list(): Promise<AutomationList> {
-  const { automations, readOnly } = await readAutomations()
-  return { items: automations.map(view), ...(readOnly ? { readOnly } : {}) }
+  const stored = await readBots()
+  const { automations, readOnly } = stored
+  const no = await routineRefusals(automations)
+  const items = automations.map(async (a) => view(a, no.get(a.id), await movedFolders(stored, a)))
+  return { items: await Promise.all(items), ...(readOnly ? { readOnly } : {}) }
 }
 
 async function get(id: string): Promise<AutomationView | null> {
@@ -226,7 +265,7 @@ type StampedAutomation = StoredAutomation & { offAt?: number }
  * `offAt` is now. Still off: the stamp it had, or none for one turned off before stamps existed
  * (the detail then falls back to its last run). On: no stamp.
  */
-function stampOff(
+export function stampOff(
   prev: StoredAutomation | undefined,
   next: StoredAutomation,
   now = Date.now()
@@ -239,8 +278,8 @@ function stampOff(
   return out
 }
 
-/** The stored automation with the draft's own fields over it. */
-function merge(
+/** The stored automation with the draft's own fields over it. Throws when it is not valid. */
+export function mergeAutomation(
   prev: StoredAutomation | undefined,
   draft: Record<string, unknown>,
   id: string
@@ -248,11 +287,16 @@ function merge(
   const set = Object.fromEntries(
     DRAFT_KEYS.filter((k) => draft[k] !== undefined).map((k) => [k, draft[k]])
   )
+  // Automations P8: a routine is its bot's from its first save, and no later one changes that.
+  if (prev) delete set.ownerBot
+  else if (set.ownerBot !== undefined && typeof set.ownerBot !== 'string') {
+    throw new AutomationInvalidError('an owner is a bot')
+  }
   const next = {
     ...(prev ?? {
       name: '',
       enabled: false,
-      subject: 'upkeep',
+      subject: set.ownerBot ? 'personal' : 'upkeep',
       origin: { by: 'operator' },
       conditions: [],
       mode: 'observe',
@@ -275,10 +319,62 @@ function merge(
   return stampOff(prev, { ...next, triggers })
 }
 
-async function save(draft: unknown): Promise<AutomationView> {
+/** Nothing was saved: these projects are links, and lead there. The save goes through with the same `links` in it. */
+export interface LinkedProjects {
+  links: Record<string, string>
+}
+
+/**
+ * Where the projects lead that the operator chooses in this save, for a routine of a general bot: the ones it did not
+ * have, and the ones the draft names in `chosen`. One with a link on the way counts only when the draft has in `links`
+ * where the form said that it leads. Throws the reason why one is no choice. The projects of an ordinary automation
+ * are names only.
+ */
+async function choiceOf(
+  id: string,
+  draft: Record<string, unknown>
+): Promise<Choice | LinkedProjects | undefined> {
+  const { automations, bots } = await readBots()
+  const prev = automations.find((a) => a.id === id)
+  const bot = bots.find((b) => b.id === (prev?.ownerBot ?? draft.ownerBot))
+  if (!bot || bot.home === 'repo' || !Array.isArray(draft.folders)) return undefined
+  const again = Array.isArray(draft.chosen) ? draft.chosen.filter((f) => typeof f === 'string') : []
+  const shown = isObject(draft.links) ? draft.links : {}
+  const folders: Record<string, string | undefined> = {}
+  const links: Record<string, string> = {}
+  for (const f of draft.folders) {
+    if (typeof f !== 'string' || (prev?.folders.includes(f) && !again.includes(f))) continue
+    const { real, linked } = await placeOfChoice(bot, f)
+    if (linked && real !== undefined && real !== shown[f]) links[f] = real
+    else if (!linked && shown[f] !== undefined)
+      throw new Error(botRefusalText(choiceChanged(bot, f)))
+    folders[f] = real
+  }
+  return Object.keys(links).length > 0 ? { links } : { folders, again }
+}
+
+async function placeOfChoice(bot: Pick<Bot, 'name'>, folder: string): Promise<Place> {
+  const place = await chooseFolder(bot, folder)
+  if ('ok' in place) throw new Error(botRefusalText(place))
+  return place
+}
+
+/** The same for **Choose folder** in Needs you, which has no form to show in where a link leads. */
+async function plainChoice(bot: Pick<Bot, 'name'>, folder: string): Promise<Choice> {
+  const { real, linked } = await placeOfChoice(bot, folder)
+  if (linked)
+    throw new Error(
+      `${folder} is a link to ${real}. Choose that folder, or add this one in the form.`
+    )
+  return { folders: { [folder]: real } }
+}
+
+async function save(draft: unknown): Promise<AutomationView | LinkedProjects> {
   if (!isObject(draft)) throw new AutomationInvalidError('not an automation')
   const id = typeof draft.id === 'string' && draft.id.length > 0 ? draft.id : randomUUID()
-  await putAutomation(id, (prev) => merge(prev, draft, id))
+  const choice = await choiceOf(id, draft)
+  if (choice && 'links' in choice) return choice
+  await putAutomation(id, (prev) => mergeAutomation(prev, draft, id), choice)
   return (await get(id)) as AutomationView
 }
 
@@ -388,14 +484,37 @@ export function setWatchdogNeeds(w: WatchdogNeeds | null): void {
   refreshNeeds()
 }
 
+/** What the last check of the sandbox leaves the operator to do. */
+function sandboxAdvice(): NeedsInput['sandbox'] {
+  const check = lastSandboxCheck()
+  if (!check || check.ok) return undefined
+  const line = sandboxLine(check.why, check.command)
+  if (!line) return undefined
+  return {
+    note: { key: `automations.bot.${line.key}`, params: line.params },
+    english: sandboxText(line),
+    ...(check.command ? { command: check.command } : {})
+  }
+}
+
 async function needsInput(): Promise<NeedsInput<StoredAutomation> & { now: number }> {
-  const { automations } = await readAutomations()
+  const { automations, bots, botProposals } = await readBots()
   const watchdogs = watchdogNeeds ? await watchdogNeeds.need().catch(() => null) : null
   const owed = await unmigratedNeed()
   // The old file's time orders the row; read only when there is a row to order.
   const unmigrated = owed ? { ...owed, since: await oldFileTime() } : null
   const workers = workerNeeds ? await workerNeeds.list().catch(() => []) : []
-  return { automations, watchdogs, unmigrated, workers, now: Date.now() }
+  return {
+    automations,
+    bots,
+    proposals: botProposals,
+    sandbox: sandboxAdvice(),
+    noCurl: await missingCurl(),
+    watchdogs,
+    unmigrated,
+    workers,
+    now: Date.now()
+  }
 }
 
 /**
@@ -504,12 +623,22 @@ export async function needsAct(raw: unknown): Promise<NeedsActResult> {
     } else if ('write' in plan) {
       // Decided again on the committed state, so a write that landed meanwhile is not undone.
       let written: string[] = []
+      // P8: **Choose folder** is a choice of the operator's, for a bot's routine too.
+      const picks = req.action === 'chooseFolder' ? req.folder : undefined
+      const owner = input.bots?.find((b) => plan.write.some((a) => a.ownerBot === b.id))
+      const choice = picks !== undefined && owner ? await plainChoice(owner, picks) : undefined
       await rewriteAutomations((automations) => {
         const again = planNeedsAct({ automations, watchdogs: input.watchdogs, now: input.now }, req)
         const write = 'write' in again ? again.write : []
         written = write.map((a) => a.id)
         return write
-      })
+      }, choice)
+      // P8: a routine of a repo bot stays in its project (`applyRoutineRules`), and so do its counts.
+      const from = needsRows(input).find((r) => r.id === req.rowId)?.folder
+      const stay = (await readAutomations()).automations.filter((a) =>
+        a.folders.includes(from ?? '')
+      )
+      written = written.filter((id) => !stay.some((a) => a.id === id))
       // Automations P4 (AC-6): the day counts follow the folder. Choose folder moves the gone
       // project's counts to the picked folder; Remove it here drops them. Only for the automations
       // the write changed: one whose last folder it is keeps both its folder and its counts.
@@ -614,6 +743,8 @@ export function registerAutomationsIpc(getWindow: () => BrowserWindow | null): v
   // read at boot and that is deleted before the first push is still known here, so `removed` names it.
   const sent = new Map<string, string>()
   ipcMain.handle('automations:list', async () => {
+    // The screen opens: a bot's routine may be held, or free again.
+    void checkBotSandbox().catch((e) => console.warn('[bots] the sandbox was not checked', e))
     const read = await list()
     for (const a of read.items) sent.set(a.id, JSON.stringify(a))
     return read
@@ -648,5 +779,6 @@ export function registerAutomationsIpc(getWindow: () => BrowserWindow | null): v
   needsPublished = null
   needsSent = '[]'
   onAutomationsChange(refreshNeeds)
+  onCurlChange(refreshNeeds)
   refreshNeeds()
 }

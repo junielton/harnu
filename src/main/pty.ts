@@ -56,6 +56,31 @@ import {
 } from './automations/tick-sessions'
 import { takeWorkerWake, workerPrompting } from './automations/worker-holds'
 import { linkRunSession } from './automations/run-ledger'
+import {
+  checkFinal,
+  dropStart,
+  enterFolder,
+  prepareBotSession,
+  programFor,
+  programNotRun,
+  refusalError,
+  refusalText,
+  resumeOwner,
+  sessionEnded,
+  startFailed,
+  expectStart,
+  lostStart,
+  newSessionOwner,
+  takeBotChild,
+  talkNotice,
+  talkReadOnlyText,
+  terminalArgv,
+  withRealFolder,
+  type BotReady,
+  type BotRefusal,
+  type BotStart
+} from './bots/bot-sessions'
+import { nearestReal } from './bots/files'
 import { noteSessionRekey, noteSpawnedSessionId, spawnedSessionId } from './mcp/session-boot'
 import type { SpawnOwner } from './companion/session-table'
 import { PtySessionIndex } from './pty-session-index'
@@ -267,6 +292,27 @@ export class ShelvedRestoreError extends Error {
   }
 }
 
+/** The way out of a failed restore, in two lines. ASCII only and no quotes: it goes into both notices as it is. */
+function restoreWayOut(reason: ShelvedRestoreFailure): [string, string] {
+  switch (reason) {
+    case 'bot':
+      return [
+        'Nothing was lost: the work is archived. Move that folder away yourself, then open Cleanup',
+        '(Shelved) and press Restore.'
+      ]
+    case 'bots-unread':
+      return [
+        'Nothing was lost: the work is archived. Try again in a moment. If it stays like this, move',
+        'the folder at that path away yourself, then open Cleanup (Shelved) and press Restore.'
+      ]
+    default:
+      return [
+        'Nothing was lost: the work is archived. Open Cleanup (Shelved), press Restore and try again,',
+        'or run `git worktree add` on the same path by hand.'
+      ]
+  }
+}
+
 /**
  * The POSIX notice for a shelved worktree that could not be restored. Same injection guard as
  * {@link buildPosixMissingDirNotice}: the (untrusted) cwd and the failure message reach printf
@@ -276,7 +322,8 @@ export class ShelvedRestoreError extends Error {
  */
 export function buildPosixRestoreFailedNotice(
   cwd: string,
-  message: string
+  message: string,
+  reason: ShelvedRestoreFailure
 ): { command: string; args: string[] } {
   const format = [
     '\\033[33mThis session\\047s worktree was shelved and could not be restored:\\033[0m',
@@ -284,8 +331,8 @@ export function buildPosixRestoreFailedNotice(
     '',
     '%s',
     '',
-    'Nothing was lost: the work is archived. Open Cleanup (Shelved), press Restore and try again,',
-    'or run `git worktree add` on the same path by hand. The session log is preserved at',
+    ...restoreWayOut(reason),
+    'The session log is preserved at',
     '\\033[2m~/.claude/projects/\\033[0m.',
     ''
   ].join('\\n')
@@ -301,7 +348,8 @@ export function buildPosixRestoreFailedNotice(
  */
 export function buildPowerShellRestoreFailedNotice(
   cwd: string,
-  message: string
+  message: string,
+  reason: ShelvedRestoreFailure
 ): { command: string; args: string[] } {
   const lines = [
     "This session's worktree was shelved and could not be restored:",
@@ -309,8 +357,7 @@ export function buildPowerShellRestoreFailedNotice(
     '',
     message,
     '',
-    'Nothing was lost: the work is archived. Open Cleanup (Shelved), press Restore and try again,',
-    'or run `git worktree add` on the same path by hand.',
+    ...restoreWayOut(reason),
     ''
   ]
   const body = lines
@@ -321,10 +368,29 @@ export function buildPowerShellRestoreFailedNotice(
 
 function buildRestoreFailedNotice(
   cwd: string,
-  message: string
+  message: string,
+  reason: ShelvedRestoreFailure
 ): { command: string; args: string[] } {
-  if (process.platform === 'win32') return buildPowerShellRestoreFailedNotice(cwd, message)
-  return buildPosixRestoreFailedNotice(cwd, message)
+  if (process.platform === 'win32') return buildPowerShellRestoreFailedNotice(cwd, message, reason)
+  return buildPosixRestoreFailedNotice(cwd, message, reason)
+}
+
+/**
+ * Automations P8 S-3: why a bot's session did not start. As in {@link buildPosixRestoreFailedNotice},
+ * the text (a path, a bot's name) reaches the shell only as an argument.
+ */
+function buildBotRefusalNotice(text: string): { command: string; args: string[] } {
+  if (process.platform === 'win32') {
+    const body = text
+      .split('\n')
+      .map((l) => `Write-Host '${l.replace(/['\u2018\u2019\u201A\u201B]/g, (q) => q + q)}'`)
+      .join('; ')
+    return { command: 'powershell.exe', args: ['-NoProfile', '-Command', body] }
+  }
+  return {
+    command: '/bin/sh',
+    args: ['-c', 'printf \'\\033[33m%s\\033[0m\\n\' "$1"', 'sh', text]
+  }
 }
 
 // `claudeSessionId` must be a bare session uuid (`isBareSessionUuid`, the JSONL
@@ -516,6 +582,8 @@ export interface CreateOpts {
    * operator's own session to agent traffic.
    */
   spawnedBy?: SpawnOrigin
+  /** Automations P8 S-3: the id main made for this start (`expectStart`), when main asked for it. */
+  startId?: string
   /**
    * T474: register this PTY as an agent-addressable terminal. Only honored when
    * `kind === 'shell'`; the PTY still gets NO `sessionKey`, so hibernation, `pty:list`
@@ -815,6 +883,9 @@ export function setHookSettingsProvider(
   hookSettingsProvider = fn
 }
 
+/** `bot`: for a bot's session, whose skills are staged apart. */
+type BundledSkillsArgsProvider = (args: string[], cwd: string, bot?: boolean) => Promise<string[]>
+
 /**
  * Injected provider for T217's bundled-skill argv: given the argv built so far and
  * the session's cwd, stage that folder's ENABLED bundled skills and append
@@ -829,12 +900,10 @@ export function setHookSettingsProvider(
  * so there is no `agentControlled` reason to withhold it. NEVER applied to
  * `shell` kind.
  */
-let bundledSkillsArgsProvider: (args: string[], cwd: string) => Promise<string[]> = async (a) => a
+let bundledSkillsArgsProvider: BundledSkillsArgsProvider = async (a) => a
 
 /** Wire the bundled-skills argv provider (called once by the integrator). */
-export function setBundledSkillsArgsProvider(
-  fn: (args: string[], cwd: string) => Promise<string[]>
-): void {
+export function setBundledSkillsArgsProvider(fn: BundledSkillsArgsProvider): void {
   bundledSkillsArgsProvider = fn
 }
 
@@ -1060,6 +1129,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   // `operator`, and the folder is where the PTY actually runs (`cwd`), never a renderer claim.
   // An id the registry holds is refused — unless it is a dead operator record (see
   // `reusableOperatorRecord`), which is what a pane restored after a window reload finds.
+  // For the one session the window itself starts as an agent's (the folder menu's WORKTREE.md prompt).
+  ipcMain.handle('pty:startId', (): string => expectStart().id)
+
   ipcMain.handle('pty:create', async (_e, opts: CreateOpts): Promise<string> => {
     const named = opts.terminal
     let terminal: CreateOpts['terminal'] | undefined
@@ -1919,6 +1991,113 @@ function releaseLaunchingKey(key: string): void {
   else launchingKeys.delete(key)
 }
 
+const CLAUDE_NOT_FOUND =
+  'Could not find the `claude` CLI on PATH or in common install locations. ' +
+  'Install it via `npm install -g @anthropic-ai/claude-code` (or your preferred method) and restart the app.'
+
+/**
+ * Automations P8 S-3: the command line of a bot's session, or `null` for a session that belongs to no bot,
+ * which then starts exactly as it always did. Whose it is comes from Harnu's own notes and records, never
+ * from the window. A bot's session shares nothing with the ordinary path below: of the operator's launch
+ * options it takes the model and the effort.
+ */
+async function botCommandLine(
+  opts: CreateOpts,
+  kind: PtyKind,
+  announce: () => void
+): Promise<{ program: string; args: string[]; ready: BotReady } | { refusal: BotRefusal } | null> {
+  if (kind === 'shell') return null
+  // Never the nearest folder that is there: the gate is built for the one the session runs in.
+  const cwd = opts.cwd || os.homedir()
+  const agent = (!!opts.agentControlled || opts.spawnedBy === 'agent') && !opts.readOnly
+  const prompt = opts.bootOverride?.prePrompt
+  const from = opts.claudeSessionId
+  let start: Pick<BotStart, 'botId' | 'kind' | 'resumes' | 'parent'>
+  // A Talk's record waits for the id the window sends back.
+  const talk = kind === 'claude-new' && from ? await newSessionOwner(from) : null
+  if (talk) {
+    if ('ok' in talk) return { refusal: talk }
+    start = { botId: talk.botId, kind: talk.record.kind, resumes: talk.record }
+  } else if (kind === 'claude-new') {
+    const child = takeBotChild({ sessionKey: opts.sessionKey, startId: opts.startId, agent })
+    if (child === 'lost') return { refusal: lostStart() }
+    if (!child) return null
+    start = { botId: child.botId, kind: 'child', parent: child.parent }
+  } else {
+    if (!from) return null // the ordinary path says what is wrong
+    const owner = await resumeOwner(from, cwd)
+    if (owner === null) return null
+    if ('ok' in owner) return { refusal: owner }
+    const { botId, record } = owner
+    start =
+      kind === 'claude-resume'
+        ? { botId, kind: record.kind, resumes: record }
+        : { botId, kind: record.kind, parent: record.recordId }
+  }
+
+  const sessionId = kind === 'claude-new' ? (from ?? randomUUID()) : randomUUID()
+  // What a run of a routine starts is the run's own too, so it fires no trigger (P5 R-7).
+  let ofRun = false
+  if (talk) {
+    if (opts.sessionKey) noteSpawnedSessionId(opts.sessionKey, sessionId)
+  } else if (kind === 'claude-new') {
+    // A bot's child holds no verbs, so a step's credential that waits for it is not given.
+    const spawn = { agentControlled: !!opts.agentControlled, prompt }
+    takePendingSpawn(opts.cwd ?? '', Date.now(), spawn)
+    const run = takeRunSpawn(opts.cwd ?? '', Date.now(), spawn)
+    if (opts.sessionKey) noteSpawnedSessionId(opts.sessionKey, sessionId)
+    if (run) {
+      ofRun = true
+      await noteRunSpawnedSession(sessionId)
+      linkRunSession(sessionId, run)
+    }
+  } else if (kind === 'claude-resume') {
+    await tickSessionsReady()
+    ofRun = isWithheldSession(from!)
+  }
+
+  const ready = await prepareBotSession({
+    ...start,
+    folder: cwd,
+    sessionId: kind === 'claude-resume' ? from! : sessionId,
+    hookSettingsJson: hookSettingsProvider({ runTools: ofRun, bot: true }),
+    httpHooksJson: hookSettingsProvider({ runTools: ofRun, bot: 'http' })
+  })
+  if (!ready.ok) return { refusal: ready }
+  // Automations P8 S-10: macOS ends a terminal whose program does not run without a word.
+  const program = await programFor(ready, resolveClaudePath)
+  if (typeof program !== 'string') {
+    await dropStart(ready)
+    return { refusal: program }
+  }
+
+  const claude = adapterFor()
+  const req = { harnuSessionId: opts.sessionKey ?? sessionId, cwd: opts.cwd ?? '' }
+  if (!claude.resume || !claude.fork) throw new Error('The Claude adapter cannot resume a session')
+  const { spec } =
+    kind === 'claude-new'
+      ? await claude.launch({ ...req, nativeId: sessionId })
+      : kind === 'claude-resume'
+        ? await claude.resume({ ...req, nativeId: from! })
+        : await claude.fork({ ...req, fromNativeId: from!, nativeId: sessionId })
+
+  const config = await getResolvedConfig(opts.cwd)
+  const skills = isSideloadBlocked() ? [] : await bundledSkillsArgsProvider([], cwd, true)
+  const pluginDir = skills[skills.indexOf('--plugin-dir') + 1]
+  const args = terminalArgv({
+    base: spec.args,
+    ready,
+    model: opts.bootOverride?.model ?? config.model,
+    effort: opts.bootOverride?.effort ?? config.effort,
+    ...(skills.includes('--plugin-dir') ? { pluginDir: await nearestReal(pluginDir) } : {}),
+    ...(kind === 'claude-new' && prompt ? { prompt } : {})
+  })
+  const refusal = await checkFinal(args, ready, cwd)
+  if (refusal) return { refusal }
+  announce()
+  return { program, args, ready }
+}
+
 async function createPtyUnguarded(
   opts: CreateOpts,
   deps: CreatePtyDeps,
@@ -1970,13 +2149,16 @@ async function createPtyUnguarded(
   // Automations P6: tells a worker's start that its process exists; `false` when it was given up.
   let workerSpawned: (() => boolean) | undefined
   let injectedDirs: string[] = []
-  if (kind === 'claude-new' || kind === 'claude-resume' || kind === 'claude-fork') {
+  const bot = restoreFailure
+    ? null
+    : await botCommandLine(opts, kind, () => announceLaunch(launch, opts.sessionKey ?? id))
+  if (bot) {
+    command = 'args' in bot ? bot.program : ''
+    args = 'args' in bot ? bot.args : []
+  } else if (kind === 'claude-new' || kind === 'claude-resume' || kind === 'claude-fork') {
     const claudePath = await resolveClaudePath()
     if (!claudePath) {
-      throw new Error(
-        'Could not find the `claude` CLI on PATH or in common install locations. ' +
-          'Install it via `npm install -g @anthropic-ai/claude-code` (or your preferred method) and restart the app.'
-      )
+      throw new Error(CLAUDE_NOT_FOUND)
     }
     command = claudePath
     // App-managed base args per kind: the session-identity argv of the Claude adapter's
@@ -2336,11 +2518,19 @@ async function createPtyUnguarded(
     (kind === 'claude-resume' || kind === 'claude-new' || kind === 'claude-fork') &&
     !!opts.cwd &&
     !existsSync(opts.cwd)
-  const noClaude = wantedDirMissing || restoreFailure !== null
+  const botRefusal = bot && 'refusal' in bot ? bot.refusal : null
+  const noClaude = wantedDirMissing || restoreFailure !== null || botRefusal !== null
+  /** Whoever asked for this session hears at once why it does not start, and not after a minute. */
+  const tellRefused = (refusal: BotRefusal): void => {
+    if (opts.sessionKey) spawnFailures?.failed(opts.sessionKey, refusalError(refusal))
+  }
+  if (botRefusal) tellRefused(botRefusal)
   if (noClaude) {
     const notice = restoreFailure
-      ? buildRestoreFailedNotice(opts.cwd ?? '', restoreFailure.message)
-      : buildMissingDirNotice(opts.cwd ?? '')
+      ? buildRestoreFailedNotice(opts.cwd ?? '', restoreFailure.message, restoreFailure.reason)
+      : botRefusal && !wantedDirMissing
+        ? buildBotRefusalNotice(refusalText(botRefusal))
+        : buildMissingDirNotice(opts.cwd ?? '')
     runCommand = notice.command
     runArgs = notice.args
     runCwd = os.homedir()
@@ -2357,7 +2547,7 @@ async function createPtyUnguarded(
   // The retry below only ever applies to a spawn that carried the COMPANION's plugin dir.
   const companionInjected =
     !!companionPlan && !noClaude && injectedDirs.includes(companionPlan.pluginDir)
-  const spawnOpts = {
+  let spawnOpts = {
     name: 'xterm-256color',
     cwd: runCwd,
     cols: opts.cols,
@@ -2369,8 +2559,35 @@ async function createPtyUnguarded(
   const firstHost = hostGeneration()
   // S-5b: only main registers an agent terminal (`createTerminalPty`), so no window asked for it.
   const background = opts.terminal?.origin === 'agent'
-  const pty = spawn(runCommand, runArgs, { ...spawnOpts, ptyId: id, background })
-  await pty.whenSpawned
+  const open = async (): Promise<ReturnType<typeof spawn>> => {
+    const opened = spawn(runCommand, runArgs, { ...spawnOpts, ptyId: id, background })
+    await opened.whenSpawned
+    return opened
+  }
+  /** The bot's session that is to run here, until the system does not start it. */
+  let botRuns = bot && 'args' in bot && !noClaude ? bot.ready : undefined
+  let pty: ReturnType<typeof spawn>
+  try {
+    if (botRuns) {
+      spawnOpts = { ...spawnOpts, cwd: await enterFolder(botRuns) }
+      ;[runCommand, runArgs] = withRealFolder(botRuns, runCommand, runArgs)
+    }
+    pty = await open()
+  } catch (e) {
+    if (!botRuns) throw e
+    // Automations P8 S-10: a terminal that says what happened, not one that never opens.
+    console.error('[bots] a session did not start', e)
+    await dropStart(botRuns)
+    const refusal = startFailed(botRuns, e)
+    tellRefused(refusal)
+    const notice = buildBotRefusalNotice(refusalText(refusal))
+    botRuns = undefined
+    runCommand = notice.command
+    runArgs = notice.args
+    runCwd = os.homedir()
+    spawnOpts = { ...spawnOpts, cwd: runCwd }
+    pty = await open()
+  }
 
   const spawnedAt = Date.now()
   const rec: PtyRec = {
@@ -2453,9 +2670,19 @@ async function createPtyUnguarded(
     resolveSessionReadyWaiters(opts.sessionKey)
   }
 
+  // Automations P8 S-4: a Talk that is read only here says so in its first line, and in the window, because
+  // Claude's own screen covers that line.
+  const readOnly = botRuns && talkReadOnlyText(botRuns)
+  if (readOnly) {
+    inject(id, `\x1b[33m${readOnly.replaceAll('\n', '\r\n')}\x1b[0m\r\n`)
+    getWindow()?.webContents.send('bots:readOnly', talkNotice(botRuns!))
+  }
+
   // T389: the process behind `rec.pty` can be replaced ONCE by the sideload retry (below), so
   // the data and exit handlers are attached per process rather than once per record.
   let firstTail = ''
+  /** What a bot's session said first: on Linux, why the system did not run its program. */
+  let botSaid = ''
   let blockedTimer: ReturnType<typeof setTimeout> | null = null
 
   /** The end of this PTY. Runs exactly once, whichever way it ends. */
@@ -2463,6 +2690,7 @@ async function createPtyUnguarded(
     releaseCompanionSpawn(companionOwner, 'pty-exit')
     // After the sideload retry above, which respawns from the same argv.
     removeSpilledPromptFiles(id)
+    if (bot && 'args' in bot) void sessionEnded(bot.ready)
     // BUG-70 §3.2: the fact travels WITH the event rather than suppressing it —
     // other `pty:exit` consumers (pre-prompt gate, prompt submitter, helper-pane
     // watch) still need the cancel signal on a park. `reason` absent on the wire
@@ -2638,6 +2866,7 @@ async function createPtyUnguarded(
       // Looked up per chunk because an operator terminal's model can appear mid-life (T481).
       if (terminalRec) ownModel()?.write(data)
       if (!isRetry && companionInjected) firstTail = (firstTail + data).slice(-2048)
+      if (botRuns && botSaid.length < 1024) botSaid += data
     })
 
     proc.onResized((cols, rows) => {
@@ -2663,6 +2892,14 @@ async function createPtyUnguarded(
         })
       ) {
         void respawnWithoutSideload(evt)
+        return
+      }
+      const notRun = botRuns && !evt.hostRestart && programNotRun(botRuns, evt.exitCode, botSaid)
+      if (notRun) {
+        tellRefused(notRun)
+        inject(id, `${refusalText(notRun).replaceAll('\n', '\r\n')}\r\n`)
+        // The window shows nothing that comes after the end.
+        flush(id, () => finalizeExit(evt))
         return
       }
       finalizeExit(evt)

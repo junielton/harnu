@@ -270,6 +270,17 @@ export interface RoadmapCard {
    */
   dispatchedBy?: string
   /**
+   * Automations P8 S-3: the bot that created, edited or submitted this card. Whoever submits it, it starts
+   * that bot's child, behind the gate. Only the operator clears it: Allow on a manifest that lists the
+   * card, or the confirm of Dispatch on the board. `update_card` refuses it.
+   */
+  botWrote?: string
+  /**
+   * The bot that put the card in its column, with `move_card` or as the one whose child it started. Gone with
+   * the next move that is not a bot's. A worker (P6) does not wake for such a move. `update_card` refuses it.
+   */
+  botMoved?: string
+  /**
    * Missions v4 S-10: the mission, milestone and step this card is the dispatched work of. Stamped
    * ONLY by Harnu when a step is dispatched (`missions/cards.ts`), never by a verb: `update_card`
    * refuses all three. A card with none of them is an ordinary board card.
@@ -398,6 +409,21 @@ function readFields(inner: string): RawFields {
   return { scalars, provenance }
 }
 
+/** {@link RoadmapCard.botWrote} of a card whose mark cannot be read: some bot's, and no bot has this id. */
+export const UNKNOWN_BOT = '?'
+
+/**
+ * Automations P8 S-3: the bot whose mark a card has. Harnu writes one line and takes the whole line away
+ * again, so anything else (two lines, an empty or a quoted one) is somebody's work, and counts as a bot's.
+ */
+function readBotMark(inner: string, key: 'botWrote' | 'botMoved'): string | undefined {
+  const isMark = new RegExp(`^\\W*${key}\\W*:`, 'i')
+  const marks = inner.split(/[\r\n\u0085\u2028\u2029]+/).filter((l) => isMark.test(l))
+  if (marks.length === 0) return undefined
+  const id = new RegExp(`^${key}: ([A-Za-z0-9_?-]+)$`).exec(marks[0])?.[1]
+  return marks.length === 1 && id && id !== 'null' ? id : UNKNOWN_BOT
+}
+
 /** Coerce a raw provenance child map into a fail-closed {@link CardProvenance} (§0). */
 function readProvenance(fm: RawFields, hasBlock: boolean): CardProvenance {
   const rawAuthor = unquote(fm.provenance.get('author') ?? '').toLowerCase()
@@ -444,6 +470,7 @@ export function parseCard(content: string, slug: string): RoadmapCard {
       deps: [],
       provenance: { author: 'agent', assumed: true },
       body: content,
+      botWrote: UNKNOWN_BOT,
       malformed: true
     }
   }
@@ -485,6 +512,8 @@ export function parseCard(content: string, slug: string): RoadmapCard {
   const approved = unquote(fm.scalars.get('approved') ?? '') || undefined
   const approvedBodyHash = unquote(fm.scalars.get('approvedBodyHash') ?? '') || undefined
   const dispatchedBy = readOptionalScalar(fm, 'dispatchedBy')
+  const botWrote = readBotMark(doc.inner, 'botWrote')
+  const botMoved = readBotMark(doc.inner, 'botMoved')
   // Missions v4 S-10: read like `session` — blank or `null` degrades to absent.
   const mission = readOptionalScalar(fm, 'mission')
   const milestone = readOptionalScalar(fm, 'milestone')
@@ -515,6 +544,8 @@ export function parseCard(content: string, slug: string): RoadmapCard {
     ...(approved ? { approved } : {}),
     ...(approvedBodyHash ? { approvedBodyHash } : {}),
     ...(dispatchedBy ? { dispatchedBy } : {}),
+    ...(botWrote ? { botWrote } : {}),
+    ...(botMoved ? { botMoved } : {}),
     ...(mission ? { mission } : {}),
     ...(milestone ? { milestone } : {}),
     ...(step ? { step } : {}),
@@ -885,8 +916,11 @@ export function updateFrontmatterFields(
 
   for (const key of keys) {
     const value = updates[key]
+    if (value !== null && hasLineBreak(value)) throw new Error(`a line break in ${key}`)
     const lineRe = new RegExp(`^${escapeRegExp(key)}:[ \\t]*.*$`)
     const idx = innerLines.findIndex((l) => lineRe.test(l))
+    // Every line of the key: a reader takes the last one.
+    innerLines = innerLines.filter((l, i) => i === idx || !lineRe.test(l))
     if (value === null) {
       if (idx !== -1) innerLines.splice(idx, 1)
       continue
@@ -1016,6 +1050,10 @@ export const CARD_CONTROLLED_FIELDS = [
   'approvedBodyHash',
   // Automations P5 S-12: written only by the manifest stamp, beside `approved`.
   'dispatchedBy',
+  // Automations P8 S-3: written by Harnu when a bot writes the card, cleared by the operator only.
+  'botWrote',
+  // The same, for the move that put the card in its column.
+  'botMoved',
   // Missions v4 S-10: stamped by Harnu when a step is dispatched (`missions/cards.ts`).
   'mission',
   'milestone',
@@ -1040,9 +1078,34 @@ export type CardSetError =
   | { ok: false; code: 'SUBSTRATE_LOCKED' }
   | { ok: false; code: 'INVALID_VALUE'; field: string; detail: string }
 
+/** Whether `v` holds a control character or a line separator: in frontmatter, the start of another field. */
+export function hasLineBreak(v: string): boolean {
+  // eslint-disable-next-line no-control-regex
+  return /[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u2028\u2029]/.test(v)
+}
+
+/** The longest `parent`, `priority`, `spec`, `prd` or `adr` a card takes. */
+export const CARD_FIELD_MAX_CHARS = 500
+
 /** A single-line, non-empty string within `maxLen` (no `set` value may carry a newline). */
 function isPlainString(v: unknown, maxLen: number): v is string {
-  return typeof v === 'string' && v.trim().length > 0 && v.length <= maxLen && !v.includes('\n')
+  return typeof v === 'string' && v.trim().length > 0 && v.length <= maxLen && !hasLineBreak(v)
+}
+
+/**
+ * What is wrong with the text fields of a new card, or null. All of them become lines of frontmatter, so a
+ * line break in one would write a field nobody asked for.
+ */
+export function newCardProblem(
+  input: Pick<NewCardInput, 'title' | 'parent' | 'priority' | 'spec' | 'deps'>
+): string | null {
+  for (const key of ['title', 'parent', 'priority', 'spec', 'deps'] as const) {
+    const values = [input[key] ?? []].flat()
+    if (values.some(hasLineBreak)) return `${key} must be a single line`
+    if (key !== 'title' && key !== 'deps' && values.some((v) => v.length > CARD_FIELD_MAX_CHARS))
+      return `${key} must be at most ${CARD_FIELD_MAX_CHARS} characters`
+  }
+  return null
 }
 
 /**
@@ -1120,18 +1183,18 @@ export function planCardSet(input: {
       }
       updates.title = raw.trim()
     } else if (key === 'deps') {
-      if (!Array.isArray(raw) || !raw.every((d) => typeof d === 'string')) {
+      if (!Array.isArray(raw) || !raw.every((d) => typeof d === 'string' && !hasLineBreak(d))) {
         return {
           ok: false,
           code: 'INVALID_VALUE',
           field: key,
-          detail: 'deps must be an array of strings'
+          detail: 'deps must be an array of single-line strings'
         }
       }
       updates.deps = toFlowList(raw)
     } else {
       // parent | priority | spec | prd | adr — a plain single-line string.
-      if (!isPlainString(raw, 500)) {
+      if (!isPlainString(raw, CARD_FIELD_MAX_CHARS)) {
         return {
           ok: false,
           code: 'INVALID_VALUE',
@@ -1288,6 +1351,7 @@ export function buildNewCardContent(input: NewCardInput): string {
   lines.push(`  author: ${input.provenance.author}`)
   lines.push(`  at: ${input.provenance.at}`)
   if (input.provenance.branch) lines.push(`  branch: ${input.provenance.branch}`)
+  if (lines.some(hasLineBreak)) throw new Error('a line break in a field of a card')
   lines.push('---')
   lines.push('')
   lines.push(input.body.trim())

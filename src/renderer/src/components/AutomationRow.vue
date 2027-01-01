@@ -46,15 +46,22 @@ function subjectIcon(subject: Subject): Node {
 /**
  * The automation rows of one card (design.md §6 "Automations (takeover)" → "Row"). Each row is 48
  * high, the whole row one button that opens the automation: avatar 24 with the subject's icon ·
- * the name (one line, ellipsis, the full name in its tooltip) over "{when} · {where}" (or, in
- * the warning colour, "Skill not found: /name" when the prompt names a skill that did not stage) · the
+ * the name (one line, ellipsis, the full name in its tooltip; a bot's routine has the bot's avatar after it) over "{when} · {where}" (or, in
+ * the warning colour, "Skill not found: /name" when the prompt names a skill that did not stage, or why a
+ * bot's routine does not run or which worker it waits for) · the
  * 14-day bars · a 58 px right slot. An off row sits at 55%, everything except the word.
  *
  * One instance draws every row of a card, not one per row: 50 automations make about 100 rows,
  * and a component instance per row was a sixth of the open's time (AC-12).
  */
-import type { AutomationRowModel } from '../lib/automations-view'
+import type { AutomationRowModel, Translate } from '../lib/automations-view'
+import { useI18n } from 'vue-i18n'
+import { heldOf, type Held } from '../lib/bots-view'
+import { folderInitial } from '../lib/folder-hue'
+import { useBotsStore } from '../stores/bots'
 import { vBars } from './ui/DayBars.vue'
+
+const { t } = useI18n()
 
 defineProps<{
   rows: AutomationRowModel[]
@@ -66,6 +73,14 @@ defineProps<{
   barsLabels: string[]
 }>()
 defineEmits<{ open: [id: string] }>()
+
+/** Automations P8: the bot this routine belongs to, while that bot is there. */
+const ownerOf = (row: AutomationRowModel): { name: string; hue: string } | undefined =>
+  row.automation.ownerBot ? useBotsStore().owners.get(row.automation.ownerBot) : undefined
+
+/** Automations P8: why this routine of a bot does not start, or which worker it waits for. */
+const heldRow = (row: AutomationRowModel): Held | undefined =>
+  row.automation.ownerBot ? heldOf(row.automation, t as Translate, row.folder) : undefined
 
 function tone(row: AutomationRowModel): 'green' | 'red' | undefined {
   return row.slot.kind === 'running' ? 'green' : row.slot.kind === 'paused' ? 'red' : undefined
@@ -92,14 +107,41 @@ function tone(row: AutomationRowModel): 'green' | 'red' | undefined {
       :class="{ 'opacity-55': row.off }"
     />
     <span class="flex min-w-0 flex-1 flex-col" :class="{ 'opacity-55': row.off }">
+      <span v-if="ownerOf(row)" class="flex min-w-0 items-center gap-1.5">
+        <span
+          data-dsqa-part="automation-name"
+          class="truncate text-[12.5px] leading-[18px] font-medium text-text"
+          :title="row.automation.name"
+          >{{ row.automation.name }}</span
+        >
+        <span
+          role="img"
+          data-dsqa-part="owner"
+          class="automation-row-owner"
+          :class="`fh-${ownerOf(row)!.hue}`"
+          :title="$t('automations.ownedBy', { bot: ownerOf(row)!.name })"
+          :aria-label="$t('automations.ownedBy', { bot: ownerOf(row)!.name })"
+          >{{ folderInitial(ownerOf(row)!.name) }}</span
+        >
+      </span>
       <span
+        v-else
         data-dsqa-part="automation-name"
         class="truncate text-[12.5px] leading-[18px] font-medium text-text"
         :title="row.automation.name"
         >{{ row.automation.name }}</span
       >
       <span
-        v-if="warns?.[i]"
+        v-if="heldRow(row)"
+        data-dsqa-part="automation-caption"
+        :data-warn="heldRow(row)!.warn ? '' : undefined"
+        class="truncate text-[11px] leading-4"
+        :class="heldRow(row)!.warn ? 'text-warning' : 'text-text-3'"
+        :title="heldRow(row)!.text"
+        >{{ heldRow(row)!.text }}</span
+      >
+      <span
+        v-else-if="warns?.[i]"
         data-dsqa-part="automation-caption"
         data-warn=""
         class="truncate text-[11px] leading-4 text-warning"
@@ -160,6 +202,19 @@ function tone(row: AutomationRowModel): 'green' | 'red' | undefined {
 .automation-row-avatar {
   background: color-mix(in srgb, var(--fh) 18%, transparent);
   color: var(--fh);
+}
+.automation-row-owner {
+  display: flex;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fh) 18%, transparent);
+  color: var(--fh);
+  font-size: 10px;
+  font-weight: 700;
 }
 .automation-row-avatar > svg {
   width: 13px;

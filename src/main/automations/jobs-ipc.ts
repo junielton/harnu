@@ -10,12 +10,14 @@
 import { app, ipcMain, type BrowserWindow } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { existsSync, promises as fs } from 'node:fs'
+import { homedir } from 'node:os'
 import * as path from 'node:path'
 import { sanitizeSpawnEnv } from '../appimage-env'
 import { deliverUserTurn } from '../browser/page-delivery'
 import { resolveClaudePath } from '../claude-cli'
 import { getResolvedConfig, resolveClaudeBootArgs } from '../claude-config'
 import { scanFolders } from '../claude-reader'
+import { maybeOfBot, ordinaryStarts } from '../bots/bot-sessions'
 import type { CommandBridge } from '../command-bridge'
 import { encodePathToSlug } from '../../shared/claude-slug'
 import { fleetTranscriptLocator } from '../fleet-index'
@@ -37,6 +39,7 @@ import {
   resolveSessionAlias,
   waitForSessionReady
 } from '../pty'
+import { runsUnderWay, workerTurnsChanged } from '../scheduler-shell'
 import { settingsNameEndpoint } from '../startup-mode'
 import { getTelemetryPayload } from '../telemetry-store'
 import { isPinnedFolder, readUserProjects } from '../user-projects'
@@ -46,7 +49,7 @@ import { workerLocalDeps } from './event-sources-wiring'
 import { workerGithubDeps } from './github-sources-wiring'
 import { refreshNeeds, setWorkerNeeds } from './ipc'
 import { currentSession, retryOf, type Retry } from './jobs-core'
-import { chooseSession, readFolderChanges } from './jobs-folder'
+import { chooseSession, readFolderChanges, sameFolder } from './jobs-folder'
 import {
   createJobEngine,
   type ActAnswer,
@@ -265,7 +268,14 @@ async function folderOfSession(sessionId: string): Promise<string | undefined> {
 const deniedFolders = async (): Promise<string[]> =>
   (await readUserProjects()).projects.filter((p) => p.agentDenied === true).map((p) => p.path)
 
-const mayReadTranscript = createTranscriptGate({ folderOf: folderOfSession, deniedFolders })
+const inReadableFolder = createTranscriptGate({ folderOf: folderOfSession, deniedFolders })
+
+/** Where a session is not known, only a bot whose records say nothing of their place can own it. */
+const ofBot = async (sessionId: string, folder?: string): Promise<boolean> =>
+  maybeOfBot(sessionId, (await folderOfSession(sessionId)) ?? folder ?? path.parse(homedir()).root)
+
+const mayReadTranscript: JobEngineDeps['mayReadTranscript'] = async (sessionId, folder) =>
+  (await inReadableFolder(sessionId, folder)) && !(await ofBot(sessionId, folder))
 
 /** A plain file beside the app (`claude --system-prompt-file` reads it), as Your move's are. */
 const summaryPromptPath = (): string =>
@@ -397,9 +407,11 @@ export function registerWorkers(
   })
   cleanups.push(() => summarizer.closeAll())
 
+  // Named as no bot's (P8): a start that names nothing is refused while a bot's child is awaited.
+  const starts = ordinaryStarts(bridge)
   const startSession = createWorkerStarter({
     dispatch: (folder, prompt) =>
-      bridge.dispatch('session.dispatchCard', { folderPath: folder, prompt }),
+      starts.dispatch('session.dispatchCard', { folderPath: folder, prompt }),
     park: (row) => void park(row, true),
     // The window may only not have loaded a pinned folder yet: adding it again would replace its entry.
     adopt: async (folder) => {
@@ -420,10 +432,14 @@ export function registerWorkers(
       for (const s of liveSessionFolders()) {
         where.set(spawnedSessionId(s.sessionKey) ?? s.sessionKey, s.cwd)
       }
-      return [...getTaskStates()].flatMap(([sessionId, state]) => {
+      const states = getTaskStates()
+      const working = [...states].flatMap(([sessionId, state]) => {
         const folder = where.get(sessionId)
         return state === 'working' && folder ? [{ sessionId, folder }] : []
       })
+      // A run of an automation works from its start on, also before its first hook says so.
+      const starting = runsUnderWay().filter((r) => !r.sessionId || !states.has(r.sessionId))
+      return [...working, ...starting.map((r) => ({ sessionId: '', ...r }))]
     },
     folderExists: (folder) => existsSync(folder),
     folderBlocked: async (folder) => isBlockedBy(folder, await deniedFolders()),
@@ -455,6 +471,7 @@ export function registerWorkers(
       return lines
     },
     mayReadTranscript,
+    ofBot,
     // The folder it was started in decides its settings, not where its last command ran.
     summarize: async (req) =>
       summarizer.summarize({
@@ -486,16 +503,23 @@ export function registerWorkers(
     schedule: (fn, ms) => void setTimeout(fn, ms),
     noteWake: noteWorkerWake,
     readChanges: readFolderChanges,
-    // A session of an automation's run holds no Harnu verbs, so it could never answer.
-    askSession: async (folder, prefer, own) =>
-      chooseSession(
-        heldClaudeSessions().filter(
-          (s) => !s.sessionId.startsWith('synthetic-') && !isTickSession(s.sessionId)
-        ),
+    // A session of an automation's run holds no Harnu verbs, and a bot's none that reaches a worker, so
+    // neither could answer.
+    async askSession(folder, prefer, own) {
+      const held = heldClaudeSessions().filter(
+        (s) =>
+          !s.sessionId.startsWith('synthetic-') &&
+          !isTickSession(s.sessionId) &&
+          sameFolder(s.folder, folder)
+      )
+      const bots = await Promise.all(held.map((s) => maybeOfBot(s.sessionId, s.folder)))
+      return chooseSession(
+        held.filter((_, i) => !bots[i]),
         folder,
         prefer,
         own
-      ),
+      )
+    },
     log: (line) => console.warn(line)
   })
 
@@ -512,8 +536,15 @@ export function registerWorkers(
     )
 
     let timer: ReturnType<typeof setTimeout> | null = null
+    let turns = JSON.stringify(eng.holds().turns)
     cleanups.push(
       eng.onChange(() => refreshNeeds()),
+      eng.onChange(() => {
+        const now = JSON.stringify(eng.holds().turns)
+        if (now === turns) return
+        turns = now
+        workerTurnsChanged()
+      }),
       eng.onChange(() => {
         timer ??= setTimeout(() => {
           timer = null
@@ -649,6 +680,12 @@ export function registerWorkers(
   ipcMain.handle('workers:brief', async (_e, req: unknown): Promise<string> => {
     const ask = briefRequestOf(req)
     return ask ? (await opened).handOffBrief(ask) : ''
+  })
+  // Asked as the dialog opens, so it says so before anything is typed. `workers:start` judges it again.
+  ipcMain.handle('workers:handOffRefusal', async (_e, req: unknown) => {
+    const r = isObject(req) ? req : {}
+    const sessionId = text(r.sessionId)
+    return sessionId ? (await opened).handOffRefusal(sessionId, text(r.folder)) : null
   })
   onJob('workers:end', (eng, id) => eng.end(id))
   onJob('workers:stop', (eng, id) => eng.stop(id))

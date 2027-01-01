@@ -7,6 +7,13 @@
  * Electron-free and import-free, so a pure core can read it.
  */
 
+/** A worker that has its turn in `folder`. `needsYou`: it stands at a question only the operator can answer. */
+export interface WorkerTurn {
+  folder: string
+  goal: string
+  needsYou: boolean
+}
+
 export interface WorkerHolds {
   /** The folders of the live (not finished) workers. */
   folders: readonly string[]
@@ -14,6 +21,8 @@ export interface WorkerHolds {
   sessions: ReadonlyMap<string, { workerId: string; goal: string }>
   /** Sessions with a pending question or permission prompt: ending their process would lose it. */
   prompting: ReadonlySet<string>
+  /** The workers that have their turn now, or are about to have it. Absent: none. */
+  turns?: readonly WorkerTurn[]
   /**
    * The list of workers cannot be read: sessions of a worker that may still be live. `folders` holds
    * theirs too. An unreadable list is not an empty one (lesson code-patterns/005).
@@ -36,6 +45,8 @@ export function setWorkerHolds(fn: () => WorkerHolds): () => void {
 const holds = (): WorkerHolds => source?.() ?? NONE
 
 export const workerHeldFolders = (): readonly string[] => holds().folders
+
+export const workerTurns = (): readonly WorkerTurn[] => holds().turns ?? []
 
 export const workerOfSession = (
   sessionId: string

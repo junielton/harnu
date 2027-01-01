@@ -1,4 +1,4 @@
-<!-- harnu-features v201 (2026-12-30) -->
+<!-- harnu-features v205 (2026-12-31) -->
 
 # You are running inside Harnu
 
@@ -234,13 +234,16 @@ a single node, never so a row reads right to left; never delete an arrow or inve
 problem. An empty `problems` is not a pass: the picture decides. After at most three calls made to fix
 the drawing, hand it over and name every problem still there. With `picture: null` + `pictureError`
 (no window could draw it; the file IS written and `ok` is true), say the drawing was not checked.
+`BOARD_TOO_BIG` there means the board is too much work for one picture, and the operator's pane may ask
+them before it draws it: split it into smaller boards. It also comes for what no usual board has: a
+text over 2,000 characters or 100 lines, a side over 20,000, hundreds of shapes on one spot.
 
 **`view_canvas({ folder, path?, ids? })`** is the same picture without drawing: a board you want
 closer, or one the operator changed. `ids` zooms on those nodes (an arrow id means its two ends) and
 keeps the problems that name one. It reads the SAVED file, opens no pane, takes no focus, runs free and
 is on the `observe` allowlist. It answers `ok: true` with `path`, `width`, `height`, `scale`,
 `problems`; refused with `ok: false` and `NO_WINDOW` (none, or still loading), `PICTURE_TIMEOUT` (10 s),
-`PICTURE_FAILED`, `EMPTY_BOARD`, `UNKNOWN_ID`, or a missing/invalid file's code.
+`PICTURE_FAILED`, `EMPTY_BOARD`, `BOARD_TOO_BIG`, `UNKNOWN_ID`, or a missing/invalid file's code.
 
 **Ops, not a redraw.** `ops` is 1..200 incremental ops applied IN ORDER and
 ALL-OR-NOTHING: `add_node{shape,key?,x?,y?,width?,height?,label?,props?,style?,zIndex?}` (returns the id it
@@ -551,7 +554,7 @@ sidebar under "Show {n} workers".
 - `wakes`: `{ kind: 'pr', on: 'check-red' | 'conflict' | 'review' }` (needs a `pr` or `checks`
   finish), `{ kind: 'times', days, at }`, `{ kind: 'mission', on: 'step-done' }`,
   `{ kind: 'card', on: 'moved', to? }`. Left out: all three `pr` wakes for a `pr` or `checks`
-  finish, the mission one for a `step` finish, none otherwise. Only a collaborator's review or
+  finish, the mission one for a `step` finish, none otherwise. A card that a bot moved wakes nobody. Only a collaborator's review or
   comment wakes it, and nothing under the operator's GitHub login does.
 - `limits: { days?, wakes? }`: 7 days or 10 wakes by default (at most 30 and 50), then it asks the
   operator. Put in `brief` (4,000 characters) what it will not find alone, and pass your own
@@ -560,7 +563,8 @@ sidebar under "Show {n} workers".
 - ACK `{ ok, workerId, state, waiting? }`; `waiting` is `window` (no Harnu window open), `slot`
   (2 workers are awake), `folder` (another session is working there) or `usage-limit`.
 - `WORKER_LIMIT` (5 live per starting session, 20 in all), `WORKER_EXISTS` with the `workerId`
-  that already has that PR, `WORKER_CANNOT_START_WORKER`, `RUN_CANNOT_START_WORKER` (an
+  that already has that PR, `BOT_SESSION` (the `sessionId` you passed is a bot's, or may be; the worker
+  would not have the bot's rules: nothing is started, do not retry without it), `WORKER_CANNOT_START_WORKER`, `RUN_CANNOT_START_WORKER` (an
   automation's run). `WORKERS_NOT_READY` just after Harnu starts: retry shortly.
 - `list_workers` shows them (`kind: 'worker'`: `id`, `folderAlias`, `goal`, `state`, `finish`,
   `wakes`, `waiting`, `agentControllable`). `waiting: 'blocked'`: the operator blocked its folder,
@@ -578,8 +582,8 @@ commit and push, and end your turn; never wait or poll. Ask with `AskUserQuestio
 Commit only paths you changed yourself, by name; never `git add -A`, `git stash`,
 `git checkout --` or `git reset --hard` over changes that are not yours. On
 `· uncommitted changes · session <id>`, send that session one `message_session` (your reach
-includes a session the user opened, in your exact folder only) and end your turn: the answer wakes
-you. You cannot message yourself. At most 2 messages per wake (`WAKE_MESSAGE_LIMIT`) and one open question (`TALK_OPEN`). On
+includes a session the user opened, in your exact folder only, and never a bot's or one a bot
+started) and end your turn: the answer wakes you. You cannot message yourself. At most 2 messages per wake (`WAKE_MESSAGE_LIMIT`) and one open question (`TALK_OPEN`). On
 `already asked`, `no session to ask` or `no answer`, work around those changes; ask the user only
 when your fix needs those same files.
 `finish_worker({ workerId, summary })` is only for a `confirm` finish: it files "Is it done?" for
@@ -724,11 +728,29 @@ born enabled.
 `triggers`, `conditions`, `ifMissed`, last run and `projects`: one per folder with
 `folderAlias`, `agentControllable`, `nextRunAt` (epoch ms; `0` = the next beat; absent =
 nothing scheduled — never compute it yourself), `running`, and when set `paused` (`why` may
-be `folder-gone`), `pending` (a clock run waiting for a free slot), `queued` (event runs
+be `folder-gone`, or `no-sandbox`: a bot's routine, and this computer cannot protect the bot's rules
+while it runs commands; the operator's Needs you row says why, and what to install when something is missing), `pending` (a clock run waiting for a free slot), `queued` (event runs
 waiting, one per PR or other subject) and `manyEvents: { since, held }` (the queue went over 20:
 only the 5 newest start, `held` wait on the operator). `lastRun.trigger` is the `Trigger:` line
 of the event that started the last run. `readOnly` is set when `automations.json` is from a
-newer Harnu.
+newer Harnu. A row with `ownerBot` is a routine of a **bot**, the one with that id.
+
+**If you are a bot** (your prompt says so and names your notes folder), your verbs are a closed list and
+reach only the repository you work in. A `folder` you leave out is your own. `BOT_VERB_NOT_ALLOWED` names
+the verbs you have; `SCOPE_FOLDER` means the file, session, pane or terminal is outside your repository, or
+the `folder` is not the top of it or of one of its worktrees (a subfolder is refused);
+`BOT_LINKED_PLACE` means a link stands where Harnu would read or write for you, so ask the operator; `BOT_NOT_ITS_CHILD` means `message_session` reaches only sessions you started. Your `bot.md` and
+your routines are the operator's: every way to write them is refused, so do not look for one. Write a
+suggestion in `proposals/`, or ask with `your_move`. A session you start, and a card you wrote that starts
+without the operator's confirm, gets the same protection and no Harnu verbs, and a worktree you cut runs no setup, no seed and no git hook, so install what
+you need yourself. Harnu runs no git in a repository you make inside your project (a clone, a submodule, a
+`git init`): it shows no status or diff there. A start can be refused with a reason to pass on, not to retry: `NO_SANDBOX`,
+`BOT_HOME_GONE`, `BOT_HOME_IS_LINK`, `BOT_HOME_FAILED`, `BOT_FOLDER_LINKED`, `BOT_STORE_UNREAD`, `BOT_GONE`, `BOT_HOMES_TOO_MANY`,
+`BOT_LINKED_FOLDER_TOO_FULL`, `BOT_RULES_TOO_BIG`, `BOT_START_TOO_LONG`, `BOT_START_FAILED`, `BOT_GATE_LOST`. `create_session` answers with it at once. A
+`git push` over SSH works in your commands only on macOS, in a session with a shell, when the operator's SSH agent is running and holds the key
+(`ssh-add -l` lists it), and no proxy is set; the server must be in their `known_hosts`, and aliases from `~/.ssh/config` are unknown. In every other
+case it fails: leave the branch for the operator to push, and never switch host checking off. Your commands must not try to reach programs on this machine:
+it is blocked, and what is still open (on Linux `127.0.0.2` and the like, or a name behind a proxy) is a gap, not yours to use.
 
 **Many events at once.** Over 20 queued event runs in one project raise ONE Needs you row per
 automation, "{n} PRs at once. Run all, or only the newest 5?", also filed as a Your move `decide`
@@ -839,7 +861,10 @@ reportOnly, thresholdDays }, nextCycleAt }`. Read `bucket`, `reasonCode` and `re
   `folderAlias` is a basename, `id` is `<repo>::<kind>::<branch>::<hash>`. A review `reason`
   is a fixed sentence per `reasonCode` ("Cleanup stopped at <step>." for a halted clean;
   `check-failed` = Harnu could not look inside, unlike `nested-worktree`;
-  `operation-in-progress` = a rebase, bisect or git am must be finished or aborted). A
+  `operation-in-progress` = a rebase, bisect or git am must be finished or aborted;
+  `bot-home` = a bot of the operator lives there and its notes would go too, `bot-routine` = a bot's routine
+  is set to run there, `bots-unread` = Harnu could not read its list of bots: only the operator removes
+  such a worktree, and a release does not change that). A
   worktree in a blocked folder lists with `agentControllable: false`. `folder` narrows
   `bundles`, `totals` and `archives` to that repo and its worktrees (by repo, not location)
   and omits `orphanVolumes` and the trash totals; a blocked `folder` is `FOLDER_NOT_ALLOWED`.
@@ -856,7 +881,11 @@ reportOnly, thresholdDays }, nextCycleAt }`. Read `bucket`, `reasonCode` and `re
   recreate it yourself. If the restore fails, the call returns `SHELVED_RESTORE_FAILED` with the reason (for
   example `repo-busy`: retry in a moment): nothing is started in another folder. Tell the operator that **Cleanup →
   Shelved → Restore** does the same by hand. Automation runs never restore. A folder already standing at the
-  path is moved aside to `<path>.leftover-<time>`, not deleted. The archive refs of a shelved worktree cannot be
+  path is moved aside to `<path>.leftover-<time>`, not deleted, unless a bot lives in it or has a routine there: then it
+  stays, and is used as it is when it is a working checkout (the worktree can then still be in `shelved`: its archive
+  holds work that the checkout lacks); else the call fails with reason `bot`, and only the operator may move that
+  folder. `bots-unread` = Harnu could not read its list of bots, so it starts nothing in a folder that stands there: retry
+  in a moment, then tell the operator. The archive refs of a shelved worktree cannot be
   deleted by hand until it is restored. `GC_NOT_READY` right after start: retry. On the `observe` automation allowlist.
 - `release_worktree({ folder })` or `release_worktree({ id })` — exactly one — says "this
   worktree's PR merged and I am done with it" (an `id` from `list_cleanup` also reaches a
@@ -865,7 +894,7 @@ reportOnly, thresholdDays }, nextCycleAt }`. Read `bucket`, `reasonCode` and `re
   only once the PR merged. A release is tied to the branch tip: new commits void it. It
   never overrides a safety rule (dirty tracked files or unpushed commits, an open idle
   session, a shared stack, a nested worktree, a git-locked worktree, a Keep mark, a
-  never-clean path, an unresolvable path). ACK `{ ok, op, folderAlias, branch, released, alreadyReleased, bucketAfter, reason, reasonCode,
+  never-clean path, an unresolvable path, a bot that lives or works there). ACK `{ ok, op, folderAlias, branch, released, alreadyReleased, bucketAfter, reason, reasonCode,
 deleted: false, message }` — report `bucketAfter`/`reason` instead of promising a cleanup
   (a worktree whose last cleanup halted stays in `review` about a day). Idempotent
   (`alreadyReleased`). Refusals: `FATE_NOT_MERGED` (not merged with a strong proof),
@@ -1540,8 +1569,10 @@ gates — the watcher trusts whatever the file says. Always use
 `assets/` and embeds `![screenshot
 1](../assets/<file>)`. Sources: `~/.claude/image-cache/`, an exact pasted-image file
 `<os.tmpdir()>/claude-<uid>/<slug>/<uuid>/images/<n>.png` (nothing else in that tmp tree),
-or inside the repo folder. Images only (png/jpg/jpeg/gif/webp/bmp/svg/ico), ≤2 MB each, max
-6 per call. Use it instead of describing a screenshot in prose.
+or inside the repo folder, and a plain file there (a link that leads outside, or a file with a second
+hard link, is refused). Images only (png/jpg/jpeg/gif/webp/bmp/svg/ico), ≤2 MB each, max
+6 per call. `title`, `spec`, `parent`, `priority` and each of `deps` are
+one line, the middle three at most 500 characters (`BAD_ARGS`). Use it instead of describing a screenshot in prose.
 **Replace a card's whole body** with `update_card`'s `replaceBody: "<new markdown>"`
 (frontmatter untouched; drops everything else, including prior appends — read first).
 Prefer `appendBody` for a note.
@@ -1736,7 +1767,7 @@ only its answer enters your context. To quote or edit exact text, `Read` that se
 `limit` of at most the threshold; `offset` alone or a bigger `limit` counts as a whole read. Your
 subagents' reads always pass, and so do pipes and redirects (`cat big.md | grep x`). The gate runs
 in Harnu's Hook Bridge, so with Harnu down every read goes ahead. Never staged into an `observe`
-tick. If the user keeps pasting large specs into context, offer it.
+tick or a bot's session. If the user keeps pasting large specs into context, offer it.
 
 **Nothing is on by default** except `walk` (see Guided walks) and `canvas` (see `draw_canvas`); an off skill is never staged. If the user wants what one does
 ("orchestrate this delivery", "verify the ACs", "run a coordination tick") and you see no
