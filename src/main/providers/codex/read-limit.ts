@@ -293,8 +293,12 @@ export function heldTo(
     (p) => real(resolve(cwd, fromHome(p)))
   )
   const before = entriesOf(own.files).map((e) => ({ ...e, at: foldersOf(e, cwd, more) }))
+  const mayWrite = (path: string): boolean => {
+    const within = allowed.filter((a) => isIn(path, a)).sort((a, b) => b.length - a.length)[0]
+    return within !== undefined && !PROTECTED.includes(relative(within, path).split(sep)[0]!)
+  }
   const after = before.map((e) => {
-    const stays = e.at.length > 0 && e.at.every((p) => allowed.some((a) => isIn(p, a)))
+    const stays = e.at.length > 0 && e.at.every(mayWrite)
     return e.access === 'write' && !stays ? { ...e, access: 'read' as const } : e
   })
   const files: Files = {}

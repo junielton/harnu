@@ -180,6 +180,24 @@ describe('what a thread is held to', () => {
     ).not.toHaveProperty([keeps('.git')])
   })
 
+  it('the repository’s own folders are read, also where the profile lets them be written', () => {
+    for (const files of [
+      { [cwd]: { '.': 'write', '.git': 'write', '.codex/skills': 'write' } },
+      { [cwd]: 'write', [keeps('.git')]: 'write', [keeps('.codex/skills')]: 'write' }
+    ]) {
+      const sent = JSON.stringify(held('folder', files).filesystem)
+      expect(sent).not.toContain('"write"')
+      expect(sent).toMatch(/\.git":"read"/)
+      expect(sent).toMatch(/\.codex\/skills":"read"/)
+    }
+    // The session's folder can be in one of them.
+    cwd = join(other, '.codex/worktrees/one')
+    mkdirSync(cwd, { recursive: true })
+    const sandbox = { ...NO_TMP, writable_roots: [other] }
+    const sent = held('ask', { [other]: 'write', [cwd]: 'write' }, { sandbox }).filesystem
+    expect(sent).not.toHaveProperty([cwd])
+  })
+
   it('a larger folder that may be written leaves the session’s own', () => {
     for (const larger of [':root', '/', root]) {
       expect(held('folder', { [larger]: 'write' }).filesystem).toEqual({
