@@ -606,6 +606,39 @@ test.describe('canvas box links on the board (links S-3)', () => {
     expect(made[0].props?.links).toBeUndefined()
     expect(saved('n-a').props?.links).toHaveLength(1)
   })
+
+  test('an export holds only what is drawn', async () => {
+    const long = card('PROJECTALPHA-1234567')
+    const notes = file('docs/private-notes/plan-for-the-year.md')
+    const secret = url('https://internal.example.com/team/page?token=SECRETQUERY')
+    const all = [long, notes, secret, pr('1234567'), ...twelve()]
+    await showBoard([
+      box('n-a', 0, 0, 280, 80, 'Card and file', [long, notes]),
+      box('n-b', 0, 120, 280, 80, 'Page', [secret, pr('1234567')]),
+      box('n-c', 0, 240, 132, 80, 'Behind', twelve())
+    ])
+    // In the pane the tooltip keeps the whole address.
+    await expect(chips('n-b').first()).toHaveAttribute('aria-label', secret.ref)
+    const svg = await exportSvg(join(folder, 'only-drawn.svg'))
+    const { drawn, titles } = await page.evaluate((text) => {
+      const doc = new DOMParser().parseFromString(text, 'image/svg+xml')
+      const words = (tag: string): string[] =>
+        [...doc.getElementsByTagName(tag)].map((el) => el.textContent ?? '')
+      return { drawn: words('text'), titles: words('title') }
+    }, svg)
+    for (const name of ['PROJECTALPHA-…', 'plan-for-the-…', 'internal.exam…', '#1234567']) {
+      expect(drawn).toContain(name)
+      expect(titles).toContain(name)
+    }
+    // A reference that is longer than what its chip says is nowhere in the file.
+    const whole = all.map((l) => l.ref).filter((ref) => !drawn.includes(ref) && ref.length > 7)
+    for (const ref of [...whole, 'SECRETQUERY', 'private-notes', 'team/page']) {
+      expect(svg, ref).not.toContain(ref)
+    }
+    for (const title of titles) {
+      expect(drawn.includes(title) || /^\d+ more links?$/.test(title), title).toBe(true)
+    }
+  })
 })
 
 // ── What opens ────────────────────────────────────────────────────────────────
