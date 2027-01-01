@@ -293,7 +293,7 @@ export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
   {
     id: 'reviewer-set-later',
     claim:
-      '`thread/settings/update` (experimental) with `approvalsReviewer: "user"`, from a second connection, holds for the next turns of an open thread, `/new` and `/clear` included, and is saved with the conversation. The answer to a later `thread/resume` says who reviews then.',
+      '`thread/settings/update` (experimental) with `approvalsReviewer: "user"`, from a second connection, holds for the next turns of an open thread, `/new`, `/clear` and one that `thread/read` cannot describe included, and is saved with the conversation. The answer to a later `thread/resume` says who reviews then.',
     evidence: `${RECHECKED}, R10`,
     recheck:
       'Run evals/t545-codex/run.sh with SCENARIOS=reviewer.mjs, then moves.mjs, against the new version.'

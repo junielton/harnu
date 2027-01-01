@@ -252,9 +252,13 @@ session's requests, not you." What ran in that time cannot be undone. The same l
 conversation was faster than Harnu. If Codex says that a model reviews that turn, the row says "A model answers this session's
 requests, not you." until the turn ends, and this line after it.
 
-If Harnu is back but Codex cannot say what its terminal has open, the row says this line too, and it can go on: a model may
-answer in a conversation Harnu could not look at. Harnu asks Codex again when a conversation starts to work there, and each time it
-tries to deliver a waiting message. From the turn after that, the conversation asks you.
+Sometimes Harnu is back but Codex cannot say everything its terminal has open. The row then says this line too, and Harnu asks
+Codex again every few seconds:
+
+- **Codex lists a conversation but cannot say what it is**, for example because its file is damaged. Harnu still has it ask
+  you, from its next prompt on. While Codex cannot say more, the row does not go there, so answer its requests in the terminal.
+- **Codex does not list what is open.** Until it does, a model may answer in a conversation Harnu does not know of.
+- **Codex refuses the setting itself.** Until it takes it, a model may answer there.
 
 If Harnu cannot connect again, the row says "Harnu lost its connection to this session and no longer sees its requests." The
 conversation on screen still asks in its terminal, and a model may answer in the next one you open there. Quit that Codex and open the

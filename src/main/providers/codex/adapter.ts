@@ -100,6 +100,8 @@ export interface CodexAdapterDeps {
   openSocket?: (socketPath: string) => CodexSocket
   requestTimeoutMs?: number
   reconnectDelaysMs?: readonly number[]
+  /** How long a session waits before it asks Codex again what it missed. */
+  lookAgainMs?: number
   /** How long a resume waits for the row that still holds the thread. */
   handoverMs?: number
   /** Makes the sockets' folder, for the operator alone. */
@@ -268,7 +270,8 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter & 
           ...(deps.requestTimeoutMs !== undefined
             ? { requestTimeoutMs: deps.requestTimeoutMs }
             : {}),
-          ...(deps.reconnectDelaysMs ? { reconnectDelaysMs: deps.reconnectDelaysMs } : {})
+          ...(deps.reconnectDelaysMs ? { reconnectDelaysMs: deps.reconnectDelaysMs } : {}),
+          ...(deps.lookAgainMs !== undefined ? { lookAgainMs: deps.lookAgainMs } : {})
         },
         {
           bin,

@@ -37,18 +37,14 @@ let s: ReturnType<typeof script>
 let open: Record<string, Thread>
 /** While true a connection is refused. */
 let down: boolean
-/** How long Harnu waits before it asks again on its own. */
-let relook: number | undefined
 
-beforeEach(async () => {
+/** `lookAgainMs`: how long Harnu waits before it asks again on its own. */
+async function setUp(lookAgainMs?: number): Promise<void> {
   open = {}
   down = false
-  relook = undefined
   h = await codexHarness({
     reconnectDelaysMs: Array(500).fill(1),
-    get lookAgainMs() {
-      return relook
-    },
+    ...(lookAgainMs === undefined ? {} : { lookAgainMs }),
     openSocket: (path) => {
       const socket = h.codex.openSocket(down ? '/nowhere' : path)
       return socket
@@ -98,7 +94,8 @@ beforeEach(async () => {
     }
     c.reply({})
   })
-})
+}
+beforeEach(() => setUp())
 afterEach(() => h.adapter.dispose())
 
 async function launch(posture: Posture = 'ask'): Promise<void> {
@@ -672,7 +669,7 @@ describe('one lookup that fails after a gap', () => {
     await vi.waitFor(() => expect(told()).toContainEqual([id, { requestsAnsweredBy: 'model' }]))
   })
 
-  it('what the one on screen is: Harnu asks again when it starts to work, and says who answers', async () => {
+  it('what the one on screen is: it asks the operator, and the row goes there when it starts to work', async () => {
     await launch()
     const id = idAt(NEW)
     const fails = failing('thread/read', id)
@@ -683,8 +680,9 @@ describe('one lookup that fails after a gap', () => {
     Object.assign(open[id], { status: ACTIVE, turnAt: Date.now() + NEW })
     s.startTurn(id, 'n1')
     await vi.waitFor(() => expect(boundTo()).toEqual(['thr-1', id]))
-    await vi.waitFor(() => expect(told()).toContainEqual([id, { requestsAnsweredBy: 'model' }]))
-    await vi.waitFor(() => expect(updates().map((u) => u.threadId)).toEqual([id]))
+    await tick(20)
+    expect(told()).toEqual([['thr-1', { requestsSeen: 'not-all' }]])
+    expect(updates().map((u) => u.threadId)).toEqual([id])
     expect(turns()).toEqual([])
   })
 
@@ -916,6 +914,37 @@ describe('when Harnu cannot see', () => {
       expect(updates()).toEqual([])
     })
 
+    it('one that Codex described before as a subagent gets nothing when it cannot any more', async () => {
+      await launch()
+      const id = idAt(NEW)
+      await gap(() => void (open[id] = { over: { parentThreadId: 'thr-1' } }))
+      failsFor('thread/read', id)
+      await gap(() => undefined)
+      expect(updates()).toEqual([])
+    })
+
+    it('one Codex told of as a subagent when it began gets nothing', async () => {
+      await launch()
+      const id = idAt(NEW)
+      server.notify('thread/started', {
+        thread: { id, parentThreadId: 'thr-1', threadSource: 'subagent', status: IDLE }
+      })
+      await tick()
+      failsFor('thread/read', id)
+      await gap(() => void (open[id] = {}))
+      expect(updates()).toEqual([])
+    })
+
+    it('one that has its settings from an earlier gap keeps them', async () => {
+      await launch()
+      const id = idAt(NEW)
+      await gap(() => void (open[id] = {}))
+      expect(updates()).toHaveLength(1)
+      failsFor('thread/read', id)
+      await gap(() => undefined)
+      expect(updates()).toHaveLength(1)
+    })
+
     it('it is set once, however often Harnu looks, so what the operator chooses there stays', async () => {
       await launch()
       const id = idAt(NEW)
@@ -962,7 +991,8 @@ describe('when Harnu cannot see', () => {
   })
 
   it('nothing happens there: Harnu asks again by itself, and stops once Codex can say it', async () => {
-    relook = 5
+    await h.adapter.dispose()
+    await setUp(5)
     await launch()
     const id = codexId(Date.now() + 1000)
     const answer = h.codex.scripted('thread/loaded/list')
@@ -981,7 +1011,8 @@ describe('when Harnu cannot see', () => {
   })
 
   it('and not after the session is closed', async () => {
-    relook = 5
+    await h.adapter.dispose()
+    await setUp(5)
     await launch()
     h.codex.on('thread/loaded/list', (c) => c.fail('no'))
     await gap(() => undefined)

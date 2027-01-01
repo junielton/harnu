@@ -24,6 +24,7 @@ import type {
   AdapterNotice,
   ApprovalAnswer,
   LaunchRequest,
+  Posture,
   ServerPort,
   SessionMetadata,
   SessionRef,
@@ -57,6 +58,7 @@ import {
   threadName,
   threadResumeParams,
   settingsOfNew,
+  settingsOfUnread,
   threadStartParams,
   whoAnswers,
   type ThreadRequest
@@ -84,6 +86,7 @@ export interface CodexSessionDeps {
   openSocket?: (socketPath: string) => CodexSocket
   requestTimeoutMs?: number
   reconnectDelaysMs?: readonly number[]
+  lookAgainMs?: number
 }
 
 export interface CodexSessionOpen {
@@ -135,6 +138,9 @@ const TURNS_SEARCHED = 3
 /** Connections in a row that may drop while the session joins its thread again. */
 const MAX_REJOINS = 5
 
+/** After a look that left something open, Harnu looks again by itself: the operator may be typing there. */
+const LOOK_AGAIN_MS = 5_000
+
 /** What Codex can say before a session's id is known; its server serves this one session. */
 const MAX_HELD = 512
 
@@ -175,6 +181,12 @@ interface Given {
   state: 'sent' | 'taken' | 'refused'
   /** Never rejects. */
   done: Promise<void>
+}
+
+interface SendOptions {
+  settingsOf?: (posture: Posture | undefined) => Record<string, unknown>
+  /** Say nothing of a refusal: it was said before. */
+  quiet?: boolean
 }
 
 /** One that Codex refused, or the lost connection took with it, is sent again. */
@@ -296,8 +308,11 @@ export function openCodexSession(
   }
   /** When the connection was lost, until Harnu knows what it missed since. */
   let lostAt: number | undefined
-  /** Codex did not say all of what was missed: Harnu asks again when a thread or a message gives cause. */
+  /** Codex did not say all of what was missed: Harnu asks again, at once when a thread or a message gives cause. */
   let inDoubt = false
+  let nextLook: NodeJS.Timeout | undefined
+  /** Those Codex could not describe, which got what {@link settingsOfUnread} says. */
+  const unread = new Map<string, Given>()
   /** When the terminal was last seen on the row's thread, in ms. */
   let seenAt = 0
   /** Threads opened in a gap, with Harnu's settings: the terminal may show one of them. */
@@ -530,18 +545,23 @@ export function openCodexSession(
   }
 
   /** Without them the session goes on, as Codex has it. */
-  function sendSettings(id: string): Given {
+  function sendSettings(
+    id: string,
+    { settingsOf = settingsOfNew, quiet = false }: SendOptions = {}
+  ): Given {
     const sent: Given = {
       state: 'sent',
       done: updateThreadSettings(
         { ...deps, socketPath },
         id,
-        settingsOfNew(readOnly ? 'read-only' : req.posture)
+        settingsOf(readOnly ? 'read-only' : req.posture)
       ).then(
         () => void (sent.state = 'taken'),
         (err: unknown) => {
           sent.state = 'refused'
-          if (!silent) deps.log.warn(`[codex] could not give a thread its settings: ${reason(err)}`)
+          if (!silent && !quiet) {
+            deps.log.warn(`[codex] could not give a thread its settings: ${reason(err)}`)
+          }
         }
       )
     }
@@ -552,19 +572,21 @@ export function openCodexSession(
    * What the terminal opened while the connection was down. Every thread of the operator's gets Harnu's
    * settings; which one the terminal shows, Codex does not say. The one whose turn began last in the gap
    * is taken for it, and otherwise the row stays until one of them starts to work. What Codex does not
-   * say of one keeps nothing from the others, and is asked again: {@link lookAgain}.
+   * say of one keeps nothing from the others, and is asked again: {@link lookAgain}. Such a one still gets
+   * the operator to answer, unless it is known to be a subagent. `quiet`: a look nothing gave cause for.
    */
-  async function lookForMissed(started: string[] = []): Promise<void> {
+  async function lookForMissed(started: string[] = [], quiet = false): Promise<void> {
     const since = lostAt
     if (silent || !fold || since === undefined) return
     const of = fold
     const active = (startedMeanwhile = new Set(started))
+    clearTimeout(nextLook)
     inDoubt = false
     let unsure = false
     const unsaid = (err: unknown): void => {
       if (wasDropped(err)) throw err
       unsure = true
-      if (!silent) {
+      if (!silent && !quiet) {
         deps.log.warn(`[codex] could not see all its terminal opened meanwhile: ${reason(err)}`)
       }
     }
@@ -575,11 +597,16 @@ export function openCodexSession(
         return [...active]
       })
       const seen = await follow.missed(open, since, new Set(had.keys()))
-      unsure ||= seen.unsure
+      if (silent) return
+      unsure ||= seen.unsaid.length > 0
+      for (const id of seen.unsaid) {
+        if (approvals.isChild(id) || stillGiven(had.get(id)?.given ?? unread.get(id))) continue
+        unread.set(id, sendSettings(id, { settingsOf: settingsOfUnread, quiet }))
+      }
       const found = await Promise.all(
         seen.threads.map(async (thread) => {
           const { id } = thread
-          const before = stillGiven(had.get(id)?.given)
+          const before = stillGiven(had.get(id)?.given ?? unread.get(id))
           let timed = true
           const began = await beganSince(thread, since, active).catch((err: unknown) => {
             unsaid(err)
@@ -590,7 +617,7 @@ export function openCodexSession(
             thread,
             began,
             timed,
-            given: before ?? (began === undefined ? sendSettings(id) : undefined)
+            given: before ?? (began === undefined ? sendSettings(id, { quiet }) : undefined)
           }
         })
       )
@@ -634,13 +661,21 @@ export function openCodexSession(
       // The next connection looks again, from the first loss on.
       if (silent || wasDropped(err)) return
       inDoubt = true
-      deps.log.warn(`[codex] the look for what its terminal opened failed: ${reason(err)}`)
+      if (!quiet) {
+        deps.log.warn(`[codex] the look for what its terminal opened failed: ${reason(err)}`)
+      }
       tellSeen('not-all')
     } finally {
       if (startedMeanwhile === active) startedMeanwhile = undefined
     }
     const again = [...active].filter((id) => !started.includes(id) && id !== threadId)
-    if (again.length > 0) lookAgain(again)
+    if (again.length > 0) return lookAgain(again)
+    if (!inDoubt || silent) return
+    nextLook = setTimeout(
+      () => inDoubt && void lookForMissed([], true),
+      deps.lookAgainMs ?? LOOK_AGAIN_MS
+    )
+    nextLook.unref()
   }
 
   /** Every thread the server has open. */
@@ -768,6 +803,10 @@ export function openCodexSession(
       if (fold !== of || silent) return
       if (joined === 'joining') joined = 'no'
       deps.log.warn(`[codex] could not join a thread its terminal opened: ${reason(err)}`)
+      // The next connection looks who answered, and gives them.
+      if (wasDropped(err)) return
+      if (getsSettings && !given && (beganUnseen || busy)) tellSeen('not-all')
+      giveSettings()
     }
   }
 

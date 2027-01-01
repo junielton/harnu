@@ -47,6 +47,8 @@ export interface SessionApprovals {
   sessionThread(threadId: unknown): Promise<string | null>
   /** A thread that no other one started. */
   isRoot(threadId: string): void
+  /** Whether it is known that another thread started this one. */
+  isChild(threadId: string): boolean
 }
 
 export interface SessionApprovalsDeps {
@@ -252,6 +254,7 @@ export function createSessionApprovals(deps: SessionApprovalsDeps): SessionAppro
       items.clear()
     },
     sessionThread,
-    isRoot: (threadId) => void parents.set(threadId, null)
+    isRoot: (threadId) => void parents.set(threadId, null),
+    isChild: (threadId) => typeof parents.get(threadId) === 'string'
   }
 }

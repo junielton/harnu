@@ -61,6 +61,15 @@ export const lostSandbox = (answer: { sandbox?: unknown; approvalPolicy?: unknow
   (answer.sandbox as { type?: unknown } | null | undefined)?.type === 'dangerFullAccess' &&
   answer.approvalPolicy !== 'never'
 
+/**
+ * What a conversation gets that Codex could not describe: who answers its requests, and the sandbox of a
+ * read-only session. Not when it asks: that could let one ask for more that never asked.
+ */
+export const settingsOfUnread = (posture: Posture | undefined): Record<string, unknown> => {
+  const { approvalPolicy: _, ...settings } = settingsOfNew(posture)
+  return settings
+}
+
 /** Whether a thread can write, as an answer of Codex says it. One that does not say it is no promise. */
 export const canWrite = (answer: unknown): boolean =>
   ((answer ?? {}) as { sandbox?: { type?: unknown } | null }).sandbox?.type !== 'readOnly'
