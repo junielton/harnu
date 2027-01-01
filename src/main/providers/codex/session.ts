@@ -939,7 +939,10 @@ export function openCodexSession(
     if (silent || !fold || threadId === undefined) return
     approvals.lost()
     tellGate(false)
-    if (how === 'blind') tellWhat({ requestsSeen: 'none' })
+    if (how === 'blind') {
+      // Nobody limits the next conversation of its terminal.
+      tellWhat({ requestsSeen: 'none', ...(readOnly ? { readOnlySoFar: 'maybe-not' } : {}) })
+    }
     const head = { ref: { harnuSessionId: row, nativeId: threadId }, at: now() }
     tell([
       { ...head, type: 'provider.error', kind: 'disconnected' },
