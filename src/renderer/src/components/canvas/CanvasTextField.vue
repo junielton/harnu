@@ -89,10 +89,11 @@ function onKeydown(ev: KeyboardEvent): void {
       @input="onInput"
       @keydown="onKeydown"
     />
-    <p class="flex items-start gap-2 text-text-3">
-      <span data-testid="canvas-text-hint" class="min-w-0 flex-1">{{ hint }}</span>
+    <!-- In a sheet too narrow for both, the count takes the line under the words. -->
+    <p class="flex flex-wrap items-start gap-x-2 text-text-3">
+      <span data-testid="canvas-text-hint" class="flex-1">{{ hint }}</span>
       <!-- The count's room is held before it shows, so nothing under the line ever moves. -->
-      <span class="grid shrink-0 justify-items-end tabular-nums">
+      <span class="ml-auto grid shrink-0 justify-items-end tabular-nums">
         <span class="invisible col-start-1 row-start-1" aria-hidden="true">
           {{ $t('diagramPane.text.left', SAY_LEFT - 1) }}
         </span>
