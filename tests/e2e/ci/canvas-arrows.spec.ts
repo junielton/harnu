@@ -3294,6 +3294,9 @@ async function expectOneStep(before: SavedDoc): Promise<void> {
   expect(await boardNow(), 'one undo takes it all back').toEqual(before)
   await page.keyboard.press('Control+Shift+z')
   expect(await boardNow(), 'one redo makes it again').toEqual(after)
+  // The file is written from the graph; the line is drawn a frame later, and the next press
+  // must read the new one.
+  await settled()
 }
 
 // ── The pane ──────────────────────────────────────────────────────────────────
