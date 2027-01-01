@@ -49,6 +49,8 @@ The `⋮` button on a row (or a right-click) has:
 
 Arrows move through the rows, typing goes to the search, and `→` reaches a row's `⋮` button.
 
+A file a session saves that is too large for a tab to show (over 2 MB, or 8 MB for an HTML page) is listed without opening one, and **Show in files** on its row takes you to it.
+
 ## The preview
 
 The button at the top right of the index, or `Alt+P`, shows a preview of the row you point at or move to with the arrows, without opening it. It is off until you turn it on, and Harnu remembers your choice. `Alt+P` works only while the index has the keyboard.
@@ -66,6 +68,14 @@ The preview sits to the left of the list. When there is not enough room there (a
 An empty document, or a picture that cannot be read, says there is no preview. In a document, a picture that is remote or missing shows its description instead.
 
 A page gets its picture when a tab has loaded it. Until then, and for an external site, the preview says there is none; open the row to see it. A preview never marks anything as seen.
+
+## Where artifacts are kept
+
+Each repository has one store, `.harnu/artifacts/` in its main checkout. All its worktrees share it, git ignores it, and it stays on your machine. Every artifact has its own folder there with a small record (title, kind, the session it belongs to, how many times it was saved) and, when Harnu keeps a copy, the files.
+
+An artifact gets there when a session saves it with `save_artifact`, draws a canvas, opens a walk or a page panel, or opens a file from a data folder (`.harnu/…`). The copy survives your deleting the original file or removing the worktree. **Remove** in the index moves that artifact's folder to the system trash; your own file stays. Deleting the repository, or its `.harnu/` folder, deletes the store with it.
+
+See [what a session can keep](agent-control.md#saving-something-as-an-artifact) for the limits and what is never copied.
 
 ## Where your answer goes
 

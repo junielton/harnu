@@ -1,8 +1,8 @@
 /**
  * The verbs' side of the store (spec "What gets recorded"). The id comes first and the recording last: a
  * verb asks for the id before it opens anything, sends it with the open so the tab stores it, and records
- * after its own effect. Nothing here can fail a verb, and the verb does not wait for the copy: an error
- * goes to the audit log.
+ * after its own effect. Nothing here can fail a verb, and the answer waits for the record only so long: an
+ * error goes to the audit log.
  */
 import { promises as fs } from 'node:fs'
 import { dirname, resolve, sep } from 'node:path'
@@ -33,11 +33,46 @@ export interface ArtifactAsk {
 export interface ArtifactShow {
   /** Sent with the open. Absent: this is not recorded. */
   artifactId?: string
-  /** Start the recording. Returns at once and never throws. */
-  record(): void
+  /** Write the record. Never throws; resolves to the id it was written under, or `null`. */
+  record(): Promise<string | null>
 }
 
-export const NOT_RECORDED: ArtifactShow = { record: () => {} }
+export const NOT_RECORDED: ArtifactShow = { record: async () => null }
+
+/**
+ * For a verb whose service calls `record()` itself: the hook it takes, and the field its answer adds once the
+ * record is there.
+ */
+export function trackedArtifact<A extends unknown[]>(
+  prepare: (...args: A) => Promise<ArtifactShow>
+): {
+  prepare: (...args: A) => Promise<ArtifactShow>
+  answer: () => Promise<{ artifactId?: string }>
+} {
+  let written: Promise<string | null> = Promise.resolve(null)
+  return {
+    async prepare(...args: A) {
+      const show = await prepare(...args)
+      return { ...show, record: () => (written = show.record()) }
+    },
+    answer: () => answerOf(written)
+  }
+}
+
+/** How long an answer waits for the record. A store on a slow disk must not hold the verb. */
+const ANSWER_WAIT_MS = 2000
+
+/**
+ * What an answer says of the record: nothing when there is none, or when it is not there in time. The
+ * recording goes on either way.
+ */
+export async function answerOf(written: Promise<string | null>): Promise<{ artifactId?: string }> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<null>((done) => (timer = setTimeout(done, ANSWER_WAIT_MS, null)))
+  const artifactId = await Promise.race([written, late])
+  clearTimeout(timer)
+  return artifactId ? { artifactId } : {}
+}
 
 const pending = new Set<Promise<unknown>>()
 
@@ -77,9 +112,14 @@ export async function prepareArtifact(
             target,
             id: artifactId
           })
-          .catch((err: unknown) => failed(ask, err))
+          .then((written) => written?.id ?? null)
+          .catch((err: unknown) => {
+            failed(ask, err)
+            return null
+          })
           .finally(() => pending.delete(run))
         pending.add(run)
+        return run
       }
     }
   } catch (err) {
@@ -103,12 +143,21 @@ function isArtifactOfRepo(folder: string, file: string): boolean {
   return repoRoot(dirname(file)) === repoRoot(folder)
 }
 
-/** Would the operator see it? A page follows the live panel's cap, the rest the viewer's. */
+/** The pane's size limits: a page in the live panel has its own, everything in the viewer the viewer's. */
+export const fitsPane = (bytes: number, pane: 'panel' | 'viewer'): boolean =>
+  bytes <= (pane === 'panel' ? MAX_PAGE_HTML_BYTES : MAX_MARKDOWN_BYTES)
+
+/** Would the operator see it? */
 async function isShown(file: string): Promise<boolean> {
   const st = await fs.stat(file).catch(() => null)
   if (!st?.isFile()) return false
-  if (artifactKindOfFile(file) === 'page') return st.size <= MAX_PAGE_HTML_BYTES
-  if (st.size > MAX_MARKDOWN_BYTES) return false
+  if (artifactKindOfFile(file) === 'page') return fitsPane(st.size, 'panel')
+  if (!fitsPane(st.size, 'viewer')) return false
+  return viewerCanRead(file)
+}
+
+/** An image, or a text file: the viewer pane shows it, whatever its size. */
+export async function viewerCanRead(file: string): Promise<boolean> {
   if (imageMimeType(file) !== null) return true
   const handle = await fs.open(file, 'r')
   try {

@@ -14,12 +14,17 @@
  */
 
 import {
+  answerOf,
+  fitsPane,
   isArtifactPage,
   prepareArtifact,
   prepareOpenedFile,
+  trackedArtifact,
   type ArtifactAsk,
   type ArtifactShow
 } from '../artifacts/record'
+import { saveContent, saveFile, type Saved } from '../artifacts/save'
+import { artifactKindOfFile } from '../../shared/artifact-rule'
 import type { ArtifactVia } from '../../shared/artifacts'
 import { knownSessionTitle } from '../session-links'
 import {
@@ -260,7 +265,7 @@ import { resolveCreateSessionBoot } from './agent-boot'
 import { getResolvedConfig } from '../claude-config'
 import { startupModeOf } from '../startup-mode'
 import { type ClaudeBootConfig } from '../claude-args'
-import { parsePlanMission } from './validate'
+import { parsePlanMission, type SaveArtifactArgs } from './validate'
 import {
   claimsOnly,
   dropPendingSpawn,
@@ -2148,9 +2153,9 @@ const openFileHandler: Handler = async (args, ctx) => {
       browserDeps(ctx)
     )
     if (page.ok) {
-      show.record()
+      const artifact = await answerOf(show.record())
       const result = { paneId: page.paneId }
-      return textResult({ ok: true, op: 'open_file', path: rawPath, result })
+      return textResult({ ok: true, op: 'open_file', path: rawPath, result, ...artifact })
     }
   }
   const result = await ctx.bridge.dispatch('pane.openMarkdown', {
@@ -2159,8 +2164,81 @@ const openFileHandler: Handler = async (args, ctx) => {
     ...ownerOf(ctx),
     ...artifactOf(show)
   })
-  show.record()
-  return textResult({ ok: true, op: 'open_file', path: rawPath, result })
+  const artifact = await answerOf(show.record())
+  return textResult({ ok: true, op: 'open_file', path: rawPath, result, ...artifact })
+}
+
+// ---- save_artifact (artifacts S-6) -----------------------------------------
+
+/** `openError`: why no tab was asked for, when the pane would have refused the file. */
+interface Shown {
+  opened: boolean
+  openError?: 'TOO_LARGE_TO_SHOW'
+}
+
+/** Open what was saved: a page rendered, everything else in the viewer. */
+async function showSaved(
+  ctx: ToolHandlerCtx,
+  folder: string,
+  artifactId: string,
+  file: string
+): Promise<Shown> {
+  // A file that cannot be read here is left to the pane, which says why.
+  const bytes = (await fs.stat(file).catch(() => null))?.size ?? 0
+  if (artifactKindOfFile(file) === 'page' && fitsPane(bytes, 'panel')) {
+    const page = await openAgentPage(
+      { folder, file, ownerSessionId: ctx.openerSessionId ?? null, artifactId },
+      browserDeps(ctx)
+    )
+    if (page.ok) return { opened: true }
+  }
+  if (!fitsPane(bytes, 'viewer')) return { opened: false, openError: 'TOO_LARGE_TO_SHOW' }
+  const result = await ctx.bridge!.dispatch('pane.openMarkdown', {
+    worktreePath: folder,
+    filePath: file,
+    ...ownerOf(ctx),
+    artifactId
+  })
+  return { opened: dispatchSucceeded(result) }
+}
+
+const saveArtifactHandler: Handler = async (args, ctx) => {
+  if (!ctx.bridge) return errorResult('NO_BRIDGE')
+  // The record goes to this folder's repository and the tab to this folder, so it must be a known one.
+  const folder = resolvePaneFolder(ctx)
+  if (!folder) return steerError('PANE_FOLDER_UNKNOWN', ctx.folder)
+  const ask = artifactAsk(ctx, 'save_artifact', folder)
+  // The gate's validator has judged the argument rules; what follows needs the disk.
+  const { kind, title, path: rawPath, content, artifactId } = args as unknown as SaveArtifactArgs
+  let saved: Saved
+  if (rawPath !== undefined) {
+    const file = path.resolve(rawPath)
+    if (!checkMarkdownReadAllowed(file, await markdownKnownRoots()).ok) {
+      return steerError('MARKDOWN_OUTSIDE_ROOTS', rawPath)
+    }
+    saved = await saveFile(ask, { title, file })
+  } else {
+    saved = await saveContent(ask, {
+      kind: kind as 'doc' | 'page',
+      title,
+      content: content!,
+      ...(artifactId === undefined ? {} : { artifactId })
+    })
+  }
+  if (!saved.ok) return errorResult(saved.error)
+  const { record, file } = saved
+  const shown =
+    args.open === false ? { opened: false } : await showSaved(ctx, folder, record.id, file)
+  return textResult({
+    ok: true,
+    op: 'save_artifact',
+    artifactId: record.id,
+    kind: record.kind,
+    path: file,
+    rev: record.rev,
+    created: record.rev === 1,
+    ...shown
+  })
 }
 
 // ---- draw_canvas (T218 U5) -------------------------------------------------
@@ -2264,7 +2342,7 @@ const drawCanvasHandler: Handler = async (args, ctx) => {
       opened = dispatchSucceeded(res)
     }
   }
-  show.record()
+  const artifact = await answerOf(show.record())
 
   // Canvas map S-4: the session sees what it just drew, with no other call. A board that could
   // not be drawn is still written, so the answer stays ok and says why there is no picture.
@@ -2281,6 +2359,7 @@ const drawCanvasHandler: Handler = async (args, ctx) => {
     overlaps: applied.overlaps,
     ...(assetSrcs.length > 0 ? { assets: assetSrcs } : {}),
     opened,
+    ...artifact,
     ...(picture.ok
       ? { picture: picture.size, problems: picture.problems }
       : { picture: null, pictureError: picture.code }),
@@ -4833,6 +4912,13 @@ const browserOpenHandler: Handler = async (args, ctx) => {
   if (!folder) return steerError('PANE_FOLDER_UNKNOWN', ctx.folder)
   // BUG-33 AC5: the response already went out as TOOL_TIMEOUT: do not open a page nobody will be told about.
   if (ctx.deadlineFlag?.fired) return errorResult('DEADLINE_FIRED')
+  // A live panel is a deliverable; a `url` never reaches this (the page forms of the verb only).
+  const artifact = trackedArtifact((file: string, dataFile?: string) =>
+    prepareArtifact(artifactAsk(ctx, 'browser_open', folder, optStr(args, 'ownerSessionId')), {
+      file,
+      dataFile
+    })
+  )
   const res = await openVerb(
     {
       folder,
@@ -4851,17 +4937,10 @@ const browserOpenHandler: Handler = async (args, ctx) => {
       // `paneId` adds a tab to that agent pane of the folder (browser-tabs S-6).
       ...(optStr(args, 'paneId') !== undefined ? { paneId: optStr(args, 'paneId') } : {})
     },
-    {
-      ...browserDeps(ctx),
-      // A live panel is a deliverable; a `url` never reaches this (the page forms of the verb only).
-      artifact: (file, dataFile) =>
-        prepareArtifact(artifactAsk(ctx, 'browser_open', folder, optStr(args, 'ownerSessionId')), {
-          file,
-          dataFile
-        })
-    }
+    { ...browserDeps(ctx), artifact: artifact.prepare }
   )
-  return browserResult({ op: 'browser_open', ...res })
+  const recorded = res.ok === false ? {} : await artifact.answer()
+  return browserResult({ op: 'browser_open', ...res, ...recorded })
 }
 
 const browserListHandler: Handler = async (args, ctx) => {
@@ -5055,11 +5134,12 @@ const walkOpenHandler: Handler = async (args, ctx) => {
   // ADR-0031: the session the connection proves owns the run, whatever id the call declares.
   const opened = ctx.openerSessionId ? { ...args, sessionId: ctx.openerSessionId } : args
   const declared = typeof args.sessionId === 'string' && args.sessionId ? args.sessionId : null
-  const env: WalkVerbEnv = {
-    ...walkEnvOf(ctx),
-    artifact: (walk) => prepareArtifact(artifactAsk(ctx, 'walk_open', ctx.folder, declared), walk)
-  }
-  return walkResult(await walkOpen(opened, env))
+  const artifact = trackedArtifact((walk: Parameters<NonNullable<WalkVerbEnv['artifact']>>[0]) =>
+    prepareArtifact(artifactAsk(ctx, 'walk_open', ctx.folder, declared), walk)
+  )
+  const env: WalkVerbEnv = { ...walkEnvOf(ctx), artifact: artifact.prepare }
+  const res = await walkOpen(opened, env)
+  return walkResult(res.ok === false ? res : { ...res, ...(await artifact.answer()) })
 }
 const walkExtendHandler: Handler = async (args, ctx) => {
   if (ctx.deadlineFlag?.fired) return errorResult('DEADLINE_FIRED')
@@ -5501,6 +5581,7 @@ const TOOL_HANDLERS: Record<McpOp, Handler> = {
   memory_append: memoryAppendHandler,
   memory_query: memoryQueryHandler,
   open_file: openFileHandler,
+  save_artifact: saveArtifactHandler,
   draw_canvas: drawCanvasHandler,
   view_canvas: viewCanvasHandler,
   notify: notifyHandler,

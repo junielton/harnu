@@ -191,6 +191,17 @@ const translateOpenFile: Translator = (args, gateFolder) => {
   return input
 }
 
+// Artifacts S-6: every field goes as sent, empty strings too. An empty `artifactId` or `content` is a call to
+// refuse, and dropping it would turn it into another call.
+const translateSaveArtifact: Translator = (args, gateFolder) => {
+  const input: Record<string, unknown> = {}
+  if (gateFolder) input.folder = gateFolder
+  for (const key of ['kind', 'title', 'path', 'content', 'artifactId', 'open']) {
+    if (args[key] !== undefined) input[key] = args[key]
+  }
+  return input
+}
+
 // T218 U5: the gate folder IS the catalog `folder` arg (like open_file/memory_*
 // — no resolution). `path`/`ops`/`layout`/`images`/`open` pass through untouched so the
 // gate validator (parseDrawCanvas) does the full structural check, and the
@@ -559,6 +570,7 @@ const TRANSLATORS: { [K in McpOp]: Translator } = {
   memory_append: translateMemoryAppend,
   memory_query: translateMemoryQuery,
   open_file: translateOpenFile,
+  save_artifact: translateSaveArtifact,
   draw_canvas: translateDrawCanvas,
   view_canvas: translateViewCanvas,
   notify: translateNotify,

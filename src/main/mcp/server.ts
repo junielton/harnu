@@ -96,6 +96,7 @@ import {
   forgetCall,
   wasRecentlyFailed
 } from './idempotency-registry'
+import { createArtifactStore } from '../artifacts/store'
 import {
   MCP_SERVER_NAME,
   buildHarnuMcpConfig,
@@ -802,6 +803,11 @@ async function buildConfirmDisclosure(
         `No files are created or changed. The pane opens in the background — it will not steal focus.`
       return { prompt, permissionMode: 'default', nonDefaultFlags: [], commands: [] }
     }
+    case 'save_artifact': {
+      const title = strField(args, 'title') ?? '(untitled)'
+      const prompt = `Save the artifact "${title}" (${strField(args, 'kind') ?? 'doc'}) in ${folder}`
+      return { prompt, permissionMode: 'default', nonDefaultFlags: [], commands: [] }
+    }
     case 'submit_manifest': {
       // T104 §2.1: the verb IS the gate request — this disclosure is the ONLY
       // surface, so it must be built from disk (never the agent's text) and it
@@ -1083,6 +1089,23 @@ function namesClosedPage(result: CallToolResult | undefined): boolean {
   }
 }
 
+/** A remembered answer whose artifact was removed since: it would hand out an id that names nothing. */
+async function namesRemovedArtifact(
+  folder: string,
+  result: CallToolResult | undefined
+): Promise<boolean> {
+  const first = result?.content[0]
+  if (first?.type !== 'text') return false
+  try {
+    const { artifactId } = asRecord(JSON.parse(first.text))
+    if (typeof artifactId !== 'string') return false
+    const records = await createArtifactStore(folder).read()
+    return !records.some((record) => record.id === artifactId)
+  } catch {
+    return false
+  }
+}
+
 /**
  * T120: the ONE call site that runs a tool's actuation — `def.handler`, wired
  * onto every entry of {@link WIRED_TOOLS} by `tool-handlers.ts`. Replaces the
@@ -1158,6 +1181,17 @@ export async function actuate(
     if (existing && def.op === 'browser_open' && namesClosedPage(existing.result)) {
       forgetCall(callId)
       existing = beginCall(callId)
+    }
+    // Nor is an answer that names an artifact removed since: the call acts again.
+    if (existing?.status === 'applied') {
+      if (await namesRemovedArtifact(ctx.folder, existing.result)) {
+        // An identical call may have acted while the store was read: only the stale answer is dropped.
+        const current = beginCall(callId)
+        if (current?.result === existing.result) {
+          forgetCall(callId)
+          existing = beginCall(callId)
+        } else existing = current
+      }
     }
     if (existing) {
       // Only 'in-flight' and 'applied' land here now — 'failed' never blocks.
@@ -1796,6 +1830,20 @@ async function parkMutationConfirm(
   // an absent scope (a parked surface with no selector) defaults to 'once' — least
   // privilege; a surface that could not show the selector NEVER turns on the global
   // capability.
+  // `save_artifact` writes on the Allow, and the operator can block a folder while the confirm waits: the
+  // gate's judgement is made again, on the caller's folder and on the file's.
+  const blockedSince = async (): Promise<{ denyFolders: string[]; blocked: boolean }> => {
+    const projects = await readUserProjects()
+    const { denyFolders = [] } = assemblePolicy(
+      { serverEnabled: true, ask: true },
+      projects.projects.map((p) => ({ path: p.path, agentDenied: p.agentDenied === true })),
+      []
+    )
+    const judged = [folder, strField(args, 'path')].filter((p): p is string => !!p)
+    const real = await realPathLookup(judged, os.homedir())
+    return { denyFolders, blocked: judged.some((p) => isFolderDenied(real(p), denyFolders)) }
+  }
+
   const actuateAllow = async (outcome: ConfirmOutcome): Promise<CallToolResult> => {
     // T474 B6 (spec §6.3): for a keystroke verb an Allow GRANTS the lease and never types the call
     // that asked — on the parked path that call may be minutes old, and its keys would land on
@@ -1804,6 +1852,11 @@ async function parkMutationConfirm(
     // T571 (spec §7.1): for a browser lease row an Allow GRANTS the lease and never performs the call that asked.
     if (browserLease)
       return grantBrowserLease(def.op, args, folder, browserLease.paneId, parkedViewToken)
+    const since = def.op === 'save_artifact' ? await blockedSince() : null
+    if (since?.blocked) {
+      auditConfirmDeny(def.name, folder, 'FOLDER_NOT_ALLOWED')
+      return steerError('FOLDER_NOT_ALLOWED', folder)
+    }
     if (inheritDiscovery) {
       await applyInheritDiscoveryScope(outcome.inheritScope ?? 'once', inheritDiscovery)
     }
@@ -1815,8 +1868,9 @@ async function parkMutationConfirm(
     }
     return actuate(def, args, {
       folder,
-      folders: [],
-      denyFolders: [],
+      // The tab a saved artifact opens in is routed by the known folders, so this verb is actuated with them.
+      folders: def.op === 'save_artifact' ? await scanFolders() : [],
+      denyFolders: since?.denyFolders ?? [],
       bridge: deps?.bridge,
       opts: runOptsFor(outcome)
     })
@@ -2154,30 +2208,40 @@ function contentLengthOf(header: string | string[] | undefined): number | undefi
   return Number.isFinite(n) ? n : undefined
 }
 
-/** Read the request body (capped at {@link BODY_MAX}) and JSON-parse it. */
-function readBody(
+/**
+ * Read the request body (capped at {@link BODY_MAX} bytes) and JSON-parse it. The bytes are decoded once, at
+ * the end: a character cut between two network chunks must arrive whole. Past the cap nothing more is kept or
+ * read, and the answer does not wait for the rest.
+ */
+export function readBody(
   req: IncomingMessage
 ): Promise<{ ok: true; body: unknown } | { ok: false; status: number }> {
   return new Promise((resolve) => {
-    let raw = ''
-    let tooLarge = false
-    req.on('data', (chunk) => {
-      raw += chunk
-      if (raw.length > BODY_MAX) {
-        tooLarge = true
-        req.destroy()
+    const chunks: Buffer[] = []
+    let size = 0
+    const onData = (chunk: Buffer): void => {
+      size += chunk.length
+      if (size <= BODY_MAX) {
+        chunks.push(chunk)
+        return
       }
-    })
+      req.off('data', onData)
+      req.pause()
+      chunks.length = 0
+      resolve({ ok: false, status: 413 })
+    }
+    req.on('data', onData)
     req.on('end', () => {
-      if (tooLarge) return resolve({ ok: false, status: 413 })
-      if (raw.length === 0) return resolve({ ok: true, body: undefined })
+      if (size === 0) return resolve({ ok: true, body: undefined })
       try {
-        resolve({ ok: true, body: JSON.parse(raw) })
+        resolve({ ok: true, body: JSON.parse(Buffer.concat(chunks).toString('utf8')) })
       } catch {
         resolve({ ok: false, status: 400 })
       }
     })
     req.on('error', () => resolve({ ok: false, status: 400 }))
+    // A connection dropped mid-body raises neither of the two on every Node.
+    req.on('close', () => resolve({ ok: false, status: 400 }))
   })
 }
 
@@ -2222,7 +2286,8 @@ async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<vo
 
   const parsed = await readBody(req)
   if (!parsed.ok) {
-    res.writeHead(parsed.status)
+    // An over-long body is left unread, so the connection cannot carry another request.
+    res.writeHead(parsed.status, parsed.status === 413 ? { connection: 'close' } : {})
     res.end()
     return
   }

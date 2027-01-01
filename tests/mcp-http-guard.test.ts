@@ -8,7 +8,7 @@ import { parseMcpRequest, constantTimeEqual, BODY_MAX } from '../src/main/mcp/ht
  * constant time with an equal-length guard around `crypto.timingSafeEqual`,
  * (2) refuses anything but `POST /mcp`, and (3) blocks DNS-rebind by allowing
  * only loopback (or `null`) `Origin`/`Host` values, and (4) caps the request
- * body at 1 MiB. It is framework-free so the decision is unit-testable in the
+ * body at 8 MiB. It is framework-free so the decision is unit-testable in the
  * node vitest env (ADR-0001 pure-core / thin-shell).
  */
 
@@ -184,18 +184,19 @@ describe('parseMcpRequest — Host (DNS-rebind guard)', () => {
 })
 
 describe('parseMcpRequest — body cap', () => {
-  it('exposes a 1 MiB body cap', () => {
-    expect(BODY_MAX).toBe(1024 * 1024)
+  it('exposes an 8 MiB body cap', () => {
+    // 1 MiB of `save_artifact` content escapes to 6 MiB of JSON at worst.
+    expect(BODY_MAX).toBe(8 * 1024 * 1024)
   })
 
-  it('flags a body larger than 1 MiB with 413', () => {
+  it('flags a body larger than 8 MiB with 413', () => {
     expect(parseMcpRequest(base({ contentLength: BODY_MAX + 1 }))).toEqual({
       ok: false,
       status: 413
     })
   })
 
-  it('allows a body at exactly the 1 MiB cap', () => {
+  it('allows a body at exactly the 8 MiB cap', () => {
     expect(parseMcpRequest(base({ contentLength: BODY_MAX }))).toEqual({ ok: true, op: 'mcp' })
   })
 

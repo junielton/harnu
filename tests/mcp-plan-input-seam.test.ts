@@ -107,6 +107,14 @@ const CATALOG_ARGS: Record<string, Record<string, unknown>> = {
     evidence: 'Two rows came back.'
   },
   walk_get: { folder: ALLOWED, source: { kind: 'pr', number: 101, title: 'Search', author: 'a' } },
+  save_artifact: {
+    folder: ALLOWED,
+    kind: 'doc',
+    title: 'Release plan',
+    content: 'one',
+    artifactId: 'art-0a1b2c3d',
+    open: false
+  },
   adopt_folder: { folder: ALLOWED },
   remove_folder: { folder: ALLOWED },
   plan_mission: {
@@ -350,6 +358,15 @@ describe('buildPlanInput → parseToolInput seam (BUG-14 regression net)', () =>
       const input = buildPlanInput('draw_canvas', args, ALLOWED)
       expect(input.layout).toBe(args.layout)
       expect(parseToolInput('draw_canvas', input).ok).toBe(true)
+    }
+  })
+
+  it('save_artifact: every field reaches validation', () => {
+    for (const args of [
+      CATALOG_ARGS.save_artifact,
+      { folder: ALLOWED, kind: 'doc', title: 'T', path: `${ALLOWED}/docs/a.md`, open: true }
+    ]) {
+      expect(buildPlanInput('save_artifact', args, ALLOWED)).toEqual(args)
     }
   })
 

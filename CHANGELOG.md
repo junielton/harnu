@@ -14,6 +14,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
+- **An agent can keep a report or a page with one call.** A session can save text or HTML, or a copy of a file, as an artifact: it is stored on your machine in the repository, listed in the artifacts index and opened in a tab, and the session can update it later. The answers of the existing calls that show something now name the artifact they recorded. A saved file too large for a tab to show is listed without opening one, and a slow disk no longer holds a session that shows something.
 - **See an artifact before you open it.** A button at the top of the artifacts index, or `Alt+P`, shows a preview beside the list that follows the row you point at: a document, an image, a canvas, a page as a still picture, or a walk and its progress. It docks under the list when the window has no room on the left, is off until you ask for it and stays as you left it. Looking at a preview does not mark the artifact as seen.
 - **Find and reopen what your sessions showed you.** The seal on a terminal now opens an index of artifacts: what this session delivered and what the whole project delivered, with search, kinds and grouping by session or day. A closed one opens again from there, also after its worktree was cleaned or shelved, and still belongs to the session that made it. A dot says what is new or open, and each row's menu shows the file, copies its path, or moves Harnu's copy to the trash (your own file stays). The seal now stays on a terminal while the project has recorded artifacts.
 - **Harnu keeps a copy of what an agent shows you.** A document, image, canvas or page a session shows from a data folder (`.harnu/…`), every canvas it draws and every walk it opens is recorded in one store per repository, shared by its worktrees, so it is still there after the source file or the worktree is gone. Secret files (`.env*`, keys and the like) are never copied.
@@ -29,6 +30,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **An expanded or maximized tab group now says so, and has a button to leave.** A button beside the split button reads **Exit expanded view** or **Restore group** on hover, and one click goes back. While a group is expanded, `Cmd/Ctrl+B` and the show-sidebar button (now also on that strip) leave the expanded view and show the sidebar, instead of doing nothing you could see. A double click on the empty part of the strip leaves it too.
 - **Harnu no longer crashes a few moments after opening on a Mac with many past sessions.** Harnu kept one open file for every session transcript in `~/.claude/projects`. Past about 10,000 transcripts macOS refused to start any new process for it, so terminals, git and helper processes failed, the sidebar showed "Watcher: too many files", and the app quit. Harnu now watches the whole folder with a single open file, however many transcripts there are.
+
+### Fixed
+
+- **Accented text sent by an agent no longer arrives broken.** When a long request to Harnu's control server reached it in pieces, a character such as "ç" or "é" that fell between two of them could be saved as two replacement marks, in a note, a card or a message.
 
 ## 2026-12-30
 

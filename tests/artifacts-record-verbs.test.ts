@@ -660,6 +660,8 @@ describe('recording failure never fails a verb', () => {
     const shape = (res: { isError: boolean; text: string }): string =>
       `${res.isError} ` +
       res.text
+        // Only an answer that was recorded names its artifact (AC-38).
+        .replace(/,"artifactId":"[^"]*"/, '')
         .replace(/"(paneId|walkId|runId|id|tabId)":"[^"]*"/g, '"$1":"_"')
         .replace(/"(n|e)-[0-9a-f]{4}"/g, '"$1"')
     const call1 = args()
@@ -907,7 +909,7 @@ describe('an html artifact is rendered', () => {
 
     const res = await call(s.client, 'open_file', { path: source })
 
-    expect(Object.keys(res).sort()).toEqual(['ok', 'op', 'path', 'result'])
+    expect(Object.keys(res).sort()).toEqual(['artifactId', 'ok', 'op', 'path', 'result'])
     expect(res).toMatchObject({ ok: true, op: 'open_file', path: source })
     expect(askedFor('pane.openMarkdown')).toEqual([])
     const [shown] = askedFor('pane.browser')
