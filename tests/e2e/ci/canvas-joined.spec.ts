@@ -273,6 +273,98 @@ test.describe('canvas: where the shapes and the arrows meet', () => {
     })
   })
 
+  test('a clipboard key in the middle of a drag of an arrow does nothing', async () => {
+    test.setTimeout(240_000)
+    const nodes = [
+      node('n-a', 0, 0, 'Alpha'),
+      node('n-b', 360, 0, 'Beta'),
+      node('n-c', 360, 240, 'Gamma'),
+      node('n-d', 0, 240, 'Kept')
+    ]
+    const edges = [edge('e-1', 'n-a', 'n-b', { label: 'reads' })]
+    const dot = '[data-testid="canvas-end-dot"][data-end="target"]'
+    const drags = [
+      {
+        what: 'an end',
+        newArrow: false,
+        from: async () => centre(await boxOf(pane().locator(dot))),
+        to: async () => centre(await nodeBox('n-c')),
+        done: (doc: SavedDoc) => expect(doc.edges.map((e) => e.target)).toEqual(['n-c'])
+      },
+      {
+        what: 'a text',
+        newArrow: false,
+        from: async () => centre(await pillBox('e-1')),
+        to: () => lineAt('e-1', 0.8),
+        done: (doc: SavedDoc) => {
+          const path = doc.edges[0].props?.path as { labelAt: number } | undefined
+          expect(path?.labelAt).toBeCloseTo(0.8, 1)
+        }
+      },
+      {
+        what: 'a new arrow',
+        newArrow: true,
+        from: async () => centre(await nodeBox('n-c')),
+        to: async () => centre(await nodeBox('n-d')),
+        done: (doc: SavedDoc) =>
+          expect(doc.edges.map((e) => [e.source, e.target])).toEqual([
+            ['n-a', 'n-b'],
+            ['n-c', 'n-d']
+          ])
+      }
+    ]
+
+    for (const drag of drags) {
+      // `undefined` is the control: the drag on its own.
+      for (const key of [undefined, 'c', 'x', 'v', 'd']) {
+        await test.step(`${drag.what}, ${key ? `Ctrl+${key}` : 'no key'}`, async () => {
+          await showBoard(first, nodes, edges)
+          // The clipboard holds a box, so that Ctrl+V has something to paste.
+          await clickShape('n-d')
+          await page.keyboard.press('Control+c')
+          await page.keyboard.press('Escape')
+          if (drag.newArrow) {
+            await pane().getByTestId('canvas-tool-arrow').click()
+          } else {
+            // A box beside the arrow, so that the other three keys would have one to take.
+            await clickShape('n-c')
+            await page.keyboard.down('Shift')
+            await page.mouse.click(...xy(await lineAt('e-1', 0.25)))
+            await page.keyboard.up('Shift')
+            await expect(pane().locator('.x6-widget-selection-box')).toHaveCount(2)
+          }
+          const from = await drag.from()
+          const to = await drag.to()
+          await page.mouse.move(from.x, from.y)
+          await page.mouse.down()
+          await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 6 })
+          if (key) await page.keyboard.press(`Control+${key}`)
+          await page.mouse.move(to.x, to.y, { steps: 6 })
+          await page.mouse.up()
+
+          const done = await saveAndRead(first)
+          drag.done(done)
+          expect(done.nodes.map((n) => n.label)).toEqual(['Alpha', 'Beta', 'Gamma', 'Kept'])
+
+          await page.keyboard.press('Control+z')
+          expect((await saveAndRead(first)).edges).toEqual(edges)
+          await expect(
+            pane().getByTestId('diagram-undo'),
+            'the drag was the one step'
+          ).toBeDisabled()
+
+          await page.keyboard.press('Escape')
+          await page.keyboard.press('v')
+          await pointAtCorner()
+          await page.keyboard.press('Control+v')
+          await expect(pane().locator('g.x6-node')).toHaveCount(5)
+          const pasted = (await saveAndRead(first)).nodes.at(-1)!
+          expect(pasted.label, 'the clipboard kept what it had').toBe('Kept')
+        })
+      }
+    }
+  })
+
   test('what is being written is kept before a save, an export, a copy and a close', async () => {
     test.setTimeout(240_000)
     const edges = [edge('e-1', 'n-a', 'n-b', { label: 'reads' })]

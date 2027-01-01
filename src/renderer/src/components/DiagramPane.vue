@@ -652,6 +652,7 @@ useCanvasKeys({
     deleteSelection()
   },
   write: arrows.writeSelected,
+  arrowDrag: arrows.inFlight,
   gestures: {
     inFlight: () => gestures.inFlight() || arrows.inFlight(),
     cancelGesture: () => {

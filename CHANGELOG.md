@@ -29,7 +29,8 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **This canvas is empty** follows what is on the board. It goes with the first shape you draw, paste or bring back with undo, and returns when the last one goes, saved or not.
 - On the canvas, **Esc** with the keyboard on an option of the Properties panel leaves it on the board, so **Ctrl** (or **⌘**) with **S** and the other keys keep working.
 - **Ctrl** (or **⌘**) with **S** saves the canvas while the icon picker or the head picker is open.
-- Duplicating or pasting while you are dragging on the canvas no longer breaks the drag into many undo steps.
+- While you drag an arrow's end or its text, or draw a new arrow, **Ctrl** (or **⌘**) with **C**, **X**, **V** and **D** do nothing and the drag goes on.
+- Duplicating or pasting while you drag a shape leaves the drag one undo step.
 - The text field of a canvas arrow stays on its arrow when you scroll or zoom the board while writing.
 
 ## 2026-12-30
