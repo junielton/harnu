@@ -73,7 +73,7 @@ export interface SessionSignalWire {
   canWrite?: true
   /** T545 stp-10: started read-only, and something may have run before Harnu could set that. */
   mayHaveWritten?: true
-  /** T545 stp-10: for a moment a model may have answered, and nobody can say. */
+  /** T545 stp-10: a model may have answered, or answers yet, and nobody can say. */
   modelMayHaveAnswered?: true
   /** T545 stp-10: Harnu no longer sees what the session asks. */
   requestsUnseen?: true

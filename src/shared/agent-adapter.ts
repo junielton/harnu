@@ -117,8 +117,9 @@ export interface SessionMetadata {
   /** T545 stp-10: whether a session started read-only still is. It can change while it runs. */
   readOnly?: 'holds' | 'can-write'
   /**
-   * T545 stp-10: whether Harnu could see everything the session asked. `not-all`: for a moment a model
-   * may have answered. `none`: Harnu lost the client for good, and its terminal goes on.
+   * T545 stp-10: whether Harnu could see everything the session asked. `not-all`: a model may have
+   * answered meanwhile, and can go on as long as the client does not say what is open or refuses Harnu's
+   * settings. `none`: Harnu lost the client for good, and its terminal goes on.
    */
   requestsSeen?: 'all' | 'not-all' | 'none'
   /**
