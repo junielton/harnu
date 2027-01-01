@@ -4483,6 +4483,201 @@ test.describe('canvas arrows by hand (S-2)', () => {
     })
   })
 
+  test('shows a selection in the look of the app', async () => {
+    const board = shapeBoard(
+      [
+        node('n-a', 'box', 0, 0, 140, 60),
+        node('n-b', 'box', 320, 0, 140, 60),
+        node('n-c', 'diamond', 320, 190, 150, 100)
+      ],
+      [
+        { id: 'e-1', source: 'n-a', target: 'n-b', origin: 'agent' },
+        { id: 'e-2', source: 'n-a', target: 'n-c', origin: 'agent' }
+      ]
+    )
+    const EVERYTHING = ['e-1', 'e-2', 'n-a', 'n-b', 'n-c']
+    const CLEAR = 'rgba(0, 0, 0, 0)'
+    /** A colour token as the browser computes it. */
+    const token = (name: string): Promise<string> =>
+      page.evaluate((name) => {
+        const probe = document.body.appendChild(document.createElement('div'))
+        probe.style.color = `var(${name})`
+        const colour = getComputedStyle(probe).color
+        probe.remove()
+        return colour
+      }, name)
+    const look = (target: Locator): Promise<Record<string, string>> =>
+      target.evaluate((el) => {
+        const s = getComputedStyle(el)
+        return {
+          border: `${s.borderTopWidth} ${s.borderTopStyle} ${s.borderTopColor}`,
+          sides: s.borderWidth,
+          shadow: s.boxShadow,
+          fill: s.backgroundColor,
+          opacity: s.opacity
+        }
+      })
+    const edge = (id: string): Locator => pane().locator(`g.x6-edge[data-cell-id="${id}"]`)
+    const paths = (
+      id: string
+    ): Promise<{ stroke: string; width: string; effect: string; pointer: string; d: string }[]> =>
+      edge(id)
+        .locator('path')
+        .evaluateAll((all) =>
+          all.map((p) => {
+            const s = getComputedStyle(p)
+            return {
+              stroke: s.stroke,
+              width: s.strokeWidth,
+              effect: s.vectorEffect,
+              pointer: s.pointerEvents,
+              d: p.getAttribute('d') ?? ''
+            }
+          })
+        )
+    /** The band, and the two paths an arrow had: the one that takes the pointer and the line. */
+    const banded = async (id: string): Promise<boolean> => (await paths(id))[0].stroke !== 'none'
+    const boxFor = (id: string): Locator =>
+      pane().locator(`.x6-widget-selection-box[data-cell-id="${id}"]`)
+    const frameAround = pane().locator('.x6-widget-selection-inner')
+    const expectOut = async (outer: Locator, inner: Box, by: number): Promise<void> => {
+      const o = await boxOf(outer)
+      for (const [side, gap] of [
+        ['left', inner.x - o.x],
+        ['top', inner.y - o.y],
+        ['right', o.x + o.width - inner.x - inner.width],
+        ['bottom', o.y + o.height - inner.y - inner.height]
+      ] as const) {
+        expect(Math.abs(gap - by), `${side}: ${gap}px out, not ${by}`).toBeLessThan(1.5)
+      }
+    }
+    const selectAll = async (): Promise<void> => {
+      await focusPane()
+      await page.keyboard.press('Control+a')
+      await expect.poll(selectedIds).toEqual(EVERYTHING)
+    }
+
+    await showBoard(board)
+    const untouched = await boardNow()
+    const picture = await pictureOf('session')
+
+    for (const theme of ['default-dark', 'light']) {
+      await useTheme(theme)
+      await showBoard(board)
+      const accent = await token('--color-accent')
+      const line = await token('--color-accent-line')
+      const plain = await paths('e-1')
+      expect(plain, 'the band, the pointer path and the line').toHaveLength(3)
+
+      for (const zoom of [0.5, 1, 1.5] as const) {
+        await test.step(`several, ${theme} at ${zoom}`, async () => {
+          await focusPane()
+          await page.keyboard.press('Escape')
+          await setZoom(zoom)
+          await selectAll()
+          for (const id of ['n-a', 'n-b', 'n-c']) {
+            expect(await look(boxFor(id)), id).toMatchObject({
+              border: `1px solid ${accent}`,
+              sides: '1px',
+              shadow: 'none',
+              fill: CLEAR
+            })
+            await expectOut(boxFor(id), await nodeBox(id), 4)
+          }
+          expect(await look(frameAround)).toMatchObject({
+            border: `1px dashed ${line}`,
+            sides: '1px',
+            shadow: 'none',
+            fill: CLEAR
+          })
+          for (const id of ['e-1', 'e-2']) {
+            const [band, pointer, drawn] = await paths(id)
+            expect(band, id).toMatchObject({
+              stroke: line,
+              width: '6px',
+              effect: 'non-scaling-stroke',
+              pointer: 'none'
+            })
+            expect(band.d, 'it runs where the line runs').toBe(drawn.d)
+            expect(pointer.width, 'the pointer area is as it was').toBe('16px')
+            expect(drawn.stroke, 'the arrow keeps its colour').toBe(plain[2].stroke)
+            expect(drawn.width).toBe(plain[2].width)
+          }
+        })
+      }
+
+      await test.step(`one arrow alone has no band, ${theme}`, async () => {
+        await focusPane()
+        await page.keyboard.press('Escape')
+        await setZoom(1)
+        expect(await banded('e-1'), 'nothing selected').toBe(false)
+        await clickLine('e-1')
+        await expect.poll(selectedIds).toEqual(['e-1'])
+        expect(await banded('e-1')).toBe(false)
+        const second = await pointOnLine('e-2')
+        await page.keyboard.down('Shift')
+        await page.mouse.click(second.x, second.y)
+        await expect.poll(selectedIds).toEqual(['e-1', 'e-2'])
+        expect(await banded('e-1'), 'two arrows').toBe(true)
+        expect(await banded('e-2')).toBe(true)
+        await page.mouse.click(second.x, second.y)
+        await page.keyboard.up('Shift')
+        await expect.poll(selectedIds).toEqual(['e-1'])
+        expect(await banded('e-1'), 'alone again').toBe(false)
+        expect(await banded('e-2'), 'no longer selected').toBe(false)
+      })
+
+      await test.step(`the box being dragged and the handles, ${theme}`, async () => {
+        await focusPane()
+        await page.keyboard.press('Escape')
+        const a = await nodeBox('n-a')
+        const c = await nodeBox('n-c')
+        await page.mouse.move(a.x - 30, a.y - 30)
+        await page.mouse.down()
+        await page.mouse.move(c.x + c.width + 30, c.y + c.height + 30, { steps: 6 })
+        expect(await look(pane().locator('.x6-widget-selection-rubberband'))).toMatchObject({
+          border: `1px solid ${line}`,
+          shadow: 'none',
+          fill: await token('--color-accent-soft'),
+          opacity: '1'
+        })
+        await page.mouse.up()
+        await expect.poll(selectedIds).toEqual(EVERYTHING)
+
+        await focusPane()
+        await page.keyboard.press('Escape')
+        await page.mouse.click(...xy(centre(await nodeBox('n-a'))))
+        await expect.poll(selectedIds).toEqual(['n-a'])
+        expect((await look(pane().locator('.x6-widget-transform'))).border).toContain(CLEAR)
+        expect((await look(boxFor('n-a'))).border).toBe(`1px solid ${accent}`)
+        const handle = pane().locator('.x6-widget-transform-resize[data-position="bottom-right"]')
+        expect(await look(handle)).toMatchObject({
+          border: `1px solid ${accent}`,
+          shadow: 'none',
+          fill: await token('--color-bg')
+        })
+        const dot = await boxOf(handle)
+        expect([dot.width, dot.height], 'the handle keeps its size').toEqual([10, 10])
+      })
+    }
+
+    await test.step('the look is not part of the board', async () => {
+      await selectAll()
+      await expect(pane().getByTestId('diagram-dirty-dot')).toHaveCount(0)
+      const line = await token('--color-accent-line')
+      const svg = await pictureOf('svg')
+      expect(svg, 'the export has no band').not.toContain(line)
+      expect(svg).not.toContain('canvas-select-band')
+      await page.keyboard.press('Control+z')
+      await expect(pane().getByTestId('diagram-dirty-dot')).toHaveCount(0)
+      expect(await boardNow()).toEqual(untouched)
+    })
+    await useTheme('default-dark')
+    await showBoard(board)
+    await selectAll()
+    expect(await pictureOf('session'), 'nor does the picture a session gets').toBe(picture)
+  })
+
   test('closes a pane in the middle of a drag and leaves nothing behind', async () => {
     const errors: string[] = []
     const heard = (e: Error): void => void errors.push(e.message)
