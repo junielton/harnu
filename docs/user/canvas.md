@@ -330,6 +330,14 @@ To point one arrow the other way, select it alone and press **Reverse arrow** in
 
 To give the spot back to Harnu, select that arrow alone and press **Automatic text place** in the **Actions** group at the bottom of the Properties panel. The button is greyed out when there is nothing to give back.
 
+### Selecting what is connected
+
+Select one shape or one arrow and press **Select connected** in the **Actions** group at the bottom of the Properties panel. It selects every shape and arrow you can reach from there along the arrows, in either direction, so a whole flow can be moved together: drag one of its shapes, and the paths you shaped by hand go with it. From an arrow it starts at both its ends.
+
+- A frame is never selected and nothing is reached through it: an arrow to a frame is selected, what lies beyond the frame is not, and being inside a frame connects nothing.
+- The button is greyed out on a shape with no arrows, and absent when several things are selected.
+- It only selects: nothing changes on the board, there is nothing to undo or save, and the view stays where it is.
+
 ### Layers
 
 When shapes overlap, the one drawn on top is the one in front. The **Layers** group, at the bottom of the Properties panel, changes that for whatever you have selected. It has four buttons:

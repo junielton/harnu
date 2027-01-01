@@ -4304,46 +4304,6 @@ test.describe('canvas arrows by hand (S-2)', () => {
   })
 
   // Last of this group: the pane is gone when it ends.
-  test('closes a pane in the middle of a drag and leaves nothing behind', async () => {
-    const errors: string[] = []
-    const heard = (e: Error): void => void errors.push(e.message)
-    page.on('pageerror', heard)
-    const arrow: SavedEdge = { id: 'e-1', source: 'n-a', target: 'n-b', origin: 'agent' }
-    await showBoard(
-      shapeBoard(
-        [
-          node('n-a', 'box', 0, 0, 120, 60),
-          node('n-b', 'box', 480, 0, 120, 60),
-          node('n-s', 'box', 200, 200, 80, 40)
-        ],
-        [arrow]
-      )
-    )
-    const before = await boardNow()
-    const light = page.locator('[data-testid="canvas-lit-arrow"]')
-    await page.mouse.move(...xy(centre(await nodeBox('n-s'))))
-    await page.mouse.down()
-    await page.mouse.move(...xy(await lineAt('e-1', 0.5)), { steps: 8 })
-    await expect(light).toHaveCount(1)
-    await page
-      .locator('[data-tab][data-tab-kind="canvas"] [data-tab-close]')
-      .evaluate((el) => (el as HTMLElement).click())
-    // The drag has moved the shape, so the pane asks. The toast is hidden on these runs.
-    await page
-      .locator('[role="region"][aria-live="polite"] button', { hasText: 'Discard' })
-      .evaluate((el) => (el as HTMLElement).click())
-    await expect(pane()).toHaveCount(0)
-    await page.mouse.move(400, 300, { steps: 4 })
-    await page.mouse.up()
-    await page.evaluate(() => window.dispatchEvent(new Event('blur')))
-    await page.keyboard.press('Escape')
-    await expect(light).toHaveCount(0)
-    // Nothing of the drag reached the file.
-    expect(readBoard().edges).toEqual(before.edges)
-    expect(errors).toEqual([])
-    page.off('pageerror', heard)
-  })
-
   test('selects what is connected', async () => {
     const frame = {
       id: 'n-f',
@@ -4488,7 +4448,8 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await clickShape('n-a')
       await button.click()
       await expect.poll(selectedIds).toEqual(FLOW)
-      const from = centre(await nodeBox('n-a'))
+      // A shape in the middle: over the leftmost ones sits the panel.
+      const from = centre(await nodeBox('n-d'))
       await drag(from, { x: from.x + 90, y: from.y + 70 })
       await settled()
 
@@ -4516,6 +4477,46 @@ test.describe('canvas arrows by hand (S-2)', () => {
       expect(path(after, 'e-x'), 'the other flow is left alone').toEqual(path(before, 'e-x'))
       await expectOneStep(before)
     })
+  })
+
+  test('closes a pane in the middle of a drag and leaves nothing behind', async () => {
+    const errors: string[] = []
+    const heard = (e: Error): void => void errors.push(e.message)
+    page.on('pageerror', heard)
+    const arrow: SavedEdge = { id: 'e-1', source: 'n-a', target: 'n-b', origin: 'agent' }
+    await showBoard(
+      shapeBoard(
+        [
+          node('n-a', 'box', 0, 0, 120, 60),
+          node('n-b', 'box', 480, 0, 120, 60),
+          node('n-s', 'box', 200, 200, 80, 40)
+        ],
+        [arrow]
+      )
+    )
+    const before = await boardNow()
+    const light = page.locator('[data-testid="canvas-lit-arrow"]')
+    await page.mouse.move(...xy(centre(await nodeBox('n-s'))))
+    await page.mouse.down()
+    await page.mouse.move(...xy(await lineAt('e-1', 0.5)), { steps: 8 })
+    await expect(light).toHaveCount(1)
+    await page
+      .locator('[data-tab][data-tab-kind="canvas"] [data-tab-close]')
+      .evaluate((el) => (el as HTMLElement).click())
+    // The drag has moved the shape, so the pane asks. The toast is hidden on these runs.
+    await page
+      .locator('[role="region"][aria-live="polite"] button', { hasText: 'Discard' })
+      .evaluate((el) => (el as HTMLElement).click())
+    await expect(pane()).toHaveCount(0)
+    await page.mouse.move(400, 300, { steps: 4 })
+    await page.mouse.up()
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')))
+    await page.keyboard.press('Escape')
+    await expect(light).toHaveCount(0)
+    // Nothing of the drag reached the file.
+    expect(readBoard().edges).toEqual(before.edges)
+    expect(errors).toEqual([])
+    page.off('pageerror', heard)
   })
 })
 
