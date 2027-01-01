@@ -303,7 +303,8 @@ It judges by your own `auto_review.policy` if your Codex settings have one, neve
 - **What you open yourself asks you.** The model answers from the start the agent asked for until that Codex ends. When you open
   the session again, with a click on its row, with **Done** in a walk or with a comment on a page, you answer its requests, also after Harnu
   parked it or you restarted Harnu. So you do in a conversation you open in its terminal with `/new`, `/clear`, `/fork` or `/resume`. One of `/new` or `/clear` works in the folder without the network, plus any folders
-  that `writable_roots` in your Codex settings names. `/fork` and `/resume` keep the sandbox the conversation had. A
+  that `writable_roots` in your Codex settings names. A prompt you send there before Harnu has set the conversation up follows your own
+  Codex settings, and so does all you open there once Harnu [cannot connect again](#when-a-model-may-still-answer). `/fork` and `/resume` keep the sandbox the conversation had. A
   message from another session opens no Codex session: it waits until you do.
 - **A saved "don't ask again" answer still counts**, see below: such a command runs outside the folder with no question, not even to the
   model. The hover card says so. So does a command that a hook you trusted allows.

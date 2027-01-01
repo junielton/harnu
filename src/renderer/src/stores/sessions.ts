@@ -2364,9 +2364,11 @@ export const useSessionsStore = defineStore('sessions', () => {
     return flags?.readOnly === true && !flags.canWrite && !flags.requestsUnseen
   }
 
-  /** T545 stp-11: whether a model answers, as the session was started to (design.md "Auto mode line"). */
-  const runsInAutoMode = (sessionId: string): boolean =>
-    signalFlags.value.get(sessionId)?.autoMode === true
+  /** T545 stp-11: whether a model answers, as the session was started to and as far as Harnu sees (design.md "Auto mode line"). */
+  function runsInAutoMode(sessionId: string): boolean {
+    const flags = signalFlags.value.get(sessionId)
+    return flags?.autoMode === true && !flags.requestsUnseen
+  }
 
   /** The adapter layer's signal for a session (no signal, unknown), if it has one. */
   function sessionSignal(sessionId: string): SessionSignal | undefined {
