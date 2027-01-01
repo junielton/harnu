@@ -58,9 +58,22 @@ export const isHeldProfile = (v: unknown): v is HeldProfile => {
   )
 }
 
-/** The sandbox to keep for a session whose posture was chosen, from what Codex says it has. */
-export const sandboxToKeep = (answer: { sandbox?: unknown }): SandboxToKeep =>
-  isPolicy(answer.sandbox) ? answer.sandbox : { type: 'workspaceWrite' }
+/**
+ * The sandbox to keep for a session whose posture was chosen, from what Codex says it has. `full`: it had
+ * full access, so a note with the type alone is of a read-only one.
+ */
+export const sandboxToKeep = ({ sandbox }: { sandbox?: unknown }): NonNullable<SandboxToKeep> =>
+  isPolicy(sandbox)
+    ? sandbox
+    : {
+        type: 'workspaceWrite',
+        ...((sandbox as { type?: unknown } | null | undefined)?.type === 'dangerFullAccess'
+          ? { full: true }
+          : {})
+      }
+
+/** The same as Codex takes it. */
+export const policyOf = ({ full: _, ...policy }: NonNullable<SandboxToKeep>): object => policy
 
 export function createSavedSettings(
   dataDir: string,

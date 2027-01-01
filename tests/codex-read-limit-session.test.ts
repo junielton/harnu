@@ -369,6 +369,35 @@ describe('a session where the operator’s profile hides files', () => {
       await again()
       expect(sent('thread/resume')[0]).not.toHaveProperty('permissions')
     })
+
+    it('and is Read only still when the deny becomes a list later', async () => {
+      hides('denied')
+      says = SAVED
+      await again()
+      await park()
+      hides('listed')
+      says = {}
+      await again()
+      const p = sent('thread/resume').at(-1)!
+      expect(p).toMatchObject({ permissions: 'mine' })
+      expect(mineIn(p)!.filesystem).toMatchObject({ '/work': 'read' })
+    })
+  })
+
+  it.each(SHAPES)('Bypass stays Bypass when it is opened again (%s)', async (shape) => {
+    hides(shape)
+    says = {
+      approvalPolicy: 'never',
+      sandbox: { type: 'dangerFullAccess' },
+      activePermissionProfile: null
+    }
+    await start({ posture: 'bypass' })
+    turns.add('thr-1')
+    await park()
+    expect(await said(again())).toBe('it opened')
+    const [p] = sent('thread/resume')
+    expect(p).not.toHaveProperty('permissions')
+    expect(JSON.stringify(events)).not.toContain('"readOnly":"holds"')
   })
 
   it('one an agent started before the profile stays in what its terminal picked', async () => {

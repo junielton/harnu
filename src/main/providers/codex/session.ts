@@ -80,6 +80,7 @@ import {
 } from './read-limit'
 import {
   isHeldProfile,
+  policyOf,
   sandboxToKeep,
   type SandboxToKeep,
   type SavedSettings
@@ -259,6 +260,8 @@ interface Was {
   sandbox: SandboxToKeep | undefined
   /** Nobody can say what it may do, so it is opened read-only. Why: it has no turn, or the notes cannot be read. */
   unknown?: 'blank' | 'unreadable'
+  /** It goes on in the read-only sandbox Codex saved, not in the profile, and its note says so still. */
+  apart?: boolean
 }
 
 /** Where a session of this posture may write, when Harnu chose that. */
@@ -271,7 +274,7 @@ const writesIn = ({ writableRoots, networkAccess }: NonNullable<SandboxToKeep>):
     ? 'ask'
     : 'folder'
 
-/** Such a note names no folder: Codex had another sandbox than the one that writes in them. */
+/** Such a note says nothing more: Codex had no sandbox that writes, and not full access either. */
 const startedReadOnly = (sandbox: NonNullable<SandboxToKeep>): boolean =>
   Object.keys(sandbox).length === 1
 
@@ -1348,9 +1351,12 @@ export function openCodexSession(
     if (sandbox) {
       // It was started before the operator had the profile, or by a Harnu that did not know of it. Beside a
       // list of what may be read, the read-only sandbox Codex saved still writes in the temporary folders.
-      // So a Read only one is put in the profile, whatever was picked in its terminal since.
-      const select = startedReadOnly(sandbox) && (await limitHere())?.hides === 'listed'
-      return { opened: await hold(asked, select ? 'none' : writesIn(sandbox), { select }), was }
+      // So a Read only one is put in the profile, whatever was picked in its terminal since. Beside a `deny`
+      // it stays in what Codex saved, and so does its note: the profile can have such a list later.
+      const reads = startedReadOnly(sandbox)
+      const select = reads && (await limitHere())?.hides === 'listed'
+      const opened = await hold(asked, reads ? 'none' : writesIn(sandbox), { select })
+      return { opened, was: { ...was, apart: reads && !select } }
     }
     const unknown =
       found === 'unreadable' ? found : blank && noted === undefined ? 'blank' : undefined
@@ -1402,12 +1408,13 @@ export function openCodexSession(
     if (!bound && sandbox && lostSandbox(answer)) {
       await step(
         'Codex CLI would open this session with full access, which it did not have, so Harnu did not open it.',
-        () => updateThreadSettings({ ...deps, socketPath }, id, { sandboxPolicy: sandbox })
+        () =>
+          updateThreadSettings({ ...deps, socketPath }, id, { sandboxPolicy: policyOf(sandbox) })
       )
       kept = { ...answer, sandbox }
     }
     if (blank) await mayStart(canWrite(kept) ? 'ask' : 'read-only')
-    if (bound) {
+    if (bound && !was.apart) {
       bound.id = id
       await noteHeld(id, bound.to)
     } else if (blank || sandbox !== undefined) await deps.saved.add(id, sandbox ?? null)
