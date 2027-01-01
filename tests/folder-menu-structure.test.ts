@@ -319,6 +319,23 @@ describe('folder menu grouping (T4)', () => {
     }
   })
 
+  // The menu stays mounted between two openings: the files may have changed under it.
+  it('keep artifacts local is read again at every opening', async () => {
+    keepLocal = { available: true, on: false, clients: ['Claude Code'] }
+    await openMenu()
+    await flyout('agent-access')
+    expect(label('keep-local')).toBe('Keep artifacts local')
+
+    useUiStore().closeFolderMenu()
+    await flushPromises()
+    keepLocal = { available: true, on: true, clients: ['Claude Code'] }
+    useUiStore().openFolderMenu({ projectPath: WT, x: 10, y: 10 } as never)
+    await flushPromises()
+    await flyout('agent-access')
+    expect(label('keep-local')).toBe('Stop keeping artifacts local')
+    expect(known.artifactsKeepLocalRead).toHaveBeenCalledTimes(2)
+  })
+
   it('auto-organize is in agent access on the main checkout only, keeping its label flip', async () => {
     await openMenu(MAIN)
     expect(await flyout('agent-access')).toContain('auto-organize')

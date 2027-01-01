@@ -6,7 +6,7 @@
  * publishing say about them. It names no CLI.
  */
 import { ipcMain } from 'electron'
-import { stat } from 'node:fs/promises'
+import { stat, realpath } from 'node:fs/promises'
 import * as path from 'node:path'
 import type { AgentAdapter, KeepLocalResult, KeepLocalState } from '../../shared/agent-adapter'
 import { ARTIFACT_ID_RE, type ArtifactList } from '../../shared/artifacts'
@@ -51,23 +51,76 @@ const isDirectory = (dir: string): Promise<boolean> =>
     () => false
   )
 
-/** The main checkout and every worktree that exists, or the folder itself outside git. */
-async function checkoutsOf(folder: string): Promise<string[]> {
-  const root = mainCheckoutRoot(folder)
-  if (!root) return [folder]
-  const { stdout } = await runFile('git', ['-C', root, 'worktree', 'list', '--porcelain'], {
-    windowsHide: true,
-    timeout: 10_000,
-    maxBuffer: 1 << 20
-  })
-  // The first entry is the main worktree (or the bare repo): `root` stands for it, since git names
+const GIT = { timeout: 10_000, maxBuffer: 1 << 20 }
+
+const gitLine = (dir: string, ...args: string[]): Promise<string | null> =>
+  runFile('git', ['-C', dir, ...args], GIT).then(
+    ({ stdout }) => stdout.trim() || null,
+    () => null
+  )
+
+const realOrNull = (p: string): Promise<string | null> => realpath(p).catch(() => null)
+
+async function gitPath(dir: string, flag: string): Promise<string | null> {
+  const out = await gitLine(dir, 'rev-parse', flag)
+  return out ? realOrNull(path.resolve(dir, out)) : null
+}
+
+interface MainCheckout {
+  /** Null for a bare repository, which has none, or when it cannot be found. */
+  main: string | null
+  /** The git directory of a repository whose main checkout git keeps no record of. */
+  unfound: string | null
+}
+
+/**
+ * The main checkout of `folder`'s repo. Not `mainCheckoutRoot`: that answers a linked worktree with
+ * itself when the git directory sits elsewhere (a submodule, `--separate-git-dir`).
+ */
+async function mainCheckoutOf(folder: string, common: string): Promise<MainCheckout> {
+  const found = (main: string): MainCheckout => ({ main, unfound: null })
+  // Asked from the main checkout, or a folder inside it: git knows where it stands.
+  if ((await gitPath(folder, '--absolute-git-dir')) === common) {
+    const top = await gitLine(folder, 'rev-parse', '--show-toplevel')
+    if (top) return found(path.resolve(top))
+  }
+  const config = (key: string): Promise<string | null> =>
+    gitLine(folder, `--git-dir=${common}`, 'config', '--get', key)
+  // A submodule's git directory names its checkout; an ordinary one sits inside it.
+  const named = await config('core.worktree')
+  const candidate = named
+    ? path.resolve(common, named)
+    : path.basename(common) === '.git'
+      ? path.dirname(common)
+      : null
+  if (candidate && (await gitPath(candidate, '--git-common-dir')) === common) {
+    return found(candidate)
+  }
+  return { main: null, unfound: (await config('core.bare')) === 'true' ? null : common }
+}
+
+interface Checkouts extends MainCheckout {
+  /** The main checkout and every worktree that exists, or the folder itself outside git. */
+  dirs: string[]
+}
+
+async function checkoutsOf(folder: string): Promise<Checkouts> {
+  const common = await gitPath(folder, '--git-common-dir')
+  if (!common) {
+    if (mainCheckoutRoot(folder)) throw new Error('git cannot read this repository')
+    return { main: folder, unfound: null, dirs: [folder] }
+  }
+  const { stdout } = await runFile('git', ['-C', folder, 'worktree', 'list', '--porcelain'], GIT)
+  const { main, unfound } = await mainCheckoutOf(folder, common)
+  // The first entry is the main worktree (or the bare repo): `main` stands for it, since git names
   // a submodule's main worktree by its git directory.
   const linked = parseWorktreeList(stdout)
     .slice(1)
     .map((w) => w.path)
-  const found = [root]
-  for (const dir of linked) if (dir !== root && (await isDirectory(dir))) found.push(dir)
-  return found
+  const dirs = main ? [main] : []
+  for (const dir of linked) if (dir !== main && (await isDirectory(dir))) dirs.push(dir)
+  // A bare repository with no worktree yet has only itself.
+  return { main, unfound, dirs: dirs.length > 0 ? dirs : [folder] }
 }
 
 export async function keepLocalState(
@@ -78,9 +131,10 @@ export async function keepLocalState(
   if (guards.length === 0) return { available: false, on: false, clients: [] }
   const clients = guards.map((g) => g.displayName)
   try {
-    const checkouts = await checkoutsOf(folder)
-    const states = await Promise.all(guards.map((g) => g.readCloudPublishGuard(checkouts)))
-    return { available: true, on: states.every((s) => s.on), clients }
+    const { dirs, unfound } = await checkoutsOf(folder)
+    const states = await Promise.all(guards.map((g) => g.readCloudPublishGuard(dirs)))
+    // Never "on" while a checkout of the repo is out of sight.
+    return { available: true, on: !unfound && states.every((s) => s.on), clients }
   } catch {
     return { available: true, on: false, clients }
   }
@@ -95,7 +149,7 @@ export async function setKeepLocal(
   if (guards.length === 0 || !path.isAbsolute(folder) || !(await isDirectory(folder))) {
     return { ok: false, reason: 'unavailable', paths: [] }
   }
-  const checkouts = await checkoutsOf(folder)
+  const { dirs: checkouts, unfound } = await checkoutsOf(folder)
   // Every adapter reads before any writes, so one bad file stops all of them.
   const states = await Promise.all(guards.map((g) => g.readCloudPublishGuard(checkouts)))
   const filesOf = (dirs: string[], file: string): string[] => dirs.map((d) => path.join(d, file))
@@ -111,24 +165,39 @@ export async function setKeepLocal(
     }
     for (const dir of result.failed) left.add(dir)
   }
+  // The main checkout was left out: its git directory is all there is to name.
+  if (unfound) left.add(unfound)
   return left.size > 0 ? { ok: false, reason: 'write-failed', paths: [...left] } : { ok: true }
 }
 
 /**
- * A worktree just created gets what the main checkout has. Returns the warning to show when it could
- * not: the worktree is kept, and publishing is not blocked in it.
+ * A worktree just created, or just brought back, gets what the main checkout has. `from` is any
+ * folder of the repo. Returns the warning to show when it could not: the worktree is kept, and
+ * publishing is not blocked in it.
  */
 export async function inheritKeepLocal(
-  mainCheckout: string,
+  from: string,
   worktree: string,
   adapters: AgentAdapter[] = registeredAdapters()
 ): Promise<string | null> {
-  for (const guard of guardsOf(adapters)) {
+  const guards = guardsOf(adapters)
+  if (guards.length === 0) return null
+  // The main checkout decides. With none to ask (a bare repository, or one git keeps no record of),
+  // any other checkout that has the values does.
+  const asked = await checkoutsOf(from).then(
+    ({ main, dirs }) => (main ? [main] : dirs.filter((dir) => dir !== worktree)),
+    () => [from]
+  )
+  for (const guard of guards) {
     let why: string
     try {
-      if (!(await guard.readCloudPublishGuard([mainCheckout])).on) continue
-      // With the main checkout, so a seed step's link to its file counts as blocked.
-      const result = await guard.setCloudPublishGuard([mainCheckout, worktree], true)
+      const have: string[] = []
+      for (const dir of asked) {
+        if ((await guard.readCloudPublishGuard([dir])).on) have.push(dir)
+      }
+      if (have.length === 0) continue
+      // With the ones that have it, so a seed step's link to their file counts as blocked.
+      const result = await guard.setCloudPublishGuard([...have, worktree], true)
       if (result.ok) continue
       why = result.reason === 'unreadable' ? 'read' : 'written'
     } catch {

@@ -26,7 +26,13 @@ vi.mock('electron', () => ({
 }))
 
 import { adapterFor, resetAdaptersForTests } from '../src/main/adapter-registry'
-import { keepLocalState, registerArtifactIpc, setKeepLocal } from '../src/main/artifacts/ipc'
+import {
+  inheritKeepLocal,
+  keepLocalState,
+  registerArtifactIpc,
+  setKeepLocal
+} from '../src/main/artifacts/ipc'
+import { withSettingsLock } from '../src/main/claude-settings'
 import { createWorktree } from '../src/main/worktree-ipc'
 import type { KeepLocalResult, KeepLocalState } from '../src/shared/agent-adapter'
 import { BARE_MANIFEST, createFakeAdapter } from './helpers/fake-adapter'
@@ -523,5 +529,139 @@ describe('keep artifacts local', () => {
     expect(await toggle(off, false)).toEqual({ ok: true })
     expect(await settings(off)).toEqual({ model: 'opus' })
     expect(await rules(off)).toEqual([])
+  })
+
+  /** A repo whose git directory does not sit in its checkout, with one linked worktree. */
+  async function detachedRepo(
+    kind: 'submodule' | 'separate-git-dir'
+  ): Promise<{ main: string; linked: string; gitDir: string }> {
+    const root = await tmp()
+    let main: string
+    let gitDir: string
+    if (kind === 'submodule') {
+      const lib = await repo()
+      const parent = await repo()
+      await git(parent, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', lib, 'sub')
+      main = path.join(parent, 'sub')
+      gitDir = path.join(parent, '.git', 'modules', 'sub')
+      await git(main, 'config', 'user.email', 'dev@example.com')
+      await git(main, 'config', 'user.name', 'Dev')
+    } else {
+      main = path.join(root, 'checkout')
+      gitDir = path.join(root, 'store', 'repo.git')
+      await fs.mkdir(path.dirname(gitDir), { recursive: true })
+      await run('git', ['init', '-q', '-b', 'main', `--separate-git-dir=${gitDir}`, main])
+      await git(main, 'config', 'user.email', 'dev@example.com')
+      await git(main, 'config', 'user.name', 'Dev')
+      await git(main, 'commit', '-qm', 'init', '--allow-empty')
+    }
+    const linked = path.join(root, 'linked')
+    await git(main, 'worktree', 'add', '-q', '-b', 'linked', linked)
+    return { main, linked, gitDir }
+  }
+
+  const clear = async (...dirs: string[]): Promise<void> => {
+    for (const dir of dirs) await fs.rm(path.join(dir, '.claude'), { recursive: true, force: true })
+  }
+
+  it('finds the main checkout of a submodule from anywhere in the repo', async () => {
+    const { main, linked } = await detachedRepo('submodule')
+    const sub = path.join(main, 'packages')
+    await fs.mkdir(sub, { recursive: true })
+    for (const from of [main, linked, sub]) {
+      await clear(main, linked)
+      expect(await toggle(from, true), from).toEqual({ ok: true })
+      expect(await settings(main), from).toEqual(GUARDED)
+      expect(await settings(linked), from).toEqual(GUARDED)
+      expect((await read(from)).on, from).toBe(true)
+      await fs.rm(settingsFile(main))
+      expect((await read(from)).on, from).toBe(false)
+    }
+    // A new worktree asked for from a linked one still gets what the main checkout has.
+    await toggle(main, true)
+    await clear(linked)
+    expect(await settings((await createWorktree(linked, 'feat/sub-born')).path)).toEqual(GUARDED)
+    // The shelved restore goes through the same function, with a checkout of its own.
+    await clear(linked)
+    expect(await inheritKeepLocal(linked, linked)).toBeNull()
+    expect(await settings(linked)).toEqual(GUARDED)
+  })
+
+  it('never reads "on" where the main checkout cannot be found', async () => {
+    const { main, linked, gitDir } = await detachedRepo('separate-git-dir')
+
+    // Git keeps no record of it: from a linked worktree it is left out, and said so.
+    expect(await toggle(linked, true)).toEqual({
+      ok: false,
+      reason: 'write-failed',
+      paths: [gitDir]
+    })
+    expect(await settings(linked)).toEqual(GUARDED)
+    expect(await exists(path.join(main, '.claude'))).toBe(false)
+    expect((await read(linked)).on).toBe(false)
+    expect(await toggle(linked, false)).toMatchObject({ ok: false, paths: [gitDir] })
+
+    // From the main checkout and from inside it, it is found and the whole repo is covered.
+    const sub = path.join(main, 'packages')
+    await fs.mkdir(sub, { recursive: true })
+    for (const from of [main, sub]) {
+      await clear(main, linked)
+      expect(await toggle(from, true), from).toEqual({ ok: true })
+      expect(await settings(main), from).toEqual(GUARDED)
+      expect((await read(from)).on, from).toBe(true)
+    }
+
+    // A worktree asked for from a linked one gets what the others have, since main cannot be asked.
+    expect(await settings((await createWorktree(linked, 'feat/sep-born')).path)).toEqual(GUARDED)
+  })
+
+  it('keeps a bare repository working', async () => {
+    const src = await repo()
+    const bare = path.join(await tmp(), 'project.git')
+    await run('git', ['clone', '-q', '--bare', src, bare])
+    const a = path.join(path.dirname(bare), 'a')
+    const b = path.join(path.dirname(bare), 'b')
+    await git(bare, 'worktree', 'add', '-q', '-b', 'a', a)
+    await git(bare, 'worktree', 'add', '-q', '-b', 'b', b)
+    for (const from of [a, bare]) {
+      await clear(a, b)
+      expect(await toggle(from, true), from).toEqual({ ok: true })
+      expect(await settings(a)).toEqual(GUARDED)
+      expect(await settings(b)).toEqual(GUARDED)
+      expect((await read(from)).on, from).toBe(true)
+    }
+    // Nothing is written beside the repository.
+    expect(await exists(path.join(path.dirname(bare), '.claude'))).toBe(false)
+    expect(await exists(path.join(bare, '.claude'))).toBe(false)
+    await clear(b)
+    expect(await inheritKeepLocal(bare, b)).toBeNull()
+    expect(await settings(b)).toEqual(GUARDED)
+  })
+
+  it('keeps the mode of the file it rewrites', async () => {
+    const folder = await tmp()
+    await writeSettings(folder, { model: 'opus' })
+    await fs.chmod(settingsFile(folder), 0o600)
+    await toggle(folder, true)
+    expect((await fs.stat(settingsFile(folder))).mode & 0o777).toBe(0o600)
+    await toggle(folder, false)
+    expect((await fs.stat(settingsFile(folder))).mode & 0o777).toBe(0o600)
+  })
+
+  it('keeps a change another writer makes while it waits for the lock', async () => {
+    const folder = await tmp()
+    await writeSettings(folder, { model: 'opus' })
+    let release = (): void => {}
+    const gate = new Promise<void>((r) => (release = r))
+    const held = withSettingsLock(settingsFile(folder), async () => {
+      await gate
+      await writeSettings(folder, { model: 'opus', theirs: true })
+    })
+    const toggled = toggle(folder, true)
+    await new Promise((r) => setTimeout(r, 300))
+    release()
+    await held
+    expect(await toggled).toEqual({ ok: true })
+    expect(await settings(folder)).toMatchObject({ theirs: true, enableArtifact: false })
   })
 })
