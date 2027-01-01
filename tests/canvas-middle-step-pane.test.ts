@@ -96,6 +96,43 @@ describe('useCanvasMiddleStep, under a still pointer', () => {
   })
 })
 
+describe('useCanvasMiddleStep, and the button that drags', () => {
+  /** A drag of the shape onto the line, begun with `button`; `held` is what is down by then. */
+  function dragged(button: number, held: number) {
+    const { graph, node, emit } = standIn()
+    const host = document.createElement('div')
+    const { pane, middle } = mountMiddle({
+      graph: shallowRef(graph) as never,
+      hostEl: ref(host),
+      bodyEl: ref(host)
+    })
+    const pointer = (y: number) => ({ clientX: 200, clientY: y, buttons: held, target: host })
+    const press = (e: object): void => emit('node:mousedown', { e: { ...pointer(100), ...e } })
+    press({ button })
+    emit('node:move', { node })
+    const moveOnto = (): void => emit('node:moving', { node, e: pointer(4) })
+    return { pane, middle, press, moveOnto }
+  }
+
+  it.each([
+    ['middle', 1, 4],
+    ['right', 2, 2]
+  ])('lights nothing for a drag with the %s button', (_name, button, held) => {
+    const { pane, middle, moveOnto } = dragged(button, held)
+    moveOnto()
+    expect(middle.lit.value).toBeNull()
+    pane.unmount()
+  })
+
+  it('keeps the left drag when another button is pressed on its way', () => {
+    const { pane, middle, press, moveOnto } = dragged(0, 1)
+    press({ button: 1, buttons: 5 })
+    moveOnto()
+    expect(middle.lit.value?.edge).toBe('e-1')
+    pane.unmount()
+  })
+})
+
 describe('useCanvasMiddleStep, when its pane goes away', () => {
   afterEach(() => {
     vi.restoreAllMocks()

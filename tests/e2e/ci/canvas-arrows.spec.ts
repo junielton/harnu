@@ -4256,6 +4256,24 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await page.mouse.up()
       await expect(pane().locator('g.x6-edge')).toHaveCount(2)
     })
+
+    await test.step('a drag with the middle button lights nothing and ends on release', async () => {
+      await showBoard(board)
+      const before = await boardNow()
+      const from = centre(await nodeBox('n-s'))
+      await page.mouse.move(from.x, from.y)
+      await page.mouse.down({ button: 'middle' })
+      await page.mouse.move(...xy(await under(0)), { steps: 8 })
+      await expect(light).toHaveCount(0)
+      await page.mouse.up({ button: 'middle' })
+      await settled()
+      const released = await nodeBox('n-s')
+      // Nothing is held: the shape stays where it was let go while the pointer goes on.
+      await page.mouse.move(released.x + 200, released.y + 150, { steps: 6 })
+      await settled()
+      expect(await nodeBox('n-s'), 'the shape stays').toEqual(released)
+      await noStep(before, 'middle button')
+    })
   })
 
   test('slides the text along a big S curve as the pointer goes', async () => {
