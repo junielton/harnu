@@ -297,6 +297,12 @@ row shows the warning triangle and "Started read-only, but this conversation can
 
 This is also so for a past conversation that Codex kept as read-only, when you open it from the sidebar or fork it.
 
+**What runs in such a conversation before Harnu has set it follows your own Codex settings**, or for `/resume` what the
+conversation was saved with, so it can write if they let it. That is so for a prompt you send while Harnu has lost its
+connection to Codex, or one that is faster than Harnu. Harnu cannot prevent this. The row then says "Started read-only, but it
+may have written files before Harnu could limit it." until you open another conversation there. From the next prompt on the
+conversation is read-only. To rule it out for `/new` and `/clear`, make read-only the default in your own Codex settings.
+
 In any other session, `/new` and `/clear` start with the sandbox and the approvals of your own Codex settings, and `/resume` keeps
 those the conversation was saved with, as in a terminal outside Harnu.
 

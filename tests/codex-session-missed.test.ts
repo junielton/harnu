@@ -153,7 +153,11 @@ describe('a read-only session, and what ran in a conversation of its before Harn
   const MAYBE = { readOnlySoFar: 'maybe-not' }
   const idAt = (ms: number, n = 0): string => codexId(Date.now() + ms, n)
   const soFar = (): unknown[] =>
-    told().filter((t) => 'readOnlySoFar' in ((t as unknown[])[1] as object))
+    h
+      .of('session.metadata.updated')
+      .flatMap(({ ref, metadata: { readOnlySoFar } }) =>
+        readOnlySoFar ? [[ref.nativeId, { readOnlySoFar }]] : []
+      )
   /** What the config gives it: everything, and nobody is asked. */
   const NEVER = { sandbox: 'dangerFullAccess', policy: 'never' }
 
@@ -272,8 +276,7 @@ describe('the settings of a /new that went with the connection', () => {
 
   it('a turn ran there in the gap: the row says what may have happened', async () => {
     const id = await lostWith('read-only', (now) => now + 1000)
-    expect(told()).toContainEqual([id, { requestsSeen: 'not-all' }])
-    expect(told()).toContainEqual([id, { readOnlySoFar: 'maybe-not' }])
+    expect(told()).toContainEqual([id, { requestsSeen: 'not-all', readOnlySoFar: 'maybe-not' }])
   })
 
   it('no turn ran there since: nothing more is said', async () => {

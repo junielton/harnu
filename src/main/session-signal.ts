@@ -67,6 +67,8 @@ export interface SessionSignalWire {
   readOnly?: true
   /** T545 stp-10: started read-only, in a conversation that can write. */
   canWrite?: true
+  /** T545 stp-10: started read-only, and something may have run before Harnu could set that. */
+  mayHaveWritten?: true
   /** T545 stp-10: for a moment a model may have answered, and nobody can say. */
   modelMayHaveAnswered?: true
   /** T545 stp-10: Harnu no longer sees what the session asks. */
@@ -127,6 +129,7 @@ interface Entry {
   modelAnswers?: boolean
   readOnly?: boolean
   canWrite?: boolean
+  mayHaveWritten?: boolean
   requestsSeen?: 'all' | 'not-all' | 'none'
   /** Native ids its terminal had before. A row can still show one of them. */
   left: Set<string>
@@ -145,6 +148,7 @@ const wireOf = (e: Entry): SessionSignalWire => ({
   ...(e.modelAnswers ? { modelAnswers: true as const } : {}),
   ...(e.readOnly ? { readOnly: true as const } : {}),
   ...(e.canWrite ? { canWrite: true as const } : {}),
+  ...(e.mayHaveWritten ? { mayHaveWritten: true as const } : {}),
   ...(e.requestsSeen === 'not-all' ? { modelMayHaveAnswered: true as const } : {}),
   ...(e.requestsSeen === 'none' ? { requestsUnseen: true as const } : {})
 })
@@ -158,6 +162,7 @@ const flagged = (e: Entry): boolean =>
   e.modelAnswers === true ||
   e.readOnly === true ||
   e.canWrite === true ||
+  e.mayHaveWritten === true ||
   (e.requestsSeen ?? 'all') !== 'all'
 
 export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
@@ -202,6 +207,7 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
       e.modelAnswers = false
       e.readOnly = false
       e.canWrite = false
+      e.mayHaveWritten = false
       e.requestsSeen = 'all'
       emit(e)
     }
@@ -327,8 +333,8 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
               }
               return
             }
-            const { requestsAnsweredBy, readOnly, requestsSeen } = event.metadata
-            if (requestsAnsweredBy ?? readOnly ?? requestsSeen) {
+            const { requestsAnsweredBy, readOnly, requestsSeen, readOnlySoFar } = event.metadata
+            if (requestsAnsweredBy ?? readOnly ?? requestsSeen ?? readOnlySoFar) {
               const row = find(ref)
               if (!row) return
               const before = JSON.stringify(wireOf(row))
@@ -338,6 +344,7 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
                 row.canWrite = readOnly === 'can-write'
               }
               if (requestsSeen) row.requestsSeen = requestsSeen
+              if (readOnlySoFar) row.mayHaveWritten = readOnlySoFar === 'maybe-not'
               if (JSON.stringify(wireOf(row)) !== before) emit(row)
               return
             }

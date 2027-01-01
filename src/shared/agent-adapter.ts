@@ -118,6 +118,11 @@ export interface SessionMetadata {
    */
   requestsSeen?: 'all' | 'not-all' | 'none'
   /**
+   * T545 stp-10: whether a session started read-only was so all along. `maybe-not`: something ran, or may
+   * have run, before Harnu could set it. It stays so until the terminal opens another conversation.
+   */
+  readOnlySoFar?: 'held' | 'maybe-not'
+  /**
    * T545 stp-10: the terminal went to another conversation, and the client does not say which one it
    * shows now. The row stays, so no `identity.bound` tells it.
    */

@@ -6364,6 +6364,7 @@
     "modelMayHaveAnswered": "A model may have answered this session's requests, not you.",
     "requestsUnseen": "Harnu lost its connection to this session and no longer sees its requests.",
     "readOnlyCanWrite": "Started read-only, but this conversation can write files.",
+    "readOnlyMayHaveWritten": "Started read-only, but it may have written files before Harnu could limit it.",
     "readOnlyRules": "Read-only, but a saved \"don't ask again\" answer still lets its command run outside that limit."
   },
   "clients": {
