@@ -88,3 +88,9 @@ node scripts/memory-bench-rows.mjs \
   time. Every page was stored (8,000 reported of 8,100), the adapter restarted the server, and the first
   call after the restart gave up after the client's own 3 seconds (`Connection refused`). Run again once,
   with the same command and no change; this replaces the thrown-away run and is not the load repeat.
+- 22:03: whose 3 seconds they are, checked before going on. They are ai-memory's own: its command-line
+  client gives up after 3 s, and the adapter asks the server once after the restart. The same adapter
+  passed that step at 8,100 pages in the baseline run and in the three 3,600-page runs, and the failed
+  run's load at that moment was 8. Taken as a one-off of ai-memory's limit: the second run goes on
+  unchanged. If it fails again, N4 stays `unknown` and no third run is made without the leader's word.
+  The failed run's log is `ai-memory-p8100-first-run.log`.
