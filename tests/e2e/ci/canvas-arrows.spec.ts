@@ -3646,6 +3646,253 @@ test.describe('canvas arrows by hand (S-2)', () => {
       expect((await boardNow()).nodes).toEqual(board().nodes)
     })
   })
+
+  test('puts a step in the middle', async () => {
+    const framed = {
+      id: 'n-f',
+      shape: 'frame',
+      x: -40,
+      y: -60,
+      width: 680,
+      height: 220,
+      label: 'Phase',
+      origin: 'agent',
+      props: { around: ['n-a', 'n-b'] }
+    }
+    const first: SavedEdge = {
+      id: 'e-1',
+      source: 'n-a',
+      target: 'n-b',
+      label: 'sends',
+      origin: 'agent',
+      router: 'manhattan',
+      props: {
+        style: { tone: 'green', motion: 'flow', startHead: 'circle', endHead: 'diamond' },
+        path: { labelAt: 0.25 }
+      }
+    }
+    const other: SavedEdge = { id: 'e-2', source: 'n-c', target: 'n-d', origin: 'agent' }
+    const board = shapeBoard(
+      [
+        framed,
+        node('n-a', 'box', 0, 0, 120, 60),
+        node('n-b', 'box', 480, 0, 120, 60),
+        node('n-s', 'box', 200, 200, 80, 40),
+        node('n-t', 'box', 340, 200, 80, 40),
+        node('n-c', 'box', 0, 300, 120, 60),
+        node('n-d', 'box', 480, 300, 120, 60)
+      ],
+      [first, other]
+    )
+    const light = pane().locator('[data-testid="canvas-lit-arrow"]')
+    const litLine = light.locator('path[vector-effect]')
+    /** Press on `id` and carry it, still held, until the pointer is at `at`. */
+    const hold = async (id: string, at: Point): Promise<void> => {
+      await page.mouse.move(...xy(centre(await nodeBox(id))))
+      await page.mouse.down()
+      await page.mouse.move(...xy(at), { steps: 8 })
+    }
+    /** The pointer `off` screen pixels under the middle of the arrow. */
+    const under = async (off: number): Promise<Point> => {
+      const at = await lineAt('e-1', 0.5)
+      return { x: at.x, y: at.y + off }
+    }
+    const moved = (before: SavedDoc, after: SavedDoc, id: string): void => {
+      expect(after.nodes.find((n) => n.id === id)).not.toEqual(
+        before.nodes.find((n) => n.id === id)
+      )
+    }
+    /** The release moved the shape `id` and changed no arrow. */
+    const onlyMoved = async (before: SavedDoc, id: string): Promise<void> => {
+      await expect(light).toHaveCount(0)
+      const after = await boardNow()
+      expect(after.edges).toEqual(before.edges)
+      moved(before, after, id)
+    }
+
+    await test.step('lights the line within 8 px on screen, at every zoom', async () => {
+      for (const zoom of [0.5, 1, 1.5] as const) {
+        await showBoard(board)
+        await setZoom(zoom)
+        const drawn = await linePathD('e-1')
+        await hold('n-s', await under(7))
+        await expect(light, `7 px at ${zoom}`).toHaveAttribute('data-edge', 'e-1')
+        await expect(litLine).toHaveCSS('stroke', await rgb(await token('--color-accent')))
+        await expect(litLine).toHaveCSS('stroke-width', '2.5px')
+        await expect(litLine).toHaveAttribute('vector-effect', 'non-scaling-stroke')
+        expect(await linePathD('e-1'), 'lighting moves no line').toBe(drawn)
+        await capture(`step-lit-${zoom}`)
+        await page.mouse.move(...xy(await under(9)))
+        await expect(light, `9 px at ${zoom}`).toHaveCount(0)
+        await page.mouse.move(...xy(await under(-7)))
+        await expect(light, `7 px over, at ${zoom}`).toHaveCount(1)
+        expect(await linePathD('e-1'), 'putting out moves no line').toBe(drawn)
+        await page.mouse.move(...xy(await under(60)))
+        await expect(light).toHaveCount(0)
+        await page.mouse.up()
+      }
+    })
+
+    await test.step('released off the line, the shape only moves', async () => {
+      await showBoard(board)
+      const before = await boardNow()
+      await hold('n-s', await under(0))
+      await expect(light).toHaveCount(1)
+      await page.mouse.move(...xy(await under(40)))
+      await page.mouse.up()
+      await onlyMoved(before, 'n-s')
+    })
+
+    await test.step('released on the line, the shape is the middle step, in one undo step', async () => {
+      await showBoard(board)
+      const before = await boardNow()
+      await hold('n-s', await under(3))
+      await expect(light).toHaveCount(1)
+      const dropped = await nodeBox('n-s')
+      await page.mouse.up()
+      await expect(light).toHaveCount(0)
+      await expect(pane().locator('g.x6-edge')).toHaveCount(3)
+      const after = await boardNow()
+      expect(after.edges).toEqual([
+        {
+          id: 'e-1',
+          source: 'n-a',
+          target: 'n-s',
+          label: 'sends',
+          origin: 'agent',
+          props: { style: { tone: 'green', motion: 'flow', startHead: 'circle' } }
+        },
+        other,
+        {
+          id: 'e-3',
+          source: 'n-s',
+          target: 'n-b',
+          origin: 'operator',
+          props: { style: { tone: 'green', motion: 'flow', endHead: 'diamond' } }
+        }
+      ])
+      const at = await nodeBox('n-s')
+      expectNear(at, dropped, 0.5, 'the shape stays where it was dropped')
+      moved(before, after, 'n-s')
+      expect(after.nodes.filter((n) => n.id !== 'n-s')).toEqual(
+        before.nodes.filter((n) => n.id !== 'n-s')
+      )
+      await settled()
+      expect(await linePaint('e-3')).toEqual(await linePaint('e-1'))
+      await capture('step-made')
+
+      await focusPane()
+      await page.keyboard.press('Control+z')
+      expect(JSON.stringify(await boardNow()), 'one undo takes it all back').toBe(
+        JSON.stringify(before)
+      )
+      await page.keyboard.press('Control+Shift+z')
+      expect(JSON.stringify(await boardNow()), 'one redo makes it again').toBe(
+        JSON.stringify(after)
+      )
+      await settled()
+      expect(await linePaint('e-3'), 'the new arrow is redone in its style').toEqual(
+        await linePaint('e-1')
+      )
+    })
+
+    await test.step('a shape with an arrow of its own only moves', async () => {
+      await showBoard(board)
+      const before = await boardNow()
+      await hold('n-c', await under(0))
+      await expect(light).toHaveCount(0)
+      await page.mouse.up()
+      await onlyMoved(before, 'n-c')
+    })
+
+    await test.step('a frame lights nothing', async () => {
+      await showBoard(
+        shapeBoard(
+          [
+            node('n-a', 'box', 0, 0, 120, 60),
+            node('n-b', 'box', 480, 0, 120, 60),
+            { ...framed, x: 200, y: 160, width: 200, height: 120, props: { around: [] } }
+          ],
+          [first]
+        )
+      )
+      const before = await boardNow()
+      const frame = await nodeBox('n-f')
+      await page.mouse.move(frame.x + 20, frame.y + frame.height - 20)
+      await page.mouse.down()
+      await page.mouse.move(...xy(await under(0)), { steps: 8 })
+      await expect(light).toHaveCount(0)
+      await page.mouse.up()
+      await onlyMoved(before, 'n-f')
+    })
+
+    await test.step('two shapes dragged together light nothing', async () => {
+      await showBoard(board)
+      const before = await boardNow()
+      await page.mouse.click(...xy(centre(await nodeBox('n-s'))))
+      await page.keyboard.down('Shift')
+      await page.mouse.click(...xy(centre(await nodeBox('n-t'))))
+      await page.keyboard.up('Shift')
+      await expect.poll(selectedIds).toEqual(['n-s', 'n-t'])
+      await hold('n-s', await under(0))
+      await expect(light).toHaveCount(0)
+      await page.mouse.up()
+      await onlyMoved(before, 'n-t')
+    })
+
+    await test.step('Esc and a lost pointer put the line out for the rest of the drag', async () => {
+      for (const what of ['Esc', 'blur'] as const) {
+        await showBoard(board)
+        const before = await boardNow()
+        await hold('n-s', await under(0))
+        await expect(light, what).toHaveCount(1)
+        if (what === 'Esc') await page.keyboard.press('Escape')
+        else await page.evaluate(() => window.dispatchEvent(new Event('blur')))
+        await expect(light, what).toHaveCount(0)
+        await page.mouse.move(...xy(await under(2)), { steps: 2 })
+        await expect(light, what).toHaveCount(0)
+        await page.mouse.up()
+        await onlyMoved(before, 'n-s')
+      }
+    })
+
+    await test.step('of two lines as near, the one on top; else the nearest', async () => {
+      const across: SavedEdge = { id: 'e-v', source: 'n-c', target: 'n-d', origin: 'agent' }
+      const crossed = shapeBoard(
+        [
+          node('n-a', 'box', 0, 150, 120, 60),
+          node('n-b', 'box', 480, 150, 120, 60),
+          node('n-c', 'box', 240, 0, 120, 60),
+          node('n-d', 'box', 240, 340, 120, 60),
+          node('n-s', 'box', 40, 300, 80, 40)
+        ],
+        [{ id: 'e-1', source: 'n-a', target: 'n-b', origin: 'agent' }, across]
+      )
+      await showBoard(crossed)
+      const cross = await screenAt({ x: 300, y: 180 })
+      await hold('n-s', cross)
+      await expect(light).toHaveAttribute('data-edge', 'e-v')
+      await page.mouse.move(cross.x + 6, cross.y)
+      await expect(light).toHaveAttribute('data-edge', 'e-1')
+      await page.mouse.move(cross.x, cross.y + 6)
+      await expect(light).toHaveAttribute('data-edge', 'e-v')
+      await page.mouse.move(cross.x + 60, cross.y + 60)
+      await page.mouse.up()
+    })
+
+    await test.step('an arrow a session removed while the shape was held takes no step', async () => {
+      await showBoard(board)
+      const before = await boardNow()
+      await hold('n-s', await under(0))
+      await expect(light).toHaveCount(1)
+      await mcp.call('draw_canvas', { folder, ops: [{ op: 'remove_edge', id: 'e-1' }] })
+      await expect(pane().getByTestId('diagram-stale-banner')).toBeVisible()
+      await expect(light).toHaveCount(0)
+      await page.mouse.move(...xy(await under(2)), { steps: 2 })
+      await page.mouse.up()
+      await onlyMoved(before, 'n-s')
+    })
+  })
 })
 
 // ── The S-3 boards ────────────────────────────────────────────────────────────
