@@ -316,6 +316,21 @@ async function fetchPrs(repoPath: string, maxAgeMs: number): Promise<PrFetch> {
 }
 
 /**
+ * The shared reader as a canvas board asks it (canvas links S-4): by the main folder and with the
+ * reader's own age, so a board shares one read a period with the PR stack and the automations. It
+ * never adds to the list the automations poll.
+ */
+export const sharedPrReads = {
+  read: (root: string) => prReader.prs(root, { maxAgeMs: prReader.freshMs() }),
+  last: (root: string) => prReader.lastPrs(root),
+  ageMs: () => prReader.freshMs(),
+  onRead: (listener: (root: string, read: PrRead) => void): (() => void) =>
+    prReader.onRead((event) => {
+      if (event.kind === 'prs') listener(event.repo, event.read)
+    })
+}
+
+/**
  * How long one PR read serves the mission reads of a repo (Mission v3 §3.8): 60 s, stretched to
  * 5 min while the GitHub budget is `low`, and kept as the last known value while reads are paused
  * (T611). Read per call, so a state change applies to the next read.

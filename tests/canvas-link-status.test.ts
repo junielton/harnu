@@ -508,4 +508,37 @@ describe('what is watched', () => {
     expect(canvasLinkStatus.open()).toEqual({ panes: 0, watchers: 0, timers: 0 })
     expect(calls).toEqual([])
   })
+
+  it('canvas:links answers a state too, from what is already known, and asks GitHub nothing', async () => {
+    putCard('T1', 'ready')
+    const links = [
+      { kind: 'card', ref: 'T1' },
+      { kind: 'card', ref: 'T404' },
+      { kind: 'pr', ref: '2' },
+      { kind: 'file', ref: 'docs/plan.md' }
+    ]
+    const states = async (): Promise<unknown[]> =>
+      (await lookupCanvasLinks(at(), links)).links.map((l) => l.state)
+    expect(await states()).toEqual(['ready', 'not-on-board', 'unknown', undefined])
+    expect(calls).toEqual([])
+    await watchCanvasLinks('1:a', at(), [{ kind: 'pr', ref: '2' }], push)
+    await settle(() => sent.length === 1)
+    const before = calls.length
+    expect(await states()).toEqual(['ready', 'not-on-board', 'merged', undefined])
+    expect(calls).toHaveLength(before)
+  })
+
+  it('a board in a repository Harnu was never given runs no gh there', async () => {
+    const nested = join(trees[0], 'vendor', 'other')
+    mkdirSync(nested, { recursive: true })
+    git(nested, 'init', '-q', '-b', 'main')
+    git(nested, 'remote', 'add', 'origin', 'https://github.com/example-org/unknown.git')
+    put(join(nested, BOARD), '{"capycanvas":1,"meta":{},"nodes":[],"edges":[]}')
+    expect(await watchCanvasLinks('1:a', join(nested, BOARD), [FORTY[0]], push)).toEqual([
+      { kind: 'pr', ref: '1', state: 'unknown' }
+    ])
+    await new Promise((r) => setTimeout(r, 100))
+    expect(calls).toEqual([])
+    expect(canvasLinkStatus.open()).toMatchObject({ timers: 0 })
+  })
 })
