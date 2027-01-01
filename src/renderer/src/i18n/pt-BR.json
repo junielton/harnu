@@ -2686,7 +2686,13 @@
     "disclosure": "Esta sessão vira a coordenadora do repo — ela planeja, delega e revisa. Um guard estrutural bloqueia edições diretas no código do produto ou commit/push direto; esse trabalho é delegado a executores.",
     "disclosureShort": "Planeja e delega; nunca edita código",
     "refused": "Esta sessão não pode ser orquestradora agora",
-    "refusedBody": "O cliente dela não executa o hook do Harnu, então nada a manteria no papel. Configurações → Clientes mostra como confiar no hook."
+    "refusedBody": "O cliente dela não executa o hook do Harnu, então nada a manteria no papel. Configurações → Clientes mostra como confiar no hook.",
+    "unreadable": "O papel de orquestradora não mudou",
+    "unreadableBody": "O Harnu não consegue ler a lista de orquestradoras ({why}). Conserte o arquivo, ou apague-o e promova suas orquestradoras de novo.",
+    "notice": {
+      "unguardedTitle": "Uma nova sessão começou sem o guard de orquestradora",
+      "unguardedDescription": "Esta pasta inicia novas sessões como Orquestradora, mas o Harnu não conseguiu adicionar esta à lista de orquestradoras ({why}). Ela pode editar arquivos como qualquer outra sessão."
+    }
   },
   "toast": {
     "dismiss": "Dispensar",

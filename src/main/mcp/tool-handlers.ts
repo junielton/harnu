@@ -168,7 +168,7 @@ import {
   MESSAGE_MAX_CHARS,
   messageAuditSummary
 } from '../messaging-socket'
-import { arm, disarm } from '../orchestrator-guard'
+import { arm, disarm, isArmedListUnreadable } from '../orchestrator-guard'
 import { armRefusal, enforcedArmedIds } from '../orchestrator-role'
 import { addressOfTarget, resolveAgentTarget } from './target-scope'
 import { dataDirReady, mkdirDataDir, repoRoot } from '../data-dir'
@@ -4054,6 +4054,20 @@ const deleteAutomationHandler: Handler = async (args) => {
 
 // ---- T309 `orchestrator_arm` / `orchestrator_disarm` -----------------------
 
+/** T545 stp-13: the refusal of a change to the list of orchestrators that Harnu cannot read, else null. */
+async function armedListRefusal(
+  change: Promise<void>,
+  ctx: ToolHandlerCtx
+): Promise<CallToolResult | null> {
+  try {
+    await change
+    return null
+  } catch (err) {
+    if (isArmedListUnreadable(err)) return steerError(err.message, ctx.folder)
+    throw err
+  }
+}
+
 /**
  * T309: arm the orchestrator drift-brake guard for a session, live (ADR-0013).
  * Target scope is IDENTICAL to `message_session`'s recipient scope — see
@@ -4077,7 +4091,8 @@ const orchestratorArmHandler: Handler = async (args, ctx) => {
       return steerError('TARGET_OPERATOR_OWNED', ctx.folder)
   }
 
-  await arm(sessionId, ctx.folder)
+  const unread = await armedListRefusal(arm(sessionId, ctx.folder), ctx)
+  if (unread) return unread
 
   appendAudit({
     ts: Date.now(),
@@ -4116,7 +4131,8 @@ const orchestratorDisarmHandler: Handler = async (args, ctx) => {
       return steerError('TARGET_OPERATOR_OWNED', ctx.folder)
   }
 
-  await disarm(sessionId)
+  const unread = await armedListRefusal(disarm(sessionId), ctx)
+  if (unread) return unread
 
   appendAudit({
     ts: Date.now(),

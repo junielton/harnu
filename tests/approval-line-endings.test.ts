@@ -9,6 +9,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { i18n } from '@renderer/i18n'
 import ApprovalRow from '../src/renderer/src/components/ApprovalRow.vue'
 import { parseApprovalBody } from '../src/main/approval-parse'
+import { fromCrlf } from '../src/shared/visible-text'
 
 const NOTE = 'Windows line endings (CRLF)'
 
@@ -102,6 +103,61 @@ it('a change of Codex’s is a diff, a new file or a deleted one', async () => {
     ['add /b', false, '@@ -1 +1 @@\na\\u{D}'],
     ['delete /c', true, 'a\nb']
   ])
+})
+
+describe('the diff of a file Codex also moves, which ends by naming the new path', () => {
+  const HUNK = '@@ -1,3 +1,3 @@\n a\r\n-b\r\n+c\r\n d\r\n'
+  const arg = async (diff: string): Promise<[boolean, string]> => {
+    const row = await opened('codex', 'apply_patch', {
+      files: 'update /a → /b',
+      'update /a → /b': diff
+    })
+    return [row[1][1], row[1][2]]
+  }
+
+  it('says it once, and still names the path', async () => {
+    expect(await arg(`${HUNK}\n\nMoved to: /b`)).toEqual([
+      true,
+      '@@ -1,3 +1,3 @@\n a\n-b\n+c\n d\n\n\nMoved to: /b'
+    ])
+  })
+
+  it('also when the file has no newline at its end', async () => {
+    const diff = '@@ -1,2 +1,2 @@\n-a\r\n+b\r\n c\n\\ No newline at end of file\n'
+    expect(await arg(`${diff}\n\nMoved to: /b`)).toEqual([
+      true,
+      `${diff.replaceAll('\r', '')}\n\nMoved to: /b`
+    ])
+  })
+
+  it.each([
+    ['the file’s last line ends in a bare newline', '@@ -1,2 +1,2 @@\n a\r\n-b\n+c\n'],
+    ['one line in the middle does', '@@ -1,3 +1,3 @@\n a\r\n-b\n+c\r\n d\r\n'],
+    ['the file’s own last lines look like the end', `${HUNK}+\n+\n+Moved to: /b\n`]
+  ])('shows every carriage return when %s', async (_name, diff) => {
+    const text = `${diff}\n\nMoved to: /b`
+    expect(await arg(text)).toEqual([false, text.replaceAll('\r', '\\u{D}')])
+  })
+
+  it.each([
+    ['a newline', '/b\nc', '/b\nc'],
+    ['the words of the end', '/b\n\nMoved to: /c', '/b\n\nMoved to: /c'],
+    ['a CRLF', '/b\r\nc', '/b\\u{D}\nc'],
+    ['a carriage return at its end', '/b\r', '/b\\u{D}'],
+    ['a line separator', '/b\u2028c', '/b\\u{2028}c']
+  ])('shows every carriage return when the path has %s', async (_name, path, drawn) => {
+    expect(await arg(`${HUNK}\n\nMoved to: ${path}`)).toEqual([
+      false,
+      `${HUNK.replaceAll('\r', '\\u{D}')}\n\nMoved to: ${drawn}`
+    ])
+  })
+
+  it('takes nothing for that end but the last line, on its own', async () => {
+    // A bare newline of the file there would go unsaid.
+    for (const end of ['\nMoved to: /b', '\n\nMoved to: /b\n', '\n\nMoved: /b'])
+      expect((await arg(`${HUNK}${end}`))[0]).toBe(false)
+    expect(fromCrlf('a\r\nb\r\n\n\nMoved to: /b')).toBeNull()
+  })
 })
 
 describe('anywhere else a carriage return is always shown', () => {

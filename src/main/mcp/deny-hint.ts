@@ -138,6 +138,20 @@ export function shapeDenial(
       ]
     }
   }
+  // T545 stp-13: the list of orchestrators is there and cannot be read, so nothing may write over it.
+  const unreadable = /^ARMED_LIST_UNREADABLE: ([\s\S]*)$/.exec(result)
+  if (unreadable) {
+    return {
+      error: 'ARMED_LIST_UNREADABLE',
+      message: `Harnu cannot read its list of orchestrator sessions: ${unreadable[1]}. Nothing was changed${at}, so no other orchestrator is lost.`,
+      nextActions: [
+        {
+          do: 'Tell the operator the file and the reason, and ask them to repair or delete it. Do not change or delete it yourself.',
+          why: 'It names every orchestrator: without it, none of them is held to the guard until it is promoted again.'
+        }
+      ]
+    }
+  }
   // T574: the plan-level pane cap names the panes to reuse.
   const paneLimit = /^PANE_LIMIT: ([A-Za-z0-9_,-]*)$/.exec(result)
   if (paneLimit) {
@@ -686,6 +700,10 @@ function cannotReceive(client: string, why: string, at: string): SteerableDenial
     do: 'Use notify to tell the operator, who can type into that session.',
     why: 'Harnu has no way to put a message into that session between its turns.'
   }
+  const restart = {
+    do: `To go on with that session, ask the operator to quit ${client} there and choose Restart session in the row's right-click menu, then send the message again. If a prompt was sent in the other conversation, its row opens that one: they open the first conversation from its own row instead.`,
+    why: 'It keeps its context and is launched with the tool again. Only the operator can do it.'
+  }
   const sentence: Record<string, string> = {
     'client-off': `${client} is turned off in Settings → Clients${at}, so its sessions cannot receive messages.`,
     'no-delivery': `${client} has no way to deliver a message${at}.`,
@@ -700,6 +718,7 @@ function cannotReceive(client: string, why: string, at: string): SteerableDenial
     message: `${sentence[why] ?? `${client} sessions cannot receive messages${at}.`} Nothing was sent and nothing was woken.`,
     nextActions: lost
       ? [
+          ...(why === 'moved' ? [restart] : []),
           {
             do: 'Start the work in a new session with create_session, which launches it with that tool, or use notify.',
             why: 'The tool is added when Harnu launches a session for an agent; a running session cannot gain it.'

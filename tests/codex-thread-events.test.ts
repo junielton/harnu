@@ -236,6 +236,38 @@ describe('the active turn', () => {
   })
 })
 
+describe('the last turn of a thread joined between two turns', () => {
+  /** Whether a turn begun now would count, after a lost connection that hid `last` or nothing. */
+  const countsAfterLoss = (f: ReturnType<typeof newFold>, last: string): boolean => {
+    f.rejoined({ type: 'idle' })
+    f.lastTurnIs(last)
+    return !f
+      .fold(status('active'))
+      .some((e) => e.type === 'telemetry.updated' && e.telemetry.turnTokensKnown === false)
+  }
+  const joined = (last: string): ReturnType<typeof newFold> => {
+    const f = newFold()
+    f.status({ type: 'idle' })
+    f.joinedIn(last)
+    return f
+  }
+
+  it('is known after a lost connection, and is not taken for the one that runs', () => {
+    expect(joined('old').activeTurn()).toBeUndefined()
+    expect(countsAfterLoss(joined('old'), 'old')).toBe(true)
+    expect(countsAfterLoss(joined('old'), 'unseen')).toBe(false)
+  })
+
+  it('is the one heard, when one was over before Codex answered', () => {
+    const f = newFold()
+    f.status({ type: 'idle' })
+    f.fold(turnStarted('turn-1'))
+    f.fold(turnCompleted())
+    f.joinedIn('old')
+    expect(countsAfterLoss(f, 'turn-1')).toBe(true)
+  })
+})
+
 describe('tokens', () => {
   const total = {
     totalTokens: 3330,

@@ -1,4 +1,4 @@
-<!-- harnu-features v218 (2027-01-01) -->
+<!-- harnu-features v219 (2027-01-01) -->
 
 # You are running inside Harnu
 
@@ -559,8 +559,10 @@ lost means the notice may or may not have arrived: do not send it again. A model
 `message_read` runs, so `delivered` says even less about when it is read. A session that works a mission step gets
 messages too. Only the conversation Harnu launched can be reached,
 not one opened with `/new` or `/resume` in Codex's terminal, and not after the user went to another one there and came
-back (`RECIPIENT_CANNOT_RECEIVE`): Codex may have dropped the tool. When the session ends,
-what still waits for it expires at once and the user sees that in Activity. A session opened again
+back (`RECIPIENT_CANNOT_RECEIVE`): Codex may have dropped the tool. To write to it again, ask the user to quit Codex
+there and choose **Restart session** in the row's right-click menu: it keeps its context, which a new session does
+not have. If a prompt was sent in the other conversation, they open the first one from its own row instead. When the
+session ends, what still waits for it expires at once and the user sees that in Activity. A session opened again
 takes no message until a turn has ended there (`waitingFor: 'unknown'`). The notice shows your `title`
 without `$`, `@`, brackets, slashes and other signs, which Codex could take for a skill or a plugin; `message_read`
 returns it whole. A message that waits does not go once the user blocks the folder (Copilot too).
@@ -1801,6 +1803,8 @@ session is `TARGET_OPERATOR_OWNED`; a session of a client Harnu does not hold to
 `CLIENT_LACKS_CAPABILITY`, nothing armed. A Codex session can be armed only while the user trusts Harnu's hook in
 Codex; else it is `GUARD_NOT_ENFORCED: <why>`, nothing armed. The reason says what the user does: in that session
 `/hooks`, PreToolUse, the hook whose command has `harnu-hook.sh`, `t`. Tell the user that; do not retry before.
+`ARMED_LIST_UNREADABLE` (either verb): Harnu cannot read its list of orchestrators and changed nothing. Tell the user
+the file and the reason it names; do not change or delete that file yourself, because it names every orchestrator.
 A drift brake, not a security boundary: it sees no write made through a shell command. Claude's fails OPEN, Codex's denies the
 patch when Harnu does not answer.
 Use it when you decide mid-session to orchestrate.

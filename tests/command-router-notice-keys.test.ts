@@ -38,6 +38,16 @@ describe('noticeI18nOf', () => {
     }
   })
 
+  it('a new session that started unguarded has its notice in both locales (T545 stp-13)', () => {
+    const titleKey = 'orchestrator.notice.unguardedTitle'
+    expect(noticeI18nOf({ titleKey })).toEqual({ titleKey })
+    for (const { orchestrator } of [en, ptBR]) {
+      expect(orchestrator.notice.unguardedTitle).toBeTruthy()
+      expect(orchestrator.notice.unguardedDescription).toContain('{why}')
+      expect(orchestrator.unreadableBody).toContain('{why}')
+    }
+  })
+
   it('both locales hold the two client notice strings with their placeholders', () => {
     for (const locale of [en, ptBR]) {
       const notice = (locale.clients as unknown as { notice: Record<string, string> }).notice

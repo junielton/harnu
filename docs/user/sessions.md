@@ -150,7 +150,7 @@ Good to know:
 - Promoting restarts the session, as for Claude Code: the conversation goes on, and commands it left running end. When an agent arms the guard on a session it started, nothing restarts.
 - A conversation opened with `/new` in the terminal does not have the hook. Its row shows no crown and no **Promote to orchestrator** until you quit Codex and open the row again.
 - The guard works at once. The orchestrator instructions reach an existing conversation when Codex next compacts it.
-- A promoted Codex session stays promoted, also after it ends, until you turn it off in the same menu.
+- A promoted Codex session stays promoted, also after it ends. To turn that off, open the session again and use the same menu.
 - With two copies of Harnu that keep separate data folders, Codex keeps the trust of only one of them.
 
 ## The terminal pane

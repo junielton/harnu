@@ -178,13 +178,16 @@ function onToggleOrchestrator(sessionId: string): void {
   const next = !sessions.isSessionOrchestratorOn(sessionId)
   sessions.toggleOrchestrator(sessionId, next).then(
     () => ui.pushToast({ kind: 'success', title: t('sessionMenu.restarted') }),
-    // T545 F6: the client stopped asking Harnu about this session's calls since the menu opened.
-    () =>
+    (err: unknown) => {
+      // T545 stp-13: Harnu cannot read who is an orchestrator, and changes nothing then.
+      const why = /ARMED_LIST_UNREADABLE: ([\s\S]*)$/.exec(String(err))?.[1]
+      // T545 F6: else the client stopped asking Harnu about this session's calls since the menu opened.
       ui.pushToast({
         kind: 'danger',
-        title: t('orchestrator.refused'),
-        description: t('orchestrator.refusedBody')
+        title: t(why ? 'orchestrator.unreadable' : 'orchestrator.refused'),
+        description: why ? t('orchestrator.unreadableBody', { why }) : t('orchestrator.refusedBody')
       })
+    }
   )
 }
 

@@ -36,7 +36,7 @@ export interface ThreadFold {
    * its own thread does: a subagent can ask while the thread that started it is idle.
    */
   asking(on: boolean): AdapterEvent[]
-  /** The last turn of a thread that was joined late: the one that runs, if one does. */
+  /** The last turn of a thread that was joined late: the one that runs, or the one before the next. */
   joinedIn(turnId: string): void
   /** The id of the turn that runs now. */
   activeTurn(): string | undefined
@@ -118,7 +118,10 @@ export function createThreadFold(o: {
   let shown: SessionState | undefined
   let asks = false
   let turn: string | undefined
-  /** The last turn this session heard begin. One it only found in Codex's list is never it. */
+  /**
+   * The last turn this session heard begin, or the last one there was when it joined. One that Codex's
+   * list names only after a lost connection is never it.
+   */
   let heard: string | undefined
   /** A connection was lost, and nobody knows yet whether `heard` is still the last turn. */
   let checking = false
@@ -256,9 +259,10 @@ export function createThreadFold(o: {
       return move(state)
     },
     joinedIn(turnId) {
-      if (turn !== undefined || !RUNNING.includes(state)) return
-      turn = turnId
-      heard = turnId
+      if (turn !== undefined) return
+      // A turn heard since is newer than the answer.
+      if (RUNNING.includes(state)) turn = heard = turnId
+      else heard ??= turnId
     },
     activeTurn: () => turn,
     isIdle: () => shown === 'idle'

@@ -37,8 +37,13 @@ export function visiblePath(path: string): string {
 
 export const hasHiddenChars = (text: string): boolean => visibleText(text) !== text
 
-/** Lines a unified diff adds of its own, always with a bare newline: they say nothing about the file. */
-const DIFF_OWN = /(?<![^\n])@@ -[\d,]+ \+[\d,]+ @@.*\n|\n\\ No newline at end of file(?:\n|$)/g
+/**
+ * Lines a diff has of its own, always with a bare newline: they say nothing about the file. Codex ends the
+ * diff of a file it also moves with the new path. That is the last line only: each line of the file has a
+ * sign before it, and a path with a line break in it is left in, so its diff counts as mixed.
+ */
+const DIFF_OWN =
+  /(?<![^\n])@@ -[\d,]+ \+[\d,]+ @@.*\n|\n\\ No newline at end of file(?:\n|$)|(?<!\r)\n\nMoved to: .*$/g
 
 /**
  * The text of a file with plain newlines, when every line ending in it is a CRLF; null when one is not, or

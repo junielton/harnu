@@ -991,6 +991,32 @@ describe('the tokens of a turn, across a lost connection', () => {
     expect(statesOf('row-1').at(-1)).toBe('working')
   })
 
+  describe('in a resumed session, before its first turn here', () => {
+    /** The session again, as one that had a turn before; the total so far is told at once. */
+    async function resumed(): Promise<void> {
+      await setup()
+      codex.on('thread/resume', (c) => c.reply(codex.threadAnswer('thr-1', { type: 'idle' })))
+      await resume('row-1', 'thr-1', { posture: 'ask' })
+      server = codex.started[0]
+      usage(1_000)
+      await tick()
+    }
+
+    it('a loss that hides nothing changes no number', async () => {
+      await resumed()
+      await lose('idle')
+      startTurn('t1')
+      usage(1_200)
+      expect(turnTokens()).toBe(200)
+    })
+
+    it('a whole turn that nobody saw is not added to the next one', async () => {
+      await resumed()
+      await lose('idle', () => server.turns.push('unseen'))
+      thenCounts(1_900)
+    })
+  })
+
   it('a turn that begins while Harnu asks is the one it saw begin', async () => {
     startTurn('t1')
     usage(1_000)
