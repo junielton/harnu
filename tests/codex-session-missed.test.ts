@@ -1045,6 +1045,77 @@ describe('one lookup that fails after a gap', () => {
     expect(boundTo()).toEqual(['thr-1', first, works])
   })
 
+  describe('with a clock that stands still', () => {
+    let at: number
+    beforeEach(() => {
+      at = Math.floor(Date.now() / 1000) * 1000 + 500
+      vi.spyOn(Date, 'now').mockImplementation(() => at)
+    })
+    afterEach(() => vi.mocked(Date.now).mockRestore())
+
+    it('the row’s turn began in the second of the loss: one Codex cannot time does not take it later', async () => {
+      await launch()
+      const [first, works] = [idAt(NEW, 1), idAt(NEW, 2)]
+      failing('thread/turns/list', works)
+      await gap(() => {
+        open[first] = { status: ACTIVE, turnAt: at, reviewer: 'user' }
+        open[works] = { status: ACTIVE, turnAt: at, reviewer: 'user' }
+      })
+      expect(boundTo()).toEqual(['thr-1', first])
+      at += 10_000
+      await deliver(first)
+      await tick(20)
+      expect(boundTo()).toEqual(['thr-1', first])
+    })
+
+    it('one that works has the row, and Codex can say later when another’s turn was: the row stays', async () => {
+      await launch()
+      const [over, works] = [idAt(NEW, 1), idAt(NEW, 2)]
+      const fails = failing('thread/turns/list', over, works)
+      await gap(() => {
+        open[over] = { turnAt: at + 5000, reviewer: 'user' }
+        open[works] = { status: ACTIVE, turnAt: at + 5000, reviewer: 'user' }
+        at += 10_000
+      })
+      expect(boundTo()).toEqual(['thr-1', works])
+      fails.delete(over)
+      const asked = (): number =>
+        sent('thread/turns/list').filter((p) => p.threadId === over).length
+      const before = asked()
+      await deliver(works)
+      await vi.waitFor(() => expect(asked()).toBeGreaterThan(before))
+      await tick(20)
+      expect(boundTo()).toEqual(['thr-1', works])
+    })
+  })
+
+  it.each([
+    ['that runs', false],
+    ['whose turn ended', true]
+  ])(
+    'a conversation that is heard settles it: one Codex could not time, %s, takes no row after that',
+    async (_, ended) => {
+      await launch()
+      const [first, works, next] = [idAt(NEW, 1), idAt(NEW, 2), idAt(NEW, 3)]
+      failing('thread/turns/list', works)
+      await gap(() => {
+        open[first] = { status: ACTIVE, turnAt: Date.now() + 5 * NEW, reviewer: 'user' }
+        open[works] = { status: ACTIVE, turnAt: Date.now() + NEW, reviewer: 'user' }
+      })
+      if (ended) s.status(works, 'idle')
+      s.threadStarted(next)
+      await tick()
+      const moved = ['thr-1', first, next]
+      expect(boundTo()).toEqual(moved)
+      s.status(works, 'idle')
+      s.startTurn(works, 'n1')
+      await tick(20)
+      expect(boundTo()).toEqual(moved)
+      await gap(() => undefined)
+      expect(boundTo()).toEqual(moved)
+    }
+  )
+
   it('the turns of the only one that works: the row goes there', async () => {
     await launch()
     const id = idAt(NEW)
