@@ -3315,6 +3315,142 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await page.keyboard.press('Escape')
     })
   })
+
+  test('next step beside an open text', async () => {
+    test.setTimeout(180_000)
+    const props = {
+      text: [{ by: 'operator', body: 'A plan with a [link](https://example.com).' }],
+      links: [{ kind: 'url', ref: 'https://example.com', by: 'operator' }],
+      run: { model: 'sonnet', by: 'operator' }
+    }
+    const board = (): typeof BOARD =>
+      shapeBoard([{ ...node('n-a', 'box', 0, 0, 200, 80), props }], [])
+    const ghosts = (): Locator => pane().getByTestId('canvas-ghost')
+    const writer = pane().getByTestId('diagram-rename-input')
+    const cells = pane().locator('g.x6-node')
+    const sheet = pane().getByTestId('canvas-text-sheet')
+    const field = sheet.getByTestId('canvas-text-field')
+    const textButton = pane().locator('g.x6-node[data-cell-id="n-a"] [data-canvas-text-button]')
+    const press = async (target: Locator): Promise<void> => {
+      await page.mouse.click(...xy(centre(await boxOf(target))))
+    }
+    /** `n-a` selected, its text open over the board. */
+    const opened = async (): Promise<void> => {
+      await showBoard(board())
+      // Above the row: the box itself.
+      const a = await nodeBox('n-a')
+      await page.mouse.click(a.x + a.width / 2, a.y + a.height / 4)
+      await expect.poll(selectedIds).toEqual(['n-a'])
+      await press(textButton)
+      await expect(sheet).toBeVisible()
+    }
+    /** A press on the selected box: the keyboard is the board's again. */
+    const backToBoard = async (): Promise<void> => {
+      const a = await nodeBox('n-a')
+      await page.mouse.click(a.x + 12, a.y + a.height / 4)
+      await expect.poll(selectedIds).toEqual(['n-a'])
+    }
+
+    await test.step('with the keyboard in the sheet, the keys are the sheet’s', async () => {
+      await opened()
+      const inside: [string, Locator][] = [
+        ['the fold button', sheet.getByTestId('canvas-text-fold')],
+        ['a part', sheet.locator('[data-canvas-part="0"]')],
+        ['a link', sheet.getByRole('link', { name: 'link' })],
+        ['Write below', sheet.getByTestId('canvas-text-write')]
+      ]
+      for (const [what, target] of inside) {
+        await target.focus()
+        await expect(target, what).toBeFocused()
+        for (const key of ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown']) {
+          await page.keyboard.down('Control')
+          await page.keyboard.press(key)
+          await expect(ghosts(), `${what}, ${key}: no ghost`).toHaveCount(0)
+          await page.keyboard.up('Control')
+        }
+        await expect(cells, what).toHaveCount(1)
+        await expect(writer).toHaveCount(0)
+        await expect(target, `${what} keeps the keyboard`).toBeFocused()
+      }
+      await press(sheet.getByTestId('canvas-text-write'))
+      await expect(field).toBeFocused()
+      await page.keyboard.type('one two')
+      await page.keyboard.press('Control+ArrowLeft')
+      await expect(ghosts(), 'in the field: no ghost').toHaveCount(0)
+      await page.keyboard.type('X')
+      await expect(field, 'the caret went back a word').toHaveValue('one Xtwo')
+      await page.keyboard.press('Escape')
+    })
+
+    await test.step('with the keyboard back on the board, the gesture works', async () => {
+      await opened()
+      await backToBoard()
+      await expect(sheet).toBeVisible()
+      await page.keyboard.down('Control')
+      await page.keyboard.press('ArrowRight')
+      await expect(ghosts()).toHaveCount(1)
+      await expect(sheet, 'the first press throws nothing away').toBeVisible()
+      // From the outline, row included; the sheet floating there does not push it out.
+      const scale = await viewScale()
+      const box = await boxOf(pane().getByTestId('canvas-ghost-outline'))
+      expectNear(centre(box), await screenAt({ x: 396, y: 40 }), 1, 'the ghost')
+      expect(box.height).toBeCloseTo(80 * scale + 1.5, 0)
+      await page.keyboard.press('Escape')
+      await expect(ghosts()).toHaveCount(0)
+      await expect(sheet, 'Esc takes the ghost only').toBeVisible()
+      await page.keyboard.up('Control')
+
+      await page.keyboard.down('Control')
+      await page.keyboard.press('ArrowRight')
+      await page.keyboard.up('Control')
+      await expect(cells).toHaveCount(2)
+      await expect(writer).toBeFocused()
+      await expect(sheet, 'the text stays open').toContainText('A plan with a')
+      // The name is open where it can be seen, not under the sheet.
+      expect(
+        await writer.evaluate((el) => {
+          const r = el.getBoundingClientRect()
+          return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el
+        })
+      ).toBe(true)
+      await page.keyboard.press('Escape')
+      const made = (await boardNow()).nodes.filter((n) => n.id !== 'n-a')
+      expect(made).toEqual([
+        {
+          id: expect.any(String),
+          shape: 'box',
+          x: 296,
+          y: 0,
+          width: 200,
+          height: 80,
+          label: '',
+          origin: 'operator'
+        }
+      ])
+    })
+
+    await test.step('undo takes the new shapes first, then the text', async () => {
+      await opened()
+      await press(sheet.getByTestId('canvas-text-write'))
+      await page.keyboard.type('Written before the step.')
+      await page.keyboard.press('Control+Enter')
+      await expect(sheet).toContainText('Written before the step.')
+      const written = await boardNow()
+      await backToBoard()
+      await page.keyboard.down('Control')
+      await page.keyboard.press('ArrowDown')
+      await page.keyboard.up('Control')
+      await expect(writer).toBeFocused()
+      await page.keyboard.press('Escape')
+      await focusPane()
+      await page.keyboard.press('Control+z')
+      expect(await boardNow(), 'the new shape goes, the text stays').toEqual(written)
+      await expect(sheet).toContainText('Written before the step.')
+      await page.keyboard.press('Control+z')
+      await expect(sheet).not.toContainText('Written before the step.')
+      expect((await boardNow()).nodes).toEqual(board().nodes)
+    })
+  })
 })
 
 // ── The S-3 boards ────────────────────────────────────────────────────────────
