@@ -8,6 +8,7 @@ import { BOOT_EXIT_FALLBACK_MS } from '../src/renderer/src/lib/boot-light'
  * faked: what is under test is which terminal lives in which host, which PTY each one talks
  * to, and that moving one between hosts never restarts it.
  */
+import ptBR from '../src/renderer/src/i18n/pt-BR.json'
 import { codexClientInfoForTests } from './helpers/client-infos'
 
 const fakes = vi.hoisted(() => {
@@ -954,9 +955,11 @@ describe('the boot record (boot light)', () => {
     } finally {
       i18n.global.locale.value = before
     }
-    expect(useUiStore().toasts.map((t) => t.description)).toEqual([
-      'Codex CLI ainda não roda no Windows.'
-    ])
+    const said = ptBR.clients.unsupportedHere
+      .replace('{client}', 'Codex CLI')
+      .replace('{system}', 'Windows')
+    expect(said).not.toBe('Codex CLI does not run on Windows yet.')
+    expect(useUiStore().toasts.map((t) => t.description)).toEqual([said])
   })
 
   it('nothing boots when there is nothing to wait for', async () => {
