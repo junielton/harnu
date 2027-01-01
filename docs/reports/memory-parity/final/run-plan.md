@@ -94,3 +94,5 @@ node scripts/memory-bench-rows.mjs \
   run's load at that moment was 8. Taken as a one-off of ai-memory's limit: the second run goes on
   unchanged. If it fails again, N4 stays `unknown` and no third run is made without the leader's word.
   The failed run's log is `ai-memory-p8100-first-run.log`.
+- 23:33: the second ai-memory run finished (exit 0). Mean load 13.1 (Harnu) and 10.9 (ai-memory): no
+  load repeat.

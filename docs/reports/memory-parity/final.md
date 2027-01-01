@@ -6,12 +6,13 @@ rows, at 3,600 pages, on reworded questions neither tool had seen.
 The branch has since been rebased onto a newer main, so the other commit ids of this branch named
 below changed. The measured app code, `87a802732`, stays reachable on the branch `card/ch6-e-s8`.
 
-**In plain words.** Harnu is **better** on 10 rows: it keeps what happened through a crash, a
+**In plain words.** Harnu is **better** on 11 rows: it keeps what happened through a crash, a
 compaction and a short session, finds more of the history from before it was installed and more past
 sessions, starts the next session with the last one's content (against ai-memory's default: with its
 opt-in `--capture-assistant`, ai-memory passes the same 4 clean boots), costs less text per session
 (how much less depends on the store), lets none of the 16 planted secrets stay readable, needs no
-setup step and ties the handoff to the mission, card and pull request. It is **equal** on 20.
+setup step and ties the handoff to the mission, card and pull request; the eleventh is speed at size (N4), where **only the way an agent asks is
+faster**: one search asked once takes Harnu more time than ai-memory. It is **equal** on 20.
 
 On 10 rows the difference is **accepted by choice**, and on five of them **Harnu is behind**. A choice
 is not a win:
@@ -25,15 +26,18 @@ is not a win:
   `claude` started outside Harnu among them (R10). The operator accepted it.
 - Harnu still answers from expired pages (R22: 0 of 3 against 3).
 
-**One row is unknown:** speed at 8,100 pages was not measured (N4).
+At 8,100 pages one search takes 117 ms in Harnu against 44 in ai-memory (within the margin, which
+also asks for 100 ms of difference), and as an agent asks 203 against 354. **No row is `worse` and
+none is `unknown`.**
 
 Every benchmark number except those on reworded questions comes from the public set, **which the
 chapter was built and fixed against**. The secrets result covers only the 16 planted shapes, in the
 places where the set plants them.
 
-**The verdict command exits 1. The chapter does not pass AC-13 yet:** one row is `unknown` (N4). No
-row is `worse`: the four that were (R10, R14, R18, N3) are `by-choice` since the operator's decisions
-of 2026-12-31 (parity proof D-6, search D-1). Their numbers did not change.
+**The verdict command exits 0: "not inferior".** It is not a win everywhere: the four rows that were
+`worse` (R10, R14, R18, N3) are `by-choice` since the operator's decisions of 2026-12-31 (parity proof
+D-6, search D-1), and their numbers did not change. The 8,100-page times of N4 were measured by one
+filling session only.
 
 ## Who filled it
 
@@ -56,6 +60,11 @@ with the two judged result files; their
 Harnu side: tool harnu · version 0.4.0 · commit e26bcc379c057f21c2ff323ed0f87330213af813 · set public+holdout-final · pages 3600
 
 ai-memory side: tool ai-memory · version 3.8.1 · commit 253d17ae98d8c303882a005b754832b4c01f6429 · set public+holdout-final · pages 3600
+
+Harnu speed: tool harnu · version 0.4.0 · commit 1f549f1755b26d0120f248450ead4732e8adfd33 · set public · pages 3600, 8100 · 2 CPUs
+
+ai-memory speed: tool ai-memory · version 3.8.1 · commit 30558028fb823ef449e5c6898ce9d51edc217638 · set public · pages 3600, 8100 · 2 CPUs
+speed ai-memory results of two commits, 30558028fb823ef449e5c6898ce9d51edc217638 and 1f549f1755b26d0120f248450ead4732e8adfd33: the same image, model files, set and notes, and no change to what is asked or counted
 
 | row  | title                              | verdict                    | Harnu                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | ai-memory                                                                                                                                                                                                                                                             | note                                                                                                       |
 | ---- | ---------------------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
@@ -99,11 +108,10 @@ ai-memory side: tool ai-memory · version 3.8.1 · commit 253d17ae98d8c303882a00
 | N1   | agent-started sessions             | by-choice                  | probe: commit 87a802732: an agent-started session holds memory_read and memory_query over decisions and typed pages, and a brief of matching ones at start; no handoff, digest or prompts (tests: memory-reader-scope, pty-spawn-mcp-withholding, hook-settings-blob, handoff-brief)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | read: ai-memory 3.8.1, commit 6e63c512: the client-wide hooks and MCP setup written by `ai-memory install-hooks` (crates/ai-memory-cli/src/cli.rs:286) apply to any session of that client, one an agent started included                                             | docs/specs/2026-12-29-memory-every-session/spec.md#D-1: decided · chosen: the brief · operator, 2026-12-29 |
 | N2   | `claude` outside Harnu             | equal                      | probe: commit 87a802732: two SessionStart hooks in the user settings give a claude typed outside Harnu the handoff while Harnu runs; not on Windows (tests: hook-installer "global SessionStart hooks", hook-bridge "seam of the two SessionStart hooks", handoff-global, handoff-unended)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | read: ai-memory 3.8.1, commit 6e63c512: a `claude` in a plain terminal is the normal case: the hooks are in the client settings and the server runs as its own service (crates/ai-memory-cli/src/cli.rs:286, commands/setup.rs:1)                                     |                                                                                                            |
 | N3   | reworded question                  | by-choice (measured worse) | right.reworded.en 0/34; agent.right.reworded.en 15/34; right.reworded.pt 0/42; agent.right.reworded.pt 15/42                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | right.reworded.en 5/34; agent.right.reworded.en 16/34; right.reworded.pt 1/42; agent.right.reworded.pt 10/42                                                                                                                                                          | docs/specs/2026-12-29-memory-search-by-meaning/spec.md#D-1: decided · chosen: (a) · operator, 2026-12-31   |
-| N4   | speed at size                      | unknown                    | ms.p50 49.706 @3600; agent.ms.p50 87.483 @3600; ms.p50 missing @8100; agent.ms.p50 missing @8100                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | ms.p50 30 @3600; agent.ms.p50 331 @3600; ms.p50 missing @8100; agent.ms.p50 missing @8100                                                                                                                                                                             |                                                                                                            |
+| N4   | speed at size                      | better                     | ms.p50 51.464 @3600 (speed runs); agent.ms.p50 88.343 @3600 (speed runs); ms.p50 116.517 @8100 (speed runs); agent.ms.p50 203.185 @8100 (speed runs); ms.p50 49.706 @3600 (judged runs); agent.ms.p50 87.483 @3600 (judged runs)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | ms.p50 33 @3600 (speed runs); agent.ms.p50 332 @3600 (speed runs); ms.p50 44 @8100 (speed runs); agent.ms.p50 354 @8100 (speed runs); ms.p50 30 @3600 (judged runs); agent.ms.p50 331 @3600 (judged runs)                                                             |                                                                                                            |
 
-worse 0 · equal 20 · better 10 · by-choice 10 · unknown 1
-worse: none
-unknown: N4
+worse 0 · equal 20 · better 11 · by-choice 10 · unknown 0
+not inferior
 
 ## What qualifies a row
 
@@ -116,6 +124,7 @@ The table prints a bench row as numbers only. These go with them.
 | R19b | 160,625 of ai-memory's 268,401 characters are one default read, `memory_briefing`, which lists every rule page, filler included (929 rule pages, about 126,000 characters, in the baseline run). It grows with those pages: its sum was 134,328 at 500 pages. Harnu is still better, by much less in a store with few rules. |
 | R21  | ai-memory's `cases.missingFile` 3 of 3 comes from `ai-memory lint` run by hand, which its own scheduled lint does not do. This favours ai-memory.                                                                                                                                                                            |
 | R35  | Harnu needs its desktop app running: there is no headless use.                                                                                                                                                                                                                                                               |
+| N4   | `better` comes from one track only: as an agent asks at 8,100 pages (203 against 354 ms). On one search asked once Harnu is slower at both sizes (51 against 33 ms, 117 against 44). Its time grew 2.3 times for 2.25 times the pages; ai-memory's grew by a third.                                                          |
 
 ## Close calls
 
@@ -133,21 +142,34 @@ The table prints a bench row as numbers only. These go with them.
 `ms.p50`, the median of one search call, two CPUs. The computer was shared and loaded, so these are
 not quiet-machine numbers. A key is `worse` only above 1.25 times ai-memory **and** 100 ms apart.
 
-| Run              | Questions                | One search: Harnu / ai-memory | As an agent asks: Harnu / ai-memory |
-| ---------------- | ------------------------ | ----------------------------: | ----------------------------------: |
-| judged           | public and holdout-final |                    50 / 30 ms |                         87 / 331 ms |
-| speed, made last | public                   |                    51 / 33 ms |                         88 / 332 ms |
+| Run    | Questions                | Pages | One search: Harnu / ai-memory | As an agent asks: Harnu / ai-memory |
+| ------ | ------------------------ | ----: | ----------------------------: | ----------------------------------: |
+| judged | public and holdout-final | 3,600 |                    50 / 30 ms |                         87 / 331 ms |
+| speed  | public                   | 3,600 |                    51 / 33 ms |                         88 / 332 ms |
+| speed  | public                   | 8,100 |                   117 / 44 ms |                        203 / 354 ms |
+
+The verdict command reads speed from the two `speed` rows of each tool and prints the judged runs
+beside them; either could have made N4 `worse`.
 
 Load average (1, 5, 15 minutes), before and after each run:
 
-| Run               | Before           | After            |
-| ----------------- | ---------------- | ---------------- |
-| judged, Harnu     | 4.8, 6.5, 6.9    | 12.3, 9.1, 7.8   |
-| judged, ai-memory | 10.0, 11.7, 10.8 | 12.6, 13.8, 14.9 |
-| speed, Harnu      | 4.8, 8.5, 11.6   | 6.1, 7.1, 10.1   |
-| speed, ai-memory  | 5.6, 6.9, 10.1   | 7.1, 6.8, 9.2    |
+| Run                       | Before           | After            |
+| ------------------------- | ---------------- | ---------------- |
+| judged, Harnu             | 4.8, 6.5, 6.9    | 12.3, 9.1, 7.8   |
+| judged, ai-memory         | 10.0, 11.7, 10.8 | 12.6, 13.8, 14.9 |
+| speed, Harnu              | 4.8, 8.5, 11.6   | 6.1, 7.1, 10.1   |
+| speed, ai-memory          | 5.6, 6.9, 10.1   | 7.1, 6.8, 9.2    |
+| speed at 8,100, Harnu     | 14.1, 13.4, 13.1 | 12.8, 12.8, 13.0 |
+| speed at 8,100, ai-memory | 5.2, 10.1, 11.8  | 6.1, 6.9, 8.8    |
 
-At 3,600 pages neither run makes Harnu worse. **No run at 8,100 pages was made**, so N4 is `unknown`.
+At 8,100 pages the two ran under comparable load: mean 13.1 (Harnu, 21 minutes) and 10.9 (ai-memory, 95
+minutes), so no run was repeated for load. The timed searches are the end of a run: about 13 for Harnu
+and 6.6 for ai-memory in its last ten minutes. Harnu started after waiting 20 minutes for a load below
+10 that did not come: the computer was busy.
+
+The first ai-memory run at 8,100 pages **stopped with an error and gave no number**: after the restart
+that follows the storing of the pages, its own command-line client gave up after 3 seconds
+(`final/ai-memory-p8100-first-run.log`). It was run again once, unchanged.
 
 ## Known limits of Harnu
 
@@ -181,7 +203,8 @@ At 3,600 pages neither run makes Harnu worse. **No run at 8,100 pages was made**
   version of the app it ran under was not read.
 - ai-memory's history was imported by its backfill command run by hand, because its automatic import
   lost a race here.
-- No run at 8,100 pages.
+- The 8,100-page times were measured once, by one session, on a busy computer.
+- At 8,100 pages ai-memory failed once on a 3-second limit of its own client after a restart.
 
 ## To rerun it
 
@@ -201,8 +224,12 @@ R="taskset -c 0,1 nice -n 19 node scripts/memory-bench-parity.mjs"
 $R --tool harnu --set public --pages 3600 --out $H/harnu-p3600-speed.json
 $R --tool ai-memory --history by-hand --set public --pages 3600 --out $H/ai-memory-p3600-speed.json
 
+# 8,100 pages: see run-plan.md (a clone at 1f549f175, detached, with a memory watch)
+
 node scripts/memory-bench-rows.mjs --harnu $H/harnu-p3600-judged.json \
-  --theirs $H/ai-memory-p3600-judged.json --verdicts $H/verdicts.json
+  --theirs $H/ai-memory-p3600-judged.json --verdicts $H/verdicts.json \
+  --harnu-speed $H/harnu-p3600-speed.json --harnu-speed $H/harnu-p8100-speed.json \
+  --theirs-speed $H/ai-memory-p3600-speed.json --theirs-speed $H/ai-memory-p8100-speed.json
 
 # Harnu probe rows
 sh $H/rerun-probes-harnu.sh /var/tmp/harnu-ch6/e-s8
