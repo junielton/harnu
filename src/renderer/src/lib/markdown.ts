@@ -64,6 +64,12 @@ function slugify(text: string): string {
     .replace(/^-+|-+$/g, '')
 }
 
+/** What a caller may ask of one render. */
+export interface RenderOptions {
+  imagesAsText?: boolean
+  lineBreaks?: boolean
+}
+
 /**
  * Per-render state the renderer rules read off markdown-it's `env`. It is a
  * fresh object per `renderMarkdown` call, which is what makes the heading-id
@@ -75,6 +81,8 @@ interface RenderEnv {
   idPrefix?: string
   /** Heading ids already handed out in THIS render. */
   usedHeadingIds?: Set<string>
+  imagesAsText?: boolean
+  lineBreaks?: boolean
 }
 
 /**
@@ -125,6 +133,20 @@ md.renderer.rules.table_open = (tokens, idx, options, _env, self) =>
   `<div class="md-table-scroll">${self.renderToken(tokens, idx, options)}`
 md.renderer.rules.table_close = (tokens, idx, options, _env, self) =>
   `${self.renderToken(tokens, idx, options)}</div>`
+
+// With `imagesAsText` an image is drawn as its alternative text, so that nothing is fetched:
+// for text that is not a repository's own document (a canvas box's, written by a session).
+const defaultImage = md.renderer.rules.image!
+md.renderer.rules.image = (tokens, idx, options, env, self) =>
+  (env as RenderEnv).imagesAsText
+    ? md.utils.escapeHtml(self.renderInlineAsText(tokens[idx].children ?? [], options, env))
+    : defaultImage(tokens, idx, options, env, self)
+
+// With `lineBreaks` a single line break is shown as one: for text a person types as they mean it
+// to be read (a canvas box's). The source is not changed.
+const defaultSoftbreak = md.renderer.rules.softbreak!
+md.renderer.rules.softbreak = (tokens, idx, options, env, self) =>
+  (env as RenderEnv).lineBreaks ? '<br>\n' : defaultSoftbreak(tokens, idx, options, env, self)
 
 // External links (`http`/`https`/`mailto`) open in the OS browser via the app's
 // existing `setWindowOpenHandler` allowlist — render them `target="_blank"` with
@@ -209,9 +231,17 @@ md.renderer.rules.fence = (tokens, idx, options, env, self) => {
  * that renders the SAME source into two blocks on one page keeps their ids
  * distinct (see `slugify`'s note on the reversed v1 decision). Omit it and
  * heading ids are the bare slugs, deduplicated within this render only.
+ *
+ * `imagesAsText` (off unless asked) draws every image as its alternative text, and `lineBreaks`
+ * (off unless asked) every single line break as one.
  */
-export function renderMarkdown(src: string, copyLabels?: CopyLabels, idPrefix?: string): string {
-  const env: RenderEnv = { copyLabels, idPrefix }
+export function renderMarkdown(
+  src: string,
+  copyLabels?: CopyLabels,
+  idPrefix?: string,
+  { imagesAsText = false, lineBreaks = false }: RenderOptions = {}
+): string {
+  const env: RenderEnv = { copyLabels, idPrefix, imagesAsText, lineBreaks }
   const rawHtml = md.render(typeof src === 'string' ? src : '', env)
   return DOMPurify.sanitize(rawHtml, {
     ADD_ATTR: ['target', 'data-raw', 'data-label-idle', 'data-label-copied'],

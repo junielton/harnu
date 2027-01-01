@@ -11,6 +11,8 @@
  * - {@link overlapsOf}: the pairs of nodes that cover one another.
  */
 
+import { ROW_HEIGHT } from '../shared/canvas-box-extras'
+
 export type LayoutDirection = 'rows' | 'down'
 export type LayoutMode = 'auto' | LayoutDirection
 
@@ -81,6 +83,9 @@ const SUBTITLE_HEIGHT = 15.4
 /** From this height the pane draws a box's icon above its text. */
 const ICON_ABOVE_HEIGHT = 120
 
+/** The estimated width of a word at the subtitle's size, as `nodeSize` counts a subtitle. */
+export const smallTextWidth = (text: string): number => text.length * CHAR_WIDTH * SMALL_FONT
+
 /** Up to an even px; the rounding first keeps float error from adding two. */
 const even = (n: number): number => Math.ceil(Math.round(n * 1000) / 2000) * 2
 const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, n))
@@ -120,6 +125,8 @@ export interface NodeSizeInput {
   height?: number
   /** Used by the shapes with no text to measure (image, card). */
   defaultSize: { width: number; height: number }
+  /** A box with extras: the least width its bottom row needs (`leastRowWidth`). */
+  row?: number
 }
 
 export function nodeSize(input: NodeSizeInput): { width: number; height: number } {
@@ -152,10 +159,16 @@ export function nodeSize(input: NodeSizeInput): { width: number; height: number 
   const plain = Math.max(52, textHeight + 28 + (subtitled ? SUBTITLE_HEIGHT : 0))
   const above = input.icon === true && (height ?? plain) >= ICON_ABOVE_HEIGHT
   const beside = input.icon === true && !above
-  return given(
+  const size = given(
     beside ? clamp(wide + 84, 132, 316) : clamp(wide + 48, 132, 280),
     above ? plain + 32 : plain
   )
+  if (!input.row) return size
+  // The row takes its own height under the text, and may need the box wider than the text does.
+  return {
+    width: width ?? Math.max(size.width, even(input.row)),
+    height: height ?? size.height + ROW_HEIGHT
+  }
 }
 
 /** The width of an arrow label's pill. */

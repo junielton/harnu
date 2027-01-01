@@ -176,7 +176,10 @@ import { registerUnsavedDraftsIpc, watchRendererReset } from './unsaved-drafts'
 import { guardDevToolsReload } from './devtools-guard'
 import { registerMarkdownWatchHandlers, closeAllMarkdownWatchers } from './markdown-watch'
 import { registerCanvasAssetHandlers } from './canvas-assets'
+import { registerCanvasPasteHandlers } from './canvas-paste'
+import { registerCanvasExportHandlers } from './canvas-export-ipc'
 import { registerCanvasReadHandlers } from './canvas-read'
+import { registerCanvasLinkHandlers } from './canvas-links'
 import { registerCanvasWriteHandlers } from './canvas-write'
 import { registerCanvasWatchHandlers, closeAllCanvasWatchers } from './canvas-watch'
 import { registerWorktreeMdHandlers } from './worktree-md-ipc'
@@ -802,10 +805,13 @@ app.whenReady().then(async () => {
   // pure `canvas-core.ts` so the pane, the reader and the MCP verb can never
   // disagree about what a canvas document is.
   registerCanvasReadHandlers()
+  registerCanvasLinkHandlers()
   registerCanvasWriteHandlers()
   // T218 U6: the pane's paste/drop path externalises image bytes into the
   // canvas's `assets/` dir through the SAME server-side pipeline the verb uses.
   registerCanvasAssetHandlers()
+  registerCanvasPasteHandlers()
+  registerCanvasExportHandlers()
   registerCanvasWatchHandlers(() => mainWindow)
   // T87: WORKTREE.md creator. Probes a repo (lockfiles/.env/node_modules/default
   // branch) and writes a heuristic, human-reviewable manifest PROPOSAL at the repo

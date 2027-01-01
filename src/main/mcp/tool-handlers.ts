@@ -248,19 +248,35 @@ import { resolveSpeakGate, speakUnspokenHint, SPEAK_GATE_ERRORS } from '../speec
 import { clampSpokenText, normalizeSpokenText } from '../speech-text'
 import { recordSpeakAttempt } from './speak-rate-registry'
 import { emptyCanvasDocument, type CanvasDocument } from '../canvas-core'
-import { copyCanvasAssets } from '../canvas-assets'
-import { readCanvasFile } from '../canvas-read'
-import { writeCanvasFile } from '../canvas-write'
+import { canvasAssetStem, copyCanvasAssets } from '../canvas-assets'
+import {
+  checkCanvasPathAllowed,
+  isBoardOfDirs,
+  leadsTo,
+  listBoardFiles,
+  readCanvasFile,
+  verifiedMainFolder
+} from '../canvas-read'
+import { canvasTextView, linksRead, READ_CANVAS_NOTE } from './canvas-text-view'
+import { linkStateWords } from '../canvas-links'
+import { withBoardFile, writeCanvasFile } from '../canvas-write'
 import {
   applyCanvasOps,
   canvasAssetsDir,
   canvasEdgeStyleAck,
   canvasShapeCatalogAck,
   canvasVerbCode,
+  CANVAS_WRITE_DIRS,
   planCanvasAssets,
   resolveCanvasWritePath
 } from './canvas-ops'
 import { requestCanvasPicture, resultWithPicture, type CanvasPictureCode } from './canvas-picture'
+import {
+  EXPORT_DECODERS,
+  exportStem,
+  resolveExportTarget,
+  writeExport
+} from '../canvas-export-target'
 import { resolveCreateSessionBoot } from './agent-boot'
 import { getResolvedConfig } from '../claude-config'
 import { startupModeOf } from '../startup-mode'
@@ -2264,59 +2280,68 @@ const drawCanvasHandler: Handler = async (args, ctx) => {
   // roots — belt + suspenders with the folder gate the call already passed.
   // `not-found` is the ordinary first-call case, not a failure: a fresh
   // worktree has no board until something draws on it.
-  const nowIso = new Date().toISOString()
-  let doc: CanvasDocument
-  const read = await readCanvasFile(target.path)
-  if (read.ok) {
-    doc = read.doc
-  } else if (read.code === 'not-found') {
-    doc = emptyCanvasDocument(nowIso)
-  } else {
-    return errorResult(`${canvasVerbCode(read.code)}: ${read.error}`)
-  }
-
-  // Images are validated (jail + extension + count) BEFORE any op is applied
-  // and before any byte is copied (§4.6, §8.3 rule 11).
-  const rawImages = Array.isArray(args.images) ? args.images : []
-  const planned = planCanvasAssets(
-    target.name,
-    rawImages,
-    os.homedir(),
-    folder,
-    claudeTmpRoot(os.tmpdir())
-  )
-  if (!planned.ok) return errorResult(`${planned.code}: ${planned.error}`)
-
-  const applied = applyCanvasOps({
-    doc,
-    // `ops` may be left out with `layout`, and a handler gets the caller's own arguments.
-    ops: args.ops ?? [],
-    layout: args.layout as 'auto' | 'rows' | 'down' | undefined,
-    // Opaque, short and collision-retried: `n-7f3a` / `e-91cc` (§4.3). Random
-    // rather than sequential so two concurrent sessions drawing on sibling
-    // worktrees never mint the same id for different nodes.
-    mintId: (prefix) => `${prefix}-${randomBytes(2).toString('hex')}`
-  })
-  if (!applied.ok) return errorResult(`${applied.code}: ${applied.error}`)
-
-  let assetSrcs: string[] = []
-  if (planned.assets.length > 0) {
-    const copied = await copyCanvasAssets(canvasAssetsDir(target.path), target.name, planned.assets)
-    if (!copied.ok) return errorResult(`${copied.code}: ${copied.message}`)
-    assetSrcs = copied.srcs
-  }
-
-  const next: CanvasDocument = {
-    ...applied.doc,
-    meta: {
-      ...applied.doc.meta,
-      createdAt: applied.doc.meta.createdAt ?? nowIso,
-      updatedAt: nowIso
+  // From this read to the write below, no other write of this file: a second call, or a Save,
+  // waits and then works on what this one left.
+  const saved = await withBoardFile(target.path, async () => {
+    const nowIso = new Date().toISOString()
+    let doc: CanvasDocument
+    const read = await readCanvasFile(target.path)
+    if (read.ok) {
+      doc = read.doc
+    } else if (read.code === 'not-found') {
+      doc = emptyCanvasDocument(nowIso)
+    } else {
+      return errorResult(`${canvasVerbCode(read.code)}: ${read.error}`)
     }
-  }
-  // Not the pane's own Save (no `selfWrite`): an open pane must hear about this write.
-  const written = await writeCanvasFile(target.path, next)
-  if (!written.ok) return errorResult(`${canvasVerbCode(written.code)}: ${written.error}`)
+
+    // Images are validated (jail + extension + count) BEFORE any op is applied
+    // and before any byte is copied (§4.6, §8.3 rule 11).
+    const rawImages = Array.isArray(args.images) ? args.images : []
+    const planned = planCanvasAssets(
+      target.name,
+      rawImages,
+      os.homedir(),
+      folder,
+      claudeTmpRoot(os.tmpdir())
+    )
+    if (!planned.ok) return errorResult(`${planned.code}: ${planned.error}`)
+
+    const applied = applyCanvasOps({
+      doc,
+      // `ops` may be left out with `layout`, and a handler gets the caller's own arguments.
+      ops: args.ops ?? [],
+      layout: args.layout as 'auto' | 'rows' | 'down' | undefined,
+      // Opaque, short and collision-retried: `n-7f3a` / `e-91cc` (§4.3). Random
+      // rather than sequential so two concurrent sessions drawing on sibling
+      // worktrees never mint the same id for different nodes.
+      mintId: (prefix) => `${prefix}-${randomBytes(2).toString('hex')}`
+    })
+    if (!applied.ok) return errorResult(`${applied.code}: ${applied.error}`)
+
+    let assetSrcs: string[] = []
+    if (planned.assets.length > 0) {
+      // A board's own name can hold what an asset file name does not take (a space, an accent).
+      const stem = canvasAssetStem(path.basename(target.path))
+      const copied = await copyCanvasAssets(canvasAssetsDir(target.path), stem, planned.assets)
+      if (!copied.ok) return errorResult(`${copied.code}: ${copied.message}`)
+      assetSrcs = copied.srcs
+    }
+
+    const next: CanvasDocument = {
+      ...applied.doc,
+      meta: {
+        ...applied.doc.meta,
+        createdAt: applied.doc.meta.createdAt ?? nowIso,
+        updatedAt: nowIso
+      }
+    }
+    // Not the pane's own Save (no `selfWrite`): an open pane must hear about this write.
+    const written = await writeCanvasFile(target.path, next)
+    if (!written.ok) return errorResult(`${canvasVerbCode(written.code)}: ${written.error}`)
+    return { next, applied, assetSrcs }
+  })
+  if ('content' in saved) return saved
+  const { next, applied, assetSrcs } = saved
 
   const show = await prepareArtifact(artifactAsk(ctx, 'draw_canvas', folder), {
     file: target.path
@@ -2357,6 +2382,7 @@ const drawCanvasHandler: Handler = async (args, ctx) => {
     keys: applied.keys,
     moved: applied.moved,
     overlaps: applied.overlaps,
+    ...(applied.pathsReset ? { pathsReset: applied.pathsReset } : {}),
     ...(assetSrcs.length > 0 ? { assets: assetSrcs } : {}),
     opened,
     ...artifact,
@@ -2369,36 +2395,254 @@ const drawCanvasHandler: Handler = async (args, ctx) => {
   return picture.ok ? resultWithPicture(ack, picture.data) : textResult(ack)
 }
 
+/** The saved board a read verb names (`path`, or the folder's default), with `ids` checked on it. */
+async function readBoardFor(
+  folder: string,
+  args: Record<string, unknown>
+): Promise<
+  | { ok: true; path: string; doc: CanvasDocument; ids: string[] | undefined }
+  | { ok: false; result: ReturnType<typeof canvasRefused> }
+> {
+  const refuse = (
+    error: string,
+    message: string
+  ): { ok: false; result: ReturnType<typeof canvasRefused> } => ({
+    ok: false,
+    result: canvasRefused(error, message)
+  })
+  await dataDirReady(folder)
+  const target = resolveCanvasWritePath(folder, strField(args, 'path'))
+  if (!target.ok) return refuse(target.code, target.error)
+  const read = await readCanvasFile(target.path)
+  if (!read.ok) return refuse(canvasVerbCode(read.code), read.error)
+  const ids = Array.isArray(args.ids) ? (args.ids as string[]) : undefined
+  const known = new Set([...read.doc.nodes, ...read.doc.edges].map((cell) => cell.id))
+  const unknown = ids?.filter((id) => !known.has(id)) ?? []
+  if (unknown.length > 0) return refuse('UNKNOWN_ID', `not on the board: ${unknown.join(', ')}`)
+  return { ok: true, path: target.path, doc: read.doc, ids }
+}
+
 const viewCanvasHandler: Handler = async (args, ctx) => {
   // Canvas map S-4: the read half of `draw_canvas`. The same path rules, the saved file (not a
   // pane's unsaved edits), no pane and no focus.
   const folder = ctx.folder
   if (!folder) return canvasRefused('BAD_ARGS', 'folder is required')
-  await dataDirReady(folder)
-  const target = resolveCanvasWritePath(folder, strField(args, 'path'))
-  if (!target.ok) return canvasRefused(target.code, target.error)
-  const read = await readCanvasFile(target.path)
-  if (!read.ok) return canvasRefused(canvasVerbCode(read.code), read.error)
+  const board = await readBoardFor(folder, args)
+  if (!board.ok) return board.result
+  const { path: boardPath, doc, ids } = board
 
-  const ids = Array.isArray(args.ids) ? (args.ids as string[]) : undefined
-  const known = new Set([...read.doc.nodes, ...read.doc.edges].map((cell) => cell.id))
-  const unknown = ids?.filter((id) => !known.has(id)) ?? []
-  if (unknown.length > 0) {
-    return canvasRefused('UNKNOWN_ID', `not on the board: ${unknown.join(', ')}`)
-  }
-
-  const picture = await requestCanvasPicture(ctx.bridge, target.path, read.doc, ids)
+  const picture = await requestCanvasPicture(ctx.bridge, boardPath, doc, ids)
   if (!picture.ok) {
     const why = picture.reason ? `: ${picture.reason}` : ''
     return canvasRefused(picture.code, CANVAS_PICTURE_ERRORS[picture.code] + why)
   }
   return resultWithPicture(
-    { ok: true, path: target.path, ...picture.size, problems: picture.problems },
+    { ok: true, path: boardPath, ...picture.size, problems: picture.problems },
     picture.data
   )
 }
 
-/** A refused `view_canvas`: `ok: false` with the code S-4 names, as an error result. */
+const MAX_LISTED_BOARDS = 50
+
+/** How much of an id from a file that is no board an answer names. */
+const MAX_NAMED_ID_CHARS = 64
+
+/** The board files of the caller's folder and of the main one, newest first. */
+async function listBoards(
+  folder: string,
+  main: string | undefined,
+  mayList: (file: string) => boolean
+): Promise<{ path: string; in: 'folder' | 'main'; changedAt: string }[]> {
+  const own = await listBoardFiles(folder, CANVAS_WRITE_DIRS)
+  const theirs = main ? await listBoardFiles(main, CANVAS_WRITE_DIRS, true) : []
+  return [
+    ...own.map((b) => ({ ...b, in: 'folder' as const })),
+    ...theirs.map((b) => ({ ...b, in: 'main' as const }))
+  ]
+    .filter((b) => mayList(b.path))
+    .sort((a, b) => b.changedMs - a.changedMs || a.path.localeCompare(b.path))
+    .slice(0, MAX_LISTED_BOARDS)
+    .map((b) => ({ path: b.path, in: b.in, changedAt: new Date(b.changedMs).toISOString() }))
+}
+
+/**
+ * `read_canvas` (canvas links and texts S-1): a saved board as text. No pane, no window, no focus.
+ * A folder without the board reads the same path in the project's main folder, which is the one
+ * place this verb opens beside the caller's. It answers with text, so a board, read or listed, must
+ * really be in a canvas folder of one of the two, and outside every blocked folder.
+ */
+const readCanvasHandler: Handler = async (args, ctx) => {
+  const folder = ctx.folder
+  if (!folder) return canvasRefused('BAD_ARGS', 'folder is required')
+  await dataDirReady(folder)
+  const rawPath = strField(args, 'path')
+
+  // The main folder is the one git names for this folder, in the sidebar or not.
+  const main = await verifiedMainFolder(folder)
+  const home = os.homedir()
+  const real = await realPathLookup(ctx.denyFolders, home)
+  const deny = ctx.denyFolders.map((d) => leadsTo(real(d)))
+  // Judged where a path really leads, so no spelling and no link goes round a block.
+  const isBlocked = (p: string): boolean => isFolderDenied(leadsTo(p), deny, home)
+  // A name in a blocked folder is answered like nothing there, wherever a link of it leads.
+  const sitsBlocked = (p: string): boolean => {
+    const up = path.dirname(p)
+    return up !== p && (isBlocked(up) || sitsBlocked(up))
+  }
+  const open = main && !isBlocked(main) ? main : undefined
+  const readable = (file: string): boolean =>
+    [folder, ...(open ? [open] : [])].some((root) => isBoardOfDirs(root, file, CANVAS_WRITE_DIRS))
+  const leadsOut = (): ReturnType<typeof textResult> =>
+    canvasRefused('PATH_NOT_ALLOWED', 'that path leads out of the canvas folders')
+
+  const own = resolveCanvasWritePath(folder, rawPath)
+  // An absolute path may name a board of the main folder.
+  const named =
+    !own.ok && main && rawPath && path.isAbsolute(rawPath)
+      ? resolveCanvasWritePath(main, rawPath)
+      : undefined
+  const target = own.ok || !named?.ok ? own : named
+  if (!target.ok) return canvasRefused(target.code, target.error)
+  const asked = target.path
+  if (rawPath && path.isAbsolute(rawPath) && (isBlocked(asked) || sitsBlocked(asked))) {
+    return canvasRefused('FOLDER_NOT_ALLOWED', 'agents are blocked from that folder')
+  }
+
+  const isFile = (file: string): Promise<boolean> =>
+    fs.stat(file).then(
+      (s) => s.isFile(),
+      () => false
+    )
+  const known = await markdownKnownRoots()
+  let found: { path: string; from: 'folder' | 'main' } | undefined
+  // A blocked board is answered like one that is not there.
+  if (own.ok && !sitsBlocked(own.path)) {
+    if (!readable(own.path)) return leadsOut()
+    if (!isBlocked(own.path) && (await isFile(own.path))) {
+      found = { path: own.path, from: 'folder' }
+    }
+  }
+  if (!found && open) {
+    const there = own.ok ? path.join(open, path.relative(folder, own.path)) : asked
+    if (!sitsBlocked(there)) {
+      if (!isBoardOfDirs(open, there, CANVAS_WRITE_DIRS)) return leadsOut()
+      if (!isBlocked(there)) {
+        // Only a folder in Harnu is brought across from the old data dir: a read writes nothing
+        // into any other.
+        if (known.some((r) => isWithinRoot(open, r))) await dataDirReady(open)
+        if (await isFile(there)) found = { path: there, from: 'main' }
+      }
+    }
+  }
+
+  const mayRead = (file: string): boolean =>
+    !sitsBlocked(file) && readable(file) && !isBlocked(file)
+  const boards = await listBoards(folder, open, mayRead)
+  if (!found) {
+    const missing = {
+      ok: false,
+      error: 'BOARD_NOT_FOUND',
+      message: 'no board at that path; `boards` lists the ones there are',
+      boards
+    }
+    return { ...textResult(missing), isError: true }
+  }
+
+  // Judged again on the file as it was opened: the name may be a link by now.
+  const roots = found.from === 'main' ? [open!] : []
+  const read = await readCanvasFile(found.path, undefined, roots, mayRead)
+  if (!read.ok) {
+    if (read.code === 'outside-roots') return leadsOut()
+    // No word of the file in the sentence. The one id it takes to find the fault is data, cut and
+    // under the note like everything else a board says.
+    const refused = {
+      ok: false,
+      error: canvasVerbCode(read.code),
+      message: read.plain ?? read.error,
+      ...(read.id === undefined
+        ? {}
+        : { note: READ_CANVAS_NOTE, id: read.id.slice(0, MAX_NAMED_ID_CHARS) })
+    }
+    return { ...textResult(refused), isError: true }
+  }
+  const ids = Array.isArray(args.ids) ? (args.ids as string[]) : undefined
+  const shapes = new Set(read.doc.nodes.map((n) => n.id))
+  const unknown = ids?.filter((id) => !shapes.has(id)) ?? []
+  if (unknown.length > 0) {
+    return canvasRefused('UNKNOWN_ID', `not a shape on the board: ${unknown.join(', ')}`)
+  }
+
+  const head = {
+    ok: true,
+    path: found.path,
+    readFrom: found.from,
+    // Left out where `draw_canvas` would refuse: a board in a folder that is not in Harnu.
+    ...(checkCanvasPathAllowed(found.path, known).ok
+      ? { writeFolder: found.from === 'main' ? open! : folder }
+      : {})
+  }
+  // A project in a blocked folder says nothing of how its work is going, whoever names it.
+  const stateOf = await linkStateWords(folder, linksRead(read.doc, ids), (dir) => !isBlocked(dir))
+  const size = (v: object): number => JSON.stringify({ ...head, ...v }).length
+  const view = canvasTextView(read.doc, ids, size, stateOf)
+  return textResult({ ...head, note: READ_CANVAS_NOTE, ...view, boards })
+}
+
+/**
+ * `export_canvas` (canvas export S-1): the saved board as an image file. Every refusal comes before
+ * anything is drawn or written, and a failed write leaves an earlier export as it was.
+ */
+const exportCanvasHandler: Handler = async (args, ctx) => {
+  const folder = ctx.folder
+  if (!folder) return canvasRefused('BAD_ARGS', 'folder is required')
+  const format = args.format
+  if (format !== 'png' && format !== 'svg') {
+    return canvasRefused('BAD_ARGS', 'format must be "png" or "svg"')
+  }
+  const board = await readBoardFor(folder, args)
+  if (!board.ok) return board.result
+
+  const out =
+    strField(args, 'out') ??
+    path.join(path.dirname(board.path), 'exports', `${exportStem(board.path)}.${format}`)
+  const target = resolveExportTarget(folder, out, format)
+  if (!target.ok) return canvasRefused('PATH_NOT_ALLOWED', target.error)
+  // A block inside the folder covers what is named there.
+  if (isFolderDenied(path.dirname(target.path), ctx.denyFolders)) {
+    return canvasRefused('FOLDER_NOT_ALLOWED', `\`out\` is in a blocked folder: ${target.path}`)
+  }
+
+  const picture = await requestCanvasPicture(
+    ctx.bridge,
+    board.path,
+    board.doc,
+    board.ids,
+    'export',
+    format === 'svg' ? format : undefined
+  )
+  if (!picture.ok) {
+    const why = picture.reason ? `: ${picture.reason}` : ''
+    const errors = { ...CANVAS_PICTURE_ERRORS, PICTURE_TIMEOUT: CANVAS_EXPORT_TIMEOUT_ERROR }
+    return canvasRefused(picture.code, errors[picture.code] + why)
+  }
+  const bytes = EXPORT_DECODERS[format](picture.data)
+  if (!bytes) return canvasRefused('PICTURE_FAILED', CANVAS_PICTURE_ERRORS.PICTURE_FAILED)
+  try {
+    await mkdirDataDir(path.dirname(target.path))
+    await writeExport(target.path, bytes)
+  } catch (err) {
+    return canvasRefused('WRITE_FAILED', err instanceof Error ? err.message : String(err))
+  }
+  return textResult({
+    ok: true,
+    path: target.path,
+    format,
+    bytes: bytes.length,
+    ...picture.size
+  })
+}
+
+/** A refused canvas verb: `ok: false` with its code, as an error result. */
 function canvasRefused(error: string, message: string): ReturnType<typeof textResult> {
   return { ...textResult({ ok: false, error, message }), isError: true }
 }
@@ -2409,6 +2653,7 @@ const CANVAS_PICTURE_ERRORS: Record<CanvasPictureCode, string> = {
   PICTURE_FAILED: 'the Harnu window could not draw the board',
   EMPTY_BOARD: 'the board has no node to draw'
 }
+const CANVAS_EXPORT_TIMEOUT_ERROR = 'the Harnu window did not finish the export in 60 seconds'
 
 const NOTIFICATION_KINDS = new Set(['info', 'success', 'warning', 'danger'])
 
@@ -5584,6 +5829,8 @@ const TOOL_HANDLERS: Record<McpOp, Handler> = {
   save_artifact: saveArtifactHandler,
   draw_canvas: drawCanvasHandler,
   view_canvas: viewCanvasHandler,
+  read_canvas: readCanvasHandler,
+  export_canvas: exportCanvasHandler,
   notify: notifyHandler,
   create_card: createCardHandler,
   update_card: updateCardHandler,

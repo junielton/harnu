@@ -947,6 +947,81 @@ textarea,
   opacity: 0.3;
 }
 
+/* Editing arrows by hand (design.md §6). The elements are X6's, outside any Vue template.
+   A selected arrow shows its dots and no box; the box element stays, the selection is read
+   from it. */
+.x6-widget-selection-box-edge {
+  visibility: hidden;
+}
+[data-canvas-only-arrows] .x6-widget-selection-inner {
+  visibility: hidden;
+}
+/* The selection in the tokens of the theme (design.md §6, "The selection"). X6 loads its own
+   orange and blue at run time, so these name the host to win. The paddings keep each box's outer
+   edge where the library's 2px line had it. The boxes take no pointer. */
+[data-testid='diagram-canvas-host'] .x6-widget-selection-box {
+  padding: 0 6px 6px 0;
+  border: 1px solid var(--color-accent);
+  box-shadow: none;
+}
+[data-testid='diagram-canvas-host'] .x6-widget-selection-inner {
+  padding: 0 14px 14px 0;
+  border: 1px dashed var(--color-accent-line);
+  box-shadow: none;
+}
+[data-testid='diagram-canvas-host'] .x6-widget-selection-rubberband {
+  background-color: var(--color-accent-soft);
+  border: 1px solid var(--color-accent-line);
+  opacity: 1;
+}
+[data-testid='diagram-canvas-host'] .x6-widget-transform {
+  border-color: transparent;
+}
+[data-testid='diagram-canvas-host'] .x6-widget-transform > div {
+  background-color: var(--color-bg);
+  border-color: var(--color-accent);
+}
+[data-testid='diagram-canvas-host'] .x6-widget-transform > div:hover {
+  background-color: var(--color-surface-2);
+}
+/* Held, hovered or not: the `div` makes this as strong as the hover rule above, and it is
+   written after it. */
+[data-testid='diagram-canvas-host']
+  .x6-widget-transform-active
+  > div.x6-widget-transform-active-handle {
+  background-color: var(--color-accent);
+}
+/* The band of an arrow selected with other things: the third path of the arrow, under its line. */
+[data-testid='diagram-canvas-host'] .canvas-selected-arrow > path.canvas-select-band {
+  stroke: var(--color-accent-line);
+  stroke-width: 6px;
+  vector-effect: non-scaling-stroke;
+}
+/* A line is taken within 8px on each side, at any zoom. */
+[data-testid='diagram-canvas-host'] g.x6-edge > path[stroke='transparent'] {
+  stroke-width: 16px;
+  vector-effect: non-scaling-stroke;
+}
+/* The arrow being written on: the input stands in for its label. */
+[data-testid='diagram-canvas-host'] [data-canvas-writing] .x6-edge-label {
+  visibility: hidden;
+}
+[data-canvas-cursor='grab'],
+[data-canvas-cursor='grab'] * {
+  cursor: grab !important;
+}
+[data-canvas-cursor='grabbing'],
+[data-canvas-cursor='grabbing'] * {
+  cursor: grabbing !important;
+}
+[data-canvas-cursor='pointer'],
+[data-canvas-cursor='pointer'] * {
+  cursor: pointer !important;
+}
+.canvas-dot-halo {
+  transition: opacity 120ms var(--ease);
+}
+
 /* Canvas registered HTML component — `harnu/mockup-card` (design.md §6 →
    "Registered component nodes", T218 U7). A CLASS rather than Tailwind
    utilities for the same reason `.fleet-ring` above is: the element is built in
@@ -1045,19 +1120,34 @@ textarea,
   letter-spacing: 0 !important;
 }
 
-/* The arrow of the path in progress (canvas map S-2, `design.md` §6 "Board look"): its dashes
- * move one period (10 + 14) from start to end. Only the arrows the router marks move, so a board
- * full of them stays calm; with reduced motion they stand still and keep their dashes. */
+/* The buttons in a box's row: the text button and the link chips (design.md §6, "The row of a
+   box"). */
+.x6-node [data-canvas-text-button]:hover > rect,
+.x6-node [data-canvas-link-chip]:hover > rect,
+.x6-node [data-canvas-link-more]:hover > rect {
+  fill: var(--color-surface-2);
+}
+
+/* The path in progress (canvas map S-2, `design.md` §6 "Board look"): the dashes of an arrow or
+ * of a shape's border move one period (10 + 14), from the arrow's start to its end and clockwise
+ * round a shape. Only the cells `canvas-motion.ts` marks move, so a board full of them stays calm;
+ * with reduced motion they stand still and keep their dashes. */
 @keyframes canvas-flow {
   to {
     stroke-dashoffset: -24;
   }
 }
-.x6-edge.canvas-flow path[stroke-dasharray='10 14'] {
+.x6-edge.canvas-flow path[stroke-dasharray='10 14'],
+.x6-node.canvas-flow > [stroke-dasharray='10 14'] {
   animation: canvas-flow 1.1s linear infinite;
 }
+/* A moving border with no tone takes the arrows' accent, also when it stands still. */
+.x6-node.canvas-flow-accent > [stroke-dasharray='10 14'] {
+  stroke: var(--color-accent);
+}
 @media (prefers-reduced-motion: reduce) {
-  .x6-edge.canvas-flow path[stroke-dasharray='10 14'] {
+  .x6-edge.canvas-flow path[stroke-dasharray='10 14'],
+  .x6-node.canvas-flow > [stroke-dasharray='10 14'] {
     animation: none;
   }
 }

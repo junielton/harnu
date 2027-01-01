@@ -266,6 +266,7 @@ let prLists: PrListFiles = appPrLists
  */
 export function usePrReaderForTest(reader: GithubReader | null, lists?: PrListFiles): void {
   prReader = reader ?? githubReader
+  linkFailures.clear()
   prLists = lists ?? appPrLists
   if (reader && lists) lists.follow(reader)
 }
@@ -313,6 +314,45 @@ export function prFetchOf(read: PrRead): PrFetch {
  */
 async function fetchPrs(repoPath: string, maxAgeMs: number): Promise<PrFetch> {
   return prFetchOf(await prReader.prs(repoRoot(repoPath), { maxAgeMs }))
+}
+
+/** The last failed read a link saw, by the main folder it asked by. */
+const linkFailures = new Map<string, { at: number; read: PrRead }>()
+
+/**
+ * The shared read for a canvas link. The reader keeps a good read for its age; a failed one is kept
+ * here for as long, so that boards and `read_canvas` ask a `gh` that fails once an age too. Only the
+ * links wait it out: a refresh by hand and the other screens ask the reader as before.
+ */
+async function readForLinks(root: string): Promise<PrRead & { failedAt?: number }> {
+  const held = linkFailures.get(root)
+  if (held && Date.now() - held.at < prReader.freshMs()) {
+    return { ...held.read, failedAt: held.at }
+  }
+  const read = await prReader.prs(root, { maxAgeMs: prReader.freshMs() })
+  // A paused read asks nothing, so it is asked again as soon as the pause ends.
+  if (read.status === 'ok' || read.status === 'paused') {
+    linkFailures.delete(root)
+    return read
+  }
+  const at = Date.now()
+  linkFailures.set(root, { at, read })
+  return { ...read, failedAt: at }
+}
+
+/**
+ * The shared reader as a canvas board asks it (canvas links S-4): by the main folder and with the
+ * reader's own age, so a board shares one read a period with the PR stack and the automations. It
+ * never adds to the list the automations poll.
+ */
+export const sharedPrReads = {
+  read: readForLinks,
+  last: (root: string) => prReader.lastPrs(root),
+  ageMs: () => prReader.freshMs(),
+  onRead: (listener: (root: string, read: PrRead) => void): (() => void) =>
+    prReader.onRead((event) => {
+      if (event.kind === 'prs') listener(event.repo, event.read)
+    })
 }
 
 /**

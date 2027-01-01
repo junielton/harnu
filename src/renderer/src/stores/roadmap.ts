@@ -178,6 +178,8 @@ function emptyColumns(): ColumnMap {
  */
 export const WIP_LIMIT_BOUNDS = { min: 1, max: 10, default: 5 } as const
 const DEFAULT_WIP_LIMIT = WIP_LIMIT_BOUNDS.default
+/** How long a card just found on disk is waited for on the board. */
+const CARD_WAIT_MS = 2000
 
 export const useRoadmapStore = defineStore('roadmap', () => {
   /** Flat card set for the currently-open board (reconciled by slug). */
@@ -347,16 +349,52 @@ export const useRoadmapStore = defineStore('roadmap', () => {
    * One card's dossier a toast asked to open. The board of `folder` takes it once it is loaded
    * ({@link takeCardRequest}); the board owns which dossier is open.
    */
-  const cardRequest = ref<{ folder: string; slug: string } | null>(null)
+  const cardRequest = ref<{
+    folder: string
+    slug: string
+    id?: string
+    justFound?: boolean
+  } | null>(null)
+  /** The requests whose wait for the board is running. */
+  const awaited = new WeakSet<object>()
 
-  /** The requested card's slug, once, for the loaded board of `folder`; null otherwise. */
+  function sayNotOnBoard(request: { slug: string; id?: string }): void {
+    useUiStore().pushToast({
+      kind: 'warning',
+      title: i18n.global.t('diagramPane.links.noCard', { id: request.id ?? request.slug })
+    })
+  }
+
+  /** Give the board a moment to hear of a card the main process has just found. */
+  function awaitCard(request: NonNullable<typeof cardRequest.value>): void {
+    if (awaited.has(request)) return
+    awaited.add(request)
+    setTimeout(() => {
+      // A newer request, or this one already taken, is not this one any more.
+      if (cardRequest.value !== request) return
+      cardRequest.value = null
+      sayNotOnBoard(request)
+    }, CARD_WAIT_MS)
+  }
+
+  /**
+   * The requested card's slug, once, for the loaded board of `folder`; null otherwise. A card that
+   * board does not have is said, never dropped in silence: at once, or after a short wait when the
+   * request is for a card that was `justFound` on disk and the watcher may not have told of yet.
+   */
   function takeCardRequest(folder: string): string | null {
     const request = cardRequest.value
     if (!request || request.folder !== folder || folderPath.value !== folder || loading.value) {
       return null
     }
+    if (!findCard(request.slug) && request.justFound) {
+      awaitCard(request)
+      return null
+    }
     cardRequest.value = null
-    return request.slug
+    if (findCard(request.slug)) return request.slug
+    sayNotOnBoard(request)
+    return null
   }
 
   /** Open (or focus) the folder's board tab. */
@@ -364,6 +402,17 @@ export const useRoadmapStore = defineStore('roadmap', () => {
     const known = useSessionsStore().findFolderByPath(folder)
     const label = known?.alias || folder.replace(/\/+$/, '').split('/').pop() || folder
     useUiStore().openRoadmap(folder, label)
+  }
+
+  /** Show a card's dossier on the board of `folder`: a toast's `Open card`, a canvas link. */
+  function openCard(
+    folder: string,
+    slug: string,
+    id?: string,
+    found: { justFound?: boolean } = {}
+  ): void {
+    cardRequest.value = { folder, slug, ...(id ? { id } : {}), ...found }
+    showBoard(folder)
   }
 
   /** `Open card` (one card only) and `Open board`, bound to the board the toast was raised for. */
@@ -376,16 +425,13 @@ export const useRoadmapStore = defineStore('roadmap', () => {
       handler: () => showBoard(folder)
     }
     if (!slug) return [board]
-    const openCard: ToastArtAction = {
+    const card: ToastArtAction = {
       label: t('toast.actions.openCard'),
       variant: 'soft',
       icon: 'card',
-      handler: () => {
-        cardRequest.value = { folder, slug }
-        showBoard(folder)
-      }
+      handler: () => openCard(folder, slug)
     }
-    return [openCard, board]
+    return [card, board]
   }
 
   function cardToastTimeoutMs(art: CardToast['art']): number {
@@ -473,6 +519,10 @@ export const useRoadmapStore = defineStore('roadmap', () => {
     const prevColumn = idx === -1 ? null : cards.value[idx].column
     if (idx === -1) cards.value.push(card)
     else cards.value.splice(idx, 1, card)
+    // The card a request waits for: a new object, so that the board takes the request again.
+    if (idx === -1 && cardRequest.value?.slug === card.slug) {
+      cardRequest.value = { ...cardRequest.value }
+    }
     // An agent `move_card`, a dispatch or a Move to Review lands here. The operator's own drag
     // and Close were already applied optimistically, so their echo carries no column change.
     // `repoKey` is null while the board is still loading: nothing is announced for a scan.
@@ -883,6 +933,7 @@ export const useRoadmapStore = defineStore('roadmap', () => {
   return {
     cardRequest,
     takeCardRequest,
+    openCard,
     cards,
     repoKey,
     folderPath,

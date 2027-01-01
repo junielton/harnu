@@ -140,6 +140,18 @@ const CATALOG_ARGS: Record<string, Record<string, unknown>> = {
     path: `${ALLOWED}/.harnu/out/canvas/board.harnucanvas.json`,
     ids: ['n-7f3a']
   },
+  read_canvas: {
+    folder: ALLOWED,
+    path: `${ALLOWED}/.harnu/out/canvas/board.harnucanvas.json`,
+    ids: ['n-7f3a']
+  },
+  export_canvas: {
+    folder: ALLOWED,
+    path: `${ALLOWED}/.harnu/out/canvas/board.harnucanvas.json`,
+    format: 'png',
+    ids: ['n-7f3a'],
+    out: `${ALLOWED}/docs/board.png`
+  },
   notify: { folder: ALLOWED, title: 'Migration finished', kind: 'success', sessionId: 'sess-1' },
   speak: { folder: ALLOWED, text: 'The migration finished, zero conflicts.', sessionId: 'sess-1' },
   create_card: { folder: ALLOWED, title: 'Investigate flaky test', kind: 'bug' },

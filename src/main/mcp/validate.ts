@@ -31,6 +31,7 @@ import { IDLE_MAX_MS, IDLE_MIN_MS, TIMEOUT_MAX_MS, TIMEOUT_MIN_MS } from '../ter
 import { SPEAK_MAX_CHARS } from '../speech-text'
 import { MEMORY_ENTRY_MAX_CHARS, parseMemoryPage, validateEntry } from './memory-core'
 import { MAX_CANVAS_IMAGES_PER_CALL, MAX_CANVAS_OPS_PER_CALL } from './canvas-ops'
+import { MAX_READ_CANVAS_IDS } from './canvas-text-view'
 import { isDayList } from '../automations/times-core'
 import { isProjectPath } from '../automations/events-core'
 import { GITHUB_LOGIN_RE } from '../automations/github-reader-core'
@@ -620,6 +621,35 @@ export function parseViewCanvas(input: unknown): ParseResult<ViewCanvasArgs> {
   const parsed = ViewCanvasSchema.safeParse(input)
   if (!parsed.success) return fromZod(parsed.error)
   return { ok: true, value: dropUndefined(parsed.data) as ViewCanvasArgs }
+}
+
+/** `read_canvas` (canvas links and texts S-1): `view_canvas`'s anchor, and at most 20 shapes. */
+const ReadCanvasSchema = ViewCanvasSchema.extend({
+  ids: z.array(z.string().min(1)).min(1).max(MAX_READ_CANVAS_IDS).optional()
+})
+
+export function parseReadCanvas(input: unknown): ParseResult<ViewCanvasArgs> {
+  const parsed = ReadCanvasSchema.safeParse(input)
+  if (!parsed.success) return fromZod(parsed.error)
+  return { ok: true, value: dropUndefined(parsed.data) as ViewCanvasArgs }
+}
+
+/** Validated args for `export_canvas` (canvas export). */
+export interface ExportCanvasArgs extends ViewCanvasArgs {
+  format: 'png' | 'svg'
+  /** Where to write, inside the folder; containment is decided by `resolveExportTarget`. */
+  out?: string
+}
+
+const ExportCanvasSchema = ViewCanvasSchema.extend({
+  format: z.enum(['png', 'svg']),
+  out: z.string().min(1).optional()
+})
+
+export function parseExportCanvas(input: unknown): ParseResult<ExportCanvasArgs> {
+  const parsed = ExportCanvasSchema.safeParse(input)
+  if (!parsed.success) return fromZod(parsed.error)
+  return { ok: true, value: dropUndefined(parsed.data) as ExportCanvasArgs }
 }
 
 /** Validated args for the `notify` mutation tool (T116). */
@@ -2415,6 +2445,8 @@ const PARSERS: { [K in McpOp]: (input: unknown) => ParseResult<unknown> } = {
   save_artifact: parseSaveArtifact,
   draw_canvas: parseDrawCanvas,
   view_canvas: parseViewCanvas,
+  read_canvas: parseReadCanvas,
+  export_canvas: parseExportCanvas,
   notify: parseNotify,
   create_card: parseCreateCard,
   update_card: parseUpdateCard,

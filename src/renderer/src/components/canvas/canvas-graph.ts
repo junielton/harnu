@@ -1,20 +1,25 @@
-import { Graph, ObjectExt, Shape, type Edge, Node } from '@antv/x6'
+import { Graph, ObjectExt, type Edge, Node, Shape } from '@antv/x6'
 import { Selection } from '@antv/x6-plugin-selection'
 import { History } from '@antv/x6-plugin-history'
 import { Transform } from '@antv/x6-plugin-transform'
 import { Snapline } from '@antv/x6-plugin-snapline'
 import type { CanvasDocument, CanvasNode } from '../../../../main/canvas-core'
+import { readCanvasPath } from '../../../../main/canvas-path'
+import { ARROW_MARKUP, installSelectedArrowBands } from './canvas-selected-arrows'
 import {
   BOX_CELL_SHAPE,
   CANVAS_DERIVED_CHANGE,
   edgeLabelSpec,
   FRAME_CELL_SHAPE,
   FRAME_SHAPE,
+  PLAIN_BOX_ATTRS,
+  PLAIN_BOX_MARKUP,
   toX6Cells,
   toX6Node,
   type ResolvedImages
 } from './canvas-cells'
 import { registerCanvasLabelAttrs } from './canvas-label'
+import { registerCanvasRowAttrs } from './canvas-row'
 import { installCanvasRouting, routeRenderedCanvas } from './canvas-routing'
 import { edgeLineAttrs } from './canvas-style'
 import { nodeDraftFromCell, operatorEdgeData } from './canvas-edit'
@@ -166,16 +171,18 @@ export function registerCanvasHtmlShapes(): void {
 }
 
 /**
- * Register the two X6 shapes of canvas map S-2: the box with an icon or a subtitle, whose
- * markup each cell carries, and the frame (a `rect` outline to see, a wide invisible one to
- * hit, and its name). Neither inherits `rect`, whose class attributes would paint every
+ * Register the two X6 shapes of canvas map S-2: the box, whose registered parts are a plain
+ * box's and which carries its own markup with an icon or a subtitle, and the frame (a `rect`
+ * outline to see, a wide invisible one to hit, and its name). Neither inherits `rect`, whose
+ * class attributes would paint every
  * `<rect>` inside them white.
  *
  * A frame follows the nodes it names, so nothing by hand moves it: it is not draggable
  * (`interacting`), and a drag of a selection that holds it leaves it where it is.
  */
 export function registerCanvasLookShapes(): void {
-  Graph.registerNode(BOX_CELL_SHAPE, { markup: [{ tagName: 'rect', selector: 'body' }] }, true)
+  Shape.Edge.config({ markup: ARROW_MARKUP })
+  Graph.registerNode(BOX_CELL_SHAPE, { markup: PLAIN_BOX_MARKUP, attrs: PLAIN_BOX_ATTRS }, true)
   const frame = Graph.registerNode(
     FRAME_CELL_SHAPE,
     {
@@ -216,6 +223,7 @@ export function createCanvasGraph(opts: CreateCanvasGraphOptions): Graph {
   registerCanvasLookShapes()
   // The wrapping `text` attribute, before any cell is drawn with it.
   registerCanvasLabelAttrs()
+  registerCanvasRowAttrs()
   // Forward reference so `connecting.createEdge` can mint through the graph it
   // is being installed on. X6 calls the hook mid-gesture, long after this
   // assignment, so the closure is always resolved by the time it fires.
@@ -238,8 +246,8 @@ export function createCanvasGraph(opts: CreateCanvasGraphOptions): Graph {
     // right button in EVERY tool. A keyboard modifier would not do: shift is
     // add-to-selection and ctrl/meta are zoom and multi-select.
     panning: editable ? { enabled: true, eventTypes: ['rightMouseDown'] } : { enabled: true },
-    // Ctrl/Cmd-wheel only: a bare wheel belongs to whatever is scrolling around
-    // the pane, and stealing it makes the canvas fight the helper stack.
+    // The wheel zooms with Ctrl/Cmd only (a pinch sends the same); a bare wheel moves
+    // the board, in `useCanvasScroll.ts`.
     mousewheel: {
       enabled: true,
       modifiers: ['ctrl', 'meta'],
@@ -358,6 +366,7 @@ export function createCanvasGraph(opts: CreateCanvasGraphOptions): Graph {
   )
   graph.use(new Snapline({ enabled: true, sharp: true }))
   installCanvasRouting(graph)
+  if (editable) installSelectedArrowBands(graph)
 
   return graph
 }
@@ -394,7 +403,8 @@ export function restyleCanvasNode(
   const draft = nodeDraftFromCell(node.toJSON() as Record<string, unknown>)
   // `origin` is only read into `data`, which this does not write: the cast
   // invents nothing that reaches the file.
-  const attrs = toX6Node(draft as CanvasNode, palette, images).attrs
+  const spec = toX6Node(draft as CanvasNode, palette, images)
+  const attrs = spec.attrs
   if (typeof attrs !== 'object' || attrs === null) return
   // `overwrite` replaces the WHOLE attrs object, including what the X6 shape class
   // itself contributes at construction (a rect's `refWidth`/`refHeight`, an
@@ -402,6 +412,14 @@ export function restyleCanvasNode(
   // collapses to 0×0 and its label jumps to the corner. So lay the derived attrs
   // over the class defaults, exactly as the constructor does on a fresh render.
   const defaults = (node.constructor as typeof Node).getDefaults().attrs ?? {}
+  // A box that gains or loses an icon or a subtitle also changes its parts. Its markup is
+  // derived from its data like the attrs, so undo of the data gives the other kind back.
+  if (node.shape === BOX_CELL_SHAPE) {
+    const markup = (spec.markup ?? PLAIN_BOX_MARKUP) as NonNullable<Node.Properties['markup']>
+    if (!ObjectExt.isEqual(node.markup, markup)) {
+      node.setMarkup(markup, { [CANVAS_DERIVED_CHANGE]: true })
+    }
+  }
   node.setAttrs(ObjectExt.merge({}, defaults, attrs) as Node.Properties['attrs'], {
     overwrite: true,
     dirty: true,
@@ -422,13 +440,19 @@ export function restyleCanvasNode(
  * wide transparent `wrap` path goes, which is what makes a 1.5px arrow clickable.
  */
 export function restyleCanvasEdge(edge: Edge, palette: CanvasPalette): void {
-  const data = edge.getData() as { label?: unknown; props?: unknown } | undefined
-  // The pill takes the arrow's colour, and keeps the place the router gave it.
+  const data = edge.getData() as { label?: unknown; props?: unknown; router?: unknown } | undefined
+  // The label is drawn from `data` and only from it, so one that is gone there goes here too.
+  // The pill takes the arrow's colour and sits at its stored place, else where the router put
+  // it; an arrow with its own router is not routed here, and its label stays in the middle.
   if (typeof data?.label === 'string' && data.label) {
-    const distance = (edge.getLabelAt(0)?.position as { distance?: number } | undefined)?.distance
+    const routed = (edge.getLabelAt(0)?.position as { distance?: number } | undefined)?.distance
+    const distance =
+      readCanvasPath(data.props).labelAt ?? (data.router === undefined ? routed : undefined)
     edge.setLabels([edgeLabelSpec(data.label, data.props, palette, distance) as Edge.Label], {
       [CANVAS_DERIVED_CHANGE]: true
     })
+  } else if (edge.getLabels().length > 0) {
+    edge.setLabels([], { [CANVAS_DERIVED_CHANGE]: true })
   }
   const defaults = (edge.constructor as typeof Edge).getDefaults().attrs ?? {}
   const attrs = ObjectExt.merge({}, defaults, { line: edgeLineAttrs(data?.props, palette) })

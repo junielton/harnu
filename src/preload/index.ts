@@ -168,7 +168,11 @@ import type { MarkdownWriteResult } from '../main/markdown-write'
 import type { MarkdownAttachResult } from '../main/markdown-attach'
 import type { NoteEntry, NotesErrorCode } from '../main/notes-core'
 import type { CanvasAttachInput, CanvasAttachResult } from '../main/canvas-assets'
+import type { CanvasExportCopyResult, CanvasExportSaveResult } from '../main/canvas-export-ipc'
 import type { CanvasReadResult } from '../main/canvas-read'
+import type { LinkLookup, LinkSearch } from '../main/canvas-links'
+import type { LinkStateEntry } from '../main/canvas-link-status'
+import type { CanvasPasteRequest, CanvasPasteResult } from '../main/canvas-paste'
 import type { CanvasWriteResult } from '../main/canvas-write'
 import type { WorktreeMdProbeResult, WorktreeMdCreateResult } from '../main/worktree-md-ipc'
 import type { MemoryReadResult } from '../main/memory-ipc'
@@ -369,6 +373,9 @@ export type { NoteEntry, NotesErrorCode } from '../main/notes-core'
 // may import directly — it has no fs and no electron.
 export type { CanvasAttachInput, CanvasAttachResult } from '../main/canvas-assets'
 export type { CanvasReadResult } from '../main/canvas-read'
+export type { LinkAnswer, LinkLookup, LinkSearch } from '../main/canvas-links'
+export type { LinkState, LinkStateEntry } from '../main/canvas-link-status'
+export type { CanvasPasteRequest, CanvasPasteResult } from '../main/canvas-paste'
 export type { CanvasWriteResult } from '../main/canvas-write'
 export type {
   CanvasDocument,
@@ -2087,6 +2094,27 @@ const api = {
   // `{ ok:false, code, error }` steer — a bad path is REFUSED, never clamped.
   canvasRead: (path: string, base?: string): Promise<CanvasReadResult> =>
     ipcRenderer.invoke('canvas:read', { path, base }),
+  // Canvas links S-3: what the links of a board lead to, and what can be linked. Both take the
+  // board's path; main decides from it and the reference alone. `opening` names one opening of the
+  // popover, so that the folder is listed once for it.
+  canvasLinks: (
+    path: string,
+    links: { kind: string; ref: string }[],
+    pane?: string
+  ): Promise<LinkLookup> => ipcRenderer.invoke('canvas:links', { path, links, pane }),
+  canvasLinkSearch: (path: string, text: string, opening: number): Promise<LinkSearch> =>
+    ipcRenderer.invoke('canvas:link-search', { path, text, opening }),
+  // S-4: the card and pull request links a pane shows now (none: it is out of sight), answered with
+  // their states; those that change until the next call come on `canvas:links-changed`.
+  canvasLinksWatch: (
+    path: string,
+    links: { kind: string; ref: string }[],
+    paneId: string
+  ): Promise<LinkStateEntry[]> =>
+    ipcRenderer.invoke('canvas:links-watch', { path, links, pane: paneId }),
+  onCanvasLinksChanged: (
+    cb: (p: { paneId: string; states: LinkStateEntry[] }) => void
+  ): (() => void) => subscribe('canvas:links-changed', cb),
   // T218 U1: write a canvas document (the pane's explicit Save). Main validates
   // the payload again before any byte lands and writes atomically, so a Save
   // that fails validation writes nothing at all.
@@ -2100,6 +2128,20 @@ const api = {
   // is generated in main, never sent from here.
   canvasAttachAssets: (path: string, images: CanvasAttachInput[]): Promise<CanvasAttachResult> =>
     ipcRenderer.invoke('canvas:attachAssets', { path, images }),
+  // Canvas shapes S-4: the copies a paste or a duplicate adds. Main checks what the clipboard
+  // holds, keeps the board within its limits and writes the images it does not have.
+  canvasPaste: (request: CanvasPasteRequest): Promise<CanvasPasteResult> =>
+    ipcRenderer.invoke('canvas:paste', request),
+  // Canvas export S-1: the window draws the PNG (base64); main puts it on the clipboard, or writes
+  // it to the path its own save dialog returned. The renderer names no path to write.
+  canvasExportCopy: (data: string): Promise<CanvasExportCopyResult> =>
+    ipcRenderer.invoke('canvas:exportCopy', data),
+  canvasExportSave: (
+    boardPath: string,
+    data: string,
+    format: 'png' | 'svg'
+  ): Promise<CanvasExportSaveResult> =>
+    ipcRenderer.invoke('canvas:exportSave', boardPath, data, format),
   // T218 U1: register/unregister a DiagramPane's live-reload watch. Ref-counted
   // in main (multiple panes on the same path share one watcher). Resolves only
   // once the file is actually being watched — the pane reads after that (BUG-210).

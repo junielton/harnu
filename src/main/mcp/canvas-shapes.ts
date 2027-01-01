@@ -39,8 +39,9 @@
 
 /**
  * The style keys of `props.style` (T536 U3, `design.md` §6 "Node styles"), in the
- * order the catalog lists them: seven for a node, plus `motion`, which only an
- * arrow takes. A key that is absent renders as its default, so a board drawn
+ * order the catalog lists them. `motion` is taken by the three drawn shapes and
+ * by arrows; `line`, `startHead` and `endHead` only by arrows. A key that is
+ * absent renders as its default, so a board drawn
  * before U3 looks exactly as it did.
  */
 export const CANVAS_STYLE_KEYS = [
@@ -51,7 +52,10 @@ export const CANVAS_STYLE_KEYS = [
   'fontSize',
   'align',
   'opacity',
-  'motion'
+  'motion',
+  'line',
+  'startHead',
+  'endHead'
 ] as const
 export type CanvasStyleKey = (typeof CANVAS_STYLE_KEYS)[number]
 /** A style value as the file spells it — `opacity` is a JSON number, the rest are strings. */
@@ -66,7 +70,10 @@ export const CANVAS_STYLE_VALUES: Readonly<Record<CanvasStyleKey, readonly Canva
   fontSize: ['s', 'm', 'l', 'xl'],
   align: ['left', 'center', 'right'],
   opacity: [25, 50, 75, 100],
-  motion: ['none', 'flow']
+  motion: ['none', 'flow'],
+  line: ['auto', 'straight', 'curve', 'elbow'],
+  startHead: ['none', 'arrow', 'triangle', 'circle', 'diamond', 'bar'],
+  endHead: ['none', 'arrow', 'triangle', 'circle', 'diamond', 'bar']
 }
 
 /**
@@ -81,16 +88,23 @@ export const CANVAS_STYLE_DEFAULTS: Readonly<Record<CanvasStyleKey, CanvasStyleV
   fontSize: 'm',
   align: 'center',
   opacity: 100,
-  motion: 'none'
+  motion: 'none',
+  line: 'auto',
+  startHead: 'none',
+  endHead: 'arrow'
 }
 
-/** The keys a node can take: every style key but the arrow's own `motion`. */
-const NODE_STYLE_KEYS = CANVAS_STYLE_KEYS.filter((k) => k !== 'motion')
+/** The keys only an arrow takes. */
+const ARROW_STYLE_KEYS: readonly CanvasStyleKey[] = ['line', 'startHead', 'endHead']
+
+/** The keys a box takes: every style key but the arrow's own. */
+const BOX_STYLE_KEYS = CANVAS_STYLE_KEYS.filter((k) => !ARROW_STYLE_KEYS.includes(k))
 
 /**
  * T536 U5 — the style keys an ARROW takes: the node model applied to edges
- * (`design.md` §6 "Arrow styles"). `tone`, `stroke` and `motion` (canvas map
- * S-2, the moving path in progress), and the tone list has no `accent` because an arrow's default already is the accent colour.
+ * (`design.md` §6 "Arrow styles"). `tone`, `stroke`, `motion` (canvas map
+ * S-2, the moving path in progress), the `line` it runs in (arrows spec, S-5) and the head at each
+ * end; the tone list has no `accent` because an arrow's default already is the accent colour.
  * Stored in `edge.props.style` like a node's, merged per key, default removes.
  */
 export const CANVAS_EDGE_STYLE: Readonly<
@@ -98,7 +112,10 @@ export const CANVAS_EDGE_STYLE: Readonly<
 > = {
   tone: ['default', 'green', 'amber', 'red', 'blue', 'purple', 'muted'],
   stroke: CANVAS_STYLE_VALUES.stroke,
-  motion: CANVAS_STYLE_VALUES.motion
+  motion: CANVAS_STYLE_VALUES.motion,
+  line: CANVAS_STYLE_VALUES.line,
+  startHead: CANVAS_STYLE_VALUES.startHead,
+  endHead: CANVAS_STYLE_VALUES.endHead
 }
 
 /** The icons a `box` can carry (canvas map S-2). The pane holds their path data. */
@@ -195,10 +212,10 @@ export const CANVAS_BUILTIN_SHAPES: readonly CanvasShapeSpec[] = [
   {
     name: 'box',
     description:
-      'Rounded rectangle with a label. The default. props.subtitle is a second, smaller line; props.icon is one of `icons` (beside the text under 120px high, above it from 120px).',
+      'Rounded rectangle with a label. The default. props.subtitle is a second, smaller line; props.icon is one of `icons` (beside the text under 120px high, above it from 120px). Only a box also takes a text, links and a planned model, with the op fields `addText`, `replaceText`, `links` and `run`.',
     defaultSize: DEFAULT_FRAMED_SIZE,
     props: ['subtitle', 'icon'],
-    style: styleOf(...NODE_STYLE_KEYS),
+    style: styleOf(...BOX_STYLE_KEYS),
     icons: CANVAS_ICONS
   },
   {
@@ -206,14 +223,14 @@ export const CANVAS_BUILTIN_SHAPES: readonly CanvasShapeSpec[] = [
     description: 'Ellipse with a centred label — for states, start/end points.',
     defaultSize: { width: 132, height: 64 },
     props: [],
-    style: styleOf('tone', 'stroke', 'strokeWidth', 'fontSize', 'align', 'opacity')
+    style: styleOf('tone', 'stroke', 'strokeWidth', 'fontSize', 'align', 'opacity', 'motion')
   },
   {
     name: 'diamond',
     description: 'Diamond with a centred label — for decisions in a flow.',
     defaultSize: { width: 132, height: 80 },
     props: [],
-    style: styleOf('tone', 'stroke', 'strokeWidth', 'fontSize', 'align', 'opacity')
+    style: styleOf('tone', 'stroke', 'strokeWidth', 'fontSize', 'align', 'opacity', 'motion')
   },
   {
     name: 'text',

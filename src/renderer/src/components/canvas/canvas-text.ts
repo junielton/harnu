@@ -7,6 +7,7 @@
  * a label, so a Save writes the label as typed.
  */
 import { PILL_PADDING } from '../../../../main/canvas-layout'
+import { ROW_HEIGHT, rowFits } from '../../../../shared/canvas-box-extras'
 
 /** The shapes whose label wraps. An unknown kind draws as a box and wraps as one. */
 export type WrapKind = 'box' | 'ellipse' | 'diamond'
@@ -134,6 +135,12 @@ function ellipsize(line: string, width: number, measure: (text: string) => numbe
   return kept + ELLIPSIS
 }
 
+/** `words` as they show in `room`: whole, cut with "…", or nothing when not even "…" fits. */
+export function cutToRoom(words: string, room: number, measure: (text: string) => number): string {
+  if (measure(words) <= room) return words
+  return measure(ELLIPSIS) <= room ? ellipsize(words, room, measure) : ''
+}
+
 /**
  * `label` as at most `maxLines` lines no wider than `width`. A line break already in the label
  * is kept, words wrap at spaces, and text that does not fit ends in an ellipsis.
@@ -199,6 +206,8 @@ export interface BoxPart {
   icon: boolean
   subtitle: string
   align?: BoxAlign
+  /** The box has a row at its bottom. */
+  row?: boolean
 }
 
 export interface BoxContent {
@@ -211,20 +220,29 @@ export interface BoxContent {
   subtitle: string
   /** The node's `align`, when the file sets one. */
   align: BoxAlign | undefined
+  /** The least width of the box's row; absent on a box with no row. */
+  row?: number
   measure: (text: string) => number
   measureSub: (text: string) => number
 }
 
 export interface BoxLayout {
   anchor: 'start' | 'middle' | 'end'
-  /** `y` is the centre of the block of lines. */
-  name: { lines: string[]; x: number; y: number }
+  /** The room the name and the subtitle share. */
+  area: { x: number; y: number; width: number; height: number }
+  /** `y` is the centre of the block of lines; `cut` says it ends in an ellipsis. */
+  name: { lines: string[]; x: number; y: number; cut: boolean }
   /** `null` without a subtitle, or when the name needs the only line. */
-  sub: { text: string; x: number; y: number } | null
+  sub: { text: string; x: number; y: number; cut: boolean } | null
   /** The icon's top-left corner. */
   icon: { x: number; y: number } | null
   /** The name or the subtitle is cut or not drawn, so the tooltip carries both. */
   truncated: boolean
+}
+
+/** What a box of this height has for its icon, name and subtitle: its row takes the rest. */
+export function heightAboveRow(box: { height: number; row?: number }): number {
+  return box.row === undefined || !rowFits(box.height) ? box.height : box.height - ROW_HEIGHT
 }
 
 /**
@@ -233,7 +251,8 @@ export interface BoxLayout {
  * name keeps it.
  */
 export function boxLayout(box: BoxContent): BoxLayout {
-  const { width, height, label, fontSize, subtitle } = box
+  const { width, label, fontSize, subtitle } = box
+  const height = heightAboveRow(box)
   const beside = box.icon && height < TALL_BOX
   const left = beside ? ICON_GAP + ICON_SIZE + ICON_GAP : BOX_PADDING
   const top = box.icon && !beside ? TEXT_BELOW_ICON : BOX_PADDING
@@ -265,8 +284,11 @@ export function boxLayout(box: BoxContent): BoxLayout {
   const start = top + (areaHeight - nameHeight - (sub ? subLine : 0)) / 2
   return {
     anchor: align === 'left' ? 'start' : align === 'right' ? 'end' : 'middle',
-    name: { lines: name.lines, x, y: start + nameHeight / 2 },
-    sub: sub ? { text: sub.lines[0], x, y: start + nameHeight + subLine / 2 } : null,
+    area: { x: left, y: top, width: areaWidth, height: areaHeight },
+    name: { lines: name.lines, x, y: start + nameHeight / 2, cut: name.truncated },
+    sub: sub
+      ? { text: sub.lines[0], x, y: start + nameHeight + subLine / 2, cut: sub.truncated }
+      : null,
     icon: !box.icon
       ? null
       : beside

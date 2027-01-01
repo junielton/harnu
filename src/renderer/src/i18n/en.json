@@ -320,6 +320,13 @@
     }
   },
   "diagramPane": {
+    "clipboard": {
+      "broken": "These shapes can't be pasted.",
+      "full": "This board is full, so nothing was added.",
+      "tooManyImages": "You can paste 20 images at a time. Nothing was added.",
+      "image": "Couldn't add an image, so nothing was pasted.",
+      "leftOut": "Images left out because they can't be read: {n}"
+    },
     "label": "Canvas pane",
     "reload": "Reload canvas",
     "loading": "Loading…",
@@ -341,7 +348,7 @@
     "lock": "Keep tool active",
     "unlock": "Return to Select after drawing",
     "toolHint": {
-      "select": "Drag to select · Space+drag to pan",
+      "select": "Drag to select · Space+drag to pan · {mod}+arrow adds the next step",
       "hand": "Drag to move the board",
       "rectangle": "Click to place, or drag to size it",
       "diamond": "Click to place, or drag to size it",
@@ -365,10 +372,125 @@
     },
     "save": "Save canvas",
     "saved": "Canvas saved",
+    "export": {
+      "label": "Export board",
+      "copy": "Copy image",
+      "savePng": "Save PNG…",
+      "saveSvg": "Save animated SVG…",
+      "copied": "Image copied",
+      "saved": "PNG saved",
+      "copyFailed": "Couldn't copy the image",
+      "saveFailed": "Couldn't save the PNG",
+      "svgSaved": "SVG saved",
+      "svgSaveFailed": "Couldn't save the SVG"
+    },
     "imageFailed": "Couldn't add that image.",
     "undo": "Undo",
     "redo": "Redo",
+    "content": {
+      "group": "Content",
+      "icon": "Icon",
+      "iconTitle": "Choose an icon",
+      "iconList": "Icons",
+      "noIcon": "No icon",
+      "subtitle": "Subtitle",
+      "subtitleTitle": "Write the subtitle",
+      "subtitleOne": "Select one box to write its subtitle",
+      "subtitlePlaceholder": "Subtitle",
+      "subtitleField": "Box subtitle"
+    },
+    "run": {
+      "button": "Model",
+      "title": "Plan a model and an effort",
+      "dialog": "Planned model",
+      "model": "Model",
+      "effort": "Effort",
+      "planned": "Planned only. It does not start a session.",
+      "foreign": "This content was made by a newer Harnu"
+    },
+    "text": {
+      "button": "Text",
+      "open": "Open the text",
+      "fold": "Fold the text",
+      "foldShort": "Fold",
+      "writeBelow": "Write below",
+      "full": "This text is full",
+      "left": "{n} characters left | {n} character left | {n} characters left",
+      "agent": "Added by an agent",
+      "part": "Text part {n}",
+      "partHint": "Double-click to change",
+      "partKey": "Press Enter to change",
+      "hint": "{mod}+Enter to keep, Esc to discard",
+      "many": "Select one box to write its text",
+      "foreign": "This content was made by a newer Harnu"
+    },
+    "links": {
+      "state": {
+        "notOnBoard": "Not on the board",
+        "draft": "Draft",
+        "open": "Open",
+        "draftFailing": "Draft, checks failing",
+        "openFailing": "Open, checks failing",
+        "merged": "Merged",
+        "closed": "Closed",
+        "unknown": "Status not known"
+      },
+      "button": "Links",
+      "title": "Link this box",
+      "many": "Select one box to link it",
+      "foreign": "This content was made by a newer Harnu",
+      "list": "Links of this box",
+      "field": "Card, pull request, page or file",
+      "results": "Results",
+      "cards": "Cards",
+      "files": "Files",
+      "nothing": "Nothing found.",
+      "full": "This box has 12 links, the most it holds.",
+      "remove": "Remove",
+      "removeOne": "Remove the link to {name}",
+      "openOne": "Open {name}",
+      "more": "{n} more links | {n} more link | {n} more links",
+      "cantOpen": "This link can't be opened.",
+      "gone": "{name} does not exist any more.",
+      "noCard": "{id} is not on the board any more.",
+      "otherProject": "That card is in another project.",
+      "noRepo": "This project has no GitHub repository.",
+      "outside": "This file is outside the project."
+    },
+    "icons": {
+      "target": "Target",
+      "flag": "Flag",
+      "play": "Play",
+      "split": "Split",
+      "merge": "Merge",
+      "repeat": "Repeat",
+      "code": "Code",
+      "terminal": "Terminal",
+      "test-tube": "Test tube",
+      "bug": "Bug",
+      "wrench": "Wrench",
+      "package": "Package",
+      "git-branch": "Git branch",
+      "rocket": "Rocket",
+      "file-text": "File text",
+      "folder": "Folder",
+      "database": "Database",
+      "server": "Server",
+      "cloud": "Cloud",
+      "globe": "Globe",
+      "search": "Search",
+      "shield-check": "Shield check",
+      "clock": "Clock",
+      "lightbulb": "Lightbulb",
+      "triangle-alert": "Triangle alert",
+      "circle-question-mark": "Circle question mark",
+      "message-square": "Message square",
+      "user": "User",
+      "users": "Users",
+      "bot": "Bot"
+    },
     "rename": "Rename this node",
+    "arrowText": "Arrow text",
     "unsaved": {
       "title": "This canvas has unsaved edits.",
       "discard": "Discard"
@@ -376,6 +498,14 @@
     "changedOnDisk": {
       "title": "This canvas changed on disk.",
       "reload": "Reload"
+    },
+    "actions": {
+      "group": "Actions",
+      "reverse": "Reverse arrow",
+      "reverseTaken": "An arrow already goes the other way",
+      "autoTextPlace": "Automatic text place",
+      "selectConnected": "Select connected",
+      "selectConnectedNone": "This shape has no arrows"
     },
     "layers": {
       "group": "Layers",
@@ -395,7 +525,9 @@
         "fontSize": "Text size",
         "align": "Align",
         "opacity": "Opacity",
-        "motion": "Motion"
+        "motion": "Motion",
+        "heads": "Heads",
+        "line": "Line"
       },
       "value": {
         "tone": {
@@ -442,6 +574,24 @@
         "motion": {
           "none": "None",
           "flow": "Flowing"
+        },
+        "line": {
+          "auto": "Automatic",
+          "straight": "Straight",
+          "curve": "Curve",
+          "elbow": "Elbow"
+        }
+      },
+      "head": {
+        "start": "Start of the arrow",
+        "end": "End of the arrow",
+        "value": {
+          "none": "None",
+          "arrow": "Arrow",
+          "triangle": "Outlined triangle",
+          "circle": "Circle",
+          "diamond": "Diamond",
+          "bar": "Bar"
         }
       }
     }

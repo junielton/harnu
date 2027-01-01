@@ -1,8 +1,19 @@
+import {
+  hasBoxRow,
+  shownRun,
+  type BoxRun,
+  shownLinks,
+  shownParts,
+  type BoxLink
+} from '../../../../shared/canvas-box-extras'
+import { rowAttrs, rowChips, rowMarkup, rowRun } from './canvas-row'
 import type { CanvasDocument, CanvasEdge, CanvasNode } from '../../../../main/canvas-core'
 import type { CanvasPalette } from './canvas-theme'
+import { readCanvasPath } from '../../../../main/canvas-path'
 import { renderStackZ } from './canvas-layers'
 import {
   DASH_BY_STROKE,
+  FLOW_DASH,
   edgeLineAttrs,
   edgeToneStroke,
   readCanvasStyle,
@@ -87,10 +98,23 @@ export const FRAME_SHAPE = 'frame'
 export const CANVAS_DERIVED_CHANGE = 'harnuDerived'
 export const FRAME_CELL_SHAPE = 'harnu-frame'
 /**
- * The X6 shape of a box with an icon or a subtitle. Its own, not `rect`: the `rect` class
- * styles every `<rect>` of a cell white, which would put a white square under an icon.
+ * The X6 shape of a box, plain or not: one shape, so a box can change kind by hand with its id,
+ * its arrows and its selection. Its own, not `rect`: the `rect` class styles every `<rect>` of
+ * a cell white, which would put a white square under an icon.
  */
 export const BOX_CELL_SHAPE = 'harnu-box'
+/** A plain box's parts: the `rect` shape's own. A box with an icon or a subtitle has others. */
+export const PLAIN_BOX_MARKUP = [
+  { tagName: 'rect', selector: 'body' },
+  { tagName: 'text', selector: 'label' }
+]
+/** What the `rect` class would give a box: a body as big as the cell, and a centred name. */
+const CENTRED = { refX: 0.5, refY: 0.5, textAnchor: 'middle', textVerticalAnchor: 'middle' }
+export const PLAIN_BOX_ATTRS = {
+  body: { refWidth: '100%', refHeight: '100%' },
+  text: CENTRED,
+  label: CENTRED
+}
 /** Under every arrow (z 0) and node (z 1 and up). */
 export const FRAME_Z = -1
 /** Width of the invisible stroke that makes a frame's outline easy to hit. */
@@ -209,9 +233,9 @@ function sizeFor(node: CanvasNode): { width: number; height: number } {
 /** `style.strokeWidth` → px (`regular` is today's 1.5). */
 const WIDTH_BY_STROKE_WIDTH: Readonly<Record<string, number>> = { thin: 1, regular: 1.5, bold: 2.5 }
 /** `style.fontSize` → px: Caption, today's canvas 12, Subtitle, Title (`design.md` §3). */
-const FONT_PX: Readonly<Record<string, number>> = { s: 11, m: 12, l: 15, xl: 20 }
+export const FONT_PX: Readonly<Record<string, number>> = { s: 11, m: 12, l: 15, xl: 20 }
 /** Corner radius of a rounded box, and so of `corners: "round"` (`--radius`). */
-const BOX_RADIUS = 7
+export const BOX_RADIUS = 7
 /** How far `align: left | right` sits from a `text` node's edge, in world units. A shape
  *  with a wrapped label aligns to its text area instead ({@link areaEdgeRef}). */
 const ALIGN_INSET = 8
@@ -253,6 +277,8 @@ function styledAttrs(
   if (typeof style.stroke === 'string' && style.stroke in DASH_BY_STROKE) {
     body.strokeDasharray = DASH_BY_STROKE[style.stroke]
   }
+  // The moving dashes win over `stroke`, as on an arrow; colour and thickness stay the shape's.
+  if (style.motion === 'flow') body.strokeDasharray = FLOW_DASH
   if (typeof style.strokeWidth === 'string') {
     body.strokeWidth = WIDTH_BY_STROKE_WIDTH[style.strokeWidth]
   }
@@ -280,38 +306,59 @@ function styledAttrs(
   return { body, label }
 }
 
-/** A box's `subtitle` and `icon` props, as far as this build can draw them. */
-function boxContent(node: CanvasNode): { subtitle: string; icon: string | null } {
+interface BoxHolds {
+  subtitle: string
+  icon: string | null
+  /** The box has a row at its bottom, and the row has the text button. */
+  row: boolean
+  text: boolean
+  /** The links that are drawn, as chips in the row. */
+  links: BoxLink[]
+  /** The planned model, as words at the right end of the row. */
+  run?: BoxRun
+}
+
+/** What a box holds beside its name, as far as this build can draw it. */
+function boxContent(node: CanvasNode): BoxHolds {
   // An unknown shape reads as a plain box: it does not get a box's own props.
-  if (node.shape !== 'box') return { subtitle: '', icon: null }
+  if (node.shape !== 'box') {
+    return { subtitle: '', icon: null, row: false, text: false, links: [] }
+  }
   const { subtitle, icon } = node.props ?? {}
   return {
     subtitle: typeof subtitle === 'string' ? subtitle : '',
-    icon: typeof icon === 'string' && Object.hasOwn(CANVAS_ICON_PATHS, icon) ? icon : null
+    icon: typeof icon === 'string' && Object.hasOwn(CANVAS_ICON_PATHS, icon) ? icon : null,
+    row: hasBoxRow(node.props),
+    text: shownParts(node.props?.text).length > 0,
+    links: shownLinks(node.props?.links),
+    run: shownRun(node.props?.run)
   }
 }
 
 /**
- * A box with an icon or a subtitle: its own markup, with the name, the subtitle and the icon
- * as three parts that `canvas-label.ts` lays out from the box's size. The name keeps the
- * `text` selector, so a rename and the read-back are the same as for a plain box.
+ * A box with an icon, a subtitle or a row: its own markup, with the name, the subtitle and the
+ * icon as three parts that `canvas-label.ts` lays out from the box's size, above the row. The
+ * name keeps the `text` selector, so a rename and the read-back are the same as for a plain box.
  */
 function contentBox(
   node: CanvasNode,
-  content: { subtitle: string; icon: string | null },
+  content: BoxHolds,
   label: string,
   body: Record<string, unknown>,
   styled: Record<string, unknown>,
   palette: CanvasPalette
 ): X6CellSpec {
-  const { subtitle, icon } = content
+  const { subtitle, icon, row, text, links } = content
+  const chips = rowChips(links, text, palette.fontSans)
+  const run = rowRun(content.run, chips, palette.fontSans)
   const style = readCanvasStyle(node.props, node.shape)
   const align = style.align as BoxAlign | undefined
   const part = (name: BoxPart['part']): BoxPart => ({
     part: name,
     icon: icon !== null,
     subtitle,
-    ...(align ? { align } : {})
+    ...(align ? { align } : {}),
+    ...(row ? { row } : {})
   })
   // Where the text hangs is the layout's call, so the plain box's align attributes go.
   const { textAnchor: _a, ref: _b, refX: _c, refX2: _d, ...textStyle } = styled
@@ -347,6 +394,7 @@ function contentBox(
     shape: BOX_CELL_SHAPE,
     markup: [
       { tagName: 'rect', selector: 'body' },
+      ...(row ? rowMarkup(text, chips, run) : []),
       ...iconMarkup,
       { tagName: 'text', selector: 'text' },
       ...(subtitle ? [{ tagName: 'text', selector: 'sub' }] : [])
@@ -359,15 +407,35 @@ function contentBox(
         ry: BOX_RADIUS,
         ...body
       },
+      ...(row
+        ? rowAttrs(
+            text,
+            body.stroke,
+            chips,
+            {
+              outline: palette.border2,
+              name: palette.text2,
+              glyph: palette.text3,
+              font: palette.fontSans,
+              ground: body.fill ?? palette.surface
+            },
+            opacity,
+            run
+          )
+        : {}),
       text: {
         text: label,
         fill: palette.text,
         fontSize: 12,
-        fontWeight: 600,
+        // A plain box's name stays at the normal weight, also above a row.
+        ...(icon || subtitle ? { fontWeight: 600 } : {}),
         harnuWrap: 'content',
         harnuBox: part('name'),
         ...line,
-        ...textStyle
+        ...textStyle,
+        // The shape centres a plain box's name; here the layout places it.
+        refX: null,
+        refY: null
       },
       // Not drawn: the second path a rename writes and a reader may pick (§4.5).
       label: { text: label },
@@ -664,7 +732,7 @@ export function toX6Node(
     ...styled.body
   }
   const content = boxContent(node)
-  if (content.icon !== null || content.subtitle !== '') {
+  if (content.icon !== null || content.subtitle !== '' || content.row) {
     return { ...common, ...contentBox(node, content, label, bodyAttrs, styled.label, palette) }
   }
   const labelled = {
@@ -704,7 +772,7 @@ export function toX6Node(
 
   return {
     ...common,
-    shape: 'rect',
+    shape: node.shape === 'box' ? BOX_CELL_SHAPE : 'rect',
     attrs: {
       body: {
         rx: BOX_RADIUS,
@@ -723,19 +791,13 @@ export function toX6Node(
 /**
  * Edge → cell.
  *
- * **The edge-label trap (carried from U1's verification).** X6 stores an edge
- * label in a differently-shaped `labels[]` array, and `canvas-core.ts` reads an
- * edge's label straight from `raw.label` — in-spec, because §4.5 scopes
- * normalization to nodes. This unit keeps that safe by making the DOCUMENT the
- * only author of an edge label: `labels[]` is derived from `edge.label` on
- * every render and X6 never writes back (U2 is read-only). U3 adds operator
- * editing, and the moment a rename can reach `labels[]` the stale-label trap
- * reopens ON EDGES — so U3 must either normalize the edge label on the way out
- * or keep the document authoritative the way this does.
+ * **The edge-label trap (carried from U1's verification).** X6 stores an edge label in a
+ * differently-shaped `labels[]` array, and `canvas-core.ts` reads an edge's label straight
+ * from `raw.label`. So `data.label` is the only author: `labels[]` is drawn from it and is
+ * never read back.
  *
- * `data.label` (with `router` and `props`) is the document's own copy, carried
- * through the graph so an arrow restored by undo after a Save keeps them (U4). It
- * is never X6's `labels[]`, which stays derived and is never read back.
+ * `data` (label, router, props) is what the graph carries of the document, so an arrow
+ * restored by undo after a Save keeps them (U4), and writing on the arrow changes it.
  */
 export function toX6Edge(edge: CanvasEdge, palette: CanvasPalette): X6CellSpec {
   return {
@@ -754,7 +816,13 @@ export function toX6Edge(edge: CanvasEdge, palette: CanvasPalette): X6CellSpec {
     connector: { name: 'rounded', args: { radius: 8 } },
     // Tone, stroke and motion come from `props.style` (T536 U5, canvas map S-2).
     attrs: { line: edgeLineAttrs(edge.props, palette) },
-    ...(edge.label ? { labels: [edgeLabelSpec(edge.label, edge.props, palette)] } : {})
+    ...(edge.label
+      ? {
+          labels: [
+            edgeLabelSpec(edge.label, edge.props, palette, readCanvasPath(edge.props).labelAt)
+          ]
+        }
+      : {})
   }
 }
 

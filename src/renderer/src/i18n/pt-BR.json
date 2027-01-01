@@ -320,6 +320,13 @@
     }
   },
   "diagramPane": {
+    "clipboard": {
+      "broken": "Não é possível colar estas formas.",
+      "full": "Este quadro está cheio; nada foi adicionado.",
+      "tooManyImages": "Você pode colar 20 imagens por vez. Nada foi adicionado.",
+      "image": "Não foi possível adicionar uma imagem; nada foi colado.",
+      "leftOut": "Imagens deixadas de fora porque não puderam ser lidas: {n}"
+    },
     "label": "Painel de canvas",
     "reload": "Recarregar canvas",
     "loading": "Carregando…",
@@ -341,7 +348,7 @@
     "lock": "Manter a ferramenta ativa",
     "unlock": "Voltar para Selecionar depois de desenhar",
     "toolHint": {
-      "select": "Arraste para selecionar · Espaço+arrastar para mover",
+      "select": "Arraste para selecionar · Espaço+arrastar para mover · {mod}+seta cria o próximo passo",
       "hand": "Arraste para mover o quadro",
       "rectangle": "Clique para posicionar, ou arraste para dimensionar",
       "diamond": "Clique para posicionar, ou arraste para dimensionar",
@@ -365,10 +372,125 @@
     },
     "save": "Salvar canvas",
     "saved": "Canvas salvo",
+    "export": {
+      "label": "Exportar quadro",
+      "copy": "Copiar imagem",
+      "savePng": "Salvar PNG…",
+      "saveSvg": "Salvar SVG animado…",
+      "copied": "Imagem copiada",
+      "saved": "PNG salvo",
+      "copyFailed": "Não deu para copiar a imagem",
+      "saveFailed": "Não deu para salvar o PNG",
+      "svgSaved": "SVG salvo",
+      "svgSaveFailed": "Não deu para salvar o SVG"
+    },
     "imageFailed": "Não deu para adicionar essa imagem.",
     "undo": "Desfazer",
     "redo": "Refazer",
+    "content": {
+      "group": "Conteúdo",
+      "icon": "Ícone",
+      "iconTitle": "Escolher um ícone",
+      "iconList": "Ícones",
+      "noIcon": "Sem ícone",
+      "subtitle": "Subtítulo",
+      "subtitleTitle": "Escrever o subtítulo",
+      "subtitleOne": "Selecione uma caixa para escrever o subtítulo",
+      "subtitlePlaceholder": "Subtítulo",
+      "subtitleField": "Subtítulo da caixa"
+    },
+    "run": {
+      "button": "Modelo",
+      "title": "Planejar um modelo e um effort",
+      "dialog": "Modelo planejado",
+      "model": "Modelo",
+      "effort": "Effort",
+      "planned": "Apenas planejado. Não inicia uma sessão.",
+      "foreign": "Este conteúdo foi criado por um Harnu mais novo"
+    },
+    "text": {
+      "button": "Texto",
+      "open": "Abrir o texto",
+      "fold": "Recolher o texto",
+      "foldShort": "Recolher",
+      "writeBelow": "Escrever abaixo",
+      "full": "Este texto está cheio",
+      "left": "{n} caracteres restantes | {n} caractere restante | {n} caracteres restantes",
+      "agent": "Adicionado por um agente",
+      "part": "Parte {n} do texto",
+      "partHint": "Clique duas vezes para mudar",
+      "partKey": "Pressione Enter para mudar",
+      "hint": "{mod}+Enter mantém, Esc descarta",
+      "many": "Selecione uma só caixa para escrever o texto dela",
+      "foreign": "Este conteúdo foi criado por um Harnu mais novo"
+    },
+    "links": {
+      "state": {
+        "notOnBoard": "Fora do quadro",
+        "draft": "Rascunho",
+        "open": "Aberto",
+        "draftFailing": "Rascunho, checks falhando",
+        "openFailing": "Aberto, checks falhando",
+        "merged": "Mesclado",
+        "closed": "Fechado",
+        "unknown": "Status desconhecido"
+      },
+      "button": "Links",
+      "title": "Vincular esta caixa",
+      "many": "Selecione uma só caixa para vinculá-la",
+      "foreign": "Este conteúdo foi criado por um Harnu mais novo",
+      "list": "Links desta caixa",
+      "field": "Card, pull request, página ou arquivo",
+      "results": "Resultados",
+      "cards": "Cards",
+      "files": "Arquivos",
+      "nothing": "Nada encontrado.",
+      "full": "Esta caixa tem 12 links, o máximo que ela guarda.",
+      "remove": "Remover",
+      "removeOne": "Remover o link para {name}",
+      "openOne": "Abrir {name}",
+      "more": "mais {n} links | mais {n} link | mais {n} links",
+      "cantOpen": "Não é possível abrir este link.",
+      "gone": "{name} não existe mais.",
+      "noCard": "{id} não está mais no quadro.",
+      "otherProject": "Esse card é de outro projeto.",
+      "noRepo": "Este projeto não tem repositório no GitHub.",
+      "outside": "Este arquivo está fora do projeto."
+    },
+    "icons": {
+      "target": "Alvo",
+      "flag": "Bandeira",
+      "play": "Reproduzir",
+      "split": "Dividir",
+      "merge": "Unir",
+      "repeat": "Repetir",
+      "code": "Código",
+      "terminal": "Terminal",
+      "test-tube": "Tubo de ensaio",
+      "bug": "Bug",
+      "wrench": "Chave inglesa",
+      "package": "Pacote",
+      "git-branch": "Branch do Git",
+      "rocket": "Foguete",
+      "file-text": "Arquivo de texto",
+      "folder": "Pasta",
+      "database": "Banco de dados",
+      "server": "Servidor",
+      "cloud": "Nuvem",
+      "globe": "Globo",
+      "search": "Busca",
+      "shield-check": "Escudo verificado",
+      "clock": "Relógio",
+      "lightbulb": "Lâmpada",
+      "triangle-alert": "Alerta",
+      "circle-question-mark": "Pergunta",
+      "message-square": "Mensagem",
+      "user": "Pessoa",
+      "users": "Pessoas",
+      "bot": "Robô"
+    },
     "rename": "Renomear este nó",
+    "arrowText": "Texto da seta",
     "unsaved": {
       "title": "Este canvas tem edições não salvas.",
       "discard": "Descartar"
@@ -376,6 +498,14 @@
     "changedOnDisk": {
       "title": "Este canvas mudou no disco.",
       "reload": "Recarregar"
+    },
+    "actions": {
+      "group": "Ações",
+      "reverse": "Inverter seta",
+      "reverseTaken": "Já existe uma seta no sentido contrário",
+      "autoTextPlace": "Posição automática do texto",
+      "selectConnected": "Selecionar conectados",
+      "selectConnectedNone": "Esta forma não tem setas"
     },
     "layers": {
       "group": "Camadas",
@@ -395,7 +525,9 @@
         "fontSize": "Tamanho do texto",
         "align": "Alinhamento",
         "opacity": "Opacidade",
-        "motion": "Movimento"
+        "motion": "Movimento",
+        "heads": "Pontas",
+        "line": "Linha"
       },
       "value": {
         "tone": {
@@ -442,6 +574,24 @@
         "motion": {
           "none": "Nenhum",
           "flow": "Fluindo"
+        },
+        "line": {
+          "auto": "Automática",
+          "straight": "Reta",
+          "curve": "Curva",
+          "elbow": "Cotovelo"
+        }
+      },
+      "head": {
+        "start": "Início da seta",
+        "end": "Fim da seta",
+        "value": {
+          "none": "Nenhuma",
+          "arrow": "Seta",
+          "triangle": "Triângulo vazado",
+          "circle": "Círculo",
+          "diamond": "Losango",
+          "bar": "Barra"
         }
       }
     }

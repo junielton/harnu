@@ -11,6 +11,7 @@ import {
   type CanvasDenyCode
 } from './canvas-core'
 import { mkdirDataDir } from './data-dir'
+import { physical } from './canvas-export-target'
 
 /**
  * Confined canvas WRITER (T218 U1). Writing is the sensitive half of the seam,
@@ -61,6 +62,25 @@ const DENY_MESSAGE: Record<string, string> = {
 
 function deny(code: CanvasDenyCode, error?: string): CanvasWriteErr {
   return { ok: false, code, error: error ?? DENY_MESSAGE[code] ?? code }
+}
+
+/** The last write queued for each board file, by its real path. */
+const queues = new Map<string, Promise<unknown>>()
+const ignore = (): void => {}
+
+/**
+ * Run `task` after every write of the same board file queued before it: a `draw_canvas` call from
+ * its read to its write, and a Save from the pane. So two writers cannot both work on the file as
+ * it was. One that fails or throws lets the next one go. Do not call it again inside `task`.
+ */
+export function withBoardFile<T>(file: string, task: () => Promise<T>): Promise<T> {
+  const key = physical(resolve(file))
+  const run = (queues.get(key) ?? Promise.resolve()).then(task)
+  const done: Promise<void> = run.then(ignore, ignore).then(() => {
+    if (queues.get(key) === done) queues.delete(key)
+  })
+  queues.set(key, done)
+  return run
 }
 
 /**
@@ -136,10 +156,14 @@ export function registerCanvasWriteHandlers(): void {
       const { path, doc, writerId } = args ?? ({} as { path: string; doc: unknown })
       // `writerId` names the saving pane so the watcher can tell the OTHER panes
       // on this file about the Save (BUG-209). Untrusted: only a string counts.
-      return writeCanvasFile(path, doc, {
-        selfWrite: true,
-        writerId: typeof writerId === 'string' ? writerId : undefined
-      })
+      const save = (): Promise<CanvasWriteResult> =>
+        writeCanvasFile(path, doc, {
+          selfWrite: true,
+          writerId: typeof writerId === 'string' ? writerId : undefined
+        })
+      // A Save waits its turn with the `draw_canvas` calls on the same board. A path that is not
+      // a string names no board, and is refused by the writer itself.
+      return typeof path === 'string' && path.length > 0 ? withBoardFile(path, save) : save()
     }
   )
 }

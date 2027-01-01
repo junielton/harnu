@@ -77,6 +77,10 @@ interface Props {
   source: string
   /** Directory relative links resolve against. Absent ⇒ relative links inert. */
   linkBase?: string
+  /** Draw an image as its alternative text, so that nothing is fetched. */
+  imagesAsText?: boolean
+  /** Show a single line break as one. */
+  lineBreaks?: boolean
   glance?: boolean
 }
 const props = defineProps<Props>()
@@ -92,8 +96,11 @@ const idPrefix = `${nextInstanceId()}-`
 const html = computed(() => {
   const source = props.source ?? ''
   const labels = { copy: t('markdownRenderer.copyCode'), copied: t('markdownRenderer.copied') }
-  const render = (): string => renderMarkdown(source, labels, idPrefix)
-  return props.glance ? renderedOnce(source, render) : render()
+  const options = { imagesAsText: props.imagesAsText, lineBreaks: props.lineBreaks }
+  const render = (): string => renderMarkdown(source, labels, idPrefix, options)
+  if (!props.glance) return render()
+  // The options change what a source renders to, so they are part of what is remembered.
+  return renderedOnce(`${+!!options.imagesAsText}${+!!options.lineBreaks}${source}`, render)
 })
 
 const root = ref<HTMLElement | null>(null)

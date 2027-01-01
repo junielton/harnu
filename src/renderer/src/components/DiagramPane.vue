@@ -1,16 +1,57 @@
 <script setup lang="ts">
 import ArtifactOwnerIcon from './ArtifactOwnerIcon.vue'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  provide,
+  ref,
+  shallowRef,
+  watch
+} from 'vue'
 import { useFocusRegion } from '../composables/useTerminalFocus'
 import { forgetDraft, setDraftDirty } from '../lib/unsaved-drafts'
 import { useI18n } from 'vue-i18n'
 import { Minus, Plus, Redo2, RotateCcw, Save, Scan, Shapes, Undo2 } from '@lucide/vue'
 import { ObjectExt, type Cell, type Graph, type Node } from '@antv/x6'
 import CanvasToolbar from './CanvasToolbar.vue'
+import CanvasExportMenu from './CanvasExportMenu.vue'
+import CanvasTextSheet from './CanvasTextSheet.vue'
+import { useCanvasExport } from '../composables/useCanvasExport'
+import { useCanvasNextStep } from '../composables/useCanvasNextStep'
+import { useCanvasSheet } from '../composables/useCanvasSheet'
 import CanvasPropertiesPanel from './CanvasPropertiesPanel.vue'
+import CanvasArrowOverlay from './CanvasArrowOverlay.vue'
 import { useHelpersStore, type AnyHelperPane } from '../stores/helpers'
 import { useThemeStore } from '../stores/theme'
 import { useUiStore } from '../stores/ui'
+import { useCanvasSelection } from '../composables/useCanvasSelection'
+import { useCanvasRename } from '../composables/useCanvasRename'
+import { useCanvasChromePlacement } from '../composables/useCanvasChromePlacement'
+import { useCanvasScroll } from '../composables/useCanvasScroll'
+import { useCanvasClipboard } from '../composables/useCanvasClipboard'
+import type { CanvasPasteRefusal } from '../../../main/canvas-paste'
+import { useCanvasContent } from '../composables/useCanvasContent'
+import CanvasIconPicker from './CanvasIconPicker.vue'
+import CanvasRunPicker from './CanvasRunPicker.vue'
+import CanvasLinksPopover from './CanvasLinksPopover.vue'
+import { CANVAS_POPOVER_SAVE } from './canvas/canvas-popover'
+import { CANVAS_ICON_PATHS } from './canvas/canvas-icons'
+import { rowWords } from './canvas/canvas-row'
+import { useCanvasGestures } from '../composables/useCanvasGestures'
+import { useCanvasArrows } from '../composables/useCanvasArrows'
+import { useCanvasMiddleStep } from '../composables/useCanvasMiddleStep'
+import { useCanvasImages } from '../composables/useCanvasImages'
+import { useCanvasKeys } from '../composables/useCanvasKeys'
+import {
+  canvasActions,
+  runCanvasAction,
+  type CanvasAction,
+  automaticArrow,
+  lineChosen,
+  shownLine
+} from './canvas/canvas-arrow-actions'
 import {
   applyCanvasPalette,
   CANVAS_DERIVED_CHANGE,
@@ -20,7 +61,6 @@ import {
   isCanvasFrame,
   missingCanvasPlugins,
   openCanvasResizeHandleId,
-  operatorEdgeSpec,
   renderCanvasDocument,
   restyleCanvasEdge,
   restyleCanvasNode,
@@ -30,27 +70,11 @@ import {
   zoomCanvasBy
 } from './canvas/canvas-graph'
 import { setCanvasFileOrder } from './canvas/canvas-routing'
-import { FRAME_SHAPE, toX6Node, type ResolvedImages } from './canvas/canvas-cells'
+import { toX6Edge, toX6Node, type ResolvedImages, type X6CellSpec } from './canvas/canvas-cells'
 import { resolveImages } from './canvas/canvas-images'
-import { FRAME_NAME_INSET, FRAME_NAME_X, FRAME_NAME_Y } from './canvas/canvas-text'
-import { arrowEdgeEnds, pointInRect, topmostNodeId } from './canvas/canvas-arrow'
-import {
-  ERASE_REACH_PX,
-  edgeWithinReach,
-  eraseReach,
-  eraseRemovalOrder,
-  strokeSamples
-} from './canvas/canvas-erase'
 import {
   takenCellIds,
   buildCanvasDocumentFromCells,
-  duplicateOperatorNode,
-  imageNodeSize,
-  isDrawGesture,
-  operatorImageNode,
-  operatorNode,
-  placedRect,
-  rectFromDrag,
   type CanvasDocumentDraft,
   type CanvasStackMode
 } from './canvas/canvas-edit'
@@ -67,8 +91,6 @@ import {
   mergeCanvasStyle,
   panelValues,
   sharedStyleOptions,
-  stylePanelCollapsed,
-  stylePanelTop,
   styleKeysFor,
   styleOptionsFor,
   type CanvasStyleKey,
@@ -76,26 +98,16 @@ import {
   type StyleOptions
 } from './canvas/canvas-style'
 import {
-  CANVAS_TOOLS,
   INITIAL_TOOL_STATE,
   afterCreate,
-  blankIntent,
   effectiveTool,
-  escapeOutcome,
-  isShapeTool,
   nodeIntent,
-  pressSpace,
-  releaseSpace,
   selectTool,
-  shapeForTool,
   toggleLock,
-  toolForKey,
-  toolbarNeedsOwnRow,
   type CanvasTool,
-  type ShapeTool,
   type ToolState
 } from './canvas/canvas-tools'
-import type { CanvasDocument } from '../../../main/canvas-core'
+import type { CanvasDocument, CanvasNode } from '../../../main/canvas-core'
 import type { HelperPane } from '../../../preload'
 
 /**
@@ -108,6 +120,11 @@ import type { HelperPane } from '../../../preload'
  * graph; NOTHING touches the file until an explicit Save (§7.1). Save goes
  * through U1's confined writer, which validates before it writes a byte — this
  * pane never serializes to disk itself.
+ *
+ * The tool gestures, the selection, renaming, images and the window keys live in
+ * `composables/useCanvas*.ts`; this component wires them to the graph and the
+ * template. A new gesture goes there (`tests/canvas-gestures.test.ts` holds the
+ * size of this file).
  *
  * **The three cases in §7.3 are the whole subtlety.** The file can change under
  * a pane that is *clean* (case A — reload silently, keep the viewport, drop the
@@ -126,6 +143,8 @@ interface Props {
   /** The shared pane union (TabPaneLayer routes only `type:'canvas'` here). */
   pane: AnyHelperPane
   worktreePath: string
+  /** The pane is mounted and not on screen: its tab is not shown. */
+  concealed?: boolean
 }
 const props = defineProps<Props>()
 
@@ -178,10 +197,13 @@ const zoomPct = ref(100)
  * bytes identical to what is already on disk, which is harmless.
  */
 const dirty = ref(false)
+/** A box's open field holds something the board does not have yet (canvas shapes S-1). */
+const visitPending = ref(false)
+const unsaved = computed(() => dirty.value || visitPending.value)
 // Tabs shell S-6: the unsaved edits are unsaved work for the rest of the app too (the pane cap never recycles this
 // pane, a close from anywhere asks first, the quit guard names the file), as a markdown pane's are.
 watch(
-  [dirty, filePath],
+  [unsaved, filePath],
   ([isDirty, path]) => {
     setDraftDirty(
       { paneId: props.pane.id, filePath: path, worktreePath: props.worktreePath },
@@ -197,6 +219,8 @@ const staleOnDisk = ref(false)
 const canUndo = ref(false)
 const canRedo = ref(false)
 const saving = ref(false)
+/** Nodes on the live graph, saved or not: a board with none has nothing to export. */
+const nodeCount = ref(0)
 
 /**
  * Suppresses dirty-tracking while the PANE — not the operator — mutates the
@@ -216,9 +240,8 @@ function withoutTracking<T>(fn: () => T): T {
   }
 }
 
-const isEmpty = computed<boolean>(
-  () => state.value.status === 'ready' && (doc.value?.nodes.length ?? 0) === 0
-)
+/** What the board holds now, saved or not: the hint goes with the first shape. */
+const isEmpty = computed<boolean>(() => state.value.status === 'ready' && nodeCount.value === 0)
 
 /**
  * `canvas:read` deny code → i18n subkey under `diagramPane.error`. The reader
@@ -252,6 +275,7 @@ const errorMessage = computed<string>(() =>
 )
 
 // ── The graph ─────────────────────────────────────────────────────────────
+const rootEl = ref<HTMLDivElement | null>(null)
 const hostEl = ref<HTMLElement | null>(null)
 /** The host's parent — the element whose size actually tracks the pane. */
 const bodyEl = ref<HTMLElement | null>(null)
@@ -320,6 +344,8 @@ function wireEditing(g: Graph): void {
   g.on('cell:removed', touched)
   g.on('cell:change:*', touched)
   g.on('history:change', refreshHistoryFlags)
+  g.on('cell:added', syncNodeCount)
+  g.on('cell:removed', syncNodeCount)
 
   // Ports are hidden until the pointer is on the node that owns them — see
   // `canvas-cells.ts`. The toggle writes a cell prop, so it MUST go through
@@ -331,12 +357,12 @@ function wireEditing(g: Graph): void {
     withoutTracking(() => setCanvasPortsVisible(g, node.id, false))
   })
 
-  g.on('node:dblclick', ({ node }) => {
+  g.on('node:dblclick', ({ node, e }) => {
     if (nodeIntent(activeTool.value, 'dblclick', nodeKind(node)) === 'rename-node') {
-      startRename(node.id)
+      startRename(node.id, fieldAt(node.id, e.clientX, e.clientY))
     }
   })
-  g.on('blank:dblclick', onBlankDblClick)
+  g.on('blank:dblclick', placeTextOnDoubleClick)
   g.on('blank:mousedown', onBlankMouseDown)
   g.on('node:mousedown', onNodeMouseDown)
   g.on('edge:mousedown', onEdgeMouseDown)
@@ -347,12 +373,7 @@ function wireEditing(g: Graph): void {
   g.on('blank:mouseup', onBlankMouseUp)
   g.on('blank:click', restorePendingSelection)
   g.on('cell:mouseup', restorePendingSelection)
-  g.on('selection:changed', ({ selected }: { selected: Cell[] }) => {
-    selectedIds.value = selected.map((c) => c.id)
-    if (!repairingSelection && activeTool.value === 'select' && selected.length > 0) {
-      markUsed('select')
-    }
-  })
+  g.on('selection:changed', onSelectionChanged)
 
   // Node and arrow styles (T536 U3, U5): `data` is the only style state, and the
   // only part of a style change History records. The attrs are re-derived from it
@@ -372,9 +393,18 @@ function wireEditing(g: Graph): void {
   const restyled = (): void => {
     styleRevision.value++
   }
+  // An open field stays on its box while the board moves under it.
+  for (const event of ['scale', 'translate', 'resize']) g.on(event, () => repositionRename())
+  // The percentage follows every zoom, whoever asked.
+  g.on('scale', syncZoom)
   g.on('history:undo', restyled)
   g.on('history:redo', restyled)
   g.on('node:change:size', restyled)
+  // An arrow that comes, goes or moves an end changes what an action can do.
+  g.on('edge:added', restyled)
+  g.on('edge:removed', restyled)
+  g.on('edge:change:source', restyled)
+  g.on('edge:change:target', restyled)
 }
 
 function refreshHistoryFlags(): void {
@@ -383,10 +413,25 @@ function refreshHistoryFlags(): void {
   canRedo.value = g ? g.canRedo() : false
 }
 
+function syncNodeCount(): void {
+  nodeCount.value = graph.value?.getNodes().length ?? 0
+}
+
 /** Every id currently in play — what a new element must be minted against. */
 function takenIds(): Set<string> {
   const g = graph.value
   return g ? takenCellIds(g.getCells()) : new Set()
+}
+
+/** For an add that may fail: note whether there is unsaved work; the call returned puts it back. */
+function holdUnsaved(): () => void {
+  const unsaved = dirty.value
+  return () => void (dirty.value = unsaved)
+}
+
+/** A node of the document as the X6 cell to add, in the palette and images in force now. */
+function toCell(node: CanvasNode): X6CellSpec {
+  return toX6Node(node, palette, images.value)
 }
 
 // ── Tool modes (T536 U1, spec §4.3, §5) ───────────────────────────────────
@@ -399,13 +444,6 @@ const toolState = ref<ToolState>({ ...INITIAL_TOOL_STATE })
 const usedTools = ref(new Set<CanvasTool>())
 /** The tool that actually owns gestures — Space held is a temporary Hand. */
 const activeTool = computed<CanvasTool>(() => effectiveTool(toolState.value))
-/** A Hand gesture is in flight (the cursor reads `grabbing`). */
-const panning = ref(false)
-const bodyCursor = computed<string>(() =>
-  panning.value
-    ? 'grabbing'
-    : (CANVAS_TOOLS.find((t) => t.id === activeTool.value)?.cursor ?? 'default')
-)
 
 /**
  * Every tool change goes through here. A change of the EFFECTIVE tool cancels
@@ -417,6 +455,7 @@ function setToolState(next: ToolState): void {
   toolState.value = next
   if (effectiveTool(next) !== before) {
     cancelGesture()
+    arrows.toolChanged()
     applyToolToGraph()
   }
 }
@@ -441,6 +480,12 @@ function markUsed(tool: CanvasTool): void {
   if (!usedTools.value.has(tool)) usedTools.value.add(tool)
 }
 
+/** A tool made something: note the use, and revert to Select unless Lock is on. */
+function toolDone(tool: CanvasTool): void {
+  markUsed(tool)
+  setToolState(afterCreate(toolState.value))
+}
+
 function onToolbarSelect(tool: CanvasTool): void {
   setToolState(selectTool(toolState.value, tool))
   focusBody()
@@ -456,9 +501,231 @@ function nodeKind(node: Node): string {
   return typeof data?.kind === 'string' ? data.kind : node.shape
 }
 
+const selection = useCanvasSelection({
+  graph,
+  onOperatorSelect: () => {
+    if (activeTool.value === 'select') markUsed('select')
+  }
+})
+const {
+  selectedIds,
+  selectOnly,
+  reselect,
+  onBlankMouseUp,
+  restorePendingSelection,
+  onSelectionChanged,
+  deleteSelection
+} = selection
+
+/** The rename input, while one is open. */
+const renameEl = ref<HTMLInputElement | null>(null)
+const text = useCanvasRename({
+  graph,
+  bodyEl,
+  renameEl,
+  focusBody,
+  activeTool,
+  pressPoint: () => gestures.pressPoint(),
+  nodeKind,
+  takenIds,
+  toCell,
+  selectMade: selection.selectMade,
+  toolDone,
+  fontFamily: () => palette.fontSans
+})
+const {
+  rename,
+  renameLook,
+  startRename,
+  commitRename: commitName,
+  cancelRename,
+  tabRename,
+  fieldAt,
+  reposition: repositionRename,
+  dropRename,
+  placeTextOnDoubleClick,
+  endPlaceTextBatch
+} = text
+/** Keep whatever is being written: a name, a label or a part of a box's text. */
+function commitRename(): void {
+  commitName()
+  boxText.keep()
+}
+const boxText = useCanvasSheet({
+  graph,
+  rootEl,
+  bodyEl,
+  hostEl,
+  tool: () => activeTool.value,
+  words: () => rowWords(t),
+  endVisit: commitName,
+  keepSelection: selection.keepThroughRelease,
+  focusBoard: focusBody,
+  inFlight: () => gestures.inFlight() || arrows.inFlight()
+})
+watch(
+  () => text.pending.value || boxText.pending.value,
+  (pending) => (visitPending.value = pending),
+  { flush: 'sync' }
+)
+
+const gestures = useCanvasGestures({
+  graph,
+  bodyEl,
+  palette: () => palette,
+  toolState,
+  activeTool,
+  setToolState,
+  markUsed,
+  toolDone,
+  focusBody,
+  nodeKind,
+  takenIds,
+  selection,
+  text
+})
+const {
+  onBodyMouseDownCapture,
+  onBlankMouseDown,
+  onNodeMouseDown,
+  onEdgeMouseDown,
+  cancelGesture,
+  cancelErase,
+  bodyCursor,
+  drawPreviewStyle
+} = gestures
+
+// Before the pane's own unmount hook, like the gestures: it puts a preview back on the graph.
+const arrows = useCanvasArrows({
+  graph,
+  bodyEl,
+  hostEl,
+  palette: () => palette,
+  tool: () => toolState.value.tool,
+  activeTool,
+  selection,
+  toolDone,
+  write: text.startArrowText
+})
+const { overlay: arrowOverlay, cursor: arrowCursor } = arrows
+
+// A shape dragged onto an arrow becomes its middle step.
+const middle = useCanvasMiddleStep({ graph, hostEl, bodyEl, activeTool, palette: () => palette })
+
+const nextStep = useCanvasNextStep({
+  graph,
+  bodyEl,
+  free: () =>
+    state.value.status === 'ready' &&
+    activeTool.value === 'select' &&
+    rename.value === null &&
+    !boxContent.popoverOpen() &&
+    // In the open text of a box the keys are the sheet's.
+    !boxText.holdsFocus() &&
+    !gestures.inFlight() &&
+    !arrows.inFlight(),
+  selectedIds,
+  kindOf: nodeKind,
+  palette: () => palette,
+  toCell,
+  takenIds,
+  selectOnly,
+  holdUnsaved,
+  startRename: text.startRename,
+  covers: () => [
+    clusterEl.value,
+    toolbarEl.value?.querySelector('[role="toolbar"]'),
+    rootEl.value?.querySelector('[data-canvas-chrome]')
+  ]
+})
+
+function onBodyPress(ev: MouseEvent): void {
+  onBodyMouseDownCapture(ev)
+  arrows.onPress(ev)
+}
+
+const { onPaste, onDragOver, onDrop } = useCanvasImages({
+  graph,
+  bodyEl,
+  ready: () => state.value.status === 'ready',
+  filePath,
+  boardDir: () => dirname(filePath.value),
+  images,
+  takenIds,
+  toCell,
+  selectOnly,
+  onFailed: () => ui.pushToast({ kind: 'danger', title: t('diagramPane.imageFailed') })
+})
+
+useCanvasScroll({ graph, rootEl, bodyEl, hostEl })
+
+/** The board's images folder as a clipboard names it; main says it when the board opens. */
+let assetsId = ''
+
+const PASTE_REFUSED: Record<CanvasPasteRefusal, string> = {
+  broken: 'diagramPane.clipboard.broken',
+  full: 'diagramPane.clipboard.full',
+  images: 'diagramPane.clipboard.tooManyImages',
+  image: 'diagramPane.clipboard.image'
+}
+
+const clipboard = useCanvasClipboard({
+  graph,
+  rootEl,
+  hostEl,
+  renaming: () => rename.value !== null || popoverOpen() || boxText.holdsFocus(),
+  filePath: () => filePath.value,
+  assets: () => assetsId,
+  draft: (stack) =>
+    state.value.status === 'ready' && doc.value
+      ? (currentDraft(doc.value, new Date().toISOString(), stack) as CanvasDocument)
+      : null,
+  // Ids of the file too: a Save reads what a cell does not say from the element of its id.
+  takenIds: () => {
+    const taken = takenIds()
+    for (const element of [...(doc.value?.nodes ?? []), ...(doc.value?.edges ?? [])]) {
+      taken.add(element.id)
+    }
+    return taken
+  },
+  images,
+  boardDir: () => dirname(filePath.value),
+  toCell,
+  toEdgeCell: (edge) => toX6Edge(edge, palette),
+  selectOnly,
+  holdUnsaved,
+  onRefused: (reason) => ui.pushToast({ kind: 'danger', title: t(PASTE_REFUSED[reason]) }),
+  onLeftOut: (n) =>
+    ui.pushToast({ kind: 'warning', title: t('diagramPane.clipboard.leftOut', { n }) })
+})
+
+useCanvasKeys({
+  graph,
+  bodyEl,
+  toolState,
+  setToolState,
+  // A popover of the panel keeps the board's keys to itself, as a field does.
+  renaming: () => rename.value !== null || popoverOpen(),
+  escape: boxText.escape,
+  save: () => void save(),
+  undo: onUndo,
+  redo: onRedo,
+  duplicate: clipboard.duplicate,
+  remove: deleteSelection,
+  write: arrows.writeSelected,
+  arrowDrag: arrows.inFlight,
+  gestures: {
+    inFlight: () => gestures.inFlight() || arrows.inFlight() || middle.inFlight(),
+    cancelGesture: () => {
+      cancelGesture()
+      arrows.cancel()
+      middle.cancel()
+    },
+    holdSpace: gestures.holdSpace
+  }
+})
+
 // ── Properties panel (T536 U3, design.md §6 "Properties panel") ───────────
-/** The selection, mirrored from X6's `selection:changed` so the panel can react. */
-const selectedIds = ref<string[]>([])
 /**
  * Bumped on every `data` write and every undo/redo. The graph is not reactive,
  * so this is what makes the panel re-read the selected nodes' styles — after a
@@ -467,10 +734,20 @@ const selectedIds = ref<string[]>([])
 const styleRevision = ref(0)
 /** Collapsed form only: whether the `palette` button has opened the panel. */
 const panelOpen = ref(false)
-/** The pane is too narrow for the panel beside a usable board. */
-const panelCollapsed = ref(false)
-/** Measured top offset, in px from the top of the body. */
-const panelTop = ref(stylePanelTop(0, false, 0))
+const {
+  clusterEl,
+  toolbarEl,
+  toolbarOwnRow,
+  panelCollapsed,
+  panelTop,
+  panelRoom,
+  measureToolbar,
+  measureStylePanel
+} = useCanvasChromePlacement({
+  bodyEl,
+  ready: () => state.value.status === 'ready',
+  placeIcons: () => placeIcons()
+})
 
 /** What a cell is in the selection maths: its node kind, or {@link EDGE_STYLE_KIND} for an arrow. */
 function cellKind(cell: Cell): string {
@@ -495,6 +772,25 @@ const panelCells = computed<Cell[]>(() => {
 const panelNodes = computed<Node[]>(() =>
   panelCells.value.filter((c): c is Node => c.isNode() && !isCanvasFrame(c))
 )
+const boxContent = useCanvasContent({
+  graph,
+  cells: panelCells,
+  nodeKind,
+  endVisit: commitRename,
+  focusBoard: focusBody,
+  writeSubtitle: (id) => startRename(id, 'sub'),
+  bodyEl,
+  tool: () => activeTool.value,
+  board: () => ({ path: filePath.value, folder: props.worktreePath }),
+  keepSelection: selection.keepThroughRelease,
+  paneId: () => props.pane.id,
+  shown: () => !props.concealed
+})
+const { content, iconPicker, toggleIcons, closeIcons, placeIcons, chooseIcon, openSubtitle } =
+  boxContent
+const { links, popoverOpen, run: boxRun } = boxContent
+const { anchor: runAnchor, state: runState } = boxRun
+const linksView = links.view
 /** What EVERY selected cell takes, per key (U3 Review Focus 4, U5 Review Focus 3). */
 const panelOptions = computed<StyleOptions>(() =>
   sharedStyleOptions(panelCells.value.map(cellKind))
@@ -512,7 +808,9 @@ const panelStyleValues = computed(() =>
       kind: cellKind(c),
       props: cellProps(c),
       // An icon sits beside the text or above it by the box's height.
-      ...(c.isNode() ? { height: c.getSize().height } : {})
+      ...(c.isNode() ? { height: c.getSize().height } : {}),
+      routed: (c.getData() as { router?: unknown }).router !== undefined,
+      shaped: c.isEdge() ? shownLine(cellProps(c)) : undefined
     }))
   )
 )
@@ -541,6 +839,16 @@ watch(panelVisible, async (visible) => {
   measureStylePanel()
 })
 
+/** The panel's buttons; empty unless one arrow or one shape is selected alone. */
+const panelActions = computed(() => canvasActions(panelCells.value))
+
+function applyAction(id: CanvasAction['id']): void {
+  runCanvasAction(panelCells.value, id, (ids) => selectOnly(graph.value!, ids))
+  // A button that did its job turns disabled and drops the focus out of the pane, and with
+  // it every board shortcut, undo first.
+  void nextTick(focusBody)
+}
+
 /** The properties panel's history batch: one pick, one undo step. */
 const STYLE_BATCH = 'style'
 
@@ -568,12 +876,18 @@ function applyStylePatch(patch: CanvasStylePatch): void {
       if (value === null || value === undefined || options.includes(value)) own[key] = value
     }
     if (Object.keys(own).length === 0) continue
+    const current = cell.getData() as Record<string, unknown>
     const props = cellProps(cell)
     const next = mergeCanvasStyle(props, own)
-    if (ObjectExt.isEqual(next, props)) continue
-    const data: Record<string, unknown> = { ...(cell.getData() as Record<string, unknown>) }
-    if (next === undefined) delete data.props
-    else data.props = next
+    let data: Record<string, unknown> = { ...current }
+    if (!ObjectExt.isEqual(next, props)) {
+      if (next === undefined) delete data.props
+      else data.props = next
+    }
+    // "Automatic" is more than a style: it gives back the arrow Harnu would draw.
+    if (own.line === 'auto') data = automaticArrow(data)
+    else data = lineChosen(data, own.line)
+    if (ObjectExt.isEqual(data, current)) continue
     writes.push([cell, data])
   }
   if (writes.length === 0) return
@@ -624,898 +938,24 @@ function onPanelToggle(): void {
   panelOpen.value = !panelOpen.value
 }
 
-// ── Selection bookkeeping around X6's own mouseup handling ────────────────
-/**
- * The selection as it stood just BEFORE this press, captured on the body in
- * the capture phase — i.e. before X6 sees the event. It has to be that early:
- * X6's rubberband `clean()`s the selection as it starts, inside the very
- * `blank:mousedown` dispatch the pane listens to.
- */
-let preGestureSelection: string[] = []
-/** `shift`+drag in Select: union this back in once the rubberband finishes. */
-let additiveSelection: string[] | null = null
-/**
- * What the selection must be once X6 finishes the current release. A tool
- * other than Select owns its gesture, but X6's Selection plugin still reacts
- * to the same mouseup — `cell:mouseup` selects the pressed node and
- * `blank:click` clears everything. Both run after the pane's capture-phase
- * release, so the pane re-applies its answer after them.
- */
-let pendingSelection: string[] | null = null
-/** The pane, not the operator, is re-selecting: not a use of the Select tool. */
-let repairingSelection = false
-/**
- * The press point in CLIENT pixels, read off the native event. The point X6
- * hands its `blank:mousedown`/`node:mousedown` listeners is snapped to the
- * 16px grid, which would put a placed shape up to 8px off the click and make a
- * pan jump on its first move — so every tool gesture starts from this instead.
- */
-let pressClient = { x: 0, y: 0 }
-
-function onBodyMouseDownCapture(ev: MouseEvent): void {
-  const g = graph.value
-  pressClient = { x: ev.clientX, y: ev.clientY }
-  preGestureSelection = g ? g.getSelectedCells().map((c) => c.id) : []
-  additiveSelection = null
-  pendingSelection = null
-}
-
-function selectIds(g: Graph, ids: readonly string[]): void {
-  const cells = ids.map((id) => g.getCellById(id)).filter((c) => c !== null)
-  if (cells.length > 0) g.select(cells)
-}
-
-function restorePendingSelection(): void {
-  const g = graph.value
-  const ids = pendingSelection
-  // NOT consumed here: one release can reach X6 as BOTH `cell:mouseup` and
-  // `blank:click` — an Eraser press removes the very view it landed on, so X6
-  // reads the rest of that release as blank board and clears the selection
-  // again after the first repair. It is reset by the next press instead
-  // (`onBodyMouseDownCapture`).
-  if (!g || !ids) return
-  repairingSelection = true
-  try {
-    g.cleanSelection()
-    selectIds(g, ids)
-  } finally {
-    repairingSelection = false
-  }
-}
-
-/**
- * The rubberband has just replaced the selection. A band never picks a frame (it is picked
- * by its outline or name), and with shift the old selection is added back.
- */
-function onBlankMouseUp(): void {
-  const g = graph.value
-  const ids = additiveSelection
-  additiveSelection = null
-  if (!g) return
-  const frames = g.getSelectedCells().filter((c) => c.isNode() && isCanvasFrame(c))
-  if (frames.length > 0) g.unselect(frames)
-  if (ids) selectIds(g, ids)
-}
-
-// ── Gestures: draw, place, pan ────────────────────────────────────────────
-/** A tool gesture in flight, in graph-local coordinates where it matters. */
-type Gesture =
-  | {
-      kind: 'create'
-      tool: ShapeTool | 'text'
-      start: { x: number; y: number }
-      /** The node the press landed on, or `null` for empty board. */
-      node: { id: string; shape: string } | null
-    }
-  | {
-      kind: 'pan'
-      client: { x: number; y: number }
-      origin: { tx: number; ty: number }
-      moved: boolean
-    }
-  | {
-      kind: 'arrow'
-      /** The node the arrow starts from. */
-      source: string
-    }
-  | {
-      kind: 'erase'
-      /** What the press landed on: a blank press that never drags erases nothing. */
-      on: 'blank' | 'cell'
-      /** The press, graph-local, for the click-or-drag test. */
-      start: { x: number; y: number }
-      /** The last CLIENT point the stroke was probed at. */
-      last: { x: number; y: number }
-      /** Past the click threshold: from here on every move is probed. */
-      dragged: boolean
-      /** Everything the stroke has crossed, in marking order. */
-      marked: Map<string, 'node' | 'edge'>
-    }
-let gesture: Gesture | null = null
-
-/** The in-flight Rectangle draw, in graph-local coordinates; `null` when not drawing. */
-const drawStart = ref<{ x: number; y: number } | null>(null)
-const drawNow = ref<{ x: number; y: number } | null>(null)
-
-/**
- * The preview rectangle, positioned in the BODY's coordinate space. The graph
- * is panned and zoomed underneath, so the rect is computed in world units and
- * projected back through `localToClient` — drawing it in client pixels instead
- * would drift the moment the operator draws at anything but 100%.
- */
-const drawPreviewStyle = computed<Record<string, string> | null>(() => {
-  const g = graph.value
-  const a = drawStart.value
-  const b = drawNow.value
-  const box = bodyEl.value
-  if (!g || !a || !b || !box) return null
-  const tl = g.localToClient(Math.min(a.x, b.x), Math.min(a.y, b.y))
-  const br = g.localToClient(Math.max(a.x, b.x), Math.max(a.y, b.y))
-  const host = box.getBoundingClientRect()
-  return {
-    left: `${tl.x - host.left}px`,
-    top: `${tl.y - host.top}px`,
-    width: `${Math.max(0, br.x - tl.x)}px`,
-    height: `${Math.max(0, br.y - tl.y)}px`
-  }
-})
-
-/**
- * The in-flight Arrow, in graph-local coordinates: from the source node's
- * centre to the pointer. Drawn as an overlay, never as a graph cell, so the
- * preview can never enter the undo history or reach a Save.
- */
-const arrowFrom = ref<{ x: number; y: number } | null>(null)
-const arrowNow = ref<{ x: number; y: number } | null>(null)
-
-/** The preview line in the BODY's coordinate space, projected like the draw preview. */
-const arrowPreviewLine = computed<{ x1: number; y1: number; x2: number; y2: number } | null>(() => {
-  const g = graph.value
-  const a = arrowFrom.value
-  const b = arrowNow.value
-  const box = bodyEl.value
-  if (!g || !a || !b || !box) return null
-  const from = g.localToClient(a.x, a.y)
-  const to = g.localToClient(b.x, b.y)
-  const host = box.getBoundingClientRect()
-  return {
-    x1: from.x - host.left,
-    y1: from.y - host.top,
-    x2: to.x - host.left,
-    y2: to.y - host.top
-  }
-})
-
-/**
- * CAPTURE phase, and that is not a detail. X6 handles the drag's `mouseup` on
- * `document` and stops its propagation, so a bubble-phase listener on `window`
- * — the last hop in the bubble chain — never sees the release: the preview rect
- * stayed on screen and no box was ever created. Capture runs window → document
- * → target, so it lands before X6 can swallow it. Found in the real app;
- * jsdom's dispatch reaches the listener either way, so it does not reproduce
- * there. `removeEventListener` must be given the same flag or it removes
- * nothing. Every tool gesture (draw, place, pan) ends through it.
- */
-const DRAW_LISTENER = { capture: true } as const
-
-function beginGesture(next: Gesture): void {
-  // A press after a lost release: end the old gesture first, or its listeners
-  // stay doubled and an erase stroke's marks are left on the board for good.
-  cancelGesture()
-  gesture = next
-  window.addEventListener('mousemove', onGestureMove, DRAW_LISTENER)
-  window.addEventListener('mouseup', onGestureUp, DRAW_LISTENER)
-}
-
-function endGesture(): void {
-  window.removeEventListener('mousemove', onGestureMove, DRAW_LISTENER)
-  window.removeEventListener('mouseup', onGestureUp, DRAW_LISTENER)
-  if (gesture?.kind === 'erase') clearEraseMarks(gesture)
-  gesture = null
-  drawStart.value = null
-  drawNow.value = null
-  arrowFrom.value = null
-  arrowNow.value = null
-  panning.value = false
-}
-
-/** Esc mid-gesture, or a tool switch: drop the gesture, create nothing. */
-function cancelGesture(): void {
-  if (gesture) endGesture()
-}
-
-function onBlankMouseDown({ e }: { e: MouseEvent }): void {
-  // Left button only: right-drag belongs to panning in every tool (see
-  // `canvas-graph.ts`).
-  if (e.button !== 0) return
-  focusBody()
-  const tool = activeTool.value
-  if (tool === 'select') {
-    // The plugin owns the drag (rubberband) and the click (clear selection).
-    // `shift` makes the drag ADD to the selection — X6 replaces it natively.
-    if (e.shiftKey) additiveSelection = [...preGestureSelection]
-    return
-  }
-  startToolGesture(tool, null)
-}
-
-function onNodeMouseDown({ e, node }: { e: MouseEvent; node: Node }): void {
-  if (e.button !== 0) return
-  const tool = activeTool.value
-  // Select: X6's own select/move — nodes are interactive only in this tool.
-  if (tool === 'select') return
-  focusBody()
-  startToolGesture(tool, { id: node.id, shape: nodeKind(node) })
-}
-
-/**
- * A press on an EDGE. Select keeps X6's own handling (select the edge). The
- * Eraser erases it. In every other tool an edge is not a target, so the press
- * is a press on blank board: Hand pans, Rectangle and Text place, Arrow does
- * nothing. Either way the tool owns it, so X6 must not select the edge on the
- * release (`pendingSelection`, set in `startToolGesture`).
- */
-function onEdgeMouseDown({ e, edge }: { e: MouseEvent; edge: Cell }): void {
-  if (e.button !== 0) return
-  const tool = activeTool.value
-  if (tool === 'select') return
-  focusBody()
-  startToolGesture(tool, null, tool === 'eraser' ? edge.id : null)
-}
-
-function startToolGesture(
-  tool: CanvasTool,
-  node: { id: string; shape: string } | null,
-  edgeId: string | null = null
-): void {
-  const g = graph.value
-  if (!g) return
-  // Whatever X6's Selection plugin does on this release, a non-Select tool
-  // leaves the selection as it was unless it creates something.
-  pendingSelection = [...preGestureSelection]
-  const { x, y } = g.clientToLocal(pressClient.x, pressClient.y)
-  switch (tool) {
-    case 'hand': {
-      const t = g.translate()
-      beginGesture({
-        kind: 'pan',
-        client: { ...pressClient },
-        origin: { tx: t.tx, ty: t.ty },
-        moved: false
-      })
-      panning.value = true
-      return
-    }
-    case 'rectangle':
-    case 'diamond':
-    case 'ellipse':
-      beginGesture({ kind: 'create', tool, start: { x, y }, node })
-      drawStart.value = { x, y }
-      drawNow.value = { x, y }
-      return
-    case 'text':
-      // No preview: a text is placed at the press point whatever the drag.
-      beginGesture({ kind: 'create', tool, start: { x, y }, node })
-      return
-    case 'arrow': {
-      // Only a node starts an arrow (spec §5: no free arrows in v1). A press
-      // on blank board shows nothing; the toolbar hint already says why.
-      if (!node || node.shape === FRAME_SHAPE) return
-      if (nodeIntent(tool, 'press', node.shape) !== 'start-arrow') return
-      const cell = g.getCellById(node.id)
-      if (!cell || !cell.isNode()) return
-      const centre = cell.getBBox().getCenter()
-      beginGesture({ kind: 'arrow', source: node.id })
-      arrowFrom.value = { x: centre.x, y: centre.y }
-      arrowNow.value = { x, y }
-      return
-    }
-    case 'eraser': {
-      const gs: Gesture = {
-        kind: 'erase',
-        on: node || edgeId ? 'cell' : 'blank',
-        start: { x, y },
-        last: { ...pressClient },
-        dragged: false,
-        marked: new Map()
-      }
-      beginGesture(gs)
-      // A press on a node or an edge erases it even without a drag (spec §5),
-      // so it is marked at once. A blank press marks nothing until it drags.
-      const pressedCell = g.getCellById(node?.id ?? edgeId ?? '')
-      if (pressedCell) markForErase(g, gs, pressedCell)
-      return
-    }
-    default:
-      return
-  }
-}
-
-// ── Eraser (spec §5) ──────────────────────────────────────────────────────
-/**
- * The dimming a crossed-but-not-yet-erased cell gets (`design.md` §6, Eraser
- * mark). A class on the cell's VIEW, never a cell attribute: marking is not an
- * edit, so it never lights the dirty dot or enters the undo history.
- */
-const ERASE_MARK = 'canvas-erase-mark'
-/** The eraser's history batch: one stroke, one undo step. */
-const ERASE_BATCH = 'erase'
-
-type EraseGesture = Extract<Gesture, { kind: 'erase' }>
-
-function markForErase(g: Graph, gs: EraseGesture, cell: Cell): void {
-  if (gs.marked.has(cell.id)) return
-  const view = g.findViewByCell(cell)
-  if (!view) return
-  view.addClass(ERASE_MARK)
-  gs.marked.set(cell.id, cell.isEdge() ? 'edge' : 'node')
-}
-
-function clearEraseMarks(gs: EraseGesture): void {
-  const g = graph.value
-  if (!g) return
-  for (const id of gs.marked.keys()) {
-    const cell = g.getCellById(id)
-    const view = cell ? g.findViewByCell(cell) : null
-    view?.removeClass(ERASE_MARK)
-  }
-}
-
-/**
- * Mark what lies under one CLIENT point of the stroke: every node there, and
- * every edge whose rendered path passes within `ERASE_REACH_PX` screen pixels.
- * A point outside the pane's body probes nothing — what lies there in world
- * space is hidden past the pane's edge, so the operator cannot mean it.
- */
-function probeErase(g: Graph, gs: EraseGesture, client: { x: number; y: number }): void {
-  const box = bodyEl.value
-  if (!box || !pointInRect(client, box.getBoundingClientRect())) return
-  const p = g.clientToLocal(client.x, client.y)
-  for (const n of g.getNodesFromPoint(p.x, p.y)) {
-    if (!isCanvasFrame(n)) markForErase(g, gs, n)
-  }
-  // A frame is taken on its outline or name only, which is what takes the pointer there.
-  const hit = document.elementFromPoint?.(client.x, client.y)?.closest('.x6-node')
-  const frame = hit ? g.getCellById(hit.getAttribute('data-cell-id') ?? '') : null
-  if (frame?.isNode() && isCanvasFrame(frame)) markForErase(g, gs, frame)
-  const reach = eraseReach(g.zoom())
-  for (const edge of g.getEdges()) {
-    if (gs.marked.has(edge.id)) continue
-    const view = g.findViewByCell(edge)
-    const closest = view?.isEdgeView() ? view.getClosestPoint(p) : null
-    if (edgeWithinReach(p, closest, reach)) markForErase(g, gs, edge)
-  }
-}
-
-function moveErase(g: Graph, gs: EraseGesture, ev: MouseEvent): void {
-  const client = { x: ev.clientX, y: ev.clientY }
-  if (!gs.dragged) {
-    const p = g.clientToLocal(client.x, client.y)
-    // Under the click threshold the stroke is still a press: nothing beyond
-    // the pressed cell is marked, so a plain press erases just that.
-    if (!isDrawGesture(gs.start.x, gs.start.y, p.x, p.y, g.zoom())) return
-    gs.dragged = true
-    probeErase(g, gs, gs.last)
-  }
-  for (const s of strokeSamples(gs.last, client, ERASE_REACH_PX)) probeErase(g, gs, s)
-  gs.last = client
-}
-
-/**
- * The release: remove everything the stroke marked as ONE undo step, edges
- * attached to an erased node included (X6 removes them with it, inside the
- * same batch). A blank press that never dragged erases nothing. The release
- * may land outside the pane or the window: the marks were made while the
- * operator could see them, so they are honoured either way.
- */
-function finishErase(g: Graph, gs: EraseGesture): void {
-  if (gs.on === 'blank' && blankIntent('eraser', gs.dragged ? 'drag' : 'click') !== 'erase') return
-  const ids = eraseRemovalOrder(gs.marked)
-  if (ids.length === 0) return
-  // Never nest: a placed text's batch is closed by its rename, which a press
-  // elsewhere has already blurred — this only guards the impossible case.
-  endPlaceTextBatch()
-  g.startBatch(ERASE_BATCH)
-  try {
-    for (const id of ids) {
-      const cell = g.getCellById(id)
-      if (cell) g.removeCell(cell)
-    }
-  } finally {
-    g.stopBatch(ERASE_BATCH)
-  }
-  // X6's Selection drops removed cells itself; the repair it runs after this
-  // release must not bring one back.
-  if (pendingSelection) pendingSelection = pendingSelection.filter((id) => g.getCellById(id))
-  markUsed('eraser')
-}
-
-function onGestureMove(ev: MouseEvent): void {
-  const g = graph.value
-  const gs = gesture
-  if (!g || !gs) return
-  if (gs.kind === 'pan') {
-    const dx = ev.clientX - gs.client.x
-    const dy = ev.clientY - gs.client.y
-    if (dx !== 0 || dy !== 0) gs.moved = true
-    g.translate(gs.origin.tx + dx, gs.origin.ty + dy)
-    return
-  }
-  if (gs.kind === 'arrow') {
-    const p = g.clientToLocal(ev.clientX, ev.clientY)
-    arrowNow.value = { x: p.x, y: p.y }
-    return
-  }
-  if (gs.kind === 'erase') {
-    // No button held: the release landed somewhere the pane never heard about
-    // (a native menu, say). Hovering on must not keep marking, and the next
-    // release must not commit a stroke the operator already let go of.
-    if (ev.buttons === 0) {
-      cancelGesture()
-      return
-    }
-    moveErase(g, gs, ev)
-    return
-  }
-  if (isShapeTool(gs.tool)) {
-    const p = g.clientToLocal(ev.clientX, ev.clientY)
-    drawNow.value = { x: p.x, y: p.y }
-  }
-}
-
-function onGestureUp(ev: MouseEvent): void {
-  const gs = gesture
-  // A right or middle release mid-stroke is not the end of an erase: only the
-  // primary button that started it can commit it.
-  if (gs?.kind === 'erase' && ev.button !== 0) return
-  endGesture()
-  const g = graph.value
-  if (!g || !gs) return
-  if (gs.kind === 'pan') {
-    if (gs.moved) markUsed('hand')
-    return
-  }
-  if (gs.kind === 'arrow') {
-    finishArrow(g, gs.source, ev)
-    return
-  }
-  if (gs.kind === 'erase') {
-    finishErase(g, gs)
-    return
-  }
-  const a = gs.start
-  const p = g.clientToLocal(ev.clientX, ev.clientY)
-  // Click or drag? BOTH ends are world coordinates measured through the
-  // graph's own transform from NATIVE client points, and the threshold is
-  // converted with `g.zoom()`. X6's wrapped event object is not a reliable
-  // source of `clientX` in Electron — an earlier version read it there and
-  // the comparison silently became `NaN >= 6`, so every drag was classified as
-  // a click. jsdom did not reproduce it; the real app did.
-  const dragged = isDrawGesture(a.x, a.y, p.x, p.y, g.zoom())
-  const intent = gs.node
-    ? nodeIntent(gs.tool, dragged ? 'drag' : 'press', gs.node.shape)
-    : blankIntent(gs.tool, dragged ? 'drag' : 'click')
-  switch (intent) {
-    case 'place-shape':
-      if (gs.tool === 'text') return
-      createNode(
-        operatorNode(
-          placedRect(a.x, a.y, shapeForTool(gs.tool)),
-          takenIds(),
-          '',
-          shapeForTool(gs.tool)
-        ),
-        gs.tool
-      )
-      return
-    case 'draw-shape':
-      if (gs.tool === 'text') return
-      createNode(
-        operatorNode(rectFromDrag(a.x, a.y, p.x, p.y), takenIds(), '', shapeForTool(gs.tool)),
-        gs.tool
-      )
-      return
-    case 'place-text':
-      createNode(operatorNode(placedRect(a.x, a.y, 'text'), takenIds(), '', 'text'), gs.tool)
-      return
-    case 'edit-text':
-      // On the RELEASE, not the press: a press's default action moves focus to
-      // the body, which would blur — and so commit — a rename opened on it.
-      if (gs.node) startRename(gs.node.id)
-      return
-    default:
-      return
-  }
-}
-
-/**
- * The Arrow's release: an operator edge from `source` to the node on top under
- * the pointer, or nothing (see `arrowEdgeEnds`). A release outside the pane's
- * body is "elsewhere" even when a node lies under that point in world space,
- * hidden past the pane's edge: the operator cannot see it, so cannot mean it.
- */
-function finishArrow(g: Graph, source: string, ev: MouseEvent): void {
-  const box = bodyEl.value
-  if (!box || !pointInRect({ x: ev.clientX, y: ev.clientY }, box.getBoundingClientRect())) return
-  const p = g.clientToLocal(ev.clientX, ev.clientY)
-  const hits = g
-    .getNodesFromPoint(p.x, p.y)
-    .filter((n) => !isCanvasFrame(n))
-    .map((n) => ({ id: n.id, zIndex: n.getZIndex() ?? 0 }))
-  const sourceCell = g.getCellById(source)
-  // The source can vanish mid-drag: a reload keeps an Arrow in flight (an
-  // agent's write, a Save's echo), and the new document may no longer hold
-  // it. An edge from a missing node would dangle. The preview is already gone
-  // (`endGesture` ran before this).
-  if (!sourceCell || !sourceCell.isNode()) return
-  const outgoing = g.getOutgoingEdges(sourceCell) ?? []
-  const ends = arrowEdgeEnds(
-    source,
-    topmostNodeId(hits),
-    outgoing.map((e) => ({ source: e.getSourceCellId(), target: e.getTargetCellId() }))
-  )
-  if (!ends) return
-  const edge = g.addEdge({
-    ...operatorEdgeSpec(palette),
-    source: { cell: ends.source },
-    target: { cell: ends.target }
-  })
-  // Selected, like a new shape: a Delete right after takes a mistake back.
-  g.cleanSelection()
-  g.select(edge)
-  pendingSelection = [edge.id]
-  markUsed('arrow')
-  setToolState(afterCreate(toolState.value))
-}
-
-/**
- * Add a node the operator just made, select it, and open its rename: a new
- * shape is always unlabelled, and making them double-click the thing they are
- * already looking at is a step with no decision in it. Then the tool reverts
- * to Select unless Lock is on (spec §4.3).
- */
-function createNode(node: ReturnType<typeof operatorNode>, tool: CanvasTool): void {
-  const g = graph.value
-  if (!g) return
-  // A text is only finished once it has a label, so the add and whatever its
-  // rename does (label it, or remove it again) are ONE undo step.
-  if (node.shape === 'text') beginPlaceTextBatch(g)
-  const cell = g.addNode(toX6Node(node, palette, images.value))
-  g.cleanSelection()
-  g.select(cell)
-  pendingSelection = [node.id]
-  markUsed(tool)
-  setToolState(afterCreate(toolState.value))
-  void nextTick(() => startRename(node.id))
-}
-
-/**
- * The history batch a placed text holds open until its rename ends. Without
- * it the add and the rename's label (or its removal, on an empty commit) are
- * two undo steps, and one ⌘Z brings back an invisible empty text that a Save
- * would then write. Closed by `commitRename`/`cancelRename`, and defensively
- * by every path that could otherwise leave it open: a re-render (reload, a
- * disk change, a theme switch) and unmount.
- */
-const PLACE_TEXT_BATCH = 'place-text'
-let placeTextBatch: Graph | null = null
-
-function beginPlaceTextBatch(g: Graph): void {
-  endPlaceTextBatch()
-  g.startBatch(PLACE_TEXT_BATCH)
-  placeTextBatch = g
-}
-
-function endPlaceTextBatch(): void {
-  const g = placeTextBatch
-  placeTextBatch = null
-  g?.stopBatch(PLACE_TEXT_BATCH)
-}
-
-/**
- * Double-click on empty board: in Select, place a text (Excalidraw idiom),
- * centred on the second press — the raw point, not X6's grid-snapped one.
- */
-function onBlankDblClick(): void {
-  const g = graph.value
-  if (!g || rename.value) return
-  if (blankIntent(activeTool.value, 'dblclick') !== 'place-text') return
-  const { x, y } = g.clientToLocal(pressClient.x, pressClient.y)
-  createNode(operatorNode(placedRect(x, y, 'text'), takenIds(), '', 'text'), 'text')
-}
-
-// ── Double-click renames (AC U3-1) ────────────────────────────────────────
-interface RenameState {
-  id: string
-  value: string
-  left: number
-  top: number
-  width: number
-  height: number
-}
-const rename = ref<RenameState | null>(null)
-const renameEl = ref<HTMLInputElement | null>(null)
-
-function startRename(nodeId: string): void {
-  const g = graph.value
-  const box = bodyEl.value
-  if (!g || !box) return
-  const cell = g.getCellById(nodeId)
-  if (!cell || !cell.isNode()) return
-  const own = cell.getBBox()
-  // A frame's name is renamed where it is written, not over the whole frame.
-  const bbox = isCanvasFrame(cell)
-    ? {
-        x: own.x + FRAME_NAME_X / 2,
-        y: own.y,
-        width: own.width - FRAME_NAME_INSET / 2,
-        height: 2 * FRAME_NAME_Y
-      }
-    : own
-  const tl = g.localToClient(bbox.x, bbox.y)
-  const br = g.localToClient(bbox.x + bbox.width, bbox.y + bbox.height)
-  const host = box.getBoundingClientRect()
-  rename.value = {
-    id: nodeId,
-    value: String(cell.attr('label/text') ?? cell.attr('text/text') ?? ''),
-    left: tl.x - host.left,
-    top: tl.y - host.top,
-    width: Math.max(48, br.x - tl.x),
-    height: Math.max(20, br.y - tl.y)
-  }
-  void nextTick(() => {
-    renameEl.value?.focus()
-    renameEl.value?.select()
-  })
-}
-
-/**
- * Commit the rename to BOTH X6 attribute paths in ONE `attr` call (§4.5, spike
- * trap 3). Both, because a reader that picks the path we did not write reports
- * the name the node had before the rename; one call, because two would cost the
- * operator two presses of undo to take back one rename.
- */
-function commitRename(): void {
-  try {
-    applyRename()
-  } finally {
-    endPlaceTextBatch()
-  }
-}
-
-function applyRename(): void {
-  const r = rename.value
-  rename.value = null
-  // The input is about to leave the DOM, taking focus to `<body>` with it —
-  // and every board shortcut is gated on the focus being INSIDE this pane, so
-  // without this the operator would have to click the board again before
-  // Delete or undo did anything.
-  void nextTick(focusBody)
-  const g = graph.value
-  if (!g || !r) return
-  const cell = g.getCellById(r.id)
-  if (!cell || !cell.isNode()) return
-  // A text node IS its label: committed empty, it would be an invisible node
-  // nobody can find again, so it goes (spec §5). A framed shape stays,
-  // unlabelled.
-  if (nodeKind(cell) === 'text' && r.value.trim() === '') {
-    g.removeCell(cell)
-    return
-  }
-  cell.attr({ text: { text: r.value }, label: { text: r.value } })
-}
-
-function cancelRename(): void {
-  const r = rename.value
-  rename.value = null
-  void nextTick(focusBody)
-  // Esc on a text that was never given a label (a fresh Text-tool placement)
-  // leaves nothing behind, for the same reason an empty commit does not.
-  const g = graph.value
-  const cell = g && r ? g.getCellById(r.id) : null
-  if (g && cell && cell.isNode() && nodeKind(cell) === 'text') {
-    const label = String(cell.attr('label/text') ?? cell.attr('text/text') ?? '')
-    if (label.trim() === '') g.removeCell(cell)
-  }
-  endPlaceTextBatch()
-}
-
-// ── Selection, delete, duplicate, undo/redo ───────────────────────────────
-function deleteSelection(): void {
-  const g = graph.value
-  if (!g) return
-  const cells = g.getSelectedCells()
-  if (cells.length === 0) return
-  g.removeCells(cells)
-}
-
-/**
- * Duplicate the selected NODES (⌘/Ctrl-D). Stamped `operator` rather than
- * inheriting the source's stamp — see `duplicateOperatorNode`. Edges are not
- * duplicated: a copied edge would have to point at the copies or at the
- * originals, and neither answer is right often enough to guess.
- */
-function duplicateSelection(): void {
-  const g = graph.value
-  const base = doc.value
-  if (!g || !base) return
-  const draft = currentDraft(base)
-  const selected = new Set(g.getSelectedCells().map((c) => c.id))
-  const sources = draft.nodes.filter((n) => selected.has(n.id) && n.shape !== FRAME_SHAPE)
-  if (sources.length === 0) return
-  const taken = takenIds()
-  const created: string[] = []
-  for (const source of sources) {
-    const copy = duplicateOperatorNode(source, taken)
-    taken.add(copy.id)
-    g.addNode(toX6Node(copy, palette, images.value))
-    created.push(copy.id)
-  }
-  g.cleanSelection()
-  g.select(created.map((id) => g.getCellById(id)).filter((c) => c !== null))
-}
-
+// ── Undo, redo, zoom ──────────────────────────────────────────────────────
 function onUndo(): void {
-  graph.value?.undo()
+  arrows.cancel()
+  // An open field ends first, so its visit is the step taken back.
+  commitRename()
+  boxText.takeBack(() => graph.value?.undo())
   refreshHistoryFlags()
 }
 function onRedo(): void {
-  graph.value?.redo()
+  arrows.cancel()
+  commitRename()
+  boxText.takeBack(() => graph.value?.redo())
   refreshHistoryFlags()
 }
 
 function syncZoom(): void {
   const g = graph.value
   if (g) zoomPct.value = Math.round(g.zoom() * 100)
-}
-
-// ── Paste / drop an image (T218 U6, spec §4.6) ────────────────────────────
-/** How far each extra image in one paste is offset, so a multi-image paste is
- *  a visible stack rather than one node hiding the others. */
-const IMAGE_PASTE_STAGGER = 24
-
-/**
- * **The bytes never enter the canvas file.** The clipboard payload is handed to
- * main, which externalises it into the canvas's `assets/` sibling directory
- * through the SAME server-side pipeline `draw_canvas` uses, and hands back the
- * RELATIVE `assets/<file>` the node stores. U3 could reasonably have inlined a
- * `data:` URI here — U6 is the unit that says why it must not: a 1,486-byte
- * paste became a 2,006-byte data URI and grew the spike's canvas by ~4.5 KB,
- * and §7.2 rewrites the whole file on every Save.
- *
- * **This is §7.1's one exception to "nothing touches the file until Save":**
- * the asset bytes are written immediately, because they exist only in a
- * clipboard event. The NODE that points at them is ordinary unsaved working
- * state, so an operator who never saves leaves an orphan in a gitignored
- * directory — the accepted cost, and why §4.6 does not garbage-collect.
- *
- * The pane sends BYTES, never a path: supplying bytes it already holds cannot
- * be a way to read a file it could not already read, so it stays strictly
- * inside main's source jail rather than asking to be let through it.
- */
-async function attachImageFiles(
-  files: readonly File[],
-  at: { x: number; y: number }
-): Promise<void> {
-  const g = graph.value
-  if (!g || state.value.status !== 'ready' || files.length === 0) return
-  const inputs = await Promise.all(
-    files.map(async (file) => ({
-      kind: 'bytes' as const,
-      mime: file.type,
-      bytes: new Uint8Array(await file.arrayBuffer()),
-      name: file.name || undefined
-    }))
-  )
-  const res = await window.api.canvasAttachAssets(filePath.value, inputs)
-  if (!res.ok) {
-    ui.pushToast({ kind: 'danger', title: t('diagramPane.imageFailed') })
-    return
-  }
-
-  // Resolve the freshly written assets through the SAME confined reader a load
-  // uses, so a pasted image and a reloaded one render off one code path.
-  const resolved = { ...images.value }
-  await Promise.all(
-    res.srcs.map(async (src) => {
-      try {
-        const read = await window.api.markdownRead(src, dirname(filePath.value))
-        if (read.ok && read.kind === 'image') resolved[src] = read.content
-      } catch {
-        /* a node whose bytes cannot be read draws as a labelled placeholder */
-      }
-    })
-  )
-  images.value = resolved
-
-  const taken = takenIds()
-  const created: string[] = []
-  for (let i = 0; i < res.srcs.length; i++) {
-    const src = res.srcs[i]
-    const [naturalW, naturalH] = await naturalSize(files[i])
-    const size = imageNodeSize(naturalW, naturalH)
-    const node = operatorImageNode(
-      src,
-      { x: at.x + i * IMAGE_PASTE_STAGGER, y: at.y + i * IMAGE_PASTE_STAGGER },
-      size,
-      taken,
-      files[i].name || ''
-    )
-    taken.add(node.id)
-    g.addNode(toX6Node(node, palette, images.value))
-    created.push(node.id)
-  }
-  g.cleanSelection()
-  g.select(created.map((id) => g.getCellById(id)).filter((c) => c !== null))
-}
-
-/**
- * The image's intrinsic pixel size, or `[0, 0]` when it cannot be decoded —
- * `imageNodeSize` reads that as "unknown" and falls back to the default node
- * footprint. `createImageBitmap` is absent in jsdom and can reject on a corrupt
- * payload; neither is a reason to refuse an image main already accepted.
- */
-async function naturalSize(file: File): Promise<[number, number]> {
-  if (typeof createImageBitmap !== 'function') return [0, 0]
-  try {
-    const bitmap = await createImageBitmap(file)
-    const size: [number, number] = [bitmap.width, bitmap.height]
-    bitmap.close?.()
-    return size
-  } catch {
-    return [0, 0]
-  }
-}
-
-/** Image files out of a clipboard or drop payload, in the order they arrived.
- *  The MIME prefix is a cheap pre-filter only — main is the authority on what
- *  is an image, and refuses anything else with a code. */
-function imageFilesFrom(data: DataTransfer | null): File[] {
-  if (!data) return []
-  return Array.from(data.files ?? []).filter((f) => f.type.startsWith('image/'))
-}
-
-/** Where a pasted image lands: the centre of what the operator is looking at,
- *  in world coordinates, so it appears in view at any pan or zoom. */
-function viewportCentre(): { x: number; y: number } {
-  const g = graph.value
-  const box = bodyEl.value
-  if (!g || !box) return { x: 0, y: 0 }
-  const rect = box.getBoundingClientRect()
-  const p = g.clientToLocal(rect.left + rect.width / 2, rect.top + rect.height / 2)
-  return { x: p.x - 80, y: p.y - 60 }
-}
-
-function onPaste(ev: ClipboardEvent): void {
-  const files = imageFilesFrom(ev.clipboardData)
-  if (files.length === 0) return
-  ev.preventDefault()
-  void attachImageFiles(files, viewportCentre())
-}
-
-/** `dragover` must be prevented or the browser never fires `drop` — and
- *  without the guard Electron would NAVIGATE the window to the dropped file,
- *  which replaces the whole app with an image. */
-function onDragOver(ev: DragEvent): void {
-  if (!ev.dataTransfer) return
-  ev.preventDefault()
-  ev.dataTransfer.dropEffect = 'copy'
-}
-
-/**
- * Drop is deliberately the SAME path as paste (AC U6-2): the file's bytes are
- * read here and externalised by main exactly as a clipboard payload is. Reading
- * the dropped file's filesystem PATH instead would be a second, looser route to
- * the same directory — and the one the operator would find behaves differently
- * from paste the first time they dropped something from outside the repo.
- */
-function onDrop(ev: DragEvent): void {
-  const files = imageFilesFrom(ev.dataTransfer)
-  if (files.length === 0) return
-  ev.preventDefault()
-  const g = graph.value
-  const at = g ? g.clientToLocal(ev.clientX, ev.clientY) : viewportCentre()
-  void attachImageFiles(files, { x: at.x, y: at.y })
 }
 
 /**
@@ -1533,8 +973,10 @@ async function draw(source: CanvasDocument, fit = false): Promise<void> {
   // survives — a reload keeps the viewport (`fit=false`), so a draw, an arrow
   // or a pan in flight is still valid across an agent's write or the echo of
   // a Save.
-  if (gesture?.kind === 'erase') cancelGesture()
+  cancelErase()
   endPlaceTextBatch()
+  // Ghosts were placed around the shapes that were there.
+  nextStep.discard()
   // A render REPLACES every cell, so it must never reach dirty tracking or the
   // undo stack: rebuilding the board is the pane's own bookkeeping, not an edit
   // the operator made and could take back.
@@ -1547,6 +989,7 @@ async function draw(source: CanvasDocument, fit = false): Promise<void> {
     await fitBelowToolbar(g)
   }
   syncZoom()
+  syncNodeCount()
   refreshHistoryFlags()
 }
 
@@ -1580,9 +1023,12 @@ function currentDraft(
   nowIso?: string,
   stack: CanvasStackMode = 'save'
 ): CanvasDocumentDraft {
+  // An arrow being dragged is a preview, not the document.
+  arrows.cancel()
   const g = graph.value
   const cells = g ? ((g.toJSON() as { cells?: unknown[] }).cells ?? []) : []
-  return buildCanvasDocumentFromCells(cells, base, nowIso ?? base.meta.updatedAt ?? '', stack)
+  const at = nowIso ?? base.meta.updatedAt ?? ''
+  return buildCanvasDocumentFromCells(cells, base, at, stack, clipboard.copies)
 }
 
 async function load(path: string, fit: boolean): Promise<void> {
@@ -1597,20 +1043,27 @@ async function load(path: string, fit: boolean): Promise<void> {
     doc.value = null
     return
   }
+  // The board a field was open on is being replaced: nothing of it is written.
+  dropRename()
+  boxText.discard()
+  links.on.close(false)
   doc.value = res.doc
+  assetsId = res.assets
   images.value = await resolveImages(res.doc, dirname(res.path))
+  // Until the draw, the file's own count: a board with shapes never reads as empty.
+  nodeCount.value = res.doc.nodes.length
   state.value = { status: 'ready' }
   // The host is `v-show`n rather than `v-if`d, so it already has layout — but
   // wait a tick anyway so a first mount measures a laid-out container.
   await nextTick()
   await draw(res.doc, fit)
+  boxText.reloaded()
   // The board on screen is now exactly the file on disk: no unsaved edits, and
   // an undo history that would otherwise describe a document that no longer
   // exists (§7.3 case A).
   dirty.value = false
   staleOnDisk.value = false
   dismissUnsavedToast()
-  rename.value = null
   graph.value?.cleanHistory()
   refreshHistoryFlags()
 }
@@ -1639,6 +1092,7 @@ watch(
     // read from disk, and re-rendering it here would silently throw away every
     // unsaved edit the operator has made. `dirty` is untouched: recolouring is
     // not an edit.
+    commitRename()
     const wasDirty = dirty.value
     // The redraw replaces every cell, which empties the selection and closes any
     // resize handles — and would close the properties panel under the operator.
@@ -1655,12 +1109,7 @@ watch(
     // positive values, a new node takes max + 1, and undo is LIFO.
     await draw(currentDraft(base, undefined, 'live') as CanvasDocument, false)
     dirty.value = wasDirty
-    repairingSelection = true
-    try {
-      selectIds(g, kept)
-    } finally {
-      repairingSelection = false
-    }
+    reselect(g, kept)
     panelOpen.value = wasPanelOpen
     if (handles !== null) showCanvasResizeHandles(g, handles)
   }
@@ -1688,7 +1137,9 @@ async function handleCanvasChanged(payload: { path: string; writerId?: string })
   if (payload.path !== filePath.value) return
   // The echo of this pane's own Save — it already holds exactly what it wrote.
   if (payload.writerId === writerId) return
-  if (dirty.value) {
+  nextStep.discard()
+  middle.cancel()
+  if (unsaved.value) {
     staleOnDisk.value = true
     return
   }
@@ -1697,10 +1148,6 @@ async function handleCanvasChanged(payload: { path: string; writerId?: string })
 
 onMounted(async () => {
   unsubscribeCanvasChanged = window.api.onCanvasChanged(handleCanvasChanged)
-  window.addEventListener('keydown', onWindowKeydown)
-  document.addEventListener('keydown', onEscCapture, true)
-  window.addEventListener('keyup', onWindowKeyup)
-  window.addEventListener('blur', onWindowBlur)
   // Read only once the watch is live (BUG-210): a write between the read and the
   // watch going live would produce no event, and the next Save would revert it.
   // A watch that cannot start must not keep the board from showing.
@@ -1733,12 +1180,6 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   unmounted = true
-  window.removeEventListener('keydown', onWindowKeydown)
-  document.removeEventListener('keydown', onEscCapture, true)
-  window.removeEventListener('keyup', onWindowKeyup)
-  window.removeEventListener('blur', onWindowBlur)
-  endGesture()
-  endPlaceTextBatch()
   unsubscribeCanvasChanged?.()
   void window.api.canvasWatchStop(filePath.value, writerId)
   resizeObserver?.disconnect()
@@ -1774,7 +1215,7 @@ watch(
  */
 let unsavedToastId: string | null = null
 function withDiscardGuard(proceed: () => void): void {
-  if (!dirty.value) {
+  if (!unsaved.value) {
     proceed()
     return
   }
@@ -1825,6 +1266,10 @@ function dismissUnsavedToast(): void {
  * (U1 writes nothing when validation fails).
  */
 async function save(): Promise<void> {
+  // A text still being typed, of a box or of an arrow, is kept as `Enter` keeps it.
+  commitRename()
+  // A paste or duplicate asked for a moment ago is part of what is saved.
+  await clipboard.pending()
   const base = doc.value
   if (state.value.status !== 'ready' || !base || !dirty.value || saving.value) return
   saving.value = true
@@ -1843,197 +1288,22 @@ async function save(): Promise<void> {
   }
 }
 
-// ── Toolbar placement (design.md §6 "Diagram pane → Toolbar") ────────────
-const clusterEl = ref<HTMLElement | null>(null)
-const toolbarEl = ref<HTMLElement | null>(null)
-/** The pane is too narrow for bar and zoom cluster on one row. */
-const toolbarOwnRow = ref(false)
+provide(CANVAS_POPOVER_SAVE, () => void save())
 
-/**
- * Measured on the body's existing ResizeObserver: the bar is centred, and drops
- * to its own row under the zoom cluster once its left edge would come within
- * 8px of the cluster. The BAR is measured, not the hint under it, so the hint
- * appearing or hiding never flips the row.
- */
-function measureToolbar(): void {
-  try {
-    const box = bodyEl.value
-    const cluster = clusterEl.value
-    const bar = toolbarEl.value?.querySelector<HTMLElement>('[role="toolbar"]')
-    if (!box || !cluster || !bar) return
-    toolbarOwnRow.value = toolbarNeedsOwnRow(
-      box.clientWidth,
-      bar.offsetWidth,
-      cluster.offsetLeft + cluster.offsetWidth
-    )
-  } finally {
-    // AFTER the row write, on every path: the `nextTick` inside then chains behind
-    // the re-render that write queued, so the panel measures the toolbar where it
-    // now sits rather than where it was (it would overlap a freshly own-row bar).
-    measureStylePanel()
-  }
-}
-watch(
-  () => state.value.status,
-  async (status) => {
-    if (status !== 'ready') return
-    await nextTick()
-    measureToolbar()
-  }
-)
-
-/**
- * The properties panel's slot (design.md §6): collapsed below 384px of pane, and
- * 8px under the zoom cluster — or under the toolbar once it has its own row. The
- * width is read now; the top after a tick. Callers that change `toolbarOwnRow`
- * must call this AFTER that write (see `measureToolbar`): Vue's `nextTick` then
- * resolves after the re-render the write queued, so the toolbar's offsets are
- * its new ones. A body with no layout (0 wide) collapses nothing: there is no
- * width to judge by.
- */
-function measureStylePanel(): void {
-  const box = bodyEl.value
-  if (box && box.clientWidth > 0) panelCollapsed.value = stylePanelCollapsed(box.clientWidth)
-  void nextTick(() => {
-    const cluster = clusterEl.value
-    if (!cluster) return
-    const bar = toolbarEl.value
-    panelTop.value = stylePanelTop(
-      cluster.offsetTop + cluster.offsetHeight,
-      toolbarOwnRow.value,
-      bar ? bar.offsetTop + bar.offsetHeight : 0
-    )
-  })
-}
+const { exporting, exportBoard } = useCanvasExport({
+  endVisit: commitRename,
+  draft: () =>
+    state.value.status === 'ready' && doc.value
+      ? (currentDraft(doc.value, undefined, 'live') as CanvasDocument)
+      : null,
+  filePath: () => filePath.value,
+  dirname,
+  basename
+})
 
 // ── Keyboard ──────────────────────────────────────────────────────────────
-/** Does the focus sit inside THIS pane? Several panes can be open at once, so
- *  a shortcut must never reach the one the operator is not looking at. */
-function hasFocus(): boolean {
-  const root = bodyEl.value?.closest('[data-testid="diagram-pane"]')
-  return !!root && root.contains(document.activeElement)
-}
-
 function focusBody(): void {
   bodyEl.value?.focus()
-}
-
-function onWindowKeydown(ev: KeyboardEvent): void {
-  if (!hasFocus()) return
-  // Already handled on its way here — the rename input's own Enter/Esc
-  // (`.prevent`). Without this an Esc that cancels a rename would ALSO run
-  // `escapeOutcome` below and drop a locked tool back to Select.
-  if (ev.defaultPrevented) return
-  const mod = ev.metaKey || ev.ctrlKey
-  if (mod && (ev.key === 's' || ev.key === 'S')) {
-    ev.preventDefault()
-    void save()
-    return
-  }
-  // While renaming, the input owns the keyboard — Enter/Escape are handled on
-  // the field itself and everything else is ordinary typing.
-  if (rename.value) return
-  if (mod && (ev.key === 'z' || ev.key === 'Z')) {
-    ev.preventDefault()
-    if (ev.shiftKey) onRedo()
-    else onUndo()
-    return
-  }
-  if (mod && (ev.key === 'y' || ev.key === 'Y')) {
-    ev.preventDefault()
-    onRedo()
-    return
-  }
-  if (mod && (ev.key === 'd' || ev.key === 'D')) {
-    ev.preventDefault()
-    duplicateSelection()
-    return
-  }
-  if (mod && (ev.key === 'a' || ev.key === 'A')) {
-    ev.preventDefault()
-    const g = graph.value
-    if (g) g.select(g.getCells())
-    return
-  }
-  if (ev.key === 'Delete' || ev.key === 'Backspace') {
-    ev.preventDefault()
-    deleteSelection()
-    return
-  }
-  // Space held = a temporary Hand from any tool (spec §4.3). Below the rename
-  // early return, so typing a space into a label never pans.
-  if (ev.key === ' ') {
-    // Space on a focused toolbar or properties-panel button activates that
-    // button, as a keyboard user expects — it never pans.
-    const focused = document.activeElement
-    if (
-      focused instanceof HTMLElement &&
-      focused.closest('[role="toolbar"], [data-canvas-chrome]')
-    ) {
-      return
-    }
-    ev.preventDefault()
-    if (!toolState.value.spaceHeld) setToolState(pressSpace(toolState.value))
-    return
-  }
-  if (ev.key === 'Escape') {
-    // Normally consumed by `onEscCapture` first; reached only by an Esc that
-    // starts at the window (nothing left to peel then — this is a no-op).
-    peelEsc()
-    return
-  }
-  const pick = toolForKey(ev)
-  if (!pick) return
-  ev.preventDefault()
-  // Ignored while Space is held: switching then would make the release
-  // "restore" a tool the operator never chose to return to.
-  if (toolState.value.spaceHeld) return
-  setToolState(pick === 'lock' ? toggleLock(toolState.value) : selectTool(toolState.value, pick))
-}
-
-/** Releasing Space restores the tool. Not focus-gated: a release must always land. */
-function onWindowKeyup(ev: KeyboardEvent): void {
-  if (ev.key !== ' ' || !toolState.value.spaceHeld) return
-  ev.preventDefault()
-  setToolState(releaseSpace(toolState.value))
-}
-
-/** The window lost focus: a Space keyup will never arrive here (Review Focus 3),
- *  so the pane must not stay stuck in Hand. */
-function onWindowBlur(): void {
-  // A gesture in flight may never see its release either (it can land in
-  // another window), so it goes too — no preview left on screen.
-  cancelGesture()
-  if (toolState.value.spaceHeld) setToolState(releaseSpace(toolState.value))
-}
-
-/**
- * One step of the Esc ladder (spec §4.3): cancel a gesture in flight, else leave
- * a drawing tool for Select, else clear the selection. Returns whether it did
- * anything — `false` means the pane had nothing to peel.
- */
-function peelEsc(): boolean {
-  const outcome = escapeOutcome(toolState.value, gesture !== null)
-  if (outcome === 'cancel-gesture') cancelGesture()
-  else if (outcome === 'to-select') setToolState(selectTool(toolState.value, 'select'))
-  else {
-    const g = graph.value
-    if (!g || g.getSelectedCells().length === 0) return false
-    g.cleanSelection()
-  }
-  return true
-}
-
-/**
- * Esc peels this pane — in the document CAPTURE phase, and stopped, so a Roadmap
- * or Review takeover behind this pane stays open until the pane has nothing left
- * to peel (T486 §6.1). Document, not window: a dialog or menu opened later listens
- * in window capture and stops Esc, so it keeps its Esc instead of sharing it with
- * this pane. With nothing to peel the key passes on to `view.closeTakeover`.
- */
-function onEscCapture(ev: KeyboardEvent): void {
-  if (ev.key !== 'Escape' || !hasFocus() || rename.value) return
-  if (peelEsc()) ev.stopPropagation()
 }
 
 // ── Header actions ────────────────────────────────────────────────────────
@@ -2066,13 +1336,13 @@ function onZoom(factor: number): void {
 function onClose(): void {
   // AC U3-8: a dirty pane never closes on the first click — the discard toast
   // does, and only its action actually removes the pane.
+  commitRename()
   withDiscardGuard(() => helpers.removeHelper(props.worktreePath, props.pane.id))
 }
 
 // T486 U5b — a region of the pane focus ring: F6 focuses its canvas body (where its own keys live), `pane.close`
 // runs the header X's close (the discard guard holds). The root draws the design.md §6
 // "Pane focus" outline while focus is inside.
-const rootEl = ref<HTMLDivElement | null>(null)
 useFocusRegion(props.pane.id, rootEl, {
   focus: () => focusBody(),
   close: onClose
@@ -2083,7 +1353,7 @@ useFocusRegion(props.pane.id, rootEl, {
   <div
     ref="rootEl"
     data-testid="diagram-pane"
-    class="flex h-full w-full flex-col overflow-hidden bg-bg group/pane no-default-ring"
+    class="relative flex h-full w-full flex-col overflow-hidden bg-bg group/pane no-default-ring"
     :data-focus-region="pane.id"
     :aria-label="$t('diagramPane.label')"
   >
@@ -2114,7 +1384,7 @@ useFocusRegion(props.pane.id, rootEl, {
       </template>
       <!-- Dirty dot (design.md §6): an accent bullet, only with unsaved edits. -->
       <span
-        v-if="dirty"
+        v-if="unsaved"
         data-testid="diagram-dirty-dot"
         class="shrink-0 text-accent"
         style="font-size: 14px; line-height: 1"
@@ -2159,12 +1429,12 @@ useFocusRegion(props.pane.id, rootEl, {
       <button
         class="flex shrink-0 items-center justify-center rounded transition"
         :class="
-          dirty
+          unsaved
             ? 'text-accent hover:bg-surface-2'
             : 'cursor-default text-text-disabled hover:bg-transparent'
         "
         style="width: 18px; height: 18px"
-        :disabled="!dirty"
+        :disabled="!unsaved"
         data-testid="diagram-save"
         :title="$t('diagramPane.save')"
         :aria-label="$t('diagramPane.save')"
@@ -2173,6 +1443,11 @@ useFocusRegion(props.pane.id, rootEl, {
       >
         <Save :size="12" :stroke-width="1.5" />
       </button>
+      <CanvasExportMenu
+        :disabled="state.status !== 'ready' || nodeCount === 0"
+        :busy="exporting"
+        @select="exportBoard"
+      />
       <button
         class="flex shrink-0 items-center justify-center rounded text-text-3 transition hover:bg-surface-2 hover:text-text"
         style="width: 18px; height: 18px"
@@ -2191,10 +1466,17 @@ useFocusRegion(props.pane.id, rootEl, {
          empty state. Overlays sit above it rather than replacing it. -->
     <div
       ref="bodyEl"
+      data-canvas-viewport
       tabindex="0"
       class="no-default-ring relative min-h-0 flex-1 overflow-hidden outline-none"
       :style="{ cursor: bodyCursor }"
-      @mousedown.capture="onBodyMouseDownCapture"
+      :data-canvas-cursor="arrowCursor"
+      @mousedown.capture="onBodyPress"
+      @mousemove="arrows.onHover"
+      @mouseleave="arrows.onLeave"
+      @click.capture="arrows.onClickCapture"
+      @dblclick.capture="arrows.onDoubleClickCapture"
+      @mouseup.capture="arrows.onRelease"
       @pointerdown="focusBody"
       @paste="onPaste"
       @dragover="onDragOver"
@@ -2246,23 +1528,12 @@ useFocusRegion(props.pane.id, rootEl, {
         :style="drawPreviewStyle"
       ></div>
 
-      <!-- The in-flight Arrow: a dashed line from the source's centre to the
-           pointer. An overlay, not a cell, so it never reaches the undo history. -->
-      <svg
-        v-if="arrowPreviewLine"
-        data-testid="diagram-arrow-preview"
-        class="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
-      >
-        <line
-          :x1="arrowPreviewLine.x1"
-          :y1="arrowPreviewLine.y1"
-          :x2="arrowPreviewLine.x2"
-          :y2="arrowPreviewLine.y2"
-          class="stroke-accent-line"
-          stroke-width="1.5"
-          stroke-dasharray="4 3"
-        />
-      </svg>
+      <!-- The dots of the selected arrow and what a dragged end is aimed at. -->
+      <CanvasArrowOverlay
+        :data="arrowOverlay"
+        :ghosts="nextStep.ghosts.value"
+        :lit="middle.lit.value"
+      />
 
       <!-- Inline rename. Positioned over the node itself rather than in a
            dialog: renaming a box is a one-word edit, and moving the operator's
@@ -2271,16 +1542,24 @@ useFocusRegion(props.pane.id, rootEl, {
         v-if="rename"
         ref="renameEl"
         v-model="rename.value"
+        v-bind="renameLook"
         data-testid="diagram-rename-input"
-        class="absolute rounded border border-accent-line bg-surface px-1 text-center text-[12px] text-text outline-none"
-        :style="{
-          left: `${rename.left}px`,
-          top: `${rename.top}px`,
-          width: `${rename.width}px`,
-          height: `${rename.height}px`
-        }"
-        :aria-label="$t('diagramPane.rename')"
+        :placeholder="
+          rename.field === 'sub' ? $t('diagramPane.content.subtitlePlaceholder') : undefined
+        "
+        :aria-label="
+          $t(
+            rename.arrow
+              ? 'diagramPane.arrowText'
+              : rename.field === 'sub'
+                ? 'diagramPane.content.subtitleField'
+                : 'diagramPane.rename'
+          )
+        "
+        @pointerdown.stop
         @mousedown.stop
+        @dblclick.stop
+        @keydown.tab.prevent="tabRename($event.shiftKey)"
         @keydown.enter.prevent="commitRename"
         @keydown.esc.prevent="cancelRename"
         @blur="commitRename"
@@ -2361,11 +1640,54 @@ useFocusRegion(props.pane.id, rootEl, {
           :collapsed="panelCollapsed"
           :open="panelOpen"
           :layers="panelNodes.length > 0"
+          :actions="panelActions"
+          :run-open="runAnchor !== null"
+          @action="applyAction"
+          :content="content"
+          :icons-open="iconPicker !== null"
+          :max-height="panelRoom"
+          :text-open="boxText.openId.value === content?.id"
+          :links-open="links.openId.value === content?.id"
+          @run="boxRun.toggle"
+          @text="(button: HTMLElement) => boxText.toggle(content!.id!, button)"
+          @links="(button: HTMLElement) => links.toggle(content!.id!, button)"
+          @icons="toggleIcons"
+          @subtitle="openSubtitle"
           @change="applyStylePatch"
           @layer="applyLayerMove"
           @toggle="onPanelToggle"
         />
       </div>
+
+      <CanvasIconPicker
+        v-if="panelVisible && iconPicker"
+        :icons="CANVAS_ICON_PATHS"
+        :current="content?.icon"
+        :anchor="iconPicker"
+        @choose="chooseIcon"
+        @close="closeIcons"
+      />
+      <CanvasRunPicker
+        v-if="panelVisible && runAnchor"
+        :model="runState.model"
+        :effort="runState.effort"
+        :anchor="runAnchor"
+        @pick="boxRun.plan"
+        @close="boxRun.close"
+      />
+      <CanvasLinksPopover v-if="linksView" v-bind="linksView" v-on="links.on" />
     </div>
+    <CanvasTextSheet
+      v-if="boxText.view.value"
+      :key="boxText.view.value.id"
+      :view="boxText.view.value"
+      :field="boxText.field.value"
+      @fold="boxText.fold"
+      @edit="boxText.edit"
+      @write="boxText.writeBelow"
+      @type="boxText.type"
+      @keep="boxText.keepHere"
+      @leave="boxText.keep"
+    />
   </div>
 </template>

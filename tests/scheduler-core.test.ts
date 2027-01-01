@@ -38,6 +38,8 @@ const ALLOWED_VERBS = [
   'browser_screenshot',
   // Canvas map S-4: the picture of a board, a read.
   'view_canvas',
+  // Canvas links and texts S-1: a board as text, a read.
+  'read_canvas',
   'browser_console',
   'browser_wait_for',
   // T569 U2: the two live-panel verbs (page-class only for every caller).
@@ -77,6 +79,7 @@ const DENIED_VERBS = [
   'message_session',
   'memory_append',
   'draw_canvas',
+  'export_canvas',
   'create_worker',
   'orchestrator_arm',
   'orchestrator_disarm',

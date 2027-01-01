@@ -50,6 +50,14 @@ import {
   type CanvasNode
 } from '../canvas-core'
 import {
+  changePath,
+  checkCanvasPathPatch,
+  mergeCanvasPath,
+  readCanvasPath,
+  reverseArrow,
+  type CanvasPathPatch
+} from '../canvas-path'
+import {
   CANVAS_EDGE_STYLE,
   CANVAS_ICONS,
   CANVAS_SHAPE_CATALOG,
@@ -62,10 +70,21 @@ import {
 } from './canvas-shapes'
 import { buildCardAssetFilename, resolveCardAssetSource } from '../roadmap-core'
 import {
+  BOX_EXTRA_FIELD_HINTS,
+  BOX_EXTRA_FIELDS,
+  BOX_EXTRA_KEYS,
+  hasBoxRow,
+  holdsOperatorContent,
+  leastRowWidth,
+  ROW_HEIGHT,
+  writeBoxExtras
+} from '../../shared/canvas-box-extras'
+import {
   fullLayout,
   makeRoom,
   nodeSize,
   overlapsOf,
+  smallTextWidth,
   type LayoutBoard,
   type LayoutMode,
   type LayoutNode,
@@ -120,6 +139,7 @@ export type CanvasVerbCode =
   | 'ID_MINT_FAILED'
   | 'SOURCE_NOT_IMAGE'
   | 'SOURCE_NOT_ALLOWED'
+  | 'OPERATOR_OWNED'
 
 /**
  * U1's document-level codes → the verb's. Kept as one exhaustive table so a
@@ -301,6 +321,8 @@ export interface AppliedCanvasOp {
   /** `clear` only: how much of the agent's own drawing was removed. */
   removedNodes?: number
   removedEdges?: number
+  /** `clear` only: boxes left because they hold something of the operator's. */
+  kept?: string[]
 }
 
 export type ApplyCanvasOpsResult =
@@ -314,6 +336,8 @@ export type ApplyCanvasOpsResult =
       moved: string[]
       /** Pairs of ids of nodes, frames left out, that cover one another. */
       overlaps: [string, string][]
+      /** With `layout`: the arrows that lost a path made by hand. Empty when none did. */
+      pathsReset?: string[]
     }
   | CanvasVerbErr
 
@@ -338,6 +362,38 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
 }
 
+/** The node shape that takes a text, links and a planned model. */
+const CANVAS_BOX_SHAPE = 'box'
+
+const holdsTheirExtras = (node: CanvasNode): boolean =>
+  node.shape === CANVAS_BOX_SHAPE && holdsOperatorContent(node.props)
+
+/** The four fields of `add_node` / `update_node` that write a box's extras, applied to `props`. */
+function applyBoxFields(
+  shape: string,
+  raw: Record<string, unknown>,
+  props: Record<string, unknown> | undefined,
+  at: string
+): { props: Record<string, unknown> | undefined } | CanvasVerbErr {
+  const sent = BOX_EXTRA_FIELDS.filter((k) => raw[k] !== undefined)
+  if (sent.length === 0) return { props }
+  if (shape !== CANVAS_BOX_SHAPE) {
+    return deny(
+      'BAD_ARGS',
+      `${at}: only a ${CANVAS_BOX_SHAPE} takes ${sent.map((k) => JSON.stringify(k)).join(', ')} — this is a ${shape}`
+    )
+  }
+  const written = writeBoxExtras(props, raw)
+  if (!written.ok) return deny(written.code, `${at}: ${written.error}`)
+  return { props: written.props }
+}
+
+/** The least width the row of a box's extras needs, estimated. */
+const rowWidth = (props: Record<string, unknown> | undefined): number =>
+  leastRowWidth(props, smallTextWidth)
+
+const NO_BY = `"by" is stamped by the server — send ${BOX_EXTRA_FIELDS.map((k) => JSON.stringify(k)).join(', ')} without it`
+
 /** The keys each op declares. Anything else on the op object is `BAD_ARGS` —
  *  a typo'd field must not be silently ignored, or the agent believes it set
  *  something it did not. */
@@ -353,11 +409,24 @@ const OP_KEYS: Record<CanvasOpName, readonly string[]> = {
     'label',
     'props',
     'style',
-    'zIndex'
+    'zIndex',
+    ...BOX_EXTRA_FIELDS
   ],
-  add_edge: ['op', 'source', 'target', 'label', 'router', 'style'],
-  update_node: ['op', 'id', 'x', 'y', 'width', 'height', 'label', 'props', 'style', 'zIndex'],
-  update_edge: ['op', 'id', 'label', 'router', 'style'],
+  add_edge: ['op', 'source', 'target', 'label', 'router', 'style', 'path'],
+  update_node: [
+    'op',
+    'id',
+    'x',
+    'y',
+    'width',
+    'height',
+    'label',
+    'props',
+    'style',
+    'zIndex',
+    ...BOX_EXTRA_FIELDS
+  ],
+  update_edge: ['op', 'id', 'source', 'target', 'label', 'router', 'style', 'path'],
   remove_node: ['op', 'id'],
   remove_edge: ['op', 'id'],
   clear: ['op']
@@ -426,6 +495,13 @@ function checkProps(
       'BAD_PROPS',
       `${at}: "style" is not a prop — set it with the "style" field, which merges per key`
     )
+  }
+  if ('by' in props) return deny('BAD_PROPS', `${at}: ${NO_BY}`)
+  if (spec.name === CANVAS_BOX_SHAPE) {
+    const own = BOX_EXTRA_KEYS.find((k) => k in props)
+    if (own) {
+      return deny('BAD_PROPS', `${at}: "${own}" is not a prop — ${BOX_EXTRA_FIELD_HINTS[own]}`)
+    }
   }
   const undeclared = Object.keys(props).filter((k) => !spec.props.includes(k))
   if (undeclared.length > 0) {
@@ -733,6 +809,75 @@ function placeNodes(
   return direction
 }
 
+/** Bends sent for an arrow that is an elbow once the op is applied: it has no place for them. */
+function refuseBendsOnElbow(
+  patch: CanvasPathPatch,
+  props: Record<string, unknown> | undefined,
+  at: string
+): CanvasVerbErr | null {
+  const style = props?.style as Record<string, unknown> | undefined
+  if (!patch?.bends?.length || style?.line !== 'elbow') return null
+  return deny(
+    'BAD_ARGS',
+    `${at}: an elbow arrow takes no bends — set "line" to curve, straight or auto with them`
+  )
+}
+
+/** `layout` places the whole board again, so no path made by hand is kept. Says which were. */
+function resetPaths(edges: CanvasEdge[]): string[] {
+  const reset: string[] = []
+  edges.forEach((edge, i) => {
+    const props = changePath(edge.props, { kind: 'layout' })
+    if (props === edge.props) return
+    edges[i] = withProps(edge, props)
+    reset.push(edge.id)
+  })
+  return reset
+}
+
+/**
+ * Move the bends and runs of each arrow whose two shapes this call moved by the same amount. The
+ * bends a call sets are where it wants them already.
+ */
+function movePaths(
+  doc: CanvasDocument,
+  nodes: readonly CanvasNode[],
+  edges: CanvasEdge[],
+  bendsSet: ReadonlySet<string>
+): void {
+  const byId = (list: readonly CanvasNode[]): Map<string, CanvasNode> =>
+    new Map(list.map((n) => [n.id, n]))
+  const was = byId(doc.nodes)
+  const now = byId(nodes)
+  const offset = (id: string): { x: number; y: number } | null => {
+    const from = was.get(id)
+    const to = now.get(id)
+    return from && to ? { x: to.x - from.x, y: to.y - from.y } : null
+  }
+  const before = new Map(doc.edges.map((e) => [e.id, [e.source, e.target].sort().join('\0')]))
+  edges.forEach((edge, i) => {
+    // Only between the two shapes it joined before, whichever way round it goes now.
+    if (
+      bendsSet.has(edge.id) ||
+      before.get(edge.id) !== [edge.source, edge.target].sort().join('\0')
+    )
+      return
+    const source = offset(edge.source)
+    const target = offset(edge.target)
+    if (!source || !target) return
+    const props = changePath(edge.props, { kind: 'moved', source, target })
+    if (props !== edge.props) edges[i] = withProps(edge, props)
+  })
+}
+
+/** `edge` with `props`, its `props` key left where it is in the file. */
+function withProps(edge: CanvasEdge, props: Record<string, unknown> | undefined): CanvasEdge {
+  const next = { ...edge }
+  if (props === undefined) delete next.props
+  else next.props = props
+  return next
+}
+
 /**
  * Apply `ops` to `doc`, IN ORDER, all-or-nothing (§8.2, §8.3).
  *
@@ -785,8 +930,25 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
   // S-3: the names this call gave its nodes. Never written to the file.
   const keys = new Map<string, string>()
   const idOf = (ref: string): string => keys.get(ref) ?? ref
+  /** The arrows given bends by this call. */
+  const bendsSet = new Set<string>()
   const aroundIds = (around: unknown): unknown =>
     Array.isArray(around) ? around.map((v) => (typeof v === 'string' ? idOf(v) : v)) : around
+  /** Rule 8 for one end of an arrow, against the document as the preceding ops left it. */
+  const refuseEnd = (
+    ref: string,
+    end: 'source' | 'target',
+    at: string
+  ): CanvasVerbErr | undefined => {
+    const node = nodes.find((n) => n.id === idOf(ref))
+    if (!node) {
+      return deny('UNKNOWN_ID', `${at}: ${end} ${JSON.stringify(ref)} is not a node right now`)
+    }
+    if (isFrame(node)) {
+      return deny('BAD_ARGS', `${at}: ${end} is a frame; an arrow goes to a node inside it`)
+    }
+    return undefined
+  }
 
   for (let i = 0; i < rawOps.length; i++) {
     const raw = rawOps[i]
@@ -807,6 +969,7 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
         `${at}: "origin" is stamped by the server — this verb always writes origin "agent", and a caller-supplied origin is refused rather than overwritten`
       )
     }
+    if ('by' in raw) return deny('BAD_PROPS', `${at}: ${NO_BY}`)
     const declared = OP_KEYS[name]
     const stray = Object.keys(raw).filter((k) => !declared.includes(k))
     if (stray.length > 0) {
@@ -875,6 +1038,9 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
           if (isErr(checked)) return checked
           props = mergeNodeStyle(props, checked.style)
         }
+        const extras = applyBoxFields(spec.name, raw, props, at)
+        if (isErr(extras)) return extras
+        props = extras.props
         let zIndex: number | undefined
         if (raw.zIndex !== undefined) {
           const checked = checkZIndex(raw.zIndex, at, false)
@@ -903,7 +1069,8 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
               fontSize: (props?.style as { fontSize?: string } | undefined)?.fontSize,
               width: raw.width as number | undefined,
               height: raw.height as number | undefined,
-              defaultSize: spec.defaultSize
+              defaultSize: spec.defaultSize,
+              row: spec.name === CANVAS_BOX_SHAPE ? rowWidth(props) : 0
             })
           }
         }
@@ -929,14 +1096,8 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
           if (typeof v !== 'string' || v.length === 0) {
             return deny('BAD_ARGS', `${at}: add_edge requires a "${end}"`)
           }
-          // Rule 8, against the document AS IT STANDS after the preceding ops.
-          const node = nodes.find((n) => n.id === idOf(v))
-          if (!node) {
-            return deny('UNKNOWN_ID', `${at}: ${end} ${JSON.stringify(v)} is not a node right now`)
-          }
-          if (isFrame(node)) {
-            return deny('BAD_ARGS', `${at}: ${end} is a frame; an arrow goes to a node inside it`)
-          }
+          const refused = refuseEnd(v, end, at)
+          if (refused) return refused
         }
         if (raw.label !== undefined && typeof raw.label !== 'string') {
           return deny('BAD_ARGS', `${at}: "label" must be a string`)
@@ -950,8 +1111,16 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
           if (isErr(checked)) return checked
           props = mergeNodeStyle(undefined, checked.style)
         }
+        if (raw.path !== undefined) {
+          const checked = checkCanvasPathPatch(raw.path)
+          if ('code' in checked) return deny(checked.code, `${at}: ${checked.reason}`)
+          props = mergeCanvasPath(props, checked.patch)
+          const refused = refuseBendsOnElbow(checked.patch, props, at)
+          if (refused) return refused
+        }
         const id = nextId('e')
         if (isErr(id)) return id
+        if (readCanvasPath(props).bends) bendsSet.add(id)
         edges.push({
           id,
           source: idOf(raw.source as string),
@@ -972,9 +1141,18 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
         }
         const idx = nodes.findIndex((n) => n.id === id)
         if (idx < 0) return deny('UNKNOWN_ID', `${at}: no node ${JSON.stringify(id)}`)
-        const touched = ['x', 'y', 'width', 'height', 'label', 'props', 'style', 'zIndex'].filter(
-          (k) => raw[k] !== undefined
-        )
+        const fields = [
+          'x',
+          'y',
+          'width',
+          'height',
+          'label',
+          'props',
+          'style',
+          'zIndex',
+          ...BOX_EXTRA_FIELDS
+        ]
+        const touched = fields.filter((k) => raw[k] !== undefined)
         if (touched.length === 0) {
           return deny('BAD_ARGS', `${at}: update_node needs at least one field to change`)
         }
@@ -1011,12 +1189,15 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
             if (isErr(checked)) return checked
             // `props` REPLACES rather than merges: a merge has no way to express
             // "remove this key", and a silent merge is how stale props outlive
-            // the shape that read them. The one thing it keeps is `style`, which
-            // is not a prop: the `style` field is its only writer (T536 U3).
-            const oldStyle = node.props?.style
-            props = oldStyle === undefined ? checked.props : { ...checked.props, style: oldStyle }
+            // the shape that read them. What it keeps is what is not a prop:
+            // `style` (T536 U3) and a box's extras, each written by fields of its own.
+            const kept = ['style', ...BOX_EXTRA_KEYS].flatMap((k) =>
+              node.props?.[k] === undefined ? [] : [[k, node.props[k]]]
+            )
+            const replaced = { ...checked.props, ...Object.fromEntries(kept) }
+            props = replaced
             if (isFrame(node)) {
-              const framed = checkAround(aroundIds(props.around), nodes, node.id, at)
+              const framed = checkAround(aroundIds(replaced.around), nodes, node.id, at)
               if (isErr(framed)) return framed
               props = { ...props, around: framed.around }
             }
@@ -1028,6 +1209,13 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
             props = mergeNodeStyle(props, checked.style)
             propsChanged = true
           }
+        }
+        const extraFields = BOX_EXTRA_FIELDS.some((k) => raw[k] !== undefined)
+        if (extraFields) {
+          const extras = applyBoxFields(node.shape, raw, props, at)
+          if (isErr(extras)) return extras
+          props = extras.props
+          propsChanged = true
         }
         const next: CanvasNode = {
           ...node,
@@ -1048,6 +1236,16 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
           if (props === undefined) delete next.props
           else next.props = props
         }
+        // Only a call that writes extras sizes for their row: the first one makes the box a
+        // row higher, and any one of them may need it wider. A size the caller gave stays.
+        if (extraFields) {
+          const size = specFor(node.shape)?.defaultSize ?? { width: 0, height: 0 }
+          if (raw.height === undefined && !hasBoxRow(node.props) && hasBoxRow(next.props)) {
+            next.height = (node.height ?? size.height) + ROW_HEIGHT
+          }
+          const least = Math.ceil(rowWidth(next.props) / 2) * 2
+          if (raw.width === undefined && least > (next.width ?? size.width)) next.width = least
+        }
         nodes[idx] = next
         applied.push({ op: name, id })
         break
@@ -1060,7 +1258,9 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
         }
         const idx = edges.findIndex((e) => e.id === id)
         if (idx < 0) return deny('UNKNOWN_ID', `${at}: no edge ${JSON.stringify(id)}`)
-        const touched = ['label', 'router', 'style'].filter((k) => raw[k] !== undefined)
+        const touched = ['source', 'target', 'label', 'router', 'style', 'path'].filter(
+          (k) => raw[k] !== undefined
+        )
         if (touched.length === 0) {
           return deny('BAD_ARGS', `${at}: update_edge needs at least one field to change`)
         }
@@ -1069,23 +1269,57 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
             return deny('BAD_ARGS', `${at}: "${key}" must be a string`)
           }
         }
-        let merged: Record<string, unknown> | undefined
+        // Moving an end takes what `add_edge` takes: a node id or a key of this call. A
+        // repeated arrow and a loop are accepted here as they are there.
+        const ends: { source?: string; target?: string } = {}
+        for (const end of ['source', 'target'] as const) {
+          const v = raw[end]
+          if (v === undefined) continue
+          if (typeof v !== 'string' || v.length === 0) {
+            return deny('BAD_ARGS', `${at}: "${end}" must be a node id or a key of this call`)
+          }
+          const refused = refuseEnd(v, end, at)
+          if (refused) return refused
+          ends[end] = idOf(v)
+        }
+        // Both ends swapped is a reversal, as the pane's "Reverse arrow" makes it; what the
+        // same op sends of `style` or `path` is applied to the arrow turned round.
+        const { source, target } = edges[idx]
+        const reversal = ends.source === target && ends.target === source && source !== target
+        let props = reversal ? reverseArrow(edges[idx]).props : edges[idx].props
+        const moved = (ends.source ?? source) !== source || (ends.target ?? target) !== target
+        if (moved && !reversal) props = changePath(props, { kind: 'end' })
         if (raw.style !== undefined) {
           const checked = checkStyle(CANVAS_EDGE_STYLE, 'an edge', raw.style, at)
           if (isErr(checked)) return checked
-          merged = mergeNodeStyle(edges[idx].props, checked.style)
+          props = mergeNodeStyle(props, checked.style)
+          if ('line' in checked.style) {
+            const line = (checked.style.line ?? 'auto') as 'auto' | 'straight' | 'curve' | 'elbow'
+            props = changePath(props, { kind: 'line', line })
+          }
+        }
+        if (raw.path !== undefined) {
+          const checked = checkCanvasPathPatch(raw.path)
+          if ('code' in checked) return deny(checked.code, `${at}: ${checked.reason}`)
+          props = mergeCanvasPath(props, checked.patch)
+          const refused = refuseBendsOnElbow(checked.patch, props, at)
+          if (refused) return refused
+          if (checked.patch?.bends?.length) bendsSet.add(id)
+        }
+        // A label that goes takes its stored place with it.
+        if (typeof raw.label === 'string' && raw.label.trim() === '') {
+          props = mergeCanvasPath(props, { labelAt: null })
         }
         const nextEdge: CanvasEdge = {
           ...edges[idx],
+          ...ends,
           ...(raw.label === undefined ? {} : { label: raw.label as string }),
           ...(raw.router === undefined ? {} : { router: raw.router as string })
         }
         // Assigned (not spread) so an existing `props` keeps its key position in
-        // the file, and removed only when the style merge emptied it.
-        if (raw.style !== undefined) {
-          if (merged === undefined) delete nextEdge.props
-          else nextEdge.props = merged
-        }
+        // the file, and removed only when a merge emptied it.
+        if (props === undefined) delete nextEdge.props
+        else nextEdge.props = props
         edges[idx] = nextEdge
         applied.push({ op: name, id })
         break
@@ -1098,6 +1332,12 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
         }
         const idx = nodes.findIndex((n) => n.id === id)
         if (idx < 0) return deny('UNKNOWN_ID', `${at}: no node ${JSON.stringify(id)}`)
+        if (holdsTheirExtras(nodes[idx])) {
+          return deny(
+            'OPERATOR_OWNED',
+            `${at}: node ${JSON.stringify(id)} holds a text, a link or a model of the operator's, so a session cannot remove it`
+          )
+        }
         nodes.splice(idx, 1)
         // CASCADE (§8.2): every edge touching the node goes with it, whatever
         // its origin. An edge cannot outlive its endpoint — a dangling edge is
@@ -1133,7 +1373,9 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
         // empty canvas writes to a new `path`.
         const beforeNodes = nodes.length
         const beforeEdges = edges.length
-        const kept = nodes.filter((n) => n.origin !== 'agent')
+        // A box holding something of the operator's stays too, whoever drew it.
+        const theirs = nodes.filter(holdsTheirExtras).map((n) => n.id)
+        const kept = nodes.filter((n) => n.origin !== 'agent' || holdsTheirExtras(n))
         const keptIds = new Set(kept.map((n) => n.id))
         nodes.splice(0, nodes.length, ...kept)
         // An operator edge whose endpoint was one of the agent's nodes cannot
@@ -1145,7 +1387,8 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
         applied.push({
           op: name,
           removedNodes: beforeNodes - nodes.length,
-          removedEdges: beforeEdges - edges.length
+          removedEdges: beforeEdges - edges.length,
+          ...(theirs.length === 0 ? {} : { kept: theirs })
         })
         break
       }
@@ -1154,6 +1397,9 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
 
   // S-3 runs once, on the board as it stands after every op.
   const direction = placeNodes(doc, nodes, edges, layout, specFor)
+  // Arrows spec S-6: what the call did to the shapes, done to the paths shaped by hand.
+  const pathsReset = layout ? resetPaths(edges) : undefined
+  if (!layout) movePaths(doc, nodes, edges, bendsSet)
 
   // FINAL GATE: U1's validator is the authority on what a document is (origin,
   // duplicate ids, dangling edges, label length, node/edge caps). Running it
@@ -1173,6 +1419,7 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
     doc: validated.doc,
     applied,
     keys: Object.fromEntries(keys),
+    ...(pathsReset ? { pathsReset } : {}),
     moved: final
       .filter((n) => {
         const old = was.get(n.id)
