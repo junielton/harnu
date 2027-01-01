@@ -28,6 +28,7 @@ interface Thread {
   over?: Record<string, unknown>
   reviewer?: string
   sandbox?: string
+  policy?: string
 }
 
 let h: CodexHarness
@@ -80,7 +81,7 @@ async function setUp(lookAgainMs?: number): Promise<void> {
     const t = open[id]
     c.reply({
       ...h.codex.threadAnswer(id, t?.status ?? IDLE),
-      approvalPolicy: 'on-request',
+      approvalPolicy: t?.policy ?? 'on-request',
       approvalsReviewer: t ? (t.reviewer ?? 'auto_review') : 'user',
       sandbox: { type: t ? (t.sandbox ?? 'workspaceWrite') : 'readOnly' }
     })
@@ -147,6 +148,139 @@ const asks = (threadId: string): AdapterEvent[] => {
   s.askCommand(9, threadId)
   return h.of('approval.requested')
 }
+
+describe('a read-only session, and what ran in a conversation of its before Harnu set it', () => {
+  const MAYBE = { readOnlySoFar: 'maybe-not' }
+  const idAt = (ms: number, n = 0): string => codexId(Date.now() + ms, n)
+  const soFar = (): unknown[] =>
+    told().filter((t) => 'readOnlySoFar' in ((t as unknown[])[1] as object))
+  /** What the config gives it: everything, and nobody is asked. */
+  const NEVER = { sandbox: 'dangerFullAccess', policy: 'never' }
+
+  it.each([
+    ['one that asks', { sandbox: 'workspaceWrite' }],
+    ['one that never asks', NEVER]
+  ])('a turn that ended in the gap, in %s: the row says it may have written', async (_, config) => {
+    await launch('read-only')
+    const id = idAt(1000)
+    await gap(() => void (open[id] = { turnAt: Date.now() + 1000, ...config }))
+    expect(boundTo()).toEqual(['thr-1', id])
+    await vi.waitFor(() => expect(open[id].sandbox).toBe('readOnly'))
+    await tick(20)
+    expect(soFar()).toEqual([[id, MAYBE]])
+    // It is read-only from here on, and still the row says what was.
+    s.startTurn(id, 'n2')
+    s.endTurn(id, 'n2')
+    await tick(20)
+    expect(h.of('session.metadata.updated').at(-1)!.metadata).not.toMatchObject({
+      readOnly: 'can-write'
+    })
+    expect(soFar()).toHaveLength(1)
+  })
+
+  it('one that runs yet: the row says it can write, and after it that it may have', async () => {
+    await launch('read-only')
+    const id = idAt(1000)
+    await gap(() => void (open[id] = { status: ACTIVE, turnAt: Date.now() + 1000, ...NEVER }))
+    await vi.waitFor(() => expect(told()).toContainEqual([id, { readOnly: 'can-write' }]))
+    open[id].status = IDLE
+    s.endTurn(id, 'n1')
+    await vi.waitFor(() =>
+      expect(h.of('session.metadata.updated').at(-1)!.metadata).toEqual({ readOnly: 'holds' })
+    )
+    expect(soFar()).toEqual([[id, MAYBE]])
+  })
+
+  it('one whose config is read-only too: nothing is said', async () => {
+    await launch('read-only')
+    const id = idAt(1000)
+    await gap(
+      () => void (open[id] = { turnAt: Date.now() + 1000, sandbox: 'readOnly', reviewer: 'user' })
+    )
+    expect(boundTo()).toEqual(['thr-1', id])
+    await tick(20)
+    expect(told()).toEqual([])
+  })
+
+  it('of an Ask session: nothing is said of read-only', async () => {
+    await launch()
+    const id = idAt(1000)
+    await gap(() => void (open[id] = { turnAt: Date.now() + 1000, ...NEVER }))
+    await tick(20)
+    expect(soFar()).toEqual([])
+  })
+
+  it('one the row does not go to, as a later one is on screen', async () => {
+    await launch('read-only')
+    const [a, b] = [idAt(1000, 1), idAt(2000, 2)]
+    await gap(() => {
+      open[a] = { turnAt: Date.now() + 1000, ...NEVER }
+      open[b] = { turnAt: Date.now() + 4000, sandbox: 'readOnly', reviewer: 'user' }
+    })
+    await vi.waitFor(() => expect(soFar()).toEqual([[b, MAYBE]]))
+  })
+
+  it('one Codex cannot describe, and a list it does not give', async () => {
+    await launch('read-only')
+    h.codex.on('thread/loaded/list', (c) => c.fail('no'))
+    await gap(() => undefined)
+    await vi.waitFor(() => expect(soFar()).toEqual([['thr-1', MAYBE]]))
+  })
+
+  it('a later /new ends it: Harnu saw all of that one', async () => {
+    await launch('read-only')
+    const id = idAt(1000)
+    await gap(() => void (open[id] = { turnAt: Date.now() + 1000, ...NEVER }))
+    await vi.waitFor(() => expect(soFar()).toHaveLength(1))
+    open['new-2'] = {}
+    s.threadStarted('new-2')
+    await vi.waitFor(() => expect(soFar().at(-1)).toEqual(['new-2', { readOnlySoFar: 'held' }]))
+  })
+
+  it('a first prompt that is faster than Harnu: nobody can say, so the row does', async () => {
+    await launch('read-only')
+    let reply: () => void = () => {}
+    const answer = h.codex.scripted('thread/settings/update')
+    h.codex.on('thread/settings/update', (c) => void (reply = () => answer(c)))
+    open['new-1'] = { ...NEVER }
+    s.threadStarted('new-1')
+    await tick()
+    open['new-1'].status = ACTIVE
+    s.startTurn('new-1', 'n1')
+    await tick()
+    reply()
+    await vi.waitFor(() => expect(soFar()).toEqual([['new-1', MAYBE]]))
+  })
+})
+
+describe('the settings of a /new that went with the connection', () => {
+  const lostWith = async (posture: Posture, turnAt: (now: number) => number): Promise<string> => {
+    await launch(posture)
+    const id = codexId(Date.now() + 1000)
+    const answer = h.codex.scripted('thread/settings/update')
+    h.codex.on('thread/settings/update', (c) => c.fail('no'))
+    open[id] = { sandbox: 'dangerFullAccess' }
+    s.threadStarted(id)
+    await vi.waitFor(() => expect(boundTo()).toEqual(['thr-1', id]))
+    await tick(20)
+    h.codex.on('thread/settings/update', answer)
+    await gap(() => void (open[id].turnAt = turnAt(Date.now())))
+    await vi.waitFor(() => expect(open[id].reviewer).toBe('user'))
+    await tick(20)
+    return id
+  }
+
+  it('a turn ran there in the gap: the row says what may have happened', async () => {
+    const id = await lostWith('read-only', (now) => now + 1000)
+    expect(told()).toContainEqual([id, { requestsSeen: 'not-all' }])
+    expect(told()).toContainEqual([id, { readOnlySoFar: 'maybe-not' }])
+  })
+
+  it('no turn ran there since: nothing more is said', async () => {
+    await lostWith('read-only', (now) => now - 60_000)
+    expect(JSON.stringify(told())).not.toMatch(/not-all|maybe-not/)
+  })
+})
 
 describe('a conversation of /new that Harnu did not hear of', () => {
   it('asks the operator, and the row goes to it when it starts to work', async () => {

@@ -137,4 +137,17 @@ describe('a read-only session', () => {
     wrapper!.unmount()
     expect(hover('reviewed').find('[data-test="session-read-only"]').exists()).toBe(false)
   })
+
+  it('warns that it may have written, and does not say so twice while it can', async () => {
+    const sessions = seed()
+    const signal = { nativeId: 'plain', noSignal: false, unknown: false, readOnly: true }
+    sessions.applySessionSignal({ ...signal, mayHaveWritten: true })
+    const card = hover('plain')
+    const lines = (): string[] => card.findAll('[data-test="session-warning"]').map((l) => l.text())
+    expect(lines()).toEqual([en.sessionLimits.readOnlyMayHaveWritten])
+    expect(card.find('[data-test="session-read-only"]').exists()).toBe(true)
+    sessions.applySessionSignal({ ...signal, mayHaveWritten: true, canWrite: true })
+    await card.vm.$nextTick()
+    expect(lines()).toEqual([en.sessionLimits.readOnlyCanWrite])
+  })
 })
