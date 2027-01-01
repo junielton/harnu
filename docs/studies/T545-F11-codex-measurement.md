@@ -11,10 +11,13 @@ Procedure of the live run: `scripts/perf/live-run.md`.
 - **Every Codex job is inside both limits** of the perf suite (50 ms in one go, 250 ms of CPU).
 - **Claude is as fast as before.** Its counters are the same with Codex's code in and its flag on (table below).
 - **The app's second rule is not met, and this is for the operator to weigh.** The plan for Copilot (D-5) also asked that the
-  main thread be at most 1 percentage point busier. With five Codex sessions at full work it was 9.0 % busy, against
-  1.5 % in a window where nothing ran. Codex's own code is 0.6 to 0.8 points of it. See [Main thread](#main-thread).
-- **Found: the sidebar stalls when one folder holds many Codex sessions.** With 1,000 in one folder, each change of a
-  session's state held the window's thread for 120 to 165 ms (medians), at most 0.65 s. See [The window](#the-window). Not fixed here.
+  main thread be at most 1 percentage point busier than with the flag off. With five Codex sessions at full work it was 9.0 %
+  busy, against 1.5 % in a window where nothing ran. Codex's own code is 0.6 to 0.8 points of it.
+- **Codex costs the main thread less than Claude Code does.** A second session measured the same work in both: 7.1 % with five
+  Codex sessions, 15.9 % with five Claude Code sessions. See [Main thread](#main-thread).
+- **Found: the sidebar stalls when one folder shows about 1,000 sessions, of any client.** They have to be from the last 48
+  hours, or the sidebar set to show all. Each change of a session's state then held the window's thread for 120 to 165 ms
+  (medians), at most 0.65 s in these runs. See [The window](#the-window). Not fixed here.
 - **On Windows, Harnu cannot reach Codex as it is built today.** See [Windows](#windows).
 
 ## The live run
@@ -43,7 +46,18 @@ Claude's part of the fleet was the reference one, 10,000 transcripts. Off and on
 ### Main thread
 
 An "off" window has no session at work, so the 7.4 points are the price of five busy sessions, not of Codex against
-another client. Busy Claude sessions were not measured, so there is no such comparison.
+another client. **The second session that checked this unit measured that** (2027-01-01, head `779d9579d`, this Mac), with the
+real programs on fake models and the same circle of work. One minute each, by turns; the share is that of 38 steady seconds:
+
+| At work                              | Runs | Turns per session | Main thread busy, mean (range) | Main-thread stalls            |
+| ------------------------------------ | ---- | ----------------- | ------------------------------ | ----------------------------- |
+| nothing                              | 2    | -                 | 0.5 %                          | 0                             |
+| five Codex sessions                  | 3    | 38                | 7.1 % (7.0 to 7.2)             | 0                             |
+| five Claude Code sessions, Codex off | 3    | 35 to 36          | 15.9 % (14.8 to 16.6)          | 4, of at most 52 ms, no owner |
+
+Two differences remain: each client had its own fake model, and Codex's folder showed about 1,000 rows against Claude's 50,
+which does not favour Codex. Their raw files are not in this repository. D-5's rule compares with the flag off, which is an
+idle window here and there, so it still fails. D-5 also asks for runs of 15 minutes; these are shorter.
 
 - **Codex's JavaScript** is 0.6 to 0.8 points: a 15 s CPU profile has the sockets of all five sessions at 0.75 % with
   everything they cause (`live/on-prof.main-profile.txt`). All that it saw was 3 %.
@@ -64,10 +78,17 @@ change. What changes with the number of rows, 70 s each:
 | 50 Codex threads, five sessions at work                | 0                      | -      | 92           | 213 ms | 9.8 %      |
 | 1,000 Claude sessions, one growing twice a second, off | 22                     | 61 ms  | 48           | 81 ms  | 4.8 %      |
 
-So the row count is the cause of the long ones, and Claude's rows cost too. The two clients are not compared like for like:
-five Codex sessions change state far more often than one growing transcript. The stalls that no owner has come with any
-change on a fleet of 10,000 transcripts. Typing in a terminal waits behind these stalls, so a heavy Codex user with one
-large folder would feel them. It needs a card of its own.
+So the row count is the cause of the long ones, and Claude's rows cost too. The two clients are not compared like for like here:
+five Codex sessions change state far more often than one growing transcript. The second session saw the same with Claude only and
+Codex off: 61 such stalls in 41 s, median 215 ms, worst 2.4 s, a profiler running for part of it.
+
+**It takes rows that are shown.** The sidebar shows the sessions of the last 48 hours unless **Show sessions within** is set to
+something else. All sessions here were new. With 1,000 Claude sessions dated 12 days back the second session got 50 rows and no
+such stall. So it needs about 1,000 recent sessions in one folder, or that setting on **All**.
+
+The stalls that no owner has come with any
+change on a fleet of 10,000 transcripts. Typing in a terminal waits behind these stalls, so a user with such a
+folder would feel them. It needs a card of its own.
 
 Raw files: [`T545-F11/`](T545-F11/). `live/on-trial.*`, `on-few-threads.*` and `off-claude-rows.*` are the three rows above,
 `live/*.busy.json` the busy share every 1.5 s.
@@ -134,9 +155,10 @@ or 8 ms more. **All 24 cases match in both**, those of Copilot and Antigravity i
 ## Findings
 
 1. **The sidebar draws every row of a folder on each change** (`SidebarFolder.vue`, no virtual list). Long stalls from about
-   1,000 rows in one folder. Applies to every client.
+   1,000 shown rows in one folder, of any client.
 2. **Codex cannot run on Windows as Harnu is built** (next section). For card BUG-43.
-3. **The main thread's share with five busy sessions** is over D-5's 1 point. Most of it is outside JavaScript.
+3. **The main thread's share with five busy sessions** is over D-5's 1 point. Most of it is outside
+   JavaScript, and five Claude Code sessions cost about twice as much.
 4. **`main/antigravity-sessions-refresh` has an unsteady file count**, so `reference-fleet.mjs` ends with `COUNTERS_UNSTABLE`
    for every branch until that case is made steady.
 

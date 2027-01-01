@@ -180,7 +180,8 @@ The Codex jobs are in `tests/perf/codex-cases.ts` (T545 F11):
 | `main/codex-headless-parse`   | `adapter:codex.headless-parse` | no automation runs on Codex yet     |
 
 `events` holds all that comes in on a session's socket: every frame's parsing, the deltas that are dropped, and
-what the kept ones do. A page of the listing is parsed there and turned into rows under `list`. The owner is set
+what the kept ones do before the handler returns. What goes on after an awaited answer runs later and has no Codex
+owner: a stall there is named by its stack, or not at all. A page of the listing is parsed there and turned into rows under `list`. The owner is set
 for a chunk of the socket, not for a frame: the monitor forgets spans under 1 ms, and a flood is many short frames.
 
 An owner times the synchronous part of a segment only (`withOwner`): the `hooks.json` parse inside a launch or a
