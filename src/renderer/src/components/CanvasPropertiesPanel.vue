@@ -59,7 +59,15 @@ const props = withDefaults(
     /** The buttons of the Actions group, which is last. */
     actions?: readonly CanvasAction[]
     /** Only boxes are selected: offer the Content group (canvas shapes S-1). */
-    content?: { icon: string | null | undefined; single: boolean } | null
+    content?: {
+      icon: string | null | undefined
+      single: boolean
+      /** The one selected box, and whether its text is a newer Harnu's. */
+      id?: string | null
+      foreign?: boolean
+    } | null
+    /** The selected box's text is open. */
+    textOpen?: boolean
     /** The icon popover is open. */
     iconsOpen?: boolean
     /** The room the panel has in its pane; past it the panel scrolls. */
@@ -70,6 +78,7 @@ const props = withDefaults(
     edgeOnly: false,
     actions: () => [],
     content: null,
+    textOpen: false,
     iconsOpen: false,
     maxHeight: undefined
   }
@@ -83,9 +92,18 @@ const emit = defineEmits<{
   /** The Icon button, which the popover opens beside and gives the focus back to. */
   icons: [button: HTMLElement]
   subtitle: []
+  /** The Text button, which gets the focus back when the text is folded. */
+  text: [button: HTMLElement]
 }>()
 
 const { t } = useI18n()
+
+const textOff = computed(() => !props.content?.single || !!props.content.foreign)
+const textTitle = computed(() => {
+  if (!props.content?.single) return t('diagramPane.text.many')
+  if (props.content.foreign) return t('diagramPane.text.foreign')
+  return t(props.textOpen ? 'diagramPane.text.fold' : 'diagramPane.text.open')
+})
 
 /** The two keys of an arrow's heads share one group, "Heads". */
 const HEAD_KEYS = ['startHead', 'endHead'] as const
@@ -210,7 +228,7 @@ const WIDE_IDLE = 'text-text-2 hover:bg-surface-2 hover:text-text'
       :aria-label="$t('diagramPane.style.panel')"
       class="flex min-h-0 w-[184px] flex-col gap-2 overflow-y-auto rounded border border-border bg-surface p-2 shadow-pop"
     >
-      <!-- Content (canvas shapes S-1): a box's icon and subtitle. -->
+      <!-- Content (canvas shapes S-1, links S-2): a box's icon, subtitle and text. -->
       <div v-if="content" data-testid="canvas-content" class="flex flex-col gap-1">
         <span class="eyebrow text-text-4">{{ $t('diagramPane.content.group') }}</span>
         <div class="grid grid-cols-2 gap-0.5">
@@ -252,6 +270,17 @@ const WIDE_IDLE = 'text-text-2 hover:bg-surface-2 hover:text-text'
             @click="content.single && emit('subtitle')"
           >
             {{ $t('diagramPane.content.subtitle') }}
+          </button>
+          <button
+            data-testid="canvas-content-text"
+            type="button"
+            :class="[WIDE, textOff ? 'cursor-default text-text-disabled' : WIDE_IDLE]"
+            :title="textTitle"
+            :aria-label="textTitle"
+            :aria-disabled="textOff"
+            @click="textOff || emit('text', $event.currentTarget as HTMLElement)"
+          >
+            {{ $t('diagramPane.text.button') }}
           </button>
         </div>
       </div>

@@ -1000,6 +1000,11 @@ textarea,
   letter-spacing: 0 !important;
 }
 
+/* The text button in a box's row (design.md §6, "The row of a box"). */
+.x6-node [data-canvas-text-button]:hover > rect {
+  fill: var(--color-surface-2);
+}
+
 /* The path in progress (canvas map S-2, `design.md` §6 "Board look"): the dashes of an arrow or
  * of a shape's border move one period (10 + 14), from the arrow's start to its end and clockwise
  * round a shape. Only the cells `canvas-motion.ts` marks move, so a board full of them stays calm;

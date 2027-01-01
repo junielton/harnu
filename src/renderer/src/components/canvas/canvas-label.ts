@@ -105,6 +105,8 @@ function layoutOf(node: Node, part: BoxPart, fontFamily: string): BoxLayout {
     icon: part.icon,
     subtitle: part.subtitle,
     align: part.align,
+    // Only that there is a row matters here: it takes its height from the content.
+    ...(part.row ? { row: 0 } : {}),
     measure: measureWith(fontSize, fontFamily, 600),
     measureSub: measureWith(SUB_FONT_SIZE, fontFamily)
   })

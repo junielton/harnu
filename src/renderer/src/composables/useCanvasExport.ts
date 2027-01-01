@@ -1,23 +1,14 @@
+/**
+ * The pane's ways out (design.md §6 "Diagram pane → Export menu"): the board as the pane shows
+ * it, unsaved edits and a name being typed included, drawn off screen and copied or saved. It
+ * never writes the board file and never marks it dirty.
+ */
 import { ref, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import type { CanvasDocument } from '../../../main/canvas-core'
 import type { CanvasExportChoice } from '../components/CanvasExportMenu.vue'
 import { drawBoardPicture } from '../lib/canvas-picture'
 import { useUiStore } from '../stores/ui'
-import type { CanvasDocument } from '../../../main/canvas-core'
-
-/** The two ways a board leaves the pane (design.md §6, "Diagram pane → Export menu"). */
-export interface CanvasExportOptions {
-  /** End a field that is open, so what it holds is in the picture. */
-  commitRename: () => void
-  /** The board the pane shows, as it is on disk; nothing while none is ready. */
-  board: () => CanvasDocument | null
-  /** The board as the pane shows it, unsaved edits and the live stacking included. */
-  draft: (base: CanvasDocument) => CanvasDocument
-  filePath: () => string
-  boardDir: () => string
-  /** The name of a saved file, for the toast. */
-  fileName: (path: string) => string
-}
 
 /** What the toast says of each way out. */
 const EXPORT_SAID: Record<CanvasExportChoice, { done: string; failed: string }> = {
@@ -26,29 +17,31 @@ const EXPORT_SAID: Record<CanvasExportChoice, { done: string; failed: string }> 
   svg: { done: 'diagramPane.export.svgSaved', failed: 'diagramPane.export.svgSaveFailed' }
 }
 
-export function useCanvasExport(options: CanvasExportOptions): {
-  exporting: Ref<boolean>
-  exportBoard: (choice: CanvasExportChoice) => Promise<void>
-} {
+export function useCanvasExport(options: {
+  /** End an open field first, keeping what it holds. */
+  endVisit: () => void
+  /** The board as it stands, or `null` while there is none. */
+  draft: () => CanvasDocument | null
+  filePath: () => string
+  dirname: (path: string) => string
+  basename: (path: string) => string
+}): { exporting: Ref<boolean>; exportBoard: (choice: CanvasExportChoice) => Promise<void> } {
   const { t } = useI18n()
   const ui = useUiStore()
   const exporting = ref(false)
 
-  /**
-   * The board as the pane shows it, unsaved edits and a name being typed included, drawn off
-   * screen and copied or saved. It never writes the board file and never marks it dirty.
-   */
   async function exportBoard(choice: CanvasExportChoice): Promise<void> {
-    options.commitRename()
-    const base = options.board()
-    if (!base || exporting.value) return
+    options.endVisit()
+    if (exporting.value) return
+    const doc = options.draft()
+    if (!doc) return
     exporting.value = true
     const path = options.filePath()
     const said = EXPORT_SAID[choice]
     try {
       const picture = await drawBoardPicture({
-        doc: options.draft(base),
-        dir: options.boardDir(),
+        doc,
+        dir: options.dirname(path),
         size: 'export',
         ...(choice === 'svg' ? { format: 'svg' as const } : {})
       })
@@ -65,7 +58,7 @@ export function useCanvasExport(options: CanvasExportOptions): {
         ui.pushToast({
           kind: 'success',
           title: t(said.done),
-          description: options.fileName(res.saved),
+          description: options.basename(res.saved),
           timeoutMs: 2500
         })
       }

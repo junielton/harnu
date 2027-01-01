@@ -14,6 +14,7 @@ import {
   type ShallowRef
 } from 'vue'
 import { ObjectExt, type Cell, type Graph, type Node } from '@antv/x6'
+import { textIsForeign } from '../../../shared/canvas-box-extras'
 import { boxIconOf, grownBoxSize, withBoxIcon } from '../components/canvas/canvas-box-content'
 import {
   contentOfNode,
@@ -28,6 +29,10 @@ export interface CanvasContentState {
   /** The icon every selected box has, `null` for none; `undefined` when they differ. */
   icon: string | null | undefined
   single: boolean
+  /** The one selected box, `null` with more. */
+  id: string | null
+  /** That box's text is not a list: a newer Harnu made it. */
+  foreign: boolean
 }
 
 export function useCanvasContent(options: {
@@ -63,7 +68,13 @@ export function useCanvasContent(options: {
     const nodes = boxes.value
     if (nodes.length === 0) return null
     const icons = new Set(nodes.map((n) => boxIconOf(propsOfData(n.getData()))))
-    return { icon: icons.size === 1 ? [...icons][0] : undefined, single: nodes.length === 1 }
+    const only = nodes.length === 1 ? nodes[0] : null
+    return {
+      icon: icons.size === 1 ? [...icons][0] : undefined,
+      single: only !== null,
+      id: only?.id ?? null,
+      foreign: only !== null && textIsForeign(propsOfData(only.getData()))
+    }
   })
 
   const iconPicker = shallowRef<HTMLElement | null>(null)

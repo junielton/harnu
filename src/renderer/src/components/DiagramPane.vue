@@ -16,8 +16,10 @@ import { Minus, Plus, Redo2, RotateCcw, Save, Scan, Shapes, Undo2 } from '@lucid
 import { ObjectExt, type Cell, type Graph, type Node } from '@antv/x6'
 import CanvasToolbar from './CanvasToolbar.vue'
 import CanvasExportMenu from './CanvasExportMenu.vue'
+import CanvasTextSheet from './CanvasTextSheet.vue'
 import { useCanvasExport } from '../composables/useCanvasExport'
 import { useCanvasNextStep } from '../composables/useCanvasNextStep'
+import { useCanvasSheet } from '../composables/useCanvasSheet'
 import CanvasPropertiesPanel from './CanvasPropertiesPanel.vue'
 import CanvasArrowOverlay from './CanvasArrowOverlay.vue'
 import { useHelpersStore, type AnyHelperPane } from '../stores/helpers'
@@ -530,7 +532,7 @@ const {
   rename,
   renameLook,
   startRename,
-  commitRename,
+  commitRename: commitName,
   cancelRename,
   tabRename,
   fieldAt,
@@ -539,7 +541,28 @@ const {
   placeTextOnDoubleClick,
   endPlaceTextBatch
 } = text
-watch(text.pending, (pending) => (visitPending.value = pending), { flush: 'sync' })
+/** Keep whatever is being written: a name, a label or a part of a box's text. */
+function commitRename(): void {
+  commitName()
+  boxText.keep()
+}
+const boxText = useCanvasSheet({
+  graph,
+  rootEl,
+  bodyEl,
+  hostEl,
+  tool: () => activeTool.value,
+  words: () => ({ open: t('diagramPane.text.open'), fold: t('diagramPane.text.fold') }),
+  endVisit: commitName,
+  keepSelection: selection.keepThroughRelease,
+  focusBoard: focusBody,
+  inFlight: () => gestures.inFlight() || arrows.inFlight()
+})
+watch(
+  () => text.pending.value || boxText.pending.value,
+  (pending) => (visitPending.value = pending),
+  { flush: 'sync' }
+)
 
 const gestures = useCanvasGestures({
   graph,
@@ -640,7 +663,7 @@ const clipboard = useCanvasClipboard({
   graph,
   rootEl,
   hostEl,
-  renaming: () => rename.value !== null || iconPicker.value !== null,
+  renaming: () => rename.value !== null || iconPicker.value !== null || boxText.holdsFocus(),
   filePath: () => filePath.value,
   assets: () => assetsId,
   draft: (stack) =>
@@ -666,15 +689,6 @@ const clipboard = useCanvasClipboard({
     ui.pushToast({ kind: 'warning', title: t('diagramPane.clipboard.leftOut', { n }) })
 })
 
-const { exporting, exportBoard } = useCanvasExport({
-  commitRename,
-  board: () => (state.value.status === 'ready' ? doc.value : null),
-  draft: (base) => currentDraft(base, undefined, 'live') as CanvasDocument,
-  filePath: () => filePath.value,
-  boardDir: () => dirname(filePath.value),
-  fileName: basename
-})
-
 useCanvasKeys({
   graph,
   bodyEl,
@@ -682,6 +696,7 @@ useCanvasKeys({
   setToolState,
   // The icon popover keeps the board's keys to itself, as a field does.
   renaming: () => rename.value !== null || iconPicker.value !== null,
+  escape: boxText.escape,
   save: () => void save(),
   undo: onUndo,
   redo: onRedo,
@@ -898,13 +913,13 @@ function onUndo(): void {
   arrows.cancel()
   // An open field ends first, so its visit is the step taken back.
   commitRename()
-  graph.value?.undo()
+  boxText.takeBack(() => graph.value?.undo())
   refreshHistoryFlags()
 }
 function onRedo(): void {
   arrows.cancel()
   commitRename()
-  graph.value?.redo()
+  boxText.takeBack(() => graph.value?.redo())
   refreshHistoryFlags()
 }
 
@@ -1000,6 +1015,7 @@ async function load(path: string, fit: boolean): Promise<void> {
   }
   // The board a field was open on is being replaced: nothing of it is written.
   dropRename()
+  boxText.discard()
   doc.value = res.doc
   assetsId = res.assets
   images.value = await resolveImages(res.doc, dirname(res.path))
@@ -1010,6 +1026,7 @@ async function load(path: string, fit: boolean): Promise<void> {
   // wait a tick anyway so a first mount measures a laid-out container.
   await nextTick()
   await draw(res.doc, fit)
+  boxText.reloaded()
   // The board on screen is now exactly the file on disk: no unsaved edits, and
   // an undo history that would otherwise describe a document that no longer
   // exists (§7.3 case A).
@@ -1241,6 +1258,17 @@ async function save(): Promise<void> {
 
 provide(CANVAS_POPOVER_SAVE, () => void save())
 
+const { exporting, exportBoard } = useCanvasExport({
+  endVisit: commitRename,
+  draft: () =>
+    state.value.status === 'ready' && doc.value
+      ? (currentDraft(doc.value, undefined, 'live') as CanvasDocument)
+      : null,
+  filePath: () => filePath.value,
+  dirname,
+  basename
+})
+
 // ── Toolbar placement (design.md §6 "Diagram pane → Toolbar") ────────────
 const clusterEl = ref<HTMLElement | null>(null)
 const toolbarEl = ref<HTMLElement | null>(null)
@@ -1361,7 +1389,7 @@ useFocusRegion(props.pane.id, rootEl, {
   <div
     ref="rootEl"
     data-testid="diagram-pane"
-    class="flex h-full w-full flex-col overflow-hidden bg-bg group/pane no-default-ring"
+    class="relative flex h-full w-full flex-col overflow-hidden bg-bg group/pane no-default-ring"
     :data-focus-region="pane.id"
     :aria-label="$t('diagramPane.label')"
   >
@@ -1648,6 +1676,8 @@ useFocusRegion(props.pane.id, rootEl, {
           :content="content"
           :icons-open="iconPicker !== null"
           :max-height="panelRoom"
+          :text-open="boxText.openId.value === content?.id"
+          @text="(button: HTMLElement) => boxText.toggle(content!.id!, button)"
           @icons="toggleIcons"
           @subtitle="openSubtitle"
           @change="applyStylePatch"
@@ -1665,5 +1695,17 @@ useFocusRegion(props.pane.id, rootEl, {
         @close="closeIcons"
       />
     </div>
+    <CanvasTextSheet
+      v-if="boxText.view.value"
+      :key="boxText.view.value.id"
+      :view="boxText.view.value"
+      :field="boxText.field.value"
+      @fold="boxText.fold"
+      @edit="boxText.edit"
+      @write="boxText.writeBelow"
+      @type="boxText.type"
+      @keep="boxText.keepHere"
+      @leave="boxText.keep"
+    />
   </div>
 </template>
