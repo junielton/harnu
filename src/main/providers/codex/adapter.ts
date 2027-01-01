@@ -289,14 +289,15 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter & 
       )
     })
     const { command, socketPath } = terminal!
-    return {
+    const unlisted = await prober.unlistedFlags()
+    return withOwner(adapterOwner(CODEX_PROVIDER_ID, 'launch'), 'job', () => ({
       nativeId,
       spec: {
         command,
         args: codexTerminalArgs({
           socketPath,
           nativeId,
-          options: codexCatalogArgs(req.options ?? {}, await prober.unlistedFlags()),
+          options: codexCatalogArgs(req.options ?? {}, unlisted),
           ...(req.extraArgs ? { extraArgs: req.extraArgs } : {}),
           ...(req.prompt ? { prompt: req.prompt } : {})
         }),
@@ -304,7 +305,7 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter & 
         env: {},
         secretEnv: []
       }
-    }
+    }))
   }
 
   return {

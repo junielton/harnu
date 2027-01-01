@@ -1,0 +1,22 @@
+03:58:13 load  1.32 2.37 4.20  codex 3 | Electron:70741:229.2 OrbStack:70745:267.6 Electron:70887:121.8
+03:58:28 load  1.17 2.29 4.14  codex 2 |
+03:58:43 load  1.28 2.26 4.09  codex 15 | Electron:70887:81.1
+03:58:58 load  1.52 2.26 4.06  codex 15 |
+03:59:13 load  2.28 2.39 4.08  codex 13 | opendirectoryd:367:61.6 Electron:70741:87.7 OrbStack:70745:68.4
+03:59:28 load  5.08 3.04 4.28  codex 12 | opendirectoryd:367:60.2
+03:59:43 load  6.35 3.41 4.39  codex 12 | opendirectoryd:367:62.1 Electron:70887:53.3
+03:59:58 load  7.17 3.75 4.49  codex 12 | opendirectoryd:367:66.3 Electron:70887:84.6 node:92702:58.2
+04:00:13 load  6.69 3.81 4.50  codex 12 | opendirectoryd:367:77.5 Electron:70887:86.7
+04:00:28 load  6.09 3.82 4.49  codex 12 | opendirectoryd:367:69.6 Electron:70887:137.1
+04:00:43 load  6.37 4.00 4.55  codex 13 | Electron:70887:103.2
+04:00:58 load  5.27 3.87 4.49  codex 13 | Electron:70887:97.9
+04:01:13 load  4.52 3.78 4.45  codex 13 | Electron:70887:81.3
+04:01:29 load  4.23 3.74 4.42  codex 13 | Electron:70887:74.2
+04:01:44 load  4.02 3.72 4.40  codex 13 |
+04:01:59 load  4.83 3.90 4.45  codex 13 |
+04:02:14 load  4.39 3.85 4.43  codex 12 | Electron:70887:63.7
+04:02:29 load  3.64 3.71 4.36  codex 12 | Electron:70887:51.1
+04:02:44 load  4.36 3.87 4.41  codex 12 | Electron:70887:100.8
+04:02:59 load  5.25 4.10 4.48  codex 12 | Electron:70887:75.2
+04:03:14 load  5.29 4.16 4.50  codex 24 | Electron:70887:87.6
+04:03:29 load  6.07 4.38 4.57  codex 18 |

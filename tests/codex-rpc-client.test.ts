@@ -589,7 +589,7 @@ describe('after a drop', () => {
 describe('the default opener', () => {
   it('connects over the socket path', async () => {
     const opened: Array<{ url: string; createConnection: () => unknown }> = []
-    const connect = vi.fn(() => ({}))
+    const connect = vi.fn(() => new EventEmitter())
     vi.resetModules()
     vi.doMock('node:net', () => ({ connect, default: { connect } }))
     vi.doMock('ws', () => ({

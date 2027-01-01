@@ -22,6 +22,11 @@
  * 10th (bound, but `agy` never wrote it), and 15 launched rows still held. The same worst case as
  * Copilot's; no real heavy Antigravity fleet has been measured. The app itself keeps at most 4,096
  * bound conversations per client (`own-session-ledger.ts`), so this is above what it can hold.
+ *
+ * T545 F11: a case that measures the Codex adapter asks for its threads (`{ codex: true }`): 10,000 as
+ * Codex 0.180.0 lists them, newest first, 15 of them live. Codex reads its own store and answers from
+ * it, so nothing is written to disk: the fixture is what the answers are made of. The same worst case
+ * again; no real heavy Codex fleet has been measured.
  */
 
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -49,6 +54,10 @@ export interface ScaleSpec {
   antigravitySessions: number
   /** Antigravity rows Harnu launched and still holds. */
   antigravityLive: number
+  /** Threads in Codex's own store (built only with `{ codex: true }`). */
+  codexSessions: number
+  /** Codex sessions Harnu launched and still holds, each on a server of its own. */
+  codexLive: number
 }
 
 export const REFERENCE_SCALE: ScaleSpec = {
@@ -61,7 +70,9 @@ export const REFERENCE_SCALE: ScaleSpec = {
   copilotSessions: 10_000,
   copilotLive: 15,
   antigravitySessions: 10_000,
-  antigravityLive: 15
+  antigravityLive: 15,
+  codexSessions: 10_000,
+  codexLive: 15
 }
 
 /** The spec at `factor` of the reference scale; every dimension keeps at least 1 (live sessions at least 3). */
@@ -77,7 +88,9 @@ export function scaled(spec: ScaleSpec, factor: number): ScaleSpec {
     copilotSessions: f(spec.copilotSessions),
     copilotLive: f(spec.copilotLive, 3),
     antigravitySessions: f(spec.antigravitySessions),
-    antigravityLive: f(spec.antigravityLive, 3)
+    antigravityLive: f(spec.antigravityLive, 3),
+    codexSessions: f(spec.codexSessions),
+    codexLive: f(spec.codexLive, 3)
   }
 }
 
@@ -113,6 +126,10 @@ export interface ScaleFixture {
   antigravityOwned: OwnedConversation[]
   /** The newest of them: the launched rows Harnu still holds. */
   antigravityLiveIds: string[]
+  /** What Codex lists, newest first. Empty unless the fixture was built with `{ codex: true }`. */
+  codexThreads: CodexListedThread[]
+  /** The newest of them: the sessions Harnu still holds. */
+  codexLiveIds: string[]
   cleanup(): Promise<void>
 }
 
@@ -121,6 +138,8 @@ export interface FixtureOptions {
   copilot?: boolean
   /** Build the Antigravity conversations too (T545 E10). */
   antigravity?: boolean
+  /** Make the Codex threads too (T545 F11). */
+  codex?: boolean
   /**
    * Build here instead of a fresh temp dir: an empty or missing directory, for a fleet a live run
    * keeps (`scripts/perf/materialize-fleet.mjs`, which checks the path first).
@@ -151,6 +170,58 @@ export const copilotIdOf = (n: number): string =>
 /** An Antigravity conversation id, deterministic in `n` and never equal to a Copilot one. */
 export const antigravityIdOf = (n: number): string =>
   `${hex(n, 8)}-a000-4000-8000-${hex(n * 104729 + 7, 12)}`
+
+/** A Codex thread id, deterministic in `n` and UUIDv7-shaped, as Codex makes them. */
+export const codexIdOf = (n: number): string =>
+  `${hex(n, 8)}-c0de-7000-8000-${hex(n * 104729 + 7, 12)}`
+
+/** One thread as `thread/list` of Codex 0.180.0 answers it (`evals/t545-codex/results/0.180.0/transcripts/`). */
+export type CodexListedThread = ReturnType<typeof codexThread>
+
+/** Every 50th thread's preview is a long first prompt: Codex sends it whole. */
+const LONG_PREVIEW = 'Read the plan and do what it says.\n'.repeat(230)
+
+function codexThread(n: number, cwd: string) {
+  const id = codexIdOf(n)
+  const at = Date.UTC(2026, 11, 1, 9) / 1000 - n * 60
+  return {
+    id,
+    environments: null,
+    extra: null,
+    sessionId: id,
+    forkedFromId: null,
+    attachedToThreadId: null,
+    parentThreadId: null,
+    preview: n % 50 === 0 ? LONG_PREVIEW : `Run the tests of slice ${n} and fix what fails`,
+    ephemeral: false,
+    section: null,
+    sectionEnteredAt: null,
+    projectId: null,
+    historyMode: 'paginated',
+    modelProvider: 'openai',
+    model: 'gpt-6-sol',
+    reasoningEffort: null,
+    createdAt: at - 30,
+    updatedAt: at,
+    recencyAt: at,
+    status: { type: 'notLoaded' },
+    path: `/home/dev/.codex/sessions/2026/12/01/rollout-2026-12-01T09-00-00-${id}.jsonl`,
+    cwd,
+    cliVersion: '0.180.0',
+    originator: 'harnu',
+    source: 'vscode',
+    canAcceptDirectInput: null,
+    threadSource: null,
+    agentNickname: null,
+    agentRole: null,
+    gitInfo: { sha: hex(n, 40), branch: `card/T${100 + (n % 60)}-slice`, originUrl: null },
+    // Every 10th has no name: its row is titled by its first prompt.
+    name: n % 10 === 0 ? null : `Session ${n}`,
+    daybreakEnabled: null,
+    daybreakProgramPropagationEnrolled: null,
+    turns: []
+  }
+}
 
 /**
  * Antigravity's `brain/`: one folder per conversation with a small file in it. Every 10th bound
@@ -327,6 +398,12 @@ export async function buildScaleFixture(
       )
     : { owned: [], live: [] }
 
+  const codexThreads = opts.codex
+    ? Array.from({ length: spec.codexSessions }, (_, n) =>
+        codexThread(n, worktrees[n % worktrees.length].path)
+      )
+    : []
+
   return {
     spec,
     home,
@@ -338,6 +415,8 @@ export async function buildScaleFixture(
     antigravityBrainRoot,
     antigravityOwned: antigravity.owned,
     antigravityLiveIds: antigravity.live,
+    codexThreads,
+    codexLiveIds: codexThreads.slice(0, spec.codexLive).map((t) => t.id),
     slugs,
     knownSessionIds,
     liveSessionIds,

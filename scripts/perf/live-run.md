@@ -86,6 +86,32 @@ kill "$(cat /tmp/harnu-d8-static.pid)"
 
 Run 3 to 5 three times per configuration (`off-1..3`, `on-1..3`), alternating, in the same hour.
 
+## Codex (T545 F11)
+
+Steps 1, 2, 4 and 5 are the same. Codex runs for real with the fake model of `evals/t545-codex`, so nobody signs in
+and nothing of `~/.codex` is read. `SPIKE_DIR` is a new scratch folder with a short path, `MOCK_PORT` a free port:
+
+```bash
+export SPIKE_DIR=/tmp/f11 MOCK_PORT=48611
+FOLDER=/tmp/f11-project && git init -q "$FOLDER" && mkdir -p "$SPIKE_DIR"
+MOCK_LOG=/dev/null node evals/t545-codex/mock-llm.mjs > "$SPIKE_DIR/mock.out" 2>&1 & echo $! > "$SPIKE_DIR/mock.pid"
+node scripts/perf/live-run-codex.mjs seed --folder "$FOLDER" --threads 1000   # prints CODEX_HOME
+```
+
+The folder is a real repository of its own, as the fleet's worktrees are not ones that git reads. `seed` fills the store with 1,000 threads that real Codex wrote, as many as Harnu lists. Launch with that
+`CODEX_HOME` in both configurations, and `HARNU_EXPERIMENTAL_CLIENTS=codex` for "on". The user data folder needs a
+short path too: a session's socket lives in it, and a socket path holds about 100 bytes. With the window up, run
+the collector of step 4 and, for "on", the sessions beside it:
+
+```bash
+node scripts/perf/live-run-codex.mjs work --folder "$FOLDER" --user-data "$UD" --sessions 5 --minutes 5 \
+  --out <run folder> --label on-1
+```
+
+It opens the sessions with Harnu's `create_session` and keeps each in a turn: 20 tool calls, a 400-delta answer, a
+patch and a command that prints 400 KB, in a circle. A stall no owner claims is named by its stack, so read those
+lines too: a frame that leads to `src/main/providers/codex` or `ws` is Codex's. Stop the fake model by its pid.
+
 ## Dry run, 2026-12-11
 
 At 0.25 scale with the flag off, 3 minutes (the procedure, not a measurement). Machine: Apple M5 Pro,

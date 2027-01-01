@@ -309,8 +309,9 @@ It judges by your own `auto_review.policy` if your Codex settings have one, neve
   parked the session or you restarted Harnu, a click on its row, **Done** in a walk or a comment on a page opens it, and its requests come
   to you. It then uses the network and more folders if your Codex settings allow that. A message from another session
   opens no Codex session: it waits until you do.
-- **You also answer in a conversation you open in its terminal** with `/new`, `/clear`, `/fork` or `/resume`. One of `/new` or `/clear` works in the
-  folder without the network, plus any folders that `writable_roots` in your Codex settings names. `/fork` and `/resume` keep the sandbox
+- **You also answer in a conversation you open in its terminal** with `/new`, `/clear`, `/fork` or `/resume`. In a session an
+  agent started, until you open it again, one of `/new` or `/clear` works in the folder without the network, plus any folders that
+  `writable_roots` in your Codex settings names. In one you started, it has what your Codex settings say, or Read only if you chose that. `/fork` and `/resume` keep the sandbox
   the conversation had. What you send before Harnu has set a new conversation up follows your own Codex settings, and so does all you open
   there once Harnu [cannot connect again](#when-a-model-may-still-answer). The conversation is yours: other sessions cannot message it.
 - **A saved "don't ask again" answer still counts**, see below: such a command runs outside the folder with no question, not even to the

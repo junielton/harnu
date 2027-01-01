@@ -117,7 +117,9 @@ deterministically, and never committed.
 Claude fixture exactly as before. A case that sets `fixture: { antigravity: true }` gets Antigravity
 conversations (T545 E10): 10,000 bound to Harnu, a `brain/<id>/` folder for all but every 10th, and 15 held by
 a launched row. That is above what the app holds (it keeps at most 4,096 bound conversations per client,
-`own-session-ledger.ts`). `scripts/perf/reference-fleet.mjs` runs the suite at a pinned commit, folds
+`own-session-ledger.ts`). A case that sets `fixture: { codex: true }` gets Codex threads (T545 F11): 10,000 as
+`thread/list` answers them, 15 of them live. They are not on disk: Codex reads its own store, and a scripted
+app-server (`tests/fakes/codex-server.ts`) answers for it. `scripts/perf/reference-fleet.mjs` runs the suite at a pinned commit, folds
 several runs into medians, and compares two folds (`--compare`).
 
 **An adapter must** be measured on the reference fleet before its feature flag is lifted (spec §5.12, plan
@@ -146,7 +148,8 @@ never reported as Claude's or as unowned. The scheme is `adapter:<provider>.<job
 (ADR-0028 §10): for Copilot, `list`, `boot-watch`, `hook:<event>` and `headless-parse`; for Antigravity,
 `list`, `boot-watch`, `hook:<event>`, `launch` and, on Windows, `hook-check`
 (`tests/stall-owner-adapter.test.ts`, `tests/antigravity-hook-check.test.ts`); the own-session ledger adds
-`boot-check` and `ledger-save`. Each Antigravity job
+`boot-check` and `ledger-save`; for Codex, `list`, `events`, `launch`, `boot-watch`, `hook:<event>` and
+`headless-parse`. Each Antigravity job
 has a perf case in `tests/perf/antigravity-cases.ts` (T545 E10):
 
 | Case                                | Owner                              | Runs                 |
@@ -164,6 +167,21 @@ has a perf case in `tests/perf/antigravity-cases.ts` (T545 E10):
 The first listing is boot work with its own file (`tests/perf/antigravity-first-listing.perf.ts`), judged by its
 busy run only. The last three are the own-session ledger (`own-session-ledger.ts`, T545 E5), run at its cap of 4,096
 conversations. Its file holds every client, so reading it names no adapter.
+
+The Codex jobs are in `tests/perf/codex-cases.ts` (T545 F11):
+
+| Case                          | Owner                          | Runs                                |
+| ----------------------------- | ------------------------------ | ----------------------------------- |
+| `main/codex-sessions-refresh` | `adapter:codex.list`, `events` | every 30 s                          |
+| `main/codex-event-burst`      | `adapter:codex.events`         | once per chunk of a server's socket |
+| `main/codex-launch`           | `adapter:codex.launch`         | once per launch                     |
+| `main/codex-boot-watch`       | `adapter:codex.boot-watch`     | once per launch                     |
+| `main/codex-guard-hook`       | `adapter:codex.hook:<event>`   | once per patch, where the hook runs |
+| `main/codex-headless-parse`   | `adapter:codex.headless-parse` | no automation runs on Codex yet     |
+
+`events` holds all that comes in on a session's socket: every frame's parsing, the deltas that are dropped, and
+what the kept ones do. A page of the listing is parsed there and turned into rows under `list`. The owner is set
+for a chunk of the socket, not for a frame: the monitor forgets spans under 1 ms, and a flood is many short frames.
 
 An owner times the synchronous part of a segment only (`withOwner`): the `hooks.json` parse inside a launch or a
 refresh sits after an `await` in the shared config reader, so a stall there is named by the sampled stack.

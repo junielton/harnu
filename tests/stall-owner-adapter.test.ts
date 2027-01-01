@@ -19,7 +19,15 @@ vi.mock('../src/main/providers/copilot/headless-output', async (importOriginal) 
   }
 })
 
+vi.mock('electron', () => ({ app: { getPath: () => '/ud', getVersion: () => '0.0.0' } }))
+
 import { adapterOwner, spans } from '../src/main/monitor/stall-owner'
+import { Server } from 'node:http'
+import { WebSocketServer } from 'ws'
+import { guardVerdict } from '../src/main/providers/codex/guard'
+import { createCodexListing } from '../src/main/providers/codex/listing'
+import { createCodexRpcClient } from '../src/main/providers/codex/rpc-client'
+import { codexHarness } from './helpers/codex-harness'
 import { refreshProviderSessions } from '../src/main/adapter-sessions'
 import {
   normalizeCopilotHook,
@@ -184,6 +192,129 @@ describe('Antigravity work runs under adapter owners (T545 E10)', () => {
       }
     } as never)
     expect(ownerSince(t0)).toBe('adapter:antigravity.launch')
+  })
+})
+
+describe('Codex work runs under adapter owners (T545 F11)', () => {
+  // Not each frame by itself: a flood is thousands of spans too short for the span ring to keep.
+  it.skipIf(process.platform === 'win32')(
+    'a flood of short frames from its server is adapter:codex.events',
+    async () => {
+      const dir = mkRealTmp('cx-')
+      const path = join(dir, 's')
+      const server = new Server()
+      const wss = new WebSocketServer({ server })
+      const FRAMES = 200
+      const frame = JSON.stringify({ method: 'thread/status/changed', params: {} })
+      wss.on('connection', (ws, req) => {
+        ws.on('message', () => {
+          // One write, so the frames arrive together.
+          req.socket.cork()
+          for (let n = 0; n < FRAMES; n++) ws.send(frame)
+          req.socket.uncork()
+        })
+      })
+      await new Promise<void>((resolve) => server.listen(path, resolve))
+      let heard = 0
+      let t0 = 0
+      let done: () => void = () => undefined
+      const all = new Promise<void>((resolve) => (done = resolve))
+      const client = createCodexRpcClient({
+        socketPath: path,
+        handshake: async () => {},
+        onNotification: () => {
+          t0 ||= performance.now()
+          busy(0.3)
+          if (++heard === FRAMES) done()
+        },
+        onServerRequest: () => {},
+        log: { info: () => {}, warn: () => {}, error: () => {} }
+      })
+      try {
+        await client.connect()
+        client.notify('go')
+        await all
+        await new Promise((r) => setImmediate(r))
+        expect(ownerSince(t0)).toBe('adapter:codex.events')
+      } finally {
+        client.close()
+        wss.close()
+        server.closeAllConnections()
+        server.close()
+        await rm(dir, { recursive: true, force: true })
+      }
+    }
+  )
+
+  it('reading a page of its sessions is adapter:codex.list', async () => {
+    const thread = {
+      id: ID,
+      cwd: '/work/example-web',
+      updatedAt: 1,
+      get name() {
+        busy(30)
+        return 'A session'
+      }
+    }
+    const ask = async <T>(): Promise<T> => ({ data: [thread], nextCursor: null }) as T
+    const listing = createCodexListing({ running: () => ask, borrow: (use) => use(ask) })
+    const t0 = performance.now()
+    expect(await listing.list({})).toHaveLength(1)
+    expect(ownerSince(t0)).toBe('adapter:codex.list')
+  })
+
+  it('building the terminal of a launch is adapter:codex.launch', async () => {
+    const { adapter } = await codexHarness()
+    let t0 = 0
+    await adapter.launch({
+      harnuSessionId: 'row-1',
+      cwd: '/work/example-web',
+      posture: 'ask',
+      // The command is built last, so the clock starts again at each read.
+      get extraArgs() {
+        t0 = performance.now()
+        busy(30)
+        return ['--no-alt-screen']
+      }
+    })
+    expect(t0).toBeGreaterThan(0)
+    expect(ownerSince(t0)).toBe('adapter:codex.launch')
+  })
+
+  it('a guard hook is adapter:codex.hook:<event>, before and after its question', async () => {
+    const TOKEN = 'owner-test-token'
+    const s = await startHookServer(() => {}, TOKEN, {
+      toolGuard: (p) =>
+        p === 'codex'
+          ? () => {
+              busy(30)
+              return Promise.resolve('{}')
+            }
+          : null
+    })
+    close = s.close
+    let t0 = performance.now()
+    const res = await fetch(`http://127.0.0.1:${s.port}/agent/codex/${TOKEN}/preToolUse`, {
+      method: 'POST',
+      body: '{}'
+    })
+    expect(res.status).toBe(200)
+    expect(ownerSince(t0)).toBe('adapter:codex.hook:preToolUse')
+
+    await guardVerdict(
+      {
+        tool_name: 'apply_patch',
+        session_id: ID,
+        get cwd() {
+          t0 = performance.now()
+          busy(30)
+          return '/work/example-web'
+        },
+        tool_input: { command: '*** Begin Patch\n*** Add File: a.txt\n+a\n*** End Patch' }
+      },
+      async () => '/work/example-web'
+    )
+    expect(ownerSince(t0)).toBe('adapter:codex.hook:preToolUse')
   })
 })
 

@@ -656,7 +656,8 @@ from the spike:
   `adapter:<provider>.<job>`, built by `adapterOwner(provider, job)` in `src/main/monitor/stall-owner.ts`, with
   the owner kind `job`, so the System Monitor shows it with the labels it already has. The jobs today are `list`
   (the session listing, its 30 s timer included), `boot-watch` (one tick of a session's boot watch),
-  `hook:<event>` (one hook request on `/agent/<provider>/…`, parsed, normalized and handed on),
+  `hook:<event>` (one hook request on `/agent/<provider>/…`, parsed, normalized and handed on; for a guard hook,
+  parsed and judged), `events` (one chunk of a server's socket: its frames parsed, filtered and handed on),
   `headless-parse` (reading an automation run's output), `launch` (building a launch), `hook-check` (a client's hook self-check), `boot-check` (the check at
   start that each kept session still exists) and `ledger-save` (writing the kept sessions; both from
   `own-session-ledger.ts`, T545 E10). Reading that file is one job for every client, so its owner is

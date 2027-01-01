@@ -1,0 +1,46 @@
+{
+  "label": "baseline",
+  "ref": "2c812e7c3",
+  "sha": "2c812e7c3195c0d200d0b665872a76d12a709774",
+  "dirty": false,
+  "node": "v24.21.0",
+  "os": "macOS 26.7.3 (arm64)",
+  "cpu": "Apple M5 Pro",
+  "cores": 18,
+  "memoryGb": 64,
+  "env": {},
+  "overlaid": [],
+  "deps": "linked from the measuring checkout (identical package-lock.json)",
+  "runs": [
+    {
+      "n": 1,
+      "started": "2027-01-01T07:35:40.555Z",
+      "loadavg": [3.31, 2.98, 3.06],
+      "exitCode": 1
+    },
+    {
+      "n": 2,
+      "started": "2027-01-01T07:38:08.271Z",
+      "loadavg": [2.78, 3.05, 3.08],
+      "exitCode": 1
+    },
+    {
+      "n": 3,
+      "started": "2027-01-01T07:40:33.612Z",
+      "loadavg": [2.43, 2.77, 2.96],
+      "exitCode": 1
+    },
+    {
+      "n": 4,
+      "started": "2027-01-01T07:42:57.012Z",
+      "loadavg": [4.02, 3.27, 3.13],
+      "exitCode": 1
+    },
+    {
+      "n": 5,
+      "started": "2027-01-01T07:45:21.184Z",
+      "loadavg": [3.71, 3.45, 3.22],
+      "exitCode": 1
+    }
+  ]
+}

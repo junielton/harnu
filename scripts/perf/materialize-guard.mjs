@@ -2,7 +2,7 @@
  * Where a materialized reference fleet may be written (T545 D8, plan Task 4). A live run points
  * Harnu's HOME and COPILOT_HOME at the fleet, so writing it into the operator's real Claude or
  * Copilot folders would mix 10,000 fake sessions into their real ones. Refused: the real home itself,
- * anything under `<home>/.claude` or `<home>/.copilot` (symlinks resolved), and a directory that
+ * anything under `<home>/.claude`, `<home>/.copilot` or `<home>/.codex` (symlinks resolved), and a directory that
  * already holds files.
  */
 import { existsSync, readdirSync, realpathSync } from 'node:fs'
@@ -32,7 +32,7 @@ export function refuseFleetOut(out, realHome) {
   const target = realish(out)
   const home = realish(realHome)
   if (target === home) return `Refusing ${out}: that is your home directory.`
-  for (const name of ['.claude', '.copilot']) {
+  for (const name of ['.claude', '.copilot', '.codex']) {
     const real = realish(resolve(home, name))
     if (inside(target, real)) return `Refusing ${out}: it is inside your real ${name} folder.`
   }

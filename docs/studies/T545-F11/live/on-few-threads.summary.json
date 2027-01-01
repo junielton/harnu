@@ -1,0 +1,50 @@
+{
+  "label": "on-few-threads",
+  "title": "Harnu",
+  "minutes": 1.2,
+  "samples": 48,
+  "mainBusyPctMean": 10.818749999999996,
+  "rendererBusyPctMean": 9.752083333333333,
+  "busyApprox": false,
+  "lastStalls": {
+    "main": {
+      "over50": 3,
+      "over100": 1,
+      "over250": 1,
+      "offenders": [
+        {
+          "owner": "unattributed",
+          "ownerKind": "unattributed",
+          "count": 3,
+          "totalMs": 485,
+          "worstMs": 356
+        }
+      ],
+      "busyPct": 1.5,
+      "busyApprox": false
+    },
+    "renderer": {
+      "over50": 98,
+      "over100": 35,
+      "over250": 1,
+      "offenders": [
+        {
+          "owner": "unattributed",
+          "ownerKind": "unattributed",
+          "count": 97,
+          "totalMs": 9201,
+          "worstMs": 379
+        },
+        {
+          "owner": "event:claude:hook",
+          "ownerKind": "event",
+          "count": 1,
+          "totalMs": 96,
+          "worstMs": 96
+        }
+      ],
+      "busyPct": 9,
+      "busyApprox": true
+    }
+  }
+}
