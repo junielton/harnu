@@ -178,11 +178,19 @@ The Codex jobs are in `tests/perf/codex-cases.ts` (T545 F11):
 | `main/codex-boot-watch`       | `adapter:codex.boot-watch`     | once per launch                     |
 | `main/codex-guard-hook`       | `adapter:codex.hook:<event>`   | once per patch, where the hook runs |
 | `main/codex-headless-parse`   | `adapter:codex.headless-parse` | no automation runs on Codex yet     |
+| none (see below)              | `adapter:codex.events`         | every 5 s, in doubt only            |
 
 `events` holds all that comes in on a session's socket: every frame's parsing, the deltas that are dropped, and
 what the kept ones do before the handler returns. What goes on after an awaited answer runs later and has no Codex
 owner: a stall there is named by its stack, or not at all. A page of the listing is parsed there and turned into rows under `list`. The owner is set
 for a chunk of the socket, not for a frame: the monitor forgets spans under 1 ms, and a flood is many short frames.
+
+The last row is a session's look for what its terminal opened while the connection was down (`lookForMissed` in
+`providers/codex/session.ts`). It is repeated 5 s after a look that left something open, until Codex says all, takes
+Harnu's settings, or the session moves on or closes. Each look asks that session's own server for its open threads, and for
+one or two answers more on each thread Harnu does not know yet: a few small frames, parsed under `events`, which
+`main/codex-event-burst` covers with thousands. It has no cap and no backoff on purpose. Until it ends, a model may answer in the
+operator's place in a conversation there, and a longer wait makes that time longer.
 
 An owner times the synchronous part of a segment only (`withOwner`): the `hooks.json` parse inside a launch or a
 refresh sits after an `await` in the shared config reader, so a stall there is named by the sampled stack.
