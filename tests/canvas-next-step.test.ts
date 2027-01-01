@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest'
-import { ghostPlaces, type Direction } from '../src/renderer/src/components/canvas/canvas-next-step'
+import {
+  ghostPlaces,
+  takesElbow,
+  type Direction
+} from '../src/renderer/src/components/canvas/canvas-next-step'
 import type { DrawnRect } from '../src/renderer/src/components/canvas/canvas-edit'
 
 /** Where the ghosts of the next step go (canvas arrows S-7): one pure function, no graph. */
@@ -96,5 +100,28 @@ describe('keeps clear of shapes', () => {
       }
     }
     expect(shown, 'the scatter leaves room often enough to prove something').toBeGreaterThan(100)
+  })
+})
+
+describe('the line of an arrow to the left', () => {
+  const from = { ...FROM, outline: 'rect' as const }
+  const to = (x: number, y: number) => ({ ...rect(x, y), outline: 'rect' as const })
+
+  it('is an elbow while it goes out of the left side and into the right side', () => {
+    expect(takesElbow(from, to(-236, 0), [])).toBe(true)
+    expect(takesElbow(from, to(-236, -100), [])).toBe(true)
+    expect(takesElbow(from, to(-2396, 0), [])).toBe(true)
+    // Further off up or down than across, it would go out of the top.
+    expect(takesElbow(from, to(-236, -250), [])).toBe(false)
+  })
+
+  it('stays automatic when the elbow would cross a shape', () => {
+    // In the gap, on the level line.
+    expect(takesElbow(from, to(-236, 0), [rect(-60, 20, 20, 20)])).toBe(false)
+    // On the upright run, halfway.
+    expect(takesElbow(from, to(-236, -100), [rect(-60, -40, 20, 20)])).toBe(false)
+    // Beside the line, and against it without crossing.
+    expect(takesElbow(from, to(-236, 0), [rect(-60, 60, 20, 20)])).toBe(true)
+    expect(takesElbow(from, to(-236, 0), [rect(-60, 30, 20, 20)])).toBe(true)
   })
 })

@@ -3077,16 +3077,6 @@ test.describe('canvas arrows by hand (S-2)', () => {
 
     await test.step('the ghost line is the arrow that gets made', async () => {
       /** Points along a drawn path, on screen. */
-      const along = (drawn: Locator, count: number): Promise<Point[]> =>
-        drawn.evaluate((el, samples) => {
-          const path = el as unknown as SVGPathElement
-          const m = path.getScreenCTM()!
-          const total = path.getTotalLength()
-          return Array.from({ length: samples + 1 }, (_, i) => {
-            const p = path.getPointAtLength((total * i) / samples)
-            return { x: p.x * m.a + p.y * m.c + m.e, y: p.x * m.b + p.y * m.d + m.f }
-          })
-        }, count)
       /** Shapes the board takes the new arrows round. */
       const crowded = shapeBoard(
         [
@@ -3098,18 +3088,17 @@ test.describe('canvas arrows by hand (S-2)', () => {
         ],
         []
       )
-      // Leftwards the board takes an arrow round; six to the right share a side.
+      // On an empty board every ghost is the arrow that gets made, whichever way and however many.
+      const empty = (['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'] as const).flatMap((key) =>
+        ([1, 3, 6] as const).map((times) => [lone(), key, times] as const)
+      )
       for (const [board, key, times] of [
-        [lone(), 'ArrowLeft', 1],
-        [lone(), 'ArrowRight', 6],
-        [lone(), 'ArrowDown', 3],
-        [lone(), 'ArrowUp', 1],
-        [lone(), 'ArrowUp', 2],
+        ...empty,
         [crowded, 'ArrowRight', 3],
         [crowded, 'ArrowLeft', 3],
         [crowded, 'ArrowDown', 3],
         [crowded, 'ArrowUp', 3]
-      ] as const) {
+      ] as (readonly [typeof BOARD, string, number])[]) {
         await showBoard(board)
         await select('n-a')
         await page.keyboard.down('Control')
@@ -3313,6 +3302,159 @@ test.describe('canvas arrows by hand (S-2)', () => {
       expect(right, 'just enough').toBeGreaterThan(host.x + host.width - 16)
       expect(await viewScale()).toBe(scale)
       await page.keyboard.press('Escape')
+    })
+  })
+
+  test('next step to the left', async () => {
+    test.setTimeout(240_000)
+    const writer = pane().getByTestId('diagram-rename-input')
+    const cells = pane().locator('g.x6-node')
+    const elbow = { style: { line: 'elbow' } }
+    const select = async (id: string): Promise<void> => {
+      await page.mouse.click(...xy(centre(await nodeBox(id))))
+      await expect.poll(selectedIds).toEqual([id])
+    }
+    /** Ctrl and Left `times` times, Ctrl let go, and the name of the new shape closed. */
+    const leftward = async (times: number): Promise<void> => {
+      await page.keyboard.down('Control')
+      for (let i = 0; i < times; i++) await page.keyboard.press('ArrowLeft')
+      await page.keyboard.up('Control')
+      await expect(writer).toBeFocused()
+      await page.keyboard.press('Escape')
+      await settled()
+    }
+    /** The heights an arrow's line runs through: one for a straight, level line. */
+    const heights = (id: string): Promise<number[]> =>
+      linePath(id).evaluate((el) => {
+        const path = el as unknown as SVGPathElement
+        const total = path.getTotalLength()
+        return Array.from({ length: 41 }, (_, i) =>
+          Math.round(path.getPointAtLength((total * i) / 40).y)
+        ).filter((y, i, all) => all.indexOf(y) === i)
+      })
+
+    await test.step('from a box, an ellipse and a diamond', async () => {
+      for (const [shape, width, height] of [
+        ['box', 140, 60],
+        ['ellipse', 140, 60],
+        ['diamond', 160, 100]
+      ] as const) {
+        for (const times of [1, 2, 3, 6]) {
+          const what = `${times} from the ${shape}`
+          await showBoard(shapeBoard([node('n-a', shape, 0, 0, width, height)], []))
+          await select('n-a')
+          await page.keyboard.down('Control')
+          for (let i = 0; i < times; i++) await page.keyboard.press('ArrowLeft')
+          await expect(pane().getByTestId('canvas-ghost')).toHaveCount(times)
+          const shown: Point[][] = []
+          for (let i = 0; i < times; i++) {
+            const line = pane().getByTestId('canvas-ghost-line').nth(i)
+            shown.push(await along(line, 3000))
+          }
+          await page.keyboard.up('Control')
+          await expect(writer).toBeFocused()
+          await page.keyboard.press('Escape')
+          await settled()
+          const made = (await boardNow()).edges
+          // The two outer arrows of six would cross their neighbours as elbows.
+          expect(
+            made.map((e) => e.props),
+            what
+          ).toEqual(made.map((_, i) => (times === 6 && (i === 0 || i === 5) ? undefined : elbow)))
+          for (const [i, edge] of made.entries()) {
+            for (const point of await along(linePath(edge.id), 100)) {
+              const off = Math.min(...shown[i].map((p) => distance(p, point)))
+              expect(off, `${what}, arrow ${i}`).toBeLessThanOrEqual(2)
+            }
+          }
+          if (times === 1) expect(await heights(made[0].id), what).toHaveLength(1)
+        }
+      }
+    })
+
+    await test.step('a shape in the way keeps the arrow automatic', async () => {
+      await showBoard(
+        shapeBoard([node('n-a', 'box', 0, 0, 140, 60), node('n-w', 'box', -60, 20, 20, 20)], [])
+      )
+      await select('n-a')
+      await leftward(1)
+      expect((await boardNow()).edges.map((e) => e.props)).toEqual([undefined])
+    })
+
+    await test.step('a frame around the shape is not in the way', async () => {
+      await showBoard(
+        shapeBoard(
+          [
+            {
+              ...node('n-f', 'frame', -30, -40, 200, 130),
+              props: { around: ['n-a'] }
+            },
+            node('n-a', 'box', 0, 0, 140, 60)
+          ],
+          []
+        )
+      )
+      await select('n-a')
+      await leftward(1)
+      expect((await boardNow()).edges.map((e) => e.props)).toEqual([elbow])
+    })
+
+    await test.step('right, up and down stay automatic', async () => {
+      for (const key of ['ArrowRight', 'ArrowUp', 'ArrowDown']) {
+        await showBoard(shapeBoard([node('n-a', 'box', 0, 0, 140, 60)], []))
+        await select('n-a')
+        await page.keyboard.down('Control')
+        await page.keyboard.press(key)
+        await page.keyboard.up('Control')
+        await expect(writer).toBeFocused()
+        await page.keyboard.press('Escape')
+        await settled()
+        expect(
+          (await boardNow()).edges.map((e) => e.props),
+          key
+        ).toEqual([undefined])
+      }
+    })
+
+    await test.step('Elbow in the panel, and Automatic gives the loop back', async () => {
+      await showBoard(shapeBoard([node('n-a', 'box', 0, 0, 140, 60)], []))
+      await select('n-a')
+      await leftward(3)
+      await focusPane()
+      await page.keyboard.press('Control+z')
+      await expect(cells, 'one undo step').toHaveCount(1)
+      await page.keyboard.press('Control+Shift+z')
+      await expect(cells).toHaveCount(4)
+      const middle = (await boardNow()).edges[1]
+      const elbowed = await linePath(middle.id).getAttribute('d')
+      await clickLine(middle.id)
+      await expect(pane().getByTestId('canvas-prop-line-elbow')).toHaveAttribute(
+        'aria-checked',
+        'true'
+      )
+      await pane().getByTestId('canvas-prop-line-auto').click()
+      await expect(linePath(middle.id)).not.toHaveAttribute('d', elbowed!)
+      expect((await boardNow()).edges[1].props).toBeUndefined()
+    })
+
+    await test.step('ten steps to the left read as one line, and stay so', async () => {
+      await showBoard(shapeBoard([node('n-a', 'box', 0, 0, 140, 60)], []))
+      await select('n-a')
+      for (let i = 0; i < 10; i++) await leftward(1)
+      const saved = await saveAndRead()
+      expect(saved.edges.map((e) => e.props)).toEqual(Array(10).fill(elbow))
+      await showBoard(saved as unknown as typeof BOARD)
+      expect((await boardNow()).edges.map((e) => e.props)).toEqual(Array(10).fill(elbow))
+      for (const theme of ['default-dark', 'light']) {
+        await useTheme(theme)
+        const level: number[] = []
+        for (const edge of saved.edges) level.push(...(await heights(edge.id)))
+        expect([...new Set(level)], theme).toHaveLength(1)
+        await pane().getByRole('button', { name: 'Fit to view', exact: true }).click()
+        await settled()
+        await capture(`flow10-left-${theme}`)
+      }
+      await useTheme('default-dark')
     })
   })
 
@@ -4066,6 +4208,18 @@ const nodeBox = (id: string): Promise<Box> =>
 const centre = (b: Box): Point => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 })
 const xy = (p: Point): [number, number] => [p.x, p.y]
 const distance = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.y - b.y)
+
+/** `count` steps along a drawn path, in screen pixels. */
+const along = (drawn: Locator, count: number): Promise<Point[]> =>
+  drawn.evaluate((el, samples) => {
+    const path = el as unknown as SVGPathElement
+    const m = path.getScreenCTM()!
+    const total = path.getTotalLength()
+    return Array.from({ length: samples + 1 }, (_, i) => {
+      const p = path.getPointAtLength((total * i) / samples)
+      return { x: p.x * m.a + p.y * m.c + m.e, y: p.x * m.b + p.y * m.d + m.f }
+    })
+  }, count)
 
 /** How far `p` is outside the rectangle `b`. */
 const outsideBy = (p: Point, b: Box): number =>
