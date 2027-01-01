@@ -407,6 +407,28 @@
       "many": "Select one box to write its text",
       "foreign": "This content was made by a newer Harnu"
     },
+    "links": {
+      "button": "Links",
+      "title": "Link this box",
+      "many": "Select one box to link it",
+      "foreign": "This content was made by a newer Harnu",
+      "list": "Links of this box",
+      "field": "Card, pull request, page or file",
+      "results": "Results",
+      "cards": "Cards",
+      "files": "Files",
+      "nothing": "Nothing found.",
+      "full": "This box has 12 links, the most it holds.",
+      "remove": "Remove",
+      "removeOne": "Remove the link to {name}",
+      "openOne": "Open {name}",
+      "more": "{n} more links | {n} more link | {n} more links",
+      "cantOpen": "This link can't be opened.",
+      "gone": "{name} does not exist any more.",
+      "noCard": "{id} is not on the board any more.",
+      "noRepo": "This project has no GitHub repository.",
+      "outside": "This file is outside the project."
+    },
     "icons": {
       "target": "Target",
       "flag": "Flag",

@@ -407,6 +407,28 @@
       "many": "Selecione uma só caixa para escrever o texto dela",
       "foreign": "Este conteúdo foi criado por um Harnu mais novo"
     },
+    "links": {
+      "button": "Links",
+      "title": "Vincular esta caixa",
+      "many": "Selecione uma só caixa para vinculá-la",
+      "foreign": "Este conteúdo foi criado por um Harnu mais novo",
+      "list": "Links desta caixa",
+      "field": "Card, pull request, página ou arquivo",
+      "results": "Resultados",
+      "cards": "Cards",
+      "files": "Arquivos",
+      "nothing": "Nada encontrado.",
+      "full": "Esta caixa tem 12 links, o máximo que ela guarda.",
+      "remove": "Remover",
+      "removeOne": "Remover o link para {name}",
+      "openOne": "Abrir {name}",
+      "more": "mais {n} links | mais {n} link | mais {n} links",
+      "cantOpen": "Não é possível abrir este link.",
+      "gone": "{name} não existe mais.",
+      "noCard": "{id} não está mais no quadro.",
+      "noRepo": "Este projeto não tem repositório no GitHub.",
+      "outside": "Este arquivo está fora do projeto."
+    },
     "icons": {
       "target": "Alvo",
       "flag": "Bandeira",

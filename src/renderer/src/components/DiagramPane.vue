@@ -35,6 +35,7 @@ import { useCanvasContent } from '../composables/useCanvasContent'
 import CanvasIconPicker from './CanvasIconPicker.vue'
 import { CANVAS_POPOVER_SAVE } from './canvas/canvas-popover'
 import { CANVAS_ICON_PATHS } from './canvas/canvas-icons'
+import { rowWords } from './canvas/canvas-row'
 import { useCanvasGestures } from '../composables/useCanvasGestures'
 import { useCanvasArrows } from '../composables/useCanvasArrows'
 import { useCanvasImages } from '../composables/useCanvasImages'
@@ -550,7 +551,7 @@ const boxText = useCanvasSheet({
   bodyEl,
   hostEl,
   tool: () => activeTool.value,
-  words: () => ({ open: t('diagramPane.text.open'), fold: t('diagramPane.text.fold') }),
+  words: () => rowWords(t),
   endVisit: commitName,
   keepSelection: selection.keepThroughRelease,
   focusBoard: focusBody,
