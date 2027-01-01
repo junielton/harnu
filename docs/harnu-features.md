@@ -251,8 +251,8 @@ from the root of the board's folder, a `url` http or https. You may fill a box u
 most 4,000 characters each, 12,000 in all, and 8 links, the operator's counted. Such a box is 24
 higher, for a bottom row (and wider when that needs it; a size you give stays, and one under 24 high draws no row). The operator opens,
 reads and writes the text from that row, and sees the links there as chips they open and remove, yours
-too. `run` shows as words at the right end of that row, and the operator sets it there; it is a plan
-and starts no session. A link opens only inside the board's project (a `file` that leaves it or
+too. `run` shows as words at the right end of that row, and the operator sets it with the **Model**
+button of the Properties panel; it is a plan and starts no session. A link opens only inside the board's project (a `file` that leaves it or
 sits in `.git` is refused on the press). A `props` replace leaves them alone.
 
 **What the operator wrote in a box stays.** `remove_node` on a box holding a part, a link or a `run`
@@ -271,8 +271,9 @@ arrow away (`near`). Each card and pull request link also has `state`, in words:
 `Status not known` can be a card's too: you may not read the project's folder or its cards folder,
 whichever folder you named. Pull requests come from the one read Harnu shares across its screens,
 never one per link: a call that finds it old makes it, waited for at most 5 s. One that failed, made
-by this verb or for a board, is not made again before about a minute; after a failure of the PR
-stack's own read, your call may ask once more. So read the board, not `gh`, to report how a plan on
+by this verb or for a board, is not made again before about a minute; after a failed read made for
+another screen (the PR stack, Review or an automation, for example), your call may ask once more.
+So read the board, not `gh`, to report how a plan on
 it is going. `folder` is YOURS: when it has no such board, the same path in the project's
 main folder is read (`readFrom: 'main'`), so from a worktree you can read the plan. Your folder has a
 main folder only as a linked worktree git's own records confirm (a moved one needs `git worktree

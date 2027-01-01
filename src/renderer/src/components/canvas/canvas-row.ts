@@ -24,6 +24,7 @@ import {
   ROW_HEIGHT,
   ROW_MORE_CHIP_WIDTH,
   ROW_PADDING,
+  ROW_WORDS_END,
   ROW_TEXT_BUTTON_WIDTH,
   type BoxLink,
   type BoxRun,
@@ -560,7 +561,7 @@ export function registerCanvasRowAttrs(): void {
       set(value: RowRun, options: Drawn) {
         const { width, height } = options.view.cell.getSize()
         options.elem.textContent = runDrawn(value, width).words
-        return { transform: `translate(${width - ROW_PADDING}, ${height - ROW_HEIGHT / 2})` }
+        return { transform: `translate(${width - ROW_WORDS_END}, ${height - ROW_HEIGHT / 2})` }
       }
     } as unknown as Registry.Attr.Definition,
     true

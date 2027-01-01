@@ -213,7 +213,7 @@ describe('the measures of the row', () => {
         { text: [part('agent', 'a')], links: [card('T1')], run: { effort: 'low', by: 'agent' } },
         measure
       )
-    ).toBe(10 + 30 + 8 + 28 + 8 + measure('low') + 10)
+    ).toBe(10 + 30 + 8 + 28 + 8 + measure('low') + 12)
   })
 })
 

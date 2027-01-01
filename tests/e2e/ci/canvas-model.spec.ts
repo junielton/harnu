@@ -476,13 +476,13 @@ async function pressOn(locator: Locator): Promise<void> {
   await page.mouse.click(at.x, at.y)
 }
 
-/** The words lie inside the row, end 10 from the box's right edge, and nothing lies over them. */
+/** The words lie inside the row, end 12 from the box's right edge, and nothing lies over them. */
 async function expectRow(id: string): Promise<void> {
   const body = await nodeBox(id)
   const scale = await viewScale()
   const at = await boxOf(words(id))
-  const right = body.x + body.width - 10 * scale
-  expect(Math.abs(at.x + at.width - right), 'they end 10 from the right edge').toBeLessThan(
+  const right = body.x + body.width - 12 * scale
+  expect(Math.abs(at.x + at.width - right), 'they end 12 from the right edge').toBeLessThan(
     1.5 * scale
   )
   expect(at.y).toBeGreaterThanOrEqual(body.y + body.height - 24 * scale)

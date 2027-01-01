@@ -7,6 +7,7 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import CanvasPanelPopover from './CanvasPanelPopover.vue'
 import { LAUNCH_EFFORTS, LAUNCH_MODELS } from '../lib/launch-options'
+import { shownModel } from '../../../shared/canvas-box-extras'
 import type { RunField } from '../composables/useCanvasRun'
 
 const props = defineProps<{
@@ -111,7 +112,7 @@ const IDLE = 'text-text-3 hover:bg-surface-2 hover:text-text'
             :tabindex="focused[0] === row && focused[1] === column ? 0 : -1"
             @click="press(group.field, value, row, column)"
           >
-            {{ value }}
+            {{ shownModel(value) }}
           </button>
         </div>
       </div>
