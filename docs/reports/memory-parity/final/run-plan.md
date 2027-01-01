@@ -80,3 +80,11 @@ node scripts/memory-bench-rows.mjs \
   Harnu's run (the short one) is repeated under the closer load. Both files are kept and both reported.
   This is the only repeat allowed.
 - The commands above run as one detached script, so that the watcher outlives a foreground command.
+
+## During the run
+
+- 20:13: started with the load at 14, after 20 minutes above 10 (busy computer).
+- 21:57: the first ai-memory run **stopped with an error and is thrown away**; it wrote no result and no
+  time. Every page was stored (8,000 reported of 8,100), the adapter restarted the server, and the first
+  call after the restart gave up after the client's own 3 seconds (`Connection refused`). Run again once,
+  with the same command and no change; this replaces the thrown-away run and is not the load repeat.
