@@ -8,7 +8,7 @@
  * A saved `workspace-write` is not used again, with or without a turn: the config's sandbox is.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { CodexAdapterDeps } from '../src/main/providers/codex/adapter'
 import type { AdapterNotice, AgentAdapter, LaunchRequest } from '../src/shared/agent-adapter'
@@ -435,6 +435,80 @@ describe('an Ask session where the config allows everything', () => {
       expect(notices).toEqual([])
     }
   )
+
+  describe('that Harnu could not note', () => {
+    const LOST = {
+      kind: 'warning',
+      sessionId: 'row-1',
+      titleKey: 'clients.notice.fullAccessTakenTitle',
+      descriptionKey: 'clients.notice.fullAccessTakenDescription'
+    }
+    const notes = (): string => join(ud, 'codex', 'saved-settings.json')
+    /** Nothing can be written there until it is put back. */
+    async function unwritable(work: () => Promise<string>): Promise<string> {
+      writeFileSync(notes(), '{}')
+      renameSync(join(ud, 'codex'), join(ud, 'away'))
+      const id = await work()
+      await adapter.dispose()
+      rmSync(join(ud, 'codex'), { recursive: true, force: true })
+      renameSync(join(ud, 'away'), join(ud, 'codex'))
+      await harnu()
+      return id
+    }
+
+    it.each([
+      ['an Ask session', { posture: 'ask' as const }],
+      ['one an agent started', { unattended: true as const }]
+    ])('%s says so as it starts, and does not come back with full access', async (_, over) => {
+      const id = await unwritable(async () => {
+        const started = await start(over)
+        memory.turn(started)
+        return started
+      })
+      expect(notices).toMatchObject([
+        {
+          kind: 'warning',
+          sessionId: 'row-1',
+          titleKey: 'clients.notice.notNotedTitle',
+          descriptionKey: 'clients.notice.notNotedDescription'
+        }
+      ])
+      await reopen(id)
+      expect(memory.live.get(id)).toEqual(ASK)
+      expect(memory.policies.at(-1)).toEqual({
+        type: 'workspaceWrite',
+        writableRoots: [],
+        networkAccess: false
+      })
+      expect(notices.slice(1)).toMatchObject([LOST])
+      // From here on Harnu has a note of it.
+      await quit()
+      await reopen(id)
+      expect(memory.live.get(id)).toEqual(ASK)
+      expect(notices).toHaveLength(2)
+    })
+
+    it.each([
+      ['an Ask session', { posture: 'ask' as const }],
+      ['one an agent started', { unattended: true as const }]
+    ])('nor does a copy of %s', async (_, over) => {
+      const id = await unwritable(async () => {
+        const started = await start(over)
+        memory.turn(started)
+        return started
+      })
+      const copy = (await adapter.fork!({ ...req('row-2'), fromNativeId: id })).nativeId!
+      expect(memory.live.get(copy)).toEqual(ASK)
+    })
+
+    it('one with full access that asks for nothing is the operator’s choice', async () => {
+      memory.turns.add('thr-old')
+      memory.saved.set('thr-old', FULL)
+      await reopen('thr-old')
+      expect(memory.live.get('thr-old')).toEqual(FULL)
+      expect(notices).toEqual([])
+    })
+  })
 
   it('is not opened when Codex will not take the sandbox back', async () => {
     const id = await start({ posture: 'ask' })

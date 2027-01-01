@@ -274,6 +274,13 @@ const writesIn = ({ writableRoots, networkAccess }: NonNullable<SandboxToKeep>):
     ? 'ask'
     : 'folder'
 
+/** What one gets that had a sandbox nobody knows: the least that `workspace-write` is. */
+const FOLDER_ONLY: NonNullable<SandboxToKeep> = {
+  type: 'workspaceWrite',
+  writableRoots: [],
+  networkAccess: false
+}
+
 /** Such a note says nothing more: Codex had no sandbox that writes, and not full access either. */
 const startedReadOnly = (sandbox: NonNullable<SandboxToKeep>): boolean =>
   Object.keys(sandbox).length === 1
@@ -661,7 +668,7 @@ export function openCodexSession(
       if (shut) sent.shut = true
       sent.state = 'taken'
       if (!shut) return
-      await deps.saved.add(id, shut)
+      await noteOrTell(id, shut)
       if (deps.firstTime(id, 'shut')) void tellShut()
     }
     sent.done = send().catch((err: unknown) => {
@@ -730,22 +737,41 @@ export function openCodexSession(
   const readLimitOf = (config: Promise<unknown>): Promise<ReadLimit | undefined> =>
     askReadLimit(config, () => client.request('configRequirements/read', {}))
 
-  async function tellShut(): Promise<void> {
+  async function warnOperator(
+    words: Pick<AdapterNotice, 'title' | 'description' | 'titleKey' | 'descriptionKey'>
+  ): Promise<void> {
     try {
       await deps.notice?.({
         folderPath: req.cwd,
         sessionId: row,
         kind: 'warning',
-        title: 'Codex CLI can run nothing in a conversation opened in its terminal',
-        description:
-          'Your permission profile lists what Codex CLI may read. In a session with limits, a conversation opened in the terminal cannot keep that list. Start a New session instead.',
-        titleKey: 'clients.notice.shutTitle',
-        descriptionKey: 'clients.notice.shutDescription',
+        ...words,
         params: { client: 'Codex CLI' }
       })
     } catch (err) {
-      deps.log.warn(`[codex] could not tell of a conversation nothing runs in: ${reason(err)}`)
+      deps.log.warn(`[codex] could not tell the operator "${words.title}": ${reason(err)}`)
     }
+  }
+
+  const tellShut = (): Promise<void> =>
+    warnOperator({
+      title: 'Codex CLI can run nothing in a conversation opened in its terminal',
+      description:
+        'Your permission profile lists what Codex CLI may read. In a session with limits, a conversation opened in the terminal cannot keep that list. Start a New session instead.',
+      titleKey: 'clients.notice.shutTitle',
+      descriptionKey: 'clients.notice.shutDescription'
+    })
+
+  /** Of a session that goes on without a note, which a later one may still write. */
+  async function noteOrTell(...args: Parameters<SavedSettings['add']>): Promise<void> {
+    if ((await deps.saved.add(...args)) || !deps.firstTime(args[0], 'not-noted')) return
+    void warnOperator({
+      title: 'Harnu could not write down what a Codex CLI session may do',
+      description:
+        'Harnu could not save it in its data folder and may not know it after you quit Harnu. Check that the disk is not full.',
+      titleKey: 'clients.notice.notNotedTitle',
+      descriptionKey: 'clients.notice.notNotedDescription'
+    })
   }
 
   /**
@@ -1272,10 +1298,11 @@ export function openCodexSession(
    */
   async function note(answer: ThreadAnswer, id: string, unsaved = false): Promise<void> {
     const copied = openedAs === 'forked' && id === threadId
-    if (bound && (bound.id === id || copied)) return noteHeld(id, bound.to, unsaved)
+    if (bound?.id === id) return noteHeld(id, bound.to, unsaved)
+    if (bound && copied) return noteOrTell(id, bound.to)
     const whole = bound !== undefined && profileOf(answer) !== undefined
     const noted = chosen && !whole ? sandboxToKeep(answer) : null
-    if (noted || !unsaved) await deps.saved.add(id, noted, { unsaved })
+    if (noted || !unsaved) await noteOrTell(id, noted, { unsaved })
   }
 
   /** Codex saves the profile alone: without the note the session would come back with all it gives. */
@@ -1407,7 +1434,10 @@ export function openCodexSession(
     was: Was,
     asked: ThreadRequest
   ): Promise<ThreadAnswer> {
-    const { blank, sandbox } = was
+    const { blank } = was
+    // Harnu has no note of it. Codex did save that it asks, and one the operator gave full access does not.
+    const narrowed = was.sandbox === undefined && !blank && !bound && lostSandbox(answer)
+    const sandbox = narrowed ? FOLDER_ONLY : was.sandbox
     let kept = answer
     mustHold(answer, { others: !asked.held?.select })
     if (!bound && sandbox && lostSandbox(answer)) {
@@ -1422,40 +1452,39 @@ export function openCodexSession(
     if (bound && !was.apart) {
       bound.id = id
       await noteHeld(id, bound.to)
-    } else if (blank || sandbox !== undefined) await deps.saved.add(id, sandbox ?? null)
+    } else if (blank || sandbox !== undefined) await noteOrTell(id, sandbox ?? null)
     chosen = !!sandbox || bound !== undefined
     if (was.unknown) void tellUnknown(was.unknown)
+    if (narrowed) void tellNarrowed()
     return kept
   }
 
-  /** Once for a conversation while Harnu runs: from here on Harnu has a note of it. */
-  async function tellUnknown(why: NonNullable<Was['unknown']>): Promise<void> {
-    const words = {
-      blank: {
-        description:
-          'It has no message yet, and Harnu does not know what it was started with. Change it in its terminal with /permissions.',
-        descriptionKey: 'clients.notice.openedReadOnlyDescription'
-      },
-      unreadable: {
-        description:
-          'Harnu cannot read its notes of what earlier sessions may do, so it does not know what this one was started with. Change it in its terminal with /permissions.',
-        descriptionKey: 'clients.notice.notesUnreadableDescription'
-      }
-    }
-    try {
-      await deps.notice?.({
-        folderPath: req.cwd,
-        sessionId: row,
-        kind: 'warning',
-        title: 'A Codex CLI session opened Read only',
-        titleKey: 'clients.notice.openedReadOnlyTitle',
-        ...words[why],
-        params: { client: 'Codex CLI' }
-      })
-    } catch (err) {
-      deps.log.warn(`[codex] could not tell of a read-only session: ${reason(err)}`)
-    }
-  }
+  /** Once for a conversation: from here on Harnu has a note of it. */
+  const tellUnknown = (why: NonNullable<Was['unknown']>): Promise<void> =>
+    warnOperator({
+      title: 'A Codex CLI session opened Read only',
+      titleKey: 'clients.notice.openedReadOnlyTitle',
+      ...(why === 'blank'
+        ? {
+            description:
+              'It has no message yet, and Harnu does not know what it was started with. Change it in its terminal with /permissions.',
+            descriptionKey: 'clients.notice.openedReadOnlyDescription'
+          }
+        : {
+            description:
+              'Harnu cannot read its notes of what earlier sessions may do, so it does not know what this one was started with. Change it in its terminal with /permissions.',
+            descriptionKey: 'clients.notice.notesUnreadableDescription'
+          })
+    })
+
+  const tellNarrowed = (): Promise<void> =>
+    warnOperator({
+      title: 'Harnu did not give a Codex CLI session full access',
+      description:
+        'Your Codex CLI settings give it full access, but the session still asks for approval and Harnu does not know what it was started with. It works in its folder now. Change it in its terminal with /permissions.',
+      titleKey: 'clients.notice.fullAccessTakenTitle',
+      descriptionKey: 'clients.notice.fullAccessTakenDescription'
+    })
 
   /** A copy has its source's turns and name, so its terminal opens it as it is. */
   async function forkThread(asked: ThreadRequest, fromNativeId: string): Promise<ThreadAnswer> {

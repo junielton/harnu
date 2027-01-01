@@ -59,8 +59,8 @@ export interface LaunchRow {
   negFlag?: string
   /**
    * The value is for a new session alone (T545 F8): one opened again keeps its own, which the client
-   * remembers. A copy keeps what the client copies: of Codex's three that is the posture, and its config gives the others. A saved posture
-   * would otherwise widen a read-only conversation.
+   * remembers. A copy keeps what the client copies: of Codex's three that is the posture, and its config
+   * gives the others. A saved posture would otherwise widen a read-only conversation.
    */
   newOnly?: true
   labelKey: string
