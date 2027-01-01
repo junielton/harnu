@@ -564,7 +564,8 @@ describe('reads from a worktree', () => {
       const answer = await read(worktree, { path: REL }, deny)
       expect(answer).toMatchObject({ ok: false, error: 'PATH_NOT_ALLOWED' })
       expect(JSON.stringify(answer)).not.toContain('Keep the old route.')
-      const listed = await read(worktree, { path: 'docs/canvas/none.harnucanvas.json' }, deny)
+      const free = '.harnu/out/canvas/none.harnucanvas.json'
+      const listed = await read(worktree, { path: free }, deny)
       expect(listed.boards!.filter((b) => b.in === 'folder')).toEqual([])
     }
 
@@ -616,7 +617,7 @@ describe('reads from a worktree', () => {
       ['not JSON', `${SECRET} {`, 'PARSE_FAILED', undefined],
       ['a broken brace', `{"a": 1 ${SECRET}`, 'PARSE_FAILED', undefined],
       ['a duplicate id', doc({ nodes: [node, node] }), 'DUPLICATE_ID', SECRET],
-      ['a wrong origin', doc({ nodes: [{ ...node, origin: SECRET }] }), 'INVALID_ORIGIN', SECRET],
+      ['a wrong origin', doc({ nodes: [{ ...node, origin: SECRET }] }), 'INVALID_DOCUMENT', SECRET],
       ['a node with no shape', doc({ nodes: [{ ...node, shape: 1 }] }), 'INVALID_DOCUMENT', SECRET],
       [
         'an arrow to nothing',

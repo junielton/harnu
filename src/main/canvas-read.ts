@@ -1,7 +1,7 @@
 import { ipcMain } from 'electron'
-import { promises as fs } from 'node:fs'
+import { lstatSync, promises as fs, readlinkSync } from 'node:fs'
 import { createHash } from 'node:crypto'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, relative, resolve } from 'node:path'
 import { checkMarkdownReadAllowed, markdownKnownRoots } from './markdown-read'
 import { dataDirReady } from './data-dir'
 import { isPathWithinRoot } from './settings'
@@ -50,6 +50,9 @@ export interface CanvasReadErr {
   code: CanvasDenyCode
   /** Short human-readable reason (English fallback; the renderer localizes by `code`). */
   error: string
+  /** {@link CanvasValidateErr.plain} and {@link CanvasValidateErr.id}, for a file that is no board. */
+  plain?: string
+  id?: string
 }
 export type CanvasReadResult = CanvasReadOk | CanvasReadErr
 
@@ -135,8 +138,43 @@ export async function readCanvasFile(
   }
 
   const parsed = parseCanvasDocument(text)
-  if (!parsed.ok) return { ok: false, code: parsed.code, error: parsed.error }
+  if (!parsed.ok) return parsed
   return { ok: true, path: resolved, doc: parsed.doc, assets: await canvasAssetsId(resolved) }
+}
+
+/** More links than this in one path are a loop. */
+const MAX_LINK_HOPS = 40
+
+/**
+ * Where `full` leads, as {@link physical} answers it, and also through a link whose target is not
+ * there. Without that, a link out that leads nowhere reads like a board that is simply missing, and
+ * the difference between the two answers tells whether a file outside exists.
+ */
+export function leadsTo(full: string): string {
+  let cur = resolve(full)
+  for (let hop = 0; hop < MAX_LINK_HOPS; hop++) {
+    const real = physical(cur)
+    const next = followDangling(real)
+    if (next === null) return real
+    cur = next
+  }
+  return cur
+}
+
+/** `real` with its first link that `realpath` could not follow replaced by its target, else null. */
+function followDangling(real: string): string | null {
+  const below: string[] = []
+  for (let cur = real; dirname(cur) !== cur; cur = dirname(cur)) {
+    try {
+      if (lstatSync(cur).isSymbolicLink()) {
+        return join(resolve(dirname(cur), readlinkSync(cur)), ...below)
+      }
+      return null
+    } catch {
+      below.unshift(basename(cur))
+    }
+  }
+  return null
 }
 
 /**
@@ -144,9 +182,38 @@ export async function readCanvasFile(
  * a link that leads out of a canvas folder, or a canvas folder that is itself such a link, is not.
  */
 export function isBoardOfDirs(root: string, file: string, dirs: readonly string[]): boolean {
-  const real = physical(file)
+  const real = leadsTo(file)
   const realRoot = physical(root)
   return hasCanvasSuffix(real) && dirs.some((d) => isPathWithinRoot(real, join(realRoot, d)))
+}
+
+/**
+ * The main checkout of the linked worktree at `folder`, or `undefined`. Unlike `mainCheckoutRoot`,
+ * which follows whatever a `.git` file says, both sides must agree as git itself keeps them: the
+ * worktree's git folder is directly under `<common dir>/worktrees/`, and the `gitdir` file in there
+ * points back at the `.git` of `folder`. A hand-written `.git` cannot do that without writing inside
+ * the repository it names. A worktree that was moved and not repaired (`git worktree repair`) has
+ * no main folder by this rule, and neither has a submodule or a subfolder of a worktree.
+ */
+export async function verifiedMainFolder(folder: string): Promise<string | undefined> {
+  const same = (a: string, b: string): boolean => relative(a, b) === ''
+  const record = async (base: string, file: string, prefix = ''): Promise<string> => {
+    const text = (await fs.readFile(file, 'utf8')).trim()
+    if (!text.startsWith(prefix)) throw new Error('not a git record')
+    return fs.realpath(resolve(base, text.slice(prefix.length).trim()))
+  }
+  try {
+    const top = await fs.realpath(folder)
+    const dotGit = join(top, '.git')
+    if (!(await fs.lstat(dotGit)).isFile()) return undefined
+    const gitDir = await record(top, dotGit, 'gitdir:')
+    const common = await record(gitDir, join(gitDir, 'commondir'))
+    if (!same(dirname(gitDir), join(common, 'worktrees'))) return undefined
+    if (!same(await record(gitDir, join(gitDir, 'gitdir')), dotGit)) return undefined
+    return basename(common) === '.git' ? dirname(common) : undefined
+  } catch {
+    return undefined
+  }
 }
 
 /** How many folders under a canvas folder a board is still looked for in. */

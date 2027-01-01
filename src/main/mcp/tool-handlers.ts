@@ -150,7 +150,7 @@ import {
 } from '../messaging-socket'
 import { arm, disarm, listArmedSessionIds } from '../orchestrator-guard'
 import { resolveAgentTarget } from './target-scope'
-import { dataDirReady, mainCheckoutRoot, mkdirDataDir, repoRoot } from '../data-dir'
+import { dataDirReady, mkdirDataDir, repoRoot } from '../data-dir'
 import { listMissionRecords, readMissionRecord } from '../missions/record-store'
 import { createWalkProbe } from '../walk/walk-links'
 import { walkServiceFor } from '../walk/walk-service'
@@ -234,8 +234,10 @@ import { canvasAssetStem, copyCanvasAssets } from '../canvas-assets'
 import {
   checkCanvasPathAllowed,
   isBoardOfDirs,
+  leadsTo,
   listBoardFiles,
-  readCanvasFile
+  readCanvasFile,
+  verifiedMainFolder
 } from '../canvas-read'
 import { canvasTextView, READ_CANVAS_NOTE } from './canvas-text-view'
 import { withBoardFile, writeCanvasFile } from '../canvas-write'
@@ -253,7 +255,6 @@ import { requestCanvasPicture, resultWithPicture, type CanvasPictureCode } from 
 import {
   EXPORT_DECODERS,
   exportStem,
-  physical,
   resolveExportTarget,
   writeExport
 } from '../canvas-export-target'
@@ -2262,9 +2263,13 @@ const viewCanvasHandler: Handler = async (args, ctx) => {
 const MAX_LISTED_BOARDS = 50
 
 /** The board files of the caller's folder and of the main one, newest first. */
+/** How much of an id from a file that is no board an answer names. */
+const MAX_NAMED_ID_CHARS = 64
+
 async function listBoards(
   folder: string,
-  main: string | undefined
+  main: string | undefined,
+  mayList: (file: string) => boolean
 ): Promise<{ path: string; in: 'folder' | 'main'; changedAt: string }[]> {
   const own = await listBoardFiles(folder, CANVAS_WRITE_DIRS)
   const theirs = main ? await listBoardFiles(main, CANVAS_WRITE_DIRS, true) : []
@@ -2272,6 +2277,7 @@ async function listBoards(
     ...own.map((b) => ({ ...b, in: 'folder' as const })),
     ...theirs.map((b) => ({ ...b, in: 'main' as const }))
   ]
+    .filter((b) => mayList(b.path))
     .sort((a, b) => b.changedMs - a.changedMs || a.path.localeCompare(b.path))
     .slice(0, MAX_LISTED_BOARDS)
     .map((b) => ({ path: b.path, in: b.in, changedAt: new Date(b.changedMs).toISOString() }))
@@ -2280,7 +2286,8 @@ async function listBoards(
 /**
  * `read_canvas` (canvas links and texts S-1): a saved board as text. No pane, no window, no focus.
  * A folder without the board reads the same path in the project's main folder, which is the one
- * place this verb opens beside the caller's, and there only board files.
+ * place this verb opens beside the caller's. It answers with text, so a board, read or listed, must
+ * really be in a canvas folder of one of the two, and outside every blocked folder.
  */
 const readCanvasHandler: Handler = async (args, ctx) => {
   const folder = ctx.folder
@@ -2289,15 +2296,17 @@ const readCanvasHandler: Handler = async (args, ctx) => {
   const rawPath = strField(args, 'path')
 
   // The main folder is the one git names for this folder, in the sidebar or not.
-  const root = mainCheckoutRoot(folder)
-  const main = root !== null && physical(root) !== physical(folder) ? root : undefined
-  let blocked = false
-  if (main) {
-    const home = os.homedir()
-    const real = await realPathLookup([main, ...ctx.denyFolders], home)
-    blocked = isFolderDenied(real(main), ctx.denyFolders.map(real), home)
-  }
-  const open = blocked ? undefined : main
+  const main = await verifiedMainFolder(folder)
+  const home = os.homedir()
+  const real = await realPathLookup(ctx.denyFolders, home)
+  const deny = ctx.denyFolders.map((d) => leadsTo(real(d)))
+  // Judged where a path really leads, so no spelling and no link goes round a block.
+  const isBlocked = (p: string): boolean => isFolderDenied(leadsTo(p), deny, home)
+  const open = main && !isBlocked(main) ? main : undefined
+  const readable = (file: string): boolean =>
+    [folder, ...(open ? [open] : [])].some((root) => isBoardOfDirs(root, file, CANVAS_WRITE_DIRS))
+  const leadsOut = (): ReturnType<typeof textResult> =>
+    canvasRefused('PATH_NOT_ALLOWED', 'that path leads out of the canvas folders')
 
   const own = resolveCanvasWritePath(folder, rawPath)
   // An absolute path may name a board of the main folder.
@@ -2305,9 +2314,11 @@ const readCanvasHandler: Handler = async (args, ctx) => {
     !own.ok && main && rawPath && path.isAbsolute(rawPath)
       ? resolveCanvasWritePath(main, rawPath)
       : undefined
-  if (!own.ok && !named?.ok) return canvasRefused(own.code, own.error)
-  if (named?.ok && blocked) {
-    return canvasRefused('FOLDER_NOT_ALLOWED', 'agents are blocked from the main folder')
+  const target = own.ok || !named?.ok ? own : named
+  if (!target.ok) return canvasRefused(target.code, target.error)
+  const asked = target.path
+  if (rawPath && path.isAbsolute(rawPath) && isBlocked(asked)) {
+    return canvasRefused('FOLDER_NOT_ALLOWED', 'agents are blocked from that folder')
   }
 
   const isFile = (file: string): Promise<boolean> =>
@@ -2317,19 +2328,17 @@ const readCanvasHandler: Handler = async (args, ctx) => {
     )
   const known = await markdownKnownRoots()
   let found: { path: string; from: 'folder' | 'main' } | undefined
-  if (own.ok && (await isFile(own.path))) {
-    found = { path: own.path, from: 'folder' }
-  } else if (open) {
-    const there = named?.ok
-      ? named.path
-      : own.ok && path.join(open, path.relative(folder, own.path))
-    if (there) {
-      if (!isBoardOfDirs(open, there, CANVAS_WRITE_DIRS)) {
-        return canvasRefused(
-          'PATH_NOT_ALLOWED',
-          'that path leads out of the canvas folders of the main folder'
-        )
-      }
+  // A blocked board is answered like one that is not there.
+  if (own.ok) {
+    if (!readable(own.path)) return leadsOut()
+    if (!isBlocked(own.path) && (await isFile(own.path))) {
+      found = { path: own.path, from: 'folder' }
+    }
+  }
+  if (!found && open) {
+    const there = own.ok ? path.join(open, path.relative(folder, own.path)) : asked
+    if (!isBoardOfDirs(open, there, CANVAS_WRITE_DIRS)) return leadsOut()
+    if (!isBlocked(there)) {
       // Only a folder in Harnu is brought across from the old data dir: a read writes nothing
       // into any other.
       if (known.some((r) => isWithinRoot(open, r))) await dataDirReady(open)
@@ -2337,7 +2346,7 @@ const readCanvasHandler: Handler = async (args, ctx) => {
     }
   }
 
-  const boards = await listBoards(folder, open)
+  const boards = await listBoards(folder, open, (file) => readable(file) && !isBlocked(file))
   if (!found) {
     const missing = {
       ok: false,
@@ -2349,7 +2358,19 @@ const readCanvasHandler: Handler = async (args, ctx) => {
   }
 
   const read = await readCanvasFile(found.path, undefined, found.from === 'main' ? [open!] : [])
-  if (!read.ok) return canvasRefused(canvasVerbCode(read.code), read.error)
+  if (!read.ok) {
+    // No word of the file in the sentence. The one id it takes to find the fault is data, cut and
+    // under the note like everything else a board says.
+    const refused = {
+      ok: false,
+      error: canvasVerbCode(read.code),
+      message: read.plain ?? read.error,
+      ...(read.id === undefined
+        ? {}
+        : { note: READ_CANVAS_NOTE, id: read.id.slice(0, MAX_NAMED_ID_CHARS) })
+    }
+    return { ...textResult(refused), isError: true }
+  }
   const ids = Array.isArray(args.ids) ? (args.ids as string[]) : undefined
   const shapes = new Set(read.doc.nodes.map((n) => n.id))
   const unknown = ids?.filter((id) => !shapes.has(id)) ?? []
