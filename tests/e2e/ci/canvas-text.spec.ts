@@ -559,6 +559,8 @@ test.describe('canvas box text on the board (links S-2)', () => {
         for (let i = 0; i < 20; i++) await page.mouse.wheel(-400, 0)
         await expect(sheet()).toBeVisible()
         await reload()
+        // The Escape that `reload` ends with folded it.
+        await press('n-long')
         await page.mouse.move(host.x + host.width - 6, host.y + host.height - 6)
         const before = await offset()
         await page.keyboard.down('Control')
@@ -578,7 +580,7 @@ test.describe('canvas box text on the board (links S-2)', () => {
           await setLocale(locale)
           await reload()
           await expect(textButton('n-long')).toHaveAccessibleName(names[0])
-          await expect(textButton('n-long')).toHaveAttribute('title', names[0])
+          await expect.poll(() => tooltipOf(textButton('n-long'))).toBe(names[0])
           await select('n-long')
           const toggle = pane().getByTestId('canvas-properties-toggle')
           if (await toggle.isVisible()) {
@@ -586,15 +588,15 @@ test.describe('canvas box text on the board (links S-2)', () => {
             await page.keyboard.press('Enter')
           }
           await expect(panelText()).toHaveAccessibleName(names[0])
-          await expect(panelText()).toHaveAttribute('title', names[0])
+          await expect.poll(() => tooltipOf(panelText())).toBe(names[0])
           await panelText().focus()
           await page.keyboard.press('Enter')
           await expect(sheet()).toBeVisible()
           await expect(sheet()).toHaveRole('dialog')
           await expect(sheet()).toHaveAccessibleName('Build')
-          await expect(panelText()).toHaveAttribute('title', names[1])
+          await expect.poll(() => tooltipOf(panelText())).toBe(names[1])
           await expect(fold()).toBeFocused()
-          await expect(fold()).toHaveAttribute('title', names[2])
+          await expect.poll(() => tooltipOf(fold())).toBe(names[2])
           await expect(fold()).toHaveAccessibleName(names[2])
           await page.keyboard.press('Tab')
           await expect(parts().nth(0)).toBeFocused()
@@ -603,7 +605,7 @@ test.describe('canvas box text on the board (links S-2)', () => {
           for (let i = 0; i < LONG.length + 1; i++) await page.keyboard.press('Tab')
           await expect(writeBelow()).toBeFocused()
           await expect(writeBelow()).toHaveAccessibleName(names[3])
-          await expect(writeBelow()).toHaveAttribute('title', names[3])
+          await expect.poll(() => tooltipOf(writeBelow())).toBe(names[3])
           // No board key acts from the sheet.
           await page.keyboard.press('Delete')
           await page.keyboard.press('Backspace')
@@ -752,6 +754,10 @@ const rowLine = (id: string): Locator => cell(id).locator('[data-canvas-row-line
 const textOf = (id: string, text: string): Locator =>
   cell(id).locator('text').filter({ hasText: text })
 const nodeBox = (id: string): Promise<Box> => boxOf(cell(id).locator(':scope > :first-child'))
+
+/** The tooltip of a control. While one rests on it, the app's tooltip layer parks `title`. */
+const tooltipOf = (locator: Locator): Promise<string> =>
+  locator.evaluate((el) => el.getAttribute('title') || el.getAttribute('data-harnu-title') || '')
 
 /** Where it is drawn. It retries: the pane redraws on its own when the file changes. */
 async function boxOf(locator: Locator): Promise<Box> {
