@@ -2186,6 +2186,7 @@ const drawCanvasHandler: Handler = async (args, ctx) => {
     keys: applied.keys,
     moved: applied.moved,
     overlaps: applied.overlaps,
+    ...(applied.pathsReset ? { pathsReset: applied.pathsReset } : {}),
     ...(assetSrcs.length > 0 ? { assets: assetSrcs } : {}),
     opened,
     ...(picture.ok

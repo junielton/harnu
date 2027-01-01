@@ -15,10 +15,11 @@ import { measureWith } from './canvas-label'
 import { markMoving } from './canvas-motion'
 import {
   arrowLine,
+  drawsPath,
   LINE_KINDS,
   linePathData,
   linePoints,
-  type LineKind,
+  type LineShaping,
   type LinePath,
   type LinePoint,
   type LineShape
@@ -113,7 +114,7 @@ function arrowOf(edge: Edge, fontFamily: string): RouteArrow {
             width: measureWith(PILL_FONT_SIZE, fontFamily)(label) + PILL_PADDING,
             height: PILL_HEIGHT
           },
-          ...readCanvasPath(data.props)
+          labelAt: readCanvasPath(data.props).labelAt
         }
       : {})
   }
@@ -203,10 +204,20 @@ function shapesOf(graph: Graph, edge: Edge): [LineNode, LineNode] | null {
   return source && target ? [source, target] : null
 }
 
-/** The line an arrow was given, which wins over its `router` and over Harnu's. */
-function lineOf(edge: Edge): LineKind | undefined {
-  const { line } = readCanvasStyle(dataOf(edge).props, EDGE_STYLE_KIND)
-  return LINE_KINDS.find((kind) => kind === line)
+/**
+ * The line, bends or runs an arrow was given, which win over its `router` and over Harnu's.
+ * Nothing when it has none of them that it draws with.
+ */
+function shapingOf(edge: Edge): LineShaping | null {
+  const { props } = dataOf(edge)
+  const { line } = readCanvasStyle(props, EDGE_STYLE_KIND)
+  const { bends, runs } = readCanvasPath(props)
+  const shaping: LineShaping = {
+    line: LINE_KINDS.find((kind) => kind === line) ?? 'auto',
+    bends,
+    runs
+  }
+  return drawsPath(shaping) ? shaping : null
 }
 
 /** A shape a line leaves: how round its corners are decides where. */
@@ -223,9 +234,13 @@ function placeLabel(edge: Edge, distance: number): void {
   if (label) edge.setLabelAt(0, { ...label, position: { distance } }, DERIVED)
 }
 
-/** Draw `edge` as the line it was given, between its two shapes as they are now. */
-function applyLine(edge: Edge, line: LineKind, [source, target]: [LineNode, LineNode]): LinePath {
-  const path = arrowLine(lineShape(source), lineShape(target), { line })
+/** Draw `edge` by the path it was given, between its two shapes as they are now. */
+function applyLine(
+  edge: Edge,
+  shaping: LineShaping,
+  [source, target]: [LineNode, LineNode]
+): LinePath {
+  const path = arrowLine(lineShape(source), lineShape(target), shaping)
   edge.setTerminal('source', pinned(source, path.start), undefined, DERIVED)
   edge.setTerminal('target', pinned(target, path.end), undefined, DERIVED)
   edge.setVertices(path.via, DERIVED)
@@ -303,11 +318,11 @@ function routeCanvas(graph: Graph, now: Settings): void {
   for (const edge of ordered) {
     const shapes = shapesOf(graph, edge)
     if (!shapes) continue
-    const line = lineOf(edge)
+    const shaping = shapingOf(edge)
     const { router } = dataOf(edge)
-    if (line) {
+    if (shaping) {
       lined.add(edge.id)
-      const box = labelBox(applyLine(edge, line, shapes), arrowOf(edge, fontFamily))
+      const box = labelBox(applyLine(edge, shaping, shapes), arrowOf(edge, fontFamily))
       if (box) reserved.push(box)
     } else if (typeof router === 'string') {
       applyOwnRouter(edge, router, shapes)
@@ -341,9 +356,9 @@ function straighten(graph: Graph, node: Node): void {
   for (const edge of graph.getConnectedEdges(node)) {
     const shapes = shapesOf(graph, edge)
     if (!shapes) continue
-    const line = lineOf(edge)
-    if (line) {
-      applyLine(edge, line, shapes)
+    const shaping = shapingOf(edge)
+    if (shaping) {
+      applyLine(edge, shaping, shapes)
     } else if (dataOf(edge).router === undefined) {
       edge.setTerminal('source', { cell: shapes[0].id }, undefined, DERIVED)
       edge.setTerminal('target', { cell: shapes[1].id }, undefined, DERIVED)

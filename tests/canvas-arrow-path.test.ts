@@ -907,6 +907,48 @@ describe('no other arrow moves', () => {
   )
 })
 
+describe('shaping moves no other arrow', () => {
+  const crowd = Array.from({ length: 9 }, (_, i) =>
+    shape(`n${i}`, (i % 3) * 260, Math.floor(i / 3) * 170)
+  )
+  const PAIRS = [
+    [0, 1], [1, 2], [3, 4], [4, 5], [6, 7], [7, 8], [0, 3], [3, 6], [1, 4], [4, 7],
+    [2, 5], [5, 8], [0, 4], [4, 8], [0, 8], [2, 6], [6, 2], [8, 0], [3, 2], [7, 3]
+  ] // prettier-ignore
+
+  async function paths(
+    shaped: Record<string, Record<string, unknown>>
+  ): Promise<Record<string, string>> {
+    const edges = PAIRS.map(([from, to], i) =>
+      arrow(`e${i}`, `n${from}`, `n${to}`, {
+        ...(i % 3 === 0 ? { label: `label ${i}` } : {}),
+        ...(shaped[`e${i}`] ? { props: { path: shaped[`e${i}`] } } : {})
+      })
+    )
+    const w = await mountBoard(board(crowd, edges))
+    const out = Object.fromEntries(edges.map((e) => [e.id, drawn(w, e.id)]))
+    unmountPanes()
+    return out
+  }
+
+  // A long diagonal through the middle bent, and a labelled arrow down one side given a run.
+  it('when one arrow is bent and a run of another is moved', async () => {
+    const before = await paths({})
+    const after = await paths({
+      e14: { bends: [{ x: 100, y: 300 }] },
+      e6: { runs: [{ axis: 'v', at: -60, moved: true }] }
+    })
+
+    for (const [id, d] of Object.entries(before)) {
+      if (id === 'e14' || id === 'e6') expect(after[id], id).not.toBe(d)
+      else expect(after[id], id).toBe(d)
+    }
+    // Both are drawn through what they were given, not routed round it.
+    expect(commands(after.e6).some((c) => c.includes(-60))).toBe(true)
+    expect(commands(after.e14).map(([name]) => name)).toEqual(['M', 'C', 'C'])
+  }, 60_000)
+})
+
 describe('the line in the panel', () => {
   const places = [shape('a', 0, 0), shape('b', 320, 240)]
   /** On the drawn line, halfway, whatever its line. */
