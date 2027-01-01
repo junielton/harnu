@@ -497,6 +497,16 @@ describe('/new in a session', () => {
     expect(memory.live.get('new-1')).toEqual(ASK)
   })
 
+  it('whose first message runs as Harnu joins it, and is not listed yet: the same', async () => {
+    memory.config = ASK
+    await start({ posture: 'ask' })
+    await startNew({ status: { type: 'active', activeFlags: [] } })
+    memory.turn('new-1')
+    memory.config = FULL
+    await reopen('new-1')
+    expect(memory.live.get('new-1')).toEqual(ASK)
+  })
+
   it('with a turn, of a Read only session it can write in: Harnu has no note that it may', async () => {
     await start({ posture: 'read-only' })
     codex.on('thread/settings/update', (c) => c.fail('no such setting'))

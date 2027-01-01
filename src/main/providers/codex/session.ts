@@ -832,10 +832,12 @@ export function openCodexSession(
       giveSettings(busy)
       const last = (await lastTurn(id))?.id
       if (typeof last === 'string') of!.joinedIn(last)
-      // Codex saves nothing before the name, so not what Harnu gave the thread either. One that can write in
-      // a read-only session is left unsaved: opened again, it is read-only. A turn saves the rest.
-      else if (startedHere && !busy && (!readOnly || !canWrite(answer)))
-        await saveSettings(answer, id)
+      // One that can write in a read-only session is not noted: opened again, it is read-only.
+      if (!startedHere || (readOnly && canWrite(answer))) return
+      // A turn has Codex save its settings. It saves nothing before the name, so not what Harnu gave the
+      // thread either. Harnu's note is for both: Codex never uses a saved `workspace-write` again.
+      if (busy || last !== undefined) await note(answer, id)
+      else await saveSettings(answer, id)
     } catch (err) {
       if (fold !== of || silent) return
       if (joined === 'joining') joined = 'no'
@@ -1061,11 +1063,15 @@ export function openCodexSession(
     try {
       if (approvalPolicy == null) throw new Error('its answer names no approval policy')
       await updateThreadSettings({ ...deps, socketPath }, id, { approvalPolicy })
-      await deps.saved.add(id, chosen ? sandboxToKeep(answer) : null)
+      await note(answer, id)
     } catch (err) {
       if (!silent) deps.log.warn(`[codex] could not save a thread's settings: ${reason(err)}`)
     }
   }
+
+  /** Harnu's own note of what a thread may do, for when it is opened again. */
+  const note = (answer: ThreadAnswer, id: string): Promise<void> =>
+    deps.saved.add(id, chosen ? sandboxToKeep(answer) : null)
 
   /**
    * What is sent to open a thread again, or to copy it. One with a turn has its settings saved, and so has
