@@ -2,8 +2,8 @@
  * The Codex half of a live stall-monitor run (T545 F11): real Codex CLI with the fake model of
  * `evals/t545-codex`, never the operator's `~/.codex`. Procedure: `scripts/perf/live-run.md`.
  *
- *   SPIKE_DIR=<scratch> MOCK_PORT=<port> node scripts/perf/live-run-codex.mjs seed --folder <WORKTREE> --threads 1000
- *   SPIKE_DIR=<scratch> MOCK_PORT=<port> node scripts/perf/live-run-codex.mjs work --folder <WORKTREE> \
+ *   SPIKE_DIR=<scratch> MOCK_PORT=<port> node scripts/perf/live-run-codex.mjs seed --folder <FOLDER> --threads 1000
+ *   SPIKE_DIR=<scratch> MOCK_PORT=<port> node scripts/perf/live-run-codex.mjs work --folder <FOLDER> \
  *     --user-data <UD> --sessions 5 --minutes 5 --out <run folder> --label on-1
  *
  * `seed` makes the Codex home and fills its store with threads that real Codex wrote, for Harnu to list.
@@ -11,7 +11,7 @@
  * client, as the operator's terminal is, and keeps every session in a turn until the time is up. It presses
  * nothing in Harnu and allows nothing: every command it asks for is one Codex runs without a question.
  */
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -21,11 +21,13 @@ function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`)
   return i >= 0 ? process.argv[i + 1] : fallback
 }
-const folder = arg('folder')
-if (!folder) {
+const given = arg('folder')
+if (!given) {
   console.error('Give --folder <the folder the sessions run in>.')
   process.exit(2)
 }
+// Harnu and Codex both go by the real path: /tmp is a link on a Mac.
+const folder = await realpath(given)
 
 /** Resolves at the next end of a turn of `threadId`. */
 const turnEnd = (client, threadId) =>
@@ -70,6 +72,7 @@ async function seed() {
   )
   console.log(`CODEX_HOME=${home.codexHome}`)
   await cleanup()
+  process.exit(0) // the timers of finished turns are still set
 }
 
 /** What a session does over and over: tool calls, a long answer, a patch, a command with much output. */

@@ -93,18 +93,18 @@ and nothing of `~/.codex` is read. `SPIKE_DIR` is a new scratch folder with a sh
 
 ```bash
 export SPIKE_DIR=/tmp/f11 MOCK_PORT=48611
-mkdir -p "$SPIKE_DIR"
+FOLDER=/tmp/f11-project && git init -q "$FOLDER" && mkdir -p "$SPIKE_DIR"
 MOCK_LOG=/dev/null node evals/t545-codex/mock-llm.mjs > "$SPIKE_DIR/mock.out" 2>&1 & echo $! > "$SPIKE_DIR/mock.pid"
-node scripts/perf/live-run-codex.mjs seed --folder "$WORKTREE" --threads 1000   # prints CODEX_HOME
+node scripts/perf/live-run-codex.mjs seed --folder "$FOLDER" --threads 1000   # prints CODEX_HOME
 ```
 
-`seed` fills the store with 1,000 threads that real Codex wrote, as many as Harnu lists. Launch with that
+The folder is a real repository of its own, as the fleet's worktrees are not ones that git reads. `seed` fills the store with 1,000 threads that real Codex wrote, as many as Harnu lists. Launch with that
 `CODEX_HOME` in both configurations, and `HARNU_EXPERIMENTAL_CLIENTS=codex` for "on". The user data folder needs a
 short path too: a session's socket lives in it, and a socket path holds about 100 bytes. With the window up, run
 the collector of step 4 and, for "on", the sessions beside it:
 
 ```bash
-node scripts/perf/live-run-codex.mjs work --folder "$WORKTREE" --user-data "$UD" --sessions 5 --minutes 5 \
+node scripts/perf/live-run-codex.mjs work --folder "$FOLDER" --user-data "$UD" --sessions 5 --minutes 5 \
   --out <run folder> --label on-1
 ```
 
