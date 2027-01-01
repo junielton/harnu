@@ -3358,7 +3358,8 @@ test.describe('canvas arrows by hand (S-2)', () => {
           await page.keyboard.press('Escape')
           await settled()
           const made = (await boardNow()).edges
-          // The two outer arrows of six would cross their neighbours as elbows.
+          // The two outer arrows of six stay automatic: their elbow would leave by the top or
+          // the bottom, not by the left side.
           expect(
             made.map((e) => e.props),
             what
