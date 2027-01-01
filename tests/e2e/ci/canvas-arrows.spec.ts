@@ -3462,6 +3462,52 @@ test.describe('canvas arrows by hand (S-2)', () => {
     })
   })
 
+  test('no next step with a menu or popover open', async () => {
+    const ghosts = (): Locator => pane().getByTestId('canvas-ghost')
+    const cells = pane().locator('g.x6-node')
+    const select = async (): Promise<void> => {
+      await showBoard(shapeBoard([node('n-a', 'box', 0, 0, 140, 60)], []))
+      await page.mouse.click(...xy(centre(await nodeBox('n-a'))))
+      await expect.poll(selectedIds).toEqual(['n-a'])
+    }
+    /** Ctrl and each arrow key shows nothing and makes nothing. */
+    const nothing = async (what: string): Promise<void> => {
+      for (const key of ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown']) {
+        await page.keyboard.down('Control')
+        await page.keyboard.press(key)
+        await expect(ghosts(), `${what}, ${key}`).toHaveCount(0)
+        await page.keyboard.up('Control')
+      }
+      await expect(cells, what).toHaveCount(1)
+    }
+
+    await test.step('the Export menu', async () => {
+      await select()
+      await pane().getByTestId('diagram-export').click()
+      await expect(page.getByRole('menu', { name: 'Export board' })).toBeVisible()
+      await nothing('the Export menu')
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('menu', { name: 'Export board' })).toHaveCount(0)
+    })
+
+    await test.step('the Properties panel of a narrow pane', async () => {
+      await useSize(800, 600)
+      await select()
+      const toggle = pane().getByTestId('canvas-properties-toggle')
+      await toggle.click()
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+      await nothing('the open panel')
+      await toggle.click()
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      await page.keyboard.down('Control')
+      await page.keyboard.press('ArrowDown')
+      await expect(ghosts(), 'closed again').toHaveCount(1)
+      await page.keyboard.press('Escape')
+      await page.keyboard.up('Control')
+      await useSize(WIDTH, HEIGHT)
+    })
+  })
+
   test('next step beside an open text', async () => {
     test.setTimeout(180_000)
     const props = {
