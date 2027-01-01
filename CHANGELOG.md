@@ -14,6 +14,9 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
+- **Shape the path of a canvas arrow by hand.** A selected arrow now shows dots along its line. Drag one, or the line itself, to add a bend or to move one level or upright stretch of a cornered arrow; double-click a dot to give it back. **Automatic** in the Properties panel gives the whole path back to Harnu. Bends and moved stretches are saved with the board, and move with their shapes when you move both together.
+- **Draw an arrow click by click.** In the Arrow tool, click a shape, click on the board wherever the arrow should turn, then click the shape it goes to. **Esc** gives it up, and the whole arrow is one undo step.
+- A session can set and remove the bends of an arrow, and is told which arrows lost a hand-made path when it lays a board out again.
 - **Choose the line of a canvas arrow.** With arrows selected, the new **Line** group of the Properties panel offers **Automatic**, **Straight**, **Curve** and **Elbow**. The last three are fixed shapes that follow their two shapes as you move them and move no other arrow. **Automatic** gives the arrow back to Harnu, label place included, in one click.
 - A session can set `line` (`auto`, `straight`, `curve`, `elbow`) in an arrow's `style`.
 - **Copy, cut and paste on the canvas, also between boards.** **Ctrl** (or **⌘**) with **C**, **X** and **V** copies the selected shapes together with the arrows between them and pastes them under the pointer, on the same board or on a board of another folder, images included. The copies go on top, stay selected and are one undo step; pasting elsewhere gives the names of the shapes as text. A paste that would not fit, or that cannot be read, adds nothing and says why.

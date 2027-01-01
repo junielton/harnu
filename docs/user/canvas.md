@@ -111,7 +111,7 @@ What a click or a drag does depends on the tool:
 | **Rectangle** | Places a standard-size box on the spot.     | Draws a box to the size you dragged (never smaller than a small minimum).       | Places a new box on top of it.                                  | Draws a new box over it; the old one stays put.                 |
 | **Diamond**   | Places a standard-size diamond on the spot. | Draws a diamond to the size you dragged (never smaller than a small minimum).   | Places a new diamond on top of it.                              | Draws a new diamond over it; the old one stays put.             |
 | **Ellipse**   | Places a standard-size ellipse on the spot. | Draws an ellipse to the size you dragged (never smaller than a small minimum).  | Places a new ellipse on top of it.                              | Draws a new ellipse over it; the old one stays put.             |
-| **Arrow**     | Nothing.                                    | Nothing, unless it starts within a short reach of a shape: that draws an arrow. | Starts an arrow from that box.                                  | Draws the arrow; let go on or near another shape to connect it. |
+| **Arrow**     | Nothing.                                    | Nothing, unless it starts within a short reach of a shape: that draws an arrow. | Starts an arrow that you draw click by click.                   | Draws the arrow; let go on or near another shape to connect it. |
 | **Text**      | Places a label and opens it for typing.     | Same as a click.                                                                | On a text label, edits it. On a box, places a new label on top. | Nothing.                                                        |
 | **Eraser**    | Nothing.                                    | Everything the pointer crosses fades; letting go deletes all of it.             | Deletes it.                                                     | Same as a drag on empty board.                                  |
 
@@ -119,6 +119,7 @@ A few things worth knowing:
 
 - **A new box, diamond, ellipse or label opens its name field straight away** — just type. **Enter** keeps the name, **Esc** throws it away. Leave a new text label empty and it disappears; a new box, diamond or ellipse stays, unnamed.
 - **An arrow only ever joins two shapes.** While you draw, the arrow follows the pointer and the shape it would join is outlined; letting go within a short reach of that shape is enough. Let go on empty board, or back on the shape you started from, and nothing is made. The arrow can start from anywhere on a shape, or just outside it, not only from its four dots.
+- **Or draw it click by click.** In the Arrow tool, click a shape without dragging, then click on the board wherever the arrow should turn; each click adds a [bend](#shaping-the-path-of-an-arrow), up to 20. Click another shape to end it. The arrow follows the pointer meanwhile, and the whole of it is one undo step. **Esc**, a double-click on empty board, another tool or leaving the pane gives it up. A double-click on the first shape still opens its name.
 - **The eraser is one undo step.** A single stroke can remove many things at once, arrows attached to erased boxes go with them, and one **Ctrl/⌘ + Z** brings them all back. **Esc** during a stroke cancels it and nothing is deleted. If you let go outside the pane, the stroke still finishes and deletes what it marked.
 - **A shape you let go of outside the pane is still drawn**, to the size you dragged. An arrow let go outside is cancelled.
 - **Shapes may overlap.** Placing or drawing a shape on top of another one is allowed.
@@ -231,7 +232,7 @@ In **Select**, click on or close to an arrow's line, or on its label. The arrow 
 
 - **Drag a dot onto another shape** to move that end there. The shape lights up as you get close, so you do not have to let go exactly on it. The arrow keeps its label and style, and one **Ctrl/⌘ + Z** puts it back.
 - **Let go anywhere that cannot take it** and the end goes back where it was: empty board, the empty part of a frame, the shape at the other end, a shape that already has this same arrow, or outside the pane. **Esc** during the drag does the same.
-- **Dragging the line itself does nothing** for now (dragging its [label](#writing-on-an-arrow-and-moving-its-text) slides it), and with several arrows selected their dots show but cannot be dragged.
+- **Dragging the line itself** [shapes its path](#shaping-the-path-of-an-arrow); dragging its [label](#writing-on-an-arrow-and-moving-its-text) slides it. With several arrows selected their end dots show but cannot be dragged.
 - The dots are drawn over the board, so they are never part of a saved file or an exported picture.
 
 ### Styling arrows
@@ -272,6 +273,18 @@ With only arrows selected, **Line** is the first group of the panel. A choice ap
 Straight, Curve and Elbow **avoid nothing**: they go through whatever is between the two shapes. They follow the shapes while you drag them, and choosing one never moves another arrow. The label sits in the middle of the line unless you [slid it](#writing-on-an-arrow-and-moving-its-text) somewhere else.
 
 Press **Automatic** to give the arrow back to Harnu. It is a full reset of the path: the chosen line, a routing the file had of its own, and the place you gave the label all go. No option is highlighted on an arrow whose file gave it a routing of its own, or when the selected arrows differ.
+
+### Shaping the path of an arrow
+
+Select one arrow and more dots appear along its line. A **filled** dot starts something new; a **hollow** one is something you already placed. You can also drag the line itself, away from any dot.
+
+- **Bends.** Drag a dot between two ends to add a bend there, and drag a bend to move it. Double-click a bend, or drag it back onto the straight line between its neighbours, to remove it. An arrow holds up to 20.
+- **Level and upright stretches.** On an arrow drawn with square turns, a drag moves one whole stretch sideways instead. Bring it close to the next stretch the same way and the two join into one. Double-click its hollow dot to give it back.
+- **Which you get.** An arrow with square turns (Elbow, or an Automatic arrow that has corners) moves stretches. A Straight or Curve arrow, and an Automatic one that is one straight or slanted line, takes bends. The panel then shows **Curve** for an arrow with bends and **Elbow** for one with moved stretches.
+- **Keeping it.** Each drag is one undo step. The ends stay on their shapes, and the path is saved with the board. Move both shapes together and the path goes with them. Move an end to another shape and moved stretches are dropped, while bends stay.
+- **Giving it back.** **Automatic** in the panel removes every bend and moved stretch. **Straight** and **Curve** keep bends only, **Elbow** keeps stretches only. A session that lays the whole board out again removes them all.
+
+A label stays where it was along the line, and a dot that would sit on it is drawn a little to the side. An arrow from a shape to itself cannot be shaped.
 
 ### Heads and direction
 
