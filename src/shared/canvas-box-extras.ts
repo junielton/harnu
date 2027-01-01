@@ -57,6 +57,10 @@ export const ROW_TEXT_BUTTON_WIDTH = 30
 /** The one "+n" chip the least width of a box with links counts. */
 export const ROW_MORE_CHIP_WIDTH = 28
 export const ROW_NAME_CHARS = 14
+/** A link's chip in the row: its height, the space inside it and its glyph's width. */
+export const ROW_CHIP_HEIGHT = 16
+export const ROW_CHIP_PADDING = 4
+export const ROW_CHIP_GLYPH = 12
 
 type Props = Readonly<Record<string, unknown>>
 
@@ -128,6 +132,9 @@ export function hasBoxRow(props: Props | undefined): boolean {
 /** A session may change or remove this part: it is an agent's and nothing in it is unknown. */
 const isSessionPart = (v: unknown): boolean =>
   shownPart(v)?.by === 'agent' && onlyKeys(v as Record<string, unknown>, ['by', 'body'])
+
+const sameLink = (a: unknown, b: { kind?: unknown; ref?: unknown }): boolean =>
+  isRecord(a) && a.kind === b.kind && a.ref === b.ref
 
 const isSessionLink = (v: unknown): boolean =>
   shownLink(v)?.by === 'agent' && onlyKeys(v as Record<string, unknown>, ['kind', 'ref', 'by'])
@@ -222,6 +229,136 @@ export function leastRowWidth(props: Props | undefined, measure: (text: string) 
   if (widths.length === 0) return 0
   const between = ROW_GAP * (widths.length - 1)
   return Math.ceil(widths.reduce((sum, w) => sum + w, 2 * ROW_PADDING + between))
+}
+
+// ---- the link chips --------------------------------------------------------
+
+/** What a link is called where there is room for all of it: the tooltip and accessible name. */
+export function linkLabel(link: Pick<BoxLink, 'kind' | 'ref'>): string {
+  return link.kind === 'pr' ? `#${link.ref}` : link.ref
+}
+
+/** A link's short name in the row: the card's id, `#743`, the file's name or the page's host. */
+export function chipName(link: Pick<BoxLink, 'kind' | 'ref'>): string {
+  const { kind, ref } = link
+  if (kind === 'file') return rowName(ref.split(/[/\\]/).filter(Boolean).at(-1) ?? ref)
+  if (kind !== 'url') return rowName(linkLabel(link))
+  let host = ''
+  try {
+    host = new URL(ref).host
+  } catch {
+    // Written by another program: the chip says what the file says.
+  }
+  return rowName(host || ref)
+}
+
+/** The width of a chip whose name is `nameWidth` wide. */
+export const chipWidth = (nameWidth: number): number =>
+  3 * ROW_CHIP_PADDING + ROW_CHIP_GLYPH + nameWidth
+
+export interface ChipFit {
+  /** The left edge of each chip that shows, from the box's left edge: the first of the links. */
+  at: number[]
+  /** The "+n" chip, {@link ROW_MORE_CHIP_WIDTH} wide, and how many links it stands for. */
+  more: { at: number; hidden: number } | null
+}
+
+/**
+ * Which chips fit a box `width` wide: as many whole ones as there is room for, and the rest counted
+ * in one "+n"; none at all when "+n" alone has no room. `reserved` is kept free at the right end,
+ * for what the row puts there.
+ */
+export function fitChips(
+  width: number,
+  chips: readonly number[],
+  text: boolean,
+  reserved = 0
+): ChipFit {
+  const start = ROW_PADDING + (text ? ROW_TEXT_BUTTON_WIDTH + ROW_GAP : 0)
+  const end = width - ROW_PADDING - (reserved > 0 ? reserved + ROW_GAP : 0)
+  const at: number[] = []
+  let next = start
+  for (const chip of chips) {
+    at.push(next)
+    next += chip + ROW_GAP
+  }
+  if (chips.length === 0 || next - ROW_GAP <= end) return { at, more: null }
+  for (let shown = chips.length - 1; shown >= 0; shown--) {
+    if (at[shown] + ROW_MORE_CHIP_WIDTH <= end) {
+      return { at: at.slice(0, shown), more: { at: at[shown], hidden: chips.length - shown } }
+    }
+  }
+  return { at: [], more: null }
+}
+
+// ---- the links the operator adds and removes -------------------------------
+
+const linkList = (props: Props | undefined): unknown[] =>
+  Array.isArray(props?.links) ? (props.links as unknown[]) : []
+
+/** Is `links` not a list: made by a newer Harnu, so that nothing here writes on it? */
+export function linksAreForeign(props: Props | undefined): boolean {
+  return !hasKeyType('links', props?.links)
+}
+
+/** The links a person opens and removes, each with its place in the whole list. */
+export function linkEntries(props: Props | undefined): { at: number; link: BoxLink }[] {
+  return linkList(props).flatMap((entry, at) => {
+    const link = shownLink(entry)
+    return link === undefined ? [] : [{ at, link }]
+  })
+}
+
+/** Can no link be added any more? */
+export function linksFull(props: Props | undefined): boolean {
+  return linkList(props).length >= MAX_LINKS
+}
+
+function withLinks(
+  props: Record<string, unknown> | undefined,
+  links: unknown[]
+): Record<string, unknown> | undefined {
+  const out: Record<string, unknown> = { ...props }
+  if (links.length === 0) delete out.links
+  else out.links = links
+  return Object.keys(out).length === 0 ? undefined : out
+}
+
+/**
+ * `props` with this link as the operator's, after their others and before the agents'. One an
+ * agent set becomes theirs. A link they have already, a full list, or `links` this version cannot
+ * write on, give back `props` itself.
+ */
+export function addOperatorLink(
+  props: Record<string, unknown> | undefined,
+  link: Pick<BoxLink, 'kind' | 'ref'>
+): Record<string, unknown> | undefined {
+  if (linksAreForeign(props)) return props
+  const list = linkList(props)
+  const at = list.findIndex((entry) => sameLink(entry, link))
+  if (at >= 0 && !isSessionLink(list[at])) return props
+  if (at < 0 && list.length >= MAX_LINKS) return props
+  const entry =
+    at < 0
+      ? { kind: link.kind, ref: link.ref, by: 'operator' }
+      : { ...(list[at] as Record<string, unknown>), by: 'operator' }
+  const rest = at < 0 ? list : list.filter((_, i) => i !== at)
+  const agents = rest.findIndex(isSessionLink)
+  const next = [...rest]
+  next.splice(agents < 0 ? rest.length : agents, 0, entry)
+  return withLinks(props, next)
+}
+
+/** `props` without the link at place `at` of the list; the key goes with the last one. */
+export function removeOperatorLink(
+  props: Record<string, unknown> | undefined,
+  at: number
+): Record<string, unknown> | undefined {
+  if (linksAreForeign(props) || shownLink(linkList(props)[at]) === undefined) return props
+  return withLinks(
+    props,
+    linkList(props).filter((_, i) => i !== at)
+  )
 }
 
 // ---- what the operator writes ----------------------------------------------
@@ -358,9 +495,6 @@ function writeText(props: Props | undefined, fields: BoxExtraFields): unknown[] 
   }
   return after
 }
-
-const sameLink = (a: unknown, b: Record<string, unknown>): boolean =>
-  isRecord(a) && a.kind === b.kind && a.ref === b.ref
 
 function writeLinks(props: Props | undefined, sent: unknown): unknown[] {
   const before = listAt(props, 'links')
