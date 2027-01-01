@@ -14,6 +14,12 @@ import { DATA_DIR } from '../shared/data-dir'
 import { spawnEnvOnce } from './appimage-env'
 import { physical } from './canvas-export-target'
 import { hasCanvasSuffix } from './canvas-core'
+import {
+  createLinkStatus,
+  type LinkStateEntry,
+  type LinkStatus,
+  type LinkStatusDeps
+} from './canvas-link-status'
 import { leadsTo } from './canvas-read'
 import { githubRepoFromRemote } from './github-remote'
 import { markdownKnownRoots } from './markdown-read'
@@ -424,6 +430,21 @@ export async function searchCanvasLinks(
     cards: cards.map((c) => ({ id: c.id, title: c.title, column: c.column })),
     files: files.map((path) => ({ path }))
   }
+}
+
+export const canvasLinkStatus: LinkStatus = createLinkStatus({} as LinkStatusDeps)
+
+export function watchCanvasLinks(
+  key: string,
+  boardPath: unknown,
+  links: unknown,
+  send: (changed: LinkStateEntry[]) => void
+): Promise<LinkStateEntry[]> {
+  return canvasLinkStatus.watch(key, boardPath, links, send)
+}
+
+export function dropCanvasLinkPane(key: string): void {
+  canvasLinkStatus.drop(key)
 }
 
 export function registerCanvasLinkHandlers(): void {
