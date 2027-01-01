@@ -235,6 +235,8 @@ function mustAskOperator(sentence: string, answer: unknown, auto = false): void 
 /** What is known of a thread before it is opened again: `blank` is one without a turn. */
 interface Was {
   blank: boolean
+  /** Its last turn. */
+  last: unknown
   sandbox: SandboxToKeep | undefined
   /** Nobody can say what it may do, so it is opened read-only. */
   unknown?: true
@@ -279,6 +281,8 @@ export function openCodexSession(
   let chosen = req.posture !== undefined
   /** Whether Harnu hears all of the thread: its items, tokens and requests, not only its state. */
   let joined: 'yes' | 'no' | 'joining' = 'yes'
+  /** The last turn of a session that is opened again, from before that. */
+  let lastBefore: unknown
   /** The connection is back, and what the thread does by now is not known yet. */
   let rejoining = false
   /** Whether the thread is one the terminal made, by `/new` or `/fork`. */
@@ -1149,13 +1153,15 @@ export function openCodexSession(
     id: string,
     sentence: string
   ): Promise<{ opened: ThreadRequest; was: Was }> {
-    const blank = (await step(sentence, () => lastTurn(id))) === undefined
+    const turn = await step(sentence, () => lastTurn(id))
+    const blank = turn === undefined
+    const last = turn?.id
     const sandbox = await deps.saved.of(id)
     if (!blank || sandbox !== undefined || asked.posture !== undefined)
-      return { opened: asked, was: { blank, sandbox } }
+      return { opened: asked, was: { blank, last, sandbox } }
     return {
       opened: { ...asked, posture: 'read-only' },
-      was: { blank, sandbox: sandboxToKeep({}), unknown: true }
+      was: { blank, last, sandbox: sandboxToKeep({}), unknown: true }
     }
   }
 
@@ -1329,6 +1335,7 @@ export function openCodexSession(
     mustAskOperator(sentence, answer)
     const kept = await goesOn(answer, resumeId, was)
     threadId = resumeId
+    lastBefore = was.last
     keepsReadOnly(kept)
     return kept
   }
@@ -1357,6 +1364,7 @@ export function openCodexSession(
     const ref = { harnuSessionId: row, nativeId: id }
     const head = { ref, at: now() }
     const threadFold = createThreadFold({ ref, threadId: id, now })
+    if (typeof lastBefore === 'string') threadFold.joinedIn(lastBefore)
     tell([
       { ...head, type: 'session.started', provider: CODEX_PROVIDER_ID, cwd: req.cwd },
       { ...head, type: 'identity.bound', harnuSessionId: row, nativeId: id },

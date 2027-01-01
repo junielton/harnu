@@ -86,13 +86,19 @@ try {
   const start = of('row-b')
     .filter((e) => e.type === 'telemetry.updated')
     .at(-1).telemetry
+  // Nothing happens while the connection is gone, so the turn must still count.
+  line.cut(again.sock)
+  await L.sleep(500)
+  line.mend(again.sock)
+  await until('the connection again', () => line.connected(again.sock))
+  await L.sleep(500)
   await L.tuiSubmit('live-b2', 'one more')
   await until('the turn after the resume', () => ends('row-b').length === 1)
   const total = of('row-b')
     .filter((e) => e.type === 'telemetry.updated')
     .at(-1).telemetry
   check(
-    'the turn after it counts only its own tokens',
+    'the turn after it counts only its own tokens, also after a connection lost and found',
     footer('row-b').turnTokens === total.sessionTokens - start.sessionTokens &&
       footer('row-b').turnTokens > 0,
     { start, total, turn: footer('row-b').turnTokens }
