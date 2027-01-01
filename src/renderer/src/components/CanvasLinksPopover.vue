@@ -162,7 +162,7 @@ async function remove(at: number, row: number): Promise<void> {
         :aria-activedescendant="offers.length > 0 ? optionId(marked) : undefined"
         :placeholder="t('diagramPane.links.field')"
         :aria-label="t('diagramPane.links.field')"
-        class="h-6 w-full shrink-0 rounded-sm border border-border bg-bg px-1 text-caption text-text placeholder:text-text-4"
+        class="no-default-ring h-6 w-full shrink-0 rounded-sm border border-border bg-bg px-1 text-caption text-text outline-none placeholder:text-text-4 focus:border-accent-line"
         @keydown="onKeydown"
       />
       <p v-if="full" class="text-caption text-text-3">{{ t('diagramPane.links.full') }}</p>

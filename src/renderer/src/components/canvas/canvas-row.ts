@@ -215,8 +215,12 @@ function chipAttrs(
   const more = { widths: chips.widths, text: chips.text }
   attrs.linkMore = { [LINK_MORE]: '', ...button, harnuMore: more }
   attrs.linkMoreHit = hit(ROW_MORE_CHIP_WIDTH)
+  // X6 centres a text by the lines it lays out itself; "+n" is written at each draw, so its
+  // baseline is set by hand.
+  const { textVerticalAnchor: _laidOut, ...written } = words
   attrs.linkMoreText = {
-    ...words,
+    ...written,
+    dy: '0.3em',
     x: ROW_MORE_CHIP_WIDTH / 2,
     textAnchor: 'middle',
     harnuMoreText: more
