@@ -189,8 +189,11 @@ await release('k3')
 facts.kept = { began, kept, copy, widened }
 const isBase = (t) => t.sandbox === 'read-only' && t.effort === 'high'
 check('K a resume that sends no choice keeps the posture and effort', isBase(kept), kept)
-// Its effort is the default again: only the posture is copied.
-check('K a fork that sends no choice keeps the posture', copy.sandbox === 'read-only', copy)
+check(
+  'K a fork that sends no choice keeps the posture, and its effort is the config’s again',
+  copy.sandbox === 'read-only' && copy.effort === null,
+  copy
+)
 check(
   'K a posture sent with a resume replaces a read-only one',
   widened.sandbox === 'danger-full-access' && widened.approval === 'never',
