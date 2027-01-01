@@ -85,6 +85,20 @@ describe('Codex in the Config tab', () => {
     for (const c of controls) expect(c.attributes('disabled'), c.html()).toBeDefined()
   })
 
+  it('a switch nobody set shows what Codex does then', async () => {
+    const w = await pane({ settings: {} })
+    const on = (label: string): string | undefined =>
+      w
+        .findAll('[role="switch"]')
+        .find((s) => s.attributes('aria-label') === label)
+        ?.attributes('aria-checked')
+    const { fields } = en.clientConfig.codex
+    expect(on(fields.tuiNotifications.label)).toBe('true')
+    expect(on(fields.checkForUpdateOnStartup.label)).toBe('true')
+    expect(on(fields.hideAgentReasoning.label)).toBe('false')
+    expect(on(fields.sandboxWorkspaceWriteNetworkAccess.label)).toBe('false')
+  })
+
   it('a permission profile is shown, and the sandbox it wins over is not', async () => {
     const settings = { ...read.settings, sandbox_mode: 'workspace-write' }
     const with_ = { ...settings, default_permissions: ':danger-full-access' }

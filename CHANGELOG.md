@@ -33,6 +33,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **Promoting a session no longer drops your other orchestrators when Harnu cannot read its list of them.** If that file was damaged or unreadable, the next promote wrote a new list with only that session in it, and every other orchestrator could edit files again without a word. Now Harnu leaves the file as it is, refuses to promote or demote, and says which file it is and why. A new session in a folder that starts them as Orchestrator still starts, and Activity says that it is not guarded.
 - **Experimental: a message waits while a subagent of a Codex session asks for your approval, however often the connection was lost.** After Harnu had lost its connection to Codex twice, it no longer saw the open request and sent the message.
 - **Experimental: after a lost connection, a Codex row goes to the conversation that runs.** When Codex could not say at once when that turn began, the row could go to one whose turn was over and stay there.
+- **Experimental: Settings → Client config shows two Codex switches as they are.** **Notifications** and **Check for updates** are on in Codex unless you turn them off, and Harnu showed them off.
 
 ## 2026-12-31
 
