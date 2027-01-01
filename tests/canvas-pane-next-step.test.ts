@@ -155,3 +155,89 @@ describe('Ctrl and an arrow key without one single shape selected', () => {
     })
   }
 })
+
+describe('what keeps the gesture from being offered, or keeps its ghosts right', () => {
+  const ghosts = (w: VueWrapper): number => w.findAll('[data-testid="canvas-ghost"]').length
+
+  /** `n-a` selected, the keyboard on the board. */
+  async function chosen(): Promise<VueWrapper> {
+    const w = await mountPaneReady(['n-a', 'n-b', 'n-f', 'e-1'])
+    focusPane(w)
+    document.elementFromPoint = () => nodeEl(w, 'n-a')
+    await click(nodeEl(w, 'n-a'))
+    focusPane(w)
+    expect(selected(w)).toEqual(['n-a'])
+    return w
+  }
+
+  async function ctrlRight(
+    target: EventTarget = window,
+    init: KeyboardEventInit = {}
+  ): Promise<KeyboardEvent> {
+    const ev = new KeyboardEvent('keydown', {
+      key: 'ArrowRight',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+      ...init
+    })
+    target.dispatchEvent(ev)
+    await settle()
+    return ev
+  }
+
+  const paneOf = (w: VueWrapper): Element =>
+    w.element.closest?.('[data-testid="diagram-pane"]') ??
+    w.element.querySelector('[data-testid="diagram-pane"]')!
+
+  it('throws the ghosts away when the window loses focus', async () => {
+    const w = await chosen()
+    await ctrlRight()
+    expect(ghosts(w)).toBe(1)
+    window.dispatchEvent(new Event('blur'))
+    await settle()
+    expect(ghosts(w)).toBe(0)
+  })
+
+  it('leaves the keys to a text field of the pane', async () => {
+    const w = await chosen()
+    // Whatever field it is: one the pane does not otherwise know is open.
+    const field = paneOf(w).appendChild(document.createElement('input'))
+    field.focus()
+    const ev = await ctrlRight(field)
+    expect(ev.defaultPrevented).toBe(false)
+    expect(ghosts(w)).toBe(0)
+    field.remove()
+  })
+
+  it('offers nothing while a mouse button is held on the pane', async () => {
+    const w = await chosen()
+    paneOf(w).dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    expect((await ctrlRight()).defaultPrevented).toBe(false)
+    expect(ghosts(w)).toBe(0)
+    window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+    await ctrlRight()
+    expect(ghosts(w), 'once it is let go').toBe(1)
+  })
+
+  it('offers nothing with Shift or Alt held too', async () => {
+    const w = await chosen()
+    for (const init of [{ shiftKey: true }, { altKey: true }]) {
+      expect((await ctrlRight(window, init)).defaultPrevented).toBe(false)
+      expect(ghosts(w)).toBe(0)
+    }
+  })
+
+  it('draws the ghosts again at the new size when the board zooms', async () => {
+    const w = await chosen()
+    await ctrlRight()
+    const transform = (): string =>
+      w.find('[data-testid="canvas-ghost"] g').element.getAttribute('transform')!
+    const before = transform()
+    await w.find('[aria-label="Zoom in"]').trigger('click')
+    await settle()
+    const zoom = Number.parseInt(w.find('[data-testid="diagram-zoom"]').text(), 10) / 100
+    expect(transform()).not.toBe(before)
+    expect(Number(/scale\(([\d.]+)\)/.exec(transform())![1])).toBeCloseTo(zoom, 1)
+  })
+})
