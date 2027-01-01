@@ -56,6 +56,8 @@ const outOfRangeText = computed(() =>
 )
 /** Another client whose version probe has not answered yet: read-only, and the line says why. */
 const checking = computed(() => !isDefaultClient.value && !info.value?.manifest)
+/** T545 F8: why Harnu never writes this client's file, when it does not. */
+const neverWrites = computed(() => descriptor.value.readOnlyKey)
 const loading = ref(true)
 const saving = ref(false)
 const error = ref<string | null>(null)
@@ -109,6 +111,13 @@ function diskValue(path: string): unknown {
   return getAtPath(settings.value, path)
 }
 
+/** The set key that counts in place of this one (T545 F8), if there is one. */
+function setAside(def: SettingDef): SettingDef | undefined {
+  const by = def.notUsedWith
+  if (by === undefined || !isSet(by)) return undefined
+  return descriptor.value.known.find((d) => d.path === by)
+}
+
 /** Effective value after pending edits: draft wins, then disk. */
 function effective(path: string): unknown {
   if (path in draft) return draft[path] === UNSET ? undefined : draft[path]
@@ -140,6 +149,7 @@ function fieldsFor(group: string): SettingDef[] {
 // --- control helpers -------------------------------------------------------
 
 function toggleValue(def: SettingDef): boolean {
+  if (setAside(def)) return false
   const v = effective(def.path)
   if (typeof v === 'boolean') return v
   return def.default === true
@@ -147,6 +157,7 @@ function toggleValue(def: SettingDef): boolean {
 /** No value and no documented default: nothing is selected (an empty string would read as an
  *  unknown value and grow an empty pill). */
 function selectValue(def: SettingDef): string | undefined {
+  if (setAside(def)) return undefined
   const v = effective(def.path)
   if (typeof v === 'string') return v
   return typeof def.default === 'string' ? def.default : undefined
@@ -167,6 +178,7 @@ function onNumber(def: SettingDef, raw: string): void {
 }
 
 function textValue(def: SettingDef): string {
+  if (setAside(def)) return ''
   const v = effective(def.path)
   return typeof v === 'string' ? v : ''
 }
@@ -285,7 +297,9 @@ defineExpose({ dirty, saving, save, discard })
       {{
         isDefaultClient
           ? $t('claudeConfig.scopeNote')
-          : $t('clientConfig.scopeNote', { client: clientName })
+          : $t(neverWrites ? 'clientConfig.scopeNoteShown' : 'clientConfig.scopeNote', {
+              client: clientName
+            })
       }}
     </p>
     <p
@@ -299,6 +313,15 @@ defineExpose({ dirty, saving, save, discard })
 
     <p v-if="loading" class="text-text-3" style="font-size: 12px">
       {{ $t('claudeConfig.loading') }}
+    </p>
+    <!-- Harnu never writes this file (T545 F8): the reason stands whatever the version is. -->
+    <p
+      v-else-if="read && neverWrites"
+      data-test="never-writes"
+      class="text-text-3"
+      style="font-size: 12px; margin-bottom: 14px"
+    >
+      {{ $t(neverWrites, { client: clientName }) }}
     </p>
     <!-- Another client whose version probe has not answered: read-only until it does. -->
     <p
@@ -351,7 +374,12 @@ defineExpose({ dirty, saving, save, discard })
         style="margin-top: 1px"
       />
       <span class="text-text-2" style="font-size: 12px">
-        {{ error || $t('claudeConfig.corrupt') }}
+        {{
+          error ||
+          (neverWrites
+            ? $t('clientConfig.cannotLoad', { client: clientName })
+            : $t('claudeConfig.corrupt'))
+        }}
       </span>
     </div>
 
@@ -399,7 +427,12 @@ defineExpose({ dirty, saving, save, discard })
             </div>
             <SettingHint>{{ $t(def.descKey) }}</SettingHint>
             <p class="text-text-3" style="font-size: 10.5px; margin-top: 3px">
-              <span v-if="isSet(def.path)" class="text-accent">{{ $t('claudeConfig.set') }}</span>
+              <span v-if="setAside(def)" data-test="overridden">{{
+                $t('clientConfig.notUsed', { key: $t(setAside(def)!.labelKey) })
+              }}</span>
+              <span v-else-if="isSet(def.path)" class="text-accent">{{
+                $t('claudeConfig.set')
+              }}</span>
               <span v-else>{{ $t('claudeConfig.usingDefault', { value: defaultHint(def) }) }}</span>
             </p>
           </div>

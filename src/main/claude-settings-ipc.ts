@@ -8,7 +8,7 @@ import {
   type SettingsPatch,
   UNSET
 } from './claude-settings'
-import { clientInfos, configDescriptorFor, probeManifest } from './adapter-registry'
+import { adapterFor, clientInfos, configDescriptorFor, probeManifest } from './adapter-registry'
 import { patchClientConfig, readClientConfig } from './client-config-writer'
 import type { CapabilityManifest, ProviderId } from '../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
@@ -131,6 +131,9 @@ export function configReadOnly(
   return info.manifest.cliVersion === null || !info.manifest.withinTestedRange
 }
 
+const isOn = (provider: ProviderId): boolean =>
+  clientInfos().find((c) => c.provider === provider)?.enabled === true
+
 type ConfigAccess = Pick<ClientSettingsRead, 'readOnly' | 'versionUnknown'>
 
 /**
@@ -157,13 +160,28 @@ async function accessFor(provider: ProviderId): Promise<ConfigAccess> {
 
 /**
  * Read a client's config file. The default client reads exactly as `claudeSettings:read` does;
- * another reads the first file its descriptor names, through the span writer's tolerant parser.
+ * another reads the first file its descriptor names, through the span writer's tolerant parser, or
+ * asks the client itself where Harnu never writes the file (T545 F8).
  */
 export async function readClientSettings(provider: ProviderId): Promise<ClientSettingsRead> {
   if (provider === DEFAULT_SESSION_PROVIDER) return { ...(await readForUi()), readOnly: false }
   const d = configDescriptorFor(provider)
   if (!d || d.files.length === 0) throw new Error(`Client "${provider}" declares no config file`)
-  return { ...(await readClientConfig(d.files[0].path)), ...(await accessFor(provider)) }
+  const access = await accessFor(provider)
+  if (d.readOnlyKey === undefined)
+    return { ...(await readClientConfig(d.files[0].path)), ...access }
+  // T545 F8: the client reads its own file, so it is asked only while it is on.
+  const adapter = isOn(provider) ? adapterFor(provider) : undefined
+  if (!adapter?.readConfig) throw new Error(`Client "${provider}" cannot say what its settings are`)
+  const { path, settings, corrupt } = await adapter.readConfig()
+  return {
+    path: path ?? d.files[0].path,
+    settings,
+    exists: true,
+    corrupt,
+    ...access,
+    readOnly: true
+  }
 }
 
 /** Patch a client's config file: Claude's writer for the default client, the span writer else. */
@@ -174,6 +192,8 @@ export async function patchClientSettings(
   if (provider === DEFAULT_SESSION_PROVIDER) return applyWirePatch(wire)
   const d = configDescriptorFor(provider)
   if (!d || d.files.length === 0) return { ok: false, error: 'no config file' }
+  if (d.readOnlyKey !== undefined)
+    return { ok: false, error: 'read-only: Harnu never writes this file' }
   try {
     const access = await accessFor(provider)
     return await patchClientConfig(d.files[0].path, d.writable, wire, {

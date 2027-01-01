@@ -112,6 +112,8 @@ export interface CodexProbeDeps {
 
 export function createCodexProber(deps: CodexProbeDeps): {
   probe(defaults: ManifestDefaults): Promise<CapabilityManifest>
+  /** The declared flags the last probed CLI does not list (T545 F8). Null when no probe could say. */
+  unlistedFlags(): Promise<string[] | null>
 } {
   const fingerprint = contractFingerprint()
   // Only the latest binary is remembered: an older stamp is never asked for again.
@@ -184,6 +186,10 @@ export function createCodexProber(deps: CodexProbeDeps): {
   }
 
   return {
+    async unlistedFlags() {
+      const missing = (await last?.outcome)?.missing
+      return missing ? missing.filter((m) => m.kind === 'flag').map((m) => m.name) : null
+    },
     async probe(defaults) {
       const bin = await deps.resolveCommand()
       if (!bin) return { ...unchecked(defaults, 'not-installed'), cliVersion: null }

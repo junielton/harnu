@@ -29,12 +29,15 @@ import type { ToolGuardSource } from '../../hook-source'
 import { providerProbeStore } from '../probe-store'
 import { createBorrowedServer, createServerLoan, type LoanDeps } from './borrowed-server'
 import { codexBinaryStamp, resolveCodexPath, runCodex } from './cli'
+import { codexConfigDescriptor } from './config-descriptor'
+import { readCodexConfig } from './config-read'
 import { CODEX_TESTED_RANGE } from './contract/contract'
 import { createFolderTrust, type FolderTrust } from './folder-trust'
 import { codexHeadlessArgs, validateCodexModel } from './headless-args'
 import { parseCodexHeadlessOutput } from './headless-output'
 import { guardReply, guardVerdict } from './guard'
 import { GUARD_OFF, writeCodexGuardScript } from './guard-hook'
+import { CODEX_LAUNCH_CATALOG, codexCatalogArgs } from './launch-catalog'
 import { createCodexListing } from './listing'
 import { codexMessageLine } from './message-line'
 import { codexProbeHome } from './paths'
@@ -43,18 +46,20 @@ import { CODEX_PROVIDER_ID } from './provider-id'
 import type { CodexSocket } from './rpc-client'
 import { recordServers, stopLeftServers } from './left-servers'
 import { codexSocketDir, codexSocketPath, codexTerminalArgs } from './server-spec'
+import { createSavedSettings, type SavedSettings } from './saved-settings'
 import { openCodexSession } from './session'
 import { createCodexSessionRegistry } from './session-registry'
 import { parseCodexVersion } from './version'
 
 export { CODEX_PROVIDER_ID } from './provider-id'
 
-/** What the client list says about Codex before any probe. The settings descriptor comes with F8. */
+/** What the client list says about Codex before any probe. */
 export const CODEX_CLIENT_STATICS: ClientStatics = {
   displayName: 'Codex CLI',
   installCommand: 'npm install -g @openai/codex',
   resumeCommand: 'codex resume {id}',
-  settings: null,
+  // T545 F8: its launch options, and its config file, which Harnu only shows.
+  settings: { launch: CODEX_LAUNCH_CATALOG, config: codexConfigDescriptor() },
   ...(process.platform === 'win32' ? {} : { hookNeedsTrust: true as const })
 }
 
@@ -154,6 +159,7 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter & 
   let ctx: AdapterContext | null = null
   const stopLeft = deps.stopLeftServers ?? stopLeftServers
   let swept = false
+  let saved: SavedSettings | undefined
 
   async function binary(): Promise<string> {
     const bin = await probeDeps.resolveCommand()
@@ -254,6 +260,8 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter & 
           emit: (event) => host.emit(event),
           moveThread: (id) => claim.move(id),
           mayStart: (question) => trust.check(question),
+          saved: (saved ??= createSavedSettings(host.dataDir, (line) => host.log.warn(line))),
+          ...(host.notice ? { notice: (n) => host.notice!(n) } : {}),
           ...(guarded ? { guardDir: host.dataDir } : {}),
           clientVersion: app.getVersion(),
           ...(deps.openSocket ? { openSocket: deps.openSocket } : {}),
@@ -279,6 +287,7 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter & 
         args: codexTerminalArgs({
           socketPath,
           nativeId,
+          options: codexCatalogArgs(req.options ?? {}, await prober.unlistedFlags()),
           ...(req.extraArgs ? { extraArgs: req.extraArgs } : {}),
           ...(req.prompt ? { prompt: req.prompt } : {})
         }),
@@ -306,6 +315,7 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter & 
     },
     async dispose(): Promise<void> {
       ctx = null
+      saved = undefined
       await Promise.all([sessions.releaseAll(), borrowed.stop(), trust.stop()])
     },
     launch: (req) => open(req),
@@ -350,6 +360,11 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter & 
         // An answer borrowed while it started knows nothing of what it did.
         listing.forget()
       }
+    },
+    // T545 F8: a running session's server reads the file again too, so none is started then.
+    readConfig: () => {
+      const running = sessions.ask()
+      return running ? readCodexConfig(running) : borrowed.borrow(readCodexConfig)
     },
     // Returns the command and starts nothing. No path in Harnu asks for it yet (T545 F9).
     async runHeadless(req) {

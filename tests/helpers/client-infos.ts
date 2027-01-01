@@ -12,6 +12,10 @@ import {
   COPILOT_CLIENT_STATICS,
   COPILOT_MANIFEST_DEFAULTS
 } from '../../src/main/providers/copilot/adapter'
+import {
+  CODEX_CLIENT_STATICS,
+  CODEX_MANIFEST_DEFAULTS
+} from '../../src/main/providers/codex/adapter'
 
 export function claudeClientInfoForTests(cliVersion = '2.1.300'): ClientInfo {
   return {
@@ -38,5 +42,19 @@ export function copilotClientInfoForTests(cliVersion = '1.0.124'): ClientInfo {
     installed: true,
     cliVersion,
     manifest: { ...structuredClone(COPILOT_MANIFEST_DEFAULTS), cliVersion }
+  }
+}
+
+export function codexClientInfoForTests(cliVersion = '0.180.0'): ClientInfo {
+  return {
+    ...CODEX_CLIENT_STATICS,
+    provider: 'codex',
+    experimental: true,
+    enabled: true,
+    enabledAfterRestart: true,
+    unverifiedHere: false,
+    installed: true,
+    cliVersion,
+    manifest: { ...structuredClone(CODEX_MANIFEST_DEFAULTS), cliVersion }
   }
 }

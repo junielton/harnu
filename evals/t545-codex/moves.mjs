@@ -217,11 +217,13 @@ async function moves(posture) {
   check(`${posture}: naming the model again undoes it`, undone.ran, undone)
 }
 for (const posture of ['ask', 'read-only']) await run(posture, () => moves(posture))
+// Without a reviewer: Harnu saves what it started a session with (settings.mjs, part N). It widens nothing.
+const given = updates.filter((u) => u.approvalsReviewer)
 check(
   'no folder is named, and only a read-only session sets a sandbox',
-  updates.every((u) => !('cwd' in u)) &&
-    updates.filter((u) => u.sandboxPolicy).length === 3 &&
-    updates.length === 6,
+  updates.every((u) => !('cwd' in u) && ['readOnly', undefined].includes(u.sandboxPolicy?.type)) &&
+    given.filter((u) => u.sandboxPolicy).length === 3 &&
+    given.length === 6,
   updates
 )
 

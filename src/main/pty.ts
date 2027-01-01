@@ -2842,6 +2842,7 @@ async function createPtyUnguarded(
       ...(opts.agent.posture ? { posture: opts.agent.posture } : {}),
       ...(opts.agent.prompt ? { prompt: opts.agent.prompt } : {}),
       ...(opts.agent.options !== undefined ? { options: opts.agent.options } : {}),
+      startedByAgent: opts.agentControlled === true || opts.spawnedBy === 'agent',
       endsRow: () => failLaunch(launch),
       // T545 E8, F5: read only for a client whose manifest takes instructions. One with a text of its
       // own gets that; the others are told what a Claude session is.

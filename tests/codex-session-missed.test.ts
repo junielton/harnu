@@ -87,7 +87,7 @@ beforeEach(async () => {
   h.codex.on('thread/settings/update', (c) => {
     const t = open[String(c.params.threadId)]
     if (t) {
-      t.reviewer = String(c.params.approvalsReviewer)
+      if (c.params.approvalsReviewer) t.reviewer = String(c.params.approvalsReviewer)
       if (c.params.sandboxPolicy) t.sandbox = 'readOnly'
     }
     c.reply({})
@@ -115,7 +115,19 @@ async function gap(act: () => void): Promise<void> {
 
 const sent = (method: string): Array<Record<string, unknown>> =>
   server.frames.flatMap((f) => (f.method === method ? [f.params ?? {}] : []))
-const updates = (): Array<Record<string, unknown>> => sent('thread/settings/update')
+/**
+ * The settings a conversation of the terminal got. Not the save of one that was just started, by Harnu or
+ * with `/new`, which names again what it has (T545 F8).
+ */
+const updates = (): Array<Record<string, unknown>> =>
+  sent('thread/settings/update').filter(
+    (p) =>
+      !(
+        /^(thr|new)-\d+$/.test(String(p.threadId)) &&
+        Object.keys(p).length === 2 &&
+        p.approvalPolicy === 'on-request'
+      )
+  )
 const boundTo = (): string[] => h.of('identity.bound').map((e) => e.nativeId)
 const told = (): unknown[] =>
   h
@@ -272,8 +284,10 @@ describe('more than one gap, more than one conversation', () => {
     await vi.waitFor(() => expect(updates()).toHaveLength(1))
     await tick(10)
     down = false
-    await vi.waitFor(() => expect(updates()).toHaveLength(2))
-    expect(updates()[1]).toEqual({ threadId: 'new-1', approvalsReviewer: 'user' })
+    // Beside them Codex is made to save what the new conversation has already (T545 F8).
+    const given = () => updates().filter((p) => 'approvalsReviewer' in p)
+    await vi.waitFor(() => expect(given()).toHaveLength(2))
+    expect(given()[1]).toEqual({ threadId: 'new-1', approvalsReviewer: 'user' })
     expect(boundTo()).toEqual(['thr-1', 'new-1'])
     await vi.waitFor(() =>
       expect(told().at(-1)).toEqual(['new-1', { requestsAnsweredBy: 'operator' }])

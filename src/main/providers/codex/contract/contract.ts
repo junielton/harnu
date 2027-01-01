@@ -53,6 +53,11 @@ export const CODEX_DECLARED_FLAGS: readonly DeclaredFlag<CodexGate>[] = [
   },
   { flag: '--listen', usedBy: `${SERVER}: \`app-server --listen unix://…\`` },
   { flag: '--version', usedBy: 'providers/codex/probe.ts (version probe)' },
+  {
+    flag: '--no-alt-screen',
+    usedBy:
+      'providers/codex/launch-catalog.ts (T545 F8): left out of a launch when it is not listed'
+  },
   headless('--json', 'one event per line'),
   headless('--ephemeral', 'the run leaves no session behind'),
   headless('--sandbox', 'read-only'),
@@ -99,7 +104,7 @@ export const CODEX_DECLARED_CLIENT_REQUESTS: readonly DeclaredMethod[] = [
   { method: 'initialize', usedBy: f5('the handshake') },
   {
     method: 'config/read',
-    usedBy: f5('the operator’s own instructions, which Harnu’s follow, and the folders they trust')
+    usedBy: `${f5('the operator’s own instructions, which Harnu’s follow, and the folders they trust')}; and the Config tab (T545 F8)`
   },
   { method: 'thread/start', usedBy: f5('a new session, whose requests go to the operator') },
   {
@@ -118,7 +123,7 @@ export const CODEX_DECLARED_CLIENT_REQUESTS: readonly DeclaredMethod[] = [
   { method: 'thread/unsubscribe', usedBy: f5('letting a thread go') },
   {
     method: 'thread/turns/list',
-    usedBy: `${f5('the last turn, and when it began, after a lost connection')}; T545 F10: whether a message arrived`
+    usedBy: `${f5('the last turn, and when it began, after a lost connection and before a thread is opened again')}; T545 F10: whether a message arrived`
   },
   { method: 'turn/start', usedBy: `${RPC} (T545 F10): a message into a session` },
   { method: 'turn/interrupt', usedBy: f5('stopping a turn') },
@@ -133,7 +138,7 @@ export const CODEX_DECLARED_EXPERIMENTAL_REQUESTS: readonly DeclaredMethod[] = [
   {
     method: 'thread/settings/update',
     usedBy:
-      'src/main/providers/codex/thread-settings.ts (T545 stp-10): a conversation of /new, /clear or /resume; without it the session goes on'
+      'src/main/providers/codex/thread-settings.ts: a conversation of /new, /clear or /resume, which goes on without it (T545 stp-10); and has Codex save what a new thread may do before its first turn, and gives a thread its sandbox back: without it a new thread opens again read-only, and one that would have full access is not opened (T545 F8)'
   }
 ]
 
@@ -196,6 +201,8 @@ const RECHECK_T = 'Run evals/t545-codex/run.sh with SCENARIOS=trust.mjs against 
 const RECHECK_G = 'Run evals/t545-codex/run.sh with SCENARIOS=guard.mjs against the new version.'
 const RECHECK_L = 'Run evals/t545-codex/run.sh with SCENARIOS=listing.mjs against the new version.'
 const HEADLESS = 'evals/t545-codex/results/0.180.0/ (T545-F9, on 0.180.0): the headless run'
+const SETTINGS = 'evals/t545-codex/results/0.180.0/2026-12-31-settings.json (T545-F8, on 0.180.0)'
+const RECHECK_S = 'Run evals/t545-codex/run.sh with SCENARIOS=settings.mjs against the new version.'
 const RECHECK_H = 'Run evals/t545-codex/run.sh with SCENARIOS=headless.mjs against the new version.'
 
 /** What Harnu relies on that neither the help nor the schema says. */
@@ -518,5 +525,61 @@ export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
       'In a user turn, also one another client starts, `$name` and `[$name](path)` add that skill to the conversation and `[@name](plugin://…)` that plugin’s text; `@name`, `/name` and a marker in a tool’s output add nothing.',
     evidence: 'evals/t545-codex/titles.mjs (T545-F10, on 0.180.0)',
     recheck: 'Run evals/t545-codex/run.sh with SCENARIOS=titles.mjs against the new version.'
+  },
+  {
+    id: 'remote-terminal-options',
+    claim:
+      'In `codex --remote … resume <id>`, `--no-alt-screen` keeps the terminal on its normal screen. `--search`, `--profile`, `--model`, `--enable`, `--strict-config`, `--dangerously-bypass-hook-trust` and `-c` of a setting other than the permissions change nothing. `--add-dir`, `--sandbox`, `--ask-for-approval`, `--approve-for-me`, `--dangerously-bypass-approvals-and-sandbox`, `-c` of a permission, `--no-daemon`, `--worktree` and an option Codex does not know end it.',
+    evidence: `${SETTINGS}, checks O`,
+    recheck: RECHECK_S
+  },
+  {
+    id: 'thread-keeps-its-choices',
+    claim:
+      'A `thread/resume` with no posture and no effort keeps those of the thread’s last turn, and a `thread/fork` keeps the posture but not the effort, except for `workspace-write` (`workspace-write-forgotten`). A posture that is sent replaces a read-only one.',
+    evidence: `${SETTINGS}, checks K`,
+    recheck: RECHECK_S
+  },
+  {
+    id: 'blank-thread-forgets',
+    claim:
+      'Codex saves what `thread/start` was given only from the first turn on. Before it, a `thread/resume` or a `thread/fork` has what `config.toml` says now. `thread/settings/update` (experimental) with the approval policy the thread has already saves all of it: sandbox, approval policy, model and effort. So does a `/permissions` in the terminal, a `thread/resume` and a `thread/fork` that name a posture.',
+    evidence: `${SETTINGS}, checks N`,
+    recheck: RECHECK_S
+  },
+  {
+    id: 'workspace-write-forgotten',
+    claim:
+      'A saved `workspace-write` is never used again: a `thread/resume` or a `thread/fork` has the sandbox of `config.toml` with the saved approval policy, also after a turn. `thread/settings/update` with the `sandboxPolicy` it had gives it back.',
+    evidence: `${SETTINGS}, checks N`,
+    recheck: RECHECK_S
+  },
+  {
+    id: 'profile-wins-over-sandbox',
+    claim:
+      '`default_permissions` wins over `sandbox_mode` and `sandbox_workspace_write`; `approval_policy` counts beside it. A posture that is sent wins over all of them.',
+    evidence: `${SETTINGS}, checks P`,
+    recheck: RECHECK_S
+  },
+  {
+    id: 'turns-of-a-closed-thread',
+    claim:
+      '`thread/turns/list` answers for a thread no server has open, with no turn before the first.',
+    evidence: `${SETTINGS}, checks N`,
+    recheck: RECHECK_S
+  },
+  {
+    id: 'config-write-is-not-exact',
+    claim:
+      '`config/value/write` turns CRLF line endings into LF in the whole file, drops a byte order mark, drops the comments above a removed key and rewrites an inline table. So Harnu writes nothing (D-8). With an `expectedVersion` that is no longer on disk it refuses the edit.',
+    evidence: `${SETTINGS}, checks W`,
+    recheck: `${RECHECK_S} If an edit then changes the edited key alone, D-8 lets Harnu use it.`
+  },
+  {
+    id: 'config-read-user-layer',
+    claim:
+      '`config/read` with `includeLayers` has one layer of type `user` with no `profile`: `config.toml` as it is on disk now, secrets included. A file Codex cannot parse is an error, which can quote a line of it.',
+    evidence: `${SETTINGS}, checks C`,
+    recheck: RECHECK_S
   }
 ]

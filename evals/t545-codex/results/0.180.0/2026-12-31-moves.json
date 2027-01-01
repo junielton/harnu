@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-31T22:25:53.614Z",
+  "date": "2026-12-31T23:51:00.365Z",
   "codex": "codex-cli 0.180.0",
   "checks": {
     "ask, /new: the operator is asked": {
@@ -77,7 +77,7 @@
     "ask, /resume to one from outside: it gets the same settings": {
       "pass": true,
       "detail": {
-        "threadId": "01a2ce31-3eed-7ad1-828e-db841e9f35be",
+        "threadId": "01a2ce7f-27b5-7572-a4de-d369ffd34049",
         "approvalsReviewer": "user"
       }
     },
@@ -191,7 +191,7 @@
     "read-only, /resume to one from outside: it gets the same settings": {
       "pass": true,
       "detail": {
-        "threadId": "01a2ce31-3fbf-71a0-9131-a850d3fa1783",
+        "threadId": "01a2ce7f-28a2-71f1-bf52-dd3543c7c8ef",
         "approvalsReviewer": "user",
         "approvalPolicy": "on-request",
         "sandboxPolicy": {
@@ -238,19 +238,35 @@
       "pass": true,
       "detail": [
         {
-          "threadId": "01a2ce31-480a-75a2-9eba-d73f06274f96",
+          "threadId": "01a2ce7f-2aa4-7c73-ba5a-81e9f30704aa",
+          "approvalPolicy": "on-request"
+        },
+        {
+          "threadId": "01a2ce7f-3135-77c3-a934-81f784387028",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce31-5c9d-7832-9a25-8c643f3b0e3c",
+          "threadId": "01a2ce7f-3135-77c3-a934-81f784387028",
+          "approvalPolicy": "on-request"
+        },
+        {
+          "threadId": "01a2ce7f-45ba-7201-9121-2bbd9eea3774",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce31-3eed-7ad1-828e-db841e9f35be",
+          "threadId": "01a2ce7f-45ba-7201-9121-2bbd9eea3774",
+          "approvalPolicy": "on-request"
+        },
+        {
+          "threadId": "01a2ce7f-27b5-7572-a4de-d369ffd34049",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce31-981c-7a00-9196-067753f2b8e5",
+          "threadId": "01a2ce7f-79e0-73b1-85de-9d03f70b712c",
+          "approvalPolicy": "on-request"
+        },
+        {
+          "threadId": "01a2ce7f-8078-7a83-a9f3-00666f0205db",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -258,7 +274,11 @@
           }
         },
         {
-          "threadId": "01a2ce31-acc3-7300-afbd-ef3acdde0d11",
+          "threadId": "01a2ce7f-8078-7a83-a9f3-00666f0205db",
+          "approvalPolicy": "on-request"
+        },
+        {
+          "threadId": "01a2ce7f-9502-7501-a50b-fb0491f22886",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -266,7 +286,11 @@
           }
         },
         {
-          "threadId": "01a2ce31-3fbf-71a0-9131-a850d3fa1783",
+          "threadId": "01a2ce7f-9502-7501-a50b-fb0491f22886",
+          "approvalPolicy": "on-request"
+        },
+        {
+          "threadId": "01a2ce7f-28a2-71f1-bf52-dd3543c7c8ef",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -274,7 +298,11 @@
           }
         },
         {
-          "threadId": "01a2ce31-fa88-7302-87b2-988064eaf6a8",
+          "threadId": "01a2ce7f-c980-7693-9967-814de758d6c2",
+          "approvalPolicy": "on-request"
+        },
+        {
+          "threadId": "01a2ce7f-e334-73f0-bc59-64818a27422c",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -282,7 +310,15 @@
           }
         },
         {
-          "threadId": "01a2ce32-1c9c-7c43-bddd-d7d64b39fbb0",
+          "threadId": "01a2ce7f-e334-73f0-bc59-64818a27422c",
+          "approvalPolicy": "on-request"
+        },
+        {
+          "threadId": "01a2ce7f-ff4b-7e20-b744-ca4af107e889",
+          "approvalPolicy": "on-request"
+        },
+        {
+          "threadId": "01a2ce80-05e6-77b2-a386-33f01942d3c1",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -290,55 +326,75 @@
           }
         },
         {
-          "threadId": "01a2ce32-3b84-7252-92f1-95860ccf158c",
+          "threadId": "01a2ce80-0f41-7550-b828-4154fd3ef046",
+          "approvalPolicy": "on-request"
+        },
+        {
+          "threadId": "01a2ce80-1e35-7cc3-9f2b-9424f8bd15d0",
+          "approvalPolicy": "on-request"
+        },
+        {
+          "threadId": "01a2ce80-24b2-7f60-bd41-b85fb1be2353",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce32-5078-7413-a488-86dbcf8a4ddc",
+          "threadId": "01a2ce80-39b8-7ae1-8776-754de053d028",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce32-6aba-7640-8c9c-bef98f0eae3a",
+          "threadId": "01a2ce80-39b8-7ae1-8776-754de053d028",
+          "approvalPolicy": "on-request"
+        },
+        {
+          "threadId": "01a2ce80-4c76-75c3-acea-3f597024c74e",
+          "approvalPolicy": "on-request"
+        },
+        {
+          "threadId": "01a2ce80-5433-7362-9aea-8fbe06393a2c",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce32-856e-7d72-a2d3-a15aa0e9f7c1",
+          "threadId": "01a2ce80-6f4c-7870-93d8-f6662370f08f",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce32-95f0-7e50-b614-f1bee8591100",
+          "threadId": "01a2ce80-7787-75e0-b028-3105e54d255f",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce32-8dac-7993-8da8-d18bbbf31f3b",
+          "threadId": "01a2ce80-7fd8-7330-b557-8dc6edf628a8",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce32-ad2b-7571-a97b-d0e7f11cb0c3",
+          "threadId": "01a2ce80-9716-78a1-aee3-3be9dc0e3a94",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce32-ad2b-7571-a97b-d0e7f11cb0c3",
+          "threadId": "01a2ce80-9716-78a1-aee3-3be9dc0e3a94",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce32-d1bc-71a0-9dff-ea7b26191c26",
+          "threadId": "01a2ce80-bbf9-7ac3-975c-5425b0452d59",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce32-f83a-70f1-b6d7-c1d8956007dd",
+          "threadId": "01a2ce80-e289-7bf3-a3b3-2d24971b0ff0",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce33-1903-7481-aa1a-b36e0976d00d",
+          "threadId": "01a2ce81-0379-7930-a512-35fe21ec0345",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce31-3eed-7ad1-828e-db841e9f35be",
+          "threadId": "01a2ce7f-27b5-7572-a4de-d369ffd34049",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce33-bb47-7f23-a8ed-22fa4956b472",
+          "threadId": "01a2ce81-9e14-7000-947e-c0ca77b1f72e",
+          "approvalPolicy": "on-request"
+        },
+        {
+          "threadId": "01a2ce81-a5cd-76b2-80aa-550fad86b3b9",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -346,7 +402,7 @@
           }
         },
         {
-          "threadId": "01a2ce33-d616-7ac0-8f26-075644852cc8",
+          "threadId": "01a2ce81-c09c-75b0-bff8-0347e76f8a8d",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -354,7 +410,7 @@
           }
         },
         {
-          "threadId": "01a2ce33-e697-7cf1-a7b3-e9218de4535f",
+          "threadId": "01a2ce81-d12f-7693-a43d-b358a9f56471",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -362,7 +418,7 @@
           }
         },
         {
-          "threadId": "01a2ce33-de51-7e52-8782-ed09816ee0fd",
+          "threadId": "01a2ce81-c8e9-7a80-ab17-761a295f95f7",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -370,7 +426,7 @@
           }
         },
         {
-          "threadId": "01a2ce33-fdca-7db3-99c2-9d0629318cf5",
+          "threadId": "01a2ce81-e877-7ba1-9ac2-91808e26643b",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -378,7 +434,7 @@
           }
         },
         {
-          "threadId": "01a2ce33-fdca-7db3-99c2-9d0629318cf5",
+          "threadId": "01a2ce81-e877-7ba1-9ac2-91808e26643b",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -386,7 +442,7 @@
           }
         },
         {
-          "threadId": "01a2ce34-225d-7bd3-b1b4-e57a7d039816",
+          "threadId": "01a2ce82-0d2c-72b0-96f7-a087c830eed8",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -394,7 +450,7 @@
           }
         },
         {
-          "threadId": "01a2ce34-4910-7132-8147-6131eee76f2b",
+          "threadId": "01a2ce82-33bd-73a2-95ee-174b63380c33",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -402,7 +458,7 @@
           }
         },
         {
-          "threadId": "01a2ce34-69de-7b52-920e-1f5863383267",
+          "threadId": "01a2ce82-54b1-7820-b0b4-7526648a5ea6",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -410,7 +466,7 @@
           }
         },
         {
-          "threadId": "01a2ce31-3fbf-71a0-9131-a850d3fa1783",
+          "threadId": "01a2ce7f-28a2-71f1-bf52-dd3543c7c8ef",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -418,23 +474,27 @@
           }
         },
         {
-          "threadId": "01a2ce35-0436-78c1-8544-c34919eef5a3",
+          "threadId": "01a2ce82-f09f-70a0-b1ea-9f74ae8fb996",
+          "approvalPolicy": "on-request"
+        },
+        {
+          "threadId": "01a2ce82-ef9b-7d23-acda-5ad93d77996c",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce35-1535-7910-8d36-1fc93f9a0cf5",
+          "threadId": "01a2ce83-00b2-7ef0-bd96-8720cfe057dc",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce35-35de-7263-85af-b3c1f10f3cc4",
+          "threadId": "01a2ce83-21d5-7533-91db-b32d5ecae421",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce35-56b4-7fe2-91f7-e787abf1a944",
+          "threadId": "01a2ce83-42c2-7390-9591-39c3615627fd",
           "approvalsReviewer": "user"
         },
         {
-          "threadId": "01a2ce35-778d-77e1-8ef5-1b0aa6be3198",
+          "threadId": "01a2ce83-63ab-7740-b980-2e5bbda12526",
           "approvalsReviewer": "user"
         }
       ]
@@ -477,38 +537,38 @@
       "pass": true,
       "detail": {
         "before": [
-          "rollout-2026-12-31T19-21-03-01a2ce31-3eed-7ad1-828e-db841e9f35be.jsonl",
-          "rollout-2026-12-31T19-21-03-01a2ce31-3fbf-71a0-9131-a850d3fa1783.jsonl",
-          "rollout-2026-12-31T19-21-04-01a2ce31-4170-7290-be06-86bd09af7f3b.jsonl",
-          "rollout-2026-12-31T19-21-05-01a2ce31-480a-75a2-9eba-d73f06274f96.jsonl",
-          "rollout-2026-12-31T19-21-11-01a2ce31-5c9d-7832-9a25-8c643f3b0e3c.jsonl",
-          "rollout-2026-12-31T19-21-24-01a2ce31-8f5e-7530-832f-fed35a8d16e0.jsonl",
-          "rollout-2026-12-31T19-21-24-01a2ce31-9180-78b1-86ab-9587b7fe1b60.jsonl",
-          "rollout-2026-12-31T19-21-26-01a2ce31-981c-7a00-9196-067753f2b8e5.jsonl",
-          "rollout-2026-12-31T19-21-31-01a2ce31-acc3-7300-afbd-ef3acdde0d11.jsonl",
-          "rollout-2026-12-31T19-21-44-01a2ce31-df0e-7d13-83dd-b139d84f6a08.jsonl",
-          "rollout-2026-12-31T19-21-45-01a2ce31-e112-7031-a14f-ddca055ceecb.jsonl",
-          "rollout-2026-12-31T19-21-51-01a2ce31-fa88-7302-87b2-988064eaf6a8.jsonl",
-          "rollout-2026-12-31T19-21-58-01a2ce32-1616-7193-9fe1-ae3579625384.jsonl",
-          "rollout-2026-12-31T19-22-00-01a2ce32-1c9c-7c43-bddd-d7d64b39fbb0.jsonl",
-          "rollout-2026-12-31T19-22-02-01a2ce32-263b-7933-bd01-008426bee21d.jsonl"
+          "rollout-2026-12-31T20-46-09-01a2ce7f-27b5-7572-a4de-d369ffd34049.jsonl",
+          "rollout-2026-12-31T20-46-09-01a2ce7f-28a2-71f1-bf52-dd3543c7c8ef.jsonl",
+          "rollout-2026-12-31T20-46-10-01a2ce7f-2aa4-7c73-ba5a-81e9f30704aa.jsonl",
+          "rollout-2026-12-31T20-46-11-01a2ce7f-3135-77c3-a934-81f784387028.jsonl",
+          "rollout-2026-12-31T20-46-17-01a2ce7f-45ba-7201-9121-2bbd9eea3774.jsonl",
+          "rollout-2026-12-31T20-46-29-01a2ce7f-77d0-7580-9d2e-dcd05acef429.jsonl",
+          "rollout-2026-12-31T20-46-30-01a2ce7f-79e0-73b1-85de-9d03f70b712c.jsonl",
+          "rollout-2026-12-31T20-46-32-01a2ce7f-8078-7a83-a9f3-00666f0205db.jsonl",
+          "rollout-2026-12-31T20-46-37-01a2ce7f-9502-7501-a50b-fb0491f22886.jsonl",
+          "rollout-2026-12-31T20-46-50-01a2ce7f-c78f-7b73-9cbc-111df745c669.jsonl",
+          "rollout-2026-12-31T20-46-50-01a2ce7f-c980-7693-9967-814de758d6c2.jsonl",
+          "rollout-2026-12-31T20-46-57-01a2ce7f-e334-73f0-bc59-64818a27422c.jsonl",
+          "rollout-2026-12-31T20-47-04-01a2ce7f-ff4b-7e20-b744-ca4af107e889.jsonl",
+          "rollout-2026-12-31T20-47-06-01a2ce80-05e6-77b2-a386-33f01942d3c1.jsonl",
+          "rollout-2026-12-31T20-47-08-01a2ce80-0f41-7550-b828-4154fd3ef046.jsonl"
         ],
         "after": [
-          "rollout-2026-12-31T19-21-03-01a2ce31-3eed-7ad1-828e-db841e9f35be.jsonl",
-          "rollout-2026-12-31T19-21-03-01a2ce31-3fbf-71a0-9131-a850d3fa1783.jsonl",
-          "rollout-2026-12-31T19-21-04-01a2ce31-4170-7290-be06-86bd09af7f3b.jsonl",
-          "rollout-2026-12-31T19-21-05-01a2ce31-480a-75a2-9eba-d73f06274f96.jsonl",
-          "rollout-2026-12-31T19-21-11-01a2ce31-5c9d-7832-9a25-8c643f3b0e3c.jsonl",
-          "rollout-2026-12-31T19-21-24-01a2ce31-8f5e-7530-832f-fed35a8d16e0.jsonl",
-          "rollout-2026-12-31T19-21-24-01a2ce31-9180-78b1-86ab-9587b7fe1b60.jsonl",
-          "rollout-2026-12-31T19-21-26-01a2ce31-981c-7a00-9196-067753f2b8e5.jsonl",
-          "rollout-2026-12-31T19-21-31-01a2ce31-acc3-7300-afbd-ef3acdde0d11.jsonl",
-          "rollout-2026-12-31T19-21-44-01a2ce31-df0e-7d13-83dd-b139d84f6a08.jsonl",
-          "rollout-2026-12-31T19-21-45-01a2ce31-e112-7031-a14f-ddca055ceecb.jsonl",
-          "rollout-2026-12-31T19-21-51-01a2ce31-fa88-7302-87b2-988064eaf6a8.jsonl",
-          "rollout-2026-12-31T19-21-58-01a2ce32-1616-7193-9fe1-ae3579625384.jsonl",
-          "rollout-2026-12-31T19-22-00-01a2ce32-1c9c-7c43-bddd-d7d64b39fbb0.jsonl",
-          "rollout-2026-12-31T19-22-02-01a2ce32-263b-7933-bd01-008426bee21d.jsonl"
+          "rollout-2026-12-31T20-46-09-01a2ce7f-27b5-7572-a4de-d369ffd34049.jsonl",
+          "rollout-2026-12-31T20-46-09-01a2ce7f-28a2-71f1-bf52-dd3543c7c8ef.jsonl",
+          "rollout-2026-12-31T20-46-10-01a2ce7f-2aa4-7c73-ba5a-81e9f30704aa.jsonl",
+          "rollout-2026-12-31T20-46-11-01a2ce7f-3135-77c3-a934-81f784387028.jsonl",
+          "rollout-2026-12-31T20-46-17-01a2ce7f-45ba-7201-9121-2bbd9eea3774.jsonl",
+          "rollout-2026-12-31T20-46-29-01a2ce7f-77d0-7580-9d2e-dcd05acef429.jsonl",
+          "rollout-2026-12-31T20-46-30-01a2ce7f-79e0-73b1-85de-9d03f70b712c.jsonl",
+          "rollout-2026-12-31T20-46-32-01a2ce7f-8078-7a83-a9f3-00666f0205db.jsonl",
+          "rollout-2026-12-31T20-46-37-01a2ce7f-9502-7501-a50b-fb0491f22886.jsonl",
+          "rollout-2026-12-31T20-46-50-01a2ce7f-c78f-7b73-9cbc-111df745c669.jsonl",
+          "rollout-2026-12-31T20-46-50-01a2ce7f-c980-7693-9967-814de758d6c2.jsonl",
+          "rollout-2026-12-31T20-46-57-01a2ce7f-e334-73f0-bc59-64818a27422c.jsonl",
+          "rollout-2026-12-31T20-47-04-01a2ce7f-ff4b-7e20-b744-ca4af107e889.jsonl",
+          "rollout-2026-12-31T20-47-06-01a2ce80-05e6-77b2-a386-33f01942d3c1.jsonl",
+          "rollout-2026-12-31T20-47-08-01a2ce80-0f41-7550-b828-4154fd3ef046.jsonl"
         ]
       }
     },
@@ -590,7 +650,7 @@
       "pass": true,
       "detail": [
         {
-          "threadId": "01a2ce32-6aba-7640-8c9c-bef98f0eae3a",
+          "threadId": "01a2ce80-5433-7362-9aea-8fbe06393a2c",
           "approvalsReviewer": "user"
         }
       ]
@@ -628,15 +688,15 @@
       "detail": {
         "many": [
           {
-            "threadId": "01a2ce32-856e-7d72-a2d3-a15aa0e9f7c1",
+            "threadId": "01a2ce80-6f4c-7870-93d8-f6662370f08f",
             "approvalsReviewer": "user"
           },
           {
-            "threadId": "01a2ce32-95f0-7e50-b614-f1bee8591100",
+            "threadId": "01a2ce80-7787-75e0-b028-3105e54d255f",
             "approvalsReviewer": "user"
           },
           {
-            "threadId": "01a2ce32-8dac-7993-8da8-d18bbbf31f3b",
+            "threadId": "01a2ce80-7fd8-7330-b557-8dc6edf628a8",
             "approvalsReviewer": "user"
           }
         ],
@@ -715,11 +775,11 @@
       "detail": {
         "kid": [
           {
-            "threadId": "01a2ce33-1903-7481-aa1a-b36e0976d00d",
+            "threadId": "01a2ce81-0379-7930-a512-35fe21ec0345",
             "approvalsReviewer": "user"
           }
         ],
-        "now": "01a2ce33-1903-7481-aa1a-b36e0976d00d",
+        "now": "01a2ce81-0379-7930-a512-35fe21ec0345",
         "k": {
           "rows": 1,
           "ran": false
@@ -731,7 +791,7 @@
       "detail": {
         "back": [
           {
-            "threadId": "01a2ce31-3eed-7ad1-828e-db841e9f35be",
+            "threadId": "01a2ce7f-27b5-7572-a4de-d369ffd34049",
             "approvalsReviewer": "user"
           }
         ],
@@ -748,7 +808,7 @@
       "pass": true,
       "detail": [
         {
-          "threadId": "01a2ce33-bb47-7f23-a8ed-22fa4956b472",
+          "threadId": "01a2ce81-a5cd-76b2-80aa-550fad86b3b9",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -790,7 +850,7 @@
       "detail": {
         "many": [
           {
-            "threadId": "01a2ce33-d616-7ac0-8f26-075644852cc8",
+            "threadId": "01a2ce81-c09c-75b0-bff8-0347e76f8a8d",
             "approvalsReviewer": "user",
             "approvalPolicy": "on-request",
             "sandboxPolicy": {
@@ -798,7 +858,7 @@
             }
           },
           {
-            "threadId": "01a2ce33-e697-7cf1-a7b3-e9218de4535f",
+            "threadId": "01a2ce81-d12f-7693-a43d-b358a9f56471",
             "approvalsReviewer": "user",
             "approvalPolicy": "on-request",
             "sandboxPolicy": {
@@ -806,7 +866,7 @@
             }
           },
           {
-            "threadId": "01a2ce33-de51-7e52-8782-ed09816ee0fd",
+            "threadId": "01a2ce81-c8e9-7a80-ab17-761a295f95f7",
             "approvalsReviewer": "user",
             "approvalPolicy": "on-request",
             "sandboxPolicy": {
@@ -895,7 +955,7 @@
       "detail": {
         "kid": [
           {
-            "threadId": "01a2ce34-69de-7b52-920e-1f5863383267",
+            "threadId": "01a2ce82-54b1-7820-b0b4-7526648a5ea6",
             "approvalsReviewer": "user",
             "approvalPolicy": "on-request",
             "sandboxPolicy": {
@@ -903,7 +963,7 @@
             }
           }
         ],
-        "now": "01a2ce34-69de-7b52-920e-1f5863383267",
+        "now": "01a2ce82-54b1-7820-b0b4-7526648a5ea6",
         "k": {
           "rows": 1,
           "ran": false
@@ -915,7 +975,7 @@
       "detail": {
         "back": [
           {
-            "threadId": "01a2ce31-3fbf-71a0-9131-a850d3fa1783",
+            "threadId": "01a2ce7f-28a2-71f1-bf52-dd3543c7c8ef",
             "approvalsReviewer": "user",
             "approvalPolicy": "on-request",
             "sandboxPolicy": {
@@ -935,8 +995,8 @@
     "the turns of an old conversation cannot be read: it and the one on screen get the settings, the row follows and the next turn asks": {
       "pass": true,
       "detail": {
-        "set": ["01a2ce35-0436-78c1-8544-c34919eef5a3", "01a2ce35-1535-7910-8d36-1fc93f9a0cf5"],
-        "row": "01a2ce35-1535-7910-8d36-1fc93f9a0cf5",
+        "set": ["01a2ce82-ef9b-7d23-acda-5ad93d77996c", "01a2ce83-00b2-7ef0-bd96-8720cfe057dc"],
+        "row": "01a2ce83-00b2-7ef0-bd96-8720cfe057dc",
         "told": [
           {
             "requestsSeen": "not-all"
@@ -959,11 +1019,11 @@
       "detail": {
         "set": [
           {
-            "threadId": "01a2ce35-35de-7263-85af-b3c1f10f3cc4",
+            "threadId": "01a2ce83-21d5-7533-91db-b32d5ecae421",
             "approvalsReviewer": "user"
           }
         ],
-        "row": "01a2ce35-1535-7910-8d36-1fc93f9a0cf5",
+        "row": "01a2ce83-00b2-7ef0-bd96-8720cfe057dc",
         "message": {
           "outcome": "queued"
         },
@@ -972,7 +1032,7 @@
           "rows": 1,
           "ran": false
         },
-        "after": "01a2ce35-35de-7263-85af-b3c1f10f3cc4"
+        "after": "01a2ce83-21d5-7533-91db-b32d5ecae421"
       }
     },
     "and with its next turn the operator is asked and the row is there": {
@@ -980,11 +1040,11 @@
       "detail": {
         "set": [
           {
-            "threadId": "01a2ce35-35de-7263-85af-b3c1f10f3cc4",
+            "threadId": "01a2ce83-21d5-7533-91db-b32d5ecae421",
             "approvalsReviewer": "user"
           }
         ],
-        "row": "01a2ce35-1535-7910-8d36-1fc93f9a0cf5",
+        "row": "01a2ce83-00b2-7ef0-bd96-8720cfe057dc",
         "message": {
           "outcome": "queued"
         },
@@ -993,14 +1053,14 @@
           "rows": 1,
           "ran": false
         },
-        "after": "01a2ce35-35de-7263-85af-b3c1f10f3cc4"
+        "after": "01a2ce83-21d5-7533-91db-b32d5ecae421"
       }
     },
     "the one on screen cannot be read: no message goes to the one it left": {
       "pass": true,
       "detail": {
         "set": [],
-        "row": "01a2ce35-35de-7263-85af-b3c1f10f3cc4",
+        "row": "01a2ce83-21d5-7533-91db-b32d5ecae421",
         "message": {
           "outcome": "queued"
         },
@@ -1017,7 +1077,7 @@
             "requestsAnsweredBy": "operator"
           }
         ],
-        "after": "01a2ce35-56b4-7fe2-91f7-e787abf1a944",
+        "after": "01a2ce83-42c2-7390-9591-39c3615627fd",
         "next": {
           "rows": 1,
           "ran": false
@@ -1028,7 +1088,7 @@
       "pass": true,
       "detail": {
         "set": [],
-        "row": "01a2ce35-35de-7263-85af-b3c1f10f3cc4",
+        "row": "01a2ce83-21d5-7533-91db-b32d5ecae421",
         "message": {
           "outcome": "queued"
         },
@@ -1045,7 +1105,7 @@
             "requestsAnsweredBy": "operator"
           }
         ],
-        "after": "01a2ce35-56b4-7fe2-91f7-e787abf1a944",
+        "after": "01a2ce83-42c2-7390-9591-39c3615627fd",
         "next": {
           "rows": 1,
           "ran": false
@@ -1265,11 +1325,11 @@
     "ask, a subagent in the gap": {
       "kid": [
         {
-          "threadId": "01a2ce33-1903-7481-aa1a-b36e0976d00d",
+          "threadId": "01a2ce81-0379-7930-a512-35fe21ec0345",
           "approvalsReviewer": "user"
         }
       ],
-      "now": "01a2ce33-1903-7481-aa1a-b36e0976d00d",
+      "now": "01a2ce81-0379-7930-a512-35fe21ec0345",
       "k": {
         "rows": 1,
         "ran": false
@@ -1312,7 +1372,7 @@
     "read-only, a subagent in the gap": {
       "kid": [
         {
-          "threadId": "01a2ce34-69de-7b52-920e-1f5863383267",
+          "threadId": "01a2ce82-54b1-7820-b0b4-7526648a5ea6",
           "approvalsReviewer": "user",
           "approvalPolicy": "on-request",
           "sandboxPolicy": {
@@ -1320,15 +1380,15 @@
           }
         }
       ],
-      "now": "01a2ce34-69de-7b52-920e-1f5863383267",
+      "now": "01a2ce82-54b1-7820-b0b4-7526648a5ea6",
       "k": {
         "rows": 1,
         "ran": false
       }
     },
     "a failed lookup: the turns of another conversation": {
-      "set": ["01a2ce35-0436-78c1-8544-c34919eef5a3", "01a2ce35-1535-7910-8d36-1fc93f9a0cf5"],
-      "row": "01a2ce35-1535-7910-8d36-1fc93f9a0cf5",
+      "set": ["01a2ce82-ef9b-7d23-acda-5ad93d77996c", "01a2ce83-00b2-7ef0-bd96-8720cfe057dc"],
+      "row": "01a2ce83-00b2-7ef0-bd96-8720cfe057dc",
       "told": [
         {
           "requestsSeen": "not-all"
@@ -1348,11 +1408,11 @@
     "a failed lookup: the turns of the one on screen": {
       "set": [
         {
-          "threadId": "01a2ce35-35de-7263-85af-b3c1f10f3cc4",
+          "threadId": "01a2ce83-21d5-7533-91db-b32d5ecae421",
           "approvalsReviewer": "user"
         }
       ],
-      "row": "01a2ce35-1535-7910-8d36-1fc93f9a0cf5",
+      "row": "01a2ce83-00b2-7ef0-bd96-8720cfe057dc",
       "message": {
         "outcome": "queued"
       },
@@ -1361,11 +1421,11 @@
         "rows": 1,
         "ran": false
       },
-      "after": "01a2ce35-35de-7263-85af-b3c1f10f3cc4"
+      "after": "01a2ce83-21d5-7533-91db-b32d5ecae421"
     },
     "a failed lookup: what the one on screen is": {
       "set": [],
-      "row": "01a2ce35-35de-7263-85af-b3c1f10f3cc4",
+      "row": "01a2ce83-21d5-7533-91db-b32d5ecae421",
       "message": {
         "outcome": "queued"
       },
@@ -1382,7 +1442,7 @@
           "requestsAnsweredBy": "operator"
         }
       ],
-      "after": "01a2ce35-56b4-7fe2-91f7-e787abf1a944",
+      "after": "01a2ce83-42c2-7390-9591-39c3615627fd",
       "next": {
         "rows": 1,
         "ran": false

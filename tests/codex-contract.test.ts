@@ -171,11 +171,19 @@ describe('Codex CLI contract', () => {
       'no-hook-for-typed-input',
       'message-beside-draft',
       'client-id-listed',
-      'marker-loads'
+      'marker-loads',
+      'remote-terminal-options',
+      'thread-keeps-its-choices',
+      'blank-thread-forgets',
+      'workspace-write-forgotten',
+      'profile-wins-over-sandbox',
+      'turns-of-a-closed-thread',
+      'config-write-is-not-exact',
+      'config-read-user-layer'
     ])
     // Every one was seen on the tested version, not only on the spike's.
     for (const pin of CODEX_BEHAVIOUR_PINS) {
-      expect(pin.evidence).toMatch(/(T545-F([569]|10)|BUG-37), on 0\.180\.0/)
+      expect(pin.evidence).toMatch(/(T545-F([5689]|10)|BUG-37), on 0\.180\.0/)
     }
   })
 
@@ -185,6 +193,8 @@ describe('Codex CLI contract', () => {
       '--remote',
       '--listen',
       '--version',
+      // The terminal's (T545 F8).
+      '--no-alt-screen',
       // A headless run (T545 F9).
       '--json',
       '--ephemeral',

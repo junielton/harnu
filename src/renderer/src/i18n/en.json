@@ -6462,7 +6462,9 @@
     "notice": {
       "unreadableHookTitle": "Harnu could not read a hook from {client} {version}",
       "unreadableHookTitleUnknown": "Harnu could not read a hook from {client}, version unknown",
-      "unreadableHookDescription": "Harnu was tested up to {tested}. Any tool call Harnu cannot read is asked in {client} itself."
+      "unreadableHookDescription": "Harnu was tested up to {tested}. Any tool call Harnu cannot read is asked in {client} itself.",
+      "openedReadOnlyTitle": "A {client} session opened Read only",
+      "openedReadOnlyDescription": "It has no message yet, and Harnu does not know what it was started with. Change it in its terminal with /permissions."
     }
   },
   "clientLaunch": {
@@ -6560,15 +6562,39 @@
           "hint": "Added to the command line. Flags Harnu manages (--resume, --session-id, --prompt, …) are ignored."
         }
       }
+    },
+    "codex": {
+      "bypassRisk": "Bypass: {client} runs every command without asking and without a sandbox.",
+      "fields": {
+        "model": {
+          "label": "Model",
+          "hint": "Any model your Codex offers. Empty uses the one in your Codex settings."
+        },
+        "effort": {
+          "label": "Effort",
+          "hint": "How long the model thinks before it answers. The levels depend on the model."
+        },
+        "posture": {
+          "label": "Posture",
+          "hint": "Ask works in the folder and asks before it leaves the sandbox, Read only changes no file unless you allow it, Bypass runs everything without a sandbox or a question. A saved Bypass is not used for a session an agent starts."
+        },
+        "noAltScreen": {
+          "label": "Normal screen",
+          "hint": "--no-alt-screen — Codex writes into the terminal's normal screen, so you can scroll back."
+        }
+      }
     }
   },
   "clientConfig": {
     "tabLabel": "Client config",
     "scopeNote": "Edits {client}'s user settings. Keys Harnu doesn't know stay as they are.",
+    "scopeNoteShown": "Shows {client}'s user settings. A key that is not listed here is not shown: it can hold a token.",
+    "cannotLoad": "{client} cannot load this file. Fix it by hand, then open this tab again.",
     "outOfRange": "{client} {version}, tested up to {max}. Read only until Harnu is updated.",
     "checking": "Checking {client}'s version. Read only until it answers.",
     "versionNotFound": "{client} is not found, so its version is unknown. Read only until Harnu finds it again.",
     "versionUnreadable": "Harnu cannot read {client}'s version. Read only until it answers.",
+    "notUsed": "Not used: {key} is set, and counts instead.",
     "saveFirst": "Save or discard your changes to switch clients",
     "antigravity": {
       "options": {
@@ -6666,6 +6692,75 @@
         "notifications": {
           "label": "Notifications",
           "desc": "Show OS notifications when your attention is needed and when the agent finishes."
+        }
+      }
+    },
+    "codex": {
+      "readOnly": "Read only. {client}'s own way of saving can change line endings and remove comments, so Harnu does not use it. Edit the file yourself; open this tab again to see the change.",
+      "fields": {
+        "model": {
+          "label": "Model",
+          "desc": "The model new sessions start with. Unset uses Codex's default."
+        },
+        "modelReasoningEffort": {
+          "label": "Reasoning effort",
+          "desc": "How long the model thinks before it answers. Each model has its own levels."
+        },
+        "modelReasoningSummary": {
+          "label": "Reasoning summary",
+          "desc": "How much of the model's reasoning is summed up for you."
+        },
+        "modelVerbosity": {
+          "label": "Verbosity",
+          "desc": "How long the model's answers are."
+        },
+        "historyPersistence": {
+          "label": "Prompt history",
+          "desc": "Whether Codex keeps your prompts to recall them later."
+        },
+        "checkForUpdateOnStartup": {
+          "label": "Check for updates",
+          "desc": "Look for a new Codex version when it starts."
+        },
+        "approvalPolicy": {
+          "label": "Approval policy",
+          "desc": "When Codex asks before it runs a command. \"never\" does not ask."
+        },
+        "approvalsReviewer": {
+          "label": "Approvals reviewer",
+          "desc": "Who answers what Codex asks: you, or an automatic reviewer."
+        },
+        "defaultPermissions": {
+          "label": "Permission profile",
+          "desc": "A named set of limits. While one is set, it counts and the sandbox settings below do not."
+        },
+        "sandboxMode": {
+          "label": "Sandbox",
+          "desc": "What a command may change. \"danger-full-access\" has no limits."
+        },
+        "sandboxWorkspaceWriteNetworkAccess": {
+          "label": "Network in the sandbox",
+          "desc": "Commands may use the network in the workspace-write sandbox."
+        },
+        "sandboxWorkspaceWriteWritableRoots": {
+          "label": "More writable folders",
+          "desc": "Folders a command may write to besides the session's own."
+        },
+        "webSearch": {
+          "label": "Web search",
+          "desc": "Whether the model can search the web, and how fresh the results are."
+        },
+        "hideAgentReasoning": {
+          "label": "Hide reasoning",
+          "desc": "Do not show the model's reasoning in the terminal."
+        },
+        "tuiNotifications": {
+          "label": "Notifications",
+          "desc": "Codex notifies you from its terminal, for every event or some."
+        },
+        "tuiAlternateScreen": {
+          "label": "Alternate screen",
+          "desc": "Whether Codex takes the whole terminal screen. \"never\" keeps the scrollback."
         }
       }
     }

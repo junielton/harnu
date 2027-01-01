@@ -11,7 +11,8 @@ const h = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
   listeners: new Map<string, (...args: unknown[]) => void>(),
   spawned: [] as Array<{ exit: (evt: { exitCode: number }) => void }>,
-  userDataDir: ''
+  userDataDir: '',
+  saved: {} as Record<string, unknown>
 }))
 
 vi.mock('electron', () => ({
@@ -46,7 +47,13 @@ vi.mock('../src/main/appimage-env', async (importOriginal) => ({
   loginPathOnce: async (): Promise<null> => null
 }))
 
+vi.mock('../src/main/claude-config', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  resolveClientLaunchConfig: async () => ({ ...h.saved })
+}))
+
 import type { LaunchRequest } from '../src/shared/agent-adapter'
+import { CODEX_LAUNCH_CATALOG } from '../src/main/providers/codex/launch-catalog'
 import { registerFactoryForTests } from '../src/main/adapter-registry'
 import { registerPendingSpawn } from '../src/main/mcp/scope'
 import { stepVerbsError } from '../src/main/missions/dispatch'
@@ -81,7 +88,11 @@ describe.skipIf(process.platform === 'win32')('Harnu’s settings for another cl
     await loadExperimentalClients(async () => [P], {})
     port = createServerPort({ ...realServerPortDeps(), log: quiet, killGraceMs: 200 })
     const base = createServerShapedAdapter({ dir })
-    const takes = { instructionInjection: 'append', mcpRegistration: 'launch' } as const
+    const takes = {
+      instructionInjection: 'append',
+      mcpRegistration: 'launch',
+      launch: { models: 'free-text', effort: true, postures: ['ask', 'read-only', 'bypass'] }
+    } as const
     const adapter = {
       ...base,
       instructionsOnResume: true as const,
@@ -91,7 +102,13 @@ describe.skipIf(process.platform === 'win32')('Harnu’s settings for another cl
     }
     undo = registerFactoryForTests(P, {
       make: () => adapter,
-      defaults: { ...SERVER_SHAPED_MANIFEST, ...takes }
+      defaults: { ...SERVER_SHAPED_MANIFEST, ...takes },
+      statics: {
+        displayName: 'Fake',
+        installCommand: null,
+        resumeCommand: null,
+        settings: { launch: CODEX_LAUNCH_CATALOG, config: null }
+      } as never
     })
     await startAdapterRouter([P], {
       dataDir: '',
@@ -183,6 +200,22 @@ describe.skipIf(process.platform === 'win32')('Harnu’s settings for another cl
 
   it('a session an agent started gets them too, as a Claude one does', async () => {
     expect((await open({ spawnedBy: 'agent' })).instructions).toContain(DOC)
+  })
+
+  /** T545 F8: a saved Bypass is the operator's own; who asked for the session decides whether it counts. */
+  it.each([
+    ['the operator', {}, 'bypass'],
+    ['an agent', { spawnedBy: 'agent' }, undefined],
+    ['an agent, by the older mark', { agentControlled: true }, undefined]
+  ])('a saved Bypass, in a session started by %s', async (_, who, posture) => {
+    const folder = mkdtempSync(join(realTmpdir(), 'settings-saved-'))
+    h.saved = { posture: 'bypass' }
+    try {
+      expect((await open({ cwd: folder, ...who })).posture).toBe(posture)
+    } finally {
+      h.saved = {}
+      rmSync(folder, { recursive: true, force: true })
+    }
   })
 
   it('with the doc switched off, nothing goes along', async () => {

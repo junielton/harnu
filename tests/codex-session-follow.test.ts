@@ -41,6 +41,19 @@ afterEach(() => h.adapter.dispose())
 const boundTo = (): string[] => h.of('identity.bound').map((e) => e.nativeId)
 const sent = (method: string): Array<Record<string, unknown>> =>
   server.frames.flatMap((f) => (f.method === method ? [f.params ?? {}] : []))
+/**
+ * The settings a conversation of the terminal got. Not the save of one that was just started, by Harnu or
+ * with `/new`, which names again what it has (T545 F8).
+ */
+const updates = (): Array<Record<string, unknown>> =>
+  sent('thread/settings/update').filter(
+    (p) =>
+      !(
+        /^(thr|new)-\d+$/.test(String(p.threadId)) &&
+        Object.keys(p).length === 2 &&
+        p.approvalPolicy === 'on-request'
+      )
+  )
 const joins = (): unknown[] => sent('thread/resume').map((p) => p.threadId)
 const joined = (id: string, times = 1): Promise<void> =>
   vi.waitFor(() => expect(joins().filter((j) => j === id)).toHaveLength(times))
@@ -520,7 +533,6 @@ describe('after a move', () => {
 })
 
 describe('who answers the requests of a conversation the terminal opens (stp-10)', () => {
-  const updates = (): unknown[] => sent('thread/settings/update')
   it('one of /new or /clear is told to ask the operator, before Harnu joins it', async () => {
     s.threadStarted('new-1')
     await joined('new-1')
@@ -530,9 +542,11 @@ describe('who answers the requests of a conversation the terminal opens (stp-10)
   })
 
   it('over a connection of its own, which closes', async () => {
+    const before = sent('initialize').length
     s.threadStarted('new-1')
     await joined('new-1')
-    expect(sent('initialize')).toHaveLength(2)
+    // One for the settings, one for the save.
+    await vi.waitFor(() => expect(sent('initialize')).toHaveLength(before + 2))
     await vi.waitFor(() => expect(server.sockets.size).toBe(1))
   })
 
@@ -573,7 +587,8 @@ describe('who answers the requests of a conversation the terminal opens (stp-10)
     s.threadStarted('fork-1', { forkedFromId: 'old-1' })
     await joined('fork-1')
     await tick(20)
-    expect(updates()).toHaveLength(1)
+    // This copy has no turn, so Codex is made to save what it has already (T545 F8).
+    expect(updates().slice(1)).toEqual([{ threadId: 'fork-1', approvalPolicy: 'on-request' }])
   })
 
   it.each([
@@ -647,7 +662,7 @@ describe('the row says when a model answers (stp-10)', () => {
       ['thr-1', 'operator']
     ])
     // It is the operator's own choice in Codex: Harnu never sets it back.
-    expect(sent('thread/settings/update')).toEqual([])
+    expect(updates()).toEqual([])
   })
 
   it('/resume into a conversation a model answers says so when Codex does not take Harnu’s setting', async () => {
@@ -739,7 +754,7 @@ describe('the row says when a model answers (stp-10)', () => {
       c.reply({})
     })
     s.threadStarted('new-1', { status })
-    await vi.waitFor(() => expect(sent('thread/settings/update')).toHaveLength(1))
+    await vi.waitFor(() => expect(updates()).toHaveLength(1))
     await vi.waitFor(() => expect(told()).toContainEqual(['new-1', 'model']))
     s.endTurn('new-1', 'n1')
     await vi.waitFor(() => expect(told().at(-1)).toEqual(['new-1', 'operator']))
@@ -914,7 +929,7 @@ describe('a read-only session whose terminal opens another conversation (stp-10)
       '%s of a read-only one: it says so, and /new stays read-only',
       async (how) => {
         await open(how, 'thr-9')
-        expect(sent('thread/settings/update')).toEqual([{ threadId: 'new-1', ...READ_ONLY }])
+        expect(updates()).toEqual([{ threadId: 'new-1', ...READ_ONLY }])
         expect(told()).toEqual([[how === 'fork' ? 'fork-1' : 'thr-9', { readOnly: 'holds' }]])
       }
     )
@@ -923,9 +938,7 @@ describe('a read-only session whose terminal opens another conversation (stp-10)
       '%s of one that can write: /new keeps the config’s sandbox',
       async (how) => {
         await open(how, 'old-9')
-        expect(sent('thread/settings/update')).toEqual([
-          { threadId: 'new-1', approvalsReviewer: 'user' }
-        ])
+        expect(updates()).toEqual([{ threadId: 'new-1', approvalsReviewer: 'user' }])
         expect(told()).toEqual([])
       }
     )
@@ -946,9 +959,7 @@ describe('a read-only session whose terminal opens another conversation (stp-10)
     server = h.codex.started[1]
     script(server).threadStarted('new-1')
     await joined('new-1')
-    expect(sent('thread/settings/update')).toEqual([
-      { threadId: 'new-1', approvalsReviewer: 'user' }
-    ])
+    expect(updates()).toEqual([{ threadId: 'new-1', approvalsReviewer: 'user' }])
     expect(h.of('session.metadata.updated')).toEqual([])
   })
 
@@ -956,7 +967,7 @@ describe('a read-only session whose terminal opens another conversation (stp-10)
     await started('read-only')
     s.threadStarted('new-1')
     await joined('new-1')
-    expect(sent('thread/settings/update')).toEqual([{ threadId: 'new-1', ...READ_ONLY }])
+    expect(updates()).toEqual([{ threadId: 'new-1', ...READ_ONLY }])
     await tick()
     expect(told()).toEqual([])
   })
@@ -966,9 +977,7 @@ describe('a read-only session whose terminal opens another conversation (stp-10)
     s.threadStarted('new-1')
     await joined('new-1')
     await tick()
-    expect(sent('thread/settings/update')).toEqual([
-      { threadId: 'new-1', approvalsReviewer: 'user' }
-    ])
+    expect(updates()).toEqual([{ threadId: 'new-1', approvalsReviewer: 'user' }])
     expect(told()).toEqual([])
   })
 
@@ -984,7 +993,7 @@ describe('a read-only session whose terminal opens another conversation (stp-10)
     known['old-1'] = {}
     s.opened('old-1')
     await joined('old-1')
-    expect(sent('thread/settings/update')).toEqual([{ threadId: 'old-1', ...READ_ONLY }])
+    expect(updates()).toEqual([{ threadId: 'old-1', ...READ_ONLY }])
     await tick()
     expect(told()).toEqual([])
   })

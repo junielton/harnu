@@ -6462,7 +6462,9 @@
     "notice": {
       "unreadableHookTitle": "O Harnu não conseguiu ler um hook do {client} {version}",
       "unreadableHookTitleUnknown": "O Harnu não conseguiu ler um hook do {client}, de versão desconhecida",
-      "unreadableHookDescription": "O Harnu foi testado até a {tested}. Qualquer tool call que o Harnu não consiga ler é perguntada no próprio {client}."
+      "unreadableHookDescription": "O Harnu foi testado até a {tested}. Qualquer tool call que o Harnu não consiga ler é perguntada no próprio {client}.",
+      "openedReadOnlyTitle": "Uma sessão do {client} abriu como Somente leitura",
+      "openedReadOnlyDescription": "Ela ainda não tem mensagens, e o Harnu não sabe com que opções foi iniciada. Mude isso no terminal dela com /permissions."
     }
   },
   "clientLaunch": {
@@ -6560,15 +6562,39 @@
           "hint": "Adicionados à linha de comando. Flags que o Harnu gerencia (--resume, --session-id, --prompt, …) são ignoradas."
         }
       }
+    },
+    "codex": {
+      "bypassRisk": "Ignorar permissões: o {client} executa todos os comandos sem perguntar e sem sandbox.",
+      "fields": {
+        "model": {
+          "label": "Modelo",
+          "hint": "Qualquer modelo que o seu Codex oferece. Vazio usa o das suas configurações do Codex."
+        },
+        "effort": {
+          "label": "Esforço",
+          "hint": "Quanto tempo o modelo pensa antes de responder. Os níveis dependem do modelo."
+        },
+        "posture": {
+          "label": "Postura",
+          "hint": "Perguntar trabalha na pasta e pergunta antes de sair do sandbox, Somente leitura não altera arquivos sem você permitir, Ignorar permissões executa tudo sem sandbox e sem perguntas. Um Ignorar permissões salvo não vale para uma sessão iniciada por um agente."
+        },
+        "noAltScreen": {
+          "label": "Tela normal",
+          "hint": "--no-alt-screen — o Codex escreve na tela normal do terminal, e você pode rolar para trás."
+        }
+      }
     }
   },
   "clientConfig": {
     "tabLabel": "Config do cliente",
     "scopeNote": "Edita as configurações de usuário do {client}. Chaves que o Harnu não conhece ficam como estão.",
+    "scopeNoteShown": "Mostra as configurações de usuário do {client}. Uma chave que não está nesta lista não é mostrada: ela pode conter um token.",
+    "cannotLoad": "O {client} não consegue carregar este arquivo. Corrija-o à mão e abra esta aba de novo.",
     "outOfRange": "{client} {version}, testado até {max}. Só leitura até o Harnu ser atualizado.",
     "checking": "Verificando a versão do {client}. Só leitura até ele responder.",
     "versionNotFound": "{client} não foi encontrado, então a versão é desconhecida. Somente leitura até o Harnu encontrá-lo de novo.",
     "versionUnreadable": "O Harnu não consegue ler a versão do {client}. Somente leitura até ele responder.",
+    "notUsed": "Não usado: {key} está definido e vale no lugar.",
     "saveFirst": "Salve ou descarte as alterações para trocar de cliente",
     "antigravity": {
       "options": {
@@ -6666,6 +6692,75 @@
         "notifications": {
           "label": "Notificações",
           "desc": "Mostra notificações do sistema quando sua atenção é necessária e quando o agente termina."
+        }
+      }
+    },
+    "codex": {
+      "readOnly": "Somente leitura. O modo de salvar do próprio {client} pode trocar as quebras de linha e remover comentários, então o Harnu não o usa. Edite o arquivo você mesmo e abra esta aba de novo para ver a mudança.",
+      "fields": {
+        "model": {
+          "label": "Modelo",
+          "desc": "O modelo com que as novas sessões começam. Sem valor, usa o padrão do Codex."
+        },
+        "modelReasoningEffort": {
+          "label": "Esforço de raciocínio",
+          "desc": "Quanto tempo o modelo pensa antes de responder. Cada modelo tem seus próprios níveis."
+        },
+        "modelReasoningSummary": {
+          "label": "Resumo do raciocínio",
+          "desc": "Quanto do raciocínio do modelo é resumido para você."
+        },
+        "modelVerbosity": {
+          "label": "Verbosidade",
+          "desc": "O tamanho das respostas do modelo."
+        },
+        "historyPersistence": {
+          "label": "Histórico de prompts",
+          "desc": "Se o Codex guarda seus prompts para você recuperar depois."
+        },
+        "checkForUpdateOnStartup": {
+          "label": "Verificar atualizações",
+          "desc": "Procurar uma nova versão do Codex quando ele inicia."
+        },
+        "approvalPolicy": {
+          "label": "Política de aprovação",
+          "desc": "Quando o Codex pergunta antes de executar um comando. \"never\" não pergunta."
+        },
+        "approvalsReviewer": {
+          "label": "Revisor de aprovações",
+          "desc": "Quem responde ao que o Codex pergunta: você ou um revisor automático."
+        },
+        "defaultPermissions": {
+          "label": "Perfil de permissões",
+          "desc": "Um conjunto de limites com nome. Enquanto há um definido, ele vale e as configurações de sandbox abaixo não."
+        },
+        "sandboxMode": {
+          "label": "Sandbox",
+          "desc": "O que um comando pode alterar. \"danger-full-access\" não tem limites."
+        },
+        "sandboxWorkspaceWriteNetworkAccess": {
+          "label": "Rede no sandbox",
+          "desc": "Os comandos podem usar a rede no sandbox workspace-write."
+        },
+        "sandboxWorkspaceWriteWritableRoots": {
+          "label": "Outras pastas com escrita",
+          "desc": "Pastas em que um comando pode escrever além da pasta da sessão."
+        },
+        "webSearch": {
+          "label": "Busca na web",
+          "desc": "Se o modelo pode buscar na web e quão recentes são os resultados."
+        },
+        "hideAgentReasoning": {
+          "label": "Ocultar raciocínio",
+          "desc": "Não mostrar o raciocínio do modelo no terminal."
+        },
+        "tuiNotifications": {
+          "label": "Notificações",
+          "desc": "O Codex avisa você pelo terminal, em todos os eventos ou em alguns."
+        },
+        "tuiAlternateScreen": {
+          "label": "Tela alternativa",
+          "desc": "Se o Codex ocupa a tela inteira do terminal. \"never\" mantém o histórico de rolagem."
         }
       }
     }

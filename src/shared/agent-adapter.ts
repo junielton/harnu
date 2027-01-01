@@ -542,6 +542,15 @@ export interface ServerPort {
   servers(): ReadonlyArray<{ key: string; pid: number; holders: number; startedAt: number }>
 }
 
+/** What {@link AgentAdapter.readConfig} answers (T545 F8). */
+export interface ClientConfigReading {
+  /** Where the client says the file is; absent when it did not. */
+  path: string | undefined
+  settings: Record<string, unknown>
+  /** The client cannot load the file as it is. */
+  corrupt: boolean
+}
+
 /** A session Harnu started, kept across restarts (T545 E5). Ids, folders and times only. */
 export interface AdapterOwnSession {
   readonly nativeId: string
@@ -594,6 +603,13 @@ export interface AgentAdapter {
    * absent for an adapter that writes none. Never reads anything itself.
    */
   hookFile?(): ClientHookFile | null
+
+  /**
+   * T545 F8: the client's own config file, read by the client itself, for one whose file Harnu does
+   * not parse. Only the keys the adapter's config descriptor names, and never a value that can be a
+   * secret: the answer goes to the Config tab. Throws when the client did not say.
+   */
+  readConfig?(): Promise<ClientConfigReading>
 
   /** Release provider-side resources after the PTY host closed the session's PTY. */
   release(ref: SessionRef, why: 'stop' | 'park' | 'archive'): Promise<void>

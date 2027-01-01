@@ -10,10 +10,11 @@ import { useFocusTrap } from '../composables/useFocusTrap'
 import ClaudeBootForm from './ClaudeBootForm.vue'
 import ClientPicker from './ClientPicker.vue'
 import ClientLaunchForm from './ClientLaunchForm.vue'
+import LaunchChoiceLine from './LaunchChoiceLine.vue'
 import type { ClaudeBootConfig } from '../../../preload'
 import Button from './ui/Button.vue'
 import type { ProviderId } from '../../../shared/agent-adapter'
-import type { ClientLaunchConfig } from '../../../shared/client-settings'
+import { catalogRows, choiceLine, type ClientLaunchConfig } from '../../../shared/client-settings'
 import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
 import {
   isPickableClient,
@@ -68,6 +69,19 @@ const pickerRef = ref<InstanceType<typeof ClientPicker> | null>(null)
  */
 const clientConfig = ref<ClientLaunchConfig>({})
 const clientInherited = ref<ClientLaunchConfig>({})
+
+/**
+ * What there is to know about the limits the session would start with (T545 F8), whether or not the
+ * client was probed already: the start waits for that and then has the choice. With Advanced open, the
+ * form says it next to the choice.
+ */
+const choiceLines = computed(() => {
+  const settings = clients.infoFor(provider.value)?.settings
+  if (isDefaultClient.value || !settings) return []
+  return catalogRows(settings.launch).flatMap(
+    (r) => choiceLine(r, clientConfig.value, clientInherited.value) ?? []
+  )
+})
 
 async function resetClientLaunch(): Promise<void> {
   clientConfig.value = {}
@@ -245,6 +259,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
                 : t('newSession.intro', { folder: folderName })
             }}
           </p>
+
+          <LaunchChoiceLine
+            v-for="line in advancedOpen ? [] : choiceLines"
+            :key="line.key"
+            :line="line"
+            :client="clientName"
+            style="margin-bottom: 14px"
+          />
 
           <!-- Advanced disclosure -->
           <button

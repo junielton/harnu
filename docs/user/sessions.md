@@ -107,12 +107,23 @@ Turn Codex CLI on in [Settings → Clients](settings.md#clients) and restart Har
 
 **If Harnu crashes or you force it to quit**, the server Codex ran in the background can stay behind and even finish its turn. Harnu stops it, with the commands it runs, the next time it starts with Codex on. It writes down each server it starts and stops only those, never a Codex of your own or any other program. A server it cannot be sure about goes on, and so does a command that detached itself from the server.
 
+**Startup options.** The New session dialog, a folder's **Startup options…** and Settings → Startup offer four for Codex. What you leave empty is what your own Codex settings say, except [who answers its requests](approval-inbox.md#who-answers).
+
+- **Model** and **Effort**: any that your Codex offers.
+- **Posture**: **Ask** works in the folder and asks before it leaves the sandbox. **Read only** changes no file unless you allow it; a command you once answered with "don't ask again" [still runs outside that limit](approval-inbox.md#dont-ask-again-in-codexs-terminal), and the form says so. **Bypass** runs everything without a sandbox and without a question.
+- **Normal screen**: Codex writes into the terminal's normal screen, so you can scroll back. If the installed Codex no longer has this option, Harnu leaves it out.
+
+Model, effort and posture are for new sessions. A conversation you open again keeps the ones it had, and a copy keeps the posture. That holds before its first message and after a restart of Harnu, too, and what you change in the terminal with `/permissions` counts from then on. If a conversation has no message yet and Harnu does not know what it was started with, for example because you started it in your own terminal, Harnu opens it **Read only** and says so once in Activity; change that with `/permissions`.
+
+**An Ask session is not always the same when you open it again.** Codex forgets the sandbox of a session started with **Ask** and uses the one in your Codex settings. Where that would be full access, Harnu gives the session its sandbox back; if Codex does not take it, Harnu does not open the session and says why. In two other cases it stays as Codex opens it. If your settings name a permission profile of your own, the session has what that profile allows, which can be more folders or the network. If they say read-only, it is Read only. Choose **Ask** in the terminal with `/permissions` and Codex remembers it.
+
+A choice you saved counts from the moment Harnu opens. A session you start in the first seconds waits until Harnu has checked Codex; if the check fails, the session does not start and says why. While a session would start with **Bypass**, the New session dialog says so in yellow, also with **Advanced** closed. A saved **Bypass** is used only for sessions you start yourself; a session an agent starts then runs with what your Codex settings say. There is no field for other arguments: in a session Harnu started, Codex's terminal ignores the rest or quits.
+
 What does not work yet:
 
 - A session an agent or an automation started, and a conversation you open with `/new`, `/clear`, `/fork` or `/resume` in Codex's terminal, has no [Harnu verbs](agent-control.md#harnus-verbs-in-a-codex-session-experimental); one an agent or an automation started can only read the [messages other sessions send it](agent-control.md#sessions-talking-to-each-other). One started for a mission step can also use the verbs of that step.
 - An automation cannot run on Codex. A roadmap card can, when an agent names Codex as [its client](roadmap-board.md#a-cards-client), also one that is a mission step.
 - Harnu never parks a Codex session to save memory. Closing its tab leaves it running, too: it ends when you quit Codex in its terminal, close the session in the System Monitor, or quit Harnu. A session closed in the System Monitor leaves the sidebar until you rescan.
-- The New session dialog has no options for Codex (a model, or a posture such as Read only). A session runs with what your own Codex settings say about approvals and the sandbox, except [who answers its requests](approval-inbox.md#who-answers).
 - The rows show no cost, no subagents and no transcript copy.
 
 #### A Codex session as orchestrator

@@ -32,6 +32,12 @@ export interface LaunchOption {
   /** Shown instead of the raw value (mono) when set. */
   labelKey?: string
   danger?: boolean
+  /** Posture rows: a saved choice is not used for a session an agent starts (T545 F8). */
+  operatorOnly?: true
+  /** The choice takes the client's limits away: the sentence, with `{client}`, shown while it counts. */
+  riskKey?: string
+  /** What to know about the choice, shown the same way but as a fact, not a warning. */
+  noteKey?: string
 }
 
 export interface LaunchRow {
@@ -51,6 +57,11 @@ export interface LaunchRow {
   flag?: string
   /** `bool` rows: the flag an explicit "Off" becomes. */
   negFlag?: string
+  /**
+   * The value is for a new session alone (T545 F8): one opened again or copied keeps its own, which
+   * the client remembers. A saved posture would otherwise widen a read-only conversation.
+   */
+  newOnly?: true
   labelKey: string
   hintKey?: string
 }
@@ -91,6 +102,8 @@ export interface ConfigKeyDef {
   min?: number
   max?: number
   danger?: boolean
+  /** The path of a key that counts in place of this one while it is set (T545 F8). */
+  notUsedWith?: string
 }
 
 export interface ConfigFile {
@@ -109,6 +122,11 @@ export interface ConfigDescriptor {
   ownedKeys: string[]
   /** The exact dot-paths a write may touch. Every other byte of the file is kept. */
   writable: string[]
+  /**
+   * Set when Harnu never writes this file (T545 F8): the i18n key of the reason, with `{client}`. The
+   * tab shows the values and refuses every edit, whatever the client's version is.
+   */
+  readOnlyKey?: string
 }
 
 export interface ClientSettings {
@@ -207,6 +225,41 @@ export function sanitizeClientLaunchConfig(
     if (!(row.key in src)) continue
     const v = sanitizeValue(row, src[row.key])
     if (v !== undefined) out[row.key] = v
+  }
+  return out
+}
+
+export interface ChoiceLine {
+  key: string
+  risk: boolean
+}
+
+/** The sentence of a row's choice, its own or the inherited one, if it has one. */
+export function choiceLine(
+  row: LaunchRow,
+  own: Record<string, unknown>,
+  inherited: Record<string, unknown> = {}
+): ChoiceLine | undefined {
+  const value = own[row.key] ?? inherited[row.key]
+  const choice = row.options?.find((o) => o.value === value)
+  const key = choice?.riskKey ?? choice?.noteKey
+  return key === undefined ? undefined : { key, risk: choice?.riskKey !== undefined }
+}
+
+/**
+ * `cfg` without what a client keeps for some starts only (T545 F8): `newOnly` rows for a session that
+ * is opened again or copied, and `operatorOnly` choices for one an agent starts.
+ */
+export function dropForStart(
+  catalog: LaunchCatalog,
+  cfg: ClientLaunchConfig,
+  start: { fresh: boolean; byAgent: boolean }
+): ClientLaunchConfig {
+  const out: ClientLaunchConfig = { ...cfg }
+  for (const row of catalogRows(catalog)) {
+    const choice = row.options?.find((o) => o.value === out[row.key])
+    if ((row.newOnly && !start.fresh) || (choice?.operatorOnly && start.byAgent))
+      delete out[row.key]
   }
   return out
 }

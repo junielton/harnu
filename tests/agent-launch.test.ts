@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { mkRealTmp } from './helpers/tmp'
 import type { AgentAdapter, LaunchRequest, Posture } from '../src/shared/agent-adapter'
 import { COPILOT_LAUNCH_CATALOG } from '../src/main/providers/copilot/launch-catalog'
+import { CODEX_LAUNCH_CATALOG } from '../src/main/providers/codex/launch-catalog'
 import { COPILOT_MANIFEST_DEFAULTS } from '../src/main/providers/copilot/adapter'
 import { declaresInstructionInjection } from '../src/main/adapter-registry'
 import { capabilityGates } from '../src/shared/capability-gates'
@@ -296,6 +297,20 @@ describe('resolveAgentLaunch', () => {
       expect(d.calls[0].req.posture).toBeUndefined()
     })
 
+    it('a saved Read only the client no longer has starts nothing (T545 F8)', async () => {
+      const d = deps({
+        launchDefaults: async () => ({
+          catalog: CODEX_LAUNCH_CATALOG,
+          resolved: { posture: 'read-only' } as ClientLaunchConfig,
+          postures: []
+        })
+      })
+      await expect(
+        resolveAgentLaunch({ provider: 'copilot', cwd: '/w', harnuSessionId: 'h' }, d)
+      ).rejects.toThrow(/cannot start this version of Copilot CLI read-only, as you chose/)
+      expect(d.calls).toEqual([])
+    })
+
     it('drops saved effort and tool rules the manifest gates off (review finding 1)', async () => {
       const m = structuredClone(COPILOT_MANIFEST_DEFAULTS)
       m.launch.effort = false
@@ -310,6 +325,73 @@ describe('resolveAgentLaunch', () => {
       await resolveAgentLaunch({ provider: 'copilot', cwd: '/w', harnuSessionId: 'h' }, d)
       expect(d.calls[0].req.effort).toBeUndefined()
       expect(d.calls[0].req.options).toEqual({ addDirs: ['/x'] })
+    })
+
+    describe('what a client marks as a new session’s alone (T545 F8)', () => {
+      const CODEX = (resolved: Record<string, unknown>): Partial<AgentLaunchDeps> => ({
+        hasAdapter: (p) => p === 'codex',
+        launchDefaults: async () => ({
+          catalog: CODEX_LAUNCH_CATALOG,
+          resolved: resolved as ClientLaunchConfig,
+          postures: ['ask', 'read-only', 'bypass']
+        })
+      })
+      const all = { model: 'm', effort: 'high', posture: 'bypass', noAltScreen: true }
+      const row = { provider: 'codex', cwd: '/w', harnuSessionId: 'h' }
+
+      it('a new session has all of it', async () => {
+        const d = deps(CODEX(all))
+        await resolveAgentLaunch(row, d)
+        expect(d.calls[0].req).toMatchObject({ model: 'm', effort: 'high', posture: 'bypass' })
+      })
+
+      it('one opened again keeps its own: a saved Bypass does not widen a read-only one', async () => {
+        const d = deps(CODEX(all))
+        await resolveAgentLaunch({ ...row, resumeNativeId: 'thr-1' }, d)
+        expect(d.calls[0].op).toBe('resume')
+        expect(d.calls[0].req).not.toHaveProperty('model')
+        expect(d.calls[0].req).not.toHaveProperty('effort')
+        expect(d.calls[0].req).not.toHaveProperty('posture')
+        expect(d.calls[0].req.options).toEqual({ noAltScreen: true })
+      })
+
+      it('nor does what its row was started with, which the operator may have changed since', async () => {
+        const d = deps(CODEX({}))
+        const started = { model: 'm', effort: 'high', posture: 'bypass' } as const
+        await resolveAgentLaunch({ ...row, ...started, resumeNativeId: 'thr-1' }, d)
+        for (const key of ['model', 'effort', 'posture'])
+          expect(d.calls[0].req).not.toHaveProperty(key)
+      })
+
+      it('nor does it widen a copy', async () => {
+        const d = deps(CODEX(all))
+        d.adapterFor = () => ({
+          ...fakeAdapter(d.calls),
+          fork: async (req) => {
+            d.calls.push({ op: 'launch', req })
+            return { nativeId: 'thr-2', spec: { command: 'c', args: [], cwd: '/w', env: {} } }
+          }
+        })
+        await resolveAgentLaunch({ ...row, forkFromNativeId: 'thr-1' }, d)
+        expect(d.calls[0].req).not.toHaveProperty('posture')
+      })
+
+      it('a session an agent starts does not get a saved Bypass, but does get a saved Read only', async () => {
+        const wide = deps(CODEX(all))
+        await resolveAgentLaunch({ ...row, startedByAgent: true }, wide)
+        expect(wide.calls[0].req).not.toHaveProperty('posture')
+        expect(wide.calls[0].req).toMatchObject({ model: 'm', effort: 'high' })
+        const narrow = deps(CODEX({ posture: 'read-only' }))
+        await resolveAgentLaunch({ ...row, startedByAgent: true }, narrow)
+        expect(narrow.calls[0].req.posture).toBe('read-only')
+      })
+
+      it('Copilot, which marks nothing, resumes with its saved posture as before', async () => {
+        const d = deps(saved({ posture: 'plan' }))
+        const opts = { provider: 'copilot', cwd: '/w', harnuSessionId: 'h', startedByAgent: true }
+        await resolveAgentLaunch({ ...opts, resumeNativeId: 'n-1' }, d)
+        expect(d.calls[0].req.posture).toBe('plan')
+      })
     })
 
     it('passes a one-shot override from the New session dialog on top', async () => {

@@ -39,14 +39,18 @@ import { resolveClientLaunchConfig } from './claude-config'
 import { tokenizeArgs } from './claude-args'
 import {
   catalogRows,
+  dropForStart,
   dropGatedOff,
   resolveLaunchPosture,
   type ClientLaunchConfig,
-  type LaunchCatalog
+  type LaunchCatalog,
+  type LaunchRow,
+  type NormalizedField
 } from '../shared/client-settings'
 import { capabilityGates, type CapabilityGates } from '../shared/capability-gates'
 
-export type AgentLaunchErrorCode = 'CLIENT_DISABLED' | 'UNKNOWN_PROVIDER' | 'NO_RESUME' | 'NO_FORK'
+export type AgentLaunchErrorCode =
+  'CLIENT_DISABLED' | 'UNKNOWN_PROVIDER' | 'NO_RESUME' | 'NO_FORK' | 'POSTURE_UNSURE'
 
 export class AgentLaunchError extends Error {
   constructor(
@@ -76,6 +80,8 @@ export interface AgentLaunchOptions {
   prompt?: string
   /** T545 D5: a one-shot override of the client's launch options (the New session dialog). */
   options?: unknown
+  /** T545 F8: an agent asked for this session, so a saved choice that is the operator's alone stays out. */
+  startedByAgent?: boolean
   /**
    * T545 D7: write the config that lets this session read its own messages, for the session's address
    * (`provider:nativeId`), and return its path; undefined when it cannot (the control server is off).
@@ -103,8 +109,8 @@ export interface LaunchDefaults {
   catalog: LaunchCatalog
   /** Global ⊕ folder ⊕ the one-shot override, checked against the catalog. */
   resolved: ClientLaunchConfig
-  /** The postures the client's manifest lists now. */
-  postures: readonly Posture[]
+  /** The postures the client's manifest lists now. Null: it could not be probed, so nobody knows. */
+  postures: readonly Posture[] | null
   /** The client's gates now: a saved value whose field is gated off is not launched. */
   gates?: CapabilityGates
 }
@@ -160,11 +166,13 @@ async function savedLaunchDefaults(
 ): Promise<LaunchDefaults | null> {
   const catalog = launchCatalogFor(provider)
   if (!catalog) return null
-  const manifest = clientInfos().find((c) => c.provider === provider)?.manifest
+  const resolved = await resolveClientLaunchConfig(provider, catalog, cwd, oneShot)
+  // T545 F8: Harnu's first seconds have no manifest yet, and a saved choice must not be left out then.
+  const manifest = Object.keys(resolved).length > 0 ? await manifestFor(provider) : null
   return {
     catalog,
-    resolved: await resolveClientLaunchConfig(provider, catalog, cwd, oneShot),
-    postures: manifest?.launch.postures ?? [],
+    resolved,
+    postures: manifest?.launch.postures ?? null,
     ...(manifest ? { gates: capabilityGates(manifest) } : {})
   }
 }
@@ -220,23 +228,54 @@ function normalizedText(d: LaunchDefaults, field: 'model' | 'effort'): string | 
   return typeof v === 'string' && v ? v : undefined
 }
 
+/**
+ * The saved posture, when the client has it now. A session never starts without it while nobody knows
+ * whether the client has it, nor without a saved Read only at all (T545 F8): it could do more then than
+ * the operator chose.
+ */
+function savedPosture(d: LaunchDefaults, row: LaunchRow, client: string): Posture | undefined {
+  const value = d.resolved[row.key]
+  if (value === undefined) return undefined
+  if (d.postures === null) {
+    throw new AgentLaunchError(
+      'POSTURE_UNSURE',
+      `Harnu could not find out what ${client} can do, so it did not start the session without the posture you chose. Try again.`
+    )
+  }
+  const posture = resolveLaunchPosture(d.catalog, value, d.postures)
+  if (!posture && row.options?.find((o) => o.value === value)?.posture === 'read-only') {
+    throw new AgentLaunchError(
+      'POSTURE_UNSURE',
+      `Harnu cannot start this version of ${client} read-only, as you chose, so it did not start the session. A newer Harnu may know it.`
+    )
+  }
+  return posture
+}
+
 /** Model, effort, posture, options and extra arguments from the saved defaults (explicit wins). */
 function launchFields(
   opts: AgentLaunchOptions,
-  d: LaunchDefaults | null
+  d: LaunchDefaults | null,
+  client: string
 ): Pick<LaunchRequest, 'model' | 'effort' | 'posture' | 'options' | 'extraArgs'> {
   // What the form hides is never launched either (review finding 1).
   if (d?.gates) d = { ...d, resolved: dropGatedOff(d.catalog, d.resolved, d.gates) }
+  const fresh = opts.resumeNativeId === undefined && opts.forkFromNativeId === undefined
+  if (d) {
+    const byAgent = opts.startedByAgent === true
+    d = { ...d, resolved: dropForStart(d.catalog, d.resolved, { fresh, byAgent }) }
+  }
   const rows = d ? catalogRows(d.catalog) : []
   const postureRow = rows.find((r) => r.normalized === 'posture')
   const extraRow = rows.find((r) => r.type === 'extra')
-  const model = opts.model || (d && normalizedText(d, 'model'))
-  const effort = opts.effort || (d && normalizedText(d, 'effort'))
+  // A row that is opened again names once more what it was started with. A client that keeps that itself
+  // has a newer one when the operator changed it in the terminal.
+  const asked = (field: NormalizedField): boolean =>
+    fresh || !rows.some((r) => r.normalized === field && r.newOnly)
+  const model = (asked('model') && opts.model) || (d && normalizedText(d, 'model'))
+  const effort = (asked('effort') && opts.effort) || (d && normalizedText(d, 'effort'))
   const posture =
-    opts.posture ??
-    (d && postureRow
-      ? resolveLaunchPosture(d.catalog, d.resolved[postureRow.key], d.postures)
-      : undefined)
+    (asked('posture') && opts.posture) || (d && postureRow && savedPosture(d, postureRow, client))
   const extra = d && extraRow ? d.resolved[extraRow.key] : undefined
   const extraArgs = typeof extra === 'string' ? tokenizeArgs(extra) : []
   const options = d ? { ...d.resolved } : {}
@@ -317,7 +356,7 @@ export async function resolveAgentLaunch(
     const req = {
       harnuSessionId: opts.harnuSessionId,
       cwd: opts.cwd,
-      ...launchFields(opts, defaults),
+      ...launchFields(opts, defaults, adapter.displayName),
       ...(instructions ? { instructions } : {}),
       ...(withheld ? { instructionsWithheld: true as const } : {}),
       ...(mcp ? { mcp } : {})
