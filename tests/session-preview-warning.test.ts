@@ -174,6 +174,10 @@ describe('a session an agent started (stp-11)', () => {
     expect(line.text()).toBe(en.sessionLimits.autoMode)
     expect(line.classes()).toContain('text-text-3')
     expect(card.find('[data-test="session-warning"]').exists()).toBe(false)
+    // Harnu no longer sees who answers, so it does not say so.
+    sessions.applySessionSignal({ ...signal, autoMode: true, requestsUnseen: true })
+    await card.vm.$nextTick()
+    expect(card.find('[data-test="session-auto-mode"]').exists()).toBe(false)
     sessions.applySessionSignal({ ...signal, autoModeFailed: true })
     await card.vm.$nextTick()
     expect(card.find('[data-test="session-auto-mode"]').exists()).toBe(false)
