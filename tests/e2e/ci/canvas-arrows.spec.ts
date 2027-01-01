@@ -4168,11 +4168,16 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await expect(light, 'scrolled away').toHaveCount(0)
       await page.mouse.wheel(0, -120)
       await expect(light, 'scrolled back').toHaveCount(1)
-      await page.keyboard.down('Control')
-      await page.mouse.wheel(0, -100)
-      await page.keyboard.up('Control')
-      await settled()
-      await expect(light, 'zoomed').toHaveCount(1)
+      // The wheel brings a mouse move of its own with it. Pressing the zoom button from code
+      // brings none: only the zoom itself can tell the pane that the line has moved.
+      const zoom = (name: string): Promise<void> =>
+        pane()
+          .getByRole('button', { name, exact: true })
+          .evaluate((el) => (el as HTMLElement).click())
+      await zoom('Zoom in')
+      await expect(light, 'zoomed away').toHaveCount(0)
+      await zoom('Zoom out')
+      await expect(light, 'zoomed back').toHaveCount(1)
       for (const ratio of [0, 1]) {
         const lit = await light.locator('path[vector-effect]').evaluate((el, ratio) => {
           const path = el as unknown as SVGPathElement
