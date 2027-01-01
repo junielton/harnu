@@ -500,8 +500,9 @@ describe('an experimental agent client in the PTY host', () => {
     'the origin is known by the row’s new id too: %s',
     async (whose) => {
       const pty = await import('../src/main/pty')
-      const [first, now] = [`synthetic-moves-${whose}`, `moved-${whose}`]
+      const first = `synthetic-moves-${whose}`
       await create({ agent: { provider: 'codex' }, sessionKey: first, spawnedBy: whose })
+      const now = pty.agentPtyIdentity(h.launches.at(-1)!.harnuSessionId)!.nativeId!
       h.listeners.get('pty:rekey')!({}, first, now)
       h.handlers.get('pty:park')!({}, now)
       h.spawned.at(-1)!.exit({ exitCode: 0 })

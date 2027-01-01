@@ -1500,11 +1500,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // preserves it on the session entry, but this ledger is keyed by session
     // key — leaving it behind on the dead synthetic id would make an
     // agent-dispatched session look operator-owned the moment its JSONL lands.
-    const origin = sessionSpawnOrigins.get(fromKey)
-    if (origin !== undefined) {
-      sessionSpawnOrigins.delete(fromKey)
-      sessionSpawnOrigins.set(toKey, origin)
-    }
+    moveOrigin(fromKey, toKey, ptyId)
     // T545 D7: the message-tool stamp follows the same key.
     if (sessionMessageTool.delete(fromKey)) sessionMessageTool.add(toKey)
     // BUG-65: the index moved, but every enumeration path (fleetSnapshot, pty:list,
@@ -1551,6 +1547,21 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       harnuSessionId,
       nativeId
     })
+  }
+
+  /**
+   * T545 stp-11: an origin belongs to the conversation its process was started for. One the operator opens in
+   * that terminal (`/resume`, `/new`) is theirs, unless Harnu knows better. Claude Code's moves with the row.
+   */
+  function moveOrigin(fromKey: string, toKey: string, ptyId: string | undefined): void {
+    const origin = sessionSpawnOrigins.get(fromKey)
+    const rec = ptyId ? ptys.get(ptyId) : undefined
+    const [startedFor = rec?.agent?.nativeId] = rec?.leftNativeIds ?? []
+    if (!rec?.leftNativeIds?.has(fromKey)) sessionSpawnOrigins.delete(fromKey)
+    if (rec && startedFor) {
+      sessionSpawnOrigins.set(startedFor, rec.spawnedBy ?? 'operator')
+      if (!sessionSpawnOrigins.has(toKey)) sessionSpawnOrigins.set(toKey, 'operator')
+    } else if (origin !== undefined) sessionSpawnOrigins.set(toKey, origin)
   }
 
   /** The operator showed this session (T119). Feeds the LRU's focus axis. */
@@ -1775,15 +1786,11 @@ export function sessionOwnedByHarnu(sessionKey: string): boolean {
 }
 
 /**
- * The spawn origin stamped on this session's live PTY record (T215 DoD).
- * `undefined` when Harnu holds no live process for the key — a parked session
- * has no record, so the caller must decide what an absent origin means (the
- * send path treats it the same as `'operator'`: fail closed).
+ * Who started this session, or `undefined` when Harnu does not know, as after a restart. The caller
+ * decides what that means: nobody takes it for an agent's (T215, T545 stp-11).
  */
 export function spawnOriginForSession(sessionKey: string): SpawnOrigin | undefined {
-  const ptyId = sessionIndex.getPtyId(sessionKey)
-  const live = ptyId === undefined ? undefined : ptys.get(ptyId)?.spawnedBy
-  return live ?? sessionSpawnOrigins.get(sessionKey)
+  return sessionSpawnOrigins.get(sessionKey)
 }
 
 /** Main-process waiters parked on a `pty:sessionReady` for a given session key. */
@@ -2472,8 +2479,12 @@ async function createPtyUnguarded(
   const { getWindow, runPolicy } = deps
   // Whose a woken session is, is known here or nowhere: a turn of the operator's (a walk, a comment) wakes
   // one of theirs the way a message does. One Harnu knows nothing of, as after a restart, is the operator's.
-  if (opts.wakeGesture === 'peer-message') {
-    const origin = opts.sessionKey ? spawnOriginForSession(opts.sessionKey) : undefined
+  // Nor can a window make one of the operator's an agent's, when an agent's terminal had it open.
+  const origin = opts.sessionKey ? spawnOriginForSession(opts.sessionKey) : undefined
+  if (
+    opts.wakeGesture === 'peer-message' ||
+    (opts.agent?.resumeNativeId && origin === 'operator')
+  ) {
     opts = { ...opts, spawnedBy: origin ?? 'operator' }
   }
   if (opts.agent && (opts.kind ?? 'shell') !== 'shell') {
