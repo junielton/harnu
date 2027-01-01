@@ -245,26 +245,32 @@ work, so a choice you just made in `/permissions` shows from the next prompt. A 
 warning stays until the turn a model answers for has ended. It is missing where the row
 [does not follow Codex's terminal](sessions.md#codex-cli-sessions-experimental).
 
-**When Harnu loses its connection to Codex**, Codex goes on in its terminal, and a conversation you open there with `/new`,
-`/clear` or `/resume` follows Codex's own settings until Harnu is back, so a model may answer in it. Harnu connects again within seconds. It then has every
-conversation it missed ask you, from its next prompt on. If one had started to work meanwhile, the row says "A model may have answered this
-session's requests, not you." What ran in that time cannot be undone. The same line shows when your first prompt in a new
-conversation was faster than Harnu. If Codex says that a model reviews that turn, the row says "A model answers this session's
-requests, not you." until the turn ends, and this line after it.
+#### When a model may still answer
 
-Sometimes Harnu is back but Codex cannot say everything its terminal has open, or refuses what Harnu sets. The row then says this
-line too, before your next prompt, and Harnu tries again every few seconds:
+These cases matter only if your own Codex settings let a model answer, or, in a read-only session, let Codex write files. Without a
+setting, an OpenAI account does let a model answer.
 
-- **Codex lists a conversation but cannot say what it is**, for example because its file is damaged. Harnu still has it ask
-  you, from its next prompt on. While Codex cannot say more, the row does not go there, so answer its requests in the terminal. In a
-  read-only session whose Codex settings never ask, such a conversation does not ask: a command that needs more is refused.
-- **Codex does not list what is open.** Until it does, a model may answer in a conversation Harnu does not know of.
-- **Codex refuses the setting itself.** Until it takes it, a model may answer there. Once you work in that conversation, Harnu
-  tries again with each prompt instead. It does so after an ordinary `/new` too.
+- **You send a message in a new conversation before Harnu has set it up**, because Harnu had lost its connection to Codex or you were
+  faster. A model may answer that message's requests. Harnu connects again within seconds and then has the conversations it
+  missed ask you, from the next prompt on.
+- **Codex does not list what is open after a lost connection, or does not take Harnu's setting**, also after an ordinary `/new`. A model may
+  answer your first message there, more of them while that lasts, and usually one more after it ends. After a lost connection Harnu tries again
+  every few seconds, and with each prompt once you work in that conversation. After an ordinary `/new` it tries with each prompt.
+- **Harnu cannot connect again at all.** This then holds for every conversation you open there. The conversation on screen still asks
+  in its terminal. Quit that Codex and open the session again to go on with Harnu.
 
-If Harnu cannot connect again, the row says "Harnu lost its connection to this session and no longer sees its requests." The
-conversation on screen still asks in its terminal, and a model may answer in the next one you open there. Quit that Codex and open the
-session again to go on with Harnu.
+In a read-only session, such a message [can also write files](#what-a-read-only-session-keeps). What ran cannot be undone.
+
+The session's row warns you, usually before the message, but sometimes only while it runs, for example when Codex gives no answer and
+you send the message within 5 seconds. It says one of these:
+
+- "A model may have answered this session's requests, not you."
+- "A model answers this session's requests, not you.", when Codex says that a model reviews them.
+- "Harnu lost its connection to this session and no longer sees its requests.", when Harnu cannot connect again.
+
+If Codex lists a conversation but cannot say what it is, for example because its file is damaged, Harnu still has it ask you, from its
+next prompt on. Until Codex can say more, the row does not go there, so answer its requests in the terminal. In a read-only session
+whose Codex settings never ask, such a conversation does not ask: a command that needs more is refused.
 
 Two things of your own can still answer for you, and Harnu shows neither:
 
@@ -301,9 +307,10 @@ This is also so for a past conversation that Codex kept as read-only, when you o
 
 **What runs in such a conversation before Harnu has set it follows your own Codex settings**, or for `/resume` what the
 conversation was saved with, so it can write if they let it. That is so for a prompt you send while Harnu has lost its
-connection to Codex, or one that is faster than Harnu. Harnu cannot prevent this. The row then says "Started read-only, but it
+connection to Codex, one that is faster than Harnu, or one for which Codex did not take Harnu's setting. Harnu cannot prevent this. The row then says "Started read-only, but it
 may have written files before Harnu could limit it." until you open another conversation there. From the next prompt on the
-conversation is read-only. To rule it out for `/new` and `/clear`, make read-only the default in your own Codex settings.
+conversation is read-only, unless Codex still does not take the setting. If Harnu cannot connect again at all, every conversation you open
+there follows your own Codex settings, and the row says the same line until you open the session again. To rule it out for `/new` and `/clear`, make read-only the default in your own Codex settings.
 
 In any other session, `/new` and `/clear` start with the sandbox and the approvals of your own Codex settings, and `/resume` keeps
 those the conversation was saved with, as in a terminal outside Harnu.

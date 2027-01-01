@@ -150,4 +150,16 @@ describe('a read-only session', () => {
     await card.vm.$nextTick()
     expect(lines()).toEqual([en.sessionLimits.readOnlyCanWrite])
   })
+
+  it('no longer says it is read-only once Harnu gave up on the connection', async () => {
+    const sessions = seed()
+    const signal = { nativeId: 'plain', noSignal: false, unknown: true, readOnly: true }
+    sessions.applySessionSignal({ ...signal, requestsUnseen: true, mayHaveWritten: true })
+    const card = hover('plain')
+    expect(card.findAll('[data-test="session-warning"]').map((l) => l.text())).toEqual([
+      en.sessionLimits.requestsUnseen,
+      en.sessionLimits.readOnlyMayHaveWritten
+    ])
+    expect(card.find('[data-test="session-read-only"]').exists()).toBe(false)
+  })
 })

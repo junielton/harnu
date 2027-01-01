@@ -504,6 +504,18 @@ async function gaps(posture) {
   line.cut(sock)
   await until('Harnu to give up', () => last(row, 'requestsSeen') === 'none', 60_000)
   check(name('when Harnu gives up, the row says it sees no request'), true)
+  const soFar = last(row, 'readOnlySoFar')
+  await typed(row, '/new')
+  // Harnu no longer hears when a turn ends.
+  await L.tuiSubmit(row, `SHELL touch ${f(12)}`)
+  await until('the command', () => inProj(f(12)))
+  const blind = { soFar, wrote: inProj(f(12)) }
+  facts[name('a /new after Harnu gave up')] = blind
+  check(
+    name('a /new after that can write, and only a read-only row said so before'),
+    blind.wrote && (blind.soFar === 'maybe-not') === (posture === 'read-only'),
+    blind
+  )
   line.mend(sock)
   await L.tuiKill(row)
   await adapter.release({ harnuSessionId: row }, 'stop')

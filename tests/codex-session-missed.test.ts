@@ -1384,6 +1384,17 @@ describe('when Harnu cannot see', () => {
     expect(h.states().at(-1)).toBe('unknown')
   })
 
+  it('and a read-only session may have written: its next conversation is not read-only', async () => {
+    await h.adapter.dispose()
+    h = await codexHarness()
+    await launch('read-only')
+    h.codex.on('thread/resume', (c) => c.fail('gone'))
+    server.dropConnections()
+    await vi.waitFor(() =>
+      expect(told()).toEqual([['thr-1', { requestsSeen: 'none', readOnlySoFar: 'maybe-not' }]])
+    )
+  })
+
   it('a server that is gone asks nothing, so nothing is said of its requests', async () => {
     await launch()
     h.codex.crash(server)

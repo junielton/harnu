@@ -2351,10 +2351,10 @@ export const useSessionsStore = defineStore('sessions', () => {
     return warnings
   }
 
-  /** T545 stp-10: whether a session runs read-only, as it was started (design.md "Read-only line"). */
+  /** T545 stp-10: whether a session still runs read-only, as far as Harnu sees (design.md "Read-only line"). */
   function runsReadOnly(sessionId: string): boolean {
     const flags = signalFlags.value.get(sessionId)
-    return flags?.readOnly === true && !flags.canWrite
+    return flags?.readOnly === true && !flags.canWrite && !flags.requestsUnseen
   }
 
   /** The adapter layer's signal for a session (no signal, unknown), if it has one. */
