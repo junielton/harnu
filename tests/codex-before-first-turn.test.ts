@@ -8,7 +8,7 @@
  * A saved `workspace-write` is not used again, with or without a turn: the config's sandbox is.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { CodexAdapterDeps } from '../src/main/providers/codex/adapter'
 import type { AdapterNotice, AgentAdapter, LaunchRequest } from '../src/shared/agent-adapter'
@@ -441,10 +441,10 @@ describe('the folder is judged by what the session really has', () => {
 
 describe('/new in a session', () => {
   /** The terminal starts another conversation, which has what Codex's config says. */
-  async function startNew(): Promise<void> {
+  async function startNew(more: object = {}): Promise<void> {
     memory.live.set('new-1', memory.config)
     codex.on('thread/read', (c) => c.reply({ thread: { id: c.params.threadId } }))
-    script(codex.live()[0]).threadStarted('new-1')
+    script(codex.live()[0]).threadStarted('new-1', more)
     await tick(20)
     await quit()
   }
@@ -481,6 +481,30 @@ describe('/new in a session', () => {
     memory.config = FULL
     await reopen('new-1')
     expect(memory.live.get('new-1')).toEqual(READ_ONLY)
+  })
+
+  it.each([
+    ['/fork', { forkedFromId: 'thr-1' }],
+    ['/new, with a message before Harnu heard of it', {}]
+  ])('%s, with a turn: it keeps what it had', async (_, more) => {
+    memory.config = ASK
+    await start({ posture: 'ask' })
+    memory.turns.add('new-1')
+    await startNew(more)
+    memory.turn('new-1')
+    memory.config = FULL
+    await reopen('new-1')
+    expect(memory.live.get('new-1')).toEqual(ASK)
+  })
+
+  it('with a turn, of a Read only session it can write in: Harnu has no note that it may', async () => {
+    await start({ posture: 'read-only' })
+    codex.on('thread/settings/update', (c) => c.fail('no such setting'))
+    memory.turns.add('new-1')
+    await startNew()
+    const notes = JSON.parse(readFileSync(join(ud, 'codex', 'saved-settings.json'), 'utf8'))
+    expect(JSON.stringify(notes)).toContain('thr-1')
+    expect(JSON.stringify(notes)).not.toContain('new-1')
   })
 
   it('of a Read only session: Harnu knows what it is, so Activity says nothing', async () => {
