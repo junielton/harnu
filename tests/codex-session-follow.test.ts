@@ -763,6 +763,16 @@ describe('the row says when a model answers (stp-10)', () => {
     })
   })
 
+  it('a conversation that works as it opens is not made to save its settings: the turn does that', async () => {
+    const status = { type: 'active', activeFlags: [] }
+    says.thread = { id: 'new-1', status }
+    s.threadStarted('new-1', { status })
+    await joined('new-1')
+    await tick(20)
+    const ofNew = sent('thread/settings/update').filter((p) => p.threadId === 'new-1')
+    expect(ofNew).toEqual([{ threadId: 'new-1', approvalsReviewer: 'user' }])
+  })
+
   it('a late word about the conversation the row has left changes nothing', async () => {
     const held: FakeCall[] = []
     const answer = h.codex.scripted('thread/resume')
