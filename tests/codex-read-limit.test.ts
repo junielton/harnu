@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { heldTo, readLimit, type Writes } from '../src/main/providers/codex/read-limit'
 import { realTmpdir } from './helpers/tmp'
@@ -40,6 +40,9 @@ describe('whether the operator’s profile hides files', () => {
   it('one that lists what may be read, and one that denies some', () => {
     expect(limitOf(layer('user', profile(LISTED)))).toEqual({ profile: 'mine', hides: 'listed' })
     expect(limitOf(layer('user', profile(DENIES)))).toEqual({ profile: 'mine', hides: 'denied' })
+    // Codex's other word for it.
+    const none = { ':root': 'read', '/work/secret.txt': 'none' }
+    expect(limitOf(layer('user', profile(none)))).toEqual({ profile: 'mine', hides: 'denied' })
     // Of the two, the list is what a sandbox loses.
     const both = { ...LISTED, '/work/secret.txt': 'deny' }
     expect(limitOf(layer('user', profile(both)))).toEqual({ profile: 'mine', hides: 'listed' })
@@ -191,12 +194,14 @@ describe('what a thread is held to', () => {
       ':workspace_roots': { '.': 'read' },
       ':tmpdir': 'read',
       ':slash_tmp': 'read',
-      [cwd]: 'write'
+      [cwd]: 'write',
+      ...GUARDED()
     })
-    // With none added, Codex's own rule for the folder stays as it is.
+    // With none added, the rule for the folder stays as it is.
     expect(held('folder', files, { more: { extends: ':workspace' } }).filesystem).toEqual({
       ':tmpdir': 'read',
-      ':slash_tmp': 'read'
+      ':slash_tmp': 'read',
+      ...GUARDED()
     })
   })
 
@@ -248,11 +253,11 @@ describe('what a thread is held to', () => {
   })
 
   it('the temporary folders go by the sandbox, as in any session', () => {
+    cwd = '/nowhere/proj' // the test's own is in one of them
     const files = { ':tmpdir': 'write', ':slash_tmp': 'write' }
     expect(held('folder', files, { sandbox: {} }).filesystem ?? {}).not.toHaveProperty([':tmpdir'])
     expect(held('folder', files).filesystem).toEqual({ ':tmpdir': 'read', ':slash_tmp': 'read' })
     expect(held('none', files, { sandbox: {} }).filesystem).toMatchObject({ ':tmpdir': 'read' })
-    expect(tmpdir()).toBeTruthy()
   })
 
   // On a Mac Codex lets a command write there wherever a profile names `:minimal`.

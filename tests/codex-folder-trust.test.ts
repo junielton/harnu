@@ -734,10 +734,13 @@ describe('what saves no trust is never stopped, and no second Codex is asked', (
     expect(starts()).toBe(1)
     expect(seconds()).toEqual([])
   })
-  it('a read-only session, also where Codex cannot read its settings', async () => {
+  // BUG-55: its settings can name a permission profile that hides files. Where Codex cannot read them it
+  // does not run by itself either.
+  it('a read-only session where Codex cannot read its settings, which does not start', async () => {
     codex.on('config/read', (c) => c.fail('bad line'))
-    await launch(unknown(), { posture: 'read-only' })
-    expect(starts()).toBe(1)
+    await expect(launch(unknown(), { posture: 'read-only' })).rejects.toThrow(/which files/)
+    expect(starts()).toBe(0)
+    expect(seconds()).toEqual([])
   })
   it('a resume and a fork', async () => {
     const cwd = unknown()

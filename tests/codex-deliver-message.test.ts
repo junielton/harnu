@@ -333,7 +333,9 @@ describe('Codex deliverMessage', () => {
       h.codex.on('turn/start', (c) => c.reply({ turn: { id: 'turn-m', status: 'inProgress' } }))
       // Harnu goes on without the config, and the next request waits for the connection.
       h.codex.on('config/read', (c) => c.server.dropConnections())
-      await h.adapter.launch(launchReq('row-1', CWD, { instructions: 'Harnu runs this.' }))
+      await h.adapter.launch(
+        launchReq('row-1', CWD, { instructions: 'Harnu runs this.', posture: undefined })
+      )
       server = h.codex.started[0]
       await vi.waitFor(async () => expect(await deliver()).toEqual({ outcome: 'delivered' }))
     })

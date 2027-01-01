@@ -49,6 +49,18 @@ describe('the notes of Codex conversations', () => {
     expect(await known.of('ask')).toEqual(ASK)
   })
 
+  it('keep the permission profile a session is held to, and only a whole note of one', async () => {
+    const held = { type: 'profile', profile: 'mine', writes: 'none' } as const
+    await notes().add('thr-1', held)
+    expect(await notes().of('thr-1')).toEqual(held)
+    const nameless = { type: 'profile', writes: 'folder' }
+    const odd = { all: { ...held, writes: 'all' }, name: { ...held, profile: 7 }, nameless }
+    writeFileSync(file, JSON.stringify(odd))
+    const known = notes()
+    for (const id of ['all', 'name']) expect(await known.of(id)).toBeNull()
+    expect(await known.of('nameless')).toEqual(nameless)
+  })
+
   it('that cannot be read are in the log, without what they hold; none yet is not a fault', async () => {
     expect(await notes().of('thr-1')).toBeUndefined()
     expect(warned).toEqual([])

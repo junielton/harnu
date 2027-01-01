@@ -72,6 +72,12 @@ export const settingsOfUnread = (posture: Posture | undefined): Record<string, u
   return settings
 }
 
+/** {@link settingsOfNew} where the sandbox it names would lose what a profile hides: nothing runs then. */
+export const shutSettings = (settings: Record<string, unknown>): Record<string, unknown> => {
+  const { sandboxPolicy: _, ...rest } = settings
+  return { ...rest, environments: [] }
+}
+
 /** Whether a thread can write, as an answer of Codex says it. One that does not say it is no promise. */
 export const canWrite = (answer: unknown): boolean =>
   ((answer ?? {}) as { sandbox?: { type?: unknown } | null }).sandbox?.type !== 'readOnly'
@@ -135,13 +141,20 @@ export function nameIsFree(answer: unknown, name: string): boolean {
  * What a thread is opened with: `registerMcp` is false when the operator's own server has the name, and
  * `guard` is Harnu's hook (T545 F6), which runs beside the operator's own. With `auto` a model answers its
  * requests (T545 stp-11), and no posture counts. `ownFolderOnly`: a new thread that works in its folder and
- * without the network, whatever the config adds to that.
+ * without the network, whatever the config adds to that. `held`: the operator's permission profile hides
+ * files, so the thread is held to that profile and no sandbox is named (`read-limit.ts`).
  */
 export type ThreadRequest = LaunchRequest & {
   registerMcp?: boolean
   guard?: CodexHookGroup[]
   auto?: AutoMode
   ownFolderOnly?: boolean
+  held?: {
+    /** The keys of `config.toml` that hold it. */
+    config: Record<string, unknown>
+    /** The profile to put it in, when it may have been opened in another. */
+    select?: string
+  }
 }
 
 /** Keys of `config.toml` for this thread alone; each one leaves its neighbours in the table alone. */
@@ -160,9 +173,21 @@ function threadConfig(req: ThreadRequest): Record<string, unknown> {
     // The commands Codex runs inherit the server's environment, and the token is in it either way.
     ...(req.mcp ? { [`shell_environment_policy.set.${MCP_TOKEN_ENV}`]: '' } : {}),
     ...(req.guard ? { 'hooks.PreToolUse': req.guard } : {}),
-    ...(req.ownFolderOnly ? OWN_FOLDER_ONLY : {}),
-    ...(req.auto ? autoConfig(req.auto) : {})
+    ...(req.auto ? autoConfig(req.auto) : {}),
+    ...(req.held?.config ?? (req.auto || req.ownFolderOnly ? OWN_FOLDER_ONLY : {}))
   }
+}
+
+/** Who is asked, and when, and what the thread may do. */
+function permissionParams(req: ThreadRequest): Record<string, unknown> {
+  const params: Record<string, unknown> = req.auto
+    ? autoStart(req.auto)
+    : req.posture
+      ? { ...postureParams(req.posture) }
+      : {}
+  if (!req.held) return params
+  const { sandbox: _, ...rest } = params
+  return { ...rest, ...(req.held.select === undefined ? {} : { permissions: req.held.select }) }
 }
 
 export function threadStartParams(req: ThreadRequest): Record<string, unknown> {
@@ -170,7 +195,7 @@ export function threadStartParams(req: ThreadRequest): Record<string, unknown> {
   return {
     cwd: req.cwd,
     ...ASKED,
-    ...(req.auto ? autoStart(req.auto) : req.posture ? postureParams(req.posture) : {}),
+    ...permissionParams(req),
     ...(req.model ? { model: req.model } : {}),
     ...(Object.keys(config).length ? { config } : {}),
     ...(req.instructions ? { developerInstructions: req.instructions } : {})

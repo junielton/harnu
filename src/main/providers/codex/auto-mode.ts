@@ -45,12 +45,11 @@ export const OWN_FOLDER_ONLY = {
 } as const
 
 /**
- * What its config names. A project's rules for the model would reach it, so the operator's are named, also
- * when there are none.
+ * What its config names beside that. A project's rules for the model would reach it, so the operator's are
+ * named, also when there are none.
  */
 export const autoConfig = ({ policy }: AutoMode): Record<string, unknown> => ({
-  'auto_review.policy': policy,
-  ...OWN_FOLDER_ONLY
+  'auto_review.policy': policy
 })
 
 /**

@@ -133,6 +133,8 @@ describe('launch', () => {
     expect(server.methods()).toEqual([
       'initialize',
       'initialized',
+      // Whether the operator's permission profile hides files (BUG-55).
+      'config/read',
       'thread/start',
       'thread/name/set',
       // Over a connection of its own.
@@ -143,7 +145,7 @@ describe('launch', () => {
     expect(server.frames[0].params).toMatchObject({
       clientInfo: { name: 'harnu', title: 'Harnu', version: '9.9.9' }
     })
-    expect(server.frames[2].params).toEqual({
+    expect(server.frames[3].params).toEqual({
       cwd: CWD,
       approvalsReviewer: 'user',
       model: 'gpt-6-sol',
@@ -151,7 +153,7 @@ describe('launch', () => {
       sandbox: 'workspace-write',
       config: { model_reasoning_effort: 'high' }
     })
-    expect(server.frames[3].params).toEqual({ threadId: 'thr-1', name: 'Add the search box' })
+    expect(server.frames[4].params).toEqual({ threadId: 'thr-1', name: 'Add the search box' })
     expect(result).toEqual({
       nativeId: 'thr-1',
       spec: {
@@ -1297,9 +1299,10 @@ describe('fork (task 4.2)', () => {
       'initialize',
       'initialized',
       'thread/turns/list',
+      'config/read',
       'thread/fork'
     ])
-    expect(server.frames[3].params).toEqual({
+    expect(server.frames[4].params).toEqual({
       threadId: 'thr-9',
       excludeTurns: true,
       cwd: CWD,

@@ -61,12 +61,29 @@ import {
   threadResumeParams,
   settingsOfNew,
   settingsOfUnread,
+  shutSettings,
   threadStartParams,
   whoAnswers,
   type ThreadRequest
 } from './thread-params'
 import { updateThreadSettings } from './thread-settings'
-import { sandboxToKeep, type SandboxToKeep, type SavedSettings } from './saved-settings'
+import {
+  askReadLimit,
+  heldTo,
+  isHeld,
+  noSettings,
+  profileOf,
+  UnknownReadLimit,
+  type HeldProfile,
+  type ReadLimit,
+  type Writes
+} from './read-limit'
+import {
+  isHeldProfile,
+  sandboxToKeep,
+  type SandboxToKeep,
+  type SavedSettings
+} from './saved-settings'
 
 export interface CodexSessionDeps {
   servers: ServerPort
@@ -185,6 +202,8 @@ interface Given {
   state: 'sent' | 'taken' | 'refused'
   /** Never rejects. */
   done: Promise<void>
+  /** Nothing can run in the conversation. */
+  shut?: true
 }
 
 interface SendOptions {
@@ -242,10 +261,21 @@ interface Was {
   unknown?: true
 }
 
+/** Where a session of this posture may write, when Harnu chose that. */
+const writesOf = (posture: LaunchRequest['posture']): Writes | undefined =>
+  posture === 'read-only' ? 'none' : posture === 'ask' ? 'ask' : undefined
+
+/** The same, of a conversation whose sandbox was noted. */
+const writesIn = ({ writableRoots, networkAccess }: NonNullable<SandboxToKeep>): Writes =>
+  networkAccess === true || (Array.isArray(writableRoots) && writableRoots.length > 0)
+    ? 'ask'
+    : 'folder'
+
 interface ThreadAnswer {
   thread?: { id?: unknown; status?: unknown; parentThreadId?: unknown; forkedFromId?: unknown }
   approvalPolicy?: unknown
   sandbox?: unknown
+  activePermissionProfile?: unknown
   runtimeWorkspaceRoots?: unknown
   approvalsReviewer?: unknown
 }
@@ -279,6 +309,8 @@ export function openCodexSession(
   let droppedRejoins = 0
   /** Whether what the session may do was chosen when it was started, and not left to the config. */
   let chosen = req.posture !== undefined
+  /** What holds the thread Harnu opened to the operator's permission profile, where that hides files. */
+  let bound: { id?: string; to: HeldProfile; config: Record<string, unknown> } | undefined
   /** Whether Harnu hears all of the thread: its items, tokens and requests, not only its state. */
   let joined: 'yes' | 'no' | 'joining' = 'yes'
   /** The last turn of a session that is opened again, from before that. */
@@ -606,28 +638,94 @@ export function openCodexSession(
     kind: OpenedThread['kind'] | 'unread',
     { quiet = false }: SendOptions = {}
   ): Given {
-    const posture = readOnly ? 'read-only' : req.posture
-    const sent: Given = {
-      state: 'sent',
-      done: updateThreadSettings(
-        { ...deps, socketPath },
-        id,
-        kind === 'unread'
-          ? settingsOfUnread(posture)
-          : ofAgent && !readOnly
-            ? openedByHand(kind)
-            : settingsOfNew(posture)
-      ).then(
-        () => void (sent.state = 'taken'),
-        (err: unknown) => {
-          sent.state = 'refused'
-          if (!silent && !quiet) {
-            deps.log.warn(`[codex] could not give a thread its settings: ${reason(err)}`)
-          }
-        }
-      )
+    const sent: Given = { state: 'sent', done: Promise.resolve() }
+    const send = async (): Promise<void> => {
+      const { settings, shut } = await settingsFor(id, kind)
+      await updateThreadSettings({ ...deps, socketPath }, id, settings)
+      if (shut) sent.shut = true
+      sent.state = 'taken'
+      if (!shut) return
+      await deps.saved.add(id, shut)
+      if (deps.firstTime(id, 'shut')) void tellShut()
     }
+    sent.done = send().catch((err: unknown) => {
+      sent.state = 'refused'
+      if (!silent && !quiet) {
+        deps.log.warn(`[codex] could not give a thread its settings: ${reason(err)}`)
+      }
+    })
     return sent
+  }
+
+  /**
+   * What a conversation the terminal opened gets. Where that names a sandbox, a profile's list of what may
+   * be read would go with it, and what Codex's config says for one thread cannot be given later. So with
+   * such a list, or one Harnu cannot read, nothing runs in the conversation: `shut`, as Harnu notes it.
+   */
+  async function settingsFor(
+    id: string,
+    kind: OpenedThread['kind'] | 'unread'
+  ): Promise<{ settings: Record<string, unknown>; shut?: HeldProfile }> {
+    const posture = readOnly ? 'read-only' : req.posture
+    let settings =
+      kind === 'unread'
+        ? settingsOfUnread(posture)
+        : ofAgent && !readOnly
+          ? openedByHand(kind)
+          : settingsOfNew(posture)
+    let writes: Writes | undefined
+    if ('sandboxPolicy' in settings) writes = posture === 'read-only' ? 'none' : 'folder'
+    else if (kind === 'earlier' && (await wasReadOnly(id))) {
+      writes = 'none'
+      settings = settingsOfNew('read-only')
+    }
+    if (writes === undefined) return { settings }
+    let limit: ReadLimit | undefined
+    try {
+      limit = await readLimitOf(client.request('config/read', configReadParams(req)))
+      if (limit?.hides !== 'listed') return { settings }
+    } catch (err) {
+      if (!(err instanceof UnknownReadLimit)) throw err
+    }
+    return {
+      settings: shutSettings(settings),
+      shut: { type: 'profile', ...(limit ? { profile: limit.profile } : {}), writes }
+    }
+  }
+
+  /**
+   * Whether Harnu held this one to read only by its profile. Codex saved it with the profile alone, which
+   * can write. Not when the operator gave it something else in a terminal since.
+   */
+  async function wasReadOnly(id: string): Promise<boolean> {
+    const noted = await deps.saved.of(id)
+    if (!isHeldProfile(noted) || noted.writes !== 'none') return false
+    const answer = await resumeThread(id).catch((err: unknown) => {
+      if (wasDropped(err)) throw err
+      return undefined
+    })
+    return !answer || (canWrite(answer) && profileOf(answer) === noted.profile)
+  }
+
+  const readLimitOf = (config: Promise<unknown>): Promise<ReadLimit | undefined> =>
+    askReadLimit(config, () => client.request('configRequirements/read', {}))
+
+  async function tellShut(): Promise<void> {
+    try {
+      await deps.notice?.({
+        folderPath: req.cwd,
+        sessionId: row,
+        kind: 'warning',
+        title: 'Codex CLI can run nothing in a conversation opened in its terminal',
+        description:
+          'Your permission profile lists what Codex CLI may read. In a session with limits, a conversation opened in the terminal cannot keep that list. Start a New session instead.',
+        titleKey: 'clients.notice.shutTitle',
+        descriptionKey: 'clients.notice.shutDescription',
+        params: { client: 'Codex CLI' }
+      })
+    } catch (err) {
+      deps.log.warn(`[codex] could not tell of a conversation nothing runs in: ${reason(err)}`)
+    }
   }
 
   /**
@@ -820,7 +918,7 @@ export function openCodexSession(
    */
   function readSettings(answer: ThreadAnswer, midTurn = false): void {
     const model = whoAnswers(answer) !== 'operator'
-    const wide = readOnly && canWrite(answer)
+    const wide = readOnly && !given?.shut && canWrite(answer)
     const keeps = midTurn && isWatched()
     if (!keeps || model || wide) {
       tellWhat({
@@ -899,6 +997,8 @@ export function openCodexSession(
       giveSettings(busy)
       const last = (await lastTurn(id))?.id
       if (typeof last === 'string') of!.joinedIn(last)
+      // One that nothing runs in is noted already, with the limits it has when it is opened again.
+      if (given?.shut) return
       // One that can write in a read-only session is not noted: opened again, it is read-only.
       if (!startedHere || (readOnly && canWrite(answer))) return
       // A turn has Codex save its settings. It saves nothing before the name, so not what Harnu gave the
@@ -1140,9 +1240,57 @@ export function openCodexSession(
     }
   }
 
-  /** Harnu's own note of what a thread may do, for when it is opened again. */
-  const note = (answer: ThreadAnswer, id: string): Promise<void> =>
-    deps.saved.add(id, chosen ? sandboxToKeep(answer) : null)
+  /**
+   * Harnu's own note of what a thread may do, for when it is opened again. One the terminal opened that has
+   * the operator's whole profile keeps it: Codex saves its name.
+   */
+  async function note(answer: ThreadAnswer, id: string): Promise<void> {
+    if (bound?.id === id) return deps.saved.add(id, bound.to)
+    const whole = bound !== undefined && profileOf(answer) !== undefined
+    await deps.saved.add(id, chosen && !whole ? sandboxToKeep(answer) : null)
+  }
+
+  /**
+   * The request with the operator's permission profile in place of a sandbox, where the profile hides files.
+   * `select`: put the thread in it, since it may have been opened in another.
+   */
+  async function hold(
+    asked: ThreadRequest,
+    writes: Writes | undefined,
+    { select = false } = {}
+  ): Promise<ThreadRequest> {
+    if (writes === undefined) return asked
+    const limit = await readLimitOf(ownConfig()).catch((err: unknown) => {
+      // It opens nothing either way, and says why.
+      throw wasDropped(err) ? noSettings() : err
+    })
+    if (!limit) return asked
+    return holdTo(asked, { type: 'profile', profile: limit.profile, writes }, select)
+  }
+
+  async function holdTo(
+    asked: ThreadRequest,
+    to: HeldProfile & { profile?: string },
+    select = false
+  ): Promise<ThreadRequest> {
+    const { profile = '', writes } = to
+    const config = heldTo(await ownConfig(), { profile, writes, cwd: req.cwd })
+    bound = { to, config }
+    return { ...asked, held: { config, ...(select ? { select: profile } : {}) } }
+  }
+
+  /** Before a terminal opens it. `others`: the operator may have chosen another profile in a terminal. */
+  function mustHold(answer: ThreadAnswer, { others = false } = {}): void {
+    if (!bound) return
+    const { to, config } = bound
+    if (
+      others && profileOf(answer) !== to.profile ? !lostSandbox(answer) : isHeld(answer, to, config)
+    )
+      return
+    throw new Error(
+      `Codex CLI could not hold this session to what it may do and to your permission profile "${to.profile}" both, so Harnu did not open it.`
+    )
+  }
 
   /**
    * What is sent to open a thread again, or to copy it. One with a turn has its settings saved, and so has
@@ -1156,12 +1304,39 @@ export function openCodexSession(
     const turn = await step(sentence, () => lastTurn(id))
     const blank = turn === undefined
     const last = turn?.id
-    const sandbox = await deps.saved.of(id)
-    if (!blank || sandbox !== undefined || asked.posture !== undefined)
-      return { opened: asked, was: { blank, last, sandbox } }
+    const noted = await deps.saved.of(id)
+    const sandbox = isHeldProfile(noted) ? sandboxToKeep({}) : noted
+    const was: Was = { blank, last, sandbox }
+    if (asked.posture !== undefined) {
+      const writes = writesOf(asked.posture)
+      return { opened: await hold(asked, writes, { select: true }), was }
+    }
+    if (isHeldProfile(noted)) return { opened: await asNoted(asked, noted), was }
+    if (sandbox) {
+      // It was started before the operator had the profile, or by a Harnu that did not know of it.
+      return { opened: await hold(asked, writesIn(sandbox)), was }
+    }
+    if (!blank || sandbox !== undefined) return { opened: asked, was }
     return {
-      opened: { ...asked, posture: 'read-only' },
+      opened: await hold({ ...asked, posture: 'read-only' }, 'none', { select: true }),
       was: { blank, last, sandbox: sandboxToKeep({}), unknown: true }
+    }
+  }
+
+  async function asNoted(asked: ThreadRequest, noted: HeldProfile): Promise<ThreadRequest> {
+    const { profile, writes } = noted
+    if (profile === undefined) {
+      const posture = writes === 'none' ? 'read-only' : 'ask'
+      const ownFolderOnly = writes === 'folder'
+      return hold({ ...asked, posture, ownFolderOnly }, writes, { select: true })
+    }
+    try {
+      return await holdTo(asked, noted)
+    } catch (err) {
+      throw new Error(
+        `This session has the permission profile "${profile}", which Harnu cannot read in Codex’s config now, so Harnu cannot tell which files it hides from Codex. Put the profile back there to open the session again.`,
+        { cause: err }
+      )
     }
   }
 
@@ -1177,10 +1352,16 @@ export function openCodexSession(
    * Before a terminal opens a thread that was opened again or copied: it has the sandbox it had, and one
    * without a turn is judged as a new one is, by what Codex says it may do.
    */
-  async function goesOn(answer: ThreadAnswer, id: string, was: Was): Promise<ThreadAnswer> {
+  async function goesOn(
+    answer: ThreadAnswer,
+    id: string,
+    was: Was,
+    asked: ThreadRequest
+  ): Promise<ThreadAnswer> {
     const { blank, sandbox } = was
     let kept = answer
-    if (sandbox && lostSandbox(answer)) {
+    mustHold(answer, { others: !asked.held?.select })
+    if (!bound && sandbox && lostSandbox(answer)) {
       await step(
         'Codex CLI would open this session with full access, which it did not have, so Harnu did not open it.',
         () => updateThreadSettings({ ...deps, socketPath }, id, { sandboxPolicy: sandbox })
@@ -1188,8 +1369,11 @@ export function openCodexSession(
       kept = { ...answer, sandbox }
     }
     if (blank) await mayStart(canWrite(kept) ? 'ask' : 'read-only')
-    if (blank || sandbox !== undefined) await deps.saved.add(id, sandbox ?? null)
-    chosen = !!sandbox
+    if (bound) {
+      bound.id = id
+      await deps.saved.add(id, bound.to)
+    } else if (blank || sandbox !== undefined) await deps.saved.add(id, sandbox ?? null)
+    chosen = !!sandbox || bound !== undefined
     if (was.unknown) void tellUnknown()
     return kept
   }
@@ -1229,7 +1413,7 @@ export function openCodexSession(
     if (id === fromNativeId) throw new Error(`${sentence} (it answered with its source)`)
     try {
       mustAskOperator(sentence, answer)
-      const kept = await goesOn(answer, id, was)
+      const kept = await goesOn(answer, id, was, opened)
       threadId = id
       keepsReadOnly(kept)
       return kept
@@ -1298,14 +1482,18 @@ export function openCodexSession(
         client.request<ThreadAnswer>('thread/start', threadStartParams(settings))
       // An agent's prompt the operator started. Their own Ask keeps what their config adds to the folder.
       const ownFolderOnly = req.askedByAgent === true && req.posture === 'ask'
+      const writes = mode || ownFolderOnly ? 'folder' : writesOf(req.posture)
+      const asked = await hold({ ...opened, ownFolderOnly }, writes)
       const answer = await step(sentence, () =>
         mode
-          ? withReviewer(mode, (settings) => startWith({ ...opened, auto: settings }))
-          : startWith({ ...opened, ownFolderOnly })
+          ? withReviewer(mode, (settings) => startWith({ ...asked, auto: settings }))
+          : startWith(asked)
       )
       const id = answer?.thread?.id
       if (typeof id !== 'string' || !id) throw new Error(`${sentence} (its answer has no id)`)
       mustAskOperator(sentence, answer, mode !== undefined)
+      mustHold(answer)
+      if (bound) bound.id = id
       threadId = id
       if (mode) {
         chosen = true
@@ -1333,7 +1521,7 @@ export function openCodexSession(
       throw new Error(`${sentence} (it answered with another session)`)
     }
     mustAskOperator(sentence, answer)
-    const kept = await goesOn(answer, resumeId, was)
+    const kept = await goesOn(answer, resumeId, was, again)
     threadId = resumeId
     lastBefore = was.last
     keepsReadOnly(kept)

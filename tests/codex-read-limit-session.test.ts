@@ -39,13 +39,18 @@ const config = (user: object): void =>
   codex.on('config/read', (c) =>
     c.reply({ config: user, origins: {}, layers: [{ name: { type: 'user' }, config: user }] })
   )
-const hides = (shape: Shape): void =>
+/** What the operator's profile says by itself. */
+let own: Record<string, string>
+const hides = (shape: Shape, more: object = {}): void => {
+  own = shape === 'listed' ? LISTED : DENIED
   config({
+    ...more,
     default_permissions: 'mine',
     permissions: {
-      mine: { filesystem: shape === 'listed' ? LISTED : DENIED, network: { enabled: true } }
+      mine: { filesystem: own, network: { enabled: true } }
     }
   })
+}
 
 type Sent = Record<string, unknown> & {
   config?: { permissions?: { mine?: { network: { enabled: boolean }; filesystem: object } } }
@@ -55,12 +60,10 @@ const mineIn = (p: Sent): { network: { enabled: boolean }; filesystem: object } 
 const opened = (c: FakeCall, id: string, more: object = {}): void => {
   const p = c.params as Sent
   const mine = mineIn(p)
-  const files = Object.values(mine?.filesystem ?? {})
+  const files = Object.values({ ...own, ...mine?.filesystem })
   const type = p.sandbox
     ? { 'read-only': 'readOnly', 'workspace-write': 'workspaceWrite' }[String(p.sandbox)]
-    : mine &&
-        !files.includes('write') &&
-        (mine.filesystem as Record<string, unknown>)[CWD] === 'read'
+    : mine && !files.includes('write')
       ? 'readOnly'
       : 'workspaceWrite'
   c.reply({
@@ -81,6 +84,7 @@ beforeEach(async () => {
   events = []
   logged = []
   says = {}
+  own = {}
   turns = new Set()
   const line = (m: string): void => void logged.push(m)
   adapter = fakeCodexAdapter(codex, { trust: trustsAll })
@@ -256,6 +260,128 @@ describe('a session where the operator’s profile hides files', () => {
     expect(sent('thread/resume')).toEqual([])
   })
 
+  // Codex holds every session to one of the profiles the organization allows, whatever a request names.
+  it('leaves a profile the organization manages to Codex', async () => {
+    config({ default_permissions: 'corp' })
+    let allowed: object | null = { corp: true }
+    codex.on('configRequirements/read', (c) =>
+      c.reply({ requirements: { allowedPermissionProfiles: allowed } })
+    )
+    await start({ posture: 'ask' })
+    expect(sent('thread/start')[0]).toMatchObject({ sandbox: 'workspace-write' })
+    await park()
+    for (allowed of [null, {}, { corp: false }]) {
+      expect(await said(start({ posture: 'ask' }))).toMatch(/cannot tell which files/)
+    }
+  })
+
+  it('one from before the profile, or before Harnu knew of it, is held when it is opened again', async () => {
+    await start(AGENT)
+    await park()
+    await start({ posture: 'ask' })
+    await park()
+    hides('denied')
+    turns.add('thr-1').add('thr-2')
+    await again('thr-1')
+    const [p] = sent('thread/resume')
+    expect((mineIn(p)!.filesystem as Record<string, unknown>)['/work/more']).toBe('read')
+    expect(mineIn(p)!.network).toEqual({ enabled: false })
+    expect(p).not.toHaveProperty('sandbox')
+    // Nor is it written again: what Codex saved of a Read only one stays.
+    expect(p).not.toHaveProperty('permissions')
+  })
+
+  // What Ask adds to the folder is the operator's to give, and nobody read an agent's prompt.
+  it('the network of the config is for the operator’s own Ask alone, also later', async () => {
+    const NETWORK = { sandbox_workspace_write: { network_access: true } }
+    const network = (p: Sent): unknown => mineIn(p)?.network.enabled
+    hides('denied', NETWORK)
+    for (const over of [{ posture: 'ask' }, { ...CLICKED, posture: 'ask' }, AGENT] as const) {
+      await start(over)
+      await park()
+    }
+    expect(sent('thread/start').map(network)).toEqual([true, false, false])
+
+    config({})
+    says = { sandbox: { type: 'workspaceWrite', writableRoots: [], networkAccess: true } }
+    await start({ posture: 'ask' })
+    await park()
+    says = { sandbox: { type: 'workspaceWrite', writableRoots: [], networkAccess: false } }
+    await start(AGENT)
+    await park()
+    hides('denied', NETWORK)
+    for (const id of ['thr-4', 'thr-5']) {
+      turns.add(id)
+      await again(id)
+      await park()
+    }
+    expect(sent('thread/resume').map(network)).toEqual([true, false])
+  })
+
+  it('one without a message that nobody knows is opened to read, and only what it may', async () => {
+    hides('listed')
+    await again('old-1')
+    const [p] = sent('thread/resume')
+    expect(p).toMatchObject({ approvalPolicy: 'on-request', permissions: 'mine' })
+    expect(p).not.toHaveProperty('sandbox')
+    expect(mineIn(p)!.filesystem).toMatchObject({ '/work': 'read' })
+  })
+
+  it('does not open one with a new posture in another profile', async () => {
+    hides('listed')
+    turns.add('old-1')
+    says = { activePermissionProfile: { id: ':workspace' } }
+    const again = { harnuSessionId: 'row-1', cwd: CWD, nativeId: 'old-1', posture: 'ask' } as const
+    expect(await said(adapter.resume!(again))).toMatch(/could not hold .*both/)
+  })
+
+  it('a copy is held when it is opened again itself', async () => {
+    hides('listed')
+    await start({ posture: 'read-only' })
+    turns.add('thr-1')
+    const copy = { harnuSessionId: 'row-2', cwd: CWD }
+    const { nativeId } = await adapter.fork!({ ...copy, fromNativeId: 'thr-1' })
+    turns.add(nativeId)
+    await adapter.release!({ harnuSessionId: 'row-2' }, 'park')
+    await adapter.resume!({ ...copy, nativeId })
+    expect(mineIn(sent('thread/resume').at(-1)!)).toEqual(mineIn(sent('thread/start')[0]))
+  })
+
+  it('a new posture takes the place of what was noted', async () => {
+    hides('listed')
+    await start({ posture: 'read-only' })
+    turns.add('thr-1')
+    await park()
+    config({})
+    const reopen = (posture?: 'ask'): Promise<unknown> =>
+      adapter.resume!({ harnuSessionId: 'row-1', cwd: CWD, nativeId: 'thr-1', posture })
+    await reopen('ask')
+    expect(sent('thread/resume').at(-1)).toMatchObject({ sandbox: 'workspace-write' })
+    await park()
+    expect(await said(reopen())).toBe('it opened')
+    expect(sent('thread/resume').at(-1)).not.toHaveProperty('config')
+  })
+
+  it('does not open again with full access', async () => {
+    hides('listed')
+    await start({ posture: 'read-only' })
+    turns.add('thr-1')
+    await park()
+    says = { activePermissionProfile: null, sandbox: { type: 'dangerFullAccess' } }
+    expect(await said(again())).toMatch(/could not hold .*both/)
+  })
+
+  it('removes the copy it could not hold', async () => {
+    hides('listed')
+    await start({ posture: 'read-only' })
+    turns.add('thr-1')
+    says = { sandbox: { type: 'dangerFullAccess' } }
+    codex.on('thread/delete', (c) => c.reply({}))
+    const copy = adapter.fork!({ harnuSessionId: 'row-2', cwd: CWD, fromNativeId: 'thr-1' })
+    expect(await said(copy)).toMatch(/could not hold .*both/)
+    expect(sent('thread/delete')).toHaveLength(1)
+  })
+
   it('Bypass and Codex’s own settings are sent as before', async () => {
     hides('listed')
     await start()
@@ -331,7 +457,8 @@ describe('a conversation the operator opens in the terminal', () => {
         sessionId: 'row-1',
         folderPath: CWD,
         titleKey: 'clients.notice.shutTitle',
-        descriptionKey: 'clients.notice.shutDescription'
+        descriptionKey: 'clients.notice.shutDescription',
+        params: { client: 'Codex CLI' }
       }
     ])
     expect(notices[0]!.description).toMatch(/New session/)
@@ -409,5 +536,102 @@ describe('a conversation the operator opens in the terminal', () => {
     await start()
     script(codex.live()[0]).opened('thr-1')
     await vi.waitFor(() => expect(gotFor('thr-1').some((p) => by in p)).toBe(true))
+  })
+
+  it('/resume of one an agent started leaves it as it is, as before', async () => {
+    hides('listed')
+    await start(AGENT)
+    await park()
+    await start()
+    script(codex.live()[0]).opened('thr-1')
+    await vi.waitFor(() => expect(gotFor('thr-1').length).toBeGreaterThan(1))
+    await tick(20)
+    expect(gotFor('thr-1').at(-1)).toEqual({ threadId: 'thr-1', approvalsReviewer: 'user' })
+  })
+
+  it('but not where the operator gave it another profile since', async () => {
+    hides('listed')
+    await start({ posture: 'read-only' })
+    await park()
+    await start()
+    says = { activePermissionProfile: { id: ':workspace' } }
+    script(codex.live()[0]).opened('thr-1')
+    await vi.waitFor(() => expect(gotFor('thr-1').length).toBeGreaterThan(1))
+    await tick(20)
+    expect(gotFor('thr-1').at(-1)).toEqual({ threadId: 'thr-1', approvalsReviewer: 'user' })
+  })
+
+  it('one Harnu opened in Ask keeps the operator’s whole profile in its /new, also later', async () => {
+    hides('denied')
+    await start({ posture: 'ask' })
+    await opensNew('new-1')
+    turns.add('new-1')
+    await park()
+    await again('new-1')
+    expect(sent('thread/resume').at(-1)).not.toHaveProperty('config')
+  })
+
+  it('one Codex did not shut says that it can write, and nobody is told that it is shut', async () => {
+    hides('listed')
+    codex.on('thread/settings/update', (c) =>
+      c.params.environments ? c.fail('unknown field') : c.reply({})
+    )
+    await start({ posture: 'read-only' })
+    await opensNew('new-1')
+    await vi.waitFor(() => expect(JSON.stringify(events)).toContain('can-write'))
+    expect(notices).toEqual([])
+  })
+
+  it('one that was shut for a profile Harnu could not read has the limits once it can', async () => {
+    await start(AGENT)
+    config({ default_permissions: 'corp' })
+    await opensNew('new-1')
+    await park()
+    hides('listed')
+    await again('new-1')
+    const p = sent('thread/resume').at(-1)!
+    expect(p).toMatchObject({ permissions: 'mine' })
+    expect(mineIn(p)!.filesystem).toMatchObject({ [CWD]: 'write', '/work': 'read' })
+  })
+
+  it('such a one without a profile has the folder alone', async () => {
+    await start(AGENT)
+    config({ default_permissions: 'corp' })
+    await opensNew('new-1')
+    await park()
+    config({})
+    await again('new-1')
+    expect(sent('thread/resume').at(-1)).toMatchObject({
+      sandbox: 'workspace-write',
+      config: { sandbox_workspace_write: { writable_roots: [], network_access: false } }
+    })
+  })
+
+  it('one opened while the connection was down is shut too, and it is said once', async () => {
+    hides('listed')
+    await start({ posture: 'read-only' })
+    const before = codex.scripted('thread/read')
+    codex.on('thread/loaded/list', (c) => c.reply({ data: ['thr-1', 'new-1'], nextCursor: null }))
+    codex.on('thread/read', (c) =>
+      c.params.threadId === 'new-1'
+        ? c.reply({
+            thread: {
+              id: 'new-1',
+              parentThreadId: null,
+              forkedFromId: null,
+              ephemeral: false,
+              threadSource: 'user',
+              preview: '',
+              status: { type: 'idle' }
+            }
+          })
+        : before(c)
+    )
+    codex.live()[0].dropConnections()
+    await vi.waitFor(() => expect(gotFor('new-1')).not.toEqual([]))
+    expect(gotFor('new-1')[0]).toHaveProperty('environments', [])
+    script(codex.live()[0]).threadStarted('new-1')
+    await tick(30)
+    expect(notices).toHaveLength(1)
   })
 })
