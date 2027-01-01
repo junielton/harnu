@@ -175,15 +175,20 @@ async function fileAt(folder: string, ref: string): Promise<Found> {
  * memory folder the usual way copies an earlier version's data folder across, and a look-up of a
  * link must not write in the board's folder, nor in the one a pane names.
  */
-async function cardDirs(folder: string): Promise<{ cardDir: string; legacyCardDir?: string }> {
+async function cardDirs(
+  folder: string
+): Promise<Pick<LinkSource, 'cardDir' | 'legacyCardDir' | 'top'>> {
   const { repoId } = await probeGitMeta(folder)
   const checkout = resolveMemoryCheckout(folder, repoId)
   const config = await resolveEffectiveMemoryConfig(checkout)
   if (config.mode === 'central' && config.root.trim()) {
-    return { cardDir: join(resolveMemoryDir(folder, repoId, config), 'roadmap') }
+    return {
+      cardDir: join(resolveMemoryDir(folder, repoId, config), 'roadmap'),
+      top: resolve(config.root)
+    }
   }
   const under = (data: string): string => join(checkout, data, 'memory', 'roadmap')
-  return { cardDir: under(DATA_DIR), legacyCardDir: under(LEGACY_DATA_DIRS[0]) }
+  return { cardDir: under(DATA_DIR), legacyCardDir: under(LEGACY_DATA_DIRS[0]), top: checkout }
 }
 
 async function cardsOf(folder: string): Promise<{ board: RoadmapCard[]; archive: RoadmapCard[] }> {
@@ -507,28 +512,29 @@ const stateKey = (link: { kind: string; ref: string }): string => `${link.kind}\
 
 /**
  * How each card and pull request among `links` is going, in words, for a session reading a board of
- * `folder`'s project. It never fails: what cannot be read is not known, and so is everything when
- * the project is one that may not be read (`mayRead`), of which nothing is then read.
+ * `folder`'s project. It never fails: what cannot be read is not known. `mayRead` judges the folders
+ * the states are really read from, the project's and its cards', whatever folder the session named:
+ * one of them refused, nothing is read and nothing is known.
  */
 export async function linkStateWords(
   folder: string,
   links: readonly { kind: string; ref: string }[],
-  mayRead: boolean
+  mayRead: (dir: string) => boolean
 ): Promise<(link: { kind: string; ref: string }) => string | undefined> {
   const stated = links.filter((l) => l.kind === 'card' || l.kind === 'pr')
-  const states =
-    mayRead && stated.length > 0
-      ? await linkSourceOfFolder(folder)
-          .then((source) =>
-            linkStatesOnce(
-              source,
-              stated,
-              { readPrs: sharedPrReads.read, lastPrs: sharedPrReads.last },
-              LINK_STATE_WAIT_MS
-            )
-          )
-          .catch(() => [])
-      : []
+  const read = async (): Promise<LinkStateEntry[]> => {
+    if (stated.length === 0) return []
+    const source = await linkSourceOfFolder(folder)
+    const dirs = [source.root, source.top, source.cardDir, source.legacyCardDir]
+    if (!dirs.every((dir) => dir === undefined || mayRead(dir))) return []
+    return linkStatesOnce(
+      source,
+      stated,
+      { readPrs: sharedPrReads.read, lastPrs: sharedPrReads.last },
+      LINK_STATE_WAIT_MS
+    )
+  }
+  const states: LinkStateEntry[] = await read().catch(() => [])
   const found = new Map(states.map((s) => [stateKey(s), s.state]))
   return (link) =>
     link.kind === 'card' || link.kind === 'pr'

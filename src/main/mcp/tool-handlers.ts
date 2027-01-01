@@ -2401,8 +2401,8 @@ const readCanvasHandler: Handler = async (args, ctx) => {
       ? { writeFolder: found.from === 'main' ? open! : folder }
       : {})
   }
-  // A project whose main folder is blocked says nothing of how its work is going.
-  const stateOf = await linkStateWords(folder, linksRead(read.doc, ids), !main || !!open)
+  // A project in a blocked folder says nothing of how its work is going, whoever names it.
+  const stateOf = await linkStateWords(folder, linksRead(read.doc, ids), (dir) => !isBlocked(dir))
   const size = (v: object): number => JSON.stringify({ ...head, ...v }).length
   const view = canvasTextView(read.doc, ids, size, stateOf)
   return textResult({ ...head, note: READ_CANVAS_NOTE, ...view, boards })

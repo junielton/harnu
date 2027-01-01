@@ -12,7 +12,7 @@
  */
 import { existsSync, statSync, watch as fsWatch, type FSWatcher } from 'node:fs'
 import { readdir } from 'node:fs/promises'
-import { dirname, resolve } from 'node:path'
+import { basename, dirname, resolve } from 'node:path'
 import { linkRefProblem } from '../shared/canvas-box-extras'
 import type { PrRead, PrSnapshot } from './automations/github-reader'
 import { checkState } from './pr-stack-core'
@@ -64,14 +64,23 @@ export interface LinkSource {
   cardDir: string
   /** The card folder of an earlier version, read (never written) while `cardDir` is not there. */
   legacyCardDir?: string
+  /**
+   * The folder the card folders are in: the project's main folder, or the central memory's. Nothing
+   * above it is watched, and while it is gone the cards stay as they were.
+   */
+  top: string
   /** `owner/name`, or `null`: then no pull request of it is asked about. */
   repo: string | null
 }
 
+/** The most times a watch is looked for again while its folder is being removed and made. */
+const MOST_LOOKS = 20
 /** The most different links one pane is answered for. */
 const MAX_WATCHED = 1000
-/** Card events are gathered this long before the folder is read. */
+/** Card events are gathered this long before the folder is read, */
 const GATHER_MS = 150
+/** and events that keep coming, never longer than this. */
+const GATHER_MOST_MS = 1000
 const LEAST_WAIT_MS = 1000
 
 export function cardState(column: ColumnKey | undefined): LinkState {
@@ -118,11 +127,18 @@ type Cards = ReadonlyMap<string, RoadmapCard>
 
 const isCardName = (name: string): boolean => name.endsWith('.md') && !name.startsWith('.')
 
+interface CardsRead {
+  cards: Cards
+  /** The folder they were read from: the one to watch. */
+  from: string
+}
+
 /**
  * The cards in `source`'s folder now. A file that is half written or broken keeps the card `before`
- * had from it, and so does a folder that cannot be listed for another reason than not being there.
+ * had from it, and so does a folder that cannot be listed for another reason than not being there,
+ * or whose project is gone.
  */
-async function readCards(source: LinkSource, before: Cards): Promise<Cards> {
+async function readCards(source: LinkSource, before: Cards): Promise<CardsRead> {
   let dir = source.cardDir
   let names: string[] = []
   for (const candidate of [source.cardDir, source.legacyCardDir]) {
@@ -132,9 +148,11 @@ async function readCards(source: LinkSource, before: Cards): Promise<Cards> {
       dir = candidate
       break
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return before
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
+        return { cards: before, from: candidate }
     }
   }
+  if (!existsSync(source.top)) return { cards: before, from: dir }
   const cards = new Map<string, RoadmapCard>()
   for (const name of names.filter(isCardName).sort()) {
     const read = await readCardFile(dir, name)
@@ -142,7 +160,7 @@ async function readCards(source: LinkSource, before: Cards): Promise<Cards> {
     const card = (!read || read.malformed) && known ? known : read
     if (card) cards.set(name, card)
   }
-  return cards
+  return { cards, from: dir }
 }
 
 function stateOf(link: Link, source: LinkSource, cards: Cards, prs: PrSnapshot | null): LinkState {
@@ -158,8 +176,11 @@ function stateOf(link: Link, source: LinkSource, cards: Cards, prs: PrSnapshot |
 
 // ---- one answer --------------------------------------------------------------
 
+/** A read as a link is given it: `failedAt` is when the failure it repeats happened. */
+export type LinkPrRead = PrRead & { failedAt?: number }
+
 export interface LinkReads {
-  readPrs(root: string): Promise<PrRead>
+  readPrs(root: string): Promise<LinkPrRead>
   lastPrs(root: string): PrSnapshot | null
 }
 
@@ -175,7 +196,7 @@ export async function linkStatesOnce(
 ): Promise<LinkStateEntry[]> {
   const wanted = statedLinks(links)
   const cards = wanted.some((l) => l.kind === 'card')
-    ? await readCards(source, new Map())
+    ? (await readCards(source, new Map())).cards
     : new Map<string, RoadmapCard>()
   if (source.repo !== null && wanted.some((l) => l.kind === 'pr')) {
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -201,8 +222,11 @@ export interface LinkStatusDeps extends LinkReads {
   now(): number
   setTimeout(fn: () => void, ms: number): unknown
   clearTimeout(handle: unknown): void
-  /** Watch the files of one folder, there or not. Throws when the system has no watcher to give. */
-  watchDir(dir: string, changed: () => void, failed: () => void): { close(): void }
+  /**
+   * Watch the files of one folder, there or not, looking no higher than `top`; `null` while `top` is
+   * gone. Throws when the system has no watcher to give.
+   */
+  watchDir(dir: string, changed: () => void, failed: () => void, top: string): Watcher | null
 }
 
 export interface LinkStatusWatch {
@@ -223,6 +247,10 @@ export interface LinkStatusWatch {
   open(): { panes: number; watchers: number; timers: number }
 }
 
+interface Watcher {
+  close(): void
+}
+
 interface Pane {
   project: Project
   links: Link[]
@@ -234,10 +262,15 @@ interface Pane {
 interface Project {
   source: LinkSource
   cards: Cards
+  /** The folder the cards were last read from. */
+  from: string
   /** The card reads, one after another. */
   reading: Promise<void>
-  watcher: { close(): void } | null
+  /** By the folder each one watches for. */
+  watchers: Map<string, Watcher>
   gather: unknown
+  /** When the events now gathered began. */
+  gatherFrom: number
   timer: unknown
   asking: boolean
   /** No read is asked before this. */
@@ -259,9 +292,11 @@ export function createLinkStatus(deps: LinkStatusDeps): LinkStatusWatch {
       project = {
         source,
         cards: new Map(),
+        from: source.cardDir,
         reading: Promise.resolve(),
-        watcher: null,
+        watchers: new Map(),
         gather: null,
+        gatherFrom: 0,
         timer: null,
         asking: false,
         nextAt: 0
@@ -274,7 +309,9 @@ export function createLinkStatus(deps: LinkStatusDeps): LinkStatusWatch {
 
   const reread = (project: Project): Promise<void> => {
     project.reading = project.reading.then(async () => {
-      project.cards = await readCards(project.source, project.cards)
+      const read = await readCards(project.source, project.cards)
+      project.cards = read.cards
+      project.from = read.from
     })
     return project.reading
   }
@@ -313,9 +350,13 @@ export function createLinkStatus(deps: LinkStatusDeps): LinkStatusWatch {
     project.timer = null
   }
 
-  /** The age of a read runs from when it landed; after one that did not run, from now. */
-  const age = (project: Project, read: PrRead | null): void => {
-    const at = read?.status === 'ok' && read.current ? read.current.at : deps.now()
+  /**
+   * The age of a read runs from when it landed, or from when it failed; after one that did not run,
+   * from now.
+   */
+  const age = (project: Project, read: LinkPrRead | null): void => {
+    const at =
+      read?.status === 'ok' && read.current ? read.current.at : (read?.failedAt ?? deps.now())
     project.nextAt = Math.max(at + deps.ageMs(), deps.now() + LEAST_WAIT_MS)
   }
 
@@ -343,19 +384,59 @@ export function createLinkStatus(deps: LinkStatusDeps): LinkStatusWatch {
       })
   }
 
-  const cardsChanged = (project: Project): void => {
-    if (project.gather !== null) deps.clearTimeout(project.gather)
-    project.gather = deps.setTimeout(() => {
-      project.gather = null
-      void reread(project).then(() => tell(project))
-    }, GATHER_MS)
+  const stopWatcher = (project: Project, dir: string): void => {
+    project.watchers.get(dir)?.close()
+    project.watchers.delete(dir)
   }
 
-  const stopWatching = (project: Project): void => {
-    if (project.gather !== null) deps.clearTimeout(project.gather)
-    project.gather = null
-    project.watcher?.close()
-    project.watcher = null
+  /**
+   * Watch the card folder while a card of the project is shown, and the earlier version's too while
+   * the cards are read from it. A watcher that is there already stays.
+   */
+  const watchCards = (project: Project): void => {
+    const { cardDir, legacyCardDir, top } = project.source
+    const wanted = !shows(project, 'card')
+      ? []
+      : project.from === legacyCardDir
+        ? [cardDir, legacyCardDir]
+        : [cardDir]
+    for (const dir of [...project.watchers.keys()]) {
+      if (!wanted.includes(dir)) stopWatcher(project, dir)
+    }
+    if (wanted.length === 0) {
+      if (project.gather !== null) deps.clearTimeout(project.gather)
+      project.gather = null
+    }
+    for (const dir of wanted) {
+      if (project.watchers.has(dir)) continue
+      try {
+        const watcher = deps.watchDir(
+          dir,
+          () => cardsChanged(project),
+          () => stopWatcher(project, dir),
+          top
+        )
+        if (watcher) project.watchers.set(dir, watcher)
+      } catch {
+        // No watcher to be had: the states are read when a board opens or comes back.
+      }
+    }
+  }
+
+  const cardsChanged = (project: Project): void => {
+    if (project.gather === null) project.gatherFrom = deps.now()
+    else deps.clearTimeout(project.gather)
+    const wait = Math.min(GATHER_MS, project.gatherFrom + GATHER_MOST_MS - deps.now())
+    project.gather = deps.setTimeout(
+      () => {
+        project.gather = null
+        void reread(project).then(() => {
+          watchCards(project)
+          tell(project)
+        })
+      },
+      Math.max(0, wait)
+    )
   }
 
   /** Another screen's read of a project a pane shows is that pane's news too. */
@@ -368,20 +449,9 @@ export function createLinkStatus(deps: LinkStatusDeps): LinkStatusWatch {
     }
   }
 
-  /** Bring a project's watcher and timer in line with the panes that show it. */
+  /** Bring a project's watchers and timer in line with the panes that show it. */
   const settle = (project: Project): void => {
-    if (!shows(project, 'card')) stopWatching(project)
-    else if (!project.watcher) {
-      try {
-        project.watcher = deps.watchDir(
-          project.source.cardDir,
-          () => cardsChanged(project),
-          () => stopWatching(project)
-        )
-      } catch {
-        // No watcher to be had: the states are read when a board opens or comes back.
-      }
-    }
+    watchCards(project)
     schedule(project)
     if (panes.size > 0) unheard ??= deps.onRead(heard)
     else {
@@ -443,7 +513,7 @@ export function createLinkStatus(deps: LinkStatusDeps): LinkStatusWatch {
     },
     open: () => ({
       panes: panes.size,
-      watchers: [...projects.values()].filter((p) => p.watcher).length,
+      watchers: [...projects.values()].filter((p) => p.watchers.size > 0).length,
       timers: [...projects.values()].filter((p) => p.timer !== null).length
     })
   }
@@ -451,16 +521,25 @@ export function createLinkStatus(deps: LinkStatusDeps): LinkStatusWatch {
 
 /**
  * Watch `dir` for changes of the files in it, whether or not it is there yet: until it is, the
- * nearest folder above it is watched for it to appear. One watcher at a time.
+ * nearest folder above it, up to `top`, is watched for it to appear. One watcher at a time. `null`
+ * while `top` is gone, and `failed` once it goes.
  */
-export function watchDir(dir: string, changed: () => void, failed: () => void): { close(): void } {
+export function watchDir(
+  dir: string,
+  changed: () => void,
+  failed: () => void,
+  top: string
+): Watcher | null {
   let watcher: FSWatcher | null = null
-  /** The folder watched now, by its path and inode: one made anew under the same name is another. */
+  /** The folder watched now, by its path and inode. */
   let at = ''
 
-  const nearest = (): string => {
+  const nearest = (): string | null => {
     let here = dir
-    while (!existsSync(here) && dirname(here) !== here) here = dirname(here)
+    while (!existsSync(here)) {
+      if (here === top || dirname(here) === here) return null
+      here = dirname(here)
+    }
     return here
   }
 
@@ -470,15 +549,43 @@ export function watchDir(dir: string, changed: () => void, failed: () => void): 
     at = ''
   }
 
-  const attach = (): void => {
-    const target = nearest()
-    const id = `${target}\0${statSync(target).ino}`
-    if (id === at) return
-    watcher?.close()
-    at = id
-    watcher = fsWatch(target, { persistent: false }, () => {
+  /**
+   * Watch what is nearest now; `false` when there is nothing to watch. `anew` opens the watch again
+   * on a path and inode already watched: a folder removed and made again can have both, and the
+   * watch of the removed one hears nothing.
+   */
+  const attach = (anew: boolean): boolean => {
+    for (let looks = 1; ; looks++) {
+      const target = nearest()
+      if (target === null) {
+        close()
+        return false
+      }
       try {
-        attach()
+        open(target, anew && looks === 1)
+      } catch (error) {
+        // Removed between the look and the watch, as a checkout does: look again.
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT' && looks < MOST_LOOKS) continue
+        throw error
+      }
+      // What was made between the look and the watch is not announced: look once more.
+      if (nearest() === target || looks === MOST_LOOKS) return true
+    }
+  }
+
+  const open = (target: string, anew: boolean): void => {
+    const id = `${target}\0${statSync(target).ino}`
+    if (id === at && !anew) return
+    watcher?.close()
+    at = ''
+    watcher = fsWatch(target, { persistent: false }, (event, name) => {
+      // The watched folder's own name, or none: the event may be about the folder itself.
+      const itself = event === 'rename' && (name === null || String(name) === basename(target))
+      try {
+        if (!attach(itself)) {
+          failed()
+          return
+        }
       } catch {
         close()
         failed()
@@ -486,16 +593,15 @@ export function watchDir(dir: string, changed: () => void, failed: () => void): 
       }
       changed()
     })
+    at = id
     watcher.on('error', () => {
       close()
       failed()
     })
-    // What was made between the look and the watch is not announced: look once more.
-    if (nearest() !== target) attach()
   }
 
   try {
-    attach()
+    if (!attach(false)) return null
   } catch (error) {
     close()
     throw error

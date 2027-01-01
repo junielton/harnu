@@ -118,8 +118,7 @@ export function useCanvasLinkStatus(options: {
     { immediate: true, flush: 'sync' }
   )
   watch([options.shown, windowSeen, () => options.board().path], later)
-  // The app's language changed: the words on the chips with it.
-  watch(() => linkStateWords('unknown', t), redraw)
+  // A change of the app's language redraws the chips with the rest of the rows (`useCanvasSheet`).
 
   const onVisibility = (): void => void (windowSeen.value = document.visibilityState !== 'hidden')
   let unheard: (() => void) | undefined
