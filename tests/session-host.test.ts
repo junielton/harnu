@@ -501,12 +501,47 @@ describe('the ticket of a start main asked for (T545 stp-11)', () => {
     expect(spawns().slice(1)).toEqual([['a', undefined]])
   })
 
-  it('a row put on screen as it was made has it, whichever of the two starts it', async () => {
-    const { host, sessions } = await asked(false, ['a'])
-    expect(sessions.selectedId).toBe('a')
+  it('a click that fails takes it from the queued start as well', async () => {
+    let first = (_ptyId: string): void => {}
+    const { host } = await asked(true, ['first', 'a'], () =>
+      env.api.ptyCreate.mockImplementationOnce(() => new Promise<string>((done) => (first = done)))
+    )
+    await vi.waitFor(() => expect(spawns()).toHaveLength(1))
+    env.api.ptyCreate.mockRejectedValueOnce(new Error('not trusted'))
     await host.showInHost('A', 'a')
+    await host.showInHost('A', 's1')
+    first('pty-first')
+    await vi.waitFor(() => expect(spawns().filter(([id]) => id === 'a')).toHaveLength(2))
+    expect(spawns().filter(([id]) => id === 'a')).toEqual([
+      ['a', undefined],
+      ['a', undefined]
+    ])
+  })
+
+  it('a row put on screen as it was made has it, whichever of the two starts it', async () => {
+    const queued = await asked(false, ['a'])
+    expect(queued.sessions.selectedId).toBe('a')
     await settle(20)
     expect(spawns()).toEqual([['a', 'ticket-a']])
+  })
+
+  it('so has one the screen starts while the queue is busy with a card', async () => {
+    const { host, sessions } = await load()
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+    env.api.ptyCreate.mockImplementationOnce(() => new Promise<string>(() => {}))
+    const card = sessions.dispatchCardSession('/work/acme', 'go', undefined, {
+      ...codex(),
+      select: false
+    })
+    if (!card.ok) throw new Error(card.reason)
+    sessions.enqueueAgentBoot(card.sessionId, 'ticket-card')
+    await vi.waitFor(() => expect(spawns()).toEqual([[card.sessionId, 'ticket-card']]))
+    expect(sessions.selectedId).toBeNull()
+    const row = { folderPath: '/work/acme', syntheticId: 'a', correlationId: 'c-a' }
+    sessions.insertAgentSession(row as never, 'go', undefined, codex('ticket-a'))
+    expect(sessions.selectedId).toBe('a')
+    await host.showInHost('A', 'a')
+    expect(spawns()[1]).toEqual(['a', 'ticket-a'])
   })
 
   it('a start that failed has used it: a click and Retry have none', async () => {
