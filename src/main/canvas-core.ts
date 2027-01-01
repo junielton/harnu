@@ -190,6 +190,10 @@ export interface CanvasValidateErr {
   code: CanvasDenyCode
   /** Human-readable detail naming the offending element — actionable, never just the code. */
   error: string
+  /** The same, naming the element by its position: no character of it comes from the file. */
+  plain?: string
+  /** The id the file gives the offending element. Text from the file: data, never part of a sentence. */
+  id?: string
 }
 export type CanvasValidateResult = CanvasValidateOk | CanvasValidateErr
 
@@ -290,8 +294,16 @@ function isPlainJson(v: unknown, depth = 0): boolean {
   return Object.values(v).every((item) => isPlainJson(item, depth + 1))
 }
 
-function fail(code: CanvasDenyCode, error: string): CanvasValidateErr {
-  return { ok: false, code, error }
+/** `plain` is given where `error` quotes more of the file than the name of the element. */
+function fail(code: CanvasDenyCode, error: string, plain?: string): CanvasValidateErr {
+  return { ok: false, code, error, ...(plain === undefined ? {} : { plain }) }
+}
+
+/** The element being checked: where it is, how `error` names it, and its id. */
+interface Checking {
+  at?: string
+  what?: string
+  id?: string
 }
 
 /** Shared origin check for nodes and edges — a MISSING origin and an INVALID
@@ -304,7 +316,8 @@ function readOrigin(raw: Record<string, unknown>, what: string): CanvasOrigin | 
   if (origin !== 'agent' && origin !== 'operator') {
     return fail(
       'invalid-origin',
-      `${what} has origin ${JSON.stringify(origin)}; expected "agent" or "operator"`
+      `${what} has origin ${JSON.stringify(origin)}; expected "agent" or "operator"`,
+      `${what} has an origin that is neither "agent" nor "operator"`
     )
   }
   return origin
@@ -339,6 +352,18 @@ function isErr(v: unknown): v is CanvasValidateErr {
  *  - a cap is refused, not truncated.
  */
 export function validateCanvasDocument(value: unknown): CanvasValidateResult {
+  const here: Checking = {}
+  const result = checkCanvasDocument(value, here)
+  if (result.ok) return result
+  const plain = result.plain ?? result.error
+  return {
+    ...result,
+    plain: here.what && here.at ? plain.replace(here.what, here.at) : plain,
+    ...(here.id === undefined ? {} : { id: here.id })
+  }
+}
+
+function checkCanvasDocument(value: unknown, here: Checking): CanvasValidateResult {
   if (!isPlainObject(value))
     return fail('invalid-document', 'canvas document must be a JSON object')
 
@@ -384,14 +409,23 @@ export function validateCanvasDocument(value: unknown): CanvasValidateResult {
   for (let i = 0; i < rawNodes.length; i++) {
     const raw = rawNodes[i]
     const at = `node #${i}`
+    Object.assign(here, { at, what: undefined, id: undefined })
     if (!isPlainObject(raw)) return fail('invalid-document', `${at} must be an object`)
     const id = raw.id
     if (typeof id !== 'string' || id.length === 0) {
       return fail('invalid-document', `${at} is missing a non-empty string "id"`)
     }
-    if (ids.has(id)) return fail('duplicate-id', `id ${JSON.stringify(id)} appears more than once`)
+    here.id = id
+    if (ids.has(id)) {
+      return fail(
+        'duplicate-id',
+        `id ${JSON.stringify(id)} appears more than once`,
+        `${at} has the id of an element before it`
+      )
+    }
     ids.add(id)
     const what = `node ${JSON.stringify(id)}`
+    here.what = what
 
     const shape = raw.shape
     if (typeof shape !== 'string' || shape.length === 0) {
@@ -446,14 +480,23 @@ export function validateCanvasDocument(value: unknown): CanvasValidateResult {
   for (let i = 0; i < rawEdges.length; i++) {
     const raw = rawEdges[i]
     const at = `edge #${i}`
+    Object.assign(here, { at, what: undefined, id: undefined })
     if (!isPlainObject(raw)) return fail('invalid-document', `${at} must be an object`)
     const id = raw.id
     if (typeof id !== 'string' || id.length === 0) {
       return fail('invalid-document', `${at} is missing a non-empty string "id"`)
     }
-    if (ids.has(id)) return fail('duplicate-id', `id ${JSON.stringify(id)} appears more than once`)
+    here.id = id
+    if (ids.has(id)) {
+      return fail(
+        'duplicate-id',
+        `id ${JSON.stringify(id)} appears more than once`,
+        `${at} has the id of an element before it`
+      )
+    }
     ids.add(id)
     const what = `edge ${JSON.stringify(id)}`
+    here.what = what
 
     for (const end of ['source', 'target'] as const) {
       const v = raw[end]
@@ -466,7 +509,8 @@ export function validateCanvasDocument(value: unknown): CanvasValidateResult {
       if (!nodeIds.has(v)) {
         return fail(
           'dangling-edge',
-          `${what} ${end} ${JSON.stringify(v)} is not a node in this document`
+          `${what} ${end} ${JSON.stringify(v)} is not a node in this document`,
+          `${what} ${end} is not a node in this document`
         )
       }
     }
@@ -493,11 +537,16 @@ export function validateCanvasDocument(value: unknown): CanvasValidateResult {
     })
   }
 
+  Object.assign(here, { at: undefined, what: undefined, id: undefined })
   const extra: Record<string, unknown> = {}
   for (const [key, v] of Object.entries(value)) {
     if ((CANVAS_KNOWN_TOP_LEVEL_KEYS as readonly string[]).includes(key)) continue
     if (!isPlainJson(v)) {
-      return fail('invalid-document', `top-level key ${JSON.stringify(key)} is not plain JSON`)
+      return fail(
+        'invalid-document',
+        `top-level key ${JSON.stringify(key)} is not plain JSON`,
+        'a top-level key is not plain JSON'
+      )
     }
     extra[key] = v
   }
@@ -572,7 +621,14 @@ export function parseCanvasDocument(text: string): CanvasValidateResult {
   try {
     parsed = JSON.parse(text)
   } catch (err) {
-    return fail('parse-failed', `canvas file is not valid JSON: ${(err as Error).message}`)
+    const message = (err as Error).message
+    // Only the numbers the engine ends its message with: the rest can quote the file.
+    const where = /\(line \d+ column \d+\)$/.exec(message)?.[0]
+    return fail(
+      'parse-failed',
+      `canvas file is not valid JSON: ${message}`,
+      `canvas file is not valid JSON${where ? ` ${where}` : ''}`
+    )
   }
   return validateCanvasDocument(parsed)
 }

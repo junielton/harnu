@@ -1,0 +1,407 @@
+/**
+ * The three things a canvas `box` holds beside its name: a text, links and a planned model
+ * (spec `docs/specs/2026-12-30-canvas-links-text/spec.md`, S-1). This is the only module that
+ * knows the keys `props.text`, `props.links` and `props.run`: what is shown, what is kept without
+ * being understood, the order, the limits and the measures of the row at the bottom of the box.
+ * The main process and the pane both import it, so it has no DOM, no library and no file access.
+ *
+ * The one rule everything here follows: what a session did not write, and what this version does
+ * not understand, is never changed or dropped by a session. It stays in its place.
+ */
+
+export const BOX_EXTRA_KEYS = ['text', 'links', 'run'] as const
+export type BoxExtraKey = (typeof BOX_EXTRA_KEYS)[number]
+
+export const EXTRA_AUTHORS = ['operator', 'agent'] as const
+export type ExtraAuthor = (typeof EXTRA_AUTHORS)[number]
+
+export const LINK_KINDS = ['card', 'pr', 'file', 'url'] as const
+export type LinkKind = (typeof LINK_KINDS)[number]
+
+export const RUN_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+export type RunEffort = (typeof RUN_EFFORTS)[number]
+
+export interface TextPart {
+  by: ExtraAuthor
+  body: string
+}
+export interface BoxLink {
+  kind: LinkKind
+  ref: string
+  by: ExtraAuthor
+}
+export interface BoxRun {
+  model?: string
+  effort?: RunEffort
+  by: ExtraAuthor
+}
+
+export const MAX_PART_CHARS = 4000
+export const MAX_PARTS = 20
+export const MAX_TEXT_CHARS = 16000
+export const MAX_LINKS = 12
+/** A session fills a box only this far, whoever wrote what is in it: the rest is the operator's. */
+export const MAX_SESSION_PARTS = 16
+export const MAX_SESSION_TEXT_CHARS = 12000
+export const MAX_SESSION_LINKS = 8
+
+const MAX_FILE_REF_CHARS = 1000
+const MAX_URL_REF_CHARS = 2000
+const MODEL_RE = /^[A-Za-z0-9._:/[\]-]{1,64}$/
+
+/** The row at the bottom of a box that holds an extra, in board units. */
+export const ROW_HEIGHT = 24
+export const ROW_PADDING = 10
+export const ROW_GAP = 8
+export const ROW_TEXT_BUTTON_WIDTH = 30
+/** The one "+n" chip the least width of a box with links counts. */
+export const ROW_MORE_CHIP_WIDTH = 28
+export const ROW_NAME_CHARS = 14
+
+type Props = Readonly<Record<string, unknown>>
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v)
+
+const isAuthor = (v: unknown): v is ExtraAuthor => (EXTRA_AUTHORS as readonly unknown[]).includes(v)
+const isKind = (v: unknown): v is LinkKind => (LINK_KINDS as readonly unknown[]).includes(v)
+const isEffort = (v: unknown): v is RunEffort => (RUN_EFFORTS as readonly unknown[]).includes(v)
+const isModelName = (v: unknown): v is string => typeof v === 'string' && v.length > 0
+
+const onlyKeys = (v: Record<string, unknown>, keys: readonly string[]): boolean =>
+  Object.keys(v).every((k) => keys.includes(k))
+
+// ---- what is shown ---------------------------------------------------------
+
+function shownPart(v: unknown): TextPart | undefined {
+  if (!isRecord(v) || !isAuthor(v.by) || typeof v.body !== 'string') return undefined
+  return { by: v.by, body: v.body }
+}
+
+function shownLink(v: unknown): BoxLink | undefined {
+  if (!isRecord(v) || !isAuthor(v.by) || !isKind(v.kind) || typeof v.ref !== 'string') {
+    return undefined
+  }
+  return { kind: v.kind, ref: v.ref, by: v.by }
+}
+
+function shownList<T>(v: unknown, one: (entry: unknown) => T | undefined): T[] {
+  if (!Array.isArray(v)) return []
+  return v.flatMap((entry) => {
+    const shown = one(entry)
+    return shown === undefined ? [] : [shown]
+  })
+}
+
+/** The parts this version can draw and read out, in reading order. */
+export const shownParts = (text: unknown): TextPart[] => shownList(text, shownPart)
+/** The links this version can draw and read out, in the order of the list. */
+export const shownLinks = (links: unknown): BoxLink[] => shownList(links, shownLink)
+
+/** The planned model and effort, as far as this version understands them. */
+export function shownRun(run: unknown): BoxRun | undefined {
+  if (!isRecord(run) || !isAuthor(run.by)) return undefined
+  const model = isModelName(run.model) ? run.model : undefined
+  const effort = isEffort(run.effort) ? run.effort : undefined
+  if (model === undefined && effort === undefined) return undefined
+  return {
+    ...(model === undefined ? {} : { model }),
+    ...(effort === undefined ? {} : { effort }),
+    by: run.by
+  }
+}
+
+/** Does the box have a row: is there anything to show in it? */
+export function hasBoxRow(props: Props | undefined): boolean {
+  return (
+    shownParts(props?.text).length > 0 ||
+    shownLinks(props?.links).length > 0 ||
+    shownRun(props?.run) !== undefined
+  )
+}
+
+// ---- whose it is -----------------------------------------------------------
+
+/** A session may change or remove this part: it is an agent's and nothing in it is unknown. */
+const isSessionPart = (v: unknown): boolean =>
+  shownPart(v)?.by === 'agent' && onlyKeys(v as Record<string, unknown>, ['by', 'body'])
+
+const isSessionLink = (v: unknown): boolean =>
+  shownLink(v)?.by === 'agent' && onlyKeys(v as Record<string, unknown>, ['kind', 'ref', 'by'])
+
+function isSessionRun(v: unknown): boolean {
+  return (
+    isRecord(v) &&
+    v.by === 'agent' &&
+    onlyKeys(v, ['model', 'effort', 'by']) &&
+    (v.model === undefined || isModelName(v.model)) &&
+    (v.effort === undefined || isEffort(v.effort))
+  )
+}
+
+/** Is the value under `key` of the key's own type, so that a session may write it? */
+function hasKeyType(key: BoxExtraKey, value: unknown): boolean {
+  return value === undefined || (key === 'run' ? isRecord(value) : Array.isArray(value))
+}
+
+/**
+ * Does the box hold anything only the operator may take away: a part, a link or a `run` of theirs,
+ * or anything this version does not understand. Such a box is not removed and survives `clear`.
+ */
+export function holdsOperatorContent(props: Props | undefined): boolean {
+  if (!props) return false
+  const { text, links, run } = props
+  if (!hasKeyType('text', text) || !hasKeyType('links', links)) return true
+  if ((text as unknown[] | undefined)?.some((p) => !isSessionPart(p))) return true
+  if ((links as unknown[] | undefined)?.some((l) => !isSessionLink(l))) return true
+  return run !== undefined && !isSessionRun(run)
+}
+
+// ---- references ------------------------------------------------------------
+
+/** Why `ref` cannot be written as a link of `kind`, or `null` when it can. */
+export function linkRefProblem(kind: unknown, ref: unknown): string | null {
+  if (!isKind(kind)) return `"kind" must be one of ${LINK_KINDS.join(', ')}`
+  if (typeof ref !== 'string' || ref.trim() === '') return '"ref" must be a non-empty string'
+  switch (kind) {
+    case 'card':
+      return /^[A-Za-z]+-?\d+$/.test(ref) ? null : 'a card is its id, such as T1028 or BUG-12'
+    case 'pr':
+      return /^\d{1,7}$/.test(ref) ? null : 'a pull request is its number, 1 to 7 digits'
+    case 'file': {
+      const steps = ref.split(/[/\\]/)
+      const absolute = /^([/\\]|[A-Za-z]:)/.test(ref)
+      const leaves = steps.includes('..') || steps.some((s) => s.toLowerCase() === '.git')
+      return ref.length <= MAX_FILE_REF_CHARS && !absolute && !leaves && !ref.includes('\0')
+        ? null
+        : `a file is a path from the root of the board's folder, at most ${MAX_FILE_REF_CHARS} characters, not absolute, with no ".." and no ".git"`
+    }
+    case 'url':
+      return ref.length <= MAX_URL_REF_CHARS && /^https?:\/\/[^\s]+$/i.test(ref) && canParse(ref)
+        ? null
+        : `a url is an http or https address, at most ${MAX_URL_REF_CHARS} characters`
+  }
+}
+
+function canParse(url: string): boolean {
+  try {
+    new URL(url)
+    return true
+  } catch {
+    return false
+  }
+}
+
+// ---- the row ---------------------------------------------------------------
+
+/** A name in the row, of a model or a link: past 14 characters, 13 and an ellipsis. */
+export function rowName(name: string): string {
+  return name.length > ROW_NAME_CHARS ? `${name.slice(0, ROW_NAME_CHARS - 1)}…` : name
+}
+
+/** "sonnet · high", or the one of the two that is set. */
+export function runWords(run: { model?: string; effort?: string }): string {
+  return [run.model === undefined ? undefined : rowName(run.model), run.effort]
+    .filter((word) => word !== undefined)
+    .join(' · ')
+}
+
+/**
+ * The least width a box's row needs, 0 when it has none. `measure` gives the width of a word at
+ * the size of the subtitle: the pane measures it, the main process estimates it.
+ */
+export function leastRowWidth(props: Props | undefined, measure: (text: string) => number): number {
+  const widths: number[] = []
+  if (shownParts(props?.text).length > 0) widths.push(ROW_TEXT_BUTTON_WIDTH)
+  if (shownLinks(props?.links).length > 0) widths.push(ROW_MORE_CHIP_WIDTH)
+  const run = shownRun(props?.run)
+  if (run) widths.push(measure(runWords(run)))
+  if (widths.length === 0) return 0
+  const between = ROW_GAP * (widths.length - 1)
+  return Math.ceil(widths.reduce((sum, w) => sum + w, 2 * ROW_PADDING + between))
+}
+
+// ---- what a session writes -------------------------------------------------
+
+/** The four fields of `add_node` / `update_node`, as the caller sent them. */
+export interface BoxExtraFields {
+  addText?: unknown
+  replaceText?: unknown
+  links?: unknown
+  run?: unknown
+}
+export const BOX_EXTRA_FIELDS = ['addText', 'replaceText', 'links', 'run'] as const
+
+export type BoxExtraCode = 'BAD_ARGS' | 'BAD_PROPS' | 'OPERATOR_OWNED'
+export type BoxExtraResult =
+  | { ok: true; props: Record<string, unknown> | undefined }
+  | { ok: false; code: BoxExtraCode; error: string }
+
+class Refusal {
+  constructor(
+    readonly code: BoxExtraCode,
+    readonly error: string
+  ) {}
+}
+const refuse = (error: string, code: BoxExtraCode = 'BAD_PROPS'): never => {
+  throw new Refusal(code, error)
+}
+
+/** What a caller is told when they name a key of the file instead of a field of the verb. */
+export const BOX_EXTRA_FIELD_HINTS: Readonly<Record<BoxExtraKey, string>> = {
+  text: 'add to it with "addText" or "replaceText"',
+  links: 'set them with the "links" field',
+  run: 'set it with the "run" field'
+}
+
+const NO_BY = 'takes no "by": Harnu marks what a session writes as an agent\'s'
+
+function listAt(props: Props | undefined, key: 'text' | 'links'): unknown[] {
+  const value = props?.[key]
+  if (value === undefined) return []
+  if (!Array.isArray(value)) {
+    return refuse(`the box's "${key}" was made by a newer Harnu and cannot be written`)
+  }
+  return value
+}
+
+const charsOf = (parts: readonly unknown[]): number =>
+  parts.reduce<number>((sum, p) => sum + (shownPart(p)?.body.length ?? bodyLength(p)), 0)
+const bodyLength = (v: unknown): number =>
+  isRecord(v) && typeof v.body === 'string' ? v.body.length : 0
+
+function writeText(props: Props | undefined, fields: BoxExtraFields): unknown[] {
+  const before = listAt(props, 'text')
+  const replacing = fields.replaceText !== undefined
+  const name = replacing ? 'replaceText' : 'addText'
+  const body = replacing ? fields.replaceText : fields.addText
+  const clears = replacing && body === null
+  if (!clears && (typeof body !== 'string' || body.trim() === '')) {
+    refuse(`"${name}" must be a non-empty string${replacing ? ' or null' : ''}`)
+  }
+  if (!clears && (body as string).length > MAX_PART_CHARS) {
+    refuse(`"${name}" is past ${MAX_PART_CHARS} characters, the most one part holds`)
+  }
+  const after = replacing ? before.filter((p) => !isSessionPart(p)) : [...before]
+  if (!clears) after.push({ by: 'agent', body })
+  const tooMany = after.length > MAX_SESSION_PARTS && after.length > before.length
+  const tooLong = charsOf(after) > MAX_SESSION_TEXT_CHARS && charsOf(after) > charsOf(before)
+  if (tooMany || tooLong) {
+    refuse(
+      `"${name}" would pass what a session may fill a box with: ${MAX_SESSION_PARTS} parts and ${MAX_SESSION_TEXT_CHARS} characters, the operator's counted`
+    )
+  }
+  return after
+}
+
+const sameLink = (a: unknown, b: Record<string, unknown>): boolean =>
+  isRecord(a) && a.kind === b.kind && a.ref === b.ref
+
+function writeLinks(props: Props | undefined, sent: unknown): unknown[] {
+  const before = listAt(props, 'links')
+  if (sent !== null && !Array.isArray(sent))
+    refuse('"links" must be a list of {kind, ref}, or null')
+  const kept = before.filter((l) => !isSessionLink(l))
+  const own = before.filter(isSessionLink)
+  const after = [...kept]
+  let added = false
+  for (const [i, link] of ((sent ?? []) as unknown[]).entries()) {
+    const at = `links[${i}]`
+    if (!isRecord(link)) refuse(`${at} must be an object {kind, ref}`)
+    const entry = link as Record<string, unknown>
+    if ('by' in entry) refuse(`${at} ${NO_BY}`)
+    if (!onlyKeys(entry, ['kind', 'ref'])) refuse(`${at} takes "kind" and "ref" only`)
+    const problem = linkRefProblem(entry.kind, entry.ref)
+    if (problem) refuse(`${at}: ${problem}`)
+    if (after.some((l) => sameLink(l, entry))) continue
+    added ||= !own.some((l) => sameLink(l, entry))
+    after.push({ kind: entry.kind, ref: entry.ref, by: 'agent' })
+  }
+  // A call that only takes links away is always allowed, however full the box is.
+  if (added && after.length > MAX_SESSION_LINKS) {
+    refuse(
+      `"links" would pass what a session may fill a box with: ${MAX_SESSION_LINKS} links, the operator's counted`
+    )
+  }
+  return after
+}
+
+function writeRun(props: Props | undefined, sent: unknown): Record<string, unknown> | undefined {
+  const before = props?.run
+  if (!hasKeyType('run', before)) {
+    refuse('the box\'s "run" was made by a newer Harnu and cannot be written')
+  }
+  if (sent !== null) {
+    if (!isRecord(sent)) refuse('"run" must be an object {model?, effort?}, or null')
+    const patch = sent as Record<string, unknown>
+    if ('by' in patch) refuse(`"run" ${NO_BY}`)
+    if (Object.keys(patch).length === 0 || !onlyKeys(patch, ['model', 'effort'])) {
+      refuse('"run" takes "model", "effort" or both')
+    }
+    const { model, effort } = patch
+    if (
+      model !== undefined &&
+      model !== null &&
+      !(typeof model === 'string' && MODEL_RE.test(model))
+    ) {
+      refuse('"run.model" must be 1 to 64 characters from A-Z a-z 0-9 . _ : / [ ] -, or null')
+    }
+    if (effort !== undefined && effort !== null && !isEffort(effort)) {
+      refuse(`"run.effort" must be one of ${RUN_EFFORTS.join(', ')}, or null`)
+    }
+  }
+  if (before !== undefined && !isSessionRun(before)) {
+    refuse(
+      "the box's planned model was set by the operator and a session cannot change it",
+      'OPERATOR_OWNED'
+    )
+  }
+  if (sent === null) return undefined
+  const old = (before ?? {}) as Record<string, unknown>
+  const patch = sent as Record<string, unknown>
+  const merged = (key: 'model' | 'effort'): unknown => (key in patch ? patch[key] : old[key])
+  const model = merged('model') ?? undefined
+  const effort = merged('effort') ?? undefined
+  if (model === undefined && effort === undefined) return undefined
+  return {
+    ...(model === undefined ? {} : { model }),
+    ...(effort === undefined ? {} : { effort }),
+    by: 'agent'
+  }
+}
+
+/**
+ * Apply a session's fields to a box's `props`. Returns new props (`undefined` when nothing is
+ * left) or the refusal; `props` is never mutated. A key that ends empty is removed, and one the
+ * fields do not name is left exactly as it was.
+ */
+export function writeBoxExtras(
+  props: Record<string, unknown> | undefined,
+  fields: BoxExtraFields
+): BoxExtraResult {
+  try {
+    if (fields.addText !== undefined && fields.replaceText !== undefined) {
+      refuse('send "addText" or "replaceText", not both', 'BAD_ARGS')
+    }
+    const next: Record<string, unknown> = { ...props }
+    // Assigned, not spread: a key the box already has keeps its place in the file.
+    const set = (key: BoxExtraKey, value: unknown): void => {
+      const empty = value === undefined || (Array.isArray(value) && value.length === 0)
+      if (empty) delete next[key]
+      else next[key] = value
+    }
+    if (fields.addText !== undefined || fields.replaceText !== undefined) {
+      const text = writeText(props, fields)
+      if (text.length > 0 || props?.text !== undefined) set('text', text)
+    }
+    if (fields.links !== undefined) {
+      const links = writeLinks(props, fields.links)
+      if (links.length > 0 || props?.links !== undefined) set('links', links)
+    }
+    if (fields.run !== undefined) set('run', writeRun(props, fields.run))
+    return { ok: true, props: Object.keys(next).length === 0 ? undefined : next }
+  } catch (e) {
+    if (e instanceof Refusal) return { ok: false, code: e.code, error: e.error }
+    throw e
+  }
+}
