@@ -7227,9 +7227,11 @@ none of them is saved, marks the board unsaved or appears in a picture or an exp
   buttons or the Properties panel), the board scrolls just enough to show it. Zoom is unchanged.
 - **Giving it up.** `Esc`, the pane or the window losing focus, a mouse press on the pane, any
   other key, a redraw or a session's write throws the ghosts away and then does its own work.
-- **Not offered** in another tool, with a text field or a popover open, while a mouse button is
-  held or an arrow is being drawn, and with anything but one shape selected: the keys then do
-  what they did before, which on the board is nothing.
+- **Not offered** in another tool, with a text field or a popover open, with the keyboard in the
+  open text of a box, while a mouse button is held or an arrow is being drawn, and with anything
+  but one shape selected: the keys then do what they did before, which on the board is nothing.
+- **Beside an open text** the gesture works once the keyboard is back on the board: the sheet
+  stays open, and the ghosts keep clear of shapes, not of the sheet floating over them.
 
 **Board look (canvas map S-2).** A board drawn by a session reads as a picture: boxes with an
 icon and a subtitle, frames around phases, arrows that go around things, labels in pills and a

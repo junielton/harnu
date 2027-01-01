@@ -610,6 +610,8 @@ const nextStep = useCanvasNextStep({
     activeTool.value === 'select' &&
     rename.value === null &&
     iconPicker.value === null &&
+    // In the open text of a box the keys are the sheet's.
+    !boxText.holdsFocus() &&
     !gestures.inFlight() &&
     !arrows.inFlight(),
   selectedIds,
