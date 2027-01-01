@@ -113,6 +113,7 @@ import {
   type ManifestCardDisclosure
 } from './confirm-core'
 import { mergeVerbAllowRule, settingsAllowsVerb, verbAllowRule } from './settings-local'
+import { updateSettingsLocal } from '../orchestrator-guard'
 import { outcomeToStatus, type ApprovalStatusResult } from './approval-status'
 import { buildGrantDisclosureText, augmentAckWithGrant } from './grant-core'
 import {
@@ -1019,9 +1020,9 @@ async function readSettingsLocal(folder: string): Promise<unknown> {
 async function persistVerbAllowRule(folder: string, def: McpToolDef): Promise<void> {
   if (!folder || !def.alwaysAllowable) return
   try {
-    const merged = mergeVerbAllowRule(await readSettingsLocal(folder), verbAllowRule(def.op))
-    await fs.mkdir(path.dirname(settingsLocalPath(folder)), { recursive: true })
-    await fs.writeFile(settingsLocalPath(folder), JSON.stringify(merged, null, 2) + '\n', 'utf8')
+    await updateSettingsLocal(folder, (current) =>
+      mergeVerbAllowRule(current, verbAllowRule(def.op))
+    )
   } catch (err) {
     console.error('[mcp] persist always-allow rule failed:', err)
   }
