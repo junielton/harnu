@@ -1,5 +1,5 @@
 {
-  "date": "2027-01-01T13:32:17.651Z",
+  "date": "2027-01-01T23:09:12.061Z",
   "codex": "codex-cli 0.180.0",
   "checks": {
     "A a list, in the user’s config, Ask: hidden, and no more than its limits": {
@@ -833,6 +833,37 @@
         "profile": ":workspace"
       }
     },
+    "B a list: a Bypass session opens again as Codex has it": {
+      "pass": true,
+      "detail": {
+        "type": "dangerFullAccess"
+      }
+    },
+    "B a deny: a Bypass session opens again as Codex has it": {
+      "pass": true,
+      "detail": {
+        "type": "workspaceWrite",
+        "network": true
+      }
+    },
+    "B Read only from before the profile, beside a deny and then a list: a deny": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B Read only from before the profile, beside a deny and then a list: a list": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
     "B one started before the profile, an agent’s: held to it now": {
       "pass": true,
       "detail": {
@@ -974,9 +1005,9 @@
     "D a list, Read only: Codex takes /fork back, and the row stays": {
       "pass": true,
       "detail": [
-        "01a2d170-76fc-73e2-95ca-d572d342c2e1",
-        "01a2d170-8585-7da1-99d6-58e385e6c26a",
-        "01a2d170-76fc-73e2-95ca-d572d342c2e1"
+        "01a2d37e-bd92-7353-b799-77be9ff13911",
+        "01a2d37e-cc0f-7961-bc6c-8778f1599dce",
+        "01a2d37e-bd92-7353-b799-77be9ff13911"
       ]
     },
     "D a list, Read only: and its session goes on as it was": {
@@ -1028,9 +1059,9 @@
     "D a list, an agent’s: Codex takes /fork back, and the row stays": {
       "pass": true,
       "detail": [
-        "01a2d170-e94e-7d33-bddd-7787350ceca6",
-        "01a2d170-f81a-7a21-99e5-d821af7ebab0",
-        "01a2d170-e94e-7d33-bddd-7787350ceca6"
+        "01a2d37f-2f97-7362-b6a4-34878cb01b28",
+        "01a2d37f-3e1b-7ec3-862d-5de443914d56",
+        "01a2d37f-2f97-7362-b6a4-34878cb01b28"
       ]
     },
     "D a list, an agent’s: and its session goes on as it was": {
@@ -1043,6 +1074,15 @@
       }
     },
     "D a list that gives nothing more: a copy made by /fork has the same": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "D a list: and that copy has it still when its row is opened again": {
       "pass": true,
       "detail": {
         "reads": false,
@@ -1120,9 +1160,9 @@
     "D a deny, Read only: Codex takes /fork back, and the row stays": {
       "pass": true,
       "detail": [
-        "01a2d171-fa7c-7043-b234-32fe6148077b",
-        "01a2d172-090e-72c1-ace8-f9ce226ba8f4",
-        "01a2d171-fa7c-7043-b234-32fe6148077b"
+        "01a2d380-4cf5-7bc3-af78-816d7eef5ce6",
+        "01a2d380-5b7a-7473-aa26-d0bd6c86236f",
+        "01a2d380-4cf5-7bc3-af78-816d7eef5ce6"
       ]
     },
     "D a deny, Read only: and its session goes on as it was": {
@@ -1164,9 +1204,9 @@
     "D a deny, an agent’s: Codex takes /fork back, and the row stays": {
       "pass": true,
       "detail": [
-        "01a2d172-6cea-7a73-9fc1-78653dfb4b41",
-        "01a2d172-7b7e-75a3-8f85-acbf2707788f",
-        "01a2d172-6cea-7a73-9fc1-78653dfb4b41"
+        "01a2d380-bf05-7221-9309-7b23c0186aea",
+        "01a2d380-cd8f-7df0-96b0-ab4766779243",
+        "01a2d380-bf05-7221-9309-7b23c0186aea"
       ]
     },
     "D a deny, an agent’s: and its session goes on as it was": {
@@ -1179,6 +1219,15 @@
       }
     },
     "D a deny that gives nothing more: a copy made by /fork has the same": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "D a deny: and that copy has it still when its row is opened again": {
       "pass": true,
       "detail": {
         "reads": false,
@@ -1294,6 +1343,303 @@
       "detail": {
         "type": "workspaceWrite",
         "network": false
+      }
+    },
+    "F the folder’s table, Ask: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "F the folder’s table, Read only: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "F the folder’s table, an agent’s: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "F the folder’s table, by a link, Ask: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "F the folder’s table, by a link, Read only: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "F the folder’s table, by a link, an agent’s: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "F a table of what it builds on, Ask: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "F a table of what it builds on, Read only: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "F a table of what it builds on, an agent’s: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "F a table over the string of what it builds on, Ask: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "F a table over the string of what it builds on, Read only: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "F a table over the string of what it builds on, an agent’s: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "F a table of .git, Ask: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "F a table of .git, Read only: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "F a table of .git, an agent’s: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "F the folder’s table beside a folder it adds, Ask: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "F the folder’s table beside a folder it adds, Read only: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "F the folder’s table beside a folder it adds, an agent’s: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "F .git in the folder’s table, Ask: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "F .git in the folder’s table, Read only: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "F .git in the folder’s table, an agent’s: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "F a table of the whole disk, Ask: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "F a table of the whole disk, Read only: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "F a table of the whole disk, an agent’s: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "F a table of a folder Ask adds, Ask: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder more tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "F a table of a folder Ask adds, Read only: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "F a table of a folder Ask adds, an agent’s: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "F the older name of the folders, Ask: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "F the older name of the folders, Read only: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "F the older name of the folders, an agent’s: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "F a table of the temp folder, Ask: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "F a table of the temp folder, Read only: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "F a table of the temp folder, an agent’s: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
       }
     }
   },
