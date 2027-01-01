@@ -4387,6 +4387,10 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await button.focus()
       await page.keyboard.press('Enter')
       await expect.poll(selectedIds).toEqual(FLOW)
+      // Its far end is the frame: the walk has its near end alone to start from.
+      await clickArrow('e-4')
+      await button.click()
+      await expect.poll(selectedIds).toEqual(FLOW)
     })
 
     await test.step('from the other side of the frame, and in a flow of its own', async () => {
