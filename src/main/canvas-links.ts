@@ -296,20 +296,24 @@ async function readFolder(boardPath: unknown): Listing['read'] {
 }
 
 /**
- * The first of these that a press would open. A listing holds symbolic links too, and one that
- * leaves the folder or ends in a directory is not a file of it.
+ * The best {@link MAX_RESULTS} of the files that a press would open. A listing holds symbolic
+ * links too, and one that leaves the folder or ends in a directory is not a file of it. Only the
+ * best are looked at on disk: those refused are left out and the rest ranked again, which keeps the
+ * ranking's list short whatever the folder holds.
  */
-async function firstThatOpen(
+async function bestThatOpen(
   folder: string,
-  paths: readonly string[],
+  rank: (refused: ReadonlySet<string>) => string[],
   wanted: () => boolean
 ): Promise<string[]> {
-  const out: string[] = []
-  for (const path of paths) {
-    if (out.length >= MAX_RESULTS || !wanted()) break
-    if ((await fileAt(folder, path)).status === 'ok') out.push(path)
+  const refused = new Set<string>()
+  for (;;) {
+    const best = rank(refused)
+    const found = await Promise.all(best.map((path) => fileAt(folder, path)))
+    const bad = best.filter((_, i) => found[i].status !== 'ok')
+    if (bad.length === 0 || !wanted()) return best
+    for (const path of bad) refused.add(path)
   }
-  return out
 }
 
 /**
@@ -339,15 +343,19 @@ export async function searchCanvasLinks(
     (a, b) => cardNumber(b.id) - cardNumber(a.id) || byText(a.id, b.id),
     MAX_RESULTS
   )
-  const ranked = rankLinkMatches(
-    read.files,
-    words,
-    (path) => path,
-    (path) => basename(path).toLowerCase().startsWith(typed),
-    byText,
-    read.files.length
+  const files = await bestThatOpen(
+    read.folder,
+    (refused) =>
+      rankLinkMatches(
+        refused.size === 0 ? read.files : read.files.filter((path) => !refused.has(path)),
+        words,
+        (path) => path,
+        (path) => basename(path).toLowerCase().startsWith(typed),
+        byText,
+        MAX_RESULTS
+      ),
+    () => mine === begun
   )
-  const files = await firstThatOpen(read.folder, ranked, () => mine === begun)
   if (mine !== begun) return { ...nothing, stale: true }
   return {
     cards: cards.map((c) => ({ id: c.id, title: c.title, column: c.column })),
