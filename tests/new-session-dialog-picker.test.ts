@@ -8,6 +8,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
+import ClientMenu from '../src/renderer/src/components/ClientMenu.vue'
 import NewSessionDialog from '../src/renderer/src/components/NewSessionDialog.vue'
 import en from '../src/renderer/src/i18n/en.json'
 import { useUiStore } from '../src/renderer/src/stores/ui'
@@ -298,5 +299,20 @@ describe('a client that does not run on this system yet', () => {
     const group = menu.get('[data-group="unsupported"]')
     expect(group.text()).toContain('Codex CLI does not run on Windows yet.')
     expect(group.find('button').exists()).toBe(false)
+    // It is part of no group above it.
+    expect(group.element.previousElementSibling?.getAttribute('aria-hidden')).toBe('true')
+  })
+
+  it('has no separator above it when nothing is', async () => {
+    const menu = mount(ClientMenu, {
+      props: {
+        clients: [{ ...codexClientInfoForTests(), unsupportedHere: 'Windows' }],
+        anchor: document.createElement('button')
+      },
+      global: { plugins: [i18n], stubs: { teleport: true } }
+    })
+    expect(menu.find('[data-group="unsupported"]').exists()).toBe(true)
+    expect(menu.find('[aria-hidden="true"][style*="height: 1px"]').exists()).toBe(false)
+    menu.unmount()
   })
 })

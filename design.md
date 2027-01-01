@@ -10198,7 +10198,8 @@ entry is left out.
    that are on as clients. Informational, no action.
 
 A client that does not run on this system yet (BUG-43) is in none of these groups. It closes the client
-part of the menu as a row with no header: its name, its Experimental badge, and under them the sentence of
+part of the menu as a row with no header, under the menu separator when a group or a client still being checked
+is above it, so it does not read as the last of that group: its name, its Experimental badge, and under them the sentence of
 its Settings row (10.5px `--text-4`). No action.
 
 Esc or a click outside closes it. The menu runs nothing itself; the dialog that opens it asks main
