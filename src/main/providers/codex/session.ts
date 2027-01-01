@@ -673,9 +673,7 @@ export function openCodexSession(
             return isActive(thread.status) || active.has(id) ? inSeconds(since) : undefined
           })
           // In an agent's session one of `/new` gets limits, which what it got unread does not name.
-          const sends = before
-            ? ofAgent && thread.kind === 'new' && before === unread.get(id)
-            : began === undefined
+          const sends = before ? ofAgent && before === unread.get(id) : began === undefined
           return {
             thread,
             began,

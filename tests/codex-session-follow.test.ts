@@ -1026,4 +1026,26 @@ describe('a read-only session whose terminal opens another conversation (stp-10)
     s.startTurn(id, 't1')
     await vi.waitFor(() => expect(told()).toEqual([[id, { readOnly: 'can-write' }]]))
   })
+
+  it('a lost connection inside a turn a model reviews there ends neither warning', async () => {
+    await started('read-only')
+    const id = server.frames.find((f) => f.method === 'thread/name/set')!.params!.threadId as string
+    let approvalsReviewer = 'auto_review'
+    h.codex.on('thread/resume', (c) =>
+      c.reply({
+        thread: { id, status: { type: 'active' } },
+        approvalPolicy: 'on-request',
+        sandbox: { type: 'dangerFullAccess' },
+        approvalsReviewer
+      })
+    )
+    s.startTurn(id, 't1')
+    const both = [[id, { requestsAnsweredBy: 'model', readOnly: 'can-write' }]]
+    await vi.waitFor(() => expect(told()).toEqual(both))
+    approvalsReviewer = 'user' // it counts from the next turn
+    server.dropConnections()
+    await joined(id, 2)
+    await tick(10)
+    expect(told()).toEqual(both)
+  })
 })
