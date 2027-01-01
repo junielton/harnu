@@ -6,7 +6,8 @@
  * When the model cannot answer, Codex refuses the request, asks nobody and goes on. So Harnu makes the
  * operator the one who answers. That counts from the next turn: Harnu starts none for it and stops none.
  *
- * In a conversation the operator opens in such a session's terminal they are at the keyboard, so they answer.
+ * It is for the start an agent asked for alone. Whoever opens the session again, or a conversation in its
+ * terminal, is the operator, and at the keyboard, so they answer.
  */
 import type { CodexNotification } from './rpc-client'
 import { ASKED } from './thread-params'
@@ -40,16 +41,9 @@ export const autoStart = ({ reviewer }: AutoMode): Record<string, unknown> => ({
  * when there are none. The sandbox's table is for a new thread alone: named on a resume, Codex forgets
  * that the thread was read-only.
  */
-export const autoConfig = ({ policy }: AutoMode, isNew: boolean): Record<string, unknown> => ({
+export const autoConfig = ({ policy }: AutoMode): Record<string, unknown> => ({
   'auto_review.policy': policy,
-  ...(isNew ? { sandbox_workspace_write: { writable_roots: [], network_access: false } } : {})
-})
-
-/** The same settings for a thread that is open. */
-export const autoAgain = ({ reviewer }: Pick<AutoMode, 'reviewer'>): Record<string, unknown> => ({
-  approvalPolicy: 'on-request',
-  sandboxPolicy: FOLDER_ONLY,
-  approvalsReviewer: reviewer
+  sandbox_workspace_write: { writable_roots: [], network_access: false }
 })
 
 /**
@@ -58,7 +52,7 @@ export const autoAgain = ({ reviewer }: Pick<AutoMode, 'reviewer'>): Record<stri
  * widen it.
  */
 export const openedByHand = (kind: 'new' | 'forked' | 'earlier'): Record<string, unknown> =>
-  kind === 'new' ? autoAgain({ reviewer: 'user' }) : ASKED
+  kind === 'new' ? { approvalPolicy: 'on-request', sandboxPolicy: FOLDER_ONLY, ...ASKED } : ASKED
 
 /** This Codex does not know the reviewer Harnu named. */
 export const noSuchReviewer = (err: unknown): boolean =>
@@ -89,17 +83,4 @@ export function reviewFailed({ method, params }: CodexNotification): boolean {
   if (method !== 'item/autoApprovalReview/completed') return false
   const { review } = (params ?? {}) as { review?: { status?: unknown; riskLevel?: unknown } | null }
   return review?.status === 'timedOut' || (review?.status === 'denied' && review.riskLevel == null)
-}
-
-/**
- * Whether a thread Codex opened read-only is to stay so: it was started so, the operator chose it in the
- * terminal (Codex names the profile then), or nobody knows. Otherwise it could write, and it is the
- * config that says read-only, because Codex forgets a `workspace-write`.
- */
-export function staysReadOnly(
-  answer: { sandbox?: unknown; activePermissionProfile?: unknown },
-  had: object | null | undefined
-): boolean {
-  if ((answer.sandbox as { type?: unknown } | null | undefined)?.type !== 'readOnly') return false
-  return answer.activePermissionProfile != null || !had || !('writableRoots' in had)
 }

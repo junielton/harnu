@@ -82,8 +82,6 @@ export interface AgentLaunchOptions {
   options?: unknown
   /** T545 F8: an agent asked for this session, so a saved choice that is the operator's alone stays out. */
   startedByAgent?: boolean
-  /** T545 stp-11: a message opens this parked session again, and not the operator. */
-  wokenByMessage?: boolean
   /**
    * T545 D7: write the config that lets this session read its own messages, for the session's address
    * (`provider:nativeId`), and return its path; undefined when it cannot (the control server is off).
@@ -293,13 +291,6 @@ function launchFields(
   }
 }
 
-/** T545 stp-11: a session an agent started, unless a person opens it now, again or as a copy. */
-function unattendedStart(opts: AgentLaunchOptions): LaunchRequest['unattended'] {
-  if (!opts.startedByAgent || opts.forkFromNativeId !== undefined) return undefined
-  if (opts.resumeNativeId === undefined) return 'new'
-  return opts.wokenByMessage ? 'woken' : undefined
-}
-
 /** The repository settings files that can carry `disableAllHooks` (`copilot help config`). */
 const HOOK_SWITCH_FILES = [
   '.github/copilot/settings.json',
@@ -370,12 +361,16 @@ export async function resolveAgentLaunch(
     const withheld =
       !takes && deps.declaresInjection?.(opts.provider) === true && (await compose()) !== ''
     const mcp = deps.registersMcp?.(opts.provider) ? await opts.mcp?.() : undefined
-    const unattended = unattendedStart(opts)
+    // T545 stp-11: an agent's own start. Opened again or copied, a session has a person there.
+    const unattended =
+      opts.startedByAgent === true &&
+      opts.resumeNativeId === undefined &&
+      opts.forkFromNativeId === undefined
     const req = {
       harnuSessionId: opts.harnuSessionId,
       cwd: opts.cwd,
       ...launchFields(opts, defaults, adapter.displayName),
-      ...(unattended ? { unattended } : {}),
+      ...(unattended ? { unattended: true as const } : {}),
       ...(instructions ? { instructions } : {}),
       ...(withheld ? { instructionsWithheld: true as const } : {}),
       ...(mcp ? { mcp } : {})

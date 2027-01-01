@@ -495,6 +495,32 @@ describe('an experimental agent client in the PTY host', () => {
     }
   )
 
+  // What main knows of a session goes with its row: to the conversation's own id, and through a park.
+  it.each(['agent', 'operator'])(
+    'the origin is known by the row’s new id too: %s',
+    async (whose) => {
+      const pty = await import('../src/main/pty')
+      const [first, now] = [`synthetic-moves-${whose}`, `moved-${whose}`]
+      await create({ agent: { provider: 'codex' }, sessionKey: first, spawnedBy: whose })
+      h.listeners.get('pty:rekey')!({}, first, now)
+      h.handlers.get('pty:park')!({}, now)
+      h.spawned.at(-1)!.exit({ exitCode: 0 })
+      for (const [sessionKey, owner] of [
+        [now, whose],
+        [first, 'operator']
+      ]) {
+        await create({
+          agent: { provider: 'codex', resumeNativeId: NATIVE },
+          sessionKey,
+          wakeGesture: 'peer-message',
+          spawnedBy: 'agent'
+        })
+        expect(pty.spawnOriginForSession(sessionKey)).toBe(owner)
+        h.spawned.at(-1)!.exit({ exitCode: 0 })
+      }
+    }
+  )
+
   it('a Claude Code session woken after a restart is the operator’s too', async () => {
     const pty = await import('../src/main/pty')
     const resume = { kind: 'claude-resume', claudeSessionId: NATIVE, wakeGesture: 'peer-message' }

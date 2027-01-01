@@ -32,15 +32,7 @@ import type {
   ToolGateReading
 } from '../../../shared/agent-adapter'
 import { CODEX_PROVIDER_ID } from './provider-id'
-import {
-  autoAgain,
-  noSuchReviewer,
-  openedByHand,
-  ownPolicy,
-  reviewFailed,
-  staysReadOnly,
-  type AutoMode
-} from './auto-mode'
+import { noSuchReviewer, openedByHand, ownPolicy, reviewFailed, type AutoMode } from './auto-mode'
 import {
   codexHandshake,
   createCodexRpcClient,
@@ -317,7 +309,7 @@ export function openCodexSession(
    */
   let readOnly = req.posture === 'read-only'
   /** An agent started it, and nobody opened it since. */
-  const ofAgent = req.unattended !== undefined
+  const ofAgent = req.unattended === true
   /** Other threads that wait for the operator. Codex sends a subagent's request once, not after a gap. */
   const askingElsewhere = new Set<string>()
   /** Called when a turn of the thread the terminal opened begins: nothing waits for the settings then. */
@@ -1268,8 +1260,7 @@ export function openCodexSession(
 
   /** In a session an agent started, a model answers. One that is read-only has the operator. */
   async function autoMode(): Promise<AutoMode | undefined> {
-    const { unattended, posture } = req
-    if (!unattended || (unattended === 'new' && posture === 'read-only')) return undefined
+    if (!ofAgent || req.posture === 'read-only') return undefined
     // Its error can quote a line of the config.
     const policy = ownPolicy(await ownConfig().catch(() => undefined))
     return { policy, reviewer: 'auto_review' }
@@ -1285,36 +1276,11 @@ export function openCodexSession(
     }
   }
 
-  /** A message woke the session of an agent: it is in auto mode again, whatever it has now. */
-  async function autoOnWake(
-    answer: ThreadAnswer,
-    id: string,
-    mode: AutoMode
-  ): Promise<ThreadAnswer> {
-    if (staysReadOnly(answer, await deps.saved.of(id))) return answer
-    // It could only read by now, so the folder is judged again.
-    if (!canWrite(answer)) await mayStart('auto')
-    const now = await step(
-      'Codex CLI did not take the limits of a session an agent started, so Harnu did not open it.',
-      () =>
-        withReviewer(mode, async (settings) => {
-          const { sandboxPolicy, ...rest } = autoAgain(settings)
-          await updateThreadSettings({ ...deps, socketPath }, id, { ...rest, sandboxPolicy })
-          return { ...answer, ...rest, sandbox: sandboxPolicy }
-        })
-    )
-    chosen = true
-    auto = { id, failed: whoAnswers(now) === 'operator' }
-    await note(now, id)
-    return now
-  }
-
   async function openThread(): Promise<ThreadAnswer> {
     const mode = await autoMode()
     const opened: ThreadRequest = {
       ...(await keepingOwn()),
-      ...(deps.guardDir !== undefined ? { guard: codexGuardEntry(deps.guardDir) } : {}),
-      ...(mode ? { auto: mode } : {})
+      ...(deps.guardDir !== undefined ? { guard: codexGuardEntry(deps.guardDir) } : {})
     }
     // Only a new thread saves trust. Last before the start, so little can change in between.
     if (forkId === undefined && resumeId === undefined) {
@@ -1360,8 +1326,7 @@ export function openCodexSession(
       throw new Error(`${sentence} (it answered with another session)`)
     }
     mustAskOperator(sentence, answer)
-    const asBefore = await goesOn(answer, resumeId, was)
-    const kept = mode ? await autoOnWake(asBefore, resumeId, mode) : asBefore
+    const kept = await goesOn(answer, resumeId, was)
     threadId = resumeId
     keepsReadOnly(kept)
     return kept

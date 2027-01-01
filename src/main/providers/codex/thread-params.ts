@@ -143,7 +143,7 @@ export type ThreadRequest = LaunchRequest & {
 }
 
 /** Keys of `config.toml` for this thread alone; each one leaves its neighbours in the table alone. */
-function threadConfig(req: ThreadRequest, isNew: boolean): Record<string, unknown> {
+function threadConfig(req: ThreadRequest): Record<string, unknown> {
   return {
     // The stable protocol has no effort field.
     ...(req.effort ? { model_reasoning_effort: req.effort } : {}),
@@ -158,21 +158,16 @@ function threadConfig(req: ThreadRequest, isNew: boolean): Record<string, unknow
     // The commands Codex runs inherit the server's environment, and the token is in it either way.
     ...(req.mcp ? { [`shell_environment_policy.set.${MCP_TOKEN_ENV}`]: '' } : {}),
     ...(req.guard ? { 'hooks.PreToolUse': req.guard } : {}),
-    ...(req.auto ? autoConfig(req.auto, isNew) : {})
+    ...(req.auto ? autoConfig(req.auto) : {})
   }
 }
 
 export function threadStartParams(req: ThreadRequest): Record<string, unknown> {
-  return threadParams(req, true)
-}
-
-/** One that is opened again or copied gets its auto mode once it is open. */
-function threadParams(req: ThreadRequest, isNew: boolean): Record<string, unknown> {
-  const config = threadConfig(req, isNew)
+  const config = threadConfig(req)
   return {
     cwd: req.cwd,
     ...ASKED,
-    ...(req.auto && isNew ? autoStart(req.auto) : req.posture ? postureParams(req.posture) : {}),
+    ...(req.auto ? autoStart(req.auto) : req.posture ? postureParams(req.posture) : {}),
     ...(req.model ? { model: req.model } : {}),
     ...(Object.keys(config).length ? { config } : {}),
     ...(req.instructions ? { developerInstructions: req.instructions } : {})
@@ -183,20 +178,14 @@ function threadParams(req: ThreadRequest, isNew: boolean): Record<string, unknow
 export function threadResumeParams(
   req: ThreadRequest & { nativeId: string }
 ): Record<string, unknown> {
-  return {
-    threadId: req.nativeId,
-    excludeTurns: true,
-    ...threadParams(req, false),
-    // One of `/new` keeps the folders of the config it was made under, beside any sandbox.
-    ...(req.auto ? { runtimeWorkspaceRoots: [req.cwd] } : {})
-  }
+  return { threadId: req.nativeId, excludeTurns: true, ...threadStartParams(req) }
 }
 
 /** The copy has its source's turns and name; the settings are this launch's. */
 export function threadForkParams(
   req: ThreadRequest & { fromNativeId: string }
 ): Record<string, unknown> {
-  return { threadId: req.fromNativeId, excludeTurns: true, ...threadParams(req, false) }
+  return { threadId: req.fromNativeId, excludeTurns: true, ...threadStartParams(req) }
 }
 
 const NAME_MAX = 60

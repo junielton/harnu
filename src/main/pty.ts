@@ -2470,11 +2470,11 @@ async function createPtyUnguarded(
   launch: LaunchGuard
 ): Promise<string> {
   const { getWindow, runPolicy } = deps
-  // Who a parked session belongs to is known here. A turn of the operator's (a walk, a comment) wakes one
-  // of theirs the way a message does, and the row may name no origin.
-  if (opts.wakeGesture === 'peer-message' && opts.sessionKey) {
-    const origin = spawnOriginForSession(opts.sessionKey)
-    if (origin) opts = { ...opts, spawnedBy: origin }
+  // Whose a woken session is, is known here or nowhere: a turn of the operator's (a walk, a comment) wakes
+  // one of theirs the way a message does. One Harnu knows nothing of, as after a restart, is the operator's.
+  if (opts.wakeGesture === 'peer-message') {
+    const origin = opts.sessionKey ? spawnOriginForSession(opts.sessionKey) : undefined
+    opts = { ...opts, spawnedBy: origin ?? 'operator' }
   }
   if (opts.agent && (opts.kind ?? 'shell') !== 'shell') {
     throw new Error('An agent client launch takes no Claude kind')
@@ -2862,7 +2862,6 @@ async function createPtyUnguarded(
       ...(opts.agent.prompt ? { prompt: opts.agent.prompt } : {}),
       ...(opts.agent.options !== undefined ? { options: opts.agent.options } : {}),
       startedByAgent: opts.agentControlled === true || opts.spawnedBy === 'agent',
-      wokenByMessage: opts.wakeGesture === 'peer-message',
       endsRow: () => failLaunch(launch),
       // T545 E8, F5: read only for a client whose manifest takes instructions. One with a text of its
       // own gets that; the others are told what a Claude session is.
