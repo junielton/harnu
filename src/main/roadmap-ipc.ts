@@ -480,7 +480,7 @@ export async function createCardFile(
  * columns via the SAME `unlink` event the watcher emits for any file leaving
  * `roadmapDir`.
  */
-function archiveDirFor(roadmapDir: string): string {
+export function archiveDirFor(roadmapDir: string): string {
   return path.join(path.dirname(roadmapDir), 'roadmap-archive')
 }
 
