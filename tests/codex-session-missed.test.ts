@@ -372,6 +372,43 @@ describe('a Codex that refuses who answers', () => {
     }
   )
 
+  it.each(['can join it then', 'cannot join it yet'])(
+    'and Harnu could not join it either: tried again when a turn starts, if Harnu %s',
+    async (then) => {
+      await launch()
+      const takes = refusing()
+      const resume = h.codex.scripted('thread/resume')
+      h.codex.on('thread/resume', (c) => (c.params.threadId === 'new-1' ? c.fail('no') : resume(c)))
+      open['new-1'] = {}
+      s.threadStarted('new-1')
+      await vi.waitFor(() => expect(updates()).toHaveLength(1))
+      await tick(10)
+      takes()
+      if (then === 'can join it then') h.codex.on('thread/resume', resume)
+      open['new-1'].status = ACTIVE
+      s.startTurn('new-1', 'n1')
+      await vi.waitFor(() => expect(open['new-1'].reviewer).toBe('user'))
+      expect(told()).toContainEqual(['new-1', expect.objectContaining(MAY)])
+    }
+  )
+
+  it('the terminal goes on to one Harnu hears of meanwhile: nothing is in doubt there', async () => {
+    await launch()
+    const id = idAt(1000)
+    const held: FakeCall[] = []
+    const answer = h.codex.scripted('thread/settings/update')
+    h.codex.on('thread/settings/update', (c) =>
+      c.params.threadId === id ? void held.push(c) : answer(c)
+    )
+    await gap(() => void (open[id] = {}))
+    open['new-2'] = {}
+    s.threadStarted('new-2')
+    await vi.waitFor(() => expect(open['new-2'].reviewer).toBe('user'))
+    held.forEach((c) => c.fail('no'))
+    await tick(20)
+    expect(JSON.stringify(told())).not.toContain('not-all')
+  })
+
   it('one that refuses does not hear it over and over between two turns', async () => {
     await launch()
     refusing()

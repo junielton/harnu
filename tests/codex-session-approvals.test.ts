@@ -201,11 +201,8 @@ describe('a request', () => {
 
     it('the terminal went to another conversation, whose roots Codex has not said yet: no Allow', async () => {
       await asks('docs')
-      let reply: () => void = () => {}
-      h.codex.on(
-        'thread/resume',
-        (c) => void (reply = () => c.reply(h.codex.threadAnswer(String(c.params.threadId))))
-      )
+      // Harnu waits for this before it joins the new one.
+      h.codex.on('thread/settings/update', () => {})
       s.threadStarted('new-1')
       await vi.waitFor(() => expect(h.of('identity.bound').at(-1)!.nativeId).toBe('new-1'))
       await tick(10)
@@ -213,8 +210,6 @@ describe('a request', () => {
       const value = { kind: 'project_roots', subpath: 'docs' }
       const entries = [{ access: 'write', path: { type: 'special', value } }]
       s.askCommand(7, 'new-1', { additionalPermissions: { fileSystem: { entries } } })
-      await tick(10)
-      reply()
       await vi.waitFor(() => expect(rows().length).toBeGreaterThan(before))
       expect(rows().at(-1)!.access).toBe('unreadable')
     })
