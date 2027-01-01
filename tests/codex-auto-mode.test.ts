@@ -56,6 +56,7 @@ beforeEach(async () => {
   refusesToWrite = false
   const line = (m: string): void => void logged.push(m)
   adapter = fakeCodexAdapter(codex, {
+    lookAgainMs: 5,
     trust: {
       ...trustsAll,
       check: async ({ posture }) => {
@@ -372,6 +373,29 @@ describe('who answers in what the operator opens in its terminal', () => {
     for (const id of [idle, worked, last]) {
       await vi.waitFor(() => expect(gotFor(id)).toContainEqual({ threadId: id, ...BY_HAND }))
     }
+  })
+
+  // Codex could not say at first what it is, so it got only the operator as the one who answers.
+  it.each([false, true])('also one Codex describes only later (a turn ran: %s)', async (ran) => {
+    const at = Date.now() + 1000
+    const id = codexId(at, 1)
+    codexRemembers({ 'thr-1': MODEL, [id]: { approvalPolicy: 'never', sandbox: FULL } })
+    let described = false
+    const thread = { id, parentThreadId: null, threadSource: 'user', status: { type: 'idle' } }
+    codex.on('thread/read', (c) =>
+      described ? c.reply({ thread: { ...thread, preview: ran ? 'hi' : '' } }) : c.fail('no')
+    )
+    codex.on('thread/turns/list', (c) =>
+      c.reply({ data: ran ? [{ id: 't', startedAt: at / 1000 + 1 }] : [] })
+    )
+    codex.on('thread/loaded/list', (c) => c.reply({ data: ['thr-1', id] }))
+    await start()
+    codex.live()[0].dropConnections()
+    await vi.waitFor(() =>
+      expect(gotFor(id)).toEqual([{ threadId: id, approvalsReviewer: 'user' }])
+    )
+    described = true
+    await vi.waitFor(() => expect(gotFor(id)).toContainEqual({ threadId: id, ...BY_HAND }))
   })
 
   it('a reconnect changes nothing of it', async () => {
