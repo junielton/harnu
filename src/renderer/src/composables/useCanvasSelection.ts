@@ -1,6 +1,7 @@
 import { ref, type Ref, type ShallowRef } from 'vue'
 import type { Cell, Graph } from '@antv/x6'
 import { isCanvasFrame } from '../components/canvas/canvas-graph'
+import { takeStepOut } from './useCanvasMiddleStep'
 
 /**
  * The canvas pane's selection (design.md §6, "Diagram pane"): the mirror the panel reads, the
@@ -150,6 +151,9 @@ export function useCanvasSelection(options: CanvasSelectionOptions): CanvasSelec
     if (!g) return
     const cells = g.getSelectedCells()
     if (cells.length === 0) return
+    // One shape alone may be a step in the middle: its neighbours are joined (S-10).
+    const [only, more] = cells
+    if (!more && only.isNode() && takeStepOut(g, only)) return
     g.removeCells(cells)
   }
 
