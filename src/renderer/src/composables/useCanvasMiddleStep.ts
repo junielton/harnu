@@ -45,25 +45,22 @@ export function useCanvasMiddleStep(options: {
   hostEl: Ref<HTMLElement | null>
   bodyEl: Ref<HTMLElement | null>
   activeTool: Ref<CanvasTool>
-  selectedIds: Ref<readonly string[]>
   palette: () => CanvasPalette
 }): CanvasMiddleStep {
-  const { graph, hostEl, bodyEl, activeTool, selectedIds } = options
+  const { graph, hostEl, bodyEl, activeTool } = options
   const lit = ref<LitLine | null>(null)
   let held: Held | null = null
 
   const edgeView = (g: Graph, edge: Edge): EdgeView | null =>
     g.findViewByCell(edge) as EdgeView | null
 
-  /** Is `node` a shape with no arrows, about to be dragged with nothing else? */
+  /**
+   * Is `node` a shape with no arrows? Several selected shapes are dragged by their selection box,
+   * never as a node, so a node drag is always of one shape alone.
+   */
   function takes(g: Graph, node: ShapeNode): boolean {
     if (activeTool.value !== 'select' || isCanvasFrame(node)) return false
-    if (g.getConnectedEdges(node)?.length) return false
-    // The other selected shapes move with it. An arrow or a frame in the selection does not.
-    return selectedIds.value.every((id) => {
-      const cell = g.getCellById(id)
-      return id === node.id || !cell?.isNode() || isCanvasFrame(cell)
-    })
+    return !g.getConnectedEdges(node)?.length
   }
 
   /** Every arrow's line as drawn, the one on top last. */

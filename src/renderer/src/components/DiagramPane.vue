@@ -606,10 +606,7 @@ const arrows = useCanvasArrows({
 const { overlay: arrowOverlay, cursor: arrowCursor } = arrows
 
 // A shape dragged onto an arrow becomes its middle step.
-const middleStep = useCanvasMiddleStep({
-  ...{ graph, hostEl, bodyEl, activeTool, selectedIds: selection.selectedIds },
-  palette: () => palette
-})
+const middle = useCanvasMiddleStep({ graph, hostEl, bodyEl, activeTool, palette: () => palette })
 
 const nextStep = useCanvasNextStep({
   graph,
@@ -714,11 +711,11 @@ useCanvasKeys({
   write: arrows.writeSelected,
   arrowDrag: arrows.inFlight,
   gestures: {
-    inFlight: () => gestures.inFlight() || arrows.inFlight() || middleStep.inFlight(),
+    inFlight: () => gestures.inFlight() || arrows.inFlight() || middle.inFlight(),
     cancelGesture: () => {
       cancelGesture()
       arrows.cancel()
-      middleStep.cancel()
+      middle.cancel()
     },
     holdSpace: gestures.holdSpace
   }
@@ -1134,7 +1131,7 @@ async function handleCanvasChanged(payload: { path: string; writerId?: string })
   // The echo of this pane's own Save — it already holds exactly what it wrote.
   if (payload.writerId === writerId) return
   nextStep.discard()
-  middleStep.cancel()
+  middle.cancel()
   if (unsaved.value) {
     staleOnDisk.value = true
     return
@@ -1527,7 +1524,7 @@ useFocusRegion(props.pane.id, rootEl, {
       <CanvasArrowOverlay
         :data="arrowOverlay"
         :ghosts="nextStep.ghosts.value"
-        :lit="middleStep.lit.value"
+        :lit="middle.lit.value"
       />
 
       <!-- Inline rename. Positioned over the node itself rather than in a

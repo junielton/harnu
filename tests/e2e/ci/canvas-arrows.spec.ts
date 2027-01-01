@@ -3842,6 +3842,18 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await onlyMoved(before, 'n-t')
     })
 
+    await test.step('a shape dragged alone lights the line, selected or not', async () => {
+      for (const select of ['n-s', 'n-t']) {
+        await showBoard(board)
+        await page.mouse.click(...xy(centre(await nodeBox(select))))
+        await expect.poll(selectedIds).toEqual([select])
+        await hold('n-s', await under(0))
+        await expect(light, `${select} selected`).toHaveAttribute('data-edge', 'e-1')
+        await page.mouse.move(...xy(await under(40)))
+        await page.mouse.up()
+      }
+    })
+
     await test.step('Esc and a lost pointer put the line out for the rest of the drag', async () => {
       for (const what of ['Esc', 'blur'] as const) {
         await showBoard(board)
