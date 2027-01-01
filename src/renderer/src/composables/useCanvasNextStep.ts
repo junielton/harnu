@@ -11,14 +11,14 @@ import {
 } from '../components/canvas/canvas-next-step'
 import { BOX_RADIUS, type X6CellSpec } from '../components/canvas/canvas-cells'
 import { mintCanvasId, operatorNode, type DrawnRect } from '../components/canvas/canvas-edit'
-import { isCanvasFrame, operatorEdgeSpec } from '../components/canvas/canvas-graph'
 import {
-  arrowLine,
-  linePathData,
-  type LinePath,
-  type LineShape
-} from '../components/canvas/canvas-line'
+  hideCanvasResizeHandles,
+  isCanvasFrame,
+  operatorEdgeSpec
+} from '../components/canvas/canvas-graph'
+import { linePathData, type LinePath } from '../components/canvas/canvas-line'
 import { addInOneStep } from '../components/canvas/canvas-one-step'
+import { previewRoutes } from '../components/canvas/canvas-routing'
 import type { CanvasPalette } from '../components/canvas/canvas-theme'
 import { FRAME_MARGIN, FRAME_MARGIN_TOP } from '../../../main/canvas-layout'
 import type { CanvasNode } from '../../../main/canvas-core'
@@ -60,6 +60,8 @@ interface Held {
   direction: Direction
   shape: 'box' | 'ellipse'
   places: DrawnRect[]
+  /** The lines of their arrows, in board units. */
+  paths: LinePath[]
 }
 
 /** The two strokes of the head: how long, and how far each stands off the line. */
@@ -90,11 +92,6 @@ export function useCanvasNextStep(options: CanvasNextStepOptions): {
     return cell?.isNode() && !isCanvasFrame(cell) ? cell : null
   }
 
-  function lineShapeOf(rect: DrawnRect, kind: string, radius: number): LineShape {
-    const outline = kind === 'ellipse' ? 'ellipse' : kind === 'diamond' ? 'diamond' : 'rect'
-    return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, outline, radius }
-  }
-
   /** The head at the end of a line, on screen: it does not grow with the zoom. */
   function headOf(g: Graph, path: LinePath): string {
     const last = path.segments[path.segments.length - 1]
@@ -110,25 +107,22 @@ export function useCanvasNextStep(options: CanvasNextStepOptions): {
 
   function draw(): void {
     const g = graph.value
-    const source = g && held ? g.getCellById(held.source) : null
-    if (!g || !held || !source?.isNode()) {
+    if (!g || !held) {
       ghosts.value = null
       return
     }
-    const { shape } = held
+    const { shape, paths } = held
     const radius = shape === 'box' ? BOX_RADIUS : 0
-    const from = lineShapeOf(
-      source.getBBox(),
-      options.kindOf(source),
-      Number(source.attr('body/rx') ?? 0)
-    )
     const { tx, ty } = g.translate()
     ghosts.value = {
       transform: `translate(${tx} ${ty}) scale(${g.zoom()})`,
-      ghosts: held.places.map((place) => {
-        const path = arrowLine(from, lineShapeOf(place, shape, radius), { line: 'auto' })
-        return { ...place, shape, radius, line: linePathData(path), head: headOf(g, path) }
-      })
+      ghosts: held.places.map((place, i) => ({
+        ...place,
+        shape,
+        radius,
+        line: linePathData(paths[i]),
+        head: headOf(g, paths[i])
+      }))
     }
   }
 
@@ -151,7 +145,22 @@ export function useCanvasNextStep(options: CanvasNextStepOptions): {
       .map((node) => node.getBBox())
     const places = ghostPlaces(source.getBBox(), made, direction, count, others)
     if (!places) return
-    held = { source: source.id, direction, shape: made.shape, places }
+    const paths = previewRoutes(
+      g,
+      source.id,
+      places.map((place, i) => ({ ...place, id: `ghost-${i}`, shape: made.shape })),
+      (frames) =>
+        frames.map((frame) =>
+          frame.around.includes(source.id)
+            ? {
+                ...frame,
+                ...grownFrame(frame, places, FRAME_MARGIN, FRAME_MARGIN_TOP),
+                around: [...frame.around, ...places.map((_, i) => `ghost-${i}`)]
+              }
+            : frame
+        )
+    )
+    held = { source: source.id, direction, shape: made.shape, places, paths }
     draw()
   }
 
@@ -210,6 +219,8 @@ export function useCanvasNextStep(options: CanvasNextStepOptions): {
       )
     })
     const [first] = nodes
+    // Handles left on the shape the arrows leave would look like a second selection.
+    hideCanvasResizeHandles(g)
     options.selectOnly(g, [first.id])
     // After the render: the panel of the new selection is then where it will be.
     void nextTick(() => {

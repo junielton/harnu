@@ -6879,8 +6879,8 @@ the zoom cluster: `bg-surface`, 1px `--border`, `--shadow-pop`, `--radius`.
   3px from its right edge (`bottom-px`, `right-[3px]`), so it clears the glyph.
 - Lock pressed: closed padlock, `text-accent`. Lock idle: open padlock.
 - **One muted hint line** under the bar for the active tool (`--text-4`, 11px), e.g.
-  Select: "Drag to select · Space+drag to pan · Ctrl+arrow adds the next step" (`⌘` on macOS;
-  "Next step from the keyboard"). It hides once that tool has been used successfully in the
+  Select: "Drag to select · Space+drag to pan · Ctrl+arrow adds the next step" (`⌘` on macOS,
+  see "Next step from the keyboard"). It hides once that tool has been used successfully in the
   pane's lifetime.
 - **Narrow panes.** The canvas is a helper pane and can be ~320px wide. The bar never
   overlaps the zoom cluster and never clips: below the width where both fit on one row,
@@ -7205,9 +7205,12 @@ shape together with its arrow. The places are pure geometry (`canvas/canvas-next
 gesture is `composables/useCanvasNextStep.ts`, and `CanvasArrowOverlay.vue` draws the ghosts, so
 none of them is saved, marks the board unsaved or appears in a picture or an export.
 
-- **Ghost.** The new shape's outline, the elbow line of `arrowLine` (`canvas-line.ts`) and a head
-  of two strokes 9px long: 1.5px, `--text-3`, the whole ghost at 55% opacity, no fill. The stroke
-  and the head are screen pixels; place and size are the board's and follow the zoom.
+- **Ghost.** The new shape's outline, the line the board's router would give the new arrow
+  (`previewRoutes`, `canvas-routing.ts`) and a head of two strokes 9px long: 1.5px, `--text-3`,
+  the whole ghost at 55% opacity, no fill. The stroke and the head are screen pixels; place and
+  size are the board's and follow the zoom. An arrow the router leaves to the library's search
+  for a way round shapes shows as a plain cornered line: that path exists only once the arrow is
+  on the board.
 - **Place**, in board units: 96 from the shape in the direction of travel, 40 between the ghosts
   of a row, and the row centred on the shape, the first one topmost or leftmost.
 - **Count.** One press is one ghost, up to 6. The repeats of a held key are ignored. Another arrow

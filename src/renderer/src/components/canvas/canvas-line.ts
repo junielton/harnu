@@ -176,7 +176,7 @@ function curve(a: LineShape, b: LineShape): LinePath {
 const same = (a: LinePoint, b: LinePoint): boolean => a.x === b.x && a.y === b.y
 
 /** The points of a run of level and upright pieces, without repeats or a turn that does not turn. */
-function turnsOnly(points: readonly LinePoint[]): LinePoint[] {
+export function turnsOnly(points: readonly LinePoint[]): LinePoint[] {
   const out: LinePoint[] = []
   for (const point of points) {
     const last = out.at(-1)
@@ -201,7 +201,7 @@ function toward(from: LinePoint, to: LinePoint, distance: number): LinePoint {
 }
 
 /** A path through `points`, each turn rounded at {@link TURN} or half of the shorter run. */
-function rounded(points: readonly LinePoint[]): LinePath {
+export function rounded(points: readonly LinePoint[]): LinePath {
   const start = points[0]
   const end = points[points.length - 1]
   const segments: LineSegment[] = []

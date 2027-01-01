@@ -19,6 +19,8 @@ import {
   LINE_KINDS,
   linePathData,
   linePoints,
+  rounded,
+  turnsOnly,
   type LineShaping,
   type LinePath,
   type LinePoint,
@@ -420,8 +422,11 @@ function markInFileOrder(graph: Graph, { order, nodeOrder }: Settings): void {
  * Harnu's router counts an arrow with a line as the automatic one it was, so choosing a line moves
  * no other arrow; only its answer for that arrow is left unused.
  */
-function routeCanvas(graph: Graph, now: Settings): void {
-  const { layout, fontFamily, order } = now
+/** What the router reads of a graph: its shapes, its frames and the arrows it routes. */
+function routable(
+  graph: Graph,
+  { fontFamily, order }: Settings
+): { nodes: RouteNode[]; frames: RouteFrame[]; ordered: Edge[]; edges: Edge[] } {
   const nodes: RouteNode[] = []
   const frames: RouteFrame[] = []
   for (const node of graph.getNodes()) {
@@ -431,12 +436,19 @@ function routeCanvas(graph: Graph, now: Settings): void {
       nodes.push(routeNodeOf(node))
     }
   }
-  const byId = new Map(nodes.map((n) => [n.id, n]))
+  const ids = new Set(nodes.map((n) => n.id))
   const ordered = inFileOrder(graph.getEdges(), order)
   const edges = ordered.filter((edge) => {
     if (dataOf(edge).router !== undefined) return false
-    return byId.has(edge.getSourceCellId()) && byId.has(edge.getTargetCellId())
+    return ids.has(edge.getSourceCellId()) && ids.has(edge.getTargetCellId())
   })
+  return { nodes, frames, ordered, edges }
+}
+
+function routeCanvas(graph: Graph, now: Settings): void {
+  const { layout, fontFamily } = now
+  const { nodes, frames, ordered, edges } = routable(graph, now)
+  const byId = new Map(nodes.map((n) => [n.id, n]))
   const lined = new Set<string>()
   const reserved: RouteBox[] = []
   for (const edge of ordered) {
@@ -469,6 +481,74 @@ function routeCanvas(graph: Graph, now: Settings): void {
     if (route && !lined.has(edge.id)) applyRoute(edge, route, byId, frames)
   }
   markInFileOrder(graph, now)
+}
+
+/** The path X6 draws for a route of Harnu's; nothing where the route is left to its search. */
+function routePath(route: Route): LinePath | null {
+  const { kind, start, end } = route
+  if (kind === 'path') {
+    // A turn may repeat a point, which has no corner to round.
+    const points = turnsOnly([start, ...route.turns, end])
+    return rounded(points.length > 1 ? points : [start, end])
+  }
+  if (kind !== 'curve') return null
+  const [x, y] = [(start.x + end.x) / 2, (start.y + end.y) / 2]
+  const level = route.curve === 'H'
+  const c1 = level ? { x, y: start.y } : { x: start.x, y }
+  const c2 = level ? { x, y: end.y } : { x: end.x, y }
+  return { start, end, segments: [{ c1, c2, to: end }], via: [c1, c2] }
+}
+
+/**
+ * The lines the board would give new plain arrows from `source` to shapes that are not on it
+ * yet. `frames` says how the frames will be once those shapes are made. Nothing is written.
+ */
+export function previewRoutes(
+  graph: Graph,
+  source: string,
+  shapes: readonly RouteNode[],
+  frames: (now: RouteFrame[]) => RouteFrame[]
+): LinePath[] {
+  const now = settings.get(graph)
+  if (!now) return []
+  const { layout, fontFamily } = now
+  const found = routable(graph, now)
+  const nodes = [...found.nodes, ...shapes]
+  const reserved: RouteBox[] = []
+  const lined = new Set<string>()
+  for (const edge of found.ordered) {
+    const joined = shapesOf(graph, edge)
+    const shaping = joined && shapingOf(edge)
+    if (!joined || !shaping) continue
+    lined.add(edge.id)
+    const [a, b] = joined.map(lineShape)
+    const box = labelBox(arrowLine(a, b, shaping), arrowOf(edge, fontFamily))
+    if (box) reserved.push(box)
+  }
+  const plain = readCanvasStyle(undefined, EDGE_STYLE_KIND)
+  const look = JSON.stringify(['', plain.tone, plain.stroke, plain.motion])
+  const arrows: RouteArrow[] = found.edges.map((edge) => {
+    const arrow = arrowOf(edge, fontFamily)
+    return lined.has(edge.id) ? { ...arrow, pill: undefined, labelAt: undefined } : arrow
+  })
+  const added = shapes.map((shape) => ({ id: shape.id, source, target: shape.id, look }))
+  const routes = routeArrows({
+    nodes,
+    frames: frames(found.frames),
+    arrows: [...arrows, ...added],
+    reserved,
+    layout
+  })
+  const byId = new Map(routes.map((r) => [r.id, r]))
+  return shapes.map((shape) => {
+    const route = byId.get(shape.id)
+    const path = route && routePath(route)
+    if (path) return path
+    const from = nodes.find((n) => n.id === source)!
+    return arrowLine(lineShape({ ...from, radius: 0 }), lineShape({ ...shape, radius: 0 }), {
+      line: 'elbow'
+    })
+  })
 }
 
 /**
