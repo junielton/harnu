@@ -39,12 +39,16 @@ export interface RouteArrow {
   look: string
   /** The size of its label pill; absent without a label. */
   pill?: { width: number; height: number }
+  /** Where the file says the pill sits; the router then only keeps the other pills clear of it. */
+  labelAt?: number
 }
 export interface RouteInput {
   nodes: readonly RouteNode[]
   frames?: readonly RouteFrame[]
   arrows: readonly RouteArrow[]
   layout?: Layout
+  /** Labels already placed on lines the router does not draw: the other labels keep clear. */
+  reserved?: readonly RouteBox[]
 }
 export interface RouteEnd extends Point {
   side: Side
@@ -806,7 +810,7 @@ function routeRows(input: RouteInput): Route[] {
     if (next.crossed === 0 && next.hidden <= now.hidden && next.hugs < now.hugs) final[i] = next
   }
 
-  const pills = placePills(board, final, arrows)
+  const pills = placePills(board, final, arrows, input.reserved)
   const byId = new Map(final.map((p) => [p.arrow.id, p]))
   return arrows.map((arrow) => {
     const placed = byId.get(arrow.id)!
@@ -819,7 +823,7 @@ function routeRows(input: RouteInput): Route[] {
       ...(placed.kind === 'curve'
         ? { curve: placed.start.side === 'right' ? ('H' as const) : ('V' as const) }
         : {}),
-      labelAt: pills.get(arrow.id) ?? 0.5
+      labelAt: arrow.labelAt ?? pills.get(arrow.id) ?? 0.5
     }
   })
 }
@@ -827,7 +831,7 @@ function routeRows(input: RouteInput): Route[] {
 // ── Pills ─────────────────────────────────────────────────────────────────────
 
 /** The point `ratio` of the way along a polyline, by length. */
-function pointAt(points: readonly Point[], ratio: number): Point {
+export function pointAt(points: readonly Point[], ratio: number): Point {
   const lengths = segmentsOf(points).map(([a, b]) => Math.hypot(b.x - a.x, b.y - a.y))
   let left = lengths.reduce((sum, l) => sum + l, 0) * ratio
   for (const [i, length] of lengths.entries()) {
@@ -849,14 +853,23 @@ const overlaps = (a: RouteBox, b: RouteBox): boolean =>
 function placePills(
   board: Board,
   lines: readonly Placed[],
-  fileOrder: readonly RouteArrow[]
+  fileOrder: readonly RouteArrow[],
+  reserved: readonly RouteBox[] = []
 ): Map<string, number> {
   const out = new Map<string, number>()
-  const taken: RouteBox[] = []
+  const taken: RouteBox[] = [...reserved]
+  // Stored places first, so every other pill keeps clear of them whatever the file's order.
+  for (const arrow of fileOrder) {
+    const line = lines.find((p) => p.arrow.id === arrow.id)!
+    if (!arrow.pill || arrow.labelAt === undefined || line.kind === 'search') continue
+    const centre = pointAt(line.points, arrow.labelAt)
+    const { width, height } = arrow.pill
+    taken.push({ x: centre.x - width / 2, y: centre.y - height / 2, width, height })
+  }
   for (const arrow of fileOrder) {
     const line = lines.find((p) => p.arrow.id === arrow.id)!
     // A line the search draws is not known here, so its pill stays in the middle.
-    if (!arrow.pill || line.kind === 'search') continue
+    if (!arrow.pill || arrow.labelAt !== undefined || line.kind === 'search') continue
     const source = board.nodes.get(arrow.source)!
     const target = board.nodes.get(arrow.target)!
     const { width, height } = arrow.pill
@@ -918,6 +931,7 @@ export function routeArrows(input: RouteInput): Route[] {
   const routes = routeRows({
     nodes: input.nodes.map(flipBox),
     frames: input.frames?.map((f) => ({ ...flipBox(f), name: f.name && flipBox(f.name) })),
+    reserved: input.reserved?.map(flipBox),
     arrows: input.arrows.map((a) => ({
       ...a,
       pill: a.pill && { width: a.pill.height, height: a.pill.width }

@@ -989,13 +989,15 @@ test.describe('canvas tools in the built app (T536 U1 + U2 + U3 + U4, spec §9.3
         expect(await edgeDash(edgeId), 'a styled-by-tone arrow is solid').toBeNull()
 
         // A click on the middle of the arrow selects it, and the panel offers an arrow's
-        // groups only: tone, stroke and motion, no Layers, and no accent tone.
+        // groups only: line, heads, tone, stroke and motion, no Layers, and no accent tone.
         await clickEdge(edgeId)
         if (!(await option('tone', 'amber').isVisible()))
           await pane.getByTestId('canvas-properties-toggle').click()
         await expect(pane.getByTestId('canvas-prop-group-tone')).toBeVisible()
         await expect(pane.getByTestId('canvas-prop-group-stroke')).toBeVisible()
-        expect(await groupKeys(), 'an arrow takes tone, stroke and motion').toEqual([
+        expect(await groupKeys(), 'an arrow takes line, heads, tone, stroke and motion').toEqual([
+          'heads',
+          'line',
           'motion',
           'stroke',
           'tone'
@@ -1059,7 +1061,9 @@ test.describe('canvas tools in the built app (T536 U1 + U2 + U3 + U4, spec §9.3
         if (!(await pane.getByTestId('canvas-layers').isVisible()))
           await pane.getByTestId('canvas-properties-toggle').click()
         await expect(pane.getByTestId('canvas-layers')).toBeVisible()
-        expect(await groupKeys(), 'a mixed selection offers tone and stroke').toEqual([
+        // Canvas shapes S-3: the box's border moves too, so motion is shared with the arrow.
+        expect(await groupKeys(), 'a mixed selection offers tone, stroke and motion').toEqual([
+          'motion',
           'stroke',
           'tone'
         ])
@@ -1489,7 +1493,7 @@ test.describe('canvas boards: labels and fit (canvas map S-1)', () => {
     const lines = (): Promise<(string | null)[]> =>
       Promise.all(
         arrows.map((id) =>
-          behind.locator(`g.x6-edge[data-cell-id="${id}"] path`).nth(1).getAttribute('d')
+          behind.locator(`g.x6-edge[data-cell-id="${id}"] path`).nth(2).getAttribute('d')
         )
       )
     const firstShown = await lines()

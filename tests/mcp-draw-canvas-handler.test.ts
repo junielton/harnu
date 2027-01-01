@@ -467,6 +467,24 @@ describe('drawCanvasHandler — images (§4.6 / §8.3 rule 11)', () => {
     expect(readFileSync(canvasPath, 'utf8')).not.toContain('data:image')
   })
 
+  it('takes an image on a board whose name has a space and an accent', async () => {
+    const src = path.join(folder, 'shot.png')
+    writeFileSync(src, Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+    const res = await drawCanvasHandler(
+      {
+        folder,
+        path: 'docs/canvas/my plan é.harnucanvas.json',
+        images: [src],
+        ops: [{ op: 'add_node', shape: 'box', x: 0, y: 0 }]
+      },
+      ctxFor()
+    )
+    // Named as a paste names them: what an asset file name does not take is replaced.
+    expect(payload(res).assets).toEqual(['assets/my-plan---1.png'])
+    const copied = path.join(folder, 'docs', 'canvas', 'assets', 'my-plan---1.png')
+    expect(readFileSync(copied).length).toBe(4)
+  })
+
   it('refuses a source outside the jail, copies nothing, and writes nothing', async () => {
     const before = readFileSync(canvasPath)
     const outside = path.join(realTmpdir(), `harnu-outside-${process.pid}.png`)
@@ -739,7 +757,10 @@ describe('drawCanvasHandler — T536 U5: arrow style', () => {
     expect(payload(res).edgeStyle).toEqual({
       tone: ['default', 'green', 'amber', 'red', 'blue', 'purple', 'muted'],
       stroke: ['solid', 'dashed', 'dotted'],
-      motion: ['none', 'flow']
+      motion: ['none', 'flow'],
+      line: ['auto', 'straight', 'curve', 'elbow'],
+      startHead: ['none', 'arrow', 'triangle', 'circle', 'diamond', 'bar'],
+      endHead: ['none', 'arrow', 'triangle', 'circle', 'diamond', 'bar']
     })
   })
 
@@ -919,5 +940,80 @@ describe('drawCanvasHandler — canvas map S-4: the picture in the answer', () =
     expect(again.content[1]).toMatchObject({ type: 'image' })
     expect(commands.filter((c) => c === 'canvas.picture')).toHaveLength(1)
     expect(readFileSync(canvasPath).equals(bytes)).toBe(true)
+  })
+})
+
+describe('drawCanvasHandler — pathsReset', () => {
+  const box = (id: string, x: number): CanvasDocument['nodes'][number] => ({
+    id,
+    shape: 'box',
+    x,
+    y: 0,
+    width: 120,
+    height: 60,
+    label: id,
+    origin: 'agent'
+  })
+  const arrow = (
+    id: string,
+    source: string,
+    target: string,
+    path?: Record<string, unknown>
+  ): CanvasDocument['edges'][number] => ({
+    id,
+    source,
+    target,
+    label: id,
+    origin: 'agent',
+    ...(path ? { props: { path } } : {})
+  })
+  const write = (edges: CanvasDocument['edges']): void =>
+    writeFileSync(
+      canvasPath,
+      serializeCanvasDocument({
+        ...SEED,
+        nodes: [box('a', 0), box('b', 300), box('c', 600)],
+        edges
+      }),
+      'utf8'
+    )
+  const paths = (): unknown[] =>
+    (JSON.parse(readFileSync(canvasPath, 'utf8')) as CanvasDocument).edges.map(
+      (e) => e.props?.path ?? null
+    )
+
+  const SHAPED = [
+    arrow('bent', 'a', 'b', { labelAt: 0.2, bends: [{ x: 200, y: 90 }] }),
+    arrow('run', 'b', 'c', { labelAt: 0.4, runs: [{ axis: 'h', at: 90, moved: true }] }),
+    arrow('placed', 'a', 'c', { labelAt: 0.6 })
+  ]
+
+  it('lists exactly the arrows that lost a hand-made path, and the file has none', async () => {
+    write(SHAPED)
+
+    const res = await drawCanvasHandler({ folder, layout: 'auto' }, ctxFor())
+
+    expect(payload(res).pathsReset).toEqual(['bent', 'run'])
+    expect(paths()).toEqual([null, null, { labelAt: 0.6 }])
+  })
+
+  it('is empty when a layout took no path away', async () => {
+    write([SHAPED[2]])
+
+    const res = await drawCanvasHandler({ folder, layout: 'auto' }, ctxFor())
+
+    expect(payload(res).pathsReset).toEqual([])
+  })
+
+  it('is not in the answer of a call without `layout`, and no path is touched', async () => {
+    write(SHAPED)
+
+    const res = await drawCanvasHandler(
+      { folder, ops: [{ op: 'update_node', id: 'a', label: 'again' }] },
+      ctxFor()
+    )
+
+    expect(payload(res)).not.toHaveProperty('pathsReset')
+    expect(paths()).toEqual(SHAPED.map((e) => e.props!.path))
   })
 })

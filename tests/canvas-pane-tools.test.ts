@@ -746,8 +746,20 @@ describe('DiagramPane tools — Arrow', () => {
 
   const newEdges = (doc: CanvasDocument): CanvasDocument['edges'] =>
     doc.edges.filter((e) => e.id !== 'e-1')
-  const preview = (w: VueWrapper): boolean =>
-    w.find('[data-testid="diagram-arrow-preview"]').exists()
+  /** The arrow being drawn: a real one on the board, in the graph only during the drag. */
+  const draft = (w: VueWrapper): Element | null =>
+    w.element.querySelector('g.x6-edge[data-cell-id="harnu-draft-arrow"]')
+  const preview = (w: VueWrapper): boolean => draft(w) !== null
+  // X6 paints and removes a view from a queue on a timer, which a fixed number of ticks may
+  // not outlast: wait for the state itself.
+  const painted = (w: VueWrapper): Promise<void> =>
+    settleUntil(() => !!draft(w)?.querySelector('path[marker-end]'))
+  // Saying there is none has to give it time to appear first: the wait below ends at once when
+  // nothing is there yet.
+  const cleared = async (w: VueWrapper): Promise<void> => {
+    await settle()
+    await settleUntil(() => !preview(w))
+  }
 
   /** Press on `from`'s node, move through the midpoint, release on `to`'s element. */
   function dragArrow(
@@ -846,25 +858,21 @@ describe('DiagramPane tools — Arrow', () => {
     expect(w.find('[data-testid="diagram-dirty-dot"]').exists()).toBe(false)
   })
 
-  it('the preview line is shown mid-drag, from the source centre, and gone after the release', async () => {
+  it('the arrow itself is drawn mid-drag, up to the pointer, and gone after the release', async () => {
     const w = await mountPaneReady(BOARD)
     await armArrow(w)
     down(nodeEl(w, 'n-a'), IN_A)
     move([200, 150])
-    await settle()
-    const line = w.find('[data-testid="diagram-arrow-preview"] line')
-    expect(line.exists()).toBe(true)
-    // n-a is 40,40 132×52 → centre (106, 66); the pointer is at (200, 150).
-    // The body sits at the jsdom origin, so body coordinates are client ones.
-    expect(Number(line.attributes('x1'))).toBeCloseTo(106)
-    expect(Number(line.attributes('y1'))).toBeCloseTo(66)
-    expect(Number(line.attributes('x2'))).toBeCloseTo(200)
-    expect(Number(line.attributes('y2'))).toBeCloseTo(150)
-    // An overlay, never a cell: nothing entered the graph, so nothing is dirty.
+    await painted(w)
+    const line = draft(w)?.querySelector('path[marker-end]')
+    // X6 ends the line under the head, a little short of the pointer.
+    const [x, y] = line!.getAttribute('d')!.split(' ').slice(-2).map(Number)
+    expect(Math.hypot(x - 200, y - 150)).toBeLessThan(3)
+    // A preview, not an edit: nothing is dirty.
     expect(w.find('[data-testid="diagram-dirty-dot"]').exists()).toBe(false)
 
     up([200, 150])
-    await settle()
+    await cleared(w)
     expect(preview(w)).toBe(false)
   })
 
@@ -873,10 +881,10 @@ describe('DiagramPane tools — Arrow', () => {
     await armArrow(w)
     down(nodeEl(w, 'n-a'), IN_A)
     move(IN_C)
-    await settle()
+    await painted(w)
     expect(preview(w)).toBe(true)
     key('Escape')
-    await settle()
+    await cleared(w)
     expect(preview(w)).toBe(false)
     // The gesture was cancelled, not the tool: Esc's first job is the gesture.
     expect(pressed(w)).toEqual(['arrow'])
@@ -894,7 +902,7 @@ describe('DiagramPane tools — Arrow', () => {
     move(IN_C)
     await settle()
     window.dispatchEvent(new Event('blur'))
-    await settle()
+    await cleared(w)
     expect(preview(w)).toBe(false)
     up(IN_C)
     await settle()
@@ -908,7 +916,7 @@ describe('DiagramPane tools — Arrow', () => {
     move(IN_C)
     await settle()
     key('v')
-    await settle()
+    await cleared(w)
     expect(preview(w)).toBe(false)
     up(IN_C)
     await settle()
@@ -927,7 +935,7 @@ describe('DiagramPane tools — Arrow', () => {
     nodeEl(w, 'n-c').dispatchEvent(
       new MouseEvent('mouseup', { bubbles: true, button: 0, clientX: IN_C[0], clientY: IN_C[1] })
     )
-    await settle()
+    await cleared(w)
     expect(preview(w)).toBe(false)
     expect(w.find('[data-testid="diagram-dirty-dot"]').exists()).toBe(false)
   })
@@ -938,7 +946,7 @@ describe('DiagramPane tools — Arrow', () => {
     await armArrow(w)
     down(nodeEl(w, 'n-a'), IN_A)
     move(IN_C)
-    await settle()
+    await painted(w)
     expect(preview(w)).toBe(true)
     // An agent's write lands on a clean board: n-a (and e-1, which needs it) is gone.
     canvasRead.mockResolvedValueOnce({
@@ -974,12 +982,61 @@ describe('DiagramPane tools — Arrow', () => {
     expect(w.find('[data-testid="diagram-dirty-dot"]').exists()).toBe(false)
   })
 
+  it('a click between two close shapes joins nothing: an arrow takes a drag', async () => {
+    // A 28px gap: from its middle each shape is within the reach of an end.
+    canvasRead.mockImplementationOnce(async (p: string) => ({
+      ok: true as const,
+      path: p,
+      doc: {
+        ...DOC,
+        nodes: [...DOC.nodes, { ...DOC.nodes[0], id: 'n-x', x: 200, label: 'Cache' }]
+      }
+    }))
+    const w = await mountPaneReady([...BOARD, 'n-x'])
+    await armArrow(w)
+    down(svgOf(w), [186, 66])
+    up([186, 66])
+    await settle()
+    expect(w.find('[data-testid="diagram-dirty-dot"]').exists()).toBe(false)
+    expect(pressed(w)).toEqual(['arrow'])
+  })
+
+  it('a click on an end dot moves nothing, with another shape nearer to the pointer', async () => {
+    // A 16px gap: 9px off n-a's side is nearer to n-x.
+    canvasRead.mockImplementationOnce(async (p: string) => ({
+      ok: true as const,
+      path: p,
+      doc: {
+        ...DOC,
+        nodes: [...DOC.nodes, { ...DOC.nodes[0], id: 'n-x', x: 188, label: 'Cache' }]
+      }
+    }))
+    const w = await mountPaneReady([...BOARD, 'n-x'])
+    pinBody(w, 1000, 800)
+    focusPane(w)
+    const line = nodeEl(w, 'e-1')
+    const from = line.querySelector('path[marker-end]')!.getAttribute('d')!.split(' ')
+    const start: [number, number] = [Number(from[1]), Number(from[2])]
+    down(line, start)
+    up(start)
+    await settle()
+    // The dot is selected with the arrow; the line starts on one of n-a's sides.
+    const dot = w.find('[data-testid="canvas-end-dot"][data-end="source"]')
+    expect(dot.exists()).toBe(true)
+    const at: [number, number] = [Number(dot.attributes('cx')), Number(dot.attributes('cy'))]
+    expect(at[0]).toBeCloseTo(172, 0)
+    down(line, [at[0] + 9, at[1]])
+    up([at[0] + 9, at[1]])
+    await settle()
+    expect(w.find('[data-testid="diagram-dirty-dot"]').exists()).toBe(false)
+  })
+
   it('a press on blank board in Arrow shows nothing and creates nothing', async () => {
     const w = await mountPaneReady(BOARD)
     await armArrow(w)
     down(svgOf(w), [600, 500])
     move([340, 220])
-    await settle()
+    await cleared(w)
     expect(preview(w)).toBe(false)
     up([340, 220])
     await settle()
@@ -1003,7 +1060,7 @@ describe('DiagramPane tools — Arrow', () => {
     edge.dispatchEvent(
       new MouseEvent('click', { bubbles: true, button: 0, clientX: 250, clientY: 150 })
     )
-    await settle()
+    await cleared(w)
     expect(preview(w)).toBe(false)
     // Delete removes whatever is selected: still n-c, never the edge.
     key('Delete')

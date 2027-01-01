@@ -71,8 +71,9 @@ const AT: Record<string, [number, number]> = {
   'n-a': [100, 60],
   'n-b': [380, 220],
   'n-m': [700, 100],
-  'e-1': [304, 142],
-  'e-2': [250, 150]
+  // On the drawn lines: a press is read by how near it lands to each one.
+  'e-1': [245, 145],
+  'e-2': [250, 282]
 }
 
 /** Two palettes, as two themes would resolve them. Every value is distinct. */
@@ -229,7 +230,8 @@ describe('DiagramPane arrow styles — the panel for a selected arrow (T536 U5)'
     await select(w, 'e-1')
     expect(selectedIds(w)).toEqual(['e-1'])
     expect(panel(w)).toBe(true)
-    expect(groups(w)).toEqual(['tone', 'stroke', 'motion'])
+    // The line comes first, then the group the two heads share.
+    expect(groups(w)).toEqual(['line', 'heads', 'tone', 'stroke', 'motion'])
     expect(layersShown(w)).toBe(false)
 
     const tones = w.findAll('[data-testid^="canvas-prop-tone-"]')
@@ -350,7 +352,7 @@ describe('DiagramPane arrow styles — Review Focus 3: nodes and arrows together
     const w = await mountPaneReady(BOARD)
     await select(w, 'n-a', 'e-1')
     expect(selectedIds(w)).toEqual(['e-1', 'n-a'])
-    expect(groups(w)).toEqual(['tone', 'stroke'])
+    expect(groups(w)).toEqual(['tone', 'stroke', 'motion'])
     expect(layersShown(w)).toBe(true)
     expect(has(w, 'canvas-prop-tone-accent')).toBe(false)
     expect(w.findAll('[data-testid^="canvas-prop-strokeWidth-"]')).toHaveLength(0)

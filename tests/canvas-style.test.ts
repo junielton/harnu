@@ -94,7 +94,8 @@ describe('styleKeysFor', () => {
       'corners',
       'fontSize',
       'align',
-      'opacity'
+      'opacity',
+      'motion'
     ])
     expect(styleKeysFor('ellipse')).not.toContain('corners')
     expect(styleKeysFor('text')).toEqual(['tone', 'fontSize', 'align', 'opacity'])
@@ -242,14 +243,26 @@ describe('arrow styles — the pseudo-kind (T536 U5)', () => {
   const TONES = ['default', 'green', 'amber', 'red', 'blue', 'purple', 'muted']
   const STROKES = ['solid', 'dashed', 'dotted']
   const MOTIONS = ['none', 'flow']
+  const HEADS = ['none', 'arrow', 'triangle', 'circle', 'diamond', 'bar']
+  const LINES = ['auto', 'straight', 'curve', 'elbow']
 
   it('styleOptionsFor an arrow is its own table, with no accent tone', () => {
     expect(styleOptionsFor(EDGE_STYLE_KIND)).toEqual({
       tone: TONES,
       stroke: STROKES,
-      motion: MOTIONS
+      motion: MOTIONS,
+      line: LINES,
+      startHead: HEADS,
+      endHead: HEADS
     })
-    expect(styleKeysFor(EDGE_STYLE_KIND)).toEqual(['tone', 'stroke', 'motion'])
+    expect(styleKeysFor(EDGE_STYLE_KIND)).toEqual([
+      'tone',
+      'stroke',
+      'motion',
+      'line',
+      'startHead',
+      'endHead'
+    ])
   })
 
   it('styleOptionsFor a shape is its keys with the full value lists, and {} for the rest', () => {
@@ -264,7 +277,8 @@ describe('arrow styles — the pseudo-kind (T536 U5)', () => {
   it('sharedStyleOptions intersects the values, not only the keys (Review Focus 3)', () => {
     expect(sharedStyleOptions(['box', EDGE_STYLE_KIND])).toEqual({
       tone: ['default', 'green', 'amber', 'red', 'blue', 'purple', 'muted'],
-      stroke: ['solid', 'dashed', 'dotted']
+      stroke: ['solid', 'dashed', 'dotted'],
+      motion: ['none', 'flow']
     })
     expect(sharedStyleOptions(['text', EDGE_STYLE_KIND])).toEqual({ tone: TONES })
     expect(sharedStyleOptions(['harnu/mockup-card', EDGE_STYLE_KIND])).toEqual({})
@@ -284,8 +298,17 @@ describe('arrow styles — the pseudo-kind (T536 U5)', () => {
   })
 
   it('sharedStyleKeys is the keys of sharedStyleOptions', () => {
-    expect(sharedStyleKeys(['box', EDGE_STYLE_KIND])).toEqual(['tone', 'stroke'])
-    expect(sharedStyleKeys([EDGE_STYLE_KIND])).toEqual(['tone', 'stroke', 'motion'])
+    // Canvas shapes S-3: the border of a box moves too, so motion is shared with arrows.
+    expect(sharedStyleKeys(['box', EDGE_STYLE_KIND])).toEqual(['tone', 'stroke', 'motion'])
+    expect(sharedStyleKeys(['text', EDGE_STYLE_KIND])).toEqual(['tone'])
+    expect(sharedStyleKeys([EDGE_STYLE_KIND])).toEqual([
+      'tone',
+      'stroke',
+      'motion',
+      'line',
+      'startHead',
+      'endHead'
+    ])
   })
 
   it('readCanvasStyle on an arrow ignores a value the arrow table lacks', () => {
@@ -310,7 +333,10 @@ describe('arrow styles — the pseudo-kind (T536 U5)', () => {
     expect(Object.keys(panelValues([{ kind: EDGE_STYLE_KIND }]))).toEqual([
       'tone',
       'stroke',
-      'motion'
+      'motion',
+      'line',
+      'startHead',
+      'endHead'
     ])
     expect(
       panelValues([{ kind: EDGE_STYLE_KIND, props: { style: { tone: 'green' } } }, { kind: 'box' }])

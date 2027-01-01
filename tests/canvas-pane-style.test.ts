@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import type { VueWrapper } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import type { CanvasDocument } from '../src/main/canvas-core'
+import { pasteIntoCanvas } from '../src/main/canvas-paste'
 import CanvasPropertiesPanel from '../src/renderer/src/components/CanvasPropertiesPanel.vue'
 import { stylePanelTop } from '../src/renderer/src/components/canvas/canvas-style'
 import { MOCKUP_CARD_SHAPE } from '../src/renderer/src/components/canvas/shapes/mockup-card'
@@ -25,6 +26,8 @@ import {
 } from './helpers/canvas-pane-harness'
 
 installJsdomSvgShim()
+
+vi.mock('electron', () => ({ ipcMain: { handle: (): void => {}, on: (): void => {} } }))
 
 /**
  * T536 U3 — the properties panel wired into the canvas pane: what it shows for a
@@ -133,6 +136,7 @@ beforeEach(() => {
   canvasRead.mockImplementation(async (p: string) => ({ ok: true, path: p, doc: DOC }))
   const api = {
     canvasRead,
+    canvasPaste: pasteIntoCanvas,
     canvasWrite,
     markdownRead: vi.fn(async () => ({ ok: false as const, code: 'not-found', error: 'x' })),
     canvasWatchStart: vi.fn(async () => undefined),
@@ -332,10 +336,10 @@ describe('DiagramPane properties panel — when it shows', () => {
 
     // A box, an ellipse and the edge. T536 U5 changed this ON PURPOSE: the arrow used to
     // be ignored by the style groups (so the groups were the box and ellipse's); now it
-    // counts, and only what an arrow takes is shared: tone and stroke.
+    // counts, and only what an arrow takes is shared: tone, stroke and motion.
     await select(w, 'n-a', 'n-e', 'e-1')
     expect(selectedIds(w)).toEqual(['e-1', 'n-a', 'n-e'])
-    expect(groups(w)).toEqual(['tone', 'stroke'])
+    expect(groups(w)).toEqual(['tone', 'stroke', 'motion'])
 
     await pick(w, 'tone', 'red')
     const doc = await saveAndRead(w)
@@ -377,7 +381,8 @@ describe('DiagramPane properties panel — when it shows', () => {
     await select(w, 'e-1')
     expect(selectedIds(w)).toEqual(['e-1'])
     expect(panel(w)).toBe(true)
-    expect(groups(w)).toEqual(['tone', 'stroke', 'motion'])
+    // The line comes first, then the group the two heads share.
+    expect(groups(w)).toEqual(['line', 'heads', 'tone', 'stroke', 'motion'])
     expect(layers(w)).toBe(false)
   })
 

@@ -188,7 +188,7 @@ async function paneDrawing(): Promise<Drawing> {
     }
     const routes: Record<string, { x: number; y: number }[]> = {}
     for (const edge of pane.querySelectorAll('g.x6-edge')) {
-      const d = edge.querySelectorAll('path')[1].getAttribute('d') ?? ''
+      const d = edge.querySelectorAll('path')[2].getAttribute('d') ?? ''
       routes[edge.getAttribute('data-cell-id')!] = [...d.matchAll(/[MLCQ]([^MLCQZ]*)/g)].map(
         ([, body]) => {
           const nums = body

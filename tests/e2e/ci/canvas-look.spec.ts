@@ -762,7 +762,7 @@ async function framePaint(id: string): Promise<{ dash: string | null }> {
 }
 
 const edgeLine = (id: string): Locator =>
-  page.locator(`[data-testid="diagram-pane"] g.x6-edge[data-cell-id="${id}"] path`).nth(1)
+  page.locator(`[data-testid="diagram-pane"] g.x6-edge[data-cell-id="${id}"] path`).nth(2)
 
 async function pathD(id: string): Promise<string> {
   return (await edgeLine(id).getAttribute('d')) ?? ''

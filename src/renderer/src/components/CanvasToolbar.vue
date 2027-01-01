@@ -18,6 +18,7 @@ import {
   Type
 } from '@lucide/vue'
 import { CANVAS_TOOLS, LOCK_KEY, type CanvasTool } from './canvas/canvas-tools'
+import { isMac } from '../lib/platform'
 
 const props = defineProps<{
   tool: CanvasTool
@@ -80,6 +81,9 @@ const showHint = computed(() => !props.used.has(props.tool))
 const BTN = 'relative grid h-7 w-7 place-items-center rounded-sm transition-colors'
 const ACTIVE = 'bg-accent-soft text-accent'
 const IDLE = 'text-text-3 hover:bg-surface-2 hover:text-text'
+
+/** The modifier the Select hint names for the next step from the keyboard. */
+const MOD_KEY = isMac ? '⌘' : 'Ctrl'
 </script>
 
 <template>
@@ -144,7 +148,7 @@ const IDLE = 'text-text-3 hover:bg-surface-2 hover:text-text'
       data-testid="canvas-tool-hint"
       class="max-w-full px-1 text-caption text-text-4"
     >
-      {{ $t(`diagramPane.toolHint.${tool}`) }}
+      {{ $t(`diagramPane.toolHint.${tool}`, { mod: MOD_KEY }) }}
     </p>
   </div>
 </template>

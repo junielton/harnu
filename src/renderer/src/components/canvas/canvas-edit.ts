@@ -22,7 +22,7 @@ import { CANVAS_LOAD_Z, liveStackOrder, savedZIndexes } from './canvas-layers'
  * ## Two decisions this module encodes, both load-bearing
  *
  * **1. The `origin` stamp is never defaulted, in either direction (§4.4).**
- * Every creation path here — {@link operatorNode}, {@link duplicateOperatorNode},
+ * Every creation path here — {@link operatorNode},
  * {@link operatorEdgeData} — stamps `"operator"` at creation. On the way back
  * out, {@link buildCanvasDocumentFromCells} reads the stamp from the cell's
  * `data` and passes it through UNCHANGED, including when it is absent: a cell
@@ -31,20 +31,15 @@ import { CANVAS_LOAD_Z, liveStackOrder, savedZIndexes } from './canvas-layers'
  * would quietly claim the operator drew something they did not, which is
  * precisely the answer the field exists to give.
  *
- * **2. The DOCUMENT stays the author of an edge label (carried finding).**
+ * **2. An edge's label is `data.label`, never `labels[]` (carried finding).**
  * X6 stores an edge label in a differently-shaped `labels[]` array, and
  * `canvas-core.ts` reads an edge's label straight from `raw.label` — in-spec,
- * because §4.5 scopes normalization to NODES. U2 kept that safe by rendering
- * `labels[]` from the document and never reading it back. U3 keeps the same
- * property: the pane offers no edge-label editing, and
- * {@link buildCanvasDocumentFromCells} takes an edge's label from the cell's
- * `data.label` — the document's own copy, carried through the graph by
- * `toX6Edge` (U4), so an arrow restored by undo after a Save is not stripped —
- * and falls back to the BASE DOCUMENT by id, never to `labels[]`. So an
- * agent-written edge label survives an operator's Save untouched, and no rename
- * can ever reach `labels[]` to go stale there. A node label — which the operator
- * CAN edit — goes the other way: it is normalized out of the graph across both
- * attribute paths by {@link normalizeCellLabel}, exactly as §4.5 requires.
+ * because §4.5 scopes normalization to NODES. `labels[]` is drawn from
+ * `data.label` and never read back. `data.label` is what `toX6Edge` carries through
+ * the graph and what writing on the arrow changes, so there is no fallback to the
+ * base document: a label removed by hand stays removed. A node label goes the other
+ * way: it is normalized out of the graph across both attribute paths by
+ * {@link normalizeCellLabel}, exactly as §4.5 requires.
  */
 
 /**
@@ -296,30 +291,6 @@ export function operatorImageNode(
 }
 
 /**
- * A copy of `source`, offset and re-identified. **Stamped `operator`, not
- * inherited** — duplicating an agent's box produces the operator's box, because
- * the stamp is creation provenance and the operator is who created THIS one.
- * Inheriting `agent` here would be the subtle version of the same lie
- * defaulting a missing stamp would tell.
- */
-export function duplicateOperatorNode(
-  source: CanvasNodeDraft,
-  taken: ReadonlySet<string>
-): CanvasNode {
-  return {
-    id: mintCanvasId('n', taken),
-    shape: source.shape,
-    x: source.x + DUPLICATE_OFFSET,
-    y: source.y + DUPLICATE_OFFSET,
-    width: source.width ?? DEFAULT_NODE_SIZE.width,
-    height: source.height ?? DEFAULT_NODE_SIZE.height,
-    ...(source.label === undefined ? {} : { label: source.label }),
-    origin: OPERATOR_ORIGIN,
-    ...(source.props === undefined ? {} : { props: source.props })
-  }
-}
-
-/**
  * The `data` bag every operator-drawn EDGE is born with. X6 mints the edge
  * itself (the `connecting.createEdge` hook fires mid-gesture, before there is a
  * document to mint an id against), so this is the one creation path where all
@@ -383,7 +354,11 @@ export function nodeDraftFromCell(
     y: typeof position.y === 'number' ? position.y : (base?.y ?? 0),
     ...(typeof size.width === 'number' ? { width: size.width } : {}),
     ...(typeof size.height === 'number' ? { height: size.height } : {}),
-    ...(label === undefined ? {} : { label }),
+    // A cell always carries a label, `''` when it has none: a node the file has without one
+    // (a session's card) must not gain it on a Save.
+    ...(label === undefined || (label === '' && base !== undefined && base.label === undefined)
+      ? {}
+      : { label }),
     ...readOrigin(data),
     // zIndex is the BASE document's only: the z a cell renders at is never written
     // (it would add a field to every node on the first Save). The stacking order
@@ -394,16 +369,15 @@ export function nodeDraftFromCell(
   }
 }
 
-function edgeFromCell(cell: Record<string, unknown>, base?: CanvasEdge): CanvasEdgeDraft {
+/**
+ * An arrow is read from its cell alone, with no look at the base document: `toX6Edge` mirrors
+ * the file's label, router and props into the cell's data, so that data is complete, and one
+ * removed by hand stays removed.
+ */
+function edgeFromCell(cell: Record<string, unknown>): CanvasEdgeDraft {
   const data = readData(cell)
-  // `toX6Edge` mirrors the document's label, router and props into `data`, so an
-  // arrow absent from `base` (restored by undo after a Save) keeps them. The base
-  // only fills in what a cell's data lacks.
-  const label = typeof data.label === 'string' ? data.label : base?.label
-  const router = typeof data.router === 'string' ? data.router : base?.router
-  // No base fallback for props: every edge cell is rendered by `toX6Edge` or minted
-  // by `operatorEdgeSpec`, so its data is complete, and a reset-to-default (U5)
-  // must be able to remove them.
+  const label = typeof data.label === 'string' ? data.label : undefined
+  const router = typeof data.router === 'string' ? data.router : undefined
   const props = isPlainObject(data.props) ? (data.props as Record<string, unknown>) : undefined
   return {
     id: String(cell.id),
@@ -449,7 +423,7 @@ function stackNodes(
 /**
  * `graph.toJSON().cells` → the document to hand the confined writer (§7.2
  * steps 1–3). `base` supplies everything the graph does not carry — `meta`, the
- * unknown top-level keys §4.3 promises to preserve, edge labels, routers, and
+ * unknown top-level keys §4.3 promises to preserve, the order of the file, and
  * the original per-node `zIndex`. `nowIso` is passed IN rather than read from
  * the clock, so this stays pure and a test can pin the bytes exactly.
  *
@@ -468,7 +442,10 @@ export function buildCanvasDocumentFromCells(
   rawCells: readonly unknown[],
   base: CanvasDocument,
   nowIso: string,
-  stack: CanvasStackMode = 'save'
+  stack: CanvasStackMode = 'save',
+  /** What the copies on the board were made from, by their own ids: the file of an element it
+   *  does not hold yet. */
+  copies: ReadonlyMap<string, CanvasNode> = new Map()
 ): CanvasDocumentDraft {
   const cells = rawCells.filter(isPlainObject)
   const nodeCells = new Map<string, Record<string, unknown>>()
@@ -480,7 +457,6 @@ export function buildCanvasDocumentFromCells(
   }
 
   const baseNodes = new Map(base.nodes.map((n) => [n.id, n]))
-  const baseEdges = new Map(base.edges.map((e) => [e.id, e]))
 
   const nodes: CanvasNodeDraft[] = []
   const seenNodes = new Set<string>()
@@ -492,7 +468,7 @@ export function buildCanvasDocumentFromCells(
   }
   for (const [id, cell] of nodeCells) {
     if (seenNodes.has(id)) continue
-    nodes.push(nodeDraftFromCell(cell, baseNodes.get(id)))
+    nodes.push(nodeDraftFromCell(cell, baseNodes.get(id) ?? copies.get(id)))
   }
 
   const edges: CanvasEdgeDraft[] = []
@@ -500,12 +476,12 @@ export function buildCanvasDocumentFromCells(
   for (const e of base.edges) {
     const cell = edgeCells.get(e.id)
     if (!cell) continue
-    edges.push(edgeFromCell(cell, e))
+    edges.push(edgeFromCell(cell))
     seenEdges.add(e.id)
   }
   for (const [id, cell] of edgeCells) {
     if (seenEdges.has(id)) continue
-    edges.push(edgeFromCell(cell, baseEdges.get(id)))
+    edges.push(edgeFromCell(cell))
   }
 
   stackNodes(nodes, nodeCells, stack)
