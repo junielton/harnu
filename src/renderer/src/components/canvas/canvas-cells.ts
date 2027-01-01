@@ -410,7 +410,8 @@ function contentBox(
               outline: palette.border2,
               name: palette.text2,
               glyph: palette.text3,
-              font: palette.fontSans
+              font: palette.fontSans,
+              ground: body.fill ?? palette.surface
             },
             opacity
           )

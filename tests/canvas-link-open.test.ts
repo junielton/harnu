@@ -102,7 +102,7 @@ describe('opening a link', () => {
     await press('file', 'b', { status: 'ok', path: '/real/flow.harnucanvas.json' })
     await press('url', 'https://example.com', { status: 'ok', url: 'https://example.com/' })
     expect(did()).toEqual([
-      ['openCard', board.folder, 'search-box', 'T102'],
+      ['openCard', board.folder, 'search-box', 'T102', { justFound: true }],
       ['markdown', board.folder, '/real/docs/plan.md', board.folder],
       ['canvas', board.folder, '/real/flow.harnucanvas.json', board.folder],
       [

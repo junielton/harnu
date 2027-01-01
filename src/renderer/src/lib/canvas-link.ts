@@ -106,7 +106,8 @@ export async function openBoardLink(link: LinkRef, board: LinkBoard): Promise<vo
   if (kind === 'card' && found.elsewhere) {
     say('otherProject')
   } else if (kind === 'card' && found.slug) {
-    useRoadmapStore().openCard(folder, found.slug, ref)
+    // The main process has just read this card: the board may be a moment behind.
+    useRoadmapStore().openCard(folder, found.slug, ref, { justFound: true })
   } else if (kind === 'pr' && found.url) {
     // The stack's own card, when it holds the request as open; nothing is looked up for it.
     const ofStack = !found.elsewhere && usePrStackStore().holdsOpenPr(folder, Number(ref))

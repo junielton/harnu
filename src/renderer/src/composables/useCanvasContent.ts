@@ -53,6 +53,8 @@ export function useCanvasContent(options: {
   tool: () => string
   board: () => LinkBoard
   keepSelection: () => void
+  paneId: () => string
+  shown: () => boolean
 }): {
   /** `null` unless everything selected is a box. */
   content: ComputedRef<CanvasContentState | null>

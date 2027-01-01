@@ -19,13 +19,15 @@ vi.mock('../src/main/markdown-read', async (importOriginal) => {
 })
 
 import {
+  canvasLinkStatus,
+  watchCanvasLinks,
   listFolderFiles,
   lookupCanvasLinks,
   linkMatches,
   searchCanvasLinks,
   type LinkAnswer
 } from '../src/main/canvas-links'
-import { clearRootCache } from '../src/main/data-dir'
+import { clearRootCache, setLazyDataDirMigration } from '../src/main/data-dir'
 import { realTmpdir } from './helpers/tmp'
 
 /**
@@ -498,5 +500,46 @@ describe('the search', () => {
     // One key's worth of work on the main thread. Measured well under this; the bound is for a busy
     // machine.
     expect(took).toBeLessThan(500)
+  })
+})
+
+/** S-3's leftover R2-1: looking a link up must write nothing, in the pane's folder or the board's. */
+describe('looking a link up writes nothing', () => {
+  beforeEach(() => setLazyDataDirMigration(true))
+  afterEach(() => {
+    canvasLinkStatus.closeAll()
+    setLazyDataDirMigration(false)
+  })
+
+  const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 200))
+  /** A card in the data folder of an earlier version. */
+  const oldCard = (root: string): void =>
+    put(
+      join(root, '.capy', 'memory', 'roadmap', 't9.md'),
+      '---\nid: T9\ntitle: Old\nstatus: review\n---\n'
+    )
+
+  it('a forged pane folder keeps its old data folder as it is', async () => {
+    const other = join(base, 'other')
+    oldCard(other)
+    card(repo, 'roadmap', 't1', 'T1', 'One')
+    await lookupCanvasLinks(board, [{ kind: 'card', ref: 'T1' }], other)
+    await settle()
+    expect(existsSync(join(other, '.harnu'))).toBe(false)
+  })
+
+  it('a board of a project with only the old data folder reads it and copies nothing', async () => {
+    const old = join(base, 'old')
+    oldCard(old)
+    git(old, 'init', '-q')
+    const oldBoard = join(old, 'docs', 'canvas', 'b.harnucanvas.json')
+    put(oldBoard, '{"capycanvas":1,"meta":{},"nodes":[],"edges":[]}')
+    known.roots = [old]
+    expect(await ask('card', 'T9', oldBoard)).toMatchObject({ status: 'ok', slug: 't9' })
+    expect(
+      await watchCanvasLinks('1:a', oldBoard, [{ kind: 'card', ref: 'T9' }], () => {})
+    ).toEqual([{ kind: 'card', ref: 'T9', state: 'review' }])
+    await settle()
+    expect(existsSync(join(old, '.harnu'))).toBe(false)
   })
 })

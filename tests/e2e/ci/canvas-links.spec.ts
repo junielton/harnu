@@ -2,7 +2,16 @@ import { test, expect, type ElectronApplication, type Locator, type Page } from 
 import { launchApp } from './fixtures/launch-app'
 import { connectMcp, type McpClient } from './fixtures/mcp-client'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync
+} from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { basename, dirname, join } from 'node:path'
@@ -59,6 +68,8 @@ let boardPath = ''
 let server: Server
 let pageUrl = ''
 let hits = 0
+/** The stand-in `gh`: what it answers, and every call made to it. */
+let ghDir = ''
 
 // ── Boards and links ──────────────────────────────────────────────────────────
 
@@ -122,7 +133,12 @@ test.describe('canvas box links on the board (links S-3)', () => {
     outside = mkdtempSync(join(realTmpdir(), 'harnu-ci-links-out-'))
     seedProject()
     seedTranscript(userData, folder)
-    app = await launchApp({ userData })
+    // No test of this file reaches GitHub: the app finds this `gh` first on its PATH.
+    ghDir = seedGh()
+    app = await launchApp({
+      userData,
+      env: { SHELL: '/bin/false', PATH: `${ghDir}:${process.env.PATH ?? ''}` }
+    })
     page = await app.firstWindow()
     await openPane()
     await watchTheMainProcess()
@@ -139,7 +155,7 @@ test.describe('canvas box links on the board (links S-3)', () => {
     server?.closeAllConnections()
     server?.close()
     await expect(() => {
-      for (const dir of [userData, folder, outside]) {
+      for (const dir of [userData, folder, outside, ghDir]) {
         if (dir) rmSync(dir, { recursive: true, force: true })
       }
     }).toPass({ timeout: 20_000 })
@@ -307,8 +323,9 @@ test.describe('canvas box links on the board (links S-3)', () => {
     })
 
     await test.step('a chip has the whole reference as its name, and a press selects nothing', async () => {
-      await expect(chips('n-card')).toHaveAccessibleName('T102')
-      await expect(chips('n-pr')).toHaveAccessibleName('#743')
+      // A card's and a pull request's name also says how the work is going (S-4).
+      await expect(chips('n-card')).toHaveAccessibleName('T102 · Ready')
+      await expect(chips('n-pr')).toHaveAccessibleName('#743 · Status not known')
       await expect(chips('n-file')).toHaveAccessibleName('docs/plan.md')
       await expect(chips('n-page')).toHaveAccessibleName(pageUrl)
     })
@@ -684,6 +701,261 @@ test.describe('canvas box links on the board (links S-3)', () => {
       expect(drawn.includes(title) || /^\d+ more links?$/.test(title), title).toBe(true)
     }
   })
+
+  // ── How linked work is going (links S-4) ────────────────────────────────────
+
+  test('follows the work', async () => {
+    test.setTimeout(300_000)
+    ghPrs([openPr(1)])
+    cardFile('roadmap', 'follow-me', 'T300', 'Follow me', 'backlog')
+    cardFile('roadmap', 'delete-me', 'T301', 'Delete me', 'review')
+    await showBoard([
+      box('n-work', 0, 0, 280, 80, 'Work', [card('T300'), pr('1'), pr('999')]),
+      box('n-gone', 320, 0, 280, 80, 'Gone', [card('T301'), card('T55'), card('T999')])
+    ])
+    const shape = await cell('n-work').elementHandle()
+
+    await test.step('each chip says how its work is going, and a dot says it too', async () => {
+      await expectStates('n-work', ['backlog', 'open', 'unknown'])
+      await expectStates('n-gone', ['review', 'not-on-board', 'not-on-board'])
+      await expect(chips('n-work').nth(0)).toHaveAccessibleName('T300 · Backlog')
+      await expect(chips('n-work').nth(1)).toHaveAccessibleName('#1 · Open')
+      await expect(chips('n-work').nth(2)).toHaveAccessibleName('#999 · Status not known')
+      await expect(chips('n-gone').nth(1)).toHaveAccessibleName('T55 · Not on the board')
+      await expect(chips('n-work').nth(0).locator('title')).toHaveText('T300 · Backlog')
+      await capture('states')
+    })
+
+    await test.step('a card that moves changes its dot, with no reload', async () => {
+      cardFile('roadmap', 'follow-me', 'T300', 'Follow me', 'in-progress')
+      await expectStates('n-work', ['in-progress', 'open', 'unknown'])
+      await expect(chips('n-work').nth(0)).toHaveAccessibleName('T300 · In Progress')
+    })
+
+    await test.step('an archived card and a deleted one are not on the board', async () => {
+      mkdirSync(join(folder, '.harnu', 'memory', 'roadmap-archive'), { recursive: true })
+      renameSync(
+        join(folder, '.harnu', 'memory', 'roadmap', 'follow-me.md'),
+        join(folder, '.harnu', 'memory', 'roadmap-archive', 'follow-me.md')
+      )
+      unlinkSync(join(folder, '.harnu', 'memory', 'roadmap', 'delete-me.md'))
+      await expectStates('n-work', ['not-on-board', 'open', 'unknown'])
+      await expectStates('n-gone', ['not-on-board', 'not-on-board', 'not-on-board'])
+    })
+
+    await test.step('a pull request that is merged changes its dot, with no other screen open', async () => {
+      ghPrs([{ ...openPr(1), state: 'MERGED' }])
+      await expect(dots('n-work').nth(1)).toHaveAttribute('data-state', 'merged', {
+        timeout: 150_000
+      })
+      await expect(chips('n-work').nth(1)).toHaveAccessibleName('#1 · Merged')
+    })
+
+    // The same drawing all along: nothing was loaded again.
+    expect(await shape!.evaluate((el) => el.isConnected)).toBe(true)
+    await expectUntouched()
+  })
+
+  test('a status is only shown', async () => {
+    test.setTimeout(180_000)
+    ghPrs([openPr(1)])
+    cardFile('roadmap', 'only-shown', 'T302', 'Only shown', 'backlog')
+    await showBoard(
+      [box('n-a', 0, 0, 280, 80, 'From', [card('T302')]), box('n-b', 420, 200, 200, 60, 'To')],
+      [{ id: 'e-1', source: 'n-a', target: 'n-b', origin: 'agent' }]
+    )
+    await expectStates('n-a', ['backlog'])
+    await settled()
+    const file = readFileSync(boardPath, 'utf8')
+    const route = await arrowPaths()
+    expect(route.length).toBeGreaterThan(0)
+    const before = await picture()
+    const svg = plainSvg(await exportSvg(join(outside, 'status-before.svg')))
+
+    cardFile('roadmap', 'only-shown', 'T302', 'Only shown', 'done')
+    await expectStates('n-a', ['done'])
+
+    await expectUntouched()
+    expect(readFileSync(boardPath, 'utf8')).toBe(file)
+    expect(await arrowPaths()).toEqual(route)
+    expect(await picture()).toBe(before)
+    const after = plainSvg(await exportSvg(join(outside, 'status-after.svg')))
+    expect(after).toBe(svg)
+    expect(after).not.toMatch(/Backlog|Done|harnuDot|link-dot/)
+  })
+
+  test('failed checks and closed are told by shape', async () => {
+    test.setTimeout(240_000)
+    const failed = [{ __typename: 'CheckRun', status: 'COMPLETED', conclusion: 'FAILURE' }]
+    ghPrs([
+      openPr(11),
+      { ...openPr(12), isDraft: true, statusCheckRollup: failed },
+      { ...openPr(13), statusCheckRollup: failed },
+      { ...openPr(14), state: 'CLOSED' }
+    ])
+    const marked = ['open', 'draft-failing', 'open-failing', 'closed', 'unknown']
+    const shapes = ['dot', 'cross', 'cross', 'cross', 'dot']
+    const colors = [null, '--color-red', '--color-red', '--color-text-4', null]
+    const refs = ['11', '12', '13', '14', '999']
+    // One box each, so that every chip is on the board.
+    await showBoard(
+      refs.map((ref, i) => box(`n-mark-${ref}`, i * 160, 0, 132, 60, marked[i], [pr(ref)]))
+    )
+    for (const [i, ref] of refs.entries()) await expectStates(`n-mark-${ref}`, [marked[i]])
+
+    await test.step('on the chip, in the place of the dot', async () => {
+      let place: { x: number; y: number } | null = null
+      for (const [i, ref] of refs.entries()) {
+        const mark = await markOf(dots(`n-mark-${ref}`))
+        expect(mark.shape, marked[i]).toBe(shapes[i])
+        if (colors[i]) expect(mark.color, marked[i]).toBe(await themeColor(colors[i]!))
+        const chip = await boxOf(chips(`n-mark-${ref}`).first())
+        const centre = { x: mark.x - chip.x, y: mark.y - chip.y }
+        place ??= centre
+        expect(centre.x, marked[i]).toBeCloseTo(place.x, 1)
+        expect(centre.y, marked[i]).toBeCloseTo(place.y, 1)
+        // 6 by 6, stroke and all, at this zoom.
+        expect(mark.size / (await viewScale()), marked[i]).toBeCloseTo(6, 0)
+      }
+    })
+
+    await test.step('and in the row of the list', async () => {
+      await showBoard([box('n-marks', 0, 0, 132, 60, 'Marks', refs.map(pr))])
+      await pressOn(more('n-marks'))
+      await expect(rows()).toHaveCount(refs.length)
+      for (const [i, state] of marked.entries()) {
+        const mark = rows().nth(i).getByTestId('canvas-link-dot')
+        await expect(mark).toHaveAttribute('data-state', state, { timeout: 90_000 })
+        await expect(mark.locator('svg')).toHaveCount(shapes[i] === 'cross' ? 1 : 0)
+        const size = await mark.evaluate((el) => el.getBoundingClientRect().width)
+        expect(size, state).toBeCloseTo(6, 0)
+        if (colors[i]) {
+          const color = await mark.evaluate((el) => getComputedStyle(el).color)
+          expect(color, state).toBe(await themeColor(colors[i]!))
+        }
+      }
+      await page.keyboard.press('Escape')
+    })
+  })
+
+  test('state in the list', async () => {
+    test.setTimeout(300_000)
+    const failed = [{ __typename: 'CheckRun', status: 'COMPLETED', conclusion: 'FAILURE' }]
+    ghPrs([openPr(2), { ...openPr(1234567), statusCheckRollup: failed }])
+    const many = [
+      file('docs/plan.md'),
+      card('T101'),
+      card('T102'),
+      url(pageUrl),
+      card('BUG-7'),
+      file('src/app.ts'),
+      pr('2'),
+      pr('1234567')
+    ]
+    await showBoard([box('n-list', 0, 0, 132, 80, 'Many', many)])
+    expect(await chips('n-list').count()).toBeLessThan(3)
+
+    await test.step('a link behind "+n" shows its state in the popover', async () => {
+      await pressOn(more('n-list'))
+      await expect(rows()).toHaveCount(many.length)
+      await expect(rowState(1)).toHaveText('Backlog')
+      await expect(rowState(2)).toHaveText('Ready')
+      await expect(rowState(4)).toHaveText('Review')
+      await expect(rowState(6)).toHaveText('Open', { timeout: 150_000 })
+      await expect(rows().nth(6).getByTestId('canvas-link-dot')).toHaveAttribute(
+        'data-state',
+        'open'
+      )
+      for (const plain of [0, 3, 5]) await expect(rowState(plain)).toHaveCount(0)
+      // A short reference says which one the row is: long words never cut it.
+      await expect(rowState(7)).toHaveText('Open, checks failing')
+      for (const stated of [1, 2, 4, 6, 7]) {
+        const cut = await rows()
+          .nth(stated)
+          .getByTestId('canvas-link-name')
+          .evaluate((el) => el.scrollWidth - el.clientWidth)
+        expect(cut, `row ${stated}`).toBeLessThanOrEqual(0)
+      }
+      await capture('list')
+      await page.keyboard.press('Escape')
+    })
+
+    await test.step('with the read paused, what was read stays', async () => {
+      const asked = ghReads()
+      ghFails(true)
+      // The next read fails with GitHub's secondary limit, which pauses the reads.
+      await expect.poll(() => ghReads(), { timeout: 150_000 }).toBeGreaterThan(asked)
+      await page.waitForTimeout(2000)
+      await reload()
+      await pressOn(more('n-list'))
+      await expect(rowState(6)).toHaveText('Open')
+      await page.keyboard.press('Escape')
+      ghFails(false)
+    })
+  })
+
+  test('a card written a moment before opens', async () => {
+    test.setTimeout(120_000)
+    await showBoard([box('n-late', 0, 0, 280, 80, 'Late', [card('T102'), card('T304')])])
+    // The board of the project is open once, so that its list is loaded.
+    await pressOn(chips('n-late').nth(0))
+    const first = page.getByRole('dialog', { name: 'Add the search box' })
+    await expect(first).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(first).toHaveCount(0)
+    await backToBoard()
+
+    cardFile('roadmap', 'just-now', 'T304', 'Written just now', 'backlog')
+    await pressOn(chips('n-late').nth(1))
+    await expect(page.getByRole('dialog', { name: 'Written just now' })).toBeVisible()
+    await expect(page.getByText('T304 is not on the board any more.')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await backToBoard()
+  })
+
+  // Last in the file: it swaps the cards folder, and the roadmap board's own watcher, which is not
+  // this slice's, does not follow a folder that is removed and made again.
+  test('follows the cards through a checkout', async () => {
+    test.setTimeout(240_000)
+    // Only tracked cards in the folder, so that a checkout removes it and makes it again.
+    const roadmap = join(folder, '.harnu', 'memory', 'roadmap')
+    const kept = `${roadmap}-kept`
+    renameSync(roadmap, kept)
+    const git = (...args: string[]): void => {
+      const who = ['-c', 'user.name=t', '-c', 'user.email=t@example.test']
+      execFileSync('git', ['-C', folder, ...who, ...args], { stdio: 'ignore' })
+    }
+    const branch = (name: string, slug: string, column: string): void => {
+      git('checkout', '-q', '-b', name)
+      cardFile('roadmap', slug, 'T320', 'Switched', column)
+      git('add', '-f', roadmap)
+      git('commit', '-q', '-m', name)
+      git('checkout', '-q', '-')
+    }
+    try {
+      git('commit', '-q', '--allow-empty', '-m', 'seed')
+      branch('cards-one', 'moving', 'ready')
+      branch('cards-two', 'moved', 'review')
+      git('checkout', '-q', 'cards-one')
+      await showBoard([box('n-switch', 0, 0, 280, 80, 'Switch', [card('T320')])])
+      await expectStates('n-switch', ['ready'])
+
+      for (let i = 1; i <= 10; i++) {
+        await test.step(`checkout ${i}`, async () => {
+          git('checkout', '-q', 'cards-two')
+          await expectStates('n-switch', ['review'])
+          cardFile('roadmap', 'moved', 'T320', 'Switched', 'done')
+          await expectStates('n-switch', ['done'])
+          git('checkout', '-q', '-f', 'cards-one')
+          await expectStates('n-switch', ['ready'])
+        })
+      }
+      await expectUntouched()
+    } finally {
+      rmSync(roadmap, { recursive: true, force: true })
+      renameSync(kept, roadmap)
+    }
+  })
 })
 
 // ── What opens ────────────────────────────────────────────────────────────────
@@ -996,14 +1268,17 @@ async function reload(): Promise<void> {
   await page.keyboard.press('Escape')
 }
 
-async function showBoard(nodes: readonly Record<string, unknown>[]): Promise<void> {
+async function showBoard(
+  nodes: readonly Record<string, unknown>[],
+  edges: readonly Record<string, unknown>[] = []
+): Promise<void> {
   await focusPane()
   await page.keyboard.press('Escape')
   await page.keyboard.press('v')
   await save()
   writeFileSync(
     boardPath,
-    JSON.stringify({ capycanvas: 1, meta: { title: 'links' }, nodes, edges: [] }, null, 2)
+    JSON.stringify({ capycanvas: 1, meta: { title: 'links' }, nodes, edges }, null, 2)
   )
   await reload()
   await expect(pane().locator('g.x6-node')).toHaveCount(nodes.length)
@@ -1023,6 +1298,124 @@ async function viewScale(): Promise<number> {
     .locator('.x6-graph-svg-viewport')
     .evaluate((el) => (el as SVGGraphicsElement).getCTM()!.a)
 }
+
+// ── The stand-in for GitHub ───────────────────────────────────────────────────
+
+const openPr = (number: number): Record<string, unknown> => ({
+  number,
+  title: `Made up ${number}`,
+  state: 'OPEN',
+  isDraft: false,
+  headRefName: `card/${number}`,
+  baseRefName: 'main',
+  statusCheckRollup: []
+})
+
+function seedGh(): string {
+  const dir = mkdtempSync(join(realTmpdir(), 'harnu-ci-links-gh-'))
+  const reset = Math.floor(Date.now() / 1000) + 3600
+  const limit = { limit: 5000, remaining: 4999, used: 1, reset }
+  writeFileSync(
+    join(dir, 'rate.json'),
+    JSON.stringify({ resources: { core: limit, graphql: limit } })
+  )
+  writeFileSync(join(dir, 'open.json'), '[]')
+  writeFileSync(join(dir, 'all.json'), '[]')
+  writeFileSync(
+    join(dir, 'gh'),
+    [
+      '#!/bin/sh',
+      `d='${dir}'`,
+      'echo "$*" >> "$d/calls.log"',
+      'case "$*" in',
+      '  "api rate_limit"*) cat "$d/rate.json" ;;',
+      '  "pr list"*)',
+      '    if [ -f "$d/fail" ]; then echo "You have exceeded a secondary rate limit." >&2; exit 1; fi',
+      '    case "$*" in *"--state open"*) cat "$d/open.json" ;; *) cat "$d/all.json" ;; esac ;;',
+      "  *) echo '[]' ;;",
+      'esac',
+      ''
+    ].join('\n'),
+    { mode: 0o755 }
+  )
+  return dir
+}
+
+function ghPrs(prs: Record<string, unknown>[]): void {
+  ghFails(false)
+  writeFileSync(join(ghDir, 'open.json'), JSON.stringify(prs.filter((p) => p.state === 'OPEN')))
+  writeFileSync(join(ghDir, 'all.json'), JSON.stringify(prs))
+}
+
+function ghFails(fails: boolean): void {
+  if (fails) writeFileSync(join(ghDir, 'fail'), '')
+  else rmSync(join(ghDir, 'fail'), { force: true })
+}
+
+/** How many shared reads were asked of it. */
+const ghReads = (): number =>
+  readFileSync(join(ghDir, 'calls.log'), 'utf8')
+    .split('\n')
+    .filter((line) => line.startsWith('pr list --state open')).length
+
+const dots = (id: string): Locator => cell(id).locator('[data-canvas-link-dot]')
+const rowState = (i: number): Locator => rows().nth(i).getByTestId('canvas-link-state')
+
+/** A chip's mark as it is drawn: what it is, its colour, and where it stands on screen. */
+const markOf = (
+  mark: Locator
+): Promise<{ shape: string; color: string; x: number; y: number; size: number }> =>
+  mark.evaluate((el) => {
+    const seen = [el, ...el.querySelectorAll('circle, path')].filter(
+      (part): part is SVGGraphicsElement =>
+        (part.localName === 'circle' || part.localName === 'path') &&
+        getComputedStyle(part).display !== 'none'
+    )
+    const top = seen[seen.length - 1]
+    const cross = top.localName === 'path'
+    const style = getComputedStyle(top)
+    const at = top.getBoundingClientRect()
+    const scale = (top as SVGGraphicsElement).getScreenCTM()!.a
+    // A dot's colour is its fill inside a ring of the box's; a cross is a stroke.
+    const line = parseFloat(style.strokeWidth) * scale
+    // An empty dot is a ring: its line is part of its 6px, not a border of the box's fill.
+    const ring = top.getAttribute('r') === '2.5'
+    return {
+      shape: cross ? 'cross' : 'dot',
+      color: cross ? style.stroke : style.fill,
+      x: at.x + at.width / 2,
+      y: at.y + at.height / 2,
+      size: cross || ring ? at.width + line : at.width - line
+    }
+  })
+
+/** A theme's colour, as a computed style writes it. */
+const themeColor = (name: string): Promise<string> =>
+  page.evaluate((token) => {
+    const probe = document.body.appendChild(document.createElement('div'))
+    probe.style.color = `var(${token})`
+    const color = getComputedStyle(probe).color
+    probe.remove()
+    return color
+  }, name)
+
+async function expectStates(id: string, states: string[]): Promise<void> {
+  // A pull request's state may wait for the next shared read, about a minute after the last.
+  await expect
+    .poll(() => dots(id).evaluateAll((els) => els.map((el) => el.getAttribute('data-state'))), {
+      timeout: 90_000
+    })
+    .toEqual(states)
+}
+
+const arrowPaths = (): Promise<string[]> =>
+  pane()
+    .locator('g.x6-edge path')
+    .evaluateAll((paths) => paths.map((p) => p.getAttribute('d') ?? ''))
+
+/** An exported SVG without the ids that each export makes anew. */
+const plainSvg = (svg: string): string =>
+  svg.replace(/\b(id|href|xlink:href)="[^"]*"/g, '').replace(/url\(#[^)]*\)/g, '')
 
 // ── The project ───────────────────────────────────────────────────────────────
 

@@ -7367,7 +7367,7 @@ Only whole chips show: as many as fit before "+n", and never past 10px from the 
 too narrow for "+n" alone draws none. One pure function decides (`fitChips` in
 `shared/canvas-box-extras.ts`), with a width kept free at the right for later words, 0 today. A
 chip is `role="button"`; its tooltip and accessible name are the whole reference (`#743` for a pull
-request), and "+n" is named "{n} more links". In an exported SVG a chip's title and name are the
+request), followed on a card or pull request chip by " · " and its state in words (below), and "+n" is named "{n} more links". In an exported SVG a chip's title and name are the
 name drawn in it: a file holds only what is drawn. Like the text button it works in Select and Hand, a
 press and release under **4px** opens, more is a drag, the press selects nothing, and a
 double-click on the row never opens the name. A chip opens its link; "+n" opens the links popover.
@@ -7382,14 +7382,55 @@ What cannot be opened shows a warning toast and opens, reads and fetches nothing
 be opened.", "{name} does not exist any more.", "{id} is not on the board any more.", "This project
 has no GitHub repository." or "This file is outside the project."
 
+**How linked work is going (canvas links S-4).** A card link and a pull request link say where their
+work stands, on the chip and in the popover's row. A file and a page link say nothing.
+
+| Link | State                         | Mark                    | Words                                             |
+| ---- | ----------------------------- | ----------------------- | ------------------------------------------------- |
+| card | Backlog                       | `--color-text-4`        | the board's own column                            |
+| card | Ready                         | `--color-text-2`        | the board's own column                            |
+| card | In Progress                   | `--color-accent`        | the board's own column                            |
+| card | Review                        | `--color-warning`       | the board's own column                            |
+| card | Done                          | `--color-green`         | the board's own column                            |
+| card | archived, or not found        | empty, `--color-text-4` | "Not on the board"                                |
+| PR   | draft                         | `--color-text-3`        | "Draft"                                           |
+| PR   | open                          | `--color-green`         | "Open"                                            |
+| PR   | draft or open, a check failed | cross, `--color-red`    | "Draft, checks failing" or "Open, checks failing" |
+| PR   | merged                        | `--color-accent`        | "Merged"                                          |
+| PR   | closed, not merged            | cross, `--color-text-4` | "Closed"                                          |
+| PR   | not read, or in neither list  | empty, `--color-text-4` | "Status not known"                                |
+
+- **The dot.** 6px across, over the bottom-right corner of the chip's glyph (centre 3px in from the
+  glyph's right and bottom edges for a 14px glyph, 1px for the chip's 12px glyph), so no width
+  changes. A ring of the box's own fill, 0.5px to 1px, sets it off the glyph. An empty dot is the
+  same circle with a 1px line and the box's fill inside. It is never animated: the colours are those
+  of the board's columns and of the PR stack, and the words are always there with them.
+- **The cross.** Failed checks and a closed pull request are told by shape, never by colour alone:
+  a theme's accent can look like its red, and the greys like each other. It stands in the dot's
+  place, 6px by 6px on the same centre: two lines 1.8px thick with round ends, over the same two
+  lines 3.8px thick in the fill behind, which is the dot's ring. One drawing for the chip and the
+  row (`LINK_CROSS`).
+- **The words.** They end the chip's tooltip and accessible name ("T102 · Ready"). In the popover's
+  row they stand at the right of the reference, 11px `--text-3`. A card's or a pull request's
+  reference is short and says which link the row is, so it is never cut: the words take the rest of
+  the row and wrap to a second line when they must.
+- **No state yet.** Until the main process has answered, a chip and a row are drawn as in S-3: no
+  dot and no words.
+- **Only shown.** A change of state redraws the mark and the words and nothing else: no undo step, no
+  unsaved mark, no arrow routed again, nothing in the file. Pictures, the PNG and the SVG show chips
+  without a dot and without words.
+- **Only while seen.** A pane whose tab is not shown, or whose window is hidden or minimised, asks
+  for nothing; it asks once when it is seen again, and keeps what it showed meanwhile.
+
 **The links popover** (`CanvasLinksPopover.vue`). The popover of the panel (below), 240px wide.
 From the panel's "Links" button it stands beside the panel; from "+n" it opens 4px on screen under
 the box, its left edge on the box's, and is moved to stay 12px inside the pane; the selection stays
 as it is. From top to bottom, 4px apart:
 
-- **The links.** One 24px row each (`CanvasLinkRow.vue`): a button that opens the link like its
-  chip (glyph 14px `--text-3`, the reference 11px `--text-2`, one line, `…`, whole in the tooltip;
-  hover `bg-surface-2 text-text`), then a "Remove" button (11px `--text-3`, same hover).
+- **The links.** One row each, 24px high or more (`CanvasLinkRow.vue`): a button that opens the
+  link like its chip (glyph 14px `--text-3` with its dot, the reference 11px `--text-2`, one line,
+  `…` for a file or a page, whole in the tooltip; the state's words; hover
+  `bg-surface-2 text-text`), then a "Remove" button (11px `--text-3`, same hover).
 - **The field.** 24px high, 11px, `bg-bg`, `border-border`, radius `--radius-sm`, placeholder "Card,
   pull request, page or file". It is a combobox over the results below. With 12 links it says
   "This box has 12 links, the most it holds." under it and offers nothing.

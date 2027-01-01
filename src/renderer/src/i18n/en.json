@@ -408,6 +408,16 @@
       "foreign": "This content was made by a newer Harnu"
     },
     "links": {
+      "state": {
+        "notOnBoard": "Not on the board",
+        "draft": "Draft",
+        "open": "Open",
+        "draftFailing": "Draft, checks failing",
+        "openFailing": "Open, checks failing",
+        "merged": "Merged",
+        "closed": "Closed",
+        "unknown": "Status not known"
+      },
       "button": "Links",
       "title": "Link this box",
       "many": "Select one box to link it",

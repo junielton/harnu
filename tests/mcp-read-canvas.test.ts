@@ -30,6 +30,8 @@ import {
   type CanvasNode
 } from '../src/main/canvas-core'
 import { clearRootCache } from '../src/main/data-dir'
+import { createGithubReader } from '../src/main/automations/github-reader'
+import { usePrReaderForTest } from '../src/main/pr-stack'
 import { __resetCanvasWatchStateForTests } from '../src/main/canvas-watch'
 import { realTmpdir } from './helpers/tmp'
 
@@ -184,7 +186,8 @@ describe('reads a board as text', () => {
       subtitle: 'after the spec',
       frame: 'f1',
       run: { model: 'sonnet', effort: 'high', by: 'operator' },
-      links: [{ kind: 'card', ref: 'T1028', by: 'operator' }],
+      // No card of that id in this project (canvas links S-4).
+      links: [{ kind: 'card', ref: 'T1028', by: 'operator', state: 'Not on the board' }],
       textLength: 'Keep the old route.'.length + 'Done in two steps.'.length
     })
     expect(answer.shapes[3]).toEqual({
@@ -810,5 +813,179 @@ describe('reads from a worktree', () => {
         error: 'PATH_NOT_ALLOWED'
       })
     })
+  })
+})
+
+describe('says how linked work is going', () => {
+  const links = [
+    { kind: 'card', ref: 'T1', by: 'operator' },
+    { kind: 'card', ref: 'T2', by: 'operator' },
+    { kind: 'card', ref: 'T404', by: 'operator' },
+    { kind: 'pr', ref: '1', by: 'operator' },
+    { kind: 'pr', ref: '2', by: 'agent' },
+    { kind: 'pr', ref: '99', by: 'agent' },
+    { kind: 'file', ref: 'docs/plan.md', by: 'agent' }
+  ]
+  const board: CanvasDocument = {
+    capycanvas: 1,
+    meta: {},
+    nodes: [box('n1', { props: { links } }), box('n2', { props: { links: links.slice(3) } })],
+    edges: []
+  }
+  const PRS = [
+    { number: 1, headRefName: 'a', state: 'OPEN', isDraft: true },
+    { number: 2, headRefName: 'b', state: 'MERGED', title: 'Never shown' }
+  ]
+  const words = [
+    'In Progress',
+    'Not on the board',
+    'Not on the board',
+    'Draft',
+    'Merged',
+    'Status not known',
+    undefined
+  ]
+
+  let calls: string[][]
+  let answer: () => Promise<{ stdout: string; stderr: string }>
+  let paused: boolean
+
+  const card = (root: string, dir: string, id: string, status: string): void => {
+    const file = path.join(root, '.harnu', 'memory', dir, `${id}-made-up.md`)
+    mkdirSync(path.dirname(file), { recursive: true })
+    writeFileSync(file, `---\nid: ${id}\ntitle: T\nstatus: ${status}\n---\n`)
+  }
+  const states = (a: Answer, shape = 0): unknown[] =>
+    (a.shapes[shape].links as { state?: string }[]).map((l) => l.state)
+  const reads = (): number => calls.filter((c) => c[3] === 'open').length
+
+  beforeEach(() => {
+    put(main, REL, board)
+    card(main, 'roadmap', 'T1', 'in-progress')
+    card(main, 'roadmap-archive', 'T2', 'done')
+    git(main, 'remote', 'add', 'origin', 'https://github.com/example-org/example-web.git')
+    calls = []
+    paused = false
+    answer = async () => ({ stdout: JSON.stringify(PRS), stderr: '' })
+    usePrReaderForTest(
+      createGithubReader({
+        runGh: (args) => {
+          calls.push([...args])
+          return answer()
+        },
+        now: () => Date.now(),
+        throttle: () => 'normal',
+        readsPaused: () => paused,
+        setTimeout: () => null,
+        clearTimeout: () => {}
+      })
+    )
+  })
+  afterEach(() => usePrReaderForTest(null))
+
+  it('each card and pull request link has its words, in English, and nothing else new', async () => {
+    const a = await read(worktree, { path: REL })
+    expect(states(a)).toEqual(words)
+    expect(states(a, 1)).toEqual(words.slice(3))
+    expect(JSON.stringify(a)).not.toContain('Never shown')
+    const named = await read(worktree, { path: REL, ids: ['n1'] })
+    expect(states(named)).toEqual(words)
+  })
+
+  it('reads the shared list once, and not again while it is fresh', async () => {
+    await read(worktree, { path: REL })
+    expect(calls.map((c) => c.slice(0, 2))).toEqual([
+      ['pr', 'list'],
+      ['pr', 'list']
+    ])
+    await read(main, { path: REL, ids: ['n1', 'n2'] })
+    expect(reads()).toBe(1)
+  })
+
+  it('asks GitHub for nothing when no pull request is linked among the shapes it names', async () => {
+    put(main, REL, { ...board, nodes: [box('n1', { props: { links: links.slice(0, 3) } })] })
+    expect(states(await read(main, { path: REL }))).toEqual(words.slice(0, 3))
+    expect(calls).toEqual([])
+  })
+
+  it('waits a few seconds for a slow read, then answers that it does not know', async () => {
+    let land: () => void = () => {}
+    answer = () =>
+      new Promise((resolve) => {
+        land = () => resolve({ stdout: JSON.stringify(PRS), stderr: '' })
+      })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      let done: Answer | undefined
+      const pending = read(worktree, { path: REL }).then((a) => (done = a))
+      const deadline = Date.now() + 10_000
+      while (calls.length === 0 && Date.now() < deadline) await new Promise(setImmediate)
+      await vi.advanceTimersByTimeAsync(4_900)
+      expect(done).toBeUndefined()
+      await vi.advanceTimersByTimeAsync(200)
+      await pending
+      expect(states(done!).slice(3, 6)).toEqual([
+        'Status not known',
+        'Status not known',
+        'Status not known'
+      ])
+      // The card files answer all the same.
+      expect(states(done!)[0]).toBe('In Progress')
+      land()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('answers with the last state when GitHub fails or reads are paused', async () => {
+    await read(worktree, { path: REL })
+    answer = async () => {
+      throw new Error('gh exploded')
+    }
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 3_600_000 })
+    try {
+      expect(states(await read(worktree, { path: REL }))).toEqual(words)
+      paused = true
+      const before = calls.length
+      expect(states(await read(worktree, { path: REL }))).toEqual(words)
+      expect(calls).toHaveLength(before)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('judges the folders the data is read from, not the one the caller named', async () => {
+    // The shared list is at hand, so a state of it could be answered without asking.
+    await read(main, { path: REL })
+    const asked = calls.length
+    const unknown = Array(6).fill('Status not known')
+
+    const sub = path.join(worktree, 'docs')
+    put(sub, REL, board)
+    known.roots = [main, worktree]
+    expect(states(await read(sub, { path: REL }, [main])).slice(0, 6)).toEqual(unknown)
+
+    const moved = `${worktree}-moved`
+    await fs.rename(worktree, moved)
+    known.roots = [main, moved]
+    clearRootCache()
+    put(moved, REL, board)
+    expect(states(await read(moved, { path: REL }, [main])).slice(0, 6)).toEqual(unknown)
+    expect(calls).toHaveLength(asked)
+  })
+
+  it('and says nothing when only the cards folder is blocked', async () => {
+    put(worktree, REL, board)
+    const a = await read(worktree, { path: REL }, [path.join(main, '.harnu', 'memory')])
+    expect(states(a).slice(0, 6)).toEqual(Array(6).fill('Status not known'))
+    expect(calls).toEqual([])
+  })
+
+  it('says nothing of a project whose main folder is blocked, and reads nothing of it', async () => {
+    put(worktree, REL, board)
+    const a = await read(worktree, { path: REL }, [main])
+    expect(a.readFrom).toBe('folder')
+    expect(states(a).slice(0, 6)).toEqual(Array(6).fill('Status not known'))
+    expect(calls).toEqual([])
   })
 })

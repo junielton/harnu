@@ -7,7 +7,7 @@
  */
 
 import type { CanvasDocument, CanvasEdge, CanvasNode } from '../canvas-core'
-import { shownLinks, shownParts, shownRun } from '../../shared/canvas-box-extras'
+import { shownLinks, shownParts, shownRun, type BoxLink } from '../../shared/canvas-box-extras'
 import { canvasShapeSpec } from './canvas-shapes'
 
 export const READ_CANVAS_NOTE =
@@ -20,6 +20,9 @@ export const MAX_READ_CANVAS_NEAR = 50
 const MAX_LEFT_IDS = 200
 
 type Entry = Record<string, unknown>
+
+/** How a link's work is going, in words; `undefined` for a link that has no state. */
+export type LinkStateOf = (link: BoxLink) => string | undefined
 
 export interface CanvasTextView {
   shapes: Entry[]
@@ -71,16 +74,28 @@ function nearOf(
   return { in: kept, out: rest, more: into.length + out.length - kept.length - rest.length }
 }
 
+/** The extras are a box's: on any other shape the same keys mean nothing. */
+const extrasOf = (node: CanvasNode): CanvasNode['props'] =>
+  node.shape === 'box' ? node.props : undefined
+
+/** The links the view of `doc` would name: every shape's, or those of the shapes `ids` names. */
+export function linksRead(doc: CanvasDocument, ids: readonly string[] | undefined): BoxLink[] {
+  const named = ids && new Set(ids)
+  return doc.nodes
+    .filter((n) => !named || named.has(n.id))
+    .flatMap((n) => shownLinks(extrasOf(n)?.links))
+}
+
 function shapeEntry(
   doc: CanvasDocument,
   node: CanvasNode,
   byId: ReadonlyMap<string, CanvasNode>,
-  detail: boolean
+  detail: boolean,
+  stateOf: LinkStateOf | undefined
 ): Entry {
-  // The extras are a box's: on any other shape the same keys mean nothing.
-  const props = node.shape === 'box' ? node.props : undefined
+  const props = extrasOf(node)
   const run = shownRun(props?.run)
-  const links = shownLinks(props?.links)
+  const links = shownLinks(props?.links).map((link) => said({ ...link, state: stateOf?.(link) }))
   const parts = shownParts(props?.text)
   const length = parts.reduce((sum, p) => sum + p.body.length, 0)
   return said({
@@ -105,7 +120,8 @@ function shapeEntry(
 export function canvasTextView(
   doc: CanvasDocument,
   ids: readonly string[] | undefined,
-  size: (view: CanvasTextView) => number
+  size: (view: CanvasTextView) => number,
+  stateOf?: LinkStateOf
 ): CanvasTextView {
   const byId = new Map(doc.nodes.map((n) => [n.id, n]))
   const named = ids && new Set(ids)
@@ -113,7 +129,7 @@ export function canvasTextView(
   const edges = named
     ? doc.edges.filter((e) => named.has(e.source) || named.has(e.target))
     : doc.edges
-  const shapes = nodes.map((n) => shapeEntry(doc, n, byId, named !== undefined))
+  const shapes = nodes.map((n) => shapeEntry(doc, n, byId, named !== undefined, stateOf))
   const arrows = edges.map(arrowEntry)
 
   /** The view that holds the first `n` entries. */

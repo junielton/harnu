@@ -6,18 +6,34 @@
  * sends the board's path and the reference, never a path of its own, and everything is decided here.
  * Nothing of a reference ever reaches a shell: git is run with fixed arguments in the board's folder.
  */
-import { ipcMain } from 'electron'
-import { promises as fs } from 'node:fs'
+import { ipcMain, type WebContents } from 'electron'
+import { existsSync, promises as fs } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { linkRefProblem, MAX_LINKS } from '../shared/canvas-box-extras'
-import { DATA_DIR } from '../shared/data-dir'
 import { spawnEnvOnce } from './appimage-env'
 import { physical } from './canvas-export-target'
 import { hasCanvasSuffix } from './canvas-core'
+import {
+  createLinkStatus,
+  LINK_STATE_WORDS,
+  linkStatesOnce,
+  watchDir,
+  type LinkSource,
+  type LinkState,
+  type LinkStateEntry,
+  type LinkStatusWatch
+} from './canvas-link-status'
+import type { PrRead } from './automations/github-reader'
 import { leadsTo } from './canvas-read'
 import { githubRepoFromRemote } from './github-remote'
 import { markdownKnownRoots } from './markdown-read'
-import { archiveDirFor, resolveRoadmap } from './roadmap-ipc'
+import { archiveDirFor } from './roadmap-ipc'
+import { probeGitMeta } from './git-probe'
+import { LEGACY_DATA_DIRS, repoRoot } from './data-dir'
+import { DATA_DIR } from '../shared/data-dir'
+import { resolveEffectiveMemoryConfig } from './memory-location'
+import { resolveMemoryCheckout, resolveMemoryDir } from './mcp/memory-core'
+import { sharedPrReads } from './pr-stack'
 import type { RoadmapCard } from './roadmap-core'
 import { scanRoadmapDir } from './roadmap-watcher'
 import { isPathWithinRoot } from './settings'
@@ -37,6 +53,8 @@ export interface LinkAnswer {
   url?: string
   /** A card or a pull request of another project than the one the pane's folder shows. */
   elsewhere?: true
+  /** How a card's or a pull request's work is going, from what is already known (S-4). */
+  state?: LinkState
 }
 
 export interface LinkLookup {
@@ -152,11 +170,33 @@ async function fileAt(folder: string, ref: string): Promise<Found> {
   }
 }
 
+/**
+ * The card folder of the project `folder` is in, found without writing anything: resolving the
+ * memory folder the usual way copies an earlier version's data folder across, and a look-up of a
+ * link must not write in the board's folder, nor in the one a pane names.
+ */
+async function cardDirs(
+  folder: string
+): Promise<Pick<LinkSource, 'cardDir' | 'legacyCardDir' | 'top'>> {
+  const { repoId } = await probeGitMeta(folder)
+  const checkout = resolveMemoryCheckout(folder, repoId)
+  const config = await resolveEffectiveMemoryConfig(checkout)
+  if (config.mode === 'central' && config.root.trim()) {
+    return {
+      cardDir: join(resolveMemoryDir(folder, repoId, config), 'roadmap'),
+      top: resolve(config.root)
+    }
+  }
+  const under = (data: string): string => join(checkout, data, 'memory', 'roadmap')
+  return { cardDir: under(DATA_DIR), legacyCardDir: under(LEGACY_DATA_DIRS[0]), top: checkout }
+}
+
 async function cardsOf(folder: string): Promise<{ board: RoadmapCard[]; archive: RoadmapCard[] }> {
-  const { roadmapDir } = await resolveRoadmap(folder)
+  const { cardDir, legacyCardDir } = await cardDirs(folder)
+  const dir = legacyCardDir && !existsSync(cardDir) ? legacyCardDir : cardDir
   const [board, archive] = await Promise.all([
-    scanRoadmapDir(roadmapDir),
-    scanRoadmapDir(archiveDirFor(roadmapDir))
+    scanRoadmapDir(dir),
+    scanRoadmapDir(archiveDirFor(dir))
   ])
   return { board, archive }
 }
@@ -174,9 +214,28 @@ function pageAt(ref: string): Found {
  */
 async function isElsewhere(folder: string, pane: unknown): Promise<boolean> {
   if (typeof pane !== 'string' || !isAbsolute(pane)) return false
-  const [here, there] = await Promise.all([resolveRoadmap(folder), resolveRoadmap(pane)])
-  return physical(here.roadmapDir) !== physical(there.roadmapDir)
+  const [here, there] = await Promise.all([cardDirs(folder), cardDirs(pane)])
+  return physical(here.cardDir) !== physical(there.cardDir)
 }
+
+/** Give each card and pull request of `answers` its state, from what is already known. */
+async function addStates(folder: string, answers: LinkAnswer[]): Promise<void> {
+  if (!answers.some((a) => a.kind === 'card' || a.kind === 'pr')) return
+  const source = await linkSourceOfFolder(folder)
+  const states = await linkStatesOnce(
+    source,
+    answers,
+    { readPrs: async () => NOT_READ, lastPrs: (root) => sharedPrReads.last(root) },
+    0
+  )
+  for (const answer of answers) {
+    const found = states.find((s) => s.kind === answer.kind && s.ref === answer.ref)
+    if (found) answer.state = found.state
+  }
+}
+
+/** What a look-up is given for a read: it asks GitHub for nothing. */
+const NOT_READ: PrRead = { status: 'paused', current: null, previous: null }
 
 /** What each of `links`, written on the board at `boardPath`, leads to. */
 export async function lookupCanvasLinks(
@@ -218,6 +277,7 @@ export async function lookupCanvasLinks(
     if (ofProject && (await (elsewhere ??= isElsewhere(folder, pane)))) found.elsewhere = true
     answers.push(found)
   }
+  await addStates(folder, answers)
   return { repo, links: answers }
 }
 
@@ -426,6 +486,104 @@ export async function searchCanvasLinks(
   }
 }
 
+// ---- how linked work is going ----------------------------------------------
+
+/**
+ * Where the states of the board at `boardPath` are read from. Pull requests are asked about only for
+ * a project Harnu was given: a repository that merely came inside one runs no `gh` of its own.
+ */
+export async function linkSourceOf(boardPath: unknown): Promise<LinkSource | null> {
+  const folder = await boardFolder(boardPath)
+  return folder === null ? null : linkSourceOfFolder(folder)
+}
+
+export async function linkSourceOfFolder(folder: string): Promise<LinkSource> {
+  const mine = physical(repoRoot(folder))
+  // The spelling Harnu knows the project by, so that the PR stack and a board share one read.
+  const known = (await markdownKnownRoots()).map(repoRoot).find((root) => physical(root) === mine)
+  const [dirs, repo] = await Promise.all([cardDirs(folder), known ? repoOf(folder) : null])
+  return { root: known ?? repoRoot(folder), ...dirs, repo }
+}
+
+/** How long `read_canvas` waits for the shared read of pull requests. */
+export const LINK_STATE_WAIT_MS = 5000
+
+const stateKey = (link: { kind: string; ref: string }): string => `${link.kind}\0${link.ref}`
+
+/**
+ * How each card and pull request among `links` is going, in words, for a session reading a board of
+ * `folder`'s project. It never fails: what cannot be read is not known. `mayRead` judges the folders
+ * the states are really read from, the project's and its cards', whatever folder the session named:
+ * one of them refused, nothing is read and nothing is known.
+ */
+export async function linkStateWords(
+  folder: string,
+  links: readonly { kind: string; ref: string }[],
+  mayRead: (dir: string) => boolean
+): Promise<(link: { kind: string; ref: string }) => string | undefined> {
+  const stated = links.filter((l) => l.kind === 'card' || l.kind === 'pr')
+  const read = async (): Promise<LinkStateEntry[]> => {
+    if (stated.length === 0) return []
+    const source = await linkSourceOfFolder(folder)
+    const dirs = [source.root, source.top, source.cardDir, source.legacyCardDir]
+    if (!dirs.every((dir) => dir === undefined || mayRead(dir))) return []
+    return linkStatesOnce(
+      source,
+      stated,
+      { readPrs: sharedPrReads.read, lastPrs: sharedPrReads.last },
+      LINK_STATE_WAIT_MS
+    )
+  }
+  const states: LinkStateEntry[] = await read().catch(() => [])
+  const found = new Map(states.map((s) => [stateKey(s), s.state]))
+  return (link) =>
+    link.kind === 'card' || link.kind === 'pr'
+      ? LINK_STATE_WORDS[found.get(stateKey(link)) ?? 'unknown']
+      : undefined
+}
+
+export const canvasLinkStatus: LinkStatusWatch = createLinkStatus({
+  locate: linkSourceOf,
+  readPrs: (root) => sharedPrReads.read(root),
+  lastPrs: (root) => sharedPrReads.last(root),
+  ageMs: () => sharedPrReads.ageMs(),
+  onRead: (listener) => sharedPrReads.onRead(listener),
+  now: () => Date.now(),
+  setTimeout: (fn, ms) => {
+    const timer = setTimeout(fn, ms)
+    timer.unref?.()
+    return timer
+  },
+  clearTimeout: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+  watchDir
+})
+
+export function watchCanvasLinks(
+  key: string,
+  boardPath: unknown,
+  links: unknown,
+  send: (changed: LinkStateEntry[]) => void
+): Promise<LinkStateEntry[]> {
+  return canvasLinkStatus.watch(key, boardPath, links, send)
+}
+
+export function dropCanvasLinkPane(key: string): void {
+  canvasLinkStatus.drop(key)
+}
+
+const heard = new WeakSet<WebContents>()
+
+/** A window that closes, crashes or loads again holds none of the panes it had. */
+function dropWithSender(sender: WebContents): void {
+  if (heard.has(sender)) return
+  heard.add(sender)
+  const id = sender.id
+  const drop = (): void => canvasLinkStatus.dropSender(id)
+  sender.once('destroyed', drop)
+  sender.on('render-process-gone', drop)
+  sender.on('did-navigate', drop)
+}
+
 export function registerCanvasLinkHandlers(): void {
   ipcMain.handle(
     'canvas:links',
@@ -436,5 +594,16 @@ export function registerCanvasLinkHandlers(): void {
     'canvas:link-search',
     (_e, args: { path?: unknown; text?: unknown; opening?: unknown }): Promise<LinkSearch> =>
       searchCanvasLinks(args?.path, args?.text, args?.opening)
+  )
+  ipcMain.handle(
+    'canvas:links-watch',
+    (e, args: { path?: unknown; links?: unknown; pane?: unknown }): Promise<LinkStateEntry[]> => {
+      const sender = e.sender
+      const pane = String(args?.pane ?? '')
+      dropWithSender(sender)
+      return watchCanvasLinks(`${sender.id}:${pane}`, args?.path, args?.links, (states) => {
+        if (!sender.isDestroyed()) sender.send('canvas:links-changed', { paneId: pane, states })
+      })
+    }
   )
 }

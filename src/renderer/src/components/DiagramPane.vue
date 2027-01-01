@@ -141,6 +141,8 @@ interface Props {
   /** The shared pane union (TabPaneLayer routes only `type:'canvas'` here). */
   pane: AnyHelperPane
   worktreePath: string
+  /** The pane is mounted and not on screen: its tab is not shown. */
+  concealed?: boolean
 }
 const props = defineProps<Props>()
 
@@ -778,7 +780,9 @@ const boxContent = useCanvasContent({
   bodyEl,
   tool: () => activeTool.value,
   board: () => ({ path: filePath.value, folder: props.worktreePath }),
-  keepSelection: selection.keepThroughRelease
+  keepSelection: selection.keepThroughRelease,
+  paneId: () => props.pane.id,
+  shown: () => !props.concealed
 })
 const { content, iconPicker, toggleIcons, closeIcons, placeIcons, chooseIcon, openSubtitle } =
   boxContent

@@ -408,6 +408,16 @@
       "foreign": "Este conteúdo foi criado por um Harnu mais novo"
     },
     "links": {
+      "state": {
+        "notOnBoard": "Fora do quadro",
+        "draft": "Rascunho",
+        "open": "Aberto",
+        "draftFailing": "Rascunho, checks falhando",
+        "openFailing": "Aberto, checks falhando",
+        "merged": "Mesclado",
+        "closed": "Fechado",
+        "unknown": "Status desconhecido"
+      },
       "button": "Links",
       "title": "Vincular esta caixa",
       "many": "Selecione uma só caixa para vinculá-la",
