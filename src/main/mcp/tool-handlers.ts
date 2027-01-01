@@ -150,7 +150,7 @@ import {
 } from '../messaging-socket'
 import { arm, disarm, listArmedSessionIds } from '../orchestrator-guard'
 import { resolveAgentTarget } from './target-scope'
-import { dataDirReady, mkdirDataDir, repoRoot } from '../data-dir'
+import { dataDirReady, mainCheckoutRoot, mkdirDataDir, repoRoot } from '../data-dir'
 import { listMissionRecords, readMissionRecord } from '../missions/record-store'
 import { createWalkProbe } from '../walk/walk-links'
 import { walkServiceFor } from '../walk/walk-service'
@@ -231,7 +231,13 @@ import { clampSpokenText, normalizeSpokenText } from '../speech-text'
 import { recordSpeakAttempt } from './speak-rate-registry'
 import { emptyCanvasDocument, type CanvasDocument } from '../canvas-core'
 import { canvasAssetStem, copyCanvasAssets } from '../canvas-assets'
-import { readCanvasFile } from '../canvas-read'
+import {
+  checkCanvasPathAllowed,
+  isBoardOfDirs,
+  listBoardFiles,
+  readCanvasFile
+} from '../canvas-read'
+import { canvasTextView, READ_CANVAS_NOTE } from './canvas-text-view'
 import { withBoardFile, writeCanvasFile } from '../canvas-write'
 import {
   applyCanvasOps,
@@ -239,6 +245,7 @@ import {
   canvasEdgeStyleAck,
   canvasShapeCatalogAck,
   canvasVerbCode,
+  CANVAS_WRITE_DIRS,
   planCanvasAssets,
   resolveCanvasWritePath
 } from './canvas-ops'
@@ -246,6 +253,7 @@ import { requestCanvasPicture, resultWithPicture, type CanvasPictureCode } from 
 import {
   EXPORT_DECODERS,
   exportStem,
+  physical,
   resolveExportTarget,
   writeExport
 } from '../canvas-export-target'
@@ -2249,6 +2257,117 @@ const viewCanvasHandler: Handler = async (args, ctx) => {
     { ok: true, path: boardPath, ...picture.size, problems: picture.problems },
     picture.data
   )
+}
+
+const MAX_LISTED_BOARDS = 50
+
+/** The board files of the caller's folder and of the main one, newest first. */
+async function listBoards(
+  folder: string,
+  main: string | undefined
+): Promise<{ path: string; in: 'folder' | 'main'; changedAt: string }[]> {
+  const own = await listBoardFiles(folder, CANVAS_WRITE_DIRS)
+  const theirs = main ? await listBoardFiles(main, CANVAS_WRITE_DIRS, true) : []
+  return [
+    ...own.map((b) => ({ ...b, in: 'folder' as const })),
+    ...theirs.map((b) => ({ ...b, in: 'main' as const }))
+  ]
+    .sort((a, b) => b.changedMs - a.changedMs || a.path.localeCompare(b.path))
+    .slice(0, MAX_LISTED_BOARDS)
+    .map((b) => ({ path: b.path, in: b.in, changedAt: new Date(b.changedMs).toISOString() }))
+}
+
+/**
+ * `read_canvas` (canvas links and texts S-1): a saved board as text. No pane, no window, no focus.
+ * A folder without the board reads the same path in the project's main folder, which is the one
+ * place this verb opens beside the caller's, and there only board files.
+ */
+const readCanvasHandler: Handler = async (args, ctx) => {
+  const folder = ctx.folder
+  if (!folder) return canvasRefused('BAD_ARGS', 'folder is required')
+  await dataDirReady(folder)
+  const rawPath = strField(args, 'path')
+
+  // The main folder is the one git names for this folder, in the sidebar or not.
+  const root = mainCheckoutRoot(folder)
+  const main = root !== null && physical(root) !== physical(folder) ? root : undefined
+  let blocked = false
+  if (main) {
+    const home = os.homedir()
+    const real = await realPathLookup([main, ...ctx.denyFolders], home)
+    blocked = isFolderDenied(real(main), ctx.denyFolders.map(real), home)
+  }
+  const open = blocked ? undefined : main
+
+  const own = resolveCanvasWritePath(folder, rawPath)
+  // An absolute path may name a board of the main folder.
+  const named =
+    !own.ok && main && rawPath && path.isAbsolute(rawPath)
+      ? resolveCanvasWritePath(main, rawPath)
+      : undefined
+  if (!own.ok && !named?.ok) return canvasRefused(own.code, own.error)
+  if (named?.ok && blocked) {
+    return canvasRefused('FOLDER_NOT_ALLOWED', 'agents are blocked from the main folder')
+  }
+
+  const isFile = (file: string): Promise<boolean> =>
+    fs.stat(file).then(
+      (s) => s.isFile(),
+      () => false
+    )
+  const known = await markdownKnownRoots()
+  let found: { path: string; from: 'folder' | 'main' } | undefined
+  if (own.ok && (await isFile(own.path))) {
+    found = { path: own.path, from: 'folder' }
+  } else if (open) {
+    const there = named?.ok
+      ? named.path
+      : own.ok && path.join(open, path.relative(folder, own.path))
+    if (there) {
+      if (!isBoardOfDirs(open, there, CANVAS_WRITE_DIRS)) {
+        return canvasRefused(
+          'PATH_NOT_ALLOWED',
+          'that path leads out of the canvas folders of the main folder'
+        )
+      }
+      // Only a folder in Harnu is brought across from the old data dir: a read writes nothing
+      // into any other.
+      if (known.some((r) => isWithinRoot(open, r))) await dataDirReady(open)
+      if (await isFile(there)) found = { path: there, from: 'main' }
+    }
+  }
+
+  const boards = await listBoards(folder, open)
+  if (!found) {
+    const missing = {
+      ok: false,
+      error: 'BOARD_NOT_FOUND',
+      message: 'no board at that path; `boards` lists the ones there are',
+      boards
+    }
+    return { ...textResult(missing), isError: true }
+  }
+
+  const read = await readCanvasFile(found.path, undefined, found.from === 'main' ? [open!] : [])
+  if (!read.ok) return canvasRefused(canvasVerbCode(read.code), read.error)
+  const ids = Array.isArray(args.ids) ? (args.ids as string[]) : undefined
+  const shapes = new Set(read.doc.nodes.map((n) => n.id))
+  const unknown = ids?.filter((id) => !shapes.has(id)) ?? []
+  if (unknown.length > 0) {
+    return canvasRefused('UNKNOWN_ID', `not a shape on the board: ${unknown.join(', ')}`)
+  }
+
+  const head = {
+    ok: true,
+    path: found.path,
+    readFrom: found.from,
+    // Left out where `draw_canvas` would refuse: a board in a folder that is not in Harnu.
+    ...(checkCanvasPathAllowed(found.path, known).ok
+      ? { writeFolder: found.from === 'main' ? open! : folder }
+      : {})
+  }
+  const view = canvasTextView(read.doc, ids, (v) => JSON.stringify({ ...head, ...v }).length)
+  return textResult({ ...head, note: READ_CANVAS_NOTE, ...view, boards })
 }
 
 /**
@@ -5001,6 +5120,7 @@ const TOOL_HANDLERS: Record<McpOp, Handler> = {
   open_file: openFileHandler,
   draw_canvas: drawCanvasHandler,
   view_canvas: viewCanvasHandler,
+  read_canvas: readCanvasHandler,
   export_canvas: exportCanvasHandler,
   notify: notifyHandler,
   create_card: createCardHandler,

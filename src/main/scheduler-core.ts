@@ -399,6 +399,8 @@ const OBSERVE_ALLOW_VERBS: readonly string[] = [
   'browser_screenshot',
   // Canvas map S-4: draws a saved board off screen and answers its picture; it writes nothing.
   'view_canvas',
+  // Canvas links and texts S-1: a board as text, a read.
+  'read_canvas',
   'browser_console',
   'browser_wait_for',
   // T569 U2: the two live-panel verbs. They are `page`-class only for EVERY caller (they refuse NOT_A_PAGE_PANE
