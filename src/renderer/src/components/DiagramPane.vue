@@ -611,7 +611,7 @@ const nextStep = useCanvasNextStep({
     state.value.status === 'ready' &&
     activeTool.value === 'select' &&
     rename.value === null &&
-    iconPicker.value === null &&
+    !boxContent.popoverOpen() &&
     // In the open text of a box the keys are the sheet's.
     !boxText.holdsFocus() &&
     !gestures.inFlight() &&
