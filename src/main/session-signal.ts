@@ -28,7 +28,7 @@
  * timers (performance contract P1): one timer per launch in flight, cleared on the first event, the
  * session's end, or the cap.
  */
-import type { HarnuSessionId, ProviderId } from '../shared/agent-adapter'
+import type { HarnuSessionId, ProviderId, SessionMetadata } from '../shared/agent-adapter'
 import type { RoutedEvent } from './adapter-router'
 import { adapterOwner, withOwner } from './monitor/stall-owner'
 
@@ -63,6 +63,10 @@ export interface SessionSignalWire {
   toolGate?: true
   /** T545 stp-10: a model answers the session's requests, not the operator. */
   modelAnswers?: true
+  /** T545 stp-11: a model answers, as a session an agent started is meant to. A fact, not a warning. */
+  autoMode?: true
+  /** T545 stp-11: no model could, so the operator answers from the next turn on. */
+  autoModeFailed?: true
   /** T545 stp-10: started read-only. A fact, not a warning. */
   readOnly?: true
   /** T545 stp-10: started read-only, in a conversation that can write. */
@@ -126,7 +130,7 @@ interface Entry {
   noDoc?: boolean
   approvalsInClient?: boolean
   toolGate?: boolean
-  modelAnswers?: boolean
+  requestsAnsweredBy?: SessionMetadata['requestsAnsweredBy']
   readOnly?: boolean
   canWrite?: boolean
   mayHaveWritten?: boolean
@@ -145,7 +149,9 @@ const wireOf = (e: Entry): SessionSignalWire => ({
   ...(e.noDoc ? { noDoc: true as const } : {}),
   ...(e.approvalsInClient ? { approvalsInClient: true as const } : {}),
   ...(e.toolGate ? { toolGate: true as const } : {}),
-  ...(e.modelAnswers ? { modelAnswers: true as const } : {}),
+  ...(e.requestsAnsweredBy === 'model' ? { modelAnswers: true as const } : {}),
+  ...(e.requestsAnsweredBy === 'auto' ? { autoMode: true as const } : {}),
+  ...(e.requestsAnsweredBy === 'auto-failed' ? { autoModeFailed: true as const } : {}),
   ...(e.readOnly ? { readOnly: true as const } : {}),
   ...(e.canWrite ? { canWrite: true as const } : {}),
   ...(e.mayHaveWritten ? { mayHaveWritten: true as const } : {}),
@@ -159,7 +165,7 @@ const flagged = (e: Entry): boolean =>
   e.noDoc === true ||
   e.approvalsInClient === true ||
   e.toolGate === true ||
-  e.modelAnswers === true ||
+  (e.requestsAnsweredBy ?? 'operator') !== 'operator' ||
   e.readOnly === true ||
   e.canWrite === true ||
   e.mayHaveWritten === true ||
@@ -204,7 +210,7 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
       e.noDoc = false
       e.approvalsInClient = false
       e.toolGate = false
-      e.modelAnswers = false
+      e.requestsAnsweredBy = 'operator'
       e.readOnly = false
       e.canWrite = false
       e.mayHaveWritten = false
@@ -338,7 +344,7 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
               const row = find(ref)
               if (!row) return
               const before = JSON.stringify(wireOf(row))
-              if (requestsAnsweredBy) row.modelAnswers = requestsAnsweredBy === 'model'
+              if (requestsAnsweredBy) row.requestsAnsweredBy = requestsAnsweredBy
               if (readOnly) {
                 row.readOnly = true
                 row.canWrite = readOnly === 'can-write'

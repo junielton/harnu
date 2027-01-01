@@ -35,6 +35,7 @@ import { CODEX_PROVIDER_ID } from './provider-id'
 import {
   autoAgain,
   noSuchReviewer,
+  openedByHand,
   ownPolicy,
   reviewFailed,
   staysReadOnly,
@@ -196,7 +197,6 @@ interface Given {
 }
 
 interface SendOptions {
-  settingsOf?: (posture: Posture | undefined) => Record<string, unknown>
   /** Say nothing of a refusal: it was said before. */
   quiet?: boolean
 }
@@ -296,13 +296,14 @@ export function openCodexSession(
   /** The name Harnu gave a thread of `/new`, until its first prompt or the operator gives a better one. */
   let givenName: string | undefined
   let statusesHeard = 0
-  /** The conversation an agent started, in which a model answers the requests. */
-  let reviewed: string | undefined
+  /** The conversation of an agent in which a model is to answer, and whether none could. */
+  let auto: { id: string; failed: boolean } | undefined
   let handingOver = false
   /** What was last told of the guard hook. */
   let gated = false
   /** Whether this thread is to have Harnu's settings, and those it was sent. */
   let getsSettings = false
+  let openedAs: OpenedThread['kind'] = 'new'
   let given: Given | undefined
   /** A turn of this thread began in a gap, and nobody looked yet who reviewed it. */
   let beganUnseen = false
@@ -315,6 +316,8 @@ export function openCodexSession(
    * terminal opens stays read-only then.
    */
   let readOnly = req.posture === 'read-only'
+  /** An agent started it, and nobody opened it since. */
+  const ofAgent = req.unattended !== undefined
   /** Other threads that wait for the operator. Codex sends a subagent's request once, not after a gap. */
   const askingElsewhere = new Set<string>()
   /** Called when a turn of the thread the terminal opened begins: nothing waits for the settings then. */
@@ -419,8 +422,11 @@ export function openCodexSession(
     if (fold) tell(fold.fold(n))
     approvals.note(n)
     follow.note(n)
-    if (reviewed !== undefined && reviewFailed(n)) void handOver(reviewed)
     const p = obj(n.params)
+    // A subagent has the same model. One the operator gave a conversation of their own is theirs.
+    if (auto && reviewFailed(n) && (p.threadId !== threadId || auto.id === threadId)) {
+      void handOver(auto)
+    }
     if (n.method === 'thread/status/changed') {
       noteAsking(p.threadId, p.status)
       if (isActive(p.status)) startsWork(p.threadId)
@@ -431,7 +437,7 @@ export function openCodexSession(
       if (joined === 'yes') void lookAtSettings().then(() => giveSettings(true))
     } else if (n.method === 'turn/completed') {
       busy = false
-      if (isWarned()) void lookAtSettings().then(() => giveSettings(true))
+      if (isWatched()) void lookAtSettings().then(() => giveSettings(true))
     } else if (n.method === 'thread/status/changed') {
       statusesHeard++
       if (!busy && isActive(p.status)) {
@@ -455,13 +461,16 @@ export function openCodexSession(
     else askingElsewhere.delete(id)
   }
 
-  /** The model could not answer: from the next turn on the operator does. A subagent has the same model. */
-  async function handOver(id: string): Promise<void> {
-    if (handingOver) return
+  /** The model could not answer: from the next turn on the operator does. */
+  async function handOver(of: { id: string; failed: boolean }): Promise<void> {
+    const { id } = of
+    // After it failed there can be a model again only by the operator's choice.
+    if (handingOver || (of.failed && told.requestsAnsweredBy !== 'model')) return
     handingOver = true
     try {
       await updateThreadSettings({ ...deps, socketPath }, id, ASKED)
-      reviewed = undefined
+      of.failed = true
+      if (fold && id === threadId) tellWhat({ requestsAnsweredBy: 'auto-failed' })
       if (silent || !deps.firstTime(id, 'review-failed')) return
       await deps.notice?.({
         folderPath: req.cwd,
@@ -576,7 +585,8 @@ export function openCodexSession(
     // One that has a turn can be joined as it is, and Codex names it by its prompt.
     givenName = isNew && !busy ? threadName({ ...req, prompt: undefined }) : undefined
     if (!gap) tellWhat({ requestsSeen: 'all', readOnlySoFar: 'held' })
-    getsSettings = gap !== undefined || GETS_SETTINGS.has(kind)
+    getsSettings = gap !== undefined || GETS_SETTINGS.has(kind) || ofAgent
+    openedAs = kind
     given = stillGiven(gap?.given)
     beganUnseen = gap !== undefined && !given
     beganEarly = busy && given?.state === 'sent'
@@ -590,23 +600,29 @@ export function openCodexSession(
   function giveSettings(again = false): void {
     if (silent || !getsSettings || (again ? stillGiven(given) : given)) return
     const of = fold
-    given = sendSettings(threadId as string)
+    given = sendSettings(threadId as string, openedAs)
     void given.done.then(() => {
-      if (fold === of && !silent && joined === 'yes' && !busy && isWarned()) void lookAtSettings()
+      if (fold === of && !silent && joined === 'yes' && !busy && isWatched()) void lookAtSettings()
     })
   }
 
   /** Without them the session goes on, as Codex has it. */
   function sendSettings(
     id: string,
-    { settingsOf = settingsOfNew, quiet = false }: SendOptions = {}
+    kind: OpenedThread['kind'] | 'unread',
+    { quiet = false }: SendOptions = {}
   ): Given {
+    const posture = readOnly ? 'read-only' : req.posture
     const sent: Given = {
       state: 'sent',
       done: updateThreadSettings(
         { ...deps, socketPath },
         id,
-        settingsOf(readOnly ? 'read-only' : req.posture)
+        kind === 'unread'
+          ? settingsOfUnread(posture)
+          : ofAgent && !readOnly
+            ? openedByHand(kind)
+            : settingsOfNew(posture)
       ).then(
         () => void (sent.state = 'taken'),
         (err: unknown) => {
@@ -654,7 +670,7 @@ export function openCodexSession(
       unsure ||= seen.unsaid.length > 0
       for (const id of seen.unsaid) {
         if (approvals.isChild(id) || stillGiven(had.get(id)?.given ?? unread.get(id))) continue
-        unread.set(id, sendSettings(id, { settingsOf: settingsOfUnread, quiet }))
+        unread.set(id, sendSettings(id, 'unread', { quiet }))
       }
       const found = await Promise.all(
         seen.threads.map(async (thread) => {
@@ -670,7 +686,8 @@ export function openCodexSession(
             thread,
             began,
             timed,
-            given: before ?? (began === undefined ? sendSettings(id, { quiet }) : undefined)
+            given:
+              before ?? (began === undefined ? sendSettings(id, thread.kind, { quiet }) : undefined)
           }
         })
       )
@@ -699,7 +716,7 @@ export function openCodexSession(
         tellLeft()
       }
       const unasked = worked.filter((f) => !f.given)
-      for (const f of unasked) f.given = sendSettings(f.thread.id, { quiet })
+      for (const f of unasked) f.given = sendSettings(f.thread.id, f.thread.kind, { quiet })
       // Of a thread the row does not go to, nobody looks who answered.
       if (unsure || unasked.length > 0) tellUnseen()
       if (!stays) return
@@ -785,8 +802,8 @@ export function openCodexSession(
   /**
    * The operator can hand their requests to a model in the terminal ("Approve for me"), and Codex tells
    * no other client. Its answer to a `thread/resume` says it, so Harnu asks when a turn starts. It only
-   * looks: what the operator chose there stays. After a warning it asks when the turn ends too: a turn
-   * keeps who reviewed it when it began, whatever the answer says meanwhile.
+   * looks: what the operator chose there stays. After a warning, or while a model answers, it asks when
+   * the turn ends too: a turn keeps who reviewed it when it began, whatever the answer says meanwhile.
    */
   async function lookAtSettings(): Promise<void> {
     const of = fold
@@ -798,8 +815,9 @@ export function openCodexSession(
     }
   }
 
-  const isWarned = (): boolean =>
-    told.requestsAnsweredBy === 'model' || told.readOnly === 'can-write'
+  const modelAnswers = (): boolean =>
+    told.requestsAnsweredBy === 'model' || told.requestsAnsweredBy === 'auto'
+  const isWatched = (): boolean => modelAnswers() || told.readOnly === 'can-write'
 
   /**
    * Tell the row what an answer of Codex changes. One that leaves something out is no promise of it.
@@ -808,11 +826,11 @@ export function openCodexSession(
   function readSettings(answer: ThreadAnswer, midTurn = false): void {
     const model = whoAnswers(answer) !== 'operator'
     const wide = readOnly && canWrite(answer)
-    const keeps = midTurn && isWarned()
+    const keeps = midTurn && isWatched()
     if (!keeps || model || wide) {
       tellWhat({
         requestsAnsweredBy:
-          model || (keeps && told.requestsAnsweredBy === 'model') ? 'model' : 'operator',
+          keeps && !model && modelAnswers() ? told.requestsAnsweredBy : answeredBy(model),
         readOnly: wide || (keeps && told.readOnly === 'can-write') ? 'can-write' : 'holds'
       })
     }
@@ -840,6 +858,13 @@ export function openCodexSession(
       ...(writes && readOnly ? { readOnlySoFar: 'maybe-not' as const } : {})
     })
 
+  /** In the conversation an agent started a model is meant to answer, until it fails. */
+  function answeredBy(model: boolean): (typeof told)['requestsAnsweredBy'] {
+    const failed = auto && auto.id === threadId ? auto.failed : undefined
+    if (model) return failed === false ? 'auto' : 'model'
+    return failed ? 'auto-failed' : 'operator'
+  }
+
   function tellWhat(current: Partial<typeof told>): void {
     const changed = Object.entries(current).filter(([k, v]) => told[k as keyof typeof told] !== v)
     if (changed.length === 0) return
@@ -865,6 +890,7 @@ export function openCodexSession(
       await nameNew(id)
       if (fold !== of || silent) return
       const before = statusesHeard
+      const early = ofAgent && openedAs === 'new' && given?.state === 'sent' ? given : undefined
       const answer = await resumeThread(id)
       if (fold !== of || silent) return
       joined = 'yes'
@@ -882,8 +908,12 @@ export function openCodexSession(
       if (!startedHere || (readOnly && canWrite(answer))) return
       // A turn has Codex save its settings. It saves nothing before the name, so not what Harnu gave the
       // thread either. Harnu's note is for both: Codex never uses a saved `workspace-write` again.
-      if (busy || last !== undefined) await note(answer, id)
-      else await saveSettings(answer, id)
+      // An answer from before Harnu's limits says what the config gave it.
+      await early?.done
+      const has = early?.state === 'taken' ? await resumeThread(id) : answer
+      if (fold !== of || silent || (readOnly && canWrite(has))) return
+      if (busy || last !== undefined) await note(has, id)
+      else await saveSettings(has, id)
     } catch (err) {
       if (fold !== of || silent) return
       if (joined === 'joining') joined = 'no'
@@ -1246,12 +1276,12 @@ export function openCodexSession(
   }
 
   /** With the operator in the model's place where this Codex has no such model. */
-  async function withReviewer<T>(auto: AutoMode, run: (auto: AutoMode) => Promise<T>): Promise<T> {
+  async function withReviewer<T>(mode: AutoMode, run: (mode: AutoMode) => Promise<T>): Promise<T> {
     try {
-      return await run(auto)
+      return await run(mode)
     } catch (err) {
       if (!noSuchReviewer(err)) throw err
-      return run({ ...auto, reviewer: 'user' })
+      return run({ ...mode, reviewer: 'user' })
     }
   }
 
@@ -1259,7 +1289,7 @@ export function openCodexSession(
   async function autoOnWake(
     answer: ThreadAnswer,
     id: string,
-    auto: AutoMode
+    mode: AutoMode
   ): Promise<ThreadAnswer> {
     if (staysReadOnly(answer, await deps.saved.of(id))) return answer
     // It could only read by now, so the folder is judged again.
@@ -1267,27 +1297,28 @@ export function openCodexSession(
     const now = await step(
       'Codex CLI did not take the limits of a session an agent started, so Harnu did not open it.',
       () =>
-        withReviewer(auto, async (settings) => {
+        withReviewer(mode, async (settings) => {
           const { sandboxPolicy, ...rest } = autoAgain(settings)
           await updateThreadSettings({ ...deps, socketPath }, id, { ...rest, sandboxPolicy })
           return { ...answer, ...rest, sandbox: sandboxPolicy }
         })
     )
     chosen = true
+    auto = { id, failed: whoAnswers(now) === 'operator' }
     await note(now, id)
     return now
   }
 
   async function openThread(): Promise<ThreadAnswer> {
-    const auto = await autoMode()
+    const mode = await autoMode()
     const opened: ThreadRequest = {
       ...(await keepingOwn()),
       ...(deps.guardDir !== undefined ? { guard: codexGuardEntry(deps.guardDir) } : {}),
-      ...(auto ? { auto } : {})
+      ...(mode ? { auto: mode } : {})
     }
     // Only a new thread saves trust. Last before the start, so little can change in between.
     if (forkId === undefined && resumeId === undefined) {
-      await mayStart(auto ? 'auto' : req.posture)
+      await mayStart(mode ? 'auto' : req.posture)
     }
     if (forkId !== undefined) return forkThread(opened, forkId)
     if (resumeId === undefined) {
@@ -1295,15 +1326,18 @@ export function openCodexSession(
       const startWith = (settings: ThreadRequest): Promise<ThreadAnswer> =>
         client.request<ThreadAnswer>('thread/start', threadStartParams(settings))
       const answer = await step(sentence, () =>
-        auto
-          ? withReviewer(auto, (settings) => startWith({ ...opened, auto: settings }))
+        mode
+          ? withReviewer(mode, (settings) => startWith({ ...opened, auto: settings }))
           : startWith(opened)
       )
       const id = answer?.thread?.id
       if (typeof id !== 'string' || !id) throw new Error(`${sentence} (its answer has no id)`)
-      mustAskOperator(sentence, answer, auto !== undefined)
+      mustAskOperator(sentence, answer, mode !== undefined)
       threadId = id
-      if (auto) chosen = true
+      if (mode) {
+        chosen = true
+        auto = { id, failed: whoAnswers(answer) === 'operator' }
+      }
       // A thread Harnu starts opens in the terminal only once it has a name (F1 S1).
       await step('Codex CLI could not name the new session, so its terminal cannot open it.', () =>
         client.request('thread/name/set', { threadId: id, name: threadName(req) })
@@ -1327,7 +1361,7 @@ export function openCodexSession(
     }
     mustAskOperator(sentence, answer)
     const asBefore = await goesOn(answer, resumeId, was)
-    const kept = auto ? await autoOnWake(asBefore, resumeId, auto) : asBefore
+    const kept = mode ? await autoOnWake(asBefore, resumeId, mode) : asBefore
     threadId = resumeId
     keepsReadOnly(kept)
     return kept
@@ -1350,10 +1384,8 @@ export function openCodexSession(
       () => acquired
     )
     await step('Codex CLI did not accept Harnu’s connection.', () => client.connect())
-    const { thread, approvalsReviewer } = await openThread()
+    const { thread } = await openThread()
     if (closing) throw closedEarly()
-    // The organization's settings can put the operator in the model's place.
-    if (req.unattended && approvalsReviewer === 'auto_review') reviewed = threadId
 
     const id = threadId as string
     const ref = { harnuSessionId: row, nativeId: id }
@@ -1369,6 +1401,7 @@ export function openCodexSession(
       ...(readOnly ? [readOnlyHolds(head)] : [])
     ])
     fold = threadFold
+    if (auto) tellWhat({ requestsAnsweredBy: auto.failed ? 'auto-failed' : 'auto' })
     for (const run of held.splice(0)) run()
     void toolGate()
     return id

@@ -2276,6 +2276,8 @@ export const useSessionsStore = defineStore('sessions', () => {
         approvalsInClient: boolean
         toolGate: boolean
         modelAnswers: boolean
+        autoMode: boolean
+        autoModeFailed: boolean
         modelMayHaveAnswered: boolean
         requestsUnseen: boolean
         readOnly: boolean
@@ -2294,6 +2296,8 @@ export const useSessionsStore = defineStore('sessions', () => {
     approvalsInClient?: unknown
     toolGate?: unknown
     modelAnswers?: unknown
+    autoMode?: unknown
+    autoModeFailed?: unknown
     modelMayHaveAnswered?: unknown
     requestsUnseen?: unknown
     readOnly?: unknown
@@ -2307,6 +2311,8 @@ export const useSessionsStore = defineStore('sessions', () => {
       approvalsInClient: w.approvalsInClient === true,
       toolGate: w.toolGate === true,
       modelAnswers: w.modelAnswers === true,
+      autoMode: w.autoMode === true,
+      autoModeFailed: w.autoModeFailed === true,
       modelMayHaveAnswered: w.modelMayHaveAnswered === true,
       requestsUnseen: w.requestsUnseen === true,
       readOnly: w.readOnly === true,
@@ -2345,6 +2351,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     const warnings: SessionWarning[] = []
     if (flags?.modelAnswers) warnings.push('modelAnswers')
     else if (flags?.modelMayHaveAnswered) warnings.push('modelMayHaveAnswered')
+    if (flags?.autoModeFailed) warnings.push('autoModeFailed')
     if (flags?.requestsUnseen) warnings.push('requestsUnseen')
     if (flags?.canWrite) warnings.push('readOnlyCanWrite')
     else if (flags?.mayHaveWritten) warnings.push('readOnlyMayHaveWritten')
@@ -2356,6 +2363,10 @@ export const useSessionsStore = defineStore('sessions', () => {
     const flags = signalFlags.value.get(sessionId)
     return flags?.readOnly === true && !flags.canWrite && !flags.requestsUnseen
   }
+
+  /** T545 stp-11: whether a model answers, as the session was started to (design.md "Auto mode line"). */
+  const runsInAutoMode = (sessionId: string): boolean =>
+    signalFlags.value.get(sessionId)?.autoMode === true
 
   /** The adapter layer's signal for a session (no signal, unknown), if it has one. */
   function sessionSignal(sessionId: string): SessionSignal | undefined {
@@ -8203,6 +8214,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     missedEnvironmentDoc,
     sessionWarnings,
     runsReadOnly,
+    runsInAutoMode,
     gatesOf,
     applySessionSignal,
     forgottenSessions,

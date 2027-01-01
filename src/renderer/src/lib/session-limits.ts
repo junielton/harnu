@@ -59,6 +59,7 @@ export function sessionLimits(
 export type SessionWarning =
   | 'modelAnswers'
   | 'modelMayHaveAnswered'
+  | 'autoModeFailed'
   | 'requestsUnseen'
   | 'readOnlyCanWrite'
   | 'readOnlyMayHaveWritten'

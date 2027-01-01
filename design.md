@@ -10615,6 +10615,9 @@ it), no new token:
 - **A model may have answered this session's requests, not you.** (`sessionLimits.modelMayHaveAnswered`):
   Harnu could not see who did, or a turn a model reviewed is over that began before Harnu's setting was
   there. It names no length of time, because it can go on. Not beside the first one.
+- **No model could answer this session's requests, so you answer them from its next turn on.**
+  (`sessionLimits.autoModeFailed`): an agent started the session, a model was to answer in it (Auto mode line,
+  below), and it could not.
 - **Harnu lost its connection to this session and no longer sees its requests.**
   (`sessionLimits.requestsUnseen`): Harnu gave up connecting again; the client's terminal may go on.
 - **Started read-only, but this conversation can write files.** (`sessionLimits.readOnlyCanWrite`): a
@@ -10628,6 +10631,12 @@ it), no new token:
 triangle for it. **Read-only, but a saved "don't ask again" answer still lets its command run outside that
 limit.** (`sessionLimits.readOnlyRules`), for a session that says it was started read-only. Not beside
 "can write files", which says more, nor after Harnu gave up connecting: nothing limits its next conversation. A form that offers read-only for such a client shows the same sentence.
+
+**Auto mode line (T545 stp-11).** In the same place, size and colour as the read-only line (`--text-3`, `11px`,
+`margin-bottom: 6px`), for a session an agent started in which a model is meant to answer: **A model answers this
+session's requests. A saved "don't ask again" answer still lets its command run outside the folder, without
+asking.** (`sessionLimits.autoMode`). Expected there, so a fact: the row shows no triangle for it. Where the operator did not
+expect a model, the warning above says so. No icon, no new token.
 
 ### Folder preview (hover card)
 

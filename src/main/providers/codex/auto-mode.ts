@@ -5,8 +5,11 @@
  *
  * When the model cannot answer, Codex refuses the request, asks nobody and goes on. So Harnu makes the
  * operator the one who answers. That counts from the next turn: Harnu starts none for it and stops none.
+ *
+ * In a conversation the operator opens in such a session's terminal they are at the keyboard, so they answer.
  */
 import type { CodexNotification } from './rpc-client'
+import { ASKED } from './thread-params'
 
 export type Reviewer = 'auto_review' | 'user'
 
@@ -43,11 +46,19 @@ export const autoConfig = ({ policy }: AutoMode, isNew: boolean): Record<string,
 })
 
 /** The same settings for a thread that is open. */
-export const autoAgain = ({ reviewer }: AutoMode): Record<string, unknown> => ({
+export const autoAgain = ({ reviewer }: Pick<AutoMode, 'reviewer'>): Record<string, unknown> => ({
   approvalPolicy: 'on-request',
   sandboxPolicy: FOLDER_ONLY,
   approvalsReviewer: reviewer
 })
+
+/**
+ * What a conversation gets that the operator opens in the terminal of such a session. One of `/new` has only
+ * what Codex's config says, so it gets the session's limits. Another keeps its own: naming a sandbox could
+ * widen it.
+ */
+export const openedByHand = (kind: 'new' | 'forked' | 'earlier'): Record<string, unknown> =>
+  kind === 'new' ? autoAgain({ reviewer: 'user' }) : ASKED
 
 /** This Codex does not know the reviewer Harnu named. */
 export const noSuchReviewer = (err: unknown): boolean =>
