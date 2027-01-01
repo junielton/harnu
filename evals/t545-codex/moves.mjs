@@ -690,6 +690,65 @@ async function unreadSubagent(posture) {
 await run('subagent ask', () => unreadSubagent('ask'))
 await run('subagent read-only', () => unreadSubagent('read-only'))
 
+/** Codex describes the conversation on screen and refuses who answers: the row warns, and Harnu keeps trying. */
+async function refusedSetting() {
+  const row = 'refuses'
+  const { sock, nativeId: first } = await session(row, 'ask')
+  const refuses = (m) => m.method === 'thread/settings/update'
+  codex.fails = refuses
+  await gap(row, sock, () => typed(row, '/new'))
+  const before = { row: now(row), told: told(row), left: lefts(row) }
+  const sent = updates.length
+  codex.fails = () => false
+  await until('the next try', () => updates.length > sent)
+  await L.sleep(1000)
+  const healed = { before, next: await next(row, 'ESC', `${row}-1.txt`), row: now(row) }
+  facts['a refused setting, taken later'] = healed
+  check(
+    'the setting is refused after a gap: the row warns before the first prompt, and the terminal counts as gone elsewhere',
+    before.row === first && before.told.at(-1)?.requestsSeen === 'not-all' && before.left === 1,
+    before
+  )
+  check(
+    'Harnu sends it again by itself, and the first prompt asks the operator',
+    operatorAnswers(healed.next) && healed.row !== first,
+    healed
+  )
+
+  codex.fails = refuses
+  await gap(row, sock, () => typed(row, '/new'))
+  const model = [await next(row, 'ESC', `${row}-2.txt`), await next(row, 'ESC', `${row}-3.txt`)]
+  const warned = last(row, 'requestsAnsweredBy')
+  codex.fails = () => false
+  const third = await next(row, 'ESC', `${row}-4.txt`)
+  await until('the warning to end', () => last(row, 'requestsAnsweredBy') === 'operator')
+  const twice = { model, warned, third, fourth: await next(row, 'ESC', `${row}-5.txt`) }
+  facts['a setting refused for two prompts'] = twice
+  check(
+    'refused for two prompts: a model answers them, and the row says so',
+    model.every((r) => r.ran && r.rows === 0) && warned === 'model',
+    twice
+  )
+  check(
+    'and once Codex takes it, the prompt after the next one asks at the latest',
+    operatorAnswers(twice.fourth),
+    twice
+  )
+
+  codex.fails = refuses
+  await L.tuiSubmit(row, '/new')
+  await until('the warning', () => last(row, 'requestsAnsweredBy') === 'model')
+  await next(row, 'ESC', `${row}-6.txt`)
+  codex.fails = () => false
+  await next(row, 'ESC', `${row}-7.txt`)
+  await until('the warning to end', () => last(row, 'requestsAnsweredBy') === 'operator')
+  const plain = await next(row, 'ESC', `${row}-8.txt`)
+  check('the same after an ordinary /new', operatorAnswers(plain), plain)
+  await L.tuiKill(row)
+  await adapter.release({ harnuSessionId: row }, 'stop')
+}
+await run('a refused setting', refusedSetting)
+
 /** A prompt in a `/new` during the gap runs as the config says, also in a read-only session: does the row say it? */
 async function ranUnset(policy) {
   const row = `ro-${policy}`
