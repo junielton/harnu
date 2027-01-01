@@ -1061,7 +1061,9 @@ test.describe('canvas tools in the built app (T536 U1 + U2 + U3 + U4, spec §9.3
         if (!(await pane.getByTestId('canvas-layers').isVisible()))
           await pane.getByTestId('canvas-properties-toggle').click()
         await expect(pane.getByTestId('canvas-layers')).toBeVisible()
-        expect(await groupKeys(), 'a mixed selection offers tone and stroke').toEqual([
+        // Canvas shapes S-3: the box's border moves too, so motion is shared with the arrow.
+        expect(await groupKeys(), 'a mixed selection offers tone, stroke and motion').toEqual([
+          'motion',
           'stroke',
           'tone'
         ])

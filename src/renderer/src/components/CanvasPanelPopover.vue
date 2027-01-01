@@ -1,14 +1,20 @@
 <script setup lang="ts">
 // The frame of a popover of the canvas properties panel (design.md §6 "Popover of the panel").
-// It owns where the popover sits, what closes it and whether the keyboard goes back to the
-// button that opened it; the content is the slot's. Mounted while the popover is open.
-import { nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
+// It owns where the popover sits, what closes it, whether the keyboard goes back to the button
+// that opened it and which keys leave it; the content is the slot's. Mounted while open.
+import { inject, nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import { useNativeOverlay } from '../composables/useNativeOverlay'
+import { CANVAS_POPOVER_SAVE } from './canvas/canvas-popover'
 
-const props = defineProps<{
-  /** The button that opened it. */
-  anchor: HTMLElement
-}>()
+const props = withDefaults(
+  defineProps<{
+    /** The button that opened it. */
+    anchor: HTMLElement
+    /** `Tab`: the focus moves on from the button, or stays on it as after `Esc`. */
+    tab?: 'move-on' | 'give-back'
+  }>(),
+  { tab: 'move-on' }
+)
 const emit = defineEmits<{
   /** `giveBack`: the button takes the keyboard again. */
   close: [giveBack: boolean]
@@ -16,16 +22,18 @@ const emit = defineEmits<{
   placed: []
 }>()
 
-/** Between the panel and the popover, and the least it keeps from the pane's own edge. */
+/** Between the panel and the popover, and the least it keeps from the pane's own edges. */
 const GAP = 8
-const EDGE = 4
+const EDGE = 12
+
+const save = inject(CANVAS_POPOVER_SAVE, undefined)
 
 const el = ref<HTMLElement | null>(null)
 const place = ref<{ top: number; left: number } | null>(null)
 
 useNativeOverlay(`canvas-panel-popover-${useId()}`, el)
 
-/** To the right of the panel, level with the button, and inside the pane. */
+/** To the right of the panel, level with the button, and inside the pane, scrolling past it. */
 function measure(): void {
   const box = el.value
   if (!box) return
@@ -39,6 +47,8 @@ function measure(): void {
   }
   const within = (at: number, from: number, to: number): number =>
     Math.max(from + EDGE, Math.min(at, to - EDGE))
+  // Set here, not bound: the height below is read with it in force.
+  box.style.maxHeight = `${Math.max(0, view.bottom - view.top - 2 * EDGE)}px`
   place.value = {
     // The laid-out size: the popover opens scaled down (`.anim-fade-in-scale`).
     left: within(panel.right + GAP, view.left, view.right - box.offsetWidth),
@@ -61,22 +71,39 @@ function onPress(e: PointerEvent): void {
 
 /** Caught at the window, so that an `Esc` closes the popover and nothing under it. */
 function onKey(e: KeyboardEvent): void {
-  if (e.key === 'Escape') {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+    // The popover is outside the pane, whose own keys do not hear it.
+    e.preventDefault()
+    e.stopPropagation()
+    save?.()
+  } else if (e.key === 'Escape') {
     e.preventDefault()
     e.stopPropagation()
     emit('close', true)
   } else if (e.key === 'Tab') {
+    if (props.tab === 'give-back') {
+      e.preventDefault()
+      emit('close', true)
+      return
+    }
     // The keyboard goes to the button first, so the browser moves on from there.
     props.anchor.focus({ preventScroll: true })
     emit('close', false)
   }
 }
 
+/** A pane that changes size moves the panel after it: place again on the next frame. */
+let resized: ResizeObserver | null = null
+
 onMounted(async () => {
   pane = props.anchor.closest<HTMLElement>('[data-canvas-viewport]')
   window.addEventListener('pointerdown', onPress, true)
   window.addEventListener('keydown', onKey, true)
   window.addEventListener('resize', measure)
+  if (pane && typeof ResizeObserver !== 'undefined') {
+    resized = new ResizeObserver(() => requestAnimationFrame(measure))
+    resized.observe(pane)
+  }
   await nextTick()
   measure()
   // A hidden control takes no focus: wait until the place is in the DOM.
@@ -87,6 +114,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('pointerdown', onPress, true)
   window.removeEventListener('keydown', onKey, true)
   window.removeEventListener('resize', measure)
+  resized?.disconnect()
   // Taken down while it held the keyboard, as when a session writes the board: give it to
   // the button, or to the pane when the button went too.
   if (pressedAway || !el.value?.contains(document.activeElement)) return
@@ -101,7 +129,7 @@ onBeforeUnmount(() => {
       ref="el"
       data-testid="canvas-panel-popover"
       data-canvas-chrome
-      class="anim-fade-in-scale fixed z-50 rounded border border-border bg-surface p-2 shadow-pop"
+      class="anim-fade-in-scale fixed z-50 flex flex-col rounded border border-border bg-surface p-2 shadow-pop"
       :style="place ? { top: `${place.top}px`, left: `${place.left}px` } : { visibility: 'hidden' }"
       @pointerdown.stop
       @mousedown.stop

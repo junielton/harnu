@@ -4,6 +4,7 @@ import { readCanvasPath } from '../../../../main/canvas-path'
 import { renderStackZ } from './canvas-layers'
 import {
   DASH_BY_STROKE,
+  FLOW_DASH,
   edgeLineAttrs,
   edgeToneStroke,
   readCanvasStyle,
@@ -88,10 +89,23 @@ export const FRAME_SHAPE = 'frame'
 export const CANVAS_DERIVED_CHANGE = 'harnuDerived'
 export const FRAME_CELL_SHAPE = 'harnu-frame'
 /**
- * The X6 shape of a box with an icon or a subtitle. Its own, not `rect`: the `rect` class
- * styles every `<rect>` of a cell white, which would put a white square under an icon.
+ * The X6 shape of a box, plain or not: one shape, so a box can change kind by hand with its id,
+ * its arrows and its selection. Its own, not `rect`: the `rect` class styles every `<rect>` of
+ * a cell white, which would put a white square under an icon.
  */
 export const BOX_CELL_SHAPE = 'harnu-box'
+/** A plain box's parts: the `rect` shape's own. A box with an icon or a subtitle has others. */
+export const PLAIN_BOX_MARKUP = [
+  { tagName: 'rect', selector: 'body' },
+  { tagName: 'text', selector: 'label' }
+]
+/** What the `rect` class would give a box: a body as big as the cell, and a centred name. */
+const CENTRED = { refX: 0.5, refY: 0.5, textAnchor: 'middle', textVerticalAnchor: 'middle' }
+export const PLAIN_BOX_ATTRS = {
+  body: { refWidth: '100%', refHeight: '100%' },
+  text: CENTRED,
+  label: CENTRED
+}
 /** Under every arrow (z 0) and node (z 1 and up). */
 export const FRAME_Z = -1
 /** Width of the invisible stroke that makes a frame's outline easy to hit. */
@@ -210,7 +224,7 @@ function sizeFor(node: CanvasNode): { width: number; height: number } {
 /** `style.strokeWidth` → px (`regular` is today's 1.5). */
 const WIDTH_BY_STROKE_WIDTH: Readonly<Record<string, number>> = { thin: 1, regular: 1.5, bold: 2.5 }
 /** `style.fontSize` → px: Caption, today's canvas 12, Subtitle, Title (`design.md` §3). */
-const FONT_PX: Readonly<Record<string, number>> = { s: 11, m: 12, l: 15, xl: 20 }
+export const FONT_PX: Readonly<Record<string, number>> = { s: 11, m: 12, l: 15, xl: 20 }
 /** Corner radius of a rounded box, and so of `corners: "round"` (`--radius`). */
 const BOX_RADIUS = 7
 /** How far `align: left | right` sits from a `text` node's edge, in world units. A shape
@@ -254,6 +268,8 @@ function styledAttrs(
   if (typeof style.stroke === 'string' && style.stroke in DASH_BY_STROKE) {
     body.strokeDasharray = DASH_BY_STROKE[style.stroke]
   }
+  // The moving dashes win over `stroke`, as on an arrow; colour and thickness stay the shape's.
+  if (style.motion === 'flow') body.strokeDasharray = FLOW_DASH
   if (typeof style.strokeWidth === 'string') {
     body.strokeWidth = WIDTH_BY_STROKE_WIDTH[style.strokeWidth]
   }
@@ -368,7 +384,10 @@ function contentBox(
         harnuWrap: 'content',
         harnuBox: part('name'),
         ...line,
-        ...textStyle
+        ...textStyle,
+        // The shape centres a plain box's name; here the layout places it.
+        refX: null,
+        refY: null
       },
       // Not drawn: the second path a rename writes and a reader may pick (§4.5).
       label: { text: label },
@@ -705,7 +724,7 @@ export function toX6Node(
 
   return {
     ...common,
-    shape: 'rect',
+    shape: node.shape === 'box' ? BOX_CELL_SHAPE : 'rect',
     attrs: {
       body: {
         rx: BOX_RADIUS,

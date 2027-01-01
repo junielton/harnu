@@ -3,14 +3,15 @@
  * graph's SVG, the same copy the PNG is painted from; here that copy is made into a file for a
  * machine that has nothing of Harnu: only what draws it is kept, every reference stays inside it,
  * each line of text is a `<text>` carrying the width it was drawn with, pictures are redrawn so
- * nothing written inside them goes along, and the moving arrows move by the file's own style.
+ * nothing written inside them goes along, and the moving arrows and borders move by the file's own
+ * style.
  */
 
 import { xmlSafe } from '../components/canvas/canvas-xml'
 
 /**
- * The movement of a `flow` arrow, the pane's `canvas-flow` (`main.css`) under a name of the file's
- * own. A parity test holds the two together.
+ * The movement of a `flow` arrow or border, the pane's `canvas-flow` (`main.css`) under a name of
+ * the file's own. A parity test holds the two together.
  */
 export const SVG_FLOW_STYLE =
   '@keyframes harnu-flow{to{stroke-dashoffset:-24}}' +
@@ -18,8 +19,10 @@ export const SVG_FLOW_STYLE =
   '@media (prefers-reduced-motion:reduce){.harnu-flow{animation:none}}'
 
 const FLOW_CLASS = 'harnu-flow'
-/** The paths the pane animates: the router marks the first eight `flow` arrows of the file. */
-const MOVING_PATH = ".x6-edge.canvas-flow path[stroke-dasharray='10 14']"
+/** What the pane animates: the cells `canvas-motion.ts` marked, so both move the same ones. */
+const MOVING_LINE =
+  ".x6-edge.canvas-flow path[stroke-dasharray='10 14']," +
+  ".x6-node.canvas-flow > [stroke-dasharray='10 14']"
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
 
@@ -375,7 +378,7 @@ export async function svgFile(
         gone.push(to)
         continue
       }
-      const moving = from.matches(MOVING_PATH)
+      const moving = from.matches(MOVING_LINE)
       const css = declarations(from, i === 0, properties, defaults)
         // The offset an animation stands at this instant is not the board's.
         .filter(([property]) => !(moving && property === 'stroke-dashoffset'))

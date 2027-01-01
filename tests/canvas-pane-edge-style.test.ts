@@ -352,7 +352,7 @@ describe('DiagramPane arrow styles — Review Focus 3: nodes and arrows together
     const w = await mountPaneReady(BOARD)
     await select(w, 'n-a', 'e-1')
     expect(selectedIds(w)).toEqual(['e-1', 'n-a'])
-    expect(groups(w)).toEqual(['tone', 'stroke'])
+    expect(groups(w)).toEqual(['tone', 'stroke', 'motion'])
     expect(layersShown(w)).toBe(true)
     expect(has(w, 'canvas-prop-tone-accent')).toBe(false)
     expect(w.findAll('[data-testid^="canvas-prop-strokeWidth-"]')).toHaveLength(0)

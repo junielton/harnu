@@ -170,6 +170,7 @@ import { registerUnsavedDraftsIpc, watchRendererReset } from './unsaved-drafts'
 import { guardDevToolsReload } from './devtools-guard'
 import { registerMarkdownWatchHandlers, closeAllMarkdownWatchers } from './markdown-watch'
 import { registerCanvasAssetHandlers } from './canvas-assets'
+import { registerCanvasPasteHandlers } from './canvas-paste'
 import { registerCanvasExportHandlers } from './canvas-export-ipc'
 import { registerCanvasReadHandlers } from './canvas-read'
 import { registerCanvasWriteHandlers } from './canvas-write'
@@ -798,6 +799,7 @@ app.whenReady().then(async () => {
   // T218 U6: the pane's paste/drop path externalises image bytes into the
   // canvas's `assets/` dir through the SAME server-side pipeline the verb uses.
   registerCanvasAssetHandlers()
+  registerCanvasPasteHandlers()
   registerCanvasExportHandlers()
   registerCanvasWatchHandlers(() => mainWindow)
   // T87: WORKTREE.md creator. Probes a repo (lockfiles/.env/node_modules/default

@@ -386,6 +386,7 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | Canvas head glyph (§6 — the drawing of one head)    | `src/renderer/src/components/CanvasHeadGlyph.vue`                                |
 | Canvas panel popover (§6 — properties panel frame)  | `src/renderer/src/components/CanvasPanelPopover.vue`                             |
 | Canvas properties panel (§6 — T536 U3)              | `CanvasPropertiesPanel.vue` + `canvas/canvas-{style,layers}.ts`                  |
+| Canvas icon popover + box content by hand (§6)      | `CanvasIconPicker.vue` + `composables/useCanvasContent.ts`                       |
 | GitHub budget footer pill + popover (§6 — T611)     | `src/renderer/src/components/GithubBudgetPill.vue` + `GithubBudgetPopover.vue`   |
 | GitHub API settings pane (§6 — T611)                | `src/renderer/src/components/GithubBudgetPane.vue` + `lib/github-budget-view.ts` |
 | GitHub budget store + notices (§6 — T611)           | `stores/github-budget.ts` + `lib/github-budget-notice.ts`                        |

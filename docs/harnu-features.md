@@ -1,4 +1,4 @@
-<!-- harnu-features v200 (2026-12-31) -->
+<!-- harnu-features v201 (2026-12-31) -->
 
 # You are running inside Harnu
 
@@ -244,7 +244,7 @@ is on the `observe` allowlist. It answers `ok: true` with `path`, `width`, `heig
 **`export_canvas({ folder, path?, format, ids?, out? })`** writes the SAVED board as an image, for a
 document or a message: current theme, solid background. `format: 'png'` is 2 px per board unit (less
 only past 8192 px a side). `format: 'svg'` is one self-contained file in board units whose `flow`
-arrows still move when a browser shows it (still under reduced motion); offer it for a README or a
+arrows and borders still move when a browser shows it (still under reduced motion); offer it for a README or a
 page. A mockup card's text in it needs a browser. `ids` draws only those nodes and the arrows between them (an arrow id means its two
 ends, a frame id the frame and what it is around). With no `out` the file is
 `exports/<board>.png` or `.svg` next to the board; `out` is a file inside the folder ending as
@@ -338,7 +338,7 @@ clear band of 84 px or more between them (Harnu leaves 96; keep it if you place 
 
 **Style a node or an arrow with `style`, never inside `props`.** Each catalog entry's `style` lists
 the style keys that shape takes, each with its allowed values (`box` takes `tone`,
-`stroke`, `strokeWidth`, `corners`, `fontSize`, `align` and `opacity`;
+`stroke`, `strokeWidth`, `corners`, `fontSize`, `align`, `opacity` and `motion`;
 `harnu/mockup-card` takes none). A key the shape does not take, or a value outside the
 key's list (`opacity` is the number `50`, not `"50"`), is `BAD_PROPS`. `style` merges per
 key: `null` — or the key's default value — removes it, so a reset node is identical to one
@@ -350,10 +350,13 @@ style, and a `style` inside `props` is refused `BAD_PROPS`.
 Node tones include `blue` and `purple`. Arrows take `style` on `add_edge` / `update_edge`, with the
 same merge rules: `tone` (`default`, `green`, `amber`, `red`, `blue`, `purple`, `muted` — no `accent`,
 because an arrow's default already is the accent), `stroke` (`solid`, `dashed`, `dotted`) and `motion`
-(`none`, `flow`). Use `flow`, moving dashes, only for the path in progress; after the first 8 in the
-file the rest stand still. Each end has a head of its own: `startHead` (default `none`) and `endHead`
-(default `arrow`), both `none`, `arrow`, `triangle` (outlined), `circle`, `diamond` or `bar`. `line` is
-how an arrow runs: `auto` (the default, Harnu routes it), `straight` (centre to centre, outline to outline),
+(`none`, `flow`). Use `flow`, moving dashes, only for the path in progress: a `box`, `ellipse` or
+`diamond` takes `motion` too and moves its border, clockwise: in its tone's colour, or with no tone in
+the arrows' accent. At most 8 things move on a board, the file's arrows first and then its shapes; the
+rest stand still, with the same dashes. Each end has a head of its own: `startHead` (default `none`) and
+`endHead` (default `arrow`), both `none`, `arrow`, `triangle` (outlined), `circle`, `diamond` or `bar`.
+`line` is how an arrow runs: `auto` (the default, Harnu routes it), `straight` (centre to centre, outline
+to outline),
 `curve` or `elbow` (between the middles of the two facing sides). The last three are fixed shapes: they
 avoid nothing, win over `router`, follow their two nodes and change the path of no other arrow; an arrow
 from a node to itself is always drawn as `auto`. `line: 'auto'` or `null` removes it and keeps `labelAt`

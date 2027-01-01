@@ -230,7 +230,7 @@ import { resolveSpeakGate, speakUnspokenHint, SPEAK_GATE_ERRORS } from '../speec
 import { clampSpokenText, normalizeSpokenText } from '../speech-text'
 import { recordSpeakAttempt } from './speak-rate-registry'
 import { emptyCanvasDocument, type CanvasDocument } from '../canvas-core'
-import { copyCanvasAssets } from '../canvas-assets'
+import { canvasAssetStem, copyCanvasAssets } from '../canvas-assets'
 import { readCanvasFile } from '../canvas-read'
 import { writeCanvasFile } from '../canvas-write'
 import {
@@ -2138,7 +2138,9 @@ const drawCanvasHandler: Handler = async (args, ctx) => {
 
   let assetSrcs: string[] = []
   if (planned.assets.length > 0) {
-    const copied = await copyCanvasAssets(canvasAssetsDir(target.path), target.name, planned.assets)
+    // A board's own name can hold what an asset file name does not take (a space, an accent).
+    const stem = canvasAssetStem(path.basename(target.path))
+    const copied = await copyCanvasAssets(canvasAssetsDir(target.path), stem, planned.assets)
     if (!copied.ok) return errorResult(`${copied.code}: ${copied.message}`)
     assetSrcs = copied.srcs
   }

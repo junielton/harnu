@@ -1,13 +1,10 @@
 import { ref, type Ref, type ShallowRef } from 'vue'
 import type { Cell, Graph } from '@antv/x6'
 import { isCanvasFrame } from '../components/canvas/canvas-graph'
-import { FRAME_SHAPE, type X6CellSpec } from '../components/canvas/canvas-cells'
-import { duplicateOperatorNode, type CanvasDocumentDraft } from '../components/canvas/canvas-edit'
-import type { CanvasNode } from '../../../main/canvas-core'
 
 /**
  * The canvas pane's selection (design.md §6, "Diagram pane"): the mirror the panel reads, the
- * repair around X6's own mouseup handling, and the two actions that work on what is selected.
+ * repair around X6's own mouseup handling, and the removal of what is selected.
  *
  * It adds no listeners of its own. The pane wires the graph events to it in `wireEditing`, where
  * their order against the Selection plugin's listeners is decided.
@@ -16,10 +13,6 @@ export interface CanvasSelectionOptions {
   graph: ShallowRef<Graph | null>
   /** The operator, not the pane's own repair, selected something. */
   onOperatorSelect: () => void
-  /** The board as it stands, unsaved edits included; `null` with no document. */
-  draft: () => CanvasDocumentDraft | null
-  takenIds: () => Set<string>
-  toCell: (node: CanvasNode) => X6CellSpec
 }
 
 export interface CanvasSelection {
@@ -43,7 +36,6 @@ export interface CanvasSelection {
   restorePendingSelection: () => void
   onSelectionChanged: (event: { selected: Cell[] }) => void
   deleteSelection: () => void
-  duplicateSelection: () => void
 }
 
 export function useCanvasSelection(options: CanvasSelectionOptions): CanvasSelection {
@@ -152,37 +144,13 @@ export function useCanvasSelection(options: CanvasSelectionOptions): CanvasSelec
     if (!repairingSelection && selected.length > 0) options.onOperatorSelect()
   }
 
-  // ── Delete, duplicate ─────────────────────────────────────────────────────
+  // ── Delete ────────────────────────────────────────────────────────────────
   function deleteSelection(): void {
     const g = graph.value
     if (!g) return
     const cells = g.getSelectedCells()
     if (cells.length === 0) return
     g.removeCells(cells)
-  }
-
-  /**
-   * Duplicate the selected NODES (⌘/Ctrl-D). Stamped `operator` rather than
-   * inheriting the source's stamp — see `duplicateOperatorNode`. Edges are not
-   * duplicated: a copied edge would have to point at the copies or at the
-   * originals, and neither answer is right often enough to guess.
-   */
-  function duplicateSelection(): void {
-    const g = graph.value
-    const draft = g ? options.draft() : null
-    if (!g || !draft) return
-    const selected = new Set(g.getSelectedCells().map((c) => c.id))
-    const sources = draft.nodes.filter((n) => selected.has(n.id) && n.shape !== FRAME_SHAPE)
-    if (sources.length === 0) return
-    const taken = options.takenIds()
-    const created: string[] = []
-    for (const source of sources) {
-      const copy = duplicateOperatorNode(source, taken)
-      taken.add(copy.id)
-      g.addNode(options.toCell(copy))
-      created.push(copy.id)
-    }
-    selectOnly(g, created)
   }
 
   return {
@@ -197,7 +165,6 @@ export function useCanvasSelection(options: CanvasSelectionOptions): CanvasSelec
     onBlankMouseUp,
     restorePendingSelection,
     onSelectionChanged,
-    deleteSelection,
-    duplicateSelection
+    deleteSelection
   }
 }

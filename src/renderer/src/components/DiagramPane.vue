@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  provide,
+  ref,
+  shallowRef,
+  watch
+} from 'vue'
 import { useFocusRegion } from '../composables/useTerminalFocus'
 import { forgetDraft, setDraftDirty } from '../lib/unsaved-drafts'
 import { useI18n } from 'vue-i18n'
@@ -15,6 +24,13 @@ import { useThemeStore } from '../stores/theme'
 import { useUiStore } from '../stores/ui'
 import { useCanvasSelection } from '../composables/useCanvasSelection'
 import { useCanvasRename } from '../composables/useCanvasRename'
+import { useCanvasScroll } from '../composables/useCanvasScroll'
+import { useCanvasClipboard } from '../composables/useCanvasClipboard'
+import type { CanvasPasteRefusal } from '../../../main/canvas-paste'
+import { useCanvasContent } from '../composables/useCanvasContent'
+import CanvasIconPicker from './CanvasIconPicker.vue'
+import { CANVAS_POPOVER_SAVE } from './canvas/canvas-popover'
+import { CANVAS_ICON_PATHS } from './canvas/canvas-icons'
 import { useCanvasGestures } from '../composables/useCanvasGestures'
 import { useCanvasArrows } from '../composables/useCanvasArrows'
 import { useCanvasImages } from '../composables/useCanvasImages'
@@ -43,7 +59,7 @@ import {
   zoomCanvasBy
 } from './canvas/canvas-graph'
 import { setCanvasFileOrder } from './canvas/canvas-routing'
-import { toX6Node, type ResolvedImages, type X6CellSpec } from './canvas/canvas-cells'
+import { toX6Edge, toX6Node, type ResolvedImages, type X6CellSpec } from './canvas/canvas-cells'
 import { resolveImages } from './canvas/canvas-images'
 import {
   takenCellIds,
@@ -171,10 +187,13 @@ const zoomPct = ref(100)
  * bytes identical to what is already on disk, which is harmless.
  */
 const dirty = ref(false)
+/** A box's open field holds something the board does not have yet (canvas shapes S-1). */
+const visitPending = ref(false)
+const unsaved = computed(() => dirty.value || visitPending.value)
 // Tabs shell S-6: the unsaved edits are unsaved work for the rest of the app too (the pane cap never recycles this
 // pane, a close from anywhere asks first, the quit guard names the file), as a markdown pane's are.
 watch(
-  [dirty, filePath],
+  [unsaved, filePath],
   ([isDirty, path]) => {
     setDraftDirty(
       { paneId: props.pane.id, filePath: path, worktreePath: props.worktreePath },
@@ -212,9 +231,8 @@ function withoutTracking<T>(fn: () => T): T {
   }
 }
 
-const isEmpty = computed<boolean>(
-  () => state.value.status === 'ready' && (doc.value?.nodes.length ?? 0) === 0
-)
+/** What the board holds now, saved or not: the hint goes with the first shape. */
+const isEmpty = computed<boolean>(() => state.value.status === 'ready' && nodeCount.value === 0)
 
 /**
  * `canvas:read` deny code → i18n subkey under `diagramPane.error`. The reader
@@ -248,6 +266,7 @@ const errorMessage = computed<string>(() =>
 )
 
 // ── The graph ─────────────────────────────────────────────────────────────
+const rootEl = ref<HTMLDivElement | null>(null)
 const hostEl = ref<HTMLElement | null>(null)
 /** The host's parent — the element whose size actually tracks the pane. */
 const bodyEl = ref<HTMLElement | null>(null)
@@ -329,9 +348,9 @@ function wireEditing(g: Graph): void {
     withoutTracking(() => setCanvasPortsVisible(g, node.id, false))
   })
 
-  g.on('node:dblclick', ({ node }) => {
+  g.on('node:dblclick', ({ node, e }) => {
     if (nodeIntent(activeTool.value, 'dblclick', nodeKind(node)) === 'rename-node') {
-      startRename(node.id)
+      startRename(node.id, fieldAt(node.id, e.clientX, e.clientY))
     }
   })
   g.on('blank:dblclick', placeTextOnDoubleClick)
@@ -365,6 +384,10 @@ function wireEditing(g: Graph): void {
   const restyled = (): void => {
     styleRevision.value++
   }
+  // An open field stays on its box while the board moves under it.
+  for (const event of ['scale', 'translate', 'resize']) g.on(event, () => repositionRename())
+  // The percentage follows every zoom, whoever asked.
+  g.on('scale', syncZoom)
   g.on('history:undo', restyled)
   g.on('history:redo', restyled)
   g.on('node:change:size', restyled)
@@ -467,10 +490,7 @@ const selection = useCanvasSelection({
   graph,
   onOperatorSelect: () => {
     if (activeTool.value === 'select') markUsed('select')
-  },
-  draft: () => (doc.value ? currentDraft(doc.value) : null),
-  takenIds,
-  toCell
+  }
 })
 const {
   selectedIds,
@@ -479,8 +499,7 @@ const {
   onBlankMouseUp,
   restorePendingSelection,
   onSelectionChanged,
-  deleteSelection,
-  duplicateSelection
+  deleteSelection
 } = selection
 
 /** The rename input, while one is open. */
@@ -505,9 +524,14 @@ const {
   startRename,
   commitRename,
   cancelRename,
+  tabRename,
+  fieldAt,
+  reposition: repositionRename,
+  dropRename,
   placeTextOnDoubleClick,
   endPlaceTextBatch
 } = text
+watch(text.pending, (pending) => (visitPending.value = pending), { flush: 'sync' })
 
 const gestures = useCanvasGestures({
   graph,
@@ -566,22 +590,69 @@ const { onPaste, onDragOver, onDrop } = useCanvasImages({
   onFailed: () => ui.pushToast({ kind: 'danger', title: t('diagramPane.imageFailed') })
 })
 
+useCanvasScroll({ graph, rootEl, bodyEl, hostEl })
+
+/** The board's images folder as a clipboard names it; main says it when the board opens. */
+let assetsId = ''
+
+const PASTE_REFUSED: Record<CanvasPasteRefusal, string> = {
+  broken: 'diagramPane.clipboard.broken',
+  full: 'diagramPane.clipboard.full',
+  images: 'diagramPane.clipboard.tooManyImages',
+  image: 'diagramPane.clipboard.image'
+}
+
+const clipboard = useCanvasClipboard({
+  graph,
+  rootEl,
+  hostEl,
+  renaming: () => rename.value !== null || iconPicker.value !== null,
+  filePath: () => filePath.value,
+  assets: () => assetsId,
+  draft: (stack) =>
+    state.value.status === 'ready' && doc.value
+      ? (currentDraft(doc.value, new Date().toISOString(), stack) as CanvasDocument)
+      : null,
+  // Ids of the file too: a Save reads what a cell does not say from the element of its id.
+  takenIds: () => {
+    const taken = takenIds()
+    for (const element of [...(doc.value?.nodes ?? []), ...(doc.value?.edges ?? [])]) {
+      taken.add(element.id)
+    }
+    return taken
+  },
+  images,
+  boardDir: () => dirname(filePath.value),
+  toCell,
+  toEdgeCell: (edge) => toX6Edge(edge, palette),
+  selectOnly,
+  holdUnsaved: () => {
+    const unsaved = dirty.value
+    return () => void (dirty.value = unsaved)
+  },
+  onRefused: (reason) => ui.pushToast({ kind: 'danger', title: t(PASTE_REFUSED[reason]) }),
+  onLeftOut: (n) =>
+    ui.pushToast({ kind: 'warning', title: t('diagramPane.clipboard.leftOut', { n }) })
+})
+
 useCanvasKeys({
   graph,
   bodyEl,
   toolState,
   setToolState,
-  renaming: () => rename.value !== null,
+  // The icon popover keeps the board's keys to itself, as a field does.
+  renaming: () => rename.value !== null || iconPicker.value !== null,
   save: () => void save(),
   undo: onUndo,
   redo: onRedo,
-  duplicate: duplicateSelection,
+  duplicate: clipboard.duplicate,
   remove: () => {
     // Removed mid-drag, the arrow would come back by undo as its preview.
     arrows.cancel()
     deleteSelection()
   },
   write: arrows.writeSelected,
+  arrowDrag: arrows.inFlight,
   gestures: {
     inFlight: () => gestures.inFlight() || arrows.inFlight(),
     cancelGesture: () => {
@@ -605,6 +676,7 @@ const panelOpen = ref(false)
 const panelCollapsed = ref(false)
 /** Measured top offset, in px from the top of the body. */
 const panelTop = ref(stylePanelTop(0, false, 0))
+const panelRoom = ref<number | undefined>(undefined)
 
 /** What a cell is in the selection maths: its node kind, or {@link EDGE_STYLE_KIND} for an arrow. */
 function cellKind(cell: Cell): string {
@@ -629,6 +701,15 @@ const panelCells = computed<Cell[]>(() => {
 const panelNodes = computed<Node[]>(() =>
   panelCells.value.filter((c): c is Node => c.isNode() && !isCanvasFrame(c))
 )
+const { content, iconPicker, toggleIcons, closeIcons, placeIcons, chooseIcon, openSubtitle } =
+  useCanvasContent({
+    graph,
+    cells: panelCells,
+    nodeKind,
+    endVisit: commitRename,
+    focusBoard: focusBody,
+    writeSubtitle: (id) => startRename(id, 'sub')
+  })
 /** What EVERY selected cell takes, per key (U3 Review Focus 4, U5 Review Focus 3). */
 const panelOptions = computed<StyleOptions>(() =>
   sharedStyleOptions(panelCells.value.map(cellKind))
@@ -777,11 +858,14 @@ function onPanelToggle(): void {
 // ── Undo, redo, zoom ──────────────────────────────────────────────────────
 function onUndo(): void {
   arrows.cancel()
+  // An open field ends first, so its visit is the step taken back.
+  commitRename()
   graph.value?.undo()
   refreshHistoryFlags()
 }
 function onRedo(): void {
   arrows.cancel()
+  commitRename()
   graph.value?.redo()
   refreshHistoryFlags()
 }
@@ -858,7 +942,8 @@ function currentDraft(
   arrows.cancel()
   const g = graph.value
   const cells = g ? ((g.toJSON() as { cells?: unknown[] }).cells ?? []) : []
-  return buildCanvasDocumentFromCells(cells, base, nowIso ?? base.meta.updatedAt ?? '', stack)
+  const at = nowIso ?? base.meta.updatedAt ?? ''
+  return buildCanvasDocumentFromCells(cells, base, at, stack, clipboard.copies)
 }
 
 async function load(path: string, fit: boolean): Promise<void> {
@@ -873,8 +958,13 @@ async function load(path: string, fit: boolean): Promise<void> {
     doc.value = null
     return
   }
+  // The board a field was open on is being replaced: nothing of it is written.
+  dropRename()
   doc.value = res.doc
+  assetsId = res.assets
   images.value = await resolveImages(res.doc, dirname(res.path))
+  // Until the draw, the file's own count: a board with shapes never reads as empty.
+  nodeCount.value = res.doc.nodes.length
   state.value = { status: 'ready' }
   // The host is `v-show`n rather than `v-if`d, so it already has layout — but
   // wait a tick anyway so a first mount measures a laid-out container.
@@ -886,7 +976,6 @@ async function load(path: string, fit: boolean): Promise<void> {
   dirty.value = false
   staleOnDisk.value = false
   dismissUnsavedToast()
-  rename.value = null
   graph.value?.cleanHistory()
   refreshHistoryFlags()
 }
@@ -915,6 +1004,7 @@ watch(
     // read from disk, and re-rendering it here would silently throw away every
     // unsaved edit the operator has made. `dirty` is untouched: recolouring is
     // not an edit.
+    commitRename()
     const wasDirty = dirty.value
     // The redraw replaces every cell, which empties the selection and closes any
     // resize handles — and would close the properties panel under the operator.
@@ -959,7 +1049,7 @@ async function handleCanvasChanged(payload: { path: string; writerId?: string })
   if (payload.path !== filePath.value) return
   // The echo of this pane's own Save — it already holds exactly what it wrote.
   if (payload.writerId === writerId) return
-  if (dirty.value) {
+  if (unsaved.value) {
     staleOnDisk.value = true
     return
   }
@@ -1035,7 +1125,7 @@ watch(
  */
 let unsavedToastId: string | null = null
 function withDiscardGuard(proceed: () => void): void {
-  if (!dirty.value) {
+  if (!unsaved.value) {
     proceed()
     return
   }
@@ -1085,13 +1175,11 @@ function dismissUnsavedToast(): void {
  * operator's work is still in front of them, and the file is untouched
  * (U1 writes nothing when validation fails).
  */
-/** An arrow's text still being typed is kept, as `Enter` keeps it, before the board is judged. */
-function keepArrowText(): void {
-  if (rename.value?.arrow) commitRename()
-}
-
 async function save(): Promise<void> {
-  keepArrowText()
+  // A text still being typed, of a box or of an arrow, is kept as `Enter` keeps it.
+  commitRename()
+  // A paste or duplicate asked for a moment ago is part of what is saved.
+  await clipboard.pending()
   const base = doc.value
   if (state.value.status !== 'ready' || !base || !dirty.value || saving.value) return
   saving.value = true
@@ -1110,6 +1198,8 @@ async function save(): Promise<void> {
   }
 }
 
+provide(CANVAS_POPOVER_SAVE, () => void save())
+
 // ── Export (design.md §6 "Diagram pane → Export menu") ───────────────────
 
 /** What the toast says of each way out. */
@@ -1124,7 +1214,7 @@ const EXPORT_SAID: Record<CanvasExportChoice, { done: string; failed: string }> 
  * and copied or saved. It never writes the board file and never marks it dirty.
  */
 async function exportBoard(choice: CanvasExportChoice): Promise<void> {
-  if (rename.value) commitRename()
+  commitRename()
   const base = doc.value
   if (state.value.status !== 'ready' || !base || exporting.value) return
   exporting.value = true
@@ -1225,6 +1315,11 @@ function measureStylePanel(): void {
       toolbarOwnRow.value,
       bar ? bar.offsetTop + bar.offsetHeight : 0
     )
+    // The panel ends 12px above the pane's bottom and scrolls past that.
+    const height = box?.clientHeight ?? 0
+    panelRoom.value = height > 0 ? Math.max(0, height - panelTop.value - 12) : undefined
+    // After the panel has moved: the icon popover stands beside its button.
+    void nextTick(placeIcons)
   })
 }
 
@@ -1261,16 +1356,15 @@ function onZoom(factor: number): void {
 }
 
 function onClose(): void {
-  keepArrowText()
   // AC U3-8: a dirty pane never closes on the first click — the discard toast
   // does, and only its action actually removes the pane.
+  commitRename()
   withDiscardGuard(() => helpers.removeHelper(props.worktreePath, props.pane.id))
 }
 
 // T486 U5b — a region of the pane focus ring: F6 focuses its canvas body (where its own keys live), `pane.close`
 // runs the header X's close (the discard guard holds). The root draws the design.md §6
 // "Pane focus" outline while focus is inside.
-const rootEl = ref<HTMLDivElement | null>(null)
 useFocusRegion(props.pane.id, rootEl, {
   focus: () => focusBody(),
   close: onClose
@@ -1312,7 +1406,7 @@ useFocusRegion(props.pane.id, rootEl, {
       </template>
       <!-- Dirty dot (design.md §6): an accent bullet, only with unsaved edits. -->
       <span
-        v-if="dirty"
+        v-if="unsaved"
         data-testid="diagram-dirty-dot"
         class="shrink-0 text-accent"
         style="font-size: 14px; line-height: 1"
@@ -1357,12 +1451,12 @@ useFocusRegion(props.pane.id, rootEl, {
       <button
         class="flex shrink-0 items-center justify-center rounded transition"
         :class="
-          dirty
+          unsaved
             ? 'text-accent hover:bg-surface-2'
             : 'cursor-default text-text-disabled hover:bg-transparent'
         "
         style="width: 18px; height: 18px"
-        :disabled="!dirty"
+        :disabled="!unsaved"
         data-testid="diagram-save"
         :title="$t('diagramPane.save')"
         :aria-label="$t('diagramPane.save')"
@@ -1467,9 +1561,22 @@ useFocusRegion(props.pane.id, rootEl, {
         v-model="rename.value"
         v-bind="renameLook"
         data-testid="diagram-rename-input"
-        :aria-label="$t(rename.arrow ? 'diagramPane.arrowText' : 'diagramPane.rename')"
+        :placeholder="
+          rename.field === 'sub' ? $t('diagramPane.content.subtitlePlaceholder') : undefined
+        "
+        :aria-label="
+          $t(
+            rename.arrow
+              ? 'diagramPane.arrowText'
+              : rename.field === 'sub'
+                ? 'diagramPane.content.subtitleField'
+                : 'diagramPane.rename'
+          )
+        "
         @pointerdown.stop
         @mousedown.stop
+        @dblclick.stop
+        @keydown.tab.prevent="tabRename($event.shiftKey)"
         @keydown.enter.prevent="commitRename"
         @keydown.esc.prevent="cancelRename"
         @blur="commitRename"
@@ -1552,11 +1659,25 @@ useFocusRegion(props.pane.id, rootEl, {
           :layers="panelNodes.length > 0"
           :actions="panelActions"
           @action="applyAction"
+          :content="content"
+          :icons-open="iconPicker !== null"
+          :max-height="panelRoom"
+          @icons="toggleIcons"
+          @subtitle="openSubtitle"
           @change="applyStylePatch"
           @layer="applyLayerMove"
           @toggle="onPanelToggle"
         />
       </div>
+
+      <CanvasIconPicker
+        v-if="panelVisible && iconPicker"
+        :icons="CANVAS_ICON_PATHS"
+        :current="content?.icon"
+        :anchor="iconPicker"
+        @choose="chooseIcon"
+        @close="closeIcons"
+      />
     </div>
   </div>
 </template>

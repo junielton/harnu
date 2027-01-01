@@ -12,6 +12,7 @@ import { Graph, type Edge, type Node } from '@antv/x6'
 import { readCanvasPath } from '../../../../main/canvas-path'
 import { CANVAS_DERIVED_CHANGE, FRAME_CELL_SHAPE } from './canvas-cells'
 import { measureWith } from './canvas-label'
+import { markMoving } from './canvas-motion'
 import {
   arrowLine,
   LINE_KINDS,
@@ -44,9 +45,6 @@ import {
   PILL_PADDING
 } from './canvas-text'
 
-/** Only the first flow arrows of a board move; the rest keep their dashes and stand still. */
-const MOVING_FLOWS = 8
-const FLOW_CLASS = 'canvas-flow'
 /** How many steps X6's search may take before it gives up. */
 const SEARCH_BUDGET = 100_000
 
@@ -126,6 +124,8 @@ interface Settings {
   fontFamily: string
   /** The arrow ids of the file, in its order. */
   order: readonly string[]
+  /** And its shape ids. */
+  nodeOrder: readonly string[]
 }
 const settings = new WeakMap<Graph, Settings>()
 /** The graphs with a node being dragged by the pointer. */
@@ -251,24 +251,21 @@ function labelBox(path: LinePath, arrow: RouteArrow): RouteBox | null {
 }
 
 /**
- * The arrows in the order a Save would write them: those of the file where the file has them,
- * new ones after. The graph's own order differs once an undo brings a deleted arrow back.
+ * The cells in the order a Save would write them: those of the file where the file has them,
+ * new ones after. The graph's own order differs once an undo brings a deleted one back, and
+ * for shapes it follows the stacking.
  */
-function inFileOrder(graph: Graph, ids: readonly string[]): Edge[] {
+function inFileOrder<T extends Node | Edge>(cells: T[], ids: readonly string[]): T[] {
   const rank = new Map(ids.map((id, i) => [id, i]))
-  const at = (edge: Edge): number => rank.get(edge.id) ?? ids.length
-  return graph.getEdges().sort((a, b) => at(a) - at(b))
+  const at = (cell: T): number => rank.get(cell.id) ?? ids.length
+  return cells.sort((a, b) => at(a) - at(b))
 }
 
-/** The first eight `flow` arrows in the file's order move; `main.css` holds the animation. */
-function markMoving(graph: Graph, ordered: readonly Edge[]): void {
-  let moving = 0
-  for (const edge of ordered) {
-    const flow = readCanvasStyle(dataOf(edge).props, EDGE_STYLE_KIND).motion === 'flow'
-    const moves = flow && moving < MOVING_FLOWS
-    if (moves) moving++
-    graph.findViewByCell(edge)?.container.classList.toggle(FLOW_CLASS, moves)
-  }
+/** Mark what moves, counted over the arrows and shapes as a Save would order them. */
+function markInFileOrder(graph: Graph, { order, nodeOrder }: Settings): void {
+  // `getCells` is in stacking order, the one a Save writes new shapes in; `getNodes` is not.
+  const shapes = graph.getCells().filter((cell): cell is Node => cell.isNode())
+  markMoving(graph, inFileOrder(graph.getEdges(), order), inFileOrder(shapes, nodeOrder))
 }
 
 /**
@@ -278,7 +275,8 @@ function markMoving(graph: Graph, ordered: readonly Edge[]): void {
  * Harnu's router counts an arrow with a line as the automatic one it was, so choosing a line moves
  * no other arrow; only its answer for that arrow is left unused.
  */
-function routeCanvas(graph: Graph, { layout, fontFamily, order }: Settings): void {
+function routeCanvas(graph: Graph, now: Settings): void {
+  const { layout, fontFamily, order } = now
   const nodes: RouteNode[] = []
   const frames: RouteFrame[] = []
   for (const node of graph.getNodes()) {
@@ -289,7 +287,7 @@ function routeCanvas(graph: Graph, { layout, fontFamily, order }: Settings): voi
     }
   }
   const byId = new Map(nodes.map((n) => [n.id, n]))
-  const ordered = inFileOrder(graph, order)
+  const ordered = inFileOrder(graph.getEdges(), order)
   const edges = ordered.filter((edge) => {
     if (dataOf(edge).router !== undefined) return false
     return byId.has(edge.getSourceCellId()) && byId.has(edge.getTargetCellId())
@@ -325,7 +323,7 @@ function routeCanvas(graph: Graph, { layout, fontFamily, order }: Settings): voi
     const route = found.get(edge.id)
     if (route && !lined.has(edge.id)) applyRoute(edge, route, byId, frames)
   }
-  markMoving(graph, ordered)
+  markInFileOrder(graph, now)
 }
 
 /**
@@ -358,7 +356,8 @@ export function routeRenderedCanvas(graph: Graph, doc: CanvasDocument, fontFamil
   const next: Settings = {
     layout: doc.meta.layout === 'down' ? 'down' : 'rows',
     fontFamily,
-    order: doc.edges.map((e) => e.id)
+    order: doc.edges.map((e) => e.id),
+    nodeOrder: doc.nodes.map((n) => n.id)
   }
   settings.set(graph, next)
   // A render in the middle of a drag replaces the dragged node, which then never reports its end.
@@ -372,10 +371,12 @@ export function routeCanvasNow(graph: Graph): void {
   if (now) routeCanvas(graph, now)
 }
 
-/** The file changed under the same cells (a Save): remember its arrow order. */
+/** The file changed under the same cells (a Save): remember its orders. */
 export function setCanvasFileOrder(graph: Graph, doc: CanvasDocument): void {
   const now = settings.get(graph)
-  if (now) settings.set(graph, { ...now, order: doc.edges.map((e) => e.id) })
+  if (!now) return
+  const order = doc.edges.map((e) => e.id)
+  settings.set(graph, { ...now, order, nodeOrder: doc.nodes.map((n) => n.id) })
 }
 
 /**
@@ -416,6 +417,18 @@ export function installCanvasRouting(graph: Graph): void {
       else schedule()
     })
   }
+  // A restack moves no arrow, but it changes the order new shapes would be written in. Many
+  // shapes change place at once, so one count serves them all.
+  let restacked = false
+  graph.on('node:change:zIndex', () => {
+    if (restacked) return
+    restacked = true
+    queueMicrotask(() => {
+      restacked = false
+      const now = settings.get(graph)
+      if (now) markInFileOrder(graph, now)
+    })
+  })
   graph.on('node:move', () => {
     dragging.add(graph)
   })
