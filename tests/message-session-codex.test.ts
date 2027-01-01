@@ -95,7 +95,7 @@ import {
   setMessageDeliveryBridge,
   sharedMessageStore
 } from '../src/main/message-delivery'
-import { CODEX_MANIFEST_DEFAULTS } from '../src/main/providers/codex/adapter'
+import { CODEX_CLIENT_STATICS, CODEX_MANIFEST_DEFAULTS } from '../src/main/providers/codex/adapter'
 import { addUserProject, setUserProjectAgentDenied } from '../src/main/user-projects'
 import type { AgentAdapter } from '../src/shared/agent-adapter'
 import { FakeCodex, type FakeServer } from './fakes/codex-server'
@@ -205,7 +205,11 @@ describe.skipIf(process.platform === 'win32')('message_session to a Codex sessio
       servers: codex.servers
     })
     undo.push(
-      registerFactoryForTests('codex', { make: () => adapter, defaults: CODEX_MANIFEST_DEFAULTS })
+      registerFactoryForTests('codex', {
+        make: () => adapter,
+        defaults: CODEX_MANIFEST_DEFAULTS,
+        statics: CODEX_CLIENT_STATICS
+      })
     )
     await probeManifest('codex')
     undo.push(addRouterSink((r) => observeRouted(r, window, pty.resolveSessionAlias)))
@@ -635,7 +639,15 @@ describe.skipIf(process.platform === 'win32')('message_session to a Codex sessio
 
     it.each<[string, () => Promise<unknown>, RegExp]>([
       ['its folder is blocked', () => block(repo), /blocked/],
-      ['its client is off', () => loadExperimentalClients(async () => [], {}), /turned off/]
+      ['its client is off', () => loadExperimentalClients(async () => [], {}), /turned off/],
+      [
+        'its client does not run on this system',
+        async () => {
+          const spy = vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
+          undo.push(() => spy.mockRestore())
+        },
+        /Codex CLI does not run on Windows yet/
+      ]
     ])('%s: it does not go, and the operator is told', async (_, change, why) => {
       const { p, messageId } = await waiting()
       await change()
