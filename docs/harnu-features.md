@@ -266,10 +266,12 @@ shape's `id`, `shape`, `name`, `subtitle`, `frame`, `run`, `links` and `textLeng
 With `ids` (1 to 20 shapes), every part of their text with its author (`parts`) and the shapes one
 arrow away (`near`). Each card and pull request link also has `state`, in words: the card's column
 (`Backlog`, `Ready`, `In Progress`, `Review`, `Done`) or `Not on the board`; a pull request's `Draft`,
-`Open`, `Draft, checks failing`, `Open, checks failing`, `Merged`, `Closed` or `Status not known`
-(GitHub not read, or a main folder you may not read). It costs no extra GitHub call: it comes from
-the shared pull request read, waited for at most 5 s. So read the board, not `gh`, to report how a
-plan on it is going. `folder` is YOURS: when it has no such board, the same path in the project's
+`Open`, `Draft, checks failing`, `Open, checks failing`, `Merged`, `Closed` or `Status not known`.
+`Status not known` can be a card's too: you may not read the project's folder or its cards folder,
+whichever folder you named. Pull requests come from the one read Harnu shares across its screens,
+never one per link: a call that finds it old makes it (a failed one counts, so it is not made again
+before about a minute), waited for at most 5 s. So read the board, not `gh`, to report how a plan on
+it is going. `folder` is YOURS: when it has no such board, the same path in the project's
 main folder is read (`readFrom: 'main'`), so from a worktree you can read the plan. Your folder has a
 main folder only as a linked worktree git's own records confirm (a moved one needs `git worktree
 repair`; a subfolder or a submodule has none). Pass
