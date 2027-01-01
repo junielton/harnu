@@ -7338,7 +7338,8 @@ Only whole chips show: as many as fit before "+n", and never past 10px from the 
 too narrow for "+n" alone draws none. One pure function decides (`fitChips` in
 `shared/canvas-box-extras.ts`), with a width kept free at the right for later words, 0 today. A
 chip is `role="button"`; its tooltip and accessible name are the whole reference (`#743` for a pull
-request), and "+n" is named "{n} more links". Like the text button it works in Select and Hand, a
+request), and "+n" is named "{n} more links". In an exported SVG a chip's title and name are the
+name drawn in it: a file holds only what is drawn. Like the text button it works in Select and Hand, a
 press and release under **4px** opens, more is a drag, the press selects nothing, and a
 double-click on the row never opens the name. A chip opens its link; "+n" opens the links popover.
 
@@ -7369,7 +7370,8 @@ as it is. From top to bottom, 4px apart:
   line, `…`. The marked row is `bg-surface-2 text-text` and `aria-selected`; the pointer moves the
   mark. "Nothing found." (`--text-3`) when words match nothing.
 - **Keys.** The focus starts in the field. `ArrowUp` / `ArrowDown` move the mark, `Enter` or a press
-  adds it. `Tab` and `Shift+Tab` go round the field, the rows and their "Remove" buttons and never
+  adds it. `Enter` while a search runs waits for the answer to the text in the field and adds its
+  first result, or nothing; any further key or `Esc` forgets the wait. `Tab` and `Shift+Tab` go round the field, the rows and their "Remove" buttons and never
   close it. After "Remove" the focus goes to the next row, or to the field. `Esc` closes and gives
   the focus back to the button, or to the board when "+n" opened it.
 - **Undo.** Each link added or removed is one undo step. A box that gains its first extra, or is
