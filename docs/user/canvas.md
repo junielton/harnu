@@ -486,16 +486,17 @@ A board can stand in another repository than the folder you opened it from (a wo
 
 **When a box is short of room.** Only whole chips are drawn. The others are counted in **+n**; press it to see the whole list under the box, and open or remove any of them there. A box holds up to 12 links.
 
-**How the work is going.** The chip of a card or a pull request has a small dot on its glyph. Holding the pointer over the chip says the state in words, and the **Links** list (also from **+n**) writes it beside each link.
+**How the work is going.** The chip of a card or a pull request has a small mark on its glyph, a dot or a **×**. Holding the pointer over the chip says the state in words, and the **Links** list (also from **+n**) writes it beside each link.
 
-| Dot           | Card                              | Pull request                    |
+| Mark          | Card                              | Pull request                    |
 | ------------- | --------------------------------- | ------------------------------- |
-| Faint         | Backlog                           | Closed                          |
+| Faint         | Backlog                           |                                 |
 | Grey          | Ready                             | Draft                           |
 | Accent colour | In Progress                       | Merged                          |
 | Amber         | Review                            |                                 |
 | Green         | Done                              | Open                            |
-| Red           |                                   | Draft or open, checks failing   |
+| Red ×         |                                   | Draft or open, checks failing   |
+| Faint ×       |                                   | Closed without being merged     |
 | Ring          | Not on the board (archived, gone) | Status not known (not yet read) |
 
 The states follow a card as it moves and a pull request as it changes, while the board is on screen; a board in a hidden tab or a hidden window asks for nothing and catches up when you come back. Harnu reads pull requests once for all its screens, about once a minute, so a board adds no calls to GitHub. A pull request reads **Status not known** until it has been read, for one older than the newest the project keeps at hand (up to 200 open ones and the last 100 of any state), and when GitHub cannot be reached before anything was read. A state is never written into the board file, never marks the board as changed, and is in no picture or export.
