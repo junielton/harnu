@@ -714,6 +714,9 @@ async function expectWhole(id: string): Promise<void> {
     const name = await boxOf(chip.locator('text'))
     expect(name.x).toBeGreaterThanOrEqual(at.x)
     expect(name.x + name.width).toBeLessThanOrEqual(at.x + at.width + 0.5)
+    // Every name, "+n" too, sits in the middle of its chip.
+    const off = Math.abs(name.y + name.height / 2 - (at.y + at.height / 2))
+    expect(off, 'the name is centred in its chip').toBeLessThanOrEqual(1.5 * scale)
   }
   expect(right).toBeLessThanOrEqual(body.x + body.width - 10 * scale + 1)
 }
