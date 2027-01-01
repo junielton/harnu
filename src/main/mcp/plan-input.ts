@@ -570,6 +570,7 @@ const TRANSLATORS: { [K in McpOp]: Translator } = {
   open_file: translateOpenFile,
   draw_canvas: translateDrawCanvas,
   view_canvas: translateViewCanvas,
+  read_canvas: translateViewCanvas,
   export_canvas: translateExportCanvas,
   notify: translateNotify,
   create_card: translateCreateCard,

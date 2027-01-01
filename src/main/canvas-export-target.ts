@@ -33,7 +33,7 @@ export const EXPORT_DECODERS = { png: decodePng, svg: decodeSvg } as const
 export type ExportTarget = { ok: true; path: string } | { ok: false; error: string }
 
 /** `full` with the part of it that exists followed through every link; the rest stays as written. */
-function physical(full: string): string {
+export function physical(full: string): string {
   const tail: string[] = []
   for (let cur = full; ; cur = path.dirname(cur)) {
     try {
