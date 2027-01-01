@@ -27,6 +27,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **Experimental: a Codex session in Ask no longer comes back with full access after a message in a copy.** If you sent a message in a conversation from `/fork`, or in one from `/new` while Harnu had lost its connection, and your Codex settings changed to full access before you opened it again, it opened with full access.
 - **A session you started stays yours when a click in a walk or a comment on a page wakes it, also after a restart of Harnu.** Harnu then took it for one an agent had started, so other sessions could message it, and a Codex session could get other verbs. So does a conversation of yours that you open with `/resume` in the terminal of a Codex session an agent started.
 - **Experimental: a Codex session you open again keeps its token count after a lost connection.** If Harnu lost its connection to Codex before your first message, the footer showed no count for that turn, though nothing had been missed.
+- **Experimental: a Codex edit that also renames a Windows file is readable in Needs you.** The opened row showed `\u{D}` at the end of every line; now it says once that the lines end the Windows way, as for an edit without a rename.
 
 ## 2026-12-31
 
