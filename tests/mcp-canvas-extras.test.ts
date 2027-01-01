@@ -254,7 +254,7 @@ describe('writes a card', () => {
   })
 })
 
-describe('keeps the operator’s words', () => {
+describe("keeps the operator's words", () => {
   it.each(['theirs', 'their-text', 'their-link', 'their-run', 'newer'])(
     'remove_node on %s is OPERATOR_OWNED',
     async (id) => {
