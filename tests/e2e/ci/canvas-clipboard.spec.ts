@@ -835,11 +835,15 @@ async function saveAndRead(board: Board): Promise<SavedDoc> {
 const readBoard = (board: Board): SavedDoc =>
   JSON.parse(readFileSync(board.path, 'utf8')) as SavedDoc
 
+/** Where it is drawn. It retries: a cell is missing for a moment while the pane draws it again. */
 async function boxOf(
   locator: Locator
 ): Promise<{ x: number; y: number; width: number; height: number }> {
-  await expect(locator).toBeVisible()
-  return (await locator.boundingBox())!
+  let box: { x: number; y: number; width: number; height: number } | null = null
+  await expect
+    .poll(async () => (box = await locator.boundingBox()), `${String(locator)} on screen`)
+    .not.toBeNull()
+  return box as unknown as { x: number; y: number; width: number; height: number }
 }
 
 /** A board point in window pixels, and back. */

@@ -769,10 +769,13 @@ function toOutline(p: Point, b: Box): number {
   return Math.min(p.x - b.x, b.x + b.width - p.x, p.y - b.y, b.y + b.height - p.y)
 }
 
+/** Where it is drawn. It retries: a cell is missing for a moment while the pane draws it again. */
 async function boxOf(locator: Locator): Promise<Box> {
-  const box = await locator.boundingBox()
-  expect(box, `${String(locator)} on screen`).not.toBeNull()
-  return box as Box
+  let box: Box | null = null
+  await expect
+    .poll(async () => (box = await locator.boundingBox()), `${String(locator)} on screen`)
+    .not.toBeNull()
+  return box as unknown as Box
 }
 
 const cell = (id: string): Locator => pane().locator(`g[data-cell-id="${id}"]`)
