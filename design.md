@@ -10323,7 +10323,8 @@ current stage as `failed`, shows `e.message` verbatim inline + a `danger` toast
 groups the new worktree on its own). A success that returns **warnings** shows one
 `warning` toast `Worktree created with warnings` instead, with the warnings as its
 text; it stays until dismissed, because a warning can mean the worktree lacks a
-protection the repo asked for. The subscription is **always** torn down when the
+protection the repo asked for. The Roadmap board's Dispatch, which cuts a worktree
+too, shows the same toast (`lib/worktree-warnings.ts`). The subscription is **always** torn down when the
 create settles (success or failure) and on close/unmount. **UI-only** channel.
 
 ### New folder

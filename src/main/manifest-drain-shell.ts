@@ -27,7 +27,12 @@ import { getFleetFolders } from './fleet-model'
 import { isHibernated } from './hibernation'
 import { liveSessionKeys, resolveSessionAlias } from './pty'
 import { getUserProjectWipLimit } from './user-projects'
-import { createDrainBinder, setBindNotifier, setBootWaiter } from './missions/dispatch'
+import {
+  createDrainBinder,
+  setBindNotifier,
+  setBootWaiter,
+  type BindNotice
+} from './missions/dispatch'
 import { awaitSessionBoot } from './mcp/session-boot'
 
 /**
@@ -146,7 +151,8 @@ export function registerManifestDrain(
   const binder = createDrainBinder()
   setBootWaiter(awaitSessionBoot)
   // A bind that fails reaches the operator in Activity, whatever path dispatched the card.
-  setBindNotifier((notice) => bridge.dispatch('notify.push', notice))
+  const notify = (notice: BindNotice): Promise<unknown> => bridge.dispatch('notify.push', notice)
+  setBindNotifier(notify)
 
   const deps: DrainPassDeps = {
     loadState: async (folder) => {
@@ -199,6 +205,15 @@ export function registerManifestDrain(
           }
         )
         if (!created.path) return null
+        // No dialog watches a drain: what the create could not do goes to Activity.
+        if (created.warnings.length > 0) {
+          void notify({
+            folderPath: folder,
+            title: `Card ${slug}: worktree created with warnings`,
+            description: created.warnings.join('\n'),
+            kind: 'warning'
+          }).catch(() => {})
+        }
         binder.cut(created.path, folder, slug)
         return {
           path: created.path,
