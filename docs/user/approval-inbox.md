@@ -302,6 +302,9 @@ sandbox, so if your permission profile lists what Codex may read, that command c
 - **A saved Read only stays Read only.** If you saved that posture for the folder, or for all folders with no other one for this folder, the
   session changes no files, and you answer its requests, not a model. If the folder has **Bypass** saved and all folders have Read only, it is
   Read only too.
+- **A Read only saved on a repository does not reach its worktrees.** What you save counts for that exact folder, and a worktree is another
+  one, also one Harnu just made for a card. So an agent's session there starts in auto mode, and can write in the worktree. To keep agents'
+  sessions read-only there too, save **Read only** for all folders, in Settings → Startup. Claude Code's saved options work the same way.
 - **If no model can answer**, for example without an OpenAI account or because your organization does not allow it, the session asks you.
   Sometimes Codex says so as the session starts, and you answer from its first request on. Often Harnu learns it only when the model fails
   for the first time: Codex refuses that one request, and you answer from the next turn on. Either way Harnu tells you once in Activity, and the row says "No model could answer this session's requests, so you answer them
