@@ -671,16 +671,18 @@ describe('a warning when the row moves to another conversation', () => {
       expect(w.marked()).toEqual(['C'])
     })
 
-    it.each([{ readOnly: 'holds' }, { requestsSeen: 'none' }, { requestsSeen: 'not-all' }])(
-      'and %o ends with the session',
-      (metadata) => {
-        const w = world(launched)
-        w.says(metadata)
-        expect(w.marked()).toEqual(['A'])
-        w.ends()
-        expect(w.marked()).toEqual([])
-      }
-    )
+    it.each([
+      { readOnly: 'holds' },
+      { readOnlySoFar: 'maybe-not' },
+      { requestsSeen: 'none' },
+      { requestsSeen: 'not-all' }
+    ])('and %o ends with the session', (metadata) => {
+      const w = world(launched)
+      w.says(metadata)
+      expect(w.marked()).toEqual(['A'])
+      w.ends()
+      expect(w.marked()).toEqual([])
+    })
   })
 
   it('never clears the mark of a session that runs the old one again', () => {
