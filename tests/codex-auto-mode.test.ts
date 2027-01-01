@@ -258,6 +258,19 @@ describe('one a message wakes', () => {
     for (const key of ['sandbox', 'approvalPolicy']) expect(params).not.toHaveProperty(key)
   })
 
+  // The folders a conversation of /new took from the config stay with it, whatever its sandbox names.
+  it('it has its own folder alone, and one the operator opens keeps its folders', async () => {
+    await start()
+    await park()
+    opensWith(FULL)
+    await wake()
+    await park()
+    await wake({ unattended: undefined })
+    const [woken, opened] = sent('thread/resume')
+    expect(woken.runtimeWorkspaceRoots).toEqual([CWD])
+    expect(opened).not.toHaveProperty('runtimeWorkspaceRoots')
+  })
+
   it('a Read only one stays Read only', async () => {
     await start({ posture: 'read-only' })
     await park()

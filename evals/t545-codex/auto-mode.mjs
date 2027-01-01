@@ -9,6 +9,7 @@
  *  - C: parked and woken by a message, against what the config, Codex and the operator made of it.
  *  - D: a saved Read only, a folder nobody trusted, and what a rules file does.
  *  - E: what a resume's config does to a saved Read only, key by key.
+ *  - F: what the operator opens in its terminal, and a lost connection.
  *
  * Writes `<RESULTS_DIR>/<date>-auto-mode.json`.
  */
@@ -64,11 +65,11 @@ const clientOf = async (r) => {
 }
 const start = async (name, more = {}) => {
   const r = await app.adapter.launch(row(name, { unattended: 'new', ...more }))
-  return { id: r.nativeId, name, c: await clientOf(r) }
+  return { id: r.nativeId, name, spec: r.spec, c: await clientOf(r) }
 }
 const again = async (s, more = { unattended: 'woken' }) => {
   const r = await app.adapter.resume(row(s.name, { nativeId: s.id, ...more }))
-  return { ...s, c: await clientOf(r) }
+  return { ...s, spec: r.spec, c: await clientOf(r) }
 }
 const park = (s) => app.adapter.release({ harnuSessionId: s.name }, 'park')
 const has = async (s) => {
@@ -89,6 +90,12 @@ const AUTO = {
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 const reviews = async () =>
   (await L.readJsonl(path.join(L.SPIKE_DIR, 'mock-llm.log'))).filter((l) => l.reviewer)
+/** What the row was told of who answers. */
+const rowSays = (s) =>
+  app
+    .of(s.name)
+    .flatMap((e) => (e.type === 'session.metadata.updated' ? [e.metadata.requestsAnsweredBy] : []))
+    .filter(Boolean)
 const asked = (s) => app.of(s.name).filter((e) => e.type === 'approval.requested')
 
 /** A turn that asks to run a command outside the sandbox. What Codex asks the operator is refused. */
@@ -123,6 +130,11 @@ async function run() {
     const s = await start(`a-${posture}`, posture ? { posture } : {})
     const now = await has(s)
     check(`A started in auto mode, saved ${posture ?? 'nothing'}`, same(now, AUTO), now)
+    check(
+      `A and its row says so, saved ${posture ?? 'nothing'}`,
+      same(rowSays(s), ['auto']),
+      rowSays(s)
+    )
     await park(s)
   }
   const a = await start('a')
@@ -156,6 +168,7 @@ async function run() {
       same(told, [[s.name, 'clients.notice.reviewFailedTitle']]),
       told
     )
+    check(`B ${m}: and the row says so`, same(rowSays(s), ['auto', 'auto-failed']), rowSays(s))
     await park(s)
   }
   await mode('allow')
@@ -206,6 +219,11 @@ async function run() {
     roStart.sandbox.type === 'readOnly' && roAgain.sandbox.type === 'readOnly',
     { roStart, roAgain }
   )
+  check(
+    'D and the operator answers there',
+    roStart.reviewer === 'user' && roAgain.reviewer === 'user' && rowSays(ro).length === 0,
+    { roStart, roAgain, told: rowSays(ro) }
+  )
   const strange = path.join(d.root, 'strange')
   await fs.mkdir(strange)
   await pexec('git', ['init', '-q'], { cwd: strange })
@@ -231,6 +249,93 @@ async function run() {
     facts.allowRule
   )
   await fs.rm(path.join(d.proj, '.codex/rules/x.rules'))
+  await park(ruled)
+  await mode('allow')
+
+  // ---- F. The operator types in its terminal.
+  const ids = (s) =>
+    app.of(s.name).flatMap((e) => (e.type === 'identity.bound' ? [e.ref.nativeId] : []))
+  const open = async (name) => {
+    const s = await start(name)
+    await L.tuiStart(name, d, s.spec.args)
+    await L.tuiWait(name, /spike-mock/)
+    await L.sleep(1000)
+    await L.tuiSubmit(name, 'hello')
+    await until('its turn', () => app.ends(name).length > 0)
+    await L.sleep(1500)
+    return s
+  }
+  const type = async (s, command) => {
+    const n = ids(s).length
+    await L.tuiSubmit(s.name, command)
+    const id = await until(command, () => ids(s)[n])
+    await L.sleep(2000)
+    return { ...s, id }
+  }
+  const shared = path.join(await fs.realpath(d.root), 'shared')
+  const BY_HAND = { ...AUTO, reviewer: 'user' }
+  const shut = async (s) => {
+    await L.tuiKill(s.name)
+    await park(s)
+  }
+  for (const [config, text] of Object.entries({ 'full access': FULL, 'read-only': TIGHT })) {
+    await fs.writeFile(toml, text)
+    const s = await open(`f-${config.slice(0, 4)}`)
+    check(`F its own conversation has a model (config: ${config})`, same(await has(s), AUTO))
+    const fresh = await type(s, '/new')
+    now = await has(fresh)
+    // Codex changes the folders of an open conversation only as a turn starts, and the terminal starts it.
+    const plusOwn = { ...BY_HAND, sandbox: { ...BY_HAND.sandbox, writableRoots: [shared] } }
+    check(
+      `F /new asks the operator, in the folder and those the config names (config: ${config})`,
+      same(now, plusOwn),
+      now
+    )
+    check(
+      `F and the row stops saying that a model answers (config: ${config})`,
+      rowSays(s).at(-1) === 'operator',
+      rowSays(s)
+    )
+    if (text === FULL) {
+      const byHand = await reach(fresh, 'f-new')
+      check('F a request there comes to the operator', same(byHand, OPERATOR), byHand)
+      await until('the turn to end', async () => app.of(s.name).at(-1)).catch(() => null)
+      await L.sleep(2000)
+    }
+    const back = await type(s, `/resume ${s.id}`)
+    now = await has(back)
+    check(
+      `F /resume of its own conversation: the operator, same limits (config: ${config})`,
+      back.id === s.id && same(now, BY_HAND),
+      now
+    )
+    await shut(s)
+    for (const [which, id] of Object.entries({ 'its own conversation': s.id, '/new': fresh.id })) {
+      now = await has(await again({ ...s, id }))
+      check(`F ${which}, woken by a message: auto mode (config: ${config})`, same(now, AUTO), now)
+      await park(s)
+    }
+  }
+  // Codex refuses a /fork where its config says something else than the conversation has.
+  await fs.writeFile(toml, PLAIN)
+  const source = await open('f-fork')
+  const copy = await type(source, '/fork')
+  now = await has(copy)
+  check('F /fork: the operator, same limits', copy.id !== source.id && same(now, BY_HAND), now)
+  await shut(source)
+
+  await fs.writeFile(toml, FULL)
+  const cutOff = await start('f-cut')
+  const sock = cutOff.spec.args.find((x) => x.startsWith('unix://')).slice('unix://'.length)
+  app.line.cut(sock)
+  await L.sleep(500)
+  app.line.mend(sock)
+  await until('the connection', () => app.line.connected(sock))
+  await L.sleep(1500)
+  now = await has(cutOff)
+  check('F after a lost connection a model still answers', same(now, AUTO), now)
+  check('F and the row still says so', same(rowSays(cutOff), ['auto']), rowSays(cutOff))
+  await park(cutOff)
 }
 await run().finally(() => app.stop())
 

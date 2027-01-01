@@ -183,6 +183,7 @@ describe('Codex CLI contract', () => {
       'config-read-user-layer',
       'auto-wins',
       'sandbox-table-forgets',
+      'folders-stay-with-a-thread',
       'reviewer-reads-a-project',
       'review-says-it-failed',
       'chosen-profile-is-named'

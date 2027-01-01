@@ -614,6 +614,13 @@ export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
     recheck: RECHECK_A
   },
   {
+    id: 'folders-stay-with-a-thread',
+    claim:
+      'The `writable_roots` of the config a thread was started under stay its `runtimeWorkspaceRoots`, and Codex adds them to any `workspace-write`. `thread/settings/update` cannot change them, nor can a `thread/resume` of an open thread; `runtimeWorkspaceRoots` on a `thread/resume` of one that is not open replaces them, and a saved read-only stays.',
+    evidence: AUTO_MODE,
+    recheck: RECHECK_A
+  },
+  {
     id: 'reviewer-reads-a-project',
     claim:
       'A trusted project’s `auto_review.policy` reaches the reviewing model in place of the operator’s; `auto_review.policy` in the thread’s `config` replaces both. `config/read` lists its layers with the highest first, each with its `name.type`.',

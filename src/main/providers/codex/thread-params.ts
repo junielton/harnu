@@ -183,7 +183,13 @@ function threadParams(req: ThreadRequest, isNew: boolean): Record<string, unknow
 export function threadResumeParams(
   req: ThreadRequest & { nativeId: string }
 ): Record<string, unknown> {
-  return { threadId: req.nativeId, excludeTurns: true, ...threadParams(req, false) }
+  return {
+    threadId: req.nativeId,
+    excludeTurns: true,
+    ...threadParams(req, false),
+    // One of `/new` keeps the folders of the config it was made under, beside any sandbox.
+    ...(req.auto ? { runtimeWorkspaceRoots: [req.cwd] } : {})
+  }
 }
 
 /** The copy has its source's turns and name; the settings are this launch's. */
