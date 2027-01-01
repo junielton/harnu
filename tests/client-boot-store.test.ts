@@ -27,6 +27,7 @@ import {
   mergeClientLaunchConfig,
   type LaunchCatalog
 } from '../src/shared/client-settings'
+import { CODEX_LAUNCH_CATALOG } from '../src/main/providers/codex/launch-catalog'
 import { realTmpdir } from './helpers/tmp'
 
 const CATALOG: LaunchCatalog = {
@@ -192,5 +193,21 @@ describe('client launch defaults in claude-boot.json', () => {
       model: 'a',
       addDirs: ['g']
     })
+  })
+
+  // A folder's Bypass hides a global Read only, and an agent's session gets no saved Bypass.
+  it('for an agent’s session a choice that is the operator’s alone hides nothing (T545 stp-11)', async () => {
+    const save = (cwd: string | undefined, posture: string): Promise<unknown> =>
+      setClientLaunchConfig('codex', CODEX_LAUNCH_CATALOG, cwd, { posture })
+    const posture = async (byAgent: boolean, once?: object): Promise<unknown> =>
+      (await resolveClientLaunchConfig('codex', CODEX_LAUNCH_CATALOG, FOLDER, once, byAgent))
+        .posture
+    await save(undefined, 'read-only')
+    await save(FOLDER, 'bypass')
+    expect(await posture(false)).toBe('bypass')
+    expect(await posture(true)).toBe('read-only')
+    expect(await posture(true, { posture: 'bypass' })).toBe('read-only')
+    await save(FOLDER, 'ask')
+    expect(await posture(true)).toBe('ask')
   })
 })

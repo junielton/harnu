@@ -10,7 +10,7 @@ export SPIKE_DIR
 export MOCK_PORT="${MOCK_PORT:-47930}"
 export TMUX_SOCK="${TMUX_SOCK:-t545f1}"
 mkdir -p "$SPIKE_DIR"
-MOCK_LOG="$SPIKE_DIR/mock-llm.log" node "$HERE/mock-llm.mjs" > "$SPIKE_DIR/mock-llm.out" 2>&1 & MOCK=$!
+MODE_FILE="$SPIKE_DIR/mode" MOCK_LOG="$SPIKE_DIR/mock-llm.log" node "$HERE/mock-llm.mjs" > "$SPIKE_DIR/mock-llm.out" 2>&1 & MOCK=$!
 trap 'kill $MOCK 2>/dev/null; tmux -L "$TMUX_SOCK" kill-server 2>/dev/null || true' EXIT
 sleep 0.5
 node "$HERE/${SCENARIOS:-scenarios.mjs}"

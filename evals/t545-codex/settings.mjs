@@ -353,12 +353,18 @@ await firstTurn('n-chosen', chosen.nativeId).then((t) =>
 // `/new`, and nothing typed in the new one. Then the config changes to allow everything.
 const notes = async () =>
   JSON.parse(await fs.readFile(path.join(app.userData, 'codex', 'saved-settings.json'), 'utf8'))
-async function leftEmpty(row, posture) {
+/** `before`: a message in the session itself. `after`: one in the conversation `command` opens. */
+async function leave(row, posture, { command = '/new', before, after } = {}) {
   const { nativeId, spec } = await app.adapter.launch({ harnuSessionId: row, ...at(), posture })
   await L.tuiStart(row, b, spec.args)
   await L.tuiWait(row, /spike-mock/)
   await L.sleep(1000)
-  await L.tuiSubmit(row, '/new')
+  if (before) {
+    await L.tuiSubmit(row, before)
+    await until('its turn', async () => (await turnsOf(nativeId, b))[0])
+    await L.sleep(1500)
+  }
+  await L.tuiSubmit(row, command)
   const id = await until('the new conversation', () =>
     app
       .of(row)
@@ -366,6 +372,12 @@ async function leftEmpty(row, posture) {
       .find((n) => n !== nativeId)
   )
   await L.sleep(1500)
+  if (after) {
+    const had = (await turnsOf(id, b)).length
+    await L.tuiSubmit(row, after)
+    await until('the turn of it', async () => (await turnsOf(id, b))[had])
+    await L.sleep(1500)
+  }
   await L.tuiKill(row)
   await close(row)
   return id
@@ -381,7 +393,7 @@ for (const [row, posture, now, sandbox, approval] of [
   ['n-new-plain', undefined, TIGHT, 'read-only', 'never']
 ]) {
   await fs.writeFile(config, now)
-  const id = await leftEmpty(row, posture)
+  const id = await leave(row, posture)
   await fs.writeFile(config, FULL)
   await restart()
   const known = Object.hasOwn(await notes(), id)
@@ -391,6 +403,26 @@ for (const [row, posture, now, sandbox, approval] of [
     `N the conversation of /new left empty keeps what it may do: ${posture ?? 'no posture'}`,
     known && t.sandbox === sandbox && t.approval === approval,
     { known, ...t }
+  )
+}
+
+// The same for an Ask session's `/fork` and `/new` that got a message: Codex forgets their sandbox too.
+facts.leftWithTurn = {}
+for (const [row, command] of [
+  ['n-fork-turn', '/fork'],
+  ['n-new-turn', '/new']
+]) {
+  await fs.writeFile(config, ASKS)
+  const before = `before ${command}`
+  const id = await leave(row, 'ask', { command, before, after: `after ${command}` })
+  await fs.writeFile(config, FULL)
+  await restart()
+  const t = await firstTurn(row, id)
+  facts.leftWithTurn[command] = t
+  check(
+    `N a conversation of ${command} with a message keeps Ask when the config changes`,
+    t.sandbox === 'workspace-write' && t.approval === 'on-request',
+    t
   )
 }
 

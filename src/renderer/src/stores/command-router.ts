@@ -112,8 +112,11 @@ export interface CommandRouterActions {
     session: AgentSession,
     prePrompt?: string,
     bootOverride?: { model?: string; effort?: string },
-    /** T545 D3: the client the session runs on; absent for the default client. */
-    opts?: { provider: string }
+    /**
+     * T545 D3: the client the session runs on; absent for the default client. `agentStart`: main's ticket
+     * for this one start (T545 stp-11).
+     */
+    opts?: { provider: string; agentStart?: string }
   ): void
   /**
    * Headless: append a shell helper to a worktree's stack; returns the pane id. `terminal` is
@@ -198,8 +201,8 @@ export interface CommandRouterActions {
     folderPath: string,
     prompt: string,
     bootOverride?: { model?: string; effort?: string },
-    /** T545 D3: the card's client; absent for the default client. */
-    opts?: { provider: string }
+    /** T545 D3: the card's client; absent for the default client. `agentStart` as above. */
+    opts?: { provider: string; agentStart?: string }
   ): string | null | Promise<{ sessionId: string } | { error: string }>
   /**
    * BUG-63: register a just-created worktree's folder into the live model
@@ -394,6 +397,10 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0
 }
 
+/** T545 stp-11: main's ticket for the start it asks for, given back to it with that start. */
+const ticketOf = (payload: Record<string, unknown>): { agentStart?: string } =>
+  isNonEmptyString(payload.agentStart) ? { agentStart: payload.agentStart } : {}
+
 /**
  * `session.create`: mint a fresh, non-deduped agent synthetic in a KNOWN folder
  * (via {@link makeAgentSession}, T16) and hand it to the store. Validates the
@@ -422,8 +429,12 @@ function handleSessionCreate(actions: CommandRouterActions, payload: unknown): D
   const provider = payload.provider
 
   const agent = makeAgentSession(folder, actions.genId)
-  if (provider) actions.insertAgentSession(agent, payload.prePrompt, bootOverride, { provider })
-  else actions.insertAgentSession(agent, payload.prePrompt, bootOverride)
+  if (provider) {
+    actions.insertAgentSession(agent, payload.prePrompt, bootOverride, {
+      provider,
+      ...ticketOf(payload)
+    })
+  } else actions.insertAgentSession(agent, payload.prePrompt, bootOverride)
   return { syntheticId: agent.syntheticId, correlationId: agent.correlationId }
 }
 
@@ -659,7 +670,10 @@ function handleSessionDispatchCard(
   if (!adoptedResult.ok) return BAD_ARGS
   if (adoptedResult.adopted) actions.registerFolder?.(adoptedResult.adopted)
   const sessionId = provider
-    ? actions.dispatchCardSession(payload.folderPath, payload.prompt, bootOverride, { provider })
+    ? actions.dispatchCardSession(payload.folderPath, payload.prompt, bootOverride, {
+        provider,
+        ...ticketOf(payload)
+      })
     : actions.dispatchCardSession(payload.folderPath, payload.prompt, bootOverride)
   if (sessionId instanceof Promise) return sessionId
   if (!sessionId) return { error: 'FOLDER_NOT_FOUND' }

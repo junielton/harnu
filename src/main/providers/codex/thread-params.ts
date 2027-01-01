@@ -7,6 +7,7 @@
  */
 import { basename } from 'node:path'
 import type { LaunchRequest, Posture } from '../../../shared/agent-adapter'
+import { autoConfig, autoStart, type AutoMode } from './auto-mode'
 import type { CodexHookGroup } from './guard-hook'
 import { MCP_TOKEN_ENV } from './server-spec'
 
@@ -26,9 +27,10 @@ const POSTURES: Partial<Record<Posture, CodexPosture>> = {
 }
 
 /**
- * Codex's requests go to the operator, never to a model that answers in their place. Left out, Codex
- * takes `approvals_reviewer` of the operator's or a trusted project's config, what the conversation
- * was saved with, or, for an OpenAI account that asks in a writable sandbox, a model.
+ * Codex's requests go to the operator, not to a model that answers in their place, except in a session an
+ * agent started (`auto-mode.ts`). Left out, Codex takes `approvals_reviewer` of the operator's or a trusted
+ * project's config, what the conversation was saved with, or, for an OpenAI account that asks in a writable
+ * sandbox, a model.
  */
 export const ASKED = { approvalsReviewer: 'user' } as const
 
@@ -131,9 +133,14 @@ export function nameIsFree(answer: unknown, name: string): boolean {
 
 /**
  * What a thread is opened with: `registerMcp` is false when the operator's own server has the name, and
- * `guard` is Harnu's hook (T545 F6), which runs beside the operator's own.
+ * `guard` is Harnu's hook (T545 F6), which runs beside the operator's own. With `auto` a model answers its
+ * requests (T545 stp-11), and no posture counts.
  */
-export type ThreadRequest = LaunchRequest & { registerMcp?: boolean; guard?: CodexHookGroup[] }
+export type ThreadRequest = LaunchRequest & {
+  registerMcp?: boolean
+  guard?: CodexHookGroup[]
+  auto?: AutoMode
+}
 
 /** Keys of `config.toml` for this thread alone; each one leaves its neighbours in the table alone. */
 function threadConfig(req: ThreadRequest): Record<string, unknown> {
@@ -150,7 +157,8 @@ function threadConfig(req: ThreadRequest): Record<string, unknown> {
       : {}),
     // The commands Codex runs inherit the server's environment, and the token is in it either way.
     ...(req.mcp ? { [`shell_environment_policy.set.${MCP_TOKEN_ENV}`]: '' } : {}),
-    ...(req.guard ? { 'hooks.PreToolUse': req.guard } : {})
+    ...(req.guard ? { 'hooks.PreToolUse': req.guard } : {}),
+    ...(req.auto ? autoConfig(req.auto) : {})
   }
 }
 
@@ -159,7 +167,7 @@ export function threadStartParams(req: ThreadRequest): Record<string, unknown> {
   return {
     cwd: req.cwd,
     ...ASKED,
-    ...(req.posture ? postureParams(req.posture) : {}),
+    ...(req.auto ? autoStart(req.auto) : req.posture ? postureParams(req.posture) : {}),
     ...(req.model ? { model: req.model } : {}),
     ...(Object.keys(config).length ? { config } : {}),
     ...(req.instructions ? { developerInstructions: req.instructions } : {})

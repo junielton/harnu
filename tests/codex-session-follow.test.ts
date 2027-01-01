@@ -763,6 +763,16 @@ describe('the row says when a model answers (stp-10)', () => {
     })
   })
 
+  it('a conversation that works as it opens is not made to save its settings: the turn does that', async () => {
+    const status = { type: 'active', activeFlags: [] }
+    says.thread = { id: 'new-1', status }
+    s.threadStarted('new-1', { status })
+    await joined('new-1')
+    await tick(20)
+    const ofNew = sent('thread/settings/update').filter((p) => p.threadId === 'new-1')
+    expect(ofNew).toEqual([{ threadId: 'new-1', approvalsReviewer: 'user' }])
+  })
+
   it('a late word about the conversation the row has left changes nothing', async () => {
     const held: FakeCall[] = []
     const answer = h.codex.scripted('thread/resume')
@@ -1015,5 +1025,27 @@ describe('a read-only session whose terminal opens another conversation (stp-10)
     sandbox[id] = { type: 'dangerFullAccess' }
     s.startTurn(id, 't1')
     await vi.waitFor(() => expect(told()).toEqual([[id, { readOnly: 'can-write' }]]))
+  })
+
+  it('a lost connection inside a turn a model reviews there ends neither warning', async () => {
+    await started('read-only')
+    const id = server.frames.find((f) => f.method === 'thread/name/set')!.params!.threadId as string
+    let approvalsReviewer = 'auto_review'
+    h.codex.on('thread/resume', (c) =>
+      c.reply({
+        thread: { id, status: { type: 'active' } },
+        approvalPolicy: 'on-request',
+        sandbox: { type: 'dangerFullAccess' },
+        approvalsReviewer
+      })
+    )
+    s.startTurn(id, 't1')
+    const both = [[id, { requestsAnsweredBy: 'model', readOnly: 'can-write' }]]
+    await vi.waitFor(() => expect(told()).toEqual(both))
+    approvalsReviewer = 'user' // it counts from the next turn
+    server.dropConnections()
+    await joined(id, 2)
+    await tick(10)
+    expect(told()).toEqual(both)
   })
 })

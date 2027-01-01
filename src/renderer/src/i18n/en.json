@@ -6361,6 +6361,8 @@
     "untested": "{client} {version}, tested up to {max}",
     "docMissed": "Started without Harnu's environment doc",
     "modelAnswers": "A model answers this session's requests, not you.",
+    "autoMode": "A model answers this session's requests. A saved \"don't ask again\" answer still lets its command run outside the folder, without asking.",
+    "autoModeFailed": "No model could answer this session's requests, so you answer them from its next turn on.",
     "modelMayHaveAnswered": "A model may have answered this session's requests, not you.",
     "requestsUnseen": "Harnu lost its connection to this session and no longer sees its requests.",
     "readOnlyCanWrite": "Started read-only, but this conversation can write files.",
@@ -6465,7 +6467,9 @@
       "unreadableHookTitleUnknown": "Harnu could not read a hook from {client}, version unknown",
       "unreadableHookDescription": "Harnu was tested up to {tested}. Any tool call Harnu cannot read is asked in {client} itself.",
       "openedReadOnlyTitle": "A {client} session opened Read only",
-      "openedReadOnlyDescription": "It has no message yet, and Harnu does not know what it was started with. Change it in its terminal with /permissions."
+      "openedReadOnlyDescription": "It has no message yet, and Harnu does not know what it was started with. Change it in its terminal with /permissions.",
+      "reviewFailedTitle": "{client} could not check what a session asked for",
+      "reviewFailedDescription": "The model that answers for you did not respond, so {client} refused the request. You answer this session’s requests from its next turn on."
     }
   },
   "clientLaunch": {

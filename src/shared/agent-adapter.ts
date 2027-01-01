@@ -108,8 +108,12 @@ export interface SessionMetadata {
    * is a session's own fact, not the client's (Codex: only while the operator trusts Harnu's hook).
    */
   toolCallGate?: 'per-call' | 'none'
-  /** T545 stp-10: who the client has answer the session's requests now. It can change while it runs. */
-  requestsAnsweredBy?: 'operator' | 'model'
+  /**
+   * T545 stp-10: who the client has answer the session's requests now. It can change while it runs. In a
+   * session an agent started (stp-11) a model is meant to: `auto`. `auto-failed`: it could not, so the
+   * operator does from the next turn on.
+   */
+  requestsAnsweredBy?: 'operator' | 'model' | 'auto' | 'auto-failed'
   /** T545 stp-10: whether a session started read-only still is. It can change while it runs. */
   readOnly?: 'holds' | 'can-write'
   /**
@@ -281,6 +285,13 @@ export interface LaunchRequest {
   extraArgs?: string[]
   /** T545 D3: the session's first prompt, run as soon as it starts. Never on a resume. */
   prompt?: string
+  /**
+   * T545 stp-11: the one start Harnu makes for an agent's request, so nobody may be there to answer it.
+   * Never on a resume or a fork: a person does those, and who started the conversation may not be known.
+   */
+  unattended?: true
+  /** T545 stp-11: a new session with an agent's prompt that the operator started, so they answer it. */
+  askedByAgent?: true
 }
 
 export interface LaunchResult {

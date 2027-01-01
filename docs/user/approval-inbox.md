@@ -217,8 +217,8 @@ not tell Harnu which one that was.
 ### Who answers
 
 Codex can have a model answer its requests in your place ("Approve for me", or `approvals_reviewer = "auto_review"` in
-its settings). With an OpenAI account it does so by itself when nothing in the settings says otherwise. **In a session Harnu
-starts, resumes or forks, you answer**, whatever your Codex settings or those of a project you trust say. If settings your
+its settings). With an OpenAI account it does so by itself when nothing in the settings says otherwise. **In a session you start,
+resume or fork in Harnu, you answer**, whatever your Codex settings or those of a project you trust say. If settings your
 organization manages still choose the model, Harnu does not open the session and says why.
 
 A conversation you open with `/new`, `/clear` or `/resume` in Codex's terminal asks you as well, and so does one you open with
@@ -227,6 +227,9 @@ A conversation you open with `/new`, `/clear` or `/resume` in Codex's terminal a
 **One case does not ask you: a `/resume` with `goals` turned off in your Codex settings** (it is on unless you turned it off).
 Codex then does not tell Harnu about the `/resume`. In a conversation made outside Harnu, a model can answer if that conversation or
 your Codex settings have it do so. Harnu shows neither a request nor a warning. Open such a conversation from Harnu's sidebar instead.
+
+**In a session an agent or an automation starts, a model answers**, because you may not be there. A session you start
+with a click asks you, also one for a card. See [below](#when-a-model-answers-for-an-agents-session).
 
 **Codex saves who answers with the conversation**, also with one you made outside Harnu and opened here with `/resume`. A script that goes
 on with it (`codex exec resume`) has nobody to ask: Codex refuses the command, and the script still ends with exit code 0. To
@@ -278,6 +281,40 @@ Two things of your own can still answer for you, and Harnu shows neither:
   Needs you, in a read-only session too.
 - **An app connected to your ChatGPT account** can have a reviewer of its own in your Codex settings
   (`approvals_reviewer` under `[apps]`). Harnu does not change that one.
+
+### When a model answers for an agent's session
+
+A Codex session that an agent or an automation starts, also for a roadmap card in a batch an agent submitted, runs in **auto
+mode**: it works in its folder without the network, and when it wants more, Codex has a model decide (Codex calls this "Approve for me"). Nothing waits in Needs you.
+Your Codex settings, and those of a project you trust, change none of this, neither to allow more nor less. Point at the row and it
+says "A model answers this session's requests." There is no warning triangle, as this is how such a session is meant to run.
+
+**The model can allow something you would not have.** What it refuses stays refused: Codex goes on without it and you are not asked.
+It judges by your own `auto_review.policy` if your Codex settings have one, never by a project's.
+
+- **A saved Read only stays Read only.** If you saved that posture for the folder, or for all folders with no other one for this folder, the
+  session changes no files, and you answer its requests, not a model. If the folder has **Bypass** saved and all folders have Read only, it is
+  Read only too.
+- **If no model can answer**, for example without an OpenAI account or because your organization does not allow it, the session asks you.
+  Often Harnu learns this only when the model fails for the first time: Codex refuses that one request, and you answer from the next
+  turn on. Harnu tells you once in Activity, and the row says "No model could answer this session's requests, so you answer them
+  from its next turn on." Harnu starts no turn for it, so if the session stopped over the refused request, tell it to go on. A
+  subagent that was already running keeps the model until its turn ends.
+- **When you start it, you answer.** That is so with a card's **Dispatch** button, and with a click on the row of an agent's session
+  that never started, for example because Codex did not trust its folder. The session still works in its folder without the network,
+  whatever your Codex settings say. **New session** always gives you a session of your own, never the one an agent is starting.
+- **When you open the session again, you answer.** The model answers from the start the agent asked for until that Codex ends. After Harnu
+  parked the session or you restarted Harnu, a click on its row, **Done** in a walk or a comment on a page opens it, and its requests come
+  to you. It then uses the network and more folders if your Codex settings allow that. A message from another session
+  opens no Codex session: it waits until you do.
+- **You also answer in a conversation you open in its terminal** with `/new`, `/clear`, `/fork` or `/resume`. One of `/new` or `/clear` works in the
+  folder without the network, plus any folders that `writable_roots` in your Codex settings names. `/fork` and `/resume` keep the sandbox
+  the conversation had. What you send before Harnu has set a new conversation up follows your own Codex settings, and so does all you open
+  there once Harnu [cannot connect again](#when-a-model-may-still-answer). The conversation is yours: other sessions cannot message it.
+- **A saved "don't ask again" answer still counts**, see below: such a command runs outside the folder with no question, not even to the
+  model. The hover card says so. So does a command that a hook you trusted allows.
+
+To answer yourself in such a session, choose **Ask for approval** in `/permissions` in its terminal.
 
 ### "Don't ask again" in Codex's terminal
 

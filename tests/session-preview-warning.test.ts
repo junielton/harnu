@@ -163,3 +163,27 @@ describe('a read-only session', () => {
     expect(card.find('[data-test="session-read-only"]').exists()).toBe(false)
   })
 })
+
+describe('a session an agent started (stp-11)', () => {
+  it('says that a model answers: expected, so a fact and not a warning', async () => {
+    const sessions = seed()
+    const signal = { nativeId: 'plain', noSignal: false, unknown: false }
+    sessions.applySessionSignal({ ...signal, autoMode: true })
+    const card = hover('plain')
+    const line = card.get('[data-test="session-auto-mode"]')
+    expect(line.text()).toBe(en.sessionLimits.autoMode)
+    expect(line.classes()).toContain('text-text-3')
+    expect(card.find('[data-test="session-warning"]').exists()).toBe(false)
+    // Harnu no longer sees who answers, so it does not say so.
+    sessions.applySessionSignal({ ...signal, autoMode: true, requestsUnseen: true })
+    await card.vm.$nextTick()
+    expect(card.find('[data-test="session-auto-mode"]').exists()).toBe(false)
+    sessions.applySessionSignal({ ...signal, autoModeFailed: true })
+    await card.vm.$nextTick()
+    expect(card.find('[data-test="session-auto-mode"]').exists()).toBe(false)
+    expect(card.get('[data-test="session-warning"]').text()).toBe(en.sessionLimits.autoModeFailed)
+    sessions.applySessionSignal(signal)
+    await card.vm.$nextTick()
+    expect(card.find('[data-test="session-warning"]').exists()).toBe(false)
+  })
+})

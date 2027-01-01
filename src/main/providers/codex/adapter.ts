@@ -162,6 +162,8 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter & 
   const stopLeft = deps.stopLeftServers ?? stopLeftServers
   let swept = false
   let saved: SavedSettings | undefined
+  /** What the operator was told of a thread already. */
+  const told = new Set<string>()
 
   async function binary(): Promise<string> {
     const bin = await probeDeps.resolveCommand()
@@ -264,6 +266,10 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter & 
           mayStart: (question) => trust.check(question),
           saved: (saved ??= createSavedSettings(host.dataDir, (line) => host.log.warn(line))),
           ...(host.notice ? { notice: (n) => host.notice!(n) } : {}),
+          firstTime(id, what) {
+            const key = `${what} ${id}`
+            return !told.has(key) && !!told.add(key)
+          },
           ...(guarded ? { guardDir: host.dataDir } : {}),
           clientVersion: app.getVersion(),
           ...(deps.openSocket ? { openSocket: deps.openSocket } : {}),
@@ -321,7 +327,8 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter & 
       saved = undefined
       await Promise.all([sessions.releaseAll(), borrowed.stop(), trust.stop()])
     },
-    launch: (req) => open(req),
+    // An agent's prompt the operator started: they answer, whatever their config says of their own sessions.
+    launch: (req) => open(req.askedByAgent && !req.posture ? { ...req, posture: 'ask' } : req),
     resume: (req) => open(req, { resumeId: req.nativeId }),
     fork: (req) => open(req, { forkId: req.fromNativeId }),
     async interrupt(ref): Promise<void> {

@@ -1,0 +1,315 @@
+{
+  "date": "2027-01-01T04:13:12.401Z",
+  "codex": "codex-cli 0.180.0",
+  "checks": {
+    "a session gets Harnu’s tools": {
+      "pass": true,
+      "detail": {
+        "tools": ["mcp__harnu[act,look]"],
+        "command": "token= own="
+      }
+    },
+    "its commands do not see the token": {
+      "pass": true,
+      "detail": {
+        "tools": ["mcp__harnu[act,look]"],
+        "command": "token= own="
+      }
+    },
+    "no file holds the token": {
+      "pass": true,
+      "detail": []
+    },
+    "no command line holds it": {
+      "pass": true
+    },
+    "a tool that only reads runs without a question": {
+      "pass": true
+    },
+    "Codex’s terminal asks before any other": {
+      "pass": true,
+      "detail": ["look", "act", "act", "act"]
+    },
+    "it is no row in the Inbox": {
+      "pass": true
+    },
+    "the dot says that the session waits": {
+      "pass": true,
+      "detail": ["idle", "working", "idle", "working", "idle", "working", "needs-input"]
+    },
+    "the operator’s answer in the terminal lets it run": {
+      "pass": true
+    },
+    "/fork: no tools of Harnu, and a command there can read the token": {
+      "pass": true,
+      "detail": {
+        "tools": [],
+        "command": "token=SEEN own="
+      }
+    },
+    "/clear: no tools of Harnu, and a command there can read the token": {
+      "pass": true,
+      "detail": {
+        "tools": [],
+        "command": "token=SEEN own="
+      }
+    },
+    "/new: no tools of Harnu, and a command there can read the token": {
+      "pass": true,
+      "detail": {
+        "tools": [],
+        "command": "token=SEEN own="
+      }
+    },
+    "/resume: no tools of Harnu, and a command there can read the token": {
+      "pass": true,
+      "detail": {
+        "tools": [],
+        "command": "token=SEEN own="
+      }
+    },
+    "Codex keeps the token in its shell snapshots of those, and nowhere else": {
+      "pass": true,
+      "detail": [
+        "codex-home/shell_snapshots/<conversation>",
+        "codex-home/shell_snapshots/<conversation>",
+        "codex-home/shell_snapshots/<conversation>",
+        "codex-home/shell_snapshots/<conversation>"
+      ]
+    },
+    "the token works while the session runs": {
+      "pass": true
+    },
+    "it is refused once the session ended": {
+      "pass": true
+    },
+    "Codex removed the snapshots": {
+      "pass": true,
+      "detail": []
+    },
+    "opened again it has the tools, and a new token that stays hidden": {
+      "pass": true,
+      "detail": {
+        "tools": ["mcp__harnu[act,look]"],
+        "command": "token= own="
+      }
+    },
+    "the new one works": {
+      "pass": true
+    },
+    "the old one is still refused": {
+      "pass": true
+    },
+    "back: the terminal is in the first conversation again": {
+      "pass": true
+    },
+    "it has Harnu’s tools again": {
+      "pass": true,
+      "detail": {
+        "tools": ["mcp__harnu[act,look]"],
+        "command": "token= own="
+      }
+    },
+    "dropped: the terminal is in the first conversation again": {
+      "pass": true
+    },
+    "after a lost connection and a minute away it has no tools of Harnu": {
+      "pass": true,
+      "detail": {
+        "tools": [],
+        "command": "token=SEEN own="
+      }
+    },
+    "a step’s session has the tools, and its commands do not see the token": {
+      "pass": true,
+      "detail": {
+        "tools": ["mcp__harnu[act,look]"],
+        "command": "token= own="
+      }
+    },
+    "no file holds a step’s token": {
+      "pass": true,
+      "detail": []
+    },
+    "no command line holds a step’s token": {
+      "pass": true
+    },
+    "nothing is allowed ahead for a step: Codex asks": {
+      "pass": true,
+      "detail": [
+        {
+          "role": "worker",
+          "missionId": "mnt-0a1b2c3d",
+          "stepId": "stp-1",
+          "tool": "act"
+        }
+      ]
+    },
+    "the call names its step to Harnu": {
+      "pass": true,
+      "detail": [
+        {
+          "role": "worker",
+          "missionId": "mnt-0a1b2c3d",
+          "stepId": "stp-1",
+          "tool": "act"
+        }
+      ]
+    },
+    "a step’s token works while its session runs": {
+      "pass": true
+    },
+    "and is refused once it ended": {
+      "pass": true
+    },
+    "in a session an agent started the model answers before a tool, and may refuse it": {
+      "pass": true,
+      "detail": {
+        "allow": {
+          "called": true,
+          "asks": false
+        },
+        "deny": {
+          "called": false,
+          "asks": false
+        },
+        "garbage": {
+          "called": false,
+          "asks": false
+        },
+        "next": {
+          "called": false,
+          "asks": true
+        }
+      }
+    },
+    "once it could not answer, Codex’s terminal asks the operator": {
+      "pass": true,
+      "detail": {
+        "allow": {
+          "called": true,
+          "asks": false
+        },
+        "deny": {
+          "called": false,
+          "asks": false
+        },
+        "garbage": {
+          "called": false,
+          "asks": false
+        },
+        "next": {
+          "called": false,
+          "asks": true
+        }
+      }
+    },
+    "an own server named harnu, with an address: it stays, the session opens, the token is hidden": {
+      "pass": true,
+      "detail": {
+        "tools": [],
+        "command": "token= own=",
+        "told": [
+          "[codex] left out Harnu’s MCP server: the operator has one named \"harnu\" in Codex’s config, or Codex could not say"
+        ]
+      }
+    },
+    "an own server named harnu, with a command: it stays, the session opens, the token is hidden": {
+      "pass": true,
+      "detail": {
+        "tools": ["mcp__harnu[whoami]"],
+        "command": "token= own=",
+        "told": [
+          "[codex] left out Harnu’s MCP server: the operator has one named \"harnu\" in Codex’s config, or Codex could not say"
+        ]
+      }
+    },
+    "an own server named harnu, switched off: it stays, the session opens, the token is hidden": {
+      "pass": true,
+      "detail": {
+        "tools": [],
+        "command": "token= own=",
+        "told": [
+          "[codex] left out Harnu’s MCP server: the operator has one named \"harnu\" in Codex’s config, or Codex could not say"
+        ]
+      }
+    }
+  },
+  "facts": {
+    "started": {
+      "tools": ["mcp__harnu[act,look]"],
+      "command": "token= own="
+    },
+    "filesInStarted": [],
+    "fork": {
+      "tools": [],
+      "command": "token=SEEN own="
+    },
+    "clear": {
+      "tools": [],
+      "command": "token=SEEN own="
+    },
+    "new": {
+      "tools": [],
+      "command": "token=SEEN own="
+    },
+    "resume": {
+      "tools": [],
+      "command": "token=SEEN own="
+    },
+    "filesInOpened": [
+      "codex-home/shell_snapshots/<conversation>",
+      "codex-home/shell_snapshots/<conversation>",
+      "codex-home/shell_snapshots/<conversation>",
+      "codex-home/shell_snapshots/<conversation>"
+    ],
+    "filesAfterEnd": [],
+    "resumed": {
+      "tools": ["mcp__harnu[act,look]"],
+      "command": "token= own="
+    },
+    "back again": {
+      "tools": ["mcp__harnu[act,look]"],
+      "command": "token= own="
+    },
+    "dropped again": {
+      "tools": [],
+      "command": "token=SEEN own="
+    },
+    "step": {
+      "tools": ["mcp__harnu[act,look]"],
+      "command": "token= own="
+    },
+    "filesInStep": [],
+    "auto": {
+      "allow": {
+        "called": true,
+        "asks": false
+      },
+      "deny": {
+        "called": false,
+        "asks": false
+      },
+      "garbage": {
+        "called": false,
+        "asks": false
+      },
+      "next": {
+        "called": false,
+        "asks": true
+      }
+    },
+    "theirs-with-an-address": {
+      "tools": [],
+      "command": "token= own="
+    },
+    "theirs-with-a-command": {
+      "tools": ["mcp__harnu[whoami]"],
+      "command": "token= own="
+    },
+    "theirs-switched-off": {
+      "tools": [],
+      "command": "token= own="
+    }
+  }
+}

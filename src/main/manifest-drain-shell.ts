@@ -37,6 +37,7 @@ import { liveSessionKeys, resolveSessionAlias } from './pty'
 import { detachFromSidebar, getUserProjectWipLimit } from './user-projects'
 import { createDrainBinder, setBindNotifier, setBootWaiter } from './missions/dispatch'
 import { awaitSessionBoot } from './mcp/session-boot'
+import { openAgentStart } from './agent-start'
 
 /**
  * T113 — the env-bound shell wiring the pure drain driver (`manifest-drain.ts`)
@@ -236,6 +237,7 @@ export function registerManifestDrain(
       // A card that is the work of a step spawns a session with the scoped verbs of that step (and not the
       // whole server): leave the note `pty:create` turns into its credential, keyed by where it spawns.
       const undoNote = await binder.beforeSpawn(folder, prompt)
+      const start = provider ? openAgentStart({ provider, folder, prompt }) : undefined
       try {
         const ack = await bridge.dispatch<{ sessionId?: string; error?: string }>(
           'session.dispatchCard',
@@ -249,6 +251,7 @@ export function registerManifestDrain(
               ? { bootOverride: { ...client } }
               : {}),
             ...(provider ? { provider } : {}),
+            ...(start ? { agentStart: start.ticket } : {}),
             // BUG-63: present ONLY for a worktree-substrate dispatch — the
             // renderer handler registers this folder (`registerFolderImmediate`,
             // BUG-40) BEFORE its own `dispatchCardSession` folder lookup runs.
@@ -272,6 +275,8 @@ export function registerManifestDrain(
         // A `CommandBridgeError` (`NO_WINDOW`/`TIMEOUT`) or any other throw —
         // its message IS the reason, never discarded (BUG-62).
         return { ok: false, reason: err instanceof Error ? err.message : String(err) }
+      } finally {
+        start?.end()
       }
     },
 

@@ -1,0 +1,444 @@
+{
+  "date": "2027-01-01T04:11:26.989Z",
+  "codex": "codex-cli 0.180.0",
+  "checks": {
+    "A started in auto mode, saved nothing": {
+      "pass": true,
+      "detail": {
+        "approval": "on-request",
+        "sandbox": {
+          "type": "workspaceWrite",
+          "writableRoots": [],
+          "networkAccess": false,
+          "excludeTmpdirEnvVar": false,
+          "excludeSlashTmp": false
+        },
+        "reviewer": "auto_review"
+      }
+    },
+    "A and its row says so, saved nothing": {
+      "pass": true,
+      "detail": ["auto"]
+    },
+    "A started in auto mode, saved ask": {
+      "pass": true,
+      "detail": {
+        "approval": "on-request",
+        "sandbox": {
+          "type": "workspaceWrite",
+          "writableRoots": [],
+          "networkAccess": false,
+          "excludeTmpdirEnvVar": false,
+          "excludeSlashTmp": false
+        },
+        "reviewer": "auto_review"
+      }
+    },
+    "A and its row says so, saved ask": {
+      "pass": true,
+      "detail": ["auto"]
+    },
+    "A started in auto mode, saved bypass": {
+      "pass": true,
+      "detail": {
+        "approval": "on-request",
+        "sandbox": {
+          "type": "workspaceWrite",
+          "writableRoots": [],
+          "networkAccess": false,
+          "excludeTmpdirEnvVar": false,
+          "excludeSlashTmp": false
+        },
+        "reviewer": "auto_review"
+      }
+    },
+    "A and its row says so, saved bypass": {
+      "pass": true,
+      "detail": ["auto"]
+    },
+    "A the model answers, and the operator is not asked": {
+      "pass": true,
+      "detail": {
+        "made": true,
+        "reviews": 1,
+        "asked": 0
+      }
+    },
+    "A the operator’s rules reach the model, the project’s do not": {
+      "pass": true,
+      "detail": [true, false]
+    },
+    "B a refusal runs nothing and asks nobody": {
+      "pass": true,
+      "detail": {
+        "made": false,
+        "reviews": 1,
+        "asked": 0
+      }
+    },
+    "B and the model stays the one who answers": {
+      "pass": true
+    },
+    "B garbage: the request is refused": {
+      "pass": true,
+      "detail": {
+        "made": false,
+        "reviews": 3,
+        "asked": 0
+      }
+    },
+    "B garbage: the operator is asked in the next turn": {
+      "pass": true,
+      "detail": {
+        "made": false,
+        "reviews": 0,
+        "asked": 1
+      }
+    },
+    "B garbage: and was told once": {
+      "pass": true,
+      "detail": [["b-garbage", "clients.notice.reviewFailedTitle"]]
+    },
+    "B garbage: and the row says so": {
+      "pass": true,
+      "detail": ["auto", "auto-failed"]
+    },
+    "B http429: the request is refused": {
+      "pass": true,
+      "detail": {
+        "made": false,
+        "reviews": 3,
+        "asked": 0
+      }
+    },
+    "B http429: the operator is asked in the next turn": {
+      "pass": true,
+      "detail": {
+        "made": false,
+        "reviews": 0,
+        "asked": 1
+      }
+    },
+    "B http429: and was told once": {
+      "pass": true,
+      "detail": [["b-http429", "clients.notice.reviewFailedTitle"]]
+    },
+    "B http429: and the row says so": {
+      "pass": true,
+      "detail": ["auto", "auto-failed"]
+    },
+    "B http401: the request is refused": {
+      "pass": true,
+      "detail": {
+        "made": false,
+        "reviews": 2,
+        "asked": 0
+      }
+    },
+    "B http401: the operator is asked in the next turn": {
+      "pass": true,
+      "detail": {
+        "made": false,
+        "reviews": 0,
+        "asked": 1
+      }
+    },
+    "B http401: and was told once": {
+      "pass": true,
+      "detail": [["b-http401", "clients.notice.reviewFailedTitle"]]
+    },
+    "B http401: and the row says so": {
+      "pass": true,
+      "detail": ["auto", "auto-failed"]
+    },
+    "C the config allows everything: the operator answers, in the folder": {
+      "pass": true,
+      "detail": {
+        "approval": "on-request",
+        "sandbox": {
+          "type": "workspaceWrite",
+          "writableRoots": [],
+          "networkAccess": false,
+          "excludeTmpdirEnvVar": false,
+          "excludeSlashTmp": false
+        },
+        "reviewer": "user"
+      }
+    },
+    "C the config allows everything: a request comes to them": {
+      "pass": true,
+      "detail": {
+        "made": false,
+        "reviews": 0,
+        "asked": 1
+      }
+    },
+    "C the config allows everything: its row says of no model that it answers": {
+      "pass": true,
+      "detail": []
+    },
+    "C the config is read-only: the operator answers, read-only as the config": {
+      "pass": true,
+      "detail": {
+        "approval": "on-request",
+        "sandbox": {
+          "type": "readOnly",
+          "networkAccess": false
+        },
+        "reviewer": "user"
+      }
+    },
+    "C the config is read-only: a request comes to them": {
+      "pass": true,
+      "detail": {
+        "made": false,
+        "reviews": 0,
+        "asked": 1
+      }
+    },
+    "C the config is read-only: its row says of no model that it answers": {
+      "pass": true,
+      "detail": []
+    },
+    "C one without a message: the same": {
+      "pass": true,
+      "detail": {
+        "approval": "on-request",
+        "sandbox": {
+          "type": "workspaceWrite",
+          "writableRoots": [],
+          "networkAccess": false,
+          "excludeTmpdirEnvVar": false,
+          "excludeSlashTmp": false
+        },
+        "reviewer": "user"
+      }
+    },
+    "D a saved Read only stays, also opened again": {
+      "pass": true,
+      "detail": {
+        "roStart": {
+          "approval": "on-request",
+          "sandbox": {
+            "type": "readOnly",
+            "networkAccess": false
+          },
+          "reviewer": "user"
+        },
+        "roAgain": {
+          "approval": "on-request",
+          "sandbox": {
+            "type": "readOnly",
+            "networkAccess": false
+          },
+          "reviewer": "user"
+        }
+      }
+    },
+    "D and the operator answers there": {
+      "pass": true,
+      "detail": {
+        "roStart": {
+          "approval": "on-request",
+          "sandbox": {
+            "type": "readOnly",
+            "networkAccess": false
+          },
+          "reviewer": "user"
+        },
+        "roAgain": {
+          "approval": "on-request",
+          "sandbox": {
+            "type": "readOnly",
+            "networkAccess": false
+          },
+          "reviewer": "user"
+        },
+        "told": []
+      }
+    },
+    "D a folder nobody trusted: it does not start": {
+      "pass": true,
+      "detail": "Codex CLI does not trust $SPIKE/strange yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again."
+    },
+    "D and no folder was saved as trusted in all of this": {
+      "pass": true
+    },
+    "D a rules file still allows a command, past the model (the limit the guide names)": {
+      "pass": true,
+      "detail": {
+        "made": true,
+        "reviews": 0,
+        "asked": 0
+      }
+    },
+    "F its own conversation has a model (config: full access)": {
+      "pass": true
+    },
+    "F /new asks the operator, in the folder and those the config names (config: full access)": {
+      "pass": true,
+      "detail": {
+        "approval": "on-request",
+        "sandbox": {
+          "type": "workspaceWrite",
+          "writableRoots": ["$SPIKE/shared"],
+          "networkAccess": false,
+          "excludeTmpdirEnvVar": false,
+          "excludeSlashTmp": false
+        },
+        "reviewer": "user"
+      }
+    },
+    "F and the row stops saying that a model answers (config: full access)": {
+      "pass": true,
+      "detail": ["auto", "operator"]
+    },
+    "F a request there comes to the operator": {
+      "pass": true,
+      "detail": {
+        "made": false,
+        "reviews": 0,
+        "asked": 1
+      }
+    },
+    "F /resume of its own conversation: the operator, same limits (config: full access)": {
+      "pass": true,
+      "detail": {
+        "approval": "on-request",
+        "sandbox": {
+          "type": "workspaceWrite",
+          "writableRoots": [],
+          "networkAccess": false,
+          "excludeTmpdirEnvVar": false,
+          "excludeSlashTmp": false
+        },
+        "reviewer": "user"
+      }
+    },
+    "F and when its row is opened again (config: full access)": {
+      "pass": true,
+      "detail": {
+        "approval": "on-request",
+        "sandbox": {
+          "type": "workspaceWrite",
+          "writableRoots": [],
+          "networkAccess": false,
+          "excludeTmpdirEnvVar": false,
+          "excludeSlashTmp": false
+        },
+        "reviewer": "user"
+      }
+    },
+    "F its own conversation has a model (config: read-only)": {
+      "pass": true
+    },
+    "F /new asks the operator, in the folder and those the config names (config: read-only)": {
+      "pass": true,
+      "detail": {
+        "approval": "on-request",
+        "sandbox": {
+          "type": "workspaceWrite",
+          "writableRoots": ["$SPIKE/shared"],
+          "networkAccess": false,
+          "excludeTmpdirEnvVar": false,
+          "excludeSlashTmp": false
+        },
+        "reviewer": "user"
+      }
+    },
+    "F and the row stops saying that a model answers (config: read-only)": {
+      "pass": true,
+      "detail": ["auto", "operator"]
+    },
+    "F /resume of its own conversation: the operator, same limits (config: read-only)": {
+      "pass": true,
+      "detail": {
+        "approval": "on-request",
+        "sandbox": {
+          "type": "workspaceWrite",
+          "writableRoots": [],
+          "networkAccess": false,
+          "excludeTmpdirEnvVar": false,
+          "excludeSlashTmp": false
+        },
+        "reviewer": "user"
+      }
+    },
+    "F and when its row is opened again (config: read-only)": {
+      "pass": true,
+      "detail": {
+        "approval": "on-request",
+        "sandbox": {
+          "type": "readOnly",
+          "networkAccess": false
+        },
+        "reviewer": "user"
+      }
+    },
+    "F /fork: the operator, same limits": {
+      "pass": true,
+      "detail": {
+        "approval": "on-request",
+        "sandbox": {
+          "type": "workspaceWrite",
+          "writableRoots": [],
+          "networkAccess": false,
+          "excludeTmpdirEnvVar": false,
+          "excludeSlashTmp": false
+        },
+        "reviewer": "user"
+      }
+    },
+    "F after a lost connection a model still answers": {
+      "pass": true,
+      "detail": {
+        "approval": "on-request",
+        "sandbox": {
+          "type": "workspaceWrite",
+          "writableRoots": [],
+          "networkAccess": false,
+          "excludeTmpdirEnvVar": false,
+          "excludeSlashTmp": false
+        },
+        "reviewer": "auto_review"
+      }
+    },
+    "F and the row still says so": {
+      "pass": true,
+      "detail": ["auto"]
+    },
+    "E none of the keys Harnu names on a resume does": {
+      "pass": true,
+      "detail": {
+        "none": true,
+        "policy": true,
+        "mcp": true,
+        "env": true,
+        "hook": true
+      }
+    },
+    "E the sandbox’s table does, whole or by key": {
+      "pass": true,
+      "detail": {
+        "table": false,
+        "dotted": false
+      }
+    }
+  },
+  "facts": {
+    "allowRule": {
+      "made": true,
+      "reviews": 0,
+      "asked": 0
+    },
+    "keptReadOnly": {
+      "none": true,
+      "policy": true,
+      "mcp": true,
+      "env": true,
+      "hook": true,
+      "table": false,
+      "dotted": false
+    }
+  }
+}

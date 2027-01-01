@@ -6361,6 +6361,8 @@
     "untested": "{client} {version}, testado até {max}",
     "docMissed": "Iniciada sem o documento de ambiente do Harnu",
     "modelAnswers": "Um modelo responde aos pedidos desta sessão, não você.",
+    "autoMode": "Um modelo responde aos pedidos desta sessão. Uma resposta \"não perguntar de novo\" salva ainda deixa o comando dela rodar fora da pasta, sem perguntar.",
+    "autoModeFailed": "Nenhum modelo conseguiu responder aos pedidos desta sessão, então você responde a partir do próximo turno dela.",
     "modelMayHaveAnswered": "Um modelo pode ter respondido aos pedidos desta sessão, não você.",
     "requestsUnseen": "O Harnu perdeu a conexão com esta sessão e não vê mais os pedidos dela.",
     "readOnlyCanWrite": "Iniciada como somente leitura, mas esta conversa pode gravar arquivos.",
@@ -6465,7 +6467,9 @@
       "unreadableHookTitleUnknown": "O Harnu não conseguiu ler um hook do {client}, de versão desconhecida",
       "unreadableHookDescription": "O Harnu foi testado até a {tested}. Qualquer tool call que o Harnu não consiga ler é perguntada no próprio {client}.",
       "openedReadOnlyTitle": "Uma sessão do {client} abriu como Somente leitura",
-      "openedReadOnlyDescription": "Ela ainda não tem mensagens, e o Harnu não sabe com que opções foi iniciada. Mude isso no terminal dela com /permissions."
+      "openedReadOnlyDescription": "Ela ainda não tem mensagens, e o Harnu não sabe com que opções foi iniciada. Mude isso no terminal dela com /permissions.",
+      "reviewFailedTitle": "O {client} não conseguiu avaliar o que uma sessão pediu",
+      "reviewFailedDescription": "O modelo que responde por você não respondeu, então o {client} recusou o pedido. A partir do próximo turno, quem responde aos pedidos desta sessão é você."
     }
   },
   "clientLaunch": {

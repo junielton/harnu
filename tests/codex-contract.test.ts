@@ -180,11 +180,16 @@ describe('Codex CLI contract', () => {
       'profile-wins-over-sandbox',
       'turns-of-a-closed-thread',
       'config-write-is-not-exact',
-      'config-read-user-layer'
+      'config-read-user-layer',
+      'auto-wins',
+      'sandbox-table-forgets',
+      'folders-stay-with-a-thread',
+      'reviewer-reads-a-project',
+      'review-says-it-failed'
     ])
     // Every one was seen on the tested version, not only on the spike's.
     for (const pin of CODEX_BEHAVIOUR_PINS) {
-      expect(pin.evidence).toMatch(/(T545-F([5689]|10)|BUG-37), on 0\.180\.0/)
+      expect(pin.evidence).toMatch(/(T545-F([5689]|10)|T545-stp-11|BUG-37), on 0\.180\.0/)
     }
   })
 

@@ -331,6 +331,16 @@ const anchorStyle = computed<Record<string, string>>(() => {
         {{ $t('sessionLimits.readOnlyRules') }}
       </div>
 
+      <!-- T545 stp-11, design.md "Auto mode line". -->
+      <div
+        v-if="sessions.runsInAutoMode(session.sessionId)"
+        data-test="session-auto-mode"
+        class="text-text-3"
+        style="font-size: 11px; margin-bottom: 6px"
+      >
+        {{ $t('sessionLimits.autoMode') }}
+      </div>
+
       <!-- Stagnation tally (T175/T176): the evidence behind a `stuck` verdict —
            calls in the window, distinct targets, the top repeated one. Shown
            whenever there's a tally to report, not gated on the verdict itself. -->

@@ -2,6 +2,7 @@ import { DEFAULT_SESSION_PROVIDER, isBareSessionUuid } from '../shared/session-i
 import { randomUUID } from 'crypto'
 import type { LaunchRequest, Posture, ProviderId } from '../shared/agent-adapter'
 import { manifestReceivesMessages, resolveAgentLaunch } from './agent-launch'
+import { takeAgentStart } from './agent-start'
 import { app, ipcMain, BrowserWindow } from 'electron'
 import os from 'os'
 import { existsSync, readdirSync, rmSync } from 'fs'
@@ -551,6 +552,8 @@ export interface CreateOpts {
    * operator's own session to agent traffic.
    */
   spawnedBy?: SpawnOrigin
+  /** T545 stp-11: main's own ticket for the one start it makes for an agent's request (`agent-start.ts`). */
+  agentStart?: string
   /**
    * T545 D1: launch an agent client other than Claude Code (an experimental one the flag turned
    * on), through its adapter. Only with `kind: 'shell'` (the default), so the PTY is never parked
@@ -1500,11 +1503,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // preserves it on the session entry, but this ledger is keyed by session
     // key — leaving it behind on the dead synthetic id would make an
     // agent-dispatched session look operator-owned the moment its JSONL lands.
-    const origin = sessionSpawnOrigins.get(fromKey)
-    if (origin !== undefined) {
-      sessionSpawnOrigins.delete(fromKey)
-      sessionSpawnOrigins.set(toKey, origin)
-    }
+    moveOrigin(fromKey, toKey, ptyId)
     // T545 D7: the message-tool stamp follows the same key.
     if (sessionMessageTool.delete(fromKey)) sessionMessageTool.add(toKey)
     // BUG-65: the index moved, but every enumeration path (fleetSnapshot, pty:list,
@@ -1551,6 +1550,21 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       harnuSessionId,
       nativeId
     })
+  }
+
+  /**
+   * T545 stp-11: an origin belongs to the conversation its process was started for. One the operator opens in
+   * that terminal (`/resume`, `/new`) is theirs, unless Harnu knows better. Claude Code's moves with the row.
+   */
+  function moveOrigin(fromKey: string, toKey: string, ptyId: string | undefined): void {
+    const origin = sessionSpawnOrigins.get(fromKey)
+    const rec = ptyId ? ptys.get(ptyId) : undefined
+    const [startedFor = rec?.agent?.nativeId] = rec?.leftNativeIds ?? []
+    if (!rec?.leftNativeIds?.has(fromKey)) sessionSpawnOrigins.delete(fromKey)
+    if (rec && startedFor) {
+      sessionSpawnOrigins.set(startedFor, rec.spawnedBy ?? 'operator')
+      if (!sessionSpawnOrigins.has(toKey)) sessionSpawnOrigins.set(toKey, 'operator')
+    } else if (origin !== undefined) sessionSpawnOrigins.set(toKey, origin)
   }
 
   /** The operator showed this session (T119). Feeds the LRU's focus axis. */
@@ -1775,15 +1789,11 @@ export function sessionOwnedByHarnu(sessionKey: string): boolean {
 }
 
 /**
- * The spawn origin stamped on this session's live PTY record (T215 DoD).
- * `undefined` when Harnu holds no live process for the key — a parked session
- * has no record, so the caller must decide what an absent origin means (the
- * send path treats it the same as `'operator'`: fail closed).
+ * Who started this session, or `undefined` when Harnu does not know, as after a restart. The caller
+ * decides what that means: nobody takes it for an agent's (T215, T545 stp-11).
  */
 export function spawnOriginForSession(sessionKey: string): SpawnOrigin | undefined {
-  const ptyId = sessionIndex.getPtyId(sessionKey)
-  const live = ptyId === undefined ? undefined : ptys.get(ptyId)?.spawnedBy
-  return live ?? sessionSpawnOrigins.get(sessionKey)
+  return sessionSpawnOrigins.get(sessionKey)
 }
 
 /** Main-process waiters parked on a `pty:sessionReady` for a given session key. */
@@ -2470,6 +2480,24 @@ async function createPtyUnguarded(
   launch: LaunchGuard
 ): Promise<string> {
   const { getWindow, runPolicy } = deps
+  // Whose a woken session is, is known here or nowhere: a turn of the operator's (a walk, a comment) wakes
+  // one of theirs the way a message does. One Harnu knows nothing of, as after a restart, is the operator's.
+  // Nor can a window make one of the operator's an agent's, when an agent's terminal had it open.
+  const origin = opts.sessionKey ? spawnOriginForSession(opts.sessionKey) : undefined
+  if (
+    opts.wakeGesture === 'peer-message' ||
+    (opts.agent?.resumeNativeId && origin === 'operator')
+  ) {
+    opts = { ...opts, spawnedBy: origin ?? 'operator' }
+  }
+  // Spent here, whatever comes of this start.
+  const unattended =
+    opts.agent !== undefined &&
+    takeAgentStart(opts.agentStart, {
+      provider: opts.agent.provider,
+      folder: opts.cwd ?? '',
+      prompt: opts.agent.prompt
+    })
   if (opts.agent && (opts.kind ?? 'shell') !== 'shell') {
     throw new Error('An agent client launch takes no Claude kind')
   }
@@ -2856,6 +2884,7 @@ async function createPtyUnguarded(
       ...(opts.agent.prompt ? { prompt: opts.agent.prompt } : {}),
       ...(opts.agent.options !== undefined ? { options: opts.agent.options } : {}),
       startedByAgent: opts.agentControlled === true || opts.spawnedBy === 'agent',
+      unattended,
       endsRow: () => failLaunch(launch),
       // T545 E8, F5: read only for a client whose manifest takes instructions. One with a text of its
       // own gets that; the others are told what a Claude session is.

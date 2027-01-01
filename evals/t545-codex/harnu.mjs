@@ -158,9 +158,11 @@ export async function startHarnu(d, over = {}, more = '') {
   })
   const events = []
   const warnings = []
+  const notices = []
   await adapter.start({
     dataDir: userData,
     servers: port,
+    notice: (n) => void notices.push(n),
     log: {
       info: () => undefined,
       warn(m) {
@@ -185,6 +187,7 @@ export async function startHarnu(d, over = {}, more = '') {
     line,
     events,
     warnings,
+    notices,
     userData,
     pids,
     of,

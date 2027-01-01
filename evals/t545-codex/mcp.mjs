@@ -75,11 +75,11 @@ const accepts = (bearer) =>
 
 const issued = []
 /** One session as Harnu starts it: a token of its own, which ends with it. */
-async function session(name, nativeId, scope) {
+async function session(name, nativeId, scope, more) {
   const { bearer, session: own } = bearers.issueSessionBearer(scope)
   issued.push(bearer)
   const mcp = { name: 'harnu', url, headers: { Authorization: `Bearer ${bearer}` } }
-  const r = await open(name, { mcp }, nativeId)
+  const r = await open(name, { mcp, ...more }, nativeId)
   await L.tuiStart(name, d, r.spec.args)
   await L.tuiWait(name, /Ask Codex/, { what: 'the TUI' })
   await L.sleep(1500)
@@ -280,6 +280,37 @@ try {
   check('a step’s token works while its session runs', await accepts(worker.bearer))
   await worker.end()
   check('and is refused once it ended', !(await accepts(worker.bearer)))
+
+  // ------------------------------------------------------------ stp-11: a model answers in an agent's
+  const mode = (m) => fs.writeFile(path.join(L.SPIKE_DIR, 'mode'), m)
+  const unattended = { unattended: true }
+  const acts = async (row, says) => {
+    await mode(says)
+    const before = calls.length
+    const turns = harnu.ends(row).length
+    await L.tuiSubmit(row, 'CALL mcp__harnu/act {}')
+    await until('the turn or the question', async () => {
+      const asks = /Allow the harnu MCP server/.test(await L.tuiScreen(row))
+      return asks || harnu.ends(row).length > turns
+    })
+    const asks = /Allow the harnu MCP server/.test(await L.tuiScreen(row))
+    return { called: calls.length > before, asks }
+  }
+  const theirsToRun = await session('auto', undefined, undefined, unattended)
+  facts.auto = {}
+  for (const says of ['allow', 'deny', 'garbage']) facts.auto[says] = await acts('auto', says)
+  check(
+    'in a session an agent started the model answers before a tool, and may refuse it',
+    facts.auto.allow.called && !facts.auto.deny.called && !facts.auto.garbage.called,
+    facts.auto
+  )
+  facts.auto.next = await acts('auto', 'allow')
+  check(
+    'once it could not answer, Codex’s terminal asks the operator',
+    facts.auto.next.asks && !facts.auto.next.called,
+    facts.auto
+  )
+  await theirsToRun.end()
 
   // ------------------------------------------------------------ an operator's server of that name
   const before = await fs.readFile(toml, 'utf8')

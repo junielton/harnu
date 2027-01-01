@@ -431,6 +431,165 @@ describe('session host (AC-5)', () => {
   })
 })
 
+describe('who a session belongs to (T545 stp-11)', () => {
+  // A walk, a comment or a message opens it again without a click. Nothing in the window says who started it.
+  it('a row that names nobody is never said to be an agent’s, also when it is woken', async () => {
+    const { host, sessions } = await load()
+    const main = hostEl(100, 30)
+    host.registerHost('main', main, { focusRegionId: 'main', primary: true })
+    await host.showInHost('main', 's1')
+    sessions.enqueueSessionWake('s2')
+    await settle(50)
+    const spawns = env.api.ptyCreate.mock.calls as unknown as Array<[Record<string, unknown>]>
+    expect(spawns.map(([o]) => [o.sessionKey, o.wakeGesture, o.spawnedBy])).toEqual([
+      ['s1', 'select', 'operator'],
+      ['s2', 'peer-message', 'operator']
+    ])
+  })
+})
+
+describe('the ticket of a start main asked for (T545 stp-11)', () => {
+  const codex = (agentStart?: string) => ({
+    provider: 'codex',
+    ...(agentStart ? { agentStart } : {})
+  })
+  const spawns = (): unknown[][] =>
+    (env.api.ptyCreate.mock.calls as unknown as Array<[Record<string, unknown>]>).map(([o]) => [
+      o.sessionKey,
+      o.agentStart
+    ])
+  /** `selected`: the operator looks at a session of theirs when the agent asks. */
+  async function asked(selected: boolean, ids: string[], main = (): void => {}) {
+    const { host, sessions } = await load()
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+    if (selected) {
+      sessions.select('s1')
+      await host.showInHost('A', 's1')
+      env.api.ptyCreate.mockClear()
+    }
+    main()
+    for (const id of ids) {
+      const row = { folderPath: '/work/acme', syntheticId: id, correlationId: `c-${id}` }
+      sessions.insertAgentSession(row as never, 'go', undefined, codex(`ticket-${id}`))
+    }
+    return { host, sessions }
+  }
+
+  it('goes with the queued start of its own row, and with nothing after it', async () => {
+    const { host, sessions } = await asked(true, ['a', 'b'])
+    await vi.waitFor(() => expect(spawns()).toHaveLength(2))
+    expect(spawns()).toEqual([
+      ['a', 'ticket-a'],
+      ['b', 'ticket-b']
+    ])
+    sessions.reloadSession('a')
+    await host.showInHost('A', 'a')
+    expect(spawns()[2]).toEqual(['a', undefined])
+    // No part of the row holds it.
+    expect(JSON.stringify(sessions.allSessions)).not.toContain('ticket-')
+  })
+
+  it('a click that comes first starts the row without it', async () => {
+    let first = (_ptyId: string): void => {}
+    const { host } = await asked(true, ['first', 'a'], () =>
+      env.api.ptyCreate.mockImplementationOnce(() => new Promise<string>((done) => (first = done)))
+    )
+    await vi.waitFor(() => expect(spawns()).toEqual([['first', 'ticket-first']]))
+    await host.showInHost('A', 'a')
+    first('pty-first')
+    await settle(20)
+    expect(spawns().slice(1)).toEqual([['a', undefined]])
+  })
+
+  it('a click that fails takes it from the queued start as well', async () => {
+    let first = (_ptyId: string): void => {}
+    const { host } = await asked(true, ['first', 'a'], () =>
+      env.api.ptyCreate.mockImplementationOnce(() => new Promise<string>((done) => (first = done)))
+    )
+    await vi.waitFor(() => expect(spawns()).toHaveLength(1))
+    env.api.ptyCreate.mockRejectedValueOnce(new Error('not trusted'))
+    await host.showInHost('A', 'a')
+    await host.showInHost('A', 's1')
+    first('pty-first')
+    await vi.waitFor(() => expect(spawns().filter(([id]) => id === 'a')).toHaveLength(2))
+    expect(spawns().filter(([id]) => id === 'a')).toEqual([
+      ['a', undefined],
+      ['a', undefined]
+    ])
+  })
+
+  it('a row put on screen as it was made has it, whichever of the two starts it', async () => {
+    const queued = await asked(false, ['a'])
+    expect(queued.sessions.selectedId).toBe('a')
+    await settle(20)
+    expect(spawns()).toEqual([['a', 'ticket-a']])
+  })
+
+  it('so has one the screen starts while the queue is busy with a card', async () => {
+    const { host, sessions } = await load()
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+    env.api.ptyCreate.mockImplementationOnce(() => new Promise<string>(() => {}))
+    const card = sessions.dispatchCardSession('/work/acme', 'go', undefined, {
+      ...codex(),
+      select: false
+    })
+    if (!card.ok) throw new Error(card.reason)
+    sessions.enqueueAgentBoot(card.sessionId, 'ticket-card')
+    await vi.waitFor(() => expect(spawns()).toEqual([[card.sessionId, 'ticket-card']]))
+    expect(sessions.selectedId).toBeNull()
+    const row = { folderPath: '/work/acme', syntheticId: 'a', correlationId: 'c-a' }
+    sessions.insertAgentSession(row as never, 'go', undefined, codex('ticket-a'))
+    expect(sessions.selectedId).toBe('a')
+    await host.showInHost('A', 'a')
+    expect(spawns()[1]).toEqual(['a', 'ticket-a'])
+  })
+
+  it('a start that failed has used it: a click and Retry have none', async () => {
+    const refuses = (): void =>
+      void env.api.ptyCreate.mockRejectedValueOnce(new Error('not trusted'))
+    const { host, sessions } = await asked(true, ['a'], refuses)
+    await vi.waitFor(() => expect(spawns()).toEqual([['a', 'ticket-a']]))
+    refuses()
+    await settle(20)
+    await host.showInHost('A', 'a')
+    sessions.retrySyntheticBoot('a')
+    await vi.waitFor(() => expect(spawns()).toHaveLength(3))
+    expect(spawns().slice(1)).toEqual([
+      ['a', undefined],
+      ['a', undefined]
+    ])
+  })
+
+  it('Retry drops one that was never used', async () => {
+    const { sessions } = await load()
+    sessions.enqueueAgentBoot('a', 'ticket-a')
+    sessions.enqueueAgentBoot('a')
+    expect(sessions.takeAgentStart('a', 'queue')).toBeUndefined()
+    sessions.enqueueAgentBoot('a', 'ticket-a')
+    sessions.closeSession('a')
+    expect(sessions.takeAgentStart('a', 'queue')).toBeUndefined()
+  })
+
+  it('a card of a manifest has it, one the operator dispatches does not', async () => {
+    const { host, sessions } = await load()
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+    sessions.select('s1')
+    const { buildDispatchActions } = await import('../src/renderer/src/stores/command-dispatch')
+    const sent = buildDispatchActions().dispatchCardSession!(
+      '/work/acme',
+      'go',
+      undefined,
+      codex('ticket-card')
+    ) as Promise<{ sessionId: string }>
+    const { sessionId } = await sent
+    expect(spawns()).toEqual([[sessionId, 'ticket-card']])
+    const clicked = sessions.dispatchCardSession('/work/acme', 'go', undefined, codex())
+    if (!clicked.ok) throw new Error(clicked.reason)
+    await host.showInHost('A', clicked.sessionId)
+    expect(spawns()[1]).toEqual([clicked.sessionId, undefined])
+  })
+})
+
 describe('a session opened to the side (AC-6)', () => {
   /** Mount a side `claude` pane for `sessionId`, the way `HelperStack` does. */
   async function mountSidePane(sessionId: string) {

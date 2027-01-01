@@ -10,6 +10,18 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2027-01-01
+
+### Added
+
+- **Experimental: a Codex session an agent or an automation starts runs in auto mode.** It works in its folder without the network, whatever your Codex settings say, and a model answers when it wants more, so it no longer stops to wait for you. The model can allow something you would not have, and what it refuses stays refused. A saved **Read only** still holds, and there you answer. If no model can answer, you do from the next turn on, and the row and Activity say so. A conversation you open yourself in such a session asks you, and so does the session once you open it again, also after a restart of Harnu. One you start with a click asks you too: a card's **Dispatch** button, or the row of an agent's session that never started.
+
+### Fixed
+
+- **New session no longer hands you a session an agent is starting.** If an agent's session had failed to start, or was still starting, the button opened that one: it ran the agent's prompt and your own choices were lost.
+- **Experimental: a Codex session in Ask no longer comes back with full access after a message in a copy.** If you sent a message in a conversation from `/fork`, or in one from `/new` while Harnu had lost its connection, and your Codex settings changed to full access before you opened it again, it opened with full access.
+- **A session you started stays yours when a click in a walk or a comment on a page wakes it, also after a restart of Harnu.** Harnu then took it for one an agent had started, so other sessions could message it, and a Codex session could get other verbs. So does a conversation of yours that you open with `/resume` in the terminal of a Codex session an agent started.
+
 ## 2026-12-31
 
 ### Added
