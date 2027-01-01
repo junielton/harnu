@@ -323,8 +323,9 @@ test.describe('canvas box links on the board (links S-3)', () => {
     })
 
     await test.step('a chip has the whole reference as its name, and a press selects nothing', async () => {
-      await expect(chips('n-card')).toHaveAccessibleName('T102')
-      await expect(chips('n-pr')).toHaveAccessibleName('#743')
+      // A card's and a pull request's name also says how the work is going (S-4).
+      await expect(chips('n-card')).toHaveAccessibleName('T102 · Ready')
+      await expect(chips('n-pr')).toHaveAccessibleName('#743 · Status not known')
       await expect(chips('n-file')).toHaveAccessibleName('docs/plan.md')
       await expect(chips('n-page')).toHaveAccessibleName(pageUrl)
     })
@@ -1252,9 +1253,10 @@ const dots = (id: string): Locator => cell(id).locator('[data-canvas-link-dot]')
 const rowState = (i: number): Locator => rows().nth(i).getByTestId('canvas-link-state')
 
 async function expectStates(id: string, states: string[]): Promise<void> {
+  // A pull request's state may wait for the next shared read, about a minute after the last.
   await expect
     .poll(() => dots(id).evaluateAll((els) => els.map((el) => el.getAttribute('data-state'))), {
-      timeout: 30_000
+      timeout: 90_000
     })
     .toEqual(states)
 }
