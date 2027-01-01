@@ -201,7 +201,9 @@ export function readLimit(answer: unknown): ReadLimit | undefined {
 
 /**
  * The same, asked of Codex. A profile the organization manages is not in the config. Where it allows only
- * some, Codex holds every thread to one of them, whatever a request names, so Harnu need not.
+ * some, Codex holds every thread to one of them, whatever a request names, so Harnu need not. Seen on
+ * 0.180.0, on Linux with the profile in `/etc/codex/requirements.toml`; no eval has it, since that file is
+ * the whole computer's.
  */
 export async function askReadLimit(
   config: Promise<unknown>,
