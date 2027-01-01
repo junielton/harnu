@@ -393,7 +393,7 @@ export function openCodexSession(
   /** Threads opened in a gap, with Harnu's settings: the terminal may show one of them. */
   const waiting = new Map<string, { thread: MissedThread; given: Given; began?: number }>()
   /** Running ones the row did not go to, as Codex did not say when their turn began: looked at again. */
-  const untimed = new Map<string, Given | undefined>()
+  const untimed = new Map<string, { thread: MissedThread; given: Given | undefined }>()
   /** Threads heard to start work while Harnu looks for what it missed. */
   let startedMeanwhile: Set<string> | undefined
   let acquired: Promise<unknown> = Promise.resolve()
@@ -485,6 +485,7 @@ export function openCodexSession(
       statusesOf.set(p.threadId, (statusesOf.get(p.threadId) ?? 0) + 1)
       noteAsking(p.threadId, p.status)
       if (isActive(p.status)) startsWork(p.threadId)
+      else stopsWork(p.threadId)
     }
     if (p.threadId !== threadId) return
     if (n.method === 'turn/started') {
@@ -599,6 +600,17 @@ export function openCodexSession(
     if (typeof id !== 'string') return
     startedMeanwhile?.add(id)
     if (!goesOnIn(id) && id !== threadId) lookAgain([id])
+  }
+
+  /** A running one the row did not go to is over: the next turn there is one Harnu hears begin. */
+  function stopsWork(id: unknown): void {
+    const ran = untimed.get(id as string)
+    if (!ran?.given) return
+    untimed.delete(ran.thread.id)
+    // What was heard of it before, such as a question, was no new turn.
+    startedMeanwhile?.delete(ran.thread.id)
+    follow.claim(ran.thread.id)
+    waiting.set(ran.thread.id, { thread: ran.thread, given: ran.given })
   }
 
   /** The row goes to a thread that was found in a gap. False when it is none of them. */
@@ -841,13 +853,13 @@ export function openCodexSession(
       unsure ||= seen.unsaid.length > 0
       for (const id of seen.unsaid) {
         if (approvals.isChild(id) || follow.isSubagent(id)) continue
-        if (stillGiven(had.get(id)?.given ?? untimed.get(id) ?? unread.get(id))) continue
+        if (stillGiven(had.get(id)?.given ?? untimed.get(id)?.given ?? unread.get(id))) continue
         unread.set(id, sendSettings(id, 'unread', { quiet }))
       }
       const found = await Promise.all(
         seen.threads.map(async (thread) => {
           const { id } = thread
-          const before = stillGiven(had.get(id)?.given ?? untimed.get(id) ?? unread.get(id))
+          const before = stillGiven(had.get(id)?.given ?? untimed.get(id)?.given ?? unread.get(id))
           let timed = true
           const began = await beganSince(thread, since, active).catch((err: unknown) => {
             unsaid(err)
@@ -907,7 +919,7 @@ export function openCodexSession(
           if (sent) waiting.set(thread.id, { thread, given: sent, began })
         } else if (!timed) {
           follow.unclaim(thread.id)
-          untimed.set(thread.id, sent)
+          untimed.set(thread.id, { thread, given: sent })
         }
       }
       for (const id of active) goesOnIn(id)

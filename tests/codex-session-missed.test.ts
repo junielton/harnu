@@ -1018,6 +1018,33 @@ describe('one lookup that fails after a gap', () => {
     expect(given()).toHaveLength(1)
   })
 
+  it('Codex never says when a running one began: its next turn takes the row, a question of it does not', async () => {
+    await launch()
+    const [first, works] = [idAt(NEW, 1), idAt(NEW, 2)]
+    failing('thread/turns/list', works)
+    await gap(() => {
+      open[first] = { status: ACTIVE, turnAt: Date.now() + 5 * NEW, reviewer: 'user' }
+      open[works] = { status: ACTIVE, turnAt: Date.now() + NEW, reviewer: 'user' }
+    })
+    s.status(works, 'active', ['waitingOnApproval'])
+    await tick(20)
+    s.status(works, 'active')
+    await tick(20)
+    expect(boundTo()).toEqual(['thr-1', first])
+    // A question and the end at once, while Harnu looks because of the question.
+    open[works].status = IDLE
+    s.status(works, 'active', ['waitingOnApproval'])
+    s.status(works, 'idle')
+    await tick(20)
+    expect(boundTo()).toEqual(['thr-1', first])
+    open[works].status = ACTIVE
+    s.startTurn(works, 'n1')
+    await tick()
+    expect(boundTo()).toEqual(['thr-1', first, works])
+    await tick(20)
+    expect(boundTo()).toEqual(['thr-1', first, works])
+  })
+
   it('the turns of the only one that works: the row goes there', async () => {
     await launch()
     const id = idAt(NEW)

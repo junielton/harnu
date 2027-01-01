@@ -40,6 +40,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **Experimental: a client that does not run on your system has a line above it in the client menu.** It looked like the last entry of **Installed** or **Not installed**.
 - **Experimental: an agent that cannot reach a Codex session passes on the right way back.** After `/fork` or `/resume` in its terminal the hint sent you to **Restart session**, which opened the other conversation. It now goes by where the terminal was when you quit.
 - **Experimental: a message also waits when a subagent of a Codex session asks for your approval just as Harnu looks at it.** Harnu could take Codex's older answer for the newer one, and the message went out while the request was open.
+- **Experimental: a Codex row follows the next turn of a conversation Harnu could not place after a lost connection.** When Codex never said when its running turn began, the row moved only with the second turn after that.
 
 ## 2026-12-31
 
