@@ -33,6 +33,7 @@ import { useCanvasClipboard } from '../composables/useCanvasClipboard'
 import type { CanvasPasteRefusal } from '../../../main/canvas-paste'
 import { useCanvasContent } from '../composables/useCanvasContent'
 import CanvasIconPicker from './CanvasIconPicker.vue'
+import CanvasRunPicker from './CanvasRunPicker.vue'
 import CanvasLinksPopover from './CanvasLinksPopover.vue'
 import { CANVAS_POPOVER_SAVE } from './canvas/canvas-popover'
 import { CANVAS_ICON_PATHS } from './canvas/canvas-icons'
@@ -786,7 +787,8 @@ const boxContent = useCanvasContent({
 })
 const { content, iconPicker, toggleIcons, closeIcons, placeIcons, chooseIcon, openSubtitle } =
   boxContent
-const { links, popoverOpen } = boxContent
+const { links, popoverOpen, run: boxRun } = boxContent
+const { anchor: runAnchor, state: runState } = boxRun
 const linksView = links.view
 /** What EVERY selected cell takes, per key (U3 Review Focus 4, U5 Review Focus 3). */
 const panelOptions = computed<StyleOptions>(() =>
@@ -1643,6 +1645,8 @@ useFocusRegion(props.pane.id, rootEl, {
           :max-height="panelRoom"
           :text-open="boxText.openId.value === content?.id"
           :links-open="links.openId.value === content?.id"
+          :run-open="runAnchor !== null"
+          @run="boxRun.toggle"
           @text="(button: HTMLElement) => boxText.toggle(content!.id!, button)"
           @links="(button: HTMLElement) => links.toggle(content!.id!, button)"
           @icons="toggleIcons"
@@ -1660,6 +1664,14 @@ useFocusRegion(props.pane.id, rootEl, {
         :anchor="iconPicker"
         @choose="chooseIcon"
         @close="closeIcons"
+      />
+      <CanvasRunPicker
+        v-if="panelVisible && runAnchor"
+        :model="runState.model"
+        :effort="runState.effort"
+        :anchor="runAnchor"
+        @pick="boxRun.plan"
+        @close="boxRun.close"
       />
       <CanvasLinksPopover v-if="linksView" v-bind="linksView" v-on="links.on" />
     </div>

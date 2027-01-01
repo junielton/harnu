@@ -391,6 +391,15 @@
       "subtitlePlaceholder": "Subtitle",
       "subtitleField": "Box subtitle"
     },
+    "run": {
+      "button": "Model",
+      "title": "Plan a model and an effort",
+      "dialog": "Planned model",
+      "model": "Model",
+      "effort": "Effort",
+      "planned": "Planned only. It does not start a session.",
+      "foreign": "This content was made by a newer Harnu"
+    },
     "text": {
       "button": "Text",
       "open": "Open the text",

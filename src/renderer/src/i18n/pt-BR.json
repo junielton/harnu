@@ -391,6 +391,15 @@
       "subtitlePlaceholder": "Subtítulo",
       "subtitleField": "Subtítulo da caixa"
     },
+    "run": {
+      "button": "Modelo",
+      "title": "Planejar um modelo e um effort",
+      "dialog": "Modelo planejado",
+      "model": "Modelo",
+      "effort": "Effort",
+      "planned": "Apenas planejado. Não inicia uma sessão.",
+      "foreign": "Este conteúdo foi criado por um Harnu mais novo"
+    },
     "text": {
       "button": "Texto",
       "open": "Abrir o texto",

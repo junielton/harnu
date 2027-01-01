@@ -17,6 +17,7 @@ import { ObjectExt, type Cell, type Graph, type Node } from '@antv/x6'
 import { linksAreForeign, textIsForeign } from '../../../shared/canvas-box-extras'
 import type { LinkBoard } from '../lib/canvas-link'
 import { useCanvasLinks } from './useCanvasLinks'
+import { useCanvasRun } from './useCanvasRun'
 import { boxIconOf, grownBoxSize, withBoxIcon } from '../components/canvas/canvas-box-content'
 import {
   contentOfNode,
@@ -37,6 +38,8 @@ export interface CanvasContentState {
   foreign: boolean
   /** Its links are not: a newer Harnu made them. */
   foreignLinks: boolean
+  /** A selected box's planned model is not: a newer Harnu made it. */
+  foreignRun: boolean
 }
 
 export function useCanvasContent(options: {
@@ -67,6 +70,7 @@ export function useCanvasContent(options: {
   chooseIcon: (icon: string | null) => void
   openSubtitle: () => void
   links: ReturnType<typeof useCanvasLinks>
+  run: ReturnType<typeof useCanvasRun>
   /** A popover of a box's content is open: the board's keys are its own. */
   popoverOpen: () => boolean
 } {
@@ -79,6 +83,8 @@ export function useCanvasContent(options: {
     return all ? (selected as Node[]) : []
   })
 
+  const run = useCanvasRun({ graph, boxes, endVisit: options.endVisit })
+
   const content = computed<CanvasContentState | null>(() => {
     const nodes = boxes.value
     if (nodes.length === 0) return null
@@ -89,7 +95,8 @@ export function useCanvasContent(options: {
       single: only !== null,
       id: only?.id ?? null,
       foreign: only !== null && textIsForeign(propsOfData(only.getData())),
-      foreignLinks: only !== null && linksAreForeign(propsOfData(only.getData()))
+      foreignLinks: only !== null && linksAreForeign(propsOfData(only.getData())),
+      foreignRun: run.state.value.foreign
     }
   })
 
@@ -109,6 +116,10 @@ export function useCanvasContent(options: {
 
   function placeIcons(): void {
     links.place()
+    if (run.anchor.value && !run.anchor.value.isConnected) {
+      run.close(false)
+      options.focusBoard()
+    }
     // The button went with the panel, which folded away.
     if (!iconPicker.value || iconPicker.value.isConnected) return
     closeIcons(false)
@@ -145,7 +156,8 @@ export function useCanvasContent(options: {
   }
 
   watch(content, (state) => {
-    if (!state) iconPicker.value = null
+    if (!state) iconPicker.value = run.anchor.value = null
+    else if (state.foreignRun) run.anchor.value = null
   })
 
   return {
@@ -157,6 +169,8 @@ export function useCanvasContent(options: {
     chooseIcon,
     openSubtitle,
     links,
-    popoverOpen: () => iconPicker.value !== null || links.openId.value !== null
+    run,
+    popoverOpen: () =>
+      iconPicker.value !== null || run.anchor.value !== null || links.openId.value !== null
   }
 }

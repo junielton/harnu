@@ -66,6 +66,8 @@ const props = withDefaults(
       id?: string | null
       foreign?: boolean
       foreignLinks?: boolean
+      /** A selected box's planned model is a newer Harnu's. */
+      foreignRun?: boolean
     } | null
     /** The selected box's text is open. */
     textOpen?: boolean
@@ -73,6 +75,8 @@ const props = withDefaults(
     iconsOpen?: boolean
     /** The links popover the button opens is open. */
     linksOpen?: boolean
+    /** The model popover is open. */
+    runOpen?: boolean
     /** The room the panel has in its pane; past it the panel scrolls. */
     maxHeight?: number
   }>(),
@@ -84,6 +88,7 @@ const props = withDefaults(
     textOpen: false,
     iconsOpen: false,
     linksOpen: false,
+    runOpen: false,
     maxHeight: undefined
   }
 )
@@ -100,6 +105,8 @@ const emit = defineEmits<{
   text: [button: HTMLElement]
   /** The Links button, which its popover opens beside and gives the focus back to. */
   links: [button: HTMLElement]
+  /** The Model button, which its popover opens beside and gives the focus back to. */
+  run: [button: HTMLElement]
 }>()
 
 const { t } = useI18n()
@@ -116,6 +123,11 @@ const linksTitle = computed(() => {
   if (!props.content?.single) return t('diagramPane.links.many')
   return t(props.content.foreignLinks ? 'diagramPane.links.foreign' : 'diagramPane.links.title')
 })
+
+const runOff = computed(() => !!props.content?.foreignRun)
+const runButtonTitle = computed(() =>
+  t(runOff.value ? 'diagramPane.run.foreign' : 'diagramPane.run.title')
+)
 
 /** The two keys of an arrow's heads share one group, "Heads". */
 const HEAD_KEYS = ['startHead', 'endHead'] as const
@@ -309,6 +321,22 @@ const WIDE_IDLE = 'text-text-2 hover:bg-surface-2 hover:text-text'
             @click="!linksOff && emit('links', $event.currentTarget as HTMLElement)"
           >
             {{ $t('diagramPane.links.button') }}
+          </button>
+          <button
+            data-testid="canvas-content-model"
+            type="button"
+            :class="[
+              WIDE,
+              runOff ? 'cursor-default text-text-disabled' : runOpen ? ACTIVE : WIDE_IDLE
+            ]"
+            :title="runButtonTitle"
+            :aria-label="runButtonTitle"
+            :aria-disabled="runOff"
+            aria-haspopup="dialog"
+            :aria-expanded="runOpen && !runOff"
+            @click="!runOff && emit('run', $event.currentTarget as HTMLElement)"
+          >
+            {{ $t('diagramPane.run.button') }}
           </button>
         </div>
       </div>

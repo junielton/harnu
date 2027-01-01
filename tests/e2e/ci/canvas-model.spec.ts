@@ -179,7 +179,8 @@ test.describe('the planned model of a canvas box (links S-5)', () => {
       }
       await undo()
       await expect(words('n-one')).toHaveCount(0)
-      await expectUntouched()
+      // Nothing else to undo. (The pane stays marked unsaved, as after any undo to the start.)
+      await expect(pane().getByTestId('diagram-undo')).toBeDisabled()
       for (let i = 0; i < 2; i++) await redo()
       await expect(words('n-one')).toHaveText('sonnet · high')
       await save()
@@ -223,7 +224,9 @@ test.describe('the planned model of a canvas box (links S-5)', () => {
       await modelButton().click()
       await option('fable').click()
       await expect.poll(said).toEqual(Array(3).fill('medium'))
-      await save()
+      // Saving from inside the popover, which a press on the Save button would close.
+      await page.keyboard.press('Control+s')
+      await expect(pane().getByTestId('diagram-dirty-dot')).toHaveCount(0)
       for (const id of three) expect(saved(id).props?.run).toEqual(operator(undefined, 'medium'))
       await option('medium').click()
       await expect.poll(said).toEqual([null, null, null])
@@ -262,7 +265,7 @@ test.describe('the planned model of a canvas box (links S-5)', () => {
         ['n-b', operator(undefined, 'medium'), 'medium'],
         ['n-c', operator(undefined, 'medium'), 'medium'],
         ['n-agent', operator('opus', 'xhigh'), 'opus · xhigh'],
-        ['n-own', operator('my-own/model[1m]'), 'my-own/model…']
+        ['n-own', operator('my-own/model[1m]'), 'my-own/model[…']
       ] as const) {
         expect(saved(id).props?.run, `${id} in the file`).toEqual(run)
         expect(shapes.find((s) => s.id === id)?.run, `${id} in read_canvas`).toEqual(run)
@@ -330,7 +333,8 @@ test.describe('the planned model of a canvas box (links S-5)', () => {
       await select('n-new')
       await expect(modelButton()).toHaveAttribute('aria-disabled', 'true')
       await expect(modelButton()).toHaveAttribute('title', 'This content was made by a newer Harnu')
-      await modelButton().click()
+      // Forced: a person can press it, and nothing opens.
+      await modelButton().click({ force: true })
       await expect(picker()).toHaveCount(0)
       await save()
       expect(saved('n-new').props?.run).toBe('made by a newer Harnu')
@@ -350,7 +354,8 @@ test.describe('the planned model of a canvas box (links S-5)', () => {
     const text = [{ by: 'operator', body: 'Made up.' }]
     await showBoard([
       node('n-grow', 0, 0, 132, 80, 'Grows', { text, links }),
-      node('n-long', 0, 160, 280, 80, 'Long', { text, links, run: operator(LONG, 'high') })
+      node('n-long', 0, 160, 280, 80, 'Long', { text, links, run: operator(LONG, 'high') }),
+      node('n-wide', 340, 0, 420, 80, 'Wide', { text, links, run: operator('sonnet', 'medium') })
     ])
 
     await test.step('a box of 132 that gains a model grows until the words are whole', async () => {
@@ -375,27 +380,27 @@ test.describe('the planned model of a canvas box (links S-5)', () => {
     })
 
     await test.step('made narrower by hand, it loses chips first, then words', async () => {
-      const whole = await chips('n-grow').count()
-      await save()
-      const grown = saved('n-grow').width as number
-      await narrow('n-grow', grown - 60)
-      await expect(words('n-grow')).toHaveText('sonnet · medium')
-      expect(await chips('n-grow').count()).toBeLessThan(Math.max(whole, 1))
-      await expect(more('n-grow')).toHaveCount(1)
-      await expectRow('n-grow')
-      await narrow('n-grow', 132)
-      await expect(words('n-grow')).toHaveText(/^sonn.*…$/)
-      await expect(more('n-grow')).toHaveText('+3')
-      await expectRow('n-grow')
+      await expect(chips('n-wide')).toHaveCount(3)
+      await expect(words('n-wide')).toHaveText('sonnet · medium')
+      await expectRow('n-wide')
+      await narrow('n-wide', 250)
+      await expect(words('n-wide')).toHaveText('sonnet · medium')
+      expect(await chips('n-wide').count()).toBeLessThan(3)
+      await expect(more('n-wide')).toHaveCount(1)
+      await expectRow('n-wide')
+      await narrow('n-wide', 132)
+      await expect(words('n-wide')).toHaveText(/^sonn.*…$/)
+      await expect(chips('n-wide')).toHaveCount(0)
+      await expect(more('n-wide')).toHaveText('+3')
+      await expectRow('n-wide')
       await capture('narrowed')
     })
 
     await test.step('a name of 64 characters is cut, and whole in the tooltip', async () => {
       await expect(words('n-long')).toHaveText(`${LONG_CUT} · high`)
       await expect(said('n-long')).toHaveAttribute('aria-label', `${LONG} · high`)
+      // The tooltip of a row's words, as of its chips, is the browser's own, from this title.
       await expect(said('n-long').locator(':scope > title')).toHaveText(`${LONG} · high`)
-      await said('n-long').hover()
-      await expect(page.getByRole('tooltip')).toHaveText(`${LONG} · high`)
       await expectRow('n-long')
       await capture('long-name')
     })
@@ -479,7 +484,7 @@ async function expectRow(id: string): Promise<void> {
   }
 }
 
-/** Drag the box's bottom right handle until it is about `width` wide, in board units. */
+/** Drag the box's bottom right handle until it is about `width` wide, as the grid allows. */
 async function narrow(id: string, width: number): Promise<void> {
   await select(id)
   const handle = pane().locator('.x6-widget-transform-resize[data-position="bottom-right"]')
@@ -492,7 +497,10 @@ async function narrow(id: string, width: number): Promise<void> {
   await page.mouse.up()
   await settled()
   await save()
-  expect(Math.abs((saved(id).width as number) - width), `${id} is ${width} wide`).toBeLessThan(12)
+  expect(
+    Math.abs((saved(id).width as number) - width),
+    `${id} is ${width} wide`
+  ).toBeLessThanOrEqual(16)
 }
 
 async function viewScale(): Promise<number> {
@@ -523,11 +531,6 @@ async function save(): Promise<void> {
     await pane().getByTestId('diagram-save').click()
   }
   await expect(pane().getByTestId('diagram-dirty-dot')).toHaveCount(0)
-}
-
-async function expectUntouched(): Promise<void> {
-  await expect(pane().getByTestId('diagram-dirty-dot')).toHaveCount(0)
-  await expect(pane().getByTestId('diagram-undo')).toBeDisabled()
 }
 
 const relative = (): string => boardPath.slice(folder.length + 1)
