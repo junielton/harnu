@@ -39,6 +39,13 @@ beforeEach(async () => {
     }
   })
   vi.spyOn(useUiStore(), 'openRoadmap').mockImplementation(() => {})
+  said = []
+  const ui = useUiStore()
+  const push = ui.pushToast
+  vi.spyOn(ui, 'pushToast').mockImplementation((toast) => {
+    if (toast.kind === 'warning') said.push(toast.title)
+    return push(toast)
+  })
   const roadmap = useRoadmapStore()
   await roadmap.open(FOLDER)
   taken = []
@@ -54,14 +61,13 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-const warnings = (): string[] =>
-  useUiStore()
-    .toasts.filter((t) => t.kind === 'warning')
-    .map((t) => t.title)
+/** Every warning said, also those whose toast has gone again. */
+let said: string[]
+const warnings = (): string[] => said
 
 describe('a card asked for before the board has it', () => {
   it('opens as soon as the board hears of it, and nothing says it is gone', async () => {
-    useRoadmapStore().openCard(FOLDER, 't304', 'T304')
+    useRoadmapStore().openCard(FOLDER, 't304', 'T304', { justFound: true })
     await nextTick()
     await vi.advanceTimersByTimeAsync(1500)
     expect(taken.filter(Boolean)).toEqual([])
@@ -76,7 +82,7 @@ describe('a card asked for before the board has it', () => {
   })
 
   it('is said to be gone only when it has not come in two seconds, once', async () => {
-    useRoadmapStore().openCard(FOLDER, 't404', 'T404')
+    useRoadmapStore().openCard(FOLDER, 't404', 'T404', { justFound: true })
     await nextTick()
     await vi.advanceTimersByTimeAsync(1900)
     expect(warnings()).toEqual([])
@@ -92,7 +98,7 @@ describe('a card asked for before the board has it', () => {
 
   it('a newer request replaces one that still waits', async () => {
     const roadmap = useRoadmapStore()
-    roadmap.openCard(FOLDER, 't304', 'T304')
+    roadmap.openCard(FOLDER, 't304', 'T304', { justFound: true })
     await nextTick()
     roadmap.openCard(FOLDER, 't1', 'T1')
     await nextTick()
