@@ -313,7 +313,7 @@ on arrows by hand, so a `props.path` you read in the file may be theirs: keep it
 **Bends: `path: { bends }`** on the same two ops, up to 20 `{ x, y }` board points from `source` to
 `target`; the arrow is drawn through them, and `null` removes them. Leave bends to Harnu: send them
 only when the operator asks for a path, or `problems` names an arrow. More than 20, a number that
-is not finite, or `runs` (the operator's moved stretches, not yours to set) is `BAD_PROPS`; bends
+is not finite or is past ±1,000,000, or `runs` (the operator's moved stretches, not yours to set) is `BAD_PROPS`; bends
 on an arrow whose `line` is `elbow` after the op are `BAD_ARGS`. Within one op `source`/`target`
 apply, then `style`, then `path`. **What removes a hand-made path:** setting bends removes runs;
 `line: 'elbow'` removes bends, `straight`/`curve` remove runs, `auto` both; moving an arrow's end

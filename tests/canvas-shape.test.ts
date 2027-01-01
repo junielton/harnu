@@ -106,6 +106,18 @@ describe('moving a run', () => {
   })
 })
 
+describe('a list of runs has a limit', () => {
+  it('a drag that would make it longer changes nothing', () => {
+    const runs = Array.from({ length: 100 }, (_, i) => ({ axis: 'v' as const, at: i, moved: true }))
+    // A stretch the list does not hold takes a place of its own in it.
+    const pieces = [{ axis: 'h' as const, from: p(0, 0), to: p(100, 0), index: null, slot: 3 }]
+
+    const shaped = shapedAt({ by: 'runs', runs, pieces, piece: 0 }, p(50, 40), 1)
+
+    expect(shaped).toEqual({ runs })
+  })
+})
+
 describe('bending', () => {
   const bent = (bends: { x: number; y: number }[]): Drawn => {
     const points = [p(0, 0), ...bends, p(400, 0)]

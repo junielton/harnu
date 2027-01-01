@@ -12,6 +12,16 @@ export const MAX_ARROW_LABEL_CHARS = 2000
 /** How many bends an arrow holds at most. */
 export const MAX_ARROW_BENDS = 20
 
+/** How many runs a path holds at most: far past what a hand makes, and few enough to draw. */
+export const MAX_ARROW_RUNS = 100
+
+/**
+ * How far from zero a coordinate of the board may be. A finite number is not enough: far past
+ * this a line cannot be drawn or hit, and the pane hangs. A shape from a clipboard is held to it
+ * too.
+ */
+export const MAX_BOARD_COORDINATE = 1_000_000
+
 /** A point the operator or a session put on an arrow's path, on the board. */
 export interface CanvasBend {
   x: number
@@ -56,26 +66,29 @@ const isObject = (v: unknown): v is Props => !!v && typeof v === 'object' && !Ar
 const isShare = (v: unknown): v is number =>
   typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1
 
-const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+/** `NaN` fails the comparison too. */
+const isCoordinate = (v: unknown): v is number =>
+  typeof v === 'number' && Math.abs(v) <= MAX_BOARD_COORDINATE
 
-const isBend = (v: unknown): v is CanvasBend => isObject(v) && isNumber(v.x) && isNumber(v.y)
+const isBend = (v: unknown): v is CanvasBend =>
+  isObject(v) && isCoordinate(v.x) && isCoordinate(v.y)
 
 const isRun = (v: unknown): v is CanvasRun =>
   isObject(v) &&
   (v.axis === 'h' || v.axis === 'v') &&
-  isNumber(v.at) &&
+  isCoordinate(v.at) &&
   typeof v.moved === 'boolean'
 
-/** A list with nothing in it this build cannot read, and something in it. */
-const listOf = <T>(v: unknown, is: (item: unknown) => item is T): T[] | undefined =>
-  Array.isArray(v) && v.length > 0 && v.every(is) ? v : undefined
+/** A list with nothing in it this build cannot read, something in it and no more than `most`. */
+const listOf = <T>(v: unknown, is: (item: unknown) => item is T, most: number): T[] | undefined =>
+  Array.isArray(v) && v.length > 0 && v.length <= most && v.every(is) ? v : undefined
 
 /** The keys of `props.path` this build can read. */
 export function readCanvasPath(props: unknown): CanvasPath {
   const path = isObject(props) ? props.path : undefined
   if (!isObject(path)) return {}
-  const bends = listOf(path.bends, isBend)
-  const runs = listOf(path.runs, isRun)
+  const bends = listOf(path.bends, isBend, MAX_ARROW_BENDS)
+  const runs = listOf(path.runs, isRun, MAX_ARROW_RUNS)
   return {
     ...(isShare(path.labelAt) ? { labelAt: path.labelAt } : {}),
     ...(bends ? { bends } : {}),
@@ -87,7 +100,7 @@ export function readCanvasPath(props: unknown): CanvasPath {
 function refusedBends(bends: unknown): string | null {
   if (bends === null) return null
   if (!Array.isArray(bends) || !bends.every((p) => isBend(p) && Object.keys(p).length === 2)) {
-    return 'path "bends" must be a list of points {x, y} with finite numbers (or null to remove them)'
+    return 'path "bends" must be a list of points {x, y} with numbers from -1000000 to 1000000 (or null to remove them)'
   }
   if (bends.length > MAX_ARROW_BENDS) {
     return `path "bends" takes ${MAX_ARROW_BENDS} points at most — got ${bends.length}`

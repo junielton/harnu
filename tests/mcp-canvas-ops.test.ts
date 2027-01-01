@@ -2829,6 +2829,8 @@ describe('path bends', () => {
   it.each([
     ['21 points', Array.from({ length: 21 }, (_, i) => ({ x: i, y: i }))],
     ['a number that is not finite', [{ x: Number.NaN, y: 0 }]],
+    ['a point too far to draw', [{ x: 1e308, y: -1e308 }]],
+    ['a point just past the limit', [{ x: 0, y: 1_000_001 }]],
     ['an endless number', [{ x: 0, y: Number.POSITIVE_INFINITY }]],
     ['a number in a string', [{ x: '1', y: 2 }]],
     ['a point with one number', [{ x: 1 }]],

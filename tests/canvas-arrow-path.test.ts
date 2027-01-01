@@ -9,7 +9,14 @@ import {
   type CanvasDocument,
   type CanvasEdge
 } from '../src/main/canvas-core'
-import { MAX_ARROW_LABEL_CHARS, mergeCanvasPath, readCanvasPath } from '../src/main/canvas-path'
+import {
+  MAX_ARROW_BENDS,
+  MAX_ARROW_LABEL_CHARS,
+  MAX_ARROW_RUNS,
+  MAX_BOARD_COORDINATE,
+  mergeCanvasPath,
+  readCanvasPath
+} from '../src/main/canvas-path'
 import { nearestOnLine } from '../src/renderer/src/components/canvas/canvas-arrow'
 import {
   arrowLine,
@@ -87,6 +94,30 @@ describe('readCanvasPath', () => {
     ['not finite', { path: { labelAt: Number.NaN } }]
   ])('reads nothing from %s', (_what, props) => {
     expect(readCanvasPath(props)).toEqual({})
+  })
+})
+
+describe('a path too large to draw', () => {
+  const run = (at: number) => ({ axis: 'h' as const, at, moved: true })
+  const many = <T>(length: number, of: (i: number) => T): T[] =>
+    Array.from({ length }, (_, i) => of(i))
+  const bend = (i: number) => ({ x: i, y: i })
+
+  it('reads points and runs up to the limits, and nothing past them', () => {
+    const inside = { bends: [{ x: MAX_BOARD_COORDINATE, y: -MAX_BOARD_COORDINATE }] }
+    expect(readCanvasPath({ path: inside })).toEqual(inside)
+    for (const far of [MAX_BOARD_COORDINATE + 1, -1e308, Infinity, NaN]) {
+      expect(
+        readCanvasPath({ path: { bends: [{ x: far, y: 0 }], labelAt: 0.5 } }),
+        `${far}`
+      ).toEqual({ labelAt: 0.5 })
+      expect(readCanvasPath({ path: { bends: [{ x: 0, y: far }] } }), `${far}`).toEqual({})
+      expect(readCanvasPath({ path: { runs: [run(far)] } }), `${far}`).toEqual({})
+    }
+    expect(readCanvasPath({ path: { bends: many(MAX_ARROW_BENDS, bend) } }).bends).toHaveLength(20)
+    expect(readCanvasPath({ path: { bends: many(MAX_ARROW_BENDS + 1, bend) } })).toEqual({})
+    expect(readCanvasPath({ path: { runs: many(MAX_ARROW_RUNS, run) } }).runs).toHaveLength(100)
+    expect(readCanvasPath({ path: { runs: many(MAX_ARROW_RUNS + 1, run) } })).toEqual({})
   })
 })
 

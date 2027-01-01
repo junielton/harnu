@@ -4,7 +4,12 @@
  * make of its bends or runs. Pure, in board units; distances the operator feels are given in
  * screen pixels with the zoom. No DOM and no library here.
  */
-import { MAX_ARROW_BENDS, type CanvasBend, type CanvasRun } from '../../../../main/canvas-path'
+import {
+  MAX_ARROW_BENDS,
+  MAX_ARROW_RUNS,
+  type CanvasBend,
+  type CanvasRun
+} from '../../../../main/canvas-path'
 import { pointAt } from './canvas-route'
 import { nearestOnLine } from './canvas-arrow'
 import {
@@ -292,7 +297,8 @@ function movedRuns(
   }
   const runs = [...plan.runs]
   runs.splice(from, to - from, { axis, at, moved: true })
-  return runs
+  // A list too long to read back would take the whole path with it.
+  return runs.length > MAX_ARROW_RUNS ? plan.runs : runs
 }
 
 /** The arrow with the pointer where it is now. */

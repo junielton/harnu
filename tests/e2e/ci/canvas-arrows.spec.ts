@@ -2610,6 +2610,49 @@ test.describe('canvas arrows by hand (S-2)', () => {
     }
   })
 
+  test('a path too large to draw is left alone', async () => {
+    const arrows = (paths: Record<string, object | undefined>): SavedEdge[] =>
+      Object.entries(paths).map(([id, path], i) => ({
+        id,
+        source: `a-${i}`,
+        target: `b-${i}`,
+        origin: 'agent',
+        props: { style: { line: id === 'e-far' ? 'curve' : 'elbow' }, ...(path ? { path } : {}) }
+      }))
+    const nodes = Array.from({ length: 3 }, (_, i) => [
+      node(`a-${i}`, 'box', 0, i * 200, 140, 60),
+      node(`b-${i}`, 'box', 400, i * 200 + 90, 140, 60)
+    ]).flat() as never
+    const run = { axis: 'h', at: 40, moved: true }
+    const hostile = {
+      'e-far': { bends: [{ x: 1e308, y: -1e308 }] },
+      'e-away': { runs: [{ ...run, at: 1e308 }] },
+      'e-many': { runs: Array.from({ length: 5000 }, (_, i) => ({ ...run, at: i })) }
+    }
+    const ids = Object.keys(hostile)
+    await showBoard({
+      ...BOARD,
+      nodes,
+      edges: arrows(Object.fromEntries(ids.map((id) => [id, undefined])))
+    })
+    const plain = await Promise.all(ids.map(linePathD))
+
+    await showBoard({ ...BOARD, nodes, edges: arrows(hostile) })
+    for (const [i, id] of ids.entries()) {
+      expect(await linePathD(id), `${id} draws as if it had no path`).toBe(plain[i])
+    }
+    // The pointer over a line, and a press on it, are answered.
+    await clickLine('e-far')
+    expect(await selectedIds()).toEqual(['e-far'])
+    await drag(await nodeBox('b-0').then(centre), { x: 900, y: 500 })
+    const saved = await saveAndRead()
+    for (const id of ids) {
+      expect(saved.edges.find((e) => e.id === id)!.props!.path, `${id} stays in the file`).toEqual(
+        hostile[id as keyof typeof hostile]
+      )
+    }
+  })
+
   test('text and dots do not mix', async () => {
     test.setTimeout(240_000)
     const arrow: SavedEdge = {
