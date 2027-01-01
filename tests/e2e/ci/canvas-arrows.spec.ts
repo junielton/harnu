@@ -4748,6 +4748,209 @@ test.describe('canvas arrows by hand (S-2)', () => {
     await page.mouse.up()
   })
 
+  test('takes a step out', async () => {
+    const other: SavedEdge = { id: 'e-0', source: 'n-c', target: 'n-d', origin: 'agent' }
+    const into: SavedEdge = {
+      id: 'e-1',
+      source: 'n-a',
+      target: 'n-s',
+      label: 'sends',
+      origin: 'agent',
+      router: 'manhattan',
+      props: {
+        style: { tone: 'green', motion: 'flow', startHead: 'circle' },
+        path: { labelAt: 0.25, bends: [{ x: 180, y: 90 }] }
+      }
+    }
+    const out: SavedEdge = {
+      id: 'e-2',
+      source: 'n-s',
+      target: 'n-b',
+      label: 'gets',
+      origin: 'agent',
+      props: { style: { tone: 'red', stroke: 'dashed', endHead: 'diamond' } }
+    }
+    const last: SavedEdge = { id: 'e-3', source: 'n-d', target: 'n-b', origin: 'agent' }
+    const joined: SavedEdge = {
+      id: 'e-1',
+      source: 'n-a',
+      target: 'n-b',
+      label: 'sends',
+      origin: 'agent',
+      props: { style: { tone: 'green', motion: 'flow', startHead: 'circle', endHead: 'diamond' } }
+    }
+    const shapes = [
+      node('n-a', 'box', 0, 0, 120, 60),
+      node('n-s', 'box', 240, 0, 120, 60),
+      node('n-b', 'box', 480, 0, 120, 60),
+      node('n-c', 'box', 0, 200, 120, 60),
+      node('n-d', 'box', 480, 200, 120, 60)
+    ]
+    const flow = shapeBoard(shapes, [other, into, out, last])
+    const edges = pane().locator('g.x6-edge')
+    const nodes = pane().locator('g.x6-node')
+
+    /** Click inside the shape `id`, clear of its name and of its lines. */
+    const pick = async (id: string, more = false): Promise<void> => {
+      const box = await nodeBox(id)
+      if (more) await page.keyboard.down('Shift')
+      await page.mouse.click(box.x + 14, box.y + 14)
+      if (more) await page.keyboard.up('Shift')
+      await expect.poll(selectedIds).toContain(id)
+    }
+    /** Save, and read the file's own text but for the stamp a Save leaves. */
+    const asWritten = async (): Promise<string> => {
+      await expect(pane().getByTestId('diagram-dirty-dot')).toBeVisible()
+      await saveIfDirty()
+      return readFileSync(boardPath, 'utf8').replace(/"updatedAt":\s*"[^"]*"/, '')
+    }
+
+    for (const key of ['Delete', 'Backspace']) {
+      await test.step(`${key} joins the neighbours, in one undo step`, async () => {
+        await showBoard(flow)
+        // A move taken back, so that the file compared below is one the pane wrote.
+        const c = centre(await nodeBox('n-c'))
+        await drag(c, { x: c.x + 40, y: c.y + 40 })
+        await page.keyboard.press('Control+z')
+        const before = await asWritten()
+
+        await pick('n-s')
+        await page.keyboard.press(key)
+        await expect(nodes).toHaveCount(4)
+        await expect(edges).toHaveCount(3)
+        await expect.poll(selectedIds, { message: 'nothing is selected' }).toEqual([])
+        await expect(pane().locator('g.x6-edge').getByText('gets')).toHaveCount(0)
+        await expect(pane().locator('g.x6-edge[data-cell-id="e-1"]')).toContainText('sends')
+
+        await page.keyboard.press('Control+z')
+        await expect(nodes).toHaveCount(5)
+        await expect(edges).toHaveCount(4)
+        expect(await asWritten(), 'one undo gives the file back').toBe(before)
+
+        await page.keyboard.press('Control+Shift+z')
+        await expect(edges).toHaveCount(3)
+        const after = await boardNow()
+        expect(after.edges).toEqual([other, joined, last])
+        expect(after.nodes.map((n) => n.id)).toEqual(['n-a', 'n-b', 'n-c', 'n-d'])
+      })
+    }
+
+    const back: SavedEdge = { id: 'e-4', source: 'n-b', target: 'n-a', origin: 'agent' }
+    await test.step('joins although the neighbours are joined the other way', async () => {
+      await showBoard(shapeBoard(shapes, [other, into, out, last, back]))
+      await pick('n-s')
+      await page.keyboard.press('Delete')
+      await expect(edges).toHaveCount(4)
+      expect((await boardNow()).edges).toEqual([other, joined, last, back])
+    })
+
+    /** What `act` leaves on `board`: the arrows it keeps are kept as they were. */
+    const asToday = async (
+      what: string,
+      board: typeof BOARD,
+      act: () => Promise<void>,
+      kept: SavedEdge[]
+    ): Promise<void> => {
+      await test.step(`deletes as today: ${what}`, async () => {
+        await showBoard(board)
+        await act()
+        await expect(edges).toHaveCount(kept.length)
+        expect((await boardNow()).edges).toEqual(kept)
+      })
+    }
+    const key = (name: string, id: string) => async (): Promise<void> => {
+      await pick(id)
+      await page.keyboard.press(name)
+    }
+
+    const second: SavedEdge = { id: 'e-4', source: 'n-c', target: 'n-s', origin: 'agent' }
+    await asToday(
+      'two arrows in',
+      shapeBoard(shapes, [other, into, out, second]),
+      key('Delete', 'n-s'),
+      [other]
+    )
+    await asToday(
+      'two shapes selected',
+      flow,
+      async () => {
+        await pick('n-s')
+        await pick('n-c', true)
+        await page.keyboard.press('Delete')
+      },
+      [last]
+    )
+    await asToday(
+      'the shape and one of its arrows selected',
+      flow,
+      async () => {
+        await pick('n-s')
+        const on = await pointOnLine('e-1')
+        await page.keyboard.down('Shift')
+        await page.mouse.click(on.x, on.y)
+        await page.keyboard.up('Shift')
+        await expect.poll(selectedIds).toEqual(['e-1', 'n-s'])
+        await page.keyboard.press('Delete')
+      },
+      [other, last]
+    )
+    const direct: SavedEdge = { id: 'e-4', source: 'n-a', target: 'n-b', origin: 'agent' }
+    await asToday(
+      'the neighbours already joined',
+      shapeBoard(shapes, [other, into, out, last, direct]),
+      key('Delete', 'n-s'),
+      [other, last, direct]
+    )
+    await asToday(
+      'a loop on the shape',
+      shapeBoard(shapes, [other, { id: 'e-4', source: 'n-s', target: 'n-s', origin: 'agent' }]),
+      key('Delete', 'n-s'),
+      [other]
+    )
+    await asToday(
+      'the Eraser',
+      flow,
+      async () => {
+        await page.keyboard.press('e')
+        const box = await nodeBox('n-s')
+        await page.mouse.click(box.x + 14, box.y + 14)
+        await page.keyboard.press('v')
+      },
+      [other, last]
+    )
+    await asToday('a cut', flow, key('Control+x', 'n-s'), [other, last])
+
+    const frame = {
+      id: 'n-f',
+      shape: 'frame',
+      x: 200,
+      y: -60,
+      width: 200,
+      height: 180,
+      label: 'Phase',
+      origin: 'agent',
+      props: { around: [] }
+    }
+    await asToday(
+      'a frame with one arrow in and one out',
+      shapeBoard(
+        [frame, shapes[0], shapes[2]],
+        [
+          { id: 'e-1', source: 'n-a', target: 'n-f', origin: 'agent' },
+          { id: 'e-2', source: 'n-f', target: 'n-b', origin: 'agent' }
+        ]
+      ),
+      async () => {
+        const box = await nodeBox('n-f')
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height - 1)
+        await expect.poll(selectedIds).toEqual(['n-f'])
+        await page.keyboard.press('Delete')
+        await expect(nodes).toHaveCount(2)
+      },
+      []
+    )
+  })
+
   test('finds the right path of an arrow among its three', async () => {
     const board = shapeBoard(
       [
