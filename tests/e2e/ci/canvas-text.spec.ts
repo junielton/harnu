@@ -296,6 +296,7 @@ test.describe('canvas box text on the board (links S-2)', () => {
     })
 
     await test.step('Esc throws away and leaves the sheet open', async () => {
+      await saveIfDirty()
       await parts().nth(1).dblclick()
       await expect(textField()).toHaveValue('More to do.')
       await page.keyboard.type(' Never.')
@@ -546,7 +547,7 @@ test.describe('canvas box text on the board (links S-2)', () => {
           return { x: Math.round(s.x - n.x), y: Math.round(s.y - n.y) }
         }
         const host = await boxOf(pane().getByTestId('diagram-canvas-host'))
-        await page.mouse.move(host.x + 20, host.y + 20)
+        await page.mouse.move(host.x + host.width - 6, host.y + host.height - 6)
         const view = await boardAt()
         const was = await boxOf(sheet())
         await page.mouse.wheel(0, 40)
@@ -558,7 +559,7 @@ test.describe('canvas box text on the board (links S-2)', () => {
         for (let i = 0; i < 20; i++) await page.mouse.wheel(-400, 0)
         await expect(sheet()).toBeVisible()
         await reload()
-        await page.mouse.move(host.x + 20, host.y + 20)
+        await page.mouse.move(host.x + host.width - 6, host.y + host.height - 6)
         const before = await offset()
         await page.keyboard.down('Control')
         await page.mouse.wheel(0, 100)
@@ -888,7 +889,6 @@ async function exportWith(item: string, done: string, to: string): Promise<Buffe
     .getByRole('menuitem', { name: item })
     .click()
   await expect(page.getByText(done, { exact: true }).first()).toBeAttached()
-  await page.keyboard.press('Escape')
   return readFileSync(to)
 }
 
