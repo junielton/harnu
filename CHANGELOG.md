@@ -12,6 +12,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-31
 
+### Added
+
+- **Settings → Experimental, one place for features on trial.** Each one is a row with its name, one sentence and a switch that is off until you turn it on. A switch applies at once, in every window, and stays after a restart; if it cannot be saved, it goes back and Harnu tells you. Every feature there has a date by which it becomes a normal feature or is removed. The tab appears only while something is on trial; today nothing is, so you don't see it yet.
+
 ### Changed
 
 - **A walk check you try again now shows the expected result first.** After **Failed**, the check reads **You should see** and then the steps, the same order as the first time. Before, the steps came first and the expected text sat under them with no heading.

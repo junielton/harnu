@@ -275,3 +275,19 @@ Harnu automatically parks (hibernates) idle sessions to keep memory use in check
 - **Idle threshold (sweep)** — how long a session can sit idle before a periodic sweep parks it regardless of how many sessions are open.
 
 Edits save automatically and take effect on the very next hibernation check — no restart required.
+
+## Experimental
+
+Features on trial live in **Settings → Experimental**. The tab is there only while something is on
+trial; with nothing to try, you don't see it.
+
+Each row is one feature: its name, one sentence about it and a switch.
+
+- Every feature is **off** until you turn it on. Off, Harnu behaves as if the feature did not exist.
+- A switch applies at once, in every window, without a restart, and Harnu remembers it. If it cannot be saved, the switch goes back and Harnu tells you.
+- A row can show how the feature is doing for you, for example "You replied to 41 of 50". Harnu
+  counts that on your machine only.
+- Every feature has a date by which it either becomes a normal feature or is removed. Nothing stays
+  on trial for good.
+
+Settings search finds the tab and each feature by its name or its sentence.

@@ -1520,6 +1520,9 @@
       "label": "Make sessions aware of Harnu",
       "description": "Tell each Claude session it runs inside Harnu — the MCP verbs, image gallery, and Approval Inbox it can use. Added to --append-system-prompt (a few hundred tokens, cached), never replacing your own."
     },
+    "experimental": {
+      "saveFailed": "Couldn't save that switch."
+    },
     "tabs": {
       "general": "General",
       "keybindings": "Keyboard Shortcuts",
@@ -1542,6 +1545,7 @@
       "containers": "Containers",
       "prStack": "PR Stack",
       "githubApi": "GitHub API",
+      "experimental": "Experimental",
       "voice": "Voice"
     },
     "search": {
@@ -1845,6 +1849,7 @@
       "view_settings_containers": "Open Settings: Containers",
       "view_settings_prStack": "Open Settings: PR Stack",
       "view_settings_githubApi": "Open Settings: GitHub API",
+      "view_settings_experimental": "Open Settings: Experimental",
       "nav_back": "Back to the previous session",
       "nav_forward": "Forward to the next session",
       "pane_focusNext": "Focus the next pane",

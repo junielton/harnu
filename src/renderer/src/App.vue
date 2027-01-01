@@ -75,6 +75,7 @@ import { useSessionsStore } from './stores/sessions'
 import { useWalkStore } from './stores/walk'
 import { formatWindowTitle } from './stores/attention'
 import { useUiStore, KEEP_TOAST, SETTINGS_TAB_IDS } from './stores/ui'
+import { EXPERIMENTS } from '../../shared/experiments'
 import { useHelpersStore, isAgentTerminalPane } from './stores/helpers'
 import { useLayoutStore } from './stores/layout'
 import { useClaudeChangelogStore } from './stores/claudeChangelog'
@@ -980,6 +981,8 @@ useShortcuts(
       id: `view.settings.${tab}`,
       scope: 'global',
       keys: kb(`view.settings.${tab}`),
+      // The Experimental tab is not there while nothing is on trial.
+      ...(tab === 'experimental' && { enabled: () => EXPERIMENTS.length > 0 }),
       handler: () => ui.openSettings(tab)
     })),
     {

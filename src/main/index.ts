@@ -112,6 +112,7 @@ import {
 import { registerModsAuditHandlers } from './mods-audit'
 import { registerAppLocaleHandlers } from './app-locale'
 import { registerAdapterRouter } from './adapter-router-ipc'
+import { registerExperiments } from './experiments-ipc'
 import { registerDialogHandlers } from './dialog'
 import { scanFolders } from './claude-reader'
 import {
@@ -714,6 +715,8 @@ app.whenReady().then(async () => {
 
   // Before the first spawn, so no session of this run has a prompt file yet.
   sweepSpilledPromptFiles()
+  // T1088: features on trial. Loaded first, so whatever registers below reads its switch.
+  registerExperiments()
   registerPtyHandlers(() => mainWindow)
   ptyLink = registerPtyLink({
     ipcMain,

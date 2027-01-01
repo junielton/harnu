@@ -38,6 +38,8 @@ import ContainersSettingsPane from './ContainersSettingsPane.vue'
 import PrStackSettingsPane from './PrStackSettingsPane.vue'
 import GithubBudgetPane from './GithubBudgetPane.vue'
 import ToggleSwitch from './ui/ToggleSwitch.vue'
+import ExperimentalPane from './ExperimentalPane.vue'
+import { EXPERIMENTS } from '../../../shared/experiments'
 import SegmentedControl from './ui/SegmentedControl.vue'
 import SettingHint from './ui/SettingHint.vue'
 import {
@@ -427,8 +429,16 @@ const tabs: Array<{ id: SettingsTabId; labelKey: string; keywords: string[] }> =
       'intervalo',
       'staging'
     ]
+  },
+  {
+    id: 'experimental',
+    labelKey: 'settings.tabs.experimental',
+    keywords: ['experimental', 'experiment', 'experimento', 'trial', 'teste', 'beta']
   }
 ]
+
+// With nothing on trial the Experimental tab does not exist: not in the nav, not in search.
+const visibleTabs = tabs.filter((tab) => tab.id !== 'experimental' || EXPERIMENTS.length > 0)
 
 // Sidebar search. Empty query = the normal vertical tab list. A non-empty query
 // switches the list into a flat *results* view with two row kinds: individual
@@ -598,7 +608,14 @@ const settingsIndex: Array<{
 const matchedSettings = computed(() => {
   const q = searchQuery.value
   if (!q) return []
-  return settingsIndex.filter((s) => {
+  // One searchable setting per experiment, matched by its name and its sentence.
+  const experimentSettings = EXPERIMENTS.map((e) => ({
+    tabId: 'experimental' as const,
+    labelKey: e.nameKey,
+    keywords: ['experimental', e.id, t(e.hintKey).toLowerCase()],
+    anchor: `set-experiment-${e.id}`
+  }))
+  return [...settingsIndex, ...experimentSettings].filter((s) => {
     if (t(s.labelKey).toLowerCase().includes(q)) return true
     return s.keywords.some((kw) => kw.includes(q))
   })
@@ -606,8 +623,8 @@ const matchedSettings = computed(() => {
 
 const filteredTabs = computed(() => {
   const q = searchQuery.value
-  if (!q) return tabs
-  return tabs.filter((tab) => {
+  if (!q) return visibleTabs
+  return visibleTabs.filter((tab) => {
     if (t(tab.labelKey).toLowerCase().includes(q)) return true
     return tab.keywords.some((kw) => kw.includes(q))
   })
@@ -957,7 +974,8 @@ function onKeydown(e: KeyboardEvent): void {
 
 watch(isOpen, (open) => {
   if (open) {
-    const tab = ui.settingsTab ?? 'general'
+    const asked = ui.settingsTab ?? 'general'
+    const tab = visibleTabs.some((x) => x.id === asked) ? asked : 'general'
     activeTab.value = tab
     ui.settingsTab = null
     tabSearch.value = ''
@@ -1073,7 +1091,7 @@ onBeforeUnmount(() => {
               aria-orientation="vertical"
             >
               <button
-                v-for="tab in tabs"
+                v-for="tab in visibleTabs"
                 :key="tab.id"
                 type="button"
                 role="tab"
@@ -1173,6 +1191,10 @@ onBeforeUnmount(() => {
             <ContainersSettingsPane v-else-if="activeTab === 'containers'" @navigate="goToTab" />
             <PrStackSettingsPane v-else-if="activeTab === 'prStack'" />
             <GithubBudgetPane v-else-if="activeTab === 'githubApi'" />
+            <ExperimentalPane
+              v-else-if="activeTab === 'experimental'"
+              :highlighted-anchor="highlightedAnchor"
+            />
             <template v-else-if="activeTab === 'appearance'">
               <!-- Appearance — theme picker (design §9, themes.css) -->
               <section style="margin-bottom: 16px">

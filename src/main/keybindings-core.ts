@@ -126,6 +126,7 @@ export type ShortcutActionId =
   | 'view.settings.containers'
   | 'view.settings.prStack'
   | 'view.settings.githubApi'
+  | 'view.settings.experimental'
   | 'sidebar.cursor.down'
   | 'sidebar.cursor.up'
   | 'sidebar.cursor.right'
@@ -444,6 +445,7 @@ export const KEYBINDINGS: readonly KeyBindingDescriptor[] = [
   def('view.settings.containers', 'views', null),
   def('view.settings.prStack', 'views', null),
   def('view.settings.githubApi', 'views', null),
+  def('view.settings.experimental', 'views', null),
   // T486 §10 — session navigation history, the browser convention per platform:
   // ⌘[ / ⌘] on macOS (⌥← is word-jump in every macOS text field), Alt+← / Alt+→
   // elsewhere. Menu-backed (`&Session`) and shielded: xterm turns Alt+← into a

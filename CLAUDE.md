@@ -301,6 +301,7 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | Unsaved changes dialog (markdown pane close, §6)    | `src/renderer/src/components/UnsavedChangesDialog.vue`                           |
 | Memory pane (project memory viewer, §6 — T79)       | `src/renderer/src/components/MemoryPane.vue` + `stores/memory.ts`                |
 | Settings dialog (§6)                                | `src/renderer/src/components/SettingsDialog.vue`                                 |
+| Experimental tab (Settings tab, §6 — T1088)         | `src/renderer/src/components/ExperimentalPane.vue` + `src/shared/experiments.ts` |
 | Claude config tab — settings.json editor (§6)       | `src/renderer/src/components/ClaudeConfigPane.vue` + `claude-config-catalog.ts`  |
 | Plan usage panel (§6 — Footer popover)              | `src/renderer/src/components/UsagePanel.vue`                                     |
 | Plan usage meter row (§6 — Footer popover)          | `src/renderer/src/components/UsageMeter.vue`                                     |

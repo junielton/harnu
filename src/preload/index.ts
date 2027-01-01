@@ -52,6 +52,7 @@ import type {
   BrowserTabResult
 } from '../shared/browser-tabs'
 import type { SpawnKind } from '../shared/spawn-kind'
+import type { ExperimentsState } from '../shared/experiments'
 import type { ReviewCorrective } from '../main/review-corrective'
 import type {
   BranchRef,
@@ -2822,6 +2823,15 @@ const api = {
   harnuFeaturesGet: (): Promise<boolean> => ipcRenderer.invoke('harnuFeatures:get'),
   harnuFeaturesSetEnabled: (enabled: boolean): Promise<boolean> =>
     ipcRenderer.invoke('harnuFeatures:setEnabled', enabled),
+
+  // ---- Experiments (T1088) --------------------------------------------------
+  // The switches of Settings → Experimental. Main owns them and pushes every change to every
+  // window.
+  experimentsGet: (): Promise<ExperimentsState> => ipcRenderer.invoke('experiments:get'),
+  experimentsSet: (id: string, on: boolean): Promise<ExperimentsState> =>
+    ipcRenderer.invoke('experiments:set', id, on),
+  onExperimentsChanged: (cb: (state: ExperimentsState) => void): (() => void) =>
+    subscribe('experiments:changed', cb),
 
   // ---- Bundled skills (T217) -----------------------------------------------
   // Harnu's own skill catalog + the per-skill on/off panel. `get` returns the
