@@ -9340,6 +9340,13 @@ content, the card was widened to `min(92vw, 940px)`.
     shows one more `SettingHint` line under the version one, "Not yet checked on this system. It may
     not work here.", in `--warning` (`text-warning`), whether the client is on or off. No new token,
     no action.
+    A client whose adapter names this platform as one it cannot run on yet (BUG-43: Codex on Windows)
+    shows one `SettingHint` line under its name instead of the version, "{client} does not run on
+    {system} yet.", in `--warning` (`text-warning`). Its switch is off and disabled (the
+    `ToggleSwitch`'s own disabled look), also when the operator turned the client on earlier: the
+    saved choice stays in the file and counts again once the client runs there. Nothing asks for a
+    restart, no install command shows, since Harnu does not look for the CLI there, and the client has no
+    column in the capability table. No new token.
     An experimental client's row ends with a `ToggleSwitch` (`aria-label` "Use {client}"); Claude
     Code's row has none (always on). Turning one on or off writes `experimentalClients` in Harnu's
     `settings.json` and shows, under the list, a `SettingHint` "Applies after you restart Harnu."
@@ -10183,6 +10190,10 @@ entry is left out.
 3. **Unmanaged** — only while Settings → General → "Show other agent CLIs as Unmanaged" is on: the
    CLIs the terminal-only tier recognizes (Codex, Aider), each with the Unmanaged badge, less those
    that are on as clients. Informational, no action.
+
+A client that does not run on this system yet (BUG-43) is in none of these groups. It closes the client
+part of the menu as a row with no header: its name, its Experimental badge, and under them the sentence of
+its Settings row (10.5px `--text-4`). No action.
 
 Esc or a click outside closes it. The menu runs nothing itself; the dialog that opens it asks main
 for a version check of every client not known to be installed (`clients:probe`), so a client

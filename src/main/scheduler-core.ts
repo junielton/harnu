@@ -556,6 +556,7 @@ export function partitionExtraReadCommands(rules: readonly string[] | undefined)
  */
 export type WorkerClientRefusalCode =
   | 'UNKNOWN_PROVIDER'
+  | 'CLIENT_UNSUPPORTED_HERE'
   | 'CLIENT_DISABLED'
   | 'HEADLESS_NOT_SUPPORTED'
   | 'OBSERVE_NOT_SUPPORTED'
@@ -573,6 +574,8 @@ export interface ClientForWorker {
   displayName?: string
   /** The flag turned it on (always true for the default client). */
   enabled: boolean
+  /** BUG-43: why it does not run on this system, when it does not. */
+  unsupportedHere?: string
   manifest: CapabilityManifest
   validateModel?: (model: string) => ModelCheck
 }
@@ -614,6 +617,12 @@ export function workerClientRefusal(
     }
   }
   const name = client.displayName ?? client.manifest.provider
+  if (client.unsupportedHere) {
+    return {
+      code: 'CLIENT_UNSUPPORTED_HERE',
+      message: `${client.unsupportedHere}. Leave provider out to run on the default client.`
+    }
+  }
   if (!client.enabled) {
     return {
       code: 'CLIENT_DISABLED',

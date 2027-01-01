@@ -132,7 +132,7 @@ import {
 } from './scheduler-failure-core'
 import type { Scope } from './mcp/scope'
 import type { HeadlessResult, ProcessSpec } from '../shared/agent-adapter'
-import { adapterFor, clientInfos, probeManifest } from './adapter-registry'
+import { adapterFor, clientInfos, probeManifest, unsupportedReason } from './adapter-registry'
 import { isCliNotInstalled } from './cli-not-installed'
 import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
 
@@ -1628,7 +1628,15 @@ export async function clientForWorker(provider: string): Promise<ClientForWorker
   const needsProbe = info.enabled && (!info.manifest || info.manifest.unchecked !== undefined)
   const manifest = needsProbe ? await probeManifest(provider) : info.manifest
   if (!manifest) return null
-  if (!info.enabled) return { displayName: info.displayName, enabled: false, manifest }
+  if (!info.enabled) {
+    const unsupportedHere = unsupportedReason(provider)
+    return {
+      displayName: info.displayName,
+      enabled: false,
+      ...(unsupportedHere ? { unsupportedHere } : {}),
+      manifest
+    }
+  }
   const adapter = adapterFor(provider)
   return {
     displayName: info.displayName,

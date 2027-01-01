@@ -31,7 +31,8 @@ import {
   launchCatalogFor,
   mintsSessionIdFor,
   probeManifest,
-  registersMcpAtLaunch
+  registersMcpAtLaunch,
+  unsupportedReason
 } from './adapter-registry'
 import { cancelAdapterLaunch, noteAdapterLaunch, releaseAdapterSession } from './adapter-router'
 import { isClientEnabled } from './experimental-clients'
@@ -50,7 +51,12 @@ import {
 import { capabilityGates, type CapabilityGates } from '../shared/capability-gates'
 
 export type AgentLaunchErrorCode =
-  'CLIENT_DISABLED' | 'UNKNOWN_PROVIDER' | 'NO_RESUME' | 'NO_FORK' | 'POSTURE_UNSURE'
+  | 'CLIENT_UNSUPPORTED_HERE'
+  | 'CLIENT_DISABLED'
+  | 'UNKNOWN_PROVIDER'
+  | 'NO_RESUME'
+  | 'NO_FORK'
+  | 'POSTURE_UNSURE'
 
 export class AgentLaunchError extends Error {
   constructor(
@@ -319,10 +325,17 @@ export async function repoDisablesHooks(cwd: string): Promise<boolean> {
   return false
 }
 
+/** BUG-43: throw when `provider` does not run on this system, before anything is started or written. */
+export function assertClientRunsHere(provider: ProviderId): void {
+  const reason = unsupportedReason(provider)
+  if (reason !== null) throw new AgentLaunchError('CLIENT_UNSUPPORTED_HERE', `${reason}.`)
+}
+
 export async function resolveAgentLaunch(
   opts: AgentLaunchOptions,
   deps: AgentLaunchDeps = DEFAULT_DEPS
 ): Promise<AgentLaunch> {
+  assertClientRunsHere(opts.provider)
   if (!deps.hasAdapter(opts.provider)) {
     throw new AgentLaunchError('UNKNOWN_PROVIDER', `Harnu has no adapter for "${opts.provider}"`)
   }

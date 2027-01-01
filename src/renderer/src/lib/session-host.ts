@@ -70,6 +70,8 @@ import { injectionVerdict } from '../stores/injection-watchdog'
 import { injectionLedger } from '../stores/injection-ledger'
 import { registerFileLinkProvider } from './terminal-file-links'
 import { useHelpersStore } from '../stores/helpers'
+import { useClientsStore } from '../stores/clients'
+import { unsupportedText } from './client-choice'
 import { i18n } from '../i18n'
 import { hostViews, sessionsOnScreen } from './visible-sessions'
 import { TERMINAL_LINE_HEIGHT } from './terminal-line-height'
@@ -631,7 +633,12 @@ async function buildLiveTerminal(
     })
   } catch (e) {
     // A closed launch is refused by main: that is what the close asked for.
-    const message = spawnFailureText(e)
+    // BUG-43: main says why in English; the operator reads it in their language.
+    const unsupported = unsupportedText(
+      spec.agent && useClientsStore().infoFor(spec.agent.provider),
+      i18n.global.t
+    )
+    const message = unsupported ?? spawnFailureText(e)
     const cardWaited = launched(!pending.closed, refusalText(message))
     if (!pending.closed && !cardWaited) {
       useUiStore().pushToast({

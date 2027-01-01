@@ -120,9 +120,28 @@ const factories = new Map<ProviderId, Factory>([
   ]
 ])
 
-/** Whether `f` is on: not experimental, or named by the flag. */
+const SYSTEM_NAMES: Readonly<Record<string, string>> = {
+  win32: 'Windows',
+  darwin: 'macOS',
+  linux: 'Linux'
+}
+
+/** This system's name when `f` does not run on it yet (BUG-43), else null. */
+function unsupportedSystem(f: Factory): string | null {
+  const here = process.platform
+  return f.statics.unsupportedPlatforms?.includes(here) ? (SYSTEM_NAMES[here] ?? here) : null
+}
+
+/** Why `provider` cannot start on this system, as one sentence without its full stop, or null (BUG-43). */
+export function unsupportedReason(provider: ProviderId): string | null {
+  const f = factories.get(provider)
+  const system = f ? unsupportedSystem(f) : null
+  return f && system ? `${f.statics.displayName} does not run on ${system} yet` : null
+}
+
+/** Whether `f` is on: it runs on this system, and it is not experimental or the flag names it. */
 function isOn(id: ProviderId, f: Factory): boolean {
-  return !f.experimental || isClientEnabled(id)
+  return unsupportedSystem(f) === null && (!f.experimental || isClientEnabled(id))
 }
 
 /** The factories a reader may see: a hidden client that is off is left out (T545 E2). */
@@ -294,11 +313,12 @@ export function notifyClientsChanged(): void {
 /**
  * Whether `provider`'s CLI is installed, on demand (T545 D4, spec §5.14). A client that is on is
  * probed in full ({@link probeManifest}, cached per CLI version); one that is off runs only its
- * version check, through the spawn runner, and builds no adapter. Unknown ids do nothing.
+ * version check, through the spawn runner, and builds no adapter. Unknown ids do nothing, and neither
+ * does a client that does not run on this system (BUG-43): its CLI is never run there.
  */
 export async function probeClientInstalled(provider: ProviderId): Promise<void> {
   const f = listedFactory(provider)
-  if (!f) return
+  if (!f || unsupportedSystem(f) !== null) return
   if (isOn(provider, f)) {
     await probeManifest(provider)
     return
@@ -331,6 +351,7 @@ export function clientInfos(): ClientInfo[] {
     const manifest = probed.get(provider)
     const checked = versionOnly.has(provider)
     const version = versionOnly.get(provider) ?? null
+    const unsupportedHere = unsupportedSystem(f)
     const described: CapabilityManifest | null =
       manifest ??
       (!enabled || provider === DEFAULT_SESSION_PROVIDER
@@ -342,7 +363,9 @@ export function clientInfos(): ClientInfo[] {
       experimental: f.experimental,
       enabled,
       unverifiedHere: f.statics.unverifiedPlatforms?.includes(process.platform) ?? false,
-      enabledAfterRestart: !f.experimental || isClientEnabledAfterRestart(provider),
+      unsupportedHere,
+      enabledAfterRestart:
+        unsupportedHere === null && (!f.experimental || isClientEnabledAfterRestart(provider)),
       installed: manifest ? manifest.cliVersion !== null : checked ? version !== null : null,
       cliVersion: manifest ? manifest.cliVersion : version,
       manifest: described,

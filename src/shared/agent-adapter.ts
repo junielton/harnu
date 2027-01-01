@@ -749,6 +749,8 @@ export interface ClientStatics {
   settings: ClientSettings | null
   /** Platforms (`process.platform` names) Harnu has the client's code for but has never run it on (T545 E10). */
   unverifiedPlatforms?: readonly string[]
+  /** Platforms the client cannot run on in Harnu yet (BUG-43): it is off there, whatever the flag says. */
+  unsupportedPlatforms?: readonly string[]
   /**
    * T545 F6: the client runs Harnu's guard hook only once the operator trusted it there, so whether a
    * session can be an orchestrator is that session's to say. Settings → Clients tells how to trust it.
@@ -792,6 +794,8 @@ export interface ClientInfo extends ClientStatics {
   enabled: boolean
   /** This machine's platform is one of the client's `unverifiedPlatforms`. */
   unverifiedHere: boolean
+  /** The name of this system ("Windows") when the client does not run on it yet (BUG-43), else null. */
+  unsupportedHere: string | null
   /** What the next start turns on (T545 D4, D-6): Settings → Clients saved it, or the environment names it. */
   enabledAfterRestart: boolean
   /** From the cached probe: null until probed, false when no CLI is installed. */

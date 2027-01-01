@@ -6,6 +6,7 @@ import type { ClientInfo } from '../../../shared/agent-adapter'
 import { useClientsStore } from '../stores/clients'
 import { unmanagedClientList } from '../lib/unmanaged-clients'
 import { untestedMax } from '../lib/session-limits'
+import { unsupportedText } from '../lib/client-choice'
 import ClientMatrix from './ClientMatrix.vue'
 import UnmanagedBadge from './UnmanagedBadge.vue'
 import SettingHint from './ui/SettingHint.vue'
@@ -23,7 +24,9 @@ onMounted(async () => {
   if (!clients.loaded) await clients.load()
   // A client never checked (`installed: null`), or last seen not installed, gets its version check
   // now (main runs it), so its row shows a version, and an install made since shows without a restart.
-  for (const c of clients.infos) if (c.installed !== true) void clients.probe(c.provider)
+  for (const c of clients.infos) {
+    if (c.installed !== true && !c.unsupportedHere) void clients.probe(c.provider)
+  }
 })
 
 /** The last switch flip could not be saved (a settings.json Harnu refuses to rewrite). */
@@ -44,7 +47,10 @@ function detail(c: ClientInfo): { text: string; untested: boolean } {
     : { text: t('clients.pane.versionUntested', { version: c.cliVersion, max }), untested: true }
 }
 
-const rows = computed(() => clients.infos.map((c) => ({ c, detail: detail(c) })))
+const rows = computed(() =>
+  clients.infos.map((c) => ({ c, detail: detail(c), unsupported: unsupportedText(c, t) }))
+)
+const comparable = computed(() => clients.infos.filter((c) => !c.unsupportedHere))
 
 async function copyInstall(command: string): Promise<void> {
   try {
@@ -65,7 +71,7 @@ const eyebrowStyle =
       <SettingHint style="margin-bottom: 10px">{{ t('clients.pane.hint') }}</SettingHint>
       <div class="flex flex-col" style="gap: 4px">
         <div
-          v-for="{ c, detail: line } in rows"
+          v-for="{ c, detail: line, unsupported } in rows"
           :key="c.provider"
           :data-client-row="c.provider"
           class="flex flex-wrap items-start justify-between border border-border bg-surface"
@@ -88,6 +94,9 @@ const eyebrowStyle =
               :data-test="line.untested ? 'version-untested' : undefined"
               >{{ line.text }}</SettingHint
             >
+            <SettingHint v-if="unsupported" class="text-warning" data-test="unsupported-here">{{
+              unsupported
+            }}</SettingHint>
             <SettingHint v-if="c.unverifiedHere" class="text-warning" data-test="unverified-here">{{
               t('clients.pane.unverifiedHere')
             }}</SettingHint>
@@ -118,6 +127,7 @@ const eyebrowStyle =
           <ToggleSwitch
             v-if="c.experimental"
             :model-value="c.enabledAfterRestart"
+            :disabled="unsupported !== null"
             :aria-label="t('clients.pane.use', { client: c.displayName })"
             @update:model-value="(on: boolean) => void setEnabled(c.provider, on)"
           />
@@ -174,7 +184,7 @@ const eyebrowStyle =
 
     <section>
       <div class="text-text-3" :style="eyebrowStyle">{{ t('clients.matrix.title') }}</div>
-      <ClientMatrix :clients="clients.infos" />
+      <ClientMatrix :clients="comparable" />
     </section>
   </div>
 </template>

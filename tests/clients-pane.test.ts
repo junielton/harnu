@@ -31,6 +31,7 @@ const CLAUDE: ClientInfo = {
   cliVersion: '2.1.300',
   hookFile: null,
   unverifiedHere: false,
+  unsupportedHere: null,
   manifest: { ...structuredClone(CLAUDE_MANIFEST_DEFAULTS), cliVersion: '2.1.300' }
 }
 const COPILOT_OFF: ClientInfo = {
@@ -45,6 +46,7 @@ const COPILOT_OFF: ClientInfo = {
   cliVersion: '1.0.124',
   hookFile: null,
   unverifiedHere: false,
+  unsupportedHere: null,
   manifest: { ...structuredClone(COPILOT_MANIFEST_DEFAULTS), cliVersion: '1.0.124' }
 }
 
@@ -474,5 +476,44 @@ describe('a client Harnu has not checked on this system', () => {
   it('shows no such line for a checked client', async () => {
     const w = await open()
     expect(w.find('[data-test="unverified-here"]').exists()).toBe(false)
+  })
+})
+
+// BUG-43: Codex on Windows. The row says why, and its switch cannot promise a session.
+describe('a client that does not run on this system yet', () => {
+  const HERE: ClientInfo = {
+    ...CODEX_OFF,
+    unsupportedHere: 'Windows',
+    installed: null,
+    cliVersion: null
+  }
+
+  it('says so on its row, with its switch off and disabled, and no install command', async () => {
+    list = [CLAUDE, COPILOT_OFF, HERE]
+    const w = await open()
+    const codex = row(w, 'codex')
+    const line = codex.get('[data-test="unsupported-here"]')
+    expect(line.text()).toBe('Codex CLI does not run on Windows yet.')
+    expect(line.classes()).toContain('text-warning')
+    const toggle = codex.get('[role="switch"]')
+    expect(toggle.attributes('aria-checked')).toBe('false')
+    expect(toggle.attributes('disabled')).toBeDefined()
+    await toggle.trigger('click')
+    expect(setEnabled).not.toHaveBeenCalled()
+    expect(codex.text()).not.toContain('npm install')
+    expect(w.find('[data-test="restart-hint"]').exists()).toBe(false)
+  })
+
+  it('is not checked for a version and has no column in the table; the others are as before', async () => {
+    list = [CLAUDE, { ...COPILOT_OFF, installed: null }, HERE]
+    const w = await open()
+    const probed = vi.mocked(window.api.clientsProbe).mock.calls.map(([a]) => a.provider)
+    expect(probed).toEqual(['copilot'])
+    expect(w.findAll('[data-col]').map((c) => c.attributes('data-col'))).toEqual([
+      'claude',
+      'copilot'
+    ])
+    expect(row(w, 'copilot').find('[data-test="unsupported-here"]').exists()).toBe(false)
+    expect(row(w, 'copilot').get('[role="switch"]').attributes('disabled')).toBeUndefined()
   })
 })

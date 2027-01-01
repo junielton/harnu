@@ -60,6 +60,8 @@ export const CODEX_CLIENT_STATICS: ClientStatics = {
   resumeCommand: 'codex resume {id}',
   // T545 F8: its launch options, and its config file, which Harnu only shows.
   settings: { launch: CODEX_LAUNCH_CATALOG, config: codexConfigDescriptor() },
+  // BUG-43: Node cannot open the Unix socket Codex's server listens on there (T144 adds another way in).
+  unsupportedPlatforms: ['win32'],
   ...(process.platform === 'win32' ? {} : { hookNeedsTrust: true as const })
 }
 

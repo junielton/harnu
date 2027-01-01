@@ -5491,6 +5491,7 @@
     "runsWith": "Runs with {client}",
     "refusal": {
       "unknownProvider": "Harnu has no client for this automation. Move it back to Claude Code to run it.",
+      "clientUnsupportedHere": "{client} does not run on this system yet. Run this automation on Claude Code.",
       "clientDisabled": "{client} is off. Turn it on in Settings → Clients. It applies after a restart.",
       "headlessNotSupported": "{client} can't run an automation.",
       "observeNotSupported": "{client} has no exact list of read-only tools, so it can't run a read-only automation.",
@@ -6375,6 +6376,7 @@
     "addClient": "Add a client",
     "missing": "Not available: {list}",
     "notInstalled": "Not installed",
+    "unsupportedHere": "{client} does not run on {system} yet.",
     "restartToApply": "Applies after you restart Harnu.",
     "feature": {
       "approvalInbox": "Approval Inbox",

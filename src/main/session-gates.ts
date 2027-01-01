@@ -13,7 +13,8 @@ import {
   adapterExists,
   clientInfos,
   mintsSessionIdFor,
-  registersMcpAtLaunch
+  registersMcpAtLaunch,
+  unsupportedReason
 } from './adapter-registry'
 import { isClientEnabled } from './experimental-clients'
 import { providerOf } from './fleet-model-core'
@@ -33,6 +34,7 @@ export function gatesForProvider(provider: ProviderId): CapabilityGates {
 export const LIVE_CLIENT_CHECK_DEPS = {
   hasAdapter: adapterExists,
   isEnabled: isClientEnabled,
+  unsupportedHere: unsupportedReason,
   displayName: (p: ProviderId): string =>
     clientInfos().find((c) => c.provider === p)?.displayName ?? p,
   gates: (p: ProviderId): CapabilityGates => gatesForProvider(p),

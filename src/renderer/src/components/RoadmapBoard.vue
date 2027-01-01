@@ -36,6 +36,7 @@ import {
 import { resolveDocPath, unansweredQuestionCount } from '../lib/card-detail'
 import { cardDispatchLaunch, otherClientOf } from '../lib/card-dispatch-client'
 import { useClientsStore } from '../stores/clients'
+import { unsupportedText } from '../lib/client-choice'
 import {
   DEFAULT_FILTER_STATE,
   deriveExecutedBranch,
@@ -709,17 +710,21 @@ function writeError(code: RoadmapWriteCode | CardTakenCode): string {
   return t(`roadmap.dispatch.error.${code}`)
 }
 
-/** A refused plan as a danger toast; a refused client (T545 D3) says which client and why. */
+/**
+ * A refused plan as a danger toast; a refused client (T545 D3) says which client and why. Main's message
+ * is English, so `card`'s client that does not run on this system (BUG-43) is said here.
+ */
 function toastPlanRefusal(
   res:
     | { ok: false; code: RoadmapWriteCode | CardTakenCode }
-    | { ok: false; code: 'client-refused'; message: string }
+    | { ok: false; code: 'client-refused'; message: string },
+  card?: RoadmapCard
 ): void {
   if (res.code === 'client-refused') {
     ui.pushToast({
       kind: 'danger',
       title: t('roadmap.dispatch.error.clientRefused'),
-      description: res.message
+      description: unsupportedText(card && clients.infoFor(card.provider), t) ?? res.message
     })
     return
   }
@@ -789,7 +794,7 @@ async function spawnAndBind(
   if (!bind || !otherClientOf(card)) return start()
   const held = await roadmap.holdCard(card.slug, folder)
   if (!held.ok) {
-    toastPlanRefusal(held)
+    toastPlanRefusal(held, card)
     return { told: true }
   }
   try {
@@ -908,7 +913,7 @@ async function offerDispatch(card: RoadmapCard): Promise<void> {
   if (wipWouldExceed()) warnWip()
   const res = await roadmap.planDispatch(card.slug, bootLabels())
   if (!res.ok) {
-    toastPlanRefusal(res)
+    toastPlanRefusal(res, card)
     return
   }
   // T97: resolve the routing table BEFORE branching — both the auto path and
@@ -998,7 +1003,7 @@ async function offerGenerate(card: RoadmapCard, artifact: ArtifactKey): Promise<
   }
   const res = await roadmap.planGenerate(card.slug, artifact, generatorLabels())
   if (!res.ok) {
-    toastPlanRefusal(res)
+    toastPlanRefusal(res, card)
     return
   }
   const routing = await roadmap.resolveRouting(card.kind)

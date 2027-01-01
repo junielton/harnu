@@ -93,6 +93,8 @@ export const CLIENT_PROMPT_MAX_CHARS = 24_000
 export interface ClientCheckDeps {
   hasAdapter: (provider: ProviderId) => boolean
   isEnabled: (provider: ProviderId) => boolean
+  /** BUG-43: why the client does not run on this system, or null. Absent: every client does. */
+  unsupportedHere?: (provider: ProviderId) => string | null
   displayName: (provider: ProviderId) => string
   gates: (provider: ProviderId) => CapabilityGates
   /** Every provider Harnu has an adapter for, on or off. */
@@ -148,6 +150,16 @@ export function checkClient(
     )
   }
   const name = deps.displayName(provider)
+  // Asked before the switch: turning the client on would not help.
+  const unsupported = deps.unsupportedHere?.(provider) ?? null
+  if (unsupported !== null) {
+    return clientRefusal(
+      'CLIENT_UNSUPPORTED_HERE',
+      unsupported,
+      'Leave provider out to start on the default client. Do not retry.',
+      'No setting turns this client on here: Harnu cannot run it on this system yet.'
+    )
+  }
   if (!deps.isEnabled(provider)) {
     return clientRefusal(
       'CLIENT_DISABLED',
