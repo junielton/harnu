@@ -340,7 +340,7 @@
     "lock": "Manter a ferramenta ativa",
     "unlock": "Voltar para Selecionar depois de desenhar",
     "toolHint": {
-      "select": "Arraste para selecionar · Espaço+arrastar para mover",
+      "select": "Arraste para selecionar · Espaço+arrastar para mover · {mod}+seta cria o próximo passo",
       "hand": "Arraste para mover o quadro",
       "rectangle": "Clique para posicionar, ou arraste para dimensionar",
       "diamond": "Clique para posicionar, ou arraste para dimensionar",

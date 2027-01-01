@@ -6879,8 +6879,9 @@ the zoom cluster: `bg-surface`, 1px `--border`, `--shadow-pop`, `--radius`.
   3px from its right edge (`bottom-px`, `right-[3px]`), so it clears the glyph.
 - Lock pressed: closed padlock, `text-accent`. Lock idle: open padlock.
 - **One muted hint line** under the bar for the active tool (`--text-4`, 11px), e.g.
-  Select: "Drag to select · Space+drag to pan". It hides once that tool has been used
-  successfully in the pane's lifetime.
+  Select: "Drag to select · Space+drag to pan · Ctrl+arrow adds the next step" (`⌘` on macOS;
+  "Next step from the keyboard"). It hides once that tool has been used successfully in the
+  pane's lifetime.
 - **Narrow panes.** The canvas is a helper pane and can be ~320px wide. The bar never
   overlaps the zoom cluster and never clips: below the width where both fit on one row,
   the bar drops to a second row under the zoom cluster, left-aligned. Below the width where
@@ -7196,6 +7197,36 @@ none of it is saved or appears in a picture or an export.
   was on, outside the pane), or on `Esc`, the end goes back and there is nothing to undo.
 - **Drawing an arrow** (Arrow tool, or a port in Select) aims the same way. In the Arrow tool the
   shape that would start the arrow also lights before the press.
+
+**Next step from the keyboard.** In Select, with exactly one shape selected (not a frame, not
+an arrow), `Ctrl` (`⌘` on macOS) and an arrow key shows a **ghost** of the next shape that way,
+already joined to it by an arrow. Releasing `Ctrl` makes it. It is the only gesture that makes a
+shape together with its arrow. The places are pure geometry (`canvas/canvas-next-step.ts`), the
+gesture is `composables/useCanvasNextStep.ts`, and `CanvasArrowOverlay.vue` draws the ghosts, so
+none of them is saved, marks the board unsaved or appears in a picture or an export.
+
+- **Ghost.** The new shape's outline, the elbow line of `arrowLine` (`canvas-line.ts`) and a head
+  of two strokes 9px long: 1.5px, `--text-3`, the whole ghost at 55% opacity, no fill. The stroke
+  and the head are screen pixels; place and size are the board's and follow the zoom.
+- **Place**, in board units: 96 from the shape in the direction of travel, 40 between the ghosts
+  of a row, and the row centred on the shape, the first one topmost or leftmost.
+- **Count.** One press is one ghost, up to 6. The repeats of a held key are ignored. Another arrow
+  key starts again, with one, in that direction.
+- **Room.** A ghost never comes within 8 of a shape (by its box; a frame is not a shape, and the
+  one it leaves does not count). The row steps further out, as one, by its own size in the
+  direction of travel plus 40, up to 12 times. With no room the press changes nothing.
+- **The new shape** has the kind and size of a box or an ellipse; from anything else it is a box
+  of 160 × 56. No text, icon or style. Its arrow is a plain one, as if drawn by hand.
+- **Release.** The shapes, their arrows and the growth of a frame are one undo step; the first
+  new shape is selected and its name opens for typing. Every frame that names the source shape
+  names the new ones too and grows to hold them (18 around, 34 on top); it never shrinks. When
+  the first new shape would be out of sight (off the board, or under the toolbar, the zoom
+  buttons or the Properties panel), the board scrolls just enough to show it. Zoom is unchanged.
+- **Giving it up.** `Esc`, the pane or the window losing focus, a mouse press on the pane, any
+  other key, a redraw or a session's write throws the ghosts away and then does its own work.
+- **Not offered** in another tool, with a text field or a popover open, while a mouse button is
+  held or an arrow is being drawn, and with anything but one shape selected: the keys then do
+  what they did before, which on the board is nothing.
 
 **Board look (canvas map S-2).** A board drawn by a session reads as a picture: boxes with an
 icon and a subtitle, frames around phases, arrows that go around things, labels in pills and a

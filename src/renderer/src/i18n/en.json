@@ -340,7 +340,7 @@
     "lock": "Keep tool active",
     "unlock": "Return to Select after drawing",
     "toolHint": {
-      "select": "Drag to select · Space+drag to pan",
+      "select": "Drag to select · Space+drag to pan · {mod}+arrow adds the next step",
       "hand": "Drag to move the board",
       "rectangle": "Click to place, or drag to size it",
       "diamond": "Click to place, or drag to size it",

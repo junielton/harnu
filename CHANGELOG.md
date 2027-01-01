@@ -12,6 +12,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2027-01-01
 
+### Added
+
+- **Add the next step of a canvas flow from the keyboard.** Select a shape, hold **Ctrl** (**⌘** on macOS) and press an arrow key: a faint shape and its arrow show where the next one would be. Press again for more, up to six, and let go to make them and type the first name. **Esc** makes nothing.
+
 ### Changed
 
 - A double-click in the middle of a selected canvas arrow, on its filled dot, now writes the arrow's text. It used to do nothing.

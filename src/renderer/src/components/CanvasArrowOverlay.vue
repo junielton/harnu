@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { ArrowOverlayData } from '../composables/useCanvasArrows'
+import type { GhostData } from '../composables/useCanvasNextStep'
 
 // design.md §6, "Editing arrows by hand". Draws what it is given over the board, in screen
 // pixels, so nothing here grows with the zoom and nothing here is part of the board.
-const props = defineProps<{ data: ArrowOverlayData }>()
+const props = defineProps<{ data: ArrowOverlayData; ghosts?: GhostData | null }>()
 
 /** The circle behind the dot under the pointer stays where it last was, so it can fade out. */
 const halo = ref({ x: 0, y: 0 })
@@ -33,6 +34,46 @@ const STROKES = [
 
 <template>
   <svg class="pointer-events-none absolute inset-0 h-full w-full overflow-hidden">
+    <!-- The next step from the keyboard: one opacity for all, so that lines that share a
+         stretch are no darker there. -->
+    <g
+      v-if="ghosts"
+      data-testid="canvas-ghosts"
+      class="fill-none stroke-text-3"
+      stroke-width="1.5"
+      opacity="0.55"
+    >
+      <g v-for="(ghost, i) in ghosts.ghosts" :key="i" data-testid="canvas-ghost">
+        <g :transform="ghosts.transform">
+          <ellipse
+            v-if="ghost.shape === 'ellipse'"
+            data-testid="canvas-ghost-outline"
+            vector-effect="non-scaling-stroke"
+            :cx="ghost.x + ghost.width / 2"
+            :cy="ghost.y + ghost.height / 2"
+            :rx="ghost.width / 2"
+            :ry="ghost.height / 2"
+          />
+          <rect
+            v-else
+            data-testid="canvas-ghost-outline"
+            vector-effect="non-scaling-stroke"
+            :x="ghost.x"
+            :y="ghost.y"
+            :width="ghost.width"
+            :height="ghost.height"
+            :rx="ghost.radius"
+          />
+          <path
+            data-testid="canvas-ghost-line"
+            vector-effect="non-scaling-stroke"
+            :d="ghost.line"
+          />
+        </g>
+        <path data-testid="canvas-ghost-head" :d="ghost.head" />
+      </g>
+    </g>
+
     <g v-if="data.outline" data-testid="canvas-aim-outline" :data-node="data.outline.node">
       <g
         v-for="stroke in STROKES"

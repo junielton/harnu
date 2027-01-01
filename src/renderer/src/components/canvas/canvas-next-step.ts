@@ -50,7 +50,13 @@ const inTheWay = (a: DrawnRect, b: DrawnRect): boolean =>
   ) <= GHOST_CLEAR
 
 /** A row of `count` ghosts, `out` board units past its first place. */
-function row(from: DrawnRect, size: Size, direction: Direction, count: number, out: number) {
+function row(
+  from: DrawnRect,
+  size: Size,
+  direction: Direction,
+  count: number,
+  out: number
+): DrawnRect[] {
   const sideways = direction === 'left' || direction === 'right'
   const each = sideways ? size.height : size.width
   const start =
@@ -106,4 +112,51 @@ export function grownFrame(
   const right = Math.max(frame.x + frame.width, ...nodes.map((n) => n.x + n.width + margin))
   const bottom = Math.max(frame.y + frame.height, ...nodes.map((n) => n.y + n.height + margin))
   return { x, y, width: right - x, height: bottom - y }
+}
+
+/** How far `at..at+length` moves to lie inside `0..size`, `margin` from its ends. */
+const into = (at: number, length: number, size: number, margin: number): number => {
+  if (at < margin) return margin - at
+  const over = at + length + margin - size
+  return over > 0 ? -Math.min(over, at - margin) : 0
+}
+
+const overlap = (a: DrawnRect, b: DrawnRect): boolean =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+
+/**
+ * How far the board moves, in screen pixels, to show `rect`: none when it lies in the view and
+ * under none of the controls that float on it, and no further than that takes.
+ */
+export function shiftToShow(
+  rect: DrawnRect,
+  view: Size,
+  covers: readonly DrawnRect[],
+  margin: number
+): { x: number; y: number } {
+  const shift = {
+    x: into(rect.x, rect.width, view.width, margin),
+    y: into(rect.y, rect.height, view.height, margin)
+  }
+  for (const cover of covers) {
+    const at = { ...rect, x: rect.x + shift.x, y: rect.y + shift.y }
+    if (!overlap(at, cover)) continue
+    // Out past one side of the control: the nearest that stays in the view.
+    const ways = [
+      { x: cover.x + cover.width + margin - at.x, y: 0 },
+      { x: cover.x - margin - at.width - at.x, y: 0 },
+      { x: 0, y: cover.y + cover.height + margin - at.y },
+      { x: 0, y: cover.y - margin - at.height - at.y }
+    ]
+      .filter(
+        (way) =>
+          into(at.x + way.x, at.width, view.width, 0) === 0 &&
+          into(at.y + way.y, at.height, view.height, 0) === 0
+      )
+      .sort((a, b) => Math.abs(a.x + a.y) - Math.abs(b.x + b.y))
+    if (ways.length === 0) continue
+    shift.x += ways[0].x
+    shift.y += ways[0].y
+  }
+  return shift
 }

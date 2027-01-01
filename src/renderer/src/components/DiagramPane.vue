@@ -17,6 +17,7 @@ import { ObjectExt, type Cell, type Graph, type Node } from '@antv/x6'
 import CanvasToolbar from './CanvasToolbar.vue'
 import CanvasExportMenu from './CanvasExportMenu.vue'
 import { useCanvasExport } from '../composables/useCanvasExport'
+import { useCanvasNextStep } from '../composables/useCanvasNextStep'
 import CanvasPropertiesPanel from './CanvasPropertiesPanel.vue'
 import CanvasArrowOverlay from './CanvasArrowOverlay.vue'
 import { useHelpersStore, type AnyHelperPane } from '../stores/helpers'
@@ -415,6 +416,12 @@ function takenIds(): Set<string> {
   return g ? takenCellIds(g.getCells()) : new Set()
 }
 
+/** For an add that may fail: note whether there is unsaved work; the call returned puts it back. */
+function holdUnsaved(): () => void {
+  const unsaved = dirty.value
+  return () => void (dirty.value = unsaved)
+}
+
 /** A node of the document as the X6 cell to add, in the palette and images in force now. */
 function toCell(node: CanvasNode): X6CellSpec {
   return toX6Node(node, palette, images.value)
@@ -574,6 +581,31 @@ const arrows = useCanvasArrows({
 })
 const { overlay: arrowOverlay, cursor: arrowCursor } = arrows
 
+const nextStep = useCanvasNextStep({
+  graph,
+  bodyEl,
+  free: () =>
+    state.value.status === 'ready' &&
+    activeTool.value === 'select' &&
+    rename.value === null &&
+    iconPicker.value === null &&
+    !gestures.inFlight() &&
+    !arrows.inFlight(),
+  selectedIds,
+  kindOf: nodeKind,
+  palette: () => palette,
+  toCell,
+  takenIds,
+  selectOnly,
+  holdUnsaved,
+  startRename: text.startRename,
+  covers: () => [
+    clusterEl.value,
+    toolbarEl.value?.querySelector('[role="toolbar"]'),
+    rootEl.value?.querySelector('[data-canvas-chrome]')
+  ]
+})
+
 function onBodyPress(ev: MouseEvent): void {
   onBodyMouseDownCapture(ev)
   arrows.onPress(ev)
@@ -628,10 +660,7 @@ const clipboard = useCanvasClipboard({
   toCell,
   toEdgeCell: (edge) => toX6Edge(edge, palette),
   selectOnly,
-  holdUnsaved: () => {
-    const unsaved = dirty.value
-    return () => void (dirty.value = unsaved)
-  },
+  holdUnsaved,
   onRefused: (reason) => ui.pushToast({ kind: 'danger', title: t(PASTE_REFUSED[reason]) }),
   onLeftOut: (n) =>
     ui.pushToast({ kind: 'warning', title: t('diagramPane.clipboard.leftOut', { n }) })
@@ -901,6 +930,8 @@ async function draw(source: CanvasDocument, fit = false): Promise<void> {
   // a Save.
   cancelErase()
   endPlaceTextBatch()
+  // Ghosts were placed around the shapes that were there.
+  nextStep.discard()
   // A render REPLACES every cell, so it must never reach dirty tracking or the
   // undo stack: rebuilding the board is the pane's own bookkeeping, not an edit
   // the operator made and could take back.
@@ -1058,6 +1089,7 @@ async function handleCanvasChanged(payload: { path: string; writerId?: string })
   if (payload.path !== filePath.value) return
   // The echo of this pane's own Save — it already holds exactly what it wrote.
   if (payload.writerId === writerId) return
+  nextStep.discard()
   if (unsaved.value) {
     staleOnDisk.value = true
     return
@@ -1504,7 +1536,7 @@ useFocusRegion(props.pane.id, rootEl, {
       ></div>
 
       <!-- The dots of the selected arrow and what a dragged end is aimed at. -->
-      <CanvasArrowOverlay :data="arrowOverlay" />
+      <CanvasArrowOverlay :data="arrowOverlay" :ghosts="nextStep.ghosts.value" />
 
       <!-- Inline rename. Positioned over the node itself rather than in a
            dialog: renaming a box is a one-word edit, and moving the operator's
