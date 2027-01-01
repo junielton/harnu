@@ -1,0 +1,476 @@
+{
+  "date": "2027-01-01T12:11:59.525Z",
+  "codex": "codex-cli 0.180.0",
+  "checks": {
+    "bare-spike-mock: the guide is not in a request": {
+      "pass": true,
+      "detail": 0
+    },
+    "bare-spike-mock: and the same after a second turn": {
+      "pass": true
+    },
+    "operator-spike-mock: the guide is once in a request": {
+      "pass": true,
+      "detail": 1
+    },
+    "operator-spike-mock: and the same after a second turn": {
+      "pass": true
+    },
+    "recipient-spike-mock: the guide is once in a request": {
+      "pass": true,
+      "detail": 1
+    },
+    "recipient-spike-mock: and the same after a second turn": {
+      "pass": true
+    },
+    "worker-spike-mock: the guide is once in a request": {
+      "pass": true,
+      "detail": 1
+    },
+    "worker-spike-mock: and the same after a second turn": {
+      "pass": true
+    },
+    "operator-short-spike-mock: the guide is once in a request": {
+      "pass": true,
+      "detail": 1
+    },
+    "operator-short-spike-mock: and the same after a second turn": {
+      "pass": true
+    },
+    "recipient-short-spike-mock: the guide is once in a request": {
+      "pass": true,
+      "detail": 1
+    },
+    "recipient-short-spike-mock: and the same after a second turn": {
+      "pass": true
+    },
+    "worker-short-spike-mock: the guide is once in a request": {
+      "pass": true,
+      "detail": 1
+    },
+    "worker-short-spike-mock: and the same after a second turn": {
+      "pass": true
+    }
+  },
+  "facts": {
+    "cases": {
+      "bare-spike-mock": {
+        "first": {
+          "total": 28517,
+          "instructions": 0,
+          "tools": 17625,
+          "guideTimes": 0,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "message_user": 1448,
+            "apply_patch": 846,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "multi_agent_v1": 8942,
+            "goals": 3307,
+            "web_search": 89
+          },
+          "items": [
+            "developer 191 You are a scripted mock model used by the Harnu T5",
+            "developer 7632 <skills_instructions>\n## Skills\nA skill is a set o",
+            "user 1446 <environment_context>\n  <cwd>…",
+            "user 145 first bare-spike-mock"
+          ]
+        },
+        "second": {
+          "total": 28762,
+          "instructions": 0,
+          "tools": 17625,
+          "guideTimes": 0,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "message_user": 1448,
+            "apply_patch": 846,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "multi_agent_v1": 8942,
+            "goals": 3307,
+            "web_search": 89
+          },
+          "items": [
+            "developer 191 You are a scripted mock model used by the Harnu T5",
+            "developer 7632 <skills_instructions>\n## Skills\nA skill is a set o",
+            "user 1446 <environment_context>\n  <cwd>…",
+            "user 145 first bare-spike-mock",
+            "assistant 97 ok",
+            "user 146 second bare-spike-mock"
+          ]
+        }
+      },
+      "operator-spike-mock": {
+        "first": {
+          "total": 374090,
+          "instructions": 0,
+          "tools": 191519,
+          "guideTimes": 1,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "list_mcp_resources": 628,
+            "list_mcp_resource_templates": 717,
+            "read_mcp_resource": 526,
+            "message_user": 1448,
+            "apply_patch": 846,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "multi_agent_v1": 8942,
+            "mcp__harnu": 172019,
+            "goals": 3307,
+            "web_search": 89
+          },
+          "items": [
+            "developer 191 You are a scripted mock model used by the Harnu T5",
+            "developer 179307 <!-- harnu-features v217 (2027-01-01) -->\n\n# You a",
+            "user 1446 <environment_context>\n  <cwd>…",
+            "user 149 first operator-spike-mock"
+          ]
+        },
+        "second": {
+          "total": 374339,
+          "instructions": 0,
+          "tools": 191519,
+          "guideTimes": 1,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "list_mcp_resources": 628,
+            "list_mcp_resource_templates": 717,
+            "read_mcp_resource": 526,
+            "message_user": 1448,
+            "apply_patch": 846,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "multi_agent_v1": 8942,
+            "mcp__harnu": 172019,
+            "goals": 3307,
+            "web_search": 89
+          },
+          "items": [
+            "developer 191 You are a scripted mock model used by the Harnu T5",
+            "developer 179307 <!-- harnu-features v217 (2027-01-01) -->\n\n# You a",
+            "user 1446 <environment_context>\n  <cwd>…",
+            "user 149 first operator-spike-mock",
+            "assistant 97 ok",
+            "user 150 second operator-spike-mock"
+          ]
+        }
+      },
+      "recipient-spike-mock": {
+        "first": {
+          "total": 207242,
+          "instructions": 0,
+          "tools": 25063,
+          "guideTimes": 1,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "list_mcp_resources": 628,
+            "list_mcp_resource_templates": 717,
+            "read_mcp_resource": 526,
+            "message_user": 1448,
+            "apply_patch": 846,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "multi_agent_v1": 8942,
+            "mcp__harnu": 5563,
+            "goals": 3307,
+            "web_search": 89
+          },
+          "items": [
+            "developer 191 You are a scripted mock model used by the Harnu T5",
+            "developer 178914 <!-- harnu-features v217 (2027-01-01) -->\n\n# You a",
+            "user 1446 <environment_context>\n  <cwd>…",
+            "user 150 first recipient-spike-mock"
+          ]
+        },
+        "second": {
+          "total": 207492,
+          "instructions": 0,
+          "tools": 25063,
+          "guideTimes": 1,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "list_mcp_resources": 628,
+            "list_mcp_resource_templates": 717,
+            "read_mcp_resource": 526,
+            "message_user": 1448,
+            "apply_patch": 846,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "multi_agent_v1": 8942,
+            "mcp__harnu": 5563,
+            "goals": 3307,
+            "web_search": 89
+          },
+          "items": [
+            "developer 191 You are a scripted mock model used by the Harnu T5",
+            "developer 178914 <!-- harnu-features v217 (2027-01-01) -->\n\n# You a",
+            "user 1446 <environment_context>\n  <cwd>…",
+            "user 150 first recipient-spike-mock",
+            "assistant 97 ok",
+            "user 151 second recipient-spike-mock"
+          ]
+        }
+      },
+      "worker-spike-mock": {
+        "first": {
+          "total": 217415,
+          "instructions": 0,
+          "tools": 34733,
+          "guideTimes": 1,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "list_mcp_resources": 628,
+            "list_mcp_resource_templates": 717,
+            "read_mcp_resource": 526,
+            "message_user": 1448,
+            "apply_patch": 846,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "multi_agent_v1": 8942,
+            "mcp__harnu": 15233,
+            "goals": 3307,
+            "web_search": 89
+          },
+          "items": [
+            "developer 191 You are a scripted mock model used by the Harnu T5",
+            "developer 179420 <!-- harnu-features v217 (2027-01-01) -->\n\n# You a",
+            "user 1446 <environment_context>\n  <cwd>…",
+            "user 147 first worker-spike-mock"
+          ]
+        },
+        "second": {
+          "total": 217662,
+          "instructions": 0,
+          "tools": 34733,
+          "guideTimes": 1,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "list_mcp_resources": 628,
+            "list_mcp_resource_templates": 717,
+            "read_mcp_resource": 526,
+            "message_user": 1448,
+            "apply_patch": 846,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "multi_agent_v1": 8942,
+            "mcp__harnu": 15233,
+            "goals": 3307,
+            "web_search": 89
+          },
+          "items": [
+            "developer 191 You are a scripted mock model used by the Harnu T5",
+            "developer 179420 <!-- harnu-features v217 (2027-01-01) -->\n\n# You a",
+            "user 1446 <environment_context>\n  <cwd>…",
+            "user 147 first worker-spike-mock",
+            "assistant 97 ok",
+            "user 148 second worker-spike-mock"
+          ]
+        }
+      },
+      "operator-short-spike-mock": {
+        "first": {
+          "total": 208521,
+          "instructions": 0,
+          "tools": 191519,
+          "guideTimes": 1,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "list_mcp_resources": 628,
+            "list_mcp_resource_templates": 717,
+            "read_mcp_resource": 526,
+            "message_user": 1448,
+            "apply_patch": 846,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "multi_agent_v1": 8942,
+            "mcp__harnu": 172019,
+            "goals": 3307,
+            "web_search": 89
+          },
+          "items": [
+            "developer 191 You are a scripted mock model used by the Harnu T5",
+            "developer 13732 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "user 1446 <environment_context>\n  <cwd>…",
+            "user 155 first operator-short-spike-mock"
+          ]
+        },
+        "second": {
+          "total": 208776,
+          "instructions": 0,
+          "tools": 191519,
+          "guideTimes": 1,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "list_mcp_resources": 628,
+            "list_mcp_resource_templates": 717,
+            "read_mcp_resource": 526,
+            "message_user": 1448,
+            "apply_patch": 846,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "multi_agent_v1": 8942,
+            "mcp__harnu": 172019,
+            "goals": 3307,
+            "web_search": 89
+          },
+          "items": [
+            "developer 191 You are a scripted mock model used by the Harnu T5",
+            "developer 13732 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "user 1446 <environment_context>\n  <cwd>…",
+            "user 155 first operator-short-spike-mock",
+            "assistant 97 ok",
+            "user 156 second operator-short-spike-mock"
+          ]
+        }
+      },
+      "recipient-short-spike-mock": {
+        "first": {
+          "total": 37670,
+          "instructions": 0,
+          "tools": 25063,
+          "guideTimes": 1,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "list_mcp_resources": 628,
+            "list_mcp_resource_templates": 717,
+            "read_mcp_resource": 526,
+            "message_user": 1448,
+            "apply_patch": 846,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "multi_agent_v1": 8942,
+            "mcp__harnu": 5563,
+            "goals": 3307,
+            "web_search": 89
+          },
+          "items": [
+            "developer 191 You are a scripted mock model used by the Harnu T5",
+            "developer 9336 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "user 1446 <environment_context>\n  <cwd>…",
+            "user 156 first recipient-short-spike-mock"
+          ]
+        },
+        "second": {
+          "total": 37927,
+          "instructions": 0,
+          "tools": 25063,
+          "guideTimes": 1,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "list_mcp_resources": 628,
+            "list_mcp_resource_templates": 717,
+            "read_mcp_resource": 526,
+            "message_user": 1448,
+            "apply_patch": 846,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "multi_agent_v1": 8942,
+            "mcp__harnu": 5563,
+            "goals": 3307,
+            "web_search": 89
+          },
+          "items": [
+            "developer 191 You are a scripted mock model used by the Harnu T5",
+            "developer 9336 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "user 1446 <environment_context>\n  <cwd>…",
+            "user 156 first recipient-short-spike-mock",
+            "assistant 98 ok",
+            "user 157 second recipient-short-spike-mock"
+          ]
+        }
+      },
+      "worker-short-spike-mock": {
+        "first": {
+          "total": 48772,
+          "instructions": 0,
+          "tools": 34733,
+          "guideTimes": 1,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "list_mcp_resources": 628,
+            "list_mcp_resource_templates": 717,
+            "read_mcp_resource": 526,
+            "message_user": 1448,
+            "apply_patch": 846,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "multi_agent_v1": 8942,
+            "mcp__harnu": 15233,
+            "goals": 3307,
+            "web_search": 89
+          },
+          "items": [
+            "developer 191 You are a scripted mock model used by the Harnu T5",
+            "developer 10771 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "user 1446 <environment_context>\n  <cwd>…",
+            "user 153 first worker-short-spike-mock"
+          ]
+        },
+        "second": {
+          "total": 49026,
+          "instructions": 0,
+          "tools": 34733,
+          "guideTimes": 1,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "list_mcp_resources": 628,
+            "list_mcp_resource_templates": 717,
+            "read_mcp_resource": 526,
+            "message_user": 1448,
+            "apply_patch": 846,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "multi_agent_v1": 8942,
+            "mcp__harnu": 15233,
+            "goals": 3307,
+            "web_search": 89
+          },
+          "items": [
+            "developer 191 You are a scripted mock model used by the Harnu T5",
+            "developer 10771 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "user 1446 <environment_context>\n  <cwd>…",
+            "user 153 first worker-short-spike-mock",
+            "assistant 98 ok",
+            "user 154 second worker-short-spike-mock"
+          ]
+        }
+      }
+    },
+    "catalog": [
+      ["gpt-6.3-astra", true, "code_mode_only"],
+      ["gpt-6.2-sol", true, "code_mode_only"],
+      ["gpt-6.2-astra", true, "code_mode_only"],
+      ["gpt-6-astra", true, "code_mode_only"],
+      ["gpt-6.1-sol", true, "code_mode_only"],
+      ["gpt-6.1-terra", true, "code_mode_only"],
+      ["gpt-6-sol", true, "code_mode_only"],
+      ["gpt-6-luna", true, "code_mode_only"],
+      ["gpt-5.6-sol", true, "code_mode_only"],
+      ["gpt-5.6-terra", true, "code_mode_only"],
+      ["gpt-5.6-luna", true, "code_mode_only"],
+      ["gpt-daybreak-blue-latest", true, "code_mode_only"],
+      ["gpt-daybreak-red-latest", true, "code_mode_only"],
+      ["gpt-5.5", true, null],
+      ["codex-auto-review", true, "code_mode_only"]
+    ],
+    "guideChars": 169079,
+    "verbs": 88
+  }
+}

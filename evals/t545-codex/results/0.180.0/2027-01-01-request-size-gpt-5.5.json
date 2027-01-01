@@ -1,0 +1,436 @@
+{
+  "date": "2027-01-01T12:11:59.495Z",
+  "codex": "codex-cli 0.180.0",
+  "checks": {
+    "bare-gpt-5-5: the guide is not in a request": {
+      "pass": true,
+      "detail": 0
+    },
+    "bare-gpt-5-5: and the same after a second turn": {
+      "pass": true
+    },
+    "operator-gpt-5-5: the guide is once in a request": {
+      "pass": true,
+      "detail": 1
+    },
+    "operator-gpt-5-5: and the same after a second turn": {
+      "pass": true
+    },
+    "recipient-gpt-5-5: the guide is once in a request": {
+      "pass": true,
+      "detail": 1
+    },
+    "recipient-gpt-5-5: and the same after a second turn": {
+      "pass": true
+    },
+    "worker-gpt-5-5: the guide is once in a request": {
+      "pass": true,
+      "detail": 1
+    },
+    "worker-gpt-5-5: and the same after a second turn": {
+      "pass": true
+    },
+    "operator-short-gpt-5-5: the guide is once in a request": {
+      "pass": true,
+      "detail": 1
+    },
+    "operator-short-gpt-5-5: and the same after a second turn": {
+      "pass": true
+    },
+    "recipient-short-gpt-5-5: the guide is once in a request": {
+      "pass": true,
+      "detail": 1
+    },
+    "recipient-short-gpt-5-5: and the same after a second turn": {
+      "pass": true
+    },
+    "worker-short-gpt-5-5: the guide is once in a request": {
+      "pass": true,
+      "detail": 1
+    },
+    "worker-short-gpt-5-5: and the same after a second turn": {
+      "pass": true
+    }
+  },
+  "facts": {
+    "cases": {
+      "bare-gpt-5-5": {
+        "first": {
+          "total": 37266,
+          "instructions": 0,
+          "tools": 4625,
+          "guideTimes": 0,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "apply_patch": 846,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "tool_search": 699,
+            "web_search": 89
+          },
+          "items": [
+            "developer 21756 You are Codex, a coding agent based on GPT-5. You ",
+            "developer 7846 <skills_instructions>\n## Skills\nA skill is a set o",
+            "user 1425 <environment_context>\n  <cwd>…",
+            "user 142 first bare-gpt-5-5"
+          ]
+        },
+        "second": {
+          "total": 37508,
+          "instructions": 0,
+          "tools": 4625,
+          "guideTimes": 0,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "apply_patch": 846,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "tool_search": 699,
+            "web_search": 89
+          },
+          "items": [
+            "developer 21756 You are Codex, a coding agent based on GPT-5. You ",
+            "developer 7846 <skills_instructions>\n## Skills\nA skill is a set o",
+            "user 1425 <environment_context>\n  <cwd>…",
+            "user 142 first bare-gpt-5-5",
+            "assistant 97 ok",
+            "user 143 second bare-gpt-5-5"
+          ]
+        }
+      },
+      "operator-gpt-5-5": {
+        "first": {
+          "total": 210919,
+          "instructions": 0,
+          "tools": 6499,
+          "guideTimes": 1,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "list_mcp_resources": 628,
+            "list_mcp_resource_templates": 717,
+            "read_mcp_resource": 526,
+            "apply_patch": 846,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "tool_search": 699,
+            "web_search": 89
+          },
+          "items": [
+            "developer 21756 You are Codex, a coding agent based on GPT-5. You ",
+            "developer 179621 <!-- harnu-features v217 (2027-01-01) -->\n\n# You a",
+            "user 1425 <environment_context>\n  <cwd>…",
+            "user 146 first operator-gpt-5-5"
+          ]
+        },
+        "second": {
+          "total": 211165,
+          "instructions": 0,
+          "tools": 6499,
+          "guideTimes": 1,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "list_mcp_resources": 628,
+            "list_mcp_resource_templates": 717,
+            "read_mcp_resource": 526,
+            "apply_patch": 846,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "tool_search": 699,
+            "web_search": 89
+          },
+          "items": [
+            "developer 21756 You are Codex, a coding agent based on GPT-5. You ",
+            "developer 179621 <!-- harnu-features v217 (2027-01-01) -->\n\n# You a",
+            "user 1425 <environment_context>\n  <cwd>…",
+            "user 146 first operator-gpt-5-5",
+            "assistant 97 ok",
+            "user 147 second operator-gpt-5-5"
+          ]
+        }
+      },
+      "recipient-gpt-5-5": {
+        "first": {
+          "total": 210527,
+          "instructions": 0,
+          "tools": 6499,
+          "guideTimes": 1,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "list_mcp_resources": 628,
+            "list_mcp_resource_templates": 717,
+            "read_mcp_resource": 526,
+            "apply_patch": 846,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "tool_search": 699,
+            "web_search": 89
+          },
+          "items": [
+            "developer 21756 You are Codex, a coding agent based on GPT-5. You ",
+            "developer 179228 <!-- harnu-features v217 (2027-01-01) -->\n\n# You a",
+            "user 1425 <environment_context>\n  <cwd>…",
+            "user 147 first recipient-gpt-5-5"
+          ]
+        },
+        "second": {
+          "total": 210774,
+          "instructions": 0,
+          "tools": 6499,
+          "guideTimes": 1,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "list_mcp_resources": 628,
+            "list_mcp_resource_templates": 717,
+            "read_mcp_resource": 526,
+            "apply_patch": 846,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "tool_search": 699,
+            "web_search": 89
+          },
+          "items": [
+            "developer 21756 You are Codex, a coding agent based on GPT-5. You ",
+            "developer 179228 <!-- harnu-features v217 (2027-01-01) -->\n\n# You a",
+            "user 1425 <environment_context>\n  <cwd>…",
+            "user 147 first recipient-gpt-5-5",
+            "assistant 97 ok",
+            "user 148 second recipient-gpt-5-5"
+          ]
+        }
+      },
+      "worker-gpt-5-5": {
+        "first": {
+          "total": 211030,
+          "instructions": 0,
+          "tools": 6499,
+          "guideTimes": 1,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "list_mcp_resources": 628,
+            "list_mcp_resource_templates": 717,
+            "read_mcp_resource": 526,
+            "apply_patch": 846,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "tool_search": 699,
+            "web_search": 89
+          },
+          "items": [
+            "developer 21756 You are Codex, a coding agent based on GPT-5. You ",
+            "developer 179734 <!-- harnu-features v217 (2027-01-01) -->\n\n# You a",
+            "user 1425 <environment_context>\n  <cwd>…",
+            "user 144 first worker-gpt-5-5"
+          ]
+        },
+        "second": {
+          "total": 211274,
+          "instructions": 0,
+          "tools": 6499,
+          "guideTimes": 1,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "list_mcp_resources": 628,
+            "list_mcp_resource_templates": 717,
+            "read_mcp_resource": 526,
+            "apply_patch": 846,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "tool_search": 699,
+            "web_search": 89
+          },
+          "items": [
+            "developer 21756 You are Codex, a coding agent based on GPT-5. You ",
+            "developer 179734 <!-- harnu-features v217 (2027-01-01) -->\n\n# You a",
+            "user 1425 <environment_context>\n  <cwd>…",
+            "user 144 first worker-gpt-5-5",
+            "assistant 97 ok",
+            "user 145 second worker-gpt-5-5"
+          ]
+        }
+      },
+      "operator-short-gpt-5-5": {
+        "first": {
+          "total": 45350,
+          "instructions": 0,
+          "tools": 6499,
+          "guideTimes": 1,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "list_mcp_resources": 628,
+            "list_mcp_resource_templates": 717,
+            "read_mcp_resource": 526,
+            "apply_patch": 846,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "tool_search": 699,
+            "web_search": 89
+          },
+          "items": [
+            "developer 21756 You are Codex, a coding agent based on GPT-5. You ",
+            "developer 14046 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "user 1425 <environment_context>\n  <cwd>…",
+            "user 152 first operator-short-gpt-5-5"
+          ]
+        },
+        "second": {
+          "total": 45602,
+          "instructions": 0,
+          "tools": 6499,
+          "guideTimes": 1,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "list_mcp_resources": 628,
+            "list_mcp_resource_templates": 717,
+            "read_mcp_resource": 526,
+            "apply_patch": 846,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "tool_search": 699,
+            "web_search": 89
+          },
+          "items": [
+            "developer 21756 You are Codex, a coding agent based on GPT-5. You ",
+            "developer 14046 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "user 1425 <environment_context>\n  <cwd>…",
+            "user 152 first operator-short-gpt-5-5",
+            "assistant 97 ok",
+            "user 153 second operator-short-gpt-5-5"
+          ]
+        }
+      },
+      "recipient-short-gpt-5-5": {
+        "first": {
+          "total": 40955,
+          "instructions": 0,
+          "tools": 6499,
+          "guideTimes": 1,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "list_mcp_resources": 628,
+            "list_mcp_resource_templates": 717,
+            "read_mcp_resource": 526,
+            "apply_patch": 846,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "tool_search": 699,
+            "web_search": 89
+          },
+          "items": [
+            "developer 21756 You are Codex, a coding agent based on GPT-5. You ",
+            "developer 9650 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "user 1425 <environment_context>\n  <cwd>…",
+            "user 153 first recipient-short-gpt-5-5"
+          ]
+        },
+        "second": {
+          "total": 41209,
+          "instructions": 0,
+          "tools": 6499,
+          "guideTimes": 1,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "list_mcp_resources": 628,
+            "list_mcp_resource_templates": 717,
+            "read_mcp_resource": 526,
+            "apply_patch": 846,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "tool_search": 699,
+            "web_search": 89
+          },
+          "items": [
+            "developer 21756 You are Codex, a coding agent based on GPT-5. You ",
+            "developer 9650 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "user 1425 <environment_context>\n  <cwd>…",
+            "user 153 first recipient-short-gpt-5-5",
+            "assistant 98 ok",
+            "user 154 second recipient-short-gpt-5-5"
+          ]
+        }
+      },
+      "worker-short-gpt-5-5": {
+        "first": {
+          "total": 42387,
+          "instructions": 0,
+          "tools": 6499,
+          "guideTimes": 1,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "list_mcp_resources": 628,
+            "list_mcp_resource_templates": 717,
+            "read_mcp_resource": 526,
+            "apply_patch": 846,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "tool_search": 699,
+            "web_search": 89
+          },
+          "items": [
+            "developer 21756 You are Codex, a coding agent based on GPT-5. You ",
+            "developer 11085 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "user 1425 <environment_context>\n  <cwd>…",
+            "user 150 first worker-short-gpt-5-5"
+          ]
+        },
+        "second": {
+          "total": 42638,
+          "instructions": 0,
+          "tools": 6499,
+          "guideTimes": 1,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "list_mcp_resources": 628,
+            "list_mcp_resource_templates": 717,
+            "read_mcp_resource": 526,
+            "apply_patch": 846,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "tool_search": 699,
+            "web_search": 89
+          },
+          "items": [
+            "developer 21756 You are Codex, a coding agent based on GPT-5. You ",
+            "developer 11085 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "user 1425 <environment_context>\n  <cwd>…",
+            "user 150 first worker-short-gpt-5-5",
+            "assistant 98 ok",
+            "user 151 second worker-short-gpt-5-5"
+          ]
+        }
+      }
+    },
+    "catalog": [
+      ["gpt-6.3-astra", true, "code_mode_only"],
+      ["gpt-6.2-sol", true, "code_mode_only"],
+      ["gpt-6.2-astra", true, "code_mode_only"],
+      ["gpt-6-astra", true, "code_mode_only"],
+      ["gpt-6.1-sol", true, "code_mode_only"],
+      ["gpt-6.1-terra", true, "code_mode_only"],
+      ["gpt-6-sol", true, "code_mode_only"],
+      ["gpt-6-luna", true, "code_mode_only"],
+      ["gpt-5.6-sol", true, "code_mode_only"],
+      ["gpt-5.6-terra", true, "code_mode_only"],
+      ["gpt-5.6-luna", true, "code_mode_only"],
+      ["gpt-daybreak-blue-latest", true, "code_mode_only"],
+      ["gpt-daybreak-red-latest", true, "code_mode_only"],
+      ["gpt-5.5", true, null],
+      ["codex-auto-review", true, "code_mode_only"]
+    ],
+    "guideChars": 169079,
+    "verbs": 88
+  }
+}

@@ -10,6 +10,7 @@
 //   ESC <cmd>            -> exec_command { cmd, sandbox_permissions: require_escalated }
 //   PATCH <file>         -> apply_patch (freeform) adding <file> with one line
 //   CALL <ns/name> <json> -> a function call by name, optionally inside a namespace (MCP tools)
+//   SEARCH <words>       -> tool_search, as a model that gets its tools on demand calls it
 //   CODE <js>            -> exec (freeform), code mode's one tool, running that script
 //   STREAM <n>           -> n text deltas, 5 ms apart (S10)
 //   SLOW <ms> ...        -> wait before the first event, then go on with the rest
@@ -121,6 +122,8 @@ const server = http.createServer((req, res) => {
         : t.name || t.type
     )
     const k = ++n
+    // request-size.mjs measures whole requests.
+    if (process.env.BODIES_DIR) fs.writeFileSync(`${process.env.BODIES_DIR}/${k}.json`, body)
     const thread = req.headers['session_id'] || req.headers['x-codex-window-id'] || ''
     // The definition of the tools the recheck calls, once each.
     for (const t of (j.tools || []).flatMap((t) => (t.type === 'namespace' ? t.tools : [t])))
@@ -195,7 +198,7 @@ const server = http.createServer((req, res) => {
           ? last.output
           : Array.isArray(last.output)
             ? last.output.map((c) => c.text || '').join('\n')
-            : JSON.stringify(last.output)
+            : JSON.stringify(last.output ?? last.tools ?? '')
       const o = out.indexOf('Output:\n')
       if (o >= 0) out = out.slice(o + 8)
       message(res, k, 'done: ' + String(out).replace(/\s+/g, ' ').slice(0, 80))
@@ -252,6 +255,18 @@ const server = http.createServer((req, res) => {
     } else if (script === 'PHASES') {
       message(res, k, 'thinking aloud', 'commentary')
       message(res, k, 'the answer', 'final_answer')
+    } else if ((m = /^SEARCH (.+)$/s.exec(script))) {
+      send(res, {
+        type: 'response.output_item.done',
+        item: {
+          type: 'tool_search_call',
+          id: 'tsc_' + k,
+          call_id: 'call_' + k,
+          execution: 'client',
+          status: 'completed',
+          arguments: { query: m[1] }
+        }
+      })
     } else if ((m = /^CODE (.+)$/s.exec(script))) {
       patchCall(res, k, m[1], 'exec')
     } else if ((m = /^STREAM (\d+)$/.exec(script))) {
