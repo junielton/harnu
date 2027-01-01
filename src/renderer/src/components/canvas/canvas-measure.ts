@@ -39,9 +39,9 @@ const containerOf = (graph: Graph, id: string): Element | null => {
   return cell ? (graph.findViewByCell(cell)?.container ?? null) : null
 }
 
-/** The line of an arrow: the second path X6 draws for it, after the wide one that takes clicks. */
+/** The line of an arrow: its third path, after the selection band and the wide one that takes clicks. */
 const lineOf = (graph: Graph, id: string): SVGPathElement | null =>
-  containerOf(graph, id)?.querySelectorAll('path')[1] ?? null
+  containerOf(graph, id)?.querySelectorAll('path')[2] ?? null
 
 /** Turns a screen rectangle of an element of this graph into board units. */
 function boardRects(graph: Graph): (el: Element) => RouteBox | null {

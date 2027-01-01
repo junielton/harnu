@@ -1010,7 +1010,9 @@ test.describe('canvas arrows by hand (S-2)', () => {
       const ends: { from: Point; toward: number; ink: string }[] = []
       for (const [i, row] of HEAD_ROWS.entries()) {
         const span = await pane()
-          .locator(`g.x6-edge[data-cell-id="e-h${i}"] path:not([stroke="transparent"])`)
+          .locator(
+            `g.x6-edge[data-cell-id="e-h${i}"] path:not([stroke="transparent"]):not(.canvas-select-band)`
+          )
           .first()
           .evaluate((el) => {
             const line = el as SVGPathElement
@@ -1091,7 +1093,9 @@ test.describe('canvas arrows by hand (S-2)', () => {
     const option = (value: Head): Locator => page.getByTestId(`canvas-head-option-${value}`)
     const headOf = (id: string, end: 'start' | 'end'): Promise<string> =>
       pane()
-        .locator(`g.x6-edge[data-cell-id="${id}"] path:not([stroke="transparent"])`)
+        .locator(
+          `g.x6-edge[data-cell-id="${id}"] path:not([stroke="transparent"]):not(.canvas-select-band)`
+        )
         .first()
         .evaluate((line, end) => {
           // A repaint replaces the line: ask again.
@@ -2585,8 +2589,8 @@ test.describe('canvas arrows by hand (S-2)', () => {
     const lines = new Map<string, string>()
     const off: string[] = []
     for (const [id, shapes] of joins) {
-      // An arrow with no head has no marker to find its line by: the second of its two paths.
-      const line = pane().locator(`g.x6-edge[data-cell-id="${id}"] path`).nth(1)
+      // An arrow with no head has no marker to find its line by: the last of its three paths.
+      const line = pane().locator(`g.x6-edge[data-cell-id="${id}"] path`).nth(2)
       const d = (await line.getAttribute('d')) ?? ''
       lines.set(id, d)
       endsOf(d).forEach((point, end) => {
@@ -4488,7 +4492,7 @@ test.describe('canvas arrows by hand (S-2)', () => {
       [
         node('n-a', 'box', 0, 0, 140, 60),
         node('n-b', 'box', 320, 0, 140, 60),
-        node('n-c', 'diamond', 320, 190, 150, 100)
+        node('n-c', 'box', 320, 190, 140, 60)
       ],
       [
         { id: 'e-1', source: 'n-a', target: 'n-b', origin: 'agent' },
@@ -4590,6 +4594,16 @@ test.describe('canvas arrows by hand (S-2)', () => {
             shadow: 'none',
             fill: CLEAR
           })
+          const boxes = await Promise.all(['n-a', 'n-b', 'n-c'].map(nodeBox))
+          const left = Math.min(...boxes.map((b) => b.x))
+          const top = Math.min(...boxes.map((b) => b.y))
+          const right = Math.max(...boxes.map((b) => b.x + b.width))
+          const bottom = Math.max(...boxes.map((b) => b.y + b.height))
+          await expectOut(
+            frameAround,
+            { x: left, y: top, width: right - left, height: bottom - top },
+            8
+          )
           for (const id of ['e-1', 'e-2']) {
             const [band, pointer, drawn] = await paths(id)
             expect(band, id).toMatchObject({
@@ -4642,7 +4656,8 @@ test.describe('canvas arrows by hand (S-2)', () => {
           opacity: '1'
         })
         await page.mouse.up()
-        await expect.poll(selectedIds).toEqual(EVERYTHING)
+        // The box takes shapes; it never took arrows.
+        await expect.poll(selectedIds).toEqual(['n-a', 'n-b', 'n-c'])
 
         await focusPane()
         await page.keyboard.press('Escape')
@@ -4660,6 +4675,30 @@ test.describe('canvas arrows by hand (S-2)', () => {
         expect([dot.width, dot.height], 'the handle keeps its size').toEqual([10, 10])
       })
     }
+
+    await test.step('arrows that are made selected have the band too', async () => {
+      await selectAll()
+      await page.keyboard.press('Control+c')
+      await page.keyboard.press('Control+v')
+      await expect.poll(async () => (await selectedIds()).length).toBe(5)
+      const pasted = (await selectedIds()).filter((id) => !EVERYTHING.includes(id))
+      expect(pasted, 'the copies are what is selected').toHaveLength(5)
+      await expect(pane().locator('g.x6-edge'), 'the copies are drawn').toHaveCount(4)
+      const arrows: string[] = []
+      for (const id of pasted) if (await edge(id).count()) arrows.push(id)
+      expect(arrows).toHaveLength(2)
+      for (const id of arrows) await expect.poll(() => banded(id)).toBe(true)
+      expect(await banded('e-1'), 'the originals are not selected').toBe(false)
+      await page.keyboard.press('Control+z')
+      expect(await boardNow(), 'the paste is undone').toEqual(untouched)
+
+      await selectAll()
+      await useTheme('light')
+      await expect
+        .poll(async () => (await paths('e-1'))[0].stroke, { message: 'after a redraw' })
+        .toBe(await token('--color-accent-line'))
+      await useTheme('default-dark')
+    })
 
     await test.step('the look is not part of the board', async () => {
       await selectAll()

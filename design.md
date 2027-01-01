@@ -6945,6 +6945,25 @@ is the contract for the pane and for `canvas-tools.ts`:
   removed when the stroke is cancelled and on release the marked cells are deleted. No new
   colour — the dimming is the whole treatment.
 
+**The selection.** What is selected is drawn in the tokens of the theme, never in the
+library's own colours, with no shadow. Lines are **screen pixels** at any zoom. The styles are
+in `main.css`: the elements are X6's.
+
+| What                                | Drawing                                                                 |
+| ----------------------------------- | ----------------------------------------------------------------------- |
+| Each selected shape                 | 1px solid `--accent`, 4px outside the shape                             |
+| The frame around them all           | 1px dashed `--accent-line`, 8px outside, no fill                        |
+| The box being dragged               | 1px solid `--accent-line`, `--accent-soft` fill                         |
+| Resize handles of one shape         | 10px, `--bg` fill, 1px `--accent`; hover `--surface-2`; held `--accent` |
+| An arrow selected with other things | its own line, unchanged, over a 6px band of `--accent-line`             |
+
+- The handles' own box draws no line: the shape's 1px line is the one line around it.
+- **The band** is a third path of every arrow (`.canvas-select-band`), first in its markup, so it
+  is under the line and the wide path that takes the pointer is untouched. It takes no pointer
+  and paints nothing until the class `.canvas-selected-arrow` is on the arrow's view. It is there with two or more
+  things selected. An arrow selected alone has its dots and no band. Like the Eraser's mark it is
+  not an edit: no undo step, and it is not in the file, a picture, an export or a copied image.
+
 Panning on a plain left drag is now the Hand tool's job (or `Space` held) rather than
 a held button; the right-button drag is kept so nobody loses the old habit.
 
@@ -7122,7 +7141,8 @@ none of it is saved or appears in a picture or an export.
 - **Selected arrow.** The line keeps its colour, width and motion. X6's box around it is hidden
   with CSS; its element stays, because the selection is read from it. A hollow dot sits exactly
   on each end, over the arrowhead: 8px across, `--bg` fill, 1.5px `--accent` stroke. With several
-  arrows selected each shows its end dots, and they cannot be dragged.
+  arrows selected each shows its end dots, and they cannot be dragged. With more
+  than one thing selected, each selected arrow also has the band of "The selection".
 - **Dot under the pointer.** An `--accent` circle 20px across at 35% opacity fades in behind it,
   120ms `--ease`.
 - **What a press takes** (Select, left button), in this order: an end dot of the selected arrow,
