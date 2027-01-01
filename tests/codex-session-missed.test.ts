@@ -1022,6 +1022,27 @@ describe('when Harnu cannot see', () => {
     expect(sent('thread/loaded/list')).toHaveLength(looks)
   })
 
+  it('the connection drops while Harnu joins it: the next one looks who answered, with no warning before', async () => {
+    await launch()
+    const id = codexId(Date.now() + 1000)
+    const answer = h.codex.scripted('thread/resume')
+    let first = true
+    h.codex.on('thread/resume', (c) => {
+      if (!first || c.params.threadId !== id) return answer(c)
+      first = false
+      server.dropConnections()
+    })
+    await gap(
+      () => void (open[id] = { status: ACTIVE, turnAt: Date.now() + 1000, reviewer: 'user' })
+    )
+    await vi.waitFor(() =>
+      expect(sent('thread/resume').filter((p) => p.threadId === id)).toHaveLength(2)
+    )
+    await tick(20)
+    expect(first).toBe(false)
+    expect(told()).toEqual([])
+  })
+
   it('Codex does not let Harnu join the conversation the row goes to: it asks the operator from the next turn on', async () => {
     await launch()
     const id = codexId(Date.now() + 1000)
