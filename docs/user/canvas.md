@@ -461,7 +461,7 @@ The pane refuses rather than guessing, and says which of these it is:
 
 ## A box's links
 
-A box can link to a roadmap card, a file of the project, a pull request or a web page. Each link is a small chip in the row along the bottom of the box: its glyph says which kind it is, and holding the pointer over it shows the whole reference.
+A box can link to a roadmap card, a file of the project, a pull request or a web page. Each link is a small chip in the row along the bottom of the box: its glyph says which kind it is, and holding the pointer over it shows the whole reference. An exported SVG holds only what is drawn: a chip's name there, never the whole address or path.
 
 **Adding.** Select one box and press **Links** in the Properties panel. Type in the field:
 

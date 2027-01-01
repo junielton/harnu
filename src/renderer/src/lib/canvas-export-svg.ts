@@ -7,6 +7,7 @@
  * style.
  */
 
+import { LINK_CHIP } from '../components/canvas/canvas-row'
 import { xmlSafe } from '../components/canvas/canvas-xml'
 
 /**
@@ -345,6 +346,18 @@ function prefixIds(root: Element): (prefix: string) => void {
   }
 }
 
+/**
+ * A link chip's title in the file is the name drawn in it. The pane's title is the whole address or
+ * path, for its tooltip, and a file holds only what is drawn. "+n" says its count, as it is.
+ */
+function nameChipsAsDrawn(pairs: readonly (readonly [Element, Element])[]): void {
+  for (const [from, to] of pairs) {
+    const chip = from.localName === 'title' ? from.parentElement : null
+    if (!chip?.hasAttribute(LINK_CHIP)) continue
+    to.textContent = chip.querySelector('text')?.textContent ?? ''
+  }
+}
+
 /** X6 marks its layers with comments. */
 function dropComments(root: Node): void {
   for (const child of [...root.childNodes]) {
@@ -400,6 +413,7 @@ export async function svgFile(
     defaults.dispose()
   }
   for (const el of gone) el.remove()
+  nameChipsAsDrawn(pairs)
   dropComments(copy)
   splitLines(copy, new Map(pairs.map(([from, to]) => [to, from])))
   unbody(copy)
