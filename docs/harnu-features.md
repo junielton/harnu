@@ -249,7 +249,7 @@ agents' links; `[]` or `null` removes them) and `run: { model?, effort? }` (merg
 removes a key or all of it). A `card` ref is its id (`T1028`), a `pr` its number, a `file` a path
 from the root of the board's folder, a `url` http or https. You may fill a box up to 16 parts of at
 most 4,000 characters each, 12,000 in all, and 8 links, the operator's counted. Such a box is 24
-higher, for a bottom row (and wider when that needs it; a size you give stays). The operator opens,
+higher, for a bottom row (and wider when that needs it; a size you give stays, and one under 24 high draws no row). The operator opens,
 reads and writes the text from that row; links and `run` are not drawn yet. A `props` replace leaves
 them alone.
 
