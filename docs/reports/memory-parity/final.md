@@ -11,8 +11,9 @@ compaction and a short session, finds more of the history from before it was ins
 sessions, starts the next session with the last one's content (against ai-memory's default: with its
 opt-in `--capture-assistant`, ai-memory passes the same 4 clean boots), costs less text per session
 (how much less depends on the store), lets none of the 16 planted secrets stay readable, needs no
-setup step and ties the handoff to the mission, card and pull request; the eleventh is speed at size (N4), where **only the way an agent asks is
-faster**: one search asked once takes Harnu more time than ai-memory. It is **equal** on 20.
+setup step and ties the handoff to the mission, card and pull request; the eleventh is speed at size
+(N4), where **only the way an agent asks is faster**: one search asked once takes Harnu more time
+than ai-memory. It is **equal** on 20.
 
 On 10 rows the difference is **accepted by choice**, and on five of them **Harnu is behind**. A choice
 is not a win:
@@ -46,10 +47,11 @@ filling session only.
   any result file of this comparison (AC-12).
 - **First filling session:** E-S-8b, which built nothing of the chapter and wrote none of its
   questions. Every number and every probe here is its work.
-- **Second filling session:** ran the Harnu side and every probe again. Its Harnu numbers equal these
-  by key (56 of 56 keys besides times) and 40 of its 41 verdicts are the same. It differed on R10,
-  which it judged `worse`; the row was settled as `worse`, and the operator then accepted it. It did not check ai-memory's source lines
-  (the `read` rows' ai-memory side), did not run ai-memory's benchmark again and did not see a live app.
+- **Second filling session:** ran the Harnu side and every probe again. Its Harnu numbers equal
+  these by key (56 of 56 keys besides times) and 40 of its 41 verdicts are the same. It differed on
+  R10, which it judged `worse`; the row was settled as `worse`, and the operator then accepted it.
+  It did not check ai-memory's source lines (the `read` rows' ai-memory side), did not run
+  ai-memory's benchmark again and did not see a live app.
 
 ## The 41 rows
 
