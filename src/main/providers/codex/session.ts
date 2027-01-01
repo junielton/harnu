@@ -541,6 +541,25 @@ export function openCodexSession(
     }
   }
 
+  /** From the start the operator answers in a session an agent started: nothing was refused. */
+  async function tellNoReviewer(): Promise<void> {
+    try {
+      await deps.notice?.({
+        folderPath: req.cwd,
+        sessionId: row,
+        kind: 'warning',
+        title: 'No model can answer for a Codex CLI session',
+        description:
+          'An agent or an automation started it, and a model was to answer its requests. Codex CLI has none for it, so you answer them.',
+        titleKey: 'clients.notice.noReviewerTitle',
+        descriptionKey: 'clients.notice.noReviewerDescription',
+        params: { client: 'Codex CLI' }
+      })
+    } catch (err) {
+      deps.log.warn(`[codex] could not tell that the operator answers: ${reason(err)}`)
+    }
+  }
+
   function tellGate(on: boolean): void {
     if (on === gated || threadId === undefined) return
     gated = on
@@ -1670,6 +1689,7 @@ export function openCodexSession(
     ])
     fold = threadFold
     if (auto) tellWhat({ requestsAnsweredBy: auto.failed ? 'auto-failed' : 'auto' })
+    if (auto?.failed) void tellNoReviewer()
     for (const run of held.splice(0)) run()
     void toolGate()
     return id

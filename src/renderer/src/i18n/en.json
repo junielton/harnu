@@ -6484,7 +6484,9 @@
       "shutTitle": "{client} can run nothing in a conversation opened in its terminal",
       "shutDescription": "Your permission profile lists what {client} may read. In a session with limits, a conversation opened in the terminal cannot keep that list. Start a New session instead.",
       "reviewFailedTitle": "{client} could not check what a session asked for",
-      "reviewFailedDescription": "The model that answers for you did not respond, so {client} refused the request. You answer this session’s requests from its next turn on."
+      "reviewFailedDescription": "The model that answers for you did not respond, so {client} refused the request. You answer this session’s requests from its next turn on.",
+      "noReviewerTitle": "No model can answer for a {client} session",
+      "noReviewerDescription": "An agent or an automation started it, and a model was to answer its requests. {client} has none for it, so you answer them."
     }
   },
   "clientLaunch": {

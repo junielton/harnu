@@ -6484,7 +6484,9 @@
       "shutTitle": "{client} não executa nada em uma conversa aberta no terminal",
       "shutDescription": "Seu perfil de permissões lista o que {client} pode ler. Em uma sessão com limites, uma conversa aberta no terminal não consegue manter essa lista. Inicie uma Nova sessão.",
       "reviewFailedTitle": "O {client} não conseguiu avaliar o que uma sessão pediu",
-      "reviewFailedDescription": "O modelo que responde por você não respondeu, então o {client} recusou o pedido. A partir do próximo turno, quem responde aos pedidos desta sessão é você."
+      "reviewFailedDescription": "O modelo que responde por você não respondeu, então o {client} recusou o pedido. A partir do próximo turno, quem responde aos pedidos desta sessão é você.",
+      "noReviewerTitle": "Nenhum modelo pode responder por uma sessão do {client}",
+      "noReviewerDescription": "Um agente ou uma automação a iniciou, e um modelo deveria responder aos pedidos dela. O {client} não tem nenhum para ela, então quem responde é você."
     }
   },
   "clientLaunch": {

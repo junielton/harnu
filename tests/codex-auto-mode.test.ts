@@ -248,6 +248,27 @@ describe('a session an agent starts', () => {
     expect(told()).toEqual(['auto-failed'])
   })
 
+  it('and when Codex itself chose the operator, Activity says from the start that they answer', async () => {
+    codex.on('thread/start', (c) =>
+      answers(c, 'thr-1', { type: 'workspaceWrite' }, { approvalsReviewer: 'user' })
+    )
+    await start()
+    expect(told()).toEqual(['auto-failed'])
+    expect(notices).toEqual([
+      {
+        folderPath: CWD,
+        sessionId: 'row-1',
+        kind: 'warning',
+        title: 'No model can answer for a Codex CLI session',
+        description:
+          'An agent or an automation started it, and a model was to answer its requests. Codex CLI has none for it, so you answer them.',
+        titleKey: 'clients.notice.noReviewerTitle',
+        descriptionKey: 'clients.notice.noReviewerDescription',
+        params: { client: 'Codex CLI' }
+      }
+    ])
+  })
+
   it('another refusal is told as it is', async () => {
     codex.on('thread/start', (c) => c.fail('no'))
     expect(await said(start())).toBe('Codex CLI could not start a session. (no)')
