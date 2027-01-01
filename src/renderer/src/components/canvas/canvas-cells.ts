@@ -1,3 +1,5 @@
+import { hasBoxRow, shownParts } from '../../../../shared/canvas-box-extras'
+import { rowAttrs, rowMarkup } from './canvas-row'
 import type { CanvasDocument, CanvasEdge, CanvasNode } from '../../../../main/canvas-core'
 import type { CanvasPalette } from './canvas-theme'
 import { readCanvasPath } from '../../../../main/canvas-path'
@@ -297,38 +299,49 @@ function styledAttrs(
   return { body, label }
 }
 
-/** A box's `subtitle` and `icon` props, as far as this build can draw them. */
-function boxContent(node: CanvasNode): { subtitle: string; icon: string | null } {
+interface BoxHolds {
+  subtitle: string
+  icon: string | null
+  /** The box has a row at its bottom, and the row has the text button. */
+  row: boolean
+  text: boolean
+}
+
+/** What a box holds beside its name, as far as this build can draw it. */
+function boxContent(node: CanvasNode): BoxHolds {
   // An unknown shape reads as a plain box: it does not get a box's own props.
-  if (node.shape !== 'box') return { subtitle: '', icon: null }
+  if (node.shape !== 'box') return { subtitle: '', icon: null, row: false, text: false }
   const { subtitle, icon } = node.props ?? {}
   return {
     subtitle: typeof subtitle === 'string' ? subtitle : '',
-    icon: typeof icon === 'string' && Object.hasOwn(CANVAS_ICON_PATHS, icon) ? icon : null
+    icon: typeof icon === 'string' && Object.hasOwn(CANVAS_ICON_PATHS, icon) ? icon : null,
+    row: hasBoxRow(node.props),
+    text: shownParts(node.props?.text).length > 0
   }
 }
 
 /**
- * A box with an icon or a subtitle: its own markup, with the name, the subtitle and the icon
- * as three parts that `canvas-label.ts` lays out from the box's size. The name keeps the
- * `text` selector, so a rename and the read-back are the same as for a plain box.
+ * A box with an icon, a subtitle or a row: its own markup, with the name, the subtitle and the
+ * icon as three parts that `canvas-label.ts` lays out from the box's size, above the row. The
+ * name keeps the `text` selector, so a rename and the read-back are the same as for a plain box.
  */
 function contentBox(
   node: CanvasNode,
-  content: { subtitle: string; icon: string | null },
+  content: BoxHolds,
   label: string,
   body: Record<string, unknown>,
   styled: Record<string, unknown>,
   palette: CanvasPalette
 ): X6CellSpec {
-  const { subtitle, icon } = content
+  const { subtitle, icon, row, text } = content
   const style = readCanvasStyle(node.props, node.shape)
   const align = style.align as BoxAlign | undefined
   const part = (name: BoxPart['part']): BoxPart => ({
     part: name,
     icon: icon !== null,
     subtitle,
-    ...(align ? { align } : {})
+    ...(align ? { align } : {}),
+    ...(row ? { row } : {})
   })
   // Where the text hangs is the layout's call, so the plain box's align attributes go.
   const { textAnchor: _a, ref: _b, refX: _c, refX2: _d, ...textStyle } = styled
@@ -364,6 +377,7 @@ function contentBox(
     shape: BOX_CELL_SHAPE,
     markup: [
       { tagName: 'rect', selector: 'body' },
+      ...(row ? rowMarkup(text) : []),
       ...iconMarkup,
       { tagName: 'text', selector: 'text' },
       ...(subtitle ? [{ tagName: 'text', selector: 'sub' }] : [])
@@ -376,11 +390,13 @@ function contentBox(
         ry: BOX_RADIUS,
         ...body
       },
+      ...(row ? rowAttrs(text, body.stroke, palette.text3, opacity) : {}),
       text: {
         text: label,
         fill: palette.text,
         fontSize: 12,
-        fontWeight: 600,
+        // A plain box's name stays at the normal weight, also above a row.
+        ...(icon || subtitle ? { fontWeight: 600 } : {}),
         harnuWrap: 'content',
         harnuBox: part('name'),
         ...line,
@@ -684,7 +700,7 @@ export function toX6Node(
     ...styled.body
   }
   const content = boxContent(node)
-  if (content.icon !== null || content.subtitle !== '') {
+  if (content.icon !== null || content.subtitle !== '' || content.row) {
     return { ...common, ...contentBox(node, content, label, bodyAttrs, styled.label, palette) }
   }
   const labelled = {

@@ -111,6 +111,9 @@ export function shownRun(run: unknown): BoxRun | undefined {
   }
 }
 
+/** Is a box this high enough for a row? A lower one draws none, and keeps what it holds. */
+export const rowFits = (height: number): boolean => height >= ROW_HEIGHT
+
 /** Does the box have a row: is there anything to show in it? */
 export function hasBoxRow(props: Props | undefined): boolean {
   return (
@@ -219,6 +222,68 @@ export function leastRowWidth(props: Props | undefined, measure: (text: string) 
   if (widths.length === 0) return 0
   const between = ROW_GAP * (widths.length - 1)
   return Math.ceil(widths.reduce((sum, w) => sum + w, 2 * ROW_PADDING + between))
+}
+
+// ---- what the operator writes ----------------------------------------------
+
+const listOf = (props: Props | undefined): unknown[] =>
+  Array.isArray(props?.text) ? (props.text as unknown[]) : []
+
+/** Is the text not a list: made by a newer Harnu, so that nothing here writes on it? */
+export function textIsForeign(props: Props | undefined): boolean {
+  return !hasKeyType('text', props?.text)
+}
+
+/** The parts a person reads and writes, each with its place in the whole list. */
+export function textEntries(props: Props | undefined): { at: number; part: TextPart }[] {
+  return listOf(props).flatMap((entry, at) => {
+    const part = shownPart(entry)
+    return part === undefined ? [] : [{ at, part }]
+  })
+}
+
+/**
+ * How many characters the part at `at`, or a new one, may hold: the room of a part and of the
+ * box. Never less than it holds already, so that a part a file has past the limit is not cut.
+ */
+export function partRoom(props: Props | undefined, at: number | null): number {
+  const list = listOf(props)
+  const held = at === null ? 0 : bodyLength(list[at])
+  return Math.max(held, Math.min(MAX_PART_CHARS, MAX_TEXT_CHARS - charsOf(list) + held))
+}
+
+/** Can no part be added any more? */
+export function textFull(props: Props | undefined): boolean {
+  const list = listOf(props)
+  return list.length >= MAX_PARTS || charsOf(list) >= MAX_TEXT_CHARS
+}
+
+/**
+ * `props` with the part at `at` (or, with `null`, a new one at the end) saying `body`, as the
+ * operator's. Spaces only removes it. The same words, or a text this version cannot write on,
+ * give back `props` itself: an agent's part the operator did not change stays the agent's.
+ */
+export function writeOperatorPart(
+  props: Record<string, unknown> | undefined,
+  at: number | null,
+  body: string
+): Record<string, unknown> | undefined {
+  if (textIsForeign(props)) return props
+  const next = [...listOf(props)]
+  const blank = body.trim() === ''
+  if (at === null) {
+    if (blank) return props
+    next.push({ by: 'operator', body })
+  } else {
+    const was = shownPart(next[at])
+    if (was === undefined || was.body === body) return props
+    if (blank) next.splice(at, 1)
+    else next[at] = { ...(next[at] as Record<string, unknown>), by: 'operator', body }
+  }
+  const out: Record<string, unknown> = { ...props }
+  if (next.length === 0) delete out.text
+  else out.text = next
+  return Object.keys(out).length === 0 ? undefined : out
 }
 
 // ---- what a session writes -------------------------------------------------

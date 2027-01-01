@@ -178,6 +178,29 @@ A paste that cannot be done adds nothing and says why: the board would pass its 
 
 The **Content** group shows only when everything selected is a box: not an ellipse, a diamond, a text label or an arrow.
 
+## A box's text
+
+A box can hold a longer text, written in Markdown: several parts, one under the other. The board shows only a row along the bottom of the box, with a button; the text opens in a sheet over the board.
+
+**Reading.** Press the button in the row (in **Select** or **Hand**), or select one box and press **Text** in the Properties panel. Only one text is open at a time. **Fold**, **Esc** or the same button closes it. The sheet stays inside the pane and follows its box as you scroll and zoom. Opening, scrolling and folding change nothing on the board and leave nothing to save. You can select and copy the words, and what is too wide, such as a deep list or a table, scrolls sideways. A box lower than its row (24) shows no row: open its text with **Text**.
+
+**Writing.** On a box that has no text yet, **Text** opens the sheet with an empty field. Otherwise double-click a part (or press **Enter** on it) to change it, or press **Write below** to add one. Line breaks show as you typed them.
+
+- **Ctrl/⌘ + Enter** or a click elsewhere keeps what you wrote. **Esc** throws it away, and a second **Esc** folds the sheet. The line under the field says so.
+- **Ctrl/⌘ + S** keeps what you are writing and saves the board.
+- A click that keeps also does what you clicked: press **Write below**, **Fold**, a link or another part straight from the field.
+- To remove a part, empty it and keep it.
+- Each part you keep, change or remove is one **undo** step.
+- A box that gains its first text grows if its content and the row do not fit, with its top left corner where it was.
+
+**Whose words.** A part a session wrote says **Added by an agent**. Once you change it, it is yours: a session can no longer replace it. If a session changes the file while you are writing, your field stays open and the pane shows the usual [changed-file strip](#when-the-file-changes-while-you-have-it-open).
+
+**Limits.** A part holds 4,000 characters, and a box up to 20 parts and 16,000 characters in all. The field says how many are left when fewer than 200 remain. On a full box **Write below** is off and says so.
+
+**Images are not loaded.** An image in a box's text shows its description instead, so that opening a text never fetches anything.
+
+The picture of the board, as a PNG or an SVG, shows the row folded, not the text.
+
 ## Styling shapes and arrows
 
 Select one or more shapes or arrows in **Select** and a small **Properties** panel appears at the left edge of the board, under the zoom controls (or under the toolbar when the toolbar has wrapped onto its own row). Click an option and it applies to everything you have selected, straight away. The panel shows for any selection of shapes, even ones that take no styling: those get the Layers buttons described below. It is a floating panel, so it stays put when you pan or zoom. The groups below are for shapes; arrows take a shorter list, described under [Styling arrows](#styling-arrows).
@@ -437,7 +460,8 @@ The pane refuses rather than guessing, and says which of these it is:
 ## What is not built yet
 
 - **There is one kind of card, and you cannot make new kinds yourself.** The card described above is the only component node Harnu ships; adding another is a code change, not a setting. That is the trade for the guarantee that no session can define how something on your board draws.
-- **Only boxes take a subtitle and an icon**, and only the 30 icons in the list.
+- **Only boxes take a subtitle, an icon and a text**, and only the 30 icons in the list.
+- **Links and a planned model** that a session keeps in a box are not shown on the board yet.
 - **You cannot draw a frame by hand**, and there is no button that lays the board out: only a session's drawing call does that.
 - **A very wide framed phase can read oddly.** A frame wider than a row folds onto a second line, and when two such phases run side by side an arrow from one to the other can point back.
 - **You cannot edit a card's fields in the pane.** Renaming sets its title; the subtitle, status and body come from the file — edit it directly, or ask the session that drew it.

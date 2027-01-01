@@ -738,3 +738,45 @@ describe('what grows a box and what does not', () => {
     }
   )
 })
+
+// ── The row (links S-2) ─────────────────────────────────────────────────────
+describe('a box with a row', () => {
+  const layout = (height: number, over: Partial<BoxContent> = {}) =>
+    boxLayout({ ...content({ icon: true, subtitle: 'two', ...over }), width: 200, height })
+
+  it('lays its content out as a box 24 less high', () => {
+    for (const height of [57, 120, 200]) {
+      expect(layout(height, { row: 50 })).toEqual(layout(height - 24))
+    }
+  })
+
+  it('grows only when its content and the row do not fit', () => {
+    const size = { width: 200, height: 120 }
+    expect(grownBoxSize(content({ label: 'Plan', row: 50 }), size)).toEqual(size)
+    expect(
+      grownBoxSize(content({ label: 'Build', icon: true, subtitle: 'two hours', row: 50 }), {
+        width: 200,
+        height: 64
+      })
+    ).toEqual({ width: 200, height: 81 })
+  })
+
+  it('lays out a box lower than its row as one with none', () => {
+    for (const height of [8, 20, 23]) {
+      expect(layout(height, { row: 50 })).toEqual(layout(height))
+    }
+  })
+
+  it('grows a box lower than its row when it gains one', () => {
+    const grown = grownBoxSize(content({ label: 'Plan', row: 50 }), { width: 200, height: 20 })
+    expect(grown.width).toBe(200)
+    expect(grown.height).toBeGreaterThanOrEqual(24 + 12 * 1.3)
+  })
+
+  it('grows to the width its row needs', () => {
+    expect(grownBoxSize(content({ label: '', row: 50 }), { width: 48, height: 80 })).toEqual({
+      width: 50,
+      height: 80
+    })
+  })
+})

@@ -21,6 +21,8 @@ export interface CanvasKeysOptions {
   setToolState: (next: ToolState) => void
   /** Is a name being written? Its input then owns the keyboard. */
   renaming: () => boolean
+  /** Something open over the board that takes `Esc` first; says whether it did. */
+  escape?: () => boolean
   save: () => void
   undo: () => void
   redo: () => void
@@ -165,7 +167,10 @@ export function useCanvasKeys(options: CanvasKeysOptions): void {
    */
   function onEscCapture(ev: KeyboardEvent): void {
     if (ev.key !== 'Escape' || !hasFocus() || options.renaming()) return
-    if (peelEsc()) ev.stopPropagation()
+    if (options.escape?.()) {
+      ev.preventDefault()
+      ev.stopPropagation()
+    } else if (peelEsc()) ev.stopPropagation()
   }
 
   onMounted(() => {

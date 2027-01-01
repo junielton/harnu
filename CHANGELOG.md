@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2027-01-01
+
+### Added
+
+- **Read and write a text in a canvas box.** A box with a text shows a row along its bottom with a button that opens it over the board; **Text** in the Properties panel does the same, also for a box that has none yet. Write Markdown, with line breaks shown as you type them; keep it with **Ctrl** (or **⌘**) **+ Enter** or a click elsewhere, keep and save with **Ctrl** (or **⌘**) **+ S**, throw it away with **Esc**. Parts a session added are marked, and one you change is yours: a session no longer replaces it. Images in such a text are not loaded; their description is shown. A PNG or SVG of the board shows the row, not the text.
+
 ## 2026-12-31
 
 ### Added

@@ -18,6 +18,7 @@ import {
   type ResolvedImages
 } from './canvas-cells'
 import { registerCanvasLabelAttrs } from './canvas-label'
+import { registerCanvasRowAttrs } from './canvas-row'
 import { installCanvasRouting, routeRenderedCanvas } from './canvas-routing'
 import { edgeLineAttrs } from './canvas-style'
 import { nodeDraftFromCell, operatorEdgeData } from './canvas-edit'
@@ -220,6 +221,7 @@ export function createCanvasGraph(opts: CreateCanvasGraphOptions): Graph {
   registerCanvasLookShapes()
   // The wrapping `text` attribute, before any cell is drawn with it.
   registerCanvasLabelAttrs()
+  registerCanvasRowAttrs()
   // Forward reference so `connecting.createEdge` can mint through the graph it
   // is being installed on. X6 calls the hook mid-gesture, long after this
   // assignment, so the closure is always resolved by the time it fires.
