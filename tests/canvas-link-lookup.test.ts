@@ -264,6 +264,18 @@ describe('the search', () => {
     })
   })
 
+  it('offers only files that open: no link that leaves the folder, and no directory', async () => {
+    symlinkSync(join(outside, 'secret.md'), join(repo, 'docs', 'away.md'))
+    symlinkSync(join(outside, 'gone.md'), join(repo, 'docs', 'away-gone.md'))
+    symlinkSync(outside, join(repo, 'docs', 'away-dir'))
+    symlinkSync(join(repo, '.git', 'config'), join(repo, 'docs', 'away-git.md'))
+    for (let i = 10; i < 20; i++) symlinkSync(outside, join(repo, 'docs', `away-${i}`))
+    symlinkSync(join(repo, 'docs', 'plan.md'), join(repo, 'docs', 'away-not.md'))
+    put(join(repo, 'docs', 'z-away.md'))
+    // The ones that are left out take none of the eight places.
+    expect(await files('away')).toEqual(['docs/away-not.md', 'docs/z-away.md'])
+  })
+
   it('at most 8 of each', async () => {
     for (let i = 10; i < 22; i++) {
       put(join(repo, 'many', `note-${i}.md`))
