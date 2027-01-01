@@ -82,7 +82,7 @@ export async function openBoardLink(link: LinkRef, board: LinkBoard): Promise<vo
   const { kind, ref } = link
   let found
   try {
-    found = (await window.api.canvasLinks(board.path, [{ kind, ref }])).links[0]
+    found = (await window.api.canvasLinks(board.path, [{ kind, ref }], board.folder)).links[0]
   } catch {
     return say('cantOpen')
   }
@@ -103,11 +103,14 @@ export async function openBoardLink(link: LinkRef, board: LinkBoard): Promise<vo
       return say('cantOpen')
   }
   const { folder } = board
-  if (kind === 'card' && found.slug) {
-    useRoadmapStore().openCard(folder, found.slug)
+  if (kind === 'card' && found.elsewhere) {
+    say('otherProject')
+  } else if (kind === 'card' && found.slug) {
+    useRoadmapStore().openCard(folder, found.slug, ref)
   } else if (kind === 'pr' && found.url) {
     // The stack's own card, when it holds the request as open; nothing is looked up for it.
-    if (usePrStackStore().holdsOpenPr(folder, Number(ref))) showPr(folder, Number(ref))
+    const ofStack = !found.elsewhere && usePrStackStore().holdsOpenPr(folder, Number(ref))
+    if (ofStack) showPr(folder, Number(ref))
     else await window.api.shellOpenExternal(found.url)
   } else if (kind === 'file' && found.path) {
     const helpers = useHelpersStore()

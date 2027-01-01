@@ -54,8 +54,8 @@ beforeEach(() => {
   seen.held = false
   Object.assign(window, {
     api: {
-      canvasLinks: async (path: string, links: unknown) => {
-        seen.calls.push(['canvasLinks', path, links])
+      canvasLinks: async (path: string, links: unknown, pane?: string) => {
+        seen.calls.push(['canvasLinks', path, links, pane])
         return { repo: 'example-org/example-web', links: [answer] }
       },
       shellOpenExternal: async (url: string) => void seen.calls.push(['external', url]),
@@ -74,10 +74,12 @@ const did = (): unknown[][] => seen.calls.filter((c) => c[0] !== 'canvasLinks')
 describe('opening a link', () => {
   it('asks the main process with the board’s path and the reference, and nothing else', async () => {
     await press('file', 'docs/plan.md', { status: 'missing' })
+    // The pane's folder goes along to be compared, never to be opened from.
     expect(seen.calls[0]).toEqual([
       'canvasLinks',
       board.path,
-      [{ kind: 'file', ref: 'docs/plan.md' }]
+      [{ kind: 'file', ref: 'docs/plan.md' }],
+      board.folder
     ])
   })
 
@@ -100,7 +102,7 @@ describe('opening a link', () => {
     await press('file', 'b', { status: 'ok', path: '/real/flow.harnucanvas.json' })
     await press('url', 'https://example.com', { status: 'ok', url: 'https://example.com/' })
     expect(did()).toEqual([
-      ['openCard', board.folder, 'search-box'],
+      ['openCard', board.folder, 'search-box', 'T102'],
       ['markdown', board.folder, '/real/docs/plan.md', board.folder],
       ['canvas', board.folder, '/real/flow.harnucanvas.json', board.folder],
       [
@@ -116,6 +118,18 @@ describe('opening a link', () => {
         }
       ]
     ])
+    expect(seen.toasts).toEqual([])
+  })
+
+  it('a board of another project opens neither the pane’s roadmap nor its stack', async () => {
+    await press('card', 'T102', { status: 'ok', slug: 'search-box', elsewhere: true })
+    expect(did()).toEqual([])
+    expect(seen.toasts).toEqual([{ kind: 'warning', title: 'That card is in another project.' }])
+    seen.toasts.length = 0
+    seen.held = true
+    const url = 'https://github.com/example-org/web-api/pull/743'
+    await press('pr', '743', { status: 'ok', url, elsewhere: true })
+    expect(did()).toEqual([['external', url]])
     expect(seen.toasts).toEqual([])
   })
 

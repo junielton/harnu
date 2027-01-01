@@ -426,6 +426,7 @@
       "cantOpen": "Não é possível abrir este link.",
       "gone": "{name} não existe mais.",
       "noCard": "{id} não está mais no quadro.",
+      "otherProject": "Esse card é de outro projeto.",
       "noRepo": "Este projeto não tem repositório no GitHub.",
       "outside": "Este arquivo está fora do projeto."
     },

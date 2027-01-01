@@ -426,6 +426,7 @@
       "cantOpen": "This link can't be opened.",
       "gone": "{name} does not exist any more.",
       "noCard": "{id} is not on the board any more.",
+      "otherProject": "That card is in another project.",
       "noRepo": "This project has no GitHub repository.",
       "outside": "This file is outside the project."
     },

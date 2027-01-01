@@ -481,6 +481,8 @@ The arrow keys move through the results and **Enter** or a click adds one. **Rem
 | Pull request | Its card on the PR Stack, when the stack lists it as open; otherwise its page on GitHub, in your browser. |
 | Web page     | A browser pane of the board's folder.                                                                     |
 
+A board can stand in another repository than the folder you opened it from (a worktree of the same repository is the same project). There a card opens nothing and says that it is in another project, and a pull request opens its GitHub page.
+
 **When a box is short of room.** Only whole chips are drawn. The others are counted in **+n**; press it to see the whole list under the box, and open or remove any of them there. A box holds up to 12 links.
 
 **What a link cannot do.** Anyone who can write the board file can put a link in it, a session included, so Harnu checks each one when you press it. A file link opens only a file inside the board's project, never one under `.git`, also when a symbolic link points out of it. A page address must be `http` or `https`, without a user name or a password. A link that fails these checks, or names a card or a file that is no longer there, shows a message and opens nothing. Opening a board loads no page and no file.

@@ -7343,7 +7343,10 @@ press and release under **4px** opens, more is a drag, the press selects nothing
 double-click on the row never opens the name. A chip opens its link; "+n" opens the links popover.
 
 **Opening a link.** A card opens its detail on the project's roadmap board. A pull request the PR
-stack holds as open is shown there, marked; any other opens on GitHub in the system browser. A file
+stack holds as open is shown there, marked; any other opens on GitHub in the system browser. When the
+board is in another repository than the pane's folder (a worktree of one repository is the same), a
+card opens nothing and says "That card is in another project.", and a pull request opens on GitHub,
+never on the pane's PR stack. A file
 opens in the viewer, a board in a canvas pane. A page opens in a browser pane of the board's folder.
 What cannot be opened shows a warning toast and opens, reads and fetches nothing: "This link can't
 be opened.", "{name} does not exist any more.", "{id} is not on the board any more.", "This project

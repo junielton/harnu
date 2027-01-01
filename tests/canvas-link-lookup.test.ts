@@ -211,6 +211,42 @@ describe('a pull request and a page', () => {
   })
 })
 
+describe('the project of the pane that shows the board', () => {
+  const marked = async (pane: string): Promise<(boolean | undefined)[]> => {
+    card(repo, 'roadmap', 'search-box', 'T102', 'Search box')
+    const res = await lookupCanvasLinks(
+      board,
+      [
+        { kind: 'card', ref: 'T102' },
+        { kind: 'pr', ref: '743' },
+        { kind: 'file', ref: 'docs/plan.md' }
+      ],
+      pane
+    )
+    expect(res.links.map((l) => l.status)).toEqual(['ok', 'ok', 'ok'])
+    return res.links.map((l) => l.elsewhere)
+  }
+
+  it('is the board’s, also from a folder of it or a worktree of it', async () => {
+    git(repo, 'add', '-A', 'docs')
+    git(repo, 'commit', '-qm', 'first')
+    const worktree = join(base, 'example-web-wt')
+    git(repo, 'worktree', 'add', '-q', worktree)
+    known.roots = [repo, worktree]
+    for (const pane of [repo, join(repo, 'src'), worktree]) {
+      expect(await marked(pane)).toEqual([undefined, undefined, undefined])
+    }
+  })
+
+  it('is another, which a card and a pull request say', async () => {
+    const other = join(base, 'web-api')
+    mkdirSync(other)
+    git(other, 'init', '-q')
+    known.roots = [repo, other]
+    expect(await marked(other)).toEqual([true, true, undefined])
+  })
+})
+
 describe('a board path', () => {
   it('that is no board of a known folder gets nothing looked up', async () => {
     put(join(outside, 'board.harnucanvas.json'), '{}')

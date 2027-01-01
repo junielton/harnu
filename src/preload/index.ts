@@ -2062,8 +2062,11 @@ const api = {
   // Canvas links S-3: what the links of a board lead to, and what can be linked. Both take the
   // board's path; main decides from it and the reference alone. `opening` names one opening of the
   // popover, so that the folder is listed once for it.
-  canvasLinks: (path: string, links: { kind: string; ref: string }[]): Promise<LinkLookup> =>
-    ipcRenderer.invoke('canvas:links', { path, links }),
+  canvasLinks: (
+    path: string,
+    links: { kind: string; ref: string }[],
+    pane?: string
+  ): Promise<LinkLookup> => ipcRenderer.invoke('canvas:links', { path, links, pane }),
   canvasLinkSearch: (path: string, text: string, opening: number): Promise<LinkSearch> =>
     ipcRenderer.invoke('canvas:link-search', { path, text, opening }),
   // T218 U1: write a canvas document (the pane's explicit Save). Main validates

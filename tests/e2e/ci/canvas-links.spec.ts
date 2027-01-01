@@ -607,6 +607,51 @@ test.describe('canvas box links on the board (links S-3)', () => {
     expect(saved('n-a').props?.links).toHaveLength(1)
   })
 
+  test('a board of another repository opens neither this roadmap nor this stack', async () => {
+    const nested = join(folder, 'vendor', 'web-api')
+    put(
+      join(nested, '.harnu', 'memory', 'roadmap', 'their-card.md'),
+      '---\nid: T900\ntitle: Their card\nstatus: backlog\nkind: feature\n---\nBody.\n'
+    )
+    for (const args of [
+      ['init', '-q'],
+      ['remote', 'add', 'origin', 'https://github.com/example-org/web-api.git']
+    ]) {
+      execFileSync('git', ['-C', nested, ...args], { stdio: 'ignore' })
+    }
+    const map = box('n-theirs', 0, 0, 280, 80, 'Theirs', [card('T900'), pr('12')])
+    put(
+      join(nested, 'docs', 'canvas', 'map.harnucanvas.json'),
+      JSON.stringify({ capycanvas: 1, meta: { title: 'map' }, nodes: [map], edges: [] })
+    )
+    await showBoard([
+      box('n-a', 0, 0, 280, 80, 'Theirs', [file('vendor/web-api/docs/canvas/map.harnucanvas.json')])
+    ])
+    await pressOn(chips('n-a'))
+    await expect(tabsOf('canvas')).toHaveCount(2)
+    const theirs = page.locator(
+      '[data-testid="diagram-pane"]:visible g[data-cell-id="n-theirs"] [data-canvas-link-chip]'
+    )
+    await dismissToasts()
+    await forget()
+
+    await pressOn(theirs.nth(0))
+    await expect(
+      page.getByText('That card is in another project.', { exact: true }).first()
+    ).toBeVisible()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await dismissToasts()
+
+    await pressOn(theirs.nth(1))
+    await expect
+      .poll(async () => (await asked()).external)
+      .toEqual(['https://github.com/example-org/web-api/pull/12'])
+
+    await closeTab(tabsOf('canvas').nth(1))
+    await backToBoard()
+    rmSync(join(folder, 'vendor'), { recursive: true, force: true })
+  })
+
   test('an export holds only what is drawn', async () => {
     const long = card('PROJECTALPHA-1234567')
     const notes = file('docs/private-notes/plan-for-the-year.md')

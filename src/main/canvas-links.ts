@@ -35,6 +35,8 @@ export interface LinkAnswer {
   path?: string
   /** The GitHub page of a pull request, or the page's address as it was read. */
   url?: string
+  /** A card or a pull request of another project than the one the pane's folder shows. */
+  elsewhere?: true
 }
 
 export interface LinkLookup {
@@ -164,8 +166,22 @@ function pageAt(ref: string): Found {
   return { status: 'ok', url: url.href }
 }
 
+/**
+ * Does the folder of the pane show another project's roadmap than the board's folder has? A worktree
+ * shows its repository's. The pane's path is only compared: nothing is opened or answered from it.
+ */
+async function isElsewhere(folder: string, pane: unknown): Promise<boolean> {
+  if (typeof pane !== 'string' || !isAbsolute(pane)) return false
+  const [here, there] = await Promise.all([resolveRoadmap(folder), resolveRoadmap(pane)])
+  return physical(here.roadmapDir) !== physical(there.roadmapDir)
+}
+
 /** What each of `links`, written on the board at `boardPath`, leads to. */
-export async function lookupCanvasLinks(boardPath: unknown, links: unknown): Promise<LinkLookup> {
+export async function lookupCanvasLinks(
+  boardPath: unknown,
+  links: unknown,
+  pane?: unknown
+): Promise<LinkLookup> {
   const asked = (Array.isArray(links) ? links.slice(0, MAX_LINKS) : []).map((link) => {
     const { kind, ref } = (link ?? {}) as { kind?: unknown; ref?: unknown }
     return { kind: String(kind ?? ''), ref: typeof ref === 'string' ? ref : '' }
@@ -192,8 +208,14 @@ export async function lookupCanvasLinks(boardPath: unknown, links: unknown): Pro
     return { status: archive.some((c) => c.id === ref) ? 'archived' : 'missing' }
   }
 
+  let elsewhere: Promise<boolean> | undefined
   const answers: LinkAnswer[] = []
-  for (const link of asked) answers.push({ ...link, ...(await find(link.kind, link.ref)) })
+  for (const link of asked) {
+    const found: LinkAnswer = { ...link, ...(await find(link.kind, link.ref)) }
+    const ofProject = found.status === 'ok' && (link.kind === 'card' || link.kind === 'pr')
+    if (ofProject && (await (elsewhere ??= isElsewhere(folder, pane)))) found.elsewhere = true
+    answers.push(found)
+  }
   return { repo, links: answers }
 }
 
@@ -379,8 +401,8 @@ export async function searchCanvasLinks(
 export function registerCanvasLinkHandlers(): void {
   ipcMain.handle(
     'canvas:links',
-    (_e, args: { path?: unknown; links?: unknown }): Promise<LinkLookup> =>
-      lookupCanvasLinks(args?.path, args?.links)
+    (_e, args: { path?: unknown; links?: unknown; pane?: unknown }): Promise<LinkLookup> =>
+      lookupCanvasLinks(args?.path, args?.links, args?.pane)
   )
   ipcMain.handle(
     'canvas:link-search',
