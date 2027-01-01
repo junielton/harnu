@@ -19,7 +19,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Fixed
 
 - **Experimental: a Codex session in Ask no longer comes back with full access after a message in a copy.** If you sent a message in a conversation from `/fork`, or in one from `/new` while Harnu had lost its connection, and your Codex settings changed to full access before you opened it again, it opened with full access.
-- **A session you started stays yours when a click in a walk or a comment on a page wakes it, also after a restart of Harnu.** Harnu then took it for one an agent had started, so other sessions could message it, and a Codex session could get other verbs.
+- **A session you started stays yours when a click in a walk or a comment on a page wakes it, also after a restart of Harnu.** Harnu then took it for one an agent had started, so other sessions could message it, and a Codex session could get other verbs. So does a conversation of yours that you open with `/resume` in the terminal of a Codex session an agent started.
 
 ## 2026-12-31
 

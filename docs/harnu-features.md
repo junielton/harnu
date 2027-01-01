@@ -159,8 +159,8 @@ client runs its own defaults, never the folder's Claude boot config. A Codex ses
 the user saved for Codex (**Startup options…** in the folder menu, or Settings → Startup), except a saved
 **Bypass**; your `model` and `effort` win over the saved ones, and what nobody set comes from the user's Codex settings,
 never its permissions: **it runs in auto mode**, in its folder without the network, and a model answers its requests, so nothing
-waits in Needs you. Two exceptions wait for the user: a saved Read only, and a session whose model cannot answer (its row and
-Activity say so; the request that failed stays refused, so the session may need a new prompt). The model may allow what the user would not: give such a session a task
+waits in Needs you. The requests wait for the user with a saved Read only, in a session whose model cannot answer (its row and
+Activity say so; the request that failed stays refused, so the session may need a new prompt), and once the user opens the session again after a park or a restart. The model may allow what the user would not: give such a session a task
 you would hand to one that is not watched. In a folder Copilot has not trusted
 yet, Copilot first asks the operator in its pane to trust the folder, and the `prePrompt` waits until they
 answer: tell them. A Copilot session gets no environment doc and no `mcp__harnu__*` verbs, so it cannot report back
