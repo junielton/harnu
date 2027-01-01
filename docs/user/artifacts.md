@@ -93,7 +93,7 @@ It applies to the whole repository: the main checkout, every worktree that exist
 
 **Your settings are kept.** Every other key and rule stays, in order. Turning it off removes exactly those three values, so an identical rule you wrote by hand goes with them. If any of those files does not parse, or is a link that leads somewhere else, nothing is written anywhere and a message names the file. If a write fails partway, the message names the checkouts it did not reach.
 
-**When the row reads off again.** The state is read from the files each time you open the menu, and it is "on" only while every checkout has all three. A worktree made outside Harnu starts without them: turn the option on again to complete it. If Harnu cannot write them into a new worktree, the worktree is still created, with a warning.
+**When the row reads off again.** The state is read from the files each time you open the menu, and it is "on" only while every checkout has all three. A worktree made outside Harnu starts without them: turn the option on again to complete it. In a repository made with `git --separate-git-dir`, turn it on from the main checkout: from a linked worktree Harnu cannot tell where that checkout is, so the row reads off and the message names the git directory. If Harnu cannot write them into a new worktree, the worktree is still created, with a warning.
 
 **Git stays quiet.** If your repository neither ignores nor tracks `.claude/settings.local.json`, Harnu adds it to the repository's local exclude file (`.git/info/exclude`) before writing it, so no worktree looks changed because of it. Your `.gitignore` is never touched, and turning the option off leaves that line. If your repository tracks the file, the option shows as a change to commit or discard.
 
