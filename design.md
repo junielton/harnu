@@ -7178,8 +7178,8 @@ none of it is saved or appears in a picture or an export.
     An arrow with no label stores none. Removing the last bend or run keeps it.
   - _One undo step_ for each drag and each double-click. While it runs the arrow is a preview;
     `Esc`, a lost release, a release outside the pane, a tool switch and a window blur put it
-    back. While a bend, a run or an end is dragged, `Enter`, `Delete`, `Backspace` and the
-    clipboard keys do nothing and the drag goes on.
+    back. While a bend, a run or an end is dragged, or an arrow is drawn click by click,
+    `Enter`, `Delete`, `Backspace` and the clipboard keys do nothing and the gesture goes on.
 - **Aim.** While an end is dragged or an arrow is drawn, the shape that would take it lights its
   outline: 2px `--accent` over an 8px band of `--accent` at 28% opacity. A shape is in reach under
   the pointer and up to 24px outside its drawn outline (the empty corner of a diamond is outside
