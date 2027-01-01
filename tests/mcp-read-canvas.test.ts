@@ -186,7 +186,8 @@ describe('reads a board as text', () => {
       subtitle: 'after the spec',
       frame: 'f1',
       run: { model: 'sonnet', effort: 'high', by: 'operator' },
-      links: [{ kind: 'card', ref: 'T1028', by: 'operator' }],
+      // No card of that id in this project (canvas links S-4).
+      links: [{ kind: 'card', ref: 'T1028', by: 'operator', state: 'Not on the board' }],
       textLength: 'Keep the old route.'.length + 'Done in two steps.'.length
     })
     expect(answer.shapes[3]).toEqual({

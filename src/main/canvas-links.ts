@@ -15,6 +15,7 @@ import { physical } from './canvas-export-target'
 import { hasCanvasSuffix } from './canvas-core'
 import {
   createLinkStatus,
+  LINK_STATE_WORDS,
   linkStatesOnce,
   watchDir,
   type LinkSource,
@@ -497,6 +498,42 @@ export async function linkSourceOfFolder(folder: string): Promise<LinkSource> {
   const known = (await markdownKnownRoots()).map(repoRoot).find((root) => physical(root) === mine)
   const [dirs, repo] = await Promise.all([cardDirs(folder), known ? repoOf(folder) : null])
   return { root: known ?? repoRoot(folder), ...dirs, repo }
+}
+
+/** How long `read_canvas` waits for the shared read of pull requests. */
+export const LINK_STATE_WAIT_MS = 5000
+
+const stateKey = (link: { kind: string; ref: string }): string => `${link.kind}\0${link.ref}`
+
+/**
+ * How each card and pull request among `links` is going, in words, for a session reading a board of
+ * `folder`'s project. It never fails: what cannot be read is not known, and so is everything when
+ * the project is one that may not be read (`mayRead`), of which nothing is then read.
+ */
+export async function linkStateWords(
+  folder: string,
+  links: readonly { kind: string; ref: string }[],
+  mayRead: boolean
+): Promise<(link: { kind: string; ref: string }) => string | undefined> {
+  const stated = links.filter((l) => l.kind === 'card' || l.kind === 'pr')
+  const states =
+    mayRead && stated.length > 0
+      ? await linkSourceOfFolder(folder)
+          .then((source) =>
+            linkStatesOnce(
+              source,
+              stated,
+              { readPrs: sharedPrReads.read, lastPrs: sharedPrReads.last },
+              LINK_STATE_WAIT_MS
+            )
+          )
+          .catch(() => [])
+      : []
+  const found = new Map(states.map((s) => [stateKey(s), s.state]))
+  return (link) =>
+    link.kind === 'card' || link.kind === 'pr'
+      ? LINK_STATE_WORDS[found.get(stateKey(link)) ?? 'unknown']
+      : undefined
 }
 
 export const canvasLinkStatus: LinkStatusWatch = createLinkStatus({

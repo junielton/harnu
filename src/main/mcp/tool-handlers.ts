@@ -239,7 +239,8 @@ import {
   readCanvasFile,
   verifiedMainFolder
 } from '../canvas-read'
-import { canvasTextView, READ_CANVAS_NOTE } from './canvas-text-view'
+import { canvasTextView, linksRead, READ_CANVAS_NOTE } from './canvas-text-view'
+import { linkStateWords } from '../canvas-links'
 import { withBoardFile, writeCanvasFile } from '../canvas-write'
 import {
   applyCanvasOps,
@@ -2400,7 +2401,10 @@ const readCanvasHandler: Handler = async (args, ctx) => {
       ? { writeFolder: found.from === 'main' ? open! : folder }
       : {})
   }
-  const view = canvasTextView(read.doc, ids, (v) => JSON.stringify({ ...head, ...v }).length)
+  // A project whose main folder is blocked says nothing of how its work is going.
+  const stateOf = await linkStateWords(folder, linksRead(read.doc, ids), !main || !!open)
+  const size = (v: object): number => JSON.stringify({ ...head, ...v }).length
+  const view = canvasTextView(read.doc, ids, size, stateOf)
   return textResult({ ...head, note: READ_CANVAS_NOTE, ...view, boards })
 }
 
