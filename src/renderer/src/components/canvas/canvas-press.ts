@@ -16,6 +16,8 @@ const LINE_TIE = 0.5
 export interface PressScene {
   /** The ends of the one selected arrow; empty when none or several are selected. */
   dots: { edge: string; end: ArrowEnd; distance: number }[]
+  /** The other dots of that arrow, along its line. */
+  pathDots?: { edge: string; index: number; distance: number }[]
   /** The arrow whose label is under the pointer. */
   label: string | null
   /** How far inside the outline of a shape drawn over that label the pointer is. */
@@ -34,6 +36,7 @@ export interface PressScene {
 
 export type PressTake =
   | { kind: 'end'; edge: string; end: ArrowEnd }
+  | { kind: 'dot'; edge: string; index: number }
   | { kind: 'label'; edge: string }
   | { kind: 'handle' }
   | { kind: 'port'; node: string }
@@ -47,6 +50,10 @@ export function pressTakes(scene: PressScene): PressTake {
     .filter((d) => d.distance <= END_DOT_REACH)
     .sort((a, b) => a.distance - b.distance)[0]
   if (dot) return { kind: 'end', edge: dot.edge, end: dot.end }
+  const along = (scene.pathDots ?? [])
+    .filter((d) => d.distance <= END_DOT_REACH)
+    .sort((a, b) => a.distance - b.distance)[0]
+  if (along) return { kind: 'dot', edge: along.edge, index: along.index }
   if (scene.label !== null && (scene.textDepth ?? 0) <= TEXT_UNDER_REACH) {
     return { kind: 'label', edge: scene.label }
   }

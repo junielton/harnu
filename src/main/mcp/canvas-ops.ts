@@ -49,7 +49,14 @@ import {
   type CanvasEdge,
   type CanvasNode
 } from '../canvas-core'
-import { checkCanvasPathPatch, mergeCanvasPath, reverseArrow } from '../canvas-path'
+import {
+  changePath,
+  checkCanvasPathPatch,
+  mergeCanvasPath,
+  readCanvasPath,
+  reverseArrow,
+  type CanvasPathPatch
+} from '../canvas-path'
 import {
   CANVAS_EDGE_STYLE,
   CANVAS_ICONS,
@@ -329,6 +336,8 @@ export type ApplyCanvasOpsResult =
       moved: string[]
       /** Pairs of ids of nodes, frames left out, that cover one another. */
       overlaps: [string, string][]
+      /** With `layout`: the arrows that lost a path made by hand. Empty when none did. */
+      pathsReset?: string[]
     }
   | CanvasVerbErr
 
@@ -800,6 +809,75 @@ function placeNodes(
   return direction
 }
 
+/** Bends sent for an arrow that is an elbow once the op is applied: it has no place for them. */
+function refuseBendsOnElbow(
+  patch: CanvasPathPatch,
+  props: Record<string, unknown> | undefined,
+  at: string
+): CanvasVerbErr | null {
+  const style = props?.style as Record<string, unknown> | undefined
+  if (!patch?.bends?.length || style?.line !== 'elbow') return null
+  return deny(
+    'BAD_ARGS',
+    `${at}: an elbow arrow takes no bends — set "line" to curve, straight or auto with them`
+  )
+}
+
+/** `layout` places the whole board again, so no path made by hand is kept. Says which were. */
+function resetPaths(edges: CanvasEdge[]): string[] {
+  const reset: string[] = []
+  edges.forEach((edge, i) => {
+    const props = changePath(edge.props, { kind: 'layout' })
+    if (props === edge.props) return
+    edges[i] = withProps(edge, props)
+    reset.push(edge.id)
+  })
+  return reset
+}
+
+/**
+ * Move the bends and runs of each arrow whose two shapes this call moved by the same amount. The
+ * bends a call sets are where it wants them already.
+ */
+function movePaths(
+  doc: CanvasDocument,
+  nodes: readonly CanvasNode[],
+  edges: CanvasEdge[],
+  bendsSet: ReadonlySet<string>
+): void {
+  const byId = (list: readonly CanvasNode[]): Map<string, CanvasNode> =>
+    new Map(list.map((n) => [n.id, n]))
+  const was = byId(doc.nodes)
+  const now = byId(nodes)
+  const offset = (id: string): { x: number; y: number } | null => {
+    const from = was.get(id)
+    const to = now.get(id)
+    return from && to ? { x: to.x - from.x, y: to.y - from.y } : null
+  }
+  const before = new Map(doc.edges.map((e) => [e.id, [e.source, e.target].sort().join('\0')]))
+  edges.forEach((edge, i) => {
+    // Only between the two shapes it joined before, whichever way round it goes now.
+    if (
+      bendsSet.has(edge.id) ||
+      before.get(edge.id) !== [edge.source, edge.target].sort().join('\0')
+    )
+      return
+    const source = offset(edge.source)
+    const target = offset(edge.target)
+    if (!source || !target) return
+    const props = changePath(edge.props, { kind: 'moved', source, target })
+    if (props !== edge.props) edges[i] = withProps(edge, props)
+  })
+}
+
+/** `edge` with `props`, its `props` key left where it is in the file. */
+function withProps(edge: CanvasEdge, props: Record<string, unknown> | undefined): CanvasEdge {
+  const next = { ...edge }
+  if (props === undefined) delete next.props
+  else next.props = props
+  return next
+}
+
 /**
  * Apply `ops` to `doc`, IN ORDER, all-or-nothing (§8.2, §8.3).
  *
@@ -852,6 +930,8 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
   // S-3: the names this call gave its nodes. Never written to the file.
   const keys = new Map<string, string>()
   const idOf = (ref: string): string => keys.get(ref) ?? ref
+  /** The arrows given bends by this call. */
+  const bendsSet = new Set<string>()
   const aroundIds = (around: unknown): unknown =>
     Array.isArray(around) ? around.map((v) => (typeof v === 'string' ? idOf(v) : v)) : around
   /** Rule 8 for one end of an arrow, against the document as the preceding ops left it. */
@@ -1035,9 +1115,12 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
           const checked = checkCanvasPathPatch(raw.path)
           if ('code' in checked) return deny(checked.code, `${at}: ${checked.reason}`)
           props = mergeCanvasPath(props, checked.patch)
+          const refused = refuseBendsOnElbow(checked.patch, props, at)
+          if (refused) return refused
         }
         const id = nextId('e')
         if (isErr(id)) return id
+        if (readCanvasPath(props).bends) bendsSet.add(id)
         edges.push({
           id,
           source: idOf(raw.source as string),
@@ -1204,15 +1287,24 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
         const { source, target } = edges[idx]
         const reversal = ends.source === target && ends.target === source && source !== target
         let props = reversal ? reverseArrow(edges[idx]).props : edges[idx].props
+        const moved = (ends.source ?? source) !== source || (ends.target ?? target) !== target
+        if (moved && !reversal) props = changePath(props, { kind: 'end' })
         if (raw.style !== undefined) {
           const checked = checkStyle(CANVAS_EDGE_STYLE, 'an edge', raw.style, at)
           if (isErr(checked)) return checked
           props = mergeNodeStyle(props, checked.style)
+          if ('line' in checked.style) {
+            const line = (checked.style.line ?? 'auto') as 'auto' | 'straight' | 'curve' | 'elbow'
+            props = changePath(props, { kind: 'line', line })
+          }
         }
         if (raw.path !== undefined) {
           const checked = checkCanvasPathPatch(raw.path)
           if ('code' in checked) return deny(checked.code, `${at}: ${checked.reason}`)
           props = mergeCanvasPath(props, checked.patch)
+          const refused = refuseBendsOnElbow(checked.patch, props, at)
+          if (refused) return refused
+          if (checked.patch?.bends?.length) bendsSet.add(id)
         }
         // A label that goes takes its stored place with it.
         if (typeof raw.label === 'string' && raw.label.trim() === '') {
@@ -1305,6 +1397,9 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
 
   // S-3 runs once, on the board as it stands after every op.
   const direction = placeNodes(doc, nodes, edges, layout, specFor)
+  // Arrows spec S-6: what the call did to the shapes, done to the paths shaped by hand.
+  const pathsReset = layout ? resetPaths(edges) : undefined
+  if (!layout) movePaths(doc, nodes, edges, bendsSet)
 
   // FINAL GATE: U1's validator is the authority on what a document is (origin,
   // duplicate ids, dangling edges, label length, node/edge caps). Running it
@@ -1324,6 +1419,7 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
     doc: validated.doc,
     applied,
     keys: Object.fromEntries(keys),
+    ...(pathsReset ? { pathsReset } : {}),
     moved: final
       .filter((n) => {
         const old = was.get(n.id)

@@ -1,4 +1,4 @@
-<!-- harnu-features v202 (2026-12-31) -->
+<!-- harnu-features v203 (2027-01-01) -->
 
 # You are running inside Harnu
 
@@ -309,6 +309,17 @@ must sit in one spot. It merges per key: `labelAt: null`, or `path: null`, gives
 A blank `label` takes the stored place with it. Another kind, a number outside 0..1 or an unknown
 key is `BAD_PROPS` and `{}` is `BAD_ARGS`, nothing written. The operator drags labels and writes
 on arrows by hand, so a `props.path` you read in the file may be theirs: keep it.
+
+**Bends: `path: { bends }`** on the same two ops, up to 20 `{ x, y }` board points from `source` to
+`target`; the arrow is drawn through them, and `null` removes them. Leave bends to Harnu: send them
+only when the operator asks for a path, or `problems` names an arrow. More than 20, a number that
+is not finite or is past ±1,000,000, or `runs` (the operator's moved stretches, not yours to set) is `BAD_PROPS`; bends
+on an arrow whose `line` is `elbow` after the op are `BAD_ARGS`. Within one op `source`/`target`
+apply, then `style`, then `path`. **What removes a hand-made path:** setting bends removes runs;
+`line: 'elbow'` removes bends, `straight`/`curve` remove runs, `auto` both; moving an arrow's end
+to another node removes runs; `layout` removes both from every arrow, with their `labelAt`, and the
+ACK's `pathsReset` then lists the ids of those arrows (empty when none). Tell the operator which.
+Moving both of an arrow's nodes by the same amount carries its path along.
 
 **Send no coordinates: Harnu sizes and places.** Give each node a `key` (a name you pick), and
 `source`, `target` and a frame's `around` in the same call accept it, after the op that defines

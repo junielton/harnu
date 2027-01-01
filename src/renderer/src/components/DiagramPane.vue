@@ -39,7 +39,9 @@ import {
   arrowActions,
   runArrowAction,
   type CanvasAction,
-  automaticArrow
+  automaticArrow,
+  lineChosen,
+  shownLine
 } from './canvas/canvas-arrow-actions'
 import {
   applyCanvasPalette,
@@ -440,7 +442,7 @@ function setToolState(next: ToolState): void {
   toolState.value = next
   if (effectiveTool(next) !== before) {
     cancelGesture()
-    arrows.cancel()
+    arrows.toolChanged()
     applyToolToGraph()
   }
 }
@@ -565,6 +567,7 @@ const arrows = useCanvasArrows({
   bodyEl,
   hostEl,
   palette: () => palette,
+  tool: () => toolState.value.tool,
   activeTool,
   selection,
   toolDone,
@@ -646,11 +649,7 @@ useCanvasKeys({
   undo: onUndo,
   redo: onRedo,
   duplicate: clipboard.duplicate,
-  remove: () => {
-    // Removed mid-drag, the arrow would come back by undo as its preview.
-    arrows.cancel()
-    deleteSelection()
-  },
+  remove: deleteSelection,
   write: arrows.writeSelected,
   arrowDrag: arrows.inFlight,
   gestures: {
@@ -728,7 +727,8 @@ const panelStyleValues = computed(() =>
       props: cellProps(c),
       // An icon sits beside the text or above it by the box's height.
       ...(c.isNode() ? { height: c.getSize().height } : {}),
-      routed: (c.getData() as { router?: unknown }).router !== undefined
+      routed: (c.getData() as { router?: unknown }).router !== undefined,
+      shaped: c.isEdge() ? shownLine(cellProps(c)) : undefined
     }))
   )
 )
@@ -804,6 +804,7 @@ function applyStylePatch(patch: CanvasStylePatch): void {
     }
     // "Automatic" is more than a style: it gives back the arrow Harnu would draw.
     if (own.line === 'auto') data = automaticArrow(data)
+    else data = lineChosen(data, own.line)
     if (ObjectExt.isEqual(data, current)) continue
     writes.push([cell, data])
   }

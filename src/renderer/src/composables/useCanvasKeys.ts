@@ -28,12 +28,20 @@ export interface CanvasKeysOptions {
   remove: () => void
   /** Enter: write on what is selected; says whether something was opened. */
   write: () => boolean
-  /** Is an arrow's end or text being dragged, or a new arrow drawn? */
+  /** Is an arrow or its text pressed or being dragged, or a new arrow drawn? */
   arrowDrag: () => boolean
   gestures: Pick<CanvasGestures, 'inFlight' | 'cancelGesture' | 'holdSpace'>
 }
 
 const CLIPBOARD_KEYS = ['c', 'x', 'v', 'd']
+const EDIT_KEYS = ['Enter', 'Delete', 'Backspace']
+
+/** Copy, cut, paste or duplicate, by a letter or by the Insert key. */
+function isClipboardKey(ev: KeyboardEvent): boolean {
+  const mod = ev.metaKey || ev.ctrlKey
+  if (ev.key === 'Insert') return mod || ev.shiftKey
+  return mod && CLIPBOARD_KEYS.includes(ev.key.toLowerCase())
+}
 
 export function useCanvasKeys(options: CanvasKeysOptions): void {
   const { graph, bodyEl, toolState, setToolState, gestures } = options
@@ -57,9 +65,10 @@ export function useCanvasKeys(options: CanvasKeysOptions): void {
     // `escapeOutcome` below and drop a locked tool back to Select.
     if (ev.defaultPrevented) return
     const mod = ev.metaKey || ev.ctrlKey
-    // Copy, cut, paste and duplicate read the board, which drops an arrow drag: they are dead
-    // until the release. Cancelling the key also keeps the browser from raising its events.
-    if (mod && CLIPBOARD_KEYS.includes(ev.key.toLowerCase()) && options.arrowDrag()) {
+    // Copy, cut, paste and duplicate read the board, which drops an arrow drag, and Enter,
+    // Delete and Backspace would write on or remove the arrow in hand: all are dead until the
+    // release. Cancelling the key also keeps the browser from raising its events.
+    if ((isClipboardKey(ev) || EDIT_KEYS.includes(ev.key)) && options.arrowDrag()) {
       ev.preventDefault()
       return
     }

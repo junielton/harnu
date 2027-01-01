@@ -5,20 +5,21 @@
  * Everything written here is derived from where the nodes are now, so it is marked
  * `harnuDerived`: never an undo step, never a dirty board, and never in the file (the Save
  * read-back takes an arrow's ends by node id and its router from `data`, which this does not
- * touch).
+ * touch). The one real write is `followPaths`: bends and runs that move with their shapes.
  */
 import type { CanvasDocument } from '../../../../main/canvas-core'
-import { Graph, type Edge, type Node } from '@antv/x6'
-import { readCanvasPath } from '../../../../main/canvas-path'
-import { CANVAS_DERIVED_CHANGE, FRAME_CELL_SHAPE } from './canvas-cells'
+import { Graph, ObjectExt, Point, type Edge, type Node } from '@antv/x6'
+import { changePath, readCanvasPath } from '../../../../main/canvas-path'
+import { BOX_RADIUS, CANVAS_DERIVED_CHANGE, FRAME_CELL_SHAPE } from './canvas-cells'
 import { measureWith } from './canvas-label'
 import { markMoving } from './canvas-motion'
 import {
   arrowLine,
+  drawsPath,
   LINE_KINDS,
   linePathData,
   linePoints,
-  type LineKind,
+  type LineShaping,
   type LinePath,
   type LinePoint,
   type LineShape
@@ -55,6 +56,22 @@ const LINE_CONNECTOR = 'harnu-line'
 Graph.registerConnector(
   LINE_CONNECTOR,
   (from, to, _via, args) => linePathData((args as { path: LinePath }).path, from, to),
+  true
+)
+
+/**
+ * The anchor of a pinned end: `dx`, `dy` board units from the corner of the shape's own box.
+ * The library's corner anchors read an offset between 0 and 1 as a share of the size, and
+ * measure from the drawn element, which a text wider than its shape makes bigger.
+ */
+const PINNED_ANCHOR = 'harnu-pinned'
+Graph.registerAnchor(
+  PINNED_ANCHOR,
+  (view, _magnet, _ref, args) => {
+    const { dx, dy } = args as unknown as { dx: number; dy: number }
+    const { x, y } = view.cell.getBBox()
+    return new Point(x + dx, y + dy)
+  },
   true
 )
 
@@ -113,7 +130,7 @@ function arrowOf(edge: Edge, fontFamily: string): RouteArrow {
             width: measureWith(PILL_FONT_SIZE, fontFamily)(label) + PILL_PADDING,
             height: PILL_HEIGHT
           },
-          ...readCanvasPath(data.props)
+          labelAt: readCanvasPath(data.props).labelAt
         }
       : {})
   }
@@ -132,10 +149,10 @@ const settings = new WeakMap<Graph, Settings>()
 const dragging = new WeakSet<Graph>()
 
 /** An end pinned to a point of its path, as an offset from its node's corner. */
-function pinned(node: RouteNode, end: LinePoint): Edge.TerminalCellData {
+export function pinned(node: RouteNode, end: LinePoint): Edge.TerminalCellData {
   return {
     cell: node.id,
-    anchor: { name: 'topLeft', args: { dx: end.x - node.x, dy: end.y - node.y } },
+    anchor: { name: PINNED_ANCHOR, args: { dx: end.x - node.x, dy: end.y - node.y } },
     connectionPoint: 'anchor'
   }
 }
@@ -189,24 +206,48 @@ function routeNodeOf(node: Node): RouteNode {
   return { id: node.id, shape: String(dataOf(node).kind ?? 'box'), x, y, width, height }
 }
 
+/**
+ * How round the corners are that a shape is painted with. A text and a picture have square ones,
+ * only a box can be given them, and `ellipse` and `diamond` never read this.
+ */
+function radiusOf(node: Node): number {
+  if (node.shape === 'image' || dataOf(node).kind === 'text') return 0
+  return readCanvasStyle(dataOf(node).props, 'box').corners === 'sharp' ? 0 : BOX_RADIUS
+}
+
 /** The two shapes an arrow joins; nothing for a loop, an arrow to a frame or one being drawn. */
-function shapesOf(graph: Graph, edge: Edge): [RouteNode, RouteNode] | null {
+function shapesOf(graph: Graph, edge: Edge): [LineNode, LineNode] | null {
   const ids = [edge.getSourceCellId(), edge.getTargetCellId()]
   if (ids[0] === ids[1]) return null
   const [source, target] = ids.map((id) => {
     const cell = id ? graph.getCellById(id) : null
-    return cell?.isNode() && cell.shape !== FRAME_CELL_SHAPE ? routeNodeOf(cell) : null
+    if (!cell?.isNode() || cell.shape === FRAME_CELL_SHAPE) return null
+    return { ...routeNodeOf(cell), radius: radiusOf(cell) }
   })
   return source && target ? [source, target] : null
 }
 
-/** The line an arrow was given, which wins over its `router` and over Harnu's. */
-function lineOf(edge: Edge): LineKind | undefined {
-  const { line } = readCanvasStyle(dataOf(edge).props, EDGE_STYLE_KIND)
-  return LINE_KINDS.find((kind) => kind === line)
+/**
+ * The line, bends or runs an arrow was given, which win over its `router` and over Harnu's.
+ * Nothing when it has none of them that it draws with.
+ */
+function shapingOf(edge: Edge): LineShaping | null {
+  const shaping = lineOf(edge)
+  return drawsPath(shaping) ? shaping : null
 }
 
-const lineShape = (node: RouteNode): LineShape => ({
+/** The same keys, drawn with or not. */
+function lineOf(edge: Edge): LineShaping {
+  const { props } = dataOf(edge)
+  const { line } = readCanvasStyle(props, EDGE_STYLE_KIND)
+  const { bends, runs } = readCanvasPath(props)
+  return { line: LINE_KINDS.find((kind) => kind === line) ?? 'auto', bends, runs }
+}
+
+/** A shape a line leaves: how round its corners are decides where. */
+type LineNode = RouteNode & { radius: number }
+
+const lineShape = (node: LineNode): LineShape => ({
   ...node,
   outline: node.shape === 'ellipse' || node.shape === 'diamond' ? node.shape : 'rect'
 })
@@ -217,9 +258,13 @@ function placeLabel(edge: Edge, distance: number): void {
   if (label) edge.setLabelAt(0, { ...label, position: { distance } }, DERIVED)
 }
 
-/** Draw `edge` as the line it was given, between its two shapes as they are now. */
-function applyLine(edge: Edge, line: LineKind, [source, target]: [RouteNode, RouteNode]): LinePath {
-  const path = arrowLine(lineShape(source), lineShape(target), { line })
+/** Draw `edge` by the path it was given, between its two shapes as they are now. */
+function applyLine(
+  edge: Edge,
+  shaping: LineShaping,
+  [source, target]: [LineNode, LineNode]
+): LinePath {
+  const path = arrowLine(lineShape(source), lineShape(target), shaping)
   edge.setTerminal('source', pinned(source, path.start), undefined, DERIVED)
   edge.setTerminal('target', pinned(target, path.end), undefined, DERIVED)
   edge.setVertices(path.via, DERIVED)
@@ -227,6 +272,106 @@ function applyLine(edge: Edge, line: LineKind, [source, target]: [RouteNode, Rou
   edge.setConnector({ name: LINE_CONNECTOR, args: { path } }, DERIVED)
   placeLabel(edge, readCanvasPath(dataOf(edge).props).labelAt ?? 0.5)
   return path
+}
+
+/**
+ * What `edge` is drawn by, and the path when it was given one; nothing for a loop or an arrow
+ * to a frame, which are never shaped by hand.
+ */
+export function shapedArrow(
+  graph: Graph,
+  edge: Edge
+): { shaping: LineShaping; path: LinePath | null } | null {
+  const shapes = shapesOf(graph, edge)
+  if (!shapes) return null
+  const shaping = lineOf(edge)
+  const [source, target] = shapes.map(lineShape)
+  return { shaping, path: drawsPath(shaping) ? arrowLine(source, target, shaping) : null }
+}
+
+/** Draw `edge` as its data says now, while a drag changes it; the path it was given, if any. */
+export function drawPreview(graph: Graph, edge: Edge): LinePath | null {
+  const shapes = shapesOf(graph, edge)
+  const shaping = shapingOf(edge)
+  if (shapes && shaping) return applyLine(edge, shaping, shapes)
+  routeCanvasNow(graph)
+  return null
+}
+
+/**
+ * An end over blank board: an arrow with bends keeps going through them to the pointer. Says
+ * whether it drew; any other arrow is the caller's to draw.
+ */
+export function drawToPoint(
+  graph: Graph,
+  edge: Edge,
+  end: 'source' | 'target',
+  fixed: string,
+  point: LinePoint
+): boolean {
+  const shaping = shapingOf(edge)
+  const node = graph.getCellById(fixed)
+  if (!shaping?.bends || shaping.line === 'elbow' || !node?.isNode()) return false
+  const held: LineNode = { ...routeNodeOf(node), radius: radiusOf(node) }
+  const pointer: LineShape = { ...point, width: 0, height: 0, outline: 'rect' }
+  const path =
+    end === 'source'
+      ? arrowLine(pointer, lineShape(held), shaping)
+      : arrowLine(lineShape(held), pointer, shaping)
+  const other = end === 'source' ? 'target' : 'source'
+  edge.setTerminal(
+    other,
+    pinned(held, end === 'source' ? path.end : path.start),
+    undefined,
+    DERIVED
+  )
+  edge.setTerminal(end, { x: point.x, y: point.y }, undefined, DERIVED)
+  edge.setVertices(path.via, DERIVED)
+  edge.setRouter({ name: 'normal' }, DERIVED)
+  edge.setConnector({ name: LINE_CONNECTOR, args: { path } }, DERIVED)
+  placeLabel(edge, readCanvasPath(dataOf(edge).props).labelAt ?? 0.5)
+  return true
+}
+
+/** A write that only follows shapes being dragged: it starts no routing pass. */
+const FOLLOWS = 'harnuFollows'
+
+/** Where the shapes of a drag started, and the paths of their arrows then. */
+interface Drag {
+  from: Map<string, LinePoint>
+  props: Map<string, Record<string, unknown> | undefined>
+}
+const drags = new WeakMap<Graph, Drag>()
+
+/**
+ * Bends and runs move with an arrow whose two shapes move by the same amount (the table of
+ * S-6), and stay otherwise. Worked out from where the drag began, so the last step is what
+ * counts, and written into the drag's own undo step.
+ */
+function followPaths(graph: Graph, node: Node, previous: LinePoint): void {
+  let drag = drags.get(graph)
+  if (!drag) drags.set(graph, (drag = { from: new Map(), props: new Map() }))
+  const { from, props } = drag
+  if (!from.has(node.id)) from.set(node.id, { x: previous.x, y: previous.y })
+  const moved = (id: string): LinePoint => {
+    const cell = graph.getCellById(id)
+    const start = from.get(id)
+    if (!cell?.isNode() || !start) return { x: 0, y: 0 }
+    const { x, y } = cell.getPosition()
+    return { x: x - start.x, y: y - start.y }
+  }
+  for (const edge of graph.getConnectedEdges(node)) {
+    const data = dataOf(edge) as Record<string, unknown>
+    const now = data.props as Record<string, unknown> | undefined
+    if (!props.has(edge.id)) props.set(edge.id, now)
+    const next = changePath(props.get(edge.id), {
+      kind: 'moved',
+      source: moved(edge.getSourceCellId()),
+      target: moved(edge.getTargetCellId())
+    })
+    if (ObjectExt.isEqual(next, now)) continue
+    edge.setData({ ...data, props: next }, { overwrite: true, [FOLLOWS]: true })
+  }
 }
 
 /**
@@ -297,11 +442,11 @@ function routeCanvas(graph: Graph, now: Settings): void {
   for (const edge of ordered) {
     const shapes = shapesOf(graph, edge)
     if (!shapes) continue
-    const line = lineOf(edge)
+    const shaping = shapingOf(edge)
     const { router } = dataOf(edge)
-    if (line) {
+    if (shaping) {
       lined.add(edge.id)
-      const box = labelBox(applyLine(edge, line, shapes), arrowOf(edge, fontFamily))
+      const box = labelBox(applyLine(edge, shaping, shapes), arrowOf(edge, fontFamily))
       if (box) reserved.push(box)
     } else if (typeof router === 'string') {
       applyOwnRouter(edge, router, shapes)
@@ -335,9 +480,9 @@ function straighten(graph: Graph, node: Node): void {
   for (const edge of graph.getConnectedEdges(node)) {
     const shapes = shapesOf(graph, edge)
     if (!shapes) continue
-    const line = lineOf(edge)
-    if (line) {
-      applyLine(edge, line, shapes)
+    const shaping = shapingOf(edge)
+    if (shaping) {
+      applyLine(edge, shaping, shapes)
     } else if (dataOf(edge).router === undefined) {
       edge.setTerminal('source', { cell: shapes[0].id }, undefined, DERIVED)
       edge.setTerminal('target', { cell: shapes[1].id }, undefined, DERIVED)
@@ -362,6 +507,7 @@ export function routeRenderedCanvas(graph: Graph, doc: CanvasDocument, fontFamil
   settings.set(graph, next)
   // A render in the middle of a drag replaces the dragged node, which then never reports its end.
   dragging.delete(graph)
+  drags.delete(graph)
   routeCanvas(graph, next)
 }
 
@@ -377,6 +523,12 @@ export function setCanvasFileOrder(graph: Graph, doc: CanvasDocument): void {
   if (!now) return
   const order = doc.edges.map((e) => e.id)
   settings.set(graph, { ...now, order, nodeOrder: doc.nodes.map((n) => n.id) })
+}
+
+interface RoutingEvent {
+  node?: Node
+  options?: Record<string, unknown>
+  previous?: LinePoint
 }
 
 /**
@@ -409,12 +561,15 @@ export function installCanvasRouting(graph: Graph): void {
     'edge:change:target',
     'edge:change:data'
   ]) {
-    graph.on(event, ({ node, options }: { node?: Node; options?: Record<string, unknown> }) => {
+    graph.on(event, (args: RoutingEvent) => {
+      const { node, options, previous } = args
       // Our own restyles repaint; they move nothing.
-      if (options?.[CANVAS_DERIVED_CHANGE]) return
+      if (options?.[CANVAS_DERIVED_CHANGE] || options?.[FOLLOWS]) return
       // Every node the drag moves, the others of a selection included.
-      if (event === 'node:change:position' && node && dragging.has(graph)) straighten(graph, node)
-      else schedule()
+      if (event === 'node:change:position' && node && dragging.has(graph)) {
+        if (previous) followPaths(graph, node, previous)
+        straighten(graph, node)
+      } else schedule()
     })
   }
   // A restack moves no arrow, but it changes the order new shapes would be written in. Many
@@ -433,6 +588,7 @@ export function installCanvasRouting(graph: Graph): void {
     dragging.add(graph)
   })
   graph.on('node:moved', () => {
+    drags.delete(graph)
     if (dragging.delete(graph)) schedule()
   })
 }
