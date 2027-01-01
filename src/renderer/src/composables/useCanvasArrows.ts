@@ -681,14 +681,17 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
     if (!same) setPath(gs.cell, patchOf(gs, kept))
   }
 
-  /** A double press on a bend or a moved run takes it away; on any other dot it does nothing. */
-  function removeDot(g: Graph, edgeId: string, index: number): void {
+  /**
+   * A double press on a dot: a bend or a moved run is taken away, and any other dot has nothing
+   * to undo, so the press writes on the arrow as it does beside the dot.
+   */
+  function doubleDot(g: Graph, edgeId: string, index: number): void {
     const cell = g.getCellById(edgeId)
     if (!cell?.isEdge()) return
     const shape = shapeOf(g, cell)
     const dot = shape?.dots[index]
     const left = shape && dot ? removed(shape.drawn, dot) : null
-    if (!left) return
+    if (!left) return options.write(edgeId)
     const labelAt = textShare(cell)
     setPath(cell, { ...left, ...(labelAt === undefined ? {} : { labelAt }) })
   }
@@ -962,7 +965,7 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
     const g = graph.value
     if (!g || !next || ev.button !== 0 || dragged(g, next.start, ev)) return
     if (next.index === undefined) options.write(next.edge)
-    else removeDot(g, next.edge, next.index)
+    else doubleDot(g, next.edge, next.index)
   }
 
   function writeSelected(): boolean {

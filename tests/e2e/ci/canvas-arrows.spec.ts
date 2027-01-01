@@ -2715,19 +2715,40 @@ test.describe('canvas arrows by hand (S-2)', () => {
     }
 
     await showBoard(board)
+    // Neither dot has anything to undo, so the double press is a press on the line: it writes.
     for (const [what, edge, dot] of [
-      ['a double-click on a filled dot', 'e-b', pathDot('e-b', 'add', 0)],
-      ['a double-click on a run nobody moved', 'e-r', pathDot('e-r', 'run', 1)]
+      ['a double-click on a filled dot writes', 'e-b', pathDot('e-b', 'add', 0)],
+      ['a double-click on a run nobody moved writes', 'e-r', pathDot('e-r', 'run', 1)]
     ] as const) {
       await test.step(what, async () => {
         await clickLine(edge)
         await page.waitForTimeout(450)
+        const was = await linePathD(edge)
         await page.mouse.dblclick(...xy(centre(await boxOf(dot))))
-        await page.waitForTimeout(450)
+        await expect(writer).toBeVisible()
+        await page.keyboard.press('Escape')
+        await expect.poll(() => linePathD(edge)).toBe(was)
         await untouched()
       })
     }
 
+    await test.step('the text written from the middle of a selected arrow is kept', async () => {
+      const straight: SavedEdge = { id: 'e-s', source: 'n-a', target: 'n-b', origin: 'agent' }
+      await showBoard(shapeBoard([node('n-a', 'box', 0, 0, 140, 60), far('n-b')], [straight]))
+      await clickLine('e-s')
+      await page.waitForTimeout(450)
+      const before = await boardNow()
+      await page.mouse.dblclick(...xy(centre(await boxOf(pathDot('e-s', 'add', 0)))))
+      await expect(writer).toBeVisible()
+      await page.keyboard.type('mid')
+      await page.keyboard.press('Enter')
+      await expect.poll(() => labelText('e-s')).toBe('mid')
+      const edge = (await saveAndRead()).edges[0]
+      expect([edge.label, edge.props?.path], 'the text, and no bend').toEqual(['mid', undefined])
+      await expectOneStep(before)
+    })
+
+    await showBoard(board)
     const host = await boxOf(pane().getByTestId('diagram-canvas-host'))
     const out = { x: host.x - 120, y: host.y + 200 }
     for (const [what, edge, dot] of [
@@ -2903,6 +2924,726 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await saveAndRead()
       await reopen()
       expectNear(centre(await pillBox('e-w')), wrote, 2, 'the text, after Save and reopen')
+    })
+  })
+
+  test('next step from the keyboard', async () => {
+    test.setTimeout(240_000)
+    const lone = (x = 0): typeof BOARD => shapeBoard([node('n-a', 'box', x, 0, 140, 60)], [])
+    const ghosts = (): Locator => pane().getByTestId('canvas-ghost')
+    const outlines = (): Locator => pane().getByTestId('canvas-ghost-outline')
+    const writer = pane().getByTestId('diagram-rename-input')
+    const dirty = pane().getByTestId('diagram-dirty-dot')
+    const cells = pane().locator('g.x6-node')
+    const select = async (id: string): Promise<void> => {
+      await page.mouse.click(...xy(centre(await nodeBox(id))))
+      await expect.poll(selectedIds).toEqual([id])
+    }
+    const ghostsAt = async (places: Point[], what: string): Promise<void> => {
+      await expect(outlines()).toHaveCount(places.length)
+      const scale = await viewScale()
+      for (const [i, place] of places.entries()) {
+        // The box the browser reports takes the 1.5 px line in: its centre does not move.
+        const box = await boxOf(outlines().nth(i))
+        const middle = await screenAt({ x: place.x + 70, y: place.y + 30 })
+        expectNear(centre(box), middle, 1, `${what}: ghost ${i}`)
+        expect(box.width, `${what}: its width`).toBeCloseTo(140 * scale + 1.5, 0)
+      }
+    }
+    const nothingMade = async (count: number): Promise<void> => {
+      await expect(ghosts()).toHaveCount(0)
+      await page.keyboard.up('Control')
+      await expect(cells).toHaveCount(count)
+      await expect(writer).toHaveCount(0)
+    }
+    /** Ctrl held, and the ghost of one step to the right on screen. */
+    const oneGhost = async (): Promise<void> => {
+      await page.keyboard.down('Control')
+      await page.keyboard.press('ArrowRight')
+      await expect(ghosts()).toHaveCount(1)
+    }
+
+    for (const [key, first, both] of [
+      [
+        'ArrowRight',
+        [236, 0],
+        [
+          [236, -50],
+          [236, 50]
+        ]
+      ],
+      [
+        'ArrowLeft',
+        [-236, 0],
+        [
+          [-236, -50],
+          [-236, 50]
+        ]
+      ],
+      [
+        'ArrowDown',
+        [0, 156],
+        [
+          [-90, 156],
+          [90, 156]
+        ]
+      ],
+      [
+        'ArrowUp',
+        [0, -156],
+        [
+          [-90, -156],
+          [90, -156]
+        ]
+      ]
+    ] as const) {
+      await test.step(`${key}: a ghost, a second, and both made in one step`, async () => {
+        await showBoard(lone())
+        await select('n-a')
+        const before = await boardNow()
+        const at = ([x, y]: readonly [number, number]): Point => ({ x, y })
+        await page.keyboard.down('Control')
+        await page.keyboard.press(key)
+        await ghostsAt([at(first)], key)
+        await page.keyboard.press(key)
+        await ghostsAt(both.map(at), key)
+        await expect(cells, 'nothing is made while Ctrl is held').toHaveCount(1)
+        await expect(dirty).toHaveCount(0)
+        await page.keyboard.up('Control')
+
+        await expect(ghosts()).toHaveCount(0)
+        await expect(cells).toHaveCount(3)
+        await expect(writer).toBeFocused()
+        await expect(writer).toHaveValue('')
+        const [chosen] = await selectedIds()
+        expectNear(
+          centre(await boxOf(writer)),
+          centre(await nodeBox(chosen)),
+          2,
+          'the name open on the shape selected'
+        )
+        await page.keyboard.press('Escape')
+        const made = await boardNow()
+        const added = made.nodes.filter((n) => n.id !== 'n-a') as unknown as Record<
+          string,
+          unknown
+        >[]
+        expect(added).toEqual(
+          both.map(([x, y]) => ({
+            id: expect.any(String),
+            shape: 'box',
+            x,
+            y,
+            width: 140,
+            height: 60,
+            label: '',
+            origin: 'operator'
+          }))
+        )
+        expect(chosen, 'the first: topmost or leftmost').toBe(added[0].id)
+        expect(made.edges).toEqual(
+          added.map((n) => ({
+            id: expect.any(String),
+            source: 'n-a',
+            target: n.id,
+            origin: 'operator',
+            // To the left the arrow is made with the elbow line, so that a flow reads level.
+            ...(key === 'ArrowLeft' ? { props: { style: { line: 'elbow' } } } : {})
+          }))
+        )
+        await focusPane()
+        await page.keyboard.press('Control+z')
+        expect(await boardNow(), 'one undo takes shapes and arrows').toEqual(before)
+        await page.keyboard.press('Control+Shift+z')
+        expect(await boardNow(), 'one redo makes them again').toEqual(made)
+        await settled()
+      })
+    }
+
+    await test.step('the ghost: outline, line and head in the third text colour', async () => {
+      await showBoard(lone())
+      await select('n-a')
+      await oneGhost()
+      const colour = await rgb(await token('--color-text-3'))
+      await expect(pane().getByTestId('canvas-ghosts')).toHaveCSS('opacity', '0.55')
+      for (const part of ['canvas-ghost-outline', 'canvas-ghost-line', 'canvas-ghost-head']) {
+        const drawn = pane().getByTestId(part)
+        await expect(drawn, part).toHaveCSS('stroke', colour)
+        await expect(drawn, part).toHaveCSS('stroke-width', '1.5px')
+        await expect(drawn, part).toHaveCSS('fill', 'none')
+      }
+      await capture('next-step-one')
+      await page.keyboard.press('Escape')
+      await nothingMade(1)
+    })
+
+    await test.step('the ghost line is the arrow that gets made', async () => {
+      /** Points along a drawn path, on screen. */
+      /** Shapes the board takes the new arrows round. */
+      const crowded = shapeBoard(
+        [
+          node('n-a', 'box', 0, 0, 140, 60),
+          node('n-b', 'box', 236, 40, 140, 60),
+          node('n-c', 'ellipse', 260, -160, 120, 60),
+          node('n-d', 'box', -40, 150, 140, 60),
+          node('n-e', 'diamond', -300, -40, 140, 100)
+        ],
+        []
+      )
+      // On an empty board every ghost is the arrow that gets made, whichever way and however many.
+      const empty = (['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'] as const).flatMap((key) =>
+        ([1, 3, 6] as const).map((times) => [lone(), key, times] as const)
+      )
+      for (const [board, key, times] of [
+        ...empty,
+        [crowded, 'ArrowRight', 3],
+        [crowded, 'ArrowLeft', 3],
+        [crowded, 'ArrowDown', 3],
+        [crowded, 'ArrowUp', 3]
+      ] as (readonly [typeof BOARD, string, number])[]) {
+        await showBoard(board)
+        await select('n-a')
+        await page.keyboard.down('Control')
+        for (let i = 0; i < times; i++) await page.keyboard.press(key)
+        await expect(ghosts()).toHaveCount(times)
+        const shown: Point[][] = []
+        for (let i = 0; i < times; i++) {
+          shown.push(await along(pane().getByTestId('canvas-ghost-line').nth(i), 3000))
+        }
+        for (const line of await pane()
+          .getByTestId('canvas-ghost-line')
+          .evaluateAll((lines) => lines.map((line) => line.getAttribute('d')))) {
+          expect(line, `${key} × ${times}: a whole path`).not.toContain('NaN')
+        }
+        await page.keyboard.up('Control')
+        await expect(writer).toBeFocused()
+        await page.keyboard.press('Escape')
+        await settled()
+        await expect(
+          pane().locator('.x6-widget-transform'),
+          'no resize handles are left on the shape the arrows leave'
+        ).toHaveCount(0)
+        // On the crowded board some arrows are left to the library's search for a way round,
+        // which exists only once they are on the board: their ghosts are plain cornered lines.
+        if (board === crowded) continue
+        for (const [i, edge] of (await boardNow()).edges.entries()) {
+          // The made line stops short of the shape, under its head: it lies on the ghost's.
+          for (const point of await along(linePath(edge.id), 100)) {
+            const off = Math.min(...shown[i].map((p) => distance(p, point)))
+            expect(off, `${key} × ${times}, arrow ${i}`).toBeLessThanOrEqual(2)
+          }
+        }
+      }
+    })
+
+    await test.step('up to six, and another arrow key starts again', async () => {
+      await showBoard(lone())
+      await select('n-a')
+      await page.keyboard.down('Control')
+      for (let i = 0; i < 7; i++) await page.keyboard.press('ArrowRight')
+      await expect(ghosts()).toHaveCount(6)
+      await page.keyboard.press('ArrowLeft')
+      await ghostsAt([{ x: -236, y: 0 }], 'the other way')
+      await page.keyboard.press('Escape')
+      await nothingMade(1)
+      await expect(dirty).toHaveCount(0)
+      expect(await selectedIds(), 'Esc keeps the selection').toEqual(['n-a'])
+    })
+
+    await test.step('a held key is one press', async () => {
+      await showBoard(lone())
+      await select('n-a')
+      await page.keyboard.down('Control')
+      for (let i = 0; i < 3; i++) await page.keyboard.down('ArrowRight')
+      await expect(ghosts()).toHaveCount(1)
+      await page.keyboard.up('ArrowRight')
+      await page.keyboard.press('Escape')
+      await nothingMade(1)
+    })
+
+    await test.step('with no room, nothing shows and nothing is made', async () => {
+      await showBoard(
+        shapeBoard([node('n-a', 'box', 0, 0, 140, 60), node('n-w', 'box', 200, -10, 2300, 80)], [])
+      )
+      await select('n-a')
+      await page.keyboard.down('Control')
+      await page.keyboard.press('ArrowRight')
+      await expect(ghosts()).toHaveCount(0)
+      await nothingMade(2)
+      await expect(dirty).toHaveCount(0)
+    })
+
+    await test.step('inside the frame of the shape left, which grows', async () => {
+      const framed = shapeBoard([node('n-a', 'box', 0, 0, 140, 60)], [])
+      framed.nodes.unshift({
+        id: 'n-f',
+        shape: 'frame',
+        x: -18,
+        y: -34,
+        width: 176,
+        height: 112,
+        label: 'Phase',
+        origin: 'agent',
+        props: { around: ['n-a'] }
+      })
+      await showBoard(framed)
+      await select('n-a')
+      const before = await boardNow()
+      await page.keyboard.down('Control')
+      await page.keyboard.press('ArrowRight')
+      await page.keyboard.press('ArrowRight')
+      await expect(ghosts()).toHaveCount(2)
+      await page.keyboard.up('Control')
+      await expect(writer).toBeFocused()
+      await page.keyboard.press('Escape')
+      const made = await boardNow()
+      const frame = made.nodes[0] as unknown as Box & { props: { around: string[] } }
+      const added = made.nodes.filter((n) => n.id !== 'n-a' && n.id !== 'n-f').map((n) => n.id)
+      expect(frame.props.around).toEqual(['n-a', ...added])
+      // The new ones are 236..376 × -50..110: 18 beside and under them, 34 over.
+      expect([frame.x, frame.y, frame.width, frame.height]).toEqual([-18, -84, 412, 212])
+      await focusPane()
+      await page.keyboard.press('Control+z')
+      expect(await boardNow(), 'one undo takes the growth too').toEqual(before)
+    })
+
+    await test.step('anything else throws the ghosts away and does its own work', async () => {
+      await showBoard(lone())
+      await select('n-a')
+      await oneGhost()
+      const host = await boxOf(pane().getByTestId('diagram-canvas-host'))
+      await page.mouse.click(host.x + 20, host.y + host.height - 20)
+      await nothingMade(1)
+      expect(await selectedIds(), 'the press cleared the selection').toEqual([])
+
+      await select('n-a')
+      await oneGhost()
+      await page.keyboard.press('a')
+      await expect(ghosts()).toHaveCount(0)
+      await expect.poll(selectedIds).toEqual(['n-a'])
+      await nothingMade(1)
+
+      await oneGhost()
+      await page.keyboard.press('s')
+      await nothingMade(1)
+      await expect(dirty, 'ghosts are not unsaved work').toHaveCount(0)
+
+      // Something to take back: Ctrl+Z does it, and the ghosts are gone.
+      const was = await nodeBox('n-a')
+      await drag(centre(was), { x: centre(was).x, y: centre(was).y + 40 })
+      await expect(dirty).toBeVisible()
+      await focusPane()
+      await oneGhost()
+      await page.keyboard.press('z')
+      await nothingMade(1)
+      await expect.poll(async () => (await nodeBox('n-a')).y).toBeCloseTo(was.y, 0)
+
+      await oneGhost()
+      await pane()
+        .getByTestId('diagram-canvas-host')
+        .evaluate(() => {
+          ;(document.activeElement as HTMLElement).blur()
+        })
+      await nothingMade(1)
+
+      const write = (y: number): Promise<unknown> =>
+        mcp.call('draw_canvas', { folder, ops: [{ op: 'add_node', shape: 'box', x: 0, y }] })
+      // With unsaved work the pane does not redraw: the ghosts go all the same.
+      await focusPane()
+      await oneGhost()
+      await write(200)
+      await expect(ghosts()).toHaveCount(0)
+      await nothingMade(1)
+
+      await showBoard(lone())
+      await expect(cells).toHaveCount(1)
+      await select('n-a')
+      await oneGhost()
+      // Another place: an identical call is not applied twice.
+      await write(260)
+      await expect(cells).toHaveCount(2)
+      await nothingMade(2)
+    })
+
+    await test.step('with a name being written, the keys are the field’s', async () => {
+      await showBoard(lone())
+      await page.mouse.dblclick(...xy(centre(await nodeBox('n-a'))))
+      await expect(writer).toBeFocused()
+      await page.keyboard.down('Control')
+      await page.keyboard.press('ArrowRight')
+      await expect(ghosts()).toHaveCount(0)
+      await page.keyboard.up('Control')
+      await expect(writer).toBeFocused()
+      await expect(cells).toHaveCount(1)
+      await page.keyboard.press('Escape')
+    })
+
+    await test.step('a step out of view is scrolled to, at the same zoom', async () => {
+      await showBoard(lone())
+      const host = await boxOf(pane().getByTestId('diagram-canvas-host'))
+      const shape = await nodeBox('n-a')
+      await page.mouse.move(host.x + host.width / 2, host.y + host.height / 2)
+      // The shape ends 12 px from the right edge.
+      await page.mouse.wheel(-(host.x + host.width - 12 - shape.x - shape.width), 0)
+      await expect
+        .poll(async () => (await nodeBox('n-a')).x)
+        .toBeGreaterThan(host.x + host.width - shape.width - 20)
+      await select('n-a')
+      const scale = await viewScale()
+      await oneGhost()
+      expect((await nodeBox('n-a')).x, 'the ghost alone moves nothing').toBeGreaterThan(
+        host.x + host.width - shape.width - 20
+      )
+      await page.keyboard.up('Control')
+      await expect(writer).toBeFocused()
+      await settled()
+      const [chosen] = await selectedIds()
+      const made = await nodeBox(chosen)
+      const right = made.x + made.width
+      expect(right, 'just enough').toBeLessThanOrEqual(host.x + host.width)
+      expect(right, 'just enough').toBeGreaterThan(host.x + host.width - 16)
+      expect(await viewScale()).toBe(scale)
+      await page.keyboard.press('Escape')
+    })
+  })
+
+  test('next step to the left', async () => {
+    test.setTimeout(240_000)
+    const writer = pane().getByTestId('diagram-rename-input')
+    const cells = pane().locator('g.x6-node')
+    const elbow = { style: { line: 'elbow' } }
+    const select = async (id: string): Promise<void> => {
+      await page.mouse.click(...xy(centre(await nodeBox(id))))
+      await expect.poll(selectedIds).toEqual([id])
+    }
+    /** Ctrl and Left `times` times, Ctrl let go, and the name of the new shape closed. */
+    const leftward = async (times: number): Promise<void> => {
+      await page.keyboard.down('Control')
+      for (let i = 0; i < times; i++) await page.keyboard.press('ArrowLeft')
+      await page.keyboard.up('Control')
+      await expect(writer).toBeFocused()
+      await page.keyboard.press('Escape')
+      await settled()
+    }
+    /** The heights an arrow's line runs through: one for a straight, level line. */
+    const heights = (id: string): Promise<number[]> =>
+      linePath(id).evaluate((el) => {
+        const path = el as unknown as SVGPathElement
+        const total = path.getTotalLength()
+        return Array.from({ length: 41 }, (_, i) =>
+          Math.round(path.getPointAtLength((total * i) / 40).y)
+        ).filter((y, i, all) => all.indexOf(y) === i)
+      })
+
+    await test.step('from a box, an ellipse and a diamond', async () => {
+      for (const [shape, width, height] of [
+        ['box', 140, 60],
+        ['ellipse', 140, 60],
+        ['diamond', 160, 100]
+      ] as const) {
+        for (const times of [1, 2, 3, 6]) {
+          const what = `${times} from the ${shape}`
+          await showBoard(shapeBoard([node('n-a', shape, 0, 0, width, height)], []))
+          await select('n-a')
+          await page.keyboard.down('Control')
+          for (let i = 0; i < times; i++) await page.keyboard.press('ArrowLeft')
+          await expect(pane().getByTestId('canvas-ghost')).toHaveCount(times)
+          const shown: Point[][] = []
+          for (let i = 0; i < times; i++) {
+            const line = pane().getByTestId('canvas-ghost-line').nth(i)
+            shown.push(await along(line, 3000))
+          }
+          await page.keyboard.up('Control')
+          await expect(writer).toBeFocused()
+          await page.keyboard.press('Escape')
+          await settled()
+          const made = (await boardNow()).edges
+          // The two outer arrows of six would cross their neighbours as elbows.
+          expect(
+            made.map((e) => e.props),
+            what
+          ).toEqual(made.map((_, i) => (times === 6 && (i === 0 || i === 5) ? undefined : elbow)))
+          for (const [i, edge] of made.entries()) {
+            for (const point of await along(linePath(edge.id), 100)) {
+              const off = Math.min(...shown[i].map((p) => distance(p, point)))
+              expect(off, `${what}, arrow ${i}`).toBeLessThanOrEqual(2)
+            }
+          }
+          if (times === 1) expect(await heights(made[0].id), what).toHaveLength(1)
+        }
+      }
+    })
+
+    await test.step('a shape in the way keeps the arrow automatic', async () => {
+      await showBoard(
+        shapeBoard([node('n-a', 'box', 0, 0, 140, 60), node('n-w', 'box', -60, 20, 20, 20)], [])
+      )
+      await select('n-a')
+      await leftward(1)
+      expect((await boardNow()).edges.map((e) => e.props)).toEqual([undefined])
+    })
+
+    await test.step('a frame around the shape is not in the way', async () => {
+      await showBoard(
+        shapeBoard(
+          [
+            {
+              ...node('n-f', 'frame', -30, -40, 200, 130),
+              props: { around: ['n-a'] }
+            },
+            node('n-a', 'box', 0, 0, 140, 60)
+          ],
+          []
+        )
+      )
+      await select('n-a')
+      await leftward(1)
+      expect((await boardNow()).edges.map((e) => e.props)).toEqual([elbow])
+    })
+
+    await test.step('right, up and down stay automatic', async () => {
+      for (const key of ['ArrowRight', 'ArrowUp', 'ArrowDown']) {
+        await showBoard(shapeBoard([node('n-a', 'box', 0, 0, 140, 60)], []))
+        await select('n-a')
+        await page.keyboard.down('Control')
+        await page.keyboard.press(key)
+        await page.keyboard.up('Control')
+        await expect(writer).toBeFocused()
+        await page.keyboard.press('Escape')
+        await settled()
+        expect(
+          (await boardNow()).edges.map((e) => e.props),
+          key
+        ).toEqual([undefined])
+      }
+    })
+
+    await test.step('Elbow in the panel, and Automatic gives the loop back', async () => {
+      await showBoard(shapeBoard([node('n-a', 'box', 0, 0, 140, 60)], []))
+      await select('n-a')
+      await leftward(3)
+      await focusPane()
+      await page.keyboard.press('Control+z')
+      await expect(cells, 'one undo step').toHaveCount(1)
+      await page.keyboard.press('Control+Shift+z')
+      await expect(cells).toHaveCount(4)
+      const middle = (await boardNow()).edges[1]
+      const elbowed = await linePath(middle.id).getAttribute('d')
+      // Past the halfway turn, where no other arrow runs.
+      await page.mouse.click(...xy(await lineAt(middle.id, 0.8)))
+      await expect.poll(selectedIds).toEqual([middle.id])
+      await expect(pane().getByTestId('canvas-prop-line-elbow')).toHaveAttribute(
+        'aria-checked',
+        'true'
+      )
+      await pane().getByTestId('canvas-prop-line-auto').click()
+      await expect(linePath(middle.id)).not.toHaveAttribute('d', elbowed!)
+      expect((await boardNow()).edges[1].props).toBeUndefined()
+    })
+
+    await test.step('ten steps to the left read as one line, and stay so', async () => {
+      await showBoard(shapeBoard([node('n-a', 'box', 0, 0, 140, 60)], []))
+      await select('n-a')
+      for (let i = 0; i < 10; i++) await leftward(1)
+      const saved = await saveAndRead()
+      expect(saved.edges.map((e) => e.props)).toEqual(Array(10).fill(elbow))
+      await showBoard(saved as unknown as typeof BOARD)
+      expect((await boardNow()).edges.map((e) => e.props)).toEqual(Array(10).fill(elbow))
+      for (const theme of ['default-dark', 'light']) {
+        await useTheme(theme)
+        const level: number[] = []
+        for (const edge of saved.edges) level.push(...(await heights(edge.id)))
+        expect([...new Set(level)], theme).toHaveLength(1)
+        await pane().getByRole('button', { name: 'Fit to view', exact: true }).click()
+        await settled()
+        await capture(`flow10-left-${theme}`)
+      }
+      await useTheme('default-dark')
+    })
+  })
+
+  test('no next step with a menu or popover open', async () => {
+    const ghosts = (): Locator => pane().getByTestId('canvas-ghost')
+    const cells = pane().locator('g.x6-node')
+    const select = async (): Promise<void> => {
+      await showBoard(shapeBoard([node('n-a', 'box', 0, 0, 140, 60)], []))
+      await page.mouse.click(...xy(centre(await nodeBox('n-a'))))
+      await expect.poll(selectedIds).toEqual(['n-a'])
+    }
+    /** Ctrl and each arrow key shows nothing and makes nothing. */
+    const nothing = async (what: string): Promise<void> => {
+      for (const key of ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown']) {
+        await page.keyboard.down('Control')
+        await page.keyboard.press(key)
+        await expect(ghosts(), `${what}, ${key}`).toHaveCount(0)
+        await page.keyboard.up('Control')
+      }
+      await expect(cells, what).toHaveCount(1)
+    }
+
+    await test.step('the Export menu', async () => {
+      await select()
+      await pane().getByTestId('diagram-export').click()
+      await expect(page.getByRole('menu', { name: 'Export board' })).toBeVisible()
+      await nothing('the Export menu')
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('menu', { name: 'Export board' })).toHaveCount(0)
+    })
+
+    await test.step('the Properties panel of a narrow pane', async () => {
+      // Narrow enough for the panel to fold away into its button.
+      const narrow = await page.addStyleTag({
+        content: '[data-testid="diagram-pane"] { width: 320px !important; flex: none !important; }'
+      })
+      await select()
+      const toggle = pane().getByTestId('canvas-properties-toggle')
+      await toggle.click()
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+      await nothing('the open panel')
+      await toggle.click()
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      await page.keyboard.down('Control')
+      await page.keyboard.press('ArrowDown')
+      await expect(ghosts(), 'closed again').toHaveCount(1)
+      await page.keyboard.press('Escape')
+      await page.keyboard.up('Control')
+      await narrow.evaluate((el) => (el as HTMLElement).remove())
+    })
+  })
+
+  test('next step beside an open text', async () => {
+    test.setTimeout(180_000)
+    const props = {
+      text: [{ by: 'operator', body: 'A plan with a [link](https://example.com).' }],
+      links: [{ kind: 'url', ref: 'https://example.com', by: 'operator' }],
+      run: { model: 'sonnet', by: 'operator' }
+    }
+    const board = (): typeof BOARD =>
+      shapeBoard([{ ...node('n-a', 'box', 0, 0, 200, 80), props }], [])
+    const ghosts = (): Locator => pane().getByTestId('canvas-ghost')
+    const writer = pane().getByTestId('diagram-rename-input')
+    const cells = pane().locator('g.x6-node')
+    const sheet = pane().getByTestId('canvas-text-sheet')
+    const field = sheet.getByTestId('canvas-text-field')
+    const textButton = pane().locator('g.x6-node[data-cell-id="n-a"] [data-canvas-text-button]')
+    const press = async (target: Locator): Promise<void> => {
+      await page.mouse.click(...xy(centre(await boxOf(target))))
+    }
+    /** `n-a` selected, its text open over the board. */
+    const opened = async (): Promise<void> => {
+      await showBoard(board())
+      // Above the row: the box itself.
+      const a = await nodeBox('n-a')
+      await page.mouse.click(a.x + a.width / 2, a.y + a.height / 4)
+      await expect.poll(selectedIds).toEqual(['n-a'])
+      await press(textButton)
+      await expect(sheet).toBeVisible()
+    }
+    /** A press on the selected box: the keyboard is the board's again. */
+    const backToBoard = async (): Promise<void> => {
+      const a = await nodeBox('n-a')
+      await page.mouse.click(a.x + 12, a.y + a.height / 4)
+      await expect.poll(selectedIds).toEqual(['n-a'])
+    }
+
+    await test.step('with the keyboard in the sheet, the keys are the sheet’s', async () => {
+      await opened()
+      const inside: [string, Locator][] = [
+        ['the fold button', sheet.getByTestId('canvas-text-fold')],
+        ['a part', sheet.locator('[data-canvas-part="0"]')],
+        ['a link', sheet.getByRole('link', { name: 'link' })],
+        ['Write below', sheet.getByTestId('canvas-text-write')]
+      ]
+      for (const [what, target] of inside) {
+        await target.focus()
+        await expect(target, what).toBeFocused()
+        for (const key of ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown']) {
+          await page.keyboard.down('Control')
+          await page.keyboard.press(key)
+          await expect(ghosts(), `${what}, ${key}: no ghost`).toHaveCount(0)
+          await page.keyboard.up('Control')
+        }
+        await expect(cells, what).toHaveCount(1)
+        await expect(writer).toHaveCount(0)
+        await expect(target, `${what} keeps the keyboard`).toBeFocused()
+      }
+      await press(sheet.getByTestId('canvas-text-write'))
+      await expect(field).toBeFocused()
+      await page.keyboard.type('one two')
+      await page.keyboard.press('Control+ArrowLeft')
+      await expect(ghosts(), 'in the field: no ghost').toHaveCount(0)
+      await page.keyboard.type('X')
+      await expect(field, 'the caret went back a word').toHaveValue('one Xtwo')
+      await page.keyboard.press('Escape')
+    })
+
+    await test.step('with the keyboard back on the board, the gesture works', async () => {
+      await opened()
+      await backToBoard()
+      await expect(sheet).toBeVisible()
+      await page.keyboard.down('Control')
+      await page.keyboard.press('ArrowRight')
+      await expect(ghosts()).toHaveCount(1)
+      await expect(sheet, 'the first press throws nothing away').toBeVisible()
+      // From the outline, row included; the sheet floating there does not push it out.
+      const scale = await viewScale()
+      const box = await boxOf(pane().getByTestId('canvas-ghost-outline'))
+      expectNear(centre(box), await screenAt({ x: 396, y: 40 }), 1, 'the ghost')
+      expect(box.height).toBeCloseTo(80 * scale + 1.5, 0)
+      await page.keyboard.press('Escape')
+      await expect(ghosts()).toHaveCount(0)
+      await expect(sheet, 'Esc takes the ghost only').toBeVisible()
+      await page.keyboard.up('Control')
+
+      await page.keyboard.down('Control')
+      await page.keyboard.press('ArrowRight')
+      await page.keyboard.up('Control')
+      await expect(cells).toHaveCount(2)
+      await expect(writer).toBeFocused()
+      await expect(sheet, 'the text stays open').toContainText('A plan with a')
+      // The name is open where it can be seen, not under the sheet.
+      expect(
+        await writer.evaluate((el) => {
+          const r = el.getBoundingClientRect()
+          return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el
+        })
+      ).toBe(true)
+      await page.keyboard.press('Escape')
+      const made = (await boardNow()).nodes.filter((n) => n.id !== 'n-a')
+      expect(made).toEqual([
+        {
+          id: expect.any(String),
+          shape: 'box',
+          x: 296,
+          y: 0,
+          width: 200,
+          height: 80,
+          label: '',
+          origin: 'operator'
+        }
+      ])
+    })
+
+    await test.step('undo takes the new shapes first, then the text', async () => {
+      await opened()
+      await press(sheet.getByTestId('canvas-text-write'))
+      await page.keyboard.type('Written before the step.')
+      await page.keyboard.press('Control+Enter')
+      await expect(sheet).toContainText('Written before the step.')
+      const written = await boardNow()
+      await backToBoard()
+      await page.keyboard.down('Control')
+      await page.keyboard.press('ArrowDown')
+      await page.keyboard.up('Control')
+      await expect(writer).toBeFocused()
+      await page.keyboard.press('Escape')
+      await focusPane()
+      await page.keyboard.press('Control+z')
+      expect(await boardNow(), 'the new shape goes, the text stays').toEqual(written)
+      await expect(sheet).toContainText('Written before the step.')
+      await page.keyboard.press('Control+z')
+      await expect(sheet).not.toContainText('Written before the step.')
+      expect((await boardNow()).nodes).toEqual(board().nodes)
     })
   })
 })
@@ -3294,6 +4035,9 @@ async function expectOneStep(before: SavedDoc): Promise<void> {
   expect(await boardNow(), 'one undo takes it all back').toEqual(before)
   await page.keyboard.press('Control+Shift+z')
   expect(await boardNow(), 'one redo makes it again').toEqual(after)
+  // The file is written from the graph; the line is drawn a frame later, and the next press
+  // must read the new one.
+  await settled()
 }
 
 // ── The pane ──────────────────────────────────────────────────────────────────
@@ -3517,6 +4261,21 @@ const nodeBox = (id: string): Promise<Box> =>
 const centre = (b: Box): Point => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 })
 const xy = (p: Point): [number, number] => [p.x, p.y]
 const distance = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.y - b.y)
+
+/** `count` steps along a drawn path, in screen pixels from the board's origin: a scroll moves none. */
+const along = async (drawn: Locator, count: number): Promise<Point[]> => {
+  const origin = await screenAt({ x: 0, y: 0 })
+  const points = await drawn.evaluate((el, samples) => {
+    const path = el as unknown as SVGPathElement
+    const m = path.getScreenCTM()!
+    const total = path.getTotalLength()
+    return Array.from({ length: samples + 1 }, (_, i) => {
+      const p = path.getPointAtLength((total * i) / samples)
+      return { x: p.x * m.a + p.y * m.c + m.e, y: p.x * m.b + p.y * m.d + m.f }
+    })
+  }, count)
+  return points.map((p) => ({ x: p.x - origin.x, y: p.y - origin.y }))
+}
 
 /** How far `p` is outside the rectangle `b`. */
 const outsideBy = (p: Point, b: Box): number =>

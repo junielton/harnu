@@ -187,7 +187,7 @@ describe('CanvasToolbar', () => {
   it('shows the hint for the active tool until that tool has been used', async () => {
     const w = mountBar({ tool: 'select' })
     const hint = (): string => w.find('[data-testid="canvas-tool-hint"]').text()
-    expect(hint()).toBe('Drag to select · Space+drag to pan')
+    expect(hint()).toBe('Drag to select · Space+drag to pan · Ctrl+arrow adds the next step')
     await w.setProps({ used: new Set<CanvasTool>(['select']) })
     expect(w.find('[data-testid="canvas-tool-hint"]').exists()).toBe(false)
     await w.setProps({ tool: 'arrow' })

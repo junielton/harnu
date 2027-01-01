@@ -6879,8 +6879,9 @@ the zoom cluster: `bg-surface`, 1px `--border`, `--shadow-pop`, `--radius`.
   3px from its right edge (`bottom-px`, `right-[3px]`), so it clears the glyph.
 - Lock pressed: closed padlock, `text-accent`. Lock idle: open padlock.
 - **One muted hint line** under the bar for the active tool (`--text-4`, 11px), e.g.
-  Select: "Drag to select · Space+drag to pan". It hides once that tool has been used
-  successfully in the pane's lifetime.
+  Select: "Drag to select · Space+drag to pan · Ctrl+arrow adds the next step" (`⌘` on macOS,
+  see "Next step from the keyboard"). It hides once that tool has been used successfully in the
+  pane's lifetime.
 - **Narrow panes.** The canvas is a helper pane and can be ~320px wide. The bar never
   overlaps the zoom cluster and never clips: below the width where both fit on one row,
   the bar drops to a second row under the zoom cluster, left-aligned. Below the width where
@@ -7162,9 +7163,12 @@ none of it is saved or appears in a picture or an export.
   - _Bending._ Dragging a dot between two points adds a bend, dragging a bend moves it by as much
     as the pointer moves. A bend released within 6px of the straight line between its neighbours is
     removed, and so is a double-clicked one. At most 20; at the limit the dots between bends are
-    not shown. A double-click on a filled dot, or on the dot of a run that was not moved, does
-    nothing and opens no text. A dot is double-clicked only when it was
-    there for the first press: on an arrow that press selects, the double-click writes.
+    not shown.
+  - _Double-click on a dot._ On a dot with something to undo (a bend, or a moved run) it undoes
+    it. On any other dot along the line (a filled one, or the dot of a run nobody moved) it writes,
+    as a double-click beside the dot does; a drag from that dot still adds the bend or moves the
+    run. A bend or a moved run is undone only when its dot was there for the first press: on an
+    arrow that press selects, the double-click writes.
   - _Moving a run._ The run follows the pointer. An arrow with no runs first takes the ones it is
     drawn with, less the first and the last. Within 6px of the next run the same way it takes that
     place and the two become one. A double-click on the dot of a moved run takes it out; with no
@@ -7175,8 +7179,8 @@ none of it is saved or appears in a picture or an export.
     An arrow with no label stores none. Removing the last bend or run keeps it.
   - _One undo step_ for each drag and each double-click. While it runs the arrow is a preview;
     `Esc`, a lost release, a release outside the pane, a tool switch and a window blur put it
-    back. While a bend, a run or an end is dragged, `Enter`, `Delete`, `Backspace` and the
-    clipboard keys do nothing and the drag goes on.
+    back. While a bend, a run or an end is dragged, or an arrow is drawn click by click,
+    `Enter`, `Delete`, `Backspace` and the clipboard keys do nothing and the gesture goes on.
 - **Aim.** While an end is dragged or an arrow is drawn, the shape that would take it lights its
   outline: 2px `--accent` over an 8px band of `--accent` at 28% opacity. A shape is in reach under
   the pointer and up to 24px outside its drawn outline (the empty corner of a diamond is outside
@@ -7193,6 +7197,47 @@ none of it is saved or appears in a picture or an export.
   was on, outside the pane), or on `Esc`, the end goes back and there is nothing to undo.
 - **Drawing an arrow** (Arrow tool, or a port in Select) aims the same way. In the Arrow tool the
   shape that would start the arrow also lights before the press.
+
+**Next step from the keyboard.** In Select, with exactly one shape selected (not a frame, not
+an arrow), `Ctrl` (`⌘` on macOS) and an arrow key shows a **ghost** of the next shape that way,
+already joined to it by an arrow. Releasing `Ctrl` makes it. It is the only gesture that makes a
+shape together with its arrow. The places are pure geometry (`canvas/canvas-next-step.ts`), the
+gesture is `composables/useCanvasNextStep.ts`, and `CanvasArrowOverlay.vue` draws the ghosts, so
+none of them is saved, marks the board unsaved or appears in a picture or an export.
+
+- **Ghost.** The new shape's outline, the line the board's router would give the new arrow
+  (`previewRoutes`, `canvas-routing.ts`) and a head of two strokes 9px long: 1.5px, `--text-3`,
+  the whole ghost at 55% opacity, no fill. The stroke and the head are screen pixels; place and
+  size are the board's and follow the zoom. The ghost's line is the one the arrow is made with,
+  with one exception: an automatic arrow for which the router finds no way that crosses neither a
+  shape nor a frame's name (the other new shapes count too) is left to the library's search,
+  whose path exists only once the arrow is on the board. Its ghost is a plain cornered line and
+  can differ from the arrow.
+- **Place**, in board units: 96 from the shape in the direction of travel, 40 between the ghosts
+  of a row, and the row centred on the shape, the first one topmost or leftmost.
+- **Count.** One press is one ghost, up to 6. The repeats of a held key are ignored. Another arrow
+  key starts again, with one, in that direction.
+- **Room.** A ghost never comes within 8 of a shape (by its box; a frame is not a shape, and the
+  one it leaves does not count). The row steps further out, as one, by its own size in the
+  direction of travel plus 40, up to 12 times. With no room the press changes nothing.
+- **The new shape** has the kind and size of a box or an ellipse; from anything else it is a box
+  of 160 × 56. No text, icon or style. Its arrow is a plain one, as if drawn by hand, except to
+  the left.
+- **To the left** the arrow takes the `elbow` line ("Arrow lines"), so that a flow reads level:
+  out of the left side, into the right side. One whose elbow would not, or would cross a shape
+  other than its two ends and the frames around them, stays automatic.
+- **Release.** The shapes, their arrows and the growth of a frame are one undo step; the first
+  new shape is selected and its name opens for typing. Every frame that names the source shape
+  names the new ones too and grows to hold them (18 around, 34 on top); it never shrinks. When
+  the first new shape would be out of sight (off the board, or under the toolbar, the zoom
+  buttons or the Properties panel), the board scrolls just enough to show it. Zoom is unchanged.
+- **Giving it up.** `Esc`, the pane or the window losing focus, a mouse press on the pane, any
+  other key, a redraw or a session's write throws the ghosts away and then does its own work.
+- **Not offered** in another tool, with a text field, a menu or a popover open, with the keyboard in the
+  open text of a box, while a mouse button is held or an arrow is being drawn, and with anything
+  but one shape selected: the keys then do what they did before, which on the board is nothing.
+- **Beside an open text** the gesture works once the keyboard is back on the board: the sheet
+  stays open, and the ghosts keep clear of shapes, not of the sheet floating over them.
 
 **Board look (canvas map S-2).** A board drawn by a session reads as a picture: boxes with an
 icon and a subtitle, frames around phases, arrows that go around things, labels in pills and a

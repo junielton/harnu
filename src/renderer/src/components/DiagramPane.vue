@@ -18,6 +18,7 @@ import CanvasToolbar from './CanvasToolbar.vue'
 import CanvasExportMenu from './CanvasExportMenu.vue'
 import CanvasTextSheet from './CanvasTextSheet.vue'
 import { useCanvasExport } from '../composables/useCanvasExport'
+import { useCanvasNextStep } from '../composables/useCanvasNextStep'
 import { useCanvasSheet } from '../composables/useCanvasSheet'
 import CanvasPropertiesPanel from './CanvasPropertiesPanel.vue'
 import CanvasArrowOverlay from './CanvasArrowOverlay.vue'
@@ -26,6 +27,7 @@ import { useThemeStore } from '../stores/theme'
 import { useUiStore } from '../stores/ui'
 import { useCanvasSelection } from '../composables/useCanvasSelection'
 import { useCanvasRename } from '../composables/useCanvasRename'
+import { useCanvasChromePlacement } from '../composables/useCanvasChromePlacement'
 import { useCanvasScroll } from '../composables/useCanvasScroll'
 import { useCanvasClipboard } from '../composables/useCanvasClipboard'
 import type { CanvasPasteRefusal } from '../../../main/canvas-paste'
@@ -84,8 +86,6 @@ import {
   mergeCanvasStyle,
   panelValues,
   sharedStyleOptions,
-  stylePanelCollapsed,
-  stylePanelTop,
   styleKeysFor,
   styleOptionsFor,
   type CanvasStyleKey,
@@ -99,7 +99,6 @@ import {
   nodeIntent,
   selectTool,
   toggleLock,
-  toolbarNeedsOwnRow,
   type CanvasTool,
   type ToolState
 } from './canvas/canvas-tools'
@@ -417,6 +416,12 @@ function takenIds(): Set<string> {
   return g ? takenCellIds(g.getCells()) : new Set()
 }
 
+/** For an add that may fail: note whether there is unsaved work; the call returned puts it back. */
+function holdUnsaved(): () => void {
+  const unsaved = dirty.value
+  return () => void (dirty.value = unsaved)
+}
+
 /** A node of the document as the X6 cell to add, in the palette and images in force now. */
 function toCell(node: CanvasNode): X6CellSpec {
   return toX6Node(node, palette, images.value)
@@ -597,6 +602,33 @@ const arrows = useCanvasArrows({
 })
 const { overlay: arrowOverlay, cursor: arrowCursor } = arrows
 
+const nextStep = useCanvasNextStep({
+  graph,
+  bodyEl,
+  free: () =>
+    state.value.status === 'ready' &&
+    activeTool.value === 'select' &&
+    rename.value === null &&
+    iconPicker.value === null &&
+    // In the open text of a box the keys are the sheet's.
+    !boxText.holdsFocus() &&
+    !gestures.inFlight() &&
+    !arrows.inFlight(),
+  selectedIds,
+  kindOf: nodeKind,
+  palette: () => palette,
+  toCell,
+  takenIds,
+  selectOnly,
+  holdUnsaved,
+  startRename: text.startRename,
+  covers: () => [
+    clusterEl.value,
+    toolbarEl.value?.querySelector('[role="toolbar"]'),
+    rootEl.value?.querySelector('[data-canvas-chrome]')
+  ]
+})
+
 function onBodyPress(ev: MouseEvent): void {
   onBodyMouseDownCapture(ev)
   arrows.onPress(ev)
@@ -651,10 +683,7 @@ const clipboard = useCanvasClipboard({
   toCell,
   toEdgeCell: (edge) => toX6Edge(edge, palette),
   selectOnly,
-  holdUnsaved: () => {
-    const unsaved = dirty.value
-    return () => void (dirty.value = unsaved)
-  },
+  holdUnsaved,
   onRefused: (reason) => ui.pushToast({ kind: 'danger', title: t(PASTE_REFUSED[reason]) }),
   onLeftOut: (n) =>
     ui.pushToast({ kind: 'warning', title: t('diagramPane.clipboard.leftOut', { n }) })
@@ -694,11 +723,20 @@ useCanvasKeys({
 const styleRevision = ref(0)
 /** Collapsed form only: whether the `palette` button has opened the panel. */
 const panelOpen = ref(false)
-/** The pane is too narrow for the panel beside a usable board. */
-const panelCollapsed = ref(false)
-/** Measured top offset, in px from the top of the body. */
-const panelTop = ref(stylePanelTop(0, false, 0))
-const panelRoom = ref<number | undefined>(undefined)
+const {
+  clusterEl,
+  toolbarEl,
+  toolbarOwnRow,
+  panelCollapsed,
+  panelTop,
+  panelRoom,
+  measureToolbar,
+  measureStylePanel
+} = useCanvasChromePlacement({
+  bodyEl,
+  ready: () => state.value.status === 'ready',
+  placeIcons: () => placeIcons()
+})
 
 /** What a cell is in the selection maths: its node kind, or {@link EDGE_STYLE_KIND} for an arrow. */
 function cellKind(cell: Cell): string {
@@ -916,6 +954,8 @@ async function draw(source: CanvasDocument, fit = false): Promise<void> {
   // a Save.
   cancelErase()
   endPlaceTextBatch()
+  // Ghosts were placed around the shapes that were there.
+  nextStep.discard()
   // A render REPLACES every cell, so it must never reach dirty tracking or the
   // undo stack: rebuilding the board is the pane's own bookkeeping, not an edit
   // the operator made and could take back.
@@ -1075,6 +1115,7 @@ async function handleCanvasChanged(payload: { path: string; writerId?: string })
   if (payload.path !== filePath.value) return
   // The echo of this pane's own Save — it already holds exactly what it wrote.
   if (payload.writerId === writerId) return
+  nextStep.discard()
   if (unsaved.value) {
     staleOnDisk.value = true
     return
@@ -1236,74 +1277,6 @@ const { exporting, exportBoard } = useCanvasExport({
   dirname,
   basename
 })
-
-// ── Toolbar placement (design.md §6 "Diagram pane → Toolbar") ────────────
-const clusterEl = ref<HTMLElement | null>(null)
-const toolbarEl = ref<HTMLElement | null>(null)
-/** The pane is too narrow for bar and zoom cluster on one row. */
-const toolbarOwnRow = ref(false)
-
-/**
- * Measured on the body's existing ResizeObserver: the bar is centred, and drops
- * to its own row under the zoom cluster once its left edge would come within
- * 8px of the cluster. The BAR is measured, not the hint under it, so the hint
- * appearing or hiding never flips the row.
- */
-function measureToolbar(): void {
-  try {
-    const box = bodyEl.value
-    const cluster = clusterEl.value
-    const bar = toolbarEl.value?.querySelector<HTMLElement>('[role="toolbar"]')
-    if (!box || !cluster || !bar) return
-    toolbarOwnRow.value = toolbarNeedsOwnRow(
-      box.clientWidth,
-      bar.offsetWidth,
-      cluster.offsetLeft + cluster.offsetWidth
-    )
-  } finally {
-    // AFTER the row write, on every path: the `nextTick` inside then chains behind
-    // the re-render that write queued, so the panel measures the toolbar where it
-    // now sits rather than where it was (it would overlap a freshly own-row bar).
-    measureStylePanel()
-  }
-}
-watch(
-  () => state.value.status,
-  async (status) => {
-    if (status !== 'ready') return
-    await nextTick()
-    measureToolbar()
-  }
-)
-
-/**
- * The properties panel's slot (design.md §6): collapsed below 384px of pane, and
- * 8px under the zoom cluster — or under the toolbar once it has its own row. The
- * width is read now; the top after a tick. Callers that change `toolbarOwnRow`
- * must call this AFTER that write (see `measureToolbar`): Vue's `nextTick` then
- * resolves after the re-render the write queued, so the toolbar's offsets are
- * its new ones. A body with no layout (0 wide) collapses nothing: there is no
- * width to judge by.
- */
-function measureStylePanel(): void {
-  const box = bodyEl.value
-  if (box && box.clientWidth > 0) panelCollapsed.value = stylePanelCollapsed(box.clientWidth)
-  void nextTick(() => {
-    const cluster = clusterEl.value
-    if (!cluster) return
-    const bar = toolbarEl.value
-    panelTop.value = stylePanelTop(
-      cluster.offsetTop + cluster.offsetHeight,
-      toolbarOwnRow.value,
-      bar ? bar.offsetTop + bar.offsetHeight : 0
-    )
-    // The panel ends 12px above the pane's bottom and scrolls past that.
-    const height = box?.clientHeight ?? 0
-    panelRoom.value = height > 0 ? Math.max(0, height - panelTop.value - 12) : undefined
-    // After the panel has moved: the icon popover stands beside its button.
-    void nextTick(placeIcons)
-  })
-}
 
 // ── Keyboard ──────────────────────────────────────────────────────────────
 function focusBody(): void {
@@ -1532,7 +1505,7 @@ useFocusRegion(props.pane.id, rootEl, {
       ></div>
 
       <!-- The dots of the selected arrow and what a dragged end is aimed at. -->
-      <CanvasArrowOverlay :data="arrowOverlay" />
+      <CanvasArrowOverlay :data="arrowOverlay" :ghosts="nextStep.ghosts.value" />
 
       <!-- Inline rename. Positioned over the node itself rather than in a
            dialog: renaming a box is a one-word edit, and moving the operator's

@@ -11,6 +11,7 @@ import {
 } from '../components/canvas/canvas-clipboard'
 import type { ResolvedImages, X6CellSpec } from '../components/canvas/canvas-cells'
 import { DUPLICATE_OFFSET } from '../components/canvas/canvas-edit'
+import { addInOneStep, asOneStep } from '../components/canvas/canvas-one-step'
 import { isCanvasFrame } from '../components/canvas/canvas-graph'
 import { resolveImages } from '../components/canvas/canvas-images'
 import { isOverBoard } from '../components/canvas/canvas-scroll'
@@ -60,25 +61,6 @@ interface Run {
   entry: string
   first: Point
   count: number
-}
-
-/**
- * One undo step around `change`, closed also when it throws. X6 does not close a batch of its own
- * that something threw inside, so one stop can leave the history's deeper than it was: stop until
- * it is back. A batch already open, as a drag's is, stays open and takes this one into it.
- */
-function asOneStep(g: Graph, name: string, change: () => void): void {
-  const history = g.getPlugin('history') as unknown as
-    { batchCommands?: unknown; batchLevel: number } | undefined
-  const depth = (): number => (history?.batchCommands ? history.batchLevel + 1 : 0)
-  const before = depth()
-  g.startBatch(name)
-  try {
-    change()
-  } finally {
-    do g.stopBatch(name)
-    while (depth() > before)
-  }
 }
 
 const isTextField = (el: EventTarget | null): boolean =>
@@ -173,22 +155,16 @@ export function useCanvasClipboard(options: CanvasClipboardOptions): {
 
   /** Add the copies as one undo step: all of them, or none and the board as it was. */
   function addCells(g: Graph, nodes: X6CellSpec[], edges: X6CellSpec[]): void {
-    const steps = g.getUndoStackSize()
-    const restore = options.holdUnsaved()
-    try {
-      asOneStep(g, 'harnu-paste', () => {
-        for (const node of nodes) g.addNode(node)
-        for (const edge of edges) g.addEdge(edge)
-      })
-    } catch (err) {
-      // What the history saw it takes back itself; what threw before it saw it goes unrecorded.
-      if (g.getUndoStackSize() > steps) g.undoAndCancel()
-      g.disableHistory()
-      for (const cell of [...edges, ...nodes]) g.removeCell(cell.id as string)
-      g.enableHistory()
-      restore()
-      throw err
-    }
+    addInOneStep(g, 'harnu-paste', options.holdUnsaved, (added) => {
+      for (const node of nodes) {
+        added.push(node.id as string)
+        g.addNode(node)
+      }
+      for (const edge of edges) {
+        added.push(edge.id as string)
+        g.addEdge(edge)
+      }
+    })
   }
 
   /** Ask for the copies and add what comes back, as one undo step, selected and on top. */
