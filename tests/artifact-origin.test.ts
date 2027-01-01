@@ -3,10 +3,18 @@
  * Artifacts S-2 ("Show the owner"): the rules behind the owner icon, the terminal seal and the owner's mark on
  * a session tab (docs/specs/2026-12-30-artifacts/spec.md).
  */
-import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi, beforeAll } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { bootShell, fakeApi, resetShell, settle, type ShellEnv } from './helpers/tab-shell-env'
+import {
+  bootShell,
+  fakeApi,
+  resetShell,
+  settle,
+  type ShellEnv,
+  loadShell,
+  SHELL_LOAD_TIMEOUT
+} from './helpers/tab-shell-env'
 
 vi.mock('@xterm/xterm', async () => ({
   Terminal: (await import('./helpers/tab-shell-env')).FakeTerminal
@@ -150,6 +158,14 @@ function grounds(theme: string): Record<string, Rgb> {
 
 const worst = (theme: string, mark: Rgb): number =>
   Math.min(...Object.values(grounds(theme)).map((g) => contrast(mark, g)))
+
+// The shell's first load can outlast a test's timeout (see `loadShell`).
+beforeAll(async () => {
+  await loadShell()
+  await import('../src/main/adapter-router-ipc')
+  await import('../src/main/tab-layouts-store')
+  await import('../src/renderer/src/stores/command-dispatch')
+}, SHELL_LOAD_TIMEOUT)
 
 describe('contrast in every theme', () => {
   it('measures the thirteen themes of the app', () => {
@@ -383,7 +399,7 @@ describe('a session of another provider', () => {
       async () => {
         terminal('s1').querySelector<HTMLElement>('[data-testid="terminal-seal"]')!.click()
         await settle()
-        document.querySelector<HTMLElement>('[data-seal-goto]')!.click()
+        document.querySelector<HTMLElement>('[data-goto-owner]')!.click()
       }
     ]
   ]

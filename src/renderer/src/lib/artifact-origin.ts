@@ -2,29 +2,35 @@
  * Who opened an artifact (spec docs/specs/2026-12-30-artifacts, "Owner icon" and design.md §6): the rules shared
  * by the pane bar's owner icon, the terminal seal and the mark on a session's tab.
  */
-import { computed, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { useI18n } from 'vue-i18n'
-import { isArtifactTarget, type ArtifactTarget } from '../../../shared/artifact-rule'
 import { useSessionsStore } from '../stores/sessions'
 import { sessionTitle } from './session-label'
 import { useTabsStore } from '../stores/tabs'
 import { useUiStore } from '../stores/ui'
 import { canResume } from './provider-gates'
 import { sessionTabOf } from './tab-groups'
-import { groupsInOrder, type Tab, type TabLayout } from './tab-layout'
+import { groupsInOrder } from './tab-layout'
+import { agentOpened, artifactTargetOf } from './artifacts-view'
 import { folderOnScreen } from './tab-sync'
+
+// The pure tab rules live in `artifacts-view`: the artifacts store reads them without reaching the terminal.
+export {
+  agentOpened,
+  artifactKind,
+  artifactTabs,
+  artifactTabsOf,
+  artifactTargetOf,
+  type ArtifactTab
+} from './artifacts-view'
+export type { ArtifactKind } from '../../../shared/artifacts'
 
 /** Against the selected session: it is its owner, another session is, or nobody is proven. */
 export type OwnerState = 'mine' | 'other' | 'unknown'
 
 /** `open`: a process; `parked`: none, wakes when selected; `closed`: no tab either; `lost`: no longer listed. */
 export type OwnerPresence = 'open' | 'parked' | 'closed' | 'lost'
-
-/** An agent opened this tab, or opened its target again. A tab only the operator opened has no owner to show. */
-export function agentOpened(tab: Pick<Tab, 'openedBy' | 'openedAt' | 'ownerSessionId'>): boolean {
-  return !!tab.ownerSessionId || tab.openedBy === 'agent' || tab.openedAt !== undefined
-}
 
 export function ownerState(
   owner: string | null | undefined,
@@ -43,57 +49,6 @@ export function ownerPresence(facts: {
   if (!facts.listed) return 'lost'
   if (facts.live) return 'open'
   return facts.parked || facts.hasTab ? 'parked' : 'closed'
-}
-
-/** What a tab shows, as the artifact rule reads it. `null` for a kind that is never a thing to look at. */
-export function artifactTargetOf(
-  tab: Pick<Tab, 'kind' | 'target' | 'payload'>
-): ArtifactTarget | null {
-  switch (tab.kind) {
-    case 'file':
-      return tab.target ? { type: 'file', path: tab.target } : null
-    case 'canvas':
-      return { type: 'canvas' }
-    case 'walk':
-      return { type: 'walk' }
-    case 'browser':
-      return { type: typeof tab.payload?.pagePath === 'string' ? 'page' : 'site' }
-    default:
-      return null
-  }
-}
-
-export type ArtifactKind = 'doc' | 'image' | 'canvas' | 'page' | 'walk'
-
-export function artifactKind(tab: Pick<Tab, 'kind' | 'target'>): ArtifactKind {
-  if (tab.kind === 'canvas' || tab.kind === 'walk') return tab.kind
-  if (tab.kind === 'browser') return 'page'
-  return /\.(png|jpe?g|gif|svg|webp|bmp|ico)$/i.test(tab.target ?? '') ? 'image' : 'doc'
-}
-
-export interface ArtifactTab {
-  folder: string
-  layout: TabLayout
-  tab: Tab
-}
-
-/** The artifact tabs `sessionId` owns, in every folder, each folder's in strip order. */
-export function artifactTabsOf(
-  layouts: Record<string, TabLayout>,
-  sessionId: string
-): ArtifactTab[] {
-  const out: ArtifactTab[] = []
-  for (const [folder, layout] of Object.entries(layouts)) {
-    for (const group of groupsInOrder(layout)) {
-      for (const id of group.tabOrder) {
-        const tab = layout.tabs[id]
-        if (tab?.ownerSessionId !== sessionId || !agentOpened(tab)) continue
-        const target = artifactTargetOf(tab)
-        if (target && isArtifactTarget(target)) out.push({ folder, layout, tab })
-      }
-    }
-  }
-  return out
 }
 
 /**
@@ -144,7 +99,24 @@ export const useArtifactScreen = defineStore('artifact-screen', () => {
 export interface SessionLink {
   name: (id: string) => string
   presence: (id: string) => OwnerPresence
+  /**
+   * Whether a click on a link to this session would reach it, or `null` until its provider has answered: words
+   * promise a click only on `true`, and say it cannot be resumed only on `false`.
+   */
+  reachable: (id: string) => boolean | null
   goTo: (id: string) => Promise<void>
+}
+
+/** By session id, whether its provider can open it again. Filled as ids are asked about. */
+const resumable = reactive(new Map<string, boolean>())
+const askedResume = new Set<string>()
+
+function canResumeNow(id: string): boolean | null {
+  if (!askedResume.has(id)) {
+    askedResume.add(id)
+    void canResume(id).then((yes) => resumable.set(id, yes))
+  }
+  return resumable.get(id) ?? null
 }
 
 /** A session an artifact points at: its name, how it stands, and the one way to go to it. */
@@ -169,6 +141,12 @@ export function useSessionLink(): SessionLink {
     })
   }
 
+  function reachable(id: string): boolean | null {
+    const now = presence(id)
+    if (now === 'open') return true
+    return now === 'lost' ? false : canResumeNow(id)
+  }
+
   /**
    * Select the session. One with no process, parked or closed, is opened again only when its provider can resume
    * it: the rule a reply to it is held by.
@@ -179,5 +157,5 @@ export function useSessionLink(): SessionLink {
     else ui.pushToast({ kind: 'warning', title: t('artifactOwner.cannotResume') })
   }
 
-  return { name, presence, goTo }
+  return { name, presence, reachable, goTo }
 }

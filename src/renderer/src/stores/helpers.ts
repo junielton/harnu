@@ -54,6 +54,11 @@ export interface AddHelperOpts {
   preview?: boolean
   /** The session of an agent's open (ADR-0031). Absent: nobody is proven or declared. */
   ownerSessionId?: string
+  /**
+   * Artifacts S-4: the operator reopened a record from the index. The tab takes the record's session and id as an
+   * agent's open would, but it is the operator's action: it focuses and marks nothing.
+   */
+  reopen?: { sessionId: string | null; artifactId: string }
 }
 
 /** Who an agent's open made the owner of a pane, and when: saved on its tab. */
@@ -392,7 +397,8 @@ export const useHelpersStore = defineStore('helpers', () => {
     const agent = opts?.origin === 'agent' || (pane as { origin?: unknown }).origin === 'agent'
     paneListener?.opened(worktreePath, pane, {
       focus: !agent,
-      beside: !agent && pane.type === 'review-companion',
+      // A reopen from the artifacts index (S-4) stands beside the terminal it was asked from, never over it.
+      beside: !agent && (pane.type === 'review-companion' || !!opts?.reopen),
       mark: opts?.origin === 'agent',
       // An agent's file never takes the operator's preview (T3): it opens as a normal tab.
       preview: !agent && opts?.preview === true
@@ -404,8 +410,14 @@ export const useHelpersStore = defineStore('helpers', () => {
    * unknown; a terminal main spawned carries its owner on the pane already.
    */
   function stampOwner(pane: AnyHelperPane, opts?: AddHelperOpts): void {
-    if (opts?.origin !== 'agent') return
     const owned = pane as PaneOwner
+    if (opts?.reopen) {
+      owned.ownerSessionId = opts.reopen.sessionId
+      owned.openedAt = Date.now()
+      owned.artifactId = opts.reopen.artifactId
+      return
+    }
+    if (opts?.origin !== 'agent') return
     owned.ownerSessionId =
       opts.ownerSessionId ?? (isAgentTerminalPane(pane) ? pane.ownerSessionId : null)
     owned.openedAt = Date.now()
@@ -962,8 +974,9 @@ export const useHelpersStore = defineStore('helpers', () => {
   ): string {
     const held = byWorktree.value.get(worktreePath)?.panes.find((p) => p.id === spec.paneId)
     if (held) {
-      // An agent showed something in a pane that exists: main tells us again, with the caller of now.
-      if (opts?.origin === 'agent') {
+      // An agent showed something in a pane that exists: main tells us again, with the caller of now. So does a
+      // reopen from the index, for the pane a page already has.
+      if (opts?.origin === 'agent' || opts?.reopen) {
         patchBrowserPayload(held.id, (saved) => ({
           ...saved,
           ownerSessionId: spec.ownerSessionId

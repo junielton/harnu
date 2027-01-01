@@ -78,6 +78,18 @@ export interface ArtifactStore {
   read(): Promise<ArtifactRecord[]>
   /** For each ask: its id when a record has it, else the id of its source's record, else `null`. */
   match(asks: readonly MatchAsk[]): Promise<Array<string | null>>
+  /** The record was looked at. Nothing is written when it already was. */
+  seen(id: string): Promise<void>
+  /** Copy the source again when its size or mtime moved. A reopen, not a publish: `rev` stays. */
+  refresh(id: string): Promise<void>
+  /**
+   * Move the artifact's directory, record and snapshot together, with `trash`. Nothing is removed when `trash`
+   * fails. The source file and a walk are not the store's, and stay.
+   */
+  remove(
+    id: string,
+    trash: (dir: string) => Promise<void>
+  ): Promise<{ ok: true } | { ok: false; error: 'NOT_FOUND' | 'TRASH_UNAVAILABLE' }>
 }
 
 export interface MatchAsk {
@@ -453,6 +465,37 @@ async function writeSnapshot(artifactDir: string, copies: readonly Copy[]): Prom
   await rawRm(next, { recursive: true, force: true })
 }
 
+/** Copy `file`, as far as `rule` allows, into `artifactDir`, or drop the old copy of one too big to keep. */
+async function takeSnapshot(
+  rule: CopyRule,
+  args: {
+    artifactDir: string
+    id: string
+    file: string
+    kind: ArtifactRecord['kind']
+    size: number
+    source: NonNullable<ArtifactRecord['source']>
+    dataFile?: string
+  }
+): Promise<{ snapshot: string | null; partial: boolean }> {
+  const { artifactDir, id, file, kind, size, source } = args
+  await mkdirDataDir(artifactDir)
+  if (size > MAX_SNAPSHOT_BYTES) {
+    await rawRm(join(artifactDir, 'files'), { recursive: true, force: true })
+    return { snapshot: null, partial: false }
+  }
+  let copies: Copy[] = [{ from: file, to: [basename(file)] }]
+  let partial = false
+  if (kind === 'canvas') copies = await canvasCopies(rule, file)
+  if (kind === 'page') {
+    const root = source.worktree
+    const dataFile = args.dataFile ?? sidecarPath(root, source.path)
+    ;({ copies, partial } = await pageCopies(rule, root, file, size, dataFile))
+  }
+  await writeSnapshot(artifactDir, copies)
+  return { snapshot: [id, 'files', ...copies[0]!.to].join('/'), partial }
+}
+
 /* ---- Where a file belongs ---------------------------------------------------------------------- */
 
 /** The checkout that holds `dir` (the nearest directory with a `.git` entry), or `null`. */
@@ -638,22 +681,16 @@ export function createArtifactStore(
           const kind = artifactKindOfFile(file)
           const rule = await copyRule(file, input.worktree)
           if (!(await rule.may(file))) return null
-          const artifactDir = await recordDir(at.dir, id)
-          let snapshot: string | null = null
-          let partial = false
-          if (st.size <= MAX_SNAPSHOT_BYTES) {
-            let copies: Copy[] = [{ from: file, to: [basename(file)] }]
-            if (kind === 'canvas') copies = await canvasCopies(rule, file)
-            if (kind === 'page') {
-              const root = at.source!.worktree
-              const dataFile = input.target.dataFile ?? sidecarPath(root, at.source!.path)
-              ;({ copies, partial } = await pageCopies(rule, root, file, st.size, dataFile))
-            }
-            await writeSnapshot(artifactDir, copies)
-            snapshot = [id, 'files', ...copies[0]!.to].join('/')
-          } else {
-            await rawRm(join(artifactDir, 'files'), { recursive: true, force: true })
-          }
+          await recordDir(at.dir, id)
+          const { snapshot, partial } = await takeSnapshot(rule, {
+            artifactDir: join(at.dir, id),
+            id,
+            file,
+            kind,
+            size: st.size,
+            source: at.source!,
+            dataFile: input.target.dataFile
+          })
           content = {
             kind,
             title: await titleOf(file, kind),
@@ -700,7 +737,73 @@ export function createArtifactStore(
     })
   }
 
-  return { dir: own, reserveId, record, read, match }
+  /** Run `job` on the record of `id`, in the store's queue. */
+  const onRecord = <T>(
+    id: string,
+    job: (known: ArtifactRecord | undefined, records: ArtifactRecord[]) => Promise<T>
+  ): Promise<T> =>
+    queued(own, async () => {
+      const records = await load(own)
+      return job(
+        records.find((r) => r.id === id),
+        records
+      )
+    })
+
+  const replace = async (next: ArtifactRecord, records: ArtifactRecord[]): Promise<void> =>
+    writeRecord(
+      own,
+      next,
+      records.map((r) => (r.id === next.id ? next : r))
+    )
+
+  const seen = (id: string): Promise<void> =>
+    onRecord(id, async (known, records) => {
+      if (!known || known.seenAt !== null) return
+      const next = { ...known, seenAt: new Date(now()).toISOString() }
+      await replace(next, records)
+      emit({ id, reason: 'seen', record: next })
+    })
+
+  const refresh = (id: string): Promise<void> =>
+    onRecord(id, async (known, records) => {
+      if (!known?.source) return
+      const file = join(known.source.worktree, known.source.path)
+      const st = await fs.stat(file).catch(() => null)
+      if (!st?.isFile()) return
+      const sourceMtime = st.mtime.toISOString()
+      if (st.size === known.bytes && sourceMtime === known.sourceMtime) return
+      // Judged again: since it was recorded the source may have become a link to a secret or elsewhere.
+      const rule = await copyRule(file, known.worktree.path)
+      if (!(await rule.may(file))) return
+      const taken = await takeSnapshot(rule, {
+        artifactDir: await recordDir(own, id),
+        id,
+        file,
+        kind: known.kind,
+        size: st.size,
+        source: known.source
+      })
+      await replace({ ...known, ...taken, bytes: st.size, sourceMtime }, records)
+    })
+
+  const remove: ArtifactStore['remove'] = (id, trash) =>
+    onRecord(id, async (known, records) => {
+      if (!known) return { ok: false, error: 'NOT_FOUND' }
+      try {
+        await trash(join(own, id))
+      } catch {
+        return { ok: false, error: 'TRASH_UNAVAILABLE' }
+      }
+      await writeIndex(
+        own,
+        records.filter((r) => r.id !== id)
+      )
+      emit({ id, reason: 'removed', record: known })
+      return { ok: true }
+    })
+
+  return { dir: own, reserveId, record, read, match, seen, refresh, remove }
 }
 
 /* ---- A row id got its real id ------------------------------------------------------------------ */

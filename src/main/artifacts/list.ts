@@ -61,14 +61,15 @@ async function progressOf(
   return { done: tally?.verified ?? 0, total: tally?.total ?? walk.script.checks.length }
 }
 
-export async function listArtifacts(query: ListArtifactsQuery): Promise<ArtifactList> {
-  const store = createArtifactStore(query.folder)
-  const records = await store.read()
-  const listed = records.length > 0 ? await listedCheckouts(repoRoot(query.folder)) : null
-  const walks = createWalkStore(query.folder)
-
+/**
+ * Whether a worktree of `folder`'s repo is gone: no directory, or git no longer lists it. Asked once per path.
+ */
+export async function removedWorktrees(
+  folder: string
+): Promise<(path: string) => Promise<boolean>> {
+  const listed = await listedCheckouts(repoRoot(folder))
   const removed = new Map<string, Promise<boolean>>()
-  const isRemoved = (path: string): Promise<boolean> => {
+  return (path) => {
     let answer = removed.get(path)
     if (!answer) {
       answer = exists(path).then(async (there) => {
@@ -79,6 +80,14 @@ export async function listArtifacts(query: ListArtifactsQuery): Promise<Artifact
     }
     return answer
   }
+}
+
+export async function listArtifacts(query: ListArtifactsQuery): Promise<ArtifactList> {
+  const store = createArtifactStore(query.folder)
+  const records = await store.read()
+  const walks = createWalkStore(query.folder)
+  const isRemoved =
+    records.length > 0 ? await removedWorktrees(query.folder) : async (): Promise<boolean> => false
 
   /** The record table: `null` when this record has left the list. */
   const item = async (record: ArtifactRecord): Promise<ArtifactListItem | null> => {

@@ -5,14 +5,16 @@
  * The real `TabLayout`, `TerminalPane`, stores, tab sync and main's `tab-layouts.json` store run; only xterm, the
  * font metrics and the rest of `window.api` are faked.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi, beforeAll } from 'vitest'
 import {
   bootShell,
   fakeApi,
   FakeTerminal,
   resetShell,
   settle,
-  type ShellEnv
+  type ShellEnv,
+  loadShell,
+  SHELL_LOAD_TIMEOUT
 } from './helpers/tab-shell-env'
 
 vi.mock('@xterm/xterm', async () => ({
@@ -102,6 +104,13 @@ async function boot(saved: Record<string, Array<{ id: string }>> = {}): Promise<
   env = await bootShell({ [A]: ['s1', 's2'], [B]: [] })
 }
 
+// The shell's first load can outlast a test's timeout (see `loadShell`).
+beforeAll(async () => {
+  await loadShell()
+  await import('../src/main/tab-layouts-store')
+  await import('../src/renderer/src/stores/browser')
+}, SHELL_LOAD_TIMEOUT)
+
 afterEach(() => env.wrapper.unmount())
 
 async function select(id: string): Promise<void> {
@@ -133,12 +142,16 @@ const seal = (session = 's1'): HTMLElement => {
 }
 const count = (el = seal()): string =>
   el.querySelector('[data-testid="terminal-seal-count"]')?.textContent?.trim() ?? ''
+/** What the seal opens: the Artifacts index (S-4; `tests/artifacts-index.test.ts` has its own behaviour). */
 const popover = (): HTMLElement | null =>
-  document.querySelector<HTMLElement>('[data-testid="terminal-seal-popover"]')
+  document.querySelector<HTMLElement>('[data-testid="artifacts-index"]')
 const rows = (): string[] =>
-  [...popover()!.querySelectorAll<HTMLElement>('[data-seal-row]')].map((r) =>
-    r.textContent!.replace(/\s+/g, ' ').trim()
-  )
+  [...popover()!.querySelectorAll<HTMLElement>('[data-row-name]')].map((r) => r.textContent!.trim())
+const openRow = (text: string): HTMLElement =>
+  [...popover()!.querySelectorAll<HTMLElement>('[data-row-open]')].find((r) =>
+    r.textContent!.includes(text)
+  )!
+const goToRow = (): HTMLElement | null => popover()!.querySelector<HTMLElement>('[data-goto-owner]')
 
 async function openList(session = 's1'): Promise<void> {
   seal(session).click()
@@ -180,7 +193,7 @@ describe('count and list', () => {
       title: 'Notes preview'
     } as never
     await openList()
-    expect(rows()).toEqual(['Notes preview page'])
+    expect(rows()).toEqual(['Notes preview'])
   })
 
   it('is absent when the session owns none', async () => {
@@ -202,23 +215,14 @@ describe('count and list', () => {
     await select('s1')
     const here = await agentOpens(`${A}/.harnu/out/report.md`, 's1')
     await openList()
-    expect(popover()!.textContent).toContain('3 open · Session s1')
-    expect(rows().sort()).toEqual([
-      'map.harnucanvas.json canvas',
-      'report.md doc',
-      'summary.md doc'
-    ])
-    // Tab order inside a folder.
-    expect(rows().indexOf('summary.md doc')).toBeLessThan(
-      rows().indexOf('map.harnucanvas.json canvas')
-    )
-    expect(document.activeElement).toBe(popover()!.querySelector('[data-seal-row]'))
+    const head = popover()!.querySelector('[data-artifact-head]')!
+    expect(head.querySelector('[data-head-name]')!.textContent).toBe('Open')
+    expect(head.querySelector('[data-head-count]')!.textContent).toBe('3')
+    // Newest first; the two saved with the same time go by name.
+    expect(rows()).toEqual(['report.md', 'map.harnucanvas.json', 'summary.md'])
+    expect(document.activeElement).toBe(popover()!.querySelector('[data-artifacts-search]'))
 
-    const row = (text: string): HTMLElement =>
-      [...popover()!.querySelectorAll<HTMLElement>('[data-seal-row]')].find((r) =>
-        r.textContent!.includes(text)
-      )!
-    row('report.md').click()
+    openRow('report.md').click()
     await settle()
     expect(popover()).toBeNull()
     expect(env.sessions.selectedId).toBe('s1')
@@ -226,7 +230,7 @@ describe('count and list', () => {
     expect(Object.values(layout.groups).some((g) => g.activeTabId === here)).toBe(true)
 
     await openList()
-    row('summary.md').click()
+    openRow('summary.md').click()
     await settle(30)
     expect(env.sync.folderOnScreen(env.sessions)).toBe(B)
     expect(Object.values(env.tabs.layoutOf(B).groups).some((g) => g.activeTabId === 'f-b')).toBe(
@@ -238,9 +242,7 @@ describe('count and list', () => {
     Object.values(env.tabs.layoutOf(folder).groups).map((g) => g.activeTabId)
   const choose = async (text: string): Promise<void> => {
     await openList()
-    ;[...popover()!.querySelectorAll<HTMLElement>('[data-seal-row]')]
-      .find((r) => r.textContent!.includes(text))!
-      .click()
+    openRow(text).click()
     await settle(30)
   }
 
@@ -413,10 +415,8 @@ describe('state changes move nothing', () => {
     expect(warned.getAttribute('aria-label')).toBe(words)
 
     await openList('s2')
-    const goTo = popover()!.querySelector<HTMLElement>('[data-seal-goto]')!
+    const goTo = goToRow()!
     expect(goTo.textContent!.trim()).toBe('Go to Session s1')
-    expect(popover()!.querySelector('button')).toBe(goTo)
-    expect(document.activeElement).toBe(goTo)
     goTo.click()
     await settle()
     expect(env.sessions.selectedId).toBe('s1')
@@ -453,7 +453,7 @@ describe('state changes move nothing', () => {
     expect(cell(seal('s1')).dataset.foreign).toBe('false')
     expect(seal('s1').getAttribute('title')).toBe('1 artifact open in this session')
     await openList('s1')
-    expect(popover()!.querySelector('[data-seal-goto]')).toBeNull()
+    expect(goToRow()).toBeNull()
   })
 
   it('shows the square alone, with no zero, when the session owns nothing', async () => {
@@ -470,7 +470,7 @@ describe('state changes move nothing', () => {
       "Viewing Session s1's artifact. No artifacts open in this session"
     )
     await openList('s2')
-    expect(popover()!.textContent).toContain('No artifacts open in this session.')
+    expect(popover()!.textContent).toContain('Nothing from this session yet.')
   })
 
   it('names the artifact that came on screen last', async () => {
@@ -497,5 +497,43 @@ describe('state changes move nothing', () => {
     await select('s2')
     expect(icon().dataset.state).toBe('other')
     expect(boxes(header())).toEqual(mine)
+  })
+})
+
+describe('an owner its provider cannot resume', () => {
+  /** A parked session of a provider that cannot resume, beside this folder's own. */
+  async function withStuckOwner(): Promise<string> {
+    await boot()
+    env.sessions.folders
+      .find((f) => f.path === A)!
+      .sessions.push({
+        sessionId: 'fake:s9',
+        projectPath: A,
+        summary: 'Stuck session',
+        firstPrompt: 'x',
+        fullPath: '/home/u/.claude/projects/x/s9.jsonl',
+        resumable: true,
+        hibernated: true,
+        modified: new Date().toISOString()
+      } as never)
+    await select('s1')
+    const id = await agentOpens(`${A}/.harnu/out/theirs.md`, 'fake:s9')
+    env.sync.focusTabOf(A, id)
+    await settle(80)
+    return id
+  }
+
+  it('has no words that promise a click, on the icon or in the index', async () => {
+    await withStuckOwner()
+    const icon = document.querySelector<HTMLElement>('[data-testid="artifact-owner"]')!
+    const words = 'From Stuck session. Owner is parked. It cannot be resumed.'
+    expect(icon.getAttribute('title')).toBe(words)
+    expect(icon.getAttribute('aria-label')).toBe(words)
+
+    await openList()
+    const row = goToRow()!
+    expect(row.textContent!.trim()).toBe('From Stuck session')
+    expect(row.getAttribute('title')).toBe('From Stuck session. It cannot be resumed.')
+    expect(row.getAttribute('aria-label')).toBe('From Stuck session. It cannot be resumed.')
   })
 })

@@ -6625,20 +6625,77 @@
     "closed": "A aba da dona está fechada.",
     "unknown": "Origem desconhecida",
     "agentConnected": "Agente conectado.",
-    "cannotResume": "Esta sessão está fechada e não pode ser retomada"
+    "cannotResume": "Esta sessão está fechada e não pode ser retomada",
+    "otherStill": "De {name}.",
+    "noResume": "Ela não pode ser retomada."
   },
   "terminalSeal": {
     "open": "Nenhum artefato aberto nesta sessão | 1 artefato aberto nesta sessão | {n} artefatos abertos nesta sessão",
     "viewing": "Vendo um artefato de {name}.",
-    "header": "{n} abertos · {name}",
     "goTo": "Ir para {name}",
-    "empty": "Nenhum artefato aberto nesta sessão.",
-    "kind": {
-      "doc": "doc",
-      "image": "imagem",
-      "canvas": "canvas",
-      "page": "página",
-      "walk": "walk"
-    }
+    "none": "Nenhum artefato aberto. Mostrar o índice"
+  },
+  "artifactsIndex": {
+    "title": "Artefatos",
+    "search": "Buscar artefatos",
+    "scopeGroup": "Escopo",
+    "session": "Sessão",
+    "project": "Projeto",
+    "sessionTip": "Só esta sessão",
+    "projectTip": "Todas as sessões deste projeto",
+    "kindGroup": "Tipo",
+    "kinds": {
+      "all": "Tudo",
+      "doc": "Docs",
+      "page": "Páginas",
+      "canvas": "Canvas",
+      "walk": "Walks",
+      "image": "Imagens"
+    },
+    "groupBy": "Agrupar por",
+    "bySession": "Agrupar por sessão",
+    "byDay": "Agrupar por dia",
+    "open": "Abertos",
+    "earlier": "Anteriores",
+    "thisSession": "Esta sessão",
+    "unknown": "Origem desconhecida",
+    "days": {
+      "today": "Hoje",
+      "yesterday": "Ontem",
+      "thisWeek": "Esta semana",
+      "lastWeek": "Semana passada",
+      "older": "Mais antigos"
+    },
+    "showTab": "Mostrar a aba: {name}",
+    "reopen": "Reabrir em uma aba: {name}",
+    "from": "de {name}",
+    "state": {
+      "new": "Novo",
+      "newOpen": "Novo, aberto",
+      "open": "Aberto",
+      "closed": "Fechado"
+    },
+    "keptCopy": "Worktree removida. Abre a cópia guardada",
+    "more": "Mais ações",
+    "showInFiles": "Mostrar nos arquivos",
+    "copyPath": "Copiar caminho",
+    "remove": "Remover",
+    "removeTip": "Remover (move a cópia para a lixeira)",
+    "noMatchQuery": "Nenhum artefato corresponde a “{query}”.",
+    "noMatch": "Nenhum artefato corresponde a este filtro.",
+    "searchProject": "Buscar no projeto ({n})",
+    "clear": "Limpar",
+    "nothing": "Nada desta sessão ainda.",
+    "seeProject": "Ver os {n} deste projeto",
+    "confirm": {
+      "title": "Remover {name}?",
+      "body": "A aba dele tem alterações não salvas.",
+      "discard": "Remover e descartar as alterações",
+      "cancel": "Cancelar"
+    },
+    "openFailed": "Não foi possível abrir o artefato",
+    "removeFailed": "Não foi possível remover o artefato",
+    "fileGone": "O arquivo não existe mais",
+    "ownerStill": "De {name}"
   }
 }

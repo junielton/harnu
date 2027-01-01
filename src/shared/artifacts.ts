@@ -61,3 +61,15 @@ export interface ArtifactMatchAsk {
 }
 
 export const ARTIFACT_ID_RE = /^art-[0-9a-f]{8}$/
+
+/** What asking the index to reopen an artifact answers (S-4). */
+export type OpenArtifactResult =
+  /** A pane shows it, in `folder`. */
+  | { ok: true; folder: string; paneId: string }
+  /** A walk: the renderer opens it by the rule of the Walks list. */
+  | {
+      ok: true
+      folder: string
+      walk: { walkId: string; ownerSessionId: string | null; artifactId: string }
+    }
+  | { ok: false; error: string }

@@ -20,9 +20,34 @@ In a browser pane this is also the icon that shows the agent is connected, and *
 
 ## The seal on the terminal
 
-A small seal floats at the top right of a session's terminal. It shows how many artifacts that session owns, across all your folders. Click it for the list, and click a row to show that tab. The seal is not there when the session owns nothing and nobody else's artifact is on screen.
+A small seal floats at the top right of a session's terminal. The number is how many artifacts that session has open, across all your folders. When the session has none open but the project has recorded some, the seal stays without a number. It is not there when neither has any. The seal never changes the size of the terminal, and it lets the pointer through while you select text.
 
-While another session's artifact is on screen, the seal of the session you have selected turns to the warning colour, and its list starts with **Go to** that session. The owner's tab gets the same mark. The seal never changes the size of the terminal, and it lets the pointer through while you select text.
+While another session's artifact is on screen, the seal of the session you have selected turns to the warning colour, and the list it opens has a **Go to** row for that session. The owner's tab gets the same mark.
+
+## The index: everything your sessions showed you
+
+Click the seal to open the index. `Tab` stays inside it while it is open, and `Esc` closes it and hands the keyboard back to the terminal.
+
+- **Session** lists what this session delivered: **Open** first, one row for each tab the seal counts, then **Earlier**. The index always opens here.
+- **Project** lists what every session of the project delivered, grouped by session or by day. A session's name in a group header takes you to it. Anything with no known session is under **Origin unknown**.
+- The search matches names and file names. The kind buttons (Docs, Pages, Canvas, Walks, Images) narrow either list. If the session has no match, the index offers the same search in the project.
+
+The dot at the start of a row says how it stands:
+
+| Dot    | It means                      |
+| ------ | ----------------------------- |
+| Accent | New: you have not seen it yet |
+| Green  | Open in a tab, and seen       |
+| None   | Closed, and seen              |
+
+Click a row, or press `Enter` on it, to open it. An open artifact comes to the front; a closed one opens again beside the terminal, owned by the same session, so an answer you give in it goes where it would have gone before. Harnu opens the original file while it exists, and the kept copy once the file or its worktree is gone. A row with a box icon is one whose worktree was removed. An external site is listed only while its tab is open.
+
+The `⋮` button on a row (or a right-click) has:
+
+- **Show in files** and **Copy path**, for the file that would open.
+- **Remove**, which moves Harnu's kept copy and record to the system trash and closes the tab. Your original file and a walk's history stay where they are. If the tab has unsaved edits, Harnu asks first.
+
+Arrows move through the rows, typing goes to the search, and `→` reaches a row's `⋮` button.
 
 ## Where your answer goes
 

@@ -883,8 +883,9 @@ describe('tab and record', () => {
     await eventually(() => expect(tabsOf()).toHaveLength(8))
   }
 
+  // Shorter than the test's 5 s, so a wait that never ends says which assertion it was waiting for.
   const eventually = <T>(check: () => T | Promise<T>): Promise<T> =>
-    vi.waitFor(check, { timeout: 10_000, interval: 50 })
+    vi.waitFor(check, { timeout: 4_000, interval: 50 })
 
   const RECORDED = [
     '.harnu/out/report.md',

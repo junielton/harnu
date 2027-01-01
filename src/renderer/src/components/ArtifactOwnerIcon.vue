@@ -33,10 +33,14 @@ const words = computed(() => {
   const id = owner.value
   if (!id) return t('artifactOwner.unknown')
   const name = link.name(id)
-  const parts = [t(`artifactOwner.${state.value === 'mine' ? 'own' : 'other'}`, { name })]
-  if (state.value === 'other') {
+  const parts: string[] = []
+  if (state.value === 'mine') parts.push(t('artifactOwner.own', { name }))
+  else {
+    const reachable = link.reachable(id)
+    parts.push(t(`artifactOwner.${reachable ? 'other' : 'otherStill'}`, { name }))
     if (presence.value === 'parked') parts.push(t('artifactOwner.parked'))
     else if (presence.value !== 'open') parts.push(t('artifactOwner.closed'))
+    if (reachable === false) parts.push(t('artifactOwner.noResume'))
   }
   if (props.agent) {
     parts.push(t('artifactOwner.agentConnected'))

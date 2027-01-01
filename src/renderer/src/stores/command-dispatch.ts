@@ -25,7 +25,7 @@
 import type { GitMeta } from '../../../preload'
 import { i18n } from '../i18n'
 import { useSessionsStore } from './sessions'
-import { useHelpersStore } from './helpers'
+import { useHelpersStore, type AddHelperOpts } from './helpers'
 import { useNotificationsStore } from './notifications'
 import { useUiStore } from './ui'
 import { makeCommandRouter, type CommandRouterActions, type UserTurnResult } from './command-router'
@@ -110,6 +110,20 @@ export function getMcpApi(): Partial<McpRendererApi> {
 }
 
 /**
+ * How a pane command opens its tab: an agent's open, or the operator's reopen from the Artifacts index, which takes
+ * the record's session and focuses instead of marking.
+ */
+function paneOpts(
+  ownerSessionId: string | undefined,
+  artifactId: string | undefined,
+  reopen: boolean | undefined
+): AddHelperOpts {
+  return reopen && artifactId
+    ? { reopen: { sessionId: ownerSessionId ?? null, artifactId } }
+    : { origin: 'agent', ownerSessionId, artifactId }
+}
+
+/**
  * Build the {@link CommandRouterActions} from the live Pinia stores. This is the
  * "REAL store actions injected" seam: `session.create` rides the sessions
  * store's non-deduped agent-create path; `pane.split` rides the helpers store's
@@ -156,28 +170,30 @@ export function buildDispatchActions(): CommandRouterActions {
     // canonicalizes the caller's folder against the known folders BEFORE it
     // ever becomes a routing key (`tool-handlers.ts`'s `resolvePaneFolder`),
     // so `worktreePath` here is always a real, rendered stack.
-    addMarkdownHelper: (worktreePath, filePath, cwd, ownerSessionId, artifactId) =>
-      helpers.addMarkdownHelper(worktreePath, filePath, cwd, {
-        origin: 'agent',
-        ownerSessionId,
-        artifactId
-      }),
+    addMarkdownHelper: (worktreePath, filePath, cwd, ownerSessionId, artifactId, reopen) =>
+      helpers.addMarkdownHelper(
+        worktreePath,
+        filePath,
+        cwd,
+        paneOpts(ownerSessionId, artifactId, reopen)
+      ),
     // T218 U4: the `*.capycanvas.json` arm of the same `open_file` — the router
     // picks which of the two by suffix. Same `origin: 'agent'` stamp, so an
     // agent-opened board badges as unseen rather than stealing focus.
-    addCanvasHelper: (worktreePath, filePath, cwd, ownerSessionId, artifactId) =>
-      helpers.addCanvasHelper(worktreePath, filePath, cwd, {
-        origin: 'agent',
-        ownerSessionId,
-        artifactId
-      }),
+    addCanvasHelper: (worktreePath, filePath, cwd, ownerSessionId, artifactId, reopen) =>
+      helpers.addCanvasHelper(
+        worktreePath,
+        filePath,
+        cwd,
+        paneOpts(ownerSessionId, artifactId, reopen)
+      ),
     // T564 U1: a browser pane main created for an agent; background and badged like every agent pane.
-    addBrowserHelper: (worktreePath, spec, artifactId) =>
-      helpers.addBrowserHelper(worktreePath, spec, {
-        origin: 'agent',
-        ownerSessionId: spec.ownerSessionId ?? undefined,
-        artifactId
-      }),
+    addBrowserHelper: (worktreePath, spec, artifactId, reopen) =>
+      helpers.addBrowserHelper(
+        worktreePath,
+        spec,
+        paneOpts(spec.ownerSessionId ?? undefined, artifactId, reopen)
+      ),
     // T569 U2 `session.userTurn`: a turn an artifact produced (a page event, a comment, a walk, a lesson result)
     // becomes a user turn in the session it names, else the folder's selected one. Pasted and submitted on
     // quiescence (`prompt-inject.ts`).

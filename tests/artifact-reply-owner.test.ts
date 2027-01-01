@@ -7,8 +7,16 @@
  * delivery, the renderer's command router, the stores and the session host. Only xterm, the font metrics, Electron's
  * IPC and the PTY are faked.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { bootShell, fakeApi, resetShell, settle, type ShellEnv } from './helpers/tab-shell-env'
+import { afterEach, beforeEach, describe, expect, it, vi, beforeAll } from 'vitest'
+import {
+  bootShell,
+  fakeApi,
+  resetShell,
+  settle,
+  type ShellEnv,
+  loadShell,
+  SHELL_LOAD_TIMEOUT
+} from './helpers/tab-shell-env'
 
 vi.mock('@xterm/xterm', async () => ({
   Terminal: (await import('./helpers/tab-shell-env')).FakeTerminal
@@ -56,6 +64,15 @@ let copied: string[]
 let router: (command: string, payload: unknown) => unknown
 /** The exit listeners of every PTY the test started. */
 let exitListeners: Set<(event: { exitCode: number }) => void>
+
+// The shell's first load can outlast a test's timeout (see `loadShell`).
+beforeAll(async () => {
+  await loadShell()
+  await import('../src/main/artifacts/lesson-deliver')
+  await import('../src/renderer/src/components/TerminalPane.vue')
+  await import('../src/renderer/src/stores/command-router')
+  await import('../src/renderer/src/stores/command-dispatch')
+}, SHELL_LOAD_TIMEOUT)
 
 beforeEach(async () => {
   vi.resetModules()

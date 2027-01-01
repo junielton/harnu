@@ -5327,7 +5327,9 @@ A tab the **operator** opened draws nothing. The state follows the **selected** 
 - **Element:** a `<button>` when there is an owner (hover draws a 1px `--text` outline, offset 1px, on the
   inner box); a focusable `role="img"` span for unknown, whose click does nothing.
 - **Words** (the `title`, also the `aria-label`): "This session: ‹name›" / "From ‹name›. Click to go to it."
-  plus "Owner is parked." or "Owner tab is closed."; "Origin unknown".
+  plus "Owner is parked." or "Owner tab is closed."; "Origin unknown". When the owner has nothing running and its
+  provider cannot resume it, the words promise no click: "From ‹name›.", the parked or closed sentence, then "It
+  cannot be resumed." (the index's "Go to" row and group header say the same, without "Go to").
 - **Click or Enter** selects the owner. A parked or closed one, with nothing running, is woken or opened again only
   when its provider can resume it, else nothing starts and a toast says "This session is closed and cannot be resumed".
 - **In the browser** the agent's own icon **is** this icon: while an agent is connected the glyph is `bot`
@@ -5346,20 +5348,86 @@ none.
   `--shadow-pop`, 11/16 `--text-2` (hover `--text`, border `--text-3`); at most
   `min(240px, 100% - 20px)` wide. A 16px icon cell (`layers`), then the count in tabular figures.
 - **Count:** the artifact tabs this session owns, in every folder. A terminal, a source file and a file in a
-  folder Harnu keeps its state in are not counted. With none, no seal.
+  folder Harnu keeps its state in are not counted; a tab with a record counts whatever its path. With none, the
+  seal stays as the icon alone while the **project** has a recorded artifact, and is absent only when neither
+  has any.
 - **Another session's artifact on screen:** the **selected** session's seal swaps its icon for the filled
   `--color-warning` square (the owner icon's "another"). With no artifacts of its own it shows the square
   alone, never a zero. Its size does not change between states. Other terminals keep the normal look.
 - **Selecting text:** while the operator drags in the terminal the seal fades to 15% and lets the pointer
   through (`pointer-events: none`).
-- **Words:** "‹n› artifacts open in this session"; with a foreign artifact, "Viewing ‹name›'s artifact.
-  ‹n› artifacts open in this session".
-- **Popover:** `right 12px`, `top 36px`, 264px (at most `100% - 44px`), `--surface-2`, 1px `--border-2`,
-  `--radius-lg`, `--shadow-pop`, 6px padding. Header 11px/600 "‹n› open · ‹session›". With a foreign artifact
-  on screen, first a row "Go to ‹name›" (the warning square) and a 1px separator. Then one row per artifact
-  tab, in tab order: 28px, `16px | name | kind`, `gap 8px`, 12/18, hover `--surface`, the kind (doc, image,
-  canvas, page, walk) 11px `--text-2`; the list scrolls past 200px. Empty: "No artifacts open in this
-  session." Opening focuses the first row; Esc and a press outside close it.
+- **Words:** "‹n› artifacts open in this session", or "No artifact open. Show the index"; with a foreign
+  artifact, "Viewing ‹name›'s artifact. ‹n› artifacts open in this session".
+- **Click** opens and closes the **Artifacts index**.
+
+#### Artifacts index
+
+`ArtifactsIndex.vue` with one `ArtifactRow.vue` per row: the list the seal opens. Approved mockup
+`docs/design/artifacts/index.html`; spec `docs/specs/2026-12-30-artifacts/spec.md` (S-4).
+
+- **Panel:** a `dialog` named "Artifacts", teleported to `<body>`, so a browser page under it freezes. 356px,
+  its right edge on the seal's, 4px below it; at least 8px inside the window, so in a narrow terminal it
+  keeps its width and extends to the left. `--surface-2`, 1px `--border-2`, `--radius-lg`, `--shadow-pop`,
+  4px padding, `anim-fade-in-scale`.
+- **Every open reads the records again** (a worktree can go with no event), the rows already known on screen
+  meanwhile: nothing blanks, and the highlight and a typed search stay.
+- **Height:** follows the content up to 384px, and lowers that maximum to leave the bottom 56px of the
+  terminal free, down to 200px; a shorter terminal is covered as needed. From the first key in the search or
+  press of a kind filter the height is frozen, until the scope changes or the index is closed.
+- **Top row** (28px, `padding 0 2px`, `gap 4px`): the search field (24px, 1px `--border-2`, `--radius-sm`,
+  `--surface`, a 12px `search` icon, 12/16; accent border while focused; it takes the room left), then
+  **Session | Project**, a 24px segmented control (1px `--border-2`, 1px padding, segments 20px,
+  `--radius-xs`, 11px `--text-2`; pressed `--accent-soft`, `--text`, 600).
+- **Filters** (28px): All, Docs, Pages, Canvas, Walks, Images, one at a time: 20px pills, `padding 0 6px`,
+  11/16, hover `--surface` and `--text`, pressed `--accent-soft`, 600. At the right a 44px box that holds
+  **Group by** (two 20px buttons, `layers` "Group by session" and `calendar` "Group by day") in Project and is
+  empty, not gone, in Session.
+- **Go to owner:** while another session's artifact is on screen, a 28px row between the filters and the list:
+  the filled warning square, "Go to ‹name›"; then a 1px `--border` rule. It selects that session.
+- **List:** scrolls with the 8px themed bar in a gutter of its own (`scrollbar-gutter: stable`), 2px below
+  the filters.
+- **Group header** (24px, sticky, `padding 0 4px 0 12px`, `--surface-2`, 11px `--text-2`): the name, cut with
+  an ellipsis, and the count in tabular figures. Session: **Open**, then **Earlier**. Project by session:
+  "This session · ‹branch›" with the accent `layers` icon first, then "‹name› · ‹branch›" per session (a
+  button that goes to it, underlined on hover), and "Origin unknown" last. By day: Today, Yesterday, This
+  week (from Monday), Last week, Older.
+- **Row** (28px, `--radius-sm`, `gap 4px`, `padding-right 4px`), in this order: the open button (the dot, a
+  16px kind icon cell, the name and, by day, the session's name), a 16px cell for the `archive` mark, and a
+  36px slot. Highlight (`--surface`) follows the pointer, the focus and the arrows.
+  - **Dot:** 6×6 round, at `left 3px`, `top 11px`, in the 12px the open button reserves. `--color-artifact-new`
+    for new (not seen yet), `--color-artifact-open` for open and seen, none for closed and seen. New wins.
+    Never a dash, never another size.
+  - **Kind icons** (12px, stroke 1.7): doc `file-text`, page `globe`, canvas `shapes`, walk `list-checks`,
+    image `image`.
+  - **Name** 12/18 `--text`; with a session name beside it, at most the button's width less 80px, so the
+    session's name (11px `--text-2`, 48 to 96px, at the right) is cut first. The two fixed labels in that
+    place, "This session" and "Origin unknown", are never cut: they show whole and the name gives way.
+  - **Archive mark:** `archive` 12px `--text-2`, "Worktree removed. Opens the kept copy".
+  - **Slot:** the age (11px `--text-2`: `2m`, `3h`, `8d`; a row with no record takes it from the tab's `openedAt`, and shows none when that is unknown)
+    right-aligned; on hover, highlight
+    or focus it gives its place to one 16×16 `ellipsis-vertical` button, "More actions". Nothing moves. A row
+    with no record shows its age always and has no button.
+- **Where it opens:** a closed artifact reopens beside the terminal (the next tab group to the right, else a new
+  split), shown and focused, never over the terminal. An open one is shown where its tab is.
+- **Words:** the open button's tooltip is "Show the tab: ‹name›" or "Reopen in a tab: ‹name›", plus the state
+  ("New", "New, open", "Open", "Closed"); its accessible name adds the session, the age and the state.
+- **Row menu** (from the button, or a right-click on the row): the context menu of §6, 200px: **Show in files**
+  (`folder-open`), **Copy path** (`copy`), a separator, **Remove** (`trash-2`, destructive; its tooltip "Remove
+  (moves the copy to the trash)"). Below the button and right-aligned to it, or at the pointer; flipped up when
+  it does not fit; 8px inside the window. A press outside only closes it, nothing scrolls under it, a window
+  resize closes it.
+- **Remove** asks only when the artifact's tab holds unsaved edits: a dialog, "Remove and discard the changes"
+  or "Cancel".
+- **Empty:** centred, `20px 12px`, 12px `--text-2`: "No artifact matches “‹q›”." or "No artifact matches this
+  filter.", with "Search the project (‹n›)" in Session when the project has matches, else "Clear"; and, with
+  nothing at all from the session, "Nothing from this session yet." with "See the ‹n› in this project".
+- **Keyboard** (only while the focus is inside): opening focuses the search; `Tab` and `Shift+Tab` cycle
+  inside it, as in the Mission dropdown (a `dialog`, not modal); arrows move the highlight, Enter
+  opens it, a printable key typed anywhere in the panel goes to the search, `→` from a row (or from the end of
+  the search) reaches its menu button and `←` returns; in the menu `↑` `↓` cycle and `Esc`, `Tab` or `←` close
+  it onto the row. `Esc` closes the menu first, then the index, and returns the focus to the terminal. With the
+  focus in the terminal every key reaches the CLI. A press on nothing, in the popover or its row menu, keeps
+  the focus inside. It opens on **Session** every time.
 
 #### Owner mark on a session tab
 
@@ -16188,6 +16256,11 @@ codebase is a bug to fix.
      `unknown` is --text-3, and --text-2 in tokyo-night and dracula. */
   --color-artifact-own: var(--accent);
   --color-artifact-unknown: var(--text-3);
+  /* the dot of a row in the Artifacts index (§6). Both reach 3:1 on the row at rest and hovered in all 13
+     themes. `new` is the accent and `open` is the green; where that falls short,
+     `color-mix(in oklab, <token>, --text N%)` with the smallest N in steps of 5 that reaches 3:1. */
+  --color-artifact-new: var(--accent);
+  --color-artifact-open: var(--green);
   /* canvas tones (§2 "Canvas tones") */
   --blue: #6f9fd0;
   --blue-soft: rgba(111, 159, 208, 0.18);
