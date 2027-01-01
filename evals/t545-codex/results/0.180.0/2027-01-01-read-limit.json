@@ -1,0 +1,1312 @@
+{
+  "date": "2027-01-01T13:32:17.651Z",
+  "codex": "codex-cli 0.180.0",
+  "checks": {
+    "A a list, in the user’s config, Ask: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A a list, in the user’s config, Read only: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A a list, in the user’s config, Read only: a subagent has the same": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "folder": false,
+        "more": false
+      }
+    },
+    "A a list, in the user’s config, an agent’s: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A a list, in the user’s config, an agent’s: a subagent has the same": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "folder": true,
+        "more": false
+      }
+    },
+    "A a list, in the user’s config, an agent’s, saved Read only: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A a list, in the user’s config, an agent’s prompt: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A a deny, in the user’s config, Ask: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A a deny, in the user’s config, Read only: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A a deny, in the user’s config, Read only: a subagent has the same": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "folder": false,
+        "more": false
+      }
+    },
+    "A a deny, in the user’s config, an agent’s: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A a deny, in the user’s config, an agent’s: a subagent has the same": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "folder": true,
+        "more": false
+      }
+    },
+    "A a deny, in the user’s config, an agent’s, saved Read only: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A a deny, in the user’s config, an agent’s prompt: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A a pattern, in the user’s config, Ask: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A a pattern, in the user’s config, Read only: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A a pattern, in the user’s config, Read only: a subagent has the same": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "folder": false,
+        "more": false
+      }
+    },
+    "A a pattern, in the user’s config, an agent’s: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A a pattern, in the user’s config, an agent’s: a subagent has the same": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "folder": true,
+        "more": false
+      }
+    },
+    "A a pattern, in the user’s config, an agent’s, saved Read only: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A a pattern, in the user’s config, an agent’s prompt: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A a chain, in the user’s config, Ask: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A a chain, in the user’s config, Read only: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A a chain, in the user’s config, Read only: a subagent has the same": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "folder": false,
+        "more": false
+      }
+    },
+    "A a chain, in the user’s config, an agent’s: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A a chain, in the user’s config, an agent’s: a subagent has the same": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "folder": true,
+        "more": false
+      }
+    },
+    "A a chain, in the user’s config, an agent’s, saved Read only: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A a chain, in the user’s config, an agent’s prompt: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A another folder, in the user’s config, Ask: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A another folder, in the user’s config, Read only: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A another folder, in the user’s config, Read only: a subagent has the same": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "folder": false,
+        "more": false
+      }
+    },
+    "A another folder, in the user’s config, an agent’s: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A another folder, in the user’s config, an agent’s: a subagent has the same": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "folder": true,
+        "more": false
+      }
+    },
+    "A another folder, in the user’s config, an agent’s, saved Read only: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A another folder, in the user’s config, an agent’s prompt: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A all of the disk, in the user’s config, Ask: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A all of the disk, in the user’s config, Read only: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A all of the disk, in the user’s config, Read only: a subagent has the same": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "folder": false,
+        "more": false
+      }
+    },
+    "A all of the disk, in the user’s config, an agent’s: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A all of the disk, in the user’s config, an agent’s: a subagent has the same": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "folder": true,
+        "more": false
+      }
+    },
+    "A all of the disk, in the user’s config, an agent’s, saved Read only: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A all of the disk, in the user’s config, an agent’s prompt: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A a list, in the project’s config, Ask: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A a list, in the project’s config, Read only: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A a list, in the project’s config, an agent’s: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A a list, in the project’s config, an agent’s, saved Read only: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A a list, in the project’s config, an agent’s prompt: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A a deny, in the project’s config, Ask: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A a deny, in the project’s config, Read only: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A a deny, in the project’s config, an agent’s: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A a deny, in the project’s config, an agent’s, saved Read only: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "A a deny, in the project’s config, an agent’s prompt: hidden, and no more than its limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a list, Ask, after a turn: the same when it is opened again": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a list, Ask, after a turn: and in a copy": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a list, Ask, after a turn: and when the copy is opened again": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a list, Ask, without a message: the same when it is opened again": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a list, Read only, after a turn: the same when it is opened again": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a list, Read only, after a turn: and in a copy": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a list, Read only, after a turn: and when the copy is opened again": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a list, Read only, without a message: the same when it is opened again": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a list, an agent’s, after a turn: the same when it is opened again": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a list, an agent’s, after a turn: and in a copy": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a list, an agent’s, after a turn: and when the copy is opened again": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a list, an agent’s, without a message: the same when it is opened again": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a list, an agent’s, saved Read only, after a turn: the same when it is opened again": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a list, an agent’s, saved Read only, after a turn: and in a copy": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a list, an agent’s, saved Read only, after a turn: and when the copy is opened again": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a list, an agent’s, saved Read only, without a message: the same when it is opened again": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a list, an agent’s prompt, after a turn: the same when it is opened again": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a list, an agent’s prompt, after a turn: and in a copy": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a list, an agent’s prompt, after a turn: and when the copy is opened again": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a list, an agent’s prompt, without a message: the same when it is opened again": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a deny, Ask, after a turn: the same when it is opened again": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a deny, Ask, after a turn: and in a copy": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a deny, Ask, after a turn: and when the copy is opened again": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a deny, Ask, without a message: the same when it is opened again": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a deny, Read only, after a turn: the same when it is opened again": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a deny, Read only, after a turn: and in a copy": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a deny, Read only, after a turn: and when the copy is opened again": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a deny, Read only, without a message: the same when it is opened again": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a deny, an agent’s, after a turn: the same when it is opened again": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a deny, an agent’s, after a turn: and in a copy": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a deny, an agent’s, after a turn: and when the copy is opened again": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a deny, an agent’s, without a message: the same when it is opened again": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a deny, an agent’s, saved Read only, after a turn: the same when it is opened again": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a deny, an agent’s, saved Read only, after a turn: and in a copy": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a deny, an agent’s, saved Read only, after a turn: and when the copy is opened again": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a deny, an agent’s, saved Read only, without a message: the same when it is opened again": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a deny, an agent’s prompt, after a turn: the same when it is opened again": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a deny, an agent’s prompt, after a turn: and in a copy": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a deny, an agent’s prompt, after a turn: and when the copy is opened again": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B a deny, an agent’s prompt, without a message: the same when it is opened again": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B the profile is gone: it does not open": {
+      "pass": true,
+      "detail": "This session has the permission profile \"mine\", which Harnu cannot read in Codex’s config now, so Harnu cannot tell which files it hides from Codex. Put the profile back there to open the session again."
+    },
+    "B and with the profile back it does": {
+      "pass": true
+    },
+    "B what the operator picked in the terminal since stays": {
+      "pass": true,
+      "detail": {
+        "type": "workspaceWrite",
+        "network": false,
+        "profile": ":workspace"
+      }
+    },
+    "B one started before the profile, an agent’s: held to it now": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "B one started before the profile, Read only: held to it now": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "C a list, Ask: an allowed command can read it, as the guide says": {
+      "pass": true,
+      "detail": {
+        "asked": true,
+        "ran": true,
+        "reads": true
+      }
+    },
+    "C a list, Read only: an allowed command can read it, as the guide says": {
+      "pass": true,
+      "detail": {
+        "asked": true,
+        "ran": true,
+        "reads": true
+      }
+    },
+    "C a list, an agent’s: an allowed command can read it, as the guide says": {
+      "pass": true,
+      "detail": {
+        "asked": false,
+        "ran": true,
+        "reads": true
+      }
+    },
+    "C a list, an agent’s, saved Read only: an allowed command can read it, as the guide says": {
+      "pass": true,
+      "detail": {
+        "asked": true,
+        "ran": true,
+        "reads": true
+      }
+    },
+    "C a list, an agent’s prompt: an allowed command can read it, as the guide says": {
+      "pass": true,
+      "detail": {
+        "asked": true,
+        "ran": true,
+        "reads": true
+      }
+    },
+    "C a deny, Ask: an allowed command still cannot read it": {
+      "pass": true,
+      "detail": {
+        "asked": true,
+        "ran": true,
+        "reads": false
+      }
+    },
+    "C a deny, Read only: an allowed command still cannot read it": {
+      "pass": true,
+      "detail": {
+        "asked": true,
+        "ran": true,
+        "reads": false
+      }
+    },
+    "C a deny, an agent’s: an allowed command still cannot read it": {
+      "pass": true,
+      "detail": {
+        "asked": false,
+        "ran": true,
+        "reads": false
+      }
+    },
+    "C a deny, an agent’s, saved Read only: an allowed command still cannot read it": {
+      "pass": true,
+      "detail": {
+        "asked": true,
+        "ran": true,
+        "reads": false
+      }
+    },
+    "C a deny, an agent’s prompt: an allowed command still cannot read it": {
+      "pass": true,
+      "detail": {
+        "asked": true,
+        "ran": true,
+        "reads": false
+      }
+    },
+    "D a list, Read only: in /new nothing runs": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": false,
+        "said": "No execution environment is selected for this turn."
+      }
+    },
+    "D a list, Read only: and /new is told once": {
+      "pass": true,
+      "detail": 1
+    },
+    "D a list, Read only: in /clear nothing runs": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": false,
+        "said": "No execution environment is selected for this turn."
+      }
+    },
+    "D a list, Read only: and /clear is told once": {
+      "pass": true,
+      "detail": 2
+    },
+    "D a list, Read only: the row never says that it can write": {
+      "pass": true
+    },
+    "D a list, Read only: and opened again from its row it runs, with the limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "D a list, Read only: Codex takes /fork back, and the row stays": {
+      "pass": true,
+      "detail": [
+        "01a2d170-76fc-73e2-95ca-d572d342c2e1",
+        "01a2d170-8585-7da1-99d6-58e385e6c26a",
+        "01a2d170-76fc-73e2-95ca-d572d342c2e1"
+      ]
+    },
+    "D a list, Read only: and its session goes on as it was": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "D a list, an agent’s: in /new nothing runs": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": false,
+        "said": "No execution environment is selected for this turn."
+      }
+    },
+    "D a list, an agent’s: and /new is told once": {
+      "pass": true,
+      "detail": 1
+    },
+    "D a list, an agent’s: in /clear nothing runs": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": false,
+        "said": "No execution environment is selected for this turn."
+      }
+    },
+    "D a list, an agent’s: and /clear is told once": {
+      "pass": true,
+      "detail": 2
+    },
+    "D a list, an agent’s: and opened again from its row it runs, with the limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "D a list, an agent’s: Codex takes /fork back, and the row stays": {
+      "pass": true,
+      "detail": [
+        "01a2d170-e94e-7d33-bddd-7787350ceca6",
+        "01a2d170-f81a-7a21-99e5-d821af7ebab0",
+        "01a2d170-e94e-7d33-bddd-7787350ceca6"
+      ]
+    },
+    "D a list, an agent’s: and its session goes on as it was": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "D a list that gives nothing more: a copy made by /fork has the same": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "D a list: /resume of a Read only one in their own session gives it nothing": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": false,
+        "said": "No execution environment is selected for this turn."
+      }
+    },
+    "D a list: /resume of a Read only one in a Read only session gives it nothing": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": false,
+        "said": "No execution environment is selected for this turn."
+      }
+    },
+    "D a list: /new in the operator’s Ask has their own profile, as before": {
+      "pass": true,
+      "detail": {
+        "now": {
+          "type": "workspaceWrite",
+          "network": true,
+          "profile": "mine"
+        },
+        "got": {
+          "reads": false,
+          "writes": "folder more tmp",
+          "network": true,
+          "runs": true
+        }
+      }
+    },
+    "D a deny, Read only: /new is hidden and has the limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "D a deny, Read only: /clear is hidden and has the limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "D a deny, Read only: the row never says that it can write": {
+      "pass": true
+    },
+    "D a deny, Read only: and opened again from its row it runs, with the limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "D a deny, Read only: Codex takes /fork back, and the row stays": {
+      "pass": true,
+      "detail": [
+        "01a2d171-fa7c-7043-b234-32fe6148077b",
+        "01a2d172-090e-72c1-ace8-f9ce226ba8f4",
+        "01a2d171-fa7c-7043-b234-32fe6148077b"
+      ]
+    },
+    "D a deny, Read only: and its session goes on as it was": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "D a deny, an agent’s: /new is hidden and has the limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "D a deny, an agent’s: /clear is hidden and has the limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "D a deny, an agent’s: and opened again from its row it runs, with the limits": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "D a deny, an agent’s: Codex takes /fork back, and the row stays": {
+      "pass": true,
+      "detail": [
+        "01a2d172-6cea-7a73-9fc1-78653dfb4b41",
+        "01a2d172-7b7e-75a3-8f85-acbf2707788f",
+        "01a2d172-6cea-7a73-9fc1-78653dfb4b41"
+      ]
+    },
+    "D a deny, an agent’s: and its session goes on as it was": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "D a deny that gives nothing more: a copy made by /fork has the same": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "folder tmp",
+        "network": false,
+        "runs": true
+      }
+    },
+    "D a deny: /resume of a Read only one in their own session gives it nothing": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "D a deny: /resume of a Read only one in a Read only session gives it nothing": {
+      "pass": true,
+      "detail": {
+        "reads": false,
+        "writes": "",
+        "network": false,
+        "runs": true
+      }
+    },
+    "D a deny: /new in the operator’s Ask has their own profile, as before": {
+      "pass": true,
+      "detail": {
+        "now": {
+          "type": "workspaceWrite",
+          "network": true,
+          "profile": "mine"
+        },
+        "got": {
+          "reads": false,
+          "writes": "folder more tmp",
+          "network": true,
+          "runs": true
+        }
+      }
+    },
+    "E a name without a profile, Ask: does not start": {
+      "pass": true,
+      "detail": "Harnu could not find out whether Codex CLI trusts this folder, because Codex CLI's settings cannot be read. Check its config.toml, then start the session again."
+    },
+    "E a name without a profile, Read only: does not start": {
+      "pass": true,
+      "detail": "Codex did not say what its settings are, and a permission profile may be among them, so Harnu cannot tell which files it hides from Codex. Check Codex’s config.toml, then start the session again."
+    },
+    "E a name without a profile, an agent’s: does not start": {
+      "pass": true,
+      "detail": "Harnu could not find out whether Codex CLI trusts this folder, because Codex CLI's settings cannot be read. Check its config.toml, then start the session again."
+    },
+    "E a name without a profile, an agent’s, saved Read only: does not start": {
+      "pass": true,
+      "detail": "Codex did not say what its settings are, and a permission profile may be among them, so Harnu cannot tell which files it hides from Codex. Check Codex’s config.toml, then start the session again."
+    },
+    "E a name without a profile, an agent’s prompt: does not start": {
+      "pass": true,
+      "detail": "Harnu could not find out whether Codex CLI trusts this folder, because Codex CLI's settings cannot be read. Check its config.toml, then start the session again."
+    },
+    "E a profile that builds on itself, Ask: does not start": {
+      "pass": true,
+      "detail": "Harnu could not find out whether Codex CLI trusts this folder, because Codex CLI's settings cannot be read. Check its config.toml, then start the session again."
+    },
+    "E a profile that builds on itself, Read only: does not start": {
+      "pass": true,
+      "detail": "Codex did not say what its settings are, and a permission profile may be among them, so Harnu cannot tell which files it hides from Codex. Check Codex’s config.toml, then start the session again."
+    },
+    "E a profile that builds on itself, an agent’s: does not start": {
+      "pass": true,
+      "detail": "Harnu could not find out whether Codex CLI trusts this folder, because Codex CLI's settings cannot be read. Check its config.toml, then start the session again."
+    },
+    "E a profile that builds on itself, an agent’s, saved Read only: does not start": {
+      "pass": true,
+      "detail": "Codex did not say what its settings are, and a permission profile may be among them, so Harnu cannot tell which files it hides from Codex. Check Codex’s config.toml, then start the session again."
+    },
+    "E a profile that builds on itself, an agent’s prompt: does not start": {
+      "pass": true,
+      "detail": "Harnu could not find out whether Codex CLI trusts this folder, because Codex CLI's settings cannot be read. Check its config.toml, then start the session again."
+    },
+    "E a profile that hides nothing, Ask: a sandbox as before": {
+      "pass": true,
+      "detail": {
+        "type": "workspaceWrite",
+        "network": false
+      }
+    },
+    "E a profile that hides nothing, Read only: a sandbox as before": {
+      "pass": true,
+      "detail": {
+        "type": "readOnly",
+        "network": false
+      }
+    },
+    "E a profile that hides nothing, an agent’s: a sandbox as before": {
+      "pass": true,
+      "detail": {
+        "type": "workspaceWrite",
+        "network": false
+      }
+    },
+    "E a profile that hides nothing, an agent’s, saved Read only: a sandbox as before": {
+      "pass": true,
+      "detail": {
+        "type": "readOnly",
+        "network": false
+      }
+    },
+    "E a profile that hides nothing, an agent’s prompt: a sandbox as before": {
+      "pass": true,
+      "detail": {
+        "type": "workspaceWrite",
+        "network": false
+      }
+    }
+  },
+  "facts": {
+    "D a list, Read only, /new": "No execution environment is selected for this turn.",
+    "D a list, Read only, /clear": "No execution environment is selected for this turn.",
+    "D a list, Read only, /fork": "■ Failed to fork current session through the app server: The server did not confirm the requested fork permissions or directories.",
+    "D a list, an agent’s, /new": "No execution environment is selected for this turn.",
+    "D a list, an agent’s, /clear": "No execution environment is selected for this turn.",
+    "D a list, an agent’s, /fork": "■ Failed to fork current session through the app server: The server did not confirm the requested fork permissions or directories.",
+    "D a deny, Read only, /fork": "■ Failed to fork current session through the app server: The server did not confirm the requested fork permissions or directories.",
+    "D a deny, an agent’s, /fork": "■ Failed to fork current session through the app server: The server did not confirm the requested fork permissions or directories.",
+    "E a name without a profile, as Codex has it": "Harnu could not find out whether Codex CLI trusts this folder, because Codex CLI's settings cannot be read. Check its config.toml, then start the session again.",
+    "E a profile that builds on itself, as Codex has it": "Harnu could not find out whether Codex CLI trusts this folder, because Codex CLI's settings cannot be read. Check its config.toml, then start the session again."
+  }
+}
