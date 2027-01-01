@@ -324,6 +324,58 @@ await restart()
   await close('n-asks-copy')
   check('N also with a turn, in a copy, after a restart', t.sandbox === 'workspace-write', t)
 }
+// Harnu cannot write its note, and has forgotten the session when it starts again.
+{
+  const file = path.join(app.userData, 'codex', 'saved-settings.json')
+  const before = await fs.readFile(file, 'utf8')
+  const kinds = { Ask: { posture: 'ask' }, 'an agent’s': { unattended: true } }
+  const ids = {}
+  await fs.rm(file)
+  await fs.mkdir(file)
+  const keys = () => app.notices.map((n) => n.titleKey)
+  for (const [kind, req] of Object.entries(kinds)) {
+    const row = `n-lost-${Object.keys(ids).length}`
+    const { nativeId, spec } = await app.adapter.launch({ harnuSessionId: row, ...at(), ...req })
+    await turnIn(row, spec, `first of ${kind}`, nativeId, b)
+    await close(row)
+    ids[kind] = nativeId
+  }
+  const said = keys().filter((k) => k === 'clients.notice.notNotedTitle').length
+  check('N Harnu says so when it cannot note what a session may do', said === 2, keys())
+  const inFolder = (t) => t.sandbox === 'workspace-write' && t.approval === 'on-request'
+  await app.stop()
+  await fs.rmdir(file)
+  await fs.writeFile(file, before)
+  app = await startHarnu(b, {}, MAIN)
+  for (const [kind, id] of Object.entries(ids)) {
+    const row = `n-lost-copy-${kind === 'Ask' ? 0 : 1}`
+    const copy = await app.adapter.fork({ harnuSessionId: row, ...at(), fromNativeId: id })
+    const ofCopy = await turnIn(row, copy.spec, `copy of ${kind}`, copy.nativeId, b)
+    await close(row)
+    const t = await firstTurn(`n-lost-again-${kind === 'Ask' ? 0 : 1}`, id)
+    check(
+      `N ${kind} session Harnu could not note does not come back with full access, nor does a copy`,
+      inFolder(t) && inFolder(ofCopy),
+      { t, ofCopy }
+    )
+  }
+  const told = keys().filter((k) => k === 'clients.notice.fullAccessTakenTitle').length
+  check('N and the operator is told', told === 4, keys())
+
+  const good = await fs.readFile(file, 'utf8')
+  await app.stop()
+  await fs.writeFile(file, '{"thr')
+  app = await startHarnu(b, {}, MAIN)
+  const t = await firstTurn('n-unreadable', ids.Ask)
+  check(
+    'N while the notes cannot be read a session opens Read only, and the file stays',
+    isReadOnly(t) && (await fs.readFile(file, 'utf8')) === '{"thr',
+    t
+  )
+  await app.stop()
+  await fs.writeFile(file, good)
+  app = await startHarnu(b, {}, MAIN)
+}
 await fs.writeFile(config, TIGHT)
 await firstTurn('n-plain', plain).then((t) =>
   check(
