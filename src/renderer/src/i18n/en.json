@@ -391,6 +391,19 @@
       "subtitlePlaceholder": "Subtitle",
       "subtitleField": "Box subtitle"
     },
+    "text": {
+      "button": "Text",
+      "open": "Open the text",
+      "fold": "Fold the text",
+      "foldShort": "Fold",
+      "writeBelow": "Write below",
+      "full": "This text is full",
+      "left": "{n} characters left | {n} character left | {n} characters left",
+      "agent": "Added by an agent",
+      "part": "Text part {n}",
+      "many": "Select one box to write its text",
+      "foreign": "This content was made by a newer Harnu"
+    },
     "icons": {
       "target": "Target",
       "flag": "Flag",

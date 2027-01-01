@@ -391,6 +391,19 @@
       "subtitlePlaceholder": "Subtítulo",
       "subtitleField": "Subtítulo da caixa"
     },
+    "text": {
+      "button": "Texto",
+      "open": "Abrir o texto",
+      "fold": "Recolher o texto",
+      "foldShort": "Recolher",
+      "writeBelow": "Escrever abaixo",
+      "full": "Este texto está cheio",
+      "left": "{n} caracteres restantes | {n} caractere restante | {n} caracteres restantes",
+      "agent": "Adicionado por um agente",
+      "part": "Parte {n} do texto",
+      "many": "Selecione uma só caixa para escrever o texto dela",
+      "foreign": "Este conteúdo foi criado por um Harnu mais novo"
+    },
     "icons": {
       "target": "Alvo",
       "flag": "Bandeira",
