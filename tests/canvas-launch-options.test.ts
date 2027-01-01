@@ -15,6 +15,21 @@ import { stubTakeoverShellTargets } from './helpers/takeover-shell-stub'
 
 const MODELS = ['opus', 'sonnet', 'haiku', 'fable']
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
+
+/** The one list as the screens read it. `other` stands it for another, to see who follows. */
+const h = vi.hoisted(() => ({ other: null as { models: string[]; efforts: string[] } | null }))
+
+vi.mock('../src/renderer/src/lib/launch-options', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/renderer/src/lib/launch-options')>()
+  return {
+    get LAUNCH_MODELS() {
+      return h.other?.models ?? real.LAUNCH_MODELS
+    },
+    get LAUNCH_EFFORTS() {
+      return h.other?.efforts ?? real.LAUNCH_EFFORTS
+    }
+  }
+})
 const ROUTING_KINDS = ['scout', 'bug', 'feature', 'review', 'chore']
 
 const FOLDER = '/work/acme'
@@ -41,6 +56,7 @@ let pinia: Pinia
 const mounted: VueWrapper[] = []
 
 beforeEach(() => {
+  h.other = null
   pinia = createPinia()
   setActivePinia(pinia)
   const api: Record<string, unknown> = {
@@ -146,5 +162,25 @@ describe('two old screens', () => {
       models: Array(groupsOfEach).fill(models),
       efforts: Array(groupsOfEach).fill(efforts)
     })
+  })
+})
+
+describe('three screens, one list', () => {
+  // Holds what the board's card resolves to, or the board would add that pill itself.
+  const OTHER = { models: ['sonnet', 'another'], efforts: ['high', 'enormous'] }
+
+  it('the roadmap board follows the list', async () => {
+    h.other = OTHER
+    expect(await offeredOnBoard()).toEqual({ models: [OTHER.models], efforts: [OTHER.efforts] })
+  })
+
+  it('the startup dialog, its form and its routing table follow it too', async () => {
+    h.other = OTHER
+    const offered = await offeredInStartup()
+    const inherit = t('claudeBoot.tri.inherit')
+    expect(offered.models).toEqual(Array(ROUTING_KINDS.length + 2).fill([inherit, ...OTHER.models]))
+    expect(offered.efforts).toEqual(
+      Array(ROUTING_KINDS.length + 2).fill([inherit, ...OTHER.efforts])
+    )
   })
 })

@@ -5,6 +5,7 @@ import { TriangleAlert, Server } from '@lucide/vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 import { useClaudeBootStore } from '../stores/claudeBoot'
 import { useUiStore } from '../stores/ui'
+import { LAUNCH_EFFORTS, LAUNCH_MODELS } from '../lib/launch-options'
 import type { ClaudeBootConfig } from '../../../preload'
 
 /**
@@ -46,7 +47,7 @@ interface Field {
   key: keyof ClaudeBootConfig
   type: FieldType
   /** select-only: the concrete CLI values (shown as raw mono tokens). */
-  options?: string[]
+  options?: readonly string[]
   /** text-only: datalist suggestions. */
   suggestions?: string[]
   /** bool-only: has an explicit `--no-X` negation (chrome). */
@@ -62,8 +63,8 @@ const SECTIONS: Section[] = [
   {
     eyebrow: 'model',
     fields: [
-      { key: 'model', type: 'select', options: ['opus', 'sonnet', 'haiku', 'fable'] },
-      { key: 'effort', type: 'select', options: ['low', 'medium', 'high', 'xhigh', 'max'] },
+      { key: 'model', type: 'select', options: LAUNCH_MODELS },
+      { key: 'effort', type: 'select', options: LAUNCH_EFFORTS },
       {
         // `--permission-mode` choices, mirrored from the installed `claude --help`
         // (v2.1.x): acceptEdits · auto · bypassPermissions · manual · dontAsk · plan.
