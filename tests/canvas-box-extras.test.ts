@@ -14,7 +14,11 @@ import {
   leastRowWidth,
   linkRefProblem,
   rowName,
+  runIsForeign,
+  runRoom,
+  runTitle,
   runWords,
+  writeOperatorRun,
   shownLinks,
   shownParts,
   shownRun,
@@ -316,5 +320,72 @@ describe('what the operator does with links', () => {
     expect(add(foreign, 'T1')).toBe(foreign)
     expect(removeOperatorLink(foreign, 0)).toBe(foreign)
     expect(linkEntries(foreign)).toEqual([])
+  })
+})
+
+describe('the model the operator plans (S-5)', () => {
+  const agent = { model: 'opus', effort: 'low', by: 'agent' }
+
+  it('makes the whole run the operator’s, also when only one of the two changes', () => {
+    expect(writeOperatorRun({ run: agent }, 'effort', 'high')).toEqual({
+      run: { model: 'opus', effort: 'high', by: 'operator' }
+    })
+    expect(writeOperatorRun({ run: agent }, 'model', undefined)).toEqual({
+      run: { effort: 'low', by: 'operator' }
+    })
+    // Pressing what a box already has still makes it theirs.
+    expect(writeOperatorRun({ run: agent }, 'model', 'opus')).toEqual({
+      run: { ...agent, by: 'operator' }
+    })
+  })
+
+  it('adds a run to a box without one, and leaves its other props', () => {
+    expect(writeOperatorRun(undefined, 'model', 'sonnet')).toEqual({
+      run: { model: 'sonnet', by: 'operator' }
+    })
+    expect(writeOperatorRun({ icon: 'bot' }, 'effort', 'max')).toEqual({
+      icon: 'bot',
+      run: { effort: 'max', by: 'operator' }
+    })
+  })
+
+  it('removes the run with the last of the two, and the props with their last key', () => {
+    const one = { run: { effort: 'low', by: 'operator' } }
+    expect(writeOperatorRun(one, 'effort', undefined)).toBeUndefined()
+    expect(writeOperatorRun({ icon: 'bot', ...one }, 'effort', undefined)).toEqual({ icon: 'bot' })
+  })
+
+  it('gives back the same props when there is nothing to take, or the run is a newer Harnu’s', () => {
+    const none = { icon: 'bot' }
+    expect(writeOperatorRun(none, 'model', undefined)).toBe(none)
+    for (const run of ['later', ['later'], 3, null]) {
+      const props = { run }
+      expect(runIsForeign(props), json(run)).toBe(true)
+      expect(writeOperatorRun(props, 'model', 'opus')).toBe(props)
+    }
+    expect(runIsForeign(undefined)).toBe(false)
+    expect(runIsForeign({ run: agent })).toBe(false)
+  })
+
+  it('keeps what it does not know of a run', () => {
+    expect(
+      writeOperatorRun({ run: { ...agent, later: true, effort: 'ultra' } }, 'model', 'haiku')
+    ).toEqual({ run: { model: 'haiku', effort: 'ultra', later: true, by: 'operator' } })
+  })
+
+  it('names the whole run, no name cut', () => {
+    expect(runTitle({ model: 'claude-sonnet-5-6', effort: 'high' })).toBe(
+      'claude-sonnet-5-6 · high'
+    )
+    expect(runTitle({ effort: 'low' })).toBe('low')
+  })
+
+  it('leaves the words what the text button and "+n" do not take', () => {
+    expect(runRoom(132, false, false)).toBe(132 - 20)
+    expect(runRoom(132, true, false)).toBe(132 - 20 - 38)
+    expect(runRoom(132, true, true)).toBe(132 - 20 - 38 - 36)
+    expect(runRoom(40, true, true)).toBe(0)
+    // With the words given all of it, "+n" still shows.
+    expect(fitChips(132, [60, 60, 60], true, runRoom(132, true, true)).more?.hidden).toBe(3)
   })
 })

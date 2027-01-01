@@ -209,11 +209,24 @@ export function rowName(name: string): string {
   return name.length > ROW_NAME_CHARS ? `${name.slice(0, ROW_NAME_CHARS - 1)}…` : name
 }
 
-/** "sonnet · high", or the one of the two that is set. */
+/** The planned model in words, no name cut: the tooltip of the row's words. */
+export function runTitle(run: { model?: string; effort?: string }): string {
+  return [run.model, run.effort].filter((word) => word !== undefined).join(' · ')
+}
+
+/** "sonnet · high", or the one of the two that is set, as the row writes it. */
 export function runWords(run: { model?: string; effort?: string }): string {
-  return [run.model === undefined ? undefined : rowName(run.model), run.effort]
-    .filter((word) => word !== undefined)
-    .join(' · ')
+  return runTitle({
+    ...run,
+    model: run.model === undefined ? undefined : rowName(run.model)
+  })
+}
+
+/** The widest the model's words may be in a box `width` wide: what the text button and "+n" leave. */
+export function runRoom(width: number, text: boolean, links: boolean): number {
+  const taken =
+    (text ? ROW_TEXT_BUTTON_WIDTH + ROW_GAP : 0) + (links ? ROW_MORE_CHIP_WIDTH + ROW_GAP : 0)
+  return Math.max(0, width - 2 * ROW_PADDING - taken)
 }
 
 /**
@@ -359,6 +372,36 @@ export function removeOperatorLink(
     props,
     linkList(props).filter((_, i) => i !== at)
   )
+}
+
+// ---- the model the operator plans ------------------------------------------
+
+/** Is `run` not an object: made by a newer Harnu, so that nothing here writes on it? */
+export function runIsForeign(props: Props | undefined): boolean {
+  return !hasKeyType('run', props?.run)
+}
+
+/**
+ * `props` with this half of the planned model set, or taken away (`undefined`), by the operator.
+ * The whole `run` becomes theirs, and with neither half left it is removed. Nothing to take away,
+ * or a `run` this version cannot write on, gives back `props` itself.
+ */
+export function writeOperatorRun(
+  props: Record<string, unknown> | undefined,
+  field: 'model' | 'effort',
+  value: string | undefined
+): Record<string, unknown> | undefined {
+  if (runIsForeign(props)) return props
+  const before = (props?.run ?? {}) as Record<string, unknown>
+  if (value === undefined && before[field] === undefined) return props
+  const { by: _old, [field]: _was, ...rest } = before
+  void _old
+  void _was
+  const run = value === undefined ? rest : { ...rest, [field]: value }
+  const out: Record<string, unknown> = { ...props }
+  if (run.model === undefined && run.effort === undefined) delete out.run
+  else out.run = { ...run, by: 'operator' }
+  return Object.keys(out).length === 0 ? undefined : out
 }
 
 // ---- what the operator writes ----------------------------------------------

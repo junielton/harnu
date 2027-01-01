@@ -1,10 +1,12 @@
 import {
   hasBoxRow,
+  shownRun,
+  type BoxRun,
   shownLinks,
   shownParts,
   type BoxLink
 } from '../../../../shared/canvas-box-extras'
-import { rowAttrs, rowChips, rowMarkup } from './canvas-row'
+import { rowAttrs, rowChips, rowMarkup, rowRun } from './canvas-row'
 import type { CanvasDocument, CanvasEdge, CanvasNode } from '../../../../main/canvas-core'
 import type { CanvasPalette } from './canvas-theme'
 import { readCanvasPath } from '../../../../main/canvas-path'
@@ -312,6 +314,8 @@ interface BoxHolds {
   text: boolean
   /** The links that are drawn, as chips in the row. */
   links: BoxLink[]
+  /** The planned model, as words at the right end of the row. */
+  run?: BoxRun
 }
 
 /** What a box holds beside its name, as far as this build can draw it. */
@@ -326,7 +330,8 @@ function boxContent(node: CanvasNode): BoxHolds {
     icon: typeof icon === 'string' && Object.hasOwn(CANVAS_ICON_PATHS, icon) ? icon : null,
     row: hasBoxRow(node.props),
     text: shownParts(node.props?.text).length > 0,
-    links: shownLinks(node.props?.links)
+    links: shownLinks(node.props?.links),
+    run: shownRun(node.props?.run)
   }
 }
 
@@ -345,6 +350,7 @@ function contentBox(
 ): X6CellSpec {
   const { subtitle, icon, row, text, links } = content
   const chips = rowChips(links, text, palette.fontSans)
+  const run = rowRun(content.run, chips, palette.fontSans)
   const style = readCanvasStyle(node.props, node.shape)
   const align = style.align as BoxAlign | undefined
   const part = (name: BoxPart['part']): BoxPart => ({
@@ -388,7 +394,7 @@ function contentBox(
     shape: BOX_CELL_SHAPE,
     markup: [
       { tagName: 'rect', selector: 'body' },
-      ...(row ? rowMarkup(text, chips) : []),
+      ...(row ? rowMarkup(text, chips, run) : []),
       ...iconMarkup,
       { tagName: 'text', selector: 'text' },
       ...(subtitle ? [{ tagName: 'text', selector: 'sub' }] : [])
@@ -413,7 +419,8 @@ function contentBox(
               font: palette.fontSans,
               ground: body.fill ?? palette.surface
             },
-            opacity
+            opacity,
+            run
           )
         : {}),
       text: {
