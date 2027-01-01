@@ -119,8 +119,8 @@ async function checkoutsOf(folder: string): Promise<Checkouts> {
     .map((w) => w.path)
   const dirs = main ? [main] : []
   for (const dir of linked) if (dir !== main && (await isDirectory(dir))) dirs.push(dir)
-  // A bare repository with no worktree yet has only itself.
-  return { main, unfound, dirs: dirs.length > 0 ? dirs : [folder] }
+  // Empty in a bare repository with no worktree yet: there is no checkout to protect.
+  return { main, unfound, dirs }
 }
 
 export async function keepLocalState(
@@ -150,6 +150,9 @@ export async function setKeepLocal(
     return { ok: false, reason: 'unavailable', paths: [] }
   }
   const { dirs: checkouts, unfound } = await checkoutsOf(folder)
+  if (checkouts.length === 0) {
+    return on ? { ok: false, reason: 'unavailable', paths: [folder] } : { ok: true }
+  }
   // Every adapter reads before any writes, so one bad file stops all of them.
   const states = await Promise.all(guards.map((g) => g.readCloudPublishGuard(checkouts)))
   const filesOf = (dirs: string[], file: string): string[] => dirs.map((d) => path.join(d, file))

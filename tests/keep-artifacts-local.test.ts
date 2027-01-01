@@ -664,4 +664,47 @@ describe('keep artifacts local', () => {
     expect(await toggled).toEqual({ ok: true })
     expect(await settings(folder)).toMatchObject({ theirs: true, enableArtifact: false })
   })
+
+  it('writes nothing in a bare repository with no worktree, and never reads "on" there', async () => {
+    const src = await repo()
+    const bare = path.join(await tmp(), 'project.git')
+    await run('git', ['clone', '-q', '--bare', src, bare])
+
+    expect(await toggle(bare, true)).toEqual({ ok: false, reason: 'unavailable', paths: [bare] })
+    expect(await exists(path.join(bare, '.claude'))).toBe(false)
+    expect((await read(bare)).on).toBe(false)
+    // Nothing to remove either.
+    expect(await toggle(bare, false)).toEqual({ ok: true })
+    // Its first worktree has nothing to inherit, and no warning to show.
+    const born = await createWorktree(bare, 'feat/first')
+    expect(notBlocked(born.warnings)).toEqual([])
+    expect((await read(bare)).on).toBe(false)
+  })
+
+  it('does not take a repository git cannot read for a plain folder', async () => {
+    const folder = await tmp()
+    await fs.writeFile(path.join(folder, '.git'), 'gitdir: /nowhere/at/all\n')
+    await writeSettings(folder, GUARDED)
+    expect((await read(folder)).on).toBe(false)
+    await fs.rm(path.join(folder, '.claude'), { recursive: true })
+    await expect(toggle(folder, true)).rejects.toThrow('git cannot read')
+    expect(await exists(path.join(folder, '.claude'))).toBe(false)
+  })
+
+  it('writes nothing into a folder the git directory names that is not its checkout', async () => {
+    const main = await repo()
+    const linked = await plainWorktree(main, 'linked')
+    const other = await repo()
+    await git(main, 'config', 'core.worktree', other)
+
+    const result = await toggle(linked, true)
+    expect(result).toEqual({
+      ok: false,
+      reason: 'write-failed',
+      paths: [path.join(main, '.git')]
+    })
+    expect(await exists(path.join(other, '.claude'))).toBe(false)
+    expect(await settings(linked)).toEqual(GUARDED)
+    expect((await read(linked)).on).toBe(false)
+  })
 })
