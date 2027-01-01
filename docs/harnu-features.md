@@ -1,4 +1,4 @@
-<!-- harnu-features v218 (2027-01-01) -->
+<!-- harnu-features v219 (2027-01-01) -->
 
 # You are running inside Harnu
 
@@ -1803,6 +1803,8 @@ session is `TARGET_OPERATOR_OWNED`; a session of a client Harnu does not hold to
 `CLIENT_LACKS_CAPABILITY`, nothing armed. A Codex session can be armed only while the user trusts Harnu's hook in
 Codex; else it is `GUARD_NOT_ENFORCED: <why>`, nothing armed. The reason says what the user does: in that session
 `/hooks`, PreToolUse, the hook whose command has `harnu-hook.sh`, `t`. Tell the user that; do not retry before.
+`ARMED_LIST_UNREADABLE` (either verb): Harnu cannot read its list of orchestrators and changed nothing. Tell the user
+the file and the reason it names; do not change or delete that file yourself, because it names every orchestrator.
 A drift brake, not a security boundary: it sees no write made through a shell command. Claude's fails OPEN, Codex's denies the
 patch when Harnu does not answer.
 Use it when you decide mid-session to orchestrate.

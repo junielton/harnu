@@ -237,7 +237,11 @@ import {
   setMessageDeliveryBridge
 } from './message-delivery'
 import { bypassQuitConfirm, guardQuit, registerQuitConfirm } from './quit-confirm'
-import { listArmedSessionIds, registerOrchestratorGuard } from './orchestrator-guard'
+import {
+  listArmedSessionIds,
+  registerOrchestratorGuard,
+  setUnguardedNotifier
+} from './orchestrator-guard'
 import { registerScreenDetect, closeScreenDetect } from './detect/screen-detect'
 import { registerExtensionsHandlers, closeExtensionsWatcher } from './extensions/extensions-loader'
 import {
@@ -999,6 +1003,8 @@ app.whenReady().then(async () => {
   setMissionHandoffStarter(bridgeStarter(cmdBridge.bridge))
   // Automations P2 S-2: a stalled or parked mission step raises its one Activity notice over this bridge.
   setMissionWatchNotifier((notice) => cmdBridge.bridge.dispatch('notify.push', notice))
+  // T545 stp-13: a new session that its folder starts as Orchestrator and that nothing guards.
+  setUnguardedNotifier((notice) => cmdBridge.bridge.dispatch('notify.push', notice))
   // The digest engine (registered above) posts its "Memory digest failed" notice over this bridge.
   setDigestNoticeBridge(cmdBridge.bridge)
   // T545 D7: a message notice for another client's session is pasted over this bridge.

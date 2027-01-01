@@ -114,7 +114,7 @@ import {
 import { PTY_HOST_DOWN } from './pty-host/protocol'
 import { foregroundProcessName } from './detect/foreground-process'
 import { sanitizeSpawnEnv, mergeLoginPath, loginPathOnce } from './appimage-env'
-import { arm, isArmed, shouldArmAtSpawn } from './orchestrator-guard'
+import { arm, isArmed, shouldArmAtSpawn, tellUnguarded } from './orchestrator-guard'
 import { ensureShelvedRestored, type ShelvedRestoreFailure } from './gc/shelve-restore-shell'
 import { HARNU_ORCHESTRATOR_DOC } from './harnu-orchestrator'
 import { resolveModeContract } from './extensions/extensions-loader'
@@ -2668,7 +2668,11 @@ async function createPtyUnguarded(
         })
       ) {
         effectiveClaudeSessionId = effectiveClaudeSessionId ?? randomUUID()
-        await arm(effectiveClaudeSessionId, opts.cwd ?? '', 'default')
+        try {
+          await arm(effectiveClaudeSessionId, opts.cwd ?? '', 'default')
+        } catch (err) {
+          tellUnguarded(effectiveClaudeSessionId, opts.cwd ?? '', err)
+        }
       }
       // T545 C4: Harnu mints every native id it launches (ADR-0028 §2, the minted path), so the
       // adapter binds this row to its session at launch: `identity.bound` replaces the guesswork

@@ -7487,6 +7487,12 @@ Turning it off **disarms** the guard and restarts again to drop the contract.
 Closing an armed session disarms it automatically (`SessionEnd` → the guard's
 boot-time observer) — a stale id never lingers across a restart.
 
+**A list Harnu cannot read** (`armed.json` is there but damaged or unreadable, T545 stp-13): nothing is written over
+it, so no other orchestrator is lost. Either click is refused with a danger toast, `orchestrator.unreadable` and
+`orchestrator.unreadableBody` with the file and the reason; the session is not restarted. A new session in a folder
+with "New sessions start as Orchestrator" on starts as an ordinary one, and a warning in Activity says that nothing
+guards it (`orchestrator.notice.unguardedTitle` / `unguardedDescription`).
+
 **Hint and tooltip** (T4): the row shows a one-line hint after its label (`orchestrator.disclosureShort`, at most
 60 characters, `--text-3`, 10.5px), and the full role statement (`orchestrator.disclosure`: this session becomes the
 repo's coordinator; it plans, delegates and reviews, but guard rails block it from editing product code or

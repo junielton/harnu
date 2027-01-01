@@ -120,17 +120,40 @@ export interface ArmedEntry {
 
 export type ArmedMap = Record<string, ArmedEntry>
 
-/** Read + parse `armed.json`; `{}` when missing/corrupt (never throws). */
-async function readArmed(): Promise<ArmedMap> {
+const UNREADABLE = 'ARMED_LIST_UNREADABLE'
+
+/** Whether `err` says that `armed.json` is there and cannot be read, which its message explains. */
+export const isArmedListUnreadable = (err: unknown): err is Error =>
+  err instanceof Error && err.message.startsWith(`${UNREADABLE}: `)
+
+/**
+ * Read `armed.json`; `{}` when there is none. It throws `ARMED_LIST_UNREADABLE: <path>: <why>` when the
+ * file is there and cannot be read: who it held is not known then, so whoever changes the list must not
+ * write over it, and whoever must deny has to (T545 stp-13).
+ */
+export async function readArmedOrThrow(): Promise<ArmedMap> {
+  const unreadable = (why: string): Error => new Error(`${UNREADABLE}: ${armedPath()}: ${why}`)
+  let raw: string
   try {
-    const parsed = JSON.parse(await fs.readFile(armedPath(), 'utf8'))
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? (parsed as ArmedMap)
-      : {}
-  } catch {
-    return {}
+    raw = await fs.readFile(armedPath(), 'utf8')
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code
+    if (code === 'ENOENT') return {}
+    throw unreadable(code ?? String(err))
   }
+  let map: unknown
+  try {
+    map = JSON.parse(raw)
+  } catch {
+    throw unreadable('not valid JSON')
+  }
+  if (!map || typeof map !== 'object' || Array.isArray(map))
+    throw unreadable('it holds no list of sessions')
+  return map as ArmedMap
 }
+
+/** For who only shows the list: `{}` when it cannot be read too. */
+const readArmed = (): Promise<ArmedMap> => readArmedOrThrow().catch(() => ({}))
 
 let writes = 0
 
@@ -147,11 +170,11 @@ let lastChange: Promise<unknown> = Promise.resolve()
 /**
  * Read `armed.json`, change it and write it, one change after the other: two sessions promoted at the
  * same moment would otherwise write what each read, and one of them would run unguarded. Null from
- * `change`: there is nothing to write.
+ * `change`: there is nothing to write. Rejects, and writes nothing, when the file cannot be read.
  */
 function changeArmed(change: (map: ArmedMap) => ArmedMap | null): Promise<void> {
   const run = lastChange.then(async () => {
-    const next = change(await readArmed())
+    const next = change(await readArmedOrThrow())
     if (next) await writeArmed(next)
   })
   lastChange = run.catch(() => {})
@@ -160,19 +183,11 @@ function changeArmed(change: (map: ArmedMap) => ArmedMap | null): Promise<void> 
 
 /**
  * T545 F6: the folder `address` (`provider:nativeId`) was armed in, or null when it is not armed.
- * Unlike the other readers it throws when the file is there and cannot be read: the hook that asks
+ * Unlike the readers that only show the list it throws when the file is there and cannot be read: the hook that asks
  * must deny then, not take the session for an ordinary one.
  */
 export async function armedFolderOf(address: string): Promise<string | null> {
-  let raw: string
-  try {
-    raw = await fs.readFile(armedPath(), 'utf8')
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null
-    throw err
-  }
-  const map: unknown = JSON.parse(raw)
-  if (!map || typeof map !== 'object' || Array.isArray(map)) throw new Error('armed.json: no map')
+  const map = await readArmedOrThrow()
   if (!Object.hasOwn(map, address)) return null
   const folder = (map as Record<string, Partial<ArmedEntry> | null>)[address]?.folder
   if (typeof folder !== 'string') throw new Error('armed.json: an entry has no folder')
@@ -262,6 +277,44 @@ export async function isArmed(sessionId: string): Promise<boolean> {
 export async function listArmedSessionIds(): Promise<string[]> {
   const map = await readArmed()
   return Object.keys(map)
+}
+
+/** One Activity notice, in the shape `notify.push` takes. */
+export interface UnguardedNotice {
+  folderPath: string
+  sessionId: string
+  kind: 'warning'
+  title: string
+  description: string
+  titleKey: string
+  descriptionKey: string
+  params: { why: string }
+}
+
+let unguardedNotifier: ((n: UnguardedNotice) => unknown) | null = null
+
+/** How a notice reaches Activity; registered once by the shell that owns the command bridge. */
+export function setUnguardedNotifier(fn: ((n: UnguardedNotice) => unknown) | null): void {
+  unguardedNotifier = fn
+}
+
+/**
+ * T545 stp-13: a session its folder starts as Orchestrator could not be armed. It starts all the same, as
+ * one does whose hook could not be registered, and the operator is told that nothing guards it.
+ */
+export function tellUnguarded(sessionId: string, folder: string, err: unknown): void {
+  console.error('[orchestrator-guard] a new session starts unguarded', err)
+  const why = (err instanceof Error ? err.message : String(err)).replace(`${UNREADABLE}: `, '')
+  unguardedNotifier?.({
+    folderPath: folder,
+    sessionId,
+    kind: 'warning',
+    title: 'A new session started without the orchestrator guard',
+    description: `This folder starts new sessions as Orchestrator, but Harnu could not add this one to its list of orchestrators (${why}). It can edit files like any other session.`,
+    titleKey: 'orchestrator.notice.unguardedTitle',
+    descriptionKey: 'orchestrator.notice.unguardedDescription',
+    params: { why }
+  })
 }
 
 // ---- Hook registration (spec §1.3, §3 uninstall) -------------------------------
@@ -571,7 +624,10 @@ export async function registerOrchestratorGuard(
 ): Promise<{ close: () => void }> {
   setArmedFolderLookup(armedFolderOf)
   await installOrchestratorGuard()
-  await sweepOnBoot(opts.adapterFor)
+  // A sweep that fails must not keep the end of a session from disarming it, below.
+  await sweepOnBoot(opts.adapterFor).catch((err) =>
+    console.error('[orchestrator-guard] sweep failed', err)
+  )
   // The rename moved userData, so a folder's registered `node "<old userData>/…/
   // guard.mjs"` now points at nothing. Rewrite it for every folder that still has
   // an armed session (the migrated armed.json names them) — NOT a repo-wide scan.
@@ -585,7 +641,10 @@ export async function registerOrchestratorGuard(
     // T344 AC-4: pass 'sessionEnd' explicitly (not the 'demote' default) so
     // `disarm`/`shouldDisarmEntry` can leave a folder-default-armed session
     // armed through a park (hibernate kill) + resume cycle.
-    if (shouldDisarmOnEvent(ev.event)) void disarm(ev.sessionId, 'sessionEnd')
+    if (shouldDisarmOnEvent(ev.event))
+      disarm(ev.sessionId, 'sessionEnd').catch((err) =>
+        console.error('[orchestrator-guard] disarm at the end of a session failed', err)
+      )
   })
   return { close: unsubscribe }
 }

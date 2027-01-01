@@ -2686,7 +2686,13 @@
     "disclosure": "This session becomes the repo's coordinator — it plans, delegates, and reviews. A structural guard blocks it from editing product code or running commit/push directly; it delegates that work to executors instead.",
     "disclosureShort": "Plans and delegates; never edits code",
     "refused": "This session cannot be an orchestrator now",
-    "refusedBody": "Its client does not run Harnu's hook, so nothing would hold it to the role. Settings → Clients says how to trust the hook."
+    "refusedBody": "Its client does not run Harnu's hook, so nothing would hold it to the role. Settings → Clients says how to trust the hook.",
+    "unreadable": "The orchestrator role was not changed",
+    "unreadableBody": "Harnu cannot read its list of orchestrators ({why}). Repair the file, or delete it and promote your orchestrators again.",
+    "notice": {
+      "unguardedTitle": "A new session started without the orchestrator guard",
+      "unguardedDescription": "This folder starts new sessions as Orchestrator, but Harnu could not add this one to its list of orchestrators ({why}). It can edit files like any other session."
+    }
   },
   "toast": {
     "dismiss": "Dismiss",

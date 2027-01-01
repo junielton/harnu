@@ -138,6 +138,20 @@ export function shapeDenial(
       ]
     }
   }
+  // T545 stp-13: the list of orchestrators is there and cannot be read, so nothing may write over it.
+  const unreadable = /^ARMED_LIST_UNREADABLE: ([\s\S]*)$/.exec(result)
+  if (unreadable) {
+    return {
+      error: 'ARMED_LIST_UNREADABLE',
+      message: `Harnu cannot read its list of orchestrator sessions: ${unreadable[1]}. Nothing was changed${at}, so no other orchestrator is lost.`,
+      nextActions: [
+        {
+          do: 'Tell the operator the file and the reason, and ask them to repair or delete it. Do not change or delete it yourself.',
+          why: 'It names every orchestrator: without it, none of them is held to the guard until it is promoted again.'
+        }
+      ]
+    }
+  }
   // T574: the plan-level pane cap names the panes to reuse.
   const paneLimit = /^PANE_LIMIT: ([A-Za-z0-9_,-]*)$/.exec(result)
   if (paneLimit) {

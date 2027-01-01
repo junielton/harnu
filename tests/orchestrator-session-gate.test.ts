@@ -106,6 +106,23 @@ describe('Promote to orchestrator', () => {
     expect(toasts[0].description).toBe(en.orchestrator.refusedBody)
     expect(useSessionsStore().isSessionOrchestratorOn('cdx')).toBe(false)
   })
+
+  it('a list Harnu cannot read is told with the file, for any client (stp-13)', async () => {
+    const why = '/data/armed.json: not valid JSON'
+    api.orchestratorArm.mockRejectedValue(
+      // As Electron hands the window an error of main.
+      new Error(
+        `Error invoking remote method 'orchestratorGuard:arm': Error: ARMED_LIST_UNREADABLE: ${why}`
+      )
+    )
+    await open('cld')
+    promote()!.click()
+    await flushPromises()
+    const [toast] = useUiStore().toasts
+    expect([toast.kind, toast.title]).toEqual(['danger', en.orchestrator.unreadable])
+    expect(toast.description).toBe(en.orchestrator.unreadableBody.replace('{why}', why))
+    expect(useSessionsStore().isSessionOrchestratorOn('cld')).toBe(false)
+  })
 })
 
 describe('the Orchestrator badge', () => {

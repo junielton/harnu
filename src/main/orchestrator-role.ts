@@ -13,7 +13,7 @@ import { adapterFor, knownProviders } from './adapter-registry'
 import { rowKeyOf } from './adapter-router'
 import { canonicalIdOf } from './fleet-model-core'
 import type { FolderEntry } from './folder-model'
-import { arm, disarm, listArmedSessionIds } from './orchestrator-guard'
+import { arm, disarm, listArmedSessionIds, readArmedOrThrow } from './orchestrator-guard'
 import { clientNameForSessionId, gatesForFleetRow, gatesForSessionId } from './session-gates'
 import { signalSnapshot } from './session-signal'
 
@@ -46,10 +46,13 @@ export async function armRow(rowId: string, folder: string, folders: FolderEntry
   await arm(address, folder)
 }
 
-/** Demote a row. One the sidebar no longer has is found by its id in the list itself. */
+/**
+ * Demote a row. One the sidebar no longer has is found by its id in the list itself. Rejects when the
+ * list cannot be read: nothing was demoted then.
+ */
 export async function disarmRow(rowId: string, folders: FolderEntry[]): Promise<void> {
   const address = addressOfRow(rowId, folders)
-  const armed = await listArmedSessionIds()
+  const armed = Object.keys(await readArmedOrThrow())
   const ids = armed.includes(address) ? [address] : armed.filter((id) => rowKeyOf(id) === rowId)
   for (const id of ids) await disarm(id, 'demote')
 }
