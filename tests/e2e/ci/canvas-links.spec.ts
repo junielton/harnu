@@ -235,7 +235,8 @@ test.describe('canvas box links on the board (links S-3)', () => {
     })
 
     await test.step('a small box grows in the same step, and keeps its size when emptied', async () => {
-      await showBoard([box('n-small', 0, 0, 132, 52, 'Ship')])
+      // 40 high holds the name, but not the name and a row.
+      await showBoard([box('n-small', 0, 0, 132, 40, 'Ship')])
       await select('n-small')
       await linksButton().click()
       await field().fill('T101')
@@ -245,10 +246,10 @@ test.describe('canvas box links on the board (links S-3)', () => {
       await page.keyboard.press('Escape')
       await save()
       const grown = saved('n-small')
-      expect(grown.height).toBeGreaterThan(52)
+      expect(grown.height).toBeGreaterThan(40)
       await undo()
       await save()
-      expect([saved('n-small').width, saved('n-small').height]).toEqual([132, 52])
+      expect([saved('n-small').width, saved('n-small').height]).toEqual([132, 40])
       await redo()
       await select('n-small')
       await linksButton().click()
@@ -435,6 +436,8 @@ test.describe('canvas box links on the board (links S-3)', () => {
         expect([did.reads, did.external]).toEqual([0, []])
         expect(hits).toBe(0)
         await dismissToasts()
+        // The next case may say the same: wait until this one is gone.
+        await expect(page.getByText(says, { exact: true })).toHaveCount(0)
       })
     }
     await expectUntouched()
@@ -479,9 +482,14 @@ test.describe('canvas box links on the board (links S-3)', () => {
         holder.style.cssText = 'position:fixed;left:-10000px;top:0'
         holder.innerHTML = source.slice(source.indexOf('<svg'))
         document.body.append(holder)
-        const bodies = [...holder.querySelectorAll('g[data-cell-id] > rect:first-child')].map((r) =>
-          r.getBoundingClientRect()
-        )
+        // The export drops `data-*`: the boxes are known by their size on the board.
+        const bodies = [...holder.querySelectorAll('rect')]
+          .filter(
+            (r) =>
+              r.getAttribute('height') === '80' &&
+              ['132', '280'].includes(r.getAttribute('width') ?? '')
+          )
+          .map((r) => r.getBoundingClientRect())
         const names = [...holder.querySelectorAll('text')].filter((t) =>
           /^(\+\d+|#\d+|T\d+|BUG-\d+|plan\.md|app\.ts|127\.0\.0\.1)/.test(t.textContent ?? '')
         )
@@ -493,8 +501,13 @@ test.describe('canvas box links on the board (links S-3)', () => {
           )
         })
         holder.remove()
-        return { names: names.length, loose: loose.map((t) => t.textContent) }
+        return {
+          boxes: bodies.length,
+          names: names.length,
+          loose: loose.map((t) => t.textContent)
+        }
       }, svg)
+      expect(out.boxes).toBe(3)
       expect(out.loose).toEqual([])
       // At least a chip and a "+n" on each of the three boxes.
       expect(out.names).toBeGreaterThanOrEqual(5)
