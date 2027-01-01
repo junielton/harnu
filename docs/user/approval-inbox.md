@@ -302,9 +302,9 @@ It judges by your own `auto_review.policy` if your Codex settings have one, neve
   subagent that was already running keeps the model until its turn ends.
 - **When you start it, you answer.** That is so with a card's **Dispatch** button, and with a click on the row of an agent's session
   that never started, for example because Codex did not trust its folder. The session still works in its folder without the network,
-  whatever your Codex settings say. **New session** always gives you a session of your own, never the one an agent is starting.
+  whatever your Codex settings say, until you open it again or open another conversation in its terminal. **New session** always gives you a session of your own, never the one an agent is starting.
 - **A start that waits too long asks you as well.** If an agent's session is still waiting to start when the agent's request has ended
-  (after about a minute), it can start later by itself, and then you answer, in the folder and without the network as above.
+  (after about a minute or less), it can start later by itself. Then you answer, and it works in its folder without the network as above.
 - **When you open the session again, you answer.** The model answers from the start the agent asked for until that Codex ends. After Harnu
   parked the session or you restarted Harnu, a click on its row, **Done** in a walk or a comment on a page opens it, and its requests come
   to you. It then uses the network and more folders if your Codex settings allow that. A message from another session
