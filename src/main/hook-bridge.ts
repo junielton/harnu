@@ -259,6 +259,7 @@ export function startHookServer(
   function handleGuardHook(
     req: IncomingMessage,
     respond: (code: number, body?: string) => void,
+    provider: string,
     event: string,
     answer: (event: string, body: Record<string, unknown>) => Promise<string | null>
   ): void {
@@ -272,9 +273,13 @@ export function startHookServer(
     req.on('error', () => respond(400))
     req.on('end', async () => {
       try {
-        const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'))
-        if (!body || typeof body !== 'object' || Array.isArray(body)) return respond(500)
-        const reply = await answer(event, body as Record<string, unknown>)
+        const asked = withOwner(adapterOwner(provider, `hook:${event}`), 'job', () => {
+          const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+          if (!body || typeof body !== 'object' || Array.isArray(body)) return undefined
+          return answer(event, body as Record<string, unknown>)
+        })
+        if (!asked) return respond(500)
+        const reply = await asked
         return reply === null ? respond(404) : respond(200, reply)
       } catch (err) {
         console.error('[hook-bridge] a guard hook failed (the call is denied):', err)
@@ -337,7 +342,7 @@ export function startHookServer(
           })
           res.end(body)
         }
-        if (guard) return handleGuardHook(req, proven, parts[3], guard)
+        if (guard) return handleGuardHook(req, proven, parts[1], parts[3], guard)
         if (!hooks?.normalizeHook || !hooks.serializeDecision) return respond(404)
         handleAgentHook(req, proven, parts[1], parts[3], {
           normalizeHook: hooks.normalizeHook,

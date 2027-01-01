@@ -9,6 +9,7 @@
  * Harnu, through Codex's own sandbox and questions. Unlike Claude's, it fails closed (plan §5.2).
  */
 import { join, resolve, sep } from 'node:path'
+import { adapterOwner, withOwner } from '../../monitor/stall-owner'
 import { claudeProjectsRoot } from '../claude/paths'
 import { LIST_DAMAGED } from './guard-hook'
 import { CODEX_PROVIDER_ID } from './provider-id'
@@ -62,6 +63,20 @@ function patchPaths(patch: string): string[] {
   return paths
 }
 
+/** Whether the patch names at least one file, and every one is where this session may edit. */
+function namesOnlyAllowed(call: Record<string, unknown>, folder: string): boolean {
+  const cwd = typeof call.cwd === 'string' && call.cwd !== '' ? call.cwd : undefined
+  const patch = (call.tool_input as { command?: unknown } | undefined)?.command
+  const paths = typeof patch === 'string' ? patchPaths(patch) : []
+  const allowed = paths.every(
+    (path) =>
+      path !== '' &&
+      (cwd !== undefined || path.startsWith('/')) &&
+      isAllowedSurface(resolve(cwd ?? '/', path), folder)
+  )
+  return paths.length > 0 && allowed
+}
+
 /** Why this call is denied, or null when Harnu has no objection. */
 export async function guardVerdict(
   call: Record<string, unknown>,
@@ -83,16 +98,11 @@ export async function guardVerdict(
   if (folder === null) return null
   if (call.tool_target_is_remote === true) return no
 
-  const cwd = typeof call.cwd === 'string' && call.cwd !== '' ? call.cwd : undefined
-  const patch = (call.tool_input as { command?: unknown } | undefined)?.command
-  const paths = typeof patch === 'string' ? patchPaths(patch) : []
-  const allowed = paths.every(
-    (path) =>
-      path !== '' &&
-      (cwd !== undefined || path.startsWith('/')) &&
-      isAllowedSurface(resolve(cwd ?? '/', path), folder)
+  // A patch can hold megabytes.
+  const may = withOwner(adapterOwner(CODEX_PROVIDER_ID, 'hook:preToolUse'), 'job', () =>
+    namesOnlyAllowed(call, folder)
   )
-  return paths.length > 0 && allowed ? null : no
+  return may ? null : no
 }
 
 /** The answer the hook script reads: `{}`, or one plain string it can cut out without a JSON parser. */

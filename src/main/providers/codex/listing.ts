@@ -6,6 +6,8 @@
  * and let go of, so its answer stands for {@link REUSE_MS}: the host asks every 30 seconds.
  */
 import type { SessionSummary } from '../../../shared/agent-adapter'
+import { adapterOwner, withOwner } from '../../monitor/stall-owner'
+import { CODEX_PROVIDER_ID } from './provider-id'
 import { CodexRpcError } from './rpc-client'
 
 /** Ask one Codex app-server something. Rejects when it cannot answer. */
@@ -90,10 +92,13 @@ async function readAll(ask: CodexAsk, limit: number, cwd?: string): Promise<Sess
       ...(cursor !== undefined ? { cursor } : {})
     })
     if (!Array.isArray(page?.data)) throw new Error('Codex CLI answered with no list of sessions.')
-    for (const t of page.data as Array<ListedThread | null>) {
-      const row = summaryOf(t)
-      if (row) found.push(row)
-    }
+    const threads = page.data as Array<ListedThread | null>
+    withOwner(adapterOwner(CODEX_PROVIDER_ID, 'list'), 'job', () => {
+      for (const t of threads) {
+        const row = summaryOf(t)
+        if (row) found.push(row)
+      }
+    })
     const next = text(page.nextCursor)
     if (!next || next === cursor) break
     cursor = next

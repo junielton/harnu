@@ -27,7 +27,7 @@ import { WebSocketServer } from 'ws'
 import { guardVerdict } from '../src/main/providers/codex/guard'
 import { createCodexListing } from '../src/main/providers/codex/listing'
 import { createCodexRpcClient } from '../src/main/providers/codex/rpc-client'
-import { codexHarness, launchReq } from './helpers/codex-harness'
+import { codexHarness } from './helpers/codex-harness'
 import { refreshProviderSessions } from '../src/main/adapter-sessions'
 import {
   normalizeCopilotHook,
@@ -266,16 +266,17 @@ describe('Codex work runs under adapter owners (T545 F11)', () => {
   it('building the terminal of a launch is adapter:codex.launch', async () => {
     const { adapter } = await codexHarness()
     let t0 = 0
-    await adapter.launch(
-      launchReq('row-1', '/work/example-web', {
-        // Read only where the terminal's command is built.
-        get extraArgs() {
-          t0 ||= performance.now()
-          busy(15)
-          return ['--no-alt-screen']
-        }
-      })
-    )
+    await adapter.launch({
+      harnuSessionId: 'row-1',
+      cwd: '/work/example-web',
+      posture: 'ask',
+      // The command is built last, so the clock starts again at each read.
+      get extraArgs() {
+        t0 = performance.now()
+        busy(30)
+        return ['--no-alt-screen']
+      }
+    })
     expect(t0).toBeGreaterThan(0)
     expect(ownerSince(t0)).toBe('adapter:codex.launch')
   })

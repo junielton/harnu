@@ -14,9 +14,11 @@
  * reads them.
  * A frame's text is never logged: it can hold what the user typed or a secret.
  */
-import { connect as netConnect } from 'node:net'
+import { connect as netConnect, type Socket } from 'node:net'
 import { WebSocket } from 'ws'
 import type { AdapterLogger } from '../../../shared/agent-adapter'
+import { adapterOwner, withOwner } from '../../monitor/stall-owner'
+import { CODEX_PROVIDER_ID } from './provider-id'
 
 /** `NOT_SENT`: Codex never saw the request. After `TIMEOUT` and `DISCONNECTED` it may have. */
 export type CodexRpcErrorCode = 'TIMEOUT' | 'DISCONNECTED' | 'RPC_ERROR' | 'CLOSED' | 'NOT_SENT'
@@ -139,9 +141,25 @@ export const codexHandshake =
 const REQUEST_TIMEOUT_MS = 30_000
 const RECONNECT_DELAYS_MS: readonly number[] = [100, 200, 400, 800, 1600]
 
+const EVENTS_OWNER = adapterOwner(CODEX_PROVIDER_ID, 'events')
+
+/**
+ * The connection, with all that a chunk sets off run under Codex's owner (contract P9). Each frame by
+ * itself would not do: a flood of deltas is thousands of spans too short for the span ring to keep.
+ */
+function connectOwned(socketPath: string): Socket {
+  const socket = netConnect(socketPath)
+  const emit = socket.emit.bind(socket) as (event: string, ...args: unknown[]) => boolean
+  socket.emit = ((event: string, ...args: unknown[]) =>
+    event === 'data'
+      ? withOwner(EVENTS_OWNER, 'job', () => emit(event, ...args))
+      : emit(event, ...args)) as typeof socket.emit
+  return socket
+}
+
 function openWebSocket(socketPath: string): CodexSocket {
   // Not `ws+unix:`: `ws` parses that with `new URL()`, which turns a space in the path into %20.
-  const ws = new WebSocket('ws://localhost/', { createConnection: () => netConnect(socketPath) })
+  const ws = new WebSocket('ws://localhost/', { createConnection: () => connectOwned(socketPath) })
   return {
     send: (text) => ws.send(text),
     close: () => ws.close(),
