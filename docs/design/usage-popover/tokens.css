@@ -1,0 +1,43 @@
+/* GENERATED from src/renderer/src/styles/themes.css (colors + radii only). Re-run the extract; do not retype. */
+[data-theme='dark'] {
+  --color-bg: #17120e;
+  --color-sidebar: #211c18;
+  --color-surface: #251f1b;
+  --color-surface-2: #29231f;
+  --color-border: #302a25;
+  --color-border-2: #38312c;
+  --color-text: #faf8f6;
+  --color-text-2: #ada59d;
+  --color-text-3: #948b80;
+  --color-text-4: #8e867e;
+  --color-accent: #8090b4;
+  --color-green: #7a9455;
+  --color-green-soft: rgba(122, 148, 85, 0.18);
+  --color-red: #d1717c;
+  --color-warning: #c08a3e;
+  --color-warning-soft: rgba(192, 138, 62, 0.1);
+  --radius-sm: 5px;
+  --radius: 7px;
+  --radius-lg: 10px;
+}
+[data-theme='light'] {
+  --color-bg: #fafafa;
+  --color-sidebar: #ffffff;
+  --color-surface: #f4f4f5;
+  --color-surface-2: #ececef;
+  --color-border: #e4e4e7;
+  --color-border-2: #d4d4d8;
+  --color-text: #18181b;
+  --color-text-2: #3f3f46;
+  --color-text-3: #52525b;
+  --color-text-4: #696972;
+  --color-accent: #c2410c;
+  --color-green: #16a34a;
+  --color-green-soft: rgba(22, 163, 74, 0.15);
+  --color-red: #dc2626;
+  --color-warning: #926100;
+  --color-warning-soft: rgba(146, 97, 0, 0.1);
+  --radius-sm: 5px;
+  --radius: 7px;
+  --radius-lg: 10px;
+}
