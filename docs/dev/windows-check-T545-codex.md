@@ -16,8 +16,8 @@ Only the way in, in about 5 minutes and without Python or the Build Tools: in W-
 
 ## Not verified on Windows
 
-Nothing of the Codex client has run there, in CI either: its `windows` job runs no Codex test. The refusal is tested on
-other systems with the platform set to Windows.
+No Codex session and no `codex` has run there. CI's `windows` job runs one Codex test on a real Windows,
+`tests/codex-windows.test.ts`: that Harnu refuses Codex and does not run it. Nobody has seen it in the app there.
 
 This check answers:
 
