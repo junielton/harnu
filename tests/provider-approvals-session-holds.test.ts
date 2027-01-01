@@ -601,6 +601,27 @@ describe('two rows that run one session', () => {
     one.exit()
     expect(shown()).toEqual(['pending'])
   })
+
+  it('one moving to another session leaves the other its requests while it still starts', async () => {
+    const row = newRow()
+    const { native } = await open(row)
+    ask(native, 'pending')
+    const other = await start(newRow(), native)
+    // As its client does when the operator opens another conversation in its terminal.
+    const nativeId = uid()
+    routeAdapterEvent(S, {
+      ref: { harnuSessionId: row, nativeId },
+      at: 1,
+      type: 'identity.bound',
+      harnuSessionId: row,
+      nativeId
+    })
+    expect(shown()).toEqual(['pending'])
+    const two = await other.wire()
+    expect(shown()).toEqual(['pending'])
+    two.exit()
+    expect(rows()).toEqual([])
+  })
 })
 
 describe('a session whose id Harnu learns only after its process started', () => {
