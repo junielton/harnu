@@ -21,7 +21,8 @@ describe('refuseFleetOut', () => {
     ['the home itself', () => home],
     ['the real .claude folder', () => join(home, '.claude')],
     ['a folder inside .claude', () => join(home, '.claude', 'projects', 'fleet')],
-    ['a folder inside .copilot that does not exist yet', () => join(home, '.copilot', 'a', 'b')]
+    ['a folder inside .copilot that does not exist yet', () => join(home, '.copilot', 'a', 'b')],
+    ['a folder inside .codex', () => join(home, '.codex', 'fleet')]
   ])('refuses %s', (_n, out) => {
     expect(refuseFleetOut(out(), home)).toMatch(/^Refusing /)
   })
