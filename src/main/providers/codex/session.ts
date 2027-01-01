@@ -1290,10 +1290,12 @@ export function openCodexSession(
       const sentence = 'Codex CLI could not start a session.'
       const startWith = (settings: ThreadRequest): Promise<ThreadAnswer> =>
         client.request<ThreadAnswer>('thread/start', threadStartParams(settings))
+      // An agent's prompt the operator started. Their own Ask keeps what their config adds to the folder.
+      const ownFolderOnly = req.askedByAgent === true && req.posture === 'ask'
       const answer = await step(sentence, () =>
         mode
           ? withReviewer(mode, (settings) => startWith({ ...opened, auto: settings }))
-          : startWith(opened)
+          : startWith({ ...opened, ownFolderOnly })
       )
       const id = answer?.thread?.id
       if (typeof id !== 'string' || !id) throw new Error(`${sentence} (its answer has no id)`)
