@@ -511,11 +511,21 @@ The states follow a card as it moves and a pull request as it changes, while the
 
 **What a link cannot do.** Anyone who can write the board file can put a link in it, a session included, so Harnu checks each one when you press it. A file link opens only a file inside the board's project, never one under `.git`, also when a symbolic link points out of it. A page address must be `http` or `https`, without a user name or a password. A link that fails these checks, or names a card or a file that is no longer there, shows a message and opens nothing. Opening a board loads no page and no file.
 
+## A box's planned model
+
+A box can say which model, and how much effort, the step it stands for is meant to run with. It is a plan: nothing starts a session, writes a card or changes a default.
+
+Select one box or several and press **Model** in the Properties panel. The list has the same models and efforts as the roadmap board and a folder's startup dialog. Press one to set it on every selected box, and press it again to take it away. The list stays open, so you can choose both; each press is one **undo** step. When the selected boxes differ, nothing is marked as chosen.
+
+The words stand at the right end of the row along the bottom of the box ("sonnet · high"), and the box grows to fit them. In a box made narrower by hand the link chips give way into **+n** first, then the words are cut. Holding the pointer over them shows the whole text. Pictures and exports show the words as the board does.
+
+What you choose or take away is yours: a session can no longer change that box's planned model. Take both away and a session may set one again. A model a session wrote that is not in the list is shown as it is written.
+
 ## What is not built yet
 
 - **There is one kind of card, and you cannot make new kinds yourself.** The card described above is the only component node Harnu ships; adding another is a code change, not a setting. That is the trade for the guarantee that no session can define how something on your board draws.
-- **Only boxes take a subtitle, an icon, a text and links**, and only the 30 icons in the list.
-- **A planned model** that a session keeps in a box is not shown on the board yet.
+- **Only boxes take a subtitle, an icon, a text, links and a planned model**, and only the 30 icons in the list.
+- **A planned model starts nothing.** You cannot start a session from a box, and the model is not written to a roadmap card.
 - **A link in a PNG or an SVG of the board cannot be pressed**, and shows no state.
 - **You cannot draw a frame by hand**, and there is no button that lays the board out: only a session's drawing call does that.
 - **A very wide framed phase can read oddly.** A frame wider than a row folds onto a second line, and when two such phases run side by side an arrow from one to the other can point back.

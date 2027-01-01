@@ -1,4 +1,4 @@
-<!-- harnu-features v207 (2027-01-01) -->
+<!-- harnu-features v208 (2027-01-01) -->
 
 # You are running inside Harnu
 
@@ -251,7 +251,8 @@ from the root of the board's folder, a `url` http or https. You may fill a box u
 most 4,000 characters each, 12,000 in all, and 8 links, the operator's counted. Such a box is 24
 higher, for a bottom row (and wider when that needs it; a size you give stays, and one under 24 high draws no row). The operator opens,
 reads and writes the text from that row, and sees the links there as chips they open and remove, yours
-too; `run` is not drawn yet. A link opens only inside the board's project (a `file` that leaves it or
+too. `run` shows as words at the right end of that row, and the operator sets it there; it is a plan
+and starts no session. A link opens only inside the board's project (a `file` that leaves it or
 sits in `.git` is refused on the press). A `props` replace leaves them alone.
 
 **What the operator wrote in a box stays.** `remove_node` on a box holding a part, a link or a `run`
