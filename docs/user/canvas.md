@@ -486,6 +486,20 @@ A board can stand in another repository than the folder you opened it from (a wo
 
 **When a box is short of room.** Only whole chips are drawn. The others are counted in **+n**; press it to see the whole list under the box, and open or remove any of them there. A box holds up to 12 links.
 
+**How the work is going.** The chip of a card or a pull request has a small dot on its glyph. Holding the pointer over the chip says the state in words, and the **Links** list (also from **+n**) writes it beside each link.
+
+| Dot           | Card                              | Pull request                    |
+| ------------- | --------------------------------- | ------------------------------- |
+| Faint         | Backlog                           | Closed                          |
+| Grey          | Ready                             | Draft                           |
+| Accent colour | In Progress                       | Merged                          |
+| Amber         | Review                            |                                 |
+| Green         | Done                              | Open                            |
+| Red           |                                   | Draft or open, checks failing   |
+| Ring          | Not on the board (archived, gone) | Status not known (not yet read) |
+
+The states follow a card as it moves and a pull request as it changes, while the board is on screen; a board in a hidden tab or a hidden window asks for nothing and catches up when you come back. Harnu reads pull requests once for all its screens, about once a minute, so a board adds no calls to GitHub. A pull request reads **Status not known** until it has been read, for one older than the newest the project keeps at hand (up to 200 open ones and the last 100 of any state), and when GitHub cannot be reached before anything was read. A state is never written into the board file, never marks the board as changed, and is in no picture or export.
+
 **What a link cannot do.** Anyone who can write the board file can put a link in it, a session included, so Harnu checks each one when you press it. A file link opens only a file inside the board's project, never one under `.git`, also when a symbolic link points out of it. A page address must be `http` or `https`, without a user name or a password. A link that fails these checks, or names a card or a file that is no longer there, shows a message and opens nothing. Opening a board loads no page and no file.
 
 ## What is not built yet
@@ -493,7 +507,7 @@ A board can stand in another repository than the folder you opened it from (a wo
 - **There is one kind of card, and you cannot make new kinds yourself.** The card described above is the only component node Harnu ships; adding another is a code change, not a setting. That is the trade for the guarantee that no session can define how something on your board draws.
 - **Only boxes take a subtitle, an icon, a text and links**, and only the 30 icons in the list.
 - **A planned model** that a session keeps in a box is not shown on the board yet.
-- **A link chip does not say whether its card or pull request is done**, and a link in a PNG or an SVG of the board cannot be pressed.
+- **A link in a PNG or an SVG of the board cannot be pressed**, and shows no state.
 - **You cannot draw a frame by hand**, and there is no button that lays the board out: only a session's drawing call does that.
 - **A very wide framed phase can read oddly.** A frame wider than a row folds onto a second line, and when two such phases run side by side an arrow from one to the other can point back.
 - **You cannot edit a card's fields in the pane.** Renaming sets its title; the subtitle, status and body come from the file — edit it directly, or ask the session that drew it.
