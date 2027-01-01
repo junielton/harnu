@@ -26,7 +26,8 @@ import {
   type LinkKind
 } from '../../../../shared/canvas-box-extras'
 import { measureWith } from './canvas-label'
-import { LINK_STATE_DOTS, type ShownState } from './canvas-link-state'
+import { LINK_CROSS, LINK_STATE_DOTS, type ShownState } from './canvas-link-state'
+import type { LinkState } from '../../../../main/canvas-link-status'
 import { SUB_FONT_SIZE } from './canvas-text'
 
 export const TEXT_BUTTON = 'data-canvas-text-button'
@@ -34,7 +35,7 @@ export const TEXT_BUTTON = 'data-canvas-text-button'
 export const LINK_CHIP = 'data-canvas-link-chip'
 /** The "+n" chip. */
 export const LINK_MORE = 'data-canvas-link-more'
-/** The dot that says how a chip's card or pull request is going. */
+/** The mark, a dot or a cross, that says how a chip's card or pull request is going. */
 export const LINK_DOT = 'data-canvas-link-dot'
 
 /** The kinds' glyphs, as Lucide draws them on its 24 grid: square-kanban, git-pull-request,
@@ -154,7 +155,16 @@ const chipsMarkup = (chips: RowChips): Record<string, unknown>[] =>
               }))
             },
             { tagName: 'text', selector: `linkName${i}` },
-            ...(isStated(link) ? [{ tagName: 'circle', selector: `linkDot${i}` }] : [])
+            ...(isStated(link)
+              ? [
+                  {
+                    tagName: 'g',
+                    selector: `linkDot${i}`,
+                    // The dot, or the cross over its fill: `harnuDot` shows the one of the state.
+                    children: [{ tagName: 'circle' }, { tagName: 'path' }, { tagName: 'path' }]
+                  }
+                ]
+              : [])
           ]
         })),
         {
@@ -166,6 +176,34 @@ const chipsMarkup = (chips: RowChips): Record<string, unknown>[] =>
           ]
         }
       ]
+
+/** Draws a state's mark into its three parts: 6px across, dot or cross. */
+function drawMark(mark: Element, state: (typeof LINK_STATE_DOTS)[LinkState], ground: string): void {
+  const [dot, under, cross] = mark.children
+  const set = (el: Element, attrs: Record<string, string | number>): void => {
+    for (const [name, value] of Object.entries(attrs)) el.setAttribute(name, String(value))
+  }
+  const line = { d: LINK_CROSS.path, fill: 'none', 'stroke-linecap': 'round' }
+  const shown = (yes: boolean): string => (yes ? 'inline' : 'none')
+  set(under, { ...line, stroke: ground, 'stroke-width': LINK_CROSS.ground })
+  set(cross, { ...line, class: state.svg, 'stroke-width': LINK_CROSS.line })
+  under.setAttribute('display', shown(!!state.cross))
+  cross.setAttribute('display', shown(!!state.cross))
+  // A full dot has a ring of the box's fill, an empty one its line.
+  set(dot, {
+    display: shown(!state.cross),
+    class: state.cross ? '' : state.svg,
+    r: state.empty ? 2.5 : 3.5,
+    'stroke-width': 1
+  })
+  if (state.empty) {
+    dot.setAttribute('fill', ground)
+    dot.removeAttribute('stroke')
+  } else {
+    dot.setAttribute('stroke', ground)
+    dot.removeAttribute('fill')
+  }
+}
 
 /** What the chips are drawn with. */
 export interface ChipInk {
@@ -223,8 +261,7 @@ function chipAttrs(
     if (isStated(link)) {
       attrs[`linkDot${i}`] = {
         [LINK_DOT]: '',
-        cx: ROW_CHIP_PADDING + ROW_CHIP_GLYPH - 1,
-        cy: (ROW_CHIP_HEIGHT + ROW_CHIP_GLYPH) / 2 - 1,
+        transform: `translate(${ROW_CHIP_PADDING + ROW_CHIP_GLYPH - 1}, ${(ROW_CHIP_HEIGHT + ROW_CHIP_GLYPH) / 2 - 1})`,
         harnuDot: { link: { kind: link.kind, ref: link.ref }, ground: ink.ground }
       }
     }
@@ -432,16 +469,8 @@ export function registerCanvasRowAttrs(): void {
           options.elem.removeAttribute('data-state')
           return { display: 'none' }
         }
-        const dot = LINK_STATE_DOTS[shown.state]
-        return {
-          display: null,
-          'data-state': shown.state,
-          class: dot.svg,
-          // 6px across either way: a full dot has a ring of the box's fill, an empty one its line.
-          r: dot.empty ? 2.5 : 3.5,
-          'stroke-width': 1,
-          ...(dot.empty ? { fill: value.ground } : { stroke: value.ground })
-        }
+        drawMark(options.elem, LINK_STATE_DOTS[shown.state], String(value.ground))
+        return { display: null, 'data-state': shown.state }
       }
     } as unknown as Registry.Attr.Definition,
     true
