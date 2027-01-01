@@ -296,6 +296,7 @@ jobs:
           --reporter=verbose
           tests/copilot-
           tests/antigravity-
+          tests/codex-windows.test.ts
           tests/claude-cli
           tests/hook-bridge-provider-route.test.ts
           tests/session-folder-match.test.ts
