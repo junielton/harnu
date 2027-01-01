@@ -21,6 +21,7 @@ vi.mock('../src/main/markdown-read', async (importOriginal) => {
 import type { CommandBridge } from '../src/main/command-bridge'
 import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
 import { realTmpdir } from './helpers/tmp'
+import { recordingIdle } from '../src/main/artifacts/record'
 
 /**
  * Tabs shell S-7 — one file, one tab. `open_file` hands the renderer the file's normalised path, so the same file
@@ -38,6 +39,8 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  // A verb does not wait for its artifact record: let it end before the folder goes.
+  await recordingIdle()
   await fs.rm(folder, { recursive: true, force: true })
   delete (globalThis as Record<string, unknown>).__TEST_ROOT__
 })

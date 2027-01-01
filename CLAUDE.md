@@ -290,6 +290,9 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | Brand mark (§1)                                     | `src/renderer/src/components/BrandMark.vue`                                      |
 | Side panes as tabs (pane layer, S-6)                | `src/renderer/src/components/TabPaneLayer.vue` + `lib/pane-tab-sync.ts`          |
 | Helper pane (a terminal tab's pane)                 | `src/renderer/src/components/HelperPane.vue`                                     |
+| Artifact owner icon (pane bar, artifacts S-2)       | `src/renderer/src/components/ArtifactOwnerIcon.vue` + `lib/artifact-origin.ts`   |
+| Terminal seal (artifacts S-2)                       | `src/renderer/src/components/TerminalSeal.vue` + `lib/artifact-origin.ts`        |
+| Artifacts preview (§6, artifacts S-5)               | `src/renderer/src/components/ArtifactPreview.vue`                                |
 | Agent connection chip (pane header, T474 U1)        | `src/renderer/src/components/AgentConnectionChip.vue` + `lib/agent-chip.ts`      |
 | Unmanaged badge (terminal-only tier, §6 — T544)     | `src/renderer/src/components/UnmanagedBadge.vue` + `lib/unmanaged-clients.ts`    |
 | Image lightbox (Pasted-images gallery, §6)          | `src/renderer/src/components/ImageLightbox.vue`                                  |

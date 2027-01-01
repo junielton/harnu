@@ -3,7 +3,8 @@
  * tab of the folder's layout and back, and the layout changes the pane tabs need. A pane keeps its id as its tab's id
  * (it is also its PTY or browser id), so a pane and its tab are found by the same key.
  */
-import type { AnyHelperPane } from '../stores/helpers'
+import type { ArtifactMatchAsk } from '../../../shared/artifacts'
+import type { AnyHelperPane, PaneOwner } from '../stores/helpers'
 import type { HelperPane } from '../../../preload'
 import { scrubUrl } from '../../../shared/browser-comment'
 import {
@@ -71,6 +72,10 @@ export function tabOfPane(pane: AnyHelperPane): TabInput | null {
   const own = p.payload ? (plain(p.payload) as Record<string, unknown>) : undefined
   const input: TabInput = { id: pane.id, kind }
   if (p.origin === 'agent') input.openedBy = 'agent'
+  const owned = p as PaneOwner
+  if (owned.ownerSessionId) input.ownerSessionId = owned.ownerSessionId
+  if (owned.openedAt !== undefined) input.openedAt = owned.openedAt
+  if (owned.artifactId !== undefined) input.artifactId = owned.artifactId
   switch (pane.type) {
     case 'shell':
       input.payload = { cwd: pane.cwd, ...(own ?? {}) }
@@ -109,6 +114,19 @@ export function tabOfPane(pane: AnyHelperPane): TabInput | null {
 }
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined)
+
+/** What to ask main about the record a tab shows; `null` for a tab that shows no file, page or walk. */
+export function artifactAskOf(tab: Tab, folder: string): ArtifactMatchAsk | null {
+  const known = { tabId: tab.id, ...(tab.artifactId ? { artifactId: tab.artifactId } : {}) }
+  if (tab.kind === 'file' || tab.kind === 'canvas') {
+    return tab.target ? { ...known, file: tab.target } : null
+  }
+  if (tab.kind === 'walk') return tab.target ? { ...known, walkId: tab.target } : null
+  const pagePath = tab.kind === 'browser' ? str(tab.payload?.pagePath) : undefined
+  if (!pagePath) return null
+  const root = str(tab.payload?.pageRoot) ?? folder
+  return { ...known, file: `${root.replace(/[\\/]+$/, '')}/${pagePath}` }
+}
 
 /** The pane a pane tab rebuilds after a restart, in `folder`. `null` for any other tab. */
 export function paneOfTab(tab: Tab, folder: string): AnyHelperPane | null {

@@ -128,7 +128,14 @@ export interface CommandRouterActions {
    * focus (T78). dedup-by-filePath + a per-worktree cap live in the store action.
    * Returns the pane id (new, or the existing one on a dedup hit).
    */
-  addMarkdownHelper(worktreePath: string, filePath: string, cwd: string): string
+  addMarkdownHelper(
+    worktreePath: string,
+    filePath: string,
+    cwd: string,
+    ownerSessionId?: string,
+    artifactId?: string,
+    reopen?: boolean
+  ): string
   /**
    * Headless: open a file-backed CANVAS viewer pane (T218) in a worktree's
    * stack — the `*.capycanvas.json` arm of `open_file`, with the same
@@ -136,7 +143,14 @@ export interface CommandRouterActions {
    * same dedup-by-filePath + per-worktree cap in the store action. Returns the
    * pane id (new, or the existing one on a dedup hit).
    */
-  addCanvasHelper(worktreePath: string, filePath: string, cwd: string): string
+  addCanvasHelper(
+    worktreePath: string,
+    filePath: string,
+    cwd: string,
+    ownerSessionId?: string,
+    artifactId?: string,
+    reopen?: boolean
+  ): string
   /**
    * T564 U1: show a browser pane main already created in the TARGET worktree's stack, headlessly (an agent's
    * `browser_open` never selects the worktree or moves focus). The pane id is main's `paneId`. Returns the
@@ -152,11 +166,15 @@ export interface CommandRouterActions {
       partition: 'agent' | 'operator'
       ownerSessionId: string | null
       pagePath?: string | null
-    }
+      pageRoot?: string | null
+    },
+    artifactId?: string,
+    reopen?: boolean
   ): string
   /**
    * T569 U2 `session.userTurn`: deliver `text` to a session as a user turn through the paste+quiescence-submit
-   * path (`pasteAndSubmit`). Destination: `sessionId` when it exists, else the folder's selected session.
+   * path (`pasteAndSubmit`). Destination: `sessionId`, or the folder's selected session when none is named. A named
+   * session Harnu no longer lists, or cannot resume, holds the turn.
    * Answers `delivered`, `parked` (no live PTY: main wakes it and asks again) or `held` (no destination).
    */
   deliverUserTurn?(turn: {
@@ -164,7 +182,7 @@ export interface CommandRouterActions {
     folder: string
     text: string
     /** `walk` (S-2): a `[harnu-walk]` turn from a guided walk. */
-    source: 'page-event' | 'overlay' | 'walk' | 'worker'
+    source: 'page-event' | 'overlay' | 'walk' | 'worker' | 'lesson'
   }): UserTurnResult | Promise<UserTurnResult>
   /**
    * T171 `close_file`: close the non-PTY, file/folder-backed pane (markdown /
@@ -495,7 +513,20 @@ function handlePaneOpenMarkdown(actions: CommandRouterActions, payload: unknown)
   const filePath = payload.filePath
   const cwd = isNonEmptyString(payload.cwd) ? payload.cwd : worktreePath
   const open = hasCanvasSuffix(filePath) ? actions.addCanvasHelper : actions.addMarkdownHelper
-  return { paneId: open(worktreePath, filePath, cwd) }
+  // Absent when main could prove nobody: the tab's owner is then unknown.
+  const owner = isNonEmptyString(payload.ownerSessionId) ? payload.ownerSessionId : undefined
+  const artifactId = isNonEmptyString(payload.artifactId) ? payload.artifactId : undefined
+  // Artifacts S-4: the operator's reopen from the index, not an agent's open.
+  if (payload.reopen === true && artifactId) {
+    return { paneId: open(worktreePath, filePath, cwd, owner, artifactId, true) }
+  }
+  // Only what exists is passed on, so an open with nobody to name and no record keeps its old shape.
+  const paneId = artifactId
+    ? open(worktreePath, filePath, cwd, owner, artifactId)
+    : owner
+      ? open(worktreePath, filePath, cwd, owner)
+      : open(worktreePath, filePath, cwd)
+  return { paneId }
 }
 
 /**
@@ -509,15 +540,23 @@ function handlePaneBrowser(actions: CommandRouterActions, payload: unknown): Dis
   if (!isNonEmptyString(payload.paneId)) return BAD_ARGS
   const openedBy = payload.openedBy === 'operator' ? 'operator' : 'agent'
   const partition = payload.partition === 'operator' ? 'operator' : 'agent'
-  const paneId = actions.addBrowserHelper(payload.worktreePath, {
+  const artifactId = isNonEmptyString(payload.artifactId) ? payload.artifactId : undefined
+  const spec: Parameters<NonNullable<CommandRouterActions['addBrowserHelper']>>[1] = {
     paneId: payload.paneId,
     name: isNonEmptyString(payload.name) ? payload.name : '',
     url: isNonEmptyString(payload.url) ? payload.url : '',
     openedBy,
     partition,
     ownerSessionId: isNonEmptyString(payload.ownerSessionId) ? payload.ownerSessionId : null,
-    pagePath: isNonEmptyString(payload.pagePath) ? payload.pagePath : null
-  })
+    pagePath: isNonEmptyString(payload.pagePath) ? payload.pagePath : null,
+    ...(isNonEmptyString(payload.pageRoot) ? { pageRoot: payload.pageRoot } : {})
+  }
+  if (payload.reopen === true && artifactId) {
+    return { paneId: actions.addBrowserHelper(payload.worktreePath, spec, artifactId, true) }
+  }
+  const paneId = artifactId
+    ? actions.addBrowserHelper(payload.worktreePath, spec, artifactId)
+    : actions.addBrowserHelper(payload.worktreePath, spec)
   return { paneId }
 }
 
@@ -530,7 +569,10 @@ function handleSessionUserTurn(
   if (!isRecord(payload)) return BAD_ARGS
   if (!isNonEmptyString(payload.folder) || !isNonEmptyString(payload.text)) return BAD_ARGS
   const source =
-    payload.source === 'overlay' || payload.source === 'walk' || payload.source === 'worker'
+    payload.source === 'overlay' ||
+    payload.source === 'walk' ||
+    payload.source === 'worker' ||
+    payload.source === 'lesson'
       ? payload.source
       : 'page-event'
   const out = actions.deliverUserTurn({

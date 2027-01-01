@@ -222,6 +222,8 @@ export interface AgentAdapter {
 
   /** Resolve the manifest. Cached per installed CLI version (P12); never per session or per tick. */
   probe(): Promise<CapabilityManifest>
+  /** For a caller that must not wait, such as a spawn: the last `probe()` answer, else what is declared. */
+  manifestNow(): CapabilityManifest
   /** Begin watching the provider's sources and emit through `ctx.emit`. */
   start(ctx: AdapterContext): Promise<void>
   dispose(): Promise<void>
@@ -394,6 +396,7 @@ is off is hidden, or reads `unknown`; it never shows a confident wrong answer (R
 | `message_session`, `deliverMessage`                    | `receivesMessages`                                                                   | Refused with the reason               |
 | Harnu's environment doc in the session                 | `instructionInjection` is `append`                                                   | Not delivered; row says so on hover   |
 | Harnu's MCP verbs inside the session                   | `mcpRegistration: launch`                                                            | Not registered                        |
+| Proven owner of what a session opens (ADR-0031)        | `mcpIdentity: session`                                                               | Declared id, else unknown             |
 | Subagent children under a row                          | `subagents: children`                                                                | No children shown                     |
 | Model and effort fields in the launch form             | `launch.models`, `launch.effort`                                                     | Effort hidden; model from the adapter |
 | Permission posture field                               | `launch.postures`                                                                    | Postures not listed are hidden        |
@@ -443,6 +446,8 @@ export interface CapabilityManifest {
   toolCallGate: 'none' | 'rules' | 'per-call'
   instructionInjection: 'append' | 'replace' | 'none'
   mcpRegistration: 'launch' | 'none'
+  /** `session`: each spawn's registration proves which session is calling (ADR-0031). */
+  mcpIdentity: 'session' | 'shared'
   headless: boolean
   /** Harnu can answer an approval out of band (hook or protocol). Was `hooksAnswerPermissions`. */
   answersApprovals: boolean
@@ -461,13 +466,13 @@ export interface CapabilityManifest {
 
 - **Renamed:** `hooksAnswerPermissions` → `answersApprovals` (OpenCode answers through its API, not a hook);
   `denyBeforeExecution` → `toolCallGate`; `discoversExternalSessions` → `externalSessions` (a scope).
-- **Added:** `resume`, `mcpRegistration` and `headless`, which the RFC named as candidates; `toolRestrictionExact`,
+- **Added:** `mcpIdentity` (ADR-0031), `resume`, `mcpRegistration` and `headless`, which the RFC named as candidates; `toolRestrictionExact`,
   which RFC §5.9 already needs; `subagents`, `liveness`, `launch` and `extensions`, each read by a row of the
   table above. Every flag has a reader; a flag nobody reads is removed.
 - **`instructionInjection: 'replace'` reads as `'none'`** by default, as the RFC proposed.
 - **The manifest is probed, not hard-coded** (RFC §5.11). An adapter ships static defaults; `probe()` turns a
   capability off when the installed CLI no longer lists what it depends on, and the result is cached per CLI
-  version (P12).
+  version (P12). A spawn never waits for it: it reads `manifestNow()`, and the boot warms the probe.
 
 The manifest each planned adapter is expected to declare, with its basis:
 
@@ -485,6 +490,7 @@ The manifest each planned adapter is expected to declare, with its basis:
 | `subagents`             | `children`         | `none` until checked                            | `none` until checked                         | `none` until checked                                                                  |
 | `instructionInjection`  | `append`           | `append` (experimental endpoint, not exercised) | `append` (instructions directory)            | `append` (`SessionStart` `injectSteps`, lands as a system message, probed)            |
 | `liveness.firstEventMs` | 30 000             | 10 000                                          | 30 000 (provisional)                         | 30 000 (provisional), counted from the first prompt                                   |
+| `mcpIdentity`           | `session`          | `shared` until checked                          | `shared` until checked                       | `shared` until checked                                                                |
 
 ### 10. Runtime cost
 

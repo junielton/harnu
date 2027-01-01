@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ArtifactOwnerIcon from './ArtifactOwnerIcon.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useFocusRegion } from '../composables/useTerminalFocus'
 import { forgetDraft, setDraftDirty } from '../lib/unsaved-drafts'
@@ -2182,6 +2183,7 @@ useFocusRegion(props.pane.id, rootEl, {
       >
         <RotateCcw :size="12" :stroke-width="1.5" />
       </button>
+      <ArtifactOwnerIcon :folder="worktreePath" :tab-id="pane.id" />
     </header>
 
     <!-- Body. The X6 host is always in the DOM (v-show, not v-if) so the graph

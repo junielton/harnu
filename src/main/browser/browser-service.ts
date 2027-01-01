@@ -48,12 +48,28 @@ import type {
 import { readHelpers } from '../helpers-store'
 import { tabLayoutsStore } from '../tab-layouts-store'
 import { isFolderDenied } from '../mcp/permission-core'
+import { isArtifactTarget } from '../../shared/artifact-rule'
+import { checkMarkdownReadAllowed, markdownKnownRoots } from '../markdown-read'
+import { openOperatorPage, type OpenPageResult } from './open-page'
 import { createPageService, type PageService } from './page-service'
 import { createOverlayBridge, type OverlayBridge } from './overlay-bridge'
 import type { BrowserVerbDeps } from './verbs-core'
 import type { BrowserPartition } from './guest-prefs'
+import type { PreviewPages, PageTab } from '../artifacts/preview'
+import { parsePageUrl } from './page-url'
+import { planScreenshot, SCREENSHOT_DEFAULT_JPEG_QUALITY } from './screenshot-plan'
 
 export const browserRegistry = createBrowserRegistry(() => Date.now())
+
+// Artifacts S-1: a pane's owner follows its terminal when the session changes id.
+terminalRegistry.onOwnerRekey((from, to) => {
+  for (const rec of browserRegistry.list()) {
+    if (rec.ownerSessionId !== from) continue
+    rec.ownerSessionId = to
+    // The chip reads the pane's state: push it again.
+    getBrowserHost().publishFlag(rec.paneId, rec.flagged)
+  }
+})
 export const browserAccess = createBrowserAccess(() => Date.now())
 browserRegistry.setDisconnectedProbe((paneId) => browserAccess.isDisconnected(paneId))
 export { browserLeases }
@@ -212,6 +228,7 @@ export async function startServersFor(folder: string): Promise<LocalServerRow[]>
 
 let mainWindowGetter: (() => BrowserWindow | null) | null = null
 let host: BrowserViewHost | null = null
+const pageLoadedListeners = new Set<(tab: PageTab) => void>()
 let pages: PageService | null = null
 let overlay: OverlayBridge | null = null
 let mcpPort = 0
@@ -298,6 +315,10 @@ export function getBrowserHost(): BrowserViewHost {
     scrub: (text) => scrubTerminalText(text, os.homedir()),
     prefs: browserPrefs(),
     pageHooks: getPageService().hooks,
+    onPageLoaded: (paneId, tabId) => {
+      const tab = shownPages().find((t) => t.paneId === paneId && t.tabId === tabId)
+      if (tab) for (const listener of pageLoadedListeners) listener(tab)
+    },
     // A closed pane's pins go with it; a discarded one keeps them (spec §10.1).
     onPaneClosed: (paneId) => getOverlayBridge().forget(paneId),
     onViewDiscarded: (paneId) => getOverlayBridge().onViewDiscarded(paneId),
@@ -317,6 +338,38 @@ export function getBrowserHost(): BrowserViewHost {
   // A lease that starts or ends repaints the pane's chip (display only).
   browserLeases.onChange((paneId) => host?.refresh(paneId))
   return host
+}
+
+/** The live tabs that show a page from a file: a live panel still at the file it was opened with. */
+function shownPages(): PageTab[] {
+  return (host?.pageTabs() ?? []).flatMap(({ paneId, tabId, url, loading }) => {
+    const rec = browserRegistry.get(paneId)
+    if (!rec?.pagePath || parsePageUrl(url)?.relPath !== rec.pagePath) return []
+    const file = join(rec.pageRoot ?? rec.folder, rec.pagePath)
+    return [{ paneId, tabId, folder: rec.folder, file, loading }]
+  })
+}
+
+/** A preview's page picture is at most this wide: twice the preview's own width. */
+const PAGE_PICTURE_MAX_DIM = 592
+
+/** What the artifacts preview asks of the browser: which tabs show a page, and a picture of one. */
+export const previewPages: PreviewPages = {
+  showing: shownPages,
+  onLoaded: (listener) => {
+    pageLoadedListeners.add(listener)
+    return () => void pageLoadedListeners.delete(listener)
+  },
+  async capture(paneId, tabId) {
+    const mode = host?.viewMode(paneId, tabId)
+    if (!host || !mode) return null
+    const deviceMode = host.deviceMode(paneId)
+    const plan = planScreenshot({ mode, fullPage: false, element: false, deviceMode })
+    const quality = SCREENSHOT_DEFAULT_JPEG_QUALITY
+    const request = { plan, format: 'png' as const, quality, maxDim: PAGE_PICTURE_MAX_DIM }
+    const shot = await host.capture(paneId, request, tabId)
+    return Buffer.from(shot.data)
+  }
 }
 
 export function bindBrowserWindow(getWindow: () => BrowserWindow | null): void {
@@ -425,6 +478,43 @@ export function closeTabFromOperator(paneId: string, tabId: string): BrowserTabC
   return res
 }
 
+/**
+ * The operator opens an `.html` artifact (Explorer, a path, a link): a live panel of theirs. The renderer
+ * names the file; what may be shown, and from which root, is decided here.
+ */
+export async function openPageFromOperator(opts: {
+  folder: string
+  file: string
+  /** The artifacts index: the record's session, which the page's events go to. */
+  ownerSessionId?: string | null
+}): Promise<OpenPageResult> {
+  const file = path.resolve(opts.file)
+  if (
+    !isArtifactTarget({ type: 'file', path: file }) ||
+    !checkMarkdownReadAllowed(file, await markdownKnownRoots()).ok
+  ) {
+    return { ok: false, error: 'PATH_NOT_ALLOWED' }
+  }
+  const deny = (await readUserProjects()).projects
+    .filter((p) => p.agentDenied === true)
+    .map((p) => p.path)
+  const result = await openOperatorPage(
+    { folder: opts.folder, file, ownerSessionId: opts.ownerSessionId ?? null },
+    {
+      now: () => Date.now(),
+      newPaneId: () => `bp-${randomUUID().slice(0, 8)}`,
+      registry: browserRegistry,
+      host: getBrowserHost(),
+      pages: getPageService().seam,
+      folderBlocked: (folder) => isFolderDenied(folder, deny, os.homedir())
+    }
+  )
+  if (result.ok && !result.reused) {
+    void readOptInFor(opts.folder).then(() => host?.refresh(result.paneId))
+  }
+  return result
+}
+
 /** "Move to a new pane": the new pane is placed below the current one through the same event a popup pane uses. */
 export function moveTabFromOperator(paneId: string, tabId: string): BrowserTabMoveResult {
   return moveTabToNewPane(
@@ -504,7 +594,7 @@ export async function resolveBrowserGate(
           agentPaneIds: browserRegistry.agentPanesIn(folder).map((p) => p.paneId),
           pagePathsInFolder: browserRegistry
             .list()
-            .filter((p) => p.folder === folder && p.pagePath)
+            .filter((p) => p.folder === folder && p.pagePath && !p.pageRoot)
             .map((p) => p.pagePath as string),
           openFolder: folder
         }

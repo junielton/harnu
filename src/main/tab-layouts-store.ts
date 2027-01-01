@@ -16,6 +16,7 @@ import { app, BrowserWindow, ipcMain } from 'electron'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { mkdir, rename, writeFile } from 'node:fs/promises'
 import * as path from 'node:path'
+import { terminalRegistry, withCurrentOwner } from './terminal-registry'
 
 export const TAB_LAYOUTS_FILE = 'tab-layouts.json'
 export const TAB_LAYOUTS_VERSION = 1
@@ -42,6 +43,8 @@ export interface TabLayoutsIo {
 export interface TabLayoutsStoreOptions {
   io: TabLayoutsIo
   delayMs?: number
+  /** The id a tab's owner goes by now (artifacts S-1): a session changes id on `/clear`. */
+  currentOwner?: (sessionId: string) => string
 }
 
 /** One folder's browser tabs, as the boot restore reads them (`browser/restore-run.ts`). */
@@ -57,6 +60,10 @@ export interface TabLayoutsStore {
   /** Store a folder's layout and schedule the write; `false` (nothing stored) for a bad folder or layout. */
   set(folder: unknown, layout: unknown): boolean
   remove(folders: readonly string[]): void
+  /** The layouts that name an owner or hold a session tab: what a window needs from folders it has not read. */
+  ownedLayouts(): Array<{ folder: string; layout: Record<string, unknown> }>
+  /** A session changed id: every saved tab is brought to its owner's current id, loaded or not. */
+  rekeyOwners(): void
   /** Write now if anything changed since the last write. Never throws. */
   flush(): void
   /** The quit's last write: from here on no change is taken, and the file is written without holding main. */
@@ -111,6 +118,18 @@ function parseFile(text: string | null): {
 export function createTabLayoutsStore(options: TabLayoutsStoreOptions): TabLayoutsStore {
   const { io } = options
   const delayMs = options.delayMs ?? TAB_LAYOUTS_SAVE_DELAY_MS
+  const currentOwner = options.currentOwner ?? ((sessionId: string): string => sessionId)
+  /** The layout with each tab's owner under its current id; the same object when none changes. */
+  const owned = (layout: Record<string, unknown>): Record<string, unknown> => {
+    if (!isRecord(layout.tabs)) return layout
+    let changed = false
+    const tabs = Object.entries(layout.tabs).map(([id, tab]) => {
+      const next = withCurrentOwner(tab, currentOwner)
+      changed ||= next !== tab
+      return [id, next] as const
+    })
+    return changed ? { ...layout, tabs: Object.fromEntries(tabs) } : layout
+  }
   let loaded: ReturnType<typeof parseFile> | null = null
   let dirty = false
   /** The quit froze the store: what it holds is what is written, and nothing changes after. */
@@ -196,9 +215,32 @@ export function createTabLayoutsStore(options: TabLayoutsStoreOptions): TabLayou
       if (size > MAX_LAYOUT_BYTES) return false
       const s = state()
       if (!s.byFolder.has(folder) && s.byFolder.size >= MAX_FOLDERS) return false
-      s.byFolder.set(folder, layout)
+      // A save sent before the window heard of an id change still names the old one.
+      s.byFolder.set(folder, owned(layout))
       schedule()
       return true
+    },
+    ownedLayouts: () =>
+      [...state().byFolder]
+        .filter(
+          ([, layout]) =>
+            isRecord(layout.tabs) &&
+            Object.values(layout.tabs).some(
+              (t) => isRecord(t) && (typeof t.ownerSessionId === 'string' || t.kind === 'session')
+            )
+        )
+        .map(([folder, layout]) => ({ folder, layout })),
+    rekeyOwners: () => {
+      if (frozen) return
+      const s = state()
+      let changed = false
+      for (const [folder, layout] of s.byFolder) {
+        const next = owned(layout)
+        if (next === layout) continue
+        s.byFolder.set(folder, next)
+        changed = true
+      }
+      if (changed) schedule()
     },
     remove: (folders) => {
       if (frozen) return
@@ -264,9 +306,17 @@ function fileIo(): TabLayoutsIo {
 let singleton: TabLayoutsStore | null = null
 
 export function tabLayoutsStore(): TabLayoutsStore {
-  if (!singleton) singleton = createTabLayoutsStore({ io: fileIo() })
+  if (!singleton) {
+    singleton = createTabLayoutsStore({
+      io: fileIo(),
+      currentOwner: (id) => terminalRegistry.currentOwnerId(id)
+    })
+  }
   return singleton
 }
+
+// Artifacts S-1: a tab's owner follows its terminal when the session changes id, in every saved folder.
+terminalRegistry.onOwnerRekey(() => tabLayoutsStore().rekeyOwners())
 
 /** Write any pending change now (quit). */
 export function flushTabLayouts(): void {
@@ -347,6 +397,7 @@ export function registerTabLayoutsHandlers(): void {
   ipcMain.handle('tabLayouts:get', (_e, folder: unknown) =>
     isLayoutFolder(folder) ? tabLayoutsStore().get(folder) : null
   )
+  ipcMain.handle('tabLayouts:owned', () => tabLayoutsStore().ownedLayouts())
   ipcMain.on('tabLayouts:set', (_e, args: unknown) => {
     if (!isRecord(args)) return
     tabLayoutsStore().set(args.folder, args.layout)

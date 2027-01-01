@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Check, ChevronRight, GitBranch, Sparkles, X } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
+import { worktreeWarningsToast } from '../lib/worktree-warnings'
 import { useUiStore } from '../stores/ui'
 import { useFocusTrap } from '../composables/useFocusTrap'
 import { slugifyBranchName } from '../lib/branch-slug'
@@ -409,7 +410,7 @@ async function create(): Promise<void> {
 
   try {
     // Rejects on failure; the engine has already rolled back any partial state.
-    await window.api.worktreeCreate({
+    const created = await window.api.worktreeCreate({
       repoPath: repo,
       branch: b,
       baseRef: effectiveBaseRef.value,
@@ -420,7 +421,12 @@ async function create(): Promise<void> {
     })
     markAllDone()
     teardownProgress()
-    ui.pushToast({ kind: 'success', title: t('worktree.create.toastCreated') })
+    const warnings = created?.warnings ?? []
+    if (warnings.length > 0) {
+      ui.pushToast(worktreeWarningsToast(t('worktree.create.toastCreatedWarnings'), warnings))
+    } else {
+      ui.pushToast({ kind: 'success', title: t('worktree.create.toastCreated') })
+    }
     ui.closeDialog()
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)

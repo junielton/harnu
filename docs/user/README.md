@@ -20,6 +20,7 @@ Harnu is a desktop app that turns the sprawl of running and idle Claude Code ses
   with the card that asked for it: what changed, what is missing, Close or bounce back.
 - [PR Stack](pr-stack.md) — the merge chain of your open PRs on a canvas: which
   branch to deploy to staging, which PR to merge next, and the base-merged hazard.
+- [Artifacts](artifacts.md) — which session opened each thing on your screen: the icon in the pane's bar, the seal on the terminal and the index it opens (find and reopen what a session showed you), the mark on a tab, and where your answer goes.
 - [Canvas pane](canvas.md) — the whiteboard that lives in your worktree as a file: how to open one, how to read and move around a board, and what is still read-only.
 - [Browser pane](browser-pane.md) — a real Chromium page in a tab for your dev server or any site: the address bar, what the badges and the chip mean, what you can hand to or take from a session, and what the page is not allowed to do.
 - [Claude Boot](claude-boot.md) — per-folder launch options, model/effort, custom endpoints.

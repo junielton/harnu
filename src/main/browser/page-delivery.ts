@@ -23,10 +23,12 @@ export interface UserTurnPayload {
   folder: string
   text: string
   /**
-   * `walk`: a `[harnu-walk]` turn from a guided walk (spec S-2); its undeliverable turns wait in the run's outbox, not here.
-   * `worker`: a `[harnu-wake]` line (Automations P6). It goes to its own session or to none.
+  /**
+   * `walk`: a `[harnu-walk]` turn from a guided walk (spec S-2); its undeliverable turns wait in the run's outbox, not
+   * here. `worker`: a `[harnu-wake]` line (Automations P6). It goes to its own session or to none. `lesson`: a lesson's
+   * result from the file viewer (`artifacts/lesson-deliver.ts`).
    */
-  source: 'page-event' | 'overlay' | 'walk' | 'worker'
+  source: 'page-event' | 'overlay' | 'walk' | 'worker' | 'lesson'
 }
 
 export interface DeliveryDeps {

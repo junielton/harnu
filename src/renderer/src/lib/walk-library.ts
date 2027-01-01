@@ -85,6 +85,35 @@ function sourceText(e: LibraryEntry, t: T): string {
   }
 }
 
+/**
+ * What opening a walk does, from the Walks list and from the Artifacts index alike: continue its live run, else
+ * show its last run as a past one, else (`openRunId: null`) start its first run.
+ */
+export function walkOpenTarget(
+  e: Pick<LibraryEntry, 'status' | 'live' | 'lastRun'>
+): Pick<LibraryRowView, 'openAs' | 'openRunId'> {
+  if (e.status === 'live' && e.live !== null) return { openAs: 'continue', openRunId: e.live.runId }
+  return e.lastRun
+    ? { openAs: 'past', openRunId: e.lastRun.runId }
+    : { openAs: 'start', openRunId: null }
+}
+
+/**
+ * The run {@link walkOpenTarget} goes to, starting the first one when the walk never started. `null` when it could
+ * not be started.
+ */
+export async function walkRunToOpen(
+  walkId: string,
+  target: Pick<LibraryRowView, 'openAs' | 'openRunId'>,
+  rerun: (walkId: string) => Promise<{ ok: true; walkId: string; runId: string } | { ok: false }>
+): Promise<{ walkId: string; runId: string; past: boolean } | null> {
+  if (target.openAs !== 'start' && target.openRunId) {
+    return { walkId, runId: target.openRunId, past: target.openAs === 'past' }
+  }
+  const made = await rerun(walkId)
+  return made.ok ? { walkId: made.walkId, runId: made.runId, past: false } : null
+}
+
 function rowOf(e: LibraryEntry, t: T, now: number, locale: string): LibraryRowView {
   const live = e.status === 'live' && e.live !== null
   let outcome: LibraryRowView['outcome']
@@ -116,8 +145,7 @@ function rowOf(e: LibraryEntry, t: T, now: number, locale: string): LibraryRowVi
     source: sourceText(e, t),
     date,
     outcome,
-    openAs: live ? 'continue' : e.lastRun ? 'past' : 'start',
-    openRunId: live ? (e.live?.runId ?? null) : (e.lastRun?.runId ?? null),
+    ...walkOpenTarget(e),
     live,
     runs: e.runs,
     actions: { rerun: true, open: true, menu: ['delete'] }

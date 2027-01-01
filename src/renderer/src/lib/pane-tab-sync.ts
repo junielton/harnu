@@ -13,6 +13,7 @@ import { nextTick, ref, shallowReactive, watch, type WatchStopHandle } from 'vue
 import { i18n } from '../i18n'
 import { useHelpersStore, type AnyHelperPane, type PaneListener } from '../stores/helpers'
 import { useSessionsStore } from '../stores/sessions'
+import { useArtifactsStore } from '../stores/artifacts'
 import { useTabsStore } from '../stores/tabs'
 import { useUiStore } from '../stores/ui'
 import { useBrowserStore } from '../stores/browser'
@@ -20,17 +21,23 @@ import { closeRegion, hasFocusRegionClose } from '../composables/useTerminalFocu
 import { isDraftDirty, onDraftDirty } from './unsaved-drafts'
 import {
   closeTab,
+  findTabByTarget,
   focusTab,
   openExplorerPreview,
   openTab,
   pinTab,
+  rekeyTabOwners,
+  setTabArtifact,
+  setTabOwner,
   type TabInput,
   type TabLayout
 } from './tab-layout'
 import { hostIdFor } from './tab-groups'
 import { placeAgentTab } from './agent-tabs'
 import { folderViewOnScreen } from './folder-view-hold'
+import type { ArtifactMatchAsk } from '../../../shared/artifacts'
 import {
+  artifactAskOf,
   dropTransientTabs,
   isPaneTab,
   openBeside,
@@ -153,6 +160,9 @@ export function markTabSeen(tabId: string): void {
   markUnseen(tabId, false)
 }
 
+/** Moves when what the operator can see may have changed: what the Artifacts index marks as seen reads it. */
+export const seenTick = ref(0)
+
 /** What each mounted group shows with nothing over it, by host id: the tabs the operator sees while the window looks. */
 const seenByGroup = new Map<string, string>()
 
@@ -179,6 +189,7 @@ export const windowOnView = ref(true)
 function windowBack(): void {
   if (windowLooks()) for (const id of seenByGroup.values()) markTabSeen(id)
   windowOnView.value = windowLooks()
+  seenTick.value++
 }
 
 let windowWatched = false
@@ -211,6 +222,7 @@ export function reportShownTab(folder: string, groupId: string, tabId: string | 
   const mark = markKey(folder, tabId)
   seenByGroup.set(key, mark)
   if (windowLooks()) markTabSeen(mark)
+  seenTick.value++
 }
 
 /** Whether a group shows `tabId` uncovered right now, in a window the operator can see. */
@@ -268,7 +280,26 @@ async function loadPanes(folder: string): Promise<boolean> {
     .map((t) => paneOfTab(t, folder))
     .filter((p): p is AnyHelperPane => p !== null)
   useHelpersStore().restorePanes(folder, panes)
+  // Not waited for: a tab is usable without its record's id.
+  void matchArtifacts(folder)
   return true
+}
+
+/** The tabs with no artifact id (saved before it, or whose recording failed) are matched by their source. */
+async function matchArtifacts(folder: string): Promise<void> {
+  const tabs = useTabsStore()
+  const asks = Object.values(tabs.layoutOf(folder).tabs)
+    .map((t) => artifactAskOf(t, folder))
+    .filter((a): a is ArtifactMatchAsk => a !== null)
+  if (asks.length === 0) return
+  try {
+    const found = await window.api.artifactsMatch?.({ folder, tabs: asks })
+    for (const [tabId, artifactId] of Object.entries(found ?? {})) {
+      tabs.update(folder, (l) => setTabArtifact(l, tabId, artifactId))
+    }
+  } catch {
+    /* a tab without its record's id is usable, and is asked about again next run */
+  }
 }
 
 /** Load `folder`'s layout and rebuild its panes from it, once per run. Resolves `false` when it could not be read. */
@@ -414,6 +445,10 @@ const listener: PaneListener = {
       if (!pane) return
       const input = tabOfPane(pane)
       if (!input) return
+      // The agent showed something that has a tab (this pane's, or its target's): the caller owns it now.
+      const held =
+        tabs.layoutOf(folder).tabs[pane.id] ?? findTabByTarget(tabs.layoutOf(folder), input)
+      if (held && how.mark) tabs.update(folder, (l) => setTabOwner(l, held.id, input))
       const layout = tabs.layoutOf(folder)
       if (layout.tabs[pane.id]) {
         // A target that already has a tab: the operator's open shows it, an agent's only marks it. An operator's
@@ -540,6 +575,8 @@ export function installPaneTabSync(): void {
   ready.clear()
   helpers.setPaneListener(listener)
   watchWindow()
+  // It marks a record as seen when its tab comes on screen, also with no seal or index mounted.
+  useArtifactsStore()
   // A tab that becomes its group's shown one never shines, also when no strip is mounted to see it happen. A session
   // tab that is closed takes its mark with it: the next tab of the folder can be minted with the same id.
   const tabs = useTabsStore()
@@ -580,6 +617,8 @@ export function installPaneTabSync(): void {
       if (Object.values(layout.tabs).some((t) => t.kind === 'session' && t.target === fromId)) {
         tabs.update(folder, (l) => retargetSessionTab(l, fromId, toId))
       }
+      // The tabs that session's agent opened are now the new id's.
+      tabs.update(folder, (l) => rekeyTabOwners(l, fromId, toId))
     }
   })
 }

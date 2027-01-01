@@ -31,7 +31,15 @@ export function forbiddenUploadReason(p: string): string | null {
     if (lower === '.git') return 'it is inside .git'
     if (lower === '.harnu') return 'it is inside .harnu'
   }
-  const base = (parts[parts.length - 1] ?? '').toLowerCase()
+  return secretFileReason(parts[parts.length - 1] ?? '')
+}
+
+/**
+ * Why a file of this name carries a secret, or `null`. The name alone: also the rule for what an artifact's
+ * snapshot never copies, whose files do live under `.harnu/`.
+ */
+export function secretFileReason(name: string): string | null {
+  const base = name.toLowerCase()
   if (base.startsWith('.env')) return 'it is an .env file'
   if (SECRET_FILE_NAMES.has(base)) return 'it is a credentials file'
   if (base.endsWith('.pem') || base.endsWith('.key')) return 'it is a key file'

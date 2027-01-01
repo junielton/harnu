@@ -447,6 +447,12 @@ export function findKnownSession(
   return null
 }
 
+/** The title main shows for a session it knows, else `null`. */
+export function knownSessionTitle(folders: readonly FolderEntry[], uuid: string): string | null {
+  const session = findKnownSession(folders, uuid)
+  return session ? sessionTitle(session) : null
+}
+
 export function findKnownFolder(folders: readonly FolderEntry[], path: string): FolderEntry | null {
   if (typeof path !== 'string' || !path) return null
   return folders.find((f) => f.path === path) ?? null

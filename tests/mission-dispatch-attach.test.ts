@@ -697,6 +697,40 @@ describe('a failed bind is loud', () => {
   })
 })
 
+// ---- "Keep artifacts local" (artifacts S-7) -------------------------------------------------------
+
+describe('a card dispatched into a worktree that could not be kept local', () => {
+  it('says so in one Activity notice that names the card', async () => {
+    const slug = await newCard('Add the CSV exporter')
+    // The branch carries a settings file that does not parse; the main checkout's own copy is on.
+    const settings = path.join(repo, '.claude', 'settings.local.json')
+    await fs.mkdir(path.dirname(settings), { recursive: true })
+    await fs.writeFile(settings, '{ not json')
+    const git = (...args: string[]): void => {
+      execFileSync('git', args, { cwd: repo, stdio: 'ignore' })
+    }
+    git('add', '-f', '.claude/settings.local.json')
+    git('commit', '-m', 'settings')
+    git('push')
+    await fs.writeFile(
+      settings,
+      JSON.stringify({
+        enableArtifact: false,
+        permissions: { deny: ['Artifact', 'mcp__claude-artifacts'] }
+      })
+    )
+
+    await drain([{ slug, substrate: 'worktree' }])
+
+    const said = notices.filter((n) => String(n.description).includes('publishing is not blocked'))
+    expect(said).toHaveLength(1)
+    expect(said[0]).toMatchObject({ kind: 'warning', folderPath: repo })
+    expect(String(said[0].title)).toContain(slug)
+    // The session still starts: a warning never stops a dispatch.
+    expect(started).toHaveLength(1)
+  })
+})
+
 describe('a failed bind is loud: a session that missed the deadline', () => {
   it('create_session asks for the late bind when the spawn did not materialize in time', async () => {
     const { runCreateSession } = await import('../src/main/mcp/create-session-core')

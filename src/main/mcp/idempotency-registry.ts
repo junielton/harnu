@@ -80,6 +80,18 @@ export function deriveCallId(
 }
 
 /**
+ * The verbs that show something (Artifacts S-1): the session that calls is part of the call, so two
+ * sessions making the same one each act, and the second owns what is shown.
+ */
+const SHOWS = new Set<McpOp | string>([
+  'open_file',
+  'save_artifact',
+  'browser_open',
+  'draw_canvas',
+  'walk_open'
+])
+
+/**
  * The call id `server.ts`'s `actuate` registers for this call, or `undefined` when the call
  * does not go through the registry at all: a read never does, and neither does a verb that
  * declares `replayable: false` (T474 — `spawn_terminal`, whose repeat must act again).
@@ -91,12 +103,21 @@ export function callIdFor(
     replayable?: boolean | ((args: Record<string, unknown>) => boolean)
   },
   folder: string,
-  args: Record<string, unknown>
+  args: Record<string, unknown>,
+  opener?: string
 ): string | undefined {
   const replayable = typeof def.replayable === 'function' ? def.replayable(args) : def.replayable
   if (!def.mutates || replayable === false) return undefined
+  // Only the same session's repeat of a URL open is answered from memory: with nobody proven, no two
+  // calls are known to be the same session's, so each one opens (artifacts S-1).
+  if (def.op === 'browser_open' && !opener) return undefined
   const key = args.idempotencyKey
-  return deriveCallId(def.op, folder, args, typeof key === 'string' && key ? key : undefined)
+  return deriveCallId(
+    def.op,
+    opener && SHOWS.has(def.op) ? `${folder}\n${opener}` : folder,
+    args,
+    typeof key === 'string' && key ? key : undefined
+  )
 }
 
 /**
@@ -125,6 +146,11 @@ export function beginCall(callId: string, now: number = Date.now()): ExistingCal
   }
   registry.set(callId, { status: 'in-flight', expiresAt: now + IDEMPOTENCY_TTL_MS })
   return undefined
+}
+
+/** Drop what is remembered about `callId`, so the same call actuates again. */
+export function forgetCall(callId: string): void {
+  registry.delete(callId)
 }
 
 /**

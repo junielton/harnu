@@ -20,6 +20,30 @@ let instanceSeq = 0
 function nextInstanceId(): string {
   return `md${++instanceSeq}`
 }
+
+/** What `glance` has rendered, by source, so a source is rendered once. Oldest out past the cap. */
+const glanced = new Map<string, string>()
+const GLANCED_MAX = 24
+
+/** A picture with a remote address would not load: its text stands for it. A `template` loads nothing. */
+function withoutRemoteImages(html: string): string {
+  const box = document.createElement('template')
+  box.innerHTML = html
+  for (const img of Array.from(box.content.querySelectorAll('img'))) {
+    const src = img.getAttribute('src') ?? ''
+    if (/^(?!data:)([a-z][a-z0-9+.-]*:|\/\/)/i.test(src)) img.replaceWith(img.alt)
+  }
+  return box.innerHTML
+}
+
+function renderedOnce(source: string, render: () => string): string {
+  const known = glanced.get(source)
+  if (known !== undefined) return known
+  const html = withoutRemoteImages(render())
+  if (glanced.size >= GLANCED_MAX) glanced.delete(glanced.keys().next().value as string)
+  glanced.set(source, html)
+  return html
+}
 </script>
 
 <script setup lang="ts">
@@ -45,11 +69,15 @@ import { renderMarkdown } from '../lib/markdown'
  * Images: with a `linkBase`, a relative `![](assets/x.png)` is read through the same confined
  * `markdown:read` and shown from the `data:` URL it returns (the CSP allows `img-src data:`,
  * not `file:` or the app origin). Without a `linkBase` images are left as the author wrote them.
+ *
+ * `glance` is the small look of the artifacts preview: a picture that cannot be shown (remote, missing,
+ * undecodable) gives way to its alternative text, and a source rendered once is not rendered again.
  */
 interface Props {
   source: string
   /** Directory relative links resolve against. Absent ⇒ relative links inert. */
   linkBase?: string
+  glance?: boolean
 }
 const props = defineProps<Props>()
 const emit = defineEmits<{ relativeLink: [href: string] }>()
@@ -61,16 +89,12 @@ const { t } = useI18n()
  */
 const idPrefix = `${nextInstanceId()}-`
 
-const html = computed(() =>
-  renderMarkdown(
-    props.source ?? '',
-    {
-      copy: t('markdownRenderer.copyCode'),
-      copied: t('markdownRenderer.copied')
-    },
-    idPrefix
-  )
-)
+const html = computed(() => {
+  const source = props.source ?? ''
+  const labels = { copy: t('markdownRenderer.copyCode'), copied: t('markdownRenderer.copied') }
+  const render = (): string => renderMarkdown(source, labels, idPrefix)
+  return props.glance ? renderedOnce(source, render) : render()
+})
 
 const root = ref<HTMLElement | null>(null)
 
@@ -107,8 +131,16 @@ async function hydrateImages(): Promise<void> {
       // keep the raw text
     }
     const url = await dataUrlFor(base, src).catch(() => null)
-    if (url && el.contains(img)) img.setAttribute('src', url)
+    if (!el.contains(img)) continue
+    if (url) img.setAttribute('src', url)
+    else if (props.glance) img.replaceWith(img.alt)
   }
+}
+
+/** A picture that fails to load. `error` does not bubble: it is heard on the way down. */
+function onImageError(ev: Event): void {
+  const img = ev.target
+  if (props.glance && img instanceof HTMLImageElement) img.replaceWith(img.alt)
 }
 
 onMounted(() => void hydrateImages())
@@ -203,8 +235,15 @@ function onClick(ev: MouseEvent): void {
        html:false + DOMPurify) — the ONE audited sink; the app CSP is the net
        below it. Prose styling is token-mapped via :deep so it reaches the
        injected nodes. -->
-  <!-- eslint-disable-next-line vue/no-v-html -- sanitized by renderMarkdown (§3.2) -->
-  <div ref="root" class="md-prose" @click="onClick" v-html="html"></div>
+  <!-- eslint-disable vue/no-v-html -- sanitized by renderMarkdown (§3.2) -->
+  <div
+    ref="root"
+    class="md-prose"
+    @click="onClick"
+    @error.capture="onImageError"
+    v-html="html"
+  ></div>
+  <!-- eslint-enable vue/no-v-html -->
 </template>
 
 <style scoped>

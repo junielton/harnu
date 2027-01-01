@@ -7,6 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as fs from 'node:fs'
 import { promises as fsp } from 'node:fs'
 import * as path from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { payloadPatchFromState } from '../src/renderer/src/lib/browser-persist'
+import { openOperatorPage } from '../src/main/browser/open-page'
+import { createPageService } from '../src/main/browser/page-service'
+import { runRestore } from '../src/main/browser/restore-run'
 import { createBrowserAccess, gateBrowserOp } from '../src/main/browser/access'
 import { createBrowserRegistry } from '../src/main/browser/registry'
 import { createPageStateStore } from '../src/main/browser/page-state'
@@ -24,6 +29,21 @@ import { planToolCall } from '../src/main/mcp/plan-tool-call'
 import { buildPlanInput } from '../src/main/mcp/plan-input'
 import { OBSERVE_MCP_ALLOW, OBSERVE_MCP_DENY } from '../src/main/scheduler-core'
 import { realTmpdir } from './helpers/tmp'
+
+/** The sidebar of the running app, as the page service reads it. */
+const sidebar = vi.hoisted(() => ({ projects: [] as Array<{ path: string; worktrees: [] }> }))
+vi.mock('electron', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const { fileURLToPath } = await import('node:url')
+  return {
+    ipcMain: { on: () => {}, handle: () => {} },
+    net: { fetch: async (url: string) => new Response(await readFile(fileURLToPath(url))) }
+  }
+})
+vi.mock('../src/main/pty', () => ({ waitForSessionReady: async () => false }))
+vi.mock('../src/main/user-projects', () => ({
+  readUserProjects: async () => ({ projects: sidebar.projects })
+}))
 
 let root: string
 const clock = 1_000
@@ -668,5 +688,195 @@ describe('a panel the agent wrote to tells the tab (tabs shell S-7, AC-28)', () 
     expect(keys(await patchVerb({ paneId: b, selector: '#n', mode: 'remove' }, told.deps))).toEqual(
       keys(await patchVerb({ paneId: a, selector: '#n', mode: 'remove' }, plain.deps))
     )
+  })
+})
+
+describe('page root survives a restart', () => {
+  let base: string
+  let repo: string
+  let tree: string
+  let snapshot: string
+  let stranger: string
+
+  const write = (dir: string, rel: string, body: string): string => {
+    const abs = path.join(dir, rel)
+    fs.mkdirSync(path.dirname(abs), { recursive: true })
+    fs.writeFileSync(abs, body)
+    return abs
+  }
+  const git = (cwd: string, ...args: string[]): void => {
+    execFileSync('git', args, { cwd, stdio: 'pipe' })
+  }
+  const initRepo = (dir: string): void => {
+    fs.mkdirSync(dir, { recursive: true })
+    git(dir, 'init', '-q', '-b', 'main')
+    git(dir, 'config', 'user.email', 'dev@example.com')
+    git(dir, 'config', 'user.name', 'Dev')
+    write(dir, 'README.md', 'x')
+    git(dir, 'add', '.')
+    git(dir, 'commit', '-qm', 'init')
+  }
+
+  beforeEach(() => {
+    base = fs.realpathSync(fs.mkdtempSync(path.join(realTmpdir(), 'harnu-page-restart-')))
+    repo = path.join(base, 'example-web')
+    initRepo(repo)
+    tree = path.join(base, 'feature-tree')
+    git(repo, 'worktree', 'add', '-q', '-b', 'feature/x', tree)
+    write(tree, '.harnu/out/page.html', '<link href="shared.css">')
+    write(tree, '.harnu/out/shared.css', 'tree-css')
+    snapshot = path.join(repo, '.harnu', 'artifacts', 'art-aaaaaaaa', 'files')
+    write(snapshot, 'docs/page.html', '<link href="shared.css">')
+    write(snapshot, 'docs/shared.css', 'snapshot-css')
+    stranger = path.join(base, 'api-gateway')
+    initRepo(stranger)
+    write(stranger, '.harnu/out/page.html', 'stranger')
+    sidebar.projects = [{ path: repo, worktrees: [] }]
+  })
+  afterEach(() => {
+    sidebar.projects = []
+    fs.rmSync(base, { recursive: true, force: true })
+  })
+
+  const realFs = { realpath: (p: string) => fsp.realpath(p), stat: (p: string) => fsp.stat(p) }
+  const openDeps = (
+    registry: ReturnType<typeof createBrowserRegistry>
+  ): Parameters<typeof openOperatorPage>[1] => {
+    let seq = 0
+    return {
+      now: () => clock,
+      newPaneId: () => `bp-saved${++seq}-${registry.list().length}`,
+      registry,
+      host: { create: () => {}, info: () => undefined, publishFlag: () => {} } as never,
+      pages: {
+        folderFor: async (folder: string) => ({ folder, realFolder: fs.realpathSync(folder) }),
+        fs: realFs,
+        urlFor: (real: string, rel: string) => buildPageUrl(folderIdOf(real), rel)
+      } as never,
+      folderBlocked: () => false
+    }
+  }
+
+  /** What the tab saves for a pane, made by the renderer's own patch of a state push. */
+  const saved = (url: string, pagePath: string, pageRoot: string | null) =>
+    payloadPatchFromState(
+      {},
+      {
+        url,
+        pagePath,
+        pageRoot,
+        zoom: 1,
+        emulation: {},
+        allowNetwork: false,
+        disconnected: false
+      }
+    )!
+
+  /** The app's boot restore over the saved panes, into a fresh registry. */
+  async function restart(panes: Array<{ id: string; payload: Record<string, unknown> }>) {
+    const registry = createBrowserRegistry(() => clock)
+    await runRestore({
+      readStacks: async () => [
+        { worktreePath: repo, panes: panes.map((p) => ({ ...p, type: 'browser' })) }
+      ],
+      readProjects: async () => sidebar.projects,
+      isDirectory: (p) => fs.existsSync(p) && fs.statSync(p).isDirectory(),
+      hasGit: (p) => fs.existsSync(path.join(p, '.git')),
+      isBlocked: () => false,
+      now: () => clock,
+      apply: ({ rec }) => registry.add(rec)
+    })
+    return registry
+  }
+
+  /** The real protocol handler over the restored panes: what a tab that loads gets. */
+  const load = async (
+    registry: ReturnType<typeof createBrowserRegistry>,
+    url: string
+  ): Promise<{ status: number; body: string }> => {
+    const service = createPageService({
+      registry,
+      access: createBrowserAccess(() => clock),
+      getHost: () => ({}) as never,
+      now: () => Date.now(),
+      getBridge: () => undefined
+    })
+    let handler!: (request: Request) => Promise<Response>
+    service.hooks.registerProtocol(
+      { protocol: { handle: (_s: string, fn: typeof handler) => (handler = fn) } } as never,
+      'agent'
+    )
+    const request = new Request(url)
+    service.hooks.onRequest('agent', null, request.url)
+    const response = await handler(request)
+    return { status: response.status, body: await response.text() }
+  }
+
+  it('loads a page of another worktree and of a snapshot again, with their relative files', async () => {
+    const before = createBrowserRegistry(() => clock)
+    const panes: Array<{ id: string; payload: Record<string, unknown> }> = []
+    for (const file of [
+      path.join(tree, '.harnu/out/page.html'),
+      path.join(snapshot, 'docs/page.html')
+    ]) {
+      const res = await openOperatorPage({ folder: repo, file }, openDeps(before))
+      if (!res.ok) throw new Error(res.error)
+      panes.push({ id: res.paneId, payload: saved(res.url, res.pagePath, res.pageRoot) })
+    }
+    expect(panes.map((p) => p.payload.pageRoot)).toEqual([tree, snapshot])
+
+    const registry = await restart(panes)
+    const bodies = []
+    for (const pane of panes) {
+      const rec = registry.get(pane.id)!
+      expect(rec.discarded).toMatchObject({ reason: 'restored', url: pane.payload.url })
+      const url = rec.discarded!.url
+      expect((await load(registry, url)).status).toBe(200)
+      bodies.push((await load(registry, new URL('shared.css', url).href)).body)
+    }
+    expect(bodies).toEqual(['tree-css', 'snapshot-css'])
+  })
+
+  it('takes a loose directory inside a known folder as a root again', async () => {
+    const loose = path.join(base, 'loose')
+    write(loose, '.harnu/out/x.html', 'loose')
+    sidebar.projects = [
+      { path: loose, worktrees: [] },
+      { path: repo, worktrees: [] }
+    ]
+    const root = path.join(loose, '.harnu', 'out')
+    const url = buildPageUrl(folderIdOf(root), 'x.html')
+    const registry = await restart([{ id: 'bp-loose', payload: saved(url, 'x.html', root) }])
+    expect(registry.get('bp-loose')!.pageRoot).toBe(root)
+    expect((await load(registry, url)).body).toBe('loose')
+  })
+
+  it('refuses a saved root that is not a known checkout, folder or store directory', async () => {
+    const outside = path.join(base, 'outside')
+    write(outside, 'page.html', 'outside')
+    const foreignStore = path.join(stranger, '.harnu', 'artifacts', 'art-bbbbbbbb', 'files')
+    write(foreignStore, 'page.html', 'foreign')
+    write(repo, '.git/page.html', 'git')
+    write(repo, '.harnu/memory/page.html', 'memory')
+    const cases: Array<[string, string]> = [
+      [outside, 'page.html'],
+      [stranger, '.harnu/out/page.html'],
+      [foreignStore, 'page.html'],
+      [path.join(repo, '.git'), 'page.html'],
+      [path.join(repo, '.harnu', 'memory'), 'page.html']
+    ]
+    const panes = cases.map(([root, rel], i) => ({
+      id: `bp-bad${i}`,
+      payload: saved(buildPageUrl(folderIdOf(root), rel), rel, root)
+    }))
+
+    const registry = await restart(panes)
+
+    for (const pane of panes) {
+      const rec = registry.get(pane.id)!
+      // The tab comes back, and shows today's "not found" page.
+      expect(rec.pageRoot ?? null, String(pane.payload.pageRoot)).toBeNull()
+      expect((await load(registry, rec.discarded!.url)).status).toBe(404)
+    }
   })
 })

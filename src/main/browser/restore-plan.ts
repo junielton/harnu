@@ -169,6 +169,9 @@ function ownerOf(raw: unknown): string | null {
 /** Which folders a restored pane may come back in, for which kind of pane. */
 export type FolderAllowed = (folder: string, openedBy: 'agent' | 'operator') => boolean
 
+/** Whether a saved page root may be served again for a pane of `folder`. */
+export type RootAllowed = (root: string, folder: string) => boolean
+
 /* ---- Tabs ---------------------------------------------------------------------------------------------- */
 
 /**
@@ -231,7 +234,8 @@ function restoreTabs(
 export function restorePane(
   input: PersistedPaneInput,
   now: number,
-  folderAllowed: FolderAllowed = () => true
+  folderAllowed: FolderAllowed = () => true,
+  rootAllowed: RootAllowed = () => false
 ): RestoredPane | null {
   if (input.type !== 'browser') return null
   const paneId = typeof input.id === 'string' && PANE_ID.test(input.id) ? input.id : null
@@ -239,6 +243,11 @@ export function restorePane(
   const p = isRecord(input.payload) ? input.payload : {}
 
   const pagePath = str(p.pagePath, 1024) || null
+  // A saved page root widens what is served, so it comes back only when the caller knows the directory.
+  // Refused, the pane keeps its address and shows "not found".
+  const savedRoot = str(p.pageRoot, 4096) || null
+  const pageRoot =
+    pagePath && savedRoot && rootAllowed(savedRoot, input.worktreePath) ? savedRoot : null
   // The address is judged as an operator navigation would be: http(s), `about:blank`, or our own page scheme.
   // A `harnu-page:` address only comes back for a pane that was showing a page file.
   const addressOf = (raw: unknown): string => {
@@ -294,6 +303,7 @@ export function restorePane(
     seenHosts: new Set<string>(),
     flagged: null,
     pagePath,
+    ...(pageRoot ? { pageRoot } : {}),
     allowNetwork: pagePath !== null && p.allowNetwork === true,
     ...(Object.keys(emulation).length > 0 ? { emulation } : {}),
     tabs,
@@ -309,12 +319,13 @@ export function restorePane(
 export function planRestore(
   panes: readonly PersistedPaneInput[],
   now: number,
-  folderAllowed?: FolderAllowed
+  folderAllowed?: FolderAllowed,
+  rootAllowed?: RootAllowed
 ): RestoredPane[] {
   const out: RestoredPane[] = []
   const byId = new Map<string, RestoredPane>()
   for (const pane of panes) {
-    const restored = restorePane(pane, now, folderAllowed)
+    const restored = restorePane(pane, now, folderAllowed, rootAllowed)
     if (!restored) continue
     const first = byId.get(restored.rec.paneId)
     if (first) {

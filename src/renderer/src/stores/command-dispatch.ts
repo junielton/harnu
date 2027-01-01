@@ -25,7 +25,7 @@
 import type { GitMeta } from '../../../preload'
 import { i18n } from '../i18n'
 import { useSessionsStore } from './sessions'
-import { useHelpersStore } from './helpers'
+import { useHelpersStore, type AddHelperOpts } from './helpers'
 import { useNotificationsStore } from './notifications'
 import { useUiStore } from './ui'
 import { makeCommandRouter, type CommandRouterActions, type UserTurnResult } from './command-router'
@@ -33,6 +33,7 @@ import { sessionTitle } from '../lib/session-label'
 import { speech } from '../lib/speech'
 import { livePtyIdOf } from '../lib/live-pty-resolver'
 import { pasteAndSubmit } from '../components/prompt-inject'
+import { canResume } from '../lib/provider-gates'
 import { operatorInput, pasteWhenOperatorQuiet } from '../lib/operator-input'
 import { hostViews, visibleSessions } from '../lib/visible-sessions'
 
@@ -109,6 +110,20 @@ export function getMcpApi(): Partial<McpRendererApi> {
 }
 
 /**
+ * How a pane command opens its tab: an agent's open, or the operator's reopen from the Artifacts index, which takes
+ * the record's session and focuses instead of marking.
+ */
+function paneOpts(
+  ownerSessionId: string | undefined,
+  artifactId: string | undefined,
+  reopen: boolean | undefined
+): AddHelperOpts {
+  return reopen && artifactId
+    ? { reopen: { sessionId: ownerSessionId ?? null, artifactId } }
+    : { origin: 'agent', ownerSessionId, artifactId }
+}
+
+/**
  * Build the {@link CommandRouterActions} from the live Pinia stores. This is the
  * "REAL store actions injected" seam: `session.create` rides the sessions
  * store's non-deduped agent-create path; `pane.split` rides the helpers store's
@@ -155,33 +170,56 @@ export function buildDispatchActions(): CommandRouterActions {
     // canonicalizes the caller's folder against the known folders BEFORE it
     // ever becomes a routing key (`tool-handlers.ts`'s `resolvePaneFolder`),
     // so `worktreePath` here is always a real, rendered stack.
-    addMarkdownHelper: (worktreePath, filePath, cwd) =>
-      helpers.addMarkdownHelper(worktreePath, filePath, cwd, { origin: 'agent' }),
+    addMarkdownHelper: (worktreePath, filePath, cwd, ownerSessionId, artifactId, reopen) =>
+      helpers.addMarkdownHelper(
+        worktreePath,
+        filePath,
+        cwd,
+        paneOpts(ownerSessionId, artifactId, reopen)
+      ),
     // T218 U4: the `*.capycanvas.json` arm of the same `open_file` — the router
     // picks which of the two by suffix. Same `origin: 'agent'` stamp, so an
     // agent-opened board badges as unseen rather than stealing focus.
-    addCanvasHelper: (worktreePath, filePath, cwd) =>
-      helpers.addCanvasHelper(worktreePath, filePath, cwd, { origin: 'agent' }),
+    addCanvasHelper: (worktreePath, filePath, cwd, ownerSessionId, artifactId, reopen) =>
+      helpers.addCanvasHelper(
+        worktreePath,
+        filePath,
+        cwd,
+        paneOpts(ownerSessionId, artifactId, reopen)
+      ),
     // T564 U1: a browser pane main created for an agent; background and badged like every agent pane.
-    addBrowserHelper: (worktreePath, spec) =>
-      helpers.addBrowserHelper(worktreePath, spec, { origin: 'agent' }),
-    // T569 U2 `session.userTurn`: a page event (later a comment) becomes a user turn in the owner session, else
-    // the folder's selected one. Same paste + quiescence-submit path as a lesson result (`MarkdownPane`).
+    addBrowserHelper: (worktreePath, spec, artifactId, reopen) =>
+      helpers.addBrowserHelper(
+        worktreePath,
+        spec,
+        paneOpts(spec.ownerSessionId ?? undefined, artifactId, reopen)
+      ),
+    // T569 U2 `session.userTurn`: a turn an artifact produced (a page event, a comment, a walk, a lesson result)
+    // becomes a user turn in the session it names, else the folder's selected one. Pasted and submitted on
+    // quiescence (`prompt-inject.ts`).
     // A worker's wake (Automations P6) goes to its own session or nowhere, and says nothing: the engine
     // keeps it queued and the screen shows the worker.
     deliverUserTurn: ({ sessionId, folder, text, source }) => {
-      const owner = sessionId !== null && sessions.findSessionById(sessionId) ? sessionId : null
       const selected = sessions.selectedId
       const selectedHere =
         selected !== null &&
         sessions.folders.some(
           (f) => f.path === folder && f.sessions.some((s) => s.sessionId === selected)
         )
-      const target = owner ?? (selectedHere && source !== 'worker' ? selected : null)
-      if (!target) {
-        // Neither the owner nor a selected session of the folder: the event is held on the pane. A comment
-        // has its own answer (main copies it to the clipboard and the composer says so), so no toast here;
-        // a walk turn waits in the run's outbox and the walk pane says so (S-3), so none here either.
+      // A named session is the only destination: once it is gone the turn is held, never handed to the selected one.
+      // A worker's wake never goes to the selected one, not even when it names no session.
+      const target =
+        sessionId === null
+          ? selectedHere && source !== 'worker'
+            ? selected
+            : null
+          : sessions.findSessionById(sessionId)
+            ? sessionId
+            : null
+      // No destination: the turn is held where it was made. A comment has its own answer (main copies it to the
+      // clipboard and the composer says so), a walk turn waits in the run's outbox and a lesson keeps its grade on
+      // the page, so only a page event says it here.
+      const hold = (): UserTurnResult => {
         if (source === 'page-event') {
           useUiStore().pushToast({
             kind: 'warning',
@@ -191,8 +229,12 @@ export function buildDispatchActions(): CommandRouterActions {
         }
         return { held: true }
       }
+      if (!target) return hold()
       const ptyId = livePtyIdOf(target)
-      if (!ptyId) return { parked: true, sessionId: target }
+      // No process: main wakes it and asks again, but only when its provider can resume it.
+      if (!ptyId) {
+        return canResume(target).then((can) => (can ? { parked: true, sessionId: target } : hold()))
+      }
       // Never interleave with the operator's own keystrokes in that terminal (spec §8.7 step 5): the paste waits
       // until they have been quiet for 1500 ms. The ack comes AFTER the paste really happened, so a comment stays
       // a draft until then; a terminal that died during the wait answers `parked` and main wakes the session.
@@ -216,6 +258,18 @@ export function buildDispatchActions(): CommandRouterActions {
       ).then((pasted): UserTurnResult => {
         if (!pasted) return { parked: true, sessionId: target }
         if (source === 'worker') return { delivered: true, sessionId: target }
+        // A lesson was submitted by hand just now, so its notice is a toast (which lists it in Activity too).
+        if (source === 'lesson') {
+          useUiStore().pushToast({
+            kind: 'success',
+            title: i18n.global.t('markdownPane.lesson.sent', {
+              session: title || target.slice(0, 8)
+            }),
+            sessionId: target,
+            timeoutMs: 2500
+          })
+          return { delivered: true, sessionId: target }
+        }
         notifications.notify({
           ts: Date.now(),
           source: 'agent',

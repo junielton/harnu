@@ -23,6 +23,7 @@ import { z } from 'zod'
 import { compileUrlPattern } from '../browser/wait-for'
 import { DEVICE_PRESET_NAMES, type DevicePresetName } from '../../shared/browser-emulation'
 import { sanitizeAgentBootOverride, type AgentBootOverride } from './agent-boot'
+import { artifactKindOfFile } from '../../shared/artifact-rule'
 import { SAFE_GRANT_VERBS, toolByName, WorkerDealPatchSchema, type McpOp } from './tool-catalog'
 import { MESSAGE_MAX_CHARS } from '../messaging-socket'
 import { MAX_KEYS, MAX_KEY_NAME_CHARS } from '../terminal-keys'
@@ -476,6 +477,65 @@ export function parseOpenFile(input: unknown): ParseResult<OpenFileArgs> {
   const parsed = OpenFileSchema.safeParse(input)
   if (!parsed.success) return fromZod(parsed.error)
   return { ok: true, value: { folder: parsed.data.folder, path: parsed.data.path } }
+}
+
+/** Validated args for the `save_artifact` mutation tool (artifacts S-6). */
+export interface SaveArtifactArgs {
+  folder: string
+  kind: 'doc' | 'page' | 'image' | 'canvas'
+  title: string
+  path?: string
+  content?: string
+  artifactId?: string
+  open?: boolean
+}
+
+export const MAX_ARTIFACT_CONTENT_BYTES = 1024 * 1024
+export const MAX_ARTIFACT_TITLE_CHARS = 200
+
+const SaveArtifactSchema = z.object({
+  folder: absolutePathSchema,
+  kind: z.enum(['doc', 'page', 'image', 'canvas']),
+  title: z
+    .string()
+    .max(MAX_ARTIFACT_TITLE_CHARS)
+    .refine((v) => v.trim().length > 0, 'a title is needed'),
+  path: absolutePathSchema.optional(),
+  content: z.string().min(1).optional(),
+  artifactId: z.string().optional(),
+  open: z.boolean().optional()
+})
+
+/** Why these arguments cannot be saved, judged without the disk; `null` when they can. */
+function saveRefusal(a: SaveArtifactArgs): string | null {
+  if ((a.path === undefined) === (a.content === undefined)) {
+    return 'exactly one of `path` or `content` is needed'
+  }
+  if (a.path !== undefined) {
+    if (a.artifactId !== undefined) {
+      return 'artifactId goes with `content` only: saving a `path` again already updates it'
+    }
+    const right = artifactKindOfFile(a.path)
+    return right === a.kind ? null : `kind "${a.kind}" does not match the file: use kind "${right}"`
+  }
+  if (a.kind !== 'doc' && a.kind !== 'page') {
+    return `kind "${a.kind}" takes \`path\` only: \`content\` is for a doc (Markdown) or a page (HTML)`
+  }
+  return Buffer.byteLength(a.content!, 'utf8') > MAX_ARTIFACT_CONTENT_BYTES
+    ? '`content` is over 1 MiB'
+    : null
+}
+
+/**
+ * Validate `save_artifact` args. Where a `path` may lead and whether an `artifactId` can be updated need the
+ * disk, and are judged by the handler.
+ */
+export function parseSaveArtifact(input: unknown): ParseResult<SaveArtifactArgs> {
+  const parsed = SaveArtifactSchema.safeParse(input)
+  if (!parsed.success) return fromZod(parsed.error)
+  const refusal = saveRefusal(parsed.data)
+  if (refusal) return { ok: false, error: 'BAD_ARGS', detail: refusal }
+  return { ok: true, value: parsed.data }
 }
 
 /** Validated args for the `draw_canvas` mutation tool (T218 U5, spec §8.1). */
@@ -2352,6 +2412,7 @@ const PARSERS: { [K in McpOp]: (input: unknown) => ParseResult<unknown> } = {
   memory_append: parseMemoryAppend,
   memory_query: parseMemoryQuery,
   open_file: parseOpenFile,
+  save_artifact: parseSaveArtifact,
   draw_canvas: parseDrawCanvas,
   view_canvas: parseViewCanvas,
   notify: parseNotify,

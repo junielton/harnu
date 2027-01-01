@@ -37,6 +37,7 @@ import MissionDot from './MissionDot.vue'
 import { useMissionsStore, type V4DoorCall } from '../stores/missions'
 import { useSessionsStore } from '../stores/sessions'
 import { useHelpersStore } from '../stores/helpers'
+import { openFileTab } from '../lib/open-file-tab'
 import { walkEntryAvailable, type WalkSource } from '../lib/walk-entry'
 import {
   doorErrorKey,
@@ -216,7 +217,11 @@ async function addWorktree(l: DropdownLink): Promise<void> {
 
 function openEvidence(l: DropdownLink): void {
   if (selecting() || !l.target || !root.value) return
-  helpers.addMarkdownHelper(root.value, l.target, root.value)
+  const folder = root.value
+  const file = l.target
+  void openFileTab(folder, file, () => {
+    helpers.addMarkdownHelper(folder, file, folder)
+  })
 }
 
 const open = (l: DropdownLink): void => (l.kind === 'worktree' ? openWorktree(l) : openEvidence(l))

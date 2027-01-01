@@ -317,7 +317,10 @@ export function ensureDataDirExcluded(folder: string): Promise<void> {
   const root = path.resolve(folder)
   const cached = excludeEnsured.get(root)
   if (cached) return cached
-  const work = excludeRules(root).catch((err: unknown) => {
+  const work = appendExcludeRules(
+    root,
+    EXCLUDE_RULE_NAMES.map((n) => `/${n}/`)
+  ).catch((err: unknown) => {
     excludeEnsured.delete(root)
     if (!excludeWarned) {
       excludeWarned = true
@@ -328,8 +331,11 @@ export function ensureDataDirExcluded(folder: string): Promise<void> {
   return work
 }
 
-/** Append whichever rules are missing from the repo's exclude file; a no-op outside git. */
-async function excludeRules(root: string): Promise<void> {
+/**
+ * Append whichever of `rules` the repo's `<common git dir>/info/exclude` lacks; a no-op outside git.
+ * Throws when the file cannot be read or written, so the caller decides whether that matters.
+ */
+export async function appendExcludeRules(root: string, rules: string[]): Promise<void> {
   const commonDir = await gitCommonDir(root)
   if (!commonDir) return
   const file = path.join(commonDir, 'info', 'exclude')
@@ -342,7 +348,7 @@ async function excludeRules(root: string): Promise<void> {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
     }
     const present = new Set(existing.split(/\r?\n/).map((l) => l.trim()))
-    const missing = EXCLUDE_RULE_NAMES.map((n) => `/${n}/`).filter((rule) => !present.has(rule))
+    const missing = rules.filter((rule) => !present.has(rule))
     if (missing.length === 0) return
     await mkdir(path.dirname(file), { recursive: true })
     const lead = existing.length > 0 && !existing.endsWith('\n') ? '\n' : ''

@@ -264,7 +264,7 @@ describe('AC-B1-3 — spawn_terminal is not replayable', () => {
       'spawn_terminal',
       'send_terminal',
       // T564 U1: two identical browser writes act twice (spec §6): a replay would swallow the second.
-      'browser_open',
+      // (`browser_open` decides by its arguments since Artifacts S-1, so it is not a plain `false`.)
       'browser_navigate',
       'browser_close',
       // T570: start/stop change the pane; two identical calls must both act.
@@ -282,6 +282,8 @@ describe('AC-B1-3 — spawn_terminal is not replayable', () => {
       // T569 U2: two identical writes to a live panel write twice.
       'browser_set_data',
       'browser_patch',
+      // Artifacts S-1: showing a file again acts again and reuses its tab.
+      'open_file',
       // Automations P6: "Not yet", then the same summary again, must file it again.
       'finish_worker'
     ])

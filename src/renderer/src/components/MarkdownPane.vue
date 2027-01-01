@@ -36,6 +36,9 @@ export function __resetMarkdownDraftCacheForTests(): void {
 </script>
 
 <script setup lang="ts">
+import { canonicalSessionId } from '../../../shared/session-id'
+import { useTabsStore } from '../stores/tabs'
+import ArtifactOwnerIcon from './ArtifactOwnerIcon.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useFocusRegion } from '../composables/useTerminalFocus'
 import { useI18n } from 'vue-i18n'
@@ -45,12 +48,12 @@ import { useUiStore } from '../stores/ui'
 import { useSessionsStore } from '../stores/sessions'
 import { forgetDraft, setDraftDirty } from '../lib/unsaved-drafts'
 import MarkdownRenderer from './MarkdownRenderer.vue'
+import { openFileTab } from '../lib/open-file-tab'
+import { artifactKindOfFile } from '../../../shared/artifact-rule'
 import CodeEditor from './CodeEditor.vue'
 import { shouldWrap } from '../lib/code-editor'
 import UnsavedChangesDialog from './UnsavedChangesDialog.vue'
 import QuizBlock from './QuizBlock.vue'
-import { livePtyIdFor } from '../lib/session-host'
-import { pasteAndSubmit } from './prompt-inject'
 import {
   formatLessonSummary,
   gradeQuiz,
@@ -100,6 +103,7 @@ const forceEditOnOpen = computed<boolean>(() => (props.pane as HelperPane).initi
 const { t } = useI18n()
 const helpers = useHelpersStore()
 const ui = useUiStore()
+const tabs = useTabsStore()
 const sessions = useSessionsStore()
 
 /** Cross-platform basename/dirname — the renderer has no node `path`. */
@@ -224,22 +228,34 @@ watch(activeFilePath, () => {
 })
 
 /**
- * Deliver a summary to the teacher session through the tested paste+quiescence-submit
- * path (BUG-9/T62). Frontmatter `session:` wins; otherwise the selected session. No
- * live PTY: the learner keeps the local grade and a toast says so — we do NOT queue.
+ * Deliver a summary to the teacher session (spec docs/specs/2026-12-30-artifacts, "Answers go to the owner"):
+ * the frontmatter `session:`, else the session that owns this tab, else the selected one. The first one set is
+ * the target even when it is lost; a result nobody can take is offered to copy, and the grade stays.
  * The single delivery path used by BOTH a checkpoint's Check and the exam's Submit.
  */
-function deliver(summary: string): void {
-  const targetSession = lessonSessionOverride(draft.value) ?? sessions.selectedId
-  const ptyId = targetSession ? livePtyIdFor(targetSession) : null
-  if (!ptyId) {
-    ui.pushToast({ kind: 'warning', title: t('markdownPane.lesson.noSession') })
-    return
-  }
-  // Reuses the tested bracketed-paste + quiescence-submit path (BUG-9/T62) — no new
-  // timing logic: the lesson result lands like any other injected prompt.
-  pasteAndSubmit(ptyId, summary)
-  ui.pushToast({ kind: 'success', title: t('markdownPane.lesson.delivered'), timeoutMs: 2500 })
+async function deliver(summary: string): Promise<void> {
+  const named = lessonSessionOverride(draft.value)
+  const sessionId =
+    (named ? canonicalSessionId(named) : null) ??
+    tabs.layoutOf(props.worktreePath).tabs[props.pane.id]?.ownerSessionId ??
+    sessions.selectedId
+  const outcome = sessionId
+    ? await window.api
+        .lessonDeliver({ sessionId, folder: props.worktreePath, text: summary })
+        .catch(() => null)
+    : null
+  // The delivery itself says "Lesson result sent to ‹session›".
+  if (outcome?.status === 'delivered') return
+  ui.pushToast({
+    kind: 'warning',
+    title: t('markdownPane.lesson.noSession'),
+    action: {
+      label: t('markdownPane.lesson.copy'),
+      handler: () => navigator.clipboard.writeText(summary)
+    },
+    cardClick: false,
+    timeoutMs: 0
+  })
 }
 
 /**
@@ -251,7 +267,7 @@ function checkOne(spec: QuizSpec): void {
   if (checkedIds.value.has(spec.id)) return
   checkedIds.value = new Set(checkedIds.value).add(spec.id)
   const result = gradeQuiz(spec, answers.value[spec.id] ?? null)
-  deliver(formatLessonSummary(fileName.value, [result], 'checkpoint'))
+  void deliver(formatLessonSummary(fileName.value, [result], 'checkpoint'))
 }
 
 /**
@@ -273,7 +289,7 @@ function submitLesson(): void {
   }
   graded.value = true
 
-  deliver(formatLessonSummary(fileName.value, examResults.value))
+  void deliver(formatLessonSummary(fileName.value, examResults.value))
 }
 
 type ViewState = { status: 'loading' } | { status: 'ready' } | { status: 'error'; code: string }
@@ -479,10 +495,17 @@ function withDiscardGuard(proceed: () => void): void {
 function onRelativeLink(href: string): void {
   const raw = href.split('#')[0]
   if (!raw) return
-  withDiscardGuard(async () => {
-    const res = await window.api.markdownRead(raw, fileDir.value)
-    if (res.ok) applyResult(res)
-    else ui.pushToast({ kind: 'warning', title: t('markdownPane.relativeSteer') })
+  const browse = (): void =>
+    withDiscardGuard(async () => {
+      const res = await window.api.markdownRead(raw, fileDir.value)
+      if (res.ok) applyResult(res)
+      else ui.pushToast({ kind: 'warning', title: t('markdownPane.relativeSteer') })
+    })
+  if (artifactKindOfFile(raw) !== 'page') return browse()
+  // An artifact page opens rendered, in its own tab; this pane and its unsaved edits stay.
+  void window.api.markdownRead(raw, fileDir.value).then((res) => {
+    if (res.ok) void openFileTab(props.worktreePath, res.path, browse)
+    else browse()
   })
 }
 
@@ -791,6 +814,7 @@ watch(
       >
         <RotateCcw :size="12" :stroke-width="1.5" />
       </button>
+      <ArtifactOwnerIcon :folder="worktreePath" :tab-id="pane.id" />
     </header>
 
     <!-- Edit mode, and the view mode of a non-prose file, fill the pane with the CodeMirror

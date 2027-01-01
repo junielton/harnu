@@ -90,6 +90,7 @@ import {
 import { GIT_PROBE_CONCURRENCY, runFile } from './spawn-runner'
 import { mapLimit } from './map-limit'
 import { probeGitMeta } from './git-probe'
+import { inheritKeepLocal } from './artifacts/ipc'
 import {
   addUserProject,
   isUserProjectAgentAllowed,
@@ -1353,6 +1354,11 @@ export async function createWorktree(
       throw await buildProvisionError(err, stageInfo, rollback)
     }
   }
+
+  // Artifacts S-7: born keeping artifacts local when the main checkout does. After seed and setup, so
+  // neither overwrites it; a failure is a warning and the worktree stays.
+  const notBlocked = await inheritKeepLocal(repoRoot, target)
+  if (notBlocked) warnings.push(notBlocked)
 
   emit('adopt')
   // T61: born inheriting the parent repo's agent control ONLY for a disclosed

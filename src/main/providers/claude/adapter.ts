@@ -54,6 +54,7 @@ import { runFile } from '../../spawn-runner'
 import { providerProbeStore } from '../probe-store'
 import { CLAUDE_TESTED_RANGE } from './contract/contract'
 import { createClaudeProber, type ProbeStore } from './probe'
+import { readCloudPublishGuard, setCloudPublishGuard } from './cloud-publish-guard'
 import type { HookSource } from '../../hook-source'
 import { createClaudeHookFold } from './hook-events'
 import { claudeProjectsRoot } from './paths'
@@ -84,6 +85,7 @@ export const CLAUDE_MANIFEST_DEFAULTS: Omit<CapabilityManifest, 'cliVersion'> = 
   toolCallGate: 'per-call',
   instructionInjection: 'append',
   mcpRegistration: 'launch',
+  mcpIdentity: 'session',
   headless: true,
   answersApprovals: true,
   externalSessions: 'all',
@@ -331,6 +333,9 @@ export function createClaudeAdapter(
     probe(): Promise<CapabilityManifest> {
       return prober.probe(CLAUDE_MANIFEST_DEFAULTS)
     },
+    manifestNow(): CapabilityManifest {
+      return prober.now(CLAUDE_MANIFEST_DEFAULTS)
+    },
     async start(context): Promise<void> {
       // The hook bridge pushes its POSTs through `foldHook`; nothing to watch here.
       ctx = context
@@ -384,6 +389,9 @@ export function createClaudeAdapter(
       })
       return { command: await command(), args, cwd: req.cwd, env: {}, secretEnv: [] }
     },
-    parseHeadlessOutput: parseClaudeHeadlessOutput
+    parseHeadlessOutput: parseClaudeHeadlessOutput,
+
+    readCloudPublishGuard,
+    setCloudPublishGuard
   }
 }

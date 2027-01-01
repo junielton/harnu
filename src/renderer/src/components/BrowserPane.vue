@@ -8,6 +8,9 @@
  * It owns no page logic: navigation, policy and every agent-access decision live in main
  * (`src/main/browser/`), and every presentation decision in `lib/browser-pane.ts`.
  */
+import ArtifactOwnerIcon from './ArtifactOwnerIcon.vue'
+import { useTabsStore } from '../stores/tabs'
+import { agentOpened } from '../lib/artifact-origin'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -281,6 +284,13 @@ const iconModel = computed<IconModel | null>(() => {
     clickSessionId: null,
     disconnectable: c.disconnectable
   }
+})
+
+/** This pane's tab has an owner to show (an agent opened it): the agent icon merges into that one. */
+const tabsStore = useTabsStore()
+const ownerShown = computed(() => {
+  const tab = tabsStore.layoutOf(props.worktreePath).tabs[paneId]
+  return !!tab && agentOpened(tab)
 })
 
 async function onDisconnect(): Promise<void> {
@@ -901,10 +911,15 @@ watch(isFrozen, async (frozen) => {
         @menu="onTabMenu"
       />
 
-      <AgentConnectionChip v-if="iconModel" :model="iconModel" @disconnect="onDisconnect" />
+      <!-- On a tab an agent opened, the connected agent's icon is the owner icon at the end of the bar. -->
+      <AgentConnectionChip
+        v-if="iconModel && !ownerShown"
+        :model="iconModel"
+        @disconnect="onDisconnect"
+      />
       <!-- Paused and Disconnected keep their text pill (design.md "Connection chip"). -->
       <span
-        v-else-if="chip"
+        v-else-if="chip && !iconModel"
         class="flex min-w-0 shrink items-center gap-1"
         :class="chip.kind === 'paused' ? '@max-[300px]:hidden' : ''"
         data-testid="browser-chip"
@@ -1001,6 +1016,23 @@ watch(isFrozen, async (frozen) => {
       >
         <MoreHorizontal :size="12" :stroke-width="1.5" />
       </button>
+      <button
+        v-if="ownerShown && iconModel?.disconnectable"
+        type="button"
+        class="grid h-[18px] w-[18px] shrink-0 place-items-center rounded-sm text-text-3 transition-colors hover:bg-surface-2 hover:text-text"
+        :title="$t('browserPane.chip.disconnectHint')"
+        :aria-label="$t('browserPane.chip.disconnect')"
+        data-testid="browser-disconnect"
+        @mousedown.stop
+        @click="onDisconnect"
+      >
+        <Unplug :size="12" :stroke-width="1.6" />
+      </button>
+      <ArtifactOwnerIcon
+        :folder="worktreePath"
+        :tab-id="paneId"
+        :agent="ownerShown ? iconModel : null"
+      />
     </header>
 
     <!-- Paused chip on a narrow pane (below 300px the header has no room for the words): the same chip, full

@@ -197,6 +197,8 @@ export interface ViewHostDeps {
   readOptIn(folder: string): boolean
   /** The operator's lease on the pane is active for the view `token` (display only). */
   leaseActive(paneId: string, token: string): boolean
+  /** A tab's page stopped loading: a live panel's still picture is taken then (artifacts S-5). */
+  onPageLoaded?(paneId: string, tabId: string): void
   /** A tab of the pane committed a main-frame navigation: a lease bound to another origin ends (spec §7.1). */
   onMainFrameCommit?(paneId: string, tabId: string): void
   /** Redact page-derived text recorded by the readers (best-effort, the `read_terminal` scrubber). */
@@ -1263,6 +1265,13 @@ export class BrowserViewHost implements BrowserReadHost {
     return deviceActive(this.deps.registry.get(paneId)?.emulation)
   }
 
+  /** Every live tab that shows its own page: not a load error, a start page or a removed file's placeholder. */
+  pageTabs(): Array<{ paneId: string; tabId: string; url: string; loading: boolean }> {
+    return [...this.entries.values()]
+      .filter((e) => !e.wc.isDestroyed() && !e.fileRemoved && !this.hostDraws(e))
+      .map((e) => ({ paneId: e.paneId, tabId: e.tabId, url: e.wc.getURL(), loading: e.loading }))
+  }
+
   async capture(paneId: string, req: CaptureRequest, tabId?: string): Promise<CaptureResult> {
     const e = this.entry(paneId, tabId)
     if (!e || e.wc.isDestroyed()) throw new Error('pane is gone')
@@ -2285,6 +2294,7 @@ export class BrowserViewHost implements BrowserReadHost {
       emulation: r.emulation ?? {},
       downloadPrompt: null,
       pagePath: r.pagePath ?? null,
+      pageRoot: r.pageRoot ?? null,
       allowNetwork: r.allowNetwork === true,
       pageFileRemoved: false,
       discarded: { reason: d.reason, hiddenMs: d.hiddenMs },
@@ -2833,6 +2843,7 @@ export class BrowserViewHost implements BrowserReadHost {
     wc.on('did-stop-loading', () => {
       e.loading = false
       this.publish(e)
+      this.deps.onPageLoaded?.(e.paneId, e.tabId)
     })
     wc.on('page-title-updated', (_ev, title: string) => {
       if (rec()?.openedBy === 'operator') this.deps.recentSites?.title(e.folder, wc.getURL(), title)
@@ -3106,6 +3117,7 @@ export class BrowserViewHost implements BrowserReadHost {
       emulation: r?.emulation ?? {},
       downloadPrompt: e.prompt && !e.prompt.answered ? { name: e.prompt.name } : null,
       pagePath: r?.pagePath ?? null,
+      pageRoot: r?.pageRoot ?? null,
       allowNetwork: r?.allowNetwork === true,
       pageFileRemoved: e.fileRemoved,
       discarded: null,

@@ -258,7 +258,9 @@ describe('T120 declarative gate fields — the def is the single source of truth
     // T215: grant-listed, but NOT on `notify`'s justification — a peer message
     // is input injected into an agent that can act. Its containment is the
     // recipient scope enforced in the handler, not this flag.
-    'message_session'
+    'message_session',
+    // Artifacts S-6: the flags of `open_file`.
+    'save_artifact'
   ]
   // Your move (U3): `your_move` is durable-allow-eligible but NOT grantable: it files one
   // rate-capped card, so a mission grant never needs to buy it.
@@ -284,6 +286,7 @@ describe('T120 declarative gate fields — the def is the single source of truth
     'finish_worker',
     'create_worktree',
     'spawn_terminal',
+    'save_artifact',
     // T482 B5: free to type into a terminal the agent opened; NOT grantable, NOT always-allowable.
     'send_terminal',
     // T564 U1: free on a pane the agent opened; never reaches an operator-opened pane before the lease unit.
@@ -984,5 +987,60 @@ describe('worker verb descriptions say only what the handlers do (S-39 delta 1)'
     expect(text('delete_worker')).toContain('ALWAYS asks the operator')
     expect(text('delete_worker')).toContain('there is no undo')
     expect(text('delete_worker')).toContain('update_worker({ id, set: { enabled: false } })')
+  })
+})
+
+describe('verb descriptions carry the artifact wording', () => {
+  const description = (name: string): string => toolByName(name)!.description
+
+  it.each([
+    ['open_file', 'Offer a file to the operator'],
+    ['draw_canvas', 'Draw on a Harnu canvas'],
+    ['walk_open', 'Open a guided walk']
+  ])('%s starts "Show a Harnu artifact (local)" and keeps its text', (name, was) => {
+    expect(description(name).startsWith(`Show a Harnu artifact (local). ${was}`)).toBe(true)
+  })
+
+  it('browser_open says that its page forms show one', () => {
+    expect(description('browser_open')).toContain(
+      'With `path` or `html` it shows a Harnu artifact (local).'
+    )
+    // It also opens ordinary sites, so it does not start as the others do.
+    expect(description('browser_open').startsWith('Show a Harnu artifact')).toBe(false)
+  })
+
+  it('save_artifact says to use it instead of printing a deliverable, and that it is local', () => {
+    const text = description('save_artifact')
+    for (const kind of [
+      'report',
+      'plan',
+      'spec',
+      'drafted message',
+      'diagram',
+      'page',
+      'screenshot'
+    ]) {
+      expect(text).toContain(kind)
+    }
+    expect(text).toMatch(/instead of printing/i)
+    expect(text).toMatch(/\blocal\b/i)
+    // No provider is named, and "publish" is the word for distribution.
+    expect(text).not.toMatch(/claude|anthropic|codex|openai|gemini|publish/i)
+  })
+
+  it('save_artifact has the flags of open_file, and a repeat that only shows again acts every time', () => {
+    const save = toolByName('save_artifact')!
+    expect(save).toMatchObject({
+      op: 'save_artifact',
+      mutates: true,
+      grantable: true,
+      alwaysAllowable: true,
+      silentAllowInAgentFolder: true
+    })
+    expect(save.dangerousAlwaysAllow).toBeFalsy()
+    const replayable = save.replayable as (args: Record<string, unknown>) => boolean
+    expect(replayable({ content: 'x' })).toBe(true)
+    expect(replayable({ content: 'x', artifactId: 'art-1' })).toBe(false)
+    expect(replayable({ path: '/a' })).toBe(false)
   })
 })

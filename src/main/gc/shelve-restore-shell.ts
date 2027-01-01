@@ -8,7 +8,8 @@
 //   - the per-repository lock the shelve cycle takes, so the two never run in the same repo at once;
 //   - a folder already standing at the path is never overwritten and never deleted: if it is the
 //     restored worktree it is accepted, otherwise it is moved aside to `<path>.leftover-<stamp>`;
-//   - the shelved entry is forgotten only after the folder is whole again.
+//   - the shelved entry is forgotten only after the folder is whole again;
+//   - only then does the folder get what a new worktree gets (artifacts S-7).
 // Every effect is an injected dep, so the rules are unit-tested with fakes
 // (tests/gc-shelve-restore-shell.test.ts).
 
@@ -74,6 +75,8 @@ export interface ShelveRestoreDeps {
   now(): number
   /** This worktree came back; tells open Cleanup screens to refresh. */
   changed(entry: ShelvedEntry): void
+  /** Gives the returned worktree the main checkout's "keep artifacts local" values. */
+  inherit?(mainCheckout: string, worktree: string): Promise<string | null>
 }
 
 /** The repo lock is a try-lock; a restore waits a few seconds for a shelve or a clean to finish. */
@@ -98,13 +101,22 @@ export function createShelveRestorer(deps: ShelveRestoreDeps): ShelveRestorer {
     message: string
   ): ShelvedRestoreOutcome => ({ status: 'failed', entry, reason, message })
 
-  /** Forgetting is bookkeeping: if it fails the folder is still real, and the next call sees it. */
-  const forgetQuietly = async (entry: ShelvedEntry): Promise<void> => {
+  /**
+   * The folder is whole again. Forgetting is bookkeeping: if it fails the folder is still real, and
+   * the next call sees it.
+   */
+  const comeBack = async (entry: ShelvedEntry): Promise<void> => {
     try {
       await deps.forget(entry.id)
     } catch (err) {
       console.warn('[gc] could not forget a restored shelved entry', entry.id, messageOf(err))
+      // While the entry stays, a changed folder would be taken for leftovers and moved aside.
+      return
     }
+    const warning = await deps
+      .inherit?.(entry.repoPath, entry.worktreePath)
+      .catch((err: unknown) => messageOf(err))
+    if (warning) console.warn('[gc] a restored worktree', entry.id, warning)
   }
 
   async function underLock(entry: ShelvedEntry): Promise<ShelvedRestoreOutcome> {
@@ -119,7 +131,7 @@ export function createShelveRestorer(deps: ShelveRestoreDeps): ShelveRestorer {
     let movedAside: string | null = null
     if (await deps.exists(entry.worktreePath)) {
       if ((await deps.verifyLive(record)).ok) {
-        await forgetQuietly(entry)
+        await comeBack(entry)
         deps.changed(entry)
         return { status: 'present', entry }
       }
@@ -140,7 +152,7 @@ export function createShelveRestorer(deps: ShelveRestoreDeps): ShelveRestorer {
     }
     const result = await deps.restore(record)
     if (!result.ok) return failed(entry, result.reason, result.message)
-    await forgetQuietly(entry)
+    await comeBack(entry)
     deps.changed(entry)
     return { status: 'restored', entry, attached: result.attached, movedAside }
   }
@@ -235,6 +247,8 @@ export function defaultShelveRestoreDeps(over: Partial<ShelveRestoreDeps> = {}):
     moveAside: (from, to) => fs.rename(from, to),
     lock: (repoPath, work) => withRepoLock(repoPath, work),
     sleep,
+    inherit: async (mainCheckout, worktree) =>
+      (await import('../artifacts/ipc')).inheritKeepLocal(mainCheckout, worktree),
     now: () => Date.now(),
     changed: (entry) => {
       for (const cb of [...listeners]) {

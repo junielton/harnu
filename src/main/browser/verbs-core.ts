@@ -27,6 +27,7 @@ import {
   type BrowserRegistry
 } from './registry'
 import type { BrowserPartition } from './guest-prefs'
+import type { BrowserOpenedBy } from './access'
 import type { BrowserLeases } from './lease'
 import type { SteerableDenial } from '../mcp/deny-hint'
 import type { JailFs, PageFolder } from './page-url'
@@ -80,6 +81,8 @@ export interface BrowserHost {
     opts: { waitUntil: 'commit' | 'domcontentloaded' | 'load'; timeoutMs: number; hard: boolean },
     tabId?: string
   ): Promise<NavigateOutcome>
+  /** A pane added with every tab discarded: publish it, its pages load when seen. Absent = nothing to do. */
+  restoreDiscarded?(paneId: string): void
   /** Destroy the view and everything hanging off it. Idempotent. */
   destroy(paneId: string): void
   /** Tell the renderer the pane's flagged state changed. */
@@ -210,16 +213,26 @@ export interface BrowserVerbDeps {
   /** Whether Harnu knows this session id (attribution only). */
   sessionKnown(sessionId: string): boolean
   /** Ask the renderer to show/hide the pane in the folder's stack (`pane.browser` / `pane.closePane`). */
+  /**
+   * A project page file is about to be shown: what records it as an artifact (artifacts S-3). `dataFile`
+   * is where the pane keeps the page's saved data. Absent: nothing is recorded.
+   */
+  artifact?(file: string, dataFile: string): Promise<{ artifactId?: string; record(): void }>
   showPane(payload: {
     worktreePath: string
     paneId: string
     name: string
     url: string
-    openedBy: 'agent'
+    /** `operator` only when an agent shows a file the operator's own page pane already shows. */
+    openedBy: BrowserOpenedBy
     ownerSessionId: string | null
     partition: BrowserPartition
     /** A page pane's folder-relative file (T569 U2). */
     pagePath?: string
+    /** The directory that page is served from, when it is not the folder (artifacts S-3). */
+    pageRoot?: string
+    /** The record of what the pane shows, for the tab to keep. */
+    artifactId?: string
   }): Promise<boolean>
   hidePane(folder: string, paneId: string): Promise<boolean>
   /** Redact page-derived text (home path, secret shapes). Best-effort, not a security boundary. */
@@ -468,6 +481,8 @@ export interface OpenArgs {
   html?: string
   name?: string
   ownerSessionId?: string
+  /** The session the connection proves (ADR-0031). It wins over `ownerSessionId`; never a raw argument. */
+  openerSessionId?: string
   /** A device preset the pane starts in (T572, spec §9.2). */
   device?: string
   background?: boolean
@@ -495,10 +510,11 @@ export async function openVerb(
   if (args.paneId !== undefined)
     return openTabVerb({ ...args, paneId: args.paneId }, verdict.url, deps)
 
-  const owner = args.ownerSessionId ?? null
-  if (owner !== null && !deps.sessionKnown(owner)) {
+  const declared = args.ownerSessionId ?? null
+  if (declared !== null && !deps.sessionKnown(declared)) {
     return { ok: false, ...sessionNotFound() }
   }
+  const owner = args.openerSessionId ?? declared
 
   const existing = deps.registry.agentPanesIn(args.folder)
   if (existing.length >= MAX_AGENT_PANES_PER_FOLDER) {
@@ -594,6 +610,10 @@ async function openTabVerb(
   if (deps.access.isPaused(rec.paneId)) return refuse('BROWSER_PAUSED', { folder: rec.folder })
   if (!deps.host.newTab) return refuse('NOT_YET_AVAILABLE', { feature: 'Tabs' })
 
+  // The latest opener of the pane becomes its owner; an unknown declared id names nobody.
+  const declared = args.ownerSessionId ?? null
+  const owner =
+    args.openerSessionId ?? (declared !== null && deps.sessionKnown(declared) ? declared : null)
   // The hosts this pane had shown BEFORE the call, as `browser_navigate` judges "a new host".
   const seenBefore = new Set(rec.seenHosts)
   const token = deps.registry.beginWrite(rec.paneId)
@@ -611,6 +631,7 @@ async function openTabVerb(
     return refuseBadArgs('The tab could not be opened: its page view was not created.')
   }
   noteAgentWrite(deps, rec.paneId)
+  if (owner !== rec.ownerSessionId) await announceOwner(rec, owner, deps)
 
   // `getURL()` is empty until the first commit, so the ACK names the address that was asked for.
   const live = deps.host.info(rec.paneId, added.tabId)
@@ -631,6 +652,36 @@ async function openTabVerb(
     othersWrote: report.othersWrote,
     operatorInteracted: report.operatorInteracted
   }
+}
+
+/**
+ * An agent showed something in a pane that exists: its caller is the owner now. The window is told as
+ * at a first open (it finds the pane and keeps it), so the tab saves the owner and gets its "new" mark.
+ */
+export async function announceOwner(
+  rec: BrowserPaneRecord,
+  owner: string | null,
+  deps: BrowserVerbDeps,
+  artifactId?: string
+): Promise<void> {
+  rec.ownerSessionId = owner
+  // Best-effort: the call already did its work, and a window that is not up has no tab to update.
+  await deps
+    .showPane({
+      worktreePath: rec.folder,
+      paneId: rec.paneId,
+      name: rec.name,
+      url: deps.host.info(rec.paneId)?.url ?? '',
+      openedBy: rec.openedBy,
+      ownerSessionId: owner,
+      partition: rec.partition,
+      ...(rec.pagePath ? { pagePath: rec.pagePath } : {}),
+      ...(rec.pageRoot ? { pageRoot: rec.pageRoot } : {}),
+      ...(artifactId ? { artifactId } : {})
+    })
+    .catch(() => false)
+  // The chip reads the pane's state: push it again with the new owner.
+  deps.host.publishFlag(rec.paneId, rec.flagged)
 }
 
 export function emptyLive(): LivePaneInfo {

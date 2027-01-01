@@ -1,9 +1,12 @@
-import { contextBridge, ipcRenderer, webUtils, webFrame } from 'electron'
+import type { ArtifactList, ArtifactMatchAsk, OpenArtifactResult } from '../shared/artifacts'
+import type { KeepLocalResult, KeepLocalState } from '../shared/agent-adapter'
+import { contextBridge, ipcRenderer, webUtils, webFrame, type IpcRendererEvent } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { createPreloadLink, type PreloadPort } from './pty-link'
 import { ptyHideEnabled, type RevealAnswer } from '../main/pty-host/protocol'
 import type { SessionEntry, SessionStatus } from '../main/claude-reader'
 import type { FolderEntry, GitMeta } from '../main/folder-model'
+import type { ArtifactPreview } from '../main/artifacts/preview'
 import type { EditorSetting } from '../main/editor-launch'
 import type { OpenInEditorResult } from '../main/external'
 import type {
@@ -1802,7 +1805,16 @@ const api = {
     ipcRenderer.invoke('walk:export', a),
   /** A session opened a walk (`walk_open`): the renderer shows the pane, then answers with `walkOpened`. */
   onWalkOpen: (
-    cb: (p: { reqId: string; folder: string; walkId: string; runId: string }) => void
+    cb: (p: {
+      reqId: string
+      folder: string
+      walkId: string
+      runId: string
+      /** The session that opened the walk, when known. */
+      ownerSessionId?: string
+      /** Its record in the artifacts store, for the tab. */
+      artifactId?: string
+    }) => void
   ): (() => void) => subscribe('walk:open', cb),
   walkOpened: (p: { reqId: string; paneId: string | null }): void =>
     ipcRenderer.send('walk:opened', p),
@@ -1983,6 +1995,9 @@ const api = {
   tabLayoutsGet: (folder: string): Promise<unknown> => ipcRenderer.invoke('tabLayouts:get', folder),
   tabLayoutsSet: (folder: string, layout: unknown): void =>
     ipcRenderer.send('tabLayouts:set', { folder, layout }),
+  // The saved layouts that name an owner or hold a session tab, for folders the window has not read.
+  tabLayoutsOwned: (): Promise<Array<{ folder: string; layout: unknown }>> =>
+    ipcRenderer.invoke('tabLayouts:owned'),
   // The folders whose layout main dropped (they left Harnu): the renderer forgets them too.
   onTabLayoutsRemoved: (cb: (folders: string[]) => void): (() => void) =>
     subscribe('tabLayouts:removed', cb),
@@ -2683,6 +2698,16 @@ const api = {
     subscribe('adapter:signal', cb),
   // Every session whose "no signal" or `unknown` is set now (re-hydrates on renderer reload).
   sessionSignals: (): Promise<SessionSignalWire[]> => ipcRenderer.invoke('adapter:signals'),
+  // A lesson's result as a user turn in the named session: woken if parked, held if nobody can take it.
+  lessonDeliver: (turn: {
+    sessionId: string
+    folder: string
+    text: string
+  }): Promise<{ status: 'delivered' | 'held' | 'failed' }> =>
+    ipcRenderer.invoke('lesson:deliver', turn),
+  // What each provider can do, from its adapter's capability manifest.
+  adaptersGates: (): Promise<Record<string, { resume: boolean }>> =>
+    ipcRenderer.invoke('adapters:gates'),
 
   // ---- OS notifications (os-notifications spec §6) --------------------------
   // The store decides whether/what to notify (`session-notify.ts`) and fires
@@ -2986,6 +3011,53 @@ const api = {
     url?: string
   }): Promise<{ ok: true; paneId: string } | { ok: false; error: string }> =>
     ipcRenderer.invoke('browser:open', payload),
+  /** Render an `.html` artifact in a live panel of the operator's; the file is checked again in main. */
+  browserOpenPage: (payload: {
+    folder: string
+    path: string
+  }): Promise<
+    | { ok: true; paneId: string; url: string; pagePath: string; pageRoot: string | null }
+    | { ok: false; error: string }
+  > => ipcRenderer.invoke('browser:openPage', payload),
+  /** Which artifact record each tab shows, by tab id: only the ids the tab does not already have. */
+  artifactsMatch: (payload: {
+    folder: string
+    tabs: ArtifactMatchAsk[]
+  }): Promise<Record<string, string>> => ipcRenderer.invoke('artifacts:match', payload),
+  /** "Keep artifacts local" for the folder's repo, read from the settings files. */
+  artifactsKeepLocalRead: (payload: { folder: string }): Promise<KeepLocalState> =>
+    ipcRenderer.invoke('artifacts:keepLocalRead', payload),
+  artifactsKeepLocalSet: (payload: { folder: string; on: boolean }): Promise<KeepLocalResult> =>
+    ipcRenderer.invoke('artifacts:keepLocalSet', payload),
+  /** Every artifact of the folder's repo, newest first (the Artifacts index). */
+  artifactsList: (payload: { folder: string }): Promise<ArtifactList> =>
+    ipcRenderer.invoke('artifacts:list', payload),
+  /** Show a closed artifact: main names the file and the pane; a walk comes back for the renderer to open. */
+  artifactsOpen: (payload: { id: string; folder: string }): Promise<OpenArtifactResult> =>
+    ipcRenderer.invoke('artifacts:open', payload),
+  /** The file Show in files and Copy path act on. */
+  artifactsFile: (payload: {
+    id: string
+    folder: string
+  }): Promise<{ ok: true; path: string } | { ok: false; error: string }> =>
+    ipcRenderer.invoke('artifacts:file', payload),
+  /** What the index's preview shows for one record. */
+  artifactsPreview: (payload: { id: string; folder: string }): Promise<ArtifactPreview> =>
+    ipcRenderer.invoke('artifacts:preview', payload),
+  artifactsSeen: (payload: { id: string; folder: string }): Promise<unknown> =>
+    ipcRenderer.invoke('artifacts:seen', payload),
+  /** Move the artifact's record and kept copy to the system trash. */
+  artifactsRemove: (payload: {
+    id: string
+    folder: string
+  }): Promise<{ ok: true } | { ok: false; error: string }> =>
+    ipcRenderer.invoke('artifacts:remove', payload),
+  onArtifactsChanged: (cb: (change: { id: string; reason: string }) => void): (() => void) => {
+    const listener = (_e: IpcRendererEvent, change: { id: string; reason: string }): void =>
+      cb(change)
+    ipcRenderer.on('artifacts:changed', listener)
+    return () => ipcRenderer.removeListener('artifacts:changed', listener)
+  },
   /** The pane host's rect in CSS px (rAF-throttled by the caller); `visible: false` hides the view. */
   browserBounds: (payload: { paneId: string; rect: BrowserRect; visible: boolean }): void =>
     ipcRenderer.send('browser:bounds', payload),

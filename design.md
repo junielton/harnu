@@ -5306,7 +5306,173 @@ re-checked every 5s.
 activity pulse). Under `prefers-reduced-motion` there is no pulse; the word carries
 the signal.
 
-#### Browser pane
+##### Artifact owner icon (pane bar)
+
+`ArtifactOwnerIcon.vue`: **who opened this**, on every artifact pane (markdown and image viewer, diagram,
+browser, guided walk). One component, one 16px cell, always the **last trailing cell** of the bar, at every
+width. The bar never carries a session name. Approved mockup: `docs/design/artifacts/origin.html`; spec
+`docs/specs/2026-12-30-artifacts/spec.md` (S-2).
+
+A tab the **operator** opened draws nothing. The state follows the **selected** session:
+
+| State              | When                                              | Draws                                                                        |
+| ------------------ | ------------------------------------------------- | ---------------------------------------------------------------------------- |
+| belongs to it      | the tab's owner is the selected session           | `layers` 12px, `--color-artifact-own`, no fill                               |
+| belongs to another | the owner is any other session, parked or closed  | a filled 14px `--color-warning` square, `layers` 10px (stroke 2.2) in `--bg` |
+| origin unknown     | an agent opened it and Harnu cannot say which one | `circle-help` 12px, `--color-artifact-unknown`                               |
+
+- **Geometry:** the cell is 16×16, `--radius-xs`; the box inside is 14×14. Colour **and** fill tell "its
+  session" from "another": in light themes the two hues are close. No state changes the box, so no state
+  moves anything in the bar.
+- **Element:** a `<button>` when there is an owner (hover draws a 1px `--text` outline, offset 1px, on the
+  inner box); a focusable `role="img"` span for unknown, whose click does nothing.
+- **Words** (the `title`, also the `aria-label`): "This session: ‹name›" / "From ‹name›. Click to go to it."
+  plus "Owner is parked." or "Owner tab is closed."; "Origin unknown". When the owner has nothing running and its
+  provider cannot resume it, the words promise no click: "From ‹name›.", the parked or closed sentence, then "It
+  cannot be resumed." (the index's "Go to" row and group header say the same, without "Go to").
+- **Click or Enter** selects the owner. A parked or closed one, with nothing running, is woken or opened again only
+  when its provider can resume it, else nothing starts and a toast says "This session is closed and cannot be resumed".
+- **In the browser** the agent's own icon **is** this icon: while an agent is connected the glyph is `bot`
+  in a round box (parked or closed owner: the `layers` square), the words end in "Agent connected." plus what
+  it is doing, the live word stays in an `aria-live` node, and **Disconnect** stays an 18×18 `unplug` button
+  among the tools before it. No pulse halo. The Paused and Disconnected pills do not change. A pane the
+  operator opened keeps the agent icon of "Compact agent icon".
+
+#### Terminal seal
+
+`TerminalSeal.vue`: floats at the **top right of a session's terminal**, over the text (`absolute`, `right
+12px`, `top 6px`). It changes no row and no column and reads nothing from the screen. A folder terminal has
+none.
+
+- **Body:** 26px high, `padding 0 6px 0 4px`, `gap 4px`, `--radius`, `--surface-2`, 1px `--border-2`,
+  `--shadow-pop`, 11/16 `--text-2` (hover `--text`, border `--text-3`); at most
+  `min(240px, 100% - 20px)` wide. A 16px icon cell (`layers`), then the count in tabular figures.
+- **Count:** the artifact tabs this session owns, in every folder. A terminal, a source file and a file in a
+  folder Harnu keeps its state in are not counted; a tab with a record counts whatever its path. With none, the
+  seal stays as the icon alone while the **project** has a recorded artifact, and is absent only when neither
+  has any.
+- **Another session's artifact on screen:** the **selected** session's seal swaps its icon for the filled
+  `--color-warning` square (the owner icon's "another"). With no artifacts of its own it shows the square
+  alone, never a zero. Its size does not change between states. Other terminals keep the normal look.
+- **Selecting text:** while the operator drags in the terminal the seal fades to 15% and lets the pointer
+  through (`pointer-events: none`).
+- **Words:** "‹n› artifacts open in this session", or "No artifact open. Show the index"; with a foreign
+  artifact, "Viewing ‹name›'s artifact. ‹n› artifacts open in this session".
+- **Click** opens and closes the **Artifacts index**.
+
+#### Artifacts index
+
+`ArtifactsIndex.vue` with one `ArtifactRow.vue` per row: the list the seal opens. Approved mockup
+`docs/design/artifacts/index.html`; spec `docs/specs/2026-12-30-artifacts/spec.md` (S-4).
+
+- **Panel:** a `dialog` named "Artifacts", teleported to `<body>`, so a browser page under it freezes. 356px,
+  its right edge on the seal's, 4px below it; at least 8px inside the window, so in a narrow terminal it
+  keeps its width and extends to the left. `--surface-2`, 1px `--border-2`, `--radius-lg`, `--shadow-pop`,
+  4px padding, `anim-fade-in-scale`.
+- **Every open reads the records again** (a worktree can go with no event), the rows already known on screen
+  meanwhile: nothing blanks, and the highlight and a typed search stay.
+- **Height:** follows the content up to 384px, and lowers that maximum to leave the bottom 56px of the
+  terminal free, down to 200px; a shorter terminal is covered as needed. From the first key in the search or
+  press of a kind filter the height is frozen, until the scope changes or the index is closed.
+- **Top row** (28px, `padding 0 2px`, `gap 4px`): the search field (24px, 1px `--border-2`, `--radius-sm`,
+  `--surface`, a 12px `search` icon, 12/16; accent border while focused; it takes the room left), then
+  **Session | Project**, a 24px segmented control (1px `--border-2`, 1px padding, segments 20px,
+  `--radius-xs`, 11px `--text-2`; pressed `--accent-soft`, `--text`, 600).
+- **Filters** (28px): All, Docs, Pages, Canvas, Walks, Images, one at a time: 20px pills, `padding 0 6px`,
+  11/16, hover `--surface` and `--text`, pressed `--accent-soft`, 600. At the right a 44px box that holds
+  **Group by** (two 20px buttons, `layers` "Group by session" and `calendar` "Group by day") in Project and is
+  empty, not gone, in Session.
+- **Go to owner:** while another session's artifact is on screen, a 28px row between the filters and the list:
+  the filled warning square, "Go to ‹name›"; then a 1px `--border` rule. It selects that session.
+- **List:** scrolls with the 8px themed bar in a gutter of its own (`scrollbar-gutter: stable`), 2px below
+  the filters.
+- **Group header** (24px, sticky, `padding 0 4px 0 12px`, `--surface-2`, 11px `--text-2`): the name, cut with
+  an ellipsis, and the count in tabular figures. Session: **Open**, then **Earlier**. Project by session:
+  "This session · ‹branch›" with the accent `layers` icon first, then "‹name› · ‹branch›" per session (a
+  button that goes to it, underlined on hover), and "Origin unknown" last. By day: Today, Yesterday, This
+  week (from Monday), Last week, Older.
+- **Row** (28px, `--radius-sm`, `gap 4px`, `padding-right 4px`), in this order: the open button (the dot, a
+  16px kind icon cell, the name and, by day, the session's name), a 16px cell for the `archive` mark, and a
+  36px slot. Highlight (`--surface`) follows the pointer, the focus and the arrows.
+  - **Dot:** 6×6 round, at `left 3px`, `top 11px`, in the 12px the open button reserves. `--color-artifact-new`
+    for new (not seen yet), `--color-artifact-open` for open and seen, none for closed and seen. New wins.
+    Never a dash, never another size.
+  - **Kind icons** (12px, stroke 1.7): doc `file-text`, page `globe`, canvas `shapes`, walk `list-checks`,
+    image `image`.
+  - **Name** 12/18 `--text`; with a session name beside it, at most the button's width less 80px, so the
+    session's name (11px `--text-2`, 48 to 96px, at the right) is cut first. The two fixed labels in that
+    place, "This session" and "Origin unknown", are never cut: they show whole and the name gives way.
+  - **Archive mark:** `archive` 12px `--text-2`, "Worktree removed. Opens the kept copy".
+  - **Slot:** the age (11px `--text-2`: `2m`, `3h`, `8d`; a row with no record takes it from the tab's `openedAt`, and shows none when that is unknown)
+    right-aligned; on hover, highlight
+    or focus it gives its place to one 16×16 `ellipsis-vertical` button, "More actions". Nothing moves. A row
+    with no record shows its age always and has no button.
+- **Where it opens:** a closed artifact reopens beside the terminal (the next tab group to the right, else a new
+  split), shown and focused, never over the terminal. An open one is shown where its tab is.
+- **Words:** the open button's tooltip is "Show the tab: ‹name›" or "Reopen in a tab: ‹name›", plus the state
+  ("New", "New, open", "Open", "Closed"); its accessible name adds the session, the age and the state.
+- **Row menu** (from the button, or a right-click on the row): the context menu of §6, 200px: **Show in files**
+  (`folder-open`), **Copy path** (`copy`), a separator, **Remove** (`trash-2`, destructive; its tooltip "Remove
+  (moves the copy to the trash)"). Below the button and right-aligned to it, or at the pointer; flipped up when
+  it does not fit; 8px inside the window. A press outside only closes it, nothing scrolls under it, a window
+  resize closes it.
+- **Remove** asks only when the artifact's tab holds unsaved edits: a dialog, "Remove and discard the changes"
+  or "Cancel".
+- **Empty:** centred, `20px 12px`, 12px `--text-2`: "No artifact matches “‹q›”." or "No artifact matches this
+  filter.", with "Search the project (‹n›)" in Session when the project has matches, else "Clear"; and, with
+  nothing at all from the session, "Nothing from this session yet." with "See the ‹n› in this project".
+- **Keyboard** (only while the focus is inside): opening focuses the search; `Tab` and `Shift+Tab` cycle
+  inside it, as in the Mission dropdown (a `dialog`, not modal); arrows move the highlight, Enter
+  opens it, a printable key typed anywhere in the panel goes to the search, `→` from a row (or from the end of
+  the search) reaches its menu button and `←` returns; in the menu `↑` `↓` cycle and `Esc`, `Tab` or `←` close
+  it onto the row. `Esc` closes the menu first, then the index, and returns the focus to the terminal. With the
+  focus in the terminal every key reaches the CLI. A press on nothing, in the popover or its row menu, keeps
+  the focus inside. It opens on **Session** every time.
+
+#### Artifacts preview
+
+`ArtifactPreview.vue`, one component for both places: beside the list, or docked inside it. Spec S-5.
+
+- **Toggle:** third item of the index's top row, after **Session | Project** (until it, the search took that
+  room): a 24×24 icon button, `panel-left` 14px (stroke 1.7), `--radius-sm`, `--text-2`; hover `--surface` and
+  `--text`; pressed `--accent-soft` and `--text`. Tooltip and accessible name "Preview (Alt+P)",
+  `aria-pressed`. `Alt+P` presses it, and only while the focus is inside the index. Off by default; the choice
+  is kept on this machine (`om2tab.artifacts.preview`). Neither the list nor the toggle moves.
+- **It shows** the highlighted row (pointer, focus or arrows), 120ms after the highlight settles. It never
+  takes the focus (its art is `inert`, a press on it is cancelled) and never marks the artifact seen.
+- **Beside the list:** a `region` named "Preview", teleported to `<body>`: 296px wide (less, down to 280px,
+  when the window leaves less), 320px tall (less in a shorter window), 4px to the left of the popover, its top
+  on the popover's, 8px inside the window. `--surface-2`, 1px `--border-2`, `--radius-lg`, `--shadow-pop`.
+- **Docked:** with less than 296px between the window's left edge and the popover, it is the popover's last
+  child: 144px, 4px below the list, `--radius`, no shadow; the list scrolls in the rest and the popover is at
+  least 320px tall. The popover keeps its width.
+- **Caption** (`padding 4px 10px`, 1px `--border-2` below, 11/16 `--text-2`): the name (12px `--text`, 600) and
+  "‹session› · ‹age› ago" ("live" for a site), plus "· kept copy, worktree removed". Two lines beside the list,
+  one line docked; both cut with an ellipsis.
+- **Art** (the rest, `--color-bg`, clipped, 11/16 `--text-2`):
+  - **Doc:** the app's `MarkdownRenderer`, at a small scale (`padding 8px 12px`, body 11px, headings 13px
+    `--text`); any other text file as 10.5px `--font-mono`. Only the head that fills the panel is drawn, cut at
+    a line end (at most 60 lines and 4096 characters of the 64 KiB read). A picture it asks for that is remote,
+    missing or cannot be decoded shows its alternative text, or nothing without one, never a broken icon.
+  - **Image:** as it is, whole, centred.
+  - **Canvas and page:** the still `preview.png` kept beside the snapshot, whole, at the top. A page's carries
+    the badge "Still picture, not the live page" (bottom left, 10.5/16 `--text` on `--surface-2`, 1px
+    `--border-2`, `--radius-xs`).
+  - **Walk:** "‹done› of ‹total› checks done", a 4px `--accent` bar on `--border-2`, then the checks, each with
+    a 16px cell (`check` 12px when done, `·` otherwise).
+  - **Nothing to show** (an empty or white-space doc, a picture that was not made or fails to load): centred, the kind's icon, "No preview" (600, `--text`) and one line: "The picture could
+    not be made. Open it to see it." for a canvas or a page, else "There is nothing to show. Open it to see
+    it." With no row at all: "Nothing to preview." The panel keeps its size.
+
+#### Owner mark on a session tab
+
+While another session's agent-opened tab is **on screen** (the shown tab of a group), the tab of **that**
+session carries the filled warning square, in a 16px cell **reserved on every session tab** between the title
+and the close button, so the mark never moves the strip. With several such artifacts, each owner's tab is
+marked. It goes when that session is selected or the artifact leaves the screen. It is not the unseen dot,
+which lives in the glyph slot. Tooltip and accessible name: "Owns the artifact on screen".
+
+### Browser pane
 
 `BrowserPane.vue` (T564 U1, spec `docs/specs/2026-10-21-T564-browser-pane.md` §2 and §7.4; approved mockup
 `docs/specs/T564-browser-pane-mockup/`, scenarios "Comment" for the header and "States" for the chip). A real
@@ -7377,7 +7543,7 @@ duplicates are named below). A new action goes in the menu whose job it is.
   2. Roadmap board, All notes…, Modes ▸, Subfolder ▸ (New subfolder…, Open subfolder…).
   3. Worktree ▸ (git only: New worktree…, Create WORKTREE.md while there is none, Ask an agent to write WORKTREE.md,
      Set parent folder ▸ when candidates exist, Clear parent folder when one is set), Agent access ▸ (Block agent
-     control, Auto-organize on the main checkout, New sessions start as Orchestrator, Let agents read terminals I
+     control, Keep artifacts local, Auto-organize on the main checkout, New sessions start as Orchestrator, Let agents read terminals I
      open, Let agents read browser panes I open, Trusted dev hosts…), Folder settings ▸
      (Startup options…, Project memory, Store memory in…).
   4. Rename repo, Reset name, Clean up (on a repo group header), Hide / Unhide.
@@ -7557,7 +7723,7 @@ Walks, Pull requests on GitHub and Open WORKTREE.md are no longer in this menu (
 - **Subfolder ▸** (icon `folder-plus`, T4) → New subfolder… and Open subfolder… (below).
 - **Worktree ▸** (icon `git-branch`, T4, git only) → New worktree…, Create WORKTREE.md, Ask an agent to write
   WORKTREE.md, Set parent folder ▸, Clear parent folder.
-- **Agent access ▸** (icon `bot`, T4) → the seven agent switches below, from Block agent control to Trusted dev
+- **Agent access ▸** (icon `bot`, T4) → the agent switches below, from Block agent control to Trusted dev
   hosts….
 - **Folder settings ▸** (icon `folder-cog`, T4) → Startup options…, Project memory, Store memory in….
 - **Modes ▸** (icon `graduation-cap`, T123) → opens the **Submenu** flyout
@@ -7629,6 +7795,15 @@ Walks, Pull requests on GitHub and Open WORKTREE.md are no longer in this menu (
   control" toggle. The block is absolute: no mission grant and no "always allow"
   can reach into a blocked folder. Same source as the Settings → Control server
   list (they mirror the same flag). Non-destructive, no `window.confirm`.
+
+- **Toggle "Keep artifacts local"** (icon `cloud-off`, artifacts S-7), right after Block / Unblock agent control.
+  It keeps every artifact of the project on this machine by blocking the agent CLI from publishing to its cloud,
+  for the whole repo: the main checkout and every worktree. It flips its label like the other flyout switches:
+  **"Keep artifacts local"** while off, **"Stop keeping artifacts local"** while on. The state is read from the
+  settings files each time the menu opens, and is "on" only while every checkout has it. The row's tooltip is one
+  sentence naming what it stops and in which clients. It shows only when an agent adapter can block publishing.
+  A change that could not be made is a `danger` toast naming the settings files or the checkouts.
+  Non-destructive, no `window.confirm`.
 
 - **Toggle "Auto-organize conversation into draft cards"** (icon `layout-list`,
   T106), right after Block / Unblock agent control — the per-repo switch for whether a
@@ -10193,7 +10368,11 @@ failure — the engine already rolled back (no partial worktree), so the app mar
 current stage as `failed`, shows `e.message` verbatim inline + a `danger` toast
 `Couldn't create worktree` and **keeps the dialog open**. Success → `success` toast
 `Worktree created` + closes (the engine emits `folders:adopted`, the store
-groups the new worktree on its own). The subscription is **always** torn down when the
+groups the new worktree on its own). A success that returns **warnings** shows one
+`warning` toast `Worktree created with warnings` instead, with the warnings as its
+text; it stays until dismissed, because a warning can mean the worktree lacks a
+protection the repo asked for. The Roadmap board's Dispatch, which cuts a worktree
+too, shows the same toast (`lib/worktree-warnings.ts`). The subscription is **always** torn down when the
 create settles (success or failure) and on close/unmount. **UI-only** channel.
 
 ### New folder
@@ -16119,6 +16298,17 @@ codebase is a bug to fix.
   --red: #d1717c;
   --red-soft: rgba(209, 113, 124, 0.1);
   --warning: #c08a3e;
+  /* artifact owner marks (§6 "Artifact owner icon"). Both reach 3:1 on the pane bar, the tabs and the seal
+     in all 13 themes. `own` is the accent; where that falls short, `color-mix(in oklab, --accent, --text N%)`
+     with the smallest N in steps of 5 that reaches 3:1 (catppuccin-latte 35%, gruvbox-light 10%).
+     `unknown` is --text-3, and --text-2 in tokyo-night and dracula. */
+  --color-artifact-own: var(--accent);
+  --color-artifact-unknown: var(--text-3);
+  /* the dot of a row in the Artifacts index (§6). Both reach 3:1 on the row at rest and hovered in all 13
+     themes. `new` is the accent and `open` is the green; where that falls short,
+     `color-mix(in oklab, <token>, --text N%)` with the smallest N in steps of 5 that reaches 3:1. */
+  --color-artifact-new: var(--accent);
+  --color-artifact-open: var(--green);
   /* canvas tones (§2 "Canvas tones") */
   --blue: #6f9fd0;
   --blue-soft: rgba(111, 159, 208, 0.18);

@@ -44,6 +44,7 @@ import { createGrant } from '../src/main/mcp/grant-registry'
 import { CONFIRM_WINDOW_MS, type ConfirmOutcome } from '../src/main/mcp/confirm-core'
 import type { CommandBridge } from '../src/main/command-bridge'
 import { realTmpdir } from './helpers/tmp'
+import { recordingIdle } from '../src/main/artifacts/record'
 
 const PNG = 'aGVsbG8='
 
@@ -100,6 +101,8 @@ beforeAll(async () => {
 afterAll(async () => {
   vi.useRealTimers()
   await closeMcpServer()
+  // A verb does not wait for its artifact record: let it end before the folder goes.
+  await recordingIdle()
   await fs.rm(h.userDataDir, { recursive: true, force: true })
   await fs.rm(h.folder, { recursive: true, force: true })
 })

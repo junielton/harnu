@@ -14,6 +14,15 @@
  */
 const ALIAS_CAP = 512
 
+type RekeyListener = (fromKey: string, toKey: string) => void
+const rekeyListeners = new Set<RekeyListener>()
+
+/** Be told when a live session key moves (`synthetic-…` to the real id, and `/clear`). */
+export function onSessionRekey(listener: RekeyListener): () => void {
+  rekeyListeners.add(listener)
+  return () => void rekeyListeners.delete(listener)
+}
+
 export class PtySessionIndex {
   private byKey = new Map<string, string>()
   private byPty = new Map<string, string>()
@@ -71,6 +80,13 @@ export class PtySessionIndex {
     if (this.aliases.size > ALIAS_CAP) {
       const oldest = this.aliases.keys().next().value
       if (oldest !== undefined) this.aliases.delete(oldest)
+    }
+    for (const listener of rekeyListeners) {
+      try {
+        listener(fromKey, toKey)
+      } catch {
+        /* a listener must never break the re-key */
+      }
     }
   }
 

@@ -87,6 +87,8 @@ import { MAIN_PID_ARG } from './pty-host/protocol'
 import { registerBrowserIpc, closeBrowserIpc } from './browser/browser-ipc'
 import {
   bindBrowserBridge,
+  openPageFromOperator,
+  previewPages,
   refreshBrowserTrustedHosts,
   restoreBrowserPanes
 } from './browser/browser-service'
@@ -112,6 +114,7 @@ import {
 import { registerModsAuditHandlers } from './mods-audit'
 import { registerAppLocaleHandlers } from './app-locale'
 import { registerAdapterRouter } from './adapter-router-ipc'
+import { registerLessonDeliver } from './artifacts/lesson-deliver'
 import { registerDialogHandlers } from './dialog'
 import { scanFolders } from './claude-reader'
 import {
@@ -163,6 +166,9 @@ import {
 import { registerFolderGitStatusHandlers } from './folder-git-status'
 import { registerSessionOpHandlers } from './session-ops'
 import { registerMarkdownReadHandlers } from './markdown-read'
+import { registerArtifactTabHandlers } from './artifacts/list'
+import { registerArtifactIpc } from './artifacts/ipc'
+import { startArtifactPreviews } from './artifacts/preview'
 import { registerMarkdownWriteHandlers } from './markdown-write'
 import { registerMarkdownAttachHandlers } from './markdown-attach'
 import { registerNotesHandlers } from './notes'
@@ -774,6 +780,7 @@ app.whenReady().then(async () => {
   // `.txt` UTF-8 (size-capped) only from the known Harnu folders (pinned +
   // scanned roots), reusing the `settings.ts` containment helpers.
   registerMarkdownReadHandlers()
+  registerArtifactTabHandlers()
   // T74 phase 2: confined markdown WRITER for the editor + "New markdown" flow.
   // Same known-folder containment + extension allowlist + size cap as the reader
   // (atomic tmp+rename); never writes outside the known roots.
@@ -1053,6 +1060,24 @@ app.whenReady().then(async () => {
   })
   // T564 U2: page events ride the command bridge to a session as a user turn.
   bindBrowserBridge(cmdBridge.bridge)
+  // Artifacts S-2: a lesson's result takes the same route to the session the viewer names.
+  registerLessonDeliver(
+    { dispatch: (c, p) => cmdBridge.bridge.dispatch(c, p), waitForSessionReady },
+    isRendererUrl
+  )
+  // Artifacts S-4: the index opens a record through the same pane commands the verbs use, and the seal and an open
+  // index follow `artifacts:changed`.
+  registerArtifactIpc({
+    dispatch: (c, p) => cmdBridge.bridge.dispatch(c, p),
+    openPage: ({ folder, file, ownerSessionId }) =>
+      openPageFromOperator({ folder, file, ownerSessionId }),
+    knownFolder: async (path) => (await markdownKnownRoots()).includes(path),
+    trash: (dir) => shell.trashItem(dir),
+    send: (channel, payload) => mainWindow?.webContents.send(channel, payload),
+    isTrusted: isRendererUrl
+  })
+  // Artifacts S-5: the still pictures of a canvas and a page, made in the background after a recording.
+  startArtifactPreviews({ bridge: cmdBridge.bridge, pages: previewPages })
   // Guided walks (S-2): a `[harnu-walk]` turn rides the user-turn route (the `walk` source) and wakes a parked
   // session; one no session could take waits in the run's outbox on disk and is offered again here, a little
   // after the renderer announces itself, so a restart does not lose it.

@@ -2,7 +2,8 @@
  * T569 (browser pane U2, AC-1, AC-2, AC-3) — the `harnu-page://` codec, the path jail and the response policy,
  * against a REAL temporary tree (symlinks included) and hostile paths (spec §4.1–§4.3, §12).
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { promises as fsp } from 'node:fs'
 import * as path from 'node:path'
@@ -24,7 +25,29 @@ import {
   type JailFs,
   type PageFolder
 } from '../src/main/browser/page-url'
+import { createBrowserAccess } from '../src/main/browser/access'
+import { openOperatorPage, pageRootFor } from '../src/main/browser/open-page'
+import { createPageService } from '../src/main/browser/page-service'
+import { createBrowserRegistry } from '../src/main/browser/registry'
+import { openVerb, type BrowserVerbDeps } from '../src/main/browser/verbs-core'
 import { realTmpdir } from './helpers/tmp'
+
+/** The sidebar of the running app, as the page service and the opens read it. */
+const sidebar = vi.hoisted(() => ({
+  projects: [] as Array<{ path: string; agentDenied?: boolean; worktrees: [] }>
+}))
+vi.mock('electron', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const { fileURLToPath } = await import('node:url')
+  return {
+    ipcMain: { on: () => {}, handle: () => {} },
+    net: { fetch: async (url: string) => new Response(await readFile(fileURLToPath(url))) }
+  }
+})
+vi.mock('../src/main/pty', () => ({ waitForSessionReady: async () => false }))
+vi.mock('../src/main/user-projects', () => ({
+  readUserProjects: async () => ({ projects: sidebar.projects })
+}))
 
 let root: string
 let outside: string
@@ -265,5 +288,216 @@ describe('registration and response policy (AC-1, AC-3)', () => {
     expect(mimeFor('x.JS')).toContain('javascript')
     expect(mimeFor('x.svg')).toBe('image/svg+xml')
     expect(mimeFor('x.unknown')).toBe('application/octet-stream')
+  })
+})
+
+describe('page root', () => {
+  let base: string
+  let repo: string
+  let tree: string
+  let snapshot: string
+  const registry = createBrowserRegistry(() => 1000)
+  let seq = 0
+
+  const write = (dir: string, rel: string, body: string): string => {
+    const abs = path.join(dir, rel)
+    mkdirSync(path.dirname(abs), { recursive: true })
+    writeFileSync(abs, body)
+    return abs
+  }
+  const git = (cwd: string, ...args: string[]): void => {
+    execFileSync('git', args, { cwd, stdio: 'pipe' })
+  }
+
+  beforeAll(() => {
+    base = realpathSync(mkdtempSync(path.join(realTmpdir(), 'harnu-page-root-')))
+    repo = path.join(base, 'example-web')
+    mkdirSync(repo, { recursive: true })
+    git(repo, 'init', '-q', '-b', 'main')
+    git(repo, 'config', 'user.email', 'dev@example.com')
+    git(repo, 'config', 'user.name', 'Dev')
+    write(repo, 'README.md', 'x')
+    git(repo, 'add', '.')
+    git(repo, 'commit', '-qm', 'init')
+    tree = path.join(base, 'feature-tree')
+    git(repo, 'worktree', 'add', '-q', '-b', 'feature/x', tree)
+
+    write(tree, '.harnu/out/report/page.html', '<link href="../shared.css"><img src="/logo.svg">')
+    write(tree, '.harnu/out/shared.css', 'body{}')
+    write(tree, 'logo.svg', '<svg/>')
+
+    const art = path.join(repo, '.harnu', 'artifacts', 'art-aaaaaaaa')
+    snapshot = path.join(art, 'files')
+    write(snapshot, 'docs/report/page.html', '<link href="../shared.css"><img src="/logo.svg">')
+    write(snapshot, 'docs/shared.css', 'snapshot-css')
+    write(snapshot, 'logo.svg', 'snapshot-logo')
+    write(snapshot, '.harnu/memory/hot.md', 'memory')
+    write(art, 'meta.json', '{"secret":1}')
+    write(repo, '.harnu/artifacts/art-bbbbbbbb/files/other.html', 'another artifact')
+    symlinkSync(path.join(repo, 'README.md'), path.join(snapshot, 'leaves.md'))
+
+    sidebar.projects = [{ path: repo, worktrees: [] }]
+  })
+  afterAll(() => rmSync(base, { recursive: true, force: true }))
+
+  const pages = {
+    folderFor: async (folder: string) => {
+      try {
+        return { folder, realFolder: realpathSync(folder) }
+      } catch {
+        return null
+      }
+    },
+    fs,
+    urlFor: (real: string, rel: string) => buildPageUrl(folderIdOf(real), rel)
+  }
+  const deps = (): Parameters<typeof openOperatorPage>[1] => ({
+    now: () => 1000,
+    newPaneId: () => `bp-root${++seq}`,
+    registry,
+    host: { create: () => {}, info: () => undefined, publishFlag: () => {} },
+    access: createBrowserAccess(() => 1000),
+    pages,
+    folderBlocked: (folder) => sidebar.projects.some((p) => p.agentDenied && p.path === folder)
+  })
+
+  /** The real protocol handler over the registry: what a guest page asking for `url` gets. */
+  const get = async (url: string): Promise<{ status: number; body: string }> => {
+    const service = createPageService({
+      registry,
+      access: createBrowserAccess(() => 1000),
+      getHost: () => ({}) as never,
+      now: () => Date.now(),
+      getBridge: () => undefined
+    })
+    let handler!: (request: Request) => Promise<Response>
+    service.hooks.registerProtocol(
+      { protocol: { handle: (_scheme: string, fn: typeof handler) => (handler = fn) } } as never,
+      'agent'
+    )
+    const request = new Request(url)
+    service.hooks.onRequest('agent', null, request.url)
+    const response = await handler(request)
+    return { status: response.status, body: await response.text() }
+  }
+  const at = (root: string, rel: string): string => `${PAGE_SCHEME}://f${folderIdOf(root)}/${rel}`
+
+  it('is the checkout that holds a source, or its own directory when none does', async () => {
+    expect(await pageRootFor(path.join(tree, '.harnu/out/report/page.html'))).toBe(tree)
+    expect(await pageRootFor(path.join(repo, 'README.md'))).toBe(repo)
+    const loose = write(base, 'loose/.harnu/out/x.html', 'x')
+    expect(await pageRootFor(loose)).toBe(path.dirname(loose))
+  })
+
+  it('is an artifact’s own files directory for a snapshot', async () => {
+    expect(await pageRootFor(path.join(snapshot, 'docs/report/page.html'))).toBe(snapshot)
+  })
+
+  it('is served from a tab of another folder, with its relative files', async () => {
+    const res = await openOperatorPage(
+      { folder: repo, file: path.join(tree, '.harnu/out/report/page.html') },
+      deps()
+    )
+    expect(res).toMatchObject({ ok: true, pageRoot: tree, pagePath: '.harnu/out/report/page.html' })
+    if (!res.ok) throw new Error('unreachable')
+    expect(res.url).toBe(at(tree, '.harnu/out/report/page.html'))
+    expect(registry.get(res.paneId)).toMatchObject({ folder: repo, pageRoot: tree })
+    expect((await get(res.url)).status).toBe(200)
+    expect(await get(new URL('../shared.css', res.url).href)).toEqual({
+      status: 200,
+      body: 'body{}'
+    })
+    expect((await get(new URL('/logo.svg', res.url).href)).body).toBe('<svg/>')
+    registry.remove(res.paneId)
+    expect((await get(res.url)).status).toBe(404)
+  })
+
+  it('is left off a pane whose root is its own folder', async () => {
+    const res = await openOperatorPage(
+      { folder: tree, file: path.join(tree, '.harnu/out/report/page.html') },
+      deps()
+    )
+    expect(res).toMatchObject({ ok: true, pageRoot: null })
+    if (res.ok) registry.remove(res.paneId)
+  })
+
+  it('keeps a snapshot inside its files directory, like the source it mirrors', async () => {
+    const res = await openOperatorPage(
+      { folder: repo, file: path.join(snapshot, 'docs/report/page.html') },
+      deps()
+    )
+    if (!res.ok) throw new Error(res.error)
+    expect(res.pageRoot).toBe(snapshot)
+    expect((await get(res.url)).status).toBe(200)
+    expect((await get(new URL('../shared.css', res.url).href)).body).toBe('snapshot-css')
+    expect((await get(new URL('/logo.svg', res.url).href)).body).toBe('snapshot-logo')
+    // No other artifact, not even its own record.
+    for (const rel of [
+      '../meta.json',
+      '../../art-bbbbbbbb/files/other.html',
+      '/../../art-bbbbbbbb/files/other.html'
+    ]) {
+      expect((await get(new URL(rel, res.url).href)).status, rel).toBe(404)
+    }
+    expect((await get(at(snapshot, '%2e%2e/meta.json'))).status).toBe(404)
+    expect((await get(at(snapshot, '..%2fmeta.json'))).status).toBe(400)
+    expect((await get(at(snapshot, 'leaves.md'))).status).toBe(403)
+    expect((await get(at(snapshot, '.harnu/memory/hot.md'))).status).toBe(403)
+    registry.remove(res.paneId)
+  })
+
+  it('refuses a blocked folder, at the open and at every request', async () => {
+    const file = path.join(tree, '.harnu/out/report/page.html')
+    const res = await openOperatorPage({ folder: repo, file }, deps())
+    if (!res.ok) throw new Error(res.error)
+    sidebar.projects = [
+      { path: repo, worktrees: [] },
+      { path: tree, agentDenied: true, worktrees: [] }
+    ]
+    try {
+      expect((await get(res.url)).status).toBe(403)
+      registry.remove(res.paneId)
+      expect(await openOperatorPage({ folder: repo, file }, deps())).toEqual({
+        ok: false,
+        error: 'FOLDER_NOT_ALLOWED'
+      })
+    } finally {
+      sidebar.projects = [{ path: repo, worktrees: [] }]
+    }
+  })
+
+  it('refuses a denied path and a file that is not there', async () => {
+    for (const file of [
+      path.join(snapshot, '.harnu/memory/hot.md'),
+      path.join(snapshot, 'leaves.md'),
+      path.join(tree, '.harnu/out/none.html')
+    ]) {
+      expect((await openOperatorPage({ folder: repo, file }, deps())).ok, file).toBe(false)
+    }
+  })
+
+  it('leaves browser_open with the paths it accepted before', async () => {
+    const agent = createBrowserRegistry(() => 1000)
+    const verbDeps = {
+      ...deps(),
+      registry: agent,
+      writesEnabled: async () => true,
+      trustedHosts: () => [],
+      harnuPorts: () => [],
+      sessionKnown: () => false,
+      showPane: async () => true,
+      pages
+    } as unknown as BrowserVerbDeps
+    const open = (folder: string, file: string): Promise<Record<string, unknown>> =>
+      openVerb({ folder, path: file }, verbDeps)
+
+    expect(await open(repo, path.join(tree, '.harnu/out/report/page.html'))).toMatchObject({
+      ok: false,
+      error: 'PATH_NOT_ALLOWED'
+    })
+    const inside = await open(repo, '.harnu/artifacts/art-aaaaaaaa/files/docs/report/page.html')
+    expect(inside).toMatchObject({ ok: true })
+    // Served from the pane's folder, as before: no root of its own.
+    expect(agent.get(inside.paneId as string)!.pageRoot ?? null).toBeNull()
   })
 })

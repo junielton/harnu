@@ -9,10 +9,12 @@
  * renderer that reloaded. `adapter:signal` streams a session's "no signal" verdict and its
  * `unknown` state as they flip (T545 C5), and `adapter:signals` answers the ones set now. The
  * channel names are provider-neutral already; the `claude:*` rename (ADR-0028 §11) does not touch
- * them.
+ * them. `adapters:gates` answers what each provider can do (`shared/capability-gates.ts`).
  */
 import { app, ipcMain, type BrowserWindow } from 'electron'
+import { capabilityGates } from '../shared/capability-gates'
 import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
+import { adapterFor, knownProviders } from './adapter-registry'
 import {
   addReleaseSink,
   addRouterSink,
@@ -36,6 +38,21 @@ export interface IdentityBoundWire {
   nativeId: string
   /** The address the session is known by from now on (the bare id for Claude). */
   address: string
+}
+
+/** What each provider can do, for the renderer. One whose probe fails is left out, and reads as cannot. */
+export type ProviderGatesWire = Record<string, { resume: boolean }>
+
+export async function providerGates(): Promise<ProviderGatesWire> {
+  const out: ProviderGatesWire = {}
+  for (const provider of knownProviders()) {
+    try {
+      out[provider] = { resume: capabilityGates(await adapterFor(provider).probe()).resume.on }
+    } catch (err) {
+      console.warn(`[adapter] probe of ${provider} failed`, err)
+    }
+  }
+  return out
 }
 
 export function registerAdapterRouter(getWindow: () => BrowserWindow | null): void {
@@ -68,6 +85,7 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
   installSignalMonitor(signals)
   addRouterSink((routed) => signals.observe(routed))
   ipcMain.handle('adapter:signals', (): SessionSignalWire[] => signalSnapshot())
+  ipcMain.handle('adapters:gates', () => providerGates())
   addReleaseSink((harnuSessionId) => {
     const win = getWindow()
     if (!win || win.isDestroyed()) return

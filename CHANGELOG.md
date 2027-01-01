@@ -12,8 +12,19 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-31
 
+### Added
+
+- **Keep a project's artifacts on this machine.** The folder menu's **Agent access** has a new switch, **Keep artifacts local**. While it is on, Claude Code cannot publish a page to claude.ai from that repository, in the main checkout or any worktree, including the ones you create later and shelved ones that come back. It does this by adding three values to each checkout's `.claude/settings.local.json`, keeping everything else in the file, and turning it off removes them. The file never makes a worktree look changed: if your repository does not ignore or track it, Harnu lists it in the local git exclude. A new worktree that could not get the values says so in a warning, whether you created it or a card dispatch did. It does not stop other connectors, a browser or a shell command from sending a file out.
+- **An agent can keep a report or a page with one call.** A session can save text or HTML, or a copy of a file, as an artifact: it is stored on your machine in the repository, listed in the artifacts index and opened in a tab, and the session can update it later. The answers of the existing calls that show something now name the artifact they recorded. A saved file too large for a tab to show is listed without opening one, and a call that shows something waits at most 2 seconds for its record to be written, though a very slow disk can still hold it longer.
+- **See an artifact before you open it.** A button at the top of the artifacts index, or `Alt+P`, shows a preview beside the list that follows the row you point at: a document, an image, a canvas, a page as a still picture, or a walk and its progress. It docks under the list when the window has no room on the left, is off until you ask for it and stays as you left it. Looking at a preview does not mark the artifact as seen.
+- **Find and reopen what your sessions showed you.** The seal on a terminal now opens an index of artifacts: what this session delivered and what the whole project delivered, with search, kinds and grouping by session or day. A closed one opens again from there, also after its worktree was cleaned or shelved, and still belongs to the session that made it. A dot says what is new or open, and each row's menu shows the file, copies its path, or moves Harnu's copy to the trash (your own file stays). The seal now stays on a terminal while the project has recorded artifacts.
+- **Harnu keeps a copy of what an agent shows you.** A document, image, canvas or page a session shows from a data folder (`.harnu/…`), every canvas it draws and every walk it opens is recorded in one store per repository, shared by its worktrees, so it is still there after the source file or the worktree is gone. Secret files (`.env*`, keys and the like) are never copied.
+- **You can see which session opened each thing an agent put on screen.** A doc, image, board, browser page or walk that a session opened shows an icon at the end of its bar: its colour and shape say whether it belongs to the session you have selected, to another one, or to one Harnu cannot name. Hover it for the name, click it to go to that session. A small seal at the top right of each terminal counts the artifacts that session owns, in every folder, and lists them; while another session's artifact is on screen, the seal and that session's tab say so. Tabs you opened yourself carry none of this.
+
 ### Changed
 
+- **An HTML artifact opens as a page, not as code.** An `.html` or `.htm` file under a data folder is shown rendered, in an offline browser pane, whether a session opens it or you open it from Explorer, a path, a link in a document, a walk or a mission's evidence. A tracked `.html` source file still shows its text.
+- **An answer you give in an artifact goes to the session that owns it, never to an unrelated one.** A lesson's result goes to the session its file names, else to the session that opened the lesson, else to the selected one, and a resting session is woken to take it. When the session is gone or cannot be resumed, the answer is held: a lesson keeps your grade and offers **Copy result**, and a page's button, a comment or a walk answer waits as it already does.
 - **A walk check you try again now shows the expected result first.** After **Failed**, the check reads **You should see** and then the steps, the same order as the first time. Before, the steps came first and the expected text sat under them with no heading.
 
 ### Fixed
@@ -21,7 +32,16 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **An expanded or maximized tab group now says so, and has a button to leave.** A button beside the split button reads **Exit expanded view** or **Restore group** on hover, and one click goes back. While a group is expanded, `Cmd/Ctrl+B` and the show-sidebar button (now also on that strip) leave the expanded view and show the sidebar, instead of doing nothing you could see. A double click on the empty part of the strip leaves it too.
 - **Harnu no longer crashes a few moments after opening on a Mac with many past sessions.** Harnu kept one open file for every session transcript in `~/.claude/projects`. Past about 10,000 transcripts macOS refused to start any new process for it, so terminals, git and helper processes failed, the sidebar showed "Watcher: too many files", and the app quit. Harnu now watches the whole folder with a single open file, however many transcripts there are.
 
+### Fixed
+
+- **Accented text sent by an agent no longer arrives broken.** When a long request to Harnu's control server reached it in pieces, a character such as "ç" or "é" that fell between two of them could be saved as two replacement marks, in a note, a card or a message.
+
 ## 2026-12-30
+
+### Changed
+
+- **Harnu now knows which session opened each tab.** A file, image, board, browser page, walk or terminal that a session opens belongs to that session without it saying who it is, also after `/clear` and, for the tabs that come back, after a restart. A walk's answers and a page's buttons therefore reach the session that opened them, and the latest session to show something becomes its owner.
+- **A repeated "open" by a session does the obvious thing.** Opening a file or a panel again shows it again in the same tab; two sessions Harnu started that ask for the same thing no longer share one answer.
 
 ### Fixed
 

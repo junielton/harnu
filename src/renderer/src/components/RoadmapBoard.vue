@@ -49,6 +49,7 @@ import {
 } from '../lib/board-filters'
 import { useSessionsStore } from '../stores/sessions'
 import { useHelpersStore } from '../stores/helpers'
+import { worktreeWarningsToast } from '../lib/worktree-warnings'
 import { useUiStore } from '../stores/ui'
 import { useViewMemoryStore, type BoardMemory, type NewCardDraft } from '../stores/view-memory'
 import { STANDALONE_VIEW_HEADER, VIEW_HEADER } from '../lib/view-tab-layout'
@@ -763,6 +764,11 @@ async function spawnAndBind(
         optOutInherit: false
       })
       spawnFolder = created.path
+      if (created.warnings?.length) {
+        ui.pushToast(
+          worktreeWarningsToast(t('worktree.create.toastCreatedWarnings'), created.warnings)
+        )
+      }
       // BUG-40 §3.1: register the folder from THIS call's own `adopted` payload
       // BEFORE dispatching into it — closes the race where `dispatchCardSession`
       // used to run its `findFolderByPath` lookup at ~0ms while the folder only

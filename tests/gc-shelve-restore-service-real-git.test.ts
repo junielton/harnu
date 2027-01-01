@@ -105,6 +105,21 @@ describe('the restore service against real git', () => {
     expect(readdirSync(path.dirname(fx.wt)).some((n) => n.includes('.leftover-'))).toBe(true)
   })
 
+  it('gives the returned worktree the "keep artifacts local" values of the main checkout', async () => {
+    const settings = (dir: string): string => path.join(dir, '.claude', 'settings.local.json')
+    mkdirSync(path.join(fx.repo, '.claude'), { recursive: true })
+    const guarded = {
+      enableArtifact: false,
+      permissions: { deny: ['Artifact', 'mcp__claude-artifacts'] }
+    }
+    writeFileSync(settings(fx.repo), JSON.stringify(guarded))
+    await shelve()
+    expect(existsSync(settings(fx.wt))).toBe(false)
+
+    expect((await restorer.ensure(fx.wt)).status).toBe('restored')
+    expect(JSON.parse(readFileSync(settings(fx.wt), 'utf8'))).toEqual(guarded)
+  })
+
   it('fails with a reason and keeps the entry when the archive record is gone', async () => {
     await shelve()
     const entry = (await readShelved(storeFile)).entries[0]

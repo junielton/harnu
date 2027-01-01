@@ -98,6 +98,8 @@ export interface BrowserPaneState {
   downloadPrompt: { name: string } | null
   /** The folder-relative page file, or `null` (T569 U2). */
   pagePath: string | null
+  /** The directory the page is served from, when it is not the pane's folder (artifacts S-3). */
+  pageRoot?: string | null
   /** The operator's per-pane "Allow network" switch (spec §4.3); off by default, no verb sets it. */
   allowNetwork: boolean
   /** The served page file was deleted: the pane shows the "file removed" placeholder. */

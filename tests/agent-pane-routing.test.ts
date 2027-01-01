@@ -620,10 +620,13 @@ describe('agent-pane-routing — tabs shell S-7', () => {
     reportShownTab(A, g1, z)
     tabs.update(A, (l) => focusTab(l, mine))
     reportShownTab(A, g1, mine)
-    const before = JSON.stringify(tabs.layoutOf(A))
+    // Nothing moves; only the time the agent last showed the target is set again (Artifacts S-1).
+    const placed = (): string =>
+      JSON.stringify(tabs.layoutOf(A), (key, value) => (key === 'openedAt' ? undefined : value))
+    const before = placed()
     expect(actions.addMarkdownHelper(A, `${A}/z.md`, A)).toBe(z)
     await settlePaneTabs()
-    expect(JSON.stringify(tabs.layoutOf(A))).toBe(before)
+    expect(placed()).toBe(before)
     expect(marked(z)).toBe(true)
     expect(actions.addMarkdownHelper(A, `${A}/y.md`, A)).toBe(y)
     await settlePaneTabs()
