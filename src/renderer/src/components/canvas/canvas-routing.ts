@@ -501,13 +501,15 @@ function routePath(route: Route): LinePath | null {
 
 /**
  * The lines the board would give new plain arrows from `source` to shapes that are not on it
- * yet. `frames` says how the frames will be once those shapes are made. Nothing is written.
+ * yet. `frames` says how the frames will be once those shapes are made, and `elbowed` which of
+ * the arrows are made with the elbow line. Nothing is written.
  */
 export function previewRoutes(
   graph: Graph,
   source: string,
   shapes: readonly RouteNode[],
-  frames: (now: RouteFrame[]) => RouteFrame[]
+  frames: (now: RouteFrame[]) => RouteFrame[],
+  elbowed: ReadonlySet<string>
 ): LinePath[] {
   const now = settings.get(graph)
   if (!now) return []
@@ -542,7 +544,7 @@ export function previewRoutes(
   const byId = new Map(routes.map((r) => [r.id, r]))
   return shapes.map((shape) => {
     const route = byId.get(shape.id)
-    const path = route && routePath(route)
+    const path = !elbowed.has(shape.id) && route && routePath(route)
     if (path) return path
     const from = nodes.find((n) => n.id === source)!
     return arrowLine(lineShape({ ...from, radius: 0 }), lineShape({ ...shape, radius: 0 }), {

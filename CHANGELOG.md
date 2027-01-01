@@ -15,7 +15,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Added
 
 - **Read and write a text in a canvas box.** A box with a text shows a row along its bottom with a button that opens it over the board; **Text** in the Properties panel does the same, also for a box that has none yet. Write Markdown, with line breaks shown as you type them; keep it with **Ctrl** (or **⌘**) **+ Enter** or a click elsewhere, keep and save with **Ctrl** (or **⌘**) **+ S**, throw it away with **Esc**. Parts a session added are marked, and one you change is yours: a session no longer replaces it. Images in such a text are not loaded; their description is shown. A PNG or SVG of the board shows the row, not the text.
-- **Add the next step of a canvas flow from the keyboard.** Select a shape, hold **Ctrl** (**⌘** on macOS) and press an arrow key: a faint shape and its arrow show where the next one would be. Press again for more, up to six, and let go to make them and type the first name. **Esc** makes nothing.
+- **Add the next step of a canvas flow from the keyboard.** Select a shape, hold **Ctrl** (**⌘** on macOS) and press an arrow key: a faint shape and its arrow show where the next one would be. Press again for more, up to six, and let go to make them and type the first name. **Esc** makes nothing. To the left the arrow is an elbow line, so the flow reads level.
 
 ### Changed
 

@@ -104,24 +104,21 @@ describe('keeps clear of shapes', () => {
 })
 
 describe('the line of an arrow to the left', () => {
-  const from = { ...FROM, outline: 'rect' as const }
-  const to = (x: number, y: number) => ({ ...rect(x, y), outline: 'rect' as const })
-
   it('is an elbow while it goes out of the left side and into the right side', () => {
-    expect(takesElbow(from, to(-236, 0), [])).toBe(true)
-    expect(takesElbow(from, to(-236, -100), [])).toBe(true)
-    expect(takesElbow(from, to(-2396, 0), [])).toBe(true)
+    expect(takesElbow(FROM, rect(-236, 0), [])).toBe(true)
+    expect(takesElbow(FROM, rect(-236, -100), [])).toBe(true)
+    expect(takesElbow(FROM, rect(-2396, 0), [])).toBe(true)
     // Further off up or down than across, it would go out of the top.
-    expect(takesElbow(from, to(-236, -250), [])).toBe(false)
+    expect(takesElbow(FROM, rect(-236, -250), [])).toBe(false)
   })
 
   it('stays automatic when the elbow would cross a shape', () => {
     // In the gap, on the level line.
-    expect(takesElbow(from, to(-236, 0), [rect(-60, 20, 20, 20)])).toBe(false)
+    expect(takesElbow(FROM, rect(-236, 0), [rect(-60, 20, 20, 20)])).toBe(false)
     // On the upright run, halfway.
-    expect(takesElbow(from, to(-236, -100), [rect(-60, -40, 20, 20)])).toBe(false)
+    expect(takesElbow(FROM, rect(-236, -100), [rect(-60, -40, 20, 20)])).toBe(false)
     // Beside the line, and against it without crossing.
-    expect(takesElbow(from, to(-236, 0), [rect(-60, 60, 20, 20)])).toBe(true)
-    expect(takesElbow(from, to(-236, 0), [rect(-60, 30, 20, 20)])).toBe(true)
+    expect(takesElbow(FROM, rect(-236, 0), [rect(-60, 60, 20, 20)])).toBe(true)
+    expect(takesElbow(FROM, rect(-236, 0), [rect(-60, 30, 20, 20)])).toBe(true)
   })
 })

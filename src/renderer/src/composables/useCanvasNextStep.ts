@@ -7,6 +7,7 @@ import {
   MAX_GHOSTS,
   nextShape,
   shiftToShow,
+  takesElbow,
   type Direction
 } from '../components/canvas/canvas-next-step'
 import { BOX_RADIUS, type X6CellSpec } from '../components/canvas/canvas-cells'
@@ -62,6 +63,8 @@ interface Held {
   places: DrawnRect[]
   /** The lines of their arrows, in board units. */
   paths: LinePath[]
+  /** Which of their arrows are made with the elbow line. */
+  elbows: boolean[]
 }
 
 /** The two strokes of the head: how long, and how far each stands off the line. */
@@ -131,6 +134,33 @@ export function useCanvasNextStep(options: CanvasNextStepOptions): {
     ghosts.value = null
   }
 
+  /**
+   * Which arrows to the new places read as a flow to the left with the elbow line. A frame
+   * around either end is not in the way of it; every other shape is, the new ones too.
+   */
+  function elbowsTo(g: Graph, source: Node, places: DrawnRect[]): boolean[] {
+    const from = source.getBBox()
+    const others = g.getNodes().filter((node) => node.id !== source.id)
+    const named = (frame: Node): boolean => {
+      const { props } = frame.getData() as { props?: { around?: unknown } }
+      return Array.isArray(props?.around) && props.around.includes(source.id)
+    }
+    return places.map((place, i) => {
+      const shapes = others
+        .filter((node) => {
+          if (!isCanvasFrame(node)) return true
+          const box = node.getBBox()
+          return !(
+            named(node) ||
+            box.containsRect(from) ||
+            box.containsRect(place.x, place.y, place.width, place.height)
+          )
+        })
+        .map((node) => node.getBBox())
+      return takesElbow(from, place, [...shapes, ...places.filter((_, j) => j !== i)])
+    })
+  }
+
   /** One more ghost, or the first of another direction; nothing changes where there is no room. */
   function press(direction: Direction): void {
     const g = graph.value
@@ -145,22 +175,25 @@ export function useCanvasNextStep(options: CanvasNextStepOptions): {
       .map((node) => node.getBBox())
     const places = ghostPlaces(source.getBBox(), made, direction, count, others)
     if (!places) return
+    const ids = places.map((_, i) => `ghost-${i}`)
+    const elbows = direction === 'left' ? elbowsTo(g, source, places) : places.map(() => false)
     const paths = previewRoutes(
       g,
       source.id,
-      places.map((place, i) => ({ ...place, id: `ghost-${i}`, shape: made.shape })),
+      places.map((place, i) => ({ ...place, id: ids[i], shape: made.shape })),
       (frames) =>
         frames.map((frame) =>
           frame.around.includes(source.id)
             ? {
                 ...frame,
                 ...grownFrame(frame, places, FRAME_MARGIN, FRAME_MARGIN_TOP),
-                around: [...frame.around, ...places.map((_, i) => `ghost-${i}`)]
+                around: [...frame.around, ...ids]
               }
             : frame
-        )
+        ),
+      new Set(ids.filter((_, i) => elbows[i]))
     )
-    held = { source: source.id, direction, shape: made.shape, places, paths }
+    held = { source: source.id, direction, shape: made.shape, places, paths, elbows }
     draw()
   }
 
@@ -200,12 +233,16 @@ export function useCanvasNextStep(options: CanvasNextStepOptions): {
         added.push(node.id)
         g.addNode(options.toCell(node))
       }
-      for (const node of nodes) {
+      for (const [i, node] of nodes.entries()) {
         const id = mintCanvasId('e', taken)
         taken.add(id)
         added.push(id)
+        const spec = operatorEdgeSpec(options.palette())
+        // The line type the panel calls Elbow, which Automatic takes back.
+        const line = { style: { line: 'elbow' } }
         g.addEdge({
-          ...operatorEdgeSpec(options.palette()),
+          ...spec,
+          ...(step.elbows[i] ? { data: { ...spec.data, props: line } } : {}),
           id,
           source: { cell: step.source },
           target: { cell: node.id }

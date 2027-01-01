@@ -7208,9 +7208,11 @@ none of them is saved, marks the board unsaved or appears in a picture or an exp
 - **Ghost.** The new shape's outline, the line the board's router would give the new arrow
   (`previewRoutes`, `canvas-routing.ts`) and a head of two strokes 9px long: 1.5px, `--text-3`,
   the whole ghost at 55% opacity, no fill. The stroke and the head are screen pixels; place and
-  size are the board's and follow the zoom. An arrow the router leaves to the library's search
-  for a way round shapes shows as a plain cornered line: that path exists only once the arrow is
-  on the board.
+  size are the board's and follow the zoom. The ghost's line is the one the arrow is made with,
+  with one exception: an automatic arrow for which the router finds no way that crosses neither a
+  shape nor a frame's name (the other new shapes count too) is left to the library's search,
+  whose path exists only once the arrow is on the board. Its ghost is a plain cornered line and
+  can differ from the arrow.
 - **Place**, in board units: 96 from the shape in the direction of travel, 40 between the ghosts
   of a row, and the row centred on the shape, the first one topmost or leftmost.
 - **Count.** One press is one ghost, up to 6. The repeats of a held key are ignored. Another arrow
@@ -7219,7 +7221,11 @@ none of them is saved, marks the board unsaved or appears in a picture or an exp
   one it leaves does not count). The row steps further out, as one, by its own size in the
   direction of travel plus 40, up to 12 times. With no room the press changes nothing.
 - **The new shape** has the kind and size of a box or an ellipse; from anything else it is a box
-  of 160 × 56. No text, icon or style. Its arrow is a plain one, as if drawn by hand.
+  of 160 × 56. No text, icon or style. Its arrow is a plain one, as if drawn by hand, except to
+  the left.
+- **To the left** the arrow takes the `elbow` line ("Arrow lines"), so that a flow reads level:
+  out of the left side, into the right side. One whose elbow would not, or would cross a shape
+  other than its two ends and the frames around them, stays automatic.
 - **Release.** The shapes, their arrows and the growth of a frame are one undo step; the first
   new shape is selected and its name opens for typing. Every frame that names the source shape
   names the new ones too and grows to hold them (18 around, 34 on top); it never shrinks. When

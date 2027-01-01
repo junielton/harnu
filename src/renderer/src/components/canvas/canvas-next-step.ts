@@ -4,6 +4,7 @@
  * geometry in board units (screen pixels for the scroll), with no graph in it; the gesture is in
  * `useCanvasNextStep.ts`.
  */
+import { arrowLine, type LinePoint } from './canvas-line'
 import type { DrawnRect } from './canvas-edit'
 
 export type Direction = 'up' | 'down' | 'left' | 'right'
@@ -112,6 +113,28 @@ export function grownFrame(
   const right = Math.max(frame.x + frame.width, ...nodes.map((n) => n.x + n.width + margin))
   const bottom = Math.max(frame.y + frame.height, ...nodes.map((n) => n.y + n.height + margin))
   return { x, y, width: right - x, height: bottom - y }
+}
+
+/** Whether the level or upright piece from `a` to `b` goes into the box; running along it does not. */
+const crosses = (a: LinePoint, b: LinePoint, box: DrawnRect): boolean =>
+  Math.max(a.x, b.x) > box.x &&
+  Math.min(a.x, b.x) < box.x + box.width &&
+  Math.max(a.y, b.y) > box.y &&
+  Math.min(a.y, b.y) < box.y + box.height
+
+/**
+ * Whether the arrow to a step on the left takes the elbow line: out of the left side of `from`,
+ * into the right side of `to`, across none of `shapes`. Any other is left to the router.
+ */
+export function takesElbow(from: DrawnRect, to: DrawnRect, shapes: readonly DrawnRect[]): boolean {
+  const { start, via, end } = arrowLine(
+    { ...from, outline: 'rect' },
+    { ...to, outline: 'rect' },
+    { line: 'elbow' }
+  )
+  if (Math.abs(start.x - from.x) > 0.5 || Math.abs(end.x - to.x - to.width) > 0.5) return false
+  const points = [start, ...via, end]
+  return !points.slice(1).some((b, i) => shapes.some((box) => crosses(points[i], b, box)))
 }
 
 /** How far `at..at+length` moves to lie inside `0..size`, `margin` from its ends. */

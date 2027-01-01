@@ -3046,7 +3046,9 @@ test.describe('canvas arrows by hand (S-2)', () => {
             id: expect.any(String),
             source: 'n-a',
             target: n.id,
-            origin: 'operator'
+            origin: 'operator',
+            // To the left the arrow is made with the elbow line, so that a flow reads level.
+            ...(key === 'ArrowLeft' ? { props: { style: { line: 'elbow' } } } : {})
           }))
         )
         await focusPane()
@@ -3427,7 +3429,9 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await expect(cells).toHaveCount(4)
       const middle = (await boardNow()).edges[1]
       const elbowed = await linePath(middle.id).getAttribute('d')
-      await clickLine(middle.id)
+      // Past the halfway turn, where no other arrow runs.
+      await page.mouse.click(...xy(await lineAt(middle.id, 0.8)))
+      await expect.poll(selectedIds).toEqual([middle.id])
       await expect(pane().getByTestId('canvas-prop-line-elbow')).toHaveAttribute(
         'aria-checked',
         'true'
@@ -4209,9 +4213,10 @@ const centre = (b: Box): Point => ({ x: b.x + b.width / 2, y: b.y + b.height / 2
 const xy = (p: Point): [number, number] => [p.x, p.y]
 const distance = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.y - b.y)
 
-/** `count` steps along a drawn path, in screen pixels. */
-const along = (drawn: Locator, count: number): Promise<Point[]> =>
-  drawn.evaluate((el, samples) => {
+/** `count` steps along a drawn path, in screen pixels from the board's origin: a scroll moves none. */
+const along = async (drawn: Locator, count: number): Promise<Point[]> => {
+  const origin = await screenAt({ x: 0, y: 0 })
+  const points = await drawn.evaluate((el, samples) => {
     const path = el as unknown as SVGPathElement
     const m = path.getScreenCTM()!
     const total = path.getTotalLength()
@@ -4220,6 +4225,8 @@ const along = (drawn: Locator, count: number): Promise<Point[]> =>
       return { x: p.x * m.a + p.y * m.c + m.e, y: p.x * m.b + p.y * m.d + m.f }
     })
   }, count)
+  return points.map((p) => ({ x: p.x - origin.x, y: p.y - origin.y }))
+}
 
 /** How far `p` is outside the rectangle `b`. */
 const outsideBy = (p: Point, b: Box): number =>
