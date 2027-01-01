@@ -840,6 +840,60 @@ test.describe('canvas box links on the board (links S-3)', () => {
     })
   })
 
+  test('failed checks and closed are told by shape', async () => {
+    test.setTimeout(240_000)
+    const failed = [{ __typename: 'CheckRun', status: 'COMPLETED', conclusion: 'FAILURE' }]
+    ghPrs([
+      openPr(11),
+      { ...openPr(12), isDraft: true, statusCheckRollup: failed },
+      { ...openPr(13), statusCheckRollup: failed },
+      { ...openPr(14), state: 'CLOSED' }
+    ])
+    const marked = ['open', 'draft-failing', 'open-failing', 'closed', 'unknown']
+    const shapes = ['dot', 'cross', 'cross', 'cross', 'dot']
+    const colors = [null, '--color-red', '--color-red', '--color-text-4', null]
+    const refs = ['11', '12', '13', '14', '999']
+    // One box each, so that every chip is on the board.
+    await showBoard(
+      refs.map((ref, i) => box(`n-mark-${ref}`, i * 160, 0, 132, 60, marked[i], [pr(ref)]))
+    )
+    for (const [i, ref] of refs.entries()) await expectStates(`n-mark-${ref}`, [marked[i]])
+
+    await test.step('on the chip, in the place of the dot', async () => {
+      let place: { x: number; y: number } | null = null
+      for (const [i, ref] of refs.entries()) {
+        const mark = await markOf(dots(`n-mark-${ref}`))
+        expect(mark.shape, marked[i]).toBe(shapes[i])
+        if (colors[i]) expect(mark.color, marked[i]).toBe(await themeColor(colors[i]!))
+        const chip = await boxOf(chips(`n-mark-${ref}`).first())
+        const centre = { x: mark.x - chip.x, y: mark.y - chip.y }
+        place ??= centre
+        expect(centre.x, marked[i]).toBeCloseTo(place.x, 1)
+        expect(centre.y, marked[i]).toBeCloseTo(place.y, 1)
+        // 6 by 6, stroke and all, at this zoom.
+        expect(mark.size / (await viewScale()), marked[i]).toBeCloseTo(6, 0)
+      }
+    })
+
+    await test.step('and in the row of the list', async () => {
+      await showBoard([box('n-marks', 0, 0, 132, 60, 'Marks', refs.map(pr))])
+      await pressOn(more('n-marks'))
+      await expect(rows()).toHaveCount(refs.length)
+      for (const [i, state] of marked.entries()) {
+        const mark = rows().nth(i).getByTestId('canvas-link-dot')
+        await expect(mark).toHaveAttribute('data-state', state, { timeout: 90_000 })
+        await expect(mark.locator('svg')).toHaveCount(shapes[i] === 'cross' ? 1 : 0)
+        const size = await mark.evaluate((el) => el.getBoundingClientRect().width)
+        expect(size, state).toBeCloseTo(6, 0)
+        if (colors[i]) {
+          const color = await mark.evaluate((el) => getComputedStyle(el).color)
+          expect(color, state).toBe(await themeColor(colors[i]!))
+        }
+      }
+      await page.keyboard.press('Escape')
+    })
+  })
+
   test('a card written a moment before opens', async () => {
     test.setTimeout(120_000)
     await showBoard([box('n-late', 0, 0, 280, 80, 'Late', [card('T102'), card('T304')])])
@@ -1262,6 +1316,44 @@ const ghReads = (): number =>
 
 const dots = (id: string): Locator => cell(id).locator('[data-canvas-link-dot]')
 const rowState = (i: number): Locator => rows().nth(i).getByTestId('canvas-link-state')
+
+/** A chip's mark as it is drawn: what it is, its colour, and where it stands on screen. */
+const markOf = (
+  mark: Locator
+): Promise<{ shape: string; color: string; x: number; y: number; size: number }> =>
+  mark.evaluate((el) => {
+    const seen = [el, ...el.querySelectorAll('circle, path')].filter(
+      (part): part is SVGGraphicsElement =>
+        (part.localName === 'circle' || part.localName === 'path') &&
+        getComputedStyle(part).display !== 'none'
+    )
+    const top = seen[seen.length - 1]
+    const cross = top.localName === 'path'
+    const style = getComputedStyle(top)
+    const at = top.getBoundingClientRect()
+    const scale = (top as SVGGraphicsElement).getScreenCTM()!.a
+    // A dot's colour is its fill inside a ring of the box's; a cross is a stroke.
+    const line = parseFloat(style.strokeWidth) * scale
+    // An empty dot is a ring: its line is part of its 6px, not a border of the box's fill.
+    const ring = top.getAttribute('r') === '2.5'
+    return {
+      shape: cross ? 'cross' : 'dot',
+      color: cross ? style.stroke : style.fill,
+      x: at.x + at.width / 2,
+      y: at.y + at.height / 2,
+      size: cross || ring ? at.width + line : at.width - line
+    }
+  })
+
+/** A theme's colour, as a computed style writes it. */
+const themeColor = (name: string): Promise<string> =>
+  page.evaluate((token) => {
+    const probe = document.body.appendChild(document.createElement('div'))
+    probe.style.color = `var(${token})`
+    const color = getComputedStyle(probe).color
+    probe.remove()
+    return color
+  }, name)
 
 async function expectStates(id: string, states: string[]): Promise<void> {
   // A pull request's state may wait for the next shared read, about a minute after the last.
