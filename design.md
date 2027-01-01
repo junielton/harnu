@@ -7198,6 +7198,28 @@ none of it is saved or appears in a picture or an export.
 - **Drawing an arrow** (Arrow tool, or a port in Select) aims the same way. In the Arrow tool the
   shape that would start the arrow also lights before the press.
 
+**A step in the middle of an arrow.** In Select, one shape with no arrows is dragged alone. While
+the pointer is within 8px, on screen, of an arrow's line as it is drawn, that line is **lit**.
+Released there, the shape stays where it was dropped and becomes the middle step of that arrow.
+The gesture is `composables/useCanvasMiddleStep.ts`, and which line is lit and what is written are
+pure (`canvas/canvas-middle-step.ts`).
+
+- _The lit line_ is the arrow's own path drawn again by `CanvasArrowOverlay.vue`: 2.5px `--accent`,
+  the same width at every zoom. It is over the dragged shape, which would else hide it, and it
+  breaks at the arrow's text. It changes nothing on the board: the line, its text and its heads do
+  not move when it lights or goes out. Of several lines in reach the nearest is lit; of two as
+  near, the one drawn on top.
+- _What never lights:_ a shape that has any arrow, a frame, a group of shapes (dragged by its
+  selection box), a resize, a move by the keys, a paste and a move by a session.
+- _What puts it out:_ leaving the 8px, a release, `Esc`, a lost pointer, a window blur, a tool
+  switch and a write to the file from outside. After any of these but the first, that drag only
+  moves the shape.
+- _What the release writes:_ the arrow keeps its id, text and style and ends at the shape; a new
+  arrow of the same style, with no text, goes from the shape to the old end. The start head stays
+  on the first, which takes the default end head; the end head goes to the second, which has no
+  start head. Bends, runs, the text's place and `router` are removed. The shape joins no frame.
+  The move and the two arrows are **one undo step**.
+
 **Next step from the keyboard.** In Select, with exactly one shape selected (not a frame, not
 an arrow), `Ctrl` (`⌘` on macOS) and an arrow key shows a **ghost** of the next shape that way,
 already joined to it by an arrow. Releasing `Ctrl` makes it. It is the only gesture that makes a
