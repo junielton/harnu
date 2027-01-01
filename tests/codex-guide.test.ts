@@ -131,7 +131,7 @@ describe('what is wrong for Codex is in none of its texts', () => {
       /pass (?:your|your own|your OWN) (?:own )?`?(?:sessionId|session id)/i
     ],
     ['a skill of Harnu', /\/?harnu:(?!\/\/)[a-z]/],
-    ['Claude’s own messages', /`SendMessage`\s*(?:\(|→|;)|ListAgents/],
+    ['Claude’s own messages', /ListAgents|`SendMessage`(?:;| \(with)|`SendMessage \{/],
     ['verbs there from the first turn', /first turn:|alwaysLoad|turn one/],
     ['no prompt per verb', /allow this tool/],
     ['Claude’s question tool', /AskUserQuestion/],

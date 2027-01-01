@@ -150,6 +150,7 @@ import {
 import { ensureScopedAttached, verifierRefusal } from '../missions/dispatch'
 import { inFlightFolderFor } from './agent-inflight-registry'
 import { snapshotInheritOnce, addInheritOnce, closeInheritOnce } from './inherit-once-registry'
+import type { GuideTopic } from '../../shared/agent-adapter'
 import type { CommandBridge } from '../command-bridge'
 import { canonicalIdOf } from '../fleet-model-core'
 import { registersMcpAtLaunch } from '../adapter-registry'
@@ -441,14 +442,18 @@ async function scopedMcpArgsFor(scope: Scope): Promise<string[]> {
  * T545 F5: Harnu's MCP server for one session of another client that starts in `cwd`, or undefined where
  * it gets none, and why: the control server or auto-register is off, or the operator blocked the folder
  * (its real path, so a link to it is blocked too). A `scope` narrows it: to a mission step's verbs (F7), or to
- * the messages sent to the session (F10).
+ * the messages sent to the session (F10). `topics` are what it may read of its client's guide (T122).
  */
-async function clientSessionMcp(cwd: string, scope?: ClientScope): Promise<ClientMcp | NoVerbsWhy> {
+async function clientSessionMcp(
+  cwd: string,
+  scope?: ClientScope,
+  topics?: readonly GuideTopic[]
+): Promise<ClientMcp | NoVerbsWhy> {
   if (await isBlockedForAgents(cwd)) return 'folder-blocked'
   // Read last: the operator may have switched it off meanwhile.
   if (!running || listeningPort === 0) return 'server-off'
   if (!autoRegisterEnabled) return 'switch-off'
-  const { bearer, session } = issueSessionBearer(scope)
+  const { bearer, session } = issueSessionBearer(scope, topics)
   const { url, headers } = buildHarnuMcpConfig({ port: listeningPort, token: bearer }).mcpServers
     .harnu
   return {
@@ -2033,6 +2038,17 @@ function registerTools(server: McpServer, caller?: McpCaller): void {
   }
 }
 
+/** T545 T122: the topics of the caller's guide, as resources. They are text: reading one acts on nothing. */
+function registerTopics(server: McpServer, caller?: McpCaller): void {
+  for (const t of (caller?.kind === 'client' && caller.session.topics) || []) {
+    const uri = `harnu://guide/${t.name}`
+    const mimeType = 'text/markdown'
+    server.registerResource(t.name, uri, { description: t.about, mimeType }, () => ({
+      contents: [{ uri, mimeType, text: t.text }]
+    }))
+  }
+}
+
 /** Open a fresh MCP session: a transport + a tool-registered server, connected. */
 async function openSession(caller?: McpCaller): Promise<StreamableHTTPServerTransport> {
   if (!TransportCtor || !McpServerCtor) throw new Error('mcp sdk not loaded')
@@ -2060,6 +2076,7 @@ async function openSession(caller?: McpCaller): Promise<StreamableHTTPServerTran
     { instructions: buildHarnuMcpInstructions(memoryLanguageLine(appLocale())) }
   )
   registerTools(server, caller)
+  registerTopics(server, caller)
   await server.connect(transport)
   return transport
 }

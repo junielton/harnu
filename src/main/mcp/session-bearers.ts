@@ -8,6 +8,7 @@
  * is a hash, never the bearer.
  */
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import type { GuideTopic } from '../../shared/agent-adapter'
 import type { ClientScope } from './scope'
 
 export interface ClientSession {
@@ -20,17 +21,23 @@ export interface ClientSession {
    * or the messages sent to it (F10). Absent: it holds what an ordinary client holds.
    */
   readonly scope?: ClientScope
+  /** The topics of its client's guide that it can read as resources (T545 T122). */
+  readonly topics?: readonly GuideTopic[]
 }
 
 const byHash = new Map<string, ClientSession>()
 const hashOf = (bearer: string): string => createHash('sha256').update(bearer).digest('hex')
 
-export function issueSessionBearer(scope?: ClientScope): {
-  bearer: string
-  session: ClientSession
-} {
+export function issueSessionBearer(
+  scope?: ClientScope,
+  topics?: readonly GuideTopic[]
+): { bearer: string; session: ClientSession } {
   const bearer = `ses_${randomBytes(32).toString('base64url')}`
-  const session: ClientSession = { id: randomUUID(), ...(scope ? { scope } : {}) }
+  const session: ClientSession = {
+    id: randomUUID(),
+    ...(scope ? { scope } : {}),
+    ...(topics?.length ? { topics } : {})
+  }
   byHash.set(hashOf(bearer), session)
   return { bearer, session }
 }

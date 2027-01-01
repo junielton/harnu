@@ -102,8 +102,7 @@ same verbs, old name; call the `mcp__harnu__` one). The core verbs are available
 `mission_create`, `mission_get`, `mission_list`, `mission_add_milestone`, `mission_add_step`,
 `mission_update_step`, `mission_add_ac`, `mission_link`, `mission_log`, `mission_set_blocker`,
 `mission_clear_blocker`, `mission_set_done_when`, `mission_settle_ac`,
-`mission_request_close`, `mission_attach`, `rebase_stack`. Resources: `harnu://fleet`,
-`harnu://worktrees`, `harnu://session/<id>` (the old `capy://` form still parses).
+`mission_request_close`, `mission_attach`, `rebase_stack`.
 
 **Mutations do NOT ask. Just act.** `create_session`, `create_worktree`,
 `spawn_terminal`, `adopt_folder`, `remove_folder`, `memory_append`, `open_file`,

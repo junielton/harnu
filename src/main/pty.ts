@@ -1,6 +1,12 @@
 import { DEFAULT_SESSION_PROVIDER, isBareSessionUuid } from '../shared/session-id'
 import { randomUUID } from 'crypto'
-import type { LaunchRequest, Posture, ProviderId } from '../shared/agent-adapter'
+import type {
+  GuideKind,
+  GuideTopic,
+  LaunchRequest,
+  Posture,
+  ProviderId
+} from '../shared/agent-adapter'
 import { assertClientRunsHere, manifestReceivesMessages, resolveAgentLaunch } from './agent-launch'
 import { takeAgentStart } from './agent-start'
 import { app, ipcMain, BrowserWindow } from 'electron'
@@ -834,7 +840,11 @@ interface HeldMcp extends ClientMcp {
 }
 
 /** The server for one launch, or why there is none. */
-type ClientMcpProvider = (cwd: string, scope?: ClientScope) => Promise<ClientMcp | NoVerbsWhy>
+type ClientMcpProvider = (
+  cwd: string,
+  scope?: ClientScope,
+  topics?: readonly GuideTopic[]
+) => Promise<ClientMcp | NoVerbsWhy>
 let clientMcpProvider: ClientMcpProvider = async () => 'server-off'
 
 /** Wire the server that gives a client's session its credential (called once by the MCP server). */
@@ -877,6 +887,10 @@ async function clientKeyFor(
   return ids.some(isWithheldSession) ? 'none' : 'all'
 }
 
+/** T545 T122: the kind of guide a session with this key needs. */
+const guideKindOf = (key: ClientScope | 'all' | 'none'): GuideKind =>
+  key === 'all' ? 'all' : key === 'none' || key.role === 'recipient' ? 'messages' : 'step'
+
 /** Harnu's server for a session of another client, under a key of the session's own, or why it has none. */
 async function clientMcpFor(
   opts: CreateOpts,
@@ -887,7 +901,8 @@ async function clientMcpFor(
   const key = await clientKeyFor(opts, agent, row, step)
   if (key === 'none') return 'unknown'
   const scope = key === 'all' ? undefined : key
-  const given = await clientMcpProvider(opts.cwd ?? os.homedir(), scope).catch(
+  const topics = adapterFor(agent.provider).environmentTopics?.(guideKindOf(key))
+  const given = await clientMcpProvider(opts.cwd ?? os.homedir(), scope, topics).catch(
     () => 'unknown' as const
   )
   if (typeof given === 'string') return given
@@ -2878,6 +2893,12 @@ async function createPtyUnguarded(
     count(launchingHolders, agentRoute.harnuSessionId)
     count(launchingProviders, agentRoute.provider)
     const agentRow = agentRoute.harnuSessionId
+    const readResumedStep = async (): Promise<void> => {
+      if (agentStep || launch.resumingAddress === undefined) return
+      // Opened again, by whoever: it is still that step's (as BUG-6 for a Claude session).
+      const known = await scopedSessionFor(launch.resumingAddress)
+      if (known) agentStep = { ...known.spawn, folder: known.folder }
+    }
     const agentLaunch = await resolveAgentLaunch({
       provider: opts.agent.provider,
       cwd: opts.cwd ?? os.homedir(),
@@ -2895,8 +2916,11 @@ async function createPtyUnguarded(
       // T545 E8, F5: read only for a client whose manifest takes instructions. One with a text of its
       // own gets that; the others are told what a Claude session is.
       instructions: async (clientDoc) => {
-        const doc = harnuPreambleProvider(clientDoc)
-        if (clientDoc !== undefined) return doc
+        if (typeof clientDoc === 'string') return harnuPreambleProvider(clientDoc)
+        // T545 T122: a text for the verbs it has, which are decided here as they are for its key.
+        if (clientDoc) await readResumedStep()
+        const key = clientDoc && (await clientKeyFor(opts, opts.agent!, agentRow, agentStep))
+        const doc = harnuPreambleProvider(key && clientDoc(guideKindOf(key)))
         const mode = await resolveModeContract(opts.mode)
         // T545 F6: the contract of an armed session, as Claude's launches have it above.
         const { provider, resumeNativeId } = opts.agent!
@@ -2905,11 +2929,7 @@ async function createPtyUnguarded(
         return [doc, armed ? HARNU_ORCHESTRATOR_DOC : '', mode].filter(Boolean).join('\n\n')
       },
       mcp: async () => {
-        if (launch.resumingAddress !== undefined) {
-          // Opened again, by whoever: it is still that step's (as BUG-6 for a Claude session).
-          const known = await scopedSessionFor(launch.resumingAddress)
-          if (known) agentStep = { ...known.spawn, folder: known.folder }
-        }
+        await readResumedStep()
         const given = await clientMcpFor(opts, opts.agent!, agentRow, agentStep)
         if (typeof given === 'string') {
           launch.noMcp = given

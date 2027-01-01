@@ -120,7 +120,7 @@ vi.mock('../src/main/orchestrator-guard', async (importOriginal) => ({
 }))
 vi.mock('../src/main/extensions/extensions-loader', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  resolveModeContract: async (): Promise<string> => ''
+  resolveModeContract: async (mode?: string): Promise<string> => (mode ? `CONTRACT-OF-${mode}` : '')
 }))
 vi.mock('../src/main/agent-launch', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -698,7 +698,6 @@ describe('an experimental agent client in the PTY host', () => {
   it('T545 T122: a text per kind of session still takes the orchestrator contract and a mode’s', async () => {
     const pty = await import('../src/main/pty')
     const { HARNU_ORCHESTRATOR_DOC } = await import('../src/main/harnu-orchestrator')
-    const { HARNU_TEACHER_DOC } = await import('../src/main/harnu-teacher')
     pty.setHarnuPreambleProvider((own) => own ?? 'ENVIRONMENT-DOC')
     await create({
       agent: { provider: 'copilot', resumeNativeId: 'armed-2' },
@@ -707,10 +706,10 @@ describe('an experimental agent client in the PTY host', () => {
     })
     const offered = h.launches.at(-1)!.instructions as (own: unknown) => Promise<string>
     const byKind = (): string => 'SHORT-TEXT'
-    expect(await offered(byKind)).toBe(`SHORT-TEXT\n\n${HARNU_TEACHER_DOC}`)
+    expect(await offered(byKind)).toBe('SHORT-TEXT\n\nCONTRACT-OF-learning')
     h.armed.add('copilot:armed-2')
     expect(await offered(byKind)).toBe(
-      `SHORT-TEXT\n\n${HARNU_ORCHESTRATOR_DOC}\n\n${HARNU_TEACHER_DOC}`
+      `SHORT-TEXT\n\n${HARNU_ORCHESTRATOR_DOC}\n\nCONTRACT-OF-learning`
     )
     // A client whose text is one for all (Antigravity) gets that and nothing else, as before.
     expect(await offered('ITS-OWN')).toBe('ITS-OWN')

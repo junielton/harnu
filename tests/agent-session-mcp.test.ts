@@ -75,7 +75,7 @@ vi.mock('../src/main/claude-reader', async (importOriginal) => ({
 }))
 
 import type { AdapterContext, LaunchRequest } from '../src/shared/agent-adapter'
-import { registerFactoryForTests } from '../src/main/adapter-registry'
+import { probeManifest, registerFactoryForTests } from '../src/main/adapter-registry'
 import {
   adapterBindings,
   resetAdapterRouterForTests,
@@ -134,7 +134,6 @@ describe.skipIf(process.platform === 'win32')('Harnu’s MCP server for another 
   let ctx: AdapterContext
   let failLaunch = false
   let takesMcp = true
-  let readsMessages = false
   let main: Mcp
   const asked: LaunchRequest[] = []
   const clients: Client[] = []
@@ -177,9 +176,6 @@ describe.skipIf(process.platform === 'win32')('Harnu’s MCP server for another 
       make: () => adapter,
       defaults: {
         ...SERVER_SHAPED_MANIFEST,
-        get receivesMessages() {
-          return readsMessages
-        },
         get mcpRegistration() {
           return takesMcp ? ('launch' as const) : ('none' as const)
         }
@@ -199,7 +195,6 @@ describe.skipIf(process.platform === 'win32')('Harnu’s MCP server for another 
   afterEach(async () => {
     failLaunch = false
     takesMcp = true
-    readsMessages = false
     h.failSpawn = false
     h.failRestore = false
     for (const p of h.spawned.splice(0)) p.exit({ exitCode: 0 })
@@ -340,12 +335,15 @@ describe.skipIf(process.platform === 'win32')('Harnu’s MCP server for another 
     })
 
     it('are those its key can use', async () => {
-      readsMessages = true
+      // The manifest Harnu keeps: the sessions of the other tests here take no message.
+      const kept = (await probeManifest(P)) as { receivesMessages?: boolean }
+      kept.receivesMessages = true
       const c = await connect((await open({ spawnedBy: 'agent' })).mcp)
       expect((await c.listTools()).tools.map((t) => t.name)).toEqual(['message_read'])
       expect(await topics(c)).toEqual([['harnu://guide/canvas', 'How to draw.']])
       expect(await read(c, 'harnu://guide/canvas')).toMatchObject({ text: 'CANVAS for messages' })
       expect(await refused(c.readResource({ uri: 'harnu://guide/walks' }))).toBe(true)
+      kept.receivesMessages = false
     })
 
     it('are not read once the session has ended', async () => {
