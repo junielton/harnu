@@ -1,0 +1,48 @@
+{
+  "label": "codex-on",
+  "ref": "a3df8cb80",
+  "sha": "a3df8cb8058aca761551899bcee2e1be68062b96",
+  "dirty": false,
+  "node": "v24.21.0",
+  "os": "macOS 26.7.3 (arm64)",
+  "cpu": "Apple M5 Pro",
+  "cores": 18,
+  "memoryGb": 64,
+  "env": {
+    "HARNU_EXPERIMENTAL_CLIENTS": "codex"
+  },
+  "overlaid": [],
+  "deps": "linked from the measuring checkout (identical package-lock.json)",
+  "runs": [
+    {
+      "n": 1,
+      "started": "2027-01-01T08:00:49.044Z",
+      "loadavg": [3.36, 3.53, 3.43],
+      "exitCode": 1
+    },
+    {
+      "n": 2,
+      "started": "2027-01-01T08:03:21.714Z",
+      "loadavg": [3.52, 3.57, 3.47],
+      "exitCode": 1
+    },
+    {
+      "n": 3,
+      "started": "2027-01-01T08:06:01.065Z",
+      "loadavg": [3.19, 3.59, 3.5],
+      "exitCode": 1
+    },
+    {
+      "n": 4,
+      "started": "2027-01-01T08:08:33.012Z",
+      "loadavg": [4.01, 3.84, 3.62],
+      "exitCode": 1
+    },
+    {
+      "n": 5,
+      "started": "2027-01-01T08:11:14.397Z",
+      "loadavg": [3.39, 3.58, 3.54],
+      "exitCode": 1
+    }
+  ]
+}

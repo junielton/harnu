@@ -1,0 +1,84 @@
+{
+  "label": "on-2",
+  "title": "Harnu",
+  "minutes": 5,
+  "samples": 200,
+  "mainBusyPctMean": 9.339499999999997,
+  "rendererBusyPctMean": 41.565999999999974,
+  "busyApprox": false,
+  "lastStalls": {
+    "main": {
+      "over50": 4,
+      "over100": 3,
+      "over250": 1,
+      "offenders": [
+        {
+          "owner": "unattributed",
+          "ownerKind": "unattributed",
+          "count": 1,
+          "totalMs": 465,
+          "worstMs": 465
+        },
+        {
+          "owner": "(anonymous) core.js:4",
+          "ownerKind": "sampled",
+          "count": 1,
+          "totalMs": 172,
+          "worstMs": 172,
+          "frames": ["(anonymous) core.js:4"]
+        },
+        {
+          "owner": "slugActivityMs index.js:23207",
+          "ownerKind": "sampled",
+          "count": 1,
+          "totalMs": 131,
+          "worstMs": 131,
+          "frames": [
+            "slugActivityMs index.js:23207",
+            "orderSlugs index.js:23223",
+            "scanFoldersStreamed index.js:23246"
+          ]
+        },
+        {
+          "owner": "get index.js:75",
+          "ownerKind": "sampled",
+          "count": 1,
+          "totalMs": 61,
+          "worstMs": 61,
+          "frames": [
+            "get index.js:75",
+            "walkSync index.js:2141",
+            "mainCheckoutRoot index.js:2111",
+            "walksDir index.js:88339",
+            "replayWalkTurns index.js:120196"
+          ]
+        }
+      ],
+      "busyPct": 0.3,
+      "busyApprox": false
+    },
+    "renderer": {
+      "over50": 987,
+      "over100": 627,
+      "over250": 113,
+      "offenders": [
+        {
+          "owner": "component:SidebarFolder",
+          "ownerKind": "component",
+          "count": 982,
+          "totalMs": 135675,
+          "worstMs": 646
+        },
+        {
+          "owner": "unattributed",
+          "ownerKind": "unattributed",
+          "count": 5,
+          "totalMs": 916,
+          "worstMs": 396
+        }
+      ],
+      "busyPct": 39.3,
+      "busyApprox": true
+    }
+  }
+}

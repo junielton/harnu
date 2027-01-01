@@ -1,0 +1,152 @@
+04:35:39 load  3.31 2.98 3.06  codex 2 |
+04:35:55 load  3.25 2.98 3.06  codex 2 | opendirectoryd:367:129.7
+04:36:10 load  3.07 2.95 3.05  codex 2 | fseventsd:330:113.7 node:63107:284.4
+04:36:25 load  3.35 3.02 3.07  codex 2 | fseventsd:330:140.3 node:63107:364.0
+04:36:40 load  3.56 3.08 3.09  codex 2 | fseventsd:330:154.9 node:63107:378.7
+04:36:55 load  4.47 3.30 3.17  codex 2 | fseventsd:330:169.0 node:63107:363.1
+04:37:10 load  4.66 3.40 3.21  codex 2 | fseventsd:330:60.4 node:63107:154.6
+04:37:25 load  3.85 3.28 3.17  codex 2 |
+04:37:40 load  3.08 3.14 3.12  codex 2 |
+04:37:55 load  2.47 3.00 3.07  codex 2 | fseventsd:330:108.9 node:63107:219.8
+04:38:10 load  2.78 3.05 3.08  codex 2 | opendirectoryd:367:126.4
+04:38:25 load  2.62 3.00 3.06  codex 2 | opendirectoryd:367:94.7
+04:38:40 load  2.18 2.88 3.02  codex 2 | fseventsd:330:110.9 node:69773:212.7
+04:38:55 load  2.95 3.02 3.07  codex 2 | fseventsd:330:139.1 node:69773:95.9
+04:39:10 load  2.66 2.95 3.04  codex 2 | fseventsd:330:143.3 node:69773:339.9
+04:39:25 load  2.77 2.97 3.05  codex 2 | node:69773:97.8
+04:39:40 load  2.68 2.94 3.03  codex 2 | fseventsd:330:134.6 node:69773:335.9
+04:39:55 load  2.16 2.81 2.98  codex 2 |
+04:40:11 load  1.90 2.72 2.95  codex 2 |
+04:40:26 load  2.39 2.78 2.97  codex 2 | fseventsd:330:73.0 node:69773:116.1
+04:40:41 load  2.63 2.81 2.97  codex 2 | opendirectoryd:367:83.4
+04:40:56 load  2.58 2.79 2.96  codex 2 | opendirectoryd:367:71.5
+04:41:11 load  2.55 2.76 2.95  codex 2 | node:76040:167.6
+04:41:26 load  3.46 2.97 3.02  codex 2 | node:76040:177.1
+04:41:41 load  3.72 3.05 3.05  codex 2 | fseventsd:330:58.1 node:76040:104.6
+04:41:56 load  4.14 3.18 3.09  codex 2 | mediaanalysisd:2627:88.2 node:76040:111.9
+04:42:11 load  4.34 3.27 3.12  codex 2 |
+04:42:26 load  3.83 3.20 3.10  codex 2 |
+04:42:41 load  3.05 3.06 3.05  codex 2 | fseventsd:330:153.6 mediaanalysisd:2627:94.4 node:76040:254.9
+04:42:56 load  4.02 3.27 3.13  codex 2 | node:82197:210.7
+04:43:11 load  4.98 3.53 3.22  codex 2 | opendirectoryd:367:97.0
+04:43:26 load  4.10 3.41 3.18  codex 2 | fseventsd:330:115.2 node:82287:330.0
+04:43:41 load  3.64 3.34 3.16  codex 2 | fseventsd:330:130.1 node:82287:319.4
+04:43:56 load  3.06 3.22 3.12  codex 2 | fseventsd:330:167.2 node:82287:342.8
+04:44:11 load  3.56 3.33 3.16  codex 2 | fseventsd:330:127.5 node:82287:331.8
+04:44:27 load  3.98 3.42 3.20  codex 2 | fseventsd:330:145.8 node:82287:396.1
+04:44:42 load  4.41 3.56 3.25  codex 2 |
+04:44:57 load  3.72 3.45 3.22  codex 2 |
+04:45:12 load  3.29 3.36 3.19  codex 2 | fseventsd:330:108.7 node:82287:222.2
+04:45:27 load  3.65 3.44 3.22  codex 2 | opendirectoryd:367:79.9
+04:45:42 load  3.36 3.39 3.21  codex 2 | opendirectoryd:367:67.9
+04:45:57 load  3.29 3.37 3.20  codex 2 | node:88555:62.0
+04:46:12 load  3.57 3.43 3.23  codex 2 | fseventsd:330:170.2 node:88555:355.5
+04:46:27 load  3.69 3.46 3.24  codex 2 | fseventsd:330:149.0 node:88555:341.6
+04:46:42 load  3.74 3.48 3.25  codex 2 | node:88555:83.5
+04:46:57 load  3.82 3.51 3.27  codex 2 |
+04:47:12 load  3.37 3.42 3.24  codex 2 |
+04:47:27 load  2.85 3.30 3.20  codex 2 | fseventsd:330:78.5 node:88555:280.7
+04:47:42 load  2.78 3.27 3.19  codex 2 |
+04:47:57 load  4.00 3.51 3.28  codex 2 | opendirectoryd:367:150.6 Harnu:45249:61.4
+04:48:12 load  4.32 3.60 3.31  codex 2 | fseventsd:330:95.9 node:94586:148.0
+04:48:27 load  3.81 3.52 3.29  codex 2 | node:94586:115.9
+04:48:43 load  3.50 3.47 3.27  codex 2 | fseventsd:330:148.0 node:94586:340.5
+04:48:58 load  4.08 3.59 3.32  codex 2 | node:94586:179.3
+04:49:13 load  3.96 3.59 3.32  codex 2 | fseventsd:330:125.1 node:94586:205.6
+04:49:28 load  4.44 3.71 3.37  codex 2 | fseventsd:330:79.0 node:94586:180.0
+04:49:43 load  4.50 3.76 3.39  codex 2 | node:94586:146.1
+04:49:58 load  3.81 3.64 3.35  codex 2 |
+04:50:13 load  3.11 3.49 3.31  codex 2 | fseventsd:330:92.3 node:94586:265.6
+04:50:28 load  3.58 3.58 3.34  codex 2 | node:1561:234.6
+04:50:43 load  3.17 3.49 3.31  codex 2 | opendirectoryd:367:88.5
+04:50:58 load  3.16 3.46 3.31  codex 2 | node:1698:182.1
+04:51:13 load  3.48 3.52 3.33  codex 2 | fseventsd:330:144.6 node:1698:388.1
+04:51:28 load  3.40 3.50 3.32  codex 2 | node:1698:87.7
+04:51:43 load  3.71 3.55 3.35  codex 2 | fseventsd:330:62.5 node:1698:95.6
+04:51:58 load  3.66 3.54 3.35  codex 2 | fseventsd:330:132.8 node:1698:280.0
+04:52:13 load  3.82 3.58 3.36  codex 2 |
+04:52:28 load  3.29 3.47 3.33  codex 2 |
+04:52:43 load  3.19 3.43 3.31  codex 2 | fseventsd:330:147.2 node:1698:223.3
+04:52:59 load  3.29 3.45 3.32  codex 2 | node:7949:155.8
+04:53:14 load  3.54 3.49 3.34  codex 2 | opendirectoryd:367:120.7
+04:53:29 load  3.90 3.56 3.37  codex 2 | fseventsd:330:74.9 node:8073:171.7
+04:53:44 load  3.66 3.52 3.35  codex 2 | fseventsd:330:110.6 node:8073:280.1
+04:53:59 load  3.64 3.51 3.35  codex 2 | fseventsd:330:189.2 node:8073:359.5
+04:54:14 load  4.04 3.60 3.38  codex 2 | fseventsd:330:122.3 node:8073:142.0
+04:54:29 load  4.38 3.69 3.42  codex 2 | fseventsd:330:149.2 node:8073:370.9
+04:54:44 load  4.67 3.78 3.46  codex 2 | fseventsd:330:86.5 node:8073:235.4
+04:54:59 load  3.79 3.63 3.41  codex 2 |
+04:55:14 load  3.03 3.47 3.35  codex 2 |
+04:55:29 load  2.51 3.33 3.31  codex 2 | fseventsd:330:101.9 node:8073:314.1
+04:55:44 load  3.21 3.44 3.34  codex 2 | opendirectoryd:367:148.2
+04:55:59 load  3.22 3.43 3.34  codex 2 | opendirectoryd:367:55.9
+04:56:14 load  3.42 3.47 3.36  codex 2 | node:14311:55.7
+04:56:29 load  3.95 3.59 3.40  codex 2 | fseventsd:330:122.4 node:14311:90.0
+04:56:44 load  4.77 3.79 3.48  codex 2 | fseventsd:330:159.1 node:14311:379.4
+04:56:59 load  5.17 3.93 3.53  codex 2 | fseventsd:330:70.4 node:14311:185.7
+04:57:15 load  4.56 3.87 3.52  codex 2 |
+04:57:30 load  3.84 3.74 3.48  codex 2 |
+04:57:45 load  3.67 3.72 3.47  codex 2 |
+04:58:00 load  3.18 3.60 3.44  codex 2 | fseventsd:330:79.3 node:14311:363.7
+04:58:15 load  3.47 3.64 3.45  codex 2 | opendirectoryd:367:128.9
+04:58:30 load  2.92 3.51 3.41  codex 2 |
+04:58:45 load  3.44 3.60 3.44  codex 2 | node:20454:53.6
+04:59:00 load  3.91 3.68 3.47  codex 2 | fseventsd:330:160.8 node:20454:344.1
+04:59:15 load  3.34 3.57 3.43  codex 2 | node:20454:74.7
+04:59:30 load  3.37 3.57 3.44  codex 2 | fseventsd:330:75.3 node:20454:265.8
+04:59:45 load  3.74 3.64 3.46  codex 2 | fseventsd:330:130.1 node:20454:107.1
+05:00:00 load  4.13 3.74 3.50  codex 2 |
+05:00:15 load  3.36 3.59 3.45  codex 2 |
+05:00:30 load  2.92 3.48 3.41  codex 2 | node:20454:133.6
+05:00:45 load  3.36 3.53 3.43  codex 2 | node:26687:114.9
+05:01:00 load  4.27 3.73 3.51  codex 2 | opendirectoryd:367:133.8
+05:01:16 load  3.62 3.62 3.47  codex 2 | fseventsd:330:98.4 node:26830:263.0
+05:01:31 load  3.22 3.52 3.44  codex 2 | fseventsd:330:184.0 node:26830:356.8
+05:01:46 load  3.88 3.66 3.49  codex 2 | fseventsd:330:97.6 node:26830:306.2
+05:02:01 load  4.32 3.77 3.53  codex 2 | fseventsd:330:147.6 node:26830:314.9
+05:02:16 load  3.64 3.65 3.49  codex 2 | fseventsd:330:137.6 node:26830:264.6
+05:02:31 load  3.53 3.63 3.49  codex 2 | node:26830:138.4
+05:02:46 load  3.29 3.57 3.47  codex 2 | fseventsd:330:94.8 node:26830:238.5
+05:03:01 load  3.11 3.51 3.45  codex 2 | fseventsd:330:69.4 node:26830:247.2
+05:03:16 load  3.30 3.53 3.45  codex 2 |
+05:03:31 load  3.28 3.52 3.45  codex 2 | opendirectoryd:367:115.2
+05:03:46 load  3.45 3.54 3.46  codex 2 | Code:98496:79.6
+05:04:01 load  3.72 3.60 3.48  codex 2 | node:33326:94.6
+05:04:16 load  4.42 3.76 3.54  codex 2 | fseventsd:330:71.3 node:33326:318.5
+05:04:31 load  4.13 3.73 3.53  codex 2 | fseventsd:330:57.4 node:33326:195.1
+05:04:46 load  4.34 3.79 3.56  codex 2 | fseventsd:330:62.0 node:33326:202.6
+05:05:01 load  4.52 3.85 3.58  codex 2 | node:33326:144.8
+05:05:16 load  4.01 3.77 3.56  codex 2 | node:33326:141.9
+05:05:31 load  3.51 3.67 3.52  codex 2 |
+05:05:47 load  3.54 3.67 3.53  codex 2 | fseventsd:330:79.4 node:33326:156.6
+05:06:02 load  3.19 3.59 3.50  codex 2 | fseventsd:330:141.8 node:39470:328.8
+05:06:17 load  3.55 3.64 3.52  codex 2 | opendirectoryd:367:94.9
+05:06:32 load  4.15 3.76 3.56  codex 2 | node:39470:56.7
+05:06:47 load  4.61 3.87 3.60  codex 2 | fseventsd:330:162.3 node:39470:321.8
+05:07:02 load  4.03 3.78 3.57  codex 2 | fseventsd:330:176.5 node:39470:360.5
+05:07:17 load  4.56 3.92 3.63  codex 2 | fseventsd:330:107.0 node:39470:258.9
+05:07:32 load  4.56 3.95 3.65  codex 2 | fseventsd:330:127.7 node:39470:358.8
+05:07:47 load  3.91 3.84 3.61  codex 2 |
+05:08:02 load  3.50 3.75 3.58  codex 2 |
+05:08:17 load  3.63 3.76 3.59  codex 2 | fseventsd:330:120.9 node:39470:61.2
+05:08:32 load  4.01 3.84 3.62  codex 2 | node:48418:157.9
+05:08:47 load  3.50 3.73 3.58  codex 2 | opendirectoryd:367:90.1
+05:09:02 load  2.94 3.59 3.54  codex 2 | node:49656:68.6
+05:09:17 load  2.81 3.53 3.52  codex 2 | fseventsd:330:122.0 node:49656:289.3
+05:09:32 load  3.24 3.59 3.53  codex 2 | node:49656:201.9
+05:09:47 load  3.33 3.59 3.54  codex 2 | fseventsd:330:134.8 node:49656:346.6
+05:10:03 load  3.41 3.59 3.54  codex 2 |
+05:10:18 load  3.48 3.60 3.54  codex 2 | fseventsd:330:138.3 node:49656:360.9
+05:10:33 load  4.31 3.77 3.60  codex 2 | OrbStack:70745:202.7
+05:10:48 load  3.57 3.63 3.55  codex 2 |
+05:11:03 load  3.54 3.61 3.55  codex 2 | fseventsd:330:148.5 node:49656:323.3
+05:11:18 load  3.60 3.62 3.55  codex 2 | opendirectoryd:367:111.3
+05:11:33 load  3.80 3.65 3.56  codex 2 | opendirectoryd:367:75.4
+05:11:48 load  4.22 3.75 3.60  codex 2 | fseventsd:330:112.4 node:66213:272.9
+05:12:03 load  4.78 3.90 3.65  codex 2 | fseventsd:330:149.5 node:66213:331.0
+05:12:18 load  4.02 3.77 3.61  codex 2 | fseventsd:330:51.7 node:66213:220.6
+05:12:33 load  4.14 3.81 3.63  codex 2 | fseventsd:330:111.2 node:66213:357.8
+05:12:48 load  3.69 3.72 3.60  codex 2 | fseventsd:330:172.4 node:66213:256.3
+05:13:03 load  3.84 3.75 3.61  codex 2 |
+05:13:18 load  3.21 3.62 3.56  codex 2 |
+05:13:33 load  2.88 3.52 3.53  codex 2 | fseventsd:330:56.6 node:66213:163.2

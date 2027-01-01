@@ -16,6 +16,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **Experimental: a Codex session an agent or an automation starts runs in auto mode.** It works in its folder without the network, whatever your Codex settings say, and a model answers when it wants more, so it no longer stops to wait for you. The model can allow something you would not have, and what it refuses stays refused. A saved **Read only** still holds, and there you answer. If no model can answer, you do from the next turn on, and the row and Activity say so. A conversation you open yourself in such a session asks you, and so does the session once you open it again, also after a restart of Harnu. One you start with a click works in its folder without the network as well, but asks you: a card's **Dispatch** button, or the row of an agent's session that never started. So does one that started only after the agent's request had ended.
 
+### Changed
+
+- **Experimental: the System Monitor names Codex when its work holds Harnu up.** A stall that comes from Codex's events, its session list or a launch now reads `adapter:codex` and the job, where it had no name or only that of a function.
+
 ### Fixed
 
 - **New session no longer hands you a session an agent is starting.** If an agent's session had failed to start, or was still starting, the button opened that one: it ran the agent's prompt and your own choices were lost.

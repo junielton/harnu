@@ -1,0 +1,69 @@
+{
+  "label": "off-3",
+  "title": "Harnu",
+  "minutes": 5,
+  "samples": 200,
+  "mainBusyPctMean": 1.5140000000000031,
+  "rendererBusyPctMean": 0.23800000000000035,
+  "busyApprox": false,
+  "lastStalls": {
+    "main": {
+      "over50": 5,
+      "over100": 2,
+      "over250": 2,
+      "offenders": [
+        {
+          "owner": "unattributed",
+          "ownerKind": "unattributed",
+          "count": 3,
+          "totalMs": 675,
+          "worstMs": 365
+        },
+        {
+          "owner": "slugActivityMs index.js:23198",
+          "ownerKind": "sampled",
+          "count": 1,
+          "totalMs": 74,
+          "worstMs": 74,
+          "frames": [
+            "slugActivityMs index.js:23198",
+            "orderSlugs index.js:23223",
+            "scanFoldersStreamed index.js:23246"
+          ]
+        },
+        {
+          "owner": "get index.js:75",
+          "ownerKind": "sampled",
+          "count": 1,
+          "totalMs": 63,
+          "worstMs": 63,
+          "frames": [
+            "get index.js:75",
+            "walkSync index.js:2141",
+            "mainCheckoutRoot index.js:2111",
+            "walksDir index.js:88339",
+            "replayWalkTurns index.js:120196"
+          ]
+        }
+      ],
+      "busyPct": 0.3,
+      "busyApprox": false
+    },
+    "renderer": {
+      "over50": 6,
+      "over100": 3,
+      "over250": 1,
+      "offenders": [
+        {
+          "owner": "unattributed",
+          "ownerKind": "unattributed",
+          "count": 6,
+          "totalMs": 989,
+          "worstMs": 446
+        }
+      ],
+      "busyPct": 0,
+      "busyApprox": true
+    }
+  }
+}

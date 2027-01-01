@@ -1,0 +1,93 @@
+{
+  "label": "on-3",
+  "minutes": 4.7,
+  "opened": [
+    {
+      "id": "codex:01a2d01e-e261-7de2-b080-c2376ca20f21",
+      "ms": 1130
+    },
+    {
+      "id": "codex:01a2d01e-e7a8-7b13-9e17-e4a9be7e040b",
+      "ms": 1300
+    },
+    {
+      "id": "codex:01a2d01e-ec8a-7672-ba56-3163b0d6ac33",
+      "ms": 1260
+    },
+    {
+      "id": "codex:01a2d01e-f177-7f62-ada5-867ebadcd694",
+      "ms": 1258
+    },
+    {
+      "id": "codex:01a2d01e-f667-7df1-9d9b-f2b3560b459a",
+      "ms": 1269
+    }
+  ],
+  "sessions": [
+    {
+      "threadId": "01a2d01e-f667-7df1-9d9b-f2b3560b459a",
+      "turns": 218,
+      "ends": {
+        "completed": 218
+      },
+      "asked": 0,
+      "notifications": {
+        "total": 29781,
+        "deltas": 22000,
+        "passed": 7781
+      }
+    },
+    {
+      "threadId": "01a2d01e-e7a8-7b13-9e17-e4a9be7e040b",
+      "turns": 217,
+      "ends": {
+        "completed": 217
+      },
+      "asked": 0,
+      "notifications": {
+        "total": 29368,
+        "deltas": 21600,
+        "passed": 7768
+      }
+    },
+    {
+      "threadId": "01a2d01e-e261-7de2-b080-c2376ca20f21",
+      "turns": 217,
+      "ends": {
+        "completed": 217
+      },
+      "asked": 0,
+      "notifications": {
+        "total": 29368,
+        "deltas": 21600,
+        "passed": 7768
+      }
+    },
+    {
+      "threadId": "01a2d01e-ec8a-7672-ba56-3163b0d6ac33",
+      "turns": 218,
+      "ends": {
+        "completed": 218
+      },
+      "asked": 0,
+      "notifications": {
+        "total": 29781,
+        "deltas": 22000,
+        "passed": 7781
+      }
+    },
+    {
+      "threadId": "01a2d01e-f177-7f62-ada5-867ebadcd694",
+      "turns": 218,
+      "ends": {
+        "completed": 218
+      },
+      "asked": 0,
+      "notifications": {
+        "total": 29781,
+        "deltas": 22000,
+        "passed": 7781
+      }
+    }
+  ]
+}

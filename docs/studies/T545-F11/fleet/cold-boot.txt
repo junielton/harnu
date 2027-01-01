@@ -1,0 +1,15 @@
+AssertionError: event-loop p99 lag 296.7 ms: expected 296.708479 to be less than 50
+AssertionError: event-loop p99 lag 299.1 ms: expected 299.067775 to be less than 50
+AssertionError: event-loop p99 lag 294.6 ms: expected 294.611327 to be less than 50
+AssertionError: event-loop p99 lag 305.9 ms: expected 305.883519 to be less than 50
+AssertionError: event-loop p99 lag 297.0 ms: expected 296.970623 to be less than 50
+AssertionError: event-loop p99 lag 295.9 ms: expected 295.922047 to be less than 50
+AssertionError: event-loop p99 lag 295.9 ms: expected 295.922047 to be less than 50
+AssertionError: event-loop p99 lag 296.4 ms: expected 296.446335 to be less than 50
+AssertionError: event-loop p99 lag 296.7 ms: expected 296.708479 to be less than 50
+AssertionError: event-loop p99 lag 297.5 ms: expected 297.494911 to be less than 50
+AssertionError: event-loop p99 lag 298.5 ms: expected 298.543487 to be less than 50
+AssertionError: event-loop p99 lag 299.3 ms: expected 299.329919 to be less than 50
+AssertionError: event-loop p99 lag 299.6 ms: expected 299.592063 to be less than 50
+AssertionError: event-loop p99 lag 296.2 ms: expected 296.184191 to be less than 50
+AssertionError: event-loop p99 lag 300.9 ms: expected 300.902783 to be less than 50
