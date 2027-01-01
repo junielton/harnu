@@ -87,13 +87,15 @@ It applies to the whole repository: the main checkout, every worktree that exist
 - the deny rule `Artifact`, for an older Claude Code that does not know that setting;
 - the deny rule `mcp__claude-artifacts`, the whole `claude-artifacts` server.
 
+**One exception:** in a repository made with `git --separate-git-dir`, Harnu may not find the main checkout from a worktree, so the option is not reliable there. Turn it on and off from the main checkout, and check each worktree's own `.claude/settings.local.json`.
+
 **What it stops.** Publishing through those two, and, as the price of denying the whole server, reading a claude.ai artifact through it while the option is on.
 
 **What it does not stop.** Another connector, a browser or a shell command can still send a file out. This is not a network block.
 
 **Your settings are kept.** Every other key and rule stays, in order. Turning it off removes exactly those three values, so an identical rule you wrote by hand goes with them. If any of those files does not parse, or is a link that leads somewhere else, nothing is written anywhere and a message names the file. If a write fails partway, the message names the checkouts it did not reach.
 
-**When the row reads off again.** The state is read from the files each time you open the menu, and it is "on" only while every checkout has all three. A worktree made outside Harnu starts without them: turn the option on again to complete it. In a repository made with `git --separate-git-dir`, git keeps no way from a linked worktree to the main checkout, so turn the option on and off from the main checkout. A bare repository with no worktree yet has no checkout to protect: nothing is written. If Harnu cannot write them into a new worktree, the worktree is still created, with a warning.
+**When the row reads off again.** The state is read from the files each time you open the menu, and it is "on" only while every checkout has all three. A worktree made outside Harnu starts without them: turn the option on again to complete it. A bare repository with no worktree yet has no checkout to protect: nothing is written. If Harnu cannot write them into a new worktree, the worktree is still created, with a warning.
 
 **Git stays quiet.** If your repository neither ignores nor tracks `.claude/settings.local.json`, Harnu adds it to the repository's local exclude file (`.git/info/exclude`) before writing it, so no worktree looks changed because of it. Your `.gitignore` is never touched, and turning the option off leaves that line. If your repository tracks the file, the option shows as a change to commit or discard.
 
