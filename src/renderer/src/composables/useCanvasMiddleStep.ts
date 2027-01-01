@@ -160,7 +160,11 @@ export function useCanvasMiddleStep(options: {
 
   function wire(g: Graph): void {
     g.on('node:mousedown', ({ e }) => {
-      press = { x: e.clientX, y: e.clientY, declined: false, dragged: false }
+      // Only a press of the left button can light an arrow. Another one pressed on the way of a
+      // left drag leaves that drag as it is.
+      if (e.button > 0 && e.buttons & 1) return
+      // A line lit by another button would have `onOtherButton` swallow its own release.
+      press = e.button > 0 ? null : { x: e.clientX, y: e.clientY, declined: false, dragged: false }
     })
     // X6 says this once for every selected node when one of them is dragged.
     g.on('node:move', ({ node }) => {

@@ -295,7 +295,7 @@ async function mountBoard(doc: CanvasDocument): Promise<VueWrapper> {
 
 /** The path data of an arrow's drawn line. */
 const drawn = (w: VueWrapper, id: string): string =>
-  nodeEl(w, id).querySelectorAll('path')[1].getAttribute('d') ?? ''
+  nodeEl(w, id).querySelectorAll('path')[2].getAttribute('d') ?? ''
 
 /** Path data as commands and numbers, to a tenth of a unit. */
 const commands = (d: string): (string | number)[][] =>
@@ -1133,7 +1133,7 @@ describe('an end is drawn where it is pinned', () => {
           target: pinned(node, { x: point.x + 7, y: point.y + 11 }),
           attrs: { line: { targetMarker: null } }
         })
-        const d = graph.findViewByCell(edge)!.container.querySelectorAll('path')[1]
+        const d = graph.findViewByCell(edge)!.container.querySelectorAll('path')[2]
         expect(commands(d.getAttribute('d')!), `offset ${dx}, ${dy}`).toEqual([
           ['M', Math.round(point.x * 10) / 10, Math.round(point.y * 10) / 10],
           ['L', Math.round((point.x + 7) * 10) / 10, Math.round((point.y + 11) * 10) / 10]

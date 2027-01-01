@@ -1493,7 +1493,7 @@ test.describe('canvas boards: labels and fit (canvas map S-1)', () => {
     const lines = (): Promise<(string | null)[]> =>
       Promise.all(
         arrows.map((id) =>
-          behind.locator(`g.x6-edge[data-cell-id="${id}"] path`).nth(1).getAttribute('d')
+          behind.locator(`g.x6-edge[data-cell-id="${id}"] path`).nth(2).getAttribute('d')
         )
       )
     const firstShown = await lines()

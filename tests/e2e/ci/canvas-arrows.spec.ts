@@ -1010,7 +1010,9 @@ test.describe('canvas arrows by hand (S-2)', () => {
       const ends: { from: Point; toward: number; ink: string }[] = []
       for (const [i, row] of HEAD_ROWS.entries()) {
         const span = await pane()
-          .locator(`g.x6-edge[data-cell-id="e-h${i}"] path:not([stroke="transparent"])`)
+          .locator(
+            `g.x6-edge[data-cell-id="e-h${i}"] path:not([stroke="transparent"]):not(.canvas-select-band)`
+          )
           .first()
           .evaluate((el) => {
             const line = el as SVGPathElement
@@ -1091,7 +1093,9 @@ test.describe('canvas arrows by hand (S-2)', () => {
     const option = (value: Head): Locator => page.getByTestId(`canvas-head-option-${value}`)
     const headOf = (id: string, end: 'start' | 'end'): Promise<string> =>
       pane()
-        .locator(`g.x6-edge[data-cell-id="${id}"] path:not([stroke="transparent"])`)
+        .locator(
+          `g.x6-edge[data-cell-id="${id}"] path:not([stroke="transparent"]):not(.canvas-select-band)`
+        )
         .first()
         .evaluate((line, end) => {
           // A repaint replaces the line: ask again.
@@ -2585,8 +2589,8 @@ test.describe('canvas arrows by hand (S-2)', () => {
     const lines = new Map<string, string>()
     const off: string[] = []
     for (const [id, shapes] of joins) {
-      // An arrow with no head has no marker to find its line by: the second of its two paths.
-      const line = pane().locator(`g.x6-edge[data-cell-id="${id}"] path`).nth(1)
+      // An arrow with no head has no marker to find its line by: the last of its three paths.
+      const line = pane().locator(`g.x6-edge[data-cell-id="${id}"] path`).nth(2)
       const d = (await line.getAttribute('d')) ?? ''
       lines.set(id, d)
       endsOf(d).forEach((point, end) => {
@@ -4256,6 +4260,24 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await page.mouse.up()
       await expect(pane().locator('g.x6-edge')).toHaveCount(2)
     })
+
+    await test.step('a drag with the middle button lights nothing and ends on release', async () => {
+      await showBoard(board)
+      const before = await boardNow()
+      const from = centre(await nodeBox('n-s'))
+      await page.mouse.move(from.x, from.y)
+      await page.mouse.down({ button: 'middle' })
+      await page.mouse.move(...xy(await under(0)), { steps: 8 })
+      await expect(light).toHaveCount(0)
+      await page.mouse.up({ button: 'middle' })
+      await settled()
+      const released = await nodeBox('n-s')
+      // Nothing is held: the shape stays where it was let go while the pointer goes on.
+      await page.mouse.move(released.x + 200, released.y + 150, { steps: 6 })
+      await settled()
+      expect(await nodeBox('n-s'), 'the shape stays').toEqual(released)
+      await noStep(before, 'middle button')
+    })
   })
 
   test('slides the text along a big S curve as the pointer goes', async () => {
@@ -4286,6 +4308,506 @@ test.describe('canvas arrows by hand (S-2)', () => {
   })
 
   // Last of this group: the pane is gone when it ends.
+  test('selects what is connected', async () => {
+    const frame = {
+      id: 'n-f',
+      shape: 'frame',
+      x: 620,
+      y: 200,
+      width: 220,
+      height: 140,
+      label: 'Phase',
+      origin: 'agent',
+      props: { around: ['n-in'] }
+    }
+    const edge = (
+      id: string,
+      source: string,
+      target: string,
+      props?: Record<string, unknown>
+    ): SavedEdge => ({ id, source, target, origin: 'agent', ...(props ? { props } : {}) })
+    const shaped = (line: string, path: Record<string, unknown>): Record<string, unknown> => ({
+      style: { line },
+      path
+    })
+    // `n-a → n-b ← n-c` and `n-b → n-d`, so the walk has to follow arrows both ways. `n-d`
+    // reaches the frame, and the frame reaches `n-g`; `n-in` only stands inside the frame.
+    // `n-x → n-y` is a flow of its own.
+    const board = shapeBoard(
+      [
+        frame,
+        node('n-a', 'box', 0, 0, 140, 60),
+        node('n-b', 'box', 320, 0, 140, 60),
+        node('n-c', 'box', 640, 0, 140, 60),
+        node('n-d', 'box', 320, 220, 140, 60),
+        node('n-in', 'box', 660, 240, 140, 60),
+        node('n-g', 'box', 960, 240, 140, 60),
+        node('n-x', 'box', 0, 420, 140, 60),
+        node('n-y', 'box', 320, 420, 140, 60)
+      ],
+      [
+        edge('e-1', 'n-a', 'n-b', shaped('straight', { bends: [{ x: 230, y: -60 }] })),
+        edge('e-2', 'n-c', 'n-b', shaped('elbow', { runs: [{ axis: 'h', at: -90, moved: true }] })),
+        edge('e-3', 'n-b', 'n-d'),
+        edge('e-4', 'n-d', 'n-f'),
+        edge('e-5', 'n-f', 'n-g'),
+        edge('e-x', 'n-x', 'n-y', shaped('curve', { bends: [{ x: 230, y: 520 }] }))
+      ]
+    )
+    const FLOW = ['e-1', 'e-2', 'e-3', 'e-4', 'n-a', 'n-b', 'n-c', 'n-d']
+    const button = pane().getByTestId('canvas-action-select-connected')
+    const view = (): Promise<string | null> =>
+      pane().locator('.x6-graph-svg-viewport').getAttribute('transform')
+    const clickShape = async (id: string): Promise<void> => {
+      await focusPane()
+      await page.keyboard.press('Escape')
+      await page.mouse.click(...xy(centre(await nodeBox(id))))
+      await expect.poll(selectedIds).toEqual([id])
+    }
+    const clickArrow = async (id: string): Promise<void> => {
+      await focusPane()
+      await page.keyboard.press('Escape')
+      await clickLine(id)
+      await expect.poll(selectedIds).toEqual([id])
+    }
+
+    await showBoard(board)
+    const untouched = await boardNow()
+
+    await test.step('from a shape: both ways, and no further than a frame', async () => {
+      await clickShape('n-a')
+      await expect(button).toHaveAttribute('title', 'Select connected')
+      await expect(button).toHaveAttribute('aria-label', 'Select connected')
+      await expect(button).toBeEnabled()
+      const shown = await view()
+      await button.click()
+      await expect.poll(selectedIds).toEqual(FLOW)
+      await expect(button, 'several are selected').toHaveCount(0)
+      expect(await view(), 'the view does not move').toBe(shown)
+    })
+
+    await test.step('from an arrow, by the keyboard: the same flow', async () => {
+      await clickArrow('e-2')
+      await button.focus()
+      await page.keyboard.press('Enter')
+      await expect.poll(selectedIds).toEqual(FLOW)
+      // Its far end is the frame: the walk has its near end alone to start from.
+      await clickArrow('e-4')
+      await button.click()
+      await expect.poll(selectedIds).toEqual(FLOW)
+    })
+
+    await test.step('from the other side of the frame, and in a flow of its own', async () => {
+      await clickShape('n-g')
+      await button.click()
+      await expect.poll(selectedIds).toEqual(['e-5', 'n-g'])
+      await clickArrow('e-5')
+      await button.click()
+      await expect.poll(selectedIds).toEqual(['e-5', 'n-g'])
+      await clickShape('n-x')
+      await button.click()
+      await expect.poll(selectedIds).toEqual(['e-x', 'n-x', 'n-y'])
+    })
+
+    await test.step('selecting is not a change', async () => {
+      await expect(pane().getByTestId('diagram-dirty-dot')).toHaveCount(0)
+      await focusPane()
+      await page.keyboard.press('Control+z')
+      await expect(pane().getByTestId('diagram-dirty-dot')).toHaveCount(0)
+      expect(await boardNow()).toEqual(untouched)
+    })
+
+    await test.step('a shape with no arrows: disabled, says why, nothing moves', async () => {
+      await clickShape('n-a')
+      const connected = await boxOf(button)
+      const panel = await boxOf(pane().getByTestId('canvas-properties'))
+      await clickShape('n-in')
+      await expect(button).toBeDisabled()
+      await expect(button).toHaveAttribute('title', 'This shape has no arrows')
+      await expect(button).toHaveAttribute('aria-label', 'Select connected')
+      expect(await boxOf(button), 'the button stays put').toEqual(connected)
+      expect(await boxOf(pane().getByTestId('canvas-properties')), 'so does the panel').toEqual(
+        panel
+      )
+      await page.mouse.move(...xy(centre(connected)))
+      await expect(page.getByTestId('app-tooltip')).toHaveText('This shape has no arrows')
+      await page.mouse.click(...xy(centre(connected)))
+      expect(await selectedIds()).toEqual(['n-in'])
+    })
+
+    await test.step('no button for a frame, or for two shapes', async () => {
+      await focusPane()
+      await page.keyboard.press('Escape')
+      const outline = await nodeBox('n-f')
+      await page.mouse.click(outline.x + outline.width / 2, outline.y + outline.height - 1)
+      await expect.poll(selectedIds).toEqual(['n-f'])
+      await expect(button).toHaveCount(0)
+      await clickShape('n-a')
+      await page.keyboard.down('Shift')
+      await page.mouse.click(...xy(centre(await nodeBox('n-b'))))
+      await page.keyboard.up('Shift')
+      await expect.poll(selectedIds).toEqual(['n-a', 'n-b'])
+      await expect(button).toHaveCount(0)
+    })
+
+    await test.step('moving the selection moves its hand-made paths, in one step', async () => {
+      await showBoard(board)
+      const before = await boardNow()
+      await clickShape('n-a')
+      await button.click()
+      await expect.poll(selectedIds).toEqual(FLOW)
+      // A shape in the middle: over the leftmost ones sits the panel.
+      const from = centre(await nodeBox('n-d'))
+      await drag(from, { x: from.x + 90, y: from.y + 70 })
+      await settled()
+
+      const after = await boardNow()
+      const at = (doc: SavedDoc, id: string): Point =>
+        doc.nodes.find((n) => n.id === id) as unknown as Point
+      const moved = (id: string): Point => ({
+        x: at(after, id).x - at(before, id).x,
+        y: at(after, id).y - at(before, id).y
+      })
+      const by = moved('n-a')
+      expect(Math.hypot(by.x, by.y), 'it moved').toBeGreaterThan(40)
+      for (const id of ['n-b', 'n-c', 'n-d']) expect(moved(id), id).toEqual(by)
+      for (const id of ['n-f', 'n-in', 'n-g', 'n-x', 'n-y']) {
+        expect(moved(id), id).toEqual({ x: 0, y: 0 })
+      }
+      const path = (doc: SavedDoc, id: string): unknown =>
+        doc.edges.find((e) => e.id === id)?.props?.path
+      expect(path(after, 'e-1'), 'the bend moved').toEqual({
+        bends: [{ x: 230 + by.x, y: -60 + by.y }]
+      })
+      expect(path(after, 'e-2'), 'the run moved').toEqual({
+        runs: [{ axis: 'h', at: -90 + by.y, moved: true }]
+      })
+      expect(path(after, 'e-x'), 'the other flow is left alone').toEqual(path(before, 'e-x'))
+      await expectOneStep(before)
+    })
+  })
+
+  test('shows a selection in the look of the app', async () => {
+    const board = shapeBoard(
+      [
+        node('n-a', 'box', 0, 0, 140, 60),
+        node('n-b', 'box', 320, 0, 140, 60),
+        node('n-c', 'box', 320, 190, 140, 60)
+      ],
+      [
+        { id: 'e-1', source: 'n-a', target: 'n-b', origin: 'agent' },
+        { id: 'e-2', source: 'n-a', target: 'n-c', origin: 'agent' }
+      ]
+    )
+    const EVERYTHING = ['e-1', 'e-2', 'n-a', 'n-b', 'n-c']
+    const CLEAR = 'rgba(0, 0, 0, 0)'
+    /** A colour token as the browser computes it. */
+    const token = (name: string): Promise<string> =>
+      page.evaluate((name) => {
+        const probe = document.body.appendChild(document.createElement('div'))
+        probe.style.color = `var(${name})`
+        const colour = getComputedStyle(probe).color
+        probe.remove()
+        return colour
+      }, name)
+    const look = (target: Locator): Promise<Record<string, string>> =>
+      target.evaluate((el) => {
+        const s = getComputedStyle(el)
+        return {
+          border: `${s.borderTopWidth} ${s.borderTopStyle} ${s.borderTopColor}`,
+          sides: s.borderWidth,
+          shadow: s.boxShadow,
+          fill: s.backgroundColor,
+          opacity: s.opacity
+        }
+      })
+    const edge = (id: string): Locator => pane().locator(`g.x6-edge[data-cell-id="${id}"]`)
+    const paths = (
+      id: string
+    ): Promise<{ stroke: string; width: string; effect: string; pointer: string; d: string }[]> =>
+      edge(id)
+        .locator('path')
+        .evaluateAll((all) =>
+          all.map((p) => {
+            const s = getComputedStyle(p)
+            return {
+              stroke: s.stroke,
+              width: s.strokeWidth,
+              effect: s.vectorEffect,
+              pointer: s.pointerEvents,
+              d: p.getAttribute('d') ?? ''
+            }
+          })
+        )
+    /** The band, and the two paths an arrow had: the one that takes the pointer and the line. */
+    const banded = async (id: string): Promise<boolean> => (await paths(id))[0].stroke !== 'none'
+    const boxFor = (id: string): Locator =>
+      pane().locator(`.x6-widget-selection-box[data-cell-id="${id}"]`)
+    const frameAround = pane().locator('.x6-widget-selection-inner')
+    const expectOut = async (outer: Locator, inner: Box, by: number): Promise<void> => {
+      const o = await boxOf(outer)
+      for (const [side, gap] of [
+        ['left', inner.x - o.x],
+        ['top', inner.y - o.y],
+        ['right', o.x + o.width - inner.x - inner.width],
+        ['bottom', o.y + o.height - inner.y - inner.height]
+      ] as const) {
+        expect(Math.abs(gap - by), `${side}: ${gap}px out, not ${by}`).toBeLessThan(1.5)
+      }
+    }
+    const selectAll = async (): Promise<void> => {
+      await focusPane()
+      await page.keyboard.press('Control+a')
+      await expect.poll(selectedIds).toEqual(EVERYTHING)
+    }
+
+    await showBoard(board)
+    const untouched = await boardNow()
+    const picture = await pictureOf('session')
+
+    for (const theme of ['default-dark', 'light']) {
+      await useTheme(theme)
+      await showBoard(board)
+      const accent = await token('--color-accent')
+      const line = await token('--color-accent-line')
+      const plain = await paths('e-1')
+      expect(plain, 'the band, the pointer path and the line').toHaveLength(3)
+
+      for (const zoom of [0.5, 1, 1.5] as const) {
+        await test.step(`several, ${theme} at ${zoom}`, async () => {
+          await focusPane()
+          await page.keyboard.press('Escape')
+          await setZoom(zoom)
+          await selectAll()
+          for (const id of ['n-a', 'n-b', 'n-c']) {
+            expect(await look(boxFor(id)), id).toMatchObject({
+              border: `1px solid ${accent}`,
+              sides: '1px',
+              shadow: 'none',
+              fill: CLEAR
+            })
+            await expectOut(boxFor(id), await nodeBox(id), 4)
+          }
+          expect(await look(frameAround)).toMatchObject({
+            border: `1px dashed ${line}`,
+            sides: '1px',
+            shadow: 'none',
+            fill: CLEAR
+          })
+          const boxes = await Promise.all(['n-a', 'n-b', 'n-c'].map(nodeBox))
+          const left = Math.min(...boxes.map((b) => b.x))
+          const top = Math.min(...boxes.map((b) => b.y))
+          const right = Math.max(...boxes.map((b) => b.x + b.width))
+          const bottom = Math.max(...boxes.map((b) => b.y + b.height))
+          await expectOut(
+            frameAround,
+            { x: left, y: top, width: right - left, height: bottom - top },
+            8
+          )
+          for (const id of ['e-1', 'e-2']) {
+            const [band, pointer, drawn] = await paths(id)
+            expect(band, id).toMatchObject({
+              stroke: line,
+              width: '6px',
+              effect: 'non-scaling-stroke',
+              pointer: 'none'
+            })
+            expect(band.d, 'it runs where the line runs').toBe(drawn.d)
+            expect(pointer.width, 'the pointer area is as it was').toBe('16px')
+            expect(drawn.stroke, 'the arrow keeps its colour').toBe(plain[2].stroke)
+            expect(drawn.width).toBe(plain[2].width)
+          }
+        })
+      }
+
+      await test.step(`one arrow alone has no band, ${theme}`, async () => {
+        await focusPane()
+        await page.keyboard.press('Escape')
+        await setZoom(1)
+        expect(await banded('e-1'), 'nothing selected').toBe(false)
+        await clickLine('e-1')
+        await expect.poll(selectedIds).toEqual(['e-1'])
+        expect(await banded('e-1')).toBe(false)
+        const second = await pointOnLine('e-2')
+        await page.keyboard.down('Shift')
+        await page.mouse.click(second.x, second.y)
+        await expect.poll(selectedIds).toEqual(['e-1', 'e-2'])
+        expect(await banded('e-1'), 'two arrows').toBe(true)
+        expect(await banded('e-2')).toBe(true)
+        await page.mouse.click(second.x, second.y)
+        await page.keyboard.up('Shift')
+        await expect.poll(selectedIds).toEqual(['e-1'])
+        expect(await banded('e-1'), 'alone again').toBe(false)
+        expect(await banded('e-2'), 'no longer selected').toBe(false)
+      })
+
+      await test.step(`the box being dragged and the handles, ${theme}`, async () => {
+        await focusPane()
+        await page.keyboard.press('Escape')
+        const a = await nodeBox('n-a')
+        const c = await nodeBox('n-c')
+        await page.mouse.move(a.x - 30, a.y - 30)
+        await page.mouse.down()
+        await page.mouse.move(c.x + c.width + 30, c.y + c.height + 30, { steps: 6 })
+        expect(await look(pane().locator('.x6-widget-selection-rubberband'))).toMatchObject({
+          border: `1px solid ${line}`,
+          shadow: 'none',
+          fill: await token('--color-accent-soft'),
+          opacity: '1'
+        })
+        await page.mouse.up()
+        // The box takes shapes; it never took arrows.
+        await expect.poll(selectedIds).toEqual(['n-a', 'n-b', 'n-c'])
+
+        await focusPane()
+        await page.keyboard.press('Escape')
+        await page.mouse.click(...xy(centre(await nodeBox('n-a'))))
+        await expect.poll(selectedIds).toEqual(['n-a'])
+        expect((await look(pane().locator('.x6-widget-transform'))).border).toContain(CLEAR)
+        expect((await look(boxFor('n-a'))).border).toBe(`1px solid ${accent}`)
+        const handle = pane().locator('.x6-widget-transform-resize[data-position="bottom-right"]')
+        expect(await look(handle)).toMatchObject({
+          border: `1px solid ${accent}`,
+          shadow: 'none',
+          fill: await token('--color-bg')
+        })
+        const dot = await boxOf(handle)
+        expect([dot.width, dot.height], 'the handle keeps its size').toEqual([10, 10])
+      })
+    }
+
+    await test.step('arrows that are made selected have the band too', async () => {
+      await selectAll()
+      await page.keyboard.press('Control+c')
+      await page.keyboard.press('Control+v')
+      await expect.poll(async () => (await selectedIds()).length).toBe(5)
+      const pasted = (await selectedIds()).filter((id) => !EVERYTHING.includes(id))
+      expect(pasted, 'the copies are what is selected').toHaveLength(5)
+      await expect(pane().locator('g.x6-edge'), 'the copies are drawn').toHaveCount(4)
+      const arrows: string[] = []
+      for (const id of pasted) if (await edge(id).count()) arrows.push(id)
+      expect(arrows).toHaveLength(2)
+      for (const id of arrows) await expect.poll(() => banded(id)).toBe(true)
+      expect(await banded('e-1'), 'the originals are not selected').toBe(false)
+      await page.keyboard.press('Control+z')
+      expect(await boardNow(), 'the paste is undone').toEqual(untouched)
+
+      await selectAll()
+      await useTheme('light')
+      await expect
+        .poll(async () => (await paths('e-1'))[0].stroke, { message: 'after a redraw' })
+        .toBe(await token('--color-accent-line'))
+      await useTheme('default-dark')
+    })
+
+    await test.step('the look is not part of the board', async () => {
+      await selectAll()
+      await expect(pane().getByTestId('diagram-dirty-dot')).toHaveCount(0)
+      const line = await token('--color-accent-line')
+      const svg = await pictureOf('svg')
+      expect(svg, 'the export has no band').not.toContain(line)
+      expect(svg).not.toContain('canvas-select-band')
+      await page.keyboard.press('Control+z')
+      await expect(pane().getByTestId('diagram-dirty-dot')).toHaveCount(0)
+      expect(await boardNow()).toEqual(untouched)
+    })
+    await useTheme('default-dark')
+    await showBoard(board)
+    await selectAll()
+    expect(await pictureOf('session'), 'nor does the picture a session gets').toBe(picture)
+  })
+
+  test('finds the right path of an arrow among its three', async () => {
+    const board = shapeBoard(
+      [
+        node('n-a', 'box', 0, 0, 140, 60),
+        node('n-b', 'box', 320, 0, 140, 60),
+        node('n-c', 'box', 320, 190, 140, 60),
+        node('n-d', 'box', 0, 190, 140, 60)
+      ],
+      [
+        { id: 'e-1', source: 'n-a', target: 'n-b', label: 'yes', origin: 'agent' },
+        {
+          id: 'e-2',
+          source: 'n-a',
+          target: 'n-c',
+          origin: 'agent',
+          props: { style: { motion: 'flow' } }
+        },
+        {
+          id: 'e-3',
+          source: 'n-d',
+          target: 'n-c',
+          origin: 'agent',
+          props: { style: { stroke: 'dashed', tone: 'red' } }
+        }
+      ]
+    )
+    await showBoard(board)
+    const ids = ['e-1', 'e-2', 'e-3']
+    await focusPane()
+    await page.keyboard.press('Control+a')
+    await expect.poll(async () => (await selectedIds()).length).toBe(7)
+    const lines = await Promise.all(ids.map(linePathD))
+
+    await test.step('the moving line is the line', async () => {
+      const animated = await pane()
+        .locator('g.x6-edge[data-cell-id="e-2"] path')
+        .evaluateAll((all) => all.map((p) => getComputedStyle(p).animationName))
+      expect(animated).toEqual(['none', 'none', 'canvas-flow'])
+    })
+
+    await test.step('the exported SVG has the line of each arrow, once', async () => {
+      const inSvg = await page.evaluate(
+        ([svg, lines]) => {
+          const host = document.body.appendChild(document.createElement('div'))
+          host.innerHTML = svg as string
+          const all = [...host.querySelectorAll('path')].filter((p) => !p.closest('marker, defs'))
+          const result = {
+            perArrow: (lines as string[]).map(
+              (d) => all.filter((p) => p.getAttribute('d') === d).length
+            ),
+            unpainted: all.filter((p) => {
+              const s = getComputedStyle(p)
+              return s.stroke === 'none' && s.fill === 'none'
+            }).length,
+            moving: all
+              .filter((p) => p.classList.contains('harnu-flow'))
+              .map((p) => p.getAttribute('d'))
+          }
+          host.remove()
+          return result
+        },
+        [await pictureOf('svg'), lines] as const
+      )
+      expect(inSvg).toEqual({ perArrow: [1, 1, 1], unpainted: 0, moving: [lines[1]] })
+    })
+
+    await test.step('the pictures measure the line', async () => {
+      await page.evaluate(() => {
+        const proto = SVGGeometryElement.prototype
+        const real = proto.getTotalLength
+        const seen: string[] = []
+        Object.assign(window, { __measured: seen, __real: real })
+        proto.getTotalLength = function (this: SVGGeometryElement): number {
+          if (this.closest('.x6-edge')) {
+            const band = this.classList.contains('canvas-select-band')
+            const wide = this.getAttribute('stroke') === 'transparent'
+            seen.push(band ? 'band' : wide ? 'wide' : 'line')
+          }
+          return real.call(this)
+        }
+      })
+      await pictureOf('session')
+      const measured = await page.evaluate(() => {
+        const w = window as unknown as { __measured: string[]; __real: () => number }
+        SVGGeometryElement.prototype.getTotalLength = w.__real
+        return w.__measured
+      })
+      expect([...new Set(measured)]).toEqual(['line'])
+    })
+  })
+
   test('closes a pane in the middle of a drag and leaves nothing behind', async () => {
     const errors: string[] = []
     const heard = (e: Error): void => void errors.push(e.message)

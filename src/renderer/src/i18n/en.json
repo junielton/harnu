@@ -486,7 +486,9 @@
       "group": "Actions",
       "reverse": "Reverse arrow",
       "reverseTaken": "An arrow already goes the other way",
-      "autoTextPlace": "Automatic text place"
+      "autoTextPlace": "Automatic text place",
+      "selectConnected": "Select connected",
+      "selectConnectedNone": "This shape has no arrows"
     },
     "layers": {
       "group": "Layers",

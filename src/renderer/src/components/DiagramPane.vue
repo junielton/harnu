@@ -43,8 +43,8 @@ import { useCanvasMiddleStep } from '../composables/useCanvasMiddleStep'
 import { useCanvasImages } from '../composables/useCanvasImages'
 import { useCanvasKeys } from '../composables/useCanvasKeys'
 import {
-  arrowActions,
-  runArrowAction,
+  canvasActions,
+  runCanvasAction,
   type CanvasAction,
   automaticArrow,
   lineChosen,
@@ -836,11 +836,11 @@ watch(panelVisible, async (visible) => {
   measureStylePanel()
 })
 
-/** The arrow's buttons in the panel; empty unless one arrow is selected alone. */
-const panelActions = computed(() => arrowActions(panelCells.value))
+/** The panel's buttons; empty unless one arrow or one shape is selected alone. */
+const panelActions = computed(() => canvasActions(panelCells.value))
 
 function applyAction(id: CanvasAction['id']): void {
-  runArrowAction(panelCells.value, id)
+  runCanvasAction(panelCells.value, id, (ids) => selectOnly(graph.value!, ids))
   // A button that did its job turns disabled and drops the focus out of the pane, and with
   // it every board shortcut, undo first.
   void nextTick(focusBody)

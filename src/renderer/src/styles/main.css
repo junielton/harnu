@@ -877,6 +877,45 @@ textarea,
 [data-canvas-only-arrows] .x6-widget-selection-inner {
   visibility: hidden;
 }
+/* The selection in the tokens of the theme (design.md §6, "The selection"). X6 loads its own
+   orange and blue at run time, so these name the host to win. The paddings keep each box's outer
+   edge, and with it the area that drags it, where the library's 2px line had it. */
+[data-testid='diagram-canvas-host'] .x6-widget-selection-box {
+  padding: 0 6px 6px 0;
+  border: 1px solid var(--color-accent);
+  box-shadow: none;
+}
+[data-testid='diagram-canvas-host'] .x6-widget-selection-inner {
+  padding: 0 14px 14px 0;
+  border: 1px dashed var(--color-accent-line);
+  box-shadow: none;
+}
+[data-testid='diagram-canvas-host'] .x6-widget-selection-rubberband {
+  background-color: var(--color-accent-soft);
+  border: 1px solid var(--color-accent-line);
+  opacity: 1;
+}
+[data-testid='diagram-canvas-host'] .x6-widget-transform {
+  border-color: transparent;
+}
+[data-testid='diagram-canvas-host'] .x6-widget-transform > div {
+  background-color: var(--color-bg);
+  border-color: var(--color-accent);
+}
+[data-testid='diagram-canvas-host'] .x6-widget-transform > div:hover {
+  background-color: var(--color-surface-2);
+}
+[data-testid='diagram-canvas-host']
+  .x6-widget-transform-active
+  > .x6-widget-transform-active-handle {
+  background-color: var(--color-accent);
+}
+/* The band of an arrow selected with other things: the third path of the arrow, under its line. */
+[data-testid='diagram-canvas-host'] .canvas-selected-arrow > path.canvas-select-band {
+  stroke: var(--color-accent-line);
+  stroke-width: 6px;
+  vector-effect: non-scaling-stroke;
+}
 /* A line is taken within 8px on each side, at any zoom. */
 [data-testid='diagram-canvas-host'] g.x6-edge > path[stroke='transparent'] {
   stroke-width: 16px;

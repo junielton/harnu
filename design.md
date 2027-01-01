@@ -574,6 +574,7 @@ fleet-wide like the sidebar itself.
 | `arrow-down`                             | Canvas properties panel → Layers: Send backward (T536 U4)                                                                                                                                                                                                              |
 | `arrow-up`                               | Canvas properties panel → Layers: Bring forward (T536 U4)                                                                                                                                                                                                              |
 | `align-horizontal-justify-center`        | Canvas properties panel → Actions: Automatic text place (arrow labels)                                                                                                                                                                                                 |
+| `network`                                | Canvas properties panel → Actions: Select connected                                                                                                                                                                                                                    |
 | `arrow-up-to-line`                       | Canvas properties panel → Layers: Bring to front (T536 U4)                                                                                                                                                                                                             |
 | `list-checks`                            | Guided walk pane — the pane header glyph and the empty state (§6 "Guided test walk"). Lucide `ListChecks` · "Test it" and "Test the whole mission" in the Mission dropdown (§6 "Mission dropdown" → Test it)                                                           |
 | `library`                                | Guided walk — the close-out's "Saved in Walks" card, the walk pane's header door, the Walks pane header and the "Walks" items of the dots of a tab strip and of the folder menu (S-4). Lucide `Library`                                                                |
@@ -6944,6 +6945,25 @@ is the contract for the pane and for `canvas-tools.ts`:
   removed when the stroke is cancelled and on release the marked cells are deleted. No new
   colour — the dimming is the whole treatment.
 
+**The selection.** What is selected is drawn in the tokens of the theme, never in the
+library's own colours, with no shadow. Lines are **screen pixels** at any zoom. The styles are
+in `main.css`: the elements are X6's.
+
+| What                                | Drawing                                                                 |
+| ----------------------------------- | ----------------------------------------------------------------------- |
+| Each selected shape                 | 1px solid `--accent`, 4px outside the shape                             |
+| The frame around them all           | 1px dashed `--accent-line`, 8px outside, no fill                        |
+| The box being dragged               | 1px solid `--accent-line`, `--accent-soft` fill                         |
+| Resize handles of one shape         | 10px, `--bg` fill, 1px `--accent`; hover `--surface-2`; held `--accent` |
+| An arrow selected with other things | its own line, unchanged, over a 6px band of `--accent-line`             |
+
+- The handles' own box draws no line: the shape's 1px line is the one line around it.
+- **The band** is a third path of every arrow (`.canvas-select-band`), first in its markup, so it
+  is under the line and the wide path that takes the pointer is untouched. It takes no pointer
+  and paints nothing until the class `.canvas-selected-arrow` is on the arrow's view. It is there with two or more
+  things selected. An arrow selected alone has its dots and no band. Like the Eraser's mark it is
+  not an edit: no undo step, and it is not in the file, a picture, an export or a copied image.
+
 Panning on a plain left drag is now the Hand tool's job (or `Space` held) rather than
 a held button; the right-button drag is kept so nobody loses the old habit.
 
@@ -7121,7 +7141,8 @@ none of it is saved or appears in a picture or an export.
 - **Selected arrow.** The line keeps its colour, width and motion. X6's box around it is hidden
   with CSS; its element stays, because the selection is read from it. A hollow dot sits exactly
   on each end, over the arrowhead: 8px across, `--bg` fill, 1.5px `--accent` stroke. With several
-  arrows selected each shows its end dots, and they cannot be dragged.
+  arrows selected each shows its end dots, and they cannot be dragged. With more
+  than one thing selected, each selected arrow also has the band of "The selection".
 - **Dot under the pointer.** An `--accent` circle 20px across at 35% opacity fades in behind it,
   120ms `--ease`.
 - **What a press takes** (Select, left button), in this order: an end dot of the selected arrow,
@@ -7658,8 +7679,9 @@ module. Absolute to the viewport, so it neither pans nor zooms.
 - **Mixed selection.** When the selected nodes disagree on a key, no option in that group
   is checked.
 - **Undo.** Each change is one undo step.
-- **Actions.** With exactly **one arrow** selected, the panel ends in an "Actions" group (see
-  "Arrow actions"), after the style groups.
+- **Actions.** With exactly **one arrow or one shape** selected (a frame is not a shape), the
+  panel ends in an "Actions" group (see "Panel actions"): after the style groups of an arrow,
+  after Layers for a shape.
 - **Narrow panes.** Below 184 + 200 = **384px** the panel collapses to a single 28px
   `palette` button in the panel's slot (`aria-expanded`) that opens the panel in place.
 - Every control is `@mousedown.stop @pointerdown.stop`, so it never starts a canvas gesture
@@ -7690,8 +7712,9 @@ label, `--text-4`). Component: `CanvasPropertiesPanel.vue`, over the pure
   one stacks at 1, in file order.
 - Every control is `@mousedown.stop @pointerdown.stop`, like the rest of the panel.
 
-**Arrow actions.** The last group of the Properties panel, headed "Actions" (Eyebrow label,
-`--text-4`), after the style groups of an arrow (and after Layers, once a shape has an action).
+**Panel actions.** The last group of the Properties panel, headed "Actions" (Eyebrow label,
+`--text-4`), after the style groups of an arrow and after Layers for a shape. It is there with
+exactly one arrow or one shape selected (not a frame), never with several things selected.
 24px action buttons like those of Layers, taken as data by the panel. A button that would do
 nothing is **disabled**: `--text-disabled`, no hover, native `disabled`.
 
@@ -7703,6 +7726,13 @@ nothing is **disabled**: `--text-disabled`, no hover, native `disabled`.
   step.
 - **Automatic text place** (`align-horizontal-justify-center`): gives the label back to the
   router by removing its stored place. Disabled when no place is stored. One undo step.
+- **Select connected** (`network`): selects every shape and arrow that can be reached from the
+  selected one, following arrows both ways. A shape holds only this button; an arrow has it last,
+  and the walk starts at both its ends, the arrow included. A frame is never selected and the walk
+  does not go through it: an arrow between a reached shape and a frame is selected, what is beyond
+  the frame is not, and standing inside a frame connects nothing. On a shape with no arrows it is
+  disabled, in the same place, with the tooltip "This shape has no arrows". Selecting is no
+  change: no undo step, nothing to save, and the view does not move. No shortcut.
 
 **Other edit gestures.** Double-click a node to rename it in place (an inline input over
 the node itself (on a box with an icon or a subtitle, see "Writing a box's name and

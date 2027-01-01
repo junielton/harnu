@@ -486,7 +486,9 @@
       "group": "Ações",
       "reverse": "Inverter seta",
       "reverseTaken": "Já existe uma seta no sentido contrário",
-      "autoTextPlace": "Posição automática do texto"
+      "autoTextPlace": "Posição automática do texto",
+      "selectConnected": "Selecionar conectados",
+      "selectConnectedNone": "Esta forma não tem setas"
     },
     "layers": {
       "group": "Camadas",

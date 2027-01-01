@@ -1,10 +1,11 @@
-import { Graph, ObjectExt, Shape, type Edge, Node } from '@antv/x6'
+import { Graph, ObjectExt, type Edge, Node, Shape } from '@antv/x6'
 import { Selection } from '@antv/x6-plugin-selection'
 import { History } from '@antv/x6-plugin-history'
 import { Transform } from '@antv/x6-plugin-transform'
 import { Snapline } from '@antv/x6-plugin-snapline'
 import type { CanvasDocument, CanvasNode } from '../../../../main/canvas-core'
 import { readCanvasPath } from '../../../../main/canvas-path'
+import { ARROW_MARKUP, installSelectedArrowBands } from './canvas-selected-arrows'
 import {
   BOX_CELL_SHAPE,
   CANVAS_DERIVED_CHANGE,
@@ -180,6 +181,7 @@ export function registerCanvasHtmlShapes(): void {
  * (`interacting`), and a drag of a selection that holds it leaves it where it is.
  */
 export function registerCanvasLookShapes(): void {
+  Shape.Edge.config({ markup: ARROW_MARKUP })
   Graph.registerNode(BOX_CELL_SHAPE, { markup: PLAIN_BOX_MARKUP, attrs: PLAIN_BOX_ATTRS }, true)
   const frame = Graph.registerNode(
     FRAME_CELL_SHAPE,
@@ -364,6 +366,7 @@ export function createCanvasGraph(opts: CreateCanvasGraphOptions): Graph {
   )
   graph.use(new Snapline({ enabled: true, sharp: true }))
   installCanvasRouting(graph)
+  if (editable) installSelectedArrowBands(graph)
 
   return graph
 }

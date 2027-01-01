@@ -1,6 +1,6 @@
 import type { Component } from 'vue'
 import type { Cell, Edge } from '@antv/x6'
-import { AlignHorizontalJustifyCenter, ArrowLeftRight } from '@lucide/vue'
+import { AlignHorizontalJustifyCenter, ArrowLeftRight, Network } from '@lucide/vue'
 import {
   changePath,
   mergeCanvasPath,
@@ -8,15 +8,17 @@ import {
   reverseArrow,
   type CanvasPathPatch
 } from '../../../../main/canvas-path'
+import { connectedTo } from './canvas-connected'
+import { isCanvasFrame } from './canvas-graph'
 import { LINE_KINDS } from './canvas-line'
 import { EDGE_STYLE_KIND, mergeCanvasStyle, readCanvasStyle } from './canvas-style'
 
 /**
- * What the operator can do to an arrow besides styling it (design.md §6, "Arrow actions"):
- * the buttons of the Properties panel's last group, as data, and the changes behind them.
+ * What the operator can do with an arrow or a shape besides styling it (design.md §6, "Panel
+ * actions"): the buttons of the Properties panel's last group, as data, and what they do.
  */
 export interface CanvasAction {
-  id: 'reverse' | 'auto-text-place'
+  id: 'reverse' | 'auto-text-place' | 'select-connected'
   /** i18n key of the button's name and tooltip. */
   label: string
   /** i18n key of a tooltip that says why it is disabled. */
@@ -133,17 +135,49 @@ function reverseEdge(edge: Edge): void {
   })
 }
 
-/** The one arrow the actions are for: they need exactly one selected. */
-function only(cells: readonly Cell[]): Edge | null {
+/** The one shape or arrow the actions are for: they need exactly one selected, and no frame. */
+function only(cells: readonly Cell[]): Cell | null {
   const [cell, more] = cells
-  return cell?.isEdge() && !more ? cell : null
+  return cell && !more && !isCanvasFrame(cell) ? cell : null
 }
 
-export function arrowActions(cells: readonly Cell[]): CanvasAction[] {
-  const edge = only(cells)
-  if (!edge) return []
-  const loop = edge.getSourceCellId() === edge.getTargetCellId()
-  const taken = !loop && hasOpposite(edge)
+/** Every shape and arrow reachable from `cell`, itself included. */
+function connected(cell: Cell): string[] {
+  const shapes = (cell.model?.getNodes() ?? []).filter((node) => !isCanvasFrame(node))
+  const arrows = (cell.model?.getEdges() ?? []).map((edge) => ({
+    id: edge.id,
+    source: edge.getSourceCellId(),
+    target: edge.getTargetCellId()
+  }))
+  return connectedTo(
+    shapes.map((node) => node.id),
+    arrows,
+    cell.id
+  )
+}
+
+export function canvasActions(cells: readonly Cell[]): CanvasAction[] {
+  const cell = only(cells)
+  if (!cell) return []
+  const select: CanvasAction = {
+    id: 'select-connected',
+    label: 'diagramPane.actions.selectConnected',
+    icon: Network,
+    disabled: false
+  }
+  if (!cell.isEdge()) {
+    // A shape with no arrows reaches only itself.
+    const alone = connected(cell).length === 1
+    return [
+      {
+        ...select,
+        ...(alone ? { hint: 'diagramPane.actions.selectConnectedNone' } : {}),
+        disabled: alone
+      }
+    ]
+  }
+  const loop = cell.getSourceCellId() === cell.getTargetCellId()
+  const taken = !loop && hasOpposite(cell)
   return [
     {
       id: 'reverse',
@@ -156,14 +190,21 @@ export function arrowActions(cells: readonly Cell[]): CanvasAction[] {
       id: 'auto-text-place',
       label: 'diagramPane.actions.autoTextPlace',
       icon: AlignHorizontalJustifyCenter,
-      disabled: readCanvasPath(propsOf(edge)).labelAt === undefined
-    }
+      disabled: readCanvasPath(propsOf(cell)).labelAt === undefined
+    },
+    select
   ]
 }
 
-export function runArrowAction(cells: readonly Cell[], id: CanvasAction['id']): void {
-  const edge = only(cells)
-  if (!edge) return
-  if (id === 'auto-text-place') setLabelPlace(edge, null)
-  else if (!hasOpposite(edge)) reverseEdge(edge)
+export function runCanvasAction(
+  cells: readonly Cell[],
+  id: CanvasAction['id'],
+  selectOnly: (ids: string[]) => void
+): void {
+  const cell = only(cells)
+  if (!cell) return
+  if (id === 'select-connected') selectOnly(connected(cell))
+  else if (!cell.isEdge()) return
+  else if (id === 'auto-text-place') setLabelPlace(cell, null)
+  else if (!hasOpposite(cell)) reverseEdge(cell)
 }
