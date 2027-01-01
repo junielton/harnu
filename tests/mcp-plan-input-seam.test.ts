@@ -132,6 +132,11 @@ const CATALOG_ARGS: Record<string, Record<string, unknown>> = {
     path: `${ALLOWED}/.harnu/out/canvas/board.harnucanvas.json`,
     ids: ['n-7f3a']
   },
+  read_canvas: {
+    folder: ALLOWED,
+    path: `${ALLOWED}/.harnu/out/canvas/board.harnucanvas.json`,
+    ids: ['n-7f3a']
+  },
   export_canvas: {
     folder: ALLOWED,
     path: `${ALLOWED}/.harnu/out/canvas/board.harnucanvas.json`,
