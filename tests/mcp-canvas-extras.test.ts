@@ -245,8 +245,12 @@ describe('writes a card', () => {
   })
 
   it('the name, the subtitle, the place and the style of their box stay open', async () => {
-    await ok([{ op: 'update_node', id: 'theirs', label: 'renamed', x: 40, style: null }])
-    expect(nodeOn('theirs')).toMatchObject({ label: 'renamed', x: 40, props: THEIRS })
+    await ok([{ op: 'update_node', id: 'theirs', label: 'renamed', x: 40, style: { tone: 'red' } }])
+    expect(nodeOn('theirs')).toMatchObject({
+      label: 'renamed',
+      x: 40,
+      props: { ...THEIRS, style: { tone: 'red' } }
+    })
   })
 })
 

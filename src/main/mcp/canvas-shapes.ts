@@ -212,7 +212,7 @@ export const CANVAS_BUILTIN_SHAPES: readonly CanvasShapeSpec[] = [
   {
     name: 'box',
     description:
-      'Rounded rectangle with a label. The default. props.subtitle is a second, smaller line; props.icon is one of `icons` (beside the text under 120px high, above it from 120px).',
+      'Rounded rectangle with a label. The default. props.subtitle is a second, smaller line; props.icon is one of `icons` (beside the text under 120px high, above it from 120px). Only a box also takes a text, links and a planned model, with the op fields `addText`, `replaceText`, `links` and `run`.',
     defaultSize: DEFAULT_FRAMED_SIZE,
     props: ['subtitle', 'icon'],
     style: styleOf(...BOX_STYLE_KEYS),

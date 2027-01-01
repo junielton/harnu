@@ -63,10 +63,21 @@ import {
 } from './canvas-shapes'
 import { buildCardAssetFilename, resolveCardAssetSource } from '../roadmap-core'
 import {
+  BOX_EXTRA_FIELD_HINTS,
+  BOX_EXTRA_FIELDS,
+  BOX_EXTRA_KEYS,
+  hasBoxRow,
+  holdsOperatorContent,
+  leastRowWidth,
+  ROW_HEIGHT,
+  writeBoxExtras
+} from '../../shared/canvas-box-extras'
+import {
   fullLayout,
   makeRoom,
   nodeSize,
   overlapsOf,
+  smallTextWidth,
   type LayoutBoard,
   type LayoutMode,
   type LayoutNode,
@@ -121,6 +132,7 @@ export type CanvasVerbCode =
   | 'ID_MINT_FAILED'
   | 'SOURCE_NOT_IMAGE'
   | 'SOURCE_NOT_ALLOWED'
+  | 'OPERATOR_OWNED'
 
 /**
  * U1's document-level codes → the verb's. Kept as one exhaustive table so a
@@ -302,6 +314,8 @@ export interface AppliedCanvasOp {
   /** `clear` only: how much of the agent's own drawing was removed. */
   removedNodes?: number
   removedEdges?: number
+  /** `clear` only: boxes left because they hold something of the operator's. */
+  kept?: string[]
 }
 
 export type ApplyCanvasOpsResult =
@@ -339,6 +353,38 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
 }
 
+/** The node shape that takes a text, links and a planned model. */
+const CANVAS_BOX_SHAPE = 'box'
+
+const holdsTheirExtras = (node: CanvasNode): boolean =>
+  node.shape === CANVAS_BOX_SHAPE && holdsOperatorContent(node.props)
+
+/** The four fields of `add_node` / `update_node` that write a box's extras, applied to `props`. */
+function applyBoxFields(
+  shape: string,
+  raw: Record<string, unknown>,
+  props: Record<string, unknown> | undefined,
+  at: string
+): { props: Record<string, unknown> | undefined } | CanvasVerbErr {
+  const sent = BOX_EXTRA_FIELDS.filter((k) => raw[k] !== undefined)
+  if (sent.length === 0) return { props }
+  if (shape !== CANVAS_BOX_SHAPE) {
+    return deny(
+      'BAD_ARGS',
+      `${at}: only a ${CANVAS_BOX_SHAPE} takes ${sent.map((k) => JSON.stringify(k)).join(', ')} — this is a ${shape}`
+    )
+  }
+  const written = writeBoxExtras(props, raw)
+  if (!written.ok) return deny(written.code, `${at}: ${written.error}`)
+  return { props: written.props }
+}
+
+/** The least width the row of a box's extras needs, estimated. */
+const rowWidth = (props: Record<string, unknown> | undefined): number =>
+  leastRowWidth(props, smallTextWidth)
+
+const NO_BY = `"by" is stamped by the server — send ${BOX_EXTRA_FIELDS.map((k) => JSON.stringify(k)).join(', ')} without it`
+
 /** The keys each op declares. Anything else on the op object is `BAD_ARGS` —
  *  a typo'd field must not be silently ignored, or the agent believes it set
  *  something it did not. */
@@ -354,10 +400,23 @@ const OP_KEYS: Record<CanvasOpName, readonly string[]> = {
     'label',
     'props',
     'style',
-    'zIndex'
+    'zIndex',
+    ...BOX_EXTRA_FIELDS
   ],
   add_edge: ['op', 'source', 'target', 'label', 'router', 'style', 'path'],
-  update_node: ['op', 'id', 'x', 'y', 'width', 'height', 'label', 'props', 'style', 'zIndex'],
+  update_node: [
+    'op',
+    'id',
+    'x',
+    'y',
+    'width',
+    'height',
+    'label',
+    'props',
+    'style',
+    'zIndex',
+    ...BOX_EXTRA_FIELDS
+  ],
   update_edge: ['op', 'id', 'source', 'target', 'label', 'router', 'style', 'path'],
   remove_node: ['op', 'id'],
   remove_edge: ['op', 'id'],
@@ -427,6 +486,13 @@ function checkProps(
       'BAD_PROPS',
       `${at}: "style" is not a prop — set it with the "style" field, which merges per key`
     )
+  }
+  if ('by' in props) return deny('BAD_PROPS', `${at}: ${NO_BY}`)
+  if (spec.name === CANVAS_BOX_SHAPE) {
+    const own = BOX_EXTRA_KEYS.find((k) => k in props)
+    if (own) {
+      return deny('BAD_PROPS', `${at}: "${own}" is not a prop — ${BOX_EXTRA_FIELD_HINTS[own]}`)
+    }
   }
   const undeclared = Object.keys(props).filter((k) => !spec.props.includes(k))
   if (undeclared.length > 0) {
@@ -823,6 +889,7 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
         `${at}: "origin" is stamped by the server — this verb always writes origin "agent", and a caller-supplied origin is refused rather than overwritten`
       )
     }
+    if ('by' in raw) return deny('BAD_PROPS', `${at}: ${NO_BY}`)
     const declared = OP_KEYS[name]
     const stray = Object.keys(raw).filter((k) => !declared.includes(k))
     if (stray.length > 0) {
@@ -891,6 +958,9 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
           if (isErr(checked)) return checked
           props = mergeNodeStyle(props, checked.style)
         }
+        const extras = applyBoxFields(spec.name, raw, props, at)
+        if (isErr(extras)) return extras
+        props = extras.props
         let zIndex: number | undefined
         if (raw.zIndex !== undefined) {
           const checked = checkZIndex(raw.zIndex, at, false)
@@ -919,7 +989,8 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
               fontSize: (props?.style as { fontSize?: string } | undefined)?.fontSize,
               width: raw.width as number | undefined,
               height: raw.height as number | undefined,
-              defaultSize: spec.defaultSize
+              defaultSize: spec.defaultSize,
+              row: spec.name === CANVAS_BOX_SHAPE ? rowWidth(props) : 0
             })
           }
         }
@@ -987,9 +1058,18 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
         }
         const idx = nodes.findIndex((n) => n.id === id)
         if (idx < 0) return deny('UNKNOWN_ID', `${at}: no node ${JSON.stringify(id)}`)
-        const touched = ['x', 'y', 'width', 'height', 'label', 'props', 'style', 'zIndex'].filter(
-          (k) => raw[k] !== undefined
-        )
+        const fields = [
+          'x',
+          'y',
+          'width',
+          'height',
+          'label',
+          'props',
+          'style',
+          'zIndex',
+          ...BOX_EXTRA_FIELDS
+        ]
+        const touched = fields.filter((k) => raw[k] !== undefined)
         if (touched.length === 0) {
           return deny('BAD_ARGS', `${at}: update_node needs at least one field to change`)
         }
@@ -1026,12 +1106,15 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
             if (isErr(checked)) return checked
             // `props` REPLACES rather than merges: a merge has no way to express
             // "remove this key", and a silent merge is how stale props outlive
-            // the shape that read them. The one thing it keeps is `style`, which
-            // is not a prop: the `style` field is its only writer (T536 U3).
-            const oldStyle = node.props?.style
-            props = oldStyle === undefined ? checked.props : { ...checked.props, style: oldStyle }
+            // the shape that read them. What it keeps is what is not a prop:
+            // `style` (T536 U3) and a box's extras, each written by fields of its own.
+            const kept = ['style', ...BOX_EXTRA_KEYS].flatMap((k) =>
+              node.props?.[k] === undefined ? [] : [[k, node.props[k]]]
+            )
+            const replaced = { ...checked.props, ...Object.fromEntries(kept) }
+            props = replaced
             if (isFrame(node)) {
-              const framed = checkAround(aroundIds(props.around), nodes, node.id, at)
+              const framed = checkAround(aroundIds(replaced.around), nodes, node.id, at)
               if (isErr(framed)) return framed
               props = { ...props, around: framed.around }
             }
@@ -1043,6 +1126,13 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
             props = mergeNodeStyle(props, checked.style)
             propsChanged = true
           }
+        }
+        const extraFields = BOX_EXTRA_FIELDS.some((k) => raw[k] !== undefined)
+        if (extraFields) {
+          const extras = applyBoxFields(node.shape, raw, props, at)
+          if (isErr(extras)) return extras
+          props = extras.props
+          propsChanged = true
         }
         const next: CanvasNode = {
           ...node,
@@ -1062,6 +1152,16 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
         if (propsChanged) {
           if (props === undefined) delete next.props
           else next.props = props
+        }
+        // Only a call that writes extras sizes for their row: the first one makes the box a
+        // row higher, and any one of them may need it wider. A size the caller gave stays.
+        if (extraFields) {
+          const size = specFor(node.shape)?.defaultSize ?? { width: 0, height: 0 }
+          if (raw.height === undefined && !hasBoxRow(node.props) && hasBoxRow(next.props)) {
+            next.height = (node.height ?? size.height) + ROW_HEIGHT
+          }
+          const least = Math.ceil(rowWidth(next.props) / 2) * 2
+          if (raw.width === undefined && least > (next.width ?? size.width)) next.width = least
         }
         nodes[idx] = next
         applied.push({ op: name, id })
@@ -1140,6 +1240,12 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
         }
         const idx = nodes.findIndex((n) => n.id === id)
         if (idx < 0) return deny('UNKNOWN_ID', `${at}: no node ${JSON.stringify(id)}`)
+        if (holdsTheirExtras(nodes[idx])) {
+          return deny(
+            'OPERATOR_OWNED',
+            `${at}: node ${JSON.stringify(id)} holds a text, a link or a model of the operator's, so a session cannot remove it`
+          )
+        }
         nodes.splice(idx, 1)
         // CASCADE (§8.2): every edge touching the node goes with it, whatever
         // its origin. An edge cannot outlive its endpoint — a dangling edge is
@@ -1175,7 +1281,9 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
         // empty canvas writes to a new `path`.
         const beforeNodes = nodes.length
         const beforeEdges = edges.length
-        const kept = nodes.filter((n) => n.origin !== 'agent')
+        // A box holding something of the operator's stays too, whoever drew it.
+        const theirs = nodes.filter(holdsTheirExtras).map((n) => n.id)
+        const kept = nodes.filter((n) => n.origin !== 'agent' || holdsTheirExtras(n))
         const keptIds = new Set(kept.map((n) => n.id))
         nodes.splice(0, nodes.length, ...kept)
         // An operator edge whose endpoint was one of the agent's nodes cannot
@@ -1187,7 +1295,8 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
         applied.push({
           op: name,
           removedNodes: beforeNodes - nodes.length,
-          removedEdges: beforeEdges - edges.length
+          removedEdges: beforeEdges - edges.length,
+          ...(theirs.length === 0 ? {} : { kept: theirs })
         })
         break
       }
