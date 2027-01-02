@@ -971,6 +971,158 @@ describe('one lookup that fails after a gap', () => {
     await vi.waitFor(() => expect(updates().map((u) => u.threadId)).toContain(left))
   })
 
+  it('the turns of one that works: the row goes there, not to one whose turn is over, and stays', async () => {
+    await launch()
+    const [over, works] = [idAt(NEW, 1), idAt(NEW, 2)]
+    const fails = failing('thread/turns/list', works)
+    await gap(() => {
+      open[over] = { turnAt: Date.now() + 5 * NEW, reviewer: 'user' }
+      open[works] = { status: ACTIVE, turnAt: Date.now() + NEW, reviewer: 'user' }
+    })
+    expect(boundTo()).toEqual(['thr-1', works])
+    fails.clear()
+    await deliver(works)
+    await tick(20)
+    expect(boundTo()).toEqual(['thr-1', works])
+    // The terminal may be on the other after all: its next turn says so.
+    open[over].status = ACTIVE
+    s.startTurn(over, 'n1')
+    await vi.waitFor(() => expect(boundTo()).toEqual(['thr-1', works, over]))
+  })
+
+  it.each([
+    ['began last, it gets the row', 9 * NEW, true],
+    ['began first, the row stays and was not left', NEW, false]
+  ])('the turns of one that works, asked again: %s', async (_, at, moves) => {
+    await launch()
+    const [first, works] = [idAt(NEW, 1), idAt(NEW, 2)]
+    const fails = failing('thread/turns/list', works)
+    await gap(() => {
+      open[first] = { status: ACTIVE, turnAt: Date.now() + 5 * NEW, reviewer: 'user' }
+      open[works] = { status: ACTIVE, turnAt: Date.now() + at, reviewer: 'user' }
+    })
+    const given = (): unknown[] => updates().filter((u) => u.threadId === works)
+    expect(boundTo()).toEqual(['thr-1', first])
+    // Codex still cannot say it.
+    await deliver(first)
+    await tick(20)
+    expect(boundTo()).toEqual(['thr-1', first])
+    fails.clear()
+    const before = sent('thread/loaded/list').length
+    await deliver(first)
+    await vi.waitFor(() => expect(sent('thread/loaded/list').length).toBeGreaterThan(before))
+    await tick(20)
+    expect(boundTo()).toEqual(['thr-1', first, ...(moves ? [works] : [])])
+    expect(left()).toEqual([])
+    // What the operator chose there meanwhile stays.
+    expect(given()).toHaveLength(1)
+  })
+
+  it('Codex never says when a running one began: its next turn takes the row, a question of it does not', async () => {
+    await launch()
+    const [first, works, quiet] = [idAt(NEW, 1), idAt(NEW, 2), idAt(NEW, 3)]
+    failing('thread/turns/list', works)
+    await gap(() => {
+      open[first] = { status: ACTIVE, turnAt: Date.now() + 5 * NEW, reviewer: 'user' }
+      open[works] = { status: ACTIVE, turnAt: Date.now() + NEW, reviewer: 'user' }
+      open[quiet] = { reviewer: 'user' }
+    })
+    s.status(works, 'active', ['waitingOnApproval'])
+    await tick(20)
+    s.status(works, 'active')
+    await tick(20)
+    expect(boundTo()).toEqual(['thr-1', first])
+    // A question and the end at once, while Harnu looks because of the question.
+    open[works].status = IDLE
+    s.status(works, 'active', ['waitingOnApproval'])
+    s.status(works, 'idle')
+    await tick(20)
+    expect(boundTo()).toEqual(['thr-1', first])
+    open[works].status = ACTIVE
+    s.startTurn(works, 'n1')
+    await tick()
+    expect(boundTo()).toEqual(['thr-1', first, works])
+    await tick(20)
+    expect(boundTo()).toEqual(['thr-1', first, works])
+    // The terminal goes on to another: what the one it left does then moves nothing.
+    s.startTurn(quiet, 'n2')
+    s.endTurn(works, 'n1')
+    s.startTurn(works, 'n3')
+    await tick(20)
+    expect(boundTo()).toEqual(['thr-1', first, works, quiet])
+  })
+
+  describe('with a clock that stands still', () => {
+    let at: number
+    beforeEach(() => {
+      at = Math.floor(Date.now() / 1000) * 1000 + 500
+      vi.spyOn(Date, 'now').mockImplementation(() => at)
+    })
+    afterEach(() => vi.mocked(Date.now).mockRestore())
+
+    it('the row’s turn began in the second of the loss: one Codex cannot time does not take it later', async () => {
+      await launch()
+      const [first, works] = [idAt(NEW, 1), idAt(NEW, 2)]
+      failing('thread/turns/list', works)
+      await gap(() => {
+        open[first] = { status: ACTIVE, turnAt: at, reviewer: 'user' }
+        open[works] = { status: ACTIVE, turnAt: at, reviewer: 'user' }
+      })
+      expect(boundTo()).toEqual(['thr-1', first])
+      at += 10_000
+      await deliver(first)
+      await tick(20)
+      expect(boundTo()).toEqual(['thr-1', first])
+    })
+
+    it('one that works has the row, and Codex can say later when another’s turn was: the row stays', async () => {
+      await launch()
+      const [over, works] = [idAt(NEW, 1), idAt(NEW, 2)]
+      const fails = failing('thread/turns/list', over, works)
+      await gap(() => {
+        open[over] = { turnAt: at + 5000, reviewer: 'user' }
+        open[works] = { status: ACTIVE, turnAt: at + 5000, reviewer: 'user' }
+        at += 10_000
+      })
+      expect(boundTo()).toEqual(['thr-1', works])
+      fails.delete(over)
+      const asked = (): number =>
+        sent('thread/turns/list').filter((p) => p.threadId === over).length
+      const before = asked()
+      await deliver(works)
+      await vi.waitFor(() => expect(asked()).toBeGreaterThan(before))
+      await tick(20)
+      expect(boundTo()).toEqual(['thr-1', works])
+    })
+  })
+
+  it.each([
+    ['that runs', false],
+    ['whose turn ended', true]
+  ])(
+    'a conversation that is heard settles it: one Codex could not time, %s, takes no row after that',
+    async (_, ended) => {
+      await launch()
+      const [first, works, next] = [idAt(NEW, 1), idAt(NEW, 2), idAt(NEW, 3)]
+      failing('thread/turns/list', works)
+      await gap(() => {
+        open[first] = { status: ACTIVE, turnAt: Date.now() + 5 * NEW, reviewer: 'user' }
+        open[works] = { status: ACTIVE, turnAt: Date.now() + NEW, reviewer: 'user' }
+      })
+      if (ended) s.status(works, 'idle')
+      s.threadStarted(next)
+      await tick()
+      const moved = ['thr-1', first, next]
+      expect(boundTo()).toEqual(moved)
+      s.status(works, 'idle')
+      s.startTurn(works, 'n1')
+      await tick(20)
+      expect(boundTo()).toEqual(moved)
+      await gap(() => undefined)
+      expect(boundTo()).toEqual(moved)
+    }
+  )
+
   it('the turns of the only one that works: the row goes there', async () => {
     await launch()
     const id = idAt(NEW)

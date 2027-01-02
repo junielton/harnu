@@ -6,7 +6,8 @@
  * comments above a removed key, and rewrites an inline table (`evals/t545-codex/settings.mjs`, checks W).
  *
  * Codex checks the type of every key below (checks C), so each is one it knows. A text that can be long
- * or private, such as `developer_instructions`, is not among them.
+ * or private, such as `developer_instructions`, is not among them. A switch that Codex has on when nobody
+ * sets it says so with `default` (read in the source of 0.180.0); the others are off then.
  */
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -46,7 +47,7 @@ export const CODEX_KNOWN_KEYS: readonly ConfigKeyDef[] = [
     type: 'select',
     options: choices('save-all', 'none')
   }),
-  key({ path: 'check_for_update_on_startup', group: 'general', type: 'toggle' }),
+  key({ path: 'check_for_update_on_startup', group: 'general', type: 'toggle', default: true }),
   key({
     path: 'approval_policy',
     group: 'permissions',
@@ -100,7 +101,7 @@ export const CODEX_KNOWN_KEYS: readonly ConfigKeyDef[] = [
     options: choices('disabled', 'cached', 'indexed', 'live')
   }),
   key({ path: 'hide_agent_reasoning', group: 'interface', type: 'toggle' }),
-  key({ path: 'tui.notifications', group: 'interface', type: 'toggle' }),
+  key({ path: 'tui.notifications', group: 'interface', type: 'toggle', default: true }),
   key({
     path: 'tui.alternate_screen',
     group: 'interface',

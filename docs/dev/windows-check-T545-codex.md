@@ -12,7 +12,7 @@ two parts, and neither starts a Codex session:
 - **The refusal** (W-4 to W-7): that Harnu says it, and really leaves `codex` alone.
 
 Only the way in, in about 5 minutes and without Python or the Build Tools: in W-1, run
-`npm.cmd ci --ignore-scripts` in place of the last line, skip the build, do W-2 and W-3, then the undo.
+`git checkout integration/T545-track-f; npm.cmd ci --ignore-scripts` in place of the last line, skip the build, do W-2 and W-3, then the undo.
 
 ## Not verified on Windows
 

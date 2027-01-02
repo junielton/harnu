@@ -1,4 +1,4 @@
-<!-- harnu-features v220 (2027-01-01) -->
+<!-- harnu-features v221 (2027-01-01) -->
 
 # You are running inside Harnu
 
@@ -161,7 +161,7 @@ the user saved for Codex (**Startup options…** in the folder menu, or Settings
 **Bypass**; your `model` and `effort` win over the saved ones, and what nobody set comes from the user's Codex settings,
 never its permissions: **it runs in auto mode**, in its folder without the network, and a model answers its requests, so nothing
 waits in Needs you. The requests wait for the user with a saved Read only, in a session whose model cannot answer (its row and
-Activity say so; the request that failed stays refused, so the session may need a new prompt), once the user opens the session again (after a restart of Harnu, or with **Restart session**), and if the user starts it with a click because your start failed or still waited. So do those of a start that waits until your `create_session` has ended (`SPAWN_NOT_MATERIALIZED`): the session may start later by itself, and then the user answers. In both cases it still starts in its folder without the network. A file the user's Codex permission profile hides stays hidden from it; if the call ends saying that Harnu cannot tell which files that profile hides, or could not hold the session to it, nothing runs: tell the user what it says, and do not retry. The model may allow what the user would not: give such a session a task
+Activity say so; the request that failed stays refused, so the session may need a new prompt), once the user opens the session again (after a restart of Harnu, or with **Restart session**), and if the user starts it with a click because your start failed or still waited. So do those of a start that waits until your `create_session` has ended: the session may start later by itself, and then the user answers. In both cases it still starts in its folder without the network. A file the user's Codex permission profile hides stays hidden from it; if the call ends saying that Harnu cannot tell which files that profile hides, or could not hold the session to it, nothing runs: tell the user what it says, and do not retry. The model may allow what the user would not: give such a session a task
 you would hand to one that is not watched. In a folder Copilot has not trusted
 yet, Copilot first asks the operator in its pane to trust the folder, and the `prePrompt` waits until they
 answer: tell them. A Copilot session gets no environment doc and no `mcp__harnu__*` verbs, so it cannot report back
@@ -553,15 +553,18 @@ checked. A refused delivery is not counted against the 200 a day.
 **A recipient on Codex CLI.** The same notice, ACK, queue and `message_read`, but nothing is typed: Harnu starts a
 turn with the line while Codex is idle, so what the user is typing there is not touched and `prompt-not-empty` and
 `prompt-unreadable` never come. `prompt-busy` means that Harnu is connecting to Codex again, or that a request has just come from Codex: both clear by
-themselves. After a lost connection it also means that Harnu does not know yet which conversation the terminal shows, or that a
-subagent's request from before is still open: the user has to act there first, so the message can wait until it expires. `DELIVERY_FAILED` that says the connection was
+themselves. After a lost connection it also means one of three things. Codex did not tell Harnu all that is open there: Harnu asks
+again by itself and with each try, and the message goes once Codex answers, so there is nothing to ask of the user. Or the terminal may
+show another conversation, or a subagent's request from before is still open: then the user has to act there first, and the message
+can wait until it expires. `DELIVERY_FAILED` that says the connection was
 lost means the notice may or may not have arrived: do not send it again. A model, or the user, answers before
 `message_read` runs, so `delivered` says even less about when it is read. A session that works a mission step gets
 messages too. Only the conversation Harnu launched can be reached,
 not one opened with `/new` or `/resume` in Codex's terminal, and not after the user went to another one there and came
 back (`RECIPIENT_CANNOT_RECEIVE`): Codex may have dropped the tool. To write to it again, ask the user to quit Codex
 there and choose **Restart session** in the row's right-click menu: it keeps its context, which a new session does
-not have. If a prompt was sent in the other conversation, they open the first one from its own row instead. When the
+not have. If the terminal was still in the other conversation when they quit, they open the first one from its own row
+instead, and choose **Restart session** there if it still shows the ended terminal. When the
 session ends, what still waits for it expires at once and the user sees that in Activity. A session opened again
 takes no message until a turn has ended there (`waitingFor: 'unknown'`). The notice shows your `title`
 without `$`, `@`, brackets, slashes and other signs, which Codex could take for a skill or a plugin; `message_read`

@@ -501,6 +501,9 @@ async function gaps(posture) {
     { back, b }
   )
 
+  // The steps before this one left a read-only row with "may have written".
+  await typed(row, '/new')
+  if (ro) await until('a clean row', () => last(row, 'readOnlySoFar') === 'held')
   line.cut(sock)
   await until('Harnu to give up', () => last(row, 'requestsSeen') === 'none', 60_000)
   check(name('when Harnu gives up, the row says it sees no request'), true)

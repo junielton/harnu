@@ -468,13 +468,15 @@ describe('a session whose requests a model answers', () => {
         metadata: { requestsAnsweredBy }
       } as AdapterEvent)
     const marks = (): object => {
-      const { autoMode, autoModeFailed, modelAnswers } = h.m.snapshot()[0] ?? {}
-      return { autoMode, autoModeFailed, modelAnswers }
+      const { autoMode, autoModeFailed, noReviewer, modelAnswers } = h.m.snapshot()[0] ?? {}
+      return { autoMode, autoModeFailed, noReviewer, modelAnswers }
     }
     says('auto')
     expect(marks()).toEqual({ autoMode: true })
     says('auto-failed')
     expect(marks()).toEqual({ autoModeFailed: true })
+    says('no-reviewer')
+    expect(marks()).toEqual({ noReviewer: true })
     says('model')
     expect(marks()).toEqual({ modelAnswers: true })
     says('operator')

@@ -30,6 +30,7 @@ import type {
   SessionRef,
   ToolGateReading
 } from '../../../shared/agent-adapter'
+import { adapterOwner, withOwner } from '../../monitor/stall-owner'
 import { CODEX_PROVIDER_ID } from './provider-id'
 import { noSuchReviewer, openedByHand, ownPolicy, reviewFailed, type AutoMode } from './auto-mode'
 import {
@@ -85,6 +86,9 @@ import {
   type SandboxToKeep,
   type SavedSettings
 } from './saved-settings'
+
+/** What holds Harnu up in a launch: the server's spawn, and the frame that carries the environment doc. */
+const LAUNCH_OWNER = adapterOwner(CODEX_PROVIDER_ID, 'launch')
 
 export interface CodexSessionDeps {
   servers: ServerPort
@@ -285,6 +289,12 @@ const FOLDER_ONLY: NonNullable<SandboxToKeep> = {
 const startedReadOnly = (sandbox: NonNullable<SandboxToKeep>): boolean =>
   Object.keys(sandbox).length === 1
 
+/** The conversation of an agent in which a model is to answer. `failed`: none does, from the start or since. */
+interface AgentsThread {
+  id: string
+  failed?: 'no-reviewer' | 'auto-failed'
+}
+
 interface ThreadAnswer {
   thread?: { id?: unknown; status?: unknown; parentThreadId?: unknown; forkedFromId?: unknown }
   approvalPolicy?: unknown
@@ -336,8 +346,7 @@ export function openCodexSession(
   /** The name Harnu gave a thread of `/new`, until its first prompt or the operator gives a better one. */
   let givenName: string | undefined
   let statusesHeard = 0
-  /** The conversation of an agent in which a model is to answer, and whether none could. */
-  let auto: { id: string; failed: boolean } | undefined
+  let auto: AgentsThread | undefined
   let handingOver = false
   /** What was last told of the guard hook. */
   let gated = false
@@ -362,6 +371,8 @@ export function openCodexSession(
   const ofAgent = req.unattended === true
   /** Other threads that wait for the operator. Codex sends a subagent's request once, not after a gap. */
   const askingElsewhere = new Set<string>()
+  /** thread → how often Codex told its status since the connection came: an answer asked for before is older. */
+  const statusesOf = new Map<unknown, number>()
   /** Called when a turn of the thread the terminal opened begins: nothing waits for the settings then. */
   let turnBegan: () => void = () => {}
   /** What the row was last told. A session opens with the operator answering, in its own sandbox. */
@@ -385,7 +396,9 @@ export function openCodexSession(
   /** When the terminal was last seen on the row's thread, in ms. */
   let seenAt = 0
   /** Threads opened in a gap, with Harnu's settings: the terminal may show one of them. */
-  const waiting = new Map<string, { thread: MissedThread; given: Given }>()
+  const waiting = new Map<string, { thread: MissedThread; given: Given; began?: number }>()
+  /** Running ones the row did not go to, as Codex did not say when their turn began: looked at again. */
+  const untimed = new Map<string, { thread: MissedThread; given: Given | undefined }>()
   /** Threads heard to start work while Harnu looks for what it missed. */
   let startedMeanwhile: Set<string> | undefined
   let acquired: Promise<unknown> = Promise.resolve()
@@ -414,6 +427,7 @@ export function openCodexSession(
       if (fold) lostAt ??= now()
       inDoubt = false
       askingElsewhere.clear()
+      statusesOf.clear()
       approvals.lost()
       follow.lost()
     },
@@ -448,12 +462,15 @@ export function openCodexSession(
   const follow = createThreadFollow({
     current: () => threadId as string,
     async read(id) {
+      const before = statusesOf.get(id)
       const thread = (await client.request<ThreadAnswer>('thread/read', { threadId: id }))?.thread
-      if (thread?.parentThreadId) noteAsking(id, thread.status)
+      if (thread?.parentThreadId && statusesOf.get(id) === before) noteAsking(id, thread.status)
       return thread
     },
     opened: (thread) => {
       waiting.clear()
+      for (const id of untimed.keys()) follow.claim(id)
+      untimed.clear()
       if (inDoubt) lostAt = undefined
       inDoubt = false
       moveTo(thread)
@@ -470,8 +487,10 @@ export function openCodexSession(
       void handOver(auto)
     }
     if (n.method === 'thread/status/changed') {
+      statusesOf.set(p.threadId, (statusesOf.get(p.threadId) ?? 0) + 1)
       noteAsking(p.threadId, p.status)
       if (isActive(p.status)) startsWork(p.threadId)
+      else stopsWork(p.threadId)
     }
     if (p.threadId !== threadId) return
     if (n.method === 'turn/started') {
@@ -509,14 +528,14 @@ export function openCodexSession(
   }
 
   /** The model could not answer: from the next turn on the operator does. */
-  async function handOver(of: { id: string; failed: boolean }): Promise<void> {
+  async function handOver(of: AgentsThread): Promise<void> {
     const { id } = of
     // After it failed there can be a model again only by the operator's choice.
     if (handingOver || (of.failed && told.requestsAnsweredBy !== 'model')) return
     handingOver = true
     try {
       await updateThreadSettings({ ...deps, socketPath }, id, ASKED)
-      of.failed = true
+      of.failed = 'auto-failed'
       if (fold && id === threadId) tellWhat({ requestsAnsweredBy: 'auto-failed' })
       if (silent || !deps.firstTime(id, 'review-failed')) return
       await deps.notice?.({
@@ -534,6 +553,25 @@ export function openCodexSession(
       if (!silent) deps.log.warn(`[codex] a model could not answer a request: ${reason(err)}`)
     } finally {
       handingOver = false
+    }
+  }
+
+  /** From the start the operator answers in a session an agent started: nothing was refused. */
+  async function tellNoReviewer(): Promise<void> {
+    try {
+      await deps.notice?.({
+        folderPath: req.cwd,
+        sessionId: row,
+        kind: 'warning',
+        title: 'No model can answer for a Codex CLI session',
+        description:
+          'An agent or an automation started it, and a model was to answer its requests. Codex CLI has none for it, so you answer them.',
+        titleKey: 'clients.notice.noReviewerTitle',
+        descriptionKey: 'clients.notice.noReviewerDescription',
+        params: { client: 'Codex CLI' }
+      })
+    } catch (err) {
+      deps.log.warn(`[codex] could not tell that the operator answers: ${reason(err)}`)
     }
   }
 
@@ -567,6 +605,17 @@ export function openCodexSession(
     if (typeof id !== 'string') return
     startedMeanwhile?.add(id)
     if (!goesOnIn(id) && id !== threadId) lookAgain([id])
+  }
+
+  /** A running one the row did not go to is over: the next turn there is one Harnu hears begin. */
+  function stopsWork(id: unknown): void {
+    const ran = untimed.get(id as string)
+    if (!ran?.given) return
+    untimed.delete(ran.thread.id)
+    // What was heard of it before, such as a question, was no new turn.
+    startedMeanwhile?.delete(ran.thread.id)
+    follow.claim(ran.thread.id)
+    waiting.set(ran.thread.id, { thread: ran.thread, given: ran.given })
   }
 
   /** The row goes to a thread that was found in a gap. False when it is none of them. */
@@ -777,7 +826,8 @@ export function openCodexSession(
   /**
    * What the terminal opened while the connection was down. Every thread of the operator's gets Harnu's
    * settings; which one the terminal shows, Codex does not say. The one whose turn began last in the gap
-   * is taken for it, and otherwise the row stays until one of them starts to work. What Codex does not
+   * is taken for it, one that runs before one whose turn is over when Codex does not say when it began, and
+   * otherwise the row stays until one of them starts to work. What Codex does not
    * say of one keeps nothing from the others, and is asked again: {@link lookAgain}. Such a one still gets
    * the operator to answer, unless it is known to be a subagent. One that Codex refuses the settings for
    * is in doubt too, until it takes them: a model can answer there. `quiet`: a look nothing gave cause for.
@@ -807,13 +857,14 @@ export function openCodexSession(
       if (silent) return
       unsure ||= seen.unsaid.length > 0
       for (const id of seen.unsaid) {
-        if (approvals.isChild(id) || stillGiven(had.get(id)?.given ?? unread.get(id))) continue
+        if (approvals.isChild(id) || follow.isSubagent(id)) continue
+        if (stillGiven(had.get(id)?.given ?? untimed.get(id)?.given ?? unread.get(id))) continue
         unread.set(id, sendSettings(id, 'unread', { quiet }))
       }
       const found = await Promise.all(
         seen.threads.map(async (thread) => {
           const { id } = thread
-          const before = stillGiven(had.get(id)?.given ?? unread.get(id))
+          const before = stillGiven(had.get(id)?.given ?? untimed.get(id)?.given ?? unread.get(id))
           let timed = true
           const began = await beganSince(thread, since, active).catch((err: unknown) => {
             unsaid(err)
@@ -844,13 +895,17 @@ export function openCodexSession(
           // One whose turn is known to have begun in the gap comes before one of which Codex said nothing.
           (a, b) => (b.began as number) - (a.began as number) || Number(b.timed) - Number(a.timed)
         )
-      // The row's own thread can have worked since.
-      const isLater = (began = 0): boolean => began >= inSeconds(seenAt)
-      const last = stays && isLater(worked[0]?.began) ? worked.shift() : undefined
+      // One that runs, though nobody knows since when, comes before one whose turn is over.
+      const runs = worked.findIndex((f) => !f.timed && isActive(f.thread.status))
+      if (runs > 0 && !isActive(worked[0].thread.status)) worked.unshift(...worked.splice(runs, 1))
+      // The row's own thread can have worked since. What an earlier look weighed already says nothing new.
+      const isLater = ({ thread: { id }, began = 0, timed }: (typeof worked)[number]): boolean =>
+        began >= inSeconds(seenAt) && began !== had.get(id)?.began && (timed || !untimed.has(id))
+      const last = stays && worked[0] && isLater(worked[0]) ? worked.shift() : undefined
       if (last) {
         waiting.delete(last.thread.id)
-        moveTo(last.thread, { given: last.given, began: last.began })
-      } else if (stays && !unsure && missed.length > 0) {
+        moveTo(last.thread, { given: last.given, began: last.timed ? last.began : now() })
+      } else if (stays && !unsure && missed.some((f) => !untimed.has(f.thread.id))) {
         // The session may have lost Harnu's tools there. In doubt a message waits, so Harnu asks again.
         tellLeft()
       }
@@ -858,11 +913,18 @@ export function openCodexSession(
       for (const f of unasked) f.given = sendSettings(f.thread.id, f.thread.kind, { quiet })
       // Of a thread the row does not go to, nobody looks who answered.
       if (unsure || unasked.length > 0) tellUnseen()
+      for (const f of missed) untimed.delete(f.thread.id)
       if (!stays) return
-      for (const { thread, given: sent } of missed) {
+      for (const f of missed) {
+        const { thread, given: sent, timed } = f
+        if (f === last) continue
         // One that works while the row goes to a later one was left by the terminal.
-        if (thread !== last?.thread && sent && !isActive(thread.status)) {
-          waiting.set(thread.id, { thread, given: sent })
+        if (!isActive(thread.status)) {
+          const began = timed ? f.began : undefined
+          if (sent) waiting.set(thread.id, { thread, given: sent, began })
+        } else if (!timed) {
+          follow.unclaim(thread.id)
+          untimed.set(thread.id, { thread, given: sent })
         }
       }
       for (const id of active) goesOnIn(id)
@@ -999,9 +1061,9 @@ export function openCodexSession(
 
   /** In the conversation an agent started a model is meant to answer, until it fails. */
   function answeredBy(model: boolean): (typeof told)['requestsAnsweredBy'] {
-    const failed = auto && auto.id === threadId ? auto.failed : undefined
-    if (model) return failed === false ? 'auto' : 'model'
-    return failed ? 'auto-failed' : 'operator'
+    const here = auto?.id === threadId ? auto : undefined
+    if (model) return here && !here.failed ? 'auto' : 'model'
+    return here?.failed ?? 'operator'
   }
 
   function tellWhat(current: Partial<typeof told>): void {
@@ -1568,7 +1630,9 @@ export function openCodexSession(
     if (resumeId === undefined) {
       const sentence = 'Codex CLI could not start a session.'
       const startWith = (settings: ThreadRequest): Promise<ThreadAnswer> =>
-        client.request<ThreadAnswer>('thread/start', threadStartParams(settings))
+        withOwner(LAUNCH_OWNER, 'job', () =>
+          client.request<ThreadAnswer>('thread/start', threadStartParams(settings))
+        )
       // An agent's prompt the operator started. Their own Ask keeps what their config adds to the folder.
       const ownFolderOnly = req.askedByAgent === true && req.posture === 'ask'
       const writes = mode || ownFolderOnly ? 'folder' : writesOf(req.posture)
@@ -1586,7 +1650,7 @@ export function openCodexSession(
       threadId = id
       if (mode) {
         chosen = true
-        auto = { id, failed: whoAnswers(answer) === 'operator' }
+        auto = { id, ...(whoAnswers(answer) === 'operator' ? { failed: 'no-reviewer' } : {}) }
       }
       // A thread Harnu starts opens in the terminal only once it has a name (F1 S1).
       await step('Codex CLI could not name the new session, so its terminal cannot open it.', () =>
@@ -1620,13 +1684,16 @@ export function openCodexSession(
   async function start(): Promise<string> {
     const mcpToken = req.mcp?.headers.Authorization?.replace(/^Bearer /, '')
     acquired = deps.servers.acquire(
-      codexServerSpec({
-        bin,
-        key,
-        cwd: req.cwd,
-        socketPath,
-        ...(mcpToken ? { mcpToken } : {})
-      }),
+      {
+        ...codexServerSpec({
+          bin,
+          key,
+          cwd: req.cwd,
+          socketPath,
+          ...(mcpToken ? { mcpToken } : {})
+        }),
+        owner: LAUNCH_OWNER
+      },
       row
     )
     await step(
@@ -1652,7 +1719,8 @@ export function openCodexSession(
       ...(readOnly ? [readOnlyHolds(head)] : [])
     ])
     fold = threadFold
-    if (auto) tellWhat({ requestsAnsweredBy: auto.failed ? 'auto-failed' : 'auto' })
+    if (auto) tellWhat({ requestsAnsweredBy: auto.failed ?? 'auto' })
+    if (auto?.failed) void tellNoReviewer()
     for (const run of held.splice(0)) run()
     void toolGate()
     return id

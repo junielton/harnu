@@ -4,6 +4,7 @@
  * unowned. A busy loop inside each owned segment must be attributed to that owner.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { EventEmitter } from 'node:events'
 import { request } from 'node:http'
 import { performance } from 'node:perf_hooks'
 
@@ -24,9 +25,10 @@ vi.mock('electron', () => ({ app: { getPath: () => '/ud', getVersion: () => '0.0
 import { adapterOwner, spans } from '../src/main/monitor/stall-owner'
 import { Server } from 'node:http'
 import { WebSocketServer } from 'ws'
+import { createServerPort } from '../src/main/server-port'
 import { guardVerdict } from '../src/main/providers/codex/guard'
 import { createCodexListing } from '../src/main/providers/codex/listing'
-import { createCodexRpcClient } from '../src/main/providers/codex/rpc-client'
+import { createCodexRpcClient, type CodexSocket } from '../src/main/providers/codex/rpc-client'
 import { codexHarness } from './helpers/codex-harness'
 import { refreshProviderSessions } from '../src/main/adapter-sessions'
 import {
@@ -277,6 +279,64 @@ describe('Codex work runs under adapter owners (T545 F11)', () => {
         return ['--no-alt-screen']
       }
     })
+    expect(t0).toBeGreaterThan(0)
+    expect(ownerSince(t0)).toBe('adapter:codex.launch')
+  })
+
+  it('starting the server of a launch is adapter:codex.launch, in the port that spawns it', async () => {
+    const { adapter, codex } = await codexHarness()
+    const acquire = vi.spyOn(codex.servers, 'acquire')
+    await adapter.launch({ harnuSessionId: 'row-1', cwd: '/work/example-web', posture: 'ask' })
+    const { owner } = acquire.mock.calls[0][0]
+    expect(owner).toBe('adapter:codex.launch')
+
+    const spawned = (ownerOfSpec?: string): Promise<number> =>
+      new Promise((resolve) => {
+        const port = createServerPort({
+          spawn: () => {
+            const t0 = performance.now()
+            busy(30)
+            resolve(t0)
+            return Object.assign(new EventEmitter(), { pid: 1 }) as never
+          },
+          exists: async () => false,
+          probe: () => new Promise(() => {}),
+          unlink: async () => {},
+          baseEnv: async () => ({}),
+          now: () => Date.now(),
+          killGroup: () => {},
+          log: { info: () => {}, warn: () => {}, error: () => {} }
+        })
+        const process = { command: 'x', args: [], cwd: '/', env: {}, secretEnv: [] }
+        const spec = {
+          key: 'k',
+          process,
+          socketPath: '/s',
+          ...(ownerOfSpec && { owner: ownerOfSpec })
+        }
+        void port.acquire(spec, 'h').catch(() => {})
+        close = async () => port.stopAllNow()
+      })
+    expect(ownerSince(await spawned(owner))).toBe('adapter:codex.launch')
+    expect(ownerSince(await spawned())).toBeNull()
+  })
+
+  it('so is what a launch sends to start the thread', async () => {
+    let t0 = 0
+    const openSocket = (path: string): CodexSocket => {
+      const socket = codex.openSocket(path)
+      const send = socket.send.bind(socket)
+      socket.send = (text) => {
+        if (text.includes('"thread/start"')) {
+          t0 = performance.now()
+          busy(30)
+        }
+        send(text)
+      }
+      return socket
+    }
+    const { adapter, codex } = await codexHarness({ openSocket })
+    await adapter.launch({ harnuSessionId: 'row-1', cwd: '/work/example-web', posture: 'ask' })
     expect(t0).toBeGreaterThan(0)
     expect(ownerSince(t0)).toBe('adapter:codex.launch')
   })

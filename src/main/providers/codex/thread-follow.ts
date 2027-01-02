@@ -49,6 +49,10 @@ export interface ThreadFollow {
   ): Promise<{ threads: MissedThread[]; unsaid: string[] }>
   /** The session has dealt with this thread. False when the terminal was seen on it meanwhile. */
   claim(threadId: string): boolean
+  /** It has not after all: the next look tells of it again. */
+  unclaim(threadId: string): void
+  /** Codex said once that it is a subagent's, which never changes. */
+  isSubagent(threadId: string): boolean
 }
 
 export interface MissedThread extends OpenedThread {
@@ -74,8 +78,15 @@ export function createThreadFollow(deps: {
   const own = new Map<string, number>()
   /** Every thread the terminal was seen on, or that the session claimed. */
   const known = new Set<string>()
-  /** Threads that are not the operator's: that never changes, so nothing is asked of them again. */
-  const others = new Set<string>()
+  /** Threads Codex made for itself and throws away: nothing is asked of them again. */
+  const throwaway = new Set<string>()
+  /** Read again after every lost connection, as one of them may wait for the operator by then. */
+  const subagents = new Set<string>()
+
+  function sort(id: string, thread: Obj): void {
+    if (thread.parentThreadId) subagents.add(id)
+    else if (thread.ephemeral === true) throwaway.add(id)
+  }
 
   function tell(thread: OpenedThread): void {
     known.add(deps.current())
@@ -97,7 +108,7 @@ export function createThreadFollow(deps: {
   async function missedOne(id: string, since: number): Promise<MissedThread | undefined> {
     const thread = obj(await deps.read(id))
     const isNew = (madeAt(id) ?? 0) >= since
-    if (!isOperators(thread)) others.add(id)
+    sort(id, thread)
     // Codex starts threads for itself too, and says so. One from before can have any source.
     if (!isOperators(thread) || (isNew && thread.threadSource !== 'user')) return undefined
     return {
@@ -115,7 +126,7 @@ export function createThreadFollow(deps: {
         const thread = obj(p.thread)
         const { id, status } = thread
         if (typeof id !== 'string') return
-        if (!isOperators(thread)) others.add(id)
+        sort(id, thread)
         if (thread.threadSource !== 'user' || !isOperators(thread)) return
         settled = ++heard
         tell({ id, kind: thread.forkedFromId ? 'forked' : 'new', status })
@@ -143,7 +154,7 @@ export function createThreadFollow(deps: {
       const unsaid: string[] = []
       const found = await Promise.all(
         open
-          .filter((id) => !others.has(id) && (!known.has(id) || again.has(id)))
+          .filter((id) => !throwaway.has(id) && (!known.has(id) || again.has(id)))
           .map((id) =>
             missedOne(id, since).catch((err: unknown) => {
               if (wasDropped(err)) throw err
@@ -158,6 +169,8 @@ export function createThreadFollow(deps: {
       if (known.has(threadId)) return false
       known.add(threadId)
       return true
-    }
+    },
+    unclaim: (threadId) => void known.delete(threadId),
+    isSubagent: (threadId) => subagents.has(threadId)
   }
 }

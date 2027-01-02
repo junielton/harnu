@@ -82,8 +82,10 @@ export function ownPolicy(answer: unknown): string {
 }
 
 /**
- * Whether the model gave no answer, so that Codex refused in its place. A refusal of the model's own says
- * how large the risk is.
+ * Whether the model gave no answer, so that Codex refused in its place. A refusal of the model's own always
+ * says how large the risk is: where the model leaves it out, Codex puts one in, `low` when the model answers
+ * with a score and else `high`. In the source of 0.180.0 (`guardian-reviewer`, `assessment.rs` and
+ * `completion.rs`) only a review that failed is `denied` without it.
  */
 export function reviewFailed({ method, params }: CodexNotification): boolean {
   if (method !== 'item/autoApprovalReview/completed') return false

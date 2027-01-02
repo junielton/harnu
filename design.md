@@ -10198,7 +10198,8 @@ entry is left out.
    that are on as clients. Informational, no action.
 
 A client that does not run on this system yet (BUG-43) is in none of these groups. It closes the client
-part of the menu as a row with no header: its name, its Experimental badge, and under them the sentence of
+part of the menu as a row with no header, under the menu separator when a group or a client still being checked
+is above it, so it does not read as the last of that group: its name, its Experimental badge, and under them the sentence of
 its Settings row (10.5px `--text-4`). No action.
 
 Esc or a click outside closes it. The menu runs nothing itself; the dialog that opens it asks main
@@ -10635,14 +10636,20 @@ it), no new token:
 - **No model could answer this session's requests, so you answer them from its next turn on.**
   (`sessionLimits.autoModeFailed`): an agent started the session, a model was to answer in it (Auto mode line,
   below), and it could not.
+- **No model can answer this session's requests, so you answer them.** (`sessionLimits.noReviewer`): in place of
+  the line above when Codex said so as the session started. The operator answers from the first request on.
 - **Harnu lost its connection to this session and no longer sees its requests.**
   (`sessionLimits.requestsUnseen`): Harnu gave up connecting again; the client's terminal may go on.
 - **Started read-only, but this conversation can write files.** (`sessionLimits.readOnlyCanWrite`): a
   session started read-only is in a conversation whose sandbox is not.
 - **Started read-only, but it may have written files before Harnu could limit it.**
   (`sessionLimits.readOnlyMayHaveWritten`): something ran, or may have run, in a conversation of its terminal
-  before Harnu's setting was there, or Harnu gave up connecting again. It stays until the terminal opens
-  another conversation. Not beside "can write files".
+  before Harnu's setting was there. It stays until the terminal opens another conversation. Not beside "can
+  write files".
+- **Started read-only, but Harnu can no longer limit it: it may have written files, and the next conversation
+  there can too.** (`sessionLimits.readOnlyNotLimited`): in place of the line above once Harnu gave up
+  connecting again. Harnu no longer hears of another conversation then, so it stays until the session is opened
+  again. Not beside "can write files".
 
 **Read-only line (T545 stp-10).** After the warnings, same size, in `--text-3`: a fact, so the row shows no
 triangle for it. **Read-only, but a saved "don't ask again" answer still lets its command run outside that

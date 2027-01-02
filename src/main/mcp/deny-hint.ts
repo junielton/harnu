@@ -701,7 +701,7 @@ function cannotReceive(client: string, why: string, at: string): SteerableDenial
     why: 'Harnu has no way to put a message into that session between its turns.'
   }
   const restart = {
-    do: `To go on with that session, ask the operator to quit ${client} there and choose Restart session in the row's right-click menu, then send the message again. If a prompt was sent in the other conversation, its row opens that one: they open the first conversation from its own row instead.`,
+    do: `To go on with that session, ask the operator to quit ${client} there and choose Restart session in the row's right-click menu, then send the message again. If the terminal was still in the other conversation when they quit, they open the first conversation from its own row instead, and choose Restart session there if it still shows the ended terminal.`,
     why: 'It keeps its context and is launched with the tool again. Only the operator can do it.'
   }
   const sentence: Record<string, string> = {

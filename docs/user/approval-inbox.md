@@ -264,12 +264,16 @@ setting, an OpenAI account does let a model answer.
 
 In a read-only session, such a message [can also write files](#what-a-read-only-session-keeps). What ran cannot be undone.
 
-The session's row warns you, usually before the message, but sometimes only while it runs, for example when Codex gives no answer and
-you send the message within 5 seconds. It says one of these:
+The session's row warns you. In the first case it does so only while the message runs, or after it ended if that was before Harnu connected
+again. In the other two it is usually before the message, but sometimes only while it runs, for example when Codex gives no answer and
+you send the message within 5 seconds. The row says one or more of these:
 
 - "A model may have answered this session's requests, not you."
 - "A model answers this session's requests, not you.", when Codex says that a model reviews them.
 - "Harnu lost its connection to this session and no longer sees its requests.", when Harnu cannot connect again.
+- In a read-only session, also where no model answers: "Started read-only, but it may have written files before Harnu could limit it.",
+  or "Started read-only, but this conversation can write files." [What a read-only session keeps](#what-a-read-only-session-keeps) says
+  when.
 
 If Codex lists a conversation but cannot say what it is, for example because its file is damaged, Harnu still has it ask you, from its
 next prompt on. Until Codex can say more, the row does not go there, so answer its requests in the terminal. In a read-only session
@@ -298,10 +302,14 @@ sandbox, so if your permission profile lists what Codex may read, that command c
 - **A saved Read only stays Read only.** If you saved that posture for the folder, or for all folders with no other one for this folder, the
   session changes no files, and you answer its requests, not a model. If the folder has **Bypass** saved and all folders have Read only, it is
   Read only too.
+- **A Read only saved on a repository does not reach its worktrees.** What you save counts for that exact folder, and a worktree is another
+  one, also one Harnu just made for a card. So an agent's session there starts in auto mode, and can write in the worktree. To keep agents'
+  sessions read-only there too, save **Read only** for all folders, in Settings → Startup. Claude Code's saved options work the same way.
 - **If no model can answer**, for example without an OpenAI account or because your organization does not allow it, the session asks you.
-  Often Harnu learns this only when the model fails for the first time: Codex refuses that one request, and you answer from the next
-  turn on. Harnu tells you once in Activity, and the row says "No model could answer this session's requests, so you answer them
-  from its next turn on." Harnu starts no turn for it, so if the session stopped over the refused request, tell it to go on. A
+  Sometimes Codex says so as the session starts: you answer from its first request on, and the row says "No model can answer this session's
+  requests, so you answer them." Often Harnu learns it only when the model fails for the first time: Codex refuses that one request, you
+  answer from the next turn on, and the row says "No model could answer this session's requests, so you answer them from its next turn on."
+  Either way Harnu tells you once in Activity. Harnu starts no turn for it, so if the session stopped over the refused request, tell it to go on. A
   subagent that was already running keeps the model until its turn ends.
 - **When you start it, you answer.** That is so with a card's **Dispatch** button, and with a click on the row of an agent's session
   that never started, for example because Codex did not trust its folder. The session still works in its folder without the network,
@@ -353,7 +361,7 @@ conversation was saved with, so it can write if they let it. That is so for a pr
 connection to Codex, one that is faster than Harnu, or one for which Codex did not take Harnu's setting. Harnu cannot prevent this. The row then says "Started read-only, but it
 may have written files before Harnu could limit it." until you open another conversation there. From the next prompt on the
 conversation is read-only, unless Codex still does not take the setting. If Harnu cannot connect again at all, every conversation you open
-there follows your own Codex settings, and the row says the same line until you open the session again. To rule it out for `/new` and `/clear`, make read-only the default in your own Codex settings.
+there follows your own Codex settings, and the row says "Started read-only, but Harnu can no longer limit it: it may have written files, and the next conversation there can too." until you open the session again. To rule it out for `/new` and `/clear`, make read-only the default in your own Codex settings.
 
 In any other session, `/new` and `/clear` start with the sandbox and the approvals of your own Codex settings, and `/resume` keeps
 those the conversation was saved with, as in a terminal outside Harnu.

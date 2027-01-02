@@ -110,15 +110,16 @@ export interface SessionMetadata {
   toolCallGate?: 'per-call' | 'none'
   /**
    * T545 stp-10: who the client has answer the session's requests now. It can change while it runs. In a
-   * session an agent started (stp-11) a model is meant to: `auto`. `auto-failed`: it could not, so the
-   * operator does from the next turn on.
+   * session an agent started (stp-11) a model is meant to: `auto`. `no-reviewer`: there was none from the start, so
+   * the operator does from the first request on. `auto-failed`: it could not, so they do from the next turn on.
    */
-  requestsAnsweredBy?: 'operator' | 'model' | 'auto' | 'auto-failed'
+  requestsAnsweredBy?: 'operator' | 'model' | 'auto' | 'no-reviewer' | 'auto-failed'
   /** T545 stp-10: whether a session started read-only still is. It can change while it runs. */
   readOnly?: 'holds' | 'can-write'
   /**
-   * T545 stp-10: whether Harnu could see everything the session asked. `not-all`: for a moment a model
-   * may have answered. `none`: Harnu lost the client for good, and its terminal goes on.
+   * T545 stp-10: whether Harnu could see everything the session asked. `not-all`: a model may have
+   * answered meanwhile, and can go on as long as the client does not say what is open or refuses Harnu's
+   * settings. `none`: Harnu lost the client for good, and its terminal goes on.
    */
   requestsSeen?: 'all' | 'not-all' | 'none'
   /**
@@ -532,6 +533,8 @@ export interface ServerSpec {
    * nothing else of the operator's environment, which can hold a key or name a folder of theirs.
    */
   ownEnv?: boolean
+  /** Who a stall while it is spawned is blamed on (`adapterOwner`, contract P9). */
+  owner?: string
   /** Told the process id as soon as the program runs, before it is ready. It leads its own group. */
   onSpawned?(pid: number): void
 }

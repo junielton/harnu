@@ -107,7 +107,7 @@ scripted app-server. Medians of five runs; within a run each figure is the best 
 | Guard hook                                | a 64 KB patch of each of 15                           | under 1 ms                  | 0.3 → 0.9 ms          | 0             |
 | Headless output                           | 5 MB parsed once; no automation uses it yet           | 2.0 ms (2.2)                | 2.0 → 1.9 ms          | 0             |
 
-- **Events per second:** 7,665 frames in 5.2 ms is about 1.5 million a second. The five live sessions made about 520.
+- **Events per second:** 7,665 frames in 5.2 ms is about 1.5 million a second, WebSocket decoding not included. The five live sessions made about 520.
 - The listing does not grow from a quarter to all, as Harnu stops at 1,000 rows.
 - **One large patch**, measured apart: a guard call of 7.4 MB takes 4.1 ms to parse and 2.4 ms to judge (medians of 15), and the
   worst was 10.5 ms. Harnu takes calls of up to 8 MB.

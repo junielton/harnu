@@ -218,6 +218,11 @@ onBeforeUnmount(() => {
         </section>
       </template>
 
+      <div
+        v-if="unsupported.length && runsHere.length"
+        aria-hidden="true"
+        style="height: 1px; background: var(--color-border); margin: 4px 2px"
+      />
       <section v-if="unsupported.length" data-group="unsupported">
         <div
           v-for="c in unsupported"
