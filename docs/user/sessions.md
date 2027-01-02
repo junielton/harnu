@@ -142,9 +142,9 @@ A **Read only** conversation from before you had such a list opens **Read only**
 
 ##### When Harnu could not write its note
 
-A conversation you open with `/new`, `/clear` or `/fork` in the terminal of a session with limits can lose those limits. Harnu keeps them in a note of its own. If it cannot write that note, for example on a full disk, and you quit Harnu before it can write any, the conversation has everything your profile allows when you open it again. That is so for one from a **Read only** session with a list, too: it can then write files and use the network where your profile allows that. Files your profile hides stay hidden.
+A conversation you open with `/new` or `/clear` in the terminal of a session with limits can lose those limits. So can a copy you made with `/fork` in an **Ask** session, or in one an agent started, before your settings named the profile. Harnu keeps them in a note of its own. If it cannot write that note, for example on a full disk, and you quit Harnu before it can write any, the conversation has everything your profile allows when you open it again. That is so for a `/new` or `/clear` in a **Read only** session with a list, too: it can then write files and use the network where your profile allows that. Files your profile hides stay hidden.
 
-Activity says when Harnu could not write a note. Free some disk space, then start or open any Codex session before you quit Harnu: that writes the missing notes too. Or leave that conversation and use **New session**, which does not start without its note.
+Activity says when Harnu could not write a note. Free some disk space, then start a new Codex session before you quit Harnu: that writes the missing notes too. Or leave that conversation and use **New session** with the same limits, which does not start without its note.
 
 #### A Codex session as orchestrator
 
