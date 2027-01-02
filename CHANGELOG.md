@@ -18,6 +18,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Changed
 
+- **Experimental: Harnu takes far less room in a Codex session.** It added about 43,500 tokens to every request, which filled the conversation and used your plan. Now it adds about 1,350 to 1,800 in a session you start, and less in one an agent starts. Codex gets a short text and reads the rest in topics when it needs them, without asking you; no verb is lost. A conversation from before keeps the long text until Codex compacts it, and a model Codex does not know, such as a local one, still gets the definition of every verb in each request.
 - **Experimental: on Windows, Harnu now says that Codex CLI does not run there yet.** A session could never start: it failed after some seconds without a clear reason. Settings → Clients gives the reason and its switch stays off there, an agent or a card that asks for Codex is told the same, and Harnu no longer runs `codex` on Windows at all. macOS and Linux are unchanged.
 - **Experimental: the System Monitor names Codex when its work holds Harnu up.** A stall while Harnu handles what Codex sends, reads its session list or prepares a launch now reads `adapter:codex` and the job. Work that goes on after Harnu waited for an answer can still read as a function or have no name.
 

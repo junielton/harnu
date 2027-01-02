@@ -1,0 +1,342 @@
+{
+  "date": "2027-01-01T12:12:01.078Z",
+  "codex": "codex-cli 0.180.0",
+  "checks": {
+    "G: the next request begins with all of the one before": {
+      "pass": true,
+      "detail": {
+        "sameTools": true,
+        "itemsKept": 7,
+        "of": 7,
+        "sameKey": true
+      }
+    },
+    "P: a limited profile reads its project": {
+      "pass": true,
+      "detail": "{\"type\":\"custom_tool_call_output\",\"id\":\"ctco_01a2d129-a448-74e2-8be4-79fe69bffdf7\",\"call_id\":\"call_15\",\"output\":[{\"type\":\"input_text\",\"text\":\"Script completed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"hello\\n\"}]}"
+    },
+    "P: and not a file of Harnu outside it": {
+      "pass": true,
+      "detail": "{\"type\":\"custom_tool_call_output\",\"id\":\"ctco_01a2d129-a4cd-7881-b74f-f98eed672fcb\",\"call_id\":\"call_26\",\"output\":[{\"type\":\"input_text\",\"text\":\"Script completed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"cat: $OUTSIDE…"
+    },
+    "P: but it reads the same text as an MCP resource": {
+      "pass": true,
+      "detail": "{\"type\":\"custom_tool_call_output\",\"id\":\"ctco_01a2d129-a507-7883-b7e9-4ec809ac8eac\",\"call_id\":\"call_37\",\"output\":[{\"type\":\"input_text\",\"text\":\"Script completed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"{\\\"server\\\":\\\"harnu\\\",\\\"uri\\\":\\\"harnu://guide/topic\\\",\\\"contents\\\":[{\\\"uri\\\""
+    },
+    "R read-only: file is read whole, with no question": {
+      "pass": true,
+      "detail": {
+        "asked": [],
+        "chars": 20499,
+        "begins": true,
+        "ends": true
+      }
+    },
+    "R read-only: resource is read whole, with no question": {
+      "pass": true,
+      "detail": {
+        "asked": [],
+        "chars": 20890,
+        "begins": true,
+        "ends": true
+      }
+    },
+    "R read-only: tool is read whole, with no question": {
+      "pass": true,
+      "detail": {
+        "asked": [],
+        "chars": 20822,
+        "begins": true,
+        "ends": true
+      }
+    },
+    "R ask: file is read whole, with no question": {
+      "pass": true,
+      "detail": {
+        "asked": [],
+        "chars": 20501,
+        "begins": true,
+        "ends": true
+      }
+    },
+    "R ask: resource is read whole, with no question": {
+      "pass": true,
+      "detail": {
+        "asked": [],
+        "chars": 20891,
+        "begins": true,
+        "ends": true
+      }
+    },
+    "R ask: tool is read whole, with no question": {
+      "pass": true,
+      "detail": {
+        "asked": [],
+        "chars": 20823,
+        "begins": true,
+        "ends": true
+      }
+    },
+    "T: ALL_TOOLS lists every Harnu tool": {
+      "pass": true
+    },
+    "T: a deferred tool runs when it is called": {
+      "pass": true,
+      "detail": "{\"type\":\"custom_tool_call_output\",\"id\":\"ctco_01a2d129-a634-79f1-9a83-bd1196eb2cfe\",\"call_id\":\"call_56\",\"output\":[{\"type\":\"input_text\",\"text\":\"Script completed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"TOPIC-BEGIN <!-- harnu-features "
+    },
+    "G: afterCompaction, the guide is there once": {
+      "pass": true,
+      "detail": {
+        "total": 225540,
+        "guideTimes": 1,
+        "items": 12
+      }
+    },
+    "G: resumed, the guide is there once": {
+      "pass": true,
+      "detail": {
+        "total": 225781,
+        "guideTimes": 1,
+        "items": 14
+      }
+    },
+    "G: forked, the guide is there once": {
+      "pass": true,
+      "detail": {
+        "total": 226116,
+        "guideTimes": 1,
+        "items": 16
+      }
+    }
+  },
+  "facts": {
+    "slug": "gpt-6.1-sol",
+    "codeMode": true,
+    "read read-only": {
+      "file": {
+        "asked": [],
+        "chars": 20499,
+        "begins": true,
+        "ends": true
+      },
+      "resource": {
+        "asked": [],
+        "chars": 20890,
+        "begins": true,
+        "ends": true
+      },
+      "tool": {
+        "asked": [],
+        "chars": 20822,
+        "begins": true,
+        "ends": true
+      },
+      "longTool": {
+        "asked": [],
+        "chars": 40764,
+        "begins": true,
+        "ends": true
+      },
+      "longFile": {
+        "asked": [],
+        "chars": 40679,
+        "begins": true,
+        "ends": true
+      },
+      "plainTool": {
+        "asked": ["mcpServer/elicitation/request"],
+        "chars": 40679,
+        "begins": true,
+        "ends": true
+      }
+    },
+    "read ask": {
+      "file": {
+        "asked": [],
+        "chars": 20501,
+        "begins": true,
+        "ends": true
+      },
+      "resource": {
+        "asked": [],
+        "chars": 20891,
+        "begins": true,
+        "ends": true
+      },
+      "tool": {
+        "asked": [],
+        "chars": 20823,
+        "begins": true,
+        "ends": true
+      },
+      "longTool": {
+        "asked": [],
+        "chars": 40764,
+        "begins": true,
+        "ends": true
+      },
+      "longFile": {
+        "asked": [],
+        "chars": 40679,
+        "begins": true,
+        "ends": true
+      },
+      "plainTool": {
+        "asked": ["mcpServer/elicitation/request"],
+        "chars": 40679,
+        "begins": true,
+        "ends": true
+      }
+    },
+    "search": {
+      "get fleet sessions across folders": {
+        "chars": 312,
+        "found": false,
+        "names": [],
+        "says": "{\"type\":\"custom_tool_call_output\",\"id\":\"ctco_01a2d129-a3b7-7812-9ecb-17f19240a697\",\"call_id\":\"call_8\",\"output\":[{\"type\":\"input_text\",\"text\":\"Script failed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"Script error:\\nTypeError: tools.tool_search is not a function\\n at exec_main.mjs"
+      },
+      "memory read project memory": {
+        "chars": 313,
+        "found": false,
+        "names": [],
+        "says": "{\"type\":\"custom_tool_call_output\",\"id\":\"ctco_01a2d129-a433-7023-93b1-b27ba3615d9b\",\"call_id\":\"call_17\",\"output\":[{\"type\":\"input_text\",\"text\":\"Script failed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"Script error:\\nTypeError: tools.tool_search is not a function\\n at exec_main.mj"
+      },
+      "create a worktree": {
+        "chars": 313,
+        "found": false,
+        "names": [],
+        "says": "{\"type\":\"custom_tool_call_output\",\"id\":\"ctco_01a2d129-a483-7231-b2cc-3f2cd40fcc77\",\"call_id\":\"call_21\",\"output\":[{\"type\":\"input_text\",\"text\":\"Script failed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"Script error:\\nTypeError: tools.tool_search is not a function\\n at exec_main.mj"
+      },
+      "browser screenshot": {
+        "chars": 313,
+        "found": false,
+        "names": [],
+        "says": "{\"type\":\"custom_tool_call_output\",\"id\":\"ctco_01a2d129-a4ed-7a01-b830-3213ae24dbfb\",\"call_id\":\"call_32\",\"output\":[{\"type\":\"input_text\",\"text\":\"Script failed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"Script error:\\nTypeError: tools.tool_search is not a function\\n at exec_main.mj"
+      },
+      "mission log note": {
+        "chars": 313,
+        "found": false,
+        "names": [],
+        "says": "{\"type\":\"custom_tool_call_output\",\"id\":\"ctco_01a2d129-a52c-75c2-a2d9-c9ba929ae7f0\",\"call_id\":\"call_40\",\"output\":[{\"type\":\"input_text\",\"text\":\"Script failed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"Script error:\\nTypeError: tools.tool_search is not a function\\n at exec_main.mj"
+      },
+      "open a markdown file in the viewer": {
+        "chars": 313,
+        "found": false,
+        "names": [],
+        "says": "{\"type\":\"custom_tool_call_output\",\"id\":\"ctco_01a2d129-a55f-7a42-9c05-da162340f5f2\",\"call_id\":\"call_45\",\"output\":[{\"type\":\"input_text\",\"text\":\"Script failed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"Script error:\\nTypeError: tools.tool_search is not a function\\n at exec_main.mj"
+      }
+    },
+    "guide": {
+      "first": {
+        "total": 223937,
+        "guideTimes": 1,
+        "items": 6
+      },
+      "second": {
+        "total": 224169,
+        "guideTimes": 1,
+        "items": 8
+      },
+      "prefix": {
+        "sameTools": true,
+        "itemsKept": 7,
+        "of": 7,
+        "sameKey": true
+      },
+      "subagentAlone": {
+        "total": 223005,
+        "guideTimes": 1,
+        "items": 6
+      },
+      "subagentAll": {
+        "total": 229929,
+        "guideTimes": 1,
+        "items": 21
+      },
+      "afterCompaction": {
+        "total": 225540,
+        "guideTimes": 1,
+        "items": 12
+      },
+      "resumed": {
+        "total": 225781,
+        "guideTimes": 1,
+        "items": 14
+      },
+      "forked": {
+        "total": 226116,
+        "guideTimes": 1,
+        "items": 16
+      },
+      "resumedWithOther": {
+        "total": 226013,
+        "guideTimes": 1,
+        "items": 16,
+        "other": false
+      },
+      "afterNew": {
+        "total": 46142,
+        "guideTimes": 0,
+        "items": 4,
+        "harnu": false
+      }
+    },
+    "limited": {
+      "own": "{\"type\":\"custom_tool_call_output\",\"id\":\"ctco_01a2d129-a448-74e2-8be4-79fe69bffdf7\",\"call_id\":\"call_15\",\"output\":[{\"type\":\"input_text\",\"text\":\"Script completed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"hello\\n\"}]}",
+      "outside": "{\"type\":\"custom_tool_call_output\",\"id\":\"ctco_01a2d129-a4cd-7881-b74f-f98eed672fcb\",\"call_id\":\"call_26\",\"output\":[{\"type\":\"input_text\",\"text\":\"Script completed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"cat: $OUTSIDE…",
+      "resource": 20891
+    },
+    "allTools": {
+      "names": 2636,
+      "one": 5542,
+      "oneSays": "{\"type\":\"custom_tool_call_output\",\"id\":\"ctco_01a2d129-a5c7-7842-995b-db4126bdaa90\",\"call_id\":\"call_51\",\"output\":[{\"type\":\"input_text\",\"text\":\"Script completed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"[{\\\"name\\\":\\\"mcp__harnu__get_fleet\\\",\\\"description\\\":\\\"Snapshot Harnu sessio",
+      "all": 40788
+    },
+    "called": {
+      "answer": 20823,
+      "next": 301022
+    },
+    "skill read-only": {
+      "inThread": "- harnu-guide: (file: r1/harnu-guide/SKILL.md)",
+      "inLaterThread": "- harnu-guide: (file: r1/harnu-guide/SKILL.md)"
+    },
+    "skill ask": {
+      "inThread": "- harnu-guide: (file: r1/harnu-guide/SKILL.md)",
+      "inLaterThread": "- harnu-guide: (file: r1/harnu-guide/SKILL.md)"
+    },
+    "withoutSearch": {
+      "ran": true,
+      "says": "{\"type\":\"custom_tool_call_output\",\"id\":\"ctco_01a2d129-b33b-7f72-b1f1-79eea94684b0\",\"call_id\":\"call_63\",\"output\":[{\"type\":\"input_text\",\"text\":\"Script completed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"TOPIC-BEGIN <!-- harnu-features "
+    },
+    "limits": {
+      "enabled_tools": {
+        "total": 52667,
+        "direct": {
+          "functions": 14213,
+          "clock": 527,
+          "collaboration": 4658
+        },
+        "mentions": 1
+      },
+      "omit_deferred": {
+        "total": 218131,
+        "direct": {
+          "functions": 179777,
+          "clock": 527,
+          "collaboration": 4658
+        },
+        "mentions": 184
+      },
+      "omit_code": {
+        "total": 225046,
+        "direct": {
+          "functions": 14213,
+          "clock": 527,
+          "collaboration": 4658,
+          "mcp__harnu": 172482
+        },
+        "mentions": 2
+      }
+    }
+  }
+}

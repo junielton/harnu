@@ -16,6 +16,7 @@ import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type {
+  AgentAdapter,
   CapabilityManifest,
   LaunchRequest,
   LaunchResult,
@@ -102,7 +103,7 @@ export interface AgentLaunchOptions {
    * says `instructionInjection: 'append'`, so no other client's launch asks for it; on a resume, only
    * for a client that takes them then too (`AgentAdapter.instructionsOnResume`).
    */
-  instructions?: (clientDoc?: string) => string | Promise<string>
+  instructions?: (clientDoc?: AgentAdapter['environmentDoc']) => string | Promise<string>
   /** T545 F5: Harnu's MCP server for this one session, or none. Asked only for a client that takes it. */
   mcp?: () => Promise<LaunchRequest['mcp']>
   /**

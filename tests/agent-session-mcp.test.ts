@@ -75,7 +75,7 @@ vi.mock('../src/main/claude-reader', async (importOriginal) => ({
 }))
 
 import type { AdapterContext, LaunchRequest } from '../src/shared/agent-adapter'
-import { registerFactoryForTests } from '../src/main/adapter-registry'
+import { probeManifest, registerFactoryForTests } from '../src/main/adapter-registry'
 import {
   adapterBindings,
   resetAdapterRouterForTests,
@@ -163,6 +163,10 @@ describe.skipIf(process.platform === 'win32')('Harnu’s MCP server for another 
     }
     const adapter = {
       ...base,
+      environmentTopics: (kind: string) => [
+        { name: 'canvas', about: 'How to draw.', text: `CANVAS for ${kind}` },
+        ...(kind === 'all' ? [{ name: 'walks', about: 'How to walk.', text: 'WALKS' }] : [])
+      ],
       start: async (c: AdapterContext) => ((ctx = c), base.start(c)),
       launch: async (req: LaunchRequest) => (keep(req), base.launch(req)),
       resume: async (req: LaunchRequest & { nativeId: string }) => (keep(req), base.resume!(req)),
@@ -306,6 +310,52 @@ describe.skipIf(process.platform === 'win32')('Harnu’s MCP server for another 
         .map((f) => readFileSync(join(f.parentPath, f.name), 'utf8'))
       expect(files.length).toBeGreaterThan(0)
       expect(files.filter((text) => text.includes(token))).toEqual([])
+    })
+  })
+
+  describe('the topics of its client’s guide (T545 T122)', () => {
+    const topics = async (c: Client): Promise<Array<[string, string | undefined]>> =>
+      (await c.listResources()).resources.map((r) => [r.uri, r.description])
+    const read = async (c: Client, uri: string): Promise<unknown> =>
+      (await c.readResource({ uri })).contents[0]
+
+    it('are resources of its server, read whole and without a verb', async () => {
+      const c = await connect((await open()).mcp)
+      expect(await topics(c)).toEqual([
+        ['harnu://guide/canvas', 'How to draw.'],
+        ['harnu://guide/walks', 'How to walk.']
+      ])
+      expect(await read(c, 'harnu://guide/canvas')).toEqual({
+        uri: 'harnu://guide/canvas',
+        mimeType: 'text/markdown',
+        text: 'CANVAS for all'
+      })
+      expect(await refused(c.readResource({ uri: 'harnu://guide/nothing' }))).toBe(true)
+      expect(getAuditLog()).toEqual([])
+    })
+
+    it('are those its key can use', async () => {
+      // The manifest Harnu keeps: the sessions of the other tests here take no message.
+      const kept = (await probeManifest(P)) as { receivesMessages?: boolean }
+      kept.receivesMessages = true
+      const c = await connect((await open({ spawnedBy: 'agent' })).mcp)
+      expect((await c.listTools()).tools.map((t) => t.name)).toEqual(['message_read'])
+      expect(await topics(c)).toEqual([['harnu://guide/canvas', 'How to draw.']])
+      expect(await read(c, 'harnu://guide/canvas')).toMatchObject({ text: 'CANVAS for messages' })
+      expect(await refused(c.readResource({ uri: 'harnu://guide/walks' }))).toBe(true)
+      kept.receivesMessages = false
+    })
+
+    it('are not read once the session has ended', async () => {
+      const { mcp, process } = await open()
+      const c = await connect(mcp)
+      process.exit({ exitCode: 0 })
+      expect(await refused(c.readResource({ uri: 'harnu://guide/canvas' }))).toBe(true)
+    })
+
+    it('an ordinary client is offered no resource, as before', async () => {
+      const c = await connect(main)
+      expect(c.getServerCapabilities()).not.toHaveProperty('resources')
     })
   })
 

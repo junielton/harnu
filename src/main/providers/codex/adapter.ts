@@ -41,6 +41,7 @@ import { CODEX_LAUNCH_CATALOG, codexCatalogArgs } from './launch-catalog'
 import { createCodexListing } from './listing'
 import { codexMessageLine } from './message-line'
 import { codexProbeHome } from './paths'
+import { codexEnvironmentDoc, codexTopics } from './guide'
 import { createCodexProber, type CodexProbeDeps, type ManifestDefaults } from './probe'
 import { CODEX_PROVIDER_ID } from './provider-id'
 import type { CodexSocket } from './rpc-client'
@@ -314,6 +315,8 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter & 
     id: CODEX_PROVIDER_ID,
     displayName: CODEX_CLIENT_STATICS.displayName,
     instructionsOnResume: true,
+    environmentDoc: codexEnvironmentDoc,
+    environmentTopics: codexTopics,
     probe(): Promise<CapabilityManifest> {
       return prober.probe(CODEX_MANIFEST_DEFAULTS)
     },

@@ -589,14 +589,34 @@ export interface AdapterBinding {
   readonly nativeId: string
 }
 
+/**
+ * T545 T122: which of Harnu's verbs a session has: all, those of its mission step, or at most the one
+ * that reads its messages.
+ */
+export type GuideKind = 'all' | 'step' | 'messages'
+
+/** A part of a client's guide, read as `harnu://guide/<name>`. */
+export interface GuideTopic {
+  readonly name: string
+  /** One line for the list of resources. */
+  readonly about: string
+  readonly text: string
+}
+
 export interface AgentAdapter {
   readonly id: ProviderId
   readonly displayName: string
   /**
    * T545 E8: this client's own environment doc, when Harnu's default one would mislead its sessions.
-   * Absent: the default. It reaches a session only through `LaunchRequest.instructions`.
+   * Absent: the default. It reaches a session only through `LaunchRequest.instructions`. A function
+   * gives each kind of session its own, and the orchestrator's text and a mode's are added to that.
    */
-  readonly environmentDoc?: string
+  readonly environmentDoc?: string | ((kind: GuideKind) => string)
+  /**
+   * T545 T122: what the doc leaves for later, as resources of Harnu's MCP server that the session reads
+   * when it needs them. Only for a client that takes that server at launch.
+   */
+  readonly environmentTopics?: (kind: GuideKind) => readonly GuideTopic[]
   /**
    * T545 F5: the client takes the instructions with every start, so a resume is given them again.
    * Absent: the conversation holds them already, and a resume gets none.
